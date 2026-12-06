@@ -39,7 +39,6 @@ const (
 	pfStdinCap   = 65536 // measure._read_stdin_hook_input(max_bytes=65536)
 	pfBudget     = 2.0   // hook_runtime.BUDGET_PRETOOL_MEASURE
 	pfMilestone  = "pre-fanout"
-	pfTrigger    = "milestone-" + pfMilestone
 	pfMtimeSlack = 2000 // ns: below this two mtimes may be one Python float
 )
 
@@ -103,7 +102,7 @@ func pfNativeTo(data []byte, now time.Time) bool {
 	var j *pfJob
 	if !rgSafe(func() bool {
 		var ok bool
-		j, ok = pfPlan(data, now)
+		j, ok = pfPlan(data, pfMilestone, now)
 		return ok
 	}) {
 		return false
@@ -119,6 +118,7 @@ func pfNativeTo(data []byte, now time.Time) bool {
 
 // pfJob is a decided capture; a nil job is a call that changes nothing.
 type pfJob struct {
+	milestone   string
 	e           *ptQEnv
 	args        ptQCaptureArgs
 	cachePath   string
@@ -128,8 +128,11 @@ type pfJob struct {
 	fill, score any // the values _record_checkpoint_metadata rounds
 }
 
-// pfPlan is checkpoint_trigger up to the capture, in a dry run of it.
-func pfPlan(data []byte, now time.Time) (j *pfJob, ok bool) {
+func (j *pfJob) trigger() string { return "milestone-" + j.milestone }
+
+// pfPlan is checkpoint_trigger up to the capture, in a dry run of it. payload
+// is the hook's bytes, or the already decoded object of the command line.
+func pfPlan(payload any, milestone string, now time.Time) (j *pfJob, ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			u, is := r.(ptQUnsure)
@@ -140,7 +143,17 @@ func pfPlan(data []byte, now time.Time) (j *pfJob, ok bool) {
 			j, ok = nil, false
 		}
 	}()
-	in, parsed := ptParsePayload(data)
+	var in map[string]any
+	parsed := true
+	switch p := payload.(type) {
+	case []byte:
+		in, parsed = ptParsePayload(p)
+	case pyObj:
+		in = map[string]any{}
+		for _, kv := range p {
+			in[kv.k] = kv.v
+		}
+	}
 	if !parsed {
 		ptHandOff("payload")
 		return nil, false
@@ -176,7 +189,7 @@ func pfPlan(data []byte, now time.Time) (j *pfJob, ok bool) {
 		ptQFail("milestones_captured that is not a list")
 	}
 	for _, c := range capList {
-		if s, isStr := c.(string); isStr && s == pfMilestone {
+		if s, isStr := c.(string); isStr && s == milestone {
 			return nil, true // one capture per milestone
 		}
 	}
@@ -196,7 +209,7 @@ func pfPlan(data []byte, now time.Time) (j *pfJob, ok bool) {
 	if !isList {
 		ptQFail("milestone_history that is not a list")
 	}
-	j = &pfJob{e: e, cachePath: cachePath, result: result, captured: captured, history: history,
+	j = &pfJob{milestone: milestone, e: e, cachePath: cachePath, result: result, captured: captured, history: history,
 		fill: ptQGet(result, "fill_pct", nil), score: ptQGet(result, "score", nil)}
 	// round(x, 1) of a non-number raises in _record_checkpoint_metadata, after the capture
 	for _, v := range []any{j.fill, j.score} {
@@ -204,7 +217,7 @@ func pfPlan(data []byte, now time.Time) (j *pfJob, ok bool) {
 			pyRoundN(ptQMustNum(v), 1)
 		}
 	}
-	j.args = ptQCaptureArgs{transcript: file, sessionID: sid, trigger: pfTrigger,
+	j.args = ptQCaptureArgs{transcript: file, sessionID: sid, trigger: j.trigger(),
 		fillPct: pfModelFill(result), qualityScore: j.score, cache: onDisk, parseCold: true}
 	if e.compactCapture(j.args, true) == "" {
 		return nil, true // compact_capture returned None: nothing is recorded
@@ -240,20 +253,25 @@ func pfModelFill(result pyObj) any {
 	return ptQGet(result, "fill_pct", nil)
 }
 
-// run is the rest of checkpoint_trigger: the capture, then the cache update.
+// run is the hook entry's rest of checkpoint_trigger, under its budget.
 func (j *pfJob) run() {
 	rdCustomReset()
 	if secs, on := pfBudgetSeconds(); on {
 		dl := startPtDeadline(secs, io.Discard) // the entry budget is silent (message=b"")
 		defer dl.cancel()
 	}
+	j.capture()
+}
+
+// capture takes the checkpoint, then updates the cache; "" when none was taken.
+func (j *pfJob) capture() string {
 	e := j.e
 	cp := e.compactCapture(j.args, false)
 	if cp == "" {
-		return
+		return ""
 	}
 	result := ptQDeepCopy(j.result).(pyObj)
-	names := append(slices.Clone(j.captured), pfMilestone)
+	names := append(slices.Clone(j.captured), j.milestone)
 	slices.Sort(names)
 	names = slices.Compact(names)
 	list := make([]any, len(names))
@@ -261,14 +279,14 @@ func (j *pfJob) run() {
 		list[i] = n
 	}
 	result = pyObjSet(result, "milestones_captured", list)
-	hist := append(slices.Clone(j.history), pyObj{{"trigger", pfTrigger}, {"timestamp", ptQUTCISO(time.Now())}})
+	hist := append(slices.Clone(j.history), pyObj{{"trigger", j.trigger()}, {"timestamp", ptQUTCISO(time.Now())}})
 	if len(hist) > 10 {
 		hist = hist[len(hist)-10:]
 	}
 	result = pyObjSet(result, "milestone_history", hist)
 	// _record_checkpoint_metadata
 	result = pyObjSet(result, "last_checkpoint_epoch", time.Now().Unix())
-	result = pyObjSet(result, "last_checkpoint_trigger", pfTrigger)
+	result = pyObjSet(result, "last_checkpoint_trigger", j.trigger())
 	result = pyObjSet(result, "last_checkpoint_path", cp)
 	if j.fill != nil {
 		result = pyObjSet(result, "last_checkpoint_fill_pct", pyRoundN(ptQMustNum(j.fill), 1).value())
@@ -277,6 +295,7 @@ func (j *pfJob) run() {
 		result = pyObjSet(result, "last_checkpoint_quality_score", pyRoundN(ptQMustNum(j.score), 1).value())
 	}
 	ptQWriteQualityCache(e.cacheDir, j.cachePath, e.throttleMarkerFor(j.cachePath), result)
+	return cp
 }
 
 // pfBudgetSeconds is hook_runtime.resolve_entry_budget for this entry:

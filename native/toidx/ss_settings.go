@@ -498,11 +498,27 @@ func ssMergeConcurrentSettings(c *ssCtx, snap *ssSettingsSnapshot, mine pyObj) p
 // not user-initiated): the 75 ms cohort-throttled lease, two merge tries
 // against concurrent saves, then the refusal / re-merge tail.
 func ssWriteSettingsAtomic(c *ssCtx, data pyObj) bool {
+	return ssWriteSettingsAs(c, data, false)
+}
+
+// ssWriteSettingsUser is _write_settings_atomic(data, user_initiated=True): a
+// command the user typed waits up to 2 s, skips the cohort throttle and takes
+// over a released lease.
+func ssWriteSettingsUser(c *ssCtx, data pyObj) bool {
+	return ssWriteSettingsAs(c, data, true)
+}
+
+func ssWriteSettingsAs(c *ssCtx, data pyObj, user bool) bool {
 	snap := ssSettingsState.snapshot
 	ssSettingsState.snapshot = nil
 	ssSettingsState.lastRefusal = ""
 	settings := ssSettingsPath(c)
-	l := newPtLease(filepath.Join(filepath.Dir(settings), ".settings.lease"), 0.075, true)
+	wait := 0.075
+	if user {
+		wait = 2.0
+	}
+	l := newPtLease(filepath.Join(filepath.Dir(settings), ".settings.lease"), wait, !user)
+	l.reclaimReleased = user
 	if c.dl != nil {
 		l.deadline = ptLeaseDeadline(c.dl.remaining)
 	}
