@@ -359,6 +359,35 @@ CLI/installer/writer functions the closure drags in are not part of any unit. 21
 - **Wave 5**: `savings-story`, `runway`, `statusbar-compute`, then the integration pass (all keys in one build; byte-identical page; hand D1 the entry point; delete Python `generate_standalone_dashboard` callers).
 Critical path: `pricing` -> `savings-counted` -> `savings-core` -> `savings-routing` -> `savings-story` -> `runway`. Start `pricing`, `savings-counted` and `snapshot` first.
 
+### 7.4 Inputs per unit (fan-out table)
+Files of a unit: `native/toidx/<prefix>*.go`, its `_test.go`, and `native/tests/dashboard_scenarios/<unit>_*.py`. `db` = tables of `trends.db`.
+
+| Unit | Prefix | fn-lines | Wave (deps) | Inputs |
+|---|---|---|---|---|
+| `small` | `db_small_` | ~600 | 1 | db `session_log`, `bash_coverage`, `holdout_sessions`, `savings_events`, sqlite_master; MEMORY.md + topic files; config `pricing_tier`; TTL evidence of `ttl_period.py` |
+| `hooks` | `db_hooks_` | ~350 | 1 | `settings.json`, `settings.local.json`, plugin `hooks.json`, hook provenance ledger |
+| `snapshot` | `db_snap_` | ~1.9k | 1 | `<claude dir>` setup files (CLAUDE.md chain, memory, skills, agents, commands, rules, plugins, `.mcp.json`, settings), env `CLAUDE_*`/`ANTHROPIC_MODEL`, `snapshot_before.json`, `baseline_state.json` |
+| `health` | `db_health_` | ~900 | 1 | process table (`procs_windows.go`), session activity files, plugin install records, `toidx.lock.json` |
+| `quality` | `db_quality_` | ~920 | 1 | newest transcript, `live-fill.json`, settings (reuse `pt_quality_*`) |
+| `pricing` | `db_pricing_` | ~750 | 1 | price tables (`pricing/`, `prices.json`), db `session_log`, `model_daily`, transcripts' usage |
+| `coach-detectors` | `db_detect_` | ~1.7k | 1 | last 10 transcripts (`detect.go` projection), `toidx/detect/findings` cache |
+| `coach-candidates` | `db_cand_` | ~1.2k | 1 (`pricing`) | transcripts, db `session_log` |
+| `cache` | `db_cache_` | ~1.4k | 1 (`pricing`) | transcripts (`turns.go`), `cache_health.json`, `rate-limits.json`, config `keepwarm_*` |
+| `savings-counted` | `db_counted_` | ~2.0k | 1 (`pricing`) | db `counted_*`, `overall_*`, `savings_events`, `compression_events`, `session_log` |
+| `trends` | `db_trends_` | ~1.2k | 2 (`pricing`) | db `session_log`, `daily_stats`, `model_daily`, `skill_daily`, `subagent_daily`, `savings_events`, `compression_events`, `session_activity`; transcripts (fallback); `git log`; installed skills |
+| `manage` | `db_manage_` | ~500 | 2 (`snapshot`) | snapshot components, settings, `.mcp.json`, skills dirs, `claude_desktop_config.json`, `v5_*` flags |
+| `session-turns` | `db_turns_` | ~80 | 2 (`trends`) | `trends.daily[:7].session_details[].jsonl_path`, transcripts (`turns.go`), `TOKEN_OPTIMIZER_TURN_PRELOAD_MAX(_BYTES)` |
+| `savings-structural` | `db_sv_struct_` | ~1.9k | 2 (`snapshot`) | snapshot, `structural_baseline.json`, `prefix_history.jsonl`, db `setup_*`, transcripts (`product.go`) |
+| `savings-effect` | `db_effect_` | ~1.0k | 2 (`pricing`) | db `session_log`, `first_read_confirmations`, transcripts |
+| `plan` | `db_plan_` | ~900 | 3 (`snapshot`, `trends`) | their results, settings, plugin install state |
+| `coach-core` | `db_coach_` | ~2.4k | 3 (`snapshot`, `trends`, `quality`, `pricing`, `coach-detectors`, `coach-candidates`) | their results, `compact_advice_cache.json`, `compute-models.json`, `quality-cache-*.json`, transcripts |
+| `savings-core` | `db_sv_core_` | ~2.1k | 3 (`pricing`, `savings-counted`) | db `savings_events`, `compression_events`, `session_log`, `archive_*`, `lean_receiver_*` |
+| `savings-estimators` | `db_sv_est_` | ~2.4k | 4 (`pricing`, `savings-core`) | db `nudge_events`, `autocompact_receipts`, `mod_*`, `savings_events`; `nudge-resolve.log` |
+| `savings-routing` | `db_sv_route_` | ~3.2k | 4 (`pricing`, `savings-core`, `trends`) | db `session_log`, `model_daily`; `baseline_state*.json`, settings; writes `subagent_pool.json` |
+| `savings-story` | `db_sv_story_` | ~1.2k | 5 (all `savings-*`) | their results, `rate-limits.json`, install baseline |
+| `runway` | `db_runway_` | ~1.1k | 5 (`savings-story`, `savings-routing`) | their results, `rate-limits.json`, `weekly_full_value.json`, `subagent_pool.json` |
+| `statusbar-compute` | `db_sbar_` | ~800 | 5 (`savings-story`) | db as `savings-core`, transcript tail, checkpoints; writes through `db_statusbar.go` |
+
 ---
 
 ## 8. Oracle and verification: live A/B, no stored goldens
@@ -371,7 +400,9 @@ unit has: the A/B harness below plus targeted Go unit tests of its own logic. Do
 ```
 python native/tests/hook_equivalence_dashboard.py <toidx.exe> [--scenario NAME] [--require-all] [--dump DIR]
 ```
-Per scenario (`native/tests/dashboard_scenarios/<name>.py`, auto-discovered; a unit owner adds files `<unit>_*.py`, never edits another's):
+Per scenario (`native/tests/dashboard_scenarios/<name>.py`, auto-discovered, `_`-prefixed files are helpers; it exports
+`SCENARIO = {"seed": fn(home, now) -> {"collect", "events"}, "env": {...}, "masks": [...]}`; a unit owner adds files
+`<unit>_*.py`, never edits another's):
 1. **Seed** one home: `.claude/` (settings, CLAUDE.md, skills, agents, commands, rules, memory dir, `.mcp.json`), `projects/<p>/<sid>.jsonl` +
    `subagents/agent-*.jsonl` timed relative to the frozen clock, `snap/` (`TOKEN_OPTIMIZER_SNAPSHOT_DIR`), config flags. Then Python's REAL writers fill
    `trends.db` (`collect_sessions`, `_log_savings_event`, `_log_compression_event`) in the runner's `prepare` mode.
@@ -418,8 +449,8 @@ type dbUnit struct {
     ID    string                      // "snapshot"
     Keys  []string                    // output paths: "snapshot", or "savings.model_routing" for a fragment
     Deps  []string                    // unit IDs this unit reads through c.Result
-    Build func(c *dbCtx) (pyObj, error) // one pyKV per Keys entry, Python insertion order
-}
+    Build func(c *dbCtx) (pyObj, error) // one pyKV per Keys entry, named by the full path
+}                                       // ("savings.model_routing"); only "savings." keys may be left out
 func dbRegister(u dbUnit)             // call from init(); duplicate ID or key panics at start-up
 
 // db_ctx.go
@@ -444,18 +475,22 @@ func (c *dbCtx) Expired() bool                        // hook budget
 func dbAssemble(c *dbCtx, parts map[string]any) (pyObj, error)
 
 // db_render.go / db_write.go
-func dbRender(templateAndAssets, data pyObj) (html string)       // inline + inject
-func dbWriteDashboard(c *dbCtx, html string) (path string, ok bool)
+func dbRender(assets fs.FS, data pyObj) (string, error)                     // inline + inject
+func dbWriteDashboard(c *dbCtx, html, version string) (path string, ok bool)
 
-// db_statusbar.go
-func dbStatusBarWriteCache(c *dbCtx, savings any, reason string) error // write_cache
-func dbStatusBarReadCache(c *dbCtx) (pyObj, bool)                        // read_cache (+ seed_legacy)
-func dbStatusBarForSession(c *dbCtx, sid string, savings pyObj) pyObj    // for_session
+// db_statusbar.go (extras = poc_commands.status_extras, bucket = the session query: statusbar-compute passes both)
+func dbStatusBarWriteCache(c *dbCtx, savings any, reason string, extras pyObj) error   // write_cache
+func dbStatusBarReadCache(c *dbCtx) (pyObj, bool)                                      // read_cache + seed_legacy
+func dbStatusBarForSession(c *dbCtx, sid string, savings pyObj, bucket dbSBBucket) pyObj
+func dbStatusBarAcquire(c *dbCtx) string; dbStatusBarAdopt / dbStatusBarRelease(c, token) bool
 
 // db_build.go
-func dbBuild(c *dbCtx, only []string) (pyObj, error)    // runs registered units in dependency order
-func dbGenerate(c *dbCtx) (path string, err error)       // generate_standalone_dashboard
+func dbBuild(c *dbCtx, only []string) (*dbBuilt, error)  // Data, Units (id -> paths), Failed (id -> why)
+func dbGenerate(c *dbCtx) (path string, err error)        // errDbFallback until every path has a unit
 ```
+Dependencies are built on demand by `c.Result`, so no ordering step exists. Test helper: `dbTestCtx(t)` in `db_test.go`.
+CLI: `toidx dashboard-build [--quiet] [--force] [--days N]` (exit 75 = Python has to build). Not wired yet: the hook
+budget self-heal (`_arm_dashboard_selfheal_on_timeout`), which belongs to whoever switches the callers over.
 Numerics and JSON: use `pyNum`, `pySumN`, `pyRoundN`, `pyDumps`, `pyObj` from `pyn.go` / `pt_json.go`. Fallback: `ptQFail("db_<unit>_<reason>")` abandons the native
 build (the orchestrator then runs the Python build, exactly as the hooks do). Templates and assets are embedded from `native/toidx/dbassets/` (a copy of
 `skills/token-optimizer/assets/{dashboard.html,*.js,fonts/*.woff2}`; a test compares the copy byte for byte with the plugin's assets until the Python is
