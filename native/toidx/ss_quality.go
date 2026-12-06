@@ -26,6 +26,7 @@ package main
 // is not healed again).
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"math"
@@ -128,6 +129,8 @@ type ssQForce struct {
 	bootstrap bool    // the cache did not exist: 2 s lease and the double-check
 	lockWait  float64 // the bootstrap lease's acquire_timeout
 	msgs      ptQTickMessages
+	sj        string
+	seen      []byte // the cache file the plan was made from
 
 	// The follow-through block (force and fill_pct > 0).
 	ftRun    bool             // the fire-state is popped and the cache written ("consume")
@@ -152,7 +155,8 @@ func (e *ptQEnv) ssPlanQualityForce(sj string) *ssQForce {
 		}
 		bootstrap = true
 	}
-	t := &ssQForce{e: e, bootstrap: bootstrap}
+	t := &ssQForce{e: e, bootstrap: bootstrap, sj: sj}
+	t.seen, _ = os.ReadFile(cachePath) // before the body reads it: a write in between replans
 	if bootstrap {
 		t.lockWait = e.ssQFloatEnv("TOKEN_OPTIMIZER_QUALITY_BOOTSTRAP_LOCK_TIMEOUT", ssQBootstrapLockS)
 	}
@@ -342,6 +346,17 @@ func (t *ssQForce) run(c *ssCtx, remaining func() float64) bool {
 		return false // quiet: None
 	}
 	defer lease.release()
+	// quality_cache reads the old cache only under the lease. If the file
+	// changed since the plan (PostCompact's forced run), plan again so its
+	// bump is kept and its nudge is not credited twice.
+	if !t.bootstrap {
+		if cur, _ := os.ReadFile(p.cachePath); !bytes.Equal(cur, t.seen) {
+			if t = e.ssPlanQualityForce(t.sj); t == nil {
+				return false
+			}
+			p = t.plan
+		}
+	}
 	if t.bootstrap && ptQExists(p.cachePath) {
 		// Double-checked locking: another process bootstrapped the cache
 		// while this one waited; quiet returns None.

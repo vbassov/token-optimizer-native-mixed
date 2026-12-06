@@ -870,10 +870,5 @@ func ssMaybeSelfHealSettings(c *ssCtx) {
 	if len(highwater) == 0 {
 		return
 	}
-	tombstones := ssHealReadTombstones(c)
-	for _, kv := range highwater {
-		if !ssObjHas(data, kv.k) && !tombstones[kv.k] {
-			ptQFail("settings_heal_restore")
-		}
-	}
+	ssHHealRestore(c, healDir, data, highwater, ssHealReadTombstones(c))
 }

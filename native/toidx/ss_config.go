@@ -43,7 +43,9 @@ func (c *ssCtx) writeConfigFlag(key string, value any) {
 			cfg = o
 		}
 	} else if f.state == ptQFileBadUTF8 {
-		return // UnicodeDecodeError is not caught there: the write is abandoned
+		// UnicodeDecodeError is not caught there: it unwinds into the caller's except, which a silent return
+		// cannot reproduce (a caller that stamps after the write would stamp here and not in Python).
+		ptQFail("config_not_utf8")
 	}
 	cfg = pyObjSet(cfg, key, value)
 	tmp, err := os.CreateTemp(dir, ".config-*.json")

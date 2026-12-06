@@ -129,6 +129,25 @@ func ssObjCopy(o pyObj) pyObj {
 	return append(pyObj{}, o...)
 }
 
+// ssDeepCopy is copy.deepcopy for parsed JSON (objects and lists; scalars are immutable).
+func ssDeepCopy(v any) any {
+	switch x := v.(type) {
+	case pyObj:
+		out := make(pyObj, len(x))
+		for i, kv := range x {
+			out[i] = pyKV{kv.k, ssDeepCopy(kv.v)}
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = ssDeepCopy(e)
+		}
+		return out
+	}
+	return v
+}
+
 func ssObjHas(o pyObj, k string) bool {
 	_, ok := pyObjGet(o, k)
 	return ok
@@ -216,7 +235,9 @@ func ssSettingsReadForWrite(c *ssCtx) (pyObj, bool) {
 	if !ptQExists(p) {
 		return pyObj{}, false
 	}
-	ssSettingsState.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(p), base: ssObjCopy(d)}
+	// A deep copy (copy.deepcopy): a caller that edits a nested object in place must still differ from the base,
+	// or the three-way merge would see no change of its own and keep the file's version.
+	ssSettingsState.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(p), base: ssDeepCopy(d).(pyObj)}
 	return d, true
 }
 

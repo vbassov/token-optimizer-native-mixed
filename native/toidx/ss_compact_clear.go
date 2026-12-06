@@ -151,11 +151,12 @@ func ssPlanClear(c *ssCtx) *ssClearPlan {
 }
 
 // ssPlanPublish refuses the publish shapes the port does not reproduce: a
-// stale .context-reset-<pid>-<hex>.tmp _clean would remove only when its
-// owner is gone, and a marker whose float() this port cannot judge.
+// .context-reset-<pid>-<hex>.tmp whose pid str.isdigit() may read
+// differently, and a marker whose float() this port cannot judge. A stale
+// temporary of a dead writer is removed by publish's _clean
+// (prrCleanResetTmp in ssPublishReset).
 func ssPlanPublish(dir string) {
 	if entries, err := os.ReadDir(dir); err == nil {
-		cutoff := time.Now().Add(-86400 * time.Second)
 		for _, en := range entries {
 			name := en.Name()
 			if !strings.HasPrefix(name, ".context-reset-") || !strings.HasSuffix(name, ".tmp") || len(name) < len(".context-reset-")+len(".tmp") {
@@ -167,13 +168,6 @@ func ssPlanPublish(dir string) {
 			}
 			if !ptQASCII(parts[0]) {
 				ptQFail("context-reset temp name with a non-ASCII pid")
-			}
-			if ok, _ := ptASCIIDigits(parts[0]); !ok || strings.Trim(parts[1], "0123456789abcdef") != "" {
-				continue
-			}
-			info, err := en.Info()
-			if err == nil && info.Mode().IsRegular() && info.ModTime().Before(cutoff) {
-				ptQFail("stale context-reset temp file (owner_is_gone)")
 			}
 		}
 	}
@@ -282,7 +276,7 @@ func ssPublishReset(marker string, now float64) (bool, error) {
 		return false, nil
 	}
 	defer release()
-	// _clean(marker.parent): the plan handed off any file it would remove.
+	prrCleanResetTmp(dir) // _clean(marker.parent)
 	if data, err := os.ReadFile(marker); err == nil && utf8.Valid(data) {
 		if f, valid, sure := pyParseFloatStr(ssMarkerText(data)); sure && valid && !math.IsNaN(f) && !math.IsInf(f, 0) {
 			now = max(now, f)

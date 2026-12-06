@@ -54,8 +54,8 @@ func ssObserveBudget(c *ssCtx) {
 
 // ssPyIsAbs is os.path.isabs on Windows for the shapes every Python version
 // agrees on: "X:\..." / "X:/..." is absolute, a path with no leading
-// separator is not. A leading separator (rooted or UNC) is refused: 3.13
-// changed that answer.
+// separator is not, a UNC / device path ("\\...") is. A single leading
+// separator (rooted, no drive) is refused: 3.13 changed that answer.
 func ssPyIsAbs(s string) bool {
 	var r [3]rune
 	n := 0
@@ -69,8 +69,11 @@ func ssPyIsAbs(s string) bool {
 		r[n] = c
 		n++
 	}
+	if n >= 2 && r[0] == '\\' && r[1] == '\\' {
+		return true // UNC / device path: absolute in 3.12 and 3.13 alike
+	}
 	if n > 0 && r[0] == '\\' {
-		ptQFail("os.path.isabs of a rooted or UNC path")
+		ptQFail("os.path.isabs of a rooted path") // 3.13 changed this answer
 	}
 	return n == 3 && r[1] == ':' && r[2] == '\\'
 }

@@ -340,10 +340,6 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 			}
 			mv := ptQGet(grp, "matcher", "")
 			matcher, isStr := mv.(string)
-			switch mv.(type) {
-			case []any, pyObj:
-				return 0, ssPyExc{"unhashable type: '" + ssPyTypeName(mv) + "'"}
-			}
 			list, isList := ptQGet(grp, "hooks", []any{}).([]any)
 			if !isList {
 				newGroups = append(newGroups, g)
@@ -357,6 +353,13 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 					continue
 				}
 				id := ssIdentityOf(ptQGet(ho, "command", ""))
+				if id != "" {
+					// Python hashes (event, matcher, identity) only for a hook that has an identity.
+					switch mv.(type) {
+					case []any, pyObj:
+						return 0, ssPyExc{"unhashable type: '" + ssPyTypeName(mv) + "'"}
+					}
+				}
 				if id != "" && isStr && ids[ssDupKey(ev.k, matcher, id)] {
 					removed++
 					continue
@@ -404,43 +407,17 @@ func ssAnyStringMatches(v any, re func(string) bool) bool {
 	return false
 }
 
-// ssFossilProbe is the unlocked probe of _reconcile_sessionend_fossils: any
-// SessionEnd/Stop command that runs measure.py collect / session-end-flush
-// may be a fossil of ours (owned_hooks.apply_fossil_reconcile decides with
-// the provenance ledger): that hands off. Nothing to do: no write, no notice.
-func ssFossilProbe(c *ssCtx) {
-	v, ok := ssReadSettingsChecked(c)
-	if !ok || !ptQTruthy(v) {
-		return
-	}
-	d, isObj := v.(pyObj)
-	if !isObj {
-		return // .get on a non-dict: swallowed there
-	}
-	hooks, isObj := ptQGet(d, "hooks", nil).(pyObj)
-	if !isObj {
-		return
-	}
-	match := func(s string) bool {
-		if pyUnicodeRisky(s) {
-			ptQFail("fossil_probe_unicode")
-		}
-		return pySearch(ssSessionEndCmdRe, s) != nil
-	}
-	for _, ev := range []string{"SessionEnd", "Stop"} {
-		if ssAnyStringMatches(ptQGet(hooks, ev, nil), match) {
-			ptQFail("hook_heal_sessionend_fossil")
-		}
-	}
-}
+// ssFossilProbe is _reconcile_sessionend_fossils() and its SessionStart
+// notice (ss_hheal_fossil.go): it acts only on proven fossil work.
+func ssFossilProbe(c *ssCtx) { ssHHealReconcileFossils(c) }
 
 // ---- stale plugin paths ----------------------------------------------------------------
 
 var ssStaleRootRe = mustPy(`((?:[A-Za-z]:)?/[^"'\\]+/plugins/cache/[^/]+/token-optimizer/[^/]+)`, 0)
 
-// ssFixStaleSettingsPaths is _fix_stale_settings_paths (Windows branch) up to
-// the decision: no stale root is native (0); a rewrite (the write plus
-// hook_provenance.record_rewrites) hands off.
+// ssFixStaleSettingsPaths is _fix_stale_settings_paths (Windows branch); the
+// rewrite, its write and hook_provenance.record_rewrites are in
+// ss_hheal_malformed.go.
 func ssFixStaleSettingsPaths(c *ssCtx) int {
 	if !ssIsRunningFromPluginCache(c) {
 		return 0
@@ -455,13 +432,7 @@ func ssFixStaleSettingsPaths(c *ssCtx) int {
 	if !strings.Contains(norm, "/plugins/cache/") || !strings.Contains(norm, "token-optimizer") {
 		return 0
 	}
-	for _, m := range pyFindAll(ssStaleRootRe, norm) {
-		root, _, _, _ := pyreGroup(m, 1)
-		if root != current && strings.Contains(text, strings.ReplaceAll(root, "/", `\\`)) {
-			ptQFail("stale_paths_rewrite")
-		}
-	}
-	return 0
+	return ssHHealStaleRewrite(c, settings, text, norm, current)
 }
 
 // ---- statusLine ----------------------------------------------------------------------------
@@ -886,118 +857,6 @@ func ssLiveHookCommands(hj string) []string {
 	return out
 }
 
-// ssFixMalformedHookCommands is _fix_malformed_hook_commands for the case
-// with nothing to remove, report or seed (0). A removal, a template proof, a
-// first report of an unproven command of ours and every ledger write (first
-// seeding, a pending queue, a reset) hand off.
-func ssFixMalformedHookCommands(c *ssCtx) int {
-	sp := ssSettingsPath(c)
-	if !ptQExists(sp) {
-		return 0
-	}
-	dest := ssResolveLoose(sp)
-	f := ptQReadJSON(dest, true)
-	if f.state != ptQFileOK {
-		return 0
-	}
-	cur, isObj := f.v.(pyObj)
-	if !isObj {
-		return 0
-	}
-	hooks, isObj := ptQGet(cur, "hooks", nil).(pyObj)
-	if !isObj || len(hooks) == 0 {
-		return 0
-	}
-	ledgerPath := filepath.Join(ssHealDir(c), "hook_provenance.json")
-	key := strings.ReplaceAll(ssPyLower(dest), "/", `\`)
-	ledger := ssLoadLedger(ledgerPath, key)
-
-	var current map[string]bool
-	var roots []string
-	provInit := func() {
-		if current != nil {
-			return
-		}
-		current = map[string]bool{}
-		install := ssInstallRoot(c)
-		roots = []string{install, strings.ReplaceAll(install, `\`, "/")}
-		if hj := ssFindPluginHooksJSON(c); hj != "" {
-			setup := filepath.Dir(filepath.Dir(hj))
-			roots = append(roots, setup, strings.ReplaceAll(setup, `\`, "/"))
-			for _, t := range ssLiveHookCommands(hj) {
-				current[ssResolveHookCommand(t, setup)] = true
-			}
-		}
-	}
-	// unproven is a malformed command no proof covers: Provenance.finish
-	// reports it once when it names one of our scripts.
-	unproven := func(cmd string) {
-		digest := ssSha256Hex(cmd)
-		if ledger.status == "unreadable" || ledger.reported[digest] {
-			return
-		}
-		for _, n := range ssTOScriptNames {
-			if strings.Contains(cmd, n) {
-				ptQFail("malformed_hooks_report_unproven")
-			}
-		}
-	}
-	for _, ev := range hooks {
-		groups, isList := ev.v.([]any)
-		if !isList {
-			continue
-		}
-		for _, g := range groups {
-			grp, isObj := g.(pyObj)
-			if !isObj {
-				continue
-			}
-			entries, isList := ptQGet(grp, "hooks", []any{}).([]any)
-			if !isList {
-				continue
-			}
-			for _, h := range entries {
-				ho, isObj := h.(pyObj)
-				if !isObj {
-					continue
-				}
-				cmd, isStr := ptQGet(ho, "command", "").(string)
-				if !isStr || cmd == "" || !ssLooksMalformed(cmd) {
-					continue // KEEP
-				}
-				provInit()
-				if current[cmd] {
-					continue // what setup_all_hooks writes now
-				}
-				matcher, mOK := ptQGet(grp, "matcher", "").(string)
-				tv := ptQGet(ho, "type", nil)
-				_, tStr := tv.(string)
-				if !mOK || (tv != nil && !tStr) {
-					unproven(cmd) // no writable context: never proven
-					continue
-				}
-				for _, r := range roots {
-					if strings.Contains(cmd, r) {
-						ptQFail("malformed_hooks_template_proof")
-					}
-				}
-				if ledger.status == "ok" {
-					ctx := pyDumps([]any{ev.k, matcher, tv, cmd}, true, false)
-					if ledger.recorded[ssSha256Hex(ctx)] {
-						ptQFail("malformed_hooks_remove")
-					}
-				}
-				unproven(cmd)
-			}
-		}
-	}
-	// Provenance.finish with no reports.
-	if ledger.status == "unreadable" {
-		return 0
-	}
-	if ledger.seeded && ledger.status == "ok" && !ssLedgerHasPending(ledgerPath) {
-		return 0
-	}
-	ptQFail("malformed_hooks_ledger_write")
-	return 0
-}
+// ssFixMalformedHookCommands is _fix_malformed_hook_commands
+// (hook_heal.heal_settings, ported in ss_hheal_malformed.go).
+func ssFixMalformedHookCommands(c *ssCtx) int { return ssHHealFixMalformed(c) }

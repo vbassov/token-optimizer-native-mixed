@@ -87,7 +87,8 @@ func ssEHDaemonUpdate(c *ssCtx) {
 			// _daemon_install_lock + _restart_dashboard_daemon /
 			// _apply_daemon_restart_outcome (incl. the `return` out of
 			// run_ensure_health when no path is writable).
-			ptQFail("daemon_update_refresh")
+			ssDmn2Refresh(c, paths)
+			return
 		}
 	}
 }
@@ -131,7 +132,7 @@ func ssEHDaemonEnsure(c *ssCtx) {
 	}
 	// The stamp, then _restart_dashboard_daemon / _install_task_scheduler_daemon
 	// ("installed" / "restarted" / "restart-stale" notices).
-	ptQFail("daemon_ensure_repair")
+	ssDmn2EnsureDue(c, installed)
 }
 
 // ssEHKeepwarmRepair is keepwarm_scheduler_repair(). On Windows every outcome
@@ -171,7 +172,8 @@ func ssEHConsoleFlash(c *ssCtx) {
 	taskDue := ssDmnNowS()-ssDmnFlagFloat(c, "last_windows_task_action_check") >= ssDmnThrottleS(c)
 	if taskDue && ssDmnTaskHealDue(c) {
 		// The stamp, then _heal_windows_task_action(stop_first=True, throttle=True).
-		ptQFail("console_flash_task_heal")
+		ssDmn2ConsoleFlashHeal(c)
+		return
 	}
 	healed := false
 	logDir := filepath.Join(c.snap, "logs") // DAEMON_LOG_DIR

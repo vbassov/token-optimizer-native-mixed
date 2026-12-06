@@ -210,7 +210,7 @@ func ssQualityCacheHookPresent(groups any) (bool, error) {
 // ssQualitySelfHeal is sessionstart_runner._quality_cache_self_heal: a no-op
 // for a plugin install (and wherever Python's blanket except fires); a script
 // install whose settings.json lacks the quality-cache hook runs
-// setup_quality_bar(quiet=True), which is not ported: that hands off.
+// setup_quality_bar(quiet=True) (ss_qbar.go).
 func ssQualitySelfHeal(c *ssCtx) {
 	if ssIsRunningFromPluginCache(c) {
 		return
@@ -252,5 +252,5 @@ func ssQualitySelfHeal(c *ssCtx) {
 	if err != nil || present {
 		return
 	}
-	ptQFail("quality_selfheal_setup_quality_bar")
+	_ = ssQBarSetup(c, false) // setup_quality_bar(quiet=True); its exceptions are swallowed (ss_qbar.go)
 }

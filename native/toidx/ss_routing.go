@@ -149,8 +149,8 @@ func (p *ssRoutingPlan) planInject(c *ssCtx) {
 
 // planBlock is injection.inject_managed_block(target, "MODEL_ROUTING", body,
 // timestamp=stamp) up to its write. Failures Python records as an exception
-// name are reproduced where the name is certain (UnicodeDecodeError); every
-// other I/O failure hands off.
+// name are recorded the same way (UnicodeDecodeError, or the OSError class
+// from ssMisc2PyErrName); only a home dir that is not a directory hands off.
 func (p *ssRoutingPlan) planBlock(block string) {
 	if dir := filepath.Dir(p.target); !isDirFollow(dir) {
 		if _, err := os.Stat(dir); err == nil || !os.IsNotExist(err) {
@@ -161,7 +161,8 @@ func (p *ssRoutingPlan) planBlock(block string) {
 	st, err := os.Stat(p.target)
 	if err != nil {
 		if !os.IsNotExist(err) {
-			ptQFail("routing_target_stat")
+			p.failure = ssMisc2PyErrName(err) // Path.exists() re-raises it: the failure marker
+			return
 		}
 		p.fresh = true
 		p.action = "inserted"
@@ -169,11 +170,13 @@ func (p *ssRoutingPlan) planBlock(block string) {
 		return
 	}
 	if st.IsDir() {
-		ptQFail("routing_target_dir") // read_text raises PermissionError / IsADirectoryError
+		p.failure = "PermissionError" // open() of a directory on Windows
+		return
 	}
 	data, err := os.ReadFile(p.target)
 	if err != nil {
-		ptQFail("routing_target_read")
+		p.failure = ssMisc2PyErrName(err) // a locked CLAUDE.md: PermissionError
+		return
 	}
 	if !utf8.Valid(data) {
 		p.failure = "UnicodeDecodeError"
@@ -216,23 +219,21 @@ func (p *ssRoutingPlan) commit(c *ssCtx) []string {
 // commitInject is the rest of _inject_once.
 func (p *ssRoutingPlan) commitInject(notices []string) []string {
 	if p.failure == "" && p.action != "unchanged" {
+		// An OSError anywhere here is recorded by name in the failure marker
+		// (_inject_once's `except Exception`); _write_atomic leaves its temp file.
 		if err := os.MkdirAll(filepath.Dir(p.target), 0o777); err != nil {
-			ptQFail("routing_target_mkdir")
-		}
-		if p.fresh {
+			p.failure = ssMisc2PyErrName(err)
+		} else if p.fresh {
 			if err := os.WriteFile(p.target, []byte(ptQCRLF(p.content)), 0o666); err != nil {
-				ptQFail("routing_target_write")
+				p.failure = ssMisc2PyErrName(err)
 			}
 		} else {
 			// _write_atomic: filepath.with_suffix(".<pid>.tmp") then os.replace.
 			tmp := strings.TrimSuffix(p.target, filepath.Ext(p.target)) + "." + strconv.Itoa(os.Getpid()) + ".tmp"
 			if err := os.WriteFile(tmp, []byte(ptQCRLF(p.content)), 0o666); err != nil {
-				_ = os.Remove(tmp)
-				ptQFail("routing_target_write")
-			}
-			if err := os.Rename(tmp, p.target); err != nil {
-				_ = os.Remove(tmp)
-				ptQFail("routing_target_replace")
+				p.failure = ssMisc2PyErrName(err)
+			} else if err := os.Rename(tmp, p.target); err != nil {
+				p.failure = ssMisc2PyErrName(err)
 			}
 		}
 	}
@@ -315,8 +316,8 @@ func ssRoutingAppendInterval(dir string, event pyObj, injected, removed *string)
 
 // ssRoutingTrimsRecorded is _trims_recorded(f): bool(load_trims(data_dir)),
 // True when it raises. The port answers a ledger that is absent, unreadable,
-// not UTF-8 (the decode error escapes: True) or holds no JSON line at all; a
-// ledger with records hands off.
+// not UTF-8 (the decode error escapes: True) or holds no JSON line at all,
+// and judges the records with ssMisc2TrimsAny.
 func ssRoutingTrimsRecorded(snap string) bool {
 	data, err := os.ReadFile(filepath.Join(snap, ssRoutingTrimsFile))
 	if err != nil {
@@ -325,16 +326,21 @@ func ssRoutingTrimsRecorded(snap string) bool {
 	if !utf8.Valid(data) {
 		return true
 	}
+	var rows []any
 	for _, line := range strings.Split(ssPyText(data), "\n") {
 		line = pyStrip(line)
 		if line == "" {
 			continue
 		}
-		if _, err := pyJSONLoads(line); err != errPyJSONDecode {
+		v, err := pyJSONLoads(line)
+		if err == errPyJSONUnsure {
 			ptQFail("routing_trim_ledger")
 		}
+		if err == nil {
+			rows = append(rows, v)
+		}
 	}
-	return false
+	return ssMisc2TrimsAny(rows) // load_trims_from (ss_misc2_routing.go)
 }
 
 // ssRoutingToday is _utc_today().

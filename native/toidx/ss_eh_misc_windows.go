@@ -438,7 +438,7 @@ func ssEHUpdateCheck(c *ssCtx) {
 // ssEHVSCode is _ensure_vscode_extension(): a no-op unless the hook runs in
 // a VS Code-family terminal with an editor CLI on PATH and the 24 h throttle
 // is due. The due check itself (`<cli> --list-extensions`, maybe
-// `--install-extension`, up to 135 s of child processes) goes to Python.
+// `--install-extension`) is ssMisc2VSCodeDue (ss_misc2_vscode_windows.go).
 func ssEHVSCode(c *ssCtx) {
 	if ptQTruthy(c.readConfigFlag("vscode_ext_disabled", false)) {
 		return
@@ -450,7 +450,7 @@ func ssEHVSCode(c *ssCtx) {
 	if f, ok := ptQFloatOrZero(last); ok && ssMiscNowS()-f < 86400 {
 		return
 	}
-	ptQFail("vscode_ext_check_due")
+	ssMisc2VSCodeDue(c)
 }
 
 // ssVSCodeCLIPresent is `_detect_vscode_family_cli()[1] is not None`.
@@ -503,17 +503,16 @@ func ssVSCodeCLIPresent(c *ssCtx) bool {
 const ssStructuralIntervalS = 6 * 3600
 
 // ssEHBaseline is `_auto_capture_pristine_baseline()`: the structural-ledger
-// tick (throttled to 6 h), then the one-time snapshot_before.json. The tick
-// and the capture both measure the whole setup (measure_components): when
-// either is due, the hook goes to Python.
+// tick (throttled to 6 h), then the one-time snapshot_before.json. Both
+// measure the whole setup (measure_components, ss_struct_*).
 func ssEHBaseline(c *ssCtx) {
 	if ssStructuralTickDue(c) {
-		ptQFail("structural_ledger_tick_due")
+		ssStructTick(c)
 	}
 	if ssMiscExists(filepath.Join(c.snap, "snapshot_before.json")) {
 		return
 	}
-	ptQFail("pristine_baseline_capture")
+	ssStructCaptureReport(c)
 }
 
 // ssStructuralTickDue is structural_ledger.session_start_tick's throttle:

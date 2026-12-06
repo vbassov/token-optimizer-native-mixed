@@ -109,8 +109,9 @@ func ssEHHookHeal(c *ssCtx) {
 		return
 	}
 	if !installed {
-		// _should_skip_self_heal_hooks + setup_all_hooks (script installs).
-		ptQFail("hook_heal_setup_all_hooks")
+		// _should_skip_self_heal_hooks + setup_all_hooks (script installs): ss_hset.go.
+		ssHSetHookHealScript(c, now)
+		return
 	}
 	removed, err := ssCleanupDuplicatePluginHooks(c)
 	if err != nil {
@@ -152,7 +153,7 @@ func ssEHMalformedHooks(c *ssCtx) {
 }
 
 // ssEHQualityBar: the quality bar statusLine / cache-hook self-heal (not
-// lean). Wherever setup_quality_bar would run, the hook hands off.
+// lean). setup_quality_bar runs natively (ss_qbar.go).
 func ssEHQualityBar(c *ssCtx) {
 	if c.lean {
 		return
@@ -189,7 +190,7 @@ func ssEHQualityBar(c *ssCtx) {
 	hasStatusline := ptQTruthy(ptQGet(settings, "statusLine", nil))
 	if isPlugin {
 		if !hasStatusline {
-			ptQFail("quality_bar_setup_plugin_statusline")
+			ssQBarEHPlugin(c, fail) // setup_quality_bar(quiet=True) + the "enabled" notice (ss_qbar.go)
 		}
 		return
 	}
@@ -219,9 +220,10 @@ func ssEHQualityBar(c *ssCtx) {
 		return
 	}
 	if hasStatusline && !ours && present {
-		ptQFail("quality_bar_restore_statusline") // setup_quality_bar(force=True)
+		ssQBarEHRestore(c, fail) // notice + setup_quality_bar(force=True, quiet=True)
+		return
 	}
 	if !hasStatusline || !present {
-		ptQFail("quality_bar_setup") // setup_quality_bar(quiet=True)
+		ssQBarEHSetup(c, fail) // setup_quality_bar(quiet=True)
 	}
 }

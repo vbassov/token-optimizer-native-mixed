@@ -153,8 +153,7 @@ func ssDashSpawnSelfheal(c *ssCtx) {
 	ssDashReplacePid(marker, me, strconv.Itoa(pid))
 }
 
-// ssDashSelectedDays is dashboard_history.selected_days(RUNTIME_DIR, TRENDS_DB)
-// for a stored window other than "all".
+// ssDashSelectedDays is dashboard_history.selected_days(RUNTIME_DIR, TRENDS_DB).
 func ssDashSelectedDays(c *ssCtx) int64 {
 	path := filepath.Join(c.home, "token-optimizer", "dashboard-history.json")
 	if isSymlink(path) {
@@ -176,7 +175,7 @@ func ssDashSelectedDays(c *ssCtx) int64 {
 	switch x := v.(type) {
 	case string:
 		if x == "all" {
-			ptQFail("dashboard history window 'all' (reads trends.db)")
+			return ssMisc2DashAllDays(c) // reads trends.db (ss_misc2_dashboard_windows.go)
 		}
 	case json.Number:
 		if pyNumberIsInt(x) {

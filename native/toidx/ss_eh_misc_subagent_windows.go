@@ -16,7 +16,9 @@ package main
 // ADVISE-ONLY is native: the marker is read, the cached verdict judged and
 // recorded, the detached scan spawned. The paths that write settings.json
 // (the TOKEN_OPTIMIZER_SUBAGENT_CACHE_1H=1 opt-in automation and tripwire,
-// the opt-out undo of a key Token Optimizer set) go to Python.
+// the opt-out undo of a key Token Optimizer set) are in
+// ss_misc2_subagent_windows.go. settings.json is read through the shared
+// ssSettingsReadForWrite (it records the snapshot the writes merge against).
 
 import (
 	"encoding/json"
@@ -48,8 +50,8 @@ const (
 // ---- subagent_cache ----------------------------------------------------------------------
 
 // ssEHSubagentCache is `for line in _subagent_cache_session_start_lines():
-// print(json.dumps({"systemMessage": line}))`. With the opt-in env unset
-// (the only state handled natively) it never returns a line.
+// print(json.dumps({"systemMessage": line}))`. With the opt-in env unset it
+// never returns a line; only the force-on path (ssMisc2ForceOn) prints.
 func ssEHSubagentCache(c *ssCtx) {
 	ssMiscGuard(func() { ssSCEnable(c) })
 }
@@ -70,12 +72,13 @@ func ssSCEnable(c *ssCtx) {
 	if w, set := ssSCEnvWord(c, ssSCEnv); set {
 		switch w {
 		case "1", "true", "on", "yes":
-			ptQFail("subagent_cache_force_on") // the opted-in automatic write + tripwire
+			ssMisc2ForceOn(c) // the opted-in automatic write + tripwire (ss_misc2_subagent_windows.go)
+			return
 		case "0", "false", "off", "no":
 			marker := ssSCReadMarker(c)
-			_, ok := ssReadSettingsForWrite(c)
+			data, ok := ssSettingsReadForWrite(c)
 			if ok && marker != nil && ssSCState(marker) == "set" {
-				ptQFail("subagent_cache_optout_undo") // removes the key from settings.json
+				ssMisc2Undo(c, data, now, "opted-out") // removes the key from settings.json
 			}
 			return // opted-out
 		}
@@ -85,7 +88,7 @@ func ssSCEnable(c *ssCtx) {
 	case "user-declined", "auto-reverted", "opted-out", "removed":
 		return // sticky
 	case "set":
-		data, ok := ssReadSettingsForWrite(c)
+		data, ok := ssSettingsReadForWrite(c)
 		if !ok {
 			return // unknown-settings
 		}
@@ -112,7 +115,7 @@ func ssSCEnable(c *ssCtx) {
 	if ssSCExternalHolder(c) {
 		return // external-setting / unknown-settings
 	}
-	data, ok := ssReadSettingsForWrite(c)
+	data, ok := ssSettingsReadForWrite(c)
 	if !ok {
 		return
 	}
@@ -168,19 +171,6 @@ func ssMiscWriteJSONAtomic(path string, rec pyObj, prefix string) {
 	if os.Rename(name, path) != nil {
 		_ = os.Remove(name)
 	}
-}
-
-// ssReadSettingsForWrite is lifecycle._read_settings_for_write() (allow_missing=False).
-func ssReadSettingsForWrite(c *ssCtx) (pyObj, bool) {
-	f := ptQReadJSON(filepath.Join(c.home, "settings.json"), true)
-	if f.state != ptQFileOK {
-		return nil, false // missing, not a regular file, unreadable, malformed
-	}
-	o, ok := f.v.(pyObj)
-	if !ok {
-		return nil, false
-	}
-	return o, true
 }
 
 // ssSCExternalHolder is `_subagent_cache_external_key_holder() is not None`:
