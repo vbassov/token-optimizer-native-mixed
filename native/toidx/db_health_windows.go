@@ -1,0 +1,555 @@
+//go:build windows
+
+package main
+
+// db_health_windows.go: the session-health card (unit "health"). Mirrors the
+// Windows branch of skills/token-optimizer/scripts/_measure/daemon.py
+// _collect_health_data, with _resolve_runtime_bin, _collect_windows_claude_sessions
+// (as measure.py binds it: process_name "claude", creation_fallback True),
+// _windows_process_creation, _parse_wmi_datetime, _parse_iso_process_datetime,
+// _local_start_label, _format_elapsed, session_activity.activity and
+// dashboard._measure_cli / runtime_env._windows_hints. The POSIX branches
+// (_collect_posix_claude_sessions, _find_session_version_for_pid, launchctl)
+// are out of the fork's scope.
+//
+// The process table, identity classification and schtasks reader are the
+// `toidx health` port's (mc_health_windows.go); this unit adds the injected
+// clock (Python's datetime.now / time.time are the build's frozen clock) and
+// the full session dicts the dashboard embeds. TOKEN_OPTIMIZER_NO_PROC_SCAN is
+// not read by any of these Python functions, so it is not read here either.
+//
+// On Windows every session's version is None, so _semver_key, the
+// detected-version fallback and OUTDATED never change the result; identity is
+// never "orphan_cli", so ORPHAN and its recommendation never apply.
+
+import (
+	"encoding/json"
+	"errors"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf8"
+)
+
+func init() {
+	dbRegister(dbUnit{ID: "health", Keys: []string{"health"}, Build: dbHealthBuild})
+}
+
+func dbHealthBuild(c *dbCtx) (pyObj, error) {
+	if c.PluginRoot == "" {
+		ptQFail("db_health_plugin_root_unknown") // _measure_cli resolves measure.__file__
+	}
+	return pyObj{{"health", dbHealthCollect(c)}}, nil
+}
+
+type dbHealthSession struct {
+	pid       uint32
+	image     string // Get-Process ProcessName (no extension)
+	started   string
+	elapsed   int64
+	sessionID int64 // -1: unreadable
+	identity  string
+}
+
+func dbHealthCollect(c *dbCtx) pyObj {
+	installed, hasInstalled := dbHealthInstalledVersion(c)
+	sessions := dbHealthSessions(c)
+	now := dbEpoch(c.Now())
+
+	running := make([]any, 0, len(sessions))
+	var allFlags [][]string
+	for _, s := range sessions {
+		act, source, status, idle, hasIdle, tmux := dbHealthActivity(c, s.pid, s.elapsed, now)
+		var flags []string
+		switch {
+		case source == "none":
+			switch {
+			case s.elapsed > 172800:
+				flags = append(flags, "ZOMBIE")
+			case s.elapsed > 86400:
+				flags = append(flags, "STALE")
+			case s.elapsed == 0:
+				flags = append(flags, "UNKNOWN_AGE")
+			}
+		case status == "busy":
+			flags = append(flags, "ACTIVE")
+		case hasIdle && idle >= 172800:
+			flags = append(flags, "ZOMBIE")
+		case hasIdle && idle >= 86400:
+			flags = append(flags, "STALE")
+		}
+		hasTerminal := s.sessionID != 0
+		switch {
+		case s.identity == "embedded_session":
+			flags = append(flags, "DESKTOP")
+		case s.identity == "unknown":
+			flags = append(flags, "UNVERIFIED")
+		case hasTerminal:
+			flags = append(flags, "TERMINAL")
+		default:
+			flags = append(flags, "HEADLESS")
+		}
+		if tmux {
+			flags = append(flags, "ORCHESTRATED")
+		}
+		allFlags = append(allFlags, flags)
+
+		elapsedHuman := "unknown"
+		if s.elapsed != 0 {
+			elapsedHuman = mcFormatElapsed(s.elapsed)
+		}
+		command := s.image
+		if !strings.HasSuffix(strings.ToLower(s.image), ".exe") {
+			command += ".exe"
+		}
+		var tty any
+		if hasTerminal && s.sessionID > 0 {
+			tty = "session-" + strconv.FormatInt(s.sessionID, 10)
+		}
+		var idleSeconds, idleHuman any
+		if hasIdle {
+			idleSeconds, idleHuman = idle, mcFormatElapsed(idle)
+		}
+		flagList := make([]any, len(flags))
+		for i, f := range flags {
+			flagList[i] = f
+		}
+		running = append(running, pyObj{
+			{"pid", int64(s.pid)},
+			{"started", s.started},
+			{"elapsed_seconds", s.elapsed},
+			{"elapsed_human", elapsedHuman},
+			{"command", command},
+			{"has_terminal", hasTerminal},
+			{"tty", tty},
+			{"identity", s.identity},
+			{"version", nil},
+			{"activity", act},
+			{"idle_seconds", idleSeconds},
+			{"idle_human", idleHuman},
+			{"flags", flagList},
+		})
+	}
+
+	automated := []any{}
+	for _, name := range mcAutomatedTasks() {
+		automated = append(automated, name)
+	}
+
+	has := func(flags []string, names ...string) bool {
+		for _, f := range flags {
+			if containsStr(names, f) {
+				return true
+			}
+		}
+		return false
+	}
+	stale, unknownAge := 0, 0
+	for _, flags := range allFlags {
+		if !has(flags, "DESKTOP", "UNVERIFIED", "ORPHAN") && has(flags, "STALE", "ZOMBIE") {
+			stale++
+		}
+		if has(flags, "UNKNOWN_AGE") {
+			unknownAge++
+		}
+	}
+	recommendations := []any{}
+	if stale > 0 {
+		recommendations = append(recommendations, strconv.Itoa(stale)+" session"+mcPlural(stale, "", "s")+
+			" running 24+ hours. Check if still needed, long sessions accumulate context bloat.")
+	}
+	if unknownAge > 0 {
+		recommendations = append(recommendations, strconv.Itoa(unknownAge)+" session"+mcPlural(unknownAge, "", "s")+
+			" missing start time (wmic and PowerShell Get-CimInstance both unavailable). "+
+			"Install PowerShell 7+ (winget install Microsoft.PowerShell) or use Task "+
+			"Manager to identify orphaned processes; STALE/ZOMBIE detection needs a "+
+			"start-time source to work.")
+	}
+	var installedV any
+	if hasInstalled {
+		installedV = installed
+		if dbHealthBelow2170(installed) {
+			recommendations = append(recommendations,
+				"Upgrade to Claude Code 2.1.70+ to fix skill listing re-injection on resume (~600 tokens/resume).")
+		}
+	}
+
+	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
+		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
+	return pyObj{
+		{"installed_version", installedV},
+		{"running_sessions", running},
+		{"automated", automated},
+		{"recommendations", recommendations},
+		{"cli", ssDmnMeasureCLI(sc)},
+		{"cli_windows", true},
+	}
+}
+
+// dbHealthBelow2170 is `tuple(int(x) for x in v.split(".")[:3]) < (2, 1, 70)`
+// under `except (ValueError, TypeError): pass`.
+func dbHealthBelow2170(v string) bool {
+	parts := strings.Split(v, ".")
+	parts = parts[:min(3, len(parts))]
+	nums := make([]int, 0, len(parts))
+	for _, p := range parts {
+		n, valid, sure := pyIntStr(p)
+		if !sure {
+			ptQFail("db_health_version_part")
+		}
+		if !valid {
+			return false
+		}
+		if n > math.MaxInt32 || n < math.MinInt32 {
+			ptQFail("db_health_version_part_range")
+		}
+		nums = append(nums, int(n))
+	}
+	return mcVersionBelow(nums, []int{2, 1, 70})
+}
+
+// ---- installed version -----------------------------------------------------------
+
+// dbHealthRuntimeBin is _resolve_runtime_bin("claude").
+func dbHealthRuntimeBin(c *dbCtx) string {
+	if p, err := exec.LookPath("claude"); err == nil || (errors.Is(err, exec.ErrDot) && p != "") {
+		return p // shutil.which also searches the current directory on Windows
+	}
+	home := c.Home
+	candidates := []string{
+		filepath.Join(home, ".local", "bin", "claude"),
+		filepath.Join(home, ".claude", "local", "claude"),
+		`\opt\homebrew\bin\claude`, // Path("/opt/homebrew/bin"): the current drive's root
+		`\usr\local\bin\claude`,
+		filepath.Join(home, ".bun", "bin", "claude"),
+	}
+	local := filepath.Join(c.ClaudeDir, "local", "claude")
+	known := false
+	for _, p := range candidates {
+		if strings.EqualFold(filepath.Clean(p), filepath.Clean(local)) { // WindowsPath equality ignores case
+			known = true
+		}
+	}
+	if !known {
+		candidates = append(candidates[:2], append([]string{local}, candidates[2:]...)...)
+	}
+	for _, p := range candidates {
+		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() { // is_file() and os.access(X_OK)
+			return p
+		}
+	}
+	return "claude"
+}
+
+// dbHealthInstalledVersion is the `claude --version` probe: stdout's first
+// word on exit 0, else None.
+func dbHealthInstalledVersion(c *dbCtx) (string, bool) {
+	out, ok := mcHidden(10*time.Second, dbHealthRuntimeBin(c), "--version")
+	if !ok {
+		return "", false
+	}
+	for _, r := range out {
+		if r >= utf8.RuneSelf {
+			ptQFail("db_health_version_output_not_ascii") // text=True decodes with the ANSI code page
+		}
+	}
+	f := pyFields(out)
+	if len(f) == 0 {
+		return "", false
+	}
+	return f[0], true
+}
+
+// ---- the process inventory ---------------------------------------------------------
+
+// dbHealthStartLabel is _local_start_label for an aware time: astimezone() to local.
+func dbHealthStartLabel(c *dbCtx, t time.Time) string {
+	return t.In(c.Loc).Format("Mon Jan 02 15:04:05 2006")
+}
+
+// dbHealthElapsed is max(0, int((now - started).total_seconds())) with the
+// build's clock (microsecond datetimes, truncated toward zero).
+func dbHealthElapsed(c *dbCtx, started time.Time) int64 {
+	d := c.Now().Truncate(time.Microsecond).Sub(started.Truncate(time.Microsecond))
+	return max(0, int64(d/time.Second))
+}
+
+// dbHealthSessions is _collect_windows_claude_sessions("claude", True).
+func dbHealthSessions(c *dbCtx) []dbHealthSession {
+	list, err := snapshot()
+	if err != nil {
+		return nil // the PowerShell listing failed: no sessions
+	}
+	cim := map[uint32]*mcDetail{}
+	start := map[uint32]string{}
+	electron := map[uint32]bool{}
+	var claude []proc
+	for _, p := range list {
+		if !strings.HasPrefix(strings.ToLower(p.name), "claude") {
+			continue
+		}
+		claude = append(claude, p)
+		d := &mcDetail{ppid: p.ppid}
+		if h, ok := openLimited(p.pid); ok {
+			d.path, d.cmdline = pyStrip(imagePath(h)), pyStrip(commandLine(h))
+			start[p.pid] = startTimeUTC(h)
+			_ = syscall.CloseHandle(h)
+		}
+		cim[p.pid] = d
+		if d.ppid != 0 && mcHasTypeArg(mcOptionArgs(d.cmdline)) {
+			electron[d.ppid] = true
+		}
+	}
+	var names map[uint32]mcName
+	if len(cim) > 0 {
+		names = mcProcessNames(list)
+	}
+	// Get-Process order: by name without extension, then id.
+	sort.SliceStable(claude, func(i, j int) bool {
+		a, b := strings.ToLower(stem(claude[i].name)), strings.ToLower(stem(claude[j].name))
+		if a != b {
+			return a < b
+		}
+		return claude[i].pid < claude[j].pid
+	})
+	var out []dbHealthSession
+	for _, p := range claude {
+		image := stem(p.name)
+		lower := strings.ToLower(image)
+		if lower != "claude" && lower != "claude.exe" && !strings.HasPrefix(lower, "claude.") && !strings.HasPrefix(lower, "claude-") {
+			continue
+		}
+		if p.pid == 0 {
+			continue
+		}
+		identity := mcClassify(image, p.pid, cim[p.pid], electron, names)
+		// Get-Process StartTime and CIM CreationDate come from one handle here:
+		// they agree whenever the start time is readable.
+		if identity == "terminal_cli" && start[p.pid] == "" {
+			identity = "unknown"
+		}
+		if identity == "helper" || identity == "desktop_app" {
+			continue
+		}
+		s := dbHealthSession{pid: p.pid, image: image, started: "unknown", sessionID: -1, identity: identity}
+		if t, err := time.Parse(time.RFC3339, start[p.pid]); err == nil {
+			s.started, s.elapsed = dbHealthStartLabel(c, t), dbHealthElapsed(c, t)
+		} else if label, elapsed, ok := dbHealthCreation(c, p.pid); ok {
+			s.started, s.elapsed = label, elapsed
+		}
+		if sid, ok := sessionID(p.pid); ok {
+			s.sessionID = int64(sid)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+var dbHealthPSCreationRe = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})?$`)
+
+// dbHealthCreation is _windows_process_creation(pid): wmic, then PowerShell.
+func dbHealthCreation(c *dbCtx, pid uint32) (string, int64, bool) {
+	id := strconv.FormatUint(uint64(pid), 10)
+	if out, ok := mcHidden(10*time.Second, "wmic", "process", "where", "ProcessId="+id, "get", "CreationDate", "/format:list"); ok {
+		for _, line := range pySplitlines(out) {
+			v, found := strings.CutPrefix(pyStrip(line), "CreationDate=")
+			if !found {
+				continue
+			}
+			if label, elapsed, ok := dbHealthWMI(c, v); ok {
+				return label, elapsed, true
+			}
+		}
+	}
+	out, ok := mcHidden(10*time.Second, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+		"(Get-CimInstance Win32_Process -Filter 'ProcessId="+id+"').CreationDate | ForEach-Object { $_.ToString('o') }")
+	if !ok || pyStrip(out) == "" {
+		return "", 0, false
+	}
+	m := dbHealthPSCreationRe.FindStringSubmatch(pyStrip(out))
+	if m == nil {
+		return "", 0, false
+	}
+	frac := m[2]
+	if frac != "" {
+		frac = "." + (frac + "000000")[:6] // _normalize_ps_iso keeps microseconds
+	}
+	if m[3] == "" {
+		t, err := time.ParseInLocation("2006-01-02T15:04:05.999999", m[1]+frac, c.Loc)
+		if err != nil {
+			return "", 0, false
+		}
+		// naive: formatted as is, elapsed against the naive local now
+		return t.Format("Mon Jan 02 15:04:05 2006"), dbHealthElapsed(c, t), true
+	}
+	zone := m[3]
+	if zone == "Z" {
+		zone = "+00:00"
+	}
+	t, err := time.Parse("2006-01-02T15:04:05.999999Z07:00", m[1]+frac+zone)
+	if err != nil {
+		return "", 0, false
+	}
+	return dbHealthStartLabel(c, t), dbHealthElapsed(c, t), true
+}
+
+// dbHealthWMI is _parse_wmi_datetime: YYYYMMDDHHMMSS.ffffff<sign><MMM>.
+func dbHealthWMI(c *dbCtx, v string) (string, int64, bool) {
+	if len(v) < 14 {
+		return "", 0, false
+	}
+	for i := 0; i < 14; i++ {
+		if v[i] < '0' || v[i] > '9' {
+			return "", 0, false
+		}
+	}
+	loc, aware := c.Loc, false
+	if len(v) >= 25 && (v[21] == '+' || v[21] == '-') {
+		if n, valid, sure := pyIntStr(v[22:25]); sure && valid {
+			if v[21] == '-' {
+				n = -n
+			}
+			loc, aware = time.FixedZone("", int(n)*60), true
+		} else if !sure {
+			ptQFail("db_health_wmi_offset")
+		}
+	}
+	t, err := time.ParseInLocation("20060102150405", v[:14], loc)
+	if err != nil {
+		return "", 0, false
+	}
+	if !aware {
+		return t.Format("Mon Jan 02 15:04:05 2006"), dbHealthElapsed(c, t), true
+	}
+	return dbHealthStartLabel(c, t), dbHealthElapsed(c, t), true
+}
+
+// ---- session_activity.activity ---------------------------------------------------
+
+var dbHealthNonAlnumRe = regexp.MustCompile(`[^A-Za-z0-9]`)
+
+// dbHealthMs is session_activity._ms: epoch milliseconds to seconds, or ok=false (None).
+func dbHealthMs(v any) (float64, bool) {
+	var f float64
+	switch x := v.(type) {
+	case json.Number:
+		n, err := strconv.ParseFloat(string(x), 64)
+		if err != nil {
+			if pyNumberIsInt(x) {
+				return 0, false // float(int) OverflowError
+			}
+			ptQFail("db_health_activity_number")
+		}
+		f = n
+	case float64: // NaN / Infinity
+		f = x
+	default:
+		return 0, false // bool, str, None, containers
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		ptQFail("db_health_activity_non_finite")
+	}
+	return f / 1000.0, true
+}
+
+// dbHealthPidIs is `value == pid` for a JSON value.
+func dbHealthPidIs(v any, pid uint32) bool {
+	switch x := v.(type) {
+	case bool:
+		return (x && pid == 1) || (!x && pid == 0)
+	case json.Number:
+		f, err := strconv.ParseFloat(string(x), 64)
+		if err != nil {
+			return false
+		}
+		if pyNumberIsInt(x) {
+			n, err := strconv.ParseInt(string(x), 10, 64)
+			return err == nil && n == int64(pid)
+		}
+		return f == float64(pid)
+	case float64:
+		return x == float64(pid)
+	}
+	return false
+}
+
+// dbHealthActivity is session_activity.activity(pid, now, elapsed_seconds=elapsed)
+// as the dashboard reads it: the dict and the fields the flags use.
+func dbHealthActivity(c *dbCtx, pid uint32, elapsed int64, now float64) (act pyObj, source, status string, idle int64, hasIdle, tmux bool) {
+	none := func(reason string) (pyObj, string, string, int64, bool, bool) {
+		return pyObj{{"status", nil}, {"last_active_ts", nil}, {"idle_seconds", nil}, {"tmux", nil},
+			{"source", "none"}, {"reason", reason}, {"verified", false}}, "none", "", 0, false, false
+	}
+	base := c.ClaudeDir
+	path := filepath.Join(base, "sessions", strconv.FormatUint(uint64(pid), 10)+".json")
+	if !ptQExists(path) {
+		return none("missing")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || !utf8.Valid(raw) {
+		return none("unreadable")
+	}
+	v, err := pyJSONLoads(ssDmnUniversalNewlines(string(raw)))
+	if err == errPyJSONUnsure {
+		ptQFail("db_health_activity_json")
+	}
+	record, isObj := v.(pyObj)
+	if err != nil || !isObj {
+		return none("unreadable")
+	}
+	recPID, hasPID := pyObjGet(record, "pid")
+	if hasPID && recPID != nil && !dbHealthPidIs(recPID, pid) {
+		return none("pid_mismatch")
+	}
+	started, hasStarted := dbHealthMs(ptQGet(record, "startedAt", nil))
+	lifetime := float64(elapsed)
+	if hasStarted && math.Abs((now-lifetime)-started) > 10 {
+		return none("start_mismatch")
+	}
+	verified := hasPID && dbHealthPidIs(recPID, pid) && hasStarted
+
+	var stamps []float64
+	for _, key := range []string{"statusUpdatedAt", "updatedAt"} {
+		if ts, ok := dbHealthMs(ptQGet(record, key, nil)); ok {
+			stamps = append(stamps, ts)
+		}
+	}
+	sid, _ := ptQGet(record, "sessionId", nil).(string)
+	cwd, _ := ptQGet(record, "cwd", nil).(string)
+	if sid != "" && cwd != "" {
+		if strings.ContainsRune(sid, 0) || strings.ContainsRune(cwd, 0) {
+			ptQFail("db_health_activity_nul_path") // stat raises ValueError, not OSError
+		}
+		p := filepath.Join(base, "projects", dbHealthNonAlnumRe.ReplaceAllString(cwd, "-"), sid+".jsonl")
+		if st, err := os.Stat(p); err == nil {
+			stamps = append(stamps, colStatMtime(st))
+		}
+	}
+	var lastActive, idleV any
+	if len(stamps) > 0 {
+		last := stamps[0]
+		for _, t := range stamps[1:] {
+			last = max(last, t)
+		}
+		lastActive = last
+		idleF := math.Min(math.Max(0, now-last), lifetime)
+		idle, hasIdle = int64(idleF), true
+		idleV = idle
+	}
+	var statusV, tmuxV any
+	if s, _ := ptQGet(record, "status", nil).(string); s == "busy" || s == "idle" {
+		status, statusV = s, s
+	}
+	if t, _ := ptQGet(record, "tmux", nil).(string); t != "" {
+		tmux, tmuxV = true, t
+	}
+	return pyObj{{"status", statusV}, {"last_active_ts", lastActive}, {"idle_seconds", idleV}, {"tmux", tmuxV},
+		{"source", "record"}, {"reason", "ok"}, {"verified", verified}}, "record", status, idle, hasIdle, tmux
+}
