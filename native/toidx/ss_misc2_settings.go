@@ -122,11 +122,21 @@ func ssMisc2Merge(c *ssCtx, snap *ssSettingsSnapshot, mine pyObj, allowed string
 // ssMisc2WriteSettingsRemoving is _write_settings_atomic(data,
 // allow_removing_keys={allowed}): true iff the write landed.
 func ssMisc2WriteSettingsRemoving(c *ssCtx, data pyObj, allowed string) bool {
+	return ssMisc2WriteRemovingAs(c, data, allowed, false)
+}
+
+// ssMisc2WriteRemovingAs adds user_initiated=True (see ssWriteSettingsUser).
+func ssMisc2WriteRemovingAs(c *ssCtx, data pyObj, allowed string, user bool) bool {
 	snap := ssSettingsState.snapshot
 	ssSettingsState.snapshot = nil
 	ssSettingsState.lastRefusal = ""
 	settings := ssSettingsPath(c)
-	l := newPtLease(filepath.Join(filepath.Dir(settings), ".settings.lease"), 0.075, true)
+	wait := 0.075
+	if user {
+		wait = 2.0
+	}
+	l := newPtLease(filepath.Join(filepath.Dir(settings), ".settings.lease"), wait, !user)
+	l.reclaimReleased = user
 	if c.dl != nil {
 		l.deadline = ptLeaseDeadline(c.dl.remaining)
 	}

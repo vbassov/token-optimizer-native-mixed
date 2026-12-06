@@ -118,6 +118,7 @@ type ssQBarRecord struct {
 	key      string  // settings_key(SETTINGS_PATH)
 	settings string  // str(SETTINGS_PATH)
 	contexts [][]any // added_contexts(before, after, [hook_cmd])
+	source   string  // "" = setup_quality_bar
 }
 
 // ssQBarPlanRecord plans record_written(facade, before, after, [cmd],
@@ -151,13 +152,17 @@ func ssQBarRecordWritten(c *ssCtx, r *ssQBarRecord) {
 		}
 		return
 	}
+	source := r.source
+	if source == "" {
+		source = ssQBarSource
+	}
 	status := "failed"
 	if ssHealEnsureDir(c) != "" {
 		now := json.Number(strconv.FormatInt(time.Now().Unix(), 10))
 		entries := pyObj{}
 		for _, ctx := range r.contexts {
 			entries = pyObjSet(entries, ssSha256Hex(pyDumps(ctx, true, false)),
-				pyObj{{"source", ssQBarSource}, {"ts", now}, {"cmd", ssSha256Hex(ctx[3].(string))}})
+				pyObj{{"source", source}, {"ts", now}, {"cmd", ssSha256Hex(ctx[3].(string))}})
 		}
 		status = ssQBarRecordEntries(r.ledger, "contexts", r.key, entries)
 	}
@@ -167,7 +172,7 @@ func ssQBarRecordWritten(c *ssCtx, r *ssQBarRecord) {
 			reason = "queued beside the ledger; lands with the next ledger write"
 		}
 		ssHealLog(c, "hook_provenance_record_failed", pyObj{
-			{"source", ssQBarSource}, {"entries", len(r.contexts)}, {"queued", status == "queued"},
+			{"source", source}, {"entries", len(r.contexts)}, {"queued", status == "queued"},
 			{"settings", r.settings}, {"reason", reason}})
 	}
 }

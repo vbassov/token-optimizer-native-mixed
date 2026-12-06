@@ -361,13 +361,43 @@ func ssQBarSetup(c *ssCtx, force bool) error {
 	if err != nil {
 		return err
 	}
+	p, err := ssQBarPlanInstall(c, settings, cur, force)
+	if err != nil {
+		return err
+	}
+	installed := p.installedHook || p.installedSL
+	if !installed && !p.warned {
+		return ssQBarClearDisabled(c)
+	}
+	if installed {
+		if !ssWriteSettingsAtomic(c, p.mine) {
+			return nil
+		}
+		if p.installedHook {
+			ssQBarRecordWritten(c, p.rec)
+		}
+		return ssQBarClearDisabled(c)
+	}
+	return nil
+}
+
+// ssQBarPlanned is what one setup_quality_bar install would write.
+type ssQBarPlanned struct {
+	mine                               pyObj
+	installedHook, installedSL, warned bool // warned: a custom status line is kept
+	isPlugin                           bool
+	rec                                *ssQBarRecord
+}
+
+// ssQBarPlanInstall is the install branch of setup_quality_bar up to its write.
+func ssQBarPlanInstall(c *ssCtx, settings pyObj, cur ssQBarState, force bool) (*ssQBarPlanned, error) {
 	mp := ssQBarMeasurePyPath(c)
 	slPath := ssGetStatuslinePath(c)
 	isPlugin := ssIsRunningFromPluginCache(c)
 	if !isPlugin {
 		inst, err := ssPluginInstalled(c)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		isPlugin = inst
 	}
@@ -386,7 +416,7 @@ func ssQBarSetup(c *ssCtx, force bool) error {
 		if has {
 			h, isObj := hv.(pyObj)
 			if !isObj {
-				return ssNoAttr(hv, "setdefault")
+				return nil, ssNoAttr(hv, "setdefault")
 			}
 			hooks = ssObjCopy(h)
 		}
@@ -394,7 +424,7 @@ func ssQBarSetup(c *ssCtx, force bool) error {
 		if uv, has := pyObjGet(hooks, "UserPromptSubmit"); has {
 			l, isList := uv.([]any)
 			if !isList {
-				return ssNoAttr(uv, "append")
+				return nil, ssNoAttr(uv, "append")
 			}
 			ups = append(ups, l...)
 		} else {
@@ -416,7 +446,7 @@ func ssQBarSetup(c *ssCtx, force bool) error {
 			if has {
 				o, isObj := ev.(pyObj)
 				if !isObj {
-					return ssNoAttr(ev, "get")
+					return nil, ssNoAttr(ev, "get")
 				}
 				ex = o
 			}
@@ -432,20 +462,8 @@ func ssQBarSetup(c *ssCtx, force bool) error {
 		}
 	}
 
-	installed := installedHook || installedSL
-	if !installed && !warned {
-		return ssQBarClearDisabled(c)
-	}
-	if installed {
-		if !ssWriteSettingsAtomic(c, mine) {
-			return nil
-		}
-		if installedHook {
-			ssQBarRecordWritten(c, rec)
-		}
-		return ssQBarClearDisabled(c)
-	}
-	return nil
+	return &ssQBarPlanned{mine: mine, installedHook: installedHook, installedSL: installedSL,
+		warned: warned, isPlugin: isPlugin, rec: rec}, nil
 }
 
 // ---- run_ensure_health's quality_bar block ------------------------------------------

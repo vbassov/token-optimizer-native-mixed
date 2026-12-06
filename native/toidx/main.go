@@ -514,6 +514,16 @@ func main() {
 			os.Exit(runCompactInstructions(os.Args[2:]))
 		case "quality": // mc_quality_windows.go
 			os.Exit(runQuality(os.Args[2:]))
+		case "daemon-consent": // mc_setup_windows.go
+			os.Exit(runDaemonConsent(os.Args[2:]))
+		case "setup-quality-bar":
+			os.Exit(runSetupQualityBar(os.Args[2:]))
+		case "check-hook": // mc_hooksetup_windows.go
+			os.Exit(runCheckHook(os.Args[2:]))
+		case "setup-hook":
+			os.Exit(runSetupHook(os.Args[2:]))
+		case "setup-smart-compact":
+			os.Exit(runSetupSmartCompact(os.Args[2:]))
 		case "mod-action": // the desktop mod's booking (dk_mod_windows.go)
 			os.Exit(runModAction(os.Args[2:]))
 		case "keepwarm-decide": // desktop auto keep-warm (dk_kw_windows.go)
