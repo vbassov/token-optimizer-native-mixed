@@ -60,10 +60,7 @@ func colCtdEmpty() *colCtdData { return &colCtdData{markersOK: true} }
 // colCtdNeedsResume is transcript_stream.needs_resume(path): only a file over
 // LARGE_BYTES can need it, and that one is read through the transcript index.
 func colCtdNeedsResume(path string) bool {
-	if st, err := os.Stat(path); err == nil && st.Size() > largeBytes {
-		colFail("counted_large_transcript")
-	}
-	return false
+	return colTSNeedsResume(path)
 }
 
 // colCtdWalk is counted_subagents.walk / index_results for one file (both

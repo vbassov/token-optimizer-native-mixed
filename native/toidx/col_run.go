@@ -142,6 +142,17 @@ func colTotalSessions(e *colEnv) int {
 // collect_sessions. A locked/busy database ends quietly (Python logs it).
 // Returns false when Python must run the command instead (hand-off).
 func colDispatchCollect(e *colEnv, logf func(string)) (ok bool) {
+	return colDispatchRun(logf, func() {
+		if !e.Worker {
+			colStepSpoolDrain(e)
+		}
+		colCollectSessions(e)
+	})
+}
+
+// colDispatchRun runs f, turning a hand-off panic into ok=false (logged) and
+// SQLite lock contention into ok=true, as `toidx collect` reports them.
+func colDispatchRun(logf func(string), f func()) (ok bool) {
 	defer func() {
 		r := recover()
 		if r == nil {
@@ -172,10 +183,7 @@ func colDispatchCollect(e *colEnv, logf func(string)) (ok bool) {
 			panic(r)
 		}
 	}()
-	if !e.Worker {
-		colStepSpoolDrain(e)
-	}
-	colCollectSessions(e)
+	f()
 	return true
 }
 

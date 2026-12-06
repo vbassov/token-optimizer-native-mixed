@@ -171,7 +171,7 @@ func colTranscriptCollectPass(e *colEnv) colTBStats {
 		stats = append(stats, pyKV{"archive_void", av})
 	}
 	var fv pyObj
-	if name := colTBTry(func() { fv = colTBFixtureVoid(e, db) }); name != "" {
+	if name := colTBTry(func() { fv = colTBFixtureVoid(e, db, remaining()) }); name != "" {
 		stats = append(stats, pyKV{"fixture_void_error", name})
 	} else {
 		stats = append(stats, pyKV{"fixture_void", fv})
@@ -297,13 +297,9 @@ func colTBRunBody(e *colEnv, db *pyDB, since string, maxFiles int, deadline floa
 	colTBCommit(db)
 }
 
-// colTBNeedsResume is transcript_stream.needs_resume(path): a file over
-// LARGE_BYTES is read through transcript-index.db, which is not ported.
+// colTBNeedsResume is transcript_stream.needs_resume(path).
 func colTBNeedsResume(path string) bool {
-	if st, err := os.Stat(path); err == nil && st.Size() > largeBytes {
-		colFail("transcript_backfill_large_transcript")
-	}
-	return false
+	return colTSNeedsResume(path)
 }
 
 // colTBEqStamp is `cursor.get(uuid) == [size, mtime_ns]`.

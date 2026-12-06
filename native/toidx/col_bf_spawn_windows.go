@@ -5,9 +5,26 @@ package main
 // (no breakaway retry: Python passes exactly these two flags).
 
 import (
+	"errors"
 	"os/exec"
 	"syscall"
 )
+
+// colBfRunHidden runs argv with env without a console window, waits, and
+// returns its exit code (1 when it cannot start).
+func colBfRunHidden(argv, env []string) int {
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = env
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: colBfCreateNoWindow}
+	if err := cmd.Run(); err != nil {
+		var x *exec.ExitError
+		if errors.As(err, &x) {
+			return x.ExitCode()
+		}
+		return 1
+	}
+	return 0
+}
 
 const (
 	colBfDetachedProcess = 0x00000008 // subprocess.DETACHED_PROCESS

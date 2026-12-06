@@ -9,6 +9,8 @@ package main
 
 import (
 	"os"
+	"path/filepath"
+	"strings"
 )
 
 // colSafeJSONDict is _safe_json_dict(raw) for a column value.
@@ -135,7 +137,27 @@ func colMigrateModelDaily(e *colEnv, db *pyDB) {
 			panic(err)
 		}
 		e.warn("  [Token Optimizer] model_daily migration failed: " + pe.msg + "\n")
+		return
 	}
+	if !e.Quiet {
+		e.print("[Token Optimizer] Migrated model_daily for corrected model attribution.")
+		e.print("  New sessions will have correct model mix. For full historical accuracy:")
+		e.print(colMeasureHint("  python3 measure.py collect --rebuild"))
+	}
+}
+
+// colMeasureHint is dashboard._hint(text) on Windows for a bare
+// `python3 measure.py <subcommand>` hint: the prefix becomes _measure_cli(),
+// `python "<resolved measure.py>"`.
+func colMeasureHint(text string) string {
+	if ptPluginRoot == "" {
+		colFail("measure_cli_plugin_root") // _measure_cli resolves measure.__file__
+	}
+	p, ok := ptResolveExisting(filepath.Join(ptPluginRoot, "skills", "token-optimizer", "scripts", "measure.py"))
+	if !ok {
+		colFail("measure_cli_path")
+	}
+	return strings.ReplaceAll(text, "python3 measure.py", "python "+ptShellPath(p))
 }
 
 // colMigrateStreamingDedup is _migrate_streaming_dedup(conn, quiet).

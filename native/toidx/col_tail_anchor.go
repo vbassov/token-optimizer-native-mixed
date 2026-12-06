@@ -4,11 +4,9 @@ package main
 //   - colStepWorkloadAnchor: savings._session_weight_pool_savings(cutoff) run
 //     only while workload_anchor.json is missing (sessions.py:2238). Its result
 //     is discarded; the one side effect is _stable_workload_anchor writing
-//     workload_anchor.json. Native decides whether that write happens and hands
-//     off only when it does (once per install: the file then exists).
-//   - colStepPretoolAnchor: own_price_card.anchor_step(facade, budget)
-//     (own_price_card.py:243-295). Native for the settled states (no window,
-//     unavailable, pinned with classes); building or filling hands off.
+//     workload_anchor.json (once per install: the file then exists), priced by
+//     _price_parent_window (col_tail_price.go).
+//   - colStepPretoolAnchor: own_price_card.anchor_step (col_tail_pretool.go).
 
 import (
 	"encoding/json"
@@ -266,40 +264,67 @@ func colTailWorkloadAnchor(e *colEnv) {
 	if anchor == "" {
 		return
 	}
-	population := "AND (COALESCE(is_sidechain, 0) = 0 OR COALESCE(usage_parser_version, 0) >= ?) "
-	priced, err := db.query("SELECT input_tokens, output_tokens, cache_create_5m_tokens, cache_create_1h_tokens, "+
-		"cache_hit_rate, COALESCE(api_calls, 0) FROM session_activity WHERE input_tokens IS NOT NULL "+
-		population+"AND date LIKE ?", colTailUsageParserV, anchor+"%")
-	if err != nil || len(priced) == 0 {
-		return // _price_parent_window: None
+	before, ok := colTailPriceParentWindow(e, db, anchor+"%")
+	if !ok || before == nil {
+		return // sqlite3.Error: None; an empty window: before is None
 	}
-	count, err := db.query("SELECT COUNT(DISTINCT id) FROM session_activity WHERE input_tokens IS NOT NULL "+
-		population+"AND date LIKE ?", colTailUsageParserV, anchor+"%")
-	if err != nil || len(count) == 0 {
-		return
+	// _stable_workload_anchor(before, anchor_month): the file is still missing
+	// (the step runs only then), so only the first-capture branch applies.
+	path := filepath.Join(e.SnapDir, "workload_anchor.json")
+	if _, err := os.Stat(path); err == nil {
+		colFail("weight_pool_anchor_appeared")
 	}
-	sessions, ok := count[0][0].(int64)
-	if !ok {
-		return
+	sessions, _ := colTailIntOf(colGet(before, "sessions"))
+	apiCalls, _ := colTailIntOf(colGet(before, "api_calls"))
+	if sessions >= colTailIntEnv(e, "TOKEN_OPTIMIZER_WEIGHT_MIN_ANCHOR_SESSIONS", 100) && apiCalls > 0 &&
+		colGet(before, "flat_usd").(float64) > 0 {
+		_ = colTailWriteBaselineState(path, pyObj{{"month", anchor}, {"metrics", before},
+			{"rates", colTailFlatRatesObj()}, {"activity_basis", int64(1)}, {"captured_at", colTailNowISO()}}) // OSError: (None, month)
 	}
-	var apiCalls int64
-	flat := 0.0
-	for _, r := range priced {
-		fi, cw, cr, out := colTailTokenVector(r[:5])
-		flat += (fi*5.0 + out*25.0 + cr*0.50 + cw*6.25) / 1_000_000
-		switch x := r[5].(type) {
-		case int64:
-			apiCalls += x
-		case float64:
-			apiCalls += int64(x)
-		case nil:
-		default:
-			colFail("weight_pool_api_calls_type")
+}
+
+// colTailPriceParentWindow is savings._price_parent_window(conn, "AND date LIKE ?",
+// (like,), tier, include_sidechains=True); ok=false is a sqlite3.Error.
+func colTailPriceParentWindow(e *colEnv, db *pyDB, like string) (pyObj, bool) {
+	if colEnsureActivityView(db) != nil {
+		return nil, false
+	}
+	const pop = "AND (COALESCE(is_sidechain, 0) = 0 OR COALESCE(usage_parser_version, 0) >= ?) "
+	const where = "AND date LIKE ?"
+	args := []any{colTailUsageParserV, like}
+	rows, err := db.query("SELECT input_tokens, output_tokens, cache_create_5m_tokens, "+
+		"cache_create_1h_tokens, cache_hit_rate, model_usage_json, all_model_usage_json, "+
+		"COALESCE(api_calls, 0), COALESCE(message_count, 0), model_usage_breakdown_json "+
+		"FROM session_activity WHERE input_tokens IS NOT NULL "+pop+where, args...)
+	if err != nil {
+		return nil, false
+	}
+	count := func(extra string) (any, bool) {
+		r, err := db.query("SELECT COUNT(DISTINCT id) FROM session_activity WHERE input_tokens IS NOT NULL "+
+			extra+pop+where, args...)
+		if err != nil || len(r) == 0 {
+			return nil, false
 		}
+		return r[0][0], true
 	}
-	if sessions >= colTailIntEnv(e, "TOKEN_OPTIMIZER_WEIGHT_MIN_ANCHOR_SESSIONS", 100) && apiCalls > 0 && flat > 0 {
-		colFail("weight_pool_anchor_write") // _stable_workload_anchor writes workload_anchor.json
+	unknown, ok := count("AND COALESCE(api_calls_known,0)=0 ")
+	if !ok {
+		return nil, false
 	}
+	result := colTailPriceRows(colTailPriceCtx(e), rows, colPyInt(unknown))
+	if result == nil {
+		return nil, true
+	}
+	n, ok := count("")
+	if !ok {
+		return nil, false
+	}
+	result = pyObjSet(result, "sessions", n)
+	side, ok := count("AND COALESCE(is_sidechain, 0) != 0 ")
+	if !ok {
+		return nil, false
+	}
+	return pyObjSet(result, "sidechain_sessions", side), true
 }
 
 // colTailTokenVector is savings._session_token_vector(row) for numeric columns.
@@ -360,52 +385,6 @@ func colTailClassesOf(metrics any) bool {
 		sum += f
 	}
 	return sum > 0
-}
-
-// colTailPretoolAnchor is own_price_card.anchor_step: settled states only.
-func colTailPretoolAnchor(e *colEnv) {
-	path := filepath.Join(e.SnapDir, colTailPretoolFile)
-	state := pyObj{}
-	if _, err := os.Stat(path); err == nil {
-		v, ok := colTailReadJSON(path, "pretool_anchor_json")
-		if !ok {
-			return // except Exception: "error"
-		}
-		if o, isDict := v.(pyObj); isDict && colCtdJSONEqInt(colGet(o, "activity_basis"), 1) {
-			state = o
-		}
-	}
-	start, end, hasWindow := colTailPretoolWindow(e)
-	if hasWindow && !colTailWindowEq(colGet(state, "window"), start, end) {
-		state = pyObj{}
-	}
-	if colCtdJSONEqStr(colGet(state, "status"), "building") {
-		if m, isDict := colGet(state, "metrics").(pyObj); isDict {
-			if _, has := pyObjGet(m, "model_classes"); !has {
-				state = pyObj{}
-			}
-		}
-	}
-	if colCtdJSONEqStr(colGet(state, "status"), "unavailable") {
-		return
-	}
-	if colCtdJSONEqStr(colGet(state, "status"), "pinned") {
-		metrics := colGet(state, "metrics")
-		if !colTruthy(metrics) {
-			metrics = pyObj{}
-		}
-		if colTailClassesOf(metrics) && colTruthy(colGet(metrics.(pyObj), "model_classes")) {
-			return
-		}
-		if colCtdJSONEqStr(colGet(state, "classes_status"), "unavailable") {
-			return
-		}
-		colFail("pretool_anchor_fill_classes") // _fill_classes walks transcripts or rewrites the state
-	}
-	if !hasWindow {
-		return // "no_baseline"
-	}
-	colFail("pretool_anchor_build") // _walk prices transcripts, then the state is written
 }
 
 // colTailWindowEq is `v == [start, end]`.

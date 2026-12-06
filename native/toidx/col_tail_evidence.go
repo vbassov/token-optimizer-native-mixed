@@ -417,28 +417,7 @@ func colPyIntSetOrder(vals []int64) []int64 {
 // ---- compression_fixture_void ---------------------------------------------------------
 
 // colTBFixtureVoid is compression_fixture_void.collect(conn, _counted_event_utc,
-// CLAUDE_DIR / "projects", deadline). Native for its steady states: no
-// unjudged candidate with a parseable time, or no projects folder. Judging
-// candidates (rows only a synthetic hook payload writes) hands off.
-func colTBFixtureVoid(e *colEnv, db *pyDB) pyObj {
-	colTBExec(db, "CREATE TABLE IF NOT EXISTS compression_fixture_verdicts (event_id INTEGER PRIMARY KEY, verdict TEXT NOT NULL)")
-	rows := colTBQuery(db, "SELECT c.id, c.timestamp, c.command_pattern FROM compression_events c "+
-		"WHERE c.feature GLOB 'bash_compress*' AND COALESCE(c.session_id,'')='' AND COALESCE(c.session_uuid,'')='' "+
-		"AND c.model='unknown' AND COALESCE(c.command_pattern,'')!='' AND c.original_tokens > c.compressed_tokens "+
-		"AND NOT EXISTS (SELECT 1 FROM compression_fixture_verdicts v WHERE v.event_id=c.id) ORDER BY c.timestamp")
-	n := 0
-	for _, r := range rows {
-		if _, ok := colCtdEventUTC(r[1]); ok {
-			n++
-		}
-	}
-	out := pyObj{{"candidates", n}, {"fixture", 0}, {"located", 0}, {"uncovered", 0}, {"pending", 0}}
-	if n == 0 || !colIsDir(filepath.Join(e.claudeDir, "projects")) {
-		return out
-	}
-	colFail("transcript_backfill_fixture_void")
-	return out
-}
+// CLAUDE_DIR / "projects", deadline_seconds) (-1 = None), in col_tail_fixture.go.
 
 // ---- lean_resume_receivers ------------------------------------------------------------
 

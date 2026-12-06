@@ -13,12 +13,14 @@ package main
 //   - Port of trends._log_spawn_failure (trends.py:1423) and
 //     baseline_provenance.install_evidence (baseline_provenance.py:26-111).
 //
-// The drain child itself stays `python measure.py upgrade-drain --quiet`.
-// A spawn that cannot start (no interpreter, no measure.py) is what Python's
+// The drain child is `toidx upgrade-drain --quiet` (col_upgrade.go), which runs
+// `python measure.py upgrade-drain --quiet` itself only when it hands off.
+// A spawn that cannot start (no toidx binary) is what Python's
 // _spawn_upgrade_drain does on an exception: a spawn-failures.log line and
 // False, never a hand-off (the collect has already committed).
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"math/rand/v2"
@@ -401,10 +403,29 @@ type colBfExc struct{ typ, msg string }
 
 func (x colBfExc) Error() string { return x.msg }
 
-// colBfDefaultDrainArgv is [sys.executable, measure.py, "upgrade-drain", "--quiet"]:
-// the interpreter the front door resolved (or its own lookup), measure.py of
-// the plugin root.
+// colBfDefaultDrainArgv is the drain child: this toidx binary with
+// `upgrade-drain --quiet` (runColUpgradeDrain), in place of Python's
+// [sys.executable, measure.py, "upgrade-drain", "--quiet"]. Only a binary
+// named toidx is started, so a test binary or another host process that links
+// this code can never start a copy of itself.
 func colBfDefaultDrainArgv() ([]string, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return nil, colBfExc{"FileNotFoundError", "toidx executable: " + err.Error()}
+	}
+	if real, ok := ptResolveExisting(self); ok {
+		self = real
+	}
+	if !strings.EqualFold(strings.TrimSuffix(strings.ToLower(filepath.Base(self)), ".exe"), "toidx") {
+		return nil, colBfExc{"OSError", "not the toidx binary: " + self}
+	}
+	return []string{self, "upgrade-drain", "--quiet"}, nil
+}
+
+// colBfPythonDrainArgv is [sys.executable, measure.py, "upgrade-drain", "--quiet"]:
+// the interpreter the front door resolved (or its own lookup), measure.py of
+// the plugin root. runColUpgradeDrain runs it when the native drain hands off.
+func colBfPythonDrainArgv() ([]string, error) {
 	interp := ptInterp
 	if interp == "" {
 		if p, ok := fdPython(); ok {
@@ -434,6 +455,13 @@ func colBfDefaultDrainArgv() ([]string, error) {
 // e.Spawn (tests) replaces the start; it reports no pid, so nothing is published.
 func colSpawnUpgradeDrain(e *colEnv) bool {
 	argv, err := colBfDrainArgv()
+	// Respawn guard: a drain child (TOKEN_OPTIMIZER_UPGRADE_DRAIN=1, drain
+	// "full") never reaches this call, since colUpgradeDrainEnd only marks done
+	// there. Refuse anyway when the flag is set in this process or this env.
+	v1, _ := e.getenv("TOKEN_OPTIMIZER_UPGRADE_DRAIN")
+	if pyStrip(v1) == "1" || pyStrip(os.Getenv("TOKEN_OPTIMIZER_UPGRADE_DRAIN")) == "1" {
+		argv, err = nil, colBfExc{"OSError", "already inside an upgrade drain"}
+	}
 	if err == nil {
 		env := unsetEnv(os.Environ(), "TOKEN_OPTIMIZER_HOOK")
 		env = setEnv(env, "TOKEN_OPTIMIZER_UPGRADE_DRAIN", "1")
@@ -577,21 +605,14 @@ func colBfDay(v any) (time.Time, bool) {
 
 // colBfInstallDate is savings._install_date() = install_evidence(...)["date"]:
 // the earlier of the first-run snapshot and the first logged event; with
-// neither, the earliest session on record (hands off: the session_activity
-// view is not ported here).
+// neither, the earliest session on record.
 func colBfInstallDate(e *colEnv) (time.Time, bool) {
 	var best time.Time
 	found := false
 	if raw, err := os.ReadFile(filepath.Join(e.SnapDir, "snapshot_before.json")); err == nil && utf8.Valid(raw) {
 		text := strings.ReplaceAll(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\r", "\n")
-		v, err := pyJSONLoads(text)
-		if err == errPyJSONUnsure {
-			colFail("install_date_snapshot_json")
-		}
-		if o, ok := v.(pyObj); err == nil && ok {
-			if d, ok := colBfDay(colGet(o, "timestamp")); ok {
-				best, found = d, true
-			}
+		if d, ok := colBfDay(colBfSnapshotTimestamp(text)); ok {
+			best, found = d, true
 		}
 	}
 	if d, ok := colBfFirstEventDay(e); ok && (!found || d.Before(best)) {
@@ -601,9 +622,91 @@ func colBfInstallDate(e *colEnv) (time.Time, bool) {
 		return best, true
 	}
 	if isFileFollow(e.TrendsPath) {
-		colFail("install_date_earliest_session")
+		return colBfEarliestSessionDay(e)
 	}
 	return time.Time{}, false
+}
+
+var colBfHugeIntRe = regexp.MustCompile(`[0-9]{4301,}`)
+
+// colBfSnapshotTimestamp is (_read_json(snapshot_before.json) or {}).get("timestamp")
+// (nil when the file is not a JSON object). pyJSONLoads is unsure about a lone
+// surrogate escape (Python decodes it), an int past str_digits_check_threshold
+// (Python raises ValueError: None) and deep nesting (RecursionError, swallowed
+// by install_evidence: None); the first is read with encoding/json, which
+// keeps every other character of a str the same.
+func colBfSnapshotTimestamp(text string) any {
+	v, err := pyJSONLoads(text)
+	if err == nil {
+		if o, ok := v.(pyObj); ok {
+			return colGet(o, "timestamp")
+		}
+		return nil
+	}
+	if !errors.Is(err, errPyJSONUnsure) {
+		return nil // ValueError
+	}
+	if colBfHugeIntRe.MatchString(text) {
+		colFail("install_date_snapshot_json_int") // in a string or a number: not told apart here
+	}
+	depth, maxDepth, inStr, esc := 0, 0, false, false
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		switch {
+		case inStr && esc:
+			esc = false
+		case inStr && c == '\\':
+			esc = true
+		case c == '"':
+			inStr = !inStr
+		case !inStr && (c == '{' || c == '['):
+			depth++
+			maxDepth = max(maxDepth, depth)
+		case !inStr && (c == '}' || c == ']'):
+			depth--
+		}
+	}
+	if maxDepth >= ptJSONMaxDepth {
+		colFail("install_date_snapshot_json_depth")
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal([]byte(text), &m) != nil {
+		colFail("install_date_snapshot_json") // NaN / Infinity, or not an object
+	}
+	var s string
+	if raw, has := m["timestamp"]; has && json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	return nil // missing, or not a str (str() of it never parses as a date)
+}
+
+// colBfEarliestSessionDay is baseline_provenance._earliest_session_day: a
+// second _init_trends_db connection, the session_activity view, MIN(date).
+// Any exception is None.
+func colBfEarliestSessionDay(e *colEnv) (d time.Time, ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			if _, isDB := r.(colDBError); isDB {
+				d, ok = time.Time{}, false
+				return
+			}
+			if err, isErr := r.(error); isErr && colDBErr(err) != nil {
+				d, ok = time.Time{}, false
+				return
+			}
+			panic(r)
+		}
+	}()
+	db := colStepInit(e)
+	defer db.close()
+	if colEnsureActivityView(db) != nil {
+		return time.Time{}, false
+	}
+	row, err := db.queryRow("SELECT MIN(date) FROM session_activity WHERE date >= '2000'")
+	if err != nil || row == nil || !colTruthy(row[0]) {
+		return time.Time{}, false
+	}
+	return colBfDay(row[0])
 }
 
 // colBfFirstEventDay is baseline_provenance._first_event_day(facade).

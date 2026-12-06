@@ -119,8 +119,8 @@ func colIsFileCollected(e *colEnv, db *pyDB, path string) bool {
 		if !collected.notAfter(colStatMtime(ps)) {
 			return false
 		}
-		if ps.Size() > colLargeBytes {
-			colFail("needs_resume_large_transcript") // transcript_stream.needs_resume reads transcript-index.db
+		if ps.Size() > colLargeBytes && colTSNeedsResume(p) {
+			return false // the index is behind: the file is parsed (through the index) again
 		}
 	}
 	return true
@@ -313,10 +313,7 @@ func colCore(e *colEnv) colLoopOut {
 
 	rebuild := e.Rebuild
 	if colUserVersionBelow(db, 2) {
-		if !e.Quiet {
-			colFail("model_daily_migration_hint") // prints _hint(...): not ported
-		}
-		colMigrateModelDaily(e, db)
+		colMigrateModelDaily(e, db) // prints the --rebuild hint when not quiet
 	}
 	if colUserVersionBelow(db, 3) {
 		colMigrateStreamingDedup(e, db)

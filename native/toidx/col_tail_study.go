@@ -1,12 +1,15 @@
 package main
 
-// col_tail_study.go (P5b): output_reread.refresh_study(conn, deadline) on
-// inline / full drains (sessions.py:2674-2680). Native when the stored
-// verbosity-study.json is fresh (load_study 532-543, under 20 h old); a due
-// study walks recent transcripts and hands off.
+// col_tail_study.go: output_reread.refresh_study(conn, deadline) on inline /
+// full drains (sessions.py:2674-2680; output_reread.py:532-571). A fresh
+// verbosity-study.json (under 20 h old) is kept; a due study is recomputed
+// (col_tail_verbosity.go) and written with json.dumps(indent=1) through
+// verbosity-study.tmp. Any exception of the study writes nothing.
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -24,7 +27,28 @@ func colTailStudy(e *colEnv) {
 	if made, ok := colTailLoadStudy(e, now); ok && now-made < colTailStudyMaxAgeUS {
 		return
 	}
-	colFail("output_reread_study_due")
+	deadline := -1.0 // drain "full": None
+	if e.Drain != "full" {
+		deadline = e.monotonic() + e.budgets().CountedSeconds
+	}
+	tables := colCtdTables(e)
+	defer func() {
+		if r := recover(); r != nil {
+			if _, swallowed := r.(colStudyAbort); !swallowed {
+				panic(r)
+			}
+		}
+	}()
+	study := colVSStudy(e, e.DB, now-30*86400*1_000_000, now, tables, deadline,
+		filepath.Join(e.SnapDir, "verbosity-walk-cache"))
+	study = append(study, pyKV{"version", int64(1)}, pyKV{"computed_at_utc", colCtdISO(now)}, pyKV{"days", int64(30)})
+	path := filepath.Join(e.SnapDir, "verbosity-study.json")
+	tmp := filepath.Join(e.SnapDir, "verbosity-study.tmp")
+	text := strings.ReplaceAll(colVSDumpsIndent1(study), "\n", "\r\n") // write_text: text mode
+	if os.WriteFile(tmp, []byte(text), 0o666) != nil {
+		return
+	}
+	_ = os.Rename(tmp, path)
 }
 
 // colTailLoadStudy is load_study(): the computed_at_utc of a usable study.

@@ -1,0 +1,1229 @@
+package main
+
+// col_tail_verbosity.go: output_reread.verbosity_study and the helpers it
+// calls (output_reread.py:39-504: _dt, _is_user_prompt, walk_requests,
+// cached_walk, post_window, legacy_line_window, score_rereads,
+// boundary_changes, match_controls, cluster_interval, _fields), plus
+// random.Random(seed).choice (MT19937, CPython's seeding and _randbelow) for
+// the resampled interval. refresh_study (col_tail_study.go) writes the result.
+//
+// An exception refresh_study swallows (StudyDeadline, a TypeError on odd
+// stored data, a sqlite3.Error, an OSError while reading) is colStudyAbort:
+// no study is written and collect goes on. What this port cannot reproduce
+// hands off (colFail / ptQFail) as everywhere else.
+
+import (
+	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+type colStudyAbort struct{}
+
+func colVSAbort() { panic(colStudyAbort{}) }
+
+const (
+	colVSLineBytes     = 16 * 1024 * 1024 // transcript_stream.LINE_BYTES
+	colVSMinControls   = 30               // MIN_CONTROL_SAMPLES
+	colVSResamples     = 1000
+	colVSNearest       = 5
+	colVSBoundaryMinPre = 10
+)
+
+type colVSOut struct {
+	key            string
+	seen, produced int64
+	dt             int64 // naive, microseconds
+	hasDT          bool
+}
+
+type colVSTurn struct {
+	dt       int64
+	model    string
+	hasModel bool // False: None
+	prompt   int64
+	key      string
+	hasKey   bool
+}
+
+type colVSLine struct {
+	key string
+	out int64
+}
+
+// colVSWalk is the dict walk_requests returns.
+type colVSWalk struct {
+	outputs  []colVSOut
+	turns    []colVSTurn
+	compacts []int64
+	prompts  [][2]int64
+	lines    []colVSLine
+}
+
+// ---- walk_requests -----------------------------------------------------------------
+
+// colVSDT is output_reread._dt(raw): ok=false is None.
+func colVSDT(raw any) (int64, bool) { return colFVStrptime(raw) }
+
+// colVSIsUserPrompt is _is_user_prompt(entry).
+func colVSIsUserPrompt(entry pyObj) bool {
+	if colTruthy(colGet(entry, "isSidechain")) || colTruthy(colGet(entry, "isMeta")) {
+		return false
+	}
+	msg, _ := colGet(entry, "message").(pyObj)
+	var content any
+	if msg != nil {
+		content = colGet(msg, "content")
+	}
+	switch c := content.(type) {
+	case string:
+		text := pyLstrip(c)
+		return text != "" && !strings.HasPrefix(text, "<command-") && !strings.HasPrefix(text, "<local-command")
+	case []any:
+		hasText, hasResult := false, false
+		for _, b := range c {
+			bo, ok := b.(pyObj)
+			if !ok {
+				continue
+			}
+			switch t := colGet(bo, "type").(type) {
+			case pyObj, []any:
+				colVSAbort() // an unhashable "type": TypeError
+			case string:
+				hasText = hasText || t == "text"
+				hasResult = hasResult || t == "tool_result"
+			}
+		}
+		return hasText && !hasResult
+	}
+	return false
+}
+
+// colVSRequestKey is sessions._usage_request_key(record, msg) for a dict msg.
+func colVSRequestKey(rec, msg pyObj) (string, bool) {
+	if v := colGet(rec, "requestId"); colTruthy(v) {
+		return ptQStr(v), true
+	}
+	if v := colGet(msg, "id"); colTruthy(v) {
+		return ptQStr(v), true
+	}
+	return "", false
+}
+
+// colVSWalkRequests is walk_requests(path).
+func colVSWalkRequests(path string) *colVSWalk {
+	w := &colVSWalk{}
+	st, err := os.Stat(path)
+	if err != nil {
+		return w
+	}
+	if st.Size() > largeBytes {
+		colFail("verbosity_large_transcript") // open_transcript reads the transcript index
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return w
+	}
+	defer f.Close()
+	byKey := map[string]int{}
+	turnAt := map[string]int{}
+	var seenLines, lastPrompt int64
+	br := bufio.NewReaderSize(f, 1<<20)
+	for {
+		raw, rerr := br.ReadBytes('\n')
+		if rerr != nil && rerr != io.EOF {
+			colVSAbort() // OSError while reading
+		}
+		if len(raw) == 0 {
+			break
+		}
+		if len(raw) <= colVSLineBytes {
+			colVSWalkLine(w, cmDecodeUTF8Replace(raw), byKey, turnAt, &seenLines, &lastPrompt)
+		}
+		if rerr == io.EOF {
+			break
+		}
+	}
+	sort.SliceStable(w.turns, func(i, j int) bool { return w.turns[i].dt < w.turns[j].dt })
+	sort.Slice(w.compacts, func(i, j int) bool { return w.compacts[i] < w.compacts[j] })
+	return w
+}
+
+func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seenLines, lastPrompt *int64) {
+	if !strings.Contains(line, `"assistant"`) && !strings.Contains(line, `"user"`) && !strings.Contains(line, "compact_boundary") {
+		return
+	}
+	v, err := pyJSONLoads(line)
+	if err != nil {
+		if errors.Is(err, errPyJSONUnsure) {
+			colFail("verbosity_walk_json")
+		}
+		return
+	}
+	entry, ok := v.(pyObj)
+	if !ok {
+		return
+	}
+	kind := colGet(entry, "type")
+	if colCtdJSONEqStr(kind, "system") && colCtdJSONEqStr(colGet(entry, "subtype"), "compact_boundary") {
+		if when, ok := colVSDT(colGet(entry, "timestamp")); ok {
+			w.compacts = append(w.compacts, when)
+		}
+		return
+	}
+	if colCtdJSONEqStr(kind, "user") {
+		if colVSIsUserPrompt(entry) {
+			w.prompts = append(w.prompts, [2]int64{int64(len(w.outputs)), *lastPrompt})
+		}
+		return
+	}
+	if !colCtdJSONEqStr(kind, "assistant") {
+		return
+	}
+	msg, ok := colGet(entry, "message").(pyObj)
+	if !ok {
+		return
+	}
+	usage, ok := colGet(msg, "usage").(pyObj)
+	if !ok {
+		return
+	}
+	key, hasKey := colVSRequestKey(entry, msg)
+	produced := ptQSafeInt(ptQGet(usage, "output_tokens", int64(0)))
+	if produced > 0 {
+		okey := key
+		if !hasKey {
+			okey = "__noreq__" + strconv.Itoa(len(w.outputs))
+		}
+		if slot, seen := byKey[okey]; !seen {
+			byKey[okey] = len(w.outputs)
+			dt, has := colVSDT(colGet(entry, "timestamp"))
+			w.outputs = append(w.outputs, colVSOut{okey, *seenLines, produced, dt, has})
+		} else if produced > w.outputs[slot].produced {
+			w.outputs[slot].produced = produced
+		}
+		w.lines = append(w.lines, colVSLine{okey, produced})
+		*seenLines++
+	}
+	when, ok := colVSDT(colGet(entry, "timestamp"))
+	if colTruthy(colGet(entry, "isSidechain")) || !ok {
+		return
+	}
+	prompt := ptQContextTokenCount(usage)
+	model, hasModel := colGet(msg, "model").(string)
+	if idx, seen := turnAt[key]; hasKey && seen {
+		old := w.turns[idx]
+		if !old.hasModel || old.model == "" {
+			old.model, old.hasModel = model, hasModel
+		}
+		if prompt > old.prompt {
+			old.prompt = prompt
+		}
+		w.turns[idx] = old
+	} else {
+		if hasKey {
+			turnAt[key] = len(w.turns)
+		}
+		w.turns = append(w.turns, colVSTurn{when, model, hasModel, prompt, key, hasKey})
+	}
+	*lastPrompt = max(prompt, 0)
+}
+
+// ---- cached_walk ----------------------------------------------------------------------
+
+// colVSCachedWalk is cached_walk(path, cache_dir).
+func colVSCachedWalk(path, cacheDir string) *colVSWalk {
+	st, err := os.Stat(path)
+	if err != nil {
+		return colVSWalkRequests(path) // except OSError
+	}
+	dev, ino, ok := colTSStatIdentity(path)
+	if !ok {
+		return colVSWalkRequests(path)
+	}
+	real, ok := ptResolveExisting(path)
+	if !ok {
+		if real, ok = colVSResolveAbs(path); !ok {
+			return colVSWalkRequests(path) // no cache name: the same walk, uncached
+		}
+	}
+	identity := []string{dev, ino, strconv.FormatInt(st.Size(), 10), strconv.FormatInt(st.ModTime().UnixNano(), 10)}
+	sum := sha256.Sum256([]byte(real))
+	target := filepath.Join(cacheDir, hex.EncodeToString(sum[:])+".json")
+	if w, ok := colVSLoadCache(target, identity); ok && !colTSNeedsResume(path) {
+		return w
+	}
+	w := colVSWalkRequests(path)
+	after, err := os.Stat(path)
+	if err != nil {
+		return colVSWalkRequests(path)
+	}
+	dev2, ino2, ok := colTSStatIdentity(path)
+	if !ok {
+		return colVSWalkRequests(path)
+	}
+	if dev2 == dev && ino2 == ino && after.Size() == st.Size() && after.ModTime().UnixNano() == st.ModTime().UnixNano() &&
+		!colTSNeedsResume(path) {
+		colVSSaveCache(cacheDir, target, identity, w)
+	}
+	return w
+}
+
+// colVSResolveAbs is Path(p).resolve() for a relative path (made absolute first).
+func colVSResolveAbs(p string) (string, bool) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", false
+	}
+	return ptResolveExisting(abs)
+}
+
+func colVSSaveCache(cacheDir, target string, identity []string, w *colVSWalk) {
+	if os.MkdirAll(cacheDir, 0o777) != nil {
+		return
+	}
+	outputs := make([]any, len(w.outputs))
+	for i, o := range w.outputs {
+		var dt any
+		if o.hasDT {
+			dt = colCtdISO(o.dt)
+		}
+		outputs[i] = []any{o.key, o.seen, o.produced, dt}
+	}
+	turns := make([]any, len(w.turns))
+	for i, t := range w.turns {
+		var model, key any
+		if t.hasModel {
+			model = t.model
+		}
+		if t.hasKey {
+			key = t.key
+		}
+		turns[i] = []any{colCtdISO(t.dt), model, t.prompt, key}
+	}
+	compacts := make([]any, len(w.compacts))
+	for i, c := range w.compacts {
+		compacts[i] = colCtdISO(c)
+	}
+	prompts := make([]any, len(w.prompts))
+	for i, p := range w.prompts {
+		prompts[i] = []any{p[0], p[1]}
+	}
+	lines := make([]any, len(w.lines))
+	for i, l := range w.lines {
+		lines[i] = []any{l.key, l.out}
+	}
+	ident := make([]any, len(identity))
+	for i, s := range identity {
+		ident[i] = pyRaw(s)
+	}
+	text := pyDumps(pyObj{{"version", int64(1)}, {"identity", ident}, {"walk", pyObj{{"outputs", outputs},
+		{"turns", turns}, {"compacts", compacts}, {"prompts", prompts}, {"lines", lines}}}}, true, false)
+	f, err := os.CreateTemp(cacheDir, "tmp*")
+	if err != nil {
+		return
+	}
+	name := f.Name()
+	_, werr := f.WriteString(text)
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = os.Rename(name, target)
+	}
+	if werr != nil {
+		_ = os.Remove(name)
+	}
+}
+
+// colVSLoadCache reads a cache file in the layout colVSSaveCache writes; any
+// other content is a miss (the walk is recomputed, which gives the same walk).
+func colVSLoadCache(target string, identity []string) (*colVSWalk, bool) {
+	raw, err := os.ReadFile(target)
+	if err != nil || !utf8.Valid(raw) {
+		return nil, false
+	}
+	v, err := pyJSONLoads(string(raw))
+	saved, ok := v.(pyObj)
+	if err != nil || !ok || !colCtdJSONEqInt(colGet(saved, "version"), 1) {
+		return nil, false
+	}
+	ident, ok := colGet(saved, "identity").([]any)
+	if !ok || len(ident) != len(identity) {
+		return nil, false
+	}
+	for i, x := range ident {
+		n, ok := x.(json.Number)
+		if !ok || string(n) != identity[i] {
+			return nil, false
+		}
+	}
+	wo, ok := colGet(saved, "walk").(pyObj)
+	if !ok {
+		return nil, false
+	}
+	list := func(k string) ([]any, bool) { l, ok := colGet(wo, k).([]any); return l, ok }
+	intOf := func(x any) (int64, bool) {
+		n, ok := x.(json.Number)
+		if !ok || !pyNumberIsInt(n) {
+			return 0, false
+		}
+		i, err := strconv.ParseInt(string(n), 10, 64)
+		return i, err == nil
+	}
+	isoOf := func(x any) (int64, bool) {
+		s, ok := x.(string)
+		if !ok {
+			return 0, false
+		}
+		d, ok := colTailISO(s)
+		return d.wallUS, ok && !d.aware
+	}
+	w := &colVSWalk{}
+	outs, ok1 := list("outputs")
+	turns, ok2 := list("turns")
+	comps, ok3 := list("compacts")
+	proms, ok4 := list("prompts")
+	lines, ok5 := list("lines")
+	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 {
+		return nil, false
+	}
+	for _, x := range outs {
+		r, ok := x.([]any)
+		if !ok || len(r) != 4 {
+			return nil, false
+		}
+		key, ok1 := r[0].(string)
+		seen, ok2 := intOf(r[1])
+		prod, ok3 := intOf(r[2])
+		o := colVSOut{key: key, seen: seen, produced: prod}
+		if r[3] != nil {
+			o.dt, o.hasDT = isoOf(r[3])
+			if !o.hasDT {
+				return nil, false
+			}
+		}
+		if !ok1 || !ok2 || !ok3 {
+			return nil, false
+		}
+		w.outputs = append(w.outputs, o)
+	}
+	for _, x := range turns {
+		r, ok := x.([]any)
+		if !ok || len(r) != 4 {
+			return nil, false
+		}
+		dt, ok1 := isoOf(r[0])
+		prompt, ok2 := intOf(r[2])
+		t := colVSTurn{dt: dt, prompt: prompt}
+		if r[1] != nil {
+			if t.model, t.hasModel = r[1].(string); !t.hasModel {
+				return nil, false
+			}
+		}
+		if r[3] != nil {
+			if t.key, t.hasKey = r[3].(string); !t.hasKey {
+				return nil, false
+			}
+		}
+		if !ok1 || !ok2 {
+			return nil, false
+		}
+		w.turns = append(w.turns, t)
+	}
+	for _, x := range comps {
+		c, ok := isoOf(x)
+		if !ok {
+			return nil, false
+		}
+		w.compacts = append(w.compacts, c)
+	}
+	for _, x := range proms {
+		r, ok := x.([]any)
+		if !ok || len(r) != 2 {
+			return nil, false
+		}
+		a, ok1 := intOf(r[0])
+		b, ok2 := intOf(r[1])
+		if !ok1 || !ok2 {
+			return nil, false
+		}
+		w.prompts = append(w.prompts, [2]int64{a, b})
+	}
+	for _, x := range lines {
+		r, ok := x.([]any)
+		if !ok || len(r) != 2 {
+			return nil, false
+		}
+		k, ok1 := r[0].(string)
+		o, ok2 := intOf(r[1])
+		if !ok1 || !ok2 {
+			return nil, false
+		}
+		w.lines = append(w.lines, colVSLine{k, o})
+	}
+	return w, true
+}
+
+// ---- scoring --------------------------------------------------------------------------
+
+// colVSCard is _counted_exact_card(model, tier_data, prompt) (nil = None / {}).
+func colVSCard(tables upsPriceTables, model string, hasModel bool, prompt int64) map[string]float64 {
+	if !hasModel || model == "" {
+		return nil
+	}
+	p := prompt
+	return upsExactCard(model, tables, &p)
+}
+
+// colVSScore is score_rereads(walk, post_rows, reductions, rate_for_turn).
+func colVSScore(w *colVSWalk, rows []colVSOut, reductions []pyNum, tables upsPriceTables) (tokens pyNum, usd float64, unpriced pyNum, unmapped int64) {
+	n := len(w.turns)
+	indexOf := map[string]int{}
+	for i, t := range w.turns {
+		if t.hasKey {
+			indexOf[t.key] = i
+		}
+	}
+	diff := make([]pyNum, n+1)
+	for i := range diff {
+		diff[i] = pyI(0)
+	}
+	for i := 0; i < len(rows) && i < len(reductions); i++ {
+		at, ok := indexOf[rows[i].key]
+		if !ok {
+			unmapped++
+			continue
+		}
+		nxt := sort.Search(len(w.compacts), func(j int) bool { return w.compacts[j] > w.turns[at].dt })
+		end := n
+		if nxt < len(w.compacts) {
+			boundary := w.compacts[nxt]
+			end = sort.Search(n, func(j int) bool { return w.turns[j].dt >= boundary })
+		}
+		if end > at+1 {
+			diff[at+1] = pyAddN(diff[at+1], reductions[i])
+			diff[end] = pySubN(diff[end], reductions[i])
+		}
+	}
+	carried, tokens, unpriced := pyI(0), pyI(0), pyI(0)
+	for i, t := range w.turns {
+		carried = pyAddN(carried, diff[i])
+		if !carried.truthy() {
+			continue
+		}
+		tokens = pyAddN(tokens, carried)
+		rate, has := colVSCard(tables, t.model, t.hasModel, t.prompt)["cache_read"]
+		if has && !math.IsInf(rate, 0) && !math.IsNaN(rate) && rate >= 0 {
+			usd += float64(carried.float()*rate) / 1e6
+		} else {
+			unpriced = pyAddN(unpriced, pyAbsN(carried))
+		}
+	}
+	return tokens, usd, unpriced, unmapped
+}
+
+// colVSBoundary is one (pre_count, post_count, pre_mean, change_per_request, context_tokens).
+type colVSBoundary struct {
+	pre, post, preMean int64
+	change             float64
+	context            int64
+}
+
+// colVSBoundaryChanges is boundary_changes(walk, min_pre=10).
+func colVSBoundaryChanges(w *colVSWalk) []colVSBoundary {
+	prefix := make([]int64, 1, len(w.outputs)+1)
+	for _, o := range w.outputs {
+		prefix = append(prefix, prefix[len(prefix)-1]+o.produced)
+	}
+	var out []colVSBoundary
+	for i, p := range w.prompts {
+		pre, context := p[0], p[1]
+		nxt := int64(len(w.outputs))
+		if i+1 < len(w.prompts) {
+			nxt = w.prompts[i+1][0]
+		}
+		post := nxt - pre
+		if pre < colVSBoundaryMinPre || post <= 0 {
+			continue
+		}
+		preMean := pyRound0(pyDivN(pyI(prefix[pre]), pyI(pre)))
+		postMean := pyDivN(pyI(prefix[nxt]-prefix[pre]), pyI(post))
+		out = append(out, colVSBoundary{pre, post, preMean, pySubN(pyI(preMean), postMean).float(), context})
+	}
+	return out
+}
+
+// colVSMatch is match_controls(treated, controls, k=5): nil entries are None.
+func colVSMatch(treated []colVSBoundary, controls []colVSBoundary) []*float64 {
+	point := func(r colVSBoundary) [4]float64 {
+		var p [4]float64
+		for i, v := range []int64{r.pre, r.post, r.preMean, r.context} {
+			p[i] = math.Log1p(max(0.0, float64(v)))
+		}
+		return p
+	}
+	pts := make([][4]float64, len(controls))
+	for i, c := range controls {
+		pts[i] = point(c)
+	}
+	out := make([]*float64, len(treated))
+	for t, row := range treated {
+		if len(pts) == 0 {
+			continue
+		}
+		here := point(row)
+		type cand struct {
+			d float64
+			i int
+		}
+		dist := make([]cand, len(pts))
+		for i, p := range pts {
+			items := make([]pyNum, 4)
+			for j := range 4 {
+				d := float64(here[j] - p[j])
+				items[j] = pyFl(float64(d * d))
+			}
+			dist[i] = cand{pySumN(items...).float(), i}
+		}
+		sort.Slice(dist, func(a, b int) bool {
+			if dist[a].d != dist[b].d {
+				return dist[a].d < dist[b].d
+			}
+			return dist[a].i < dist[b].i
+		})
+		k := min(colVSNearest, len(dist))
+		items := make([]pyNum, k)
+		for j := 0; j < k; j++ {
+			items[j] = pyFl(controls[dist[j].i].change)
+		}
+		m := pyDivN(pySumN(items...), pyI(int64(k))).float()
+		out[t] = &m
+	}
+	return out
+}
+
+// ---- random.Random(seed).choice --------------------------------------------------------
+
+type colMT struct {
+	mt  [624]uint32
+	idx int
+}
+
+// colNewMT is random.Random(seed) for a small non-negative int seed.
+func colNewMT(seed uint32) *colMT {
+	r := &colMT{}
+	r.mt[0] = 19650218
+	for i := 1; i < 624; i++ {
+		r.mt[i] = 1812433253*(r.mt[i-1]^(r.mt[i-1]>>30)) + uint32(i)
+	}
+	key := []uint32{seed}
+	i, j := 1, 0
+	for k := max(624, len(key)); k > 0; k-- {
+		r.mt[i] = (r.mt[i] ^ ((r.mt[i-1] ^ (r.mt[i-1] >> 30)) * 1664525)) + key[j] + uint32(j)
+		i++
+		j++
+		if i >= 624 {
+			r.mt[0] = r.mt[623]
+			i = 1
+		}
+		if j >= len(key) {
+			j = 0
+		}
+	}
+	for k := 623; k > 0; k-- {
+		r.mt[i] = (r.mt[i] ^ ((r.mt[i-1] ^ (r.mt[i-1] >> 30)) * 1566083941)) - uint32(i)
+		i++
+		if i >= 624 {
+			r.mt[0] = r.mt[623]
+			i = 1
+		}
+	}
+	r.mt[0] = 0x80000000
+	r.idx = 624
+	return r
+}
+
+func (r *colMT) uint32() uint32 {
+	const n, m = 624, 397
+	if r.idx >= n {
+		mag := [2]uint32{0, 0x9908b0df}
+		kk := 0
+		for ; kk < n-m; kk++ {
+			y := (r.mt[kk] & 0x80000000) | (r.mt[kk+1] & 0x7fffffff)
+			r.mt[kk] = r.mt[kk+m] ^ (y >> 1) ^ mag[y&1]
+		}
+		for ; kk < n-1; kk++ {
+			y := (r.mt[kk] & 0x80000000) | (r.mt[kk+1] & 0x7fffffff)
+			r.mt[kk] = r.mt[kk+(m-n)] ^ (y >> 1) ^ mag[y&1]
+		}
+		y := (r.mt[n-1] & 0x80000000) | (r.mt[0] & 0x7fffffff)
+		r.mt[n-1] = r.mt[m-1] ^ (y >> 1) ^ mag[y&1]
+		r.idx = 0
+	}
+	y := r.mt[r.idx]
+	r.idx++
+	y ^= y >> 11
+	y ^= (y << 7) & 0x9d2c5680
+	y ^= (y << 15) & 0xefc60000
+	y ^= y >> 18
+	return y
+}
+
+// below is _randbelow_with_getrandbits(n) for 0 < n < 2**32.
+func (r *colMT) below(n int) int {
+	k := 0
+	for x := n; x > 0; x >>= 1 {
+		k++
+	}
+	if k > 32 {
+		colFail("verbosity_randbelow_wide")
+	}
+	for {
+		v := int(r.uint32() >> (32 - k))
+		if v < n {
+			return v
+		}
+	}
+}
+
+// colVSInterval is cluster_interval(groups, values) with resamples=1000, seed=7
+// (values: nil entries are None).
+func colVSInterval(groups []string, values []*pyNum) pyObj {
+	var order []string
+	by := map[string][]pyNum{}
+	for i := 0; i < len(groups) && i < len(values); i++ {
+		if values[i] == nil {
+			continue
+		}
+		if _, seen := by[groups[i]]; !seen {
+			order = append(order, groups[i])
+		}
+		by[groups[i]] = append(by[groups[i]], *values[i])
+	}
+	var flat []pyNum
+	for _, g := range order {
+		flat = append(flat, by[g]...)
+	}
+	if len(flat) == 0 {
+		return pyObj{{"events", int64(0)}, {"sessions", int64(0)}, {"mean", nil}, {"ci95", nil}}
+	}
+	keys := append([]string(nil), order...)
+	sort.Strings(keys)
+	rnd := colNewMT(7)
+	means := make([]float64, 0, colVSResamples)
+	for range colVSResamples {
+		var draw []pyNum
+		for range keys {
+			draw = append(draw, by[keys[rnd.below(len(keys))]]...)
+		}
+		means = append(means, pyDivN(pySumN(draw...), pyI(int64(len(draw)))).float())
+	}
+	sort.Float64s(means)
+	lo, hi := 0.025, 0.975
+	return pyObj{{"events", int64(len(flat))}, {"sessions", int64(len(keys))},
+		{"mean", pyDivN(pySumN(flat...), pyI(int64(len(flat)))).float()},
+		{"ci95", []any{means[int(lo*float64(colVSResamples))], means[int(hi*float64(colVSResamples))-1]}}}
+}
+
+// ---- verbosity_study ------------------------------------------------------------------
+
+// colVSWordRe is r"(\w+)=(\S+)" for ASCII text (Python's \s also holds \v and \x1c-\x1f).
+var colVSWordRe = regexp.MustCompile(`([0-9A-Za-z_]+)=([^ \t\n\r\f\v\x1c-\x1f]+)`)
+
+// colVSFields is _fields(detail): ok=false is the TypeError of a non-str detail.
+func colVSFields(detail any) (map[string]string, bool) {
+	s := ""
+	if colTruthy(detail) {
+		var isStr bool
+		if s, isStr = detail.(string); !isStr {
+			return nil, false
+		}
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			colFail("verbosity_fields_unicode") // \w and \S are Unicode-aware
+		}
+	}
+	out := map[string]string{}
+	for _, m := range colVSWordRe.FindAllStringSubmatch(s, -1) {
+		out[m[1]] = m[2]
+	}
+	return out, true
+}
+
+// colVSIntStr is int(s) of a field: ok=false is the ValueError.
+func colVSIntStr(s string) (int64, bool) {
+	n, valid, sure := pyIntStr(s)
+	if !sure {
+		colFail("verbosity_int_field")
+	}
+	return n, valid
+}
+
+// colVSBooked is int(booked or 0); a ValueError / OverflowError ends the study.
+func colVSBooked(v any) int64 {
+	switch x := v.(type) {
+	case nil:
+		return 0
+	case int64:
+		return x
+	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			colVSAbort()
+		}
+		return pyTruncInt(x)
+	case string:
+		if x == "" {
+			return 0
+		}
+		n, ok := colVSIntStr(x)
+		if !ok {
+			colVSAbort()
+		}
+		return n
+	}
+	colFail("verbosity_booked_type")
+	return 0
+}
+
+// colVSSlice is lst[a:b] bounds for a >= 0 (Python clamps).
+func colVSSlice(length int, a, b int64) (int, int) {
+	lo, hi := min(max(a, 0), int64(length)), min(max(b, 0), int64(length))
+	if hi < lo {
+		hi = lo
+	}
+	return int(lo), int(hi)
+}
+
+// colVSBookedMatches is max(0, int((pre_avg - sum(outs) / len(outs)) * len(outs))) == booked.
+func colVSBookedMatches(preAvg int64, outs []int64, booked int64) bool {
+	var sum int64
+	for _, o := range outs {
+		sum += o
+	}
+	n := pyI(int64(len(outs)))
+	v := pyTruncInt(pyMulN(pySubN(pyI(preAvg), pyDivN(pyI(sum), n)), n).float())
+	return max(0, v) == booked
+}
+
+// colVSLegacy is legacy_line_window(walk, pre, post, pre_avg, booked): ok=false is None.
+func colVSLegacy(w *colVSWalk, pre, post, preAvg, booked int64) ([]colVSOut, int64, bool) {
+	a, b := colVSSlice(len(w.lines), pre, pre+post)
+	if pre < 0 {
+		return nil, 0, false // pre_turns <= 0 (the slice itself never raises)
+	}
+	window := w.lines[a:b]
+	if pre <= 0 || int64(len(window)) != post || post <= 0 {
+		return nil, 0, false
+	}
+	outs := make([]int64, len(window))
+	for i, l := range window {
+		outs[i] = l.out
+	}
+	_, hb := colVSSlice(len(w.lines), 0, pre)
+	var head int64
+	for _, l := range w.lines[:hb] {
+		head += l.out
+	}
+	if pyRound0(pyDivN(pyI(head), pyI(pre))) != preAvg {
+		return nil, 0, false
+	}
+	if !colVSBookedMatches(preAvg, outs, booked) {
+		return nil, 0, false
+	}
+	var keys []string
+	seen := map[string]bool{}
+	for _, l := range window {
+		if !seen[l.key] {
+			seen[l.key] = true
+			keys = append(keys, l.key)
+		}
+	}
+	position := map[string]int{}
+	for i, o := range w.outputs {
+		position[o.key] = i
+	}
+	for _, k := range keys {
+		if _, ok := position[k]; !ok {
+			return nil, 0, false
+		}
+	}
+	first := position[keys[0]]
+	rows := make([]colVSOut, len(keys))
+	for i, k := range keys {
+		rows[i] = w.outputs[position[k]]
+	}
+	if first <= 0 {
+		return nil, 0, false
+	}
+	var sum int64
+	for _, o := range w.outputs[:first] {
+		sum += o.produced
+	}
+	return rows, pyRound0(pyDivN(pyI(sum), pyI(int64(first)))), true
+}
+
+type colVSMeta struct {
+	uuid    string
+	rows    []colVSOut
+	base    int64
+	booked  int64
+	outRate float64
+	priced  bool
+}
+
+// colVSStudy is verbosity_study(conn, start, end, tier_data, path_for, deadline,
+// cache_dir=cache_dir) (deadline < 0: None).
+func colVSStudy(e *colEnv, db *pyDB, startUS, endUS int64, tables upsPriceTables, deadline float64, cacheDir string) pyObj {
+	check := func() {
+		if deadline >= 0 && e.monotonic() > deadline {
+			colVSAbort() // StudyDeadline
+		}
+	}
+	query := func(q string, args ...any) [][]any {
+		rows, err := db.query(q, args...)
+		if err != nil {
+			colVSAbort() // sqlite3.Error
+		}
+		return rows
+	}
+	uuidStr := func(v any) string {
+		s, ok := v.(string)
+		if !ok {
+			colFail("verbosity_uuid_type")
+		}
+		return s
+	}
+	walks := map[string]*colVSWalk{}
+	walkFor := func(uuid string) *colVSWalk {
+		if w, ok := walks[uuid]; ok {
+			return w
+		}
+		check()
+		var w *colVSWalk
+		if p, ok := colCtdSessionPath(e, db, uuid); ok {
+			w = colVSCachedWalk(p, cacheDir)
+		}
+		walks[uuid] = w
+		return w
+	}
+	loose := colCtdISO(startUS - 2*86400*1_000_000)
+	events := query("SELECT id, timestamp, session_uuid, tokens_saved, detail FROM savings_events "+
+		"WHERE event_type='verbosity_steer_measured' AND timestamp >= ? ORDER BY timestamp", loose)
+	var nEvents, verified, verifiedLine, noSource, noTranscript, notRepro int64
+	var treated []colVSBoundary
+	var meta []colVSMeta
+	for _, ev := range events {
+		when, ok := colCtdEventUTC(ev[1])
+		if !ok || !(startUS <= when && when < endUS) {
+			continue
+		}
+		nEvents++
+		fields, ok := colVSFields(ev[4])
+		if !ok {
+			colVSAbort() // TypeError outside the try
+		}
+		var calib any
+		if s, has := fields["calibrates_ts"]; has {
+			calib = s
+		}
+		source, err := db.queryRow("SELECT timestamp, detail FROM savings_events WHERE event_type='verbosity_steer' "+
+			"AND session_uuid=? AND timestamp=?", colBind(ev[2]), calib)
+		if err != nil {
+			colVSAbort()
+		}
+		var pre, post, preAvg int64
+		srcDetail := ""
+		valid := source != nil
+		if valid {
+			var src map[string]string
+			if src, valid = colVSFields(source[1]); valid {
+				if colTruthy(source[1]) {
+					srcDetail = source[1].(string)
+				}
+				ps, has1 := src["pre_turns"]
+				qs, has2 := fields["post_turns"]
+				as, has3 := fields["pre_avg_out"]
+				valid = has1
+				if valid {
+					pre, valid = colVSIntStr(ps)
+				}
+				valid = valid && has2
+				if valid {
+					post, valid = colVSIntStr(qs)
+				}
+				valid = valid && has3
+				if valid {
+					preAvg, valid = colVSIntStr(as)
+				}
+			}
+		}
+		if !valid {
+			noSource++
+			continue
+		}
+		uuid := uuidStr(ev[2])
+		walk := walkFor(uuid)
+		if walk == nil || len(walk.outputs) == 0 {
+			noTranscript++
+			continue
+		}
+		var rows []colVSOut
+		var base int64
+		if strings.Contains(srcDetail, "unit=req") {
+			if pre < 0 {
+				colFail("verbosity_negative_pre_turns") // a slice from the end
+			}
+			a, b := colVSSlice(len(walk.outputs), pre, pre+post)
+			chosen := walk.outputs[a:b]
+			if int64(len(chosen)) == post && post > 0 {
+				rows = chosen
+			}
+			outs := make([]int64, len(rows))
+			for i, r := range rows {
+				outs[i] = r.produced
+			}
+			if len(rows) == 0 || !colVSBookedMatches(preAvg, outs, colVSBooked(ev[3])) {
+				notRepro++
+				continue
+			}
+			base = preAvg
+			verified++
+		} else {
+			var ok bool
+			rows, base, ok = colVSLegacy(walk, pre, post, preAvg, colVSBooked(ev[3]))
+			if !ok {
+				notRepro++
+				continue
+			}
+			verifiedLine++
+		}
+		first, hasFirst := -1, false
+		for i, t := range walk.turns {
+			if t.hasKey && t.key == rows[0].key {
+				first, hasFirst = i, true
+			}
+		}
+		context := int64(0)
+		if hasFirst && first != 0 {
+			context = walk.turns[first-1].prompt
+		}
+		var sum int64
+		for _, r := range rows {
+			sum += r.produced
+		}
+		position := 0
+		for i, r := range walk.outputs {
+			if r.key == rows[0].key {
+				position = i
+				break
+			}
+		}
+		change := pySubN(pyI(base), pyDivN(pyI(sum), pyI(int64(len(rows))))).float()
+		treated = append(treated, colVSBoundary{int64(position), int64(len(rows)), base, change, context})
+		var card map[string]float64
+		if hasFirst {
+			t := walk.turns[first]
+			card = colVSCard(tables, t.model, t.hasModel, t.prompt)
+		}
+		rate, has := card["output"]
+		meta = append(meta, colVSMeta{uuid, rows, base, colVSBooked(ev[3]), rate, has && rate >= 0})
+	}
+	nudged := map[string]bool{}
+	for _, r := range query("SELECT DISTINCT session_uuid FROM savings_events WHERE event_type LIKE 'verbosity_steer%'") {
+		if s, ok := r[0].(string); ok {
+			nudged[s] = true // other types never equal a str uuid
+		}
+	}
+	var logged []string
+	seenLogged := map[string]bool{}
+	for _, r := range query("SELECT DISTINCT session_uuid FROM savings_events WHERE timestamp >= ? "+
+		"UNION SELECT DISTINCT session_uuid FROM compression_events WHERE timestamp >= ?", loose, loose) {
+		if !colTruthy(r[0]) {
+			continue
+		}
+		s := uuidStr(r[0])
+		if !nudged[s] && !seenLogged[s] {
+			seenLogged[s] = true
+			logged = append(logged, s)
+		}
+	}
+	sort.Strings(logged)
+	var controls []colVSBoundary
+	var controlSessions int64
+	for _, uuid := range logged {
+		check()
+		p, ok := colCtdSessionPath(e, db, uuid)
+		if !ok {
+			continue
+		}
+		if rows := colVSBoundaryChanges(colVSWalkRequests(p)); len(rows) > 0 {
+			controlSessions++
+			controls = append(controls, rows...)
+		}
+	}
+	control := make([]*float64, len(treated))
+	if len(controls) >= colVSMinControls {
+		control = colVSMatch(treated, controls)
+	}
+	groups := make([]string, len(meta))
+	for i, m := range meta {
+		groups[i] = m.uuid
+	}
+	var tokBooked, tokSigned int64
+	tokNet := 0.0
+	var usdBooked, usdSigned, usdNet float64
+	rrSigned := [3]pyNum{pyI(0), pyFl(0), pyI(0)}
+	rrNet := [3]pyNum{pyI(0), pyFl(0), pyI(0)}
+	var unmapped int64
+	netEvents := make([]*pyNum, len(treated))
+	for i, row := range treated {
+		m := meta[i]
+		var sumRows int64
+		reductions := make([]pyNum, len(m.rows))
+		for j, r := range m.rows {
+			sumRows += r.produced
+			reductions[j] = pyI(m.base - r.produced)
+		}
+		signed := m.base*int64(len(m.rows)) - sumRows
+		tokBooked += m.booked
+		tokSigned += signed
+		if m.priced {
+			usdBooked += float64(float64(m.booked)*m.outRate) / 1e6
+			usdSigned += float64(float64(signed)*m.outRate) / 1e6
+		}
+		type plan struct {
+			net  bool
+			reds []pyNum
+		}
+		plans := []plan{{false, reductions}}
+		if ctrl := control[i]; ctrl != nil {
+			net := float64(float64(row.post) * float64(row.change-*ctrl))
+			nv := pyFl(net)
+			netEvents[i] = &nv
+			tokNet += net
+			if m.priced {
+				usdNet += float64(net*m.outRate) / 1e6
+			}
+			nr := make([]pyNum, len(m.rows))
+			for j, r := range m.rows {
+				nr[j] = pyFl(float64(float64(m.base-r.produced) - *ctrl))
+			}
+			plans = append(plans, plan{true, nr})
+		}
+		for _, p := range plans {
+			tokens, usd, unpriced, um := colVSScore(walks[m.uuid], m.rows, p.reds, tables)
+			acc := &rrSigned
+			if p.net {
+				acc = &rrNet
+			} else {
+				unmapped += um
+			}
+			acc[0] = pyAddN(acc[0], tokens)
+			acc[1] = pyAddN(acc[1], pyFl(usd))
+			acc[2] = pyAddN(acc[2], unpriced)
+		}
+	}
+	var matched int64
+	for _, c := range control {
+		if c != nil {
+			matched++
+		}
+	}
+	bookedVals := make([]*pyNum, len(meta))
+	signedVals := make([]*pyNum, len(treated))
+	controlVals := make([]*pyNum, len(treated))
+	for i, m := range meta {
+		v := pyI(m.booked)
+		bookedVals[i] = &v
+	}
+	for i, row := range treated {
+		s := pyFl(float64(float64(row.post) * row.change))
+		signedVals[i] = &s
+		if c := control[i]; c != nil {
+			cv := pyFl(float64(float64(row.post) * *c))
+			controlVals[i] = &cv
+		}
+	}
+	r6 := func(x float64) float64 { return pyRoundN(pyFl(x), 6).float() }
+	return pyObj{
+		{"window_utc", []any{colCtdISO(startUS), colCtdISO(endUS)}},
+		{"status", pyObj{{"events", nEvents}, {"verified", verified}, {"verified_line_unit", verifiedLine},
+			{"no_source", noSource}, {"no_transcript", noTranscript}, {"not_reproducible", notRepro}}},
+		{"treated", int64(len(treated))},
+		{"control_sessions", controlSessions},
+		{"control_boundaries", int64(len(controls))},
+		{"matched", matched},
+		{"output_tokens", pyObj{{"booked", tokBooked}, {"signed", tokSigned}, {"net", pyRound0(pyFl(tokNet))}}},
+		{"output_usd", pyObj{{"booked", r6(usdBooked)}, {"signed", r6(usdSigned)}, {"net", r6(usdNet)}}},
+		{"reread_tokens", pyObj{{"signed", pyRound0(rrSigned[0])}, {"net", pyRound0(rrNet[0])}}},
+		{"reread_usd", pyObj{{"signed", r6(rrSigned[1].float())}, {"net", r6(rrNet[1].float())}}},
+		{"reread_unpriced_tokens", pyObj{{"signed", pyRound0(rrSigned[2])}, {"net", pyRound0(rrNet[2])}}},
+		{"replies_without_parent_call", unmapped},
+		{"per_event", pyObj{
+			{"booked", colVSInterval(groups, bookedVals)},
+			{"signed", colVSInterval(groups, signedVals)},
+			{"control", colVSInterval(groups, controlVals)},
+			{"net", colVSInterval(groups, netEvents)},
+		}},
+	}
+}
+
+// colVSDumpsIndent1 is json.dumps(v, indent=1).
+func colVSDumpsIndent1(v any) string {
+	var b strings.Builder
+	colVSIndentTo(&b, v, 0)
+	return b.String()
+}
+
+func colVSIndentTo(b *strings.Builder, v any, level int) {
+	pad := func(n int) { b.WriteByte('\n'); b.WriteString(strings.Repeat(" ", n)) }
+	switch x := v.(type) {
+	case []any:
+		if len(x) == 0 {
+			b.WriteString("[]")
+			return
+		}
+		b.WriteByte('[')
+		for i, el := range x {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			pad(level + 1)
+			colVSIndentTo(b, el, level+1)
+		}
+		pad(level)
+		b.WriteByte(']')
+	case pyObj:
+		if len(x) == 0 {
+			b.WriteString("{}")
+			return
+		}
+		b.WriteByte('{')
+		for i, kv := range x {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			pad(level + 1)
+			pyDumpStr(b, kv.k, true)
+			b.WriteString(": ")
+			colVSIndentTo(b, kv.v, level+1)
+		}
+		pad(level)
+		b.WriteByte('}')
+	default:
+		pyDumpTo(b, v, true, false)
+	}
+}
