@@ -121,34 +121,39 @@ from WMI; the callers only `stat` them, which is case-insensitive on Windows.
 
 ### 5. Hook front door (`toidx hook`, Windows)
 
-Every hook event used to start a bash launcher that probes for a Python
-(on Windows a `pythonw -c ""` liveness probe on every call, plus a
-`TOKEN_OPTIMIZER_PYTHON` probe when set), then `run.py` in one Python, which
-starts the handler in a second Python. About 0.7 s before any hook work.
+Each command in `hooks/hooks.json` runs `native/bin/toidx.exe hook --root
+<plugin root> <target> [args]` from Git Bash. No Python is looked for on the
+way. (Before, a bash launcher probed for a Python and `run.py` started the
+handler in a second one: about 0.7 s before any hook work.)
 
-Now `hooks/python-launcher.sh` first runs `native/bin/toidx.exe hook <run.py>
-<target> [args]` when that file exists:
-
-- The interpreter is the one `run.py` recorded for its own `sys.executable`
-  the last time the launcher ran it (`~/.cache/token-optimizer/native-hook/`,
-  keyed by `PATH` and `TOKEN_OPTIMIZER_PYTHON`). No record, or a record that
-  no longer fits: toidx exits 75 before reading stdin and the launcher
-  carries on exactly as before.
-- `hook.go` ports `run.py`'s decisions: host disable switch in
-  `settings.json`, consent (with the plugin-data identity check), target path
-  rules, the prompt-hook opt-out, a stale `CLAUDE_PLUGIN_ROOT`, the bytecode
-  prefix, the child environment and the Claude runtime export. It then starts
-  `module_runner.py` directly, detached from any console, with the same
-  120 s ceiling: one Python per event instead of two.
-- Anything it cannot decide exactly like `run.py` (a `TOKEN_OPTIMIZER_RUNTIME`
-  other than `claude`, which Python ignores with a warning, an unusual
-  `CLAUDE_CONFIG_DIR`, a config `json` would parse differently, the consent
-  backfill that rewrites `config.json`) runs `python run.py` instead.
+- `hook.go` and `fd_run.go` hold every decision `run.py` made: the host
+  disable switch in `settings.json`, the Cowork stand-down, consent (with the
+  plugin-data identity check and the backfill that rewrites `config.json`),
+  target path rules, the prompt-hook opt-out, a stale `CLAUDE_PLUGIN_ROOT`,
+  the `TOKEN_OPTIMIZER_RUNTIME` warning, the bytecode prefix, the child
+  environment and the Claude runtime export.
+- The front door always exits 0; a panic is caught and logged to
+  `~/.cache/token-optimizer/native-hook/front-door-errors.log`.
+- Handlers not yet answered in Go still start `module_runner.py`. `fd_python.go`
+  finds that interpreter (recorded path, `TOKEN_OPTIMIZER_PYTHON`, then a
+  `PATH` lookup limited to the launcher's trusted locations). Without one, the
+  hand-off does not happen and the hook still succeeds.
 - `toidx.exe` is built for the Windows GUI subsystem (`-H windowsgui`), like
   `pythonw.exe`, so it never opens a console window.
-- The release binary reaches `native/bin/` as a copy made by `native_index`
-  with a `toidx.exe.digest` marker; toidx and `native_index` ignore the copy
-  once the plugin's Go sources differ from the ones it was built from.
+
+When the binary is missing or out of date:
+
+| Situation | What the hook does |
+|---|---|
+| The host names a removed plugin version | uses the newest sibling version folder |
+| No `native/bin/toidx.exe` | `hooks/toidx-launch.sh` starts the bootstrap in the background (once per 10 minutes) and exits 0; the hook does no work this time |
+| Installed from other Go sources (`.digest` differs) | toidx starts the bootstrap the same way and exits 0 without doing the hook's work |
+| Download fails, wrong hash, no network, no PowerShell, `TOKEN_OPTIMIZER_NATIVE_DOWNLOAD=0` | nothing is installed; every hook keeps exiting 0 and does nothing until a later attempt succeeds |
+| Neither binary nor launcher | exits 0 |
+
+So until the first download succeeds (normally seconds after a fresh install)
+the hooks are inactive. `native/toidx/fd_hooks_test.go` runs the
+`hooks.json` commands against throwaway plugin folders.
 
 PostToolUse and PostToolUseFailure (both `hooks/posttooluse_runner.py`, on
 every tool call) get one more step, in `posttool.go`. toidx reads stdin
@@ -216,8 +221,7 @@ hand-off of a PostToolUse call to Python appends one `HH:MM:SS reason` line
 to `~/.cache/token-optimizer/native-hook/posttool-handoffs-YYYY-MM-DD.log`
 (reason codes in `pt_handoff.go` and its callers, e.g. `quality_due`,
 `pins`, `bash_holdout`; 30 days kept; best effort, never blocks). If the
-child cannot be started after stdin was read, toidx exits 75 and the
-launcher's own path then sees an empty payload (a no-op). Known
+child cannot be started, the hook still exits 0. Known
 differences: timestamps and random ids differ by nature; a file row that
 appears between the plan's read-only look and the edit run is not refreshed;
 the binary grew from 4.4 MB to 11.4 MB (SQLite).
@@ -225,8 +229,7 @@ the binary grew from 4.4 MB to 11.4 MB (SQLite).
 `native/tests/hook_equivalence.py` (run by CI on Windows) runs the same
 scenarios through `run.py` and `toidx hook` and compares what the handler
 received, and for PostToolUse the exit code, the stdout and the stdin bytes
-the runner got. POSIX keeps the launcher: there `run.py` stamps the Stop
-hook's parent start time (`process_identity`), which is not ported.
+the runner got.
 
 ### 6. Hook handlers (Python only)
 
@@ -303,38 +306,41 @@ cover it.
 
 ### Fallbacks and switches
 
-Everything is fail-open: no binary, a stale projection, a file that changed
-since it was prepared or any error means the upstream code path runs
-unchanged.
+Everything is fail-open. In the dashboard: no binary, a stale projection, a
+file that changed since it was prepared or any error means the upstream code
+path runs unchanged. In hooks: see the table in section 5.
 
 - `TOKEN_OPTIMIZER_NATIVE_INDEX=0` disables every native path.
 - `TOKEN_OPTIMIZER_NATIVE_COMPUTE=0` disables only the native parsers.
 - `TOKEN_OPTIMIZER_TOIDX=<path>` points at a binary elsewhere.
 - `TOKEN_OPTIMIZER_NATIVE_DOWNLOAD=0` never downloads the release binary.
-- `TOKEN_OPTIMIZER_NATIVE_HOOK=0` keeps the hook launcher on its own path.
+- `TOKEN_OPTIMIZER_NATIVE_HOOK=0` makes the front door start the Python
+  `run.py` (needs Python; goes away with the Python code).
 - `TOKEN_OPTIMIZER_NATIVE_POSTTOOL=0` keeps the front door but always starts
   the PostToolUse runner.
 
 ## Distribution
 
-No binary is committed. `native_index.binary()` uses, in order:
+No binary is committed: an 11 MB file rebuilt on every Go change would bloat
+the git history of every install. The plugin ships a hash instead, and
+`native/bin/toidx.exe` (git-ignored) is one of:
 
-1. `TOKEN_OPTIMIZER_TOIDX`, if set.
-2. A local build, `native/bin/toidx.exe` or `native/bin/toidx` (git-ignored).
-3. The release binary pinned by `native/toidx.lock.json`, from
-   `<plugin data>/toidx/bin/<tag>/<asset>`.
+- a local build (no `toidx.exe.digest` next to it): always used, never replaced;
+- the release binary, installed by `hooks/toidx-bootstrap.ps1`.
 
-When 3 is missing, the plugin starts `scripts/toidx_fetch.py` detached and
-keeps running its Python paths. The fetcher downloads
-`https://github.com/vbassov/token-optimizer-native-mixed/releases/download/<tag>/<asset>`
-and installs it only if its SHA-256 equals the one in the lock file; after a
-failure it waits a day before trying again.
+The bootstrap (Windows PowerShell, started hidden by the hook launcher, by
+toidx, or by `native_index` for the dashboard) takes the release named in
+`native/toidx.lock.json`, from `<plugin data>/toidx/bin/<tag>/` or from
+`https://github.com/vbassov/token-optimizer-native-mixed/releases/download/<tag>/<asset>`.
+Nothing is run or installed unless its SHA-256 equals the committed one.
 
-The lock also holds a digest of the Go sources (`native_index.source_digest()`:
-`native/toidx/*.go`, `go.mod`, `go.sum`, line endings normalized). A
-downloaded binary is used only while that digest matches the sources the
-plugin ships, so a binary built from other code never runs, even in the
-minutes between a Go change and its release.
+The lock also holds a digest of the Go sources (`toidx source-digest`:
+`native/toidx/*.go`, `go.mod`, `go.sum`, line endings normalized). The
+binary is installed with that digest as its marker and used only while it
+matches the sources the plugin ships, so a binary built from other code never
+runs, even in the minutes between a Go change and its release.
+
+`TOKEN_OPTIMIZER_TOIDX=<path>` overrides the binary for the dashboard.
 
 Releases are automatic: `.github/workflows/native-release.yml` runs when
 `native/toidx/**` changes on main. It names the release `toidx-<digest[:12]>`,
@@ -388,8 +394,11 @@ Native layer:
 - `native/` (new): Go source, binary, tests, this README.
 - `_measure/native_index.py` (new): projection cache client, binary lookup
   and download trigger.
-- `scripts/toidx_fetch.py` (new): hash-checked release download.
-- `hooks/python-launcher.sh`: tries `toidx hook` first (Windows).
+- `hooks/toidx-bootstrap.ps1`, `hooks/toidx-launch.sh` (new): hash-checked
+  release download, without Python.
+- `hooks/hooks.json`: every command starts `toidx hook` directly.
+- `hooks/python-launcher.sh`: tries `toidx hook` first (Windows); no longer
+  used by `hooks.json`.
 - `native/toidx/hook.go`: no Codex checks (`CODEX_HOME`, `~/.codex/plugins`);
   the runtime is always Claude Code, as in `runtime_env.detect_runtime`.
 - `native/toidx/posttool.go` (new): `toidx hook` answers the certain no-op
