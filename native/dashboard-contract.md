@@ -201,7 +201,7 @@ functions named, "closure" = static upper bound of everything they reach (sectio
 | 29 | `runtime` | `runtime_env.detect_runtime()` (always `claude`) | 10 | | | foundation |
 | 30 | `runtime_label` | `runtime_env.runtime_name_for_humans()` | 10 | | | foundation |
 
-Nested cards of `savings` (58 keys, order as in the golden; listed in `native/dashboard-data-shape.md`): `resume_lean_verified,
+Nested cards of `savings` (58 keys, order as Python builds them; listed in `native/dashboard-data-shape.md`): `resume_lean_verified,
 feature_net, round_trip_unknown, expand_round_trip_tokens, expand_round_trip_usd, total_tokens, total_cost_usd, total_events,
 compression_unpriced_tokens, oneshot_pricing, compression_unpriced_credit_tokens, compression_unpriced_debit_tokens, by_category,
 category_labels, daily_avg_usd, period_days, pricing_detail, repriced_to_session_mix, reprice_detail, structural_detail,
@@ -211,7 +211,7 @@ autocompact_window_estimated, mod_fresh_estimated, mod_compaction_actions, cold_
 verbosity_steer, resume_lean_estimated, checkpoint_restore_estimated, verbosity_output_estimated, cost_per_message_trend,
 skill_listing_budget, since_install, counted_cumulative, counted_period, token_type_breakdown, token_headline, session_effect,
 action_savings, savings_headline, counted_headline, overall_headline, billing_mode, capacity_gain`. Which keys exist depends on the
-state (a card is `null` or absent when its feature never fired); the golden scenarios cover both.
+state (a card is `null` or absent when its feature never fired); the A/B scenarios cover both.
 
 Dynamic key spaces (map keys are data): `snapshot.components.*`, `trends.tool_calls`, `trends.subagents`, `trends.model_mix`,
 `trends.skills.used`, `session_turns`, `savings.by_category`, `savings.feature_net`.
@@ -237,11 +237,11 @@ The dashboard is a numeric report; every one of these has already caused diffs i
 5. **Local time**: `datetime.now()`, `date.today()`, `datetime.fromtimestamp()`, `astimezone()` are local-zone, naive unless stated. Savings
    events carry **naive local ISO** timestamps; "today", day buckets (`_realized_savings_buckets`) and `cutoff` are local days. `astimezone()` rounds a
    timestamp to the nearest second before conversion (documented in `native/README.md`). Decision pending (section 10): Go uses `time.Local`;
-   goldens are recorded on UTC runners and replayed with `Loc = UTC`; a DST suite uses an injected zone table.
+   the A/B harness runs on UTC runners; DST behaviour needs targeted Go tests with an injected zone.
 6. **Sorting**: Python `sorted` is stable and compares strings by code point (not locale): use `sort.SliceStable` with byte-wise/rune-wise compare
    (UTF-8 byte order equals code point order). Tuples compare lexicographically with `None` raising `TypeError` (units must reproduce which inputs raise).
 7. **Dict/set iteration order**: dicts are insertion ordered; `set` iteration order of strings is hash-randomised (PYTHONHASHSEED) so any output that
-   depends on set order is already non-deterministic; the goldens must not depend on it. The harness sets `PYTHONHASHSEED=0`; find these cases
+   depends on set order is already non-deterministic; scenarios must not depend on it. The harness sets `PYTHONHASHSEED=0`; find these cases
    during porting and sort (record each in the quirks ledger).
 8. **Text**: `str.strip()` strips Unicode whitespace, `str.lower()` is full Unicode (use `strings.ToLower` + the existing `pyre.go`/`ups_casefold.go`
    tables for the special cases), `len(str)` counts code points (`pyStrLen`), slices are by code point (`pyHead/pyTail`), `splitlines()` splits on
@@ -300,8 +300,8 @@ Rules for a unit session:
 - Register in `init()`: `dbRegister(dbUnit{...})` (section 9). Output = ordered `pyObj` values for the unit's keys, exactly as Python builds them,
   including key order and int/float types.
 - Fallback: anything exotic -> `ptQFail("db_<unit>_<reason>")` (abandons the native build; the orchestrator then runs the Python build). List every fallback site in the report.
-- Verification: the unit passes when `go test -run TestDbGolden_<Unit>` replays every scenario fixture in `native/toidx/testdata/dashboard/` and the unit's slice
-  equals the recorded Python slice (after masks, section 8), and CI's `Dashboard build` matrix entry reports `unit <id>: equal` for all scenarios.
+- Verification: live A/B against Python in CI (section 8): the dashboard matrix entry reports `<scenario> <unit>: equal` for every scenario. Targeted Go
+  unit tests locally; no stored golden fixtures, no per-slice golden tests.
 - Local tests: targeted `go test -run` only (never the whole package, never Python tests, never real hooks).
 - Pins: list every Python file mirrored so the coordinator pins its blob id (as in earlier ports).
 
@@ -361,50 +361,52 @@ Critical path: `pricing` -> `savings-counted` -> `savings-core` -> `savings-rout
 
 ---
 
-## 8. Oracle and verification
+## 8. Oracle and verification: live A/B, no stored goldens
+
+Rule (coordinator, 2026-12-06): a unit is verified by comparing the data JSON **live** against Python in CI. No fixtures are recorded or
+committed, no golden Go tests are written; fixtures get frozen once, in the cut-over package, before the Python is deleted. What each
+unit has: the A/B harness below plus targeted Go unit tests of its own logic. Do not wait on CI between slices; do not loop on a red CI.
 
 ### 8.1 Harness: `native/tests/hook_equivalence_dashboard.py`
-Same shape as the hook harnesses (`hook_equivalence_guard.py`): `--record DIR`, `--check COMMITTED [FRESH]`, `<toidx.exe>` (compare).
-1. **Seed** a home in a short temp dir (`TOIDX_GOLDEN_BASE`): `.claude/` (settings, CLAUDE.md, skills, agents, commands, rules, memory dir, `.mcp.json`,
-   plugin dirs), `projects/<p>/<sid>.jsonl` + `subagents/agent-*.jsonl` (generated, relative to the frozen clock), `snap/` (trends.db built by the REAL
-   Python writers: `collect_sessions`, `_log_savings_event`, `_log_compression_event`, counted rows), config flags. Scenarios live in
-   `native/tests/dashboard_scenarios/<name>.py` (each exports `SCENARIO`); unit owners add their own scenario files (disjoint, auto-discovered).
-2. **Run Python in-process** (`native/tests/dashboard_oracle_run.py`, spawned with `PYTHONHASHSEED=0`, `TOKEN_OPTIMIZER_NATIVE_INDEX=0`,
-   `TOKEN_OPTIMIZER_NO_PROC_SCAN=1`, `TOKEN_OPTIMIZER_TURN_PRELOAD_MAX=40`, `TOKEN_OPTIMIZER_SNAPSHOT_DIR`, `USERPROFILE/HOME`, cwd = non-git temp dir): freezes
-   `time.time`, `time.time_ns`, `datetime.datetime` (subclass with a fixed `now/utcnow/today`), then imports `measure`, calls
-   `generate_standalone_dashboard(quiet=True, force=True)` with `_sanitize_dashboard_paths` wrapped to capture the final `data`, and the
-   unwrapped (pre-sanitize) `data` too.
-3. **Record** per scenario `native/toidx/testdata/dashboard/<scenario>/`:
-   - `seed.json`: every seed file (text, or base64 for binary; `trends.db` as a SQL dump `iterdump()`, replayed in Go through `pyConnect` + `script`),
-     env, frozen `now`, tz = UTC.
-   - `expected/<unit>.json`: the unit's slice of `data` as `pyDumps`-style text (key order and int/float preserved) after masking.
-   - `data.json`: the full captured `data` (pre-render), `render.json`: `{sha256, bytes}` of the final HTML and of the sidecar, for F2.
-   - `coverage.json`: functions executed (`sys.setprofile`), by unit root: tells a unit owner which Python code the scenario really exercised (a
-     scenario that does not reach a branch cannot prove that branch).
-4. **Masks** (applied to Python's and Go's output the same way, `native/tests/dashboard_masks.py` + `db_masks_test.go`): the temp home path -> `<home>`;
-   process ids and process start times in `health`; nothing else is masked because the clock is frozen: absolute clock values are deterministic and
-   compared exactly. (The task allows masked clocks; freezing is stricter. A scenario that must use the real clock lists its fields in `masks` and the
-   comparer ignores them by path.)
-5. **Compare mode** (`python native/tests/hook_equivalence_dashboard.py path/to/toidx.exe`): per scenario runs `toidx dashboard-build --home H --now T --out DIR`
-   (F4), loads the unit slices Go produced for the units it has registered (`toidx dashboard-build --list` prints registered unit ids), and compares to Python's
-   with strict equality (types, key order, floats by repr). Unregistered units are reported `pending`, not failed, so the CI entry is green while
-   the port is partial; the final integration flips `--require-all` on.
+```
+python native/tests/hook_equivalence_dashboard.py <toidx.exe> [--scenario NAME] [--require-all] [--dump DIR]
+```
+Per scenario (`native/tests/dashboard_scenarios/<name>.py`, auto-discovered; a unit owner adds files `<unit>_*.py`, never edits another's):
+1. **Seed** one home: `.claude/` (settings, CLAUDE.md, skills, agents, commands, rules, memory dir, `.mcp.json`), `projects/<p>/<sid>.jsonl` +
+   `subagents/agent-*.jsonl` timed relative to the frozen clock, `snap/` (`TOKEN_OPTIMIZER_SNAPSHOT_DIR`), config flags. Then Python's REAL writers fill
+   `trends.db` (`collect_sessions`, `_log_savings_event`, `_log_compression_event`) in the runner's `prepare` mode.
+2. The prepared home is **copied aside**. Python builds in the home; then the home is restored from the copy and Go builds in the same home. Same
+   absolute paths, same bytes, same mtimes on both sides, so no path masking is needed and neither side sees the other's writes.
+3. **Python side** (`native/tests/dashboard_oracle_run.py build`): freezes `time.time`, `time.time_ns`, `datetime.now/utcnow/today` and `date.today`
+   at the scenario's `now` before `measure` is imported, calls `generate_standalone_dashboard(quiet=True, force=True)`, and takes the `data`
+   dict that `_sanitize_dashboard_paths` returns (the exact object that is embedded in the page), plus the sha256/size of the page and sidecar.
+4. **Go side**: `toidx dashboard-build --out DIR` with the same environment plus `TOIDX_DASHBOARD_NOW=<epoch>` writes `data.json` (the keys of
+   the registered units, in the model's order) and `units.json` (`{"units": {id: [paths]}, "failed": {id: reason}}`).
+5. **Compare** per unit path (e.g. `snapshot`, `savings.model_routing`): strict equality of the parsed JSON, including key order, `int` vs `float`
+   and float repr. Verdicts per unit: `equal`, `DIFF` (first 20 differing paths printed), `FAIL` (Go fallback reason), `pending` (no Go unit yet:
+   not an error, so CI is green while the port is partial). `--require-all` (integration pass) turns `pending` into failure and also compares the
+   page and sidecar bytes.
+6. **Masks**: the clock is frozen, so clock values are compared exactly. A scenario may list `masks` (dotted paths, `*` = any index or key) for
+   values that really depend on the machine (process ids, process start times); both sides drop them.
+
+Env both sides get: `PYTHONHASHSEED=0`, `TOKEN_OPTIMIZER_NATIVE_INDEX=0`, `TOKEN_OPTIMIZER_NO_PROC_SCAN=1`, `TOKEN_OPTIMIZER_TURN_PRELOAD_MAX=40`,
+`TOKEN_OPTIMIZER_SNAPSHOT_DIR`, `USERPROFILE`/`HOME`, `CLAUDE_PLUGIN_ROOT`, no other `CLAUDE_*`/`TOKEN_OPTIMIZER_*`; cwd is a non-git directory in the
+home. CI runners are UTC, so local time is UTC on both sides. `--dump DIR` keeps both `data.json` files and Python's per-unit list of executed
+functions (`coverage.json`, `sys.setprofile`) for inspection; never commit them.
 
 ### 8.2 How one unit is verified
-1. Add scenario(s) for the unit's branches in `native/tests/dashboard_scenarios/<unit>_*.py` (own files).
-2. `python native/tests/hook_equivalence_dashboard.py --record <dir>` in CI (matrix artifact `dashboard-fixtures`); commit the fixtures under
-   `native/toidx/testdata/dashboard/` (CI step `--check` then keeps them up to date and deterministic: a second recording must equal the first).
-3. Go: `TestDbGolden_<Unit>` loads `seed.json`, builds the unit through the registry with `dbCtx{Now: frozen, Loc: UTC, Home: seeded temp home}` and
-   compares to `expected/<unit>.json` by `pyDumps` text equality. `go test -run TestDbGolden_Small -count=1 .` locally.
-4. CI compare mode proves the same against a live Python run, so a fixture cannot drift from Python.
+1. Add scenario files for the unit's branches (`native/tests/dashboard_scenarios/<unit>_*.py`). `coverage.json` shows what a scenario really runs: a
+   branch no scenario reaches is unverified, say so in the report.
+2. Targeted Go unit tests for the unit's own logic (`go test -run TestDb<Unit> -count=1 .`), with `t.TempDir()` homes built by `dbTestCtx`.
+3. CI's dashboard entry prints `<scenario> <unit>: equal`. That line, for every scenario, is "done".
 
-### 8.3 CI matrix entry (`.github/workflows/native.yml`, `hooks` job)
+### 8.3 CI matrix entry (`.github/workflows/native.yml`, `hooks` job; the coordinator commits it)
 ```yaml
-- {hook: "Dashboard build (data model)", script: hook_equivalence_dashboard.py, dir: dashboard, artifact: dashboard-fixtures, fixtures: true}
+          - {hook: "Dashboard build (data model)", script: hook_equivalence_dashboard.py, fixtures: false}
 ```
-The job runs `python native/tests/hook_equivalence_dashboard.py native/toidx/dist/toidx.exe` (compare), records fixtures, uploads, checks up to date and
-determinism, like the other entries. Wall time budget: a scenario build is about 20-60 s in Python (cold), so the harness keeps 3 scenarios in the base set
-(`base`, `empty-home`, `api-billed`) and unit owners add theirs.
+The existing step `python native/tests/${{ matrix.script }} native/toidx/dist/toidx.exe` is all it needs (`fixtures: false` skips the record/check
+steps). A scenario costs two builds; Python's cold build is the slow half, so the base set stays at 3 scenarios (`base`, `empty_home`,
+`api_billed`).
 
 ---
 
@@ -467,8 +469,7 @@ Quirks to carry (seed of the ledger; add as units find more):
 - `max(0, x)` / `sum([])` return int `0`; `weekly_full_value`, `meter_*` are `null` when absent; `plan` is `str | None`.
 - `write_paths` is a `set` of two `Path`s: write order is undefined, content identical. Go writes DASHBOARD_PATH first.
 - The HTML on disk (Windows) has CRLF line endings: the template is read with universal newlines (`\n`) and written in text mode (`\r\n`); the data
-  JSON is one line. Golden `render.json` is recorded on Windows CI; Go must write CRLF (a string already containing `\r\n` is not expected: the
-  data JSON escapes control characters).
+  JSON is one line. Go must write CRLF (a string already containing `\r\n` is not expected: the data JSON escapes control characters).
 - Sidecar uses the default `json.dumps` separators (`{"version": "5.13.76", "shape": "..."}`), no trailing newline.
 - `generated_at` has microseconds (`datetime.now().isoformat()`), naive, local.
 - `session_turns` preload: `trends.daily[:7]` newest-first, each day's `session_details` in stored order, budget 40 sessions, files over 8,000,000 bytes skipped,
@@ -478,7 +479,7 @@ Quirks to carry (seed of the ledger; add as units find more):
 Risks:
 1. **Local time / DST**: Python's Windows CRT `localtime` vs Go's `time.Local`; a zone with DST can differ for past dates. UTC CI hides it. Mitigation: injected zone table (as `compute.go`) plus a DST scenario recorded with a pinned `TZ`-like override on a non-UTC runner. Open decision below.
 2. **Process table, daemon probe, git, `where`/PATH lookups** are environment-dependent; the harness stubs them (`NO_PROC_SCAN`, preload env, non-git cwd) and each owner adds a unit-level stub in Go (`dbCtx` function fields).
-3. **Fonts and template size**: the page is about 4 MB with `session_turns`; render tests compare sha256 only; keep the preload at 40 in scenarios or the fixtures bloat.
+3. **Fonts and template size**: the page is about 4 MB with `session_turns`; the integration pass compares the page by sha256 and size.
 4. **Writers inside readers**: a few reached functions write (`_write_subagent_pool_sidecar`, `_arm_dashboard_selfheal_on_timeout`, `status_headline` pings, `counted_*` backfills when `awaiting_rescore`). Each owner lists them; the default is to port them faithfully (same files), because other readers depend on them.
 5. **Python-only data producers**: `_init_trends_db` migrations and `collect_sessions` are C1; until C1 is native the oracle seeds trends.db with Python and Go reads it, which is the real mixed state.
 6. **Static graph misses**: dynamic dispatch through facade attribute names built from strings, `getattr`. Each owner greps their unit for `getattr(`, `importlib`, `__import__`, `globals()`.
