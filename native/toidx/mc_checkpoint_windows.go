@@ -12,10 +12,12 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // mcRun runs fn with a live environment and flushes its output.
@@ -150,6 +152,157 @@ func runListCheckpoints(args []string) int {
 			out.WriteString("    " + mcPadRight(cp.filename, 50) + " " + age + "\n")
 		}
 		out.WriteString("\n")
+		return 0
+	})
+}
+
+// ---- checkpoint-stats --------------------------------------------------------
+
+type mcEvent struct {
+	ts  time.Time
+	obj pyObj
+}
+
+// mcCheckpointEvents reads the telemetry log, dropping what Python drops.
+func mcCheckpointEvents(path string) []mcEvent {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	if !utf8.Valid(raw) {
+		ptQFail("checkpoint event log that is not UTF-8")
+	}
+	var events []mcEvent
+	for _, line := range strings.Split(ssDmnUniversalNewlines(string(raw)), "\n") {
+		if line = pyStrip(line); line == "" {
+			continue
+		}
+		v, err := pyJSONLoads(line)
+		if err == errPyJSONUnsure {
+			ptQFail("checkpoint event this port cannot judge")
+		}
+		if err != nil {
+			continue
+		}
+		obj, isObj := v.(pyObj)
+		if !isObj {
+			ptQFail("checkpoint event that is not an object")
+		}
+		s, isStr := ptQGet(obj, "timestamp", nil).(string)
+		if !isStr {
+			continue
+		}
+		ts, err := time.Parse(time.RFC3339Nano, strings.ReplaceAll(s, "Z", "+00:00"))
+		if err != nil {
+			ptQFail("checkpoint event timestamp in a form this port does not read")
+		}
+		events = append(events, mcEvent{ts, obj})
+	}
+	return events
+}
+
+func runCheckpointStats(args []string) int {
+	days := 7
+	asJSON := containsStr(args, "--json")
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--days" && i+1 < len(args) {
+			if n, err := strconv.Atoi(pyStrip(args[i+1])); err == nil {
+				days = max(1, min(365, n))
+			}
+			i++
+		}
+	}
+	return mcRun(func(e *ptQEnv, out *strings.Builder) int {
+		events := mcCheckpointEvents(e.checkpointEventLog())
+		cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
+		total, placeholders, unmeasured, recent := 0, 0, 0, 0
+		byTrigger := map[string]int{}
+		var window []mcEvent
+		for _, ev := range events {
+			placeholder := ptQTruthy(ptQGet(ev.obj, "placeholder", nil))
+			if !placeholder {
+				total++
+			}
+			if ev.ts.Before(cutoff) {
+				continue
+			}
+			window = append(window, ev)
+			if placeholder {
+				placeholders++
+				continue
+			}
+			recent++
+			trigger, isStr := ptQGet(ev.obj, "trigger", "unknown").(string)
+			if !isStr {
+				ptQFail("checkpoint event trigger that is not a str")
+			}
+			byTrigger[trigger]++
+			if ptQTruthy(ptQGet(ev.obj, "quality_unmeasured", nil)) {
+				unmeasured++
+			}
+		}
+		var last any
+		var lastObj pyObj
+		if len(window) > 0 {
+			sort.SliceStable(window, func(i, j int) bool { return window[i].ts.After(window[j].ts) })
+			for _, k := range []string{"timestamp", "session_id", "trigger", "fill_pct", "quality_score"} {
+				lastObj = append(lastObj, pyKV{k, ptQGet(window[0].obj, k, nil)})
+			}
+			last = lastObj
+		}
+		triggers := make([]string, 0, len(byTrigger))
+		for t := range byTrigger {
+			triggers = append(triggers, t)
+		}
+		sort.Strings(triggers)
+		raw, _ := e.env("TOKEN_OPTIMIZER_CHECKPOINT_TELEMETRY")
+		enabled := containsStr([]string{"1", "true", "yes", "on"}, strings.ToLower(raw))
+		if asJSON {
+			counts := pyObj{}
+			for _, t := range triggers {
+				counts = append(counts, pyKV{t, int64(byTrigger[t])})
+			}
+			out.WriteString(pyDumpsIndent(pyObj{
+				{"enabled", enabled},
+				{"event_log", e.checkpointEventLog()},
+				{"days", int64(days)},
+				{"total_events", int64(total)},
+				{"recent_events", int64(recent)},
+				{"placeholder_events", int64(placeholders)},
+				{"unmeasured_quality_events", int64(unmeasured)},
+				{"by_trigger", counts},
+				{"last_event", last},
+			}, true) + "\n")
+			return 0
+		}
+		line := func(s string) { out.WriteString(s + "\n") }
+		line("\n  Checkpoint Telemetry (" + strconv.Itoa(days) + "d)")
+		line("  " + strings.Repeat("=", 40))
+		yes := "no"
+		if enabled {
+			yes = "yes"
+		}
+		line("  Enabled:       " + yes)
+		line("  Event log:     " + e.checkpointEventLog())
+		line("  Total events:  " + strconv.Itoa(total))
+		line("  Recent events: " + strconv.Itoa(recent))
+		if placeholders > 0 {
+			line("  Placeholder captures (no transcript data, unrestorable): " + strconv.Itoa(placeholders))
+		}
+		if unmeasured > 0 {
+			line("  Unmeasured-quality captures (no quality score recorded): " + strconv.Itoa(unmeasured))
+		}
+		if len(triggers) > 0 {
+			line("  By trigger:")
+			for _, t := range triggers {
+				line("    " + mcPadRight(t, 28) + " " + strconv.Itoa(byTrigger[t]))
+			}
+		}
+		if len(lastObj) > 0 {
+			line("  Last event:")
+			line("    " + upsFmtAny(ptQGet(lastObj, "timestamp", nil)) + "  " + upsFmtAny(ptQGet(lastObj, "trigger", nil)) +
+				"  session=" + upsFmtAny(ptQGet(lastObj, "session_id", nil)))
+		}
 		return 0
 	})
 }

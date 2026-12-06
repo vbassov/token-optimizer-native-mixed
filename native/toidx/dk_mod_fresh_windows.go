@@ -1,0 +1,244 @@
+//go:build windows
+
+package main
+
+// dk_mod_fresh_windows.go: mod_fresh_booking.record (fresh): an
+// estimated-only receipt for a Start fresh action. The transcript walk is
+// col_counted_scan.go's colCtdWalk (counted_subagents.walk); a transcript
+// over LARGE_BYTES hands off there.
+
+import (
+	"os"
+	"path/filepath"
+	"sort"
+	"time"
+)
+
+const (
+	dkModCreateFresh = "CREATE TABLE IF NOT EXISTS mod_fresh_receipts " +
+		"(action_id TEXT PRIMARY KEY, session_uuid TEXT NOT NULL UNIQUE, timestamp TEXT NOT NULL, " +
+		"dropped_tokens INTEGER, prior_turns INTEGER, estimated_turns REAL, " +
+		"estimated_usd REAL, cohort_size INTEGER NOT NULL, model TEXT, " +
+		"detail TEXT NOT NULL)"
+	dkModFreshPrevious = "SELECT action_id, session_uuid FROM mod_fresh_receipts " +
+		"WHERE action_id=? OR session_uuid=?"
+	dkModFreshCalls = "SELECT api_calls FROM session_log WHERE date >= ? AND date < ? AND session_uuid != ? " +
+		"AND COALESCE(is_sidechain,0)=0 AND api_calls >= ? ORDER BY date DESC LIMIT 1000"
+	dkModFreshInsert = "INSERT INTO mod_fresh_receipts(action_id,session_uuid,timestamp,dropped_tokens,prior_turns," +
+		"estimated_turns,estimated_usd,cohort_size,model,detail) VALUES(?,?,?,?,?,?,?,?,?,?)"
+	dkModFreshDetail = "from the Claude Code mod; estimated old context less handoff; persistent setup may remain; " +
+		"continuation capped at 10 turns"
+	dkModMinCohort = 5
+	dkModMaxTurns  = 10
+)
+
+// globSession is list((CLAUDE_DIR / 'projects').glob('*/' + sid + '.jsonl')).
+// A match spelled differently on disk hands off: Python versions differ on
+// whether the result keeps the pattern's spelling.
+func (c *dkModCtx) globSession(sid string) []string {
+	projects := filepath.Join(c.e.claudeDir, "projects")
+	ents, err := os.ReadDir(projects)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, en := range ents {
+		dir := filepath.Join(projects, en.Name())
+		if !isDirFollow(dir) {
+			continue
+		}
+		cand := filepath.Join(dir, sid+".jsonl")
+		if _, err := os.Lstat(cand); err != nil {
+			continue
+		}
+		if dkModDiskName(cand) != sid+".jsonl" {
+			ptQFail("a session file spelled differently on disk")
+		}
+		out = append(out, cand)
+	}
+	return out
+}
+
+// dkModColInt is int(value) for a session_log.api_calls value.
+func dkModColInt(v any) int64 {
+	switch x := v.(type) {
+	case int64:
+		return x
+	case float64:
+		return dkModTruncFloat(x)
+	case string:
+		return dkModIntOf(x)
+	}
+	ptQFail("api_calls of an unusual type")
+	return 0
+}
+
+// fresh is mod_fresh_booking.record(facade, event).
+func (c *dkModCtx) fresh(ev pyObj) (res pyObj) {
+	defer dkModCatch(&res)
+	sid, ok1 := dkModID(ptQGet(ev, "session_id", nil))
+	ident, ok2 := dkModID(ptQGet(ev, "action_id", nil))
+	if !ok1 || !ok2 {
+		return dkModFail("invalid-identity")
+	}
+	uuid := ptExtractSessionUUID(sid)
+	if uuid == "" {
+		return dkModFail("session-unjoinable")
+	}
+	tv, has := pyObjGet(ev, "timestamp")
+	if !has {
+		dkModRaise("KeyError")
+	}
+	stamp := dkModFloat(tv)
+	tokV, hV := ptQGet(ev, "before_tokens", nil), ptQGet(ev, "handoff_tokens_estimate", nil)
+	var tok, hand int64
+	badTok, badHand := false, false
+	if tokV != nil {
+		n, isInt := dkModPyInt(tokV)
+		tok, badTok = n, !isInt || n < 0
+	}
+	if hV != nil {
+		n, isInt := dkModPyInt(hV)
+		hand, badHand = n, !isInt || n < 0
+	}
+	if !dkModFinite64(stamp) || stamp <= 0 || badTok || badHand {
+		return dkModFail("invalid-evidence")
+	}
+	var tokens *int64
+	if tokV != nil && hV != nil {
+		t := max(0, tok-hand)
+		tokens = &t
+	}
+
+	hint := ptQGet(ev, "transcript_path", nil)
+	pathStr, havePath := "", false
+	if ptQTruthy(hint) {
+		s, isS := hint.(string)
+		if !isS {
+			dkModRaise("TypeError") // Path(non-str)
+		}
+		pathStr, havePath = s, true
+	} else if cands := c.globSession(sid); len(cands) == 1 {
+		pathStr, havePath = cands[0], true
+	}
+	usable := false
+	var p dkModPath
+	if havePath {
+		p = dkModPathOf(pathStr)
+		if p.name == sid+".jsonl" && !isSymlink(p.str) {
+			st, err := os.Stat(p.str)
+			switch {
+			case err == nil:
+				usable = st.Mode().IsRegular() && st.Size() <= dkModMaxTranscript
+			case !os.IsNotExist(err):
+				ptQFail("is_file() of a path stat refuses") // 3.12 raises, 3.13 says False
+			}
+		}
+	}
+	var usage pyObj
+	var model any
+	var turns []colCtdTurn
+	if usable {
+		if u, m, _, found := c.lastUsage(p.str); found {
+			usage, model = u, m
+		}
+		turns = colCtdWalk(p.str, false).turns
+	}
+	if stamp >= 253402300800 {
+		ptQFail("fromtimestamp(utc) beyond year 9999")
+	}
+	sec, us := dkModSplitStamp(stamp)
+	cutoff := time.Unix(sec, us*1000).UTC()
+	cutoffUS := sec*1_000_000 + us
+	var prior *int64
+	if usable {
+		n := int64(0)
+		for _, t := range turns {
+			if t.us <= cutoffUS {
+				n++
+			}
+		}
+		prior = &n
+	}
+	var card map[string]float64
+	if ptQTruthy(model) && tokens != nil && *tokens != 0 {
+		ms, isS := model.(string)
+		if !isS {
+			ptQFail("model id of an unusual type")
+		}
+		t := c.allPrices().tier(c.tierName())
+		card = upsExactCard(ms, upsPriceTables{models: t.models, lc: t.lc}, tokens)
+	}
+	switch model.(type) {
+	case nil, string:
+	default:
+		ptQFail("a model value bound as a SQL parameter")
+	}
+	stampISO := dkModLocalISO(stamp)
+	start := cutoff.Add(-90 * 24 * time.Hour).Format("2006-01-02")
+	end := cutoff.Format("2006-01-02")
+
+	db := c.connect()
+	defer dkModGuard(db)
+	dkModExec(db, dkModCreateFresh)
+	dkModDB(db.commit())
+	dkModDB(db.begin("BEGIN IMMEDIATE"))
+	if prev := dkModQuery(db, dkModFreshPrevious, ident, uuid); len(prev) > 0 {
+		dkModDB(db.rollback())
+		all := true
+		for _, r := range prev {
+			if !dkModStrIs(r[1], uuid) {
+				all = false
+			}
+		}
+		return pyObj{{"ok", all}, {"duplicate", true}}
+	}
+	var calls []int64
+	if prior != nil && *prior != 0 {
+		for _, r := range dkModQuery(db, dkModFreshCalls, start, end, uuid, *prior) {
+			if r[0] != nil {
+				calls = append(calls, dkModColInt(r[0]))
+			}
+		}
+	}
+	_, hasRead := card["cache_read"]
+	priced := len(usage) > 0 && tokens != nil && *tokens != 0 && len(card) > 0 && hasRead
+	var estTurns, estimate any
+	if priced && len(calls) >= dkModMinCohort {
+		vals := make([]int64, len(calls))
+		for i, n := range calls {
+			vals[i] = max(0, n-*prior)
+		}
+		sort.Slice(vals, func(i, j int) bool { return vals[i] < vals[j] })
+		k := len(vals)
+		var est float64
+		if k%2 == 1 {
+			if m := vals[k/2]; m < dkModMaxTurns {
+				estTurns, est = m, float64(float64(*tokens*m)*card["cache_read"])
+			} else {
+				estTurns, est = int64(dkModMaxTurns), float64(float64(*tokens*dkModMaxTurns)*card["cache_read"])
+			}
+		} else {
+			m := float64(vals[k/2-1]+vals[k/2]) / 2
+			if m < dkModMaxTurns {
+				estTurns, est = m, float64(float64(float64(*tokens)*m)*card["cache_read"])
+			} else {
+				estTurns, est = int64(dkModMaxTurns), float64(float64(*tokens*dkModMaxTurns)*card["cache_read"])
+			}
+		}
+		estimate = est / 1e6
+	}
+	var tokBind, priorBind any
+	if tokens != nil {
+		tokBind = *tokens
+	}
+	if prior != nil {
+		priorBind = *prior
+	}
+	if dkModExec(db, dkModFreshInsert, ident, uuid, stampISO, tokBind, priorBind, estTurns, estimate,
+		len(calls), model, dkModFreshDetail) != 1 {
+		dkModRaise("ValueError")
+	}
+	dkModDB(db.commit())
+	return pyObj{{"ok", true}, {"duplicate", false}, {"estimated_usd", estimate}, {"estimated_turns", estTurns}}
+}

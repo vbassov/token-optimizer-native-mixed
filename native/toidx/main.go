@@ -500,6 +500,10 @@ func main() {
 			os.Exit(runResumeLean(os.Args[2:]))
 		case "list-checkpoints":
 			os.Exit(runListCheckpoints(os.Args[2:]))
+		case "checkpoint-stats":
+			os.Exit(runCheckpointStats(os.Args[2:]))
+		case "mod-action": // the desktop mod's booking (dk_mod_windows.go)
+			os.Exit(runModAction(os.Args[2:]))
 		case "health": // session health (mc_health_windows.go)
 			os.Exit(runHealth(os.Args[2:]))
 		case "kill-stale":
