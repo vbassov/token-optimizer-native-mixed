@@ -494,6 +494,16 @@ func main() {
 			os.Exit(runDaemonRevive(os.Args[2:]))
 		case "daemon-status":
 			os.Exit(runDaemonStatus(os.Args[2:]))
+		case "compact-capture": // the checkpoint commands (mc_checkpoint_windows.go)
+			os.Exit(runCompactCaptureCmd(os.Args[2:]))
+		case "resume-lean":
+			os.Exit(runResumeLean(os.Args[2:]))
+		case "list-checkpoints":
+			os.Exit(runListCheckpoints(os.Args[2:]))
+		case "health": // session health (mc_health_windows.go)
+			os.Exit(runHealth(os.Args[2:]))
+		case "kill-stale":
+			os.Exit(runKillStale(os.Args[2:]))
 		case "dashboard-build": // generate_standalone_dashboard (db_cli.go)
 			os.Exit(runDashboardBuild(os.Args[2:]))
 		case "source-digest": // toidx source-digest <native/toidx dir>
