@@ -100,6 +100,7 @@ jobs:
           - {hook: "dashboard daemon (toidx serve)", script: hook_equivalence_daemon.py}
           - {hook: "collect (trends.db)", script: hook_equivalence_collect.py}
           - {hook: "expand (recovery command)", script: hook_equivalence_expand.py}
+          - {hook: "Dashboard build (data model)", script: hook_equivalence_dashboard.py}
     name: hook (${{ matrix.hook }})
     defaults:
       run:
