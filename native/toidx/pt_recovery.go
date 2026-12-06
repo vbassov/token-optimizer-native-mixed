@@ -247,6 +247,11 @@ func ptIsExpandCommand(command string) (isExpand, sure bool) {
 	if pyStrLen(command) > 16_384 {
 		return false, true
 	}
+	if is, sure := exIsToidxExpand(command); !sure { // the toidx form (ex_pointer.go)
+		return false, false
+	} else if is {
+		return true, true
+	}
 	if strings.Contains(command, "expand ") { // a hint's `expand ` is literal text
 		hint, ok := ptIsPrintedHint(command)
 		if !ok {

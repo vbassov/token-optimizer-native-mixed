@@ -57,9 +57,14 @@ func ptShellPath(p string) string {
 	return `"` + text + `"`
 }
 
-// ptExpandCommand is refetch_fingerprint.expand_command(key); ok=false when
-// the measure.py path cannot be resolved the way Python resolves it.
-func ptExpandCommand(key string) (string, bool) {
+// ptExpandCommand is the command an archive pointer tells the model to run:
+// `toidx expand <key>` when the installed binary serves the hooks, else
+// refetch_fingerprint.expand_command(key) (ex_pointer.go decides).
+func ptExpandCommand(key string) (string, bool) { return exPointerCommand(key) }
+
+// ptExpandCommandPython is refetch_fingerprint.expand_command(key); ok=false
+// when the measure.py path cannot be resolved the way Python resolves it.
+func ptExpandCommandPython(key string) (string, bool) {
 	if ptPluginRoot == "" {
 		return "", false
 	}

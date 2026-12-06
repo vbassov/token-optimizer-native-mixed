@@ -46,7 +46,7 @@ func ptEmitGateRegex() *ptEmitRe {
 			searchMatchLine: c(`^(?:[A-Za-z]:)?[\w./@+-]+\.[A-Za-z0-9]{1,10}:\d+[:\-]`, 0),
 			plainPath:       c(`^(?:[A-Za-z]:)?[\w./@+-]+/[\w./@+-]+\.[A-Za-z0-9]{1,10}$`, 0),
 			searchDiag:      c(`^(?:grep|rg|egrep|fgrep|git|find|ag):\s+`, reI),
-			expandCmd:       c(`measure\.py["']?\s+(?:--runtime\s+\S+\s+)?expand\s+([a-zA-Z0-9_-]{8,})`, 0),
+			expandCmd:       c(`(?:measure\.py["']?\s+(?:--runtime\s+\S+\s+)?|toidx(?:\.exe)?["']?\s+)expand\s+([a-zA-Z0-9_-]{8,})`, 0), // + the toidx form (ex_pointer.go)
 			critTraceback: c(`traceback \(most recent call last\)|^\s*file ".+", line \d+|`+
 				`^\s*at\s+\S+\s+\([^)]+:\d+:\d+\)|^goroutine \d+ \[`, reI),
 			critExit: c(`\b(?:exit(?:ed with)?|return(?:ed)?)\s+(?:code|status)\s+[1-9]\d*\b|`+
