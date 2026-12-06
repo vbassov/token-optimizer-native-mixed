@@ -482,6 +482,8 @@ func main() {
 			os.Exit(runServe(os.Args[2:]))
 		case "collect": // sessions.collect_sessions (col_main.go)
 			os.Exit(runCollect(os.Args[2:]))
+		case "dashboard-build": // generate_standalone_dashboard (db_cli.go)
+			os.Exit(runDashboardBuild(os.Args[2:]))
 		case "source-digest": // toidx source-digest <native/toidx dir>
 			if len(os.Args) == 3 {
 				if d, ok := sourceDigest(os.Args[2]); ok {

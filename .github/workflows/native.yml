@@ -6,24 +6,17 @@ name: Native
 #
 # Two stages, so a push is judged in minutes instead of one long serial job:
 #   build  gofmt, vet, go test, the binary, the source digest; uploads toidx.exe.
-#   hooks  one parallel job per hook: the Python equivalence harness against
-#          run.py, then the golden fixtures of that hook (record + upload +
-#          "up to date" check against native/toidx/testdata/<dir>).
+#   hooks  one parallel job per hook: a live comparison of the binary with the
+#          Python implementation it replaces. No stored fixtures; the harnesses
+#          can still record them (--record) before the Python code is removed.
 # Every step runs even when an earlier one failed (`!cancelled()`), so a job
 # reports every problem at once; jobs do not cancel each other (fail-fast off).
-#
-# Determinism (a second recording must equal the first: a value that changes
-# between recordings, a wall-clock stamp or a machine id, shows up there) doubles
-# the recording time, so it runs nightly, on manual runs and on pull requests,
-# not on every push.
 on:
   push:
     branches: [main]
     paths: ['native/**', '.github/workflows/native.yml']
   pull_request:
     paths: ['native/**', '.github/workflows/native.yml']
-  schedule:
-    - cron: '17 3 * * *'
   workflow_dispatch:
 
 permissions:
@@ -39,8 +32,7 @@ jobs:
         shell: bash
     steps:
       # Defender scans every file the hooks write, which pushed run.py past its
-      # time budgets on the hosted runner (the 300k grep scenario could not be
-      # recorded in 5 tries). Throwaway VM only; best effort.
+      # time budgets on the hosted runner. Throwaway VM only; best effort.
       - name: Exclude the workspace and temp dir from Defender
         continue-on-error: true
         shell: pwsh
@@ -58,10 +50,6 @@ jobs:
         run: go vet ./...
       - name: unit tests
         if: ${{ !cancelled() }}
-        # The golden base is padded to 120 characters; the runner's checkout path is
-        # too long for that, so record and replay both live under the short temp dir.
-        env:
-          TOIDX_GOLDEN_BASE: ${{ runner.temp }}
         run: go test ./...
       - name: build
         if: ${{ !cancelled() }}
@@ -99,26 +87,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # script: native/tests/<script>; dir: native/toidx/testdata/<dir>;
-          # artifact: the fixtures a fresh recording uploads; fixtures: false = no golden set.
-          - {hook: "PostToolUse (front door)", script: hook_equivalence.py, dir: posttool, artifact: posttool-fixtures, fixtures: true, bench: true}
-          - {hook: "PreToolUse:Read", script: hook_equivalence_pre_read.py, dir: pre-read, artifact: pre-read-fixtures, fixtures: true}
-          - {hook: "UserPromptSubmit", script: hook_equivalence_prompt.py, dir: prompt, artifact: prompt-fixtures, fixtures: true}
-          - {hook: "refetch guard", script: hook_equivalence_guard.py, dir: guard, artifact: guard-fixtures, fixtures: true}
-          - {hook: "SubagentStart code-map hint", script: hook_equivalence_codemap.py, fixtures: false}
-          - {hook: "Stop and SessionEnd", script: hook_equivalence_stop.py, dir: stop, artifact: stop-fixtures, fixtures: true}
-          - {hook: "SessionStart", script: hook_equivalence_session_start.py, dir: session-start, artifact: session-start-fixtures, fixtures: true}
-          - {hook: "pre-fanout checkpoint", script: hook_equivalence_fanout.py, dir: fanout, artifact: fanout-fixtures, fixtures: true}
-          - {hook: "compaction hooks", script: hook_equivalence_compact.py, dir: compact, artifact: compact-fixtures, fixtures: true}
+          # script: native/tests/<script>
+          - {hook: "PostToolUse (front door)", script: hook_equivalence.py, bench: true}
+          - {hook: "PreToolUse:Read", script: hook_equivalence_pre_read.py}
+          - {hook: "UserPromptSubmit", script: hook_equivalence_prompt.py}
+          - {hook: "refetch guard", script: hook_equivalence_guard.py}
+          - {hook: "SubagentStart code-map hint", script: hook_equivalence_codemap.py}
+          - {hook: "Stop and SessionEnd", script: hook_equivalence_stop.py}
+          - {hook: "SessionStart", script: hook_equivalence_session_start.py}
+          - {hook: "pre-fanout checkpoint", script: hook_equivalence_fanout.py}
+          - {hook: "compaction hooks", script: hook_equivalence_compact.py}
+          - {hook: "dashboard daemon (toidx serve)", script: hook_equivalence_daemon.py}
+          - {hook: "collect (trends.db)", script: hook_equivalence_collect.py}
+          - {hook: "expand (recovery command)", script: hook_equivalence_expand.py}
     name: hook (${{ matrix.hook }})
     defaults:
       run:
         shell: bash
     steps:
-      # The `runner` context is not available in a job-level `env`, so the golden
-      # base (the short temp dir, see the unit tests step above) is exported here.
-      - name: Golden base
-        run: echo "TOIDX_GOLDEN_BASE=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Exclude the workspace and temp dir from Defender
         continue-on-error: true
         shell: pwsh
@@ -135,25 +121,6 @@ jobs:
       - name: ${{ matrix.hook }} matches run.py
         if: ${{ !cancelled() }}
         run: python native/tests/${{ matrix.script }} native/toidx/dist/toidx.exe
-      # The golden fixtures are what TestXxxGolden replays in-process. A fresh
-      # recording is always uploaded, so a first set or a refresh can be downloaded
-      # and committed under native/toidx/testdata/<dir>.
-      - name: ${{ matrix.hook }} golden fixtures, record
-        if: ${{ !cancelled() && matrix.fixtures }}
-        run: python native/tests/${{ matrix.script }} --record "$RUNNER_TEMP/${{ matrix.artifact }}"
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && matrix.fixtures }}
-        with:
-          name: ${{ matrix.artifact }}
-          path: ${{ runner.temp }}/${{ matrix.artifact }}
-      - name: ${{ matrix.hook }} golden fixtures are up to date
-        if: ${{ !cancelled() && matrix.fixtures && hashFiles(format('native/toidx/testdata/{0}/**/*.json', matrix.dir)) != '' }}
-        run: python native/tests/${{ matrix.script }} --check "native/toidx/testdata/${{ matrix.dir }}" "$RUNNER_TEMP/${{ matrix.artifact }}"
-      - name: ${{ matrix.hook }} golden fixtures are deterministic (a second recording equals the first)
-        if: ${{ !cancelled() && matrix.fixtures && github.event_name != 'push' }}
-        run: |
-          python native/tests/${{ matrix.script }} --record "$RUNNER_TEMP/${{ matrix.artifact }}-2"
-          python native/tests/${{ matrix.script }} --check "$RUNNER_TEMP/${{ matrix.artifact }}" "$RUNNER_TEMP/${{ matrix.artifact }}-2"
       - name: PostToolUse timing, run.py vs toidx
         if: ${{ !cancelled() && matrix.bench }}
         continue-on-error: true  # informational; the table lands in the job summary
