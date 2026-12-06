@@ -476,6 +476,8 @@ func main() {
 			os.Exit(runHook(os.Args[2:]))
 		case "expand": // recover an archived tool result (ex_run.go)
 			os.Exit(runExpand(os.Args[2:]))
+		case "serve": // the dashboard daemon (dm_serve.go)
+			os.Exit(runServe(os.Args[2:]))
 		case "collect": // sessions.collect_sessions (col_main.go)
 			os.Exit(runCollect(os.Args[2:]))
 		case "source-digest": // toidx source-digest <native/toidx dir>

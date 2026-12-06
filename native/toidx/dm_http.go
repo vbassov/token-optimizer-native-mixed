@@ -1,0 +1,392 @@
+package main
+
+// dm_http.go: the HTTP side of `toidx serve`, the Go port of the generated
+// dashboard-server.py (daemon._generate_daemon_script): routes, headers, status
+// codes and the static dashboard page. native/daemon-spec.md is the contract.
+//
+// Python's BaseHTTPRequestHandler answers HTTP/1.0 and closes after each
+// response; this server disables keep-alive for the same reason (a worker
+// permit is one request). Deliberate differences: the reason phrase of an error
+// status line (Go cannot customise it), the Server and Date header values, and
+// HEAD requests to the JSON/ping routes (net/http never sends a HEAD body).
+
+import (
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	dmMagic          = "token-optimizer-dashboard-v1"
+	dmDefaultPort    = 24842
+	dmFreshSeconds   = 120.0
+	dmRegenBGTimeout = 300 * time.Second
+	dmCSP            = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+
+// dmConfig is everything the generator baked into the script, plus the paths
+// derived from the snapshot dir.
+type dmConfig struct {
+	Dashboard       string // DASHBOARD
+	TokenPath       string // TOKEN_PATH
+	HostPath        string // HOST_PATH
+	ThrashPath      string // THRASH_PATH
+	LogDir          string // LOG_DIR
+	Port            int    // PORT
+	Version         string // TOKEN_OPTIMIZER_DAEMON_VERSION
+	MeasureFallback string // MEASURE_PY_FALLBACK
+	Marketplace     string // MEASURE_PY_MARKETPLACE
+	Python          string // sys.executable of the fallback children
+	NetworkMode     bool   // HOST == "0.0.0.0"
+}
+
+type dmJob struct{ id, state, progress string }
+
+func (j dmJob) obj() pyObj {
+	return pyObj{{"ok", true}, {"job_id", j.id}, {"state", j.state}, {"progress", j.progress}}
+}
+
+type dmServer struct {
+	cfg     dmConfig
+	exec    dmExecer
+	native  map[string]string // child -> toidx subcommand (dmNativeChildren)
+	clock   func() float64    // time.time()
+	measure dmMeasureCache
+
+	mu            sync.Mutex // _STATE_LOCK
+	lastRegen     float64
+	regenInflight bool
+	job           *dmJob // nil is _regen_job == {}
+	rejectLast    map[string]float64
+	regenLog      string
+}
+
+func newDmServer(cfg dmConfig) *dmServer {
+	native := dmNativeChildren
+	if os.Getenv("TOKEN_OPTIMIZER_DAEMON_FORCE_PYTHON") == "1" {
+		native = nil
+	}
+	return &dmServer{
+		cfg:        cfg,
+		exec:       dmOSExec{},
+		native:     native,
+		clock:      func() float64 { return float64(time.Now().UnixNano()) / 1e9 },
+		rejectLast: map[string]float64{},
+		regenLog:   dmJoin(dmDir(cfg.Dashboard), "daemon-regen.log"),
+	}
+}
+
+// dmAbort drops the connection without a response: what an exception that
+// escapes do_GET/do_POST does in BaseHTTPRequestHandler.
+func dmAbort() { panic(http.ErrAbortHandler) }
+
+// ---- error pages and common headers ------------------------------------------
+
+var dmReasons = map[int][2]string{
+	400: {"Bad Request", "Bad request syntax or unsupported method"},
+	403: {"Forbidden", "Request forbidden -- authorization will not help"},
+	404: {"Not Found", "Nothing matches the given URI"},
+	421: {"Misdirected Request", "Server is not able to produce a response"},
+	501: {"Not Implemented", "Server does not support this operation"},
+}
+
+const dmErrorPage = `<!DOCTYPE HTML>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <style type="text/css">
+            :root {
+                color-scheme: light dark;
+            }
+        </style>
+        <title>Error response</title>
+    </head>
+    <body>
+        <h1>Error response</h1>
+        <p>Error code: %d</p>
+        <p>Message: %s.</p>
+        <p>Error code explanation: %d - %s.</p>
+    </body>
+</html>
+`
+
+// end_headers() of Handler: sent with every response.
+func dmCommonHeaders(h http.Header) {
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Content-Security-Policy", dmCSP)
+}
+
+func dmEsc(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+}
+
+// sendError is BaseHTTPRequestHandler.send_error(code, message).
+func (s *dmServer) sendError(w http.ResponseWriter, r *http.Request, code int, message string) {
+	short, long := "???", "???"
+	if rs, ok := dmReasons[code]; ok {
+		short, long = rs[0], rs[1]
+	}
+	if message == "" {
+		message = short
+	}
+	body := fmt.Sprintf(dmErrorPage, code, dmEsc(message), code, dmEsc(long))
+	h := w.Header()
+	dmCommonHeaders(h)
+	h.Set("Connection", "close")
+	h["Content-Type"] = []string{"text/html;charset=utf-8"}
+	h.Set("Content-Length", fmt.Sprint(len(body)))
+	w.WriteHeader(code)
+	if r.Method != http.MethodHead {
+		_, _ = io.WriteString(w, body)
+	}
+}
+
+// ---- header checks ------------------------------------------------------------
+
+// _is_localhost_host
+func dmIsLocalhostHost(host string) bool {
+	if host == "" {
+		return false
+	}
+	h := strings.ToLower(pyStrip(host))
+	if strings.HasPrefix(h, "[") {
+		return strings.HasPrefix(h, "[::1]") && (h == "[::1]" || strings.HasPrefix(h, "[::1]:"))
+	}
+	base := h
+	if i := strings.Index(h, ":"); i >= 0 {
+		base = h[:i]
+	}
+	return base == "localhost" || base == "127.0.0.1"
+}
+
+// _is_localhost_origin
+func dmIsLocalhostOrigin(origin string) bool {
+	if origin == "" {
+		return false
+	}
+	for _, prefix := range []string{"http://localhost", "http://127.0.0.1", "http://[::1]",
+		"https://localhost", "https://127.0.0.1", "https://[::1]"} {
+		if strings.HasPrefix(origin, prefix) {
+			tail := origin[len(prefix):]
+			if tail == "" || strings.HasPrefix(tail, ":") || strings.HasPrefix(tail, "/") {
+				return true
+			}
+		}
+	}
+	return strings.HasPrefix(origin, "file://")
+}
+
+// allowedOrigin is the Access-Control-Allow-Origin value of _json_response and
+// do_OPTIONS.
+func (s *dmServer) allowedOrigin(r *http.Request) string {
+	origin := r.Header.Get("Origin")
+	if s.cfg.NetworkMode {
+		if origin == "" {
+			return "*"
+		}
+		return origin
+	}
+	if dmIsLocalhostOrigin(origin) {
+		return origin
+	}
+	return fmt.Sprintf("http://localhost:%d", s.cfg.Port)
+}
+
+// readToken is _read_token(): "" when missing, a dropped connection when the
+// file is not UTF-8 (UnicodeDecodeError is not an OSError).
+func (s *dmServer) readToken() string {
+	data, err := os.ReadFile(s.cfg.TokenPath)
+	if err != nil {
+		return ""
+	}
+	return pyStrip(dmDecodeText(data))
+}
+
+// dmDecodeText is open(..., "r", encoding="utf-8").read(): strict UTF-8,
+// universal newlines.
+func dmDecodeText(data []byte) string {
+	if !dmUTF8Valid(data) {
+		dmAbort()
+	}
+	return dmUniversalNewlines(string(data))
+}
+
+// jsonResponse is _json_response(code, data).
+func (s *dmServer) jsonResponse(w http.ResponseWriter, r *http.Request, code int, data any) {
+	body := pyDumps(data, true, false)
+	h := w.Header()
+	dmCommonHeaders(h)
+	h["Content-Type"] = []string{"application/json; charset=utf-8"}
+	h.Set("Content-Length", fmt.Sprint(len(body)))
+	allowed := s.allowedOrigin(r)
+	h.Set("Access-Control-Allow-Origin", allowed)
+	if allowed != "*" {
+		h.Set("Access-Control-Allow-Credentials", "true")
+	}
+	w.WriteHeader(code)
+	if r.Method != http.MethodHead {
+		_, _ = io.WriteString(w, body)
+	}
+}
+
+// ---- routing --------------------------------------------------------------------
+
+func dmClean(path string) string {
+	c := strings.TrimLeft(path, "/")
+	if i := strings.Index(c, "?"); i >= 0 {
+		c = c[:i]
+	}
+	return c
+}
+
+// ServeHTTP dispatches like BaseHTTPRequestHandler: do_GET, do_HEAD, do_POST
+// and do_OPTIONS exist, everything else is a 501.
+func (s *dmServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		s.serveOrRedirect(w, r)
+	case http.MethodPost:
+		s.doPost(w, r)
+	case http.MethodOptions:
+		s.doOptions(w, r)
+	default:
+		s.sendError(w, r, 501, fmt.Sprintf("Unsupported method (%s)", dmPyRepr(r.Method)))
+	}
+}
+
+func (s *dmServer) requireLocalhost(w http.ResponseWriter, r *http.Request) bool {
+	if s.cfg.NetworkMode {
+		return true
+	}
+	if !dmIsLocalhostHost(r.Host) {
+		s.sendError(w, r, 421, "Misdirected Request")
+		return false
+	}
+	return true
+}
+
+func dmClientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func (s *dmServer) serveOrRedirect(w http.ResponseWriter, r *http.Request) {
+	clean := dmClean(r.RequestURI)
+	if clean == "__to_ping" {
+		body := dmMagic
+		h := w.Header()
+		dmCommonHeaders(h)
+		h["Content-Type"] = []string{"text/plain; charset=utf-8"}
+		h.Set("Content-Length", fmt.Sprint(len(body)))
+		w.WriteHeader(200)
+		_, _ = io.WriteString(w, body)
+		return
+	}
+	if clean == "api/health" {
+		s.jsonResponse(w, r, 200, pyObj{{"ok", true}, {"server", "token-optimizer-daemon"}, {"version", s.cfg.Version}})
+		return
+	}
+	if clean == "api/token" {
+		if s.cfg.NetworkMode {
+			if ip := dmClientIP(r); ip != "127.0.0.1" && ip != "::1" {
+				s.jsonResponse(w, r, 403, pyObj{{"ok", false}, {"msg", "token endpoint is loopback-only"}})
+				return
+			}
+		} else {
+			origin := r.Header.Get("Origin")
+			originOK := origin == "" || dmIsLocalhostOrigin(origin)
+			if !originOK || !dmIsLocalhostHost(r.Host) {
+				s.sendError(w, r, 403, "Forbidden")
+				return
+			}
+		}
+		s.jsonResponse(w, r, 200, pyObj{{"token", s.readToken()}})
+		return
+	}
+	if !s.requireLocalhost(w, r) {
+		return
+	}
+	if clean == "" || clean == "token-optimizer" || clean == dmBase(s.cfg.Dashboard) {
+		if r.Method == http.MethodGet {
+			s.maybeRefreshDashboard()
+		}
+		s.serveDashboardFile(w, r)
+		return
+	}
+	s.sendError(w, r, 403, "Forbidden")
+}
+
+func (s *dmServer) doOptions(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	dmCommonHeaders(h)
+	allowed := s.allowedOrigin(r)
+	h.Set("Access-Control-Allow-Origin", allowed)
+	h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+	h.Set("Access-Control-Allow-Headers", "Content-Type, X-TO-Token")
+	if allowed != "*" {
+		h.Set("Access-Control-Allow-Credentials", "true")
+	}
+	w.WriteHeader(200)
+}
+
+// serveDashboardFile is SimpleHTTPRequestHandler.send_head for the dashboard
+// page: 404 when it cannot be opened, 304 for a fresh If-Modified-Since,
+// otherwise the bytes with Content-type, Content-Length and Last-Modified.
+func (s *dmServer) serveDashboardFile(w http.ResponseWriter, r *http.Request) {
+	f, err := os.Open(dmJoin(dmDir(s.cfg.Dashboard), dmBase(s.cfg.Dashboard)))
+	if err != nil {
+		s.sendError(w, r, 404, "File not found")
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.IsDir() {
+		s.sendError(w, r, 404, "File not found")
+		return
+	}
+	if ims := r.Header.Get("If-Modified-Since"); ims != "" && r.Header.Get("If-None-Match") == "" {
+		if t, err := http.ParseTime(ims); err == nil {
+			if !st.ModTime().Truncate(time.Second).After(t) {
+				dmCommonHeaders(w.Header())
+				w.WriteHeader(304)
+				return
+			}
+		}
+	}
+	h := w.Header()
+	dmCommonHeaders(h)
+	h["Content-Type"] = []string{dmGuessType(dmBase(s.cfg.Dashboard))}
+	h.Set("Content-Length", fmt.Sprint(st.Size()))
+	h.Set("Last-Modified", st.ModTime().UTC().Format(http.TimeFormat))
+	w.WriteHeader(200)
+	if r.Method != http.MethodHead {
+		_, _ = io.Copy(w, f)
+	}
+}
+
+func dmGuessType(name string) string {
+	switch strings.ToLower(dmExt(name)) {
+	case ".html", ".htm":
+		return "text/html"
+	case ".json":
+		return "application/json"
+	case ".js":
+		return "text/javascript"
+	case ".css":
+		return "text/css"
+	case ".txt":
+		return "text/plain"
+	}
+	return "application/octet-stream"
+}
