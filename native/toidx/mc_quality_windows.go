@@ -1,0 +1,265 @@
+//go:build windows
+
+package main
+
+// mc_quality_windows.go: `quality [session-id|current] [--json]`
+// (quality_analyzer). The parse and the score are the PostToolUse quality port.
+// Remote hosts, which label the runtime differently, are refused by
+// ptQualityEnvLive.
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// mcTranscripts is CLAUDE_DIR/projects/*/<match>; a listing error hands off.
+func mcTranscripts(e *ptQEnv, visit func(dir string)) {
+	base := filepath.Join(e.claudeDir, "projects")
+	if !ptQExists(base) {
+		return
+	}
+	dirs, err := os.ReadDir(base)
+	if err != nil {
+		ptQFail("projects directory that does not list")
+	}
+	for _, d := range dirs {
+		dir := filepath.Join(base, d.Name())
+		if st, err := os.Stat(dir); err == nil && st.IsDir() {
+			visit(dir)
+		}
+	}
+}
+
+// mcQualityTranscript is _find_session_jsonl_by_id or, for "" and "current",
+// _find_current_session_jsonl. "" = None.
+func mcQualityTranscript(e *ptQEnv, sid string) string {
+	best := ""
+	if sid != "" && sid != "current" {
+		safe := ptSanitizeSessionID(sid)
+		if safe == "unknown" {
+			return ""
+		}
+		mcTranscripts(e, func(dir string) {
+			if p := filepath.Join(dir, safe+".jsonl"); best == "" && ptQExists(p) {
+				best = p
+			}
+		})
+		return best
+	}
+	var newest time.Time
+	mcTranscripts(e, func(dir string) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return // glob() skips a directory it cannot list
+		}
+		for _, en := range entries {
+			if !strings.HasSuffix(strings.ToLower(en.Name()), ".jsonl") {
+				continue
+			}
+			p := filepath.Join(dir, en.Name())
+			st, err := os.Stat(p)
+			if err != nil {
+				ptQFail("transcript that does not stat")
+			}
+			if best == "" || st.ModTime().After(newest) {
+				best, newest = p, st.ModTime()
+			}
+		}
+	})
+	return best
+}
+
+// mcKey is d[key]; a missing key (KeyError) hands off.
+func mcKey(d any, key string) any {
+	o, ok := d.(pyObj)
+	if !ok {
+		ptQFail("quality result that is not a dict")
+	}
+	v, ok := pyObjGet(o, key)
+	if !ok {
+		ptQFail("quality result without " + key)
+	}
+	return v
+}
+
+// mcCount is an int formatted with :3d.
+func mcCount(d any, key string) int64 {
+	n := ptQMustNum(mcKey(d, key))
+	if n.isF {
+		ptQFail("count that is a float")
+	}
+	return n.i
+}
+
+func runQuality(args []string) int {
+	sid := ""
+	for _, a := range args {
+		if a != "--json" {
+			sid = a
+			break
+		}
+	}
+	asJSON := containsStr(args, "--json")
+	return mcRun(func(e *ptQEnv, out *strings.Builder) int {
+		line := func(s string) { out.WriteString(s + "\n") }
+		unmeasurable := func(msg string, reason string) int {
+			if !asJSON {
+				line("[Token Optimizer] " + msg)
+				return 0
+			}
+			obj := pyObj{{"error", msg}}
+			if reason != "" {
+				obj = append(obj, pyKV{"reason", reason})
+			}
+			line(pyDumps(obj, true, false))
+			return 0
+		}
+		file := mcQualityTranscript(e, sid)
+		if file == "" {
+			return unmeasurable("No session logs found. Run a Claude Code session first.", "")
+		}
+		result := ptQReadQualityCache(e.cachePathFor(file))
+		version, _ := ptQNumOf(ptQGet(result, "score_version", nil))
+		name, _ := ptQGet(result, "session_file", nil).(string)
+		if version.float() != float64(ptQualityScoreVersion) || name != ptQPathName(file) {
+			qd, reason := e.parseJSONLForQualityRaw(file, nil)
+			if qd == nil {
+				return unmeasurable("Session log is unmeasurable.", reason)
+			}
+			result = e.computeQualityScoreRaw(qd, "")
+			result = pyObjSet(result, "session_file", ptQPathName(file))
+			result = pyObjSet(result, "total_messages", int64(len(qd.Messages)))
+			result = pyObjSet(result, "decisions_found", int64(len(qd.Decisions)))
+		}
+		var kept pyObj
+		for _, kv := range result {
+			if kv.k != "_quality_checkpoint" {
+				kept = append(kept, kv)
+			}
+		}
+		result = pyObjSet(kept, "runtime", "claude")
+		result = pyObjSet(result, "runtime_label", "Claude Code")
+		if asJSON {
+			line(pyDumpsIndent(result, true))
+			return 0
+		}
+		mcQualityReport(result, line)
+		return 0
+	})
+}
+
+func mcQualityReport(result pyObj, line func(string)) {
+	if v, ok := ptQGet(result, "measured", nil).(bool); ok && !v {
+		line("\n  Context Quality: ~" + upsFmtAny(mcKey(result, "score")) + " (unmeasured)\n")
+		return
+	}
+	scoreV := mcKey(result, "score")
+	score := ptQMustNum(scoreV).float()
+	bd := mcKey(result, "breakdown")
+	bdo, _ := bd.(pyObj)
+	band := "Critical"
+	switch {
+	case score >= 85:
+		band = "Excellent"
+	case score >= 70:
+		band = "Good"
+	case score >= 50:
+		band = "Degraded"
+	}
+	cfd, _ := ptQGet(bdo, "context_fill_degradation", pyObj{}).(pyObj)
+	grade := ptQGet(result, "grade", nil)
+	if grade == nil {
+		grade = ptScoreToGrade(ptQMustNum(pyRoundN(ptQMustNum(scoreV), 0).value()).i)
+	}
+	comma := func(d any, key string) string { return dbDetectCommaN(ptQMustNum(mcKey(d, key))) }
+
+	line("\n  Context Quality Report")
+	line("  " + strings.Repeat("=", 40))
+	line("  Content quality:     " + upsFmtAny(grade) + " (" + upsFmtAny(scoreV) + "/100) (" + band + ")")
+	if fill := ptQGet(cfd, "band", ""); ptQTruthy(fill) {
+		line(fmt.Sprintf("  Degradation band:    %s (%.0f%% fill, ~%s/100 MRCR)", upsFmtAny(fill),
+			ptQMustNum(ptQGet(cfd, "fill_pct", int64(0))).float(),
+			upsFmtAny(ptQGet(cfd, "quality_estimate", int64(0)))))
+	}
+	if drag := ptQGet(result, "top_drag", nil); ptQTruthy(drag) {
+		line("  Biggest drag:        " + upsFmtAny(mcKey(drag, "label")) + " (-" + upsFmtAny(mcKey(drag, "points")) + " pts)")
+	}
+	decisions := mcKey(result, "decisions_found")
+	line("  Messages analyzed:   " + upsFmtAny(mcKey(result, "total_messages")))
+	line("  Decisions captured:  " + upsFmtAny(decisions))
+	line("")
+
+	var issues []string
+	wasted := func(key, format string) int64 {
+		d := mcKey(bd, key)
+		n := mcCount(d, "count")
+		if n > 0 {
+			issues = append(issues, fmt.Sprintf(format, n, comma(d, "estimated_waste_tokens")))
+		}
+		return n
+	}
+	wasted("stale_reads", "  %3d stale file reads    (%s tokens est.)  files edited since reading")
+	bloated := wasted("bloated_results", "  %3d bloated results     (%s tokens est.)  tool outputs never referenced again")
+	wasted("duplicates", "  %3d duplicate reminders (%s tokens est.)  repeated system-reminder injections")
+	compactions := mcCount(mcKey(bd, "compactions"), "count")
+	if compactions > 0 {
+		issues = append(issues, fmt.Sprintf("  %3d compaction(s)  %s", compactions,
+			upsFmtAny(mcKey(mcKey(bd, "compaction_recovery"), "detail"))))
+	}
+	if len(issues) > 0 {
+		line("  Issues found:")
+		for _, s := range issues {
+			line(s)
+		}
+		line("")
+	}
+
+	dd, ae := mcKey(bd, "decision_density"), mcKey(bd, "agent_efficiency")
+	line("  Signal-to-noise:")
+	line("    Decision density:  " + upsFmtAny(mcKey(dd, "ratio")) + " (" + upsFmtAny(mcKey(dd, "detail")) + ")")
+	line("    Agent efficiency:  " + upsFmtAny(mcKey(ae, "detail")))
+	line("")
+
+	waste := ptQMustNum(mcKey(bd, "total_estimated_waste_tokens"))
+	if waste.float() > 0 {
+		line("  Recommendation:")
+		line("    /compact would free ~" + dbDetectCommaN(waste) + " tokens of low-value content")
+		if score < 70 {
+			line("    Consider /clear with checkpoint if quality below 50")
+		}
+		if ptQMustNum(decisions).float() > 0 {
+			line("    Smart Compact checkpoint would preserve " + upsFmtAny(decisions) + " decision(s)")
+		}
+	} else if score >= 85 {
+		line("  Session is clean. No action needed.")
+	}
+
+	if compactions > 0 {
+		line("  Cache impact:")
+		line(fmt.Sprintf("    %d compaction(s) triggered full cache rebuilds this session.", compactions))
+		line("    Each rebuild re-bills all context at full input price (not cached 10% rate).")
+		if bloated > 0 {
+			line(fmt.Sprintf("    %d bloated tool results detected. For API users: Anthropic's", bloated))
+			line("    Context Editing API (clear_tool_uses) can evict stale results WITHOUT")
+			line("    triggering compaction, preserving your cache prefix.")
+		}
+		line("    To reduce compactions: keep context lean, use Smart Compaction to")
+		line("    preserve state when compaction does fire.")
+	}
+
+	if compactions > 0 || (waste.float() > 5000 && score < 80) {
+		line("")
+		line("  When to compact (timing matters for cache preservation):")
+		line("    After research/exploration, before execution  -- bulky context, plan is the output")
+		line("    After debugging, before next feature           -- debug traces pollute unrelated work")
+		line("    After a failed approach, before retrying        -- clear dead-end reasoning")
+		line("    After completing a milestone (commit/merge)     -- natural checkpoint, fresh start")
+		line("    NOT mid-implementation                          -- losing file paths and partial state is costly")
+		line("    NOT mid-debugging                               -- losing hypothesis state forces re-investigation")
+		line("    NOT during multi-step operations                -- breaks continuity across related steps")
+	}
+	line("")
+}

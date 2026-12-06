@@ -13,6 +13,11 @@ Exit 75 means "run Python instead": nothing was printed and nothing written.
 | `toidx resume-lean [<#\|id>] [--print] [--json] [--days N]` | same | `trends.db` older than the query (Python migrates it first); sidecar values it cannot render |
 | `toidx list-checkpoints` | same | - |
 | `toidx checkpoint-stats [--days N] [--json]` | same | a log line or timestamp it cannot read |
+| `toidx compact-restore [--compact] [--new-session-only] [--once-mark]` | `mc_restore_windows.go` | `--once-per-session` (Cowork); a hook event other than SessionStart; payload values that are not strings |
+| `toidx continue-last` | same | - |
+| `toidx checkpoint-trigger [--milestone M] [--quiet]` | same | a milestone outside `[A-Za-z0-9_-]{1,64}`; what the pre-fanout hook hands off |
+| `toidx compact-instructions [--json] [--install] [--dry-run]` | same | a `trends.db` window it cannot judge; a non-string `compactInstructions` |
+| `toidx quality [id\|current] [--json]` | `mc_quality_windows.go` | what the quality parser or score cannot judge |
 | `toidx health` | `mc_health_windows.go` | a session record or settings hook it cannot judge |
 | `toidx kill-stale [--hours N] [--dry-run]` | same | same, before any termination |
 | `toidx mod-action` (event on stdin) | `dk_mod_*_windows.go` | `--selftest`, `--context-size`; a missing or old `trends.db`; undecodable or odd input, paths, values or times; a transcript over 96 MB |
@@ -29,8 +34,13 @@ After a `mod-action` hand-off, lock and lease files and the idempotent
 `CREATE TABLE IF NOT EXISTS` may remain. A ledger read error always reports
 `accounting-unavailable` (never `ledger-locked`) and is not retried.
 
-`compact-capture` and `mod-action` read stdin before they can hand off: a caller
-that falls back to Python must keep the payload and feed it again.
+`compact-capture`, `compact-restore`, `checkpoint-trigger` and `mod-action` read
+stdin before they can hand off: a caller that falls back to Python must keep the
+payload and feed it again.
+
+`compact-instructions` keeps a Python quirk: the generator looks up components
+that do not exist, so the "architectural decisions" and "external service" lines
+are never written.
 
 ## Differences from Python
 
@@ -49,8 +59,7 @@ yet), `savings`, `trends`, `recommendations`, `coach`, `report`, `snapshot`,
 
 Independent of them, still to port:
 
-- checkpoints: `compact-restore`, `continue-last`, `checkpoint-trigger` by hand,
-  `compact-instructions`, `compact-advice`, `quality`
+- checkpoints: `compact-advice`
 - setup: `check-hook`, `setup-hook`, `setup-smart-compact`, `setup-quality-bar`,
   `plugin-cleanup`, `inject-routing`, `setup-coach-injection`,
   `keepwarm-scheduler`, `keepwarm-tick`, `subagent-cache`, `daemon-consent`

@@ -512,6 +512,8 @@ func main() {
 			os.Exit(runCheckpointTriggerCmd(os.Args[2:]))
 		case "compact-instructions":
 			os.Exit(runCompactInstructions(os.Args[2:]))
+		case "quality": // mc_quality_windows.go
+			os.Exit(runQuality(os.Args[2:]))
 		case "mod-action": // the desktop mod's booking (dk_mod_windows.go)
 			os.Exit(runModAction(os.Args[2:]))
 		case "keepwarm-decide": // desktop auto keep-warm (dk_kw_windows.go)
