@@ -74,7 +74,8 @@ try {
     $cached = $null
     if ($env:CLAUDE_PLUGIN_DATA) { $cached = Join-Path $env:CLAUDE_PLUGIN_DATA "toidx\bin\$tag\$asset" }
     $new = "$exe.new"
-    if ($cached -and (Test-Path -LiteralPath $cached) -and ((Get-Sha256 $cached) -eq $expected)) {
+    $fromCache = $cached -and (Test-Path -LiteralPath $cached) -and ((Get-Sha256 $cached) -eq $expected)
+    if ($fromCache) {
         Copy-Item -LiteralPath $cached -Destination $new -Force
     } else {
         if ($env:TOKEN_OPTIMIZER_NATIVE_DOWNLOAD -eq '0') { exit 0 }
@@ -86,10 +87,10 @@ try {
         Remove-Item -LiteralPath $new -Force
         exit 0
     }
-    if ($cached -and -not (Test-Path -LiteralPath $cached)) {
+    if ($cached -and -not $fromCache) {
         try {
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $cached) | Out-Null
-            Copy-Item -LiteralPath $new -Destination $cached
+            Copy-Item -LiteralPath $new -Destination $cached -Force
         } catch {}
     }
 
@@ -117,6 +118,9 @@ try {
     # Offline, locked or half-installed: the next attempt starts over.
 } finally {
     if ($lockFile) {
+        foreach ($partial in 'toidx.exe.new', 'toidx.verify.exe') {
+            Remove-Item -LiteralPath (Join-Path $Root "native\bin\$partial") -Force -ErrorAction SilentlyContinue
+        }
         $lockFile.Close()
         Remove-Item -LiteralPath (Join-Path $Root 'native\bin\.bootstrap.lock') -Force -ErrorAction SilentlyContinue
     }

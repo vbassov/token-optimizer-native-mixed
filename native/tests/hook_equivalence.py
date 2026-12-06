@@ -1888,6 +1888,71 @@ def front_door_checks(toidx, base, root, clean, out, trace):
     return failures
 
 
+def bootstrap_checks(toidx, base, clean):
+    """hooks/toidx-bootstrap.ps1: what it installs, and that every refusal
+    (and a failed download) exits 0 and leaves native/bin alone."""
+    repo = Path(__file__).resolve().parents[2]
+    sources = [*(repo / "native" / "toidx").glob("*.go"),
+               repo / "native" / "toidx" / "go.mod", repo / "native" / "toidx" / "go.sum"]
+    shell = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    binary = toidx.read_bytes()
+    sha = hashlib.sha256(binary).hexdigest()
+    tag = "toidx-000000000000"  # no such release
+    failures = 0
+
+    cases = (  # name, lock overrides, cached copy, download allowed, local build, installs
+        ("verified copy from the plugin data folder", {}, True, False, False, True),
+        ("hash differs from the lock", {"sha": "0" * 64}, True, False, False, False),
+        ("lock built from other sources", {"source": "0" * 64}, True, False, False, False),
+        ("local build is never replaced", {}, True, False, True, False),
+        ("no copy and downloads off", {}, False, False, False, False),
+        ("download fails", {}, False, True, False, False),
+    )
+    for number, (name, lock, cached, download, local, installs) in enumerate(cases):
+        root, data = base / f"boot{number}" / "plugin", base / f"boot{number}" / "data"
+        (root / "native" / "toidx").mkdir(parents=True)
+        (root / "hooks").mkdir()
+        for path in sources:
+            shutil.copy2(path, root / "native" / "toidx" / path.name)
+        shutil.copy2(repo / "hooks" / "toidx-bootstrap.ps1", root / "hooks")
+        done = subprocess.run([str(toidx), "source-digest", str(root / "native" / "toidx")],
+                              capture_output=True, text=True, timeout=60, check=False)
+        digest = done.stdout.strip()
+        assets = ("toidx-windows-amd64.exe", "toidx-windows-arm64.exe")
+        (root / "native" / "toidx.lock.json").write_text(json.dumps({
+            "tag": tag, "source": lock.get("source", digest),
+            "assets": {asset: lock.get("sha", sha) for asset in assets}}))
+        if cached:
+            (data / "toidx" / "bin" / tag).mkdir(parents=True)
+            for asset in assets:
+                (data / "toidx" / "bin" / tag / asset).write_bytes(binary)
+        exe = root / "native" / "bin" / "toidx.exe"
+        if local:
+            exe.parent.mkdir()
+            exe.write_bytes(b"local")
+        env = dict(clean, CLAUDE_PLUGIN_DATA=str(data))
+        if not download:
+            env["TOKEN_OPTIMIZER_NATIVE_DOWNLOAD"] = "0"
+        proc = subprocess.run([str(shell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                               "-File", str(root / "hooks" / "toidx-bootstrap.ps1"), "-Root", str(root)],
+                              env=env, capture_output=True, timeout=300, check=False)
+        marker = Path(str(exe) + ".digest")
+        got = (proc.returncode, exe.read_bytes() if exe.is_file() else None,
+               marker.read_bytes() if marker.is_file() else None)
+        if installs:
+            want = (0, binary, (digest + "\n").encode())
+        else:
+            want = (0, b"local" if local else None, None)
+        leftovers = sorted(p.name for p in exe.parent.glob("*") if p.name not in ("toidx.exe", "toidx.exe.digest"))
+        same = len(digest) == 64 and got == want and not leftovers
+        failures += not same
+        print(f"{'ok  ' if same else 'DIFF'} bootstrap: {name}")
+        if not same:
+            print("   exit", got[0], "installed", got[1] is not None, "marker", got[2], "left", leftovers,
+                  proc.stderr[-2000:])
+    return failures
+
+
 def main():
     # Line by line: a crash must not take the buffered report with it.
     sys.stdout.reconfigure(line_buffering=True)
@@ -1960,6 +2025,7 @@ def main():
     print(f"{'ok  ' if a == b else 'DIFF'} stale plugin root")
     failures += a != b
     failures += front_door_checks(toidx, base, root, clean, out, trace)
+    failures += bootstrap_checks(toidx, base, clean)
     failures += posttool_checks(toidx, base, root, clean, out, trace)
     print("OK" if not failures else f"FAILED ({failures})")
     return 1 if failures else 0
