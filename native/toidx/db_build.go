@@ -1,0 +1,135 @@
+package main
+
+// db_build.go: generate_standalone_dashboard. Runs the registered units,
+// assembles the data model, renders and writes the page. While a model path has
+// no unit the page is NOT written: the caller runs the Python build.
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// errDbFallback marks a build Python has to do instead.
+var errDbFallback = errors.New("dashboard: Python has to build")
+
+type dbBuilt struct {
+	Data   pyObj
+	Units  map[string][]string // unit id -> model paths it delivered
+	Failed map[string]string   // unit id -> reason
+}
+
+// dbBuild runs the units (all of them, or `only` and their dependencies) and
+// assembles whatever succeeded.
+func dbBuild(c *dbCtx, only []string) (*dbBuilt, error) {
+	defer c.close()
+	ids := only
+	if len(ids) == 0 {
+		ids = c.registry().ids()
+	}
+	if err := dbRecover(func() error { dbResolveDays(c); return nil }); err != nil {
+		return nil, err
+	}
+	built := &dbBuilt{Units: map[string][]string{}, Failed: map[string]string{}}
+	parts := map[string]any{}
+	for _, id := range ids {
+		r := c.run(id)
+		if r.err != nil {
+			built.Failed[id] = r.err.Error()
+			continue
+		}
+		for _, kv := range r.out {
+			parts[kv.k] = dbCopy(kv.v)
+		}
+		built.Units[id] = append([]string{}, c.registry().units[id].Keys...)
+	}
+	if err := dbRecover(func() (err error) {
+		built.Data, err = dbAssemble(c, parts)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	for _, k := range dbFoundationKeys {
+		if _, ok := dbGet(built.Data, k); ok {
+			built.Units[dbFoundationID] = append(built.Units[dbFoundationID], k)
+		}
+	}
+	return built, nil
+}
+
+// dbRecover turns a ptQFail (or a crash) into an error.
+func dbRecover(fn func() error) (err error) {
+	defer func() {
+		switch p := recover().(type) {
+		case nil:
+		case ptQUnsure:
+			err = fmt.Errorf("%w: %s", errDbFallback, p.why)
+		default:
+			err = fmt.Errorf("%w: panic: %v", errDbFallback, p)
+		}
+	}()
+	return fn()
+}
+
+// dbGenerate returns the page path. errDbFallback (wrapped) asks for the Python
+// build; any other error means no page, as Python's None.
+func dbGenerate(c *dbCtx) (string, error) {
+	if missing := c.registry().missing(); len(missing) > 0 {
+		return "", fmt.Errorf("%w: not ported yet: %s", errDbFallback, strings.Join(missing, ", "))
+	}
+	var path string
+	err := dbRecover(func() (err error) {
+		path, err = dbGeneratePage(c)
+		return err
+	})
+	return path, err
+}
+
+// dbResolveDays is `if days is None`.
+func dbResolveDays(c *dbCtx) {
+	if c.Days == 0 {
+		c.Days = dbLoadDays(c)
+	}
+}
+
+func dbGeneratePage(c *dbCtx) (string, error) {
+	dbResolveDays(c)
+	if dbThrottled(c) {
+		return c.DashboardPath, nil
+	}
+	version, err := dbVersion(c)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", errDbFallback, err)
+	}
+	if dbOnDiskIsNewer(c.DashboardPath, version) {
+		if !c.Quiet {
+			fmt.Printf("  [Token Optimizer] Skipping dashboard write: the on-disk dashboard was written by a newer version than this build (v%s).\n", version)
+		}
+		return c.DashboardPath, nil
+	}
+	built, err := dbBuild(c, nil)
+	if err != nil {
+		return "", err
+	}
+	if len(built.Failed) > 0 {
+		reasons := make([]string, 0, len(built.Failed))
+		for _, why := range built.Failed {
+			reasons = append(reasons, why)
+		}
+		slices.Sort(reasons)
+		return "", fmt.Errorf("%w: %s", errDbFallback, strings.Join(reasons, "; "))
+	}
+	html, err := dbRender(dbAssets(), built.Data)
+	if err != nil {
+		return "", err
+	}
+	if c.Expired() {
+		return "", errors.New("dashboard: hook budget spent before the write")
+	}
+	path, ok := dbWriteDashboard(c, html, version)
+	if !ok {
+		return "", errors.New("dashboard: failed to write to any path")
+	}
+	return path, nil
+}

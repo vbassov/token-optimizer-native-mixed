@@ -1,0 +1,208 @@
+package main
+
+// db_ctx.go: what a dashboard unit may read(paths, clock, environment,
+// trends.db, other units' results). Units never call os.Getenv or time.Now:
+// the A/B harness and the tests pin both.
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+type dbCtx struct {
+	Home, ClaudeDir, SnapshotDir string
+	RuntimeDir                   string // measure.RUNTIME_DIR (Claude Code: the claude dir)
+	PluginData                   string // "" = None
+	PluginRoot                   string // the installed plugin (version, assets); "" = unknown
+	TrendsDB, DashboardPath      string
+
+	Env      *ptQEnv
+	Now      func() time.Time
+	Loc      *time.Location // Python's "local" zone
+	Days     int            // history window; 0 until the build resolves it (dashboard-history.json)
+	Quiet    bool
+	Force    bool
+	Deadline time.Time // zero = no hook budget
+	Getenv   func(string) string
+	Warn     func(string) // print(..., file=sys.stderr)
+
+	reg      *dbRegistry
+	results  map[string]*dbResult
+	building map[string]bool
+	memo     map[string]any
+	db       *pyDB
+}
+
+type dbResult struct {
+	out pyObj
+	err error
+}
+
+// dbNewCtx resolves the paths of this process the way measure.py does at import.
+func dbNewCtx(now func() time.Time) (*dbCtx, error) {
+	env, ok := ptQualityEnvLive(now())
+	if !ok {
+		return nil, errors.New("db_ctx: remote host or unresolvable claude dir")
+	}
+	home, ok := ptHome()
+	if !ok {
+		return nil, errors.New("db_ctx: no home directory")
+	}
+	snap, ok := ptSnapshotDir()
+	if !ok {
+		return nil, errors.New("db_ctx: snapshot dir")
+	}
+	pluginData, ok := ptPluginDataDir()
+	if !ok {
+		return nil, errors.New("db_ctx: plugin data dir")
+	}
+	root := ""
+	if v := pyStrip(os.Getenv("CLAUDE_PLUGIN_ROOT")); v != "" {
+		if r, ok := ptPathOverride(v); ok {
+			root = r
+		}
+	}
+	return &dbCtx{
+		Home:          home,
+		ClaudeDir:     env.claudeDir,
+		SnapshotDir:   snap,
+		RuntimeDir:    env.claudeDir,
+		PluginData:    pluginData,
+		PluginRoot:    root,
+		TrendsDB:      filepath.Join(snap, "trends.db"),
+		DashboardPath: filepath.Join(snap, "dashboard.html"),
+		Env:           env,
+		Now:           now,
+		Loc:           time.Local,
+		Getenv:        os.Getenv,
+		Warn:          func(s string) { fmt.Fprintln(os.Stderr, s) },
+	}, nil
+}
+
+func (c *dbCtx) registry() *dbRegistry {
+	if c.reg == nil {
+		c.reg = dbUnits
+	}
+	return c.reg
+}
+
+// DB is trends.db, read-only, opened once per build. The build never creates it.
+func (c *dbCtx) DB() (*pyDB, error) {
+	if c.db != nil {
+		return c.db, nil
+	}
+	// _SQLITE_BUSY_TIMEOUT of the Python readers is 5 s.
+	db, ok := pyConnectRO(c.TrendsDB, 5*time.Second)
+	if !ok {
+		return nil, errors.New("trends.db is missing or unreadable")
+	}
+	c.db = db
+	return db, nil
+}
+
+func (c *dbCtx) close() {
+	c.db.close()
+	c.db = nil
+}
+
+// Result is another unit's output (built once, copied on every read). A dependency
+// must be listed in the caller's Deps.
+func (c *dbCtx) Result(id string) (any, error) {
+	r := c.run(id)
+	if r.err != nil {
+		return nil, r.err
+	}
+	return dbCopy(r.out), nil
+}
+
+// run builds a unit once. A ptQFail (or any other panic) inside it becomes the
+// unit's error: the caller then falls back to the Python build.
+func (c *dbCtx) run(id string) *dbResult {
+	if r, ok := c.results[id]; ok {
+		return r
+	}
+	if c.results == nil {
+		c.results, c.building = map[string]*dbResult{}, map[string]bool{}
+	}
+	u, known := c.registry().units[id]
+	switch {
+	case !known:
+		return &dbResult{err: fmt.Errorf("db_%s: unit not ported", id)}
+	case c.building[id]:
+		return &dbResult{err: fmt.Errorf("db_%s: dependency cycle", id)}
+	}
+	c.building[id] = true
+	defer delete(c.building, id)
+	r := &dbResult{}
+	func() {
+		defer func() {
+			switch p := recover().(type) {
+			case nil:
+			case ptQUnsure:
+				r.err = fmt.Errorf("db_%s: %s", id, p.why)
+			default:
+				r.err = fmt.Errorf("db_%s: panic: %v", id, p)
+			}
+		}()
+		if c.Expired() {
+			r.err = fmt.Errorf("db_%s: hook budget spent", id)
+			return
+		}
+		r.out, r.err = u.Build(c)
+		if r.err == nil {
+			r.err = dbCheckOutput(u, r.out)
+		}
+	}()
+	c.results[id] = r
+	return r
+}
+
+func dbCheckOutput(u dbUnit, out pyObj) error {
+	seen := map[string]bool{}
+	for _, kv := range out {
+		if !dbInList(u.Keys, kv.k) || seen[kv.k] {
+			return fmt.Errorf("db_%s: unexpected or repeated output %q", u.ID, kv.k)
+		}
+		seen[kv.k] = true
+	}
+	for _, k := range u.Keys {
+		if !seen[k] && !strings.HasPrefix(k, "savings.") {
+			return fmt.Errorf("db_%s: output %q missing", u.ID, k)
+		}
+	}
+	return nil
+}
+
+// Memo is savings.build_memo: one computation per build, a private copy per caller.
+func (c *dbCtx) Memo(key string, fn func() any) any {
+	v, ok := c.memo[key]
+	if !ok {
+		v = fn()
+		if c.memo == nil {
+			c.memo = map[string]any{}
+		}
+		c.memo[key] = v
+	}
+	return dbCopy(v)
+}
+
+// Flag is _read_config_flag(key, default).
+func (c *dbCtx) Flag(key string, def any) any { return c.Env.readConfigFlag(key, def) }
+
+// DisplayPath is _display_path: the home directory prefix becomes "~".
+func (c *dbCtx) DisplayPath(p string) string {
+	switch {
+	case p == c.Home:
+		return "~"
+	case strings.HasPrefix(p, c.Home+string(os.PathSeparator)):
+		return "~" + p[len(c.Home):]
+	}
+	return p
+}
+
+// Expired reports that the hook budget is spent: stop without writing.
+func (c *dbCtx) Expired() bool { return !c.Deadline.IsZero() && !c.Now().Before(c.Deadline) }
