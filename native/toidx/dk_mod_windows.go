@@ -13,10 +13,10 @@ package main
 //
 // Exit 75 (dmExitHandoff) before anything is printed or written where this
 // port cannot be sure to match Python: --selftest, invalid UTF-8 on stdin,
-// JSON it cannot judge, an auto warm-prepare (keepwarm_auto.decide is not
-// ported), a trends.db _init_trends_db would create or migrate, and the value
-// shapes named at the ptQFail calls. Python exceptions inside record() are
-// dkModExc panics, caught where Python's `except Exception` is.
+// JSON it cannot judge, a trends.db _init_trends_db would create or migrate,
+// and the value shapes named at the ptQFail calls. An auto warm-prepare runs
+// keepwarm_auto.decide (dk_kw_policy_windows.go). Python exceptions inside
+// record() are dkModExc panics, caught where Python's `except Exception` is.
 
 import (
 	"encoding/json"

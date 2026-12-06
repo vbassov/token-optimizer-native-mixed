@@ -15,7 +15,15 @@ Exit 75 means "run Python instead": nothing was printed and nothing written.
 | `toidx checkpoint-stats [--days N] [--json]` | same | a log line or timestamp it cannot read |
 | `toidx health` | `mc_health_windows.go` | a session record or settings hook it cannot judge |
 | `toidx kill-stale [--hours N] [--dry-run]` | same | same, before any termination |
-| `toidx mod-action` (event on stdin) | `dk_mod_*_windows.go` | `--selftest`, `--context-size`; auto warm-prepare (needs `keepwarm-decide`); a missing or old `trends.db`; undecodable or odd input, paths, values or times; a transcript over 96 MB |
+| `toidx mod-action` (event on stdin) | `dk_mod_*_windows.go` | `--selftest`, `--context-size`; a missing or old `trends.db`; undecodable or odd input, paths, values or times; a transcript over 96 MB |
+| `toidx keepwarm-decide [headless\|set\|status\|reset-headless-proof] ...` | `dk_kw_*_windows.go` | `watch`, `--context-size`; argument forms argparse treats specially; undecodable input; relative, UNC or `..` transcript paths |
+| `toidx keepwarm-{enable,disable,consent-status,consent-asked}` | `dk_kw_consent_windows.go` | - |
+
+`keepwarm-decide headless` never exits 75 once the latch is published (spending
+may have started): what it cannot judge takes the safe branch (cancel, unproved,
+or skip the re-arm). Approximations: the rate-limit check reads a hand-written
+Python-style `repr`; `claude` is started with its absolute path as the
+application name (Python passes none), which matters for a `.cmd` shim.
 
 After a `mod-action` hand-off, lock and lease files and the idempotent
 `CREATE TABLE IF NOT EXISTS` may remain. A ledger read error always reports
@@ -33,4 +41,19 @@ that falls back to Python must keep the payload and feed it again.
 
 ## Not ported
 
-See the list at the end of this file.
+Waits for the dashboard and savings units: `quick`, `next`, `apply-safe`,
+`pilot-report`, `dashboard`, `status-bar` (so the desktop mod cannot be cut over
+yet), `savings`, `trends`, `recommendations`, `coach`, `report`, `snapshot`,
+`compare`, `compression-stats`, `session-cost`, `cache-report`, the other
+`keepwarm-*` reports.
+
+Independent of them, still to port:
+
+- checkpoints: `compact-restore`, `continue-last`, `checkpoint-trigger` by hand,
+  `compact-instructions`, `compact-advice`, `quality`
+- setup: `check-hook`, `setup-hook`, `setup-smart-compact`, `setup-quality-bar`,
+  `plugin-cleanup`, `inject-routing`, `setup-coach-injection`,
+  `keepwarm-scheduler`, `keepwarm-tick`, `subagent-cache`, `daemon-consent`
+- maintenance: `jsonl-*`, `attention-*`, `memory-review`, `git-context`,
+  `read-cache-*`, `deterministic-candidates`, `health-selfcheck`
+- skill scripts: `fleet.py`, `pull_checkpoint.py`

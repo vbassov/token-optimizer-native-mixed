@@ -54,9 +54,11 @@ func (c *dkModCtx) snapshot(ev pyObj, sid string) pyObj {
 		dkModRaise("ValueError") // model unpriced
 	}
 	ttl := dkModTTL(usage)
-	// ttl "unknown" with event auto consults _status_bar_transcript_state: only
-	// the auto booking without a reservation gets here, and it drops the
-	// snapshot (reservation-unavailable); an auto prepare hands off earlier.
+	if ttl == "unknown" && ptQTruthy(ptQGet(ev, "auto", nil)) {
+		if measured, lastModel := c.kwStatusBarState(p.str); measured != "" && dkModStrIs(model, lastModel) {
+			ttl = measured
+		}
+	}
 	var lastTurn any
 	if ep := c.e.keepwarmEpoch(last); ep != nil {
 		lastTurn = *ep
@@ -118,9 +120,6 @@ func dkModStillUsable(snap pyObj) bool {
 
 // warmPrepare is mod_action_booking._prepare.
 func (c *dkModCtx) warmPrepare(ev pyObj, sid, ident string, when float64) pyObj {
-	if ptQGet(ev, "auto", nil) == true {
-		ptQFail("auto warm-prepare: keepwarm_auto.decide is not ported")
-	}
 	snap := c.snapshot(ev, sid)
 	model, _ := ptQGet(snap, "model", nil).(string)
 	prefix, _ := ptQGet(snap, "prefix", nil).(int64)
@@ -146,6 +145,40 @@ func (c *dkModCtx) warmPrepare(ev pyObj, sid, ident string, when float64) pyObj 
 	}
 	if dkModPendingAttempt(rows, sid, when) {
 		return dkModFail("attempt-in-progress")
+	}
+	if ptQGet(ev, "auto", nil) == true {
+		context := ptQGet(ev, "context_tokens", nil)
+		ctx, isInt := dkModPyInt(context)
+		lastTurn := ptQGet(snap, "last_turn", nil)
+		if !isInt || !ptQTruthy(lastTurn) || !dkModStillUsable(snap) {
+			return dkModFail("snapshot-unavailable")
+		}
+		now := ptNow()
+		diff := dkModN{r: new(big.Rat).SetInt64(ctx - prefix)}
+		if diff.r.Sign() < 0 {
+			diff.r.Neg(diff.r)
+		}
+		if math.Abs(now-when) > 15 {
+			return dkModFail("stale-decision")
+		}
+		if cmp, ok := dkModCmpN(diff, dkModN{f: float64(float64(ctx) * .1), isF: true}); ok && cmp > 0 {
+			return dkModFail("stale-decision")
+		}
+		var lifetime int64
+		if dkModStrIs(ptQGet(snap, "ttl", nil), "1h") {
+			lifetime = dkKwLifetime
+		}
+		d := c.kwDecide(dkKwIn{sid: sid, ctx: min(ctx, prefix), idle: now - lastTurn.(float64), model: model,
+			lifetime: lifetime, five: ptQGet(ev, "five_hour_pct", nil), week: ptQGet(ev, "week_pct", nil), now: now,
+			rows: rows, haveRows: true})
+		if !dkModStrIs(ptQGet(d, "action", nil), "ping") {
+			return dkModFail(ptQGet(d, "reason", "").(string))
+		}
+		snap = append(snap, pyKV{"proof_context", context})
+		if ping := ptQGet(d, "ping_cost_usd", 0.0).(float64); ping > estimate {
+			estimate = ping
+		}
+		when = now
 	}
 	row := pyObj{{"status", "firing"}, {"source", dkModSource}, {"action", "warm"}, {"action_id", ident},
 		{"attempt_key", ident}, {"session_id", sid}, {"ts", when}, {"est_cost_usd", estimate}, {"snapshot", snap}}

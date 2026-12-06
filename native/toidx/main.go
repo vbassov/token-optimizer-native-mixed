@@ -506,6 +506,10 @@ func main() {
 			os.Exit(runCheckpointStats(os.Args[2:]))
 		case "mod-action": // the desktop mod's booking (dk_mod_windows.go)
 			os.Exit(runModAction(os.Args[2:]))
+		case "keepwarm-decide": // desktop auto keep-warm (dk_kw_windows.go)
+			os.Exit(runKeepwarmDecide(os.Args[2:]))
+		case "keepwarm-enable", "keepwarm-disable", "keepwarm-consent-status", "keepwarm-consent-asked":
+			os.Exit(runKeepwarmConsent(os.Args[1], os.Args[2:]))
 		case "health": // session health (mc_health_windows.go)
 			os.Exit(runHealth(os.Args[2:]))
 		case "kill-stale":

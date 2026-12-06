@@ -40,10 +40,41 @@ func (c *dkModCtx) sidecarPath() string { return filepath.Join(c.snap, "keepwarm
 // dkModOSLock is keepwarm_rearm.os_lock(path, timeout): the locked file, nil
 // when busy or unusable (both falsy for every caller here).
 func dkModOSLock(path string, timeout float64) *os.File {
+	f, _ := dkModOSLockState(path, timeout)
+	return f
+}
+
+// dkModOSLockState is os_lock with its two falsy values told apart: unusable
+// is true for None (unusable storage), false for False (busy).
+func dkModOSLockState(path string, timeout float64) (f *os.File, unusable bool) {
 	if os.MkdirAll(filepath.Dir(path), 0o777) != nil {
-		return nil
+		return nil, true
 	}
-	return ssExclusive(path, timeout)
+	if _, err := os.Lstat(path); err == nil {
+		st, err := os.Stat(path)
+		if err != nil || !st.Mode().IsRegular() {
+			return nil, true
+		}
+	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, true
+	}
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, true
+	}
+	deadline := time.Now().Add(time.Duration(timeout * float64(time.Second)))
+	for {
+		if ssWinLockByte0(f) {
+			return f, false
+		}
+		if !time.Now().Before(deadline) {
+			_ = f.Close()
+			return nil, false
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // dkModWriter is the writer_lock(facade, 2.0) context.
@@ -51,23 +82,27 @@ type dkModWriter struct {
 	osf   *os.File
 	lease *ptLease
 	ok    bool // the yielded value is truthy (the lease)
+	none  bool // the yielded value is None (unusable storage), not False (busy)
 }
 
 func (c *dkModCtx) writerLock() *dkModWriter {
 	w := &dkModWriter{}
 	path := filepath.Join(c.snap, ".keepwarm_state.lock")
 	until := time.Now().Add(2 * time.Second)
-	if w.osf = dkModOSLock(path, 2.0); w.osf == nil {
+	if w.osf, w.none = dkModOSLockState(path, 2.0); w.osf == nil {
 		return w
 	}
 	l := newPtLease(path+".lease", max(0, time.Until(until).Seconds()), false)
 	l.reclaimReleased = true
 	w.lease = l
-	if !dkModLeaseAcquire(l) {
+	ok, storage := dkModLeaseAcquire(l)
+	if !ok {
+		w.none = storage
 		return w
 	}
 	displaced, err := dkModDisplaced(l)
 	w.ok = err == nil && !displaced
+	w.none = err != nil
 	return w
 }
 
@@ -101,26 +136,27 @@ func (c *dkModCtx) stateLock() *os.File {
 	return dkModOSLock(filepath.Join(c.snap, ".keepwarm-pauses-v2.lock"), 0.075)
 }
 
-// dkModLeaseAcquire is LeaseLock.acquire() with may_reclaim_active.
-func dkModLeaseAcquire(l *ptLease) bool {
+// dkModLeaseAcquire is LeaseLock.acquire() with may_reclaim_active; storage
+// is lease.storage_error when it fails.
+func dkModLeaseAcquire(l *ptLease) (ok, storage bool) {
 	if os.MkdirAll(filepath.Dir(l.path), 0o777) != nil {
-		return false
+		return false, true
 	}
 	stop := time.Now().Add(time.Duration(l.acquireTimeout * float64(time.Second)))
 	for {
 		switch l.tryCreate() {
 		case 1:
-			return true
+			return true, false
 		case -1:
-			return false
+			return false, true
 		}
 		if dkModReclaim(l) {
 			if r := l.tryCreate(); r != 0 {
-				return r == 1
+				return r == 1, r == -1
 			}
 		}
 		if !time.Now().Before(stop) {
-			return false
+			return false, false
 		}
 		time.Sleep(min(time.Until(stop), time.Duration((0.004+mrand.Float64()*0.008)*float64(time.Second))))
 	}
