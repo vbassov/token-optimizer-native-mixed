@@ -1,6 +1,6 @@
 """Definition-only implementations; mutable state belongs to measure."""
 from __future__ import annotations
-from . import _compat, dashboard_history, session_store_spool
+from . import _compat, dashboard_history, native_collect, session_store_spool
 
 def _settings_lock(user_initiated=None):
     """Bounded portable lease for settings.json writes.
@@ -208,7 +208,8 @@ def _run_session_end_flush_worker(args, budget_seconds=None):
                             _backfill_marker.touch()
                         except OSError:
                             pass
-                _measure_facade.collect_sessions(days=_collect_days, quiet=True, rebuild=False)
+                if not native_collect.run(["--days", str(_collect_days), "--quiet"], under_hook=True, worker=True):
+                    _measure_facade.collect_sessions(days=_collect_days, quiet=True, rebuild=False)
                 # Reached only when collect_sessions returns NORMALLY (no timeout): the deep
                 # backfill completed within budget, so mark it done and stop re-globbing.
                 if _deep:
@@ -574,7 +575,11 @@ def _dispatch_collect(args):
         _measure_facade._install_hook_budget(20) if (_measure_facade._running_under_hook() and not rebuild) else None
     )
     try:
-        session_store_spool.drain_collect(_measure_facade.SNAPSHOT_DIR); _measure_facade.collect_sessions(days=days, quiet=quiet, rebuild=rebuild)
+        # Fork: the native collect (toidx collect) does the spool drain and the
+        # whole collect; Python runs only when it hands the run back.
+        native_args = ["--days", str(days)] + (["--quiet"] if quiet else []) + (["--rebuild"] if rebuild else [])
+        if not native_collect.run(native_args, under_hook=_measure_facade._running_under_hook()):
+            session_store_spool.drain_collect(_measure_facade.SNAPSHOT_DIR); _measure_facade.collect_sessions(days=days, quiet=quiet, rebuild=rebuild)
     except _measure_facade._HookTimeout:
         pass
     except _measure_facade.sqlite3.OperationalError as exc:
