@@ -45,19 +45,6 @@ def _repo_root():
     return Path(__file__).resolve().parents[4]
 
 
-def _asset():
-    """Release asset name for this OS and CPU, e.g. toidx-linux-arm64."""
-    if sys.platform == "win32":
-        machine = os.environ.get("PROCESSOR_ARCHITEW6432") or os.environ.get("PROCESSOR_ARCHITECTURE", "")
-        osname, ext = "windows", ".exe"
-    else:
-        machine = os.uname().machine  # platform.machine() can be slow; this is the same value
-        osname = "darwin" if sys.platform == "darwin" else "linux" if sys.platform.startswith("linux") else None
-        ext = ""
-    arch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(machine.lower())
-    return f"toidx-{osname}-{arch}{ext}" if osname and arch else None
-
-
 def _executable(path):
     return path.is_file() and (sys.platform == "win32" or os.access(path, os.X_OK))
 
@@ -76,80 +63,34 @@ def source_digest(root=None):
     return digest.hexdigest()
 
 
-def _locked():
-    """(release tag, sha256, asset) of this platform's binary from
-    native/toidx.lock.json, when the lock matches the installed sources."""
-    import json
-    try:
-        lock = json.loads((_repo_root() / "native" / "toidx.lock.json").read_text(encoding="utf-8"))
-        asset = _asset()
-        if lock["source"] != source_digest():
-            return None
-        return lock["tag"], lock["assets"][asset], asset
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-
-
-def _downloaded():
-    """The pinned release binary from the plugin data folder; starts a
-    background download (hash-checked) when it is not there yet."""
-    pinned = _locked()
-    if pinned is None:
-        return None
-    tag, sha256, asset = pinned
-    try:
-        dest = _cache_root() / "bin" / tag / asset
-    except Exception:
-        return None
-    if _executable(dest):
-        _install_hook_copy(dest, pinned_source=source_digest())
-        return dest
-    if os.environ.get(_DOWNLOAD_ENV, "1") == "0" or dest in _FETCH_STARTED:
-        return None
-    _FETCH_STARTED.add(dest)
-    try:
-        import time
-        failed = Path(str(dest) + ".failed")
-        if failed.is_file() and time.time() - failed.stat().st_mtime < 86400:
-            return None  # retried once a day at most
-        from spawn_utils import spawn_detached
-        url = f"https://github.com/{_RELEASE_REPO}/releases/download/{tag}/{asset}"
-        script = Path(__file__).resolve().parents[1] / "toidx_fetch.py"
-        spawn_detached([sys.executable, str(script), url, str(dest), sha256],
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except Exception:
-        pass
-    return None
-
-
-_RELEASE_REPO = "vbassov/token-optimizer-native-mixed"
-
-
 def _local_binary():
     return _repo_root() / "native" / "bin" / ("toidx.exe" if sys.platform == "win32" else "toidx")
 
 
-def _install_hook_copy(dest, pinned_source):
-    """Windows: copy the verified release binary to native/bin/toidx.exe, where
-    hooks/python-launcher.sh looks for the hook front door, with a
-    "<exe>.digest" marker naming the sources it was built from (both toidx
-    and _usable_local() refuse a copy whose sources have changed since)."""
-    if sys.platform != "win32":
+def _bootstrap():
+    """Windows: start hooks/toidx-bootstrap.ps1 in the background, at most once
+    per ten minutes. It installs the release binary native/toidx.lock.json
+    names (SHA-256 checked) into native/bin, for a later call to find."""
+    if sys.platform != "win32" or os.environ.get(_DOWNLOAD_ENV, "1") == "0" or _FETCH_STARTED:
         return
-    target = _local_binary()
-    marker = Path(str(target) + ".digest")
+    _FETCH_STARTED.add(True)
     try:
-        if target.is_file() and marker.is_file() and marker.read_text(encoding="utf-8").strip() == pinned_source:
+        import time
+        root = _repo_root()
+        script = root / "hooks" / "toidx-bootstrap.ps1"
+        shell = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+        marker = _local_binary().parent / ".bootstrap-attempt"
+        if not script.is_file() or not shell.is_file():
             return
-        if target.is_file() and not marker.is_file():
-            return  # a local build: never replace it
-        import shutil
-        target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_name(f"toidx.{os.getpid()}.tmp")
-        shutil.copyfile(dest, tmp)
-        os.replace(tmp, target)
-        marker.write_text(pinned_source + "\n", encoding="utf-8")
-    except OSError:
+        if marker.is_file() and time.time() - marker.stat().st_mtime < 600:
+            return
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_bytes(b"%d\n" % int(time.time()))  # no CR: toidx-launch.sh reads it
+        from spawn_utils import spawn_detached
+        spawn_detached([str(shell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                        "-WindowStyle", "Hidden", "-File", str(script), "-Root", str(root)],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
         pass
 
 
@@ -171,9 +112,9 @@ def _usable_local():
 def binary():
     """The toidx binary to run, or None (the Python paths are used).
 
-    In order: TOKEN_OPTIMIZER_TOIDX, a local build in native/bin
-    (toidx.exe / toidx, git-ignored), then the release binary pinned by
-    native/toidx.lock.json, downloaded once into the plugin data folder.
+    In order: TOKEN_OPTIMIZER_TOIDX, then native/bin/toidx.exe (a local build,
+    or the release binary hooks/toidx-bootstrap.ps1 installed there). When
+    there is none, the bootstrap is started for a later call.
     """
     override = os.environ.get(_BINARY_ENV)
     if override:
@@ -181,9 +122,11 @@ def binary():
     found = _FOUND.get("binary")
     if found is not None:
         return found
-    found = _usable_local() or _downloaded()
+    found = _usable_local()
     if found is not None:
         _FOUND["binary"] = found
+    else:
+        _bootstrap()
     return found
 
 

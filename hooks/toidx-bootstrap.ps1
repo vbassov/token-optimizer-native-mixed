@@ -77,6 +77,7 @@ try {
     if ($cached -and (Test-Path -LiteralPath $cached) -and ((Get-Sha256 $cached) -eq $expected)) {
         Copy-Item -LiteralPath $cached -Destination $new -Force
     } else {
+        if ($env:TOKEN_OPTIMIZER_NATIVE_DOWNLOAD -eq '0') { exit 0 }
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         $url = "https://github.com/$repository/releases/download/$tag/$asset"
         Invoke-WebRequest -Uri $url -OutFile $new -UseBasicParsing -TimeoutSec 120 -UserAgent 'token-optimizer-native'
