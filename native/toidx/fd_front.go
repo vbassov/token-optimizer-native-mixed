@@ -23,6 +23,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 )
 
@@ -73,7 +74,9 @@ func fdKickBootstrap(root, binDir string) {
 	if st, err := os.Stat(marker); err == nil && time.Since(st.ModTime()) < fdBootstrapThrottle {
 		return
 	}
-	if os.MkdirAll(binDir, 0o777) != nil || os.WriteFile(marker, []byte("1\n"), 0o666) != nil {
+	// Epoch seconds: hooks/toidx-launch.sh reads the content, not the mtime.
+	now := []byte(strconv.FormatInt(time.Now().Unix(), 10) + "\n")
+	if os.MkdirAll(binDir, 0o777) != nil || os.WriteFile(marker, now, 0o666) != nil {
 		return
 	}
 	fdSpawn([]string{ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
