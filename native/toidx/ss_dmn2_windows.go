@@ -70,14 +70,14 @@ type ssDmn2Proc struct {
 
 // Seams: tests replace them.
 var (
-	ssDmn2Schtasks       = ssDmn2RunSchtasks        // subprocess.run(["schtasks", ...], capture_output=True, timeout=...)
-	ssDmn2Netstat        = ssDmn2RunNetstat         // `netstat -ano` stdout; ok=false: raised or rc != 0
-	ssDmn2Health         = ssDmn2GetHealth          // one urlopen(/api/health, timeout=1).read(2048)
-	ssDmn2VerifyPortFull = ssDmn2VerifyDaemonPort   // _verify_daemon_port() with its defaults
-	ssDmn2Sleep          = time.Sleep               // time.sleep
-	ssDmn2PidAlive       = ssDmn2WinPidRunning      // _win_pid_is_running
-	ssDmn2NewToken       = ssDmn2TokenURLSafe       // secrets.token_urlsafe(32)
-	ssDmn2PluginData     = ptPluginDataDir          // _RESOLVED_PLUGIN_DATA
+	ssDmn2Schtasks       = ssDmn2RunSchtasks      // subprocess.run(["schtasks", ...], capture_output=True, timeout=...)
+	ssDmn2Netstat        = ssDmn2RunNetstat       // `netstat -ano` stdout; ok=false: raised or rc != 0
+	ssDmn2Health         = ssDmn2GetHealth        // one urlopen(/api/health, timeout=1).read(2048)
+	ssDmn2VerifyPortFull = ssDmn2VerifyDaemonPort // _verify_daemon_port() with its defaults
+	ssDmn2Sleep          = time.Sleep             // time.sleep
+	ssDmn2PidAlive       = ssDmn2WinPidRunning    // _win_pid_is_running
+	ssDmn2NewToken       = ssDmn2TokenURLSafe     // secrets.token_urlsafe(32)
+	ssDmn2PluginData     = ptPluginDataDir        // _RESOLVED_PLUGIN_DATA
 	ssDmn2Getpid         = func() int { return os.Getpid() }
 )
 
