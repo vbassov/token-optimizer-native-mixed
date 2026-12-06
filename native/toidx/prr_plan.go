@@ -37,6 +37,7 @@ const (
 	prrOpStructureDeny              // unchanged re-read answered with its structure map
 	prrOpBlock                      // unchanged re-read blocked (mode=block)
 	prrOpDelta                      // changed file answered with its diff
+	prrOpOutlineDeny                // unchanged re-read answered with its code-map outline
 )
 
 // prrEntry is a file_reads row as read_cache holds it.
@@ -98,6 +99,7 @@ type prrJob struct {
 	debitSav   *prrSavings // the reversal of a delta credit (emit_reread_debit)
 	debitEv    *ptCompressionEvent
 	codemap    *prrCodemapNote // codemap_ledger.note_read for this file (prr_codemap.go)
+	outline    *cmServed       // the code-map outline this deny serves (cm_reread.go)
 	hint       *prrHintClaim   // claim_hint_follow for this file (prr_hint.go)
 	reset      *prrResetPlan   // a compaction boundary's context reset (prr_compact.go)
 	handBack   bool            // the run could not do what the plan decided: Python takes the call
@@ -1125,11 +1127,12 @@ func prrPlanRedundant(job *prrJob, e *prrEntry, mode, language string, saveCtx b
 	readReason := "redundant_read_" + strconv.FormatInt(e.readCount, 10)
 	// codemap_reread.try_outline can serve an outline for a declined summary.
 	if !eligible {
-		switch reason {
-		case "structure_over_cap", "low_confidence", "fallback_digest", "low_signal_structure", "hook_context_cap", "generated_like":
-			if mode == "soft_block" && offset == 0 && limit == 0 && tokens >= 1500 {
-				return prrNo("codemap_outline")
-			}
+		maxContext := 2600
+		if saveCtx {
+			maxContext = 1000
+		}
+		if served := cmTryOutline(filePath, e, offset, limit, tokens, reason, mode, st, maxContext); served != nil {
+			return prrPlanOutlineDeny(job, e, served, mode, language, saveCtx, offset, limit, tokens, readReason)
 		}
 	}
 	conf := 0.0
@@ -1168,6 +1171,24 @@ func prrPlanRedundant(job *prrJob, e *prrEntry, mode, language string, saveCtx b
 	job.decName, job.decReason = "block", readReason
 	job.decision = prrDecisionExtra(mode, language, false, reason, offset, limit, nil, tokens, 10, netSaved, nil, 0, saveCtx, &conf)
 	job.stdoutJSON = prrDenyJSON(name+" is unchanged and already in context; redundant reread blocked. You can still Edit this file or Read a specific range.", "")
+	if !prrNeedRedaction(job) {
+		return nil
+	}
+	return job
+}
+
+// prrPlanOutlineDeny is the served code-map outline: the full re-read is denied.
+func prrPlanOutlineDeny(job *prrJob, e *prrEntry, served *cmServed, mode, language string, saveCtx bool, offset, limit, tokens int64,
+	readReason string) *prrJob {
+	job.fun.exit(cmServedType)
+	job.op = prrOpOutlineDeny
+	job.entry = e
+	job.outline = served
+	job.decName, job.decReason = "block", readReason
+	job.decision = prrDecisionExtra(mode, language, true, cmServedType, offset, limit, cmServedType, tokens, served.outlineTokens,
+		max(0, tokens-served.outlineTokens), nil, 1, saveCtx, nil)
+	job.decision = pyObjSet(job.decision, "actual_substitution", true)
+	job.stdoutJSON = prrDenyJSON(served.reason, served.context)
 	if !prrNeedRedaction(job) {
 		return nil
 	}

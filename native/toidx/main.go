@@ -474,6 +474,8 @@ func main() {
 			os.Exit(runCompute(os.Args[2:]))
 		case "hook":
 			os.Exit(runHook(os.Args[2:]))
+		case "codemap": // codemap.py (cm_cmd.go)
+			os.Exit(cmMain(os.Args[2:], ptTextStdout(os.Stdout), ptTextStdout(os.Stderr)))
 		case "expand": // recover an archived tool result (ex_run.go)
 			os.Exit(runExpand(os.Args[2:]))
 		case "serve": // the dashboard daemon (dm_serve.go)

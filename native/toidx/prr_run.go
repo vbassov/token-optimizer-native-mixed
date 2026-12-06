@@ -177,7 +177,7 @@ func (j *prrJob) runStore(stdout io.Writer) {
 		prrUpsertEntry(db, j.filePath, j.entry, j.epoch)
 	case prrOpNonblocking:
 		prrUpsertEntry(db, j.filePath, j.entry, j.epoch)
-	case prrOpStructureDeny, prrOpBlock:
+	case prrOpStructureDeny, prrOpBlock, prrOpOutlineDeny:
 		prrUpsertEntry(db, j.filePath, j.entry, j.epoch)
 	}
 	if j.decName != "" {
@@ -190,6 +190,9 @@ func (j *prrJob) runStore(stdout io.Writer) {
 		j.fun.eventWritten = j.savings.write(j.snap)
 	case prrOpBlock:
 		j.savings.write(j.snap)
+		_, _ = io.WriteString(stdout, j.stdoutJSON+"\n")
+	case prrOpOutlineDeny:
+		cmLogOutlineServed(j.snap, j.filePath, j.entry.tokensEst, j.outline.outlineTokens, j.sid)
 		_, _ = io.WriteString(stdout, j.stdoutJSON+"\n")
 	case prrOpDelta:
 		j.savings.write(j.snap)

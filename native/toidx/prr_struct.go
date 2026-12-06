@@ -290,7 +290,7 @@ func prrSummarizeRaw(filePath, source string, offset, limit, fileTokensEst, size
 			s := prrFallback(filePath, source, "generated_like", 0.16, size)
 			return s, true
 		}
-		return nil, false // ast.parse
+		return smSummarizePythonSource(filePath, source, offset, limit, fileTokensEst, size), true // sm_python.go
 	case ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts":
 		switch {
 		case offset != 0 || limit != 0:
@@ -309,7 +309,7 @@ func prrSummarizeRaw(filePath, source string, offset, limit, fileTokensEst, size
 		if gen {
 			return prrFallback(filePath, source, "generated_like", 0.18, size), true
 		}
-		return nil, false // the regex scan
+		return smSummarizeJSSource(filePath, source, offset, limit, fileTokensEst, size), true // sm_jsts.go
 	case ".md", ".json", ".yaml", ".yml", ".toml":
 		switch {
 		case offset != 0 || limit != 0:

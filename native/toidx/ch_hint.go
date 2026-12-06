@@ -19,9 +19,9 @@ package main
 //
 // Hand-offs (reason in codemap-handoffs-<day>.log): a cwd or home this port
 // cannot resolve exactly, a project tree of more than 400 entries whose code
-// probe depends on the OS's listing order, a missing or incomplete index (the
-// hook then starts a detached `codemap.py refresh`), a corrupt index, links in
-// the probed tree, a changed Python module (chPins).
+// probe depends on the OS's listing order, a corrupt index, links in the probed
+// tree, a changed Python module (chPins). A missing or incomplete index starts a
+// detached `toidx codemap refresh` and says nothing, as Python does.
 
 import (
 	"crypto/sha256"
@@ -182,14 +182,12 @@ func chSessionPlan(in map[string]any, interp string, now time.Time) (string, fun
 		return "", nil, false
 	}
 	if !complete {
-		// warm_index: a fresh .building lock means a build is running (no hint);
-		// otherwise it starts a detached build, which hands off.
-		lock := strings.TrimSuffix(db, ".db") + ".building"
-		if st, err := os.Stat(lock); err == nil && now.Sub(st.ModTime()).Seconds() < chLockFreshS {
-			return "", nil, true
-		}
-		ptHandOff("index_build")
-		return "", nil, false
+		// warm_index: start a detached build unless one is running; either way
+		// there is no hint until the index is complete (cm_cmd.go).
+		return "", func() string {
+			cmWarmIndex(root, db, now)
+			return ""
+		}, true
 	}
 	sid, exact := pyStrOrEmpty(in, "session_id")
 	if !exact {
@@ -416,10 +414,12 @@ func chShlexQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
 }
 
-// chHintText is hint_text(root): "" when the index lists no file.
-func chHintText(db, interp string) (string, bool) {
-	dir, ok := ptResolveExisting(filepath.Join(ptPluginRoot, "skills", "token-optimizer", "scripts"))
-	if !ok || interp == "" {
+// chHintText is hint_text(root): "" when the index lists no file. The command it
+// names is this binary's `codemap outline` (Python names its interpreter and
+// codemap.py).
+func chHintText(db, _ string) (string, bool) {
+	self, err := os.Executable()
+	if err != nil {
 		ptHandOff("script_path")
 		return "", false
 	}
@@ -442,9 +442,8 @@ func chHintText(db, interp string) (string, bool) {
 		ptHandOff("index_row")
 		return "", false
 	}
-	script := chShlexQuote(filepath.Join(dir, "codemap.py"))
-	return "[Token Optimizer] Code map: inspect a file with `" + chShlexQuote(interp) + " " + script +
-		" outline " + chShlexQuote(path) + "`.", true
+	return "[Token Optimizer] Code map: inspect a file with `" + chShlexQuote(self) + " codemap outline " +
+		chShlexQuote(path) + "`.", true
 }
 
 // chCleanHints removes hint-* markers untouched for a week.
