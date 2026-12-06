@@ -218,21 +218,6 @@ func ptQServiceInstalled() bool {
 	}
 }
 
-// ptQDetachedPython is _detached_python_exe(): pythonw.exe beside the
-// interpreter unless either is an MS Store alias.
-func ptQDetachedPython(interp string) string {
-	isAlias := func(p string) bool {
-		return strings.Contains(strings.ToLower(strings.ReplaceAll(p, "/", `\`)), `\windowsapps\`)
-	}
-	if !isAlias(interp) {
-		cand := filepath.Join(filepath.Dir(interp), "pythonw.exe")
-		if _, err := os.Stat(cand); err == nil && !isAlias(cand) {
-			return cand
-		}
-	}
-	return interp
-}
-
 // runDaemonPulse is the probe-due part of the pulse.
 func (e *ptQEnv) runDaemonPulse(p *ptQPulse, remaining func() float64) {
 	now := time.Now()
@@ -247,7 +232,11 @@ func (e *ptQEnv) runDaemonPulse(p *ptQPulse, remaining func() float64) {
 		}
 	}
 	e.writeConfigFlag("last_daemon_midsession_revive", now.Unix(), remaining)
-	argv := []string{ptQDetachedPython(p.interp), p.measurePy, "daemon-revive"}
+	root := p.measurePy // <root>/skills/token-optimizer/scripts/measure.py
+	for i := 0; i < 4; i++ {
+		root = filepath.Dir(root)
+	}
+	argv := dmReviveArgv(root, p.interp)
 	flags := uint32(ptQDetachedProcess | ptQNewProcessGroup | ptQBreakawayFromJob | ptQCreateNoWindow)
 	spawn := func(fl uint32) error {
 		cmd := exec.Command(argv[0], argv[1:]...)

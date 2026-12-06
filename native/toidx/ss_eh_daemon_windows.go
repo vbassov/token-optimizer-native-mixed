@@ -37,8 +37,8 @@ func init() {
 }
 
 // ssEHDaemonReviveFirst is _ensure_health_daemon_revive_first(): fire a
-// detached `pythonw measure.py daemon-revive` child (stdio DEVNULL, the hook
-// process's environment and cwd) unless remote-lean or sandboxed.
+// detached `toidx daemon-revive` child (stdio DEVNULL, the hook process's
+// environment and cwd) unless remote-lean or sandboxed.
 func ssEHDaemonReviveFirst(c *ssCtx) {
 	if ssDmnRemoteLean(c) || ssDmnSandboxed(c) {
 		return // noop-remote / noop-sandbox
@@ -46,7 +46,7 @@ func ssEHDaemonReviveFirst(c *ssCtx) {
 	if c.interp == "" {
 		ptQFail("unknown interpreter for the daemon-revive spawn")
 	}
-	argv := []string{stDetachedPython(c.interp), ssDmnMeasurePy(c), "daemon-revive"}
+	argv := dmReviveArgv(c.plan.root, c.interp)
 	var env []string
 	if len(c.plan.env) > 0 {
 		env = append([]string(nil), c.plan.env...)

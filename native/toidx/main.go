@@ -482,6 +482,18 @@ func main() {
 			os.Exit(runServe(os.Args[2:]))
 		case "collect": // sessions.collect_sessions (col_main.go)
 			os.Exit(runCollect(os.Args[2:]))
+		case "v5": // feature toggles (dm_v5_windows.go)
+			os.Exit(runV5(os.Args[2:]))
+		case "api-manage": // the daemon's Manage tab (dm_manage_windows.go)
+			os.Exit(runAPIManage(os.Args[2:]))
+		case "conversation": // per-turn breakdown (dm_conversation_windows.go)
+			os.Exit(runConversation(os.Args[2:]))
+		case "setup-daemon": // install / uninstall the daemon (dm_cli_windows.go)
+			os.Exit(runSetupDaemon(os.Args[2:]))
+		case "daemon-revive": // the detached reviver of the pulses
+			os.Exit(runDaemonRevive(os.Args[2:]))
+		case "daemon-status":
+			os.Exit(runDaemonStatus(os.Args[2:]))
 		case "dashboard-build": // generate_standalone_dashboard (db_cli.go)
 			os.Exit(runDashboardBuild(os.Args[2:]))
 		case "source-digest": // toidx source-digest <native/toidx dir>
