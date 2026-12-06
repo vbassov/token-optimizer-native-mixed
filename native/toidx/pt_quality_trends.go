@@ -49,8 +49,9 @@ var ptQTrendsColumns = map[string][]string{
 	"daily_stats":          {"session_count", "total_input", "total_output", "total_duration", "avg_cache_hit", "avg_quality_score", "worst_grade"},
 }
 
-// trendsReady: _init_trends_db would change nothing on this database.
-func (e *ptQEnv) trendsReady() bool {
+// trendsCurrent: _init_trends_db would change nothing on this database.
+// Callers use trendsReady (col_schema_ready.go), which migrates when it would.
+func (e *ptQEnv) trendsCurrent() bool {
 	path, ok := e.trendsDB()
 	if !ok {
 		return false
