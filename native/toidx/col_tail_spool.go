@@ -1,0 +1,199 @@
+package main
+
+// col_tail_spool.go (P5b): session_store_spool.drain_collect(SNAPSHOT_DIR)
+// (session_store_spool.py:209-261, with drain 95-206 under a shared absolute
+// deadline), run by _dispatch_collect before collect_sessions. It reuses
+// pt_store.go's SessionStore port (schema, receipts, per-kind apply, sweep).
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+)
+
+func init() {
+	colStepSpoolDrain = func(e *colEnv) { colSpoolDrain(e.SnapDir) }
+}
+
+const colSpoolSIDChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
+
+// colSpoolDrain is drain_collect(snapshot_dir, seconds=0.5, max_sessions=8).
+func colSpoolDrain(snapDir string) {
+	root := filepath.Join(snapDir, "session-store")
+	deadline := time.Now().Add(500 * time.Millisecond)
+	d, err := os.Open(root)
+	if err != nil {
+		return // OSError: pass
+	}
+	entries, err := d.ReadDir(-1) // directory order, as os.scandir
+	d.Close()
+	if err != nil && len(entries) == 0 {
+		return
+	}
+	count := 0
+	for _, entry := range entries {
+		if count >= 8 || !time.Now().Before(deadline) {
+			break
+		}
+		name := entry.Name()
+		if !strings.HasSuffix(name, ".spool") || !entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		sid := name[:len(name)-6]
+		if sid == "" || strings.Trim(sid, colSpoolSIDChars) != "" {
+			continue
+		}
+		dirPath := filepath.Join(root, name)
+		sd, err := os.Open(dirPath)
+		if err != nil {
+			return // the inner scandir's OSError ends drain_collect
+		}
+		items, rerr := sd.ReadDir(-1)
+		sd.Close()
+		if rerr != nil && len(items) == 0 {
+			return
+		}
+		found := false
+		for _, item := range items {
+			if !time.Now().Before(deadline) {
+				break
+			}
+			if strings.HasSuffix(item.Name(), ".pending") {
+				found = true
+				break
+			}
+			colSpoolCleanupInterrupted(dirPath, item)
+		}
+		if !found {
+			continue
+		}
+		store := newPtStore(snapDir, sid)
+		if db, err := store.connect(); err == nil {
+			_ = colSpoolDrainStore(store, db, deadline) // (OSError, sqlite3.Error): pass
+		}
+		store.close()
+		count++
+	}
+}
+
+// colSpoolCleanupInterrupted is _cleanup_interrupted(entry).
+func colSpoolCleanupInterrupted(dir string, entry os.DirEntry) {
+	parts := strings.Split(entry.Name(), ".")
+	if len(parts) != 3 || parts[2] != "writing" || len(parts[0]) != 32 ||
+		strings.Trim(parts[0], "0123456789abcdef") != "" || parts[1] == "" {
+		return
+	}
+	for _, r := range parts[1] {
+		if r < '0' || r > '9' {
+			if unicode.IsNumber(r) {
+				colFail("spool_writing_unicode_pid") // str.isdigit() true, int() may raise
+			}
+			return
+		}
+	}
+	if !entry.Type().IsRegular() {
+		return
+	}
+	info, err := entry.Info()
+	if err != nil {
+		return
+	}
+	if colStatMtime(info) >= ptNow()-86400 {
+		return
+	}
+	pid, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return // beyond int64: OpenProcess cannot name it, owner_is_gone -> False
+	}
+	if prrOwnerIsGone(pid) {
+		_ = os.Remove(filepath.Join(dir, entry.Name()))
+	}
+}
+
+// colSpoolDrainStore is drain(store, conn, deadline=deadline): pt_store's
+// drain with the caller's absolute deadline instead of now+0.1 s.
+func colSpoolDrainStore(s *ptStore, db *pyDB, deadline time.Time) error {
+	if db.inTransaction() {
+		return nil
+	}
+	dir := filepath.Join(s.storeDir, s.sid+".spool")
+	if !isDirFollow(dir) {
+		return nil
+	}
+	var paths []string
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	entries, rerr := d.ReadDir(-1)
+	d.Close()
+	if rerr != nil && len(entries) == 0 {
+		return rerr
+	}
+	for _, en := range entries {
+		if len(paths) >= 64 || (len(paths) > 0 && !time.Now().Before(deadline)) {
+			break
+		}
+		if strings.HasSuffix(en.Name(), ".pending") && en.Type().IsRegular() {
+			paths = append(paths, filepath.Join(dir, en.Name()))
+		}
+	}
+	if len(paths) == 0 {
+		return s.sweepReceipts(db, dir, nil)
+	}
+	if _, err := db.exec("CREATE TABLE IF NOT EXISTS spool_receipts (id TEXT PRIMARY KEY)"); err == nil {
+		err = db.commit()
+		if err != nil {
+			_ = db.rollback()
+			if isOperational(err) && isLockedOrBusy(err) {
+				return nil
+			}
+			return err
+		}
+	} else {
+		_ = db.rollback()
+		if isOperational(err) && isLockedOrBusy(err) {
+			return nil
+		}
+		return err
+	}
+	var unlinked []string
+	var outErr error
+	for idx, path := range paths {
+		if idx > 0 && !time.Now().Before(deadline) {
+			break
+		}
+		id, err := s.applyEvent(db, path)
+		if err == nil {
+			if id != "" {
+				unlinked = append(unlinked, id)
+			}
+			continue
+		}
+		if isOperational(err) {
+			_ = db.rollback()
+			if !isLockedOrBusy(err) {
+				outErr = err
+			}
+			break
+		}
+		if errors.Is(err, errPyTypeValue) || isOSError(err) {
+			_ = db.rollback()
+			continue
+		}
+		outErr = err
+		break
+	}
+	if db.inTransaction() {
+		_ = db.rollback()
+	}
+	if serr := s.sweepReceipts(db, dir, unlinked); outErr == nil {
+		outErr = serr
+	}
+	return outErr
+}
+

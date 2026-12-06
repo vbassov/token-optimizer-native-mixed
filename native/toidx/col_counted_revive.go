@@ -1,13 +1,13 @@
 package main
 
-// col_counted_revive.go (P5a): first_read_revive.reconcile(conn,
-// snapshot_dir) (first_read_revive.py:71-137), run before each counted pass.
-// Native for the steady states: no pending file, or every pending row
-// already confirmed, unmatched or ambiguous. A row that would need its
-// transcript inspected (first_read_outcomes.inspect over
-// setup_attachment_counter.read_transcript) hands off.
+// col_counted_revive.go (P5a, inspect added by P5b): first_read_revive.reconcile(conn,
+// snapshot_dir) (first_read_revive.py:71-137), run before each counted pass,
+// with first_read_outcomes.inspect (first_read_outcomes.py:29-127, only what
+// decides "confirmed" or raises) over setup_attachment_counter.read_transcript
+// (setup_attachment_counter.py:176-185).
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -15,6 +15,12 @@ import (
 	"strings"
 	"unicode/utf8"
 )
+
+type colRevSession struct {
+	uuid any    // session_log.session_uuid as stored
+	str  string // str(uuid)
+	path any    // jsonl_path as stored
+}
 
 func colCtdReconcile(e *colEnv, db *pyDB) {
 	path := filepath.Join(e.SnapDir, "diagnostics", "first_read_pending.jsonl")
@@ -58,7 +64,7 @@ func colCtdReconcile(e *colEnv, db *pyDB) {
 	if err != nil {
 		return
 	}
-	sessions := map[string]int{}
+	sessions := map[string][]colRevSession{}
 	for _, r := range sessRows {
 		var s string
 		switch x := r[0].(type) {
@@ -69,12 +75,13 @@ func colCtdReconcile(e *colEnv, db *pyDB) {
 		default:
 			colFail("counted_first_read_uuid_type")
 		}
-		sessions[colCtdSHA(s)]++
+		h := colCtdSHA(s)
+		sessions[h] = append(sessions[h], colRevSession{r[0], s, r[1]})
 	}
 	for _, row := range pending {
 		ident := colCtdGet(row, "exposure_id")
 		k := colOr(colCtdGet(row, "parent_session_id"), colCtdGet(row, "session_id"))
-		matches := 0
+		var matches []colRevSession
 		switch x := k.(type) {
 		case string:
 			matches = sessions[x]
@@ -88,9 +95,361 @@ func colCtdReconcile(e *colEnv, db *pyDB) {
 		if !isStr {
 			colFail("counted_first_read_ident_type")
 		}
-		if done[id] || matches != 1 {
+		if done[id] || len(matches) != 1 {
 			continue
 		}
-		colFail("counted_first_read_reconcile") // needs first_read_outcomes.inspect on the transcript
+		switch colRevConfirm(db, row, id, matches[0]) {
+		case colRevNext:
+			continue
+		case colRevWritten:
+			done[id] = true
+		case colRevAbort:
+			return
+		}
 	}
+}
+
+const (
+	colRevNext    = iota // the row's `except (OSError, ValueError, TypeError, KeyError): continue`
+	colRevWritten        // confirmed and recorded
+	colRevAbort          // reconcile's outer `except Exception`: return 0
+)
+
+// colRevConfirm is the per-row body of reconcile (lines 101-127).
+func colRevConfirm(db *pyDB, row pyObj, ident string, m colRevSession) int {
+	transcript, ok := m.path.(string)
+	if !ok {
+		colFail("counted_first_read_path_type")
+	}
+	sid := colCtdGet(row, "session_id")
+	sidStr, sidIsStr := sid.(string)
+	subagent := !(sidIsStr && sidStr == colCtdSHA(m.str))
+	if subagent {
+		var cands []string
+		for _, p := range colCtdSubagentFiles(transcript) {
+			stem := filepath.Base(colCtdWithoutSuffix(p))
+			if strings.HasPrefix(stem, "agent-") && sidIsStr && colCtdSHA(stem[6:]) == sidStr {
+				cands = append(cands, p)
+			}
+		}
+		if len(cands) != 1 {
+			return colRevNext
+		}
+		transcript = cands[0]
+	}
+	ov, okO := colRevKey(row, "original_tokens")
+	cv, okC := colRevKey(row, "compressed_tokens")
+	if !okO {
+		return colRevNext
+	}
+	original, st := colCtdIntConv(ov)
+	if st != ctdIntOK || !okC {
+		return colRevNext
+	}
+	compressed, st := colCtdIntConv(cv)
+	if st != ctdIntOK {
+		return colRevNext
+	}
+	tsv, okT := colRevKey(row, "timestamp_local")
+	ts, tsIsStr := tsv.(string)
+	if !okT || !tsIsStr {
+		return colRevNext
+	}
+	if _, valid := colTailISO(ts); !valid {
+		return colRevNext
+	}
+	if original <= compressed || compressed <= 0 {
+		return colRevNext
+	}
+	confirmed, status := colRevInspect(transcript, row)
+	switch status {
+	case colRevAbort:
+		return colRevAbort
+	case colRevNext:
+		return colRevNext
+	}
+	if !confirmed {
+		return colRevNext
+	}
+	lang, okL := colRevKey(row, "language")
+	band, okB := colRevKey(row, "band")
+	if !okL || !okB {
+		colFail("counted_first_read_row_keys") // KeyError after SAVEPOINT leaves it open
+	}
+	ls, ok1 := pyStrScalar(lang)
+	bs, ok2 := pyStrScalar(band)
+	if !ok1 || !ok2 {
+		colFail("counted_first_read_label_type")
+	}
+	tid, _ := colRevKey(row, "tool_use_id") // inspect confirmed it is a str
+	abort := func() int {
+		_, _ = db.exec("ROLLBACK TO first_read_confirmation")
+		_, _ = db.exec("RELEASE first_read_confirmation")
+		return colRevAbort
+	}
+	if _, err := db.exec("SAVEPOINT first_read_confirmation"); err != nil {
+		return abort()
+	}
+	detail := "repromoted target outline; quality not verified"
+	if subagent {
+		detail += "; subagent"
+	}
+	n, err := db.exec("INSERT INTO compression_events(timestamp,session_id,session_uuid,feature,command_pattern,original_tokens,compressed_tokens,compression_ratio,quality_preserved,verified,detail,model,tier) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		ts, m.uuid, m.uuid, "first_read_skeleton", ls+"|"+bs, original, compressed,
+		1-float64(compressed)/float64(original), 0, 1, detail, "unknown", "measured")
+	if err != nil || n != 1 {
+		return abort()
+	}
+	eventID := db.c.LastInsertRowID()
+	rn, err := db.exec("INSERT INTO first_read_confirmations(exposure_id,event_id) VALUES(?,?)", ident, eventID)
+	if err != nil {
+		return abort()
+	}
+	if subagent {
+		if _, err := db.exec("INSERT INTO first_read_confirmation_scopes(event_id,tool_id_hash) VALUES(?,?)", eventID, tid); err != nil {
+			return abort()
+		}
+	}
+	stored, err := db.queryRow("SELECT original_tokens,compressed_tokens,tier FROM compression_events WHERE id=?", eventID)
+	if err != nil || rn != 1 || stored == nil || !colCtdEqDB(stored[0], original) || !colCtdEqDB(stored[1], compressed) ||
+		!colCtdEqDB(stored[2], "measured") {
+		return abort()
+	}
+	if _, err := db.exec("RELEASE first_read_confirmation"); err != nil {
+		return abort()
+	}
+	return colRevWritten
+}
+
+func colRevKey(o pyObj, k string) (any, bool) {
+	for _, kv := range o {
+		if kv.k == k {
+			return kv.v, true
+		}
+	}
+	return nil, false
+}
+
+// colRevHashable: a json.loads value usable as a set member / dict key.
+func colRevHashable(v any) bool {
+	switch v.(type) {
+	case pyObj, []any:
+		return false
+	}
+	return true
+}
+
+// colRevHashEq is `_hash(v) == token` for a truthy v.
+func colRevHashEq(v any, token string) bool {
+	s, ok := pyStrScalar(v)
+	if !ok {
+		return false // str() of a container never hashes to a pending row's token
+	}
+	return colCtdSHA(s) == token
+}
+
+// colRevContains is `needle in str(v)`; for the ASCII needles used here a
+// container's repr holds the needle exactly when one of its strings does.
+func colRevContains(v any, needle string) bool {
+	switch x := v.(type) {
+	case pyObj:
+		for _, kv := range x {
+			if strings.Contains(kv.k, needle) || colRevContains(kv.v, needle) {
+				return true
+			}
+		}
+		return false
+	case []any:
+		for _, el := range x {
+			if colRevContains(el, needle) {
+				return true
+			}
+		}
+		return false
+	}
+	s, _ := pyStrScalar(v)
+	return strings.Contains(s, needle)
+}
+
+func colRevStrOrEmpty(v any) any {
+	if !colTruthy(v) {
+		return ""
+	}
+	return v
+}
+
+// colRevBlocks is first_read_outcomes._blocks(row).
+func colRevBlocks(row pyObj) []any {
+	msg := colOr(colCtdGet(row, "message"), pyObj{})
+	m, ok := msg.(pyObj)
+	if !ok {
+		return nil
+	}
+	l, _ := colCtdGet(m, "content").([]any)
+	return l
+}
+
+// colRevDict is `(row.get(k) or {})` used with .get: ok=false is the
+// AttributeError of a truthy non-dict.
+func colRevDict(v any) (pyObj, bool) {
+	if !colTruthy(v) {
+		return pyObj{}, true
+	}
+	o, ok := v.(pyObj)
+	return o, ok
+}
+
+// colRevLines is setup_attachment_counter.read_transcript's line split
+// (text mode, universal newlines, errors="replace").
+func colRevLines(raw []byte) [][]byte {
+	raw = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
+	raw = bytes.ReplaceAll(raw, []byte("\r"), []byte("\n"))
+	return bytes.SplitAfter(raw, []byte("\n"))
+}
+
+// colRevInspect is inspect(read_transcript(path), exposure)["confirmed"]
+// (window 10). status: colRevNext for an OSError / TypeError (the row is
+// skipped), colRevAbort for an AttributeError (reconcile returns).
+func colRevInspect(path string, exposure pyObj) (confirmed bool, status int) {
+	const window = 10
+	tokenV := colCtdGet(exposure, "tool_use_id")
+	arm, _ := colCtdGet(exposure, "arm").(string)
+	if !colTruthy(tokenV) || (arm != "map" && arm != "no_map" && arm != "legacy_skeleton") {
+		return false, colRevWritten
+	}
+	token, isStr := tokenV.(string)
+	if !isStr {
+		return false, colRevWritten // _hash(...) == <non-str> never holds
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false, colRevNext
+	}
+	started, readOK, delivered := false, false, false
+	turns := 0
+	seenMessages := map[string]bool{}
+	for _, line := range colRevLines(raw) {
+		if len(line) == 0 {
+			continue
+		}
+		if !started && !(bytes.Contains(line, []byte(`\u`)) ||
+			bytes.Contains(line, []byte("tool_use")) && bytes.Contains(line, []byte("Read"))) {
+			continue // cannot hold a Read tool_use block
+		}
+		v, jerr := pyJSONLoads(cmDecodeUTF8Replace(line))
+		if errors.Is(jerr, errPyJSONUnsure) {
+			colFail("counted_first_read_transcript_json")
+		}
+		row, ok := v.(pyObj)
+		if jerr != nil || !ok {
+			continue
+		}
+		typ := colCtdGet(row, "type")
+		blocks := colRevBlocks(row)
+		exposureTurn := false
+		if !started {
+			for _, b := range blocks {
+				bo, ok := b.(pyObj)
+				if ok && colCtdJSONEqStr(colCtdGet(bo, "type"), "tool_use") && colCtdJSONEqStr(colCtdGet(bo, "name"), "Read") &&
+					colTruthy(colCtdGet(bo, "id")) && colRevHashEq(colCtdGet(bo, "id"), token) {
+					started = true
+					break
+				}
+			}
+			if !started {
+				continue
+			}
+			exposureTurn = true
+		} else if colCtdJSONEqStr(typ, "assistant") {
+			msg, ok := colRevDict(colCtdGet(row, "message"))
+			if !ok {
+				return false, colRevAbort
+			}
+			mid := colOr(colCtdGet(msg, "id"), colCtdGet(row, "uuid"))
+			if !colRevHashable(mid) {
+				return false, colRevNext
+			}
+			key := colRevSetKey(mid)
+			if mid == nil || !seenMessages[key] {
+				turns++
+				if mid != nil {
+					seenMessages[key] = true
+				}
+			}
+			if turns > window {
+				break
+			}
+		}
+		if colCtdJSONEqStr(typ, "attachment") {
+			a, ok := colRevDict(colCtdGet(row, "attachment"))
+			if !ok {
+				return false, colRevAbort
+			}
+			if tu := colCtdGet(a, "toolUseID"); colTruthy(tu) && colRevHashEq(tu, token) {
+				needle := "[Token Optimizer] Periphery skeletons"
+				if arm == "legacy_skeleton" {
+					needle = "large-file first read served as"
+				}
+				c, s := colRevStrOrEmpty(colCtdGet(a, "content")), colRevStrOrEmpty(colCtdGet(a, "stdout"))
+				cs, ok1 := pyStrScalar(c)
+				ss, ok2 := pyStrScalar(s)
+				if ok1 && ok2 {
+					delivered = delivered || strings.Contains(cs+ss, needle)
+				} else {
+					delivered = delivered || colRevContains(c, needle) || colRevContains(s, needle)
+				}
+			}
+		}
+		if colCtdJSONEqStr(typ, "user") {
+			if _, ok := colRevDict(colCtdGet(row, "message")); !ok {
+				return false, colRevAbort
+			}
+		}
+		for _, b := range blocks {
+			bo, ok := b.(pyObj)
+			if !ok {
+				continue
+			}
+			if colCtdJSONEqStr(colCtdGet(bo, "type"), "tool_result") {
+				tid := colCtdGet(bo, "tool_use_id")
+				if colTruthy(tid) && colRevHashable(tid) && colRevHashEq(tid, token) {
+					if arm == "legacy_skeleton" {
+						readOK = readOK || colRevContains(colRevStrOrEmpty(colCtdGet(bo, "content")), "large-file first read served as")
+					} else {
+						iv, isBool := colCtdGet(bo, "is_error").(bool)
+						readOK = readOK || (isBool && !iv)
+					}
+				}
+				if !colRevHashable(tid) {
+					return false, colRevNext // `tid in tests`: unhashable
+				}
+			}
+			if exposureTurn || !colCtdJSONEqStr(colCtdGet(bo, "type"), "tool_use") || !colTruthy(colCtdGet(bo, "id")) {
+				continue
+			}
+			if !colRevHashable(colCtdGet(bo, "id")) {
+				return false, colRevNext // `tid in seen_tools`: unhashable
+			}
+		}
+	}
+	return readOK && (arm == "no_map" || delivered), colRevWritten
+}
+
+// colRevSetKey is a set-membership key for a hashable json.loads value
+// (1 == 1.0 == True as in Python).
+func colRevSetKey(v any) string {
+	switch x := v.(type) {
+	case string:
+		return "s" + x
+	case bool:
+		if x {
+			return "n1"
+		}
+		return "n0"
+	}
+	s, _ := pyStrScalar(v)
+	if f, err := strconv.ParseFloat(s, 64); err == nil {
+		return "n" + strconv.FormatFloat(f, 'g', -1, 64)
+	}
+	return "n" + s
 }
