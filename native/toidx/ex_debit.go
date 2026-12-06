@@ -10,8 +10,6 @@ package main
 // (ptQEnv.trendsReady); otherwise the command goes to Python.
 
 import (
-	"errors"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -207,97 +205,29 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 		ptQFail("session model or price")
 	}
 	writes = append(writes, func() { row.write(snap) })
-	if !exNextRequestOnRecord(db, sid) {
-		feature := name
-		if feature == "" {
-			feature = "tool_archive"
-		}
-		marker, ok := prrPlanSavings("expand_round_trip", 1, sid, id+" ("+feature+") round_trip_unknown")
-		if !ok {
-			ptQFail("session model or price")
-		}
-		marker.tokens, marker.cost = 0, 0
-		writes = append(writes, func() { marker.write(snap) })
-	}
-	// A next request on record logs nothing: log_expand_round_trip passes
-	// _log_savings_event an argument it does not take and swallows the error.
-	return writes
-}
 
-// exNextRequestOnRecord is _find_next_request_cache_read(facade, sid) != None.
-func exNextRequestOnRecord(db *pyDB, sid string) bool {
-	row, err := db.queryRow("SELECT jsonl_path FROM session_log WHERE session_id = ? AND jsonl_path IS NOT NULL LIMIT 1", sid)
+	// log_expand_round_trip: its next-request lookup selects
+	// session_log.session_id, a column the schema does not have, so it always
+	// ends in the "unknown" marker.
+	cols, err := db.query("PRAGMA table_info(session_log)")
 	if err != nil {
-		ptQFail("session_log query")
+		ptQFail("session_log columns")
 	}
-	if row == nil {
-		return false
-	}
-	path, isStr := row[0].(string)
-	if !isStr {
-		ptQFail("jsonl_path that is not text")
-	}
-	if path == "" || !isFileFollow(path) {
-		return false
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return false // OSError
-	}
-	seen := map[string]bool{}
-	for _, line := range exUniversalLines(strings.ToValidUTF8(string(data), "�")) {
-		line = pyStrip(line)
-		if line == "" {
-			continue
-		}
-		v, err := pyJSONLoads(line)
-		if err != nil {
-			if errors.Is(err, errPyJSONUnsure) {
-				ptQFail("transcript JSON this port cannot judge")
-			}
-			continue
-		}
-		o, ok := v.(pyObj)
-		if !ok {
-			continue
-		}
-		msg, _ := ptQGet(o, "message", nil).(pyObj)
-		usage, isDict := ptQGet(msg, "usage", nil).(pyObj)
-		if !isDict {
-			if usage, isDict = ptQGet(o, "usage", nil).(pyObj); !isDict {
-				continue
-			}
-		}
-		mid := ptQGet(msg, "id", nil)
-		if !ptQTruthy(mid) {
-			mid = ptQGet(o, "requestId", nil)
-		}
-		if ptQTruthy(mid) {
-			s, isStr := mid.(string)
-			if !isStr {
-				ptQFail("request id that is not a str")
-			}
-			if seen[s] {
-				continue
-			}
-			seen[s] = true
-		}
-		raw := ptQGet(usage, "cache_read_input_tokens", nil)
-		if !ptQTruthy(raw) {
-			raw = ptQGet(usage, "cache_read", nil)
-		}
-		if !ptQTruthy(raw) {
-			continue // 0
-		}
-		cr, ok := exPyIntOf(raw)
-		if !ok {
-			ptQFail("int(cache_read) raises") // logs nothing at all
-		}
-		if cr.Sign() > 0 && (ptQTruthy(ptQGet(msg, "model", nil)) || ptQTruthy(ptQGet(o, "model", nil))) {
-			return true
+	for _, c := range cols {
+		if c[1] == "session_id" {
+			ptQFail("session_log has a session_id column")
 		}
 	}
-	return false
+	feature := name
+	if feature == "" {
+		feature = "tool_archive"
+	}
+	marker, ok := prrPlanSavings("expand_round_trip", 1, sid, id+" ("+feature+") round_trip_unknown")
+	if !ok {
+		ptQFail("session model or price")
+	}
+	marker.tokens, marker.cost = 0, 0
+	return append(writes, func() { marker.write(snap) })
 }
 
 func exPlanFullFetch(sdName, id, response string) func() {

@@ -92,8 +92,7 @@ func TestExPlan(t *testing.T) {
 		"ALTER TABLE savings_events ADD COLUMN event_type TEXT",
 		"ALTER TABLE savings_events ADD COLUMN tokens_saved INTEGER",
 		"ALTER TABLE savings_events ADD COLUMN cost_saved_usd REAL",
-		"ALTER TABLE savings_events ADD COLUMN detail TEXT",
-		"ALTER TABLE session_log ADD COLUMN session_id TEXT")
+		"ALTER TABLE savings_events ADD COLUMN detail TEXT")
 	run := func(args ...string) *exResult {
 		t.Helper()
 		res, why := exPlan(args)
