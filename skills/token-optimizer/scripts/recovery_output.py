@@ -137,8 +137,22 @@ def _is_printed_hint(command: str) -> bool:
     return False
 
 
+def _is_toidx_expand(command: str) -> bool:
+    """``<plugin>/native/bin/toidx expand <key> ...``, what the native hooks print."""
+    try:
+        tokens = _expand_split(command)
+        if len(tokens) < 3 or tokens[1] != 'expand' or not _expand_tail_ok(tokens[2:]):
+            return False
+        exe = Path(tokens[0])
+        if exe.name.lower() not in ('toidx', 'toidx.exe') or not exe.is_absolute() or not exe.is_file():
+            return False
+        return exe.resolve().parent == Path(__file__).resolve().parents[3] / 'native' / 'bin'
+    except (ValueError, OSError, RuntimeError):
+        return False
+
+
 def is_expand_command(command: str) -> bool:
-    """Only a simple invocation of this installation's measure.py expand.
+    """Only a simple invocation of this installation's expand command.
 
     Shell operators are not interpreted. A compound command may also contain
     ordinary output, so it must keep the normal pipeline rather than granting
@@ -146,7 +160,7 @@ def is_expand_command(command: str) -> bool:
     """
     if not isinstance(command, str) or len(command) > 16_384:
         return False
-    if _is_printed_hint(command):
+    if _is_printed_hint(command) or _is_toidx_expand(command):
         return True
     try:
         tokens = _expand_split(command)
