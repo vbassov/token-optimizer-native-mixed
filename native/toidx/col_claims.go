@@ -1,0 +1,859 @@
+package main
+
+// col_claims.go: per-request usage across a session's files and the claims
+// ledger that shares a request between sessions. Port of
+// skills/token-optimizer/scripts/_measure/sessions.py:1457-1850:
+// _merge_daily_usage, _session_merged_requests, _request_base_key,
+// _usage_owner_id, _live_usage_owners, _empty_share, _claim_state,
+// _net_of_counted, _retained_requests, _claim_requests, _net_and_record,
+// _parsed_with_requests, _parsed_net_of_counted, _parsed_net_of_ledger,
+// _stale_usage_row_paths, _stamp_usage_parser_version,
+// _daily_usage_from_merged, _session_daily_metrics, _session_daily_usage, and
+// _aggregate_request_usage (sessions.py:469) for the totals
+// _parsed_with_requests reads.
+
+import (
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// colShareFields is measure._SHARE_FIELDS.
+var colShareFields = [6]string{"inp", "out", "cr", "cc", "cc_1h", "cc_5m"}
+
+// colReqs is a {request key: usage dict} with insertion order.
+type colReqs struct {
+	keys []string
+	m    map[string]pyObj
+}
+
+func newColReqs() *colReqs { return &colReqs{m: map[string]pyObj{}} }
+
+func (r *colReqs) get(k string) (pyObj, bool) {
+	u, ok := r.m[k]
+	return u, ok
+}
+
+func (r *colReqs) set(k string, u pyObj) {
+	if _, ok := r.m[k]; !ok {
+		r.keys = append(r.keys, k)
+	}
+	r.m[k] = u
+}
+
+func (r *colReqs) len() int {
+	if r == nil {
+		return 0
+	}
+	return len(r.keys)
+}
+
+// obj is the dict as a pyObj (the entries are shared, not copied).
+func (r *colReqs) obj() pyObj {
+	out := make(pyObj, len(r.keys))
+	for i, k := range r.keys {
+		out[i] = pyKV{k, r.m[k]}
+	}
+	return out
+}
+
+// colReqsOf is a parsed "request_usage" dict as colReqs (nil for a falsy value).
+func colReqsOf(v any) *colReqs {
+	if !colTruthy(v) {
+		return nil
+	}
+	o, ok := v.(pyObj)
+	if !ok {
+		colFail("request_usage_not_a_dict")
+	}
+	r := newColReqs()
+	for _, kv := range o {
+		u, ok := kv.v.(pyObj)
+		if !ok {
+			colFail("request_usage_entry_not_a_dict")
+		}
+		r.set(kv.k, u)
+	}
+	return r
+}
+
+// colMergeReqs is {**a, **b}.
+func colMergeReqs(a, b *colReqs) *colReqs {
+	out := newColReqs()
+	for _, x := range []*colReqs{a, b} {
+		if x == nil {
+			continue
+		}
+		for _, k := range x.keys {
+			out.set(k, x.m[k])
+		}
+	}
+	return out
+}
+
+// colShare is one entry of the claim maps: _empty_share() plus, for the
+// session's own shares, the model and day it recorded.
+type colShare struct {
+	f     [6]int64
+	n     int64
+	model any
+	day   any
+}
+
+// colRequestBaseKey is _request_base_key(key) (ok=false: None).
+func colRequestBaseKey(key string) (string, bool) {
+	if strings.HasPrefix(key, "__noreq__") || strings.Contains(key, ":__noreq__") {
+		return "", false
+	}
+	return key, true
+}
+
+// colUsageOwnerID is _usage_owner_id(path).
+func colUsageOwnerID(path string) string {
+	if u := colCanonicalUUID(path); u != "" {
+		return u
+	}
+	return path
+}
+
+// colHashText is _stable_hash63(str(v)) for a column value.
+func colHashText(v any) int64 {
+	switch x := v.(type) {
+	case string:
+		return colStableHash63(x)
+	case int64:
+		return colStableHash63(strconv.FormatInt(x, 10))
+	case float64:
+		return colStableHash63(pyFloatStr(x))
+	}
+	colFail("hash_of_blob")
+	return 0
+}
+
+// colLiveUsageOwners is _live_usage_owners(conn).
+func colLiveUsageOwners(db *pyDB) map[int64]bool {
+	live := map[int64]bool{}
+	for _, table := range []string{"session_log", "session_log_aliases"} {
+		rows, err := db.query("SELECT session_uuid, jsonl_path FROM " + table)
+		if err != nil {
+			if colDBErr(err) != nil {
+				continue
+			}
+			panic(err)
+		}
+		for _, r := range rows {
+			if colTruthy(r[0]) {
+				live[colHashText(r[0])] = true
+			}
+			if colTruthy(r[1]) {
+				live[colHashText(r[1])] = true
+			}
+		}
+	}
+	return live
+}
+
+// colClaimState is _claim_state(conn, owner_id, keys, live_owners) -> (others, own).
+func colClaimState(db *pyDB, ownerID string, keys []string, live map[int64]bool) (map[string]*colShare, map[string]*colShare) {
+	me := colStableHash63(ownerID)
+	byHash := map[int64]string{}
+	var hashes []int64
+	for _, k := range keys {
+		if base, ok := colRequestBaseKey(k); ok {
+			h := colStableHash63(base)
+			if _, seen := byHash[h]; !seen {
+				hashes = append(hashes, h)
+			}
+			byHash[h] = base
+		}
+	}
+	others, own := map[string]*colShare{}, map[string]*colShare{}
+	for i := 0; i < len(hashes); i += 500 {
+		batch := hashes[i:min(i+500, len(hashes))]
+		args := make([]any, len(batch))
+		for j, h := range batch {
+			args[j] = h
+		}
+		rows, err := db.query("SELECT request_hash, owner_hash, calls, inp, out, cr, cc, cc_1h, cc_5m, model, day "+
+			"FROM usage_request_claims WHERE request_hash IN ("+strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")+")", args...)
+		if err != nil {
+			if colDBErr(err) != nil {
+				return map[string]*colShare{}, map[string]*colShare{}
+			}
+			panic(err)
+		}
+		for _, r := range rows {
+			rh, _ := pyColInt(r[0])
+			oh, ok := r[1].(int64)
+			var target map[string]*colShare
+			isOwn := false
+			switch {
+			case ok && oh == me:
+				target, isOwn = own, true
+			case ok && live[oh]:
+				target = others
+			default:
+				continue
+			}
+			base, ok := byHash[rh]
+			if !ok {
+				colFail("claim_row_hash_not_requested")
+			}
+			sh := target[base]
+			if sh == nil {
+				sh = &colShare{}
+				target[base] = sh
+			}
+			sh.n += colPyInt(r[2])
+			for j := range colShareFields {
+				sh.f[j] += colPyInt(r[3+j])
+			}
+			if isOwn {
+				sh.model, sh.day = r[9], r[10]
+			}
+		}
+	}
+	return others, own
+}
+
+// colNetOfCounted is _net_of_counted(requests, counted, own).
+func colNetOfCounted(requests *colReqs, counted, own map[string]*colShare) *colReqs {
+	net := newColReqs()
+	for _, key := range requests.keys {
+		u := requests.m[key]
+		var share, prior *colShare
+		if base, ok := colRequestBaseKey(key); ok {
+			share, prior = counted[base], own[base]
+		}
+		entry := colCopyObj(u)
+		if share != nil || prior != nil {
+			p := prior
+			if p == nil {
+				p = &colShare{}
+			}
+			for j, name := range colShareFields {
+				raw := colPyInt(colGet(u, name))
+				sub := int64(0)
+				if share != nil {
+					sub = share.f[j]
+				}
+				entry = pyObjSet(entry, name, max(p.f[j], raw-sub, 0))
+			}
+			calls := int64(1)
+			if share != nil && share.n >= 1 {
+				calls = 0
+			}
+			entry = pyObjSet(entry, "n", max(p.n, calls))
+			if prior != nil {
+				entry = pyObjSet(entry, "day", colOr(prior.day, colGet(u, "day")))
+				rec := prior.model
+				keep := false
+				if colTruthy(rec) {
+					s := ptQStr(rec)
+					keep = s != "unknown" && !strings.HasPrefix(s, "<")
+				}
+				if keep {
+					entry = pyObjSet(entry, "model", rec)
+				} else {
+					entry = pyObjSet(entry, "model", colOr(colGet(u, "model"), rec))
+				}
+			}
+		} else {
+			entry = pyObjSet(entry, "n", int64(1))
+		}
+		net.set(key, entry)
+	}
+	return net
+}
+
+// colRetainedRequests is _retained_requests(conn, owner_id, keys).
+func colRetainedRequests(db *pyDB, ownerID string, keys []string) *colReqs {
+	present := map[int64]bool{}
+	for _, k := range keys {
+		if b, ok := colRequestBaseKey(k); ok {
+			present[colStableHash63(b)] = true
+		}
+	}
+	kept := newColReqs()
+	rows, err := db.query("SELECT request_hash, calls, inp, out, cr, cc, cc_1h, cc_5m, model, day "+
+		"FROM usage_request_claims WHERE owner_hash = ?", colStableHash63(ownerID))
+	if err != nil {
+		if colDBErr(err) != nil {
+			return kept
+		}
+		panic(err)
+	}
+	for _, r := range rows {
+		rh, isInt := r[0].(int64)
+		if isInt && present[rh] {
+			continue
+		}
+		anyField := false
+		for j := range colShareFields {
+			if colTruthy(r[2+j]) {
+				anyField = true
+			}
+		}
+		if !colTruthy(r[1]) && !anyField {
+			continue
+		}
+		entry := make(pyObj, 0, 9)
+		for j, name := range colShareFields {
+			entry = append(entry, pyKV{name, colPyInt(r[2+j])})
+		}
+		entry = append(entry, pyKV{"n", colPyInt(r[1])}, pyKV{"model", colOr(r[8], "unknown")}, pyKV{"day", r[9]})
+		kept.set("__noreq__kept:"+ptQStr(r[0]), entry)
+	}
+	return kept
+}
+
+// colClaimRequests is _claim_requests(conn, owner_id, net_requests).
+func colClaimRequests(db *pyDB, ownerID string, net *colReqs) {
+	me := colStableHash63(ownerID)
+	var order []int64
+	rows := map[int64][]any{}
+	for _, key := range net.keys {
+		base, ok := colRequestBaseKey(key)
+		if !ok {
+			continue
+		}
+		u := net.m[key]
+		calls := int64(0)
+		if !colTruthy(colGet(u, "advisor")) {
+			calls = colPyInt(colGetDef(u, "n", int64(1)))
+		}
+		h := colStableHash63(base)
+		row := []any{h, me, calls}
+		for _, name := range colShareFields {
+			row = append(row, colPyInt(colGet(u, name)))
+		}
+		row = append(row, colGet(u, "model"), colGet(u, "day"))
+		if _, seen := rows[h]; !seen {
+			order = append(order, h)
+		}
+		rows[h] = row
+	}
+	if len(order) == 0 {
+		return
+	}
+	const q = "INSERT OR REPLACE INTO usage_request_claims " +
+		"(request_hash, owner_hash, calls, inp, out, cr, cc, cc_1h, cc_5m, model, day) " +
+		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+	for _, h := range order {
+		r := rows[h]
+		for _, v := range r[9:] {
+			switch v.(type) {
+			case pyObj, []any, map[string]any:
+				return // binding a container raises a sqlite3.Error: swallowed
+			}
+		}
+		if _, err := db.exec(q, colBindAll(r)...); err != nil {
+			if colDBErr(err) != nil {
+				return
+			}
+			panic(err)
+		}
+	}
+}
+
+// colNetAndRecord is _net_and_record(requests, ledger) -> (net, counted).
+func colNetAndRecord(requests *colReqs, ledger map[string]*colShare) (*colReqs, map[string]*colShare) {
+	counted := map[string]*colShare{}
+	for _, k := range requests.keys {
+		if b, ok := colRequestBaseKey(k); ok {
+			if sh, in := ledger[b]; in {
+				c := *sh
+				counted[b] = &c
+			}
+		}
+	}
+	net := colNetOfCounted(requests, counted, nil)
+	for _, k := range net.keys {
+		b, ok := colRequestBaseKey(k)
+		if !ok {
+			continue
+		}
+		u := net.m[k]
+		sh := ledger[b]
+		if sh == nil {
+			sh = &colShare{}
+			ledger[b] = sh
+		}
+		sh.n += colPyInt(colGetDef(u, "n", int64(1)))
+		for j, name := range colShareFields {
+			sh.f[j] += colPyInt(colGet(u, name))
+		}
+	}
+	return net, counted
+}
+
+// colEmptyBuckets is _empty_model_buckets().
+func colEmptyBuckets() pyObj {
+	return pyObj{{"fresh_input", int64(0)}, {"cache_read", int64(0)}, {"cache_create", int64(0)},
+		{"cache_create_1h", int64(0)}, {"cache_create_5m", int64(0)}, {"output", int64(0)}}
+}
+
+// colBucketsAdd adds one request's usage into a bucket dict built by colEmptyBuckets.
+func colBucketsAdd(b pyObj, u pyObj, val func(pyObj, string) int64) {
+	add := func(i int, n int64) { b[i].v = b[i].v.(int64) + n }
+	add(0, val(u, "inp"))
+	add(1, val(u, "cr"))
+	add(2, val(u, "cc"))
+	add(3, val(u, "cc_1h"))
+	add(4, val(u, "cc_5m"))
+	add(5, val(u, "out"))
+}
+
+func colIntOrZero(u pyObj, k string) int64 { return colPyInt(colGet(u, k)) }
+
+// colClaimDailyUsage is _daily_usage_from_merged(merged) (P2's port).
+func colClaimDailyUsage(merged *colReqs) pyObj { return colDailyUsageFromMerged(merged.obj()) }
+
+// colMergeDailyUsage is _merge_daily_usage(into, other).
+func colMergeDailyUsage(into pyObj, other any) pyObj {
+	for _, dkv := range colObjOrEmpty(other) {
+		models, ok := dkv.v.(pyObj)
+		if !ok {
+			continue
+		}
+		dstDay, isObj := colGetDef(into, dkv.k, nil).(pyObj)
+		if _, has := pyObjGet(into, dkv.k); has && !isObj {
+			colFail("daily_usage_day_not_a_dict")
+		}
+		if dstDay == nil {
+			dstDay = pyObj{}
+		}
+		for _, mkv := range models {
+			parts, ok := mkv.v.(pyObj)
+			if !ok {
+				continue
+			}
+			dst, isObj := colGetDef(dstDay, mkv.k, nil).(pyObj)
+			if _, has := pyObjGet(dstDay, mkv.k); has && !isObj {
+				colFail("daily_usage_model_not_a_dict")
+			}
+			if dst == nil {
+				dst = pyObj{}
+			}
+			for _, p := range parts {
+				dst = pyObjSet(dst, p.k, colPyInt(colGet(dst, p.k))+colPyInt(p.v))
+			}
+			dstDay = pyObjSet(dstDay, mkv.k, dst)
+		}
+		into = pyObjSet(into, dkv.k, dstDay)
+	}
+	return into
+}
+
+// colParse is _parse_session_jsonl(path) as a dict (nil = None).
+func colParse(e *colEnv, path string) pyObj { return colDepParseSession(e, path) }
+
+// colSessionMergedRequests is _session_merged_requests(filepath, parsed,
+// subagent_files) (nil = None).
+func colSessionMergedRequests(e *colEnv, path string, parsed pyObj, subs []string) *colReqs {
+	type pf struct {
+		path string
+		p    pyObj
+	}
+	perFile := []pf{{path, parsed}}
+	for _, c := range colDepSessionCopyFiles(e, path) {
+		perFile = append(perFile, pf{c, colParse(e, c)})
+	}
+	for _, s := range subs {
+		perFile = append(perFile, pf{s, colParse(e, s)})
+	}
+	for _, f := range perFile {
+		if f.p == nil {
+			continue
+		}
+		if _, ok := pyObjGet(f.p, "request_usage"); !ok {
+			return nil
+		}
+	}
+	merged := newColReqs()
+	for _, f := range perFile {
+		reqs := colReqsOf(colGet(f.p, "request_usage"))
+		if reqs == nil {
+			continue
+		}
+		for _, key := range reqs.keys {
+			u := reqs.m[key]
+			if strings.HasPrefix(key, "__noreq__") {
+				key = filepath.Base(f.path) + ":" + key
+			}
+			prev, ok := merged.get(key)
+			if !ok {
+				merged.set(key, colCopyObj(u))
+				continue
+			}
+			for _, field := range colShareFields {
+				prev = pyObjSet(prev, field, max(colPyInt(colGet(prev, field)), colPyInt(colGet(u, field))))
+			}
+			var days []string
+			for _, d := range []any{colGet(prev, "day"), colGet(u, "day")} {
+				if colTruthy(d) {
+					s, ok := d.(string)
+					if !ok {
+						colFail("request_day_not_str")
+					}
+					days = append(days, s)
+				}
+			}
+			if len(days) > 0 {
+				prev = pyObjSet(prev, "day", slicesMin(days))
+			} else {
+				prev = pyObjSet(prev, "day", nil)
+			}
+			var models []string
+			for _, m := range []any{colGet(prev, "model"), colGet(u, "model")} {
+				if colTruthy(m) {
+					s, ok := m.(string)
+					if !ok {
+						colFail("request_model_not_str")
+					}
+					if s != "unknown" {
+						models = append(models, s)
+					}
+				}
+			}
+			if len(models) > 0 {
+				sort.Strings(models)
+				prev = pyObjSet(prev, "model", models[0])
+			} else {
+				prev = pyObjSet(prev, "model", colOr(colGet(prev, "model"), colGet(u, "model")))
+			}
+			merged.m[key] = prev
+		}
+	}
+	return merged
+}
+
+func slicesMin(s []string) string {
+	m := s[0]
+	for _, x := range s[1:] {
+		if x < m {
+			m = x
+		}
+	}
+	return m
+}
+
+// colAggTotals is the part of _aggregate_request_usage(requests)
+// _parsed_with_requests reads.
+type colAggTotals struct {
+	input, output, cacheRead, cacheCreate, cc1h, cc5m, apiCalls int64
+	modelUsage, breakdown                                       pyObj
+}
+
+func colReqField(u pyObj, k string) int64 {
+	v, ok := pyObjGet(u, k)
+	if !ok {
+		colFail("request_usage_key_error")
+	}
+	n, isNum := colNum(v)
+	if !isNum || n.isF {
+		colFail("request_usage_non_int")
+	}
+	return n.i
+}
+
+func colAggregateTotals(requests *colReqs) colAggTotals {
+	t := colAggTotals{modelUsage: pyObj{}, breakdown: pyObj{}}
+	for _, k := range requests.keys {
+		u := requests.m[k]
+		if colNetRequestIsEmpty(u) {
+			continue
+		}
+		inp, out, cr, cc := colReqField(u, "inp"), colReqField(u, "out"), colReqField(u, "cr"), colReqField(u, "cc")
+		t.input += inp
+		t.output += out
+		t.cacheRead += cr
+		t.cacheCreate += cc
+		t.cc1h += colReqField(u, "cc_1h")
+		t.cc5m += colReqField(u, "cc_5m")
+		if !colTruthy(colGet(u, "advisor")) && colTruthy(colGetDef(u, "n", int64(1))) {
+			t.apiCalls++
+		}
+		mv, ok := pyObjGet(u, "model")
+		if !ok {
+			colFail("request_usage_key_error")
+		}
+		model, ok := mv.(string)
+		if !ok {
+			colFail("request_model_not_str")
+		}
+		prev, _ := colGet(t.modelUsage, model).(int64)
+		t.modelUsage = pyObjSet(t.modelUsage, model, prev+inp+cc+out)
+		bd, _ := colGet(t.breakdown, model).(pyObj)
+		if bd == nil {
+			bd = colEmptyBuckets()
+		}
+		colBucketsAdd(bd, u, colReqField)
+		t.breakdown = pyObjSet(t.breakdown, model, bd)
+	}
+	return t
+}
+
+// colParsedWithRequests is _parsed_with_requests(parsed, requests).
+func colParsedWithRequests(parsed pyObj, requests *colReqs) pyObj {
+	agg := colAggregateTotals(requests)
+	full := agg.input + agg.cacheRead + agg.cacheCreate
+	hit := 0.0
+	if full > 0 {
+		hit = float64(agg.cacheRead) / float64(full)
+	}
+	out := colCopyObj(parsed)
+	for _, kv := range []pyKV{
+		{"total_input_tokens", full},
+		{"total_output_tokens", agg.output},
+		{"total_cache_read", agg.cacheRead},
+		{"total_cache_create", agg.cacheCreate},
+		{"total_cache_create_1h", agg.cc1h},
+		{"total_cache_create_5m", agg.cc5m},
+		{"cache_hit_rate", hit},
+		{"model_usage", agg.modelUsage},
+		{"model_usage_breakdown", agg.breakdown},
+		{"daily_usage", colClaimDailyUsage(requests)},
+		{"api_calls", agg.apiCalls},
+		{"request_usage", requests.obj()},
+	} {
+		out = pyObjSet(out, kv.k, kv.v)
+	}
+	return out
+}
+
+// colParsedNetOfCounted is _parsed_net_of_counted(parsed, counted, own).
+func colParsedNetOfCounted(parsed pyObj, counted, own map[string]*colShare) pyObj {
+	requests := colReqsOf(colGet(parsed, "request_usage"))
+	if requests == nil || (len(counted) == 0 && len(own) == 0) {
+		return parsed
+	}
+	return colParsedWithRequests(parsed, colNetOfCounted(requests, counted, own))
+}
+
+// colParsedNetOfLedger is _parsed_net_of_ledger(parsed, ledger).
+func colParsedNetOfLedger(parsed pyObj, ledger map[string]*colShare) pyObj {
+	requests := colReqsOf(colGet(parsed, "request_usage"))
+	if requests == nil {
+		return parsed
+	}
+	net, counted := colNetAndRecord(requests, ledger)
+	if len(counted) == 0 {
+		return parsed
+	}
+	return colParsedWithRequests(parsed, net)
+}
+
+// colStaleUsageRowPaths is _stale_usage_row_paths(conn).
+func colStaleUsageRowPaths(db *pyDB) map[string]bool {
+	out := map[string]bool{}
+	rows, err := db.query("SELECT jsonl_path FROM session_log WHERE jsonl_path IS NOT NULL "+
+		"AND (usage_parser_version IS NULL OR usage_parser_version < ?)", int64(colUsageParserVersion))
+	if err != nil {
+		if colDBErr(err) != nil {
+			return map[string]bool{}
+		}
+		panic(err)
+	}
+	for _, r := range rows {
+		out[ptQStr(r[0])] = true
+	}
+	return out
+}
+
+// colStampUsageParserVersion is _stamp_usage_parser_version(conn, filepath).
+func colStampUsageParserVersion(db *pyDB, path string) {
+	colSW(db, "UPDATE session_log SET usage_parser_version = ? WHERE jsonl_path = ?",
+		[]any{int64(colUsageParserVersion), path}, nil)
+}
+
+// colSessionDailyMetrics is _session_daily_metrics(parsed, subagent_files).
+func colSessionDailyMetrics(e *colEnv, parsed pyObj, subs []string) pyObj {
+	metrics := colDeepCopy(colObjOrEmpty(colGet(parsed, "daily_metrics"))).(pyObj)
+	for _, path := range subs {
+		child := colParse(e, path)
+		for _, dkv := range colObjOrEmpty(colGet(child, "daily_metrics")) {
+			values, ok := dkv.v.(pyObj)
+			if !ok {
+				colFail("daily_metrics_day_not_a_dict")
+			}
+			target, has := pyObjGet(metrics, dkv.k)
+			tgt, isObj := target.(pyObj)
+			if !has {
+				tgt = pyObj{{"message_count", int64(0)}, {"duration_minutes", int64(0)},
+					{"skills", pyObj{}}, {"subagents", pyObj{}}, {"tool_calls", pyObj{}}}
+			} else if !isObj {
+				colFail("daily_metrics_day_not_a_dict")
+			}
+			for _, name := range []string{"skills", "subagents"} {
+				src, has := pyObjGet(values, name)
+				if !has {
+					src = pyObj{}
+				}
+				srcObj, ok := src.(pyObj)
+				if !ok {
+					colFail("daily_metrics_counts_not_a_dict")
+				}
+				for _, ckv := range srcObj {
+					cur, has := pyObjGet(tgt, name)
+					if !has {
+						cur = pyObj{}
+					}
+					curObj, ok := cur.(pyObj)
+					if !ok {
+						colFail("daily_metrics_counts_not_a_dict")
+					}
+					curObj = pyObjSet(curObj, ckv.k, colAddNum(colGetDef(curObj, ckv.k, int64(0)), ckv.v))
+					tgt = pyObjSet(tgt, name, curObj)
+				}
+			}
+			metrics = pyObjSet(metrics, dkv.k, tgt)
+		}
+	}
+	return metrics
+}
+
+// colActivityBounds is session_activity.activity_bounds(*maps): the sorted
+// set of valid days of every dict among maps.
+func colActivityBounds(maps ...any) []string {
+	set := map[string]bool{}
+	for _, m := range maps {
+		if o, ok := m.(pyObj); ok {
+			for _, d := range colActivityDays(o) {
+				set[d] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for d := range set {
+		out = append(out, d)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// colSessionDailyUsage is _session_daily_usage(filepath, parsed,
+// subagent_files, conn, live_owners). parsed nil: parsed here (Python's None);
+// subs nil with haveSubs false: _session_subagent_files; db nil: no claims.
+func colSessionDailyUsage(e *colEnv, path string, parsed pyObj, subs []string, haveSubs bool, db *pyDB, live map[int64]bool) pyObj {
+	if parsed == nil {
+		parsed = colParse(e, path)
+	}
+	if !haveSubs {
+		subs = colDepSessionSubagentFiles(e, path)
+	}
+	merged := colSessionMergedRequests(e, path, parsed, subs)
+	if merged == nil {
+		combined := pyObj{}
+		combined = colMergeDailyUsage(combined, colObjOrEmpty(colGet(parsed, "daily_usage")))
+		for _, s := range subs {
+			combined = colMergeDailyUsage(combined, colObjOrEmpty(colGet(colParse(e, s), "daily_usage")))
+		}
+		return combined
+	}
+	if db != nil {
+		if live == nil {
+			live = colLiveUsageOwners(db)
+		}
+		owner := colUsageOwnerID(path)
+		counted, own := colClaimState(db, owner, merged.keys, live)
+		if len(counted) > 0 || len(own) > 0 {
+			merged = colNetOfCounted(merged, counted, own)
+		}
+		if live[colStableHash63(owner)] {
+			merged = colMergeReqs(merged, colRetainedRequests(db, owner, merged.keys))
+		}
+	}
+	return colClaimDailyUsage(merged)
+}
+
+// colEvidence is what _session_activity_evidence returns.
+type colEvidence struct {
+	DailyUsage  pyObj    // "daily_usage"
+	ParentUsage pyObj    // "parent_usage"
+	Calls       pyObj    // "calls"
+	Metrics     pyObj    // "metrics"
+	Bounds      []string // "bounds"
+}
+
+// colSessionActivityEvidence is _session_activity_evidence(filepath, parsed,
+// subagent_files, conn, live_owners); nil when the transcript does not parse.
+// parsed nil means None (parsed here); haveSubs false means subagent_files
+// None; db nil means conn None.
+func colSessionActivityEvidence(e *colEnv, path string, parsed pyObj, subs []string, haveSubs bool, db *pyDB, live map[int64]bool) *colEvidence {
+	if parsed == nil {
+		parsed = colParse(e, path)
+		if parsed == nil {
+			return nil
+		}
+	}
+	if !haveSubs {
+		subs = colDepSessionSubagentFiles(e, path)
+	}
+	metrics := colSessionDailyMetrics(e, parsed, subs)
+	merged := colSessionMergedRequests(e, path, parsed, subs)
+	parent := parsed
+	var dailyUsage pyObj
+	var callReqs *colReqs
+	if merged == nil {
+		dailyUsage = pyObj{}
+		dailyUsage = colMergeDailyUsage(dailyUsage, colObjOrEmpty(colGet(parsed, "daily_usage")))
+		for _, s := range subs {
+			dailyUsage = colMergeDailyUsage(dailyUsage, colObjOrEmpty(colGet(colParse(e, s), "daily_usage")))
+		}
+		callReqs = colReqsOf(colGet(parsed, "request_usage"))
+	} else {
+		netMerged := merged
+		if db != nil {
+			if live == nil {
+				live = colLiveUsageOwners(db)
+			}
+			owner := colUsageOwnerID(path)
+			counted, own := colClaimState(db, owner, merged.keys, live)
+			if len(counted) > 0 || len(own) > 0 {
+				netMerged = colNetOfCounted(merged, counted, own)
+				parent = colParsedNetOfCounted(parsed, counted, own)
+			}
+			if live[colStableHash63(owner)] {
+				retained := colRetainedRequests(db, owner, merged.keys)
+				if retained.len() > 0 {
+					netMerged = colMergeReqs(netMerged, retained)
+					base := colReqsOf(colGet(parent, "request_usage"))
+					parent = colParsedWithRequests(parent, colMergeReqs(base, retained))
+				}
+			}
+		}
+		dailyUsage = colClaimDailyUsage(netMerged)
+		callReqs = netMerged
+	}
+	calls := colDailyCalls(parent, callReqs)
+	return &colEvidence{
+		DailyUsage:  dailyUsage,
+		ParentUsage: colObjOrEmpty(colGet(parent, "daily_usage")),
+		Calls:       calls,
+		Metrics:     metrics,
+		Bounds:      colActivityBounds(dailyUsage, colGet(parent, "daily_usage"), metrics),
+	}
+}
+
+// colDailyCalls is `calls = dict(parsed.get("daily_calls") or {})` plus one
+// per counted, dated, non-advisor request.
+func colDailyCalls(parsed pyObj, reqs *colReqs) pyObj {
+	calls := colCopyObj(colObjOrEmpty(colGet(parsed, "daily_calls")))
+	if reqs == nil {
+		return calls
+	}
+	for _, k := range reqs.keys {
+		u := reqs.m[k]
+		if colTruthy(colGet(u, "advisor")) || !colTruthy(colGetDef(u, "n", int64(1))) || !colTruthy(colGet(u, "day")) {
+			continue
+		}
+		day, ok := colGet(u, "day").(string)
+		if !ok {
+			colFail("request_day_not_str")
+		}
+		calls = pyObjSet(calls, day, colAddNum(colGetDef(calls, day, int64(0)), int64(1)))
+	}
+	return calls
+}

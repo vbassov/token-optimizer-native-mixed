@@ -1,0 +1,682 @@
+package main
+
+// col_loop.go: the per-file ingest of collect_sessions, i.e. colStepCore.
+// Port of skills/token-optimizer/scripts/_measure/sessions.py:2230-2621 (the
+// pre-loop migrations, the rebuild wipe, the dedupe and the file loop with its
+// budgets) and _is_file_collected (1242), plus what the loop calls elsewhere:
+// sessions.score_session_quality (1134) -> quality_continuity.session_quality,
+// quality_archive._session_stale_waste_tokens (882), runtime_env.detect_runtime
+// (423). colStepAggregates (= _rebuild_aggregate_tables) is installed here too.
+
+import (
+	"os"
+	"strings"
+	"time"
+)
+
+func init() {
+	colStepCore = colCore
+	colStepAggregates = func(e *colEnv) { colRebuildAggregateTables(e.DB) }
+}
+
+// colLargeBytes is transcript_stream.LARGE_BYTES.
+const colLargeBytes = 96 * 1024 * 1024
+
+// colEpoch is datetime.fromisoformat(collected_at).timestamp(); margin > 0
+// when the local-time conversion is only known within that many seconds.
+type colEpoch struct {
+	v      float64
+	margin float64
+}
+
+// notAfter is `st_mtime <= collected`.
+func (c colEpoch) notAfter(m float64) bool {
+	if c.margin == 0 {
+		return m <= c.v
+	}
+	if m <= c.v-c.margin {
+		return true
+	}
+	if m > c.v+c.margin {
+		return false
+	}
+	colFail("collected_at_local_time_unsure")
+	return false
+}
+
+// colParseCollected parses a stored collected_at; ok=false where Python
+// raises ValueError/TypeError (_is_file_collected then returns False).
+func (e *colEnv) colParseCollected(v any) (colEpoch, bool) {
+	s, isStr := v.(string)
+	if !isStr {
+		if _, blob := v.([]byte); blob {
+			colFail("collected_at_blob")
+		}
+		return colEpoch{}, false // fromisoformat(None/int/float): TypeError
+	}
+	f, st := e.isoEpoch(s, true)
+	switch st {
+	case ptQISOOK:
+		return colEpoch{v: f}, true
+	case ptQISOInvalid:
+		return colEpoch{}, false
+	}
+	// A naive value outside the window isoEpoch converts exactly: Go's zone
+	// is the same Windows rule set the C runtime applies, within an hour of
+	// DST; TZ (honoured by the C runtime, not by Go) can shift it by a day.
+	for _, layout := range []string{"2006-01-02T15:04:05", "2006-01-02 15:04:05"} {
+		t, err := time.ParseInLocation(layout, s, time.Local)
+		if err != nil || len(s) > 26 {
+			continue
+		}
+		margin := 2 * 3600.0
+		if _, set := e.getenv("TZ"); set {
+			margin = 27 * 3600.0
+		}
+		return colEpoch{v: float64(t.UnixNano()) / 1e9, margin: margin}, true
+	}
+	colFail("collected_at_unusual_format")
+	return colEpoch{}, false
+}
+
+// colIsFileCollected is _is_file_collected(conn, path, check_mtime=True).
+func colIsFileCollected(e *colEnv, db *pyDB, path string) bool {
+	row, err := db.queryRow("SELECT collected_at FROM session_log WHERE jsonl_path = ?", path)
+	colMust(err)
+	if row == nil {
+		r2, err := db.queryRow("SELECT collected_at FROM session_log_aliases WHERE jsonl_path = ?", path)
+		if err != nil {
+			if colDBErr(err) == nil {
+				panic(err)
+			}
+			r2 = nil
+		}
+		row = r2
+	}
+	if row == nil {
+		return false
+	}
+	collected, ok := e.colParseCollected(row[0])
+	if !ok {
+		return false
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	if st.Size() > colLargeBytes {
+		obs, err := db.queryRow("SELECT transcript_mtime FROM session_log WHERE jsonl_path=?", path)
+		colMust(err)
+		if obs != nil && !colSameMtime(obs[0], colStatMtime(st)) {
+			return false
+		}
+	}
+	for _, p := range append([]string{path}, colFindSubagentJSONL(path)...) {
+		ps, err := os.Stat(p)
+		if err != nil {
+			return false
+		}
+		if !collected.notAfter(colStatMtime(ps)) {
+			return false
+		}
+		if ps.Size() > colLargeBytes {
+			colFail("needs_resume_large_transcript") // transcript_stream.needs_resume reads transcript-index.db
+		}
+	}
+	return true
+}
+
+// colSameMtime is `observed == st_mtime` for a stored transcript_mtime.
+func colSameMtime(v any, m float64) bool {
+	switch x := v.(type) {
+	case float64:
+		return x == m
+	case int64:
+		return float64(x) == m && x == int64(m)
+	}
+	return false
+}
+
+// colScoreSessionQuality is score_session_quality(parsed): (quality_score
+// to store, quality_grade). Python stores sq["score"] only when measured.
+func (e *colEnv) colScoreSessionQuality(parsed pyObj) (any, any) {
+	ct := colGet(parsed, "context_tokens")
+	var tokens *pyNum
+	switch ct.(type) {
+	case bool, nil:
+	default:
+		if n, ok := colNum(ct); ok && pyGT(n, pyI(0)) {
+			tokens = &n
+		}
+	}
+	if tokens == nil {
+		// session_quality(unmeasured): compute_quality_score of the empty data
+		// grades "?" and the score is never stored.
+		return nil, "?"
+	}
+	qd := &ptQualityData{ContextTokens: tokens}
+	if m := colGet(parsed, "model"); m != nil {
+		s, ok := m.(string)
+		if !ok {
+			colFail("quality_model_not_str")
+		}
+		qd.Model = &s
+	}
+	if w := colGet(parsed, "model_context_window"); w != nil {
+		n, ok := colNum(w)
+		if !ok || n.isF {
+			colFail("quality_context_window_not_int")
+		}
+		qd.ModelContextWindow = &n.i
+	}
+	c, ok := colNum(colGetDef(parsed, "compactions", int64(0)))
+	if !ok || c.isF {
+		colFail("quality_compactions_not_int")
+	}
+	qd.Compactions = c.i
+	res, ok := e.ptQEnv.computeQualityScore(qd, "")
+	if !ok {
+		colFail("quality_score_unsure")
+	}
+	grade := colGet(res, "grade")
+	if m, _ := colGet(res, "measured").(bool); m {
+		return colGet(res, "score"), grade
+	}
+	return nil, grade
+}
+
+// colSessionStaleWasteTokens is _session_stale_waste_tokens(path).
+func (e *colEnv) colSessionStaleWasteTokens(path string) int64 {
+	qd, reason, ok := e.ptQEnv.parseJSONLForQuality(path, nil)
+	if !ok {
+		colFail("stale_waste_quality_parse_unsure")
+	}
+	if reason != "" || qd == nil {
+		return 0 // ParseFailure: caught, 0
+	}
+	_, _, waste := ptDetectStaleReads(qd)
+	return waste
+}
+
+var colRuntimeChecked bool
+
+// colDetectRuntime is runtime_env.detect_runtime() (lru_cached: the warning
+// for an unknown override is printed once per process).
+func (e *colEnv) colDetectRuntime() string {
+	if !colRuntimeChecked {
+		colRuntimeChecked = true
+		v, _ := e.getenv("TOKEN_OPTIMIZER_RUNTIME")
+		o := ptQLower(pyStrip(v))
+		if o != "" && o != "claude" {
+			e.warn("[Token Optimizer] ignoring TOKEN_OPTIMIZER_RUNTIME=" + pyReprStr(pyHead(o, 40)) +
+				": accepted values are claude; this build supports Claude Code only.\n")
+		}
+	}
+	return "claude"
+}
+
+// colMustKey is parsed[key] (KeyError hands off).
+func colMustKey(o pyObj, k string) any {
+	v, ok := pyObjGet(o, k)
+	if !ok {
+		colFail("parsed_key_error_" + k)
+	}
+	return v
+}
+
+// colAddCounts is `for k, n in add.items(): parsed[key][k] = parsed[key].get(k, 0) + n`.
+func colAddCounts(parsed pyObj, key string, add pyObj) pyObj {
+	if len(add) == 0 {
+		return parsed
+	}
+	d, ok := colMustKey(parsed, key).(pyObj)
+	if !ok {
+		colFail("parsed_counts_not_a_dict")
+	}
+	for _, kv := range add {
+		d = pyObjSet(d, kv.k, colAddNum(colGetDef(d, kv.k, int64(0)), kv.v))
+	}
+	return pyObjSet(parsed, key, d)
+}
+
+const colSessionLogInsert = `INSERT INTO session_log
+               (jsonl_path, date, project, duration_minutes, input_tokens,
+                output_tokens, message_count, api_calls, cache_hit_rate,
+                cache_create_1h_tokens, cache_create_5m_tokens, cache_ttl_scanned,
+                avg_call_gap_seconds, max_call_gap_seconds, p95_call_gap_seconds,
+                skills_json, subagents_json, tool_calls_json, model_usage_json,
+                    all_model_usage_json, model_usage_breakdown_json, version, slug, topic, collected_at,
+                    quality_score, quality_grade, stale_waste_tokens, is_sidechain,
+                    sidechain_reason, reported_input_tokens, reported_output_tokens,
+                    reported_model_usage_json, platform, session_uuid, daily_usage_json`
+
+const colSessionLogValues = `)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?`
+
+const colSessionLogUpdate = `)
+               ON CONFLICT(jsonl_path) DO UPDATE SET
+               date=excluded.date,
+               project=excluded.project,
+               duration_minutes=excluded.duration_minutes,
+               input_tokens=excluded.input_tokens,
+               output_tokens=excluded.output_tokens,
+               message_count=excluded.message_count,
+               api_calls=excluded.api_calls,
+               cache_hit_rate=excluded.cache_hit_rate,
+               cache_create_1h_tokens=excluded.cache_create_1h_tokens,
+               cache_create_5m_tokens=excluded.cache_create_5m_tokens,
+               cache_ttl_scanned=excluded.cache_ttl_scanned,
+               avg_call_gap_seconds=excluded.avg_call_gap_seconds,
+               max_call_gap_seconds=excluded.max_call_gap_seconds,
+               p95_call_gap_seconds=excluded.p95_call_gap_seconds,
+               skills_json=excluded.skills_json,
+               subagents_json=excluded.subagents_json,
+               tool_calls_json=excluded.tool_calls_json,
+               model_usage_json=excluded.model_usage_json,
+               all_model_usage_json=excluded.all_model_usage_json,
+               model_usage_breakdown_json=excluded.model_usage_breakdown_json,
+               version=excluded.version,
+               slug=excluded.slug,
+               topic=excluded.topic,
+               collected_at=excluded.collected_at,
+               quality_score=excluded.quality_score,
+               quality_grade=excluded.quality_grade,
+               stale_waste_tokens=excluded.stale_waste_tokens,
+               is_sidechain=excluded.is_sidechain,
+               sidechain_reason=excluded.sidechain_reason,
+               reported_input_tokens=excluded.reported_input_tokens,
+               reported_output_tokens=excluded.reported_output_tokens,
+               reported_model_usage_json=excluded.reported_model_usage_json,
+               platform=excluded.platform,
+               session_uuid=COALESCE(excluded.session_uuid, session_log.session_uuid),
+               daily_usage_json=excluded.daily_usage_json`
+
+const colSessionLogWhere = `
+               WHERE session_log.collected_at IS NULL
+                  OR excluded.collected_at >= session_log.collected_at`
+
+// colAbort is the `conn.rollback(); parse_truncated = True; break` of a
+// session_write that returned None.
+func colAbort(db *pyDB, out *colLoopOut) {
+	colMust(db.rollback())
+	out.ParseTruncated = true
+}
+
+// colCore is sessions.py:2232-2621: migrations, rebuild wipe, dedupe and the
+// per-file loop. Leaves the transaction open for the steps that follow.
+func colCore(e *colEnv) colLoopOut {
+	db := e.DB
+	var out colLoopOut
+	cols, err := colTableColumns(db, "session_log")
+	colMust(err)
+	hasOrigin, hasUsageVersion := cols["origin"], cols["usage_parser_version"]
+
+	rebuild := e.Rebuild
+	if colUserVersionBelow(db, 2) {
+		if !e.Quiet {
+			colFail("model_daily_migration_hint") // prints _hint(...): not ported
+		}
+		colMigrateModelDaily(e, db)
+	}
+	if colUserVersionBelow(db, 3) {
+		colMigrateStreamingDedup(e, db)
+		rebuild, out.Rebuild = true, true
+	}
+	if rebuild {
+		if !e.Quiet {
+			e.print("[Token Optimizer] Rebuilding trends DB (re-parsing all sessions)...")
+		}
+		_, err := db.exec("PRAGMA user_version = 3")
+		colMust(err)
+		_, err = colSLExec(db, "DELETE FROM session_log", []any{}, nil)
+		colMust(err)
+		for _, t := range []string{"session_log_aliases", "usage_request_claims", "daily_stats", "model_daily",
+			"skill_daily", "subagent_daily", "savings_events", "compression_events", "counted_reread"} {
+			_, err := db.exec("DELETE FROM " + t)
+			colMust(err)
+		}
+		colMust(db.commit())
+	}
+	files := colDepFindAllJSONL(e)
+	if len(files) == 0 {
+		out.NoFiles = true
+		return out
+	}
+	colDedupeSessionRows(db)
+
+	live := colLiveUsageOwners(db)
+	stale := colStaleUsageRowPaths(db)
+	budgets := e.budgets()
+	hasDeadline := budgets.ParseSeconds != 0
+	deadline := 0.0
+	if hasDeadline {
+		deadline = e.monotonic() + budgets.ParseSeconds
+	}
+	commitBatch := int64(budgets.CommitBatch)
+	if commitBatch == 0 {
+		commitBatch = e.intEnv("TOKEN_OPTIMIZER_COLLECT_COMMIT_BATCH", colCollectCommitBatch)
+	}
+	maxPerRun := e.intEnv("TOKEN_OPTIMIZER_COLLECT_MAX_PER_RUN", colCollectMaxPerRun)
+
+	newCount := int64(0)
+	for _, f := range files {
+		path := f.Path
+		if colIsFileCollected(e, db, path) && !stale[path] {
+			continue
+		}
+		if budgets.CountCapped && maxPerRun != 0 && !rebuild && newCount >= maxPerRun {
+			out.ParseTruncated = true
+			break
+		}
+		if hasDeadline && !rebuild && e.monotonic() > deadline {
+			out.ParseTruncated = true
+			break
+		}
+		if !colIngest(e, db, f, &out, live, rebuild, hasOrigin, hasUsageVersion) {
+			if out.ParseTruncated {
+				break
+			}
+			continue
+		}
+		newCount++
+		if commitBatch == 0 {
+			colFail("collect_commit_batch_zero") // ZeroDivisionError in Python
+		}
+		if newCount%commitBatch == 0 {
+			if err := db.commit(); err != nil && colDBErr(err) == nil {
+				panic(err)
+			}
+		}
+	}
+	out.NewCount = int(newCount)
+	return out
+}
+
+// colIngest is one iteration of the loop after the budget checks; false when
+// the file was not counted (continue), with out.ParseTruncated set for a break.
+func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, live map[int64]bool, rebuild, hasOrigin, hasUsageVersion bool) bool {
+	path := f.Path
+	started := ptPyNowISO(time.Now())
+	raw := colParse(e, path)
+	if !colTruthy(raw) {
+		colStampUsageParserVersion(db, path)
+		return false
+	}
+	// Rollups must not mutate the parser cache.
+	parsed := colDeepCopy(raw).(pyObj)
+	owner := colUsageOwnerID(path)
+
+	subs := colDepSessionSubagentFiles(e, path)
+	metrics := colSessionDailyMetrics(e, parsed, subs)
+	for _, s := range subs {
+		sk, ag := colDepExtractSkillsAndAgents(e, s)
+		parsed = colAddCounts(parsed, "skills_used", sk)
+		parsed = colAddCounts(parsed, "subagents_used", ag)
+	}
+
+	mu, ok := colMustKey(parsed, "model_usage").(pyObj)
+	if !ok {
+		colFail("model_usage_not_a_dict")
+	}
+	allMU := colCopyObj(mu)
+	for _, s := range subs {
+		sp := colParse(e, s)
+		if !colTruthy(sp) {
+			continue
+		}
+		if smu := colGet(sp, "model_usage"); colTruthy(smu) {
+			o, ok := smu.(pyObj)
+			if !ok {
+				colFail("model_usage_not_a_dict")
+			}
+			for _, kv := range o {
+				if strings.HasPrefix(kv.k, "<") {
+					continue
+				}
+				allMU = pyObjSet(allMU, kv.k, colAddNum(colGetDef(allMU, kv.k, int64(0)), kv.v))
+			}
+		}
+		for _, k := range []string{"total_input_tokens", "total_output_tokens", "total_cache_create_1h", "total_cache_create_5m"} {
+			parsed = pyObjSet(parsed, k, colAddNum(colOr(colGet(parsed, k), int64(0)), colOr(colGet(sp, k), int64(0))))
+		}
+	}
+
+	merged := colSessionMergedRequests(e, path, parsed, subs)
+	var counted, own map[string]*colShare
+	var retained *colReqs
+	if merged != nil {
+		ownerHash := colStableHash63(owner)
+		if live[ownerHash] {
+			retained = colRetainedRequests(db, owner, merged.keys)
+		} else if _, err := db.exec("DELETE FROM usage_request_claims WHERE owner_hash = ?", ownerHash); err != nil && colDBErr(err) == nil {
+			panic(err)
+		}
+		counted, own = colClaimState(db, owner, merged.keys, live)
+		if len(counted) > 0 || len(own) > 0 {
+			merged = colNetOfCounted(merged, counted, own)
+			parsed = colParsedNetOfCounted(parsed, counted, own)
+		}
+		if retained.len() > 0 {
+			merged = colMergeReqs(merged, retained)
+			parsed = colParsedWithRequests(parsed, colMergeReqs(colReqsOf(colGet(parsed, "request_usage")), retained))
+		}
+	}
+	var dailyUsage pyObj
+	if merged != nil {
+		dailyUsage = colClaimDailyUsage(merged)
+	} else {
+		dailyUsage = colSessionDailyUsage(e, path, parsed, subs, true, nil, nil)
+	}
+	if len(subs) > 0 || len(counted) > 0 || retained.len() > 0 || len(own) > 0 || len(colDepSessionCopyFiles(e, path)) > 0 {
+		if merged != nil {
+			var in, outTok, c1h, c5m int64
+			allMU = pyObj{}
+			for _, k := range merged.keys {
+				u := merged.m[k]
+				in += colIntOrZero(u, "inp") + colIntOrZero(u, "cr") + colIntOrZero(u, "cc")
+				outTok += colIntOrZero(u, "out")
+				c1h += colIntOrZero(u, "cc_1h")
+				c5m += colIntOrZero(u, "cc_5m")
+			}
+			parsed = pyObjSet(parsed, "total_input_tokens", in)
+			parsed = pyObjSet(parsed, "total_output_tokens", outTok)
+			parsed = pyObjSet(parsed, "total_cache_create_1h", c1h)
+			parsed = pyObjSet(parsed, "total_cache_create_5m", c5m)
+			for _, k := range merged.keys {
+				u := merged.m[k]
+				if colNetRequestIsEmpty(u) {
+					continue
+				}
+				model, ok := colOr(colGet(u, "model"), "unknown").(string)
+				if !ok {
+					colFail("request_model_not_str")
+				}
+				if strings.HasPrefix(model, "<") {
+					continue
+				}
+				prev := colGetDef(allMU, model, int64(0))
+				allMU = pyObjSet(allMU, model, colAddNum(prev, colIntOrZero(u, "inp")+colIntOrZero(u, "cc")+colIntOrZero(u, "out")))
+			}
+		}
+	}
+
+	parentDaily := colOr(colGet(parsed, "daily_usage"), pyObj{})
+	bounds := colActivityBounds(dailyUsage, parentDaily, metrics)
+	date := ""
+	if len(bounds) > 0 {
+		date = bounds[len(bounds)-1]
+	}
+	skillsUsed := colMustKey(parsed, "skills_used")
+	subagentsUsed := colMustKey(parsed, "subagents_used")
+
+	uuid := colCanonicalUUID(path)
+	rowOrigin := colDepRunOrigin(e)
+	var other [][]any
+	if uuid != "" {
+		var err error
+		other, err = db.query("SELECT id, message_count, input_tokens, output_tokens FROM session_log "+
+			"WHERE session_uuid = ? AND jsonl_path != ?", uuid, path)
+		colMust(err)
+		row, err := db.queryRow("SELECT 1 FROM session_log WHERE session_uuid = ? AND origin = 'cloud' LIMIT 1", uuid)
+		if err != nil {
+			if colDBErr(err) == nil {
+				panic(err)
+			}
+		} else if row != nil {
+			rowOrigin = "cloud"
+		}
+		mine := colSessionRank(colGet(parsed, "message_count"), colGet(parsed, "total_input_tokens"), colGet(parsed, "total_output_tokens"))
+		for _, r := range other {
+			if colSessionRank(r[1], r[2], r[3]).cmp(mine) < 0 {
+				continue
+			}
+			// A tie keeps the stored copy, matching _dedupe_session_rows.
+			_, err := db.exec("INSERT OR REPLACE INTO session_log_aliases (jsonl_path, session_uuid, collected_at) "+
+				"VALUES (?, ?, ?)", path, uuid, started)
+			colMust(err)
+			_, ok, err := colSW(db, "UPDATE session_log SET daily_usage_json = NULL WHERE session_uuid = ? AND jsonl_path != ?",
+				[]any{uuid, path}, nil)
+			if err != nil {
+				colDBFail(err)
+			}
+			if !ok {
+				colAbort(db, out)
+				return false
+			}
+			colStampUsageParserVersion(db, path)
+			return false
+		}
+	}
+
+	score, grade := e.colScoreSessionQuality(parsed)
+	staleWaste := e.colSessionStaleWasteTokens(path)
+	platform := colGet(parsed, "runtime")
+	if !colTruthy(platform) {
+		platform = e.colDetectRuntime()
+	}
+
+	oCol, oMark, oUpd := "", "", ""
+	var oVal []any
+	if hasOrigin {
+		oCol += ", origin"
+		oMark += ", ?"
+		oVal = append(oVal, rowOrigin)
+		oUpd += ",\n               origin=COALESCE(session_log.origin, excluded.origin)"
+	}
+	if hasUsageVersion {
+		oCol += ", usage_parser_version"
+		oMark += ", ?"
+		oVal = append(oVal, int64(colUsageParserVersion))
+		oUpd += ",\n               usage_parser_version=excluded.usage_parser_version"
+	}
+	sidechain := int64(0)
+	if colTruthy(colGet(parsed, "is_sidechain")) {
+		sidechain = 1
+	}
+	var uuidArg any
+	if uuid != "" {
+		uuidArg = uuid
+	}
+	args := []any{
+		path, date, f.Project,
+		colMustKey(parsed, "duration_minutes"),
+		colMustKey(parsed, "total_input_tokens"),
+		colMustKey(parsed, "total_output_tokens"),
+		colMustKey(parsed, "message_count"),
+		colGetDef(parsed, "api_calls", int64(0)),
+		colMustKey(parsed, "cache_hit_rate"),
+		colGetDef(parsed, "total_cache_create_1h", int64(0)),
+		colGetDef(parsed, "total_cache_create_5m", int64(0)),
+		int64(1),
+		colGet(parsed, "avg_call_gap_seconds"),
+		colGet(parsed, "max_call_gap_seconds"),
+		colGet(parsed, "p95_call_gap_seconds"),
+		colDumps(skillsUsed),
+		colDumps(subagentsUsed),
+		colDumps(colMustKey(parsed, "tool_calls")),
+		colDumps(colMustKey(parsed, "model_usage")),
+		colDumps(allMU),
+		colDumps(colGetDef(parsed, "model_usage_breakdown", pyObj{})),
+		colMustKey(parsed, "version"),
+		colGet(parsed, "slug"),
+		colGet(parsed, "topic"),
+		started,
+		score,
+		grade,
+		staleWaste,
+		sidechain,
+		colGet(parsed, "sidechain_reason"),
+		colPyInt(colGetDef(parsed, "reported_input_tokens", int64(0))),
+		colPyInt(colGetDef(parsed, "reported_output_tokens", int64(0))),
+		colDumps(colGetDef(parsed, "reported_model_usage", pyObj{})),
+		platform,
+		uuidArg,
+		colDumps(dailyUsage),
+	}
+	args = append(args, oVal...)
+	sql := colSessionLogInsert + oCol + colSessionLogValues + oMark + colSessionLogUpdate + oUpd + colSessionLogWhere
+	n, ok, err := colSW(db, sql, args, nil)
+	if err != nil {
+		colDBFail(err)
+	}
+	if !ok {
+		colAbort(db, out)
+		return false
+	}
+	if n != 1 {
+		return false
+	}
+
+	callReqs := merged
+	if callReqs.len() == 0 {
+		callReqs = colReqsOf(colGet(parsed, "request_usage"))
+	}
+	calls := colDailyCalls(parsed, callReqs)
+	var first, last any
+	if len(bounds) > 0 {
+		first, last = bounds[0], bounds[len(bounds)-1]
+	}
+	_, ok, err = colSW(db, "UPDATE session_log SET first_activity_day=?, last_activity_day=?, transcript_mtime=?, "+
+		"parent_daily_usage_json=?, daily_calls_json=?, daily_metrics_json=? WHERE jsonl_path=?",
+		[]any{first, last, f.Mtime, colDumps(parentDaily), colDumps(calls), colDumps(metrics), path}, nil)
+	if err != nil {
+		colDBFail(err)
+	}
+	if !ok {
+		colAbort(db, out)
+		return false
+	}
+	if merged != nil {
+		colClaimRequests(db, owner, merged)
+		live[colStableHash63(owner)] = true
+		live[colStableHash63(path)] = true
+	}
+	if uuid != "" {
+		// Retire the older copies only now that this row has landed.
+		if len(other) > 0 {
+			losers, err := db.query("SELECT jsonl_path, collected_at FROM session_log WHERE session_uuid = ? AND jsonl_path != ?", uuid, path)
+			colMust(err)
+			aliasRows := make([][]any, len(losers))
+			for i, r := range losers {
+				aliasRows[i] = []any{r[0], uuid, r[1]}
+			}
+			colMust(colClaimExecMany(db, "INSERT OR REPLACE INTO session_log_aliases (jsonl_path, session_uuid, collected_at) "+
+				"VALUES (?, ?, ?)", aliasRows))
+			ids := make([][]any, len(other))
+			for i, r := range other {
+				ids[i] = []any{r[0]}
+			}
+			_, ok, err := colSW(db, "DELETE FROM session_log WHERE id = ?", nil, ids)
+			if err != nil {
+				colDBFail(err)
+			}
+			if !ok {
+				colAbort(db, out)
+				return false
+			}
+		}
+		_, err := db.exec("DELETE FROM session_log_aliases WHERE jsonl_path = ?", path)
+		colMust(err)
+	}
+	return true
+}
