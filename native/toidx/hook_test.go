@@ -36,7 +36,8 @@ func fakePlugin(t *testing.T) (string, string) {
 	write(t, filepath.Join(root, ".claude-plugin", "plugin.json"), `{"name": "token-optimizer"}`)
 	write(t, filepath.Join(root, ".claude-plugin", "marketplace.json"), `{"name": "mkt"}`)
 	for _, k := range []string{"TOKEN_OPTIMIZER_RUNTIME", "CLAUDE_PLUGIN_DATA", "CLAUDE_CONFIG_DIR",
-		"PYTHONPYCACHEPREFIX", "TOKEN_OPTIMIZER_HOOKS_USERPROMPTSUBMIT", "CLAUDE_CODE_REMOTE"} {
+		"PYTHONPYCACHEPREFIX", "TOKEN_OPTIMIZER_HOOKS_USERPROMPTSUBMIT", "CLAUDE_CODE_REMOTE",
+		"TOKEN_OPTIMIZER_PYTHON"} { // never let a test start the developer's Python
 		t.Setenv(k, "")
 	}
 	t.Setenv("USERPROFILE", home)
@@ -104,11 +105,11 @@ func TestConsentStates(t *testing.T) {
 		{`{"enterprise_consent_shown": 0}`, planExit},
 		{`{"v5_welcome_shown": false}`, planExit},
 		{`{"other": 1}`, planFast},
-		{`{"v5_welcome_shown": true}`, planMedium}, // run.py backfills (writes)
-		{`[1]`, planMedium},
-		{`{"a": NaN}`, planMedium},
-		{"\ufeff{}", planMedium},
-		{`not json`, planMedium},
+		{`{"v5_welcome_shown": true}`, planFast}, // backfilled (fd_run.go), then allowed
+		{`[1]`, planFast},                        // not a dict: fails open
+		{`{"a": NaN}`, planFast},                 // Python's json accepts NaN
+		{"\ufeff{}", planFast},                   // a BOM is a JSONDecodeError: fails open
+		{`not json`, planFast},
 	}
 	for _, c := range cases {
 		root, home := fakePlugin(t)
@@ -144,22 +145,35 @@ func TestTargetPathRules(t *testing.T) {
 			t.Errorf("%s: kind = %v, want exit", rel, got)
 		}
 	}
-	if got := plan(root, "C:x.py").kind; got != planMedium {
-		t.Errorf("drive-relative: kind = %v, want medium", got)
+	if got := plan(root, "C:x.py").kind; got != planExit {
+		t.Errorf("drive-relative: kind = %v, want exit", got)
 	}
 }
 
 func TestRuntimeOverride(t *testing.T) {
 	onlyWindows(t)
 	root, _ := fakePlugin(t)
-	// Python ignores any other value with a warning on stderr: run.py decides.
-	t.Setenv("TOKEN_OPTIMIZER_RUNTIME", "opencode")
-	if got := plan(root, "hooks/probe_runner.py").kind; got != planMedium {
-		t.Fatalf("unknown override: kind = %v", got)
+	var warned strings.Builder
+	old := fdStderr
+	fdStderr = &warned
+	defer func() { fdStderr = old }()
+	// Python ignores any other value, with one warning on run.py's stderr.
+	t.Setenv("TOKEN_OPTIMIZER_RUNTIME", "OpenCode")
+	p := plan(root, "hooks/probe_runner.py")
+	if p.kind != planFast {
+		t.Fatalf("unknown override: kind = %v", p.kind)
 	}
+	if v, _ := envValue(p.env, "TOKEN_OPTIMIZER_RUNTIME"); v != "claude" {
+		t.Fatalf("runtime handed to the child = %q", v)
+	}
+	want := "[Token Optimizer] ignoring TOKEN_OPTIMIZER_RUNTIME='opencode': accepted values are claude; this build supports Claude Code only.\r\n"
+	if warned.String() != want {
+		t.Fatalf("warning = %q", warned.String())
+	}
+	warned.Reset()
 	t.Setenv("TOKEN_OPTIMIZER_RUNTIME", " Claude ")
-	if got := plan(root, "hooks/probe_runner.py").kind; got != planFast {
-		t.Fatalf("claude override: kind = %v", got)
+	if got := plan(root, "hooks/probe_runner.py").kind; got != planFast || warned.Len() != 0 {
+		t.Fatalf("claude override: kind = %v, warning %q", got, warned.String())
 	}
 }
 
@@ -209,7 +223,7 @@ func TestInterpreterRecord(t *testing.T) {
 	_, home := fakePlugin(t)
 	t.Setenv("PATH", `C:\x;C:\y`)
 	t.Setenv("TOKEN_OPTIMIZER_PYTHON", "")
-	if _, ok := hookInterpreter(); ok {
+	if _, ok := fdRecordedPython(); ok {
 		t.Fatal("no record yet")
 	}
 	p, _ := hookRecordPath()
@@ -222,11 +236,11 @@ func TestInterpreterRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, p, "v1\n"+interp+"\n")
-	if got, ok := hookInterpreter(); !ok || got != interp {
+	if got, ok := fdRecordedPython(); !ok || got != interp {
 		t.Fatalf("record = %q %v", got, ok)
 	}
 	t.Setenv("PATH", `C:\other`)
-	if _, ok := hookInterpreter(); ok {
+	if _, ok := fdRecordedPython(); ok {
 		t.Fatal("a PATH change must miss")
 	}
 }

@@ -1791,6 +1791,103 @@ def posttool_checks(toidx, base, root, clean, out, trace):
     return failures
 
 
+def front_door_checks(toidx, base, root, clean, out, trace):
+    """The front door without Python (fd_*.go): the `--root` command line that
+    hooks.json uses, run.py's former "medium" cases, a missing interpreter
+    record, the Python escape hatch and a binary that no longer matches the
+    plugin's sources."""
+    home = base / "fd-home"
+    token_dir = home / ".claude" / "token-optimizer"
+    token_dir.mkdir(parents=True)
+    cfg = token_dir / "config.json"
+    env = dict(clean, USERPROFILE=str(home), HOME=str(home))
+    run_py = str(root / "hooks" / "run.py")
+    probe = "hooks/probe_runner.py"
+    record(home, env)
+    failures = 0
+
+    def report(name, same, a=None, b=None):
+        nonlocal failures
+        failures += not same
+        print(f"{'ok  ' if same else 'DIFF'} {name}")
+        if not same:
+            print("   run.py:", a)
+            print("   toidx :", b)
+
+    def taken():
+        value = trace.read_text().strip() if trace.exists() else "?"
+        if trace.exists():
+            trace.unlink()
+        return value
+
+    def both(name, expected_path, extra=None, door=None, errors=False):
+        e = dict(env, **(extra or {}))
+        a_err, b_err = [], []
+        a = run([sys.executable, run_py, probe, "x"], e, out, errs=a_err)
+        b = run([str(toidx), "hook", *(door or [run_py]), probe, "x"], e, out, errs=b_err)
+        same = a == b and taken() == expected_path
+        if errors:
+            same = same and a_err == b_err
+            a, b = (a, a_err), (b, b_err)
+        report(name, same, a, b)
+
+    root_door = ["--root", str(root)]
+    both("--root command line", "fast", door=root_door)
+    both("--root with a stale plugin root", "fast", {"CLAUDE_PLUGIN_ROOT": str(root / "gone")}, door=root_door)
+    both("runtime override warning", "fast", {"TOKEN_OPTIMIZER_RUNTIME": "OpenCode"}, errors=True)
+
+    (home / "cc" / "token-optimizer").mkdir(parents=True)
+    (home / "cc" / "token-optimizer" / "config.json").write_text(
+        '{"enterprise_consent_shown": false, "v5_welcome_shown": false}')
+    both("CLAUDE_CONFIG_DIR with ~", "exit", {"CLAUDE_CONFIG_DIR": "~/cc"})
+    both("CLAUDE_CONFIG_DIR relative", "fast", {"CLAUDE_CONFIG_DIR": "relative"})
+
+    for name, body in (("config with a BOM", b"\xef\xbb\xbf{}"), ("config with NaN", b'{"a": NaN}'),
+                       ("config not an object", b"[1]"), ("config not JSON", b"nope")):
+        cfg.write_bytes(body)
+        both(name, "fast")
+    cfg.unlink()
+
+    manifest = root / ".claude-plugin" / "plugin.json"
+    original = manifest.read_bytes()
+    settings = home / ".claude" / "settings.json"
+    manifest.write_text('{"name": "token-optimizer-cowork"}')
+    settings.write_text('{"enabledPlugins": {"token-optimizer@token-optimizer-native-mixed": true}}')
+    both("Cowork copy stands down", "exit")
+    manifest.write_bytes(original)
+    settings.unlink()
+
+    # No record: TOKEN_OPTIMIZER_PYTHON is looked up and probed.
+    e = dict(env, TOKEN_OPTIMIZER_PYTHON=sys.executable)
+    a = run([sys.executable, run_py, probe], e, out)
+    b = run([str(toidx), "hook", run_py, probe], e, out)
+    taken()
+    report("no record, TOKEN_OPTIMIZER_PYTHON", a == b, a, b)
+
+    # No record and no Python anywhere: exit 0, nothing run (never 75).
+    nowhere = dict(env, PATH=str(base / "empty-path"))
+    code, stdout, seen = run([str(toidx), "hook", run_py, probe], nowhere, out)
+    taken()
+    report("no Python -> exit 0", code == 0 and not stdout and seen is None, None, (code, stdout, seen))
+
+    # TOKEN_OPTIMIZER_NATIVE_HOOK=0 goes back to run.py.
+    both("native hook switched off", "python", {"TOKEN_OPTIMIZER_NATIVE_HOOK": "0"})
+
+    # A release copy whose marker names other sources never runs. The throttle
+    # marker is pre-made so no bootstrap (a download) is started from CI.
+    stale_bin = base / "stale" / "native" / "bin"
+    stale_bin.mkdir(parents=True)
+    copy = stale_bin / "toidx.exe"
+    shutil.copy2(toidx, copy)
+    (stale_bin / "toidx.exe.digest").write_text("0" * 64 + "\n")
+    (stale_bin / ".bootstrap-attempt").write_text("1\n")
+    code, stdout, seen = run([str(copy), "hook", *root_door, probe], env, out)
+    path = taken()
+    report("binary built from other sources", code == 0 and not stdout and seen is None and path == "stale",
+           None, (code, stdout, seen, path))
+    return failures
+
+
 def main():
     # Line by line: a crash must not take the buffered report with it.
     sys.stdout.reconfigure(line_buffering=True)
@@ -1799,8 +1896,7 @@ def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "--check":
         return check_fixtures(Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else None)
     toidx = Path(sys.argv[1]).resolve()
-    # resolve(): long form, since runners put TEMP under an 8.3 short name and
-    # toidx defers to run.py (medium path) for any path that resolving changes.
+    # resolve(): long form, since runners put TEMP under an 8.3 short name.
     base = Path(tempfile.mkdtemp()).resolve()
     root = build_root(base)
     home = base / "home"
@@ -1822,7 +1918,7 @@ def main():
         ("opted out", lambda: cfg.write_text('{"enterprise_consent_shown": false, "v5_welcome_shown": false}'),
          ["hooks/probe_runner.py"], "exit"),
         ("opted out, exempt arg", None, ["hooks/probe_runner.py", "consent"], "fast"),
-        ("backfill", lambda: cfg.write_text('{"v5_welcome_shown": true}'), ["hooks/probe_runner.py"], "medium"),
+        ("backfill", lambda: cfg.write_text('{"v5_welcome_shown": true}'), ["hooks/probe_runner.py"], "fast"),
         ("disabled", lambda: settings.write_text(
             '{"enabledPlugins": {"token-optimizer@token-optimizer-native-mixed": false}}'), ["hooks/probe_runner.py"], "exit"),
         ("enabled again", lambda: settings.write_text('{"enabledPlugins": {}}'), ["hooks/probe_runner.py"], "fast"),
@@ -1835,9 +1931,12 @@ def main():
     for name, setup, args, expected_path in scenarios:
         if setup:
             setup()
+        rewritten = None
         if name == "backfill":
-            # run.py rewrites the config; restore it between the two runs.
+            # run.py rewrites the config; restore it between the two runs and
+            # require the same bytes from both.
             a = run([sys.executable, str(root / "hooks" / "run.py"), *args], clean, out)
+            rewritten = cfg.read_bytes()
             cfg.write_text('{"v5_welcome_shown": true}')
         else:
             a = run([sys.executable, str(root / "hooks" / "run.py"), *args], clean, out)
@@ -1846,6 +1945,8 @@ def main():
         if trace.exists():
             trace.unlink()
         same = a == b and taken == expected_path
+        if rewritten is not None:
+            same = same and cfg.read_bytes() == rewritten
         failures += not same
         print(f"{'ok  ' if same else 'DIFF'} {name}: ran={a[2] is not None} path={taken}")
         if not same:
@@ -1858,11 +1959,7 @@ def main():
     b = run([str(toidx), "hook", str(root / "hooks" / "run.py"), "hooks/probe_runner.py"], stale, out)
     print(f"{'ok  ' if a == b else 'DIFF'} stale plugin root")
     failures += a != b
-    # no interpreter record -> 75, nothing run
-    norec = dict(clean, PATH=clean.get("PATH", "") + ";C:\\no-record")
-    code, _, seen = run([str(toidx), "hook", str(root / "hooks" / "run.py"), "hooks/probe_runner.py"], norec, out)
-    print(f"{'ok  ' if code == 75 and seen is None else 'DIFF'} no record -> 75")
-    failures += not (code == 75 and seen is None)
+    failures += front_door_checks(toidx, base, root, clean, out, trace)
     failures += posttool_checks(toidx, base, root, clean, out, trace)
     print("OK" if not failures else f"FAILED ({failures})")
     return 1 if failures else 0

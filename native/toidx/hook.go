@@ -1,28 +1,25 @@
 package main
 
-// toidx hook: native front door for hooks/python-launcher.sh + hooks/run.py
-// (Windows only for now; see native/README.md, "Hook front door").
+// toidx hook: the hook front door, which replaces hooks/python-launcher.sh and
+// hooks/run.py (Windows only; see native/README.md, "Hook front door").
 //
-// The launcher runs `toidx hook <run.py> <script_rel> [args...]` before its own
-// interpreter discovery. This file decides, the way run.py does, what the hook
-// should do, and starts ONE Python for it instead of run.py's two:
+// hooks/hooks.json runs `toidx hook --root <plugin root> <script_rel> [args...]`
+// directly (fd_front.go is the entry). planHook below decides, the way run.py
+// does, what the hook should do, and the handlers start at most ONE Python for
+// whatever they still hand off:
 //
-//   - exit:   run.py would exit 0 without running anything (plugin disabled,
-//             consent opted out, a bad target path, the prompt hook switched
-//             off): exit 0.
-//   - fast:   run.py would start module_runner.py: start it directly, with the
-//             environment run.py builds. For hooks/posttooluse_runner.py
-//             toidx first reads stdin and answers the certain no-ops itself
-//             (posttool.go).
-//   - medium: anything this port is not certain to decide exactly like run.py
-//             (a TOKEN_OPTIMIZER_RUNTIME value Python warns about, an unusual
-//             config, a consent backfill that writes): start
-//             `python run.py ...` and let it decide.
+//   - exit: run.py would exit 0 without running anything (plugin disabled,
+//     the Cowork copy standing down, consent opted out, a bad target path,
+//     the prompt hook switched off): exit 0.
+//   - fast: run.py would start module_runner.py with the environment it
+//     builds. The native handlers answer first (posttool.go, prr_hook.go,
+//     ups_run.go, rg_handoff.go); what they cannot answer goes to that Python.
 //
-// The interpreter comes from a record run.py writes for its own sys.executable
-// (the launcher's validated choice), keyed by PATH and TOKEN_OPTIMIZER_PYTHON.
-// Without a valid record toidx exits 75 before touching stdin, and the
-// launcher carries on exactly as before.
+// run.py's decisions that used to be left to `python run.py` (the consent
+// backfill that rewrites config.json, a TOKEN_OPTIMIZER_RUNTIME other than
+// "claude", an unusual CLAUDE_CONFIG_DIR) are decided in fd_run.go. The
+// interpreter, when a hand-off needs one, comes from fd_python.go; no record
+// and no exit code 75 are needed any more.
 
 import (
 	"bytes"
@@ -40,13 +37,15 @@ import (
 	"unicode/utf8"
 )
 
+// hookNotHandled is what the native hook handlers return when their Python
+// hand-off could not even start. The front door maps it to 0: there is no
+// launcher left to fall back to, and a hook must never fail.
 const hookNotHandled = 75
 
 type hookPlanKind int
 
 const (
-	planMedium hookPlanKind = iota
-	planExit
+	planExit hookPlanKind = iota
 	planFast
 )
 
@@ -69,8 +68,11 @@ func pyStrip(s string) string {
 	return s
 }
 
-// ---- interpreter record (written by run.py) ---------------------------------
+// ---- per-user native-hook directory -------------------------------------------
 
+// hookRecordPath is the interpreter record's path (fd_python.go reads and
+// writes it); its directory is also where the hand-off logs and the hash cache
+// live, so every handler keys off it.
 func hookRecordPath() (string, bool) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
@@ -79,42 +81,6 @@ func hookRecordPath() (string, bool) {
 	sum := sha256.Sum256([]byte("v1\x00" + os.Getenv("PATH") + "\x00" + os.Getenv("TOKEN_OPTIMIZER_PYTHON")))
 	name := "python-" + hex.EncodeToString(sum[:])[:24] + ".txt"
 	return filepath.Join(home, ".cache", "token-optimizer", "native-hook", name), true
-}
-
-// hookInterpreter returns the interpreter run.py recorded for this PATH and
-// TOKEN_OPTIMIZER_PYTHON, if it is still a plausible one.
-func hookInterpreter() (string, bool) {
-	p, ok := hookRecordPath()
-	if !ok {
-		return "", false
-	}
-	st, err := os.Lstat(p)
-	if err != nil || !st.Mode().IsRegular() || st.Size() > 4096 || !privateFile(p, st) {
-		return "", false
-	}
-	data, err := os.ReadFile(p)
-	if err != nil {
-		return "", false
-	}
-	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
-	if len(lines) != 2 || lines[0] != "v1" {
-		return "", false
-	}
-	interp := lines[1]
-	if !filepath.IsAbs(interp) {
-		return "", false
-	}
-	ist, err := os.Stat(interp)
-	if err != nil || !ist.Mode().IsRegular() || ist.Size() == 0 {
-		return "", false
-	}
-	// The launcher keeps python.exe when stdout is a console (pythonw would
-	// lose it); never run a recorded GUI twin there.
-	base := strings.ToLower(filepath.Base(interp))
-	if (base == "pythonw.exe" || base == "pyw.exe") && stdoutIsConsole() {
-		return "", false
-	}
-	return interp, true
 }
 
 // ---- small Python-semantics helpers ------------------------------------------
@@ -254,102 +220,8 @@ func claudeConfigDir() (dir string, ok bool) {
 	return res, true
 }
 
-// ---- run.py checks -------------------------------------------------------------
-
-// pluginDisabledByHost is run.py's _plugin_disabled_by_host.
-func pluginDisabledByHost(pluginRoot string) (disabled, sure bool) {
-	if pluginRoot == "" {
-		return false, true
-	}
-	meta := filepath.Join(pluginRoot, ".claude-plugin")
-	pj, mj := filepath.Join(meta, "plugin.json"), filepath.Join(meta, "marketplace.json")
-	if !isFileFollow(pj) || !isFileFollow(mj) {
-		return false, true
-	}
-	const capBytes = 4_000_000
-	for _, p := range []string{pj, mj} {
-		if st, err := os.Stat(p); err != nil || st.Size() > capBytes {
-			return false, true // a stat error or an oversized file reads as "enabled"
-		}
-	}
-	plugin, ok1 := loadJSONObject(pj, capBytes)
-	market, ok2 := loadJSONObject(mj, capBytes)
-	if !ok1 || !ok2 {
-		return false, false
-	}
-	pn, ok1 := plugin["name"].(string)
-	mn, ok2 := market["name"].(string)
-	if _, present := plugin["name"]; !present {
-		pn, ok1 = "", true
-	}
-	if _, present := market["name"]; !present {
-		mn, ok2 = "", true
-	}
-	if !ok1 || !ok2 {
-		return false, true // .strip() on a non-str raises -> False
-	}
-	pn, mn = pyStrip(pn), pyStrip(mn)
-	if pn == "" || mn == "" {
-		return false, true
-	}
-	settingsPath, sure := claudeSettingsPath()
-	if !sure {
-		return false, false
-	}
-	if settingsPath == "" {
-		return false, true
-	}
-	if st, err := os.Stat(settingsPath); err != nil || st.Size() > capBytes {
-		return false, true
-	}
-	settings, ok := loadJSONObject(settingsPath, capBytes)
-	if !ok {
-		return false, false
-	}
-	ep, ok := settings["enabledPlugins"].(map[string]any)
-	if !ok {
-		return false, true
-	}
-	v, present := ep[pn+"@"+mn]
-	b, isBool := v.(bool)
-	return present && isBool && !b, true
-}
-
-// claudeSettingsPath is run.py's _claude_settings_path ("" = none).
-func claudeSettingsPath() (string, bool) {
-	dir, ok := claudeConfigDir()
-	if !ok {
-		return "", false
-	}
-	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", false
-		}
-		dir = filepath.Join(home, ".claude")
-	}
-	p := filepath.Join(dir, "settings.json")
-	if !isFileFollow(p) || isSymlink(p) {
-		return "", true
-	}
-	return p, true
-}
-
-func pluginNameIsCowork(pluginRoot string) (bool, bool) {
-	if pluginRoot == "" {
-		return false, true
-	}
-	pj := filepath.Join(pluginRoot, ".claude-plugin", "plugin.json")
-	if !isFileFollow(pj) {
-		return false, true
-	}
-	m, ok := loadJSONObject(pj, 4_000_000)
-	if !ok {
-		return false, false
-	}
-	name, _ := m["name"].(string)
-	return pyStrip(name) == "token-optimizer-cowork", true
-}
+// run.py's own checks (host disable switch, Cowork stand-down, consent, the
+// runtime override) are in fd_run.go.
 
 var safeMarketplaceName = regexp.MustCompile(`^[A-Za-z0-9._-]+\n?$`)
 
@@ -468,76 +340,11 @@ func claudePluginDataIdentity(home string) (string, bool) {
 	return "", true
 }
 
-// checkConsent is run.py's _check_consent: allowed, and whether this port is
-// sure it decided as run.py would (false defers to run.py).
+// checkConsent is run.py's _check_consent, which the Python SessionStart and
+// UserPromptSubmit runners import and call themselves (backfill write
+// included). sure is always true now: every case fdConsent meets is decided.
 func checkConsent() (allowed, sure bool) {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return false, false
-	}
-	configPath := ""
-	if pd := os.Getenv("CLAUDE_PLUGIN_DATA"); pd != "" {
-		res, changed := resolvePlain(pd)
-		if changed {
-			return false, false
-		}
-		if !strings.HasPrefix(res, home) {
-			if strings.HasPrefix(strings.ToLower(res), strings.ToLower(home)) {
-				return false, false
-			}
-			return true, true
-		}
-		identity, ok := claudePluginDataIdentity(home)
-		if !ok {
-			return false, false
-		}
-		if identity != "" {
-			configPath = filepath.Join(identity, "config", "config.json")
-		}
-	}
-	if configPath == "" {
-		dir, ok := claudeConfigDir()
-		if !ok {
-			return false, false
-		}
-		if dir != "" {
-			configPath = filepath.Join(dir, "token-optimizer", "config.json")
-		} else {
-			configPath = filepath.Join(home, ".claude", "token-optimizer", "config.json")
-		}
-	}
-	st, err := os.Lstat(configPath)
-	if err != nil || st.Mode()&os.ModeSymlink != 0 {
-		return true, true
-	}
-	if !st.Mode().IsRegular() {
-		return true, true // open() fails with an OSError -> fail open
-	}
-	cfg, ok := loadJSONObject(configPath, 64<<20)
-	if !ok {
-		return false, false
-	}
-	if pyTruthy(cfg["enterprise_consent_shown"]) {
-		return true, true
-	}
-	_, hasEnterprise := cfg["enterprise_consent_shown"]
-	_, hasV5 := cfg["v5_welcome_shown"]
-	if pyTruthy(cfg["v5_welcome_shown"]) && !hasEnterprise {
-		return false, false // run.py backfills the flag (writes the file)
-	}
-	if !hasEnterprise && !hasV5 {
-		return true, true
-	}
-	return false, true
-}
-
-// runtimeOverrideQuiet: runtime_env.detect_runtime() always returns "claude"
-// (Claude Code only), but a TOKEN_OPTIMIZER_RUNTIME other than "" or
-// "claude" makes it print a warning on run.py's stderr. That case is left to
-// run.py so the stderr stays the same.
-func runtimeOverrideQuiet() bool {
-	ov := strings.ToLower(pyStrip(os.Getenv("TOKEN_OPTIMIZER_RUNTIME")))
-	return ov == "" || ov == "claude"
+	return fdConsent(), true
 }
 
 // ---- run.py main() -------------------------------------------------------------
@@ -627,14 +434,14 @@ func pyStem(p string) string {
 	return base
 }
 
-// planHook mirrors run.py main() up to the Popen.
+// planHook mirrors run.py main() up to the Popen. Every case is decided here:
+// the front door has no run.py to ask (fd_run.go ports what used to be asked).
 func planHook(runPy, scriptRel string, scriptArgs []string) hookPlan {
-	medium := hookPlan{kind: planMedium}
 	exit := hookPlan{kind: planExit}
 
 	runPyDir, err := resolveStrict(filepath.Dir(runPy))
 	if err != nil {
-		return medium
+		return exit // no hooks directory: nothing to dispatch
 	}
 	selfRoot := filepath.Dir(runPyDir)
 	prRaw := pyStrip(os.Getenv("CLAUDE_PLUGIN_ROOT"))
@@ -644,19 +451,17 @@ func planHook(runPy, scriptRel string, scriptArgs []string) hookPlan {
 	}
 	prefix := bytecodePrefix(prefixRoot)
 
-	if disabled, sure := pluginDisabledByHost(prRaw); !sure {
-		return medium
-	} else if disabled {
+	if fdPluginDisabledByHost(prRaw) || fdCoworkStandDown(prRaw) {
 		return exit
-	}
-	if cowork, sure := pluginNameIsCowork(prRaw); !sure || cowork {
-		return medium
 	}
 	if scriptRel == "hooks/userpromptsubmit_runner.py" && pyStrip(os.Getenv("TOKEN_OPTIMIZER_HOOKS_USERPROMPTSUBMIT")) == "0" {
 		return exit
 	}
 	if strings.ContainsRune(scriptRel, ':') {
-		return medium // drive-relative paths: leave them to pathlib
+		// A drive-relative path ("C:x.py"). hooks.json only ever names fixed
+		// relative targets, so a colon never occurs; pathlib would at best
+		// resolve it beside the root, and "do nothing" is the safe answer.
+		return exit
 	}
 	if filepath.IsAbs(scriptRel) || strings.HasPrefix(scriptRel, "/") || strings.HasPrefix(scriptRel, "\\") {
 		return exit
@@ -685,11 +490,6 @@ func planHook(runPy, scriptRel string, scriptArgs []string) hookPlan {
 		return exit
 	}
 
-	// run.py imports runtime_env here (consent check, runtime export).
-	if !runtimeOverrideQuiet() {
-		return medium
-	}
-
 	exempt := scriptRel == "hooks/userpromptsubmit_runner.py" || scriptRel == "hooks/sessionstart_runner.py"
 	for i, a := range scriptArgs {
 		if i >= 2 {
@@ -699,18 +499,8 @@ func planHook(runPy, scriptRel string, scriptArgs []string) hookPlan {
 			exempt = true
 		}
 	}
-	if !exempt {
-		allowed, sure := checkConsent()
-		if !sure {
-			return medium
-		}
-		if !allowed {
-			return exit
-		}
-	}
-
-	if !isDirFollow(filepath.Join(rootResolved, "skills", "token-optimizer", "scripts")) {
-		return medium // run.py then exports no runtime
+	if !exempt && !fdConsent() {
+		return exit
 	}
 
 	env := os.Environ()
@@ -728,7 +518,12 @@ func planHook(runPy, scriptRel string, scriptArgs []string) hookPlan {
 	if prefix != "" {
 		env = setEnv(env, "PYTHONPYCACHEPREFIX", prefix)
 	}
-	env = setEnv(env, "TOKEN_OPTIMIZER_RUNTIME", "claude")
+	// run.py resolves the runtime here (detect_runtime) and hands it to the
+	// child; it only does so when the plugin's scripts directory exists.
+	if isDirFollow(filepath.Join(rootResolved, "skills", "token-optimizer", "scripts")) {
+		fdRuntimeWarn()
+		env = setEnv(env, "TOKEN_OPTIMIZER_RUNTIME", "claude")
+	}
 
 	args := append([]string{filepath.Join(runPyDir, "module_runner.py"), filepath.Dir(scriptPath), st}, scriptArgs...)
 	return hookPlan{kind: planFast, args: args, env: env, root: rootResolved}
@@ -759,9 +554,10 @@ func sourceDigest(dir string) (string, bool) {
 	return hex.EncodeToString(h.Sum(nil)), true
 }
 
-// binaryMatchesSources: a release copy installed by native_index carries a
-// "<exe>.digest" marker; it may only run while the plugin's Go sources are
-// the ones it was built from. A local build has no marker.
+// binaryMatchesSources: a release copy installed by hooks/toidx-bootstrap.ps1
+// carries a "<exe>.digest" marker (the source digest the committed
+// native/toidx.lock.json names); it may only run while the plugin's Go sources
+// are the ones it was built from. A local build has no marker.
 func binaryMatchesSources() bool {
 	exe, err := os.Executable()
 	if err != nil {
@@ -784,44 +580,6 @@ func hookTrace(kind string) {
 	}
 }
 
-// runHook: args = run.py path, script_rel, script args.
-func runHook(args []string) int {
-	if len(args) < 1 || !hookPlatformSupported() || !binaryMatchesSources() {
-		return hookNotHandled
-	}
-	interp, ok := hookInterpreter()
-	if !ok {
-		return hookNotHandled
-	}
-	if len(args) < 2 {
-		return 0 // run.py: nothing to dispatch
-	}
-	plan := planHook(args[0], args[1], args[2:])
-	hookTrace([]string{"medium", "exit", "fast"}[plan.kind])
-	switch plan.kind {
-	case planExit:
-		return 0
-	case planFast:
-		if postToolEligible(args[1], args[2:]) {
-			return runPostTool(interp, plan) // posttool.go
-		}
-		if prrEligible(args[1], args[2:]) {
-			return runPreRead(interp, plan) // prr_hook.go: PreToolUse:Read
-		}
-		if upsEligible(args[1], args[2:]) {
-			return runUserPrompt(interp, plan) // ups_run.go: UserPromptSubmit
-		}
-		if run := nativeHookFor(args[1], args[2:]); run != nil {
-			return run(interp, plan, args[2:]) // rg_handoff.go: guard, codemap, stop
-		}
-		if _, err := spawnWait(interp, plan.args, plan.env, 120); err != nil {
-			return hookNotHandled // never started: the launcher's path takes over
-		}
-		return 0
-	}
-	code, err := spawnWait(interp, args, os.Environ(), 0)
-	if err != nil {
-		return hookNotHandled
-	}
-	return code
-}
+// runHook is `toidx hook ...` (fd_front.go): `--root DIR script [args]`, or the
+// legacy `run.py script [args]`. The exit code is always 0.
+func runHook(args []string) int { return fdRunHook(args) }
