@@ -22,6 +22,9 @@ import (
 	"time"
 )
 
+// Cross-package wiring that a step file leaves to the lead.
+func init() { colSchemaParseSession = colParseSession }
+
 // colSwallow runs f the way `try: f() except Exception: pass` does for a
 // database error; hand-offs (colHandoff) and everything else propagate.
 func colSwallow(f func()) (swallowed bool) {
