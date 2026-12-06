@@ -371,7 +371,7 @@ Files of a unit: `native/toidx/<prefix>*.go`, its `_test.go`, and `native/tests/
 | `quality` | `db_quality_` | ~920 | 1 | newest transcript, `live-fill.json`, settings (reuse `pt_quality_*`) |
 | `pricing` | `db_pricing_` | ~750 | 1 | price tables (`pricing/`, `prices.json`), db `session_log`, `model_daily`, transcripts' usage |
 | `coach-detectors` | `db_detect_` | ~1.7k | 1 | last 10 transcripts (`detect.go` projection), `toidx/detect/findings` cache |
-| `coach-candidates` | `db_cand_` | ~1.2k | 1 (`pricing`) | transcripts, db `session_log` |
+| `coach-candidates` | not a dashboard unit | - | - | `generate_coach_data` skips it (and `_coach_compact_advice_block`) unless `include_deterministic`, which the dashboard never sets; it belongs to the `coach` CLI port |
 | `cache` | `db_cache_` | ~1.4k | 1 (`pricing`) | transcripts (`turns.go`), `cache_health.json`, `rate-limits.json`, config `keepwarm_*` |
 | `savings-counted` | `db_counted_` | ~2.0k | 1 (`pricing`) | db `counted_*`, `overall_*`, `savings_events`, `compression_events`, `session_log` |
 | `trends` | `db_trends_` | ~1.2k | 2 (`pricing`) | db `session_log`, `daily_stats`, `model_daily`, `skill_daily`, `subagent_daily`, `savings_events`, `compression_events`, `session_activity`; transcripts (fallback); `git log`; installed skills |
@@ -380,7 +380,7 @@ Files of a unit: `native/toidx/<prefix>*.go`, its `_test.go`, and `native/tests/
 | `savings-structural` | `db_sv_struct_` | ~1.9k | 2 (`snapshot`) | snapshot, `structural_baseline.json`, `prefix_history.jsonl`, db `setup_*`, transcripts (`product.go`) |
 | `savings-effect` | `db_effect_` | ~1.0k | 2 (`pricing`) | db `session_log`, `first_read_confirmations`, transcripts |
 | `plan` | `db_plan_` | ~900 | 3 (`snapshot`, `trends`) | their results, settings, plugin install state |
-| `coach-core` | `db_coach_` | ~2.4k | 3 (`snapshot`, `trends`, `quality`, `pricing`, `coach-detectors`, `coach-candidates`) | their results, `compact_advice_cache.json`, `compute-models.json`, `quality-cache-*.json`, transcripts |
+| `coach-core` | `db_coach_` | ~2.1k | 3 (`snapshot`, `trends`, `quality`, `pricing`, `coach-detectors`) | their results, `compact_advice_cache.json`, `compute-models.json`, `quality-cache-*.json`, transcripts |
 | `savings-core` | `db_sv_core_` | ~2.1k | 3 (`pricing`, `savings-counted`) | db `savings_events`, `compression_events`, `session_log`, `archive_*`, `lean_receiver_*` |
 | `savings-estimators` | `db_sv_est_` | ~2.4k | 4 (`pricing`, `savings-core`) | db `nudge_events`, `autocompact_receipts`, `mod_*`, `savings_events`; `nudge-resolve.log` |
 | `savings-routing` | `db_sv_route_` | ~3.2k | 4 (`pricing`, `savings-core`, `trends`) | db `session_log`, `model_daily`; `baseline_state*.json`, settings; writes `subagent_pool.json` |
