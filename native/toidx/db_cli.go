@@ -42,6 +42,7 @@ func runDashboardBuild(args []string) int {
 		return dbExitFallback
 	}
 	c.Days, c.Quiet, c.Force = *days, *quiet, *force
+	ptPluginRoot = c.PluginRoot // the reused hook and collect ports read it (prices.json, plugin files)
 	if *out != "" {
 		if err := dbDump(c, *out); err != nil {
 			fmt.Fprintln(os.Stderr, "dashboard-build:", err)
