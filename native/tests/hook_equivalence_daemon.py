@@ -284,7 +284,8 @@ def python_script(snap, measure, port):
     m.DAEMON_PORT = port
     m.TOKEN_OPTIMIZER_VERSION = VERSION
     text = m._generate_daemon_script()
-    text, n = re.subn(r"(?m)^MEASURE_PY_FALLBACK = .*$", "MEASURE_PY_FALLBACK = %r" % str(measure), text)
+    # a function replacement: re would unescape the backslashes of a Windows path in a string one
+    text, n = re.subn(r"(?m)^MEASURE_PY_FALLBACK = .*$", lambda _: "MEASURE_PY_FALLBACK = %r" % str(measure), text)
     assert n == 1, "MEASURE_PY_FALLBACK line not found"
     text, n = re.subn(r"(?m)^MEASURE_PY_MARKETPLACE = .*$", "MEASURE_PY_MARKETPLACE = 'mkt'", text)
     assert n == 1, "MEASURE_PY_MARKETPLACE line not found"
