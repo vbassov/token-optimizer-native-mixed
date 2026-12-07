@@ -1,0 +1,1058 @@
+//go:build windows
+
+package main
+
+// db_sv_struct_value_windows.go: the per-request valuation and the transcript
+// listing check under the savings-structural unit. Mirrors
+// (skills/token-optimizer/scripts/_measure/):
+//
+//	structural_value.cloud_sessions / proven_foreign / scope_matches /
+//	  _session_start / load_sessions / load_requests / value_trims / window /
+//	  card_resolver / call_coverage             dbSvStruct* below
+//	structural_dedupe.canonical_sessions / request_weight / _first_requests /
+//	  _completeness                              dbSvStructCanonical
+//	structural_listing.first_listing_chars / observe / apply_listing_check /
+//	  listing_growth                             dbSvStructListing*
+//	fixture_context.benchmark_path               colBenchTranscriptPatterns
+//
+// Python exceptions travel as dbTrendsRaise / ssStructRaise panics (see
+// db_trends_windows.go); the callers in db_sv_struct_windows.go decide what
+// each except clause does with them.
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// ---- local time ------------------------------------------------------------------------------
+
+// dbSvStructFromTS is datetime.fromtimestamp(epoch) (local, microseconds rounded half-even).
+func dbSvStructFromTS(c *dbCtx, epoch float64) time.Time {
+	if math.IsNaN(epoch) || math.IsInf(epoch, 0) {
+		dbTrendsThrow("ValueError")
+	}
+	sec := math.Floor(epoch)
+	us := math.RoundToEven((epoch - sec) * 1e6)
+	if us >= 1e6 {
+		sec++
+		us -= 1e6
+	}
+	return time.Unix(int64(sec), int64(us)*1000).In(c.Loc)
+}
+
+// dbSvStructNow is datetime.now() (naive local) and its .timestamp().
+func dbSvStructNow(c *dbCtx) (time.Time, float64) {
+	now := c.Now().In(c.Loc)
+	return now, float64(now.UnixMicro()) / 1e6
+}
+
+// dbSvStructMidnight is datetime.strptime(day, "%Y-%m-%d").timestamp() (local midnight).
+func dbSvStructMidnight(c *dbCtx, day string) float64 {
+	t, err := time.ParseInLocation("2006-01-02", day, c.Loc)
+	if err != nil {
+		ptQFail("db_sv_struct_day_format") // strptime is laxer (one-digit fields)
+	}
+	return float64(t.Unix())
+}
+
+// dbSvStructWindow is structural_value.window(days, now): (start, end) local days.
+func dbSvStructWindow(c *dbCtx, days int) (string, string) {
+	now, _ := dbSvStructNow(c)
+	if days < 1 {
+		days = 1
+	}
+	return now.AddDate(0, 0, -(days - 1)).Format("2006-01-02"), now.Format("2006-01-02")
+}
+
+// ---- values ----------------------------------------------------------------------------------
+
+// dbSvStructIntOr0 is int(v or 0).
+func dbSvStructIntOr0(v any) int64 {
+	if _, blob := v.([]byte); blob {
+		ptQFail("db_sv_struct_blob_value")
+	}
+	if !ptQTruthy(v) {
+		return 0
+	}
+	return ssStructInt(v)
+}
+
+// dbSvStructStr is a value the code uses as a str (a TEXT column or a JSON string).
+func dbSvStructStr(v any, why string) string {
+	s, ok := v.(string)
+	if !ok {
+		ptQFail("db_sv_struct_" + why)
+	}
+	return s
+}
+
+// dbSvStructHash63 is structural_value._hash63(text) for a str.
+func dbSvStructHash63(v any) int64 {
+	return colStableHash63(dbSvStructStr(v, "hash_of_non_str"))
+}
+
+// ---- sessions ----------------------------------------------------------------------------------
+
+// dbSvStructCloud is structural_value.cloud_sessions(conn): the session uuids
+// rebuilt from a transcript backfill (any error ends the scan with what it has).
+func dbSvStructCloud(db *pyDB) map[string]bool {
+	out := map[string]bool{}
+	rows, err := db.query("SELECT name FROM sqlite_master WHERE type='table'")
+	if err != nil {
+		return out
+	}
+	names := map[string]bool{}
+	for _, r := range rows {
+		if s, ok := r[0].(string); ok {
+			names[s] = true
+		}
+	}
+	for _, table := range []string{"savings_events", "compression_events"} {
+		if !names[table] {
+			continue
+		}
+		cols, err := colTableColumns(db, table)
+		if err != nil {
+			return out
+		}
+		if !cols["origin"] {
+			continue
+		}
+		got, err := db.query("SELECT DISTINCT session_uuid FROM " + table +
+			" WHERE origin = 'transcript_backfill' AND session_uuid IS NOT NULL")
+		if err != nil {
+			return out
+		}
+		for _, r := range got {
+			out[ssStructKey(r[0])] = true
+		}
+	}
+	return out
+}
+
+// dbSvStructBenchmark is fixture_context.benchmark_path(path).
+func dbSvStructBenchmark(path any) bool {
+	if !ptQTruthy(path) {
+		return false
+	}
+	text := strings.ReplaceAll(dbSvStructStr(path, "path_not_str"), `\`, "/")
+	for _, pat := range colBenchTranscriptPatterns {
+		if colFnmatchCase(text, pat) {
+			return true
+		}
+	}
+	return false
+}
+
+// dbSvStructSession is one session_log row of canonical_sessions.
+type dbSvStructSession struct {
+	id, path, project, metrics, firstDay, date any
+	uuid                                       any // r[1] or ""
+	apiCalls, messages, tokens                 any
+	foreign                                    bool
+}
+
+func (s *dbSvStructSession) completeness() [5]int64 {
+	local := int64(0)
+	if !s.foreign {
+		local = 1
+	}
+	return [5]int64{dbSvStructIntOr0(s.apiCalls), dbSvStructIntOr0(s.messages), dbSvStructIntOr0(s.tokens), local,
+		dbSvStructIntOr0(s.id)}
+}
+
+// dbSvStructCanon is canonical_sessions' (winners, canon); canon keeps the
+// first-insertion order of its path keys.
+type dbSvStructCanon struct {
+	winners   []*dbSvStructSession
+	canonKeys []string
+	canonPath map[string]any
+	canon     map[string]*dbSvStructSession
+}
+
+// dbSvStructFirstRequests is structural_dedupe._first_requests(conn).
+func dbSvStructFirstRequests(db *pyDB) map[int64]any {
+	rows, err := db.query("SELECT owner_hash, request_hash, day FROM usage_request_claims")
+	if err != nil {
+		return map[int64]any{}
+	}
+	type key struct {
+		day     string
+		request any
+	}
+	less := func(a, b key) bool {
+		if a.day != b.day {
+			return a.day < b.day
+		}
+		switch x := a.request.(type) {
+		case string:
+			if y, ok := b.request.(string); ok {
+				return x < y
+			}
+		case int64:
+			if y, ok := b.request.(int64); ok {
+				return x < y
+			}
+		}
+		ptQFail("db_sv_struct_request_hash_types")
+		return false
+	}
+	first := map[int64]key{}
+	for _, r := range rows {
+		owner, ok := r[0].(int64)
+		if !ok {
+			ptQFail("db_sv_struct_owner_hash_type")
+		}
+		day := ""
+		if ptQTruthy(r[2]) {
+			day = dbSvStructStr(r[2], "claim_day_not_str")
+		}
+		k := key{day, r[1]}
+		if prev, has := first[owner]; !has || less(k, prev) {
+			first[owner] = k
+		}
+	}
+	out := make(map[int64]any, len(first))
+	for o, k := range first {
+		out[o] = k.request
+	}
+	return out
+}
+
+// dbSvStructCanonical is structural_dedupe.canonical_sessions(conn, proven_foreign over cloud_sessions).
+func dbSvStructCanonical(db *pyDB) *dbSvStructCanon {
+	cloud := dbSvStructCloud(db)
+	rows, err := db.query("SELECT id, session_uuid, jsonl_path, project, daily_metrics_json, first_activity_day, date, " +
+		"api_calls, message_count, COALESCE(input_tokens,0) + COALESCE(output_tokens,0) FROM session_log")
+	if err != nil {
+		dbTrendsThrow("sqlite3.Error")
+	}
+	var all []*dbSvStructSession
+	for _, r := range rows {
+		for _, v := range r {
+			if _, blob := v.([]byte); blob {
+				ptQFail("db_sv_struct_blob_value")
+			}
+		}
+		uuid := r[1]
+		if !ptQTruthy(uuid) {
+			uuid = ""
+		}
+		foreign := (ptQTruthy(r[1]) && cloud[ssStructKey(r[1])]) || dbSvStructBenchmark(r[2])
+		all = append(all, &dbSvStructSession{id: r[0], uuid: uuid, path: r[2], project: r[3], metrics: r[4],
+			firstDay: r[5], date: r[6], apiCalls: r[7], messages: r[8], tokens: r[9], foreign: foreign})
+	}
+	var first map[int64]any
+	var order []string
+	groups := map[string][]*dbSvStructSession{}
+	for _, s := range all {
+		var k string
+		if ptQTruthy(s.uuid) {
+			k = "u" + ssStructKey(s.uuid)
+		} else {
+			if first == nil {
+				first = dbSvStructFirstRequests(db)
+			}
+			var request any
+			if ptQTruthy(s.path) {
+				request = first[dbSvStructHash63(s.path)]
+			}
+			if request != nil {
+				k = "r" + ssStructKey(request)
+			} else {
+				k = "p" + ssStructKey(s.path) + "\x00" + ssStructKey(s.id)
+			}
+		}
+		if _, has := groups[k]; !has {
+			order = append(order, k)
+		}
+		groups[k] = append(groups[k], s)
+	}
+	out := &dbSvStructCanon{canonPath: map[string]any{}, canon: map[string]*dbSvStructSession{}}
+	for _, k := range order {
+		members := groups[k]
+		best := members[0]
+		bc := best.completeness()
+		for _, s := range members[1:] {
+			if sc := s.completeness(); dbSvStructTupleGT(sc, bc) {
+				best, bc = s, sc
+			}
+		}
+		out.winners = append(out.winners, best)
+		for _, s := range members {
+			pk := ssStructKey(s.path)
+			if _, has := out.canon[pk]; !has {
+				out.canonKeys = append(out.canonKeys, pk)
+				out.canonPath[pk] = s.path
+			}
+			out.canon[pk] = best
+		}
+	}
+	return out
+}
+
+func dbSvStructTupleGT(a, b [5]int64) bool {
+	for i := range a {
+		if a[i] != b[i] {
+			return a[i] > b[i]
+		}
+	}
+	return false
+}
+
+// dbSvStructSessionStart is structural_value._session_start(metrics_json, first_day):
+// ok=false is None.
+func dbSvStructSessionStart(c *dbCtx, metrics, firstDay any) (float64, bool) {
+	if start, ok := dbSvStructMetricsStart(metrics); ok {
+		return start, true
+	}
+	if !ptQTruthy(firstDay) {
+		return 0, false
+	}
+	var s string
+	switch x := firstDay.(type) {
+	case string:
+		s = x
+	default:
+		ptQFail("db_sv_struct_first_day_not_str")
+	}
+	if pyStrLen(s) > 10 {
+		s = pyHead(s, 10)
+	}
+	if !dbSvStructDayRe.MatchString(s) {
+		ptQFail("db_sv_struct_first_day_format") // strptime ValueError or a lax match
+	}
+	return dbSvStructMidnight(c, s), true
+}
+
+var dbSvStructDayRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+
+// dbSvStructMetricsStart is the try block of _session_start: min of the "first"
+// values of daily_metrics_json (ok=false: nothing, or a caught ValueError /
+// TypeError / AttributeError).
+func dbSvStructMetricsStart(metrics any) (float64, bool) {
+	text := "{}"
+	if ptQTruthy(metrics) {
+		s, ok := metrics.(string)
+		if !ok {
+			return 0, false // json.loads(non-str): TypeError
+		}
+		text = s
+	}
+	v, err := pyJSONLoads(text)
+	if err == errPyJSONUnsure {
+		ptQFail("db_sv_struct_metrics_json")
+	}
+	if err != nil {
+		return 0, false
+	}
+	d, ok := v.(pyObj)
+	if !ok {
+		return 0, false // .values(): AttributeError
+	}
+	best, have := 0.0, false
+	for _, kv := range d {
+		day, ok := kv.v.(pyObj)
+		if !ok {
+			continue
+		}
+		f, has := pyObjGet(day, "first")
+		if !has || f == nil {
+			continue
+		}
+		var x float64
+		switch n := f.(type) {
+		case json.Number:
+			x = pyFloatOf(n)
+		case bool:
+			if n {
+				x = 1
+			}
+		case string:
+			ptQFail("db_sv_struct_first_str")
+		default:
+			return 0, false // float(list/dict): TypeError
+		}
+		if !have || x < best {
+			best, have = x, true
+		}
+	}
+	return best, have
+}
+
+// dbSvStructSess is load_sessions' value: (project, start, foreign).
+type dbSvStructSess struct {
+	project  string
+	start    float64
+	hasStart bool
+	foreign  bool
+}
+
+// dbSvStructLoadSessions is structural_value.load_sessions(conn, canonical).
+func dbSvStructLoadSessions(c *dbCtx, canon *dbSvStructCanon) map[int64]dbSvStructSess {
+	out := map[int64]dbSvStructSess{}
+	for _, pk := range canon.canonKeys {
+		win := canon.canon[pk]
+		project := ""
+		if ptQTruthy(win.project) {
+			project = dbSvStructStr(win.project, "project_not_str")
+		}
+		day := win.firstDay
+		if !ptQTruthy(day) {
+			day = win.date
+		}
+		start, has := dbSvStructSessionStart(c, win.metrics, day)
+		v := dbSvStructSess{project, start, has, win.foreign}
+		for _, key := range []any{win.uuid, canon.canonPath[pk]} {
+			if ptQTruthy(key) {
+				out[dbSvStructHash63(key)] = v
+			}
+		}
+	}
+	return out
+}
+
+// dbSvStructLocal is one (start_epoch, transcript_path) of _local_sessions.
+type dbSvStructLocal struct {
+	start    float64
+	hasStart bool
+	path     any
+}
+
+// dbSvStructLocalSessions is structural_report._local_sessions(conn, home, canonical).
+func dbSvStructLocalSessions(c *dbCtx, canon *dbSvStructCanon) []dbSvStructLocal {
+	var out []dbSvStructLocal
+	for _, row := range canon.winners {
+		if row.foreign { // scope_matches("global", ...) is always True
+			continue
+		}
+		day := row.firstDay
+		if !ptQTruthy(day) {
+			day = row.date
+		}
+		start, has := dbSvStructSessionStart(c, row.metrics, day)
+		out = append(out, dbSvStructLocal{start, has, row.path})
+	}
+	return out
+}
+
+// dbSvStructScopeMatches is structural_value.scope_matches(scope, project, home).
+func dbSvStructScopeMatches(scope, project string) bool {
+	switch {
+	case scope == "global":
+		return true
+	case strings.HasPrefix(scope, "project:"):
+		return project == scope[len("project:"):]
+	case strings.HasPrefix(scope, "tree:"):
+		key := scope[len("tree:"):]
+		return project == key || strings.HasPrefix(project, key+"-")
+	}
+	return false
+}
+
+// ---- pricing ---------------------------------------------------------------------------------
+
+// dbSvStructCards is structural_value.card_resolver(): model, prompt size -> exact card (nil: None).
+type dbSvStructCards struct {
+	c     *dbCtx
+	tier  string
+	cache map[string]map[string]float64
+}
+
+func dbSvStructNewCards(c *dbCtx) *dbSvStructCards {
+	return &dbSvStructCards{c: c, tier: dbSmallPricingTier(c), cache: map[string]map[string]float64{}}
+}
+
+const dbSvStructLongContext = 100_000 // ANTHROPIC_LONG_CONTEXT_INPUT_THRESHOLD
+
+func (r *dbSvStructCards) card(model any, prompt int64) map[string]float64 {
+	key := ssStructKey(model) + "\x00" + strconv.FormatBool(prompt > dbSvStructLongContext)
+	if v, ok := r.cache[key]; ok {
+		return v
+	}
+	var card map[string]float64
+	if s, ok := model.(string); ok && s != "" {
+		card = dbPricingExactCard(r.c, s, r.tier, &prompt)
+		if len(card) == 0 {
+			card = nil
+		}
+	}
+	r.cache[key] = card
+	return card
+}
+
+// ---- value_trims -----------------------------------------------------------------------------
+
+// dbSvStructClaim is one usage_request_claims row of load_requests.
+type dbSvStructClaim struct {
+	owner                 int64
+	day, model, calls     any
+	cr, cc, cc1h, cc5m, n any
+}
+
+// dbSvStructLoadRequests is structural_value.load_requests(conn, start, end) ([] on any error).
+func dbSvStructLoadRequests(db *pyDB, start, end string) []dbSvStructClaim {
+	rows, err := db.query("SELECT owner_hash, day, model, calls, cr, cc, cc_1h, cc_5m, inp FROM usage_request_claims "+
+		"WHERE day >= ? AND day <= ?", start, end)
+	if err != nil {
+		return nil
+	}
+	out := make([]dbSvStructClaim, 0, len(rows))
+	for _, r := range rows {
+		for _, v := range r {
+			if _, blob := v.([]byte); blob {
+				ptQFail("db_sv_struct_blob_value")
+			}
+		}
+		owner, ok := r[0].(int64)
+		if !ok {
+			ptQFail("db_sv_struct_owner_hash_type")
+		}
+		out = append(out, dbSvStructClaim{owner, r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8]})
+	}
+	return out
+}
+
+// dbSvStructAcc is one trim's accumulator of value_trims.
+type dbSvStructAcc struct {
+	readTokens, requests, unpriced int64
+	usd                            float64
+}
+
+func (a *dbSvStructAcc) obj() pyObj {
+	usd := pyRoundN(pyFl(a.usd), 4).value()
+	return pyObj{{"read_tokens", a.readTokens}, {"write_tokens", int64(0)}, {"usd", usd}, {"read_usd", usd},
+		{"write_1h_usd", 0.0}, {"write_5m_usd", 0.0}, {"requests", a.requests}, {"unpriced_tokens", a.unpriced}}
+}
+
+// dbSvStructValued is value_trims' result.
+type dbSvStructValued struct {
+	perKeys  []string
+	per      map[string]*dbSvStructAcc
+	days     pyObj
+	requests int64
+	unmatch  int64
+	unpriced int64
+}
+
+func (v *dbSvStructValued) trim(t pyObj) pyObj {
+	return v.per[ssStructKey(ssStructItem(t, "id"))].obj()
+}
+
+// dbSvStructValueTrims is structural_value.value_trims(conn, trims, start, end, card_fn, home,
+// projected, sessions).
+func dbSvStructValueTrims(c *dbCtx, db *pyDB, trims []pyObj, start, end string, cards *dbSvStructCards,
+	projected bool, sessions map[int64]dbSvStructSess) *dbSvStructValued {
+	rows := dbSvStructLoadRequests(db, start, end)
+	res := &dbSvStructValued{per: map[string]*dbSvStructAcc{}}
+	for _, t := range trims {
+		k := ssStructKey(ssStructItem(t, "id"))
+		if _, has := res.per[k]; !has {
+			res.perKeys = append(res.perKeys, k)
+		}
+		res.per[k] = &dbSvStructAcc{}
+	}
+	var live []pyObj
+	for _, t := range trims {
+		if dbSvStructTokens(t) > 0 && !(projected && ptQTruthy(ssStructObjVal(t, "closed_at"))) {
+			live = append(live, t)
+		}
+	}
+	var scopes []string
+	byScope := map[string][]pyObj{}
+	for _, t := range live {
+		s := dbSvStructStr(ssStructItem(t, "scope"), "scope_not_str")
+		if _, has := byScope[s]; !has {
+			scopes = append(scopes, s)
+		}
+		byScope[s] = append(byScope[s], t)
+	}
+	type span struct {
+		trim, closed string
+		hasClosed    bool
+	}
+	spans := make([]span, len(live))
+	if !projected {
+		for i, t := range live {
+			sp := span{trim: dbSvStructFromTS(c, dbSvStructEpoch(t, "ts_epoch")).Format("2006-01-02")}
+			if ce := ssStructObjVal(t, "closed_epoch"); ce != nil {
+				sp.closed, sp.hasClosed = dbSvStructFromTS(c, ce.(float64)).Format("2006-01-02"), true
+			}
+			spans[i] = sp
+		}
+	}
+	liveIndex := map[string]int{}
+	for i, t := range live {
+		liveIndex[ssStructKey(ssStructItem(t, "id"))] = i // value_trims keys trim_days by id as well
+	}
+	scopeCache := map[string]bool{}
+	dayTokens, dayUSD := map[string]int64{}, map[string]float64{}
+	var dayOrder []string
+	for _, row := range rows {
+		sess, ok := sessions[row.owner]
+		if !ok {
+			res.unmatch++
+			continue
+		}
+		prompt := dbSvStructIntOr0(row.cr) + dbSvStructIntOr0(row.cc) + dbSvStructIntOr0(row.n)
+		card := cards.card(row.model, prompt)
+		var cacheRead float64
+		if card != nil {
+			cacheRead = card["cache_read"]
+		}
+		var n int64
+		if row.calls == nil {
+			n = 1
+		} else if n = ssStructInt(row.calls); n < 0 {
+			n = 0
+		}
+		if n == 0 {
+			continue
+		}
+		for _, scope := range scopes {
+			if sess.foreign && scope == "global" {
+				continue
+			}
+			key := scope + "\x00" + sess.project
+			m, has := scopeCache[key]
+			if !has {
+				m = dbSvStructScopeMatches(scope, sess.project)
+				scopeCache[key] = m
+			}
+			if !m {
+				continue
+			}
+			for _, t := range byScope[scope] {
+				if !projected {
+					day := dbSvStructStr(row.day, "claim_day_not_str")
+					sp := spans[liveIndex[ssStructKey(ssStructItem(t, "id"))]]
+					if day < sp.trim || (day == sp.trim && (!sess.hasStart || sess.start < dbSvStructEpoch(t, "ts_epoch"))) {
+						continue
+					}
+					if sp.hasClosed && day >= sp.closed {
+						continue
+					}
+				}
+				acc := res.per[ssStructKey(ssStructItem(t, "id"))]
+				tokens := dbSvStructTokens(t)
+				if card == nil {
+					acc.unpriced += tokens * n
+					continue
+				}
+				// _price: (S, 0, S * cache_read / 1e6, 0.0, 0.0); usd = ur + u1 + u5
+				ur := float64(float64(float64(tokens)*cacheRead) / 1e6)
+				usd := float64(float64(ur+0.0) + 0.0)
+				acc.readTokens += tokens * n
+				acc.usd = float64(acc.usd + float64(usd*float64(n)))
+				acc.requests += n
+				day := dbSvStructStr(row.day, "claim_day_not_str")
+				if _, has := dayTokens[day]; !has {
+					dayOrder = append(dayOrder, day)
+					dayUSD[day] = 0.0
+				}
+				dayTokens[day] += tokens * n
+				dayUSD[day] = float64(dayUSD[day] + float64(usd*float64(n)))
+			}
+		}
+	}
+	sort.Strings(dayOrder)
+	res.days = pyObj{}
+	for _, d := range dayOrder {
+		res.days = append(res.days, pyKV{d, pyObj{{"tokens", dayTokens[d]}, {"usd", pyRoundN(pyFl(dayUSD[d]), 4).value()}}})
+	}
+	res.requests = int64(len(rows))
+	for _, k := range res.perKeys {
+		res.unpriced += res.per[k].unpriced
+	}
+	return res
+}
+
+// dbSvStructTokens is t["tokens"] (an int the loader or the listing check set).
+func dbSvStructTokens(t pyObj) int64 {
+	v, _ := pyObjGet(t, "tokens")
+	n, ok := v.(int64)
+	if !ok {
+		ptQFail("db_sv_struct_tokens_type")
+	}
+	return n
+}
+
+func dbSvStructEpoch(t pyObj, k string) float64 {
+	v, _ := pyObjGet(t, k)
+	f, ok := v.(float64)
+	if !ok {
+		ptQFail("db_sv_struct_epoch_type")
+	}
+	return f
+}
+
+// dbSvStructCoverage is structural_value.call_coverage(conn, start).
+func dbSvStructCoverage(db *pyDB, start string) pyObj {
+	unknown := int64(0)
+	if colEnsureActivityView(db) == nil {
+		if row, err := db.queryRow("SELECT COALESCE(SUM(CASE WHEN COALESCE(api_calls_known,0)=0 THEN 1 ELSE 0 END),0) "+
+			"FROM session_activity WHERE date >= ?", start); err == nil && row != nil {
+			unknown = dbSvStructIntOr0(row[0])
+		}
+	}
+	return pyObj{{"api_calls_complete", unknown == 0}, {"api_calls_unknown_days", unknown}}
+}
+
+// ---- structural_listing ----------------------------------------------------------------------
+
+const (
+	dbSvStructMinSessions = 3
+	dbSvStructLookback    = 7 * 86400
+	dbSvStructMaxLines    = 200
+	dbSvStructListingFile = "structural_listing_checks.json"
+	dbSvStructCharsPerTok = 4.0 // CHARS_PER_TOKEN
+)
+
+var dbSvStructListingComponents = map[string]bool{"skills": true, "commands": true, "plugin_skills": true, "plugin_commands": true}
+
+// dbSvStructFirstListingChars is structural_listing.first_listing_chars(path): ok=false is None.
+func dbSvStructFirstListingChars(path string) (int64, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, false
+	}
+	defer f.Close()
+	r := bufio.NewReaderSize(f, 1<<16)
+	i := -1
+	for {
+		chunk, err := r.ReadBytes('\n')
+		if len(chunk) > 0 {
+			pieces := [][]byte{chunk}
+			if bytes.IndexByte(chunk, '\r') >= 0 {
+				pieces = dbSvStructSplitlinesKeep(chunk)
+			}
+			for _, line := range pieces {
+				i++
+				if i > dbSvStructMaxLines {
+					return 0, false
+				}
+				if !bytes.Contains(line, []byte(`"skill_listing"`)) {
+					continue
+				}
+				text, _ := ssStructDecode(line)
+				v, jerr := pyJSONLoads(text)
+				if jerr == errPyJSONUnsure {
+					ptQFail("db_sv_struct_listing_json")
+				}
+				if jerr != nil {
+					continue
+				}
+				d, ok := v.(pyObj)
+				if !ok {
+					dbTrendsThrow("AttributeError")
+				}
+				a := ssStructObjVal(d, "attachment")
+				if !ptQTruthy(a) {
+					continue // {}.get(...) is None
+				}
+				ad, ok := a.(pyObj)
+				if !ok {
+					dbTrendsThrow("AttributeError")
+				}
+				if ssStructObjVal(ad, "type") != "skill_listing" || !ptQTruthy(ssStructObjVal(ad, "isInitial")) {
+					continue
+				}
+				switch content := ssStructObjVal(ad, "content").(type) {
+				case string:
+					return int64(pyStrLen(content)), true
+				case []any:
+					return int64(len(content)), true
+				case pyObj:
+					return int64(len(content)), true
+				default:
+					if ptQTruthy(content) {
+						dbTrendsThrow("TypeError")
+					}
+					return 0, true
+				}
+			}
+		}
+		if err != nil {
+			return 0, false // end of file (None), or an OSError
+		}
+	}
+}
+
+// dbSvStructSplitlinesKeep is bytes.splitlines(keepends=True) (\n, \r, \r\n).
+func dbSvStructSplitlinesKeep(b []byte) [][]byte {
+	var out [][]byte
+	start := 0
+	for i := 0; i < len(b); i++ {
+		switch b[i] {
+		case '\n':
+			out = append(out, b[start:i+1])
+			start = i + 1
+		case '\r':
+			end := i + 1
+			if end < len(b) && b[end] == '\n' {
+				end++
+			}
+			out = append(out, b[start:end])
+			start = end
+			i = end - 1
+		}
+	}
+	if start < len(b) {
+		out = append(out, b[start:])
+	}
+	return out
+}
+
+// dbSvStructReadListing is first_listing_chars for a transcript path value, as `read(path)`.
+func dbSvStructReadListing(path any) (int64, bool) {
+	return dbSvStructFirstListingChars(dbSvStructStr(path, "transcript_path_not_str"))
+}
+
+// dbSvStructObserve is structural_listing.observe(sessions, ts_epoch, CHARS_PER_TOKEN).
+func dbSvStructObserve(sessions []dbSvStructLocal, ts float64) pyObj {
+	var before, after []pyNum
+	for _, s := range sessions {
+		if !s.hasStart || !ptQTruthy(s.path) {
+			continue
+		}
+		var side *[]pyNum
+		switch {
+		case ts-dbSvStructLookback <= s.start && s.start < ts:
+			side = &before
+		case s.start >= ts:
+			side = &after
+		default:
+			continue
+		}
+		if n, ok := dbSvStructReadListing(s.path); ok && n != 0 {
+			*side = append(*side, pyI(n))
+		}
+	}
+	if len(before) < dbSvStructMinSessions || len(after) < dbSvStructMinSessions {
+		return pyObj{{"before", int64(len(before))}, {"after", int64(len(after))}, {"observed_tokens", nil}}
+	}
+	mb, ma := dbTrendsMedianN(before), dbTrendsMedianN(after)
+	obs := pyDivN(pySubN(mb, ma), pyFl(dbSvStructCharsPerTok))
+	return pyObj{{"before", int64(len(before))}, {"after", int64(len(after))}, {"median_before_chars", mb.value()},
+		{"median_after_chars", ma.value()}, {"observed_tokens", pyMaxN(pyI(0), pyI(pyTruncInt(obs.float()))).value()}}
+}
+
+// dbSvStructApplyListing is structural_listing.apply_listing_check(trims, sessions,
+// CHARS_PER_TOKEN, SNAPSHOT_DIR): it updates the trims in place.
+func dbSvStructApplyListing(c *dbCtx, trims []pyObj, sessions []dbSvStructLocal) {
+	cpath := filepath.Join(c.SnapshotDir, dbSvStructListingFile)
+	var cache any = pyObj{}
+	if b, err := os.ReadFile(cpath); err == nil {
+		if text, bad := ssStructDecode(b); bad < 0 {
+			v, err := pyJSONLoads(text)
+			if err == errPyJSONUnsure {
+				ptQFail("db_sv_struct_listing_cache_json")
+			}
+			if err == nil {
+				cache = v
+			}
+		} // a UnicodeDecodeError is a ValueError: cache = {}
+	}
+	var order []string
+	groups := map[string][]int{}
+	for i, t := range trims {
+		comp, _ := ssStructObjVal(t, "component").(string)
+		if dbSvStructListingComponents[comp] && ssStructObjVal(t, "scope") == "global" {
+			ts := dbSvStructStr(ssStructItem(t, "ts"), "trim_ts_not_str")
+			if _, has := groups[ts]; !has {
+				order = append(order, ts)
+			}
+			groups[ts] = append(groups[ts], i)
+		}
+	}
+	if len(groups) == 0 {
+		return
+	}
+	cacheObj, ok := cache.(pyObj)
+	if !ok {
+		dbTrendsThrow("AttributeError") // cache.get
+	}
+	changed := false
+	for _, ts := range order {
+		group := groups[ts]
+		estimated := int64(0)
+		for _, i := range group {
+			estimated += ssStructInt(ssStructItem(trims[i], "tokens_before")) - ssStructInt(ssStructItem(trims[i], "tokens_after"))
+		}
+		var obs pyObj
+		cached := ssStructObjVal(cacheObj, ts)
+		if cached != nil {
+			o, ok := cached.(pyObj)
+			if !ok {
+				dbTrendsThrow("AttributeError")
+			}
+			obs = o
+		}
+		if obs == nil || ssStructObjVal(obs, "observed_tokens") == nil {
+			obs = dbSvStructObserve(sessions, dbSvStructEpoch(trims[group[0]], "ts_epoch"))
+			afterN, _ := ptQNumOf(ssStructObjVal(obs, "after"))
+			if ssStructObjVal(obs, "observed_tokens") != nil && pyGE(afterN, pyI(20)) {
+				cacheObj = pyObjSet(cacheObj, ts, obs)
+				changed = true
+			}
+		}
+		for _, i := range group {
+			t := trims[i]
+			est := ssStructInt(ssStructItem(t, "tokens_before")) - ssStructInt(ssStructItem(t, "tokens_after"))
+			t = pyObjSet(t, "tokens_estimated", est)
+			t = pyObjSet(t, "listing_observation", obs)
+			ot := ssStructObjVal(obs, "observed_tokens")
+			if ot == nil {
+				t = pyObjSet(t, "listing_check", "pending")
+				t = pyObjSet(t, "tokens", int64(0))
+				trims[i] = t
+				continue
+			}
+			factor := 0.0
+			if estimated > 0 {
+				on, ok := ptQNumOf(ot)
+				if !ok {
+					dbTrendsThrow("TypeError")
+				}
+				ratio := float64(on.float() / float64(estimated))
+				factor = ratio
+				if !(ratio < 1.0) {
+					factor = 1.0 // min(1.0, x) keeps 1.0 unless x is smaller
+				}
+			}
+			t = pyObjSet(t, "listing_check", "measured")
+			t = pyObjSet(t, "listing_factor", pyRoundN(pyFl(factor), 4).value())
+			t = pyObjSet(t, "tokens", pyRound0(pyFl(float64(float64(est)*factor))))
+			trims[i] = t
+		}
+	}
+	if changed {
+		body := strings.ReplaceAll(dbSvStructDumpIndent1(cacheObj), "\n", "\r\n")
+		_ = os.WriteFile(cpath, []byte(body), 0o666) // OSError: pass
+	}
+}
+
+// dbSvStructDumpIndent1 is json.dumps(v, indent=1, sort_keys=True) (ensure_ascii).
+func dbSvStructDumpIndent1(v any) string {
+	var b strings.Builder
+	var walk func(v any, level int)
+	pad := func(n int) { b.WriteByte('\n'); b.WriteString(strings.Repeat(" ", n)) }
+	walk = func(v any, level int) {
+		switch x := v.(type) {
+		case []any:
+			if len(x) == 0 {
+				b.WriteString("[]")
+				return
+			}
+			b.WriteByte('[')
+			for i, e := range x {
+				if i > 0 {
+					b.WriteByte(',')
+				}
+				pad(level + 1)
+				walk(e, level+1)
+			}
+			pad(level)
+			b.WriteByte(']')
+		case pyObj:
+			if len(x) == 0 {
+				b.WriteString("{}")
+				return
+			}
+			kvs := append(pyObj{}, x...)
+			sort.SliceStable(kvs, func(i, j int) bool { return kvs[i].k < kvs[j].k })
+			b.WriteByte('{')
+			for i, kv := range kvs {
+				if i > 0 {
+					b.WriteByte(',')
+				}
+				pad(level + 1)
+				b.WriteString(pyDumps(kv.k, true, false))
+				b.WriteString(": ")
+				walk(kv.v, level+1)
+			}
+			pad(level)
+			b.WriteByte('}')
+		default:
+			b.WriteString(pyDumps(v, true, false))
+		}
+	}
+	walk(v, 0)
+	return b.String()
+}
+
+// dbSvStructListingGrowth is structural_listing.listing_growth(sessions, now_epoch,
+// CHARS_PER_TOKEN): nil is None.
+func dbSvStructListingGrowth(c *dbCtx, sessions []dbSvStructLocal, now float64) pyObj {
+	currentMonth := dbSvStructFromTS(c, now).Format("2006-01")
+	var recent []pyNum
+	var monthOrder []string
+	months := map[string][]pyNum{}
+	for _, s := range sessions {
+		if !s.hasStart || !ptQTruthy(s.path) {
+			continue
+		}
+		n, ok := dbSvStructReadListing(s.path)
+		if !ok || n == 0 {
+			continue
+		}
+		if now-dbSvStructLookback <= s.start && s.start <= now {
+			recent = append(recent, pyI(n))
+		}
+		month := dbSvStructFromTS(c, s.start).Format("2006-01")
+		if month < currentMonth {
+			if _, has := months[month]; !has {
+				monthOrder = append(monthOrder, month)
+			}
+			months[month] = append(months[month], pyI(n))
+		}
+	}
+	if len(recent) < dbSvStructMinSessions || len(months) == 0 {
+		return nil
+	}
+	sizes := make([]pyNum, 0, len(monthOrder))
+	for _, m := range monthOrder {
+		sizes = append(sizes, pyI(int64(len(months[m]))))
+	}
+	share := pyMulN(pyFl(0.1), dbTrendsMedianN(sizes)).float()
+	floor := int64(math.Ceil(share))
+	if floor < dbSvStructMinSessions {
+		floor = dbSvStructMinSessions
+	}
+	baseMonth, found := "", false
+	var base pyNum
+	for _, m := range monthOrder {
+		if int64(len(months[m])) < floor {
+			continue
+		}
+		med := dbTrendsMedianN(months[m])
+		if !found || pyLT(med, base) || (!pyLT(base, med) && m < baseMonth) {
+			baseMonth, base, found = m, med, true
+		}
+	}
+	if !found {
+		return nil
+	}
+	current := dbTrendsMedianN(recent)
+	growth := pyDivN(pySubN(current, base), pyFl(dbSvStructCharsPerTok))
+	return pyObj{{"current_chars", dbSvStructIntOfNum(current)}, {"baseline_chars", dbSvStructIntOfNum(base)},
+		{"baseline_month", baseMonth}, {"recent_sessions", int64(len(recent))},
+		{"baseline_sessions", int64(len(months[baseMonth]))}, {"month_floor", floor},
+		{"growth_tokens", pyMaxN(pyI(0), pyI(pyTruncInt(growth.float()))).value()}}
+}
+
+func dbSvStructIntOfNum(n pyNum) int64 {
+	if n.isF {
+		return pyTruncInt(n.f)
+	}
+	return n.i
+}
