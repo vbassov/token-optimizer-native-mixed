@@ -403,7 +403,7 @@ func rpLen(v any) int {
 	return 0
 }
 
-// rpPlural is '' if n == 1 else 's'.
+// rpPlural is ” if n == 1 else 's'.
 func rpPlural(n int64) string {
 	if n == 1 {
 		return ""
