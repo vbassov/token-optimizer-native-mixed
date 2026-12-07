@@ -152,8 +152,7 @@ When the binary is missing or out of date:
 | Neither binary nor launcher | exits 0 |
 
 So until the first download succeeds (normally seconds after a fresh install)
-the hooks are inactive. `native/toidx/fd_hooks_test.go` runs the
-`hooks.json` commands against throwaway plugin folders.
+the hooks are inactive.
 
 PostToolUse and PostToolUseFailure (both `hooks/posttooluse_runner.py`, on
 every tool call) get one more step, in `posttool.go`. toidx reads stdin
