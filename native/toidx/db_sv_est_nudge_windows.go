@@ -1,0 +1,742 @@
+//go:build windows
+
+package main
+
+// db_sv_est_nudge_windows.go: nudge_followthrough.resolve(facade, conn) as
+// savings._savings_summary_uncached runs it on its connection before reading savings_events:
+// pending context nudges are classified from their transcripts (and the next session's), and
+// a followed nudge books a nudge_followed savings row. Called by savings-core's summary
+// (dbSvCoreSummaryCompute) in place of its hand-off.
+//
+// Mirrors (skills/token-optimizer/scripts/_measure/nudge_followthrough.py): resolve, _schema,
+// _diagnostic, _epoch, _rows (the "nudge" projection is a faithful subset of the transcript,
+// so the transcript itself is read), _context, _message, _ident, _requests, classify, _start,
+// _project_index, _nudged_rows, _successor_rows, _next_session, _session_ended (the facade has
+// no _session_process_alive: no probe), with pricing._is_priced_model / _get_model_cost.
+//
+// Python's resolve uses the summary's own connection; this port opens a writable one, commits
+// on it, and closes it before the summary reads through its read-only connection.
+// Hand-offs: transcripts with bytes errors='replace' would rewrite, timestamps this port cannot
+// parse with certainty, a non-str transcript_path, and a non-str truthy model id.
+
+import (
+	"encoding/json"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// dbSvEstNudgeAbort is an exception that reaches resolve's outer `except Exception`.
+type dbSvEstNudgeAbort struct{ class string }
+
+func dbSvEstNudgeRaise(class string) { panic(dbSvEstNudgeAbort{class}) }
+
+// dbSvEstNudge carries one resolve run.
+type dbSvEstNudge struct {
+	c   *dbCtx
+	now float64
+}
+
+type dbSvEstNudgeEvent struct {
+	id       int64
+	sid      any
+	ts       any
+	before   any
+	path     string
+	tsEpoch  float64
+	pathKey  string // normcase(str(Path(path)))
+	parent   string // str(Path(path).parent)
+	parentKy string
+}
+
+type dbSvEstNudged struct {
+	rows []pyObj
+	end  float64
+}
+
+type dbSvEstNudgeOutcome struct {
+	status   string
+	action   any
+	requests []pyObj
+}
+
+// dbSvEstNudgeResolve mirrors nudge_followthrough.resolve(facade, conn).
+func dbSvEstNudgeResolve(c *dbCtx) {
+	conn, err := colConnectTrendsErr(c.TrendsDB)
+	if err != nil {
+		ptQFail("db_sv_est_nudge_conn") // the summary's own connection is open in Python
+	}
+	defer conn.close()
+	n := &dbSvEstNudge{c: c, now: dbEpoch(c.Now())}
+	defer func() {
+		r := recover()
+		if r == nil {
+			return
+		}
+		a, ok := r.(dbSvEstNudgeAbort)
+		if !ok {
+			panic(r)
+		}
+		_ = conn.rollback()
+		n.diag(a.class)
+	}()
+	n.run(conn)
+}
+
+// dbSvEstNudgeCheck raises a failed database call as its sqlite3 exception class.
+func dbSvEstNudgeCheck(err error) {
+	if err != nil {
+		dbSvEstNudgeRaise(dbSvEstNudgeClass(err))
+	}
+}
+
+func dbSvEstNudgeClass(err error) string {
+	if cls := cmDBClass(err); cls != "" {
+		return cls
+	}
+	return ssMisc2PyErrName(err)
+}
+
+func (n *dbSvEstNudge) run(conn *pyDB) {
+	_, err := conn.exec(`CREATE TABLE IF NOT EXISTS nudge_events (id INTEGER PRIMARY KEY, session_uuid TEXT NOT NULL, kind TEXT NOT NULL, ts TEXT NOT NULL, context_tokens INTEGER, model TEXT, transcript_path TEXT, status TEXT NOT NULL DEFAULT "pending", action_ts TEXT, savings_event_id INTEGER)`)
+	dbSvEstNudgeCheck(err)
+	dbSvEstNudgeCheck(conn.commit())
+	res, err := conn.query("SELECT id,session_uuid,ts,context_tokens,transcript_path,savings_event_id FROM nudge_events WHERE status='pending' AND savings_event_id IS NULL")
+	dbSvEstNudgeCheck(err)
+	var events []*dbSvEstNudgeEvent
+	for _, r := range res {
+		if !dbPricingSQLTruthy(r[4]) {
+			continue
+		}
+		ep, ok := n.epoch(r[2])
+		if !ok {
+			continue
+		}
+		path, isStr := r[4].(string)
+		if !isStr {
+			ptQFail("db_sv_est_nudge_path_type") // Path(non-str): TypeError
+		}
+		id, isInt := r[0].(int64)
+		if !isInt {
+			ptQFail("db_sv_est_nudge_id_type")
+		}
+		p := dkModPathOf(path).str
+		parent := filepath.Dir(p)
+		events = append(events, &dbSvEstNudgeEvent{id: id, sid: r[1], ts: r[2], before: r[3], path: path,
+			tsEpoch: ep, pathKey: strings.ToLower(p), parent: parent, parentKy: strings.ToLower(parent)})
+	}
+	if len(events) == 0 {
+		return
+	}
+	// first_stamp, in first-seen path order.
+	var paths []string
+	first := map[string]float64{}
+	for _, e := range events {
+		v, seen := first[e.path]
+		if !seen {
+			paths = append(paths, e.path)
+			v = math.Inf(1)
+		}
+		if e.tsEpoch < v { // min(first_stamp.get(path, inf), _epoch(ts))
+			v = e.tsEpoch
+		}
+		first[e.path] = v
+	}
+	nudged := map[string]dbSvEstNudged{}
+	for _, p := range paths {
+		rows, end, err := n.nudgedRows(p, first[p])
+		if err != nil {
+			n.diag(dbSvEstNudgeClass(err))
+			continue
+		}
+		if end != nil {
+			nudged[p] = dbSvEstNudged{rows, *end}
+		}
+	}
+	type project struct{ dir, key string }
+	var projects []project
+	seenProject := map[string]bool{}
+	for _, p := range paths {
+		pp := dkModPathOf(p).str
+		dir := filepath.Dir(pp)
+		if k := strings.ToLower(dir); !seenProject[k] {
+			seenProject[k] = true
+			projects = append(projects, project{dir, k})
+		}
+	}
+	indexes := map[string]map[string]dbSvEstNudgeStart{}
+	for _, pr := range projects {
+		since := math.Inf(1)
+		for p, v := range nudged {
+			if strings.ToLower(filepath.Dir(dkModPathOf(p).str)) == pr.key && v.end < since {
+				since = v.end
+			}
+		}
+		starts, failures := n.projectIndex(pr.dir, since-300)
+		for _, f := range failures {
+			n.diag(f)
+		}
+		indexes[pr.key] = starts
+	}
+	successors := map[string][]pyObj{}
+	prepared := map[int64]dbSvEstNudgeOutcome{}
+	claimedSessions := map[string]bool{}
+	sort.SliceStable(events, func(i, j int) bool { // key=(epoch or 0, id), reverse=True
+		a, b := events[i], events[j]
+		if a.tsEpoch != b.tsEpoch {
+			return a.tsEpoch > b.tsEpoch
+		}
+		return a.id > b.id
+	})
+	for _, e := range events {
+		nd, has := nudged[e.path]
+		if !has {
+			continue
+		}
+		out := n.classify(nd.rows, e.ts, nil)
+		if out.status == "pending" {
+			next := n.nextSession(e.pathKey, e.tsEpoch, nd.end, indexes[e.parentKy])
+			var nextRows []pyObj
+			if next != "" && n.now-nd.end >= 1800 { // _session_ended
+				if _, cached := successors[next]; !cached {
+					rows, err := n.successorRows(next)
+					if err != nil {
+						n.diag(dbSvEstNudgeClass(err))
+						rows = nil
+					}
+					successors[next] = rows
+				}
+				nextRows = successors[next]
+			}
+			if len(nextRows) > 0 {
+				out = n.classify(nd.rows, e.ts, nextRows)
+				if out.status == "followed" {
+					if claimedSessions[next] {
+						out = dbSvEstNudgeOutcome{status: "ignored"}
+					} else {
+						claimedSessions[next] = true
+					}
+				}
+			}
+		}
+		prepared[e.id] = out
+	}
+	dbSvEstNudgeCheck(conn.begin("BEGIN IMMEDIATE"))
+	claimed := map[string]bool{}
+	for _, e := range events {
+		out, has := prepared[e.id]
+		if !has {
+			continue
+		}
+		cur, err := conn.queryRow("SELECT status,savings_event_id FROM nudge_events WHERE id=?", e.id)
+		dbSvEstNudgeCheck(err)
+		if cur == nil || cur[0] != "pending" || cur[1] != nil {
+			continue
+		}
+		var eventID any = cur[1]
+		cost := 0.0
+		var tokens int64
+		key := dbCacheTupleKey(e.sid, out.action)
+		duplicate := claimed[key]
+		if ptQTruthy(out.action) {
+			claimed[key] = true
+		}
+		if out.status == "followed" && len(out.requests) > 0 && dbPricingSQLTruthy(e.before) && !duplicate {
+			after := dbSvEstNudgeContext(out.requests[0])
+			before, ok := dbPricingIntStrict(e.before)
+			if !ok {
+				dbSvEstNudgeRaise("ValueError") // int() of a str that is no int, or of NaN
+			}
+			delta := max(0, before-after)
+			for _, m := range out.requests {
+				if n.priced(ptQGet(m, "model", nil)) {
+					cost += dbPricingModelCost(n.c, ptQGet(m, "model", nil).(string), 0, 0, delta, 0, "", nil, nil, false)
+					tokens += delta
+				}
+			}
+			if cls, skip := n.oldCredit(conn, e.sid, out.action); skip {
+				n.diag(cls)
+				continue
+			} else if cls == "credited" {
+				cost, tokens = 0, 0
+			}
+		}
+		if cost > 0 {
+			ep, ok := n.epoch(out.action)
+			if !ok {
+				dbSvEstNudgeRaise("TypeError") // datetime.fromtimestamp(None)
+			}
+			_, err := conn.exec("INSERT INTO savings_events(timestamp,event_type,tokens_saved,cost_saved_usd,session_id,session_uuid,detail,model,unjoinable) VALUES(?,?,?,?,?,?,?,?,?)",
+				dbSvEstFromTimestampISO(ep, n.c.Loc), "nudge_followed", tokens, cost, dbSvEstSQLArg(e.sid),
+				dbSvEstSQLArg(e.sid), "nudge_id="+pyI(e.id).str(), nil, int64(0))
+			dbSvEstNudgeCheck(err)
+			row, err := conn.queryRow("SELECT last_insert_rowid()")
+			dbSvEstNudgeCheck(err)
+			eventID = row[0]
+		}
+		_, err = conn.exec("UPDATE nudge_events SET status=?,action_ts=?,savings_event_id=? WHERE id=?",
+			out.status, dbSvEstSQLArg(out.action), eventID, e.id)
+		dbSvEstNudgeCheck(err)
+	}
+	dbSvEstNudgeCheck(conn.commit())
+}
+
+// dbSvEstSQLArg is a decoded JSON value as sqlite3 binds it (a JSON number is an int or float).
+func dbSvEstSQLArg(v any) any {
+	if x, isNum := v.(json.Number); isNum {
+		n, _ := ptQNumOf(x)
+		return n.value()
+	}
+	return v
+}
+
+// priced is facade._is_priced_model(model).
+func (n *dbSvEstNudge) priced(model any) bool {
+	if !ptQTruthy(model) {
+		return false
+	}
+	s, isStr := model.(string)
+	if !isStr {
+		ptQFail("db_sv_est_nudge_model_type")
+	}
+	return dbPricingIsPriced(n.c, s, "")
+}
+
+// oldCredit runs the "existing compaction credits take precedence" check: "credited" when a
+// credit lies within 120 s of the action, skip=true with the exception class when it raises.
+func (n *dbSvEstNudge) oldCredit(conn *pyDB, sid, action any) (string, bool) {
+	var actionEp *float64 // _epoch(action) or 0, evaluated only when a row is compared
+	arg := dbSvEstSQLArg(sid)
+	for _, q := range []string{
+		"SELECT timestamp FROM compression_events WHERE (session_uuid=? OR session_id=?) AND (feature LIKE '%compact%' OR feature IN ('quality_nudge','mod_clean','mod_clean_first')) AND verified=1",
+		"SELECT timestamp FROM savings_events WHERE (session_uuid=? OR session_id=?) AND (event_type LIKE '%compact%' OR event_type IN ('quality_nudge','mod_clean','mod_clean_first')) AND event_type != 'mod_compaction_cost'",
+	} {
+		rows, err := conn.query(q, arg, arg)
+		if err != nil {
+			return dbSvEstNudgeClass(err), true
+		}
+		for _, r := range rows {
+			t, ok := n.epoch(r[0])
+			if !ok {
+				t = 0
+			}
+			if actionEp == nil {
+				a, ok := n.epoch(action)
+				if !ok {
+					a = 0
+				}
+				actionEp = &a
+			}
+			if math.Abs(float64(t-*actionEp)) <= 120 {
+				return "credited", false
+			}
+		}
+	}
+	return "", false
+}
+
+// ---- time ----------------------------------------------------------------------------------
+
+// epoch is nudge_followthrough._epoch(value): ok=false for None.
+func (n *dbSvEstNudge) epoch(v any) (float64, bool) {
+	switch x := v.(type) {
+	case nil, bool, []any, pyObj:
+		return 0, false // "None" / "True" / a repr: ValueError
+	case string:
+		ep, st := n.c.Env.isoEpoch(strings.ReplaceAll(x, "Z", "+00:00"), false)
+		switch st {
+		case ptQISOOK:
+			return ep, true
+		case ptQISOInvalid:
+			return 0, false
+		}
+		ptQFail("db_sv_est_nudge_timestamp_unsure")
+	}
+	ptQFail("db_sv_est_nudge_timestamp_type") // str() of a number may parse as a basic-format date
+	return 0, false
+}
+
+// dbSvEstFromTimestampISO is datetime.fromtimestamp(ep).isoformat() in loc (microseconds
+// rounded half-even, as _PyTime_ObjectToTimeval does).
+func dbSvEstFromTimestampISO(ep float64, loc *time.Location) string {
+	if ep != ep || math.IsInf(ep, 0) || math.Abs(ep) > 1e14 {
+		ptQFail("db_sv_est_nudge_fromtimestamp_range")
+	}
+	intpart, frac := math.Modf(ep)
+	us := math.RoundToEven(frac * 1e6)
+	if us >= 1e6 {
+		us -= 1e6
+		intpart++
+	} else if us < 0 {
+		us += 1e6
+		intpart--
+	}
+	return dbISOFormat(time.Unix(int64(intpart), int64(us)*1000), loc)
+}
+
+// ---- transcripts ---------------------------------------------------------------------------
+
+// rows is nudge_followthrough._rows(path): dict rows whose isSidechain is falsy.
+func (n *dbSvEstNudge) rows(path string) ([]pyObj, error) {
+	raw, err := os.ReadFile(dkModPathOf(path).str)
+	if err != nil {
+		return nil, err
+	}
+	if !utf8.Valid(raw) {
+		ptQFail("db_sv_est_nudge_transcript_bytes") // errors='replace' would rewrite them
+	}
+	var out []pyObj
+	for _, line := range dkModTextLines(string(raw)) {
+		v, jerr := pyJSONLoads(line)
+		if jerr == errPyJSONUnsure {
+			ptQFail("db_sv_est_nudge_transcript_json")
+		}
+		if row, isObj := v.(pyObj); jerr == nil && isObj && !ptQTruthy(ptQGet(row, "isSidechain", nil)) {
+			out = append(out, row)
+		}
+	}
+	return out, nil
+}
+
+// nudgedRows is _nudged_rows(path, stamp): the rows from the nudge on plus the newest row,
+// and the session's last timestamp (nil for None).
+func (n *dbSvEstNudge) nudgedRows(path string, stamp float64) ([]pyObj, *float64, error) {
+	rows, err := n.rows(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	var kept []pyObj
+	var end *float64
+	var newest pyObj
+	for _, row := range rows {
+		ts, ok := n.epoch(ptQGet(row, "timestamp", nil))
+		if !ok {
+			continue
+		}
+		if end == nil || ts > *end {
+			v := ts
+			end, newest = &v, row
+		}
+		if ts >= stamp {
+			kept = append(kept, row)
+		}
+	}
+	if newest != nil {
+		ts, ok := n.epoch(ptQGet(newest, "timestamp", nil))
+		if !ok {
+			ts = 0
+		}
+		if ts < stamp {
+			kept = append(kept, newest)
+		}
+	}
+	return kept, end, nil
+}
+
+// successorRows is _successor_rows(path).
+func (n *dbSvEstNudge) successorRows(path string) ([]pyObj, error) {
+	rows, err := n.rows(path)
+	if err != nil {
+		return nil, err
+	}
+	r := &dbSvEstNudgeReq{seen: map[string]bool{}}
+	for i, row := range rows {
+		r.add(row)
+		if ptQGet(row, "type", nil) == "assistant" && len(r.out) >= 50 {
+			return rows[:i+1], nil
+		}
+	}
+	return rows, nil
+}
+
+// dbSvEstNudgeStart is one entry of _project_index's starts: str(path) and its first stamp.
+type dbSvEstNudgeStart struct {
+	str   string
+	start float64
+}
+
+// projectIndex is _project_index(directory, since): starts keyed by normcase(str(path)), and
+// the exception classes of the transcripts that failed.
+func (n *dbSvEstNudge) projectIndex(dir string, since float64) (map[string]dbSvEstNudgeStart, []string) {
+	starts := map[string]dbSvEstNudgeStart{}
+	var failures []string
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return starts, nil // pathlib's glob yields nothing for an unreadable directory
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if len(name) < 6 || !strings.EqualFold(name[len(name)-6:], ".jsonl") {
+			continue // glob('*.jsonl') is case-insensitive on Windows
+		}
+		if e.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		full := dir + `\` + name
+		st, err := os.Stat(full)
+		if err != nil {
+			failures = append(failures, ssMisc2PyErrName(err))
+			continue
+		}
+		mt := st.ModTime()
+		if float64(float64(mt.Unix())+float64(mt.Nanosecond())*1e-9) < since {
+			continue
+		}
+		if st.IsDir() {
+			failures = append(failures, "PermissionError") // open() of a directory on Windows
+			continue
+		}
+		start, err := n.start(full)
+		if err != nil {
+			failures = append(failures, ssMisc2PyErrName(err))
+			continue
+		}
+		if start != nil {
+			starts[strings.ToLower(full)] = dbSvEstNudgeStart{full, *start}
+		}
+	}
+	return starts, failures
+}
+
+// start is _start(path): the first stamp of a dict, non-sidechain row.
+func (n *dbSvEstNudge) start(path string) (*float64, error) {
+	rows, err := n.rows(path)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if ts, ok := n.epoch(ptQGet(row, "timestamp", nil)); ok {
+			return &ts, nil
+		}
+	}
+	return nil, nil
+}
+
+// nextSession is _next_session(path, stamp, end, starts): "" for None.
+func (n *dbSvEstNudge) nextSession(current string, stamp, end float64, starts map[string]dbSvEstNudgeStart) string {
+	best := dbSvEstNudgeStart{}
+	found := false
+	for k, s := range starts {
+		if k == current || !(s.start > end) || !(s.start > stamp) {
+			continue
+		}
+		if !found || s.start < best.start || (s.start == best.start && s.str < best.str) {
+			best, found = s, true
+		}
+	}
+	if !found {
+		return ""
+	}
+	return best.str
+}
+
+// ---- classify --------------------------------------------------------------------------------
+
+// dbSvEstNudgeContext is _context(message).
+func dbSvEstNudgeContext(message pyObj) int64 {
+	u := ptQGet(message, "usage", nil)
+	if !ptQTruthy(u) {
+		return 0
+	}
+	usage, isObj := u.(pyObj)
+	if !isObj {
+		return 0 // .get: AttributeError
+	}
+	var sum int64
+	for _, k := range []string{"input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"} {
+		v := ptQGet(usage, k, nil)
+		if !ptQTruthy(v) {
+			continue
+		}
+		if num, isNum := ptQNumOf(v); isNum && num.isF && (num.f != num.f || math.IsInf(num.f, 0)) {
+			return 0 // ValueError / OverflowError
+		}
+		i, ok := dbPricingIntStrict(v)
+		if !ok {
+			return 0
+		}
+		sum += i
+	}
+	return sum
+}
+
+// dbSvEstNudgeIdent is _ident(row, message): ok=false for _MISSING (unhashable).
+func dbSvEstNudgeIdent(row, message pyObj) (string, bool) {
+	v := ptQGet(message, "id", nil)
+	if !ptQTruthy(v) {
+		v = ptQGet(row, "uuid", nil)
+	}
+	switch v.(type) {
+	case []any, pyObj:
+		return "", false
+	}
+	return dbCacheHashKey(v), true
+}
+
+func dbSvEstNudgeMessage(row pyObj) (pyObj, bool) {
+	m, ok := ptQGet(row, "message", nil).(pyObj)
+	return m, ok
+}
+
+// dbSvEstNudgeReq is _requests(rows) built one row at a time.
+type dbSvEstNudgeReq struct {
+	seen map[string]bool
+	out  []pyObj
+}
+
+func (r *dbSvEstNudgeReq) add(row pyObj) {
+	if len(r.out) >= 50 || ptQGet(row, "type", nil) != "assistant" {
+		return
+	}
+	message, ok := dbSvEstNudgeMessage(row)
+	if !ok {
+		return
+	}
+	ident, ok := dbSvEstNudgeIdent(row, message)
+	if !ok {
+		return
+	}
+	if !r.seen[ident] && dbSvEstNudgeContext(message) > 0 {
+		r.seen[ident] = true
+		r.out = append(r.out, message)
+	}
+}
+
+// classify is nudge_followthrough.classify(rows, emitted, new_rows).
+func (n *dbSvEstNudge) classify(rows []pyObj, emitted any, newRows []pyObj) dbSvEstNudgeOutcome {
+	stamp, ok := n.epoch(emitted)
+	if !ok {
+		return dbSvEstNudgeOutcome{status: "pending"}
+	}
+	replies := 0
+	var action any
+	haveAction := false
+	var following []pyObj
+	seen := map[string]bool{}
+	for _, row := range rows {
+		ts, ok := n.epoch(ptQGet(row, "timestamp", nil))
+		if !ok || ts < stamp {
+			continue
+		}
+		typ := ptQGet(row, "type", nil)
+		boundary := typ == "system" && ptQGet(row, "subtype", nil) == "compact_boundary"
+		if !haveAction {
+			if boundary {
+				action, haveAction = ptQGet(row, "timestamp", nil), true
+				continue
+			}
+			message, hasMsg := dbSvEstNudgeMessage(row)
+			if typ == "user" && hasMsg {
+				if s, isStr := ptQGet(message, "content", nil).(string); isStr && pyStrip(s) == "/clear" {
+					action, haveAction = ptQGet(row, "timestamp", nil), true
+					continue
+				}
+			}
+			if typ == "assistant" && hasMsg {
+				ident, ok := dbSvEstNudgeIdent(row, message)
+				if !ok {
+					continue
+				}
+				if !seen[ident] {
+					seen[ident] = true
+					replies++
+				}
+				if replies > 20 {
+					return dbSvEstNudgeOutcome{status: "ignored"}
+				}
+			}
+		} else if boundary {
+			break
+		} else if typ == "assistant" {
+			message, hasMsg := dbSvEstNudgeMessage(row)
+			if !hasMsg {
+				continue
+			}
+			ident, ok := dbSvEstNudgeIdent(row, message)
+			if !ok {
+				continue
+			}
+			if !seen[ident] && dbSvEstNudgeContext(message) > 0 {
+				seen[ident] = true
+				following = append(following, message)
+				if len(following) == 50 {
+					break
+				}
+			}
+		}
+	}
+	// `if action is not None`: a row's timestamp may itself be None only when it failed to
+	// parse, which the row filter above excludes.
+	if haveAction {
+		return dbSvEstNudgeOutcome{"followed", action, following}
+	}
+	if len(newRows) > 0 {
+		end := 0.0 // max((_epoch(ts) or 0 for r in rows), default=0)
+		for i, r := range rows {
+			ts, ok := n.epoch(ptQGet(r, "timestamp", nil))
+			if !ok {
+				ts = 0
+			}
+			if i == 0 || ts > end {
+				end = ts
+			}
+		}
+		start := math.Inf(1)
+		for _, r := range newRows {
+			ts, ok := n.epoch(ptQGet(r, "timestamp", nil))
+			if !ok || ts == 0 {
+				ts = math.Inf(1)
+			}
+			if ts < start {
+				start = ts
+			}
+		}
+		if end != 0 && float64(start-end) > 1800 {
+			return dbSvEstNudgeOutcome{status: "ignored"}
+		}
+		req := &dbSvEstNudgeReq{seen: map[string]bool{}}
+		for _, r := range newRows {
+			req.add(r)
+		}
+		return dbSvEstNudgeOutcome{"followed", ptQGet(newRows[0], "timestamp", nil), req.out}
+	}
+	return dbSvEstNudgeOutcome{status: "pending"}
+}
+
+// ---- _diagnostic ---------------------------------------------------------------------------
+
+// diag is nudge_followthrough._diagnostic(facade, exc): one {"operation", "error"} line in
+// SNAPSHOT_DIR/nudge-resolve.log (text mode: "\r\n"), the file restarted past 64 KiB.
+func (n *dbSvEstNudge) diag(class string) {
+	dir := n.c.SnapshotDir
+	if os.MkdirAll(dir, 0o777) != nil {
+		return
+	}
+	path := filepath.Join(dir, "nudge-resolve.log")
+	line := `{"operation": "resolve", "error": "` + class + `"}`
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	st, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return
+	}
+	if st.Size()+int64(len(line)+1) > 65536 {
+		_ = f.Close()
+		g, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+		if err != nil {
+			return
+		}
+		_, _ = g.WriteString(line + "\r\n")
+		_ = g.Close()
+		return
+	}
+	_, _ = f.WriteString(line + "\r\n")
+	_ = f.Close()
+}

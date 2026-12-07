@@ -52,7 +52,7 @@ var dbSvCorePopNames = []string{
 func dbSvCoreSummaryCompute(c *dbCtx, days int64, since string) dbSvCoreSum {
 	// autocompact_advice.refresh_if_allowed only runs inside dashboard-server.py.
 	db := dbSvCoreDB(c)
-	dbSvCoreNudgeCheck(db)
+	dbSvEstNudgeResolve(c) // nudge_followthrough.resolve(facade, conn): db_sv_est_nudge_windows.go
 	cutoff := since
 	if cutoff == "" {
 		cutoff = dbSvCoreCutoffISO(c, days)
