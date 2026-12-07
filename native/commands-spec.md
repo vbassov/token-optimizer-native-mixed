@@ -24,6 +24,7 @@ Exit 75 means "run Python instead": nothing was printed and nothing written.
 | `toidx git-context [--json]` | `mt_gitctx_windows.go` | a `git.exe` in the current directory; git output that is not UTF-8 |
 | `toidx read-cache-clear`, `read-cache-stats` | `mt_readcache_windows.go` | a session id the store would sanitize; a session store it cannot query |
 | `toidx health-selfcheck` | `mt_selfcheck_windows.go` | no plugin root or snapshot directory |
+| `toidx fleet detect\|scan\|audit\|report\|dashboard` (`fleet.py`) | `fa_*_windows.go` | unusual session-log, config, pricing or `fleet.db` values; arguments `int()` would read differently; `TZ` set |
 | `toidx compact-advice [--json] [--days N]` | `mc_advice_windows.go` | transcript lines that are not UTF-8 or JSON it cannot judge; any other failure (it only reads) |
 | `toidx quality [id\|current] [--json]` | `mc_quality_windows.go` | what the quality parser or score cannot judge |
 | `toidx health` | `mc_health_windows.go` | a session record or settings hook it cannot judge |
@@ -60,6 +61,9 @@ are never written.
 
 ## Differences from Python
 
+- `fleet`: a database or file error after the first commit prints one line and
+  exits 1; `--serve` is Go's `net/http` (same error bodies, standard status
+  phrases, a busy port fails).
 - `health-selfcheck` probes the Go parts (tokenizer, classifier, process
   snapshot, session list), not the Python ones; report shape and exit code match.
 - `jsonl-trim`, `jsonl-dedup` and `attention-optimize` report a write error in
@@ -82,4 +86,3 @@ Independent of them, still to port:
 
 - setup: `keepwarm-tick`, `subagent-cache`
 - maintenance: `deterministic-candidates` (with its pricing and coach data)
-- skill scripts: `fleet.py`

@@ -536,6 +536,8 @@ func main() {
 			os.Exit(runSetupCoachInjection(os.Args[2:]))
 		case "pull-checkpoint": // the resume-checkpoint skill (mc_pull_windows.go)
 			os.Exit(runPullCheckpoint(os.Args[2:]))
+		case "fleet": // the fleet-auditor skill (fa_*_windows.go)
+			os.Exit(runFleet(os.Args[2:]))
 		case "compact-advice": // mc_advice_windows.go
 			os.Exit(runCompactAdvice(os.Args[2:]))
 		case "git-context": // maintenance commands (mt_*_windows.go)
