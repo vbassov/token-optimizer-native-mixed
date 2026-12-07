@@ -24,6 +24,7 @@ and hook_equivalence.py.
 import json
 import re
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -66,6 +67,14 @@ def seed(sid=SID, lines=LINES, cache=CACHE, settings=SETTINGS, config=None, clau
             json.dumps({"schema": 1, "ts": stamp, "components": {}}).encode("utf-8"))
         (snap / "prefix_history.jsonl").write_bytes(
             (json.dumps({"schema": 1, "ts": stamp, "hash": "0" * 16, "components": {}}) + "\n").encode("utf-8"))
+        # Fresh payoff verdict and usage recommendations, so no run starts the detached scan / refresh jobs. Those
+        # write into the home after the hook has returned and race each other, so two identical runs differ.
+        now = time.time()
+        (snap / "subagent_cache_verdict.json").write_bytes(
+            json.dumps({"ts": now, "since_ts": None, "complete": False, "reason": "seeded"}).encode("utf-8"))
+        (snap / "usage_recommendations.json").write_bytes(json.dumps(
+            {"schema": 1, "measured_ts": now, "window_days": 30, "complete": True, "items": [], "wins": []}
+        ).encode("utf-8"))
         if lines is not None:
             proj = home / ".claude" / "projects" / "proj1"
             proj.mkdir(parents=True, exist_ok=True)
@@ -142,8 +151,9 @@ def scenarios():
     one("odd session id", payload(sid="odd id/with:chars"), native, seed())
     one("short session id has no markers", payload(sid="ab"), native, seed(sid="ab"))
     # hand-offs
-    one("empty object payload", b"{}", native, seed())
-    one("empty stdin", b"", native, seed())
+    # without a transcript_path, quality_cache searches for the newest transcript: not ported
+    one("hand-off: empty object payload", b"{}", fast, seed())
+    one("hand-off: empty stdin", b"", fast, seed())
     one("hand-off: payload is a list", b"[1]", fast, seed())
     one("hand-off: source that is not text", payload(source=5), fast, seed())
     one("hand-off: session id that is not text", payload(sid=7), fast, seed())
