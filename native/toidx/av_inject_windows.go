@@ -1,0 +1,170 @@
+//go:build windows
+
+package main
+
+// av_inject_windows.go: writing the managed instruction blocks (cli.py
+// "inject-routing", "inject-coach", "setup-coach-injection";
+// injection.inject_managed_block; pricing.generate_model_routing_block;
+// audit.generate_coach_block). The removals are in mc_cleanup_windows.go.
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// avInject writes the block of command. `--uninstall` is the caller's (only
+// inject-coach reaches here with it, and Python ignores it there).
+func avInject(command string, args []string) int {
+	return avRun(args, func(x *avCtx, rest []string) int {
+		section, gen, missing := "COACH", avCoachBlock, "No coaching data available yet."
+		if command == "inject-routing" {
+			section, gen, missing = "MODEL_ROUTING", avRoutingBlock, "No trends data available."
+		}
+		block := gen(x)
+		if block == "" {
+			x.c.Print("[Error] " + missing + " Run some sessions first.")
+			return 1
+		}
+		target := avInstructionTarget(x.c, rest)
+		dry := containsStr(rest, "--dry-run") && command != "setup-coach-injection"
+		action, diff := avInjectBlock(target, section, block, dry)
+		path := mtPathStr(target)
+		if dry {
+			x.c.Print("\n  [DRY RUN] Would " + action + " " + section + " block in " + path)
+			x.c.Print("\n" + diff + "\n")
+			return 0
+		}
+		x.c.Print("\n  " + strings.ToUpper(action) + " " + section + " block in " + path)
+		if action != "unchanged" {
+			x.c.Print("\n" + diff + "\n")
+		}
+		switch command {
+		case "setup-coach-injection":
+			x.c.Print("  Block will auto-remove after 48h if not refreshed.")
+			x.c.Print("  Uninstall: measure.py setup-coach-injection --uninstall")
+		case "inject-routing":
+			ssRoutingRecordInjection(x.c.snap)
+		}
+		return 0
+	})
+}
+
+// avInstructionTarget is _resolve_instruction_file(args).
+func avInstructionTarget(c *ssCtx, args []string) string {
+	for i, a := range args {
+		if a == "--file" && i+1 < len(args) {
+			return args[i+1]
+		}
+	}
+	candidates := mcInstructionFiles(c)
+	for _, p := range candidates {
+		if ptQExists(p) {
+			return p
+		}
+	}
+	return candidates[0]
+}
+
+// avInjectBlock is inject_managed_block(path, section, content, dry_run).
+func avInjectBlock(path, section, content string, dry bool) (action, diff string) {
+	open, close := "<!-- TOKEN_OPTIMIZER:"+section+" -->", "<!-- /TOKEN_OPTIMIZER:"+section+" -->"
+	block := open + "\n" + content + "\n<!-- updated " + time.Now().Format("2006-01-02T15:04") + " -->\n" + close
+	if !ptQExists(path) {
+		if !dry && os.WriteFile(path, []byte(ptQCRLF(block+"\n")), 0o666) != nil {
+			ptQFail("instruction file that does not write")
+		}
+		return "inserted", "+++ " + block
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !utf8.Valid(data) {
+		ptQFail("instruction file that does not read")
+	}
+	original := ssPyText(data)
+	var fresh string
+	re := regexp.MustCompile(`(?s)` + regexp.QuoteMeta(open) + `.*?` + regexp.QuoteMeta(close))
+	if m := re.FindStringIndex(original); m != nil {
+		old := original[m[0]:m[1]]
+		if pyStrip(old) == pyStrip(block) {
+			return "unchanged", ""
+		}
+		fresh = original[:m[0]] + block + original[m[1]:]
+		action, diff = "replaced", "--- "+old+"\n+++ "+block
+	} else {
+		fresh = strings.TrimRight(original, "\n") + "\n\n" + block + "\n"
+		action, diff = "inserted", "+++ "+block
+	}
+	if dry {
+		return action, diff
+	}
+	// path.with_suffix(".<pid>.tmp"): a leading dot is not a suffix.
+	stem := path
+	if ext := filepath.Ext(path); ext != "" && ext != "." && ext != filepath.Base(path) {
+		stem = strings.TrimSuffix(path, ext)
+	}
+	tmp := stem + "." + itoa64(int64(os.Getpid())) + ".tmp"
+	if os.WriteFile(tmp, []byte(ptQCRLF(fresh)), 0o666) != nil || os.Rename(tmp, path) != nil {
+		ptQFail("instruction file that does not write")
+	}
+	return action, diff
+}
+
+// avRoutingBlock is generate_model_routing_block().
+func avRoutingBlock(x *avCtx) string {
+	trends := dbCoachRecollectTrends(x.db)
+	if trends == nil {
+		return ssRoutingBody
+	}
+	return dbPricingRoutingBlock(trends)
+}
+
+// avCoachBlock is generate_coach_block(); "" is None.
+func avCoachBlock(x *avCtx) string {
+	trends := dbCoachRecollectTrends(x.db)
+	lines := []string{"## Session Coaching (by Token Optimizer)"}
+	if ptQTruthy(trends) {
+		t, ok := trends.(pyObj)
+		if !ok {
+			ptQFail("trends that are not a dict")
+		}
+		if d := dbCoachGetNum(t, "avg_duration_minutes"); pyGT(d, pyI(20)) {
+			lines = append(lines, "- Sessions average "+dbCoachFixed(d, 0)+" min. Use /compact proactively around the midpoint.")
+		}
+		if never := dbCoachList(ptQGet(dbCoachDict(t, "skills"), "never_used", []any{}), "never_used"); len(never) > 5 {
+			lines = append(lines, "- "+dbPlanItoa(int64(len(never)))+
+				" skills not invoked (Skill call or slash command) in 30 days. Review for archiving.")
+		}
+		if v := ptQGet(t, "daily", []any{}); ptQTruthy(v) {
+			var rates []pyNum
+			daily := dbCoachList(v, "daily")
+			for _, dv := range daily[:min(7, len(daily))] {
+				day, ok := dv.(pyObj)
+				if !ok {
+					ptQFail("trends day that is not a dict")
+				}
+				for _, sv := range dbCoachList(ptQGet(day, "session_details", []any{}), "session_details") {
+					s, ok := sv.(pyObj)
+					if !ok {
+						ptQFail("session detail that is not a dict")
+					}
+					if !ptQTruthy(ptQGet(s, "continuation", nil)) {
+						rates = append(rates, dbCoachGetNum(s, "cache_hit_rate"))
+					}
+				}
+			}
+			if len(rates) > 0 {
+				if pct := pyRound0(pyMulN(dbCoachAvg(rates), pyI(100))); pct < 60 {
+					lines = append(lines, "- Cache hit rate: "+dbPlanItoa(pct)+
+						"%. Keep CLAUDE.md and enabled plugins stable during a session for better cache reuse.")
+				}
+			}
+		}
+	}
+	if len(lines) < 2 {
+		return ""
+	}
+	return strings.Join(lines, "\n")
+}

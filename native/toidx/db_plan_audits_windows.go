@@ -776,6 +776,7 @@ type dbPlanProductCheck struct {
 	basis      string
 	incomplete bool
 	unused     []dbPlanConnector
+	obj        pyObj // the whole dict, as `quick --json` prints it
 }
 
 type dbPlanConnector struct {
@@ -806,7 +807,8 @@ func dbPlanProductFromFacade(c *dbCtx) (check dbPlanProductCheck) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(dbPlanScanAbort); ok {
-				check = dbPlanProductCheck{atCap: nil, incomplete: true}
+				check = dbPlanProductCheck{atCap: nil, incomplete: true, obj: pyObj{
+					{"listing", pyObj{{"at_cap", nil}}}, {"unused_connectors", []any{}}, {"incomplete", true}}}
 				return
 			}
 			panic(r)
@@ -1095,6 +1097,7 @@ func dbPlanProductScan(c *dbCtx, paths []string, budget any, days int) dbPlanPro
 			}
 		}
 	}
+	connectors := []any{}
 	if !incomplete {
 		var servers []string
 		for s := range samples {
@@ -1111,8 +1114,20 @@ func dbPlanProductScan(c *dbCtx, paths []string, budget any, days int) dbPlanPro
 			}
 			t, in := dbPlanMedian(tool), dbPlanMedian(instr)
 			out.unused = append(out.unused, dbPlanConnector{s, t, in, pyFloorDiv(t+in, 4)})
+			connectors = append(connectors, pyObj{{"server", s}, {"tool_chars", t}, {"instruction_chars", in},
+				{"estimated_tokens_per_call", pyFloorDiv(t+in, 4)}, {"sessions", int64(len(rows))}})
 		}
 	}
+	var medianChars, budgetChars any
+	if hasMedian {
+		medianChars = median
+	}
+	if hasBudget {
+		budgetChars = b
+	}
+	out.obj = pyObj{{"listing", pyObj{{"median_chars", medianChars}, {"samples", int64(len(listing))},
+		{"budget_chars", budgetChars}, {"at_cap", out.atCap}, {"basis", out.basis}}},
+		{"unused_connectors", connectors}, {"incomplete", incomplete}}
 	return out
 }
 

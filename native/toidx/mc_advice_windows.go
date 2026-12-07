@@ -462,11 +462,19 @@ func mcCompactAdvice(e *colEnv, days int) mcAdviceReport {
 // deadline_seconds=...): a non-zero deadline stops the replay before the
 // next transcript once passed (truncated: true), as Python's monotonic check.
 func mcCompactAdviceDL(e *colEnv, days int, deadline time.Time) mcAdviceReport {
+	return mcCompactAdviceCapped(e, days, -1, deadline)
+}
+
+// mcCompactAdviceCapped also takes max_sessions (the newest ones; -1 is None).
+func mcCompactAdviceCapped(e *colEnv, days, maxSessions int, deadline time.Time) mcAdviceReport {
 	var rep mcAdviceReport
 	rep.billing = (&dkModCtx{e: e, snap: e.SnapDir}).kwBillingMode()
 	files := colFindAllJSONLDays(e, days)
 	rep.scanned = int64(len(files))
 	truncated := false
+	if maxSessions >= 0 && len(files) > maxSessions {
+		files, truncated = files[:maxSessions], true
+	}
 	var sessions []mcAdviceSession
 	var models []string
 	modelCounts := map[string]int{}

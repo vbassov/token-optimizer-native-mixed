@@ -532,6 +532,12 @@ func main() {
 			os.Exit(runKeepwarmScheduler(os.Args[2:]))
 		case "inject-routing": // --uninstall only; the rest hands off
 			os.Exit(runInjectRouting(os.Args[2:]))
+		case "inject-coach": // av_inject_windows.go
+			os.Exit(avInject("inject-coach", os.Args[2:]))
+		case "quick": // advice commands (av_*_windows.go)
+			os.Exit(runQuick(os.Args[2:]))
+		case "coach":
+			os.Exit(runCoach(os.Args[2:]))
 		case "setup-coach-injection":
 			os.Exit(runSetupCoachInjection(os.Args[2:]))
 		case "pull-checkpoint": // the resume-checkpoint skill (mc_pull_windows.go)

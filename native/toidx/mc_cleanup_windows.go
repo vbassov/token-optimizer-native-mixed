@@ -4,8 +4,7 @@ package main
 
 // mc_cleanup_windows.go: "plugin-cleanup", "keepwarm-scheduler" and the two
 // block removals, "inject-routing --uninstall" and "setup-coach-injection
-// --uninstall". Writing those blocks needs the dashboard's trends data, so
-// Python still does it (exit 75).
+// --uninstall". Writing the blocks is av_inject_windows.go.
 
 import (
 	"io"
@@ -59,7 +58,7 @@ func mcInstructionFiles(c *ssCtx) []string {
 
 func runInjectRouting(args []string) int {
 	if !containsStr(args, "--uninstall") {
-		return dmExitHandoff
+		return avInject("inject-routing", args)
 	}
 	return mcWithContext(func(c *ssCtx, out *strings.Builder) int {
 		for _, path := range mcInstructionFiles(c) {
@@ -80,7 +79,7 @@ func runInjectRouting(args []string) int {
 
 func runSetupCoachInjection(args []string) int {
 	if !containsStr(args, "--uninstall") {
-		return dmExitHandoff
+		return avInject("setup-coach-injection", args)
 	}
 	return mcWithContext(func(c *ssCtx, out *strings.Builder) int {
 		for _, path := range mcInstructionFiles(c) {
