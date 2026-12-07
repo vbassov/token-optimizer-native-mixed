@@ -270,31 +270,6 @@ func (c *flCtx) archives() bool {
 	return false
 }
 
-// orphans is plugin_env.reclaim_orphaned_plugin_data_dirs(): without
-// TOKEN_OPTIMIZER_RECLAIM_ORPHANED_DATA it deletes nothing and only prints to
-// stderr (NUL for this detached worker); with it set, Python decides.
-func (c *flCtx) orphans() bool {
-	if v, set := os.LookupEnv("TOKEN_OPTIMIZER_RECLAIM_ORPHANED_DATA"); set && pyStrip(v) != "" {
-		c.queue("orphans")
-	}
-	return false
-}
-
-// trends is _prune_trends_db(): a no-op unless
-// TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS asks for a positive window, which
-// Python runs (SessionLogConnection, four DELETEs).
-func (c *flCtx) trends() bool {
-	const key = "TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS"
-	if v, set := os.LookupEnv(key); !set || pyStrip(v) == "" {
-		return false
-	}
-	var days int64
-	if !flSure("trends", func() { days = flEnv().intEnv(key, 0) }) || days > 0 {
-		c.queue("trends")
-	}
-	return false
-}
-
 // flArchivesSure fails (ptQFail) where ptCleanupOldArchives could delete
 // something cleanup_old_archives keeps: a non-ASCII knob (int() reads other
 // digits), a session directory that is a junction or another reparse point
