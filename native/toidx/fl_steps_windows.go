@@ -195,18 +195,7 @@ func (c *flCtx) checkpoint() bool {
 			args = ptQCaptureArgs{transcript: transcript, sessionID: sid, trigger: trigger, cache: cacheOf(file),
 				parseCold: true, resolveMissing: true}
 		} else {
-			found, has := pfCurrentTranscript(e, sid)
-			if !has {
-				ptQFail("no transcript to infer: the placeholder checkpoint")
-			}
-			real, err := filepath.EvalSymlinks(found)
-			if err != nil || real != found {
-				ptQFail("inferred transcript behind a link")
-			}
-			if file, inside := e.confineTranscriptPathOpt(found, false); !inside || file != found {
-				ptQFail("inferred transcript outside the projects directory")
-			}
-			args = ptQCaptureArgs{transcript: found, sessionID: sid, trigger: trigger, cache: cacheOf(found), parseCold: true}
+			args = e.inferredCaptureArgs(sid, trigger)
 		}
 		e.compactCapture(args, true)
 		var once sync.Once

@@ -11,8 +11,8 @@ package main
 //     (_decisions_log_path creates the decisions directory first).
 //
 // A payload without a session id means session "all" (every session's read
-// cache and the old session stores are wiped); that manual-CLI case and any id
-// the store would sanitize into another name go to Python.
+// cache is wiped). An id the store would sanitize into another name goes to
+// Python.
 
 import (
 	"errors"
@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 var pcClearSafeID = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
@@ -62,9 +63,8 @@ func pcPlanClear(in map[string]any) (*pcClearJob, bool) {
 		ptHandOff("session_type")
 		return nil, false
 	}
-	if sid == "" || sid == "all" {
-		ptHandOff("clear_all") // the whole read cache and cleanup_old_stores
-		return nil, false
+	if sid == "" {
+		sid = "all"
 	}
 	if !ptSessionIDOK(sid) {
 		ptHandOff("session_id") // SessionStore would sanitize it into another name
@@ -85,10 +85,14 @@ func pcPlanClear(in map[string]any) (*pcClearJob, bool) {
 // run is handle_clear(sid, quiet=True). A failure stops it where Python's
 // exception would.
 func (j *pcClearJob) run() {
+	cacheDir := filepath.Join(j.snap, "read-cache")
+	if j.sid == "all" {
+		pcClearAll(cacheDir)
+		return
+	}
 	if !j.clearFileReads() {
 		return
 	}
-	cacheDir := filepath.Join(j.snap, "read-cache")
 	safe := pcClearSafeID.ReplaceAllString(j.sid, "")
 	if safe == "" {
 		safe = "unknown"
@@ -101,6 +105,22 @@ func (j *pcClearJob) run() {
 		return
 	}
 	_ = os.Remove(filepath.Join(decisions, safe+".jsonl"))
+}
+
+// pcClearAll is handle_clear("all"): every legacy cache and decisions log. Its
+// cleanup_old_stores deletes nothing on Windows (no fcntl).
+func pcClearAll(cacheDir string) {
+	for _, pat := range [][2]string{{cacheDir, ".json"}, {cacheDir, ".tmp"}, {filepath.Join(cacheDir, "decisions"), ".jsonl"}} {
+		entries, err := os.ReadDir(pat[0])
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if strings.HasSuffix(strings.ToLower(e.Name()), pat[1]) {
+				_ = os.Remove(filepath.Join(pat[0], e.Name()))
+			}
+		}
+	}
 }
 
 // clearFileReads is SessionStore.clear_file_entries(): false when the store

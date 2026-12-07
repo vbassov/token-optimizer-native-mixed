@@ -16,9 +16,11 @@ package main
 //     itself (custom redaction inactive) is only printed when a broken pattern
 //     file is in play, which the engine already hands off.
 //
+// Without a transcript_path the session's file is picked as
+// _current_jsonl_for_hook does (inferredCaptureArgs).
+//
 // Hand-offs, each a branch of compact_capture or _redaction_skip_notice this
-// port does not carry: no transcript_path in the payload (_current_jsonl_for_hook
-// then picks the session's file), a transcript path that does not resolve yet
+// port does not carry: a transcript path that does not resolve yet
 // (Path.resolve of a missing file), custom redaction in play.
 
 import (
@@ -67,10 +69,6 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJ
 		ptHandOff("identity_type")
 		return nil
 	}
-	if transcript == "" {
-		ptHandOff("no_transcript") // _current_jsonl_for_hook(session_id)
-		return nil
-	}
 	e, live := ptQualityEnvLive(now)
 	if !live {
 		ptHandOff("env")
@@ -79,19 +77,23 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJ
 	var once sync.Once
 	e.redactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
 	j := &pcCaptureJob{e: e}
-	file, inside := e.confineTranscriptPath(transcript)
-	if !inside {
-		// compact_capture returns None before touching any redaction state; the
-		// notice then reads it (and writes the status file).
-		j.noticeGuard()
-		j.outside = true
-		return j
+	if transcript == "" {
+		j.args = e.inferredCaptureArgs(sid, trigger)
+	} else {
+		file, inside := e.confineTranscriptPath(transcript)
+		if !inside {
+			// compact_capture returns None before touching any redaction state;
+			// the notice then reads it (and writes the status file).
+			j.noticeGuard()
+			j.outside = true
+			return j
+		}
+		var cache pyObj
+		if ptQExists(file) {
+			cache = ptQReadQualityCache(e.cachePathFor(file))
+		}
+		j.args = ptQCaptureArgs{transcript: transcript, sessionID: sid, trigger: trigger, cache: cache, parseCold: true}
 	}
-	var cache pyObj
-	if ptQExists(file) {
-		cache = ptQReadQualityCache(e.cachePathFor(file))
-	}
-	j.args = ptQCaptureArgs{transcript: transcript, sessionID: sid, trigger: trigger, cache: cache, parseCold: true}
 	if e.compactCapture(j.args, true) == "" {
 		j.noticeGuard()
 	}

@@ -25,8 +25,7 @@ package main
 // (st_capture.go; a cold quality cache is scored from the transcript natively).
 //
 // Other hand-offs (reason in stop-handoffs-<day>.log): a payload that is not
-// an object, a Stop payload without a string session_id and transcript_path
-// (Python then infers the current transcript), a non-local host (cloud keeps
+// an object, an identity field that is not a string, a non-local host (cloud keeps
 // the flush inline), a hook-status.json this port cannot parse exactly, a
 // changed Python module (stPins).
 
@@ -203,10 +202,10 @@ func stPlanJob(in map[string]any, interp string, plan hookPlan, now time.Time) (
 		j.markSID = sid
 		workerArgs = []string{"--trigger", "end", "--defer"}
 	} else {
-		transcript, ok1 := in["transcript_path"].(string)
-		sid, ok2 := in["session_id"].(string)
-		if !ok1 || !ok2 || transcript == "" || sid == "" {
-			ptHandOff("stop_identity")
+		transcript, ok1 := pcCaptureText(in, "transcript_path")
+		sid, ok2 := pcCaptureText(in, "session_id")
+		if !ok1 || !ok2 {
+			ptHandOff("stop_identity") // a truthy non-str
 			return nil, false
 		}
 		var ok bool

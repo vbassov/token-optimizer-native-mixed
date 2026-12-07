@@ -36,6 +36,18 @@ type ptQCaptureArgs struct {
 	// resolveMissing: a transcript path that does not exist yet resolves like Path.resolve()
 	// and takes the placeholder checkpoint (Stop, st_capture.go) instead of handing off.
 	resolveMissing bool
+	inferred       string // transcript == "": the transcript inferredCaptureArgs found ("" = none)
+}
+
+// inferredCaptureArgs is compact_capture without a transcript path: the
+// session's own transcript by id, else the newest one (_current_jsonl_for_hook).
+// With neither, the placeholder checkpoint is written.
+func (e *ptQEnv) inferredCaptureArgs(sid, trigger string) ptQCaptureArgs {
+	a := ptQCaptureArgs{sessionID: sid, trigger: trigger, parseCold: true}
+	if found, has := pfCurrentTranscript(e, sid); has && ptQExists(found) {
+		a.inferred, a.cache = found, ptQReadQualityCache(e.cachePathFor(found))
+	}
+	return a
 }
 
 // ptQSanitizeTrigger is _sanitize_trigger(trigger) for a str.
@@ -222,9 +234,12 @@ func (e *ptQEnv) compactCapture(a ptQCaptureArgs, dry bool) string {
 	ts := ln.Format("2006-01-02T15:04:05-0700")
 	tsFile := ln.Format("20060102-150405") + "-u" + ptQRandHex(8)
 
-	filePath, ok := e.confineTranscriptPathOpt(a.transcript, a.resolveMissing)
-	if !ok {
-		return ""
+	filePath := a.inferred // an inferred transcript is not confined
+	if a.transcript != "" {
+		var ok bool
+		if filePath, ok = e.confineTranscriptPathOpt(a.transcript, a.resolveMissing); !ok {
+			return ""
+		}
 	}
 	triggerSuffix := ""
 	if trigger != "" && trigger != "auto" {

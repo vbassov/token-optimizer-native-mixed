@@ -104,11 +104,15 @@ func pcPlanPost(in map[string]any, now time.Time) *pcPost {
 	e.upsSelfHealNoop(ptPluginRoot)
 
 	sj, isStr := in["transcript_path"].(string)
-	if !isStr || sj == "" {
-		ptQFail("no transcript_path: quality_cache would search the session jsonl by id")
+	if !isStr && pyTruthy(in["transcript_path"]) {
+		ptQFail("transcript_path of an unusual type")
 	}
-	if !ptQExists(sj) {
-		ptQFail("transcript that does not exist: the global cache path")
+	if sj == "" {
+		sid, _ := pcCaptureText(in, "session_id")
+		sj, _ = pfCurrentTranscript(e, sid)
+	}
+	if sj == "" || !ptQExists(sj) {
+		return t // filepath None: quality_cache computes and writes nothing
 	}
 	cachePath := e.cachePathFor(sj)
 	if _, err := os.Stat(cachePath); err != nil {
@@ -203,6 +207,9 @@ func (t *pcPost) run(r *ptRun, stdout, stderr io.Writer) {
 	remaining := r.dl.remaining
 	if t.pulse != nil {
 		e.runDaemonPulse(t.pulse, remaining)
+	}
+	if p == nil {
+		return
 	}
 	lease := t.lock(remaining, stderr)
 	if lease == nil {

@@ -56,8 +56,8 @@ func ptQResolveMissing(abs string) string {
 	}
 }
 
-// stPlanCapture plans compact_capture(trigger="stop") for a Stop payload with
-// both identity fields: the live capture to run later, or nil when Python
+// stPlanCapture plans compact_capture(trigger="stop") for a Stop payload: the
+// live capture to run later, or nil when Python
 // would return None without writing (a transcript outside the projects dir).
 func stPlanCapture(transcript, sid string, now time.Time) (run func(), ok bool) {
 	defer func() {
@@ -75,15 +75,20 @@ func stPlanCapture(transcript, sid string, now time.Time) (run func(), ok bool) 
 		ptHandOff("capture_env")
 		return nil, false
 	}
-	file, inside := e.confineTranscriptPathOpt(transcript, true)
-	if !inside {
-		return nil, true
+	var args ptQCaptureArgs
+	if transcript == "" {
+		args = e.inferredCaptureArgs(sid, "stop")
+	} else {
+		file, inside := e.confineTranscriptPathOpt(transcript, true)
+		if !inside {
+			return nil, true
+		}
+		var cache pyObj
+		if ptQExists(file) {
+			cache = ptQReadQualityCache(e.cachePathFor(file))
+		}
+		args = ptQCaptureArgs{transcript: transcript, sessionID: sid, trigger: "stop", cache: cache, parseCold: true, resolveMissing: true}
 	}
-	var cache pyObj
-	if ptQExists(file) {
-		cache = ptQReadQualityCache(e.cachePathFor(file))
-	}
-	args := ptQCaptureArgs{transcript: transcript, sessionID: sid, trigger: "stop", cache: cache, parseCold: true, resolveMissing: true}
 	e.compactCapture(args, true)
 	var once sync.Once
 	e.redactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
