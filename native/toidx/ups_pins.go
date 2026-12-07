@@ -30,7 +30,7 @@ var upsNativePins = []struct{ rel, blob string }{
 	{"skills/token-optimizer/scripts/_measure/runtime.py", "6b592a3d483d3263e453d6fb812ad93cb4f80ee3"},
 	{"skills/token-optimizer/scripts/_measure/lifecycle.py", "395d00a69c8337715eb2ab2537fed0eb96506353"},
 	{"skills/token-optimizer/scripts/_measure/audit.py", "da44e652744ba8d3b767bf92b92b6c0723fef12c"},
-	{"skills/token-optimizer/scripts/_measure/daemon.py", "983e0616c8536799921205b68e3820ef6ccd48e4"},
+	{"skills/token-optimizer/scripts/_measure/daemon.py", "4ab77703caa19aa4a24b5300a3e107b199a2aa97"},
 	{"skills/token-optimizer/scripts/_measure/trends.py", "186095c238ec09f500d571460fdb399eabe5e0d0"},
 	{"skills/token-optimizer/scripts/_measure/pricing.py", "f672487a33fa4f9d54217407bcc1b6451b9cc27d"},
 	{"skills/token-optimizer/scripts/_measure/config_cache.py", "643bcd75ff028338c5523b7b2023e3aa6c035550"},

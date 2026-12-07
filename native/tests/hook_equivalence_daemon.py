@@ -401,7 +401,7 @@ def normalise(raw, port, fresh):
         out["error_page"] = dict(code=int(c.group(1)) if c else None, message=m.group(1) if m else None,
                                  explain=e.group(1) if e else None)
         out["body"] = ""
-        headers.pop("content-length", None)  # it measures that markup
+        out["headers"].pop("content-length", None)  # it measures that markup
     else:
         out["body"] = JOB_RE.sub('"job_id": "{JOB}"', body.replace(":%d" % port, ":{PORT}"))
     return out
