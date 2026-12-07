@@ -1205,14 +1205,16 @@ func prrPlanOutlineDeny(job *prrJob, e *prrEntry, served *cmServed, mode, langua
 // and answered with the structure map (a short reason alone from the second time).
 func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *prrSummary, mode, language string, saveCtx bool, filePath string,
 	offset, limit, tokens int64, name, readReason string) *prrJob {
-	// the structure-map beta telemetry logs one more row (prr_structbeta.go);
-	// the env switch's "beta" value test stays in Python
-	if _, set := os.LookupEnv("TOKEN_OPTIMIZER_STRUCTURE_MAP"); set {
-		return prrNo("structure_beta")
-	}
-	beta, ok := ptV5Flag("v5_structure_map_beta", "TOKEN_OPTIMIZER_STRUCTURE_MAP", false)
-	if !ok {
-		return prrNo("structure_beta")
+	// the structure-map beta telemetry logs one more row (prr_structbeta.go).
+	// The flag is tri-state: a set env var decides alone, and only "beta" enables.
+	var beta bool
+	if v, set := os.LookupEnv("TOKEN_OPTIMIZER_STRUCTURE_MAP"); set {
+		beta = strings.EqualFold(pyStrip(v), "beta")
+	} else {
+		var ok bool
+		if beta, ok = ptV5Flag("v5_structure_map_beta", "TOKEN_OPTIMIZER_STRUCTURE_MAP", false); !ok {
+			return prrNo("structure_beta")
+		}
 	}
 	job.fun.exit("structure_eligible")
 	repeat := int64(1)
