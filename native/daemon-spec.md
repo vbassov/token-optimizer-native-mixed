@@ -32,7 +32,7 @@ A tombstone, a missing page or a busy port exits 0.
 |---|---|---|
 | `/__to_ping` | GET, HEAD | `token-optimizer-dashboard-v1`, no Host check |
 | `/api/health` | GET, HEAD | `{ok, server, version}`, no Host check |
-| `/api/token` | GET, HEAD | `{token}`; localhost Host + Origin (network mode: loopback client) |
+| `/api/token` | GET, HEAD | `{token}`; localhost Host and absent or localhost Origin in both modes, CORS never names a foreign origin (network mode: also a loopback client) |
 | `/`, `/token-optimizer`, `/dashboard.html` | GET, HEAD | the page; GET on a page older than 120 s starts one background `dashboard --quiet` |
 | `/api/v5/toggle` | POST | child `v5 enable\|disable <name> --json` (10 s) |
 | `/api/skill/{archive,restore}`, `/api/mcp/{enable,disable}` | POST | child `api-manage <endpoint> <name>` (15 s) |

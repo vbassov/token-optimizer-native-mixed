@@ -80,9 +80,10 @@ CHILDREN = {
 }
 
 
-def step(name, method="GET", path="/", headers=None, body=None, settle=None, host=None, content_length=None):
+def step(name, method="GET", path="/", headers=None, body=None, settle=None, host=None, content_length=None, expect=None):
+    """expect: the status both servers must answer, for rules that matching each other cannot prove."""
     return dict(name=name, method=method, path=path, headers=dict(headers or {}), body=body,
-                settle=settle, host=host, content_length=content_length)
+                settle=settle, host=host, content_length=content_length, expect=expect)
 
 
 def post(name, path, body, headers=None, **kw):
@@ -192,7 +193,13 @@ def profiles():
     add("empty-token", [post("post, empty token file, empty header", "/api/v5/toggle", '{"name":"alpha"}', {"X-TO-Token": ""})],
         dict(token="\n"))
     add("network", [get("page, foreign host", "/", host="lan.example", settle="calls:1"), get("health", "/api/health"),
-                    get("token", "/api/token", host="lan.example"),
+                    get("token", "/api/token", expect=200),
+                    get("token, localhost origin", "/api/token", headers={"Origin": ORIGIN}, expect=200),
+                    get("token, foreign host", "/api/token", host="lan.example", expect=403),
+                    get("token, foreign origin", "/api/token", headers={"Origin": "http://evil.example"}, expect=403),
+                    get("token, opaque origin", "/api/token", headers={"Origin": "null"}, expect=403),
+                    get("token, rebound name", "/api/token", host="evil.example", headers={"Origin": "http://evil.example"},
+                        expect=403),
                     step("post, foreign host and origin, wrong token", "POST", "/api/regenerate", {"X-TO-Token": "wrong"}, "{}", host="lan.example"),
                     step("post, no origin", "POST", "/api/v5/toggle", {"X-TO-Token": TOKEN}, '{"name":"alpha","enabled":true}'),
                     step("OPTIONS, origin", "OPTIONS", "/", {"Origin": "http://lan.example"}), step("OPTIONS, none", "OPTIONS", "/")],
@@ -465,7 +472,7 @@ def run_profile(kind, toidx, prof, base):
                     job = m.group(1)
                 settle_step(st, port, scripts, job)
                 entry = dict(name=st["name"], request={k: st[k] for k in ("method", "path", "headers", "body", "host", "content_length")},
-                             settle=st["settle"], response=norm, calls=read_calls(scripts))
+                             settle=st["settle"], expect=st["expect"], response=norm, calls=read_calls(scripts))
                 rec["steps"].append(entry)
         rec["thrash_after"] = (snap / ".daemon-thrash").read_bytes().decode("utf-8") if (snap / ".daemon-thrash").exists() else None
         rec["regen_log"] = regen_log(snap)
@@ -481,6 +488,9 @@ def diff_records(a, b):
         if a.get(key) != b.get(key):
             out.append("%s: %r vs %r" % (key, a.get(key), b.get(key)))
     for sa, sb in zip(a["steps"], b["steps"]):
+        got = (sa["response"].get("status"), sb["response"].get("status"))
+        if sa["expect"] is not None and got != (sa["expect"], sa["expect"]):
+            out.append("step %r: expected status %d, python/go answered %r" % (sa["name"], sa["expect"], got))
         if sa["response"] != sb["response"]:
             out.append("step %r\n    python: %s\n    go:     %s" % (sa["name"], json.dumps(sa["response"], sort_keys=True), json.dumps(sb["response"], sort_keys=True)))
         if sa["calls"] != sb["calls"]:

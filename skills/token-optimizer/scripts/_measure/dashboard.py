@@ -193,14 +193,17 @@ def _serve_dashboard(filepath, port=None, host=None):
                 self._json_response(200, {"ok": True, "magic": _measure_facade.DAEMON_IDENTITY_MAGIC})
                 return
             # v5.4.19 per-install token endpoint (H-2/M-4). Only served to
-            # localhost Origin+Host so a foreign site cannot exfiltrate it.
+            # localhost Origin+Host so a foreign site cannot exfiltrate it, and
+            # only to a loopback client: with --host 0.0.0.0 a LAN machine can
+            # send any Host and Origin it likes.
             if path_only == "/api/token":
                 origin = self.headers.get("Origin", "")
                 host = self.headers.get("Host", "")
                 origin_ok = (not origin) or any(
                     origin.startswith(p) for p in ("http://127.0.0.1:", "http://localhost:", "http://[::1]:")
                 )
-                if not origin_ok or not _measure_facade._is_localhost_host_header(host):
+                client_ok = self.client_address[0] in ("127.0.0.1", "::1")
+                if not client_ok or not origin_ok or not _measure_facade._is_localhost_host_header(host):
                     self.send_error(403, "Forbidden")
                     return
                 self._json_response(200, {"token": _measure_facade._read_daemon_token()})

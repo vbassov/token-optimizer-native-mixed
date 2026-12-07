@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -169,14 +170,52 @@ func TestDmNetworkMode(t *testing.T) {
 	r = e.do("GET", "/api/health", nil, "")
 	dmWantHeader(t, r, "Access-Control-Allow-Origin", "*")
 	dmWantHeader(t, r, "Access-Control-Allow-Credentials", "")
-	r = e.do("GET", "/api/token", map[string]string{"Host": "lan.example"}, "")
-	dmWantStatus(t, r, 200) // the test client is loopback
 	r = e.do("POST", "/api/regenerate", map[string]string{"Host": "lan.example", "X-TO-Token": "wrong"}, "{}")
 	dmWantError(t, r, 403, "Forbidden: invalid token")
 	r = e.do("OPTIONS", "/", map[string]string{"Origin": "http://lan.example"}, "")
 	dmWantHeader(t, r, "Access-Control-Allow-Origin", "http://lan.example")
 	r = e.do("OPTIONS", "/", nil, "")
 	dmWantHeader(t, r, "Access-Control-Allow-Origin", "*")
+}
+
+// Network mode must not hand the token to whoever can reach it over loopback:
+// a foreign page in a local browser, a rebound DNS name or a local proxy.
+func TestDmNetworkModeToken(t *testing.T) {
+	e := newDmEnv(t, func(c *dmConfig) { c.NetworkMode = true })
+	refused := func(name string, hdr map[string]string) {
+		r := e.do("GET", "/api/token", hdr, "")
+		if r.Status != 403 || strings.Contains(r.Body, e.token) {
+			t.Errorf("%s: status %d, body %q", name, r.Status, r.Body)
+		}
+		if got := r.Header.Get("Access-Control-Allow-Origin"); got != "" {
+			t.Errorf("%s: Access-Control-Allow-Origin = %q", name, got)
+		}
+	}
+	refused("foreign origin", map[string]string{"Origin": "http://evil.example"})
+	refused("opaque origin", map[string]string{"Origin": "null"})
+	refused("lookalike origin", map[string]string{"Origin": "http://127.0.0.1.evil.example"})
+	refused("foreign host", map[string]string{"Host": "evil.example"})
+	refused("rebound name", map[string]string{"Host": "evil.example:24842", "Origin": "http://evil.example:24842"})
+	refused("foreign host, local origin", map[string]string{"Host": "lan.example", "Origin": "http://localhost:24842"})
+
+	// the local dashboard page: same origin (no Origin header) or another localhost spelling
+	for origin, want := range map[string]string{"": "http://localhost:24842", "http://127.0.0.1:24842": "http://127.0.0.1:24842"} {
+		r := e.do("GET", "/api/token", map[string]string{"Origin": origin}, "")
+		dmWantStatus(t, r, 200)
+		if r.Body != `{"token": "`+e.token+`"}` {
+			t.Errorf("local token body = %q", r.Body)
+		}
+		dmWantHeader(t, r, "Access-Control-Allow-Origin", want)
+	}
+
+	// a LAN client is refused whatever Host it claims
+	req := httptest.NewRequest("GET", "/api/token", nil)
+	req.RemoteAddr, req.Host = "192.0.2.7:5000", "localhost:24842"
+	rec := httptest.NewRecorder()
+	e.srv.ServeHTTP(rec, req)
+	if rec.Code != 403 || strings.Contains(rec.Body.String(), e.token) {
+		t.Errorf("LAN client: status %d, body %q", rec.Code, rec.Body.String())
+	}
 }
 
 func TestDmPostGuards(t *testing.T) {

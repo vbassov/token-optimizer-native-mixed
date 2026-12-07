@@ -2927,13 +2927,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _json_response(self, code, data):
+    def _json_response(self, code, data, local_only=False):
         body = json.dumps(data).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         origin = self.headers.get("Origin", "")
-        if NETWORK_MODE:
+        if NETWORK_MODE and not local_only:
             allowed = origin or "*"
         else:
             allowed = origin if _is_localhost_origin(origin) else "http://localhost:{_measure_facade.DAEMON_PORT}"
@@ -2964,24 +2964,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self._json_response(200, {{"ok": True, "server": "token-optimizer-daemon", "version": TOKEN_OPTIMIZER_DAEMON_VERSION}})
             return
         if clean == "api/token":
-            # v5.11.1: the token endpoint is loopback-locked in BOTH modes.
-            # In network mode we serve the dashboard HTML to LAN visitors (view-
-            # only) but only hand out the CSRF token to clients connecting FROM
-            # the machine itself (client_address loopback), so a LAN visitor can
-            # never obtain the token and therefore can never toggle. Mutations
-            # are effectively localhost-only. In default mode we additionally
-            # require localhost Origin+Host (anti-exfiltration / DNS-rebind).
-            if NETWORK_MODE:
-                if self.client_address[0] not in ("127.0.0.1", "::1"):
-                    self._json_response(403, {{"ok": False, "msg": "token endpoint is loopback-only"}})
-                    return
-            else:
-                origin = self.headers.get("Origin", "")
-                origin_ok = (not origin) or _is_localhost_origin(origin)
-                if not origin_ok or not _is_localhost_host(self.headers.get("Host", "")):
-                    self.send_error(403, "Forbidden")
-                    return
-            self._json_response(200, {{"token": _read_token()}})
+            # The token gets the same browser-side checks in BOTH modes: a
+            # localhost Host (a rebound DNS name fails) and an absent or
+            # localhost Origin (a foreign page fails). A loopback client address
+            # proves nothing by itself: every page open in a local browser, and
+            # every proxy on this machine, connects from loopback. Network mode
+            # also refuses other clients, so a LAN visitor stays view-only.
+            if NETWORK_MODE and self.client_address[0] not in ("127.0.0.1", "::1"):
+                self._json_response(403, {{"ok": False, "msg": "token endpoint is loopback-only"}})
+                return
+            origin = self.headers.get("Origin", "")
+            origin_ok = (not origin) or _is_localhost_origin(origin)
+            if not origin_ok or not _is_localhost_host(self.headers.get("Host", "")):
+                self.send_error(403, "Forbidden")
+                return
+            self._json_response(200, {{"token": _read_token()}}, local_only=True)
             return
         if not self._require_localhost():
             return

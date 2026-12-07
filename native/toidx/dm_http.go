@@ -187,14 +187,19 @@ func dmIsLocalhostOrigin(origin string) bool {
 // allowedOrigin is the Access-Control-Allow-Origin value of _json_response and
 // do_OPTIONS.
 func (s *dmServer) allowedOrigin(r *http.Request) string {
-	origin := r.Header.Get("Origin")
-	if s.cfg.NetworkMode {
-		if origin == "" {
-			return "*"
-		}
+	if !s.cfg.NetworkMode {
+		return s.localOrigin(r)
+	}
+	if origin := r.Header.Get("Origin"); origin != "" {
 		return origin
 	}
-	if dmIsLocalhostOrigin(origin) {
+	return "*"
+}
+
+// localOrigin is the value outside network mode, and of the token in both modes:
+// it never names a foreign origin.
+func (s *dmServer) localOrigin(r *http.Request) string {
+	if origin := r.Header.Get("Origin"); dmIsLocalhostOrigin(origin) {
 		return origin
 	}
 	return fmt.Sprintf("http://localhost:%d", s.cfg.Port)
@@ -221,12 +226,15 @@ func dmDecodeText(data []byte) string {
 
 // jsonResponse is _json_response(code, data).
 func (s *dmServer) jsonResponse(w http.ResponseWriter, r *http.Request, code int, data any) {
+	s.writeJSON(w, r, code, data, s.allowedOrigin(r))
+}
+
+func (s *dmServer) writeJSON(w http.ResponseWriter, r *http.Request, code int, data any, allowed string) {
 	body := pyDumps(data, true, false)
 	h := w.Header()
 	dmCommonHeaders(h)
 	h["Content-Type"] = []string{"application/json; charset=utf-8"}
 	h.Set("Content-Length", fmt.Sprint(len(body)))
-	allowed := s.allowedOrigin(r)
 	h.Set("Access-Control-Allow-Origin", allowed)
 	if allowed != "*" {
 		h.Set("Access-Control-Allow-Credentials", "true")
@@ -298,20 +306,23 @@ func (s *dmServer) serveOrRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if clean == "api/token" {
+		// The same browser-side checks in both modes (rebound DNS name, foreign
+		// page): a loopback client alone proves nothing, since a local browser
+		// or proxy connects from loopback for anyone. Network mode also refuses
+		// other clients.
 		if s.cfg.NetworkMode {
 			if ip := dmClientIP(r); ip != "127.0.0.1" && ip != "::1" {
 				s.jsonResponse(w, r, 403, pyObj{{"ok", false}, {"msg", "token endpoint is loopback-only"}})
 				return
 			}
-		} else {
-			origin := r.Header.Get("Origin")
-			originOK := origin == "" || dmIsLocalhostOrigin(origin)
-			if !originOK || !dmIsLocalhostHost(r.Host) {
-				s.sendError(w, r, 403, "Forbidden")
-				return
-			}
 		}
-		s.jsonResponse(w, r, 200, pyObj{{"token", s.readToken()}})
+		origin := r.Header.Get("Origin")
+		originOK := origin == "" || dmIsLocalhostOrigin(origin)
+		if !originOK || !dmIsLocalhostHost(r.Host) {
+			s.sendError(w, r, 403, "Forbidden")
+			return
+		}
+		s.writeJSON(w, r, 200, pyObj{{"token", s.readToken()}}, s.localOrigin(r))
 		return
 	}
 	if !s.requireLocalhost(w, r) {
