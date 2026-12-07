@@ -59,6 +59,11 @@ const (
 
 func dbEffectBuild(c *dbCtx) (pyObj, error) {
 	defer dbEffectGuard()
+	// _dashboard_savings_data computes the merged view first, and its keep-warm detector books
+	// savings_events rows that put their sessions in the logged_no_ledger class.
+	if ssStructExists(c.TrendsDB) {
+		dbSvEstMerged(c, dbSvCoreDays, "")
+	}
 	return pyObj{{"savings.session_effect", dbEffectAttach(c, dbEffectDays)}}, nil
 }
 
