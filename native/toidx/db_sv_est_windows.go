@@ -191,7 +191,7 @@ func dbSvEstSummaryCompute(c *dbCtx, days int64, since string) pyObj {
 		if !has || !isNum {
 			ptQFail("db_sv_est_summary_raises_resume_cost") // KeyError / TypeError
 		}
-		v := pyMaxN(pyFl(0.0), pyAddN(n, pyFl(fix.delta)))
+		v := pyMaxN(pyFl(0.0), pyAddN(n, pyRoundN(pyFl(fix.delta), 6))) // resume_fix["delta_usd"] is rounded
 		e = pyObjSet(e, "cost_saved_usd", pyRoundN(v, 4).value())
 		resumeLean = pyObjSet(e, "exact_card_reprice", fix.obj())
 	}

@@ -22,7 +22,8 @@ package main
 //	  _estimate_stale_reads_reclaimable / _window_input_rate_per_mtok /
 //	  _estimate_compression_cost_per_mtok / _progressive_disclosure_summary,
 //	  _measure/savings_story.full_bash_fetch_totals, large_transcripts.count,
-//	  lean_resume_carry.verified_summary (no events in the window)     db_sv_core_extra_windows.go
+//	  lean_resume_carry.verified_summary                               db_sv_core_extra_windows.go,
+//	                                                                     db_gap_lean_windows.go
 //	_measure/savings._apply_counted_oneshot_pricing                    dbCountedApplyOneshotPricing
 //	measure._SAVINGS_CATEGORY_LABELS / _V5_COMPRESSION_CATEGORIES /
 //	  _COUNTED_SE_EVENT_TYPES / _COUNTED_CE_EXCLUDED_FEATURES / _AVOIDABLE_WRITE_*   below
@@ -44,8 +45,7 @@ package main
 // build); "" is None.
 //
 // Hand-offs (ptQFail) beyond odd value types: a pending nudge follow-through
-// (nudge_followthrough.resolve would book rows first), resume_lean events in the verified
-// window (lean_resume_carry scoring is not ported), a window other than the structural
+// (nudge_followthrough.resolve would book rows first), a window other than the structural
 // unit's 30 days, and a failed savings-structural or savings-counted unit.
 //
 // Python's merged view also calls the estimators of other units (routing, before/after,

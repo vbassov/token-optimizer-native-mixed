@@ -489,31 +489,8 @@ func dbSvCorePathNameIs(s string) bool {
 
 // ---- lean_resume_carry.verified_summary ----------------------------------------------------
 
-// dbSvCoreVerifiedLean mirrors lean_resume_carry.verified_summary(days, since) when no
-// resume_lean event is in the window (its scoring is not ported); None when the read raises.
+// dbSvCoreVerifiedLean mirrors lean_resume_carry.verified_summary(days, since)
+// (db_gap_lean_windows.go); None when it raises.
 func dbSvCoreVerifiedLean(c *dbCtx, days int64, since string) any {
-	cutoff := since
-	if cutoff == "" {
-		d := days
-		if d == 0 {
-			d = 30
-		}
-		cutoff = dbSvCoreCutoffISO(c, d)
-	}
-	db := dbSvCoreDB(c)
-	var n int64
-	if dbSvCoreTry(func() {
-		r, err := db.queryRow("SELECT COUNT(*) FROM savings_events WHERE event_type = ? AND timestamp >= ?",
-			"resume_lean", cutoff)
-		if err != nil || r == nil {
-			dbSvCoreThrow("sqlite3.Error")
-		}
-		n, _ = r[0].(int64)
-	}) {
-		return nil
-	}
-	if n > 0 {
-		ptQFail("db_sv_core_resume_lean_verified_events")
-	}
-	return pyObj{{"events", int64(0)}, {"tokens_saved", int64(0)}, {"cost_saved_usd", 0.0}, {"evidence", "estimated"}}
+	return dbGapLeanVerified(c, days, since)
 }
