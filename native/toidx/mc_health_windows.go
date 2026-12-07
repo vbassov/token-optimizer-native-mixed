@@ -491,10 +491,8 @@ func mcActivity(claudeDir string, s *mcSession, now float64) (verified bool) {
 		return false
 	}
 	recPID := ptQGet(record, "pid", nil)
-	pidMatches := false
-	if f, ok := mcMillis(recPID); ok {
-		pidMatches = f*1000 == float64(s.pid)
-	}
+	// Compared as the number itself: (pid/1000)*1000 is not pid for every pid.
+	pidMatches := dkModEq(recPID, int64(s.pid))
 	if recPID != nil && !pidMatches {
 		s.reason = "pid_mismatch"
 		return false
@@ -940,7 +938,8 @@ func runKillStale(args []string) int {
 	hours := 12
 	for i, a := range args {
 		if a == "--hours" && i+1 < len(args) {
-			if n, err := strconv.Atoi(pyStrip(args[i+1])); err == nil {
+			// Out of range gives the nearest int, as huge as Python's.
+			if n, err := strconv.Atoi(pyStrip(args[i+1])); err == nil || errors.Is(err, strconv.ErrRange) {
 				hours = n
 			}
 		}
@@ -963,7 +962,8 @@ func runKillStale(args []string) int {
 	w := ptTextStdout(os.Stdout)
 	line := func(s string) { _, _ = io.WriteString(w, s+"\n") }
 
-	threshold := int64(hours) * 3600
+	// Capped: an overflow would turn "never" into "every session is stale".
+	threshold := min(int64(hours), math.MaxInt64/3600) * 3600
 	past := func(s mcSession) bool {
 		if s.source != "none" {
 			return s.hasIdle && s.idle > threshold
