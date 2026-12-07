@@ -76,7 +76,112 @@ func prrSessionModel(sessionID string) (string, bool) {
 			return n, true
 		}
 	}
-	return "", false // the trends session_activity view
+	return prrTrendsModel()
+}
+
+// prrTrendsModel is tier 3 of _resolve_session_model and its fallback: the
+// dominant model of the most recent session_activity row of trends.db
+// (_init_trends_db, then the connection-local view), else "sonnet".
+func prrTrendsModel() (string, bool) {
+	return prrTry(func() string {
+		e, live := ptQualityEnvLive(time.Now())
+		if !live {
+			ptQFail("trends model: no quality environment")
+		}
+		path, ok := e.trendsDB()
+		if !ok {
+			ptQFail("trends model: snapshot dir")
+		}
+		if !ptQExists(path) {
+			return "sonnet"
+		}
+		if !e.trendsReady() {
+			ptQFail("trends model: _init_trends_db")
+		}
+		db, ok := pyConnectRO(path, 5*time.Second)
+		if !ok {
+			ptQFail("trends model: trends.db unreadable")
+		}
+		defer db.close()
+		if colEnsureActivityView(db) != nil {
+			return "sonnet" // sqlite3.Error: caught
+		}
+		row, err := db.queryRow("SELECT model_usage_json FROM session_activity " +
+			"WHERE model_usage_json IS NOT NULL AND model_usage_json != '' ORDER BY date DESC LIMIT 1")
+		if err != nil || row == nil || !ptQTruthy(row[0]) {
+			return "sonnet"
+		}
+		text, isStr := row[0].(string)
+		if !isStr {
+			ptQFail("trends model: model_usage_json that is not text")
+		}
+		v, err := pyJSONLoads(text)
+		if err == errPyJSONUnsure {
+			ptQFail("trends model: JSON this port cannot judge")
+		}
+		mu, isObj := v.(pyObj)
+		if err != nil || !isObj {
+			return "sonnet"
+		}
+		var keys []string
+		counts := map[string]int64{}
+		for _, kv := range mu {
+			nk := ptQNormalizeModelName(kv.k)
+			if nk == "" {
+				nk = kv.k
+			}
+			var n int64
+			switch x := kv.v.(type) {
+			case bool:
+				if x {
+					n = 1
+				}
+			case json.Number:
+				if pyNumberIsInt(x) {
+					iv, ok := pyParseIntStr(string(x))
+					if !ok {
+						ptQFail("trends model: count outside int64")
+					}
+					n = iv
+				} else {
+					f := pyFloatOf(x)
+					if math.IsNaN(f) || math.IsInf(f, 0) {
+						continue // int() raises ValueError / OverflowError
+					}
+					if math.Abs(f) >= 1<<62 {
+						ptQFail("trends model: count outside int64")
+					}
+					n = int64(f)
+				}
+			case string:
+				iv, valid, sure := pyIntStr(x)
+				if !sure {
+					ptQFail("trends model: int() of an unusual str")
+				}
+				if !valid {
+					continue
+				}
+				n = iv
+			default:
+				continue // TypeError
+			}
+			if _, seen := counts[nk]; !seen {
+				keys = append(keys, nk)
+			}
+			counts[nk] += n
+		}
+		best := ""
+		for i, k := range keys {
+			if i == 0 || counts[k] > counts[best] {
+				best = k
+			}
+		}
+		switch best {
+		case "opus", "sonnet", "haiku":
+			return best
+		}
+		return "sonnet"
+	})
 }
 
 var prrPriceKeyRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
@@ -194,6 +299,19 @@ func prrPlanSavings(eventType string, tokens int64, sessionID, detail string) (*
 		return nil, false
 	}
 	rate, ok := prrCostPerMtok(model)
+	if !ok {
+		// A configured pricing tier (or a card the quick path does not read):
+		// the tier's card through the shared rate tables.
+		rate, ok = prrTry(func() float64 {
+			e, live := ptQualityEnvLive(time.Now())
+			if !live {
+				ptQFail("price: no quality environment")
+			}
+			tier := e.pricingTier()
+			key := upsClaudePriceKey(model, e.upsPriceTables(tier).models)
+			return e.priceCard(key, tier).in
+		})
+	}
 	if !ok {
 		prrHandOff("savings_price")
 		return nil, false

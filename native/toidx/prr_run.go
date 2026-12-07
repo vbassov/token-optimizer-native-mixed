@@ -67,6 +67,9 @@ func (j *prrJob) run(stdout, stderr io.Writer) {
 	}
 	switch j.kind {
 	case prrNoop:
+		if j.unexpectedTool != "" {
+			prrLogUnexpectedTool(j.snap, j.unexpectedTool)
+		}
 		if j.fun != nil {
 			j.fun.finish(j.snap)
 		}
@@ -188,6 +191,9 @@ func (j *prrJob) runStore(stdout io.Writer) {
 	}
 	switch j.op {
 	case prrOpStructureDeny:
+		if j.structBeta != nil {
+			j.structBeta.run()
+		}
 		_, _ = io.WriteString(stdout, j.stdoutJSON+"\n")
 		j.fun.outputEmitted = true
 		j.fun.eventWritten = j.savings.write(j.snap)

@@ -26,24 +26,44 @@ func upsColdMarkerPath(dir, sid string) string {
 	return filepath.Join(dir, hex.EncodeToString(sum[:])+".json")
 }
 
-// upsColdHasBlocks: _blocks(marker) yields something (a held prompt of the
-// "ask" mode is on record).
-func upsColdHasBlocks(o pyObj) bool {
+// upsColdBlocks is _blocks(marker): the earlier holds with a numeric
+// told_at, then the marker itself when it is a hold.
+func upsColdBlocks(o pyObj) []pyObj {
+	var out []pyObj
 	if prior, isList := ptQGet(o, "previous_blocks", []any{}).([]any); isList {
 		for _, b := range prior {
 			if bo, isObj := b.(pyObj); isObj {
 				if _, isNum := ptQGet(bo, "told_at", nil).(json.Number); isNum {
-					return true
+					out = append(out, bo)
 				}
 			}
 		}
 	}
 	if ptQGet(o, "kind", nil) == "block" {
 		if _, isNum := ptQGet(o, "told_at", nil).(json.Number); isNum {
-			return true
+			out = append(out, o)
 		}
 	}
-	return false
+	return out
+}
+
+// upsColdHistory is _publish's history: every block still inside the
+// retention window, without its "previous_blocks" key.
+func upsColdHistory(o pyObj, now float64) []any {
+	var out []any
+	for _, b := range upsColdBlocks(o) {
+		if now-pyFloatOf(ptQGet(b, "told_at", nil).(json.Number)) >= upsColdRetention {
+			continue
+		}
+		kept := pyObj{}
+		for _, kv := range b {
+			if kv.k != "previous_blocks" {
+				kept = append(kept, kv)
+			}
+		}
+		out = append(out, kept)
+	}
+	return out
 }
 
 // upsColdWarn is one planned warning: everything evaluate decides before it
@@ -169,6 +189,7 @@ func (w *upsColdWarn) publish() bool {
 	}
 	defer lease.release()
 	cur := ptQReadJSON(w.marker, false)
+	state := w.stateJSON
 	switch cur.state {
 	case ptQFileMissing:
 	case ptQFileOK:
@@ -182,8 +203,11 @@ func (w *upsColdWarn) publish() bool {
 		if n, isNum := ptQGet(o, "told_at", nil).(json.Number); isNum && pyFloatOf(n) > w.told {
 			return false
 		}
-		if upsColdHasBlocks(o) {
-			return false // ask-mode history appeared since the plan: left to the next prompt
+		// The holds of the "ask" mode on record are kept (retention window),
+		// without their own history. A recent hold would turn a "block" into a
+		// "warn"; this decision is a "warn" already.
+		if history := upsColdHistory(o, w.told); len(history) > 0 {
+			state = strings.TrimSuffix(state, "}") + `,"previous_blocks":` + colTailDumpsCompact(history) + "}"
 		}
 	default:
 		return false
@@ -194,7 +218,7 @@ func (w *upsColdWarn) publish() bool {
 	}
 	name := tmp.Name()
 	defer os.Remove(name)
-	if _, err := tmp.WriteString(w.stateJSON); err != nil {
+	if _, err := tmp.WriteString(state); err != nil {
 		tmp.Close()
 		return false
 	}

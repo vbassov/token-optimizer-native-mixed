@@ -74,6 +74,9 @@ var prrNativePins = []struct{ rel, blob string }{
 	{"skills/token-optimizer/scripts/_measure/lifecycle.py", "395d00a69c8337715eb2ab2537fed0eb96506353"},
 	{"skills/token-optimizer/scripts/_measure/periphery_exposure.py", "1b3951c384e69eacfd7241bb7edee841d92a2c1f"},
 	{"skills/token-optimizer/scripts/compression_log.py", "099968267479c3a1d5126184128fb13d46d40e16"},
+	// the session model from the trends view and the tier card (prr_savings.go)
+	{"skills/token-optimizer/scripts/_measure/trends.py", "186095c238ec09f500d571460fdb399eabe5e0d0"},
+	{"skills/token-optimizer/scripts/_measure/session_activity.py", "88ae90d99ec356d9e3b1bedd13732f1fd277c930"},
 	// the active cohorts' re-promotion test (prr_periphery.go)
 	{"skills/token-optimizer/scripts/_measure/first_read_revive.py", "f761bbc3acf3e54c8f648e9b3f91cb98833ea63c"},
 }

@@ -303,20 +303,18 @@ type upsResumeBook struct {
 	cost               float64
 	uuid               any
 	unjoinable         int64
+	// storeSid: the working-set fallback opened SessionStore(storeSid) first
+	// (it creates or migrates the store); noRow: nothing is booked after it.
+	storeSid string
+	noRow    bool
 }
 
 // upsPlanResumeBook plans _log_resume_lean_savings once the decisions that
 // write nothing are past (ups_resume_credit.go).
-func (e *ptQEnv) upsPlanResumeBook(sidSafe, receiver string, saved int64, turn upsLastTurn) *upsResumeBook {
+func (e *ptQEnv) upsPlanResumeBook(sidSafe, receiver string, saved int64, model, rateKey, basis string) *upsResumeBook {
 	if !e.trendsReady() {
 		ptQFail("trends.db that _init_trends_db would still migrate or create")
 	}
-	warm := turn.haveAge && turn.age < 3600
-	rateKey, basis := "cache_write_1h", "cold 1h cache-write"
-	if warm {
-		rateKey, basis = "cache_read", "warm cache-read"
-	}
-	model := turn.model
 	if model == "" {
 		model = e.resolveSessionModel(sidSafe)
 	}
@@ -363,6 +361,16 @@ func (e *ptQEnv) upsPlanResumeBook(sidSafe, receiver string, saved int64, turn u
 // run is the INSERT of _log_savings_event (errors are swallowed, as in Python).
 func (b *upsResumeBook) run(e *ptQEnv) {
 	if b == nil {
+		return
+	}
+	if b.storeSid != "" {
+		if trends, ok := e.trendsDB(); ok {
+			s := newPtStore(filepath.Dir(trends), b.storeSid)
+			_, _ = s.connect() // an error is the floor in Python, nothing else
+			s.close()
+		}
+	}
+	if b.noRow {
 		return
 	}
 	path, ok := e.trendsDB()

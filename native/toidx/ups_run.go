@@ -17,10 +17,9 @@ package main
 //
 // Native: the consent gate (an opted-out install prints nothing), the cold
 // guard's "pass" and "warn" (ups_cold*.go), the continuity hint and the lean
-// resume (ups_continuity.go, ups_resume*.go), the verbosity steer when it is
-// off, the quality tick with its warn branch and its bootstrap
-// (ups_quality.go, ups_boot.go). Python: the cold guard's "ask" mode, harness
-// hosts, TOKEN_OPTIMIZER_VERBOSITY_STEER=1.
+// resume (ups_continuity.go, ups_resume*.go), the verbosity steer
+// (ups_verbosity.go), the quality tick with its warn branch and its bootstrap
+// (ups_quality.go, ups_boot.go). Python: harness hosts.
 
 import (
 	"io"
@@ -139,10 +138,11 @@ func upsPruneHandOffLogs(dir, prefix string, now time.Time) {
 // ---- the plan -------------------------------------------------------------------------
 
 type upsPlanned struct {
-	snap string
-	cold *upsColdWarn
-	cont *upsContJob
-	tick *upsTick
+	snap  string
+	cold  *upsColdWarn
+	cont  *upsContJob
+	steer *upsVerbosity
+	tick  *upsTick
 }
 
 // upsNativeTo answers the payload in Go when the plan allows it (false: hand
@@ -212,11 +212,14 @@ func upsPlan(in map[string]any, now time.Time) (plan *upsPlanned) {
 	p := &upsPlanned{snap: snap}
 	p.cold = e.upsColdGuard(in, now)
 	p.cont = e.upsPlanContinuity(in)
+	steerCache := ""
 	if v, set := os.LookupEnv("TOKEN_OPTIMIZER_VERBOSITY_STEER"); set && pyStrip(v) == "1" {
-		upsHandOff("verbosity_steer")
-		return nil
+		p.steer = e.upsPlanVerbosity(in)
+		if p.steer != nil && p.steer.cacheJSON != "" {
+			steerCache = p.steer.cachePath
+		}
 	}
-	p.tick = e.upsPlanTick(in)
+	p.tick = e.upsPlanTick(in, steerCache)
 	p.tick.dryCheckpoints()
 	return p
 }
@@ -237,6 +240,14 @@ func (p *upsPlanned) execute(stdout, stderr io.Writer) {
 	}
 	if p.cont != nil {
 		bufs = append(bufs, p.cont.run(r))
+	}
+	if p.steer != nil {
+		if out := p.steer.run(); out != "" {
+			bufs = append(bufs, out)
+		}
+		if p.steer.diag != "" {
+			upsWriteDiagnostics(p.snap, "--- verbosity-steer ---\n"+p.steer.diag)
+		}
 	}
 	if p.tick != nil {
 		var diag strings.Builder

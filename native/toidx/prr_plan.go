@@ -81,29 +81,31 @@ type prrJob struct {
 	filePath  string
 
 	// prrStoreRun
-	sid        string
-	cursor     string
-	prevCursor any  // the compact_scan_cursor value read at plan time
-	hadCursor  bool // ... and whether the row existed
-	epoch      int64
-	op         prrOp
-	entry      *prrEntry
-	cacheOp    prrCacheOp
-	cacheText  string
-	cacheHash  string
-	exitName   string
-	toolUseID  string
-	shadow     *prrShadow
-	periphery  *prrPeriphery // an active cohort's periphery maps (prr_periphery.go)
-	savings    *prrSavings   // the measured removal this deny logs
-	comp       *ptCompressionEvent
-	debitSav   *prrSavings // the reversal of a delta credit (emit_reread_debit)
-	debitEv    *ptCompressionEvent
-	codemap    *prrCodemapNote // codemap_ledger.note_read for this file (prr_codemap.go)
-	outline    *cmServed       // the code-map outline this deny serves (cm_reread.go)
-	hint       *prrHintClaim   // claim_hint_follow for this file (prr_hint.go)
-	reset      *prrResetPlan   // a compaction boundary's context reset (prr_compact.go)
-	handBack   bool            // the run could not do what the plan decided: Python takes the call
+	sid            string
+	cursor         string
+	prevCursor     any  // the compact_scan_cursor value read at plan time
+	hadCursor      bool // ... and whether the row existed
+	epoch          int64
+	op             prrOp
+	entry          *prrEntry
+	cacheOp        prrCacheOp
+	cacheText      string
+	cacheHash      string
+	exitName       string
+	toolUseID      string
+	shadow         *prrShadow
+	periphery      *prrPeriphery  // an active cohort's periphery maps (prr_periphery.go)
+	savings        *prrSavings    // the measured removal this deny logs
+	structBeta     *prrStructBeta // the structure-map beta telemetry row (prr_structbeta.go)
+	unexpectedTool string         // prrNoop: a non-Read tool_name to log (prr_structbeta.go)
+	comp           *ptCompressionEvent
+	debitSav       *prrSavings // the reversal of a delta credit (emit_reread_debit)
+	debitEv        *ptCompressionEvent
+	codemap        *prrCodemapNote // codemap_ledger.note_read for this file (prr_codemap.go)
+	outline        *cmServed       // the code-map outline this deny serves (cm_reread.go)
+	hint           *prrHintClaim   // claim_hint_follow for this file (prr_hint.go)
+	reset          *prrResetPlan   // a compaction boundary's context reset (prr_compact.go)
+	handBack       bool            // the run could not do what the plan decided: Python takes the call
 }
 
 // prrDenyJSON is _emit_pretool_response("deny", reason, context).
@@ -627,7 +629,10 @@ func prrPlan(data []byte) *prrJob {
 	}
 	if tn, isStr := in["tool_name"].(string); !isStr || tn != "Read" {
 		if pyTruthy(in["tool_name"]) {
-			return prrNo("tool_name") // _log_unexpected_tool
+			if !isStr {
+				return prrNo("tool_name") // json.dumps of a non-str name
+			}
+			return &prrJob{kind: prrNoop, snap: snap, unexpectedTool: tn} // _log_unexpected_tool
 		}
 		return &prrJob{kind: prrNoop}
 	}
@@ -1200,12 +1205,13 @@ func prrPlanOutlineDeny(job *prrJob, e *prrEntry, served *cmServed, mode, langua
 // and answered with the structure map (a short reason alone from the second time).
 func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *prrSummary, mode, language string, saveCtx bool, filePath string,
 	offset, limit, tokens int64, name, readReason string) *prrJob {
-	// the structure-map beta telemetry logs one more row: not ported
+	// the structure-map beta telemetry logs one more row (prr_structbeta.go);
+	// the env switch's "beta" value test stays in Python
 	if _, set := os.LookupEnv("TOKEN_OPTIMIZER_STRUCTURE_MAP"); set {
 		return prrNo("structure_beta")
 	}
 	beta, ok := ptV5Flag("v5_structure_map_beta", "TOKEN_OPTIMIZER_STRUCTURE_MAP", false)
-	if !ok || beta {
+	if !ok {
 		return prrNo("structure_beta")
 	}
 	job.fun.exit("structure_eligible")
@@ -1236,6 +1242,13 @@ func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *prrSummary, mode, l
 	sv, ok := prrPlanSavings("structure_map", netSaved, job.sid, name+":"+summary.replacementType+":repeat="+strconv.FormatInt(repeat, 10))
 	if !ok {
 		return nil
+	}
+	if beta {
+		sb, ok := prrPlanStructBeta(job.sid, tokens, summary, name, language, repeat)
+		if !ok {
+			return prrNo("structure_beta")
+		}
+		job.structBeta = sb
 	}
 	job.op = prrOpStructureDeny
 	job.entry = e

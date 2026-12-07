@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 const (
@@ -45,20 +46,54 @@ type upsTick struct {
 	finalResult pyObj // what the checkpoints see as `result`
 	finalWrite  pyObj // the cache file's content when they run
 
+	selfHeal  bool     // a script install: the run phase runs _quality_cache_self_heal
 	bootstrap bool     // no cache file yet (ups_boot.go)
 	retry     *upsBoot // the runner's recovery run, if the cache is still missing afterwards
 }
 
 // upsPlanTick plans the subcommand; it hands off (ptQFail) wherever the
 // native tick is not certain.
-func (e *ptQEnv) upsPlanTick(in map[string]any) *upsTick {
+// steerCache is the quality cache the verbosity steer rewrites just before
+// this call ("" = none): its fresh mtime throttles the tick.
+func (e *ptQEnv) upsPlanTick(in map[string]any, steerCache string) *upsTick {
 	t := &upsTick{e: e}
 	t.pulse = e.planDaemonPulse(ptInterp, ptPluginRoot)
-	e.upsSelfHealNoop(ptPluginRoot)
+	t.selfHeal = e.upsSelfHealNoop(ptPluginRoot)
 
 	sj, isStr := in["transcript_path"].(string)
+	byID := false
 	if !isStr || sj == "" {
-		ptQFail("no transcript_path: quality_cache would search the session jsonl by id")
+		if !isStr && pyTruthy(in["transcript_path"]) {
+			ptQFail("transcript_path of an unusual type")
+		}
+		// session_jsonl falsy: quality_cache resolves the transcript by identity
+		// (_current_jsonl_for_hook). The runner's recovery check then reads
+		// _quality_cache_path_for(None), the legacy global cache: when that is
+		// missing it forces a second recompute once per session.
+		sid := ""
+		switch v := in["session_id"].(type) {
+		case string:
+			sid = v
+		case nil:
+		default:
+			if pyTruthy(v) {
+				ptQFail("session_id of an unusual type")
+			}
+		}
+		found, ok := pfCurrentTranscript(e, sid)
+		if !ok {
+			return t // filepath None: both calls return None before writing anything
+		}
+		if !ptQExists(filepath.Join(e.cacheDir, "quality-cache.json")) {
+			marker := ""
+			if s, isS := in["session_id"].(string); isS {
+				marker, _ = e.onceMarker("quality-cache-force", s)
+			}
+			if marker == "" || !ptQExists(marker) {
+				ptQFail("no transcript_path and no global quality cache: the recovery run forces a recompute")
+			}
+		}
+		sj, byID = found, true
 	}
 	tst, err := os.Stat(sj)
 	if err != nil {
@@ -73,6 +108,13 @@ func (e *ptQEnv) upsPlanTick(in map[string]any) *upsTick {
 			ptQFail("quality cache stat error")
 		}
 		t.bootstrap = true // no cache yet: the 2 s bootstrap lease, then the recovery run
+	} else if steerCache != "" && samePath(steerCache, cachePath) {
+		// The steer's write leaves the cache seconds old and newer than the
+		// transcript: quality_cache returns None.
+		if tst.ModTime().After(e.now) {
+			ptQFail("transcript written while the hook runs: the throttle after the steer's write is a race")
+		}
+		return t
 	} else {
 		age := e.now.Sub(cst.ModTime()).Seconds()
 		unchanged := float64(tst.ModTime().UnixNano())/1e9 <= float64(cst.ModTime().UnixNano())/1e9
@@ -83,7 +125,7 @@ func (e *ptQEnv) upsPlanTick(in map[string]any) *upsTick {
 	t.plan = e.planQualityCacheBody(sj, cachePath)
 	t.msgs = e.planTickMessages(t.plan)
 	t.planWarn()
-	if t.bootstrap {
+	if t.bootstrap && !byID { // by identity the recovery check reads the global cache (present here)
 		t.planBootRetry(in)
 	}
 	return t
@@ -93,9 +135,10 @@ func (e *ptQEnv) upsPlanTick(in map[string]any) *upsTick {
 // plugin install (the plugin cache path, or the plugin registry naming this
 // plugin) does nothing. A script install reads settings.json's
 // UserPromptSubmit hooks and may run setup_quality_bar, which this port does
-// not judge: it hands off whenever settings.json exists (the quality-cache
-// gate's version of the self-heal differs here, so selfHealIsNoop is not used).
-func (e *ptQEnv) upsSelfHealNoop(pluginRoot string) {
+// not judge here: whenever settings.json exists it answers true and the run
+// phase runs the self-heal (upsRunSelfHeal; the quality-cache gate's version
+// of the self-heal differs, so selfHealIsNoop is not used).
+func (e *ptQEnv) upsSelfHealNoop(pluginRoot string) (run bool) {
 	measurePy := filepath.Join(pluginRoot, "skills", "token-optimizer", "scripts", "measure.py")
 	resolved, err := filepath.EvalSymlinks(measurePy)
 	if err != nil {
@@ -105,43 +148,67 @@ func (e *ptQEnv) upsSelfHealNoop(pluginRoot string) {
 		resolved = abs
 	}
 	if strings.Contains(strings.ReplaceAll(resolved, `\`, "/"), "/plugins/cache/") {
-		return
+		return false
 	}
 	reg := ptQReadJSON(filepath.Join(e.claudeDir, "plugins", "installed_plugins.json"), false)
 	switch reg.state {
 	case ptQFileOK:
 		d, ok := reg.v.(pyObj)
 		if !ok {
-			return // an AttributeError the runner's try swallows
+			return false // an AttributeError the runner's try swallows
 		}
 		switch p := ptQGet(d, "plugins", pyObj{}).(type) {
 		case pyObj:
 			for _, kv := range p {
 				if strings.Contains(ptQLower(kv.k), "token-optimizer") {
-					return
+					return false
 				}
 			}
 		case []any:
 			for _, k := range p {
 				s, ok := k.(string)
 				if !ok {
-					return
+					return false
 				}
 				if strings.Contains(ptQLower(s), "token-optimizer") {
-					return
+					return false
 				}
 			}
 		case string:
 			// iterating a str yields single characters: no match
 		default:
-			return
+			return false
 		}
 	case ptQFileBadUTF8:
-		return // UnicodeDecodeError escapes _is_plugin_installed into the runner's try
+		return false // UnicodeDecodeError escapes _is_plugin_installed into the runner's try
 	}
 	if ptQExists(filepath.Join(e.claudeDir, "settings.json")) {
-		ptQFail("script install: setup_quality_bar may rewrite settings.json")
+		// A script install: the run phase repeats the whole self-heal
+		// (ssQualitySelfHeal, the same code as sessionstart_runner's) and may run
+		// setup_quality_bar there. Its two port limits are checked now.
+		if strings.ContainsAny(e.claudeDir, "*?[") {
+			ptQFail("qbar_glob_magic_in_claude_dir")
+		}
+		if ptInterp == "" {
+			ptQFail("qbar_unknown_interpreter")
+		}
+		return true
 	}
+	return false
+}
+
+// upsRunSelfHeal is _quality_cache_self_heal for a script install
+// (setup_quality_bar(quiet=True) when settings.json lacks the quality-cache
+// hook). Every exception is swallowed, as in the runner.
+func (t *upsTick) upsRunSelfHeal(snap string) {
+	if !t.selfHeal {
+		return
+	}
+	defer func() { _ = recover() }()
+	e := t.e
+	sc := &ssCtx{in: map[string]any{}, now: time.Now(), interp: ptInterp, plan: hookPlan{root: ptPluginRoot},
+		home: e.claudeDir, snap: snap, env: e, stderr: io.Discard}
+	ssQualitySelfHeal(sc)
 }
 
 // planWarn is the `warn and result["measured"] and _maybe_quality_warn(...)`
@@ -273,6 +340,7 @@ func (t *upsTick) runWarn(r *ptRun, stderr *strings.Builder) string {
 	if t.pulse != nil {
 		e.runDaemonPulse(t.pulse, remaining)
 	}
+	t.upsRunSelfHeal(r.snap)
 	if t.plan == nil {
 		return ""
 	}

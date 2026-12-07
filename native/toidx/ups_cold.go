@@ -8,8 +8,9 @@ package main
 // Native: "pass" (no side effect) and "warn" (an idle gap of an hour or more
 // on a context of 300K or more that was not told yet: the systemMessage, the
 // marker publish under its lease and the compression event, ups_cold_warn.go).
-// The "ask" mode (a checkpoint captured in a worker process, a held prompt)
-// stays with Python.
+// The "ask" mode holds a prompt only for a terminal owner that
+// keepwarm_safety finds with ps (POSIX): on Windows it warns, and a marker's
+// earlier holds are carried into the new one (_publish's history).
 
 import (
 	"io"
@@ -226,14 +227,11 @@ func (e *ptQEnv) upsColdGuard(in map[string]any, now time.Time) *upsColdWarn {
 		if gk, isS := ptQGet(o, "gap_key", nil).(string); isS && gk == ts.(string) {
 			return nil
 		}
-		if upsColdHasBlocks(o) {
-			ptQFail("cold-guard marker with ask-mode history")
-		}
 	default:
 		ptQFail("cold-guard marker this port cannot read")
 	}
-	if mode == "ask" {
-		ptQFail("cold guard ask mode: checkpoint capture in a worker process")
-	}
+	// mode "ask": the hold needs keepwarm_safety.session_owner, whose
+	// process_info answers None off POSIX, so on Windows no checkpoint is
+	// captured and the decision stays "warn" (the same text, marker and event).
 	return e.upsPlanColdWarn(dir, marker, sid, filepath.Base(filepath.Dir(path)), ts.(string), model, usage, context, idle, now)
 }

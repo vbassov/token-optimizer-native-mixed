@@ -12,7 +12,10 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -206,11 +209,48 @@ func (e *ptQEnv) upsCheckResumeCredit(target, block, receiver string) *upsResume
 	leanTokens := ptEstimateTokens(block)
 	turn, ok := e.upsLastTurnOf(sidSafe)
 	if !ok {
-		ptQFail("resume credit from the checkpoint working set (session store)")
+		// Transcript unavailable: the checkpoint working set a resume would
+		// re-read (_checkpoint_restore_recovery_tokens(sid, floor=0)), priced at
+		// cache_read. SessionStore(sid) creates or migrates the store first,
+		// which the run phase repeats.
+		active := e.upsStoreActiveReadTokens(sidSafe)
+		b := &upsResumeBook{storeSid: sidSafe, noRow: true}
+		saved := active - leanTokens
+		if saved > 0 {
+			b = e.upsPlanResumeBook(sidSafe, receiver, saved, "", "cache_read", "working-set fallback, cache-read")
+			b.storeSid = sidSafe
+		}
+		return b
 	}
 	saved := turn.ctx - upsResumeSharedPrefix - leanTokens
 	if saved <= 0 {
 		return nil
 	}
-	return e.upsPlanResumeBook(sidSafe, receiver, saved, turn)
+	rateKey, basis := "cache_write_1h", "cold 1h cache-write"
+	if turn.haveAge && turn.age < 3600 { // _RESUME_LEAN_WARM_WINDOW_SECONDS
+		rateKey, basis = "cache_read", "warm cache-read"
+	}
+	return e.upsPlanResumeBook(sidSafe, receiver, saved, turn.model, rateKey, basis)
+}
+
+// upsStoreActiveReadTokens is _checkpoint_restore_recovery_tokens(sid, 0)
+// read-only: a store that does not exist yet is created empty by Python (0);
+// one that exists is read as SessionStore.get_active_read_tokens does.
+func (e *ptQEnv) upsStoreActiveReadTokens(sidSafe string) int64 {
+	if !ptSessionIDOK(sidSafe) {
+		ptQFail("session store id Python would replace")
+	}
+	path := filepath.Join(e.snapshotDir(), "session-store", sidSafe+".db")
+	if _, err := os.Lstat(path); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			ptQFail("session store that cannot be inspected")
+		}
+		return 0
+	}
+	db, ok := pyConnectRO(path, time.Second)
+	if !ok {
+		ptQFail("session store this port cannot open")
+	}
+	defer db.close()
+	return ssActiveReadTokens(db)
 }
