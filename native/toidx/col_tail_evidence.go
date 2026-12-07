@@ -176,7 +176,7 @@ func colAVSessionFiles(parent string) []string {
 }
 
 // colAVExpected is full_result_ids' `expected` list. A truthy non-str detail
-// is re.match's TypeError; a size of commas only is int('')'s ValueError.
+// is re.match's TypeError; a size of commas only is int(”)'s ValueError.
 func colAVExpected(events [][]any) []colAVExpect {
 	var out []colAVExpect
 	for _, ev := range events {

@@ -18,8 +18,8 @@ func init() {
 }
 
 const (
-	colTailStudyMaxAgeUS = 20 * 3600 * 1_000_000     // STUDY_MAX_AGE_HOURS
-	colTailStudyStaleUS  = 7 * 86400 * 1_000_000     // STUDY_STALE_DAYS
+	colTailStudyMaxAgeUS = 20 * 3600 * 1_000_000 // STUDY_MAX_AGE_HOURS
+	colTailStudyStaleUS  = 7 * 86400 * 1_000_000 // STUDY_STALE_DAYS
 )
 
 func colTailStudy(e *colEnv) {

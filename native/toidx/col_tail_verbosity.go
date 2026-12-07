@@ -34,10 +34,10 @@ type colStudyAbort struct{}
 func colVSAbort() { panic(colStudyAbort{}) }
 
 const (
-	colVSLineBytes     = 16 * 1024 * 1024 // transcript_stream.LINE_BYTES
-	colVSMinControls   = 30               // MIN_CONTROL_SAMPLES
-	colVSResamples     = 1000
-	colVSNearest       = 5
+	colVSLineBytes      = 16 * 1024 * 1024 // transcript_stream.LINE_BYTES
+	colVSMinControls    = 30               // MIN_CONTROL_SAMPLES
+	colVSResamples      = 1000
+	colVSNearest        = 5
 	colVSBoundaryMinPre = 10
 )
 

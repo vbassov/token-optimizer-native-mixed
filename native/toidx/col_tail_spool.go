@@ -196,4 +196,3 @@ func colSpoolDrainStore(s *ptStore, db *pyDB, deadline time.Time) error {
 	}
 	return outErr
 }
-

@@ -627,7 +627,19 @@ func colBfInstallDate(e *colEnv) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-var colBfHugeIntRe = regexp.MustCompile(`[0-9]{4301,}`)
+// colBfHasHugeInt reports a run of more than 4300 digits (Go's regexp rejects
+// repeat counts above 1000).
+func colBfHasHugeInt(text string) bool {
+	run := 0
+	for i := 0; i < len(text); i++ {
+		if text[i] < '0' || text[i] > '9' {
+			run = 0
+		} else if run++; run > 4300 {
+			return true
+		}
+	}
+	return false
+}
 
 // colBfSnapshotTimestamp is (_read_json(snapshot_before.json) or {}).get("timestamp")
 // (nil when the file is not a JSON object). pyJSONLoads is unsure about a lone
@@ -646,7 +658,7 @@ func colBfSnapshotTimestamp(text string) any {
 	if !errors.Is(err, errPyJSONUnsure) {
 		return nil // ValueError
 	}
-	if colBfHugeIntRe.MatchString(text) {
+	if colBfHasHugeInt(text) {
 		colFail("install_date_snapshot_json_int") // in a string or a number: not told apart here
 	}
 	depth, maxDepth, inStr, esc := 0, 0, false, false
