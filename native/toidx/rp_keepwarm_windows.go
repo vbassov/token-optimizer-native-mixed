@@ -27,9 +27,13 @@ func rpKWStatus(r pyObj) string {
 	return s
 }
 
-// rpKWSpendSummary is cache_policy.keepwarm_spend_summary(days, now, rows).
-func rpKWSpendSummary(c *dbCtx, rows []pyObj, days int64, now float64) pyObj {
-	cutoff := now - float64(days)*86400.0
+// rpKWSpendSummary is cache_policy.keepwarm_spend_summary(days, now, rows); days is
+// an int64 or nil (None: every row).
+func rpKWSpendSummary(c *dbCtx, rows []pyObj, days any, now float64) pyObj {
+	cutoff := math.Inf(-1)
+	if d, ok := days.(int64); ok {
+		cutoff = now - float64(d)*86400.0
+	}
 	tsOf := func(r pyObj) float64 {
 		f, ok := dbCacheFloatOr0(ptQGet(r, "ts", int64(0)))
 		if !ok {
@@ -269,8 +273,13 @@ func rpKWMeasuredPingMeter(samples []any, window string) pyObj {
 func rpKWQuotaValue(c *dbCtx, days int64, now float64) pyObj {
 	rows := dbCacheLedgerRows(c)
 	ds := rpKWSpendSummary(c, rows, days, now)
+	return rpKWQuotaValueFrom(c, days, now, ds, rpKWMeterSamples(c))
+}
+
+// rpKWQuotaValueFrom is keepwarm_quota_value_summary(days, now, dollar_summary=ds,
+// meter_samples=samples); the meters are read here.
+func rpKWQuotaValueFrom(c *dbCtx, days int64, now float64, ds pyObj, samples []any) pyObj {
 	m := dbRunwayReadMeters(c, now)
-	samples := rpKWMeterSamples(c)
 
 	spend := rpNum(rpIdx(ds, "spend_usd")).float()
 	realized := rpNum(rpIdx(ds, "realized_usd")).float()
