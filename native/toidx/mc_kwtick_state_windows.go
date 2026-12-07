@@ -1,0 +1,527 @@
+//go:build windows
+
+package main
+
+// mc_kwtick_state_windows.go: the pause bookkeeping of `toidx keepwarm-tick`:
+// cache_policy.load_keepwarm_records / classify_keepwarm_record /
+// compact_keepwarm_sidecar, keepwarm_rearm.recover_pending / _import_legacy /
+// _publish_stop / _commit_arm / latest_terminal_arms and keepwarm_safety.
+// session_ended / terminal_turn / owner_alive (always False on Windows:
+// process_info needs ps).
+//
+// Python exceptions are dkModExc panics, caught where Python catches them.
+// A value this port cannot judge is a ptQUnsure panic; the callers in
+// mc_kwtick_windows.go turn it into the safe branch (see there).
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"syscall"
+	"unicode/utf8"
+)
+
+// ---- records ----------------------------------------------------------------------
+
+// loadRecords is load_keepwarm_records(path, strict=strict): the valid arm
+// records; a missing file is []; another OSError raises when strict, else [].
+// Bytes errors='replace' would rewrite hand off.
+func (k *mcKwt) loadRecords(path string, strict bool) []pyObj {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if strict {
+			dkModRaiseOS(err, true)
+		}
+		return nil
+	}
+	if !utf8.Valid(data) {
+		ptQFail("keep-warm records bytes that errors='replace' would rewrite")
+	}
+	var out []pyObj
+	for _, line := range dkModTextLines(string(data)) {
+		s := pyStrip(line)
+		if s == "" {
+			continue
+		}
+		v, jerr := pyJSONLoads(s)
+		if jerr == errPyJSONUnsure {
+			ptQFail("keep-warm records JSON this port cannot judge")
+		}
+		if jerr == nil && dkModValidArm(v) {
+			out = append(out, v.(pyObj))
+		}
+	}
+	return out
+}
+
+// mcKwtKeyed is a dict keyed by (session_id, ts): first position, last value.
+type mcKwtKeyed struct {
+	keys []string
+	vals map[string]pyObj
+}
+
+func mcKwtByPause(records []pyObj) *mcKwtKeyed {
+	m := &mcKwtKeyed{vals: map[string]pyObj{}}
+	for _, r := range records {
+		key := dkKwKey(dkKwTuple{ptQGet(r, "session_id", nil), ptQGet(r, "ts", nil)})
+		if _, seen := m.vals[key]; !seen {
+			m.keys = append(m.keys, key)
+		}
+		m.vals[key] = r
+	}
+	return m
+}
+
+// mcKwtArm is one entry of latest_terminal_arms(facade).
+type mcKwtArm struct {
+	sid string
+	rec pyObj
+}
+
+// latestTerminalArms is keepwarm_rearm.latest_terminal_arms(facade): the
+// latest owned record per session, in first-seen session order.
+func (k *mcKwt) latestTerminalArms() []mcKwtArm {
+	var out []mcKwtArm
+	index := map[string]int{}
+	for _, r := range k.loadRecords(k.dk.sidecarPath(), false) {
+		sid := ptQGet(r, "session_id", nil).(string) // a valid record's session_id is a str
+		if !ptQTruthy(ptQGet(r, "owner", nil)) {
+			continue
+		}
+		i, seen := index[sid]
+		if !seen {
+			index[sid] = len(out)
+			out = append(out, mcKwtArm{sid, r})
+			continue
+		}
+		if dkModFloat(dkKwGet(r, "ts")) >= dkModFloat(dkKwGet(out[i].rec, "ts")) {
+			out[i].rec = r
+		}
+	}
+	return out
+}
+
+// ---- classify_keepwarm_record -----------------------------------------------------
+
+// mcKwtPath is Path(v) for the file calls: TypeError for a non-str; a NUL
+// stays in (every file call then fails, as Python's ValueError does where
+// these callers catch it).
+func mcKwtPath(v any) string {
+	s, ok := v.(string)
+	if !ok {
+		dkModRaise("TypeError")
+	}
+	if strings.ContainsRune(s, 0) {
+		return s
+	}
+	return dkModPathOf(s).str
+}
+
+// classify is cache_policy.classify_keepwarm_record(rec, now) on Windows.
+func (k *mcKwt) classify(rec pyObj, now float64) string {
+	armTS := 0.0
+	if v := ptQGet(rec, "ts", int64(0)); ptQTruthy(v) {
+		if f, st := pyFloatAny(v); st == pyFloatOK {
+			armTS = f
+		}
+	}
+	if armTS != 0 && float64(now-armTS) > mcKwtMaxAge {
+		return "resumed"
+	}
+	tp := ptQGet(rec, "transcript_path", nil)
+	if !ptQTruthy(tp) {
+		return "gone"
+	}
+	p := mcKwtPath(tp)
+	st, err := os.Stat(p)
+	if err != nil {
+		return "gone"
+	}
+	curMtime, curSize := dkModMtime(st), st.Size()
+	armedMtime := 0.0
+	if v := ptQGet(rec, "transcript_mtime", int64(0)); ptQTruthy(v) {
+		if f, st := pyFloatAny(v); st == pyFloatOK {
+			armedMtime = f
+		}
+	}
+	owner := ptQGet(rec, "owner", nil)
+	modReceipt := owner == nil && ptQTruthy(ptQGet(rec, "pings_fired", nil)) &&
+		(ptQTruthy(ptQGet(rec, "manual_action_id", nil)) || ptQTruthy(ptQGet(rec, "auto_warm", nil)))
+	ended, unknown := k.sessionEnded(ptQGet(rec, "session_id", nil), armTS)
+	if unknown {
+		return "unavailable"
+	}
+	// owner_alive(owner) is False on Windows: process_info() returns None.
+	if ended || !modReceipt {
+		return "gone"
+	}
+	if want, has := pyObjGet(rec, "terminal_turn"); has {
+		turn := mcKwtTerminalTurn(p)
+		if turn == nil {
+			return "unavailable"
+		}
+		if dkModEq(turn, want) {
+			return "still_paused"
+		}
+		return "resumed"
+	}
+	var armedSize int64
+	if mcKwtCatch(func() { armedSize = dkModIntOf(dkKwGet(rec, "byte_size")) }, func(c string) bool {
+		return c == "KeyError" || c == "TypeError" || c == "ValueError"
+	}) {
+		return "gone"
+	}
+	if curSize != armedSize || curMtime != armedMtime {
+		return "resumed"
+	}
+	return "still_paused"
+}
+
+// sessionEnded is keepwarm_safety.session_ended(SNAPSHOT_DIR, sid, armed_at):
+// unknown is its None.
+func (k *mcKwt) sessionEnded(sid, armedAt any) (ended, unknown bool) {
+	sum := sha256.Sum256([]byte(ptQPyStr(sid)))
+	digest := hex.EncodeToString(sum[:])
+	name := "kw2-ended-" + digest
+	markers := []string{filepath.Join(k.snap, name), filepath.Join(k.snap, "keepwarm-ended-"+digest)}
+	pending := filepath.Join(k.snap, "kw2-ends")
+	ents, err := os.ReadDir(pending)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, true
+	}
+	for _, en := range ents {
+		if strings.HasPrefix(en.Name(), name+".") {
+			markers = append(markers, filepath.Join(pending, en.Name()))
+		}
+	}
+	for _, m := range markers {
+		if isSymlink(m) {
+			return false, true
+		}
+		data, err := os.ReadFile(m)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return false, true
+		}
+		if !utf8.Valid(data) {
+			return false, true // UnicodeDecodeError
+		}
+		stamp, valid, sure := pyParseFloatStr(dkModUniversal(string(data)))
+		if !sure {
+			ptQFail("an end marker float() this port does not judge")
+		}
+		if !valid || !dkModFinite64(stamp) {
+			return false, true
+		}
+		armed, st := pyFloatAny(armedAt)
+		if st != pyFloatOK {
+			return false, true
+		}
+		if stamp >= armed {
+			return true, false
+		}
+	}
+	return false, false
+}
+
+// mcKwtTerminalTurn is keepwarm_safety.terminal_turn(path): the last
+// conversation row's identity from a 1 MiB suffix, nil for None.
+func mcKwtTerminalTurn(p string) pyObj {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	end, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return nil
+	}
+	start := max(0, end-1024*1024)
+	if _, err := f.Seek(start, io.SeekStart); err != nil {
+		return nil
+	}
+	buf := make([]byte, end-start)
+	n, err := io.ReadFull(f, buf)
+	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
+		return nil
+	}
+	suffix := buf[:n]
+	if n == 0 || suffix[n-1] != '\n' || int64(n) != end-start {
+		return nil
+	}
+	lines := bytes.Split(suffix[:n-1], []byte{'\n'})
+	if start > 0 {
+		lines = lines[1:]
+	}
+	pos := end
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := lines[i]
+		rowEnd := pos
+		pos -= int64(len(line)) + 1
+		if len(bytes.Trim(line, " \t\n\r\x0b\x0c")) == 0 {
+			continue
+		}
+		v, ok := mcKwtLoadsBytes(line)
+		if !ok {
+			return nil // ValueError
+		}
+		row, isD := v.(pyObj)
+		if !isD {
+			continue
+		}
+		if dkModStrIs(ptQGet(row, "subtype", nil), "compact_boundary") || ptQTruthy(ptQGet(row, "isCompactSummary", nil)) {
+			return nil
+		}
+		if t := ptQGet(row, "type", nil); dkModStrIs(t, "user") || dkModStrIs(t, "assistant") {
+			digest := sha256.Sum256(line)
+			return pyObj{{"end", rowEnd}, {"digest", hex.EncodeToString(digest[:])},
+				{"timestamp", dkModOr(ptQGet(row, "timestamp", nil), ptQGet(row, "ts", nil))}}
+		}
+	}
+	return nil
+}
+
+// mcKwtLoadsBytes is json.loads(b) for bytes: ok=false where it raises a
+// ValueError. UTF-16/32 input and surrogate escapes ('surrogatepass') hand off.
+func mcKwtLoadsBytes(b []byte) (any, bool) {
+	switch {
+	case bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}):
+		b = b[3:] // utf-8-sig
+	case bytes.HasPrefix(b, []byte{0xFE, 0xFF}), bytes.HasPrefix(b, []byte{0xFF, 0xFE}),
+		bytes.HasPrefix(b, []byte{0, 0, 0xFE, 0xFF}),
+		len(b) >= 4 && (b[0] == 0 || b[1] == 0), len(b) == 2 && (b[0] == 0 || b[1] == 0):
+		ptQFail("JSON bytes in UTF-16 or UTF-32")
+	}
+	if !utf8.Valid(b) {
+		for i := 0; i+1 < len(b); i++ {
+			if b[i] == 0xED && b[i+1] >= 0xA0 && b[i+1] <= 0xBF {
+				ptQFail("JSON bytes with a surrogate escape")
+			}
+		}
+		return nil, false
+	}
+	v, err := pyJSONLoads(string(b))
+	if err == errPyJSONUnsure {
+		ptQFail("JSON this port cannot judge")
+	}
+	if err != nil {
+		return nil, false
+	}
+	return v, true
+}
+
+// ---- recover_pending --------------------------------------------------------------
+
+// recoverPending is keepwarm_rearm.recover_pending(facade, now). A Stop file
+// or a legacy import this port cannot judge waits for the next tick.
+func (k *mcKwt) recoverPending(now float64) {
+	lock := k.dk.stateLock()
+	if lock == nil {
+		return
+	}
+	defer lock.Close()
+	if exc, _ := mcKwtRun(func() { k.importLegacy(now) }); exc != "" && !dkKwOSFamily(exc) {
+		dkModRaise(exc) // only OSError is caught around _import_legacy
+	}
+	for _, path := range mcKwtGlob(k.snap, "kw2-stop-") {
+		exc, _ := mcKwtRun(func() {
+			if isSymlink(path) {
+				return
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				dkModRaiseOS(err, true)
+			}
+			row, ok := mcKwtLoadsBytes(data)
+			if !ok {
+				dkModRaise("ValueError")
+			}
+			if dkModValidArm(row) {
+				k.publishStop(row.(pyObj), path, now)
+			}
+		})
+		if exc != "" && !dkKwCaught(exc) {
+			dkModRaise(exc) // except (OSError, KeyError, ValueError, TypeError): continue
+		}
+	}
+}
+
+// mcKwtGlob is SNAPSHOT_DIR.glob(prefix + '*') on Windows: case-insensitive,
+// in the directory's (NTFS, upper-cased) name order; [] when unreadable.
+func mcKwtGlob(dir, prefix string) []string {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, en := range ents {
+		if strings.HasPrefix(strings.ToLower(en.Name()), prefix) {
+			names = append(names, en.Name())
+		}
+	}
+	mcKwtNTFSOrder(names)
+	out := make([]string, len(names))
+	for i, n := range names {
+		out[i] = filepath.Join(dir, n)
+	}
+	return out
+}
+
+// mcKwtNTFSOrder sorts names as an NTFS directory lists them (upper-cased).
+func mcKwtNTFSOrder(names []string) {
+	sort.SliceStable(names, func(i, j int) bool { return strings.ToUpper(names[i]) < strings.ToUpper(names[j]) })
+}
+
+// publishStop is keepwarm_rearm._publish_stop(facade, record, path, now).
+func (k *mcKwt) publishStop(record pyObj, path string, now float64) {
+	if float64(now-dkKwArith(dkKwGet(record, "ts"))) <= mcKwtMaxAge {
+		turn := mcKwtTerminalTurn(mcKwtPath(dkKwGet(record, "transcript_path")))
+		ended, unknown := k.sessionEnded(dkKwGet(record, "session_id"), dkKwGet(record, "ts"))
+		if unknown || (!ended && turn == nil) {
+			return // retry an unreadable marker or an incomplete transcript
+		}
+		if !ended && dkModEq(turn, dkKwGet(record, "terminal_turn")) {
+			k.commitArm(record)
+		}
+	}
+	_ = os.Remove(path) // unlink(missing_ok=True); OSError: pass
+}
+
+// commitArm is keepwarm_rearm._commit_arm(facade, record).
+func (k *mcKwt) commitArm(record pyObj) {
+	arms := k.loadRecords(k.dk.sidecarPath(), true)
+	for i := len(arms) - 1; i >= 0; i-- {
+		existing := arms[i]
+		if !dkModEq(ptQGet(existing, "session_id", nil), dkKwGet(record, "session_id")) ||
+			!dkModEq(ptQGet(existing, "owner", nil), ptQGet(record, "owner", nil)) {
+			continue
+		}
+		if dkKwSamePause(existing, record) {
+			_, recHas := pyObjGet(record, "terminal_turn")
+			_, exHas := pyObjGet(existing, "terminal_turn")
+			if !recHas || exHas {
+				return
+			}
+			record = dkModSet(append(pyObj(nil), existing...), "terminal_turn", dkKwGet(record, "terminal_turn"))
+			break
+		}
+	}
+	dkModAppend(k.dk.sidecarPath(), record)
+}
+
+// importLegacy is keepwarm_rearm._import_legacy(facade, now).
+func (k *mcKwt) importLegacy(now float64) {
+	marker := filepath.Join(k.snap, ".kw2-imported")
+	var previous any = pyObj{}
+	if !isSymlink(marker) {
+		data, err := os.ReadFile(marker)
+		switch {
+		case err != nil && errors.Is(err, fs.ErrNotExist):
+		case err != nil:
+			dkModRaiseOS(err, true)
+		default:
+			if v, ok := mcKwtLoadsBytes(data); ok {
+				previous = v
+			}
+		}
+	}
+	ents, err := os.ReadDir(k.snap)
+	if err != nil {
+		dkModRaiseOS(err, true)
+	}
+	byName := map[string]fs.DirEntry{}
+	var names []string
+	for _, en := range ents {
+		n := en.Name()
+		if (n == "keepwarm_state.jsonl" || strings.HasPrefix(n, "keepwarm-pending-stop-")) && en.Type().IsRegular() {
+			names = append(names, n)
+			byName[n] = en
+		}
+	}
+	mcKwtNTFSOrder(names)
+	var stamps pyObj
+	for _, n := range names {
+		info, err := byName[n].Info()
+		if err != nil {
+			dkModRaiseOS(err, true)
+		}
+		attr, ok := info.Sys().(*syscall.Win32FileAttributeData)
+		if !ok {
+			ptQFail("directory entry without Windows file data")
+		}
+		// DirEntry.stat() on Windows: st_ino is 0, st_ctime is the creation time.
+		stamps = append(stamps, pyKV{n, []any{int64(0), info.Size(), attr.LastWriteTime.Nanoseconds(),
+			attr.CreationTime.Nanoseconds()}})
+	}
+	if dkModEq(stamps, previous) {
+		return
+	}
+	imported := map[string]bool{}
+	for _, r := range k.loadRecords(k.dk.sidecarPath(), true) {
+		imported[dkKwKey(dkKwTuple{dkKwGet(r, "session_id"), dkKwGet(r, "ts")})] = true
+	}
+	prev, prevIsDict := previous.(pyObj)
+	for _, kv := range stamps {
+		if prevIsDict && dkModEq(kv.v, ptQGet(prev, kv.k, nil)) {
+			continue
+		}
+		rows := mcKwtByPause(k.loadRecords(filepath.Join(k.snap, kv.k), true))
+		for _, key := range rows.keys {
+			row := rows.vals[key]
+			if !imported[key] && float64(now-dkModFloat(dkKwGet(row, "ts"))) <= mcKwtMaxAge {
+				dkModAppend(k.dk.sidecarPath(), row)
+				imported[key] = true
+			}
+		}
+	}
+	if !stAtomicWrite(marker, pyDumpsIndent(stamps, true)+"\n") {
+		dkModRaise("OSError")
+	}
+}
+
+// ---- compact_keepwarm_sidecar -------------------------------------------------------
+
+// compactSidecar is cache_policy.compact_keepwarm_sidecar(now=now): only
+// still_paused / unavailable records stay. A record this port cannot
+// classify leaves the file as it is this tick.
+func (k *mcKwt) compactSidecar(now float64) {
+	path := k.dk.sidecarPath()
+	lock := k.dk.stateLock()
+	if lock == nil {
+		return
+	}
+	defer lock.Close()
+	var records []pyObj
+	if mcKwtCatch(func() { records = k.loadRecords(path, true) }, dkKwOSFamily) {
+		return
+	}
+	latest := mcKwtByPause(records)
+	var kept []pyObj
+	for _, key := range latest.keys {
+		rec := latest.vals[key]
+		switch k.classify(rec, now) {
+		case "still_paused", "unavailable":
+			kept = append(kept, rec)
+		}
+	}
+	if _, err := os.Stat(path); err != nil && len(kept) == 0 {
+		return
+	}
+	var b strings.Builder
+	for _, r := range kept {
+		b.WriteString(pyDumps(r, true, false) + "\n")
+	}
+	stAtomicWrite(path, b.String()) // OSError: (0, 0)
+}

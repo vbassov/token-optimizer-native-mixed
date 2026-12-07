@@ -27,7 +27,7 @@ Exit 75 means "run Python instead": nothing was printed and nothing written.
 | `toidx fleet detect\|scan\|audit\|report\|dashboard` (`fleet.py`) | `fa_*_windows.go` | unusual session-log, config, pricing or `fleet.db` values; arguments `int()` would read differently; `TZ` set |
 | `toidx subagent-cache status\|enable\|disable\|scan [--since X] [--json]` | `mc_sc_*_windows.go` | Cowork or remote; transcripts, markers or locks it cannot judge; a refused settings write |
 | `toidx recommendations [status\|refresh] [--json]` | `mc_recs_windows.go` | same; history lines Python would fail on |
-| `toidx keepwarm-tick [--dry-run] [--quiet]` | `mc_kwtick_windows.go` | every run that is not a `--dry-run` with a refused gate or a busy tick lock |
+| `toidx keepwarm-tick [--dry-run] [--quiet]` | `mc_kwtick*_windows.go` | Cowork or remote; a real tick only while evaluating its gate (before the log rotation, its first write); a `--dry-run` for anything it cannot judge |
 | `toidx compact-advice [--json] [--days N]` | `mc_advice_windows.go` | transcript lines that are not UTF-8 or JSON it cannot judge; any other failure (it only reads) |
 | `toidx quality [id\|current] [--json]` | `mc_quality_windows.go` | what the quality parser or score cannot judge |
 | `toidx health` | `mc_health_windows.go` | a session record or settings hook it cannot judge |
@@ -43,6 +43,17 @@ Exit 75 means "run Python instead": nothing was printed and nothing written.
 | `toidx plugin-cleanup [--dry-run]` | `mc_cleanup_windows.go` | a plugin registry or settings of an unusual shape |
 | `toidx keepwarm-scheduler install\|uninstall\|status` | same | a tick stamp it cannot read |
 | `toidx inject-routing --uninstall`, `setup-coach-injection --uninstall` | same | every other form (writing the block needs the trends data) |
+
+A real `keepwarm-tick` never exits 75 after its first write: a Stop file or legacy
+import it cannot judge waits for the next tick, such a pause books nothing this
+tick (no ledger marker, no savings row), the sidecar is not compacted, and such a
+session gets no ping (counted in `errors`); one the ping step cannot judge also
+ends the loop. Its `fire_headless` reads the quota meters just before the call
+and `live()` uses the time of each call, not the time taken under the writer
+lock; on Windows that branch is unreachable (`owner_alive()` is always False, so
+a terminal arm never classifies as `still_paused`). A legacy-import marker
+written by Go and one written by Python can differ in `st_ctime`; the import is
+idempotent, so this only repeats it.
 
 `keepwarm-decide headless` never exits 75 once the latch is published (spending
 may have started): what it cannot judge takes the safe branch (cancel, unproved,
@@ -84,12 +95,11 @@ are never written.
 
 Waits for the dashboard and savings units: `quick`, `next`, `apply-safe`,
 `pilot-report`, `dashboard`, `status-bar` (so the desktop mod cannot be cut over
-yet), `savings`, `trends`, `recommendations`, `coach`, `report`, `snapshot`,
+yet), `savings`, `trends`, `coach`, `report`, `snapshot`,
 `compare`, `compression-stats`, `session-cost`, `cache-report`, the other
 `keepwarm-*` reports, and writing the routing and coach blocks (`inject-routing`,
 `inject-coach`, `setup-coach-injection` without `--uninstall`).
 
 Independent of them, still to port:
 
-- setup: the real (non dry-run) work of `keepwarm-tick`
 - maintenance: `deterministic-candidates` (with its pricing and coach data)
