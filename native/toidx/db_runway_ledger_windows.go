@@ -369,9 +369,11 @@ func dbRunwayRowCost(c *dbCtx, daily pyObj, cutoff, today string, actual float64
 	return actual
 }
 
-// dbRunwayMergedSummary is the build memo's copy of _get_merged_savings(days=30): the merged
-// view as it was first computed (oneshot_pricing before the counted classes, the cold-guard
-// estimate before the refresh), without the keys _dashboard_savings_data adds later.
+// dbRunwayMergedSummary is _get_merged_savings(days=30) as safe_extra_work gets it, without
+// the keys _dashboard_savings_data adds later: the build memo's copy of the view as first
+// computed (oneshot_pricing before the counted classes, the cold-guard estimate before the
+// refresh). savings.build_memo is off with either switch at "0" (the CI comparison runs so);
+// the view is then computed again, after cold_guard's refresh.
 func dbRunwayMergedSummary(c *dbCtx) pyObj {
 	parts := map[string]any{}
 	for _, kv := range dbSvCoreMerged(c, dbRunwayDays, "") {
@@ -390,6 +392,9 @@ func dbRunwayMergedSummary(c *dbCtx) pyObj {
 	}
 	for _, kv := range dbSvRouteMerged(c, dbRunwayDays, "") {
 		parts[kv.k] = kv.v
+	}
+	if c.Getenv("TOKEN_OPTIMIZER_NATIVE_INDEX") == "0" || c.Getenv("TOKEN_OPTIMIZER_BUILD_MEMO") == "0" {
+		parts["cold_guard_estimated"] = dbSvEstColdRefresh(c)
 	}
 	var s pyObj
 	for _, k := range dbSavingsKeys {
