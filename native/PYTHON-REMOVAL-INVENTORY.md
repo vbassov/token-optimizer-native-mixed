@@ -626,3 +626,54 @@ and the server script, which D1 turns into `toidx serve`). Until D1, both stay s
    Stop that is throttled or has nothing to collect.
 3. **C1, C2** as in section 6.
 4. Decide step 8 (`post_flush.py`).
+
+---
+
+## 8. Hook hand-offs left after the closing pass (2026-12-07)
+
+Sections 2 and 7 describe the state before this pass. The native paths added in it were checked with
+`go vet` and a build only; the CI comparison runs have not run on them yet.
+
+### 8.1 Disappears at cut-over (package G)
+
+| What | Where | To do at cut-over |
+|---|---|---|
+| **SessionStart is still off by default** (`not_ready`) | `ssReady = false`, `ss_run.go` | set it to `true`; it was left opt-in until CI proves equivalence |
+| `pins` | every `*NativePins` / `pinsMatch` | delete |
+| `switch_off` (`TOKEN_OPTIMIZER_NATIVE_*=0`, `..._NATIVE_HOOK=0`) | every runner | delete the switches that mean "use Python" |
+| `no_stdin`, `stdin`, `stdin_big`, `panic` | `rg_handoff.go` and runners | decide the no-Python answer once, in `rgPython`: exit 0, print nothing |
+| `not_local` (cloud, Cowork) | all hooks | dropped scope (Windows desktop only) |
+| `snap_dir`, `claude_home`, `measure_path` | all hooks | same no-Python answer |
+| Flush worker and Stop still **require** `--python` / `--measure` | `fl_main_windows.go` (`flParseArgs`), `st_run.go` | drop both arguments, or the worker stops running once Python is gone |
+| Flush collect fallback and queued steps | `fl_steps_windows.go`, `fl_py_windows.go` | delete the fallback (the dashboard step is the dashboard work's) |
+| `post` capture `session_start` | `pc_post.go` | unreachable: `hooks.json` registers only PostCompact |
+
+**Exactness guards ("this port cannot judge").** After cut-over each one means the hook does nothing
+for that call: non-ASCII or non-UTF-8 text where Python's casing, digits or regexes could differ,
+fields of an unexpected JSON type, session ids the store would rename, junctions and symlinks,
+malformed state files, `TZ` set, and the `ptQFail` sites in the shared engines. Claude Code does not
+produce these inputs in normal use. The no-Python answer must fail open (never block a tool call),
+and redaction must stay fail-closed (nothing stored).
+
+**Custom redaction patterns.** The safety probe, rejected entries and path expansion are native.
+Two hand-offs remain, both fail-closed (after cut-over the hook stores nothing):
+
+- `custom_redact_failed` (missing or broken pattern file). Python also shows a one-time warning in the
+  chat and writes an `active: false` status file. **To do at cut-over:** print that warning from the
+  no-Python answer, or the user gets silence instead of "your redaction file is broken".
+- `custom_redact`: a regex whose Python meaning the port cannot reproduce (`\B`, inline `(?x)`/`(?a)`,
+  `\N{...}`, empty-body repeats, case-insensitive backreferences, non-ASCII), or an unusual path.
+
+### 8.2 Still to port (not done in this pass)
+
+| Hand-off | What it is | Size |
+|---|---|---|
+| `big_noncode` (Read) | preview of a 40 KiB to 10 MiB non-code file; opt-in, off by default | `big_noncode_read.py`, about 1,000 lines |
+| `first_read_revive` (Read) | serves a re-promoted first-read cohort from an archive; only after explicit re-promotion | `first_read_revive.py` plus archive pieces |
+| prompt without `transcript_path` and without the global quality cache | the forced recompute of the recovery run; Claude Code always sends the path | small |
+
+### 8.3 Needs a user decision
+
+| Feature | What happens today | Options |
+|---|---|---|
+| `<config>/extensions/post_flush.py` | the flush worker starts Python only when the file exists; it runs the user's own code | **Drop it** (cost: anyone using the extension loses it; none is known). Or **keep an optional call** to a user-installed `python` (cost: a Python dependency stays for that user). Or **run any executable** there instead (cost: new contract, existing `.py` files need a change). Recommendation: drop it. |
