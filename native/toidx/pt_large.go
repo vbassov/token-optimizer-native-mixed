@@ -286,5 +286,5 @@ func ptShadowPlan(command, effective, stdout, stderr string, exitCode *int64, ex
 		return nil, false
 	}
 	return &ptCompressionEvent{feature: "post_run_classify_shadow", sessionID: sessionEnv, commandPattern: pyHead(red, 100),
-		tier: "opportunity", detail: "shadow", originalTokens: orig, compressedTokens: comp}, true
+		tier: "opportunity", detail: "shadow", qualityPreserved: true, originalTokens: orig, compressedTokens: comp}, true
 }

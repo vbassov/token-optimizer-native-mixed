@@ -296,7 +296,7 @@ def prompt_payloads():
             env={"TOKEN_OPTIMIZER_VERBOSITY_STEER": "1"}),
         one("prompt, not a local host goes to Python", prompt_payload("run it"), "fast", session_setup(SHORT, cache_age=30),
             env={"CLAUDE_CODE_CONTAINER_ID": "box-1"}),
-        one("prompt, empty stdin", b"", "fast"),
+        one("prompt, empty stdin", b"", NATIVE),
         one("prompt, payload that is not an object", b"[1, 2]", "fast"),
     ]
 

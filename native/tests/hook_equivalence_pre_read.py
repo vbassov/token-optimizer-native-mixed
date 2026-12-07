@@ -254,7 +254,7 @@ def pre_payloads():
     one("re-read of a generated-looking js file", [read_payload(PRE["gen.js"]), read_payload(PRE["gen.js"], "toolu_pr_2")],
         native)
     # a whole re-read of a python file that needs the AST
-    one("re-read of a 60k python file", read_payload(big, "toolu_pr_2"), "fast", seed_store(big, tokens=22000))
+    one("re-read of a 60k python file", read_payload(big, "toolu_pr_2"), native, seed_store(big, tokens=22000))
     one("whole re-read after a ranged first read of a python file",
         [read_payload(big, offset=10, limit=20), read_payload(big, "toolu_pr_2")], native)
     one("re-read with a seeded row", read_payload(notes, "toolu_pr_2"), native, seed_store(notes))

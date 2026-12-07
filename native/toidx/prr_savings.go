@@ -92,9 +92,7 @@ func prrTrendsModel() (string, bool) {
 		if !ok {
 			ptQFail("trends model: snapshot dir")
 		}
-		if !ptQExists(path) {
-			return "sonnet"
-		}
+		// _init_trends_db also creates a missing database, before the row is written.
 		if !e.trendsReady() {
 			ptQFail("trends model: _init_trends_db")
 		}
