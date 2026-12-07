@@ -4,13 +4,11 @@ package main
 // does not archive (posttool-spec.md section 4): recovery outputs, media,
 // empty results and results under 4096 characters. Larger results go to
 // pt_archive_big.go. Recovery commands (`measure.py expand`) are judged in
-// pt_recovery.go. Still handed to Python: MCP results while
-// MAX_MCP_OUTPUT_TOKENS is set (a savings row may be due).
+// pt_recovery.go. MCP results near MAX_MCP_OUTPUT_TOKENS also log an mcp_cap
+// savings row (pt_userconf.go).
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -158,32 +156,6 @@ func ptResponseText(v any) string {
 	return ""
 }
 
-// ptMCPCapMaybeSet: _resolve_mcp_cap_tokens could return a cap (env, or the
-// settings.json env block naming MAX_MCP_OUTPUT_TOKENS).
-func ptMCPCapMaybeSet() bool {
-	if pyStrip(os.Getenv("MAX_MCP_OUTPUT_TOKENS")) != "" {
-		return true
-	}
-	home, ok := ptClaudeHome()
-	if !ok {
-		return true
-	}
-	p := filepath.Join(home, "settings.json")
-	st, err := os.Stat(p)
-	if err != nil {
-		return !os.IsNotExist(err)
-	}
-	if !st.Mode().IsRegular() || st.Size() > 1_048_576 {
-		return false
-	}
-	data, err := os.ReadFile(p)
-	if err != nil {
-		return true
-	}
-	s := string(data)
-	return strings.Contains(s, "MAX_MCP_OUTPUT_TOKENS") || strings.Contains(s, `\u`)
-}
-
 // ptArchivePlan: ok=false hands off; job=nil with ok=true means
 // archive_result writes and prints nothing for this payload.
 func ptArchivePlan(in map[string]any, now time.Time) (*ptArchiveJob, bool) {
@@ -209,12 +181,28 @@ func ptArchivePlan(in map[string]any, now time.Time) (*ptArchiveJob, bool) {
 	if text == "" {
 		return nil, true
 	}
-	if strings.Contains(tool, "__") && ptMCPCapMaybeSet() {
-		ptHandOff("mcp_cap")
-		return nil, false // a savings_events row may be due
+	var capEvent *ptCapEvent
+	if strings.Contains(tool, "__") {
+		ev, ok := ptPlanMCPCap(in, tool, pyStrLen(text))
+		if !ok {
+			ptHandOff("mcp_cap")
+			return nil, false
+		}
+		capEvent = ev
 	}
-	if pyStrLen(text) < ptArchiveThreshold {
-		return nil, true
+	var job *ptArchiveJob
+	if pyStrLen(text) >= ptArchiveThreshold {
+		j, ok := ptArchiveBigPlan(in, tool, text, now)
+		if !ok {
+			return nil, false
+		}
+		job = j
 	}
-	return ptArchiveBigPlan(in, tool, text, now)
+	if capEvent != nil {
+		if job == nil {
+			job = &ptArchiveJob{capOnly: true}
+		}
+		job.mcpCap = capEvent
+	}
+	return job, true
 }

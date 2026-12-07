@@ -663,23 +663,6 @@ func ptVersionSupported(in map[string]any) (bool, bool) {
 	return true, true
 }
 
-// ptExemptMaybeSet: TOKEN_OPTIMIZER_ARCHIVE_EXEMPT_TOOLS may add a user glob
-// (the built-in exemptions are all mcp__ tools).
-func ptExemptMaybeSet() bool {
-	if pyStrip(os.Getenv("TOKEN_OPTIMIZER_ARCHIVE_EXEMPT_TOOLS")) != "" {
-		return true
-	}
-	home, ok := ptClaudeHome()
-	if !ok {
-		return true
-	}
-	data, err := os.ReadFile(filepath.Join(home, "settings.json"))
-	if err != nil {
-		return !os.IsNotExist(err)
-	}
-	return bytes.Contains(data, []byte("TOKEN_OPTIMIZER_ARCHIVE_EXEMPT_TOOLS")) || bytes.Contains(data, []byte(`\u`))
-}
-
 var ptCostRe = regexp.MustCompile(`^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
 
 // ptSavingsCostPerMtok is _estimate_savings_cost_per_mtok; ok=false when
@@ -1086,8 +1069,10 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 	if !supported {
 		return nil, true
 	}
-	if ptExemptMaybeSet() {
+	if exempt, ok := ptMCPExempt(tool); !ok {
 		return nil, false
+	} else if exempt {
+		return nil, true
 	}
 	j := &ptBuiltinJob{sid: sid, tool: tool, rawTUID: rawTUID}
 	j.marker = filepath.Join(snap, "tool-archive", ptSafeSidBuiltin(sid), ".builtin_compress_disabled")
@@ -1131,8 +1116,12 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 	if !ok {
 		return nil, false
 	}
-	footer := fmt.Sprintf("\n\n[Full result archived (%s chars) — saved to disk, not lost.\nTo view the full archived result, run in Bash:\n    %s\n]",
-		ptThousands(charCount), expand)
+	size := ptThousands(charCount) + " chars"
+	if charCount > ptArchiveMaxSize {
+		size += ", truncated to 5MB"
+	}
+	footer := fmt.Sprintf("\n\n[Full result archived (%s) — saved to disk, not lost.\nTo view the full archived result, run in Bash:\n    %s\n]",
+		size, expand)
 	updated, origChars, repChars, built, sure := ptBuildBuiltinOutput(tool, raw, ti, footer)
 	if !sure {
 		return nil, false

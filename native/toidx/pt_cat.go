@@ -4,13 +4,13 @@ package main
 // a bare unranged `cat <file>` of a file the session already read in full and
 // that is unchanged becomes a short note (archived original + pointer); any
 // other bare cat records the full read in file_reads so a later one can be
-// proven. A transcript compaction boundary (the context reset) hands off.
+// proven. A new transcript compaction boundary resets the read ledger instead
+// (prr_compact.go).
 
 import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -132,243 +132,17 @@ func ptNonnegInt(v any) (int64, bool) {
 	return 0, false
 }
 
-// ptCompactBoundary reports whether a transcript line is a compaction or
-// eviction row (compact_markers.compact_boundary_id(...) is not None).
-func ptCompactBoundary(line []byte) (bool, bool) {
-	if !ptHasCompactMarker(line) {
-		return false, true
-	}
-	if !bytesValidUTF8(line) {
-		return false, false // errors="replace" decoding not followed
-	}
-	v, err := pyJSONLoads(string(line))
-	if err == errPyJSONUnsure {
-		return false, false
-	}
-	if err != nil {
-		return false, true
-	}
-	row, ok := v.(pyObj)
-	if !ok {
-		return false, true
-	}
-	typ, _ := pyObjGet(row, "type")
-	sub, _ := pyObjGet(row, "subtype")
-	ics, _ := pyObjGet(row, "isCompactSummary")
-	if typ == "system" && (sub == "compact_boundary" || sub == "microcompact_boundary") || ics == true {
-		return true, true
-	}
-	msg, _ := pyObjGet(row, "message")
-	mo, ok := msg.(pyObj)
-	if !ok {
-		return false, true
-	}
-	cmv, _ := pyObjGet(mo, "context_management")
-	cm, ok := cmv.(pyObj)
-	if !ok {
-		return false, true
-	}
-	cut, _ := pyObjGet(cm, "client_cut_tool_uses")
-	c, ok := ptNonnegInt(cut)
-	if !ok {
-		return false, false
-	}
-	var uses, tokens int64
-	if edits, ok := pyObjGet(cm, "applied_edits"); ok {
-		if list, ok := edits.([]any); ok {
-			for _, e := range list {
-				eo, ok := e.(pyObj)
-				if !ok {
-					continue
-				}
-				t, _ := pyObjGet(eo, "type")
-				ts, isStr := t.(string)
-				if !isStr && pyTruthyAny(t) {
-					return false, false // str() of a non-str type
-				}
-				if !strings.HasPrefix(ts, "clear_tool_uses") {
-					continue
-				}
-				u, _ := pyObjGet(eo, "cleared_tool_uses")
-				k, _ := pyObjGet(eo, "cleared_input_tokens")
-				un, ok1 := ptNonnegInt(u)
-				kn, ok2 := ptNonnegInt(k)
-				if !ok1 || !ok2 {
-					return false, false
-				}
-				uses += un
-				tokens += kn
-			}
-		}
-	}
-	return c > 0 || uses > 0 || tokens > 0, true
-}
-
 func bytesValidUTF8(b []byte) bool { return strings.ToValidUTF8(string(b), "�") == string(b) }
-
-// ptPlanCompactScan plans _scan_for_compaction(store, transcript): the
-// cursor JSON to store ("" = unchanged); found=true when a boundary appears
-// (the caller hands off: the context reset is not ported).
-func ptPlanCompactScan(rawCursor any, haveCursor bool, transcript string) (string, bool, bool) {
-	st, err := os.Stat(transcript)
-	if err != nil || !st.Mode().IsRegular() {
-		return "", false, true
-	}
-	size := st.Size()
-	// _load_compact_cursor
-	var paths pyObj
-	var seen []any
-	var cm pyObj
-	if haveCursor {
-		if s, ok := rawCursor.(string); ok && s != "" {
-			v, err := pyJSONLoads(s)
-			if err == errPyJSONUnsure {
-				return "", false, false
-			}
-			if cur, ok := v.(pyObj); err == nil && ok {
-				pv, _ := pyObjGet(cur, "paths")
-				if po, ok := pv.(pyObj); ok {
-					for _, kv := range po {
-						n, ok := kv.v.(json.Number)
-						if !ok || !pyNumberIsInt(n) {
-							return "", false, false // int() of a non-int: not followed
-						}
-						i, err := strconv.ParseInt(pyIntRepr(n), 10, 64)
-						if err != nil {
-							return "", false, false
-						}
-						paths = append(paths, pyKV{kv.k, json.Number(strconv.FormatInt(max(0, i), 10))})
-					}
-				} else if _, legacy := pyObjGet(cur, "path"); legacy {
-					return "", false, false // the pre-map single-slot shape
-				}
-				sv, _ := pyObjGet(cur, "seen")
-				if sl, ok := sv.([]any); ok {
-					for _, x := range sl {
-						if s, ok := x.(string); ok {
-							seen = append(seen, s)
-						}
-					}
-				} else if pyTruthyAny(sv) {
-					return "", false, false
-				}
-				cv, _ := pyObjGet(cur, "cm")
-				if co, ok := cv.(pyObj); ok {
-					for _, kv := range co {
-						l, ok := kv.v.([]any)
-						if !ok || len(l) != 3 {
-							continue
-						}
-						var w []any
-						for _, x := range l {
-							n, ok := x.(json.Number)
-							if !ok || !pyNumberIsInt(n) {
-								return "", false, false
-							}
-							i, err := strconv.ParseInt(pyIntRepr(n), 10, 64)
-							if err != nil {
-								return "", false, false
-							}
-							w = append(w, json.Number(strconv.FormatInt(max(0, i), 10)))
-						}
-						cm = append(cm, pyKV{kv.k, w})
-					}
-				}
-			}
-		}
-	}
-	offset := int64(0)
-	if v, ok := pyObjGet(paths, transcript); ok {
-		offset, _ = strconv.ParseInt(string(v.(json.Number)), 10, 64)
-	}
-	if offset > size {
-		offset = 0
-	}
-	if offset == size {
-		return "", false, true
-	}
-	if size-offset > 64<<20 {
-		return "", false, false // Python's 0.25 s scan budget may stop early
-	}
-	f, err := os.Open(transcript)
-	if err != nil {
-		return "", false, true // OSError: False
-	}
-	defer f.Close()
-	if _, err := f.Seek(offset, io.SeekStart); err != nil {
-		return "", false, true
-	}
-	data, err := io.ReadAll(io.LimitReader(f, size-offset))
-	if err != nil {
-		return "", false, true
-	}
-	cut := bytes.LastIndexByte(data, '\n')
-	pos := offset
-	if cut >= 0 {
-		complete := data[:cut+1]
-		if ptHasCompactMarker(complete) {
-			for _, line := range bytes.Split(complete, []byte("\n")) {
-				if len(line) == 0 {
-					continue
-				}
-				b, ok := ptCompactBoundary(line)
-				if !ok {
-					return "", false, false
-				}
-				if b {
-					// Any boundary id: either new (invalidates) or already seen
-					// (needs the seen/watermark bookkeeping): hand off both.
-					return "", true, true
-				}
-			}
-		}
-		pos += int64(len(complete))
-	}
-	if pos == offset {
-		return "", false, true
-	}
-	// paths.pop(path); paths[path] = pos; evict the oldest beyond 32.
-	var np pyObj
-	for _, kv := range paths {
-		if kv.k != transcript {
-			np = append(np, kv)
-		}
-	}
-	np = append(np, pyKV{transcript, json.Number(strconv.FormatInt(pos, 10))})
-	for len(np) > 32 {
-		ev := np[0].k
-		np = np[1:]
-		var nc pyObj
-		for _, kv := range cm {
-			if kv.k != ev {
-				nc = append(nc, kv)
-			}
-		}
-		cm = nc
-	}
-	if len(seen) > 256 {
-		seen = seen[len(seen)-256:]
-	}
-	if np == nil {
-		np = pyObj{}
-	}
-	if seen == nil {
-		seen = []any{}
-	}
-	payload := pyObj{{"v", 2}, {"paths", np}, {"seen", seen}}
-	if len(cm) > 0 {
-		payload = append(payload, pyKV{"cm", cm})
-	}
-	return pyDumps(payload, true, false), false, true
-}
 
 // ---- the cat job -------------------------------------------------------------------
 
 type ptCatJob struct {
 	storeID     string
-	cursor      string // set_meta(compact_scan_cursor) ("" = no write)
-	store       bool   // SessionStore(store_id) is opened
-	upsert      []any  // the file_reads row to record (nil = none)
+	cursor      string        // set_meta(compact_scan_cursor) ("" = no write)
+	reset       *prrResetPlan // a compaction boundary: forget what was read
+	resetSID    string        // the session mark_context_reset stamps
+	store       bool          // SessionStore(store_id) is opened
+	upsert      []any         // the file_reads row to record (nil = none)
 	archive     bool
 	sid, key    string
 	candidate   string // emitted output ("" = not_read_only/cat_file_read)
@@ -450,14 +224,16 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 			rawCursor, haveCursor = row[0], true
 		}
 	}
-	cursor, foundBoundary, ok := ptPlanCompactScan(rawCursor, haveCursor, transcript)
-	if !ok || foundBoundary {
-		if foundBoundary {
-			ptHandOff("bash_cat_compaction")
-		}
-		return nil, false, false // a compaction boundary: reset_context_state is not ported
+	cursor, foundBoundary, ok := prrScanCompaction(rawCursor, haveCursor, transcript)
+	if !ok {
+		return nil, false, false
 	}
 	j.cursor = cursor
+	if foundBoundary {
+		j.reset = &prrResetPlan{full: !pyTruthy(in["agent_id"])}
+		j.resetSID = sessionEnv
+		return j, true, true
+	}
 	real, ok := ptResolveExisting(fp)
 	if !ok {
 		return nil, false, false
@@ -627,6 +403,9 @@ func (j *ptCatJob) run(r *ptRun, covSID string) string {
 				if _, err := db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", "compact_scan_cursor", j.cursor); err == nil {
 					_ = db.commit()
 				}
+			}
+			if j.reset != nil {
+				j.reset.run(db, r.snap, j.resetSID)
 			}
 			if j.upsert != nil {
 				if _, err := db.exec(ptFileReadsUpsertSQL, j.upsert...); err == nil {

@@ -8,8 +8,8 @@ package main
 // redacted result goes to <snap>/tool-archive/<sid>/<key>.json plus a
 // manifest line under the session lease, a tool_outputs row through the
 // spool, and for large Agent/Task results an opportunity row in trends.db;
-// a due retention pass runs here too (cleanupIfDue). Results over 5 MB (the
-// redact-then-cut truncation) go to Python (posttool-spec.md section 4).
+// a due retention pass runs here too (cleanupIfDue). Results over 5 MB are
+// redacted past the cap, then cut (posttool-spec.md section 4).
 
 import (
 	"errors"
@@ -24,14 +24,16 @@ import (
 )
 
 const (
-	ptArchivePreview   = 1500
-	ptIndexMaxBytes    = 256 * 1024
-	ptIndexMarker      = "\n[... index truncated ...]\n"
-	ptCleanupMarginS   = 5.0
-	ptAgentMinChars    = 8 * 1024
-	ptAgentHeadTail    = 2000
-	ptCodeCharsPerTok  = 3.3
-	ptArchiveKeyMaxLen = 128
+	ptArchivePreview  = 1500
+	ptIndexMaxBytes   = 256 * 1024
+	ptIndexMarker     = "\n[... index truncated ...]\n"
+	ptCleanupMarginS  = 5.0
+	ptAgentMinChars   = 8 * 1024
+	ptAgentHeadTail   = 2000
+	ptCodeCharsPerTok = 3.3
+	// archive_result._ARCHIVE_CAP_REDACT_OVERSHOOT
+	ptArchiveRedactOvershoot = 4096
+	ptArchiveKeyMaxLen       = 128
 )
 
 // ptIntEnv is archive_result._int_env.
@@ -200,6 +202,9 @@ type ptArchiveJob struct {
 	roots          []string
 	builtin        *ptBuiltinJob // Grep/Glob: maybe_emit_builtin_replacement (pt_builtin.go)
 	mcp            *ptMCPJob     // MCP tools: tripwire and updatedMCPToolOutput (pt_mcp.go)
+	mcpCap         *ptCapEvent   // the mcp_cap savings row (pt_userconf.go)
+	capOnly        bool          // nothing is archived, only mcpCap is logged
+	truncated      bool          // cut at ptArchiveMaxSize
 }
 
 // ptArchiveBigPlan plans archive_result for text of 4096+ characters.
@@ -237,11 +242,8 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		return nil, false
 	}
 	key := ptSafeArchiveKey(tuid)
-	charCount := pyStrLen(text)
-	if charCount > ptArchiveMaxSize {
-		ptHandOff("archive_5mb")
-		return nil, false // the 5MB truncation (redact past the cap, then cut) is not ported
-	}
+	origChars := pyStrLen(text)
+	charCount, truncated := origChars, origChars > ptArchiveMaxSize
 	var mcp *ptMCPJob
 	var argsHash any
 	if strings.Contains(tool, "__") {
@@ -255,9 +257,20 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		}
 		mcp, argsHash = m, m.argsHash
 	}
+	if truncated {
+		// Redact past the cap before cutting at it: a secret straddling the
+		// cap would otherwise be a prefix no pattern recognises.
+		window, ok := redactCredentials(pyHead(text, ptArchiveMaxSize+ptArchiveRedactOvershoot), false)
+		if !ok {
+			ptHandOff("archive_5mb_redact")
+			return nil, false
+		}
+		text = pyHead(window, ptArchiveMaxSize) + "\n\n[TRUNCATED at 5MB. Original size: " + strconv.Itoa(origChars) + " chars]"
+		charCount = ptArchiveMaxSize
+	}
 	tokenEst := int64(float64(charCount) / ptCodeCharsPerTok)
 	meta := pyObj{{"tool_name", tool}, {"tool_use_id", key}, {"args_hash", argsHash}, {"chars", charCount},
-		{"original_chars", charCount}, {"tokens_est", tokenEst}, {"truncated", false},
+		{"original_chars", origChars}, {"tokens_est", tokenEst}, {"truncated", truncated},
 		{"timestamp", rdPyISOUTC(now)}, {"archived_from", "PostToolUse"}}
 	if key != tuid {
 		r, ok := redactCredentials(tuid, false)
@@ -271,18 +284,19 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		return nil, false
 	}
 	job := &ptArchiveJob{sid: sid, tool: tool, key: key, meta: meta, safeResponse: safe, charCount: charCount,
-		tokenEst: tokenEst, cleanupEvery: interval, roots: roots, mcp: mcp}
-	if mcp != nil && !mcp.planReplace(snap, in, key, tuid, safe, charCount) {
+		tokenEst: tokenEst, cleanupEvery: interval, roots: roots, mcp: mcp, truncated: truncated}
+	if mcp != nil && !mcp.planReplace(snap, in, key, tuid, safe, origChars) {
 		return nil, false
 	}
 	if tool == "Agent" || tool == "Task" {
-		if charCount >= ptAgentMinChars {
+		if origChars >= ptAgentMinChars {
 			head := pyHead(text, ptAgentHeadTail)
+			stored := pyStrLen(text)
 			tail := ""
-			if charCount > ptAgentHeadTail {
+			if stored > ptAgentHeadTail {
 				tail = pyTail(text, ptAgentHeadTail)
 			}
-			orig := int64(float64(charCount) / ptCodeCharsPerTok)
+			orig := int64(float64(stored) / ptCodeCharsPerTok)
 			would := int64(float64(pyStrLen(head+tail)) / ptCodeCharsPerTok)
 			if orig > 0 && would < orig {
 				job.agentOrig, job.agentWould = orig, would
@@ -298,7 +312,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		d, ok := v.(map[string]any)
 		if !ok {
 			// .get on a non-dict raises inside Python's try: no tool_outputs row.
-			if err := job.attachBuiltin(snap, in, tool, key, tuid, sid, charCount); err != nil {
+			if err := job.attachBuiltin(snap, in, tool, key, tuid, sid, origChars); err != nil {
 				return nil, false
 			}
 			return job, true
@@ -359,7 +373,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 	}
 	job.preview = preview
 	job.insertRow = true
-	if err := job.attachBuiltin(snap, in, tool, key, tuid, sid, charCount); err != nil {
+	if err := job.attachBuiltin(snap, in, tool, key, tuid, sid, origChars); err != nil {
 		return nil, false
 	}
 	return job, true
@@ -424,6 +438,12 @@ func ptTextNewline() string {
 // run writes the archive; it returns the builtin replacement envelope ("" = none).
 func (j *ptArchiveJob) run(r *ptRun) string {
 	if j == nil {
+		return ""
+	}
+	if c := j.mcpCap; c != nil {
+		ptLogSavingsEvent(r.snap, "mcp_cap", c.tokens, c.sid, c.detail, c.costPerMtok)
+	}
+	if j.capOnly {
 		return ""
 	}
 	if j.mcp != nil && j.mcp.runDecide(r) {
@@ -505,10 +525,14 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 	}
 	if j.insertRow {
 		index, idxTrunc := ptBoundIndex(j.safeResponse)
+		cut := 0
+		if j.truncated {
+			cut = 1
+		}
 		s := newPtStore(r.snap, j.sid)
 		_ = s.enqueue(pyObj{{"kind", "tool_output"}, {"values", []any{
 			j.key, j.tool, j.toolType, j.commandOrPath, j.outputHash, j.charCount, j.tokenEst, j.preview,
-			ptNow(), j.sourceFile, j.language, "PostToolUse", index, 0, idxTrunc,
+			ptNow(), j.sourceFile, j.language, "PostToolUse", index, cut, idxTrunc,
 		}}})
 		s.close()
 	}

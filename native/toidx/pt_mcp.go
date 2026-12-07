@@ -7,7 +7,6 @@ package main
 // footer, savings_events row, archive_verify verify/record).
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -30,7 +29,39 @@ var ptLiveStatePatterns = []string{"mcp__*chrome*__*", "mcp__*playwright*__*", "
 	"mcp__*__*chromium*", "mcp__*__*devtools*", "mcp__*__*computer?use*", "mcp__*__*computeruse*",
 	"mcp__*__*screenshot*", "mcp__*__*snapshot*", "mcp__*__*page_state*"}
 
-// ptGlobMatch is fnmatch.fnmatchcase for patterns made of literals, * and ?.
+// ptGlobClass matches r against the [seq] starting at p[j]; next is the index
+// after the closing bracket, 0 when there is none ('[' is then a literal).
+func ptGlobClass(p []rune, j int, r rune) (hit bool, next int) {
+	k := j + 1
+	if k < len(p) && p[k] == '!' {
+		k++
+	}
+	if k < len(p) && p[k] == ']' {
+		k++
+	}
+	for k < len(p) && p[k] != ']' {
+		k++
+	}
+	if k >= len(p) {
+		return false, 0
+	}
+	set := p[j+1 : k]
+	negate := set[0] == '!'
+	if negate {
+		set = set[1:]
+	}
+	for i := 0; i < len(set); i++ {
+		if i+2 < len(set) && set[i+1] == '-' {
+			hit = hit || set[i] <= r && r <= set[i+2]
+			i += 2
+			continue
+		}
+		hit = hit || set[i] == r
+	}
+	return hit != negate, k + 1
+}
+
+// ptGlobMatch is fnmatch.fnmatchcase.
 func ptGlobMatch(name, pat string) bool {
 	n, p := []rune(name), []rune(pat)
 	var match func(i, j int) bool
@@ -46,6 +77,21 @@ func ptGlobMatch(name, pat string) bool {
 				return false
 			case '?':
 				if i >= len(n) {
+					return false
+				}
+			case '[':
+				if i >= len(n) {
+					return false
+				}
+				hit, next := ptGlobClass(p, j, n[i])
+				if next > 0 {
+					if !hit {
+						return false
+					}
+					i, j = i+1, next
+					continue
+				}
+				if n[i] != '[' {
 					return false
 				}
 			default:
@@ -70,30 +116,10 @@ func ptFnmatch(name, pat string) (bool, bool) {
 	return ptGlobMatch(ptNormcase(name), ptNormcase(pat)), true
 }
 
-// ptSettingsMayName: the settings.json env block may name key (or holds a
-// \u escape that could spell it).
-func ptSettingsMayName(key string) bool {
-	home, ok := ptClaudeHome()
-	if !ok {
-		return true
-	}
-	data, err := os.ReadFile(filepath.Join(home, "settings.json"))
-	if err != nil {
-		return !os.IsNotExist(err)
-	}
-	return bytes.Contains(data, []byte(key)) || bytes.Contains(data, []byte(`\u`))
-}
-
-// ptMCPExempt is _is_archive_exempt for the built-in list; ok=false when a
-// user list (or a defaults switch) may be configured.
+// ptMCPExempt is _is_archive_exempt; ok=false when the case mapping is
+// uncertain.
 func ptMCPExempt(tool string) (bool, bool) {
-	for _, k := range []string{"TOKEN_OPTIMIZER_ARCHIVE_EXEMPT_TOOLS", "TOKEN_OPTIMIZER_ARCHIVE_EXEMPT_DEFAULTS"} {
-		if pyStrip(os.Getenv(k)) != "" || ptSettingsMayName(k) {
-			ptHandOff("mcp_exempt_config")
-			return false, false
-		}
-	}
-	for _, p := range ptMCPDefaultExempt {
+	for _, p := range ptExemptPatterns() {
 		m, ok := ptFnmatch(tool, p)
 		if !ok {
 			return false, false
@@ -106,18 +132,14 @@ func ptMCPExempt(tool string) (bool, bool) {
 }
 
 // ptLiveState is refetch_fingerprint.is_live_state_tool; ok=false when the
-// user list may be configured or the case mapping is uncertain.
+// case mapping is uncertain.
 func ptLiveState(tool string) (bool, bool) {
-	const env = "TOKEN_OPTIMIZER_LIVE_STATE_TOOLS"
-	if pyStrip(os.Getenv(env)) != "" || ptSettingsMayName(env) {
-		ptHandOff("mcp_live_state_config")
-		return false, false
-	}
 	if pyCaseRisky(tool) {
 		return false, false
 	}
 	name := strings.ToLower(tool)
-	for _, p := range ptLiveStatePatterns {
+	user := ptLiveStateUserPatterns()
+	for _, p := range append(user, ptLiveStatePatterns...) {
 		m, ok := ptFnmatch(name, p)
 		if !ok {
 			return false, false
@@ -519,6 +541,9 @@ func (j *ptMCPJob) planReplace(snap string, in map[string]any, key, rawTUID, saf
 	instr := "Do NOT call " + j.tool + " again to get this data — read the saved copy by running this in Bash:\n    " + expand
 	if live {
 		instr = "This is a snapshot of that moment; call the tool again for current state. To re-read this snapshot, run in Bash:\n    " + expand
+	}
+	if charCount > ptArchiveMaxSize {
+		suffix += ", truncated to 5MB"
 	}
 	j.replacement = fmt.Sprintf("%s\n\n[Full result archived (%s chars%s) — saved to disk, not lost.\n%s\n]", preview, ptThousands(charCount), suffix, instr)
 	rep := pyStrLen(j.replacement)

@@ -52,8 +52,9 @@ import (
 
 const (
 	postToolRunnerRel = "hooks/posttooluse_runner.py"
-	// Larger payloads are streamed to Python without a decision.
-	postToolAnswerCap = 1 << 20
+	// posttooluse_runner._STDIN_MAX_BYTES (5 MB of result plus JSON overhead);
+	// larger payloads are streamed to Python without a decision.
+	postToolAnswerCap = 5_242_880 + 262_144
 	// hook_io._STDIN_TIMEOUT and _STDIN_TOTAL_CAP: no EOF by then, hand off.
 	hookStdinSilence = 500 * time.Millisecond
 	hookStdinTotal   = 5 * time.Second
