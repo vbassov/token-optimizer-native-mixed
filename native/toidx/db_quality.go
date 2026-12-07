@@ -56,7 +56,7 @@ func dbQualityNewestTranscript(c *dbCtx) (string, bool) {
 	if !ptQExists(base) {
 		return "", false
 	}
-	dirs, err := os.ReadDir(base) // iterdir(): an OSError escapes to the except
+	dirs, err := colListDir(base) // iterdir(): an OSError escapes to the except
 	if err != nil {
 		return "", false
 	}
@@ -70,7 +70,7 @@ func dbQualityNewestTranscript(c *dbCtx) (string, bool) {
 		if st, err := os.Stat(dir); err != nil || !st.IsDir() { // is_dir() swallows OSError
 			continue
 		}
-		ents, err := os.ReadDir(dir) // pathlib's glob skips an unreadable directory
+		ents, err := colListDir(dir) // pathlib's glob skips an unreadable directory
 		if err != nil {
 			continue
 		}
@@ -87,23 +87,16 @@ func dbQualityNewestTranscript(c *dbCtx) (string, bool) {
 	if len(all) == 0 {
 		return "", false
 	}
-	best, tie := -1, false
+	best := -1 // max() keeps the first of equal mtimes, in directory order
 	for i := range all {
 		st, err := os.Stat(all[i].path) // f.stat() inside max(): an OSError escapes
 		if err != nil {
 			return "", false
 		}
 		all[i].mtime = colStatMtime(st)
-		switch {
-		case best < 0 || all[i].mtime > all[best].mtime:
-			best, tie = i, false
-		case all[i].mtime == all[best].mtime:
-			tie = true
+		if best < 0 || all[i].mtime > all[best].mtime {
+			best = i
 		}
-	}
-	if tie {
-		// max() keeps the first in scandir order, which is not os.ReadDir's.
-		ptQFail("db_quality_mtime_tie")
 	}
 	return all[best].path, true
 }
