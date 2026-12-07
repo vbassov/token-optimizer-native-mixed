@@ -1,0 +1,277 @@
+//go:build windows
+
+package main
+
+// db_runway_counted_windows.go: the counted ledger priced inside one real window, for the
+// runway card's weekly dollars (see db_runway_windows.go).
+//
+// Mirrors (skills/token-optimizer/scripts/_measure/):
+//
+//	savings._counted_window_summary (the keys runway_snapshot reads)   dbRunwayCountedWindow
+//	counted_orphans.window_events                                     dbRunwayWindowEvents
+//	savings._counted_coverage_totals / _counted_pricing_note           dbCountedTotals.obj
+//
+// The walk, the session scope, the file proof and the per-turn pricing reuse the collect
+// port (colCtdWalk, colCtdNewScope / applyScope / turnsFor, colCtdFileProof,
+// colCtdScoreDetail). _counted_refresh_native is not ported: it only re-sends changed
+// transcripts to the native walker and never raises.
+//
+// _counted_window_summary catches AttributeError, OSError, sqlite3.Error, TypeError and
+// ValueError ({"available": False}); colCtdAbort is the collect port's form of those.
+
+import (
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// dbRunwayCounted is the part of _counted_window_summary's result the card reads.
+type dbRunwayCounted struct {
+	available bool
+	rereadUSD float64
+	totals    *dbCountedTotals
+}
+
+// pricing is runway_snapshot's _overage_pricing entry for this window.
+func (w dbRunwayCounted) pricing() pyObj {
+	if !w.available {
+		return pyObj{
+			{"reread_pricing_complete", true}, {"reread_unpriced_tokens", int64(0)},
+			{"reread_pricing_note", ""}, {"unmeasured_events", int64(0)},
+			{"unmeasured_removed_tokens", int64(0)},
+		}
+	}
+	o := w.totals.obj()
+	pick := func(k string) any { v, _ := pyObjGet(o, k); return v }
+	return pyObj{
+		{"reread_pricing_complete", pick("reread_pricing_complete")},
+		{"reread_unpriced_tokens", pick("reread_unpriced_tokens")},
+		{"reread_pricing_note", pick("reread_pricing_note")},
+		{"unmeasured_events", pick("unmeasured_events")},
+		{"unmeasured_removed_tokens", pick("unmeasured_removed_tokens")},
+	}
+}
+
+// dbRunwayCountedWindow is _counted_window_summary(conn, start, end) for naive UTC
+// microseconds (startOK=false: the start is None, so .tzinfo raises AttributeError).
+func dbRunwayCountedWindow(c *dbCtx, db *pyDB, startUS int64, startOK bool, endUS int64) (out dbRunwayCounted) {
+	defer func() {
+		r := recover()
+		if r == nil {
+			return
+		}
+		switch x := r.(type) {
+		case colCtdAbort, colDBError, dbRunwayExc:
+			out = dbRunwayCounted{}
+			return
+		case error:
+			if colDBErr(x) != nil {
+				out = dbRunwayCounted{}
+				return
+			}
+		}
+		panic(r)
+	}()
+	exists, err := db.queryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='counted_reread'")
+	if err != nil {
+		if colDBErr(err) != nil {
+			colCtdRaise()
+		}
+		panic(err)
+	}
+	if exists == nil || !startOK || endUS < startUS {
+		return dbRunwayCounted{}
+	}
+	td := dbPricingTierData(c, "")
+	tables := upsPriceTables{models: td.models, lc: td.lc}
+	e := dbDetectColEnv(c)
+	cands, direct := dbRunwayWindowEvents(e, db, colCtdCandidates(db))
+
+	t := &dbCountedTotals{hasMissing: true}
+	scopes := map[string]*colCtdScope{}
+	var rereadUSD float64
+	for _, ev := range cands {
+		evUS, ok := colCtdEventUTC(ev.ts)
+		if !ok || evUS < startUS || evUS > endUS {
+			continue
+		}
+		path, hasPath := colCtdSessionPath(e, db, ev.uuid)
+		var turns []colCtdTurn
+		var compacts []int64
+		if hasPath {
+			d := colCtdWalk(path, false) // shared memo: read only
+			turns, compacts = d.turns, d.compacts
+		}
+		sk := dbRunwayUUIDKey(ev.uuid)
+		if len(turns) > 0 {
+			if _, built := scopes[sk]; !built {
+				// v6: a sub-agent's removal scores on its own turns.
+				var evs []colCtdEvTS
+				own := map[string]string{}
+				for _, other := range cands {
+					if dbRunwayUUIDKey(other.uuid) != sk {
+						continue
+					}
+					evs = append(evs, colCtdEvTS{other.key, other.ts})
+					if p, in := direct[other.key]; in {
+						own[other.key] = p
+					}
+				}
+				s := colCtdNewScope(db, path, evs)
+				s.applyScope(own, path)
+				scopes[sk] = s
+			}
+			if scopes[sk].unresolved[ev.key] {
+				turns = nil
+			}
+		}
+		if len(turns) > 0 {
+			turns, compacts, _ = scopes[sk].turnsFor(ev.key, turns, compacts)
+		}
+		tokens := colCtdIntOr0(ev.tok)
+		if len(turns) == 0 {
+			t.unmeasured++
+			dbCountedAdd(&t.unmeasTok, tokens)
+			if tokens >= 0 {
+				dbCountedAdd(&t.unmeasCred, tokens)
+			} else {
+				dbCountedAdd(&t.unmeasDebt, pyAbsN(pyI(tokens)).i)
+			}
+			continue
+		}
+		var inTurns []colCtdTurn
+		for _, turn := range turns {
+			if startUS <= turn.us && turn.us <= endUS {
+				inTurns = append(inTurns, turn)
+			}
+		}
+		var inCompacts []int64
+		for _, cp := range compacts {
+			if startUS <= cp && cp <= endUS {
+				inCompacts = append(inCompacts, cp)
+			}
+		}
+		score := colCtdScoreDetail(inTurns, inCompacts, evUS, tokens, tables, false)
+		if !score.observed {
+			continue
+		}
+		rereadUSD = float64(rereadUSD + score.rereadUSD)
+		for i := range t.cov {
+			dbCountedAdd(&t.cov[i], score.cov[i])
+		}
+	}
+	t.rereadUSD = dbRunwayRound(rereadUSD, 6)
+	return dbRunwayCounted{available: true, rereadUSD: t.rereadUSD, totals: t}
+}
+
+// dbRunwayUUIDKey is a session uuid as a dict key (None or str; other types hand off).
+func dbRunwayUUIDKey(uuid any) string {
+	switch x := uuid.(type) {
+	case nil:
+		return "n"
+	case string:
+		return "s:" + x
+	}
+	ptQFail("db_runway_uuid_type")
+	return ""
+}
+
+// dbRunwayWindowEvents is counted_orphans.window_events(facade, conn, events): the events,
+// with an unjoined one taking its stored session when the stored transcript prefix still
+// matches, and the proven transcript path of each such event.
+func dbRunwayWindowEvents(e *colEnv, db *pyDB, events []colCtdEvent) ([]colCtdEvent, map[string]string) {
+	rows, err := db.query("SELECT event_key, session_uuid, event_ts, tokens, pricing_detail FROM counted_reread")
+	if err != nil {
+		if colDBErr(err) != nil {
+			colCtdRaise()
+		}
+		panic(err)
+	}
+	stored := map[string][]any{}
+	for _, r := range rows {
+		if k, isStr := r[0].(string); isStr { // other key types never equal a str event key
+			stored[k] = r[1:]
+		}
+	}
+	out := make([]colCtdEvent, 0, len(events))
+	paths := map[string]string{}
+	proofs := map[string]*colCtdProof{}
+	for _, ev := range events {
+		row, has := stored[ev.key]
+		if colTruthy(ev.uuid) || !has || !colTruthy(row[0]) || !colCtdEqDB(row[1], ev.ts) ||
+			colCtdIntOr0(row[2]) != colCtdIntOr0(ev.tok) {
+			out = append(out, ev)
+			continue
+		}
+		path, ok := dbRunwayProvenPath(e, db, row, proofs)
+		if !ok {
+			out = append(out, ev)
+			continue
+		}
+		paths[ev.key] = path
+		ev.uuid = row[0]
+		out = append(out, ev)
+	}
+	return out, paths
+}
+
+// dbRunwayProvenPath is window_events' try block for one stored row: the transcript whose
+// old prefix still hashes to the stored file_sha256; ok=false where the block raises one of
+// the caught OSError / ValueError / TypeError / KeyError.
+func dbRunwayProvenPath(e *colEnv, db *pyDB, row []any, proofs map[string]*colCtdProof) (string, bool) {
+	src := row[3]
+	if !dbPricingSQLTruthy(src) {
+		src = "{}"
+	}
+	v, ok := dbRunwayLoads(src)
+	if !ok {
+		return "", false
+	}
+	parent, hasParent := colCtdSessionPath(e, db, row[0])
+	detail, isDict := v.(pyObj)
+	if !isDict {
+		dbRunwayRaise("attribute") // detail.get: AttributeError leaves window_events
+	}
+	agent := colCtdGet(detail, "resolved_agent")
+	if !hasParent || !colCtdAllowedPath(parent) || ptQTruthy(colCtdGet(detail, "refresh_incomplete")) ||
+		!ptQTruthy(colCtdGet(detail, "file_sha256")) {
+		return "", false // no evidence
+	}
+	if colCtdJSONEqStr(colCtdGet(detail, "scope"), "subagent") && !ptQTruthy(agent) {
+		return "", false // missing agent identity
+	}
+	path := parent
+	if ptQTruthy(agent) {
+		name, isStr := agent.(string)
+		if !isStr {
+			return "", false // Path(agent): TypeError
+		}
+		if strings.ContainsAny(name, `/\`) || !strings.HasPrefix(name, "agent-") || !strings.HasSuffix(name, ".jsonl") {
+			return "", false // invalid agent name
+		}
+		path = filepath.Join(colCtdWithoutSuffix(parent), "subagents", name)
+	}
+	sizeV, has := pyObjGet(detail, "file_size")
+	if !has {
+		return "", false // KeyError
+	}
+	size, st := colCtdIntConv(sizeV)
+	if st != ctdIntOK {
+		return "", false
+	}
+	key := strings.ToLower(filepath.Clean(path)) + "|" + strconv.FormatInt(size, 10)
+	proof, seen := proofs[key]
+	if !seen {
+		p, err := colCtdFileProof(path, []any{size})
+		if err != nil {
+			return "", false // OSError
+		}
+		proofs[key] = p
+		proof = p
+	}
+	prefix, in := proof.prefixes[size]
+	if !in || !colCtdJSONEqStr(colCtdGet(detail, "file_sha256"), prefix) {
+		return "", false // transcript changed
+	}
+	return path, true
+}
