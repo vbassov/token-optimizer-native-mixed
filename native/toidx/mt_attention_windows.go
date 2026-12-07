@@ -1,0 +1,404 @@
+//go:build windows
+
+package main
+
+// mt_attention_windows.go: `toidx attention-score [FILE] [--json]` and
+// `toidx attention-optimize [FILE] [--dry-run] [--apply]` (cli.py branches of
+// the same names; audit.py attention_score / attention_optimize with
+// _parse_sections, _analyze_attention_sections, _find_critical_rules,
+// _classify_zone, _score_attention; measure._CRITICAL_PATTERN,
+// _LOW_ZONE_START/_END and dashboard._hint).
+//
+// --apply keeps Python's file effects: a shutil.copy2 backup
+// <file>.<YYYYmmdd-HHMMSS>.bak, then the reordered text written in text mode
+// (CRLF on Windows) to a mkstemp(suffix=".tmp") file in the same directory and
+// os.replace'd over the original. A failed backup hands off (nothing written).
+
+import (
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+const (
+	mtLowZoneStart = 0.30
+	mtLowZoneEnd   = 0.70
+)
+
+type mtSection struct {
+	title   string
+	content string
+	chars   int64
+	lines   []string
+
+	posStart, posEnd float64
+	zone             string
+	rules            []string
+	density          float64
+	tokens           int64
+}
+
+// mtParseSections is _parse_sections(path) (nil for []).
+func mtParseSections(path string) []*mtSection {
+	text, err := mtReadText(path)
+	if err != nil {
+		return nil
+	}
+	rs := []rune(text)
+	ms := mtFindAll(mtRe(`^(#{1,2})\s+(.+)`, reM), text)
+	if len(ms) == 0 {
+		return []*mtSection{{title: mtPathName(path), content: text, chars: int64(len(rs)), lines: pySplitlines(text)}}
+	}
+	var out []*mtSection
+	if first := ms[0].Index; first > 0 {
+		pre := string(rs[:first])
+		if pyStrip(pre) != "" {
+			out = append(out, &mtSection{title: "(preamble)", content: pre, chars: int64(first), lines: pySplitlines(pre)})
+		}
+	}
+	for i, m := range ms {
+		end := len(rs)
+		if i+1 < len(ms) {
+			end = ms[i+1].Index
+		}
+		content := string(rs[m.Index:end])
+		out = append(out, &mtSection{
+			title:   pyStrip(m.GroupByNumber(2).String()),
+			content: content,
+			chars:   int64(end - m.Index),
+			lines:   pySplitlines(content),
+		})
+	}
+	return out
+}
+
+// mtCriticalRules is _find_critical_rules(lines).
+func mtCriticalRules(lines []string) []string {
+	re := mtRe(`\b(NEVER|ALWAYS|MUST|NON-NEGOTIABLE|IMPORTANT|CRITICAL)\b`, reI)
+	var out []string
+	for _, ln := range lines {
+		if !mtSearch(re, ln) {
+			continue
+		}
+		s := pyStrip(strings.TrimLeft(pyStrip(ln), "-*> "))
+		if s != "" && pyStrLen(s) > 5 {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// mtZone is _classify_zone(start, end).
+func mtZone(start, end float64) string {
+	mid := (start + end) / 2
+	if mid < mtLowZoneStart || mid > mtLowZoneEnd {
+		return "HIGH"
+	}
+	return "LOW"
+}
+
+// mtAttentionScore is _score_attention: zones and critical counts in order.
+func mtAttentionScore(zones []string, counts []int64) int64 {
+	var total, low int64
+	for i, z := range zones {
+		total += counts[i]
+		if z == "LOW" {
+			low += counts[i]
+		}
+	}
+	if total == 0 {
+		return 100
+	}
+	ratio := float64(low) / float64(total)
+	return max(0, pyTruncInt(100-(ratio*100*0.8)))
+}
+
+// mtAnalyze is _analyze_attention_sections(sections): the total chars.
+func mtAnalyze(sections []*mtSection) int64 {
+	var total int64
+	for _, s := range sections {
+		total += s.chars
+	}
+	var cum int64
+	for _, s := range sections {
+		if total > 0 {
+			s.posStart = float64(cum) / float64(total)
+		}
+		cum += s.chars
+		if total > 0 {
+			s.posEnd = float64(cum) / float64(total)
+		}
+		s.zone = mtZone(s.posStart, s.posEnd)
+		s.rules = mtCriticalRules(s.lines)
+		s.tokens = mtTokens(s.chars)
+		var nonBlank int64
+		for _, ln := range s.lines {
+			if pyStrip(ln) != "" {
+				nonBlank++
+			}
+		}
+		s.density = float64(len(s.rules)) / float64(max(nonBlank, 1))
+	}
+	return total
+}
+
+func mtPct(f float64) int64 { return pyTruncInt(f * 100) }
+
+func mtPosStr(start, end float64) string {
+	return mtItoa(mtPct(start)) + "-" + mtItoa(mtPct(end)) + "%"
+}
+
+// mtAttentionTarget is the file both commands read: str(Path(arg).expanduser()),
+// CLAUDE_DIR/CLAUDE.md by default. ok=false: the "[Error]" was printed.
+func mtAttentionTarget(e *ptQEnv, args []string, line func(string)) ([]*mtSection, string, bool) {
+	arg, has := mtFirstPositional(args)
+	if !has {
+		arg = filepath.Join(e.claudeDir, "CLAUDE.md")
+	}
+	fp := mtExpandUser(arg)
+	if !ssStructExists(fp) {
+		line("[Error] File not found: " + fp)
+		return nil, fp, false
+	}
+	sections := mtParseSections(fp)
+	if len(sections) == 0 {
+		line("[Error] No content found in: " + fp)
+		return nil, fp, false
+	}
+	return sections, fp, true
+}
+
+func mtSectionCounts(sections []*mtSection) ([]string, []int64) {
+	zones := make([]string, len(sections))
+	counts := make([]int64, len(sections))
+	for i, s := range sections {
+		zones[i], counts[i] = s.zone, int64(len(s.rules))
+	}
+	return zones, counts
+}
+
+// ---- attention-score ------------------------------------------------------------------
+
+func runAttentionScore(args []string) int {
+	asJSON := containsStr(args, "--json")
+	return mcRun(func(e *ptQEnv, out *strings.Builder) int {
+		line := func(s string) { out.WriteString(s + "\n") }
+		sections, fp, ok := mtAttentionTarget(e, args, line)
+		if !ok {
+			return 1
+		}
+		total := mtAnalyze(sections)
+		score := mtAttentionScore(mtSectionCounts(sections))
+		var lowCritical int64
+		warnings := []any{}
+		var warned []*mtSection
+		for _, s := range sections {
+			if s.zone == "LOW" {
+				lowCritical += int64(len(s.rules))
+				if len(s.rules) > 0 {
+					warned = append(warned, s)
+					warnings = append(warnings, pyObj{
+						{"section", s.title},
+						{"position", mtPosStr(s.posStart, s.posEnd)},
+						{"critical_count", int64(len(s.rules))},
+						{"critical_rules", mtStrList(s.rules)},
+					})
+				}
+			}
+		}
+		totalTokens := mtTokens(total)
+		if asJSON {
+			detail := []any{}
+			for _, s := range sections {
+				detail = append(detail, pyObj{
+					{"title", s.title},
+					{"position", mtPosStr(s.posStart, s.posEnd)},
+					{"zone", s.zone},
+					{"critical_count", int64(len(s.rules))},
+					{"tokens", s.tokens},
+					{"critical_rules", mtStrList(s.rules)},
+				})
+			}
+			line(pyDumpsIndent(pyObj{
+				{"file", fp},
+				{"sections", int64(len(sections))},
+				{"total_tokens", totalTokens},
+				{"score", score},
+				{"critical_in_low_zone", lowCritical},
+				{"sections_detail", detail},
+				{"warnings", warnings},
+			}, true))
+			return 0
+		}
+		display := strings.ReplaceAll(fp, mtHome(), "~")
+		line("\n  Attention Score: " + mtPathName(fp))
+		line("  " + strings.Repeat("=", 50))
+		line("  File: " + display)
+		line("  Sections: " + mtItoa(int64(len(sections))) + " | Tokens: ~" + mtComma(totalTokens))
+		line("  Critical rules in LOW attention zone: " + mtItoa(lowCritical))
+		line("")
+		line("  Section Analysis:")
+		line("    " + mcPadRight("Position", 10) + " " + mcPadRight("Zone", 6) + "  " + mcPadRight("Section", 32) + " " +
+			mcPadRight("Critical", 10) + " " + mtPadL("Tokens", 6))
+		line("    " + mcPadRight("--------", 10) + " " + mcPadRight("------", 6) + "  " +
+			mcPadRight("----------------------------", 32) + " " + mcPadRight("--------", 10) + " " + mtPadL("------", 6))
+		for _, s := range sections {
+			flag := ""
+			if s.zone == "LOW" && len(s.rules) > 0 {
+				flag = "  !!!"
+			}
+			line("    " + mcPadRight(mtPosStr(s.posStart, s.posEnd), 10) + " " + mcPadRight(s.zone, 6) + "  " +
+				mcPadRight(pyHead(s.title, 30), 32) + " " + mcPadRight(mtItoa(int64(len(s.rules))), 10) +
+				mtPadL(flag, 5) + " " + mtPadL(mtItoa(s.tokens), 6))
+		}
+		if len(warned) > 0 {
+			line("")
+			line("  ATTENTION WARNINGS:")
+			for _, s := range warned {
+				n := int64(len(s.rules))
+				line("  - \"" + s.title + "\" has " + mtItoa(n) + " critical rule" + mtPlural(n) + " in LOW zone (" +
+					mtPosStr(s.posStart, s.posEnd) + ")")
+				for _, r := range s.rules[:min(5, len(s.rules))] {
+					if pyStrLen(r) > 80 {
+						r = pyHead(r, 80) + "..."
+					}
+					line("    -> " + r)
+				}
+				line("    -> Move to first 30% or last 30% of file")
+			}
+		}
+		line("\n  Overall score: " + mtItoa(score) + "/100 (" + mtItoa(lowCritical) + " critical rule" +
+			mtPlural(lowCritical) + " at risk)")
+		line("")
+		return 0
+	})
+}
+
+// ---- attention-optimize ---------------------------------------------------------------
+
+func runAttentionOptimize(args []string) int {
+	apply := containsStr(args, "--apply")
+	return mcRun(func(e *ptQEnv, out *strings.Builder) int {
+		line := func(s string) { out.WriteString(s + "\n") }
+		scored, fp, ok := mtAttentionTarget(e, args, line)
+		if !ok {
+			return 1
+		}
+		mtAnalyze(scored)
+		before := mtAttentionScore(mtSectionCounts(scored))
+
+		var preamble, rest []*mtSection
+		for _, s := range scored {
+			if s.title == "(preamble)" {
+				preamble = append(preamble, s)
+			} else {
+				rest = append(rest, s)
+			}
+		}
+		sort.SliceStable(rest, func(i, j int) bool { return rest[i].density > rest[j].density })
+		reordered := append(append([]*mtSection(nil), preamble...), rest...) // n <= 2: zone1 only; else the cuts keep this order
+
+		var newTotal float64
+		for _, s := range reordered {
+			newTotal += float64(s.tokens) * mtCharsPerToken
+		}
+		pos := func(x float64) float64 {
+			if newTotal > 0 {
+				return x / newTotal
+			}
+			return 0
+		}
+		zones := make([]string, len(reordered))
+		counts := make([]int64, len(reordered))
+		starts := make([]float64, len(reordered))
+		ends := make([]float64, len(reordered))
+		var cum float64
+		for i, s := range reordered {
+			starts[i] = pos(cum)
+			cum += float64(s.tokens) * mtCharsPerToken
+			ends[i] = pos(cum)
+			zones[i], counts[i] = mtZone(starts[i], ends[i]), int64(len(s.rules))
+		}
+		after := mtAttentionScore(zones, counts)
+
+		var moves []string
+		for i, s := range reordered {
+			old := 0
+			for k, o := range scored {
+				if o.title == s.title {
+					old = k
+					break
+				}
+			}
+			o := scored[old]
+			oldPct := mtPosStr(o.posStart, o.posEnd)
+			if old == i {
+				moves = append(moves, "KEEP: \""+s.title+"\" stays at "+oldPct)
+				continue
+			}
+			reason := ""
+			if n := int64(len(s.rules)); n > 0 && o.zone == "LOW" && mtZone(starts[i], ends[i]) == "HIGH" {
+				reason = " <- has " + mtItoa(n) + " critical rule" + mtPlural(n)
+			}
+			moves = append(moves, "MOVE: \""+s.title+"\" ("+oldPct+" -> "+mtPosStr(starts[i], ends[i])+")"+reason)
+		}
+		display := strings.ReplaceAll(fp, mtHome(), "~")
+
+		if !apply {
+			hint := mtMeasureHint("  To apply: python3 measure.py attention-optimize " + display + " --apply")
+			line("\n  Attention Optimizer (DRY RUN)")
+			line("  " + strings.Repeat("=", 50))
+			line("  File: " + display)
+			line("")
+			line("  Proposed reordering:")
+			for _, m := range moves {
+				line("    " + m)
+			}
+			line("")
+			line("  Before: " + mtItoa(before) + "/100 attention score")
+			line("  After:  " + mtItoa(after) + "/100 attention score (estimated)")
+			line("")
+			line(hint)
+			line("")
+			return 0
+		}
+
+		var content strings.Builder
+		for _, s := range reordered {
+			content.WriteString(s.content)
+			if !strings.HasSuffix(content.String(), "\n") {
+				content.WriteString("\n")
+			}
+		}
+		backup := fp + "." + e.localNaive(time.Now()).Format("20060102-150405") + ".bak"
+		// The first write: past it nothing hands off.
+		mtBackup(fp, backup)
+		tmp, err := mtTempCreate(mtPathParent(fp), ".tmp")
+		if err == nil {
+			if err = tmp.text(content.String()); err == nil {
+				err = tmp.replace(fp)
+			} else {
+				tmp.discard()
+			}
+		}
+		if err != nil {
+			line("[Error] Could not write file: " + mtErrText(err))
+			return 1
+		}
+		line("\n  Attention Optimizer (APPLIED)")
+		line("  " + strings.Repeat("=", 50))
+		line("  File: " + display)
+		line("  Backup: " + backup)
+		line("")
+		line("  Reordering applied:")
+		for _, m := range moves {
+			line("    " + m)
+		}
+		line("")
+		line("  Before: " + mtItoa(before) + "/100 attention score")
+		line("  After:  " + mtItoa(after) + "/100 attention score")
+		line("")
+		return 0
+	})
+}

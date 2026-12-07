@@ -536,6 +536,26 @@ func main() {
 			os.Exit(runSetupCoachInjection(os.Args[2:]))
 		case "pull-checkpoint": // the resume-checkpoint skill (mc_pull_windows.go)
 			os.Exit(runPullCheckpoint(os.Args[2:]))
+		case "git-context": // maintenance commands (mt_*_windows.go)
+			os.Exit(runGitContext(os.Args[2:]))
+		case "health-selfcheck":
+			os.Exit(runHealthSelfcheck(os.Args[2:]))
+		case "jsonl-inspect":
+			os.Exit(runJsonlInspect(os.Args[2:]))
+		case "jsonl-trim":
+			os.Exit(runJsonlTrim(os.Args[2:]))
+		case "jsonl-dedup":
+			os.Exit(runJsonlDedup(os.Args[2:]))
+		case "attention-score":
+			os.Exit(runAttentionScore(os.Args[2:]))
+		case "attention-optimize":
+			os.Exit(runAttentionOptimize(os.Args[2:]))
+		case "memory-review":
+			os.Exit(runMemoryReview(os.Args[2:]))
+		case "read-cache-clear":
+			os.Exit(runReadCacheClear(os.Args[2:]))
+		case "read-cache-stats":
+			os.Exit(runReadCacheStats(os.Args[2:]))
 		case "mod-action": // the desktop mod's booking (dk_mod_windows.go)
 			os.Exit(runModAction(os.Args[2:]))
 		case "keepwarm-decide": // desktop auto keep-warm (dk_kw_windows.go)

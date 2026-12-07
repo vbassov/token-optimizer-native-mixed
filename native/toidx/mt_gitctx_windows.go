@@ -1,0 +1,327 @@
+//go:build windows
+
+package main
+
+// mt_gitctx_windows.go: `toidx git-context [--json]` (cli.py "git-context";
+// audit.py git_context): modified files from git, test companions, files
+// co-changed in the last 50 commits and the relative import chain.
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// mtGitExe is where CreateProcess finds "git" (git.exe; no PATHEXT): "" when
+// it finds none (FileNotFoundError). A git.exe in the current or a system
+// directory comes first there: those spellings hand off.
+func mtGitExe() string {
+	isFile := func(p string) bool {
+		st, err := os.Stat(p)
+		return err == nil && !st.IsDir()
+	}
+	if isFile("git.exe") {
+		ptQFail("git.exe in the current directory")
+	}
+	if win := os.Getenv("SystemRoot"); win != "" {
+		for _, d := range []string{filepath.Join(win, "System32"), filepath.Join(win, "System"), win} {
+			if isFile(filepath.Join(d, "git.exe")) {
+				ptQFail("git.exe in a system directory")
+			}
+		}
+	}
+	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
+		d = strings.Trim(d, `"`)
+		if d == "" {
+			continue
+		}
+		if p := filepath.Join(d, "git.exe"); filepath.IsAbs(p) && isFile(p) {
+			return p
+		}
+	}
+	return ""
+}
+
+// mtRunGit is _run_git(*cmd): stripped stdout on exit 0, "" on a non-zero
+// exit, a missing git or the 10 s timeout.
+func mtRunGit(exe string, args ...string) string {
+	if exe == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, args...)
+	dmHideWindow(cmd)
+	cmd.WaitDelay = 2 * time.Second
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		return ""
+	}
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			return ""
+		}
+		ptQFail("git start failure other than FileNotFoundError")
+	}
+	if !utf8.Valid(stdout.Bytes()) {
+		ptQFail("git output that is not UTF-8 (errors=\"replace\" not reproduced)")
+	}
+	return pyStrip(ssDmnUniversalNewlines(stdout.String()))
+}
+
+type mtCoChange struct {
+	file  string
+	times int64
+}
+
+func runGitContext(args []string) int {
+	asJSON := containsStr(args, "--json")
+	return mcRun(func(e *ptQEnv, out *strings.Builder) int {
+		line := func(s string) { out.WriteString(s + "\n") }
+		git := mtGitExe()
+		diff := mtRunGit(git, "diff", "--name-only")
+		staged := mtRunGit(git, "diff", "--name-only", "--cached")
+		status := mtRunGit(git, "status", "--porcelain")
+
+		modified := map[string]bool{}
+		for _, l := range pySplitlines(diff) {
+			modified[l] = true
+		}
+		for _, l := range pySplitlines(staged) {
+			modified[l] = true
+		}
+		for _, l := range pySplitlines(status) {
+			if strings.HasPrefix(l, "??") {
+				r := []rune(l)
+				rest := ""
+				if len(r) > 3 {
+					rest = string(r[3:])
+				}
+				modified[pyStrip(rest)] = true
+			}
+		}
+		if len(modified) == 0 {
+			if asJSON {
+				line(pyDumpsIndent(pyObj{{"modified", []any{}}, {"test_companions", []any{}},
+					{"co_changed", []any{}}, {"import_chain", []any{}}}, true))
+			} else {
+				line("\n  GIT CONTEXT: No modified files detected.")
+				line("  Run this after making changes to get context suggestions.\n")
+			}
+			return 0
+		}
+		sorted := make([]string, 0, len(modified))
+		for f := range modified {
+			sorted = append(sorted, f)
+		}
+		sort.Strings(sorted)
+
+		// 2. test companions
+		type companion struct{ source, test string }
+		var companions []companion
+		for _, f := range sorted {
+			name := mtPathName(f)
+			stem, ext := mtStem(name), mtSuffix(name)
+			parent := mtPathParent(f)
+			low := mtLower(stem)
+			if strings.Contains(low, "test") || strings.Contains(low, "spec") {
+				continue
+			}
+			for _, c := range []string{
+				"test_" + stem + ext,
+				stem + "_test" + ext,
+				"tests/test_" + stem + ext,
+				"tests/" + stem + "_test" + ext,
+				parent + "/test_" + stem + ext,
+				parent + "/" + stem + "_test" + ext,
+				parent + "/tests/test_" + stem + ext,
+				stem + ".test" + ext,
+				stem + ".spec" + ext,
+				"__tests__/" + stem + ext,
+				parent + "/__tests__/" + stem + ext,
+				parent + "/" + stem + ".test" + ext,
+				parent + "/" + stem + ".spec" + ext,
+			} {
+				if mtExists(c) && !modified[c] {
+					companions = append(companions, companion{f, c})
+					break
+				}
+			}
+		}
+
+		// 3. co-change: dict insertion order follows the commits and their
+		// file lists (the set order of `modified` does not change it).
+		counts := map[string]int64{}
+		var order []string
+		if log := mtRunGit(git, "log", "--oneline", "--name-only", "-50", "--pretty=format:"); log != "" {
+			for _, commit := range strings.Split(log, "\n\n") {
+				var files []string
+				for _, cf := range pySplitlines(commit) {
+					if s := pyStrip(cf); s != "" {
+						files = append(files, s)
+					}
+				}
+				for _, mf := range sorted {
+					if !containsStr(files, mf) {
+						continue
+					}
+					for _, cf := range files {
+						if cf != mf && !modified[cf] {
+							if _, seen := counts[cf]; !seen {
+								order = append(order, cf)
+							}
+							counts[cf]++
+						}
+					}
+				}
+			}
+		}
+		top := make([]mtCoChange, len(order))
+		for i, f := range order {
+			top[i] = mtCoChange{f, counts[f]}
+		}
+		sort.SliceStable(top, func(i, j int) bool { return top[i].times > top[j].times })
+		if len(top) > 10 {
+			top = top[:10]
+		}
+
+		// 4. import chain
+		type chain struct {
+			source  string
+			imports []string
+		}
+		var chains []chain
+		for _, f := range sorted {
+			if !mtExists(f) {
+				continue
+			}
+			ext := mtSuffix(mtPathName(f))
+			if !containsStr([]string{".py", ".js", ".ts", ".jsx", ".tsx"}, ext) {
+				continue
+			}
+			raw, err := os.ReadFile(mtPathStr(f))
+			if err != nil {
+				continue
+			}
+			content := ssDmnUniversalNewlines(mtDecodeIgnore(raw))
+			if r := []rune(content); len(r) > 5000 {
+				content = string(r[:5000])
+			}
+			var imports []string
+			for _, l := range pySplitlines(content) {
+				l = pyStrip(l)
+				if ext == ".py" {
+					switch {
+					case strings.HasPrefix(l, "from ") && strings.Contains(l, " import "):
+						mod := pyStrip(strings.Split(strings.Split(l, "from ")[1], " import")[0])
+						if strings.HasPrefix(mod, ".") {
+							rel := strings.TrimLeft(mod, ".")
+							cand := mtJoin(mtPathParent(f), strings.ReplaceAll(rel, ".", "/")) + ".py"
+							if mtExists(cand) && !modified[cand] {
+								imports = append(imports, cand)
+							}
+						}
+					case strings.HasPrefix(l, "import "):
+						mod := strings.Split(strings.Split(l, "import ")[1], " as")[0]
+						mod = pyStrip(strings.Split(mod, ",")[0])
+						if strings.Contains(mod, ".") {
+							cand := strings.ReplaceAll(mod, ".", "/") + ".py"
+							if mtExists(cand) && !modified[cand] {
+								imports = append(imports, cand)
+							}
+						}
+					}
+					continue
+				}
+				if !strings.Contains(l, "from ") || !(strings.Contains(l, "import ") || strings.Contains(l, "require(")) {
+					continue
+				}
+				for _, q := range []string{`"`, `'`} {
+					if !strings.Contains(l, q) {
+						continue
+					}
+					imp := strings.Split(l, q)[1]
+					if strings.HasPrefix(imp, ".") {
+						base := mtPathParent(f)
+						for _, tryExt := range []string{"", ".ts", ".tsx", ".js", ".jsx"} {
+							cand := mtJoin(base, imp) + tryExt
+							if mtExists(cand) && !modified[cand] {
+								imports = append(imports, cand)
+								break
+							}
+						}
+					}
+					break
+				}
+			}
+			if len(imports) > 0 {
+				chains = append(chains, chain{f, imports[:min(5, len(imports))]})
+			}
+		}
+
+		if asJSON {
+			tc := []any{}
+			for _, c := range companions {
+				tc = append(tc, pyObj{{"source", c.source}, {"test", c.test}})
+			}
+			cc := []any{}
+			for _, c := range top {
+				cc = append(cc, pyObj{{"file", c.file}, {"times", c.times}})
+			}
+			ic := []any{}
+			for _, c := range chains {
+				ic = append(ic, pyObj{{"source", c.source}, {"imports", mtStrList(c.imports)}})
+			}
+			line(pyDumpsIndent(pyObj{{"modified", mtStrList(sorted)}, {"test_companions", tc},
+				{"co_changed", cc}, {"import_chain", ic}}, true))
+			return 0
+		}
+
+		line("\n  GIT CONTEXT SUGGESTIONS")
+		line("  " + strings.Repeat("=", 40))
+		line("  Modified files (" + mtItoa(int64(len(modified))) + "):")
+		for _, f := range sorted {
+			line("    " + f)
+		}
+		if len(companions) > 0 {
+			line("\n  Test companions (add to context):")
+			for _, c := range companions {
+				line("    " + c.test + "  (tests " + c.source + ")")
+			}
+		}
+		if len(top) > 0 {
+			line("\n  Frequently co-changed (consider adding):")
+			for _, c := range top {
+				line("    " + c.file + "  (" + mtItoa(c.times) + "x in last 50 commits)")
+			}
+		}
+		total := len(companions) + len(top)
+		if len(chains) > 0 {
+			line("\n  Import chain (dependencies):")
+			for _, c := range chains {
+				line("    " + c.source + " imports:")
+				for _, imp := range c.imports {
+					line("      " + imp)
+				}
+				total += len(c.imports)
+			}
+		}
+		if total > 0 {
+			line("\n  Total: " + mtItoa(int64(total)) + " suggested files to add to context")
+		} else {
+			line("\n  No additional context suggestions. Modified files are self-contained.")
+		}
+		line("")
+		return 0
+	})
+}

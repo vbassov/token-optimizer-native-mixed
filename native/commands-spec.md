@@ -18,6 +18,12 @@ Exit 75 means "run Python instead": nothing was printed and nothing written.
 | `toidx checkpoint-trigger [--milestone M] [--quiet]` | same | a milestone outside `[A-Za-z0-9_-]{1,64}`; what the pre-fanout hook hands off |
 | `toidx compact-instructions [--json] [--install] [--dry-run]` | same | a `trends.db` window it cannot judge; a non-string `compactInstructions` |
 | `toidx pull-checkpoint --prompt TEXT [--cwd D] [--session-id S]` (`pull_checkpoint.py`) | `mc_pull_windows.go` | argument forms argparse treats specially; a relevance knob in the environment; checkpoint or sidecar content it cannot judge |
+| `toidx jsonl-inspect`, `jsonl-trim`, `jsonl-dedup` | `mt_jsonl_windows.go` | input that is not UTF-8 or JSON it cannot judge; unusual path spellings; a failed backup |
+| `toidx attention-score`, `attention-optimize` | `mt_attention_windows.go` | same |
+| `toidx memory-review [--json] [--apply] [--stale-days N] [--project-dir P]` | `mt_memory_windows.go` | same; a `--project-dir` that does not resolve; components it cannot measure |
+| `toidx git-context [--json]` | `mt_gitctx_windows.go` | a `git.exe` in the current directory; git output that is not UTF-8 |
+| `toidx read-cache-clear`, `read-cache-stats` | `mt_readcache_windows.go` | a session id the store would sanitize; a session store it cannot query |
+| `toidx health-selfcheck` | `mt_selfcheck_windows.go` | no plugin root or snapshot directory |
 | `toidx quality [id\|current] [--json]` | `mc_quality_windows.go` | what the quality parser or score cannot judge |
 | `toidx health` | `mc_health_windows.go` | a session record or settings hook it cannot judge |
 | `toidx kill-stale [--hours N] [--dry-run]` | same | same, before any termination |
@@ -53,6 +59,10 @@ are never written.
 
 ## Differences from Python
 
+- `health-selfcheck` probes the Go parts (tokenizer, classifier, process
+  snapshot, session list), not the Python ones; report shape and exit code match.
+- `jsonl-trim`, `jsonl-dedup` and `attention-optimize` report a write error in
+  Go's wording.
 - `health` and `kill-stale` read the process table directly, so the PowerShell
   fallback of the inventory and the "two queries disagree" case do not exist.
   `--include-orphans` is accepted and does nothing (Windows has no ORPHAN class).
@@ -71,6 +81,5 @@ Independent of them, still to port:
 
 - checkpoints: `compact-advice`
 - setup: `keepwarm-tick`, `subagent-cache`
-- maintenance: `jsonl-*`, `attention-*`, `memory-review`, `git-context`,
-  `read-cache-*`, `deterministic-candidates`, `health-selfcheck`
+- maintenance: `deterministic-candidates` (with its pricing and coach data)
 - skill scripts: `fleet.py`

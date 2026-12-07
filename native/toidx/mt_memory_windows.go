@@ -1,0 +1,725 @@
+//go:build windows
+
+package main
+
+// mt_memory_windows.go: `toidx memory-review [--json] [--apply]
+// [--stale-days N] [--project-dir PATH]` (cli.py "memory-review"; audit.py
+// memory_review, _mr_parse_memory_index, _mr_scan_topic_files, the
+// _mr_detect_* detectors, _mr_compute_savings and _mr_apply_fixes, which only
+// prints: --apply rewrites nothing). The CLAUDE.md cross-check reads the
+// claude_md* components of measure_components (ss_struct_measure_windows.go);
+// the topic-file scan and link names are db_small_memory.go's.
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+const mtMRLineLimit = 200
+
+type mtMRLine struct {
+	no   int64
+	text string
+}
+
+type mtMREntry struct {
+	heading   string
+	lineStart int64
+	date      string
+	raw       []mtMRLine
+	links     int
+}
+
+type mtMRLink struct {
+	target string
+	line   int64
+}
+
+func mtMRLinkRe() string { return `\[([^\]]*)\]\((?!https?://)([^)]+\.md)\)` }
+
+// mtMRParse is _mr_parse_memory_index(path).
+func mtMRParse(path string) (entries []*mtMREntry, links []mtMRLink, total int64) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		ptQFail("MEMORY.md open raised")
+	}
+	text := ssDmnUniversalNewlines(mtDecodeStrict(raw))
+	if text == "" {
+		return nil, nil, 0
+	}
+	lines := strings.SplitAfter(text, "\n")
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	total = int64(len(lines))
+	linkRe := mtRe(mtMRLinkRe(), 0)
+	dateRe := mtRe(`(?:Set|Updated|Added|Created)\s+(\d{4}-\d{2}-\d{2})`, 0)
+	var cur *mtMREntry
+	for i, l := range lines {
+		stripped := strings.TrimRight(l, "\n")
+		switch {
+		case strings.HasPrefix(stripped, "## "):
+			if cur != nil {
+				entries = append(entries, cur)
+			}
+			heading := pyStrip(stripped[3:])
+			cur = &mtMREntry{heading: heading, lineStart: int64(i)}
+			if ds := mtFindAll(dateRe, heading); len(ds) > 0 {
+				cur.date = ds[len(ds)-1].GroupByNumber(1).String()
+			}
+		case strings.HasPrefix(stripped, "# "):
+			if cur != nil {
+				entries = append(entries, cur)
+				cur = nil
+			}
+		default:
+			if cur != nil {
+				cur.raw = append(cur.raw, mtMRLine{int64(i), stripped})
+			}
+			for _, m := range mtFindAll(linkRe, stripped) {
+				links = append(links, mtMRLink{m.GroupByNumber(2).String(), int64(i)})
+				if cur != nil {
+					cur.links++
+				}
+			}
+		}
+	}
+	if cur != nil {
+		entries = append(entries, cur)
+	}
+	return entries, links, total
+}
+
+func mtFinding(kv ...pyKV) pyObj { return pyObj(kv) }
+
+// mtMRDateAge is (datetime.now() - datetime.strptime(date, "%Y-%m-%d")).days;
+// ok=false where strptime raises ValueError.
+func mtMRDateAge(e *ptQEnv, date string) (int64, bool) {
+	if !ptQASCII(date) {
+		ptQFail("non-ASCII digits in a MEMORY.md date")
+	}
+	d, err := time.Parse("2006-01-02", date)
+	if err != nil || d.Year() == 0 {
+		return 0, false
+	}
+	now := e.localNaive(time.Now())
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	return (today.Unix() - d.Unix()) / 86400, true
+}
+
+// mtMRRules is _extract_rules(text_lines).
+func mtMRRules(lines []string) []string {
+	re := mtRe(`\b(NEVER|ALWAYS|MUST|CRITICAL|NON-NEGOTIABLE)\b`, 0)
+	var out []string
+	for _, l := range lines {
+		if !mtSearch(re, l) {
+			continue
+		}
+		n := mtLower(pyStrip(l))
+		for _, p := range []string{"- ", "* ", "> "} {
+			if strings.HasPrefix(n, p) {
+				n = n[len(p):]
+				break
+			}
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+func (en *mtMREntry) texts() []string {
+	out := make([]string, len(en.raw))
+	for i, l := range en.raw {
+		out[i] = l.text
+	}
+	return out
+}
+
+// mtMRFindings runs the detectors in memory_review's order.
+func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64, files []string, claudeMDs []string, staleDays int64) []pyObj {
+	var all []pyObj
+	linkRe := mtRe(mtMRLinkRe(), 0)
+	filesSet := map[string]bool{}
+	for _, f := range files {
+		filesSet[f] = true
+	}
+
+	// _mr_detect_orphans
+	linked := map[string]bool{}
+	for _, l := range links {
+		linked[dbMRPathName(l.target)] = true
+	}
+	for _, l := range links {
+		if !filesSet[dbMRPathName(l.target)] {
+			all = append(all, mtFinding(
+				pyKV{"category", "broken_link"}, pyKV{"severity", "medium"},
+				pyKV{"detail", "Link to '" + l.target + "' at line " + mtItoa(l.line+1) + " points to non-existent file"},
+				pyKV{"line", l.line}, pyKV{"fix", "Remove or fix the broken link to " + l.target}, pyKV{"savings", int64(0)}))
+		}
+	}
+	var orphans []string
+	for f := range filesSet {
+		if !linked[f] {
+			orphans = append(orphans, f)
+		}
+	}
+	sort.Strings(orphans)
+	for _, f := range orphans {
+		all = append(all, mtFinding(
+			pyKV{"category", "orphan"}, pyKV{"severity", "low"},
+			pyKV{"detail", "Topic file '" + f + "' exists but is not linked from MEMORY.md"},
+			pyKV{"file", f}, pyKV{"fix", "Add index entry linking to " + f + ", or delete if no longer needed"},
+			pyKV{"savings", int64(0)}))
+	}
+
+	// _mr_detect_inline_content
+	for idx, en := range entries {
+		var n int64
+		found := false
+		for _, l := range en.raw {
+			if mtSearch(linkRe, l.text) {
+				found = true
+				break
+			}
+			if pyStrip(l.text) != "" {
+				n++
+			}
+		}
+		if n > 3 {
+			detail := "Entry '" + pyHead(en.heading, 60) + "' has " + mtItoa(n) + " lines of inline content"
+			if !found && en.links == 0 {
+				detail += " (no topic file link)"
+			}
+			all = append(all, mtFinding(
+				pyKV{"category", "inline_content"}, pyKV{"severity", "low"}, pyKV{"detail", detail},
+				pyKV{"line", en.lineStart}, pyKV{"entry_idx", int64(idx)},
+				pyKV{"fix", "Move inline content to a topic file and add a one-line index entry with link"},
+				pyKV{"savings", n * 15}))
+		}
+	}
+
+	// _mr_detect_staleness
+	staleRe := mtRe(`\b(RESOLVED|SUPERSEDED|PRIOR STATE|Old notes|DEPRECATED)\b`, reI)
+	for idx, en := range entries {
+		keyword := false
+		for _, l := range en.raw {
+			if mtSearch(staleRe, l.text) {
+				keyword = true
+				all = append(all, mtFinding(
+					pyKV{"category", "stale_keyword"}, pyKV{"severity", "low"},
+					pyKV{"detail", "Entry '" + pyHead(en.heading, 60) + "' contains staleness marker"},
+					pyKV{"line", en.lineStart}, pyKV{"entry_idx", int64(idx)},
+					pyKV{"fix", "Remove resolved/superseded entry or move to archive"},
+					pyKV{"savings", int64(len(en.raw)) * 15}))
+				break
+			}
+		}
+		if en.date == "" {
+			continue
+		}
+		age, ok := mtMRDateAge(e, en.date)
+		if ok && age > staleDays && !keyword {
+			all = append(all, mtFinding(
+				pyKV{"category", "stale_date"}, pyKV{"severity", "low"},
+				pyKV{"detail", "Entry '" + pyHead(en.heading, 60) + "' is " + mtItoa(age) + " days old (threshold: " + mtItoa(staleDays) + ")"},
+				pyKV{"line", en.lineStart}, pyKV{"entry_idx", int64(idx)},
+				pyKV{"fix", "Review if still relevant. Remove or update if stale."},
+				pyKV{"savings", int64(0)}))
+		}
+	}
+
+	// _mr_detect_duplicates
+	type loc struct{ headings []string }
+	var order []string
+	locs := map[string]*loc{}
+	memoryRules := map[string]bool{}
+	for _, en := range entries {
+		for _, r := range mtMRRules(en.texts()) {
+			memoryRules[r] = true
+			l := locs[r]
+			if l == nil {
+				l = &loc{}
+				locs[r] = l
+				order = append(order, r)
+			}
+			l.headings = append(l.headings, pyHead(en.heading, 60))
+		}
+	}
+	for _, r := range order {
+		h := locs[r].headings
+		if len(h) > 1 {
+			all = append(all, mtFinding(
+				pyKV{"category", "duplicate_internal"}, pyKV{"severity", "low"},
+				pyKV{"detail", "Similar rule appears in " + mtItoa(int64(len(h))) + " entries: " + strings.Join(h[:min(3, len(h))], ", ")},
+				pyKV{"fix", "Consolidate duplicate rules into a single entry"},
+				pyKV{"savings", int64(len(h)-1) * 15}))
+		}
+	}
+	if len(claudeMDs) > 0 {
+		claudeRules := map[string]bool{}
+		for _, c := range claudeMDs {
+			for _, r := range mtMRRules(pySplitlines(c)) {
+				claudeRules[r] = true
+			}
+		}
+		var overlap int64
+		for r := range memoryRules {
+			if claudeRules[r] {
+				overlap++
+			}
+		}
+		if overlap > 0 {
+			all = append(all, mtFinding(
+				pyKV{"category", "duplicate_cross"}, pyKV{"severity", "low"},
+				pyKV{"detail", mtItoa(overlap) + " rule(s) in MEMORY.md also appear in CLAUDE.md (may be intentional)"},
+				pyKV{"fix", "CLAUDE.md is always loaded. Rules duplicated there waste MEMORY.md budget."},
+				pyKV{"savings", overlap * 15}))
+		}
+	}
+
+	// _mr_detect_task_leakage
+	taskRe := mtRe(`^##\s+(TODO|Backlog|Open Tasks|OPEN TASKS|Action Items)`, reI)
+	boxRe := mtRe(`^\s*-\s*\[[ x]\]`, 0)
+	for idx, en := range entries {
+		if mtMatch(taskRe, "## "+en.heading) {
+			all = append(all, mtFinding(
+				pyKV{"category", "task_leakage"}, pyKV{"severity", "low"},
+				pyKV{"detail", "Task-tracking section '" + pyHead(en.heading, 60) + "' should be in a task tracker"},
+				pyKV{"line", en.lineStart}, pyKV{"entry_idx", int64(idx)},
+				pyKV{"fix", "Move to project PLANS.md or task tracker. Memory is for durable facts, not ephemeral tasks."},
+				pyKV{"savings", int64(len(en.raw)) * 15}))
+			continue
+		}
+		var boxes int64
+		for _, l := range en.raw {
+			if mtMatch(boxRe, l.text) {
+				boxes++
+			}
+		}
+		if boxes >= 2 {
+			all = append(all, mtFinding(
+				pyKV{"category", "task_leakage"}, pyKV{"severity", "low"},
+				pyKV{"detail", "Entry '" + pyHead(en.heading, 60) + "' contains " + mtItoa(boxes) + " task checkboxes"},
+				pyKV{"line", en.lineStart}, pyKV{"entry_idx", int64(idx)},
+				pyKV{"fix", "Move task list to project PLANS.md or task tracker"},
+				pyKV{"savings", boxes * 15}))
+		}
+	}
+
+	// _mr_detect_truncation_waste
+	if total > mtMRLineLimit {
+		var hidden []*mtMREntry
+		for _, en := range entries {
+			if en.lineStart >= mtMRLineLimit {
+				hidden = append(hidden, en)
+			}
+		}
+		var hiddenLinks int64
+		for _, l := range links {
+			if l.line >= mtMRLineLimit {
+				hiddenLinks++
+			}
+		}
+		if len(hidden) > 0 {
+			var heads []string
+			for _, en := range hidden[:min(5, len(hidden))] {
+				heads = append(heads, pyHead(en.heading, 50))
+			}
+			detail := mtItoa(int64(len(hidden))) + " entries below line 200 (invisible to Claude): " + strings.Join(heads, ", ")
+			if more := len(hidden) - 5; more > 0 {
+				detail += " (+" + mtItoa(int64(more)) + " more)"
+			}
+			all = append(all, mtFinding(
+				pyKV{"category", "truncation"}, pyKV{"severity", "medium"}, pyKV{"detail", detail},
+				pyKV{"fix", "Promote important entries above line 200 or remove low-value ones to make room. " +
+					"Currently " + mtItoa(total) + " lines, " + mtItoa(total-mtMRLineLimit) + " over the limit."},
+				pyKV{"savings", (total - mtMRLineLimit) * 15}))
+		}
+		if hiddenLinks > 0 {
+			all = append(all, mtFinding(
+				pyKV{"category", "truncation_links"}, pyKV{"severity", "medium"},
+				pyKV{"detail", mtItoa(hiddenLinks) + " topic file links below line 200 — their topic files are effectively orphaned"},
+				pyKV{"fix", "Move these links above line 200 so Claude can discover the topic files"},
+				pyKV{"savings", int64(0)}))
+		}
+	}
+
+	// _mr_detect_taxonomy
+	var untyped []string
+	for _, f := range files {
+		typed := false
+		for _, p := range []string{"feedback_", "project_", "session_", "reference_", "user_"} {
+			if strings.HasPrefix(f, p) {
+				typed = true
+				break
+			}
+		}
+		if !typed {
+			untyped = append(untyped, f)
+		}
+	}
+	if len(untyped) >= 3 {
+		sorted := append([]string(nil), untyped...)
+		sort.Strings(sorted)
+		detail := mtItoa(int64(len(untyped))) + " topic files lack standard prefix (feedback_/project_/session_/reference_/user_): " +
+			strings.Join(sorted[:min(5, len(sorted))], ", ")
+		if len(untyped) > 5 {
+			detail += " (+" + mtItoa(int64(len(untyped)-5)) + " more)"
+		}
+		all = append(all, mtFinding(
+			pyKV{"category", "taxonomy"}, pyKV{"severity", "low"}, pyKV{"detail", detail},
+			pyKV{"fix", "Consider renaming for consistency. This is advisory, not a requirement."},
+			pyKV{"savings", int64(0)}))
+	}
+	return all
+}
+
+func mtFStr(f pyObj, k string) string {
+	s, _ := ptQGet(f, k, "").(string)
+	return s
+}
+
+func mtFInt(f pyObj, k string) int64 {
+	n, _ := ptQGet(f, k, int64(0)).(int64)
+	return n
+}
+
+// mtTitle is str.title() of an ASCII snake_case category with "_" replaced.
+func mtTitle(s string) string {
+	b := []byte(s)
+	prev := false
+	for i, c := range b {
+		letter := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+		switch {
+		case letter && !prev && c >= 'a' && c <= 'z':
+			b[i] = c - 32
+		case letter && prev && c >= 'A' && c <= 'Z':
+			b[i] = c + 32
+		}
+		prev = letter
+	}
+	return string(b)
+}
+
+// mtWithCtx runs fn with the measure context, buffering stdout and stderr; a
+// ptQFail exits 75 with nothing printed.
+func mtWithCtx(fn func(c *ssCtx, out *strings.Builder) int) (code int) {
+	var out strings.Builder
+	var c *ssCtx
+	defer func() {
+		if r := recover(); r != nil {
+			if _, is := r.(ptQUnsure); !is {
+				panic(r)
+			}
+			code = dmExitHandoff
+			return
+		}
+		if c != nil {
+			_, _ = io.WriteString(ptTextStdout(os.Stderr), c.err.String())
+		}
+		_, _ = io.WriteString(ptTextStdout(os.Stdout), out.String())
+	}()
+	root, python, _ := dmCLIFlags(nil)
+	ctx, ok := dmCLIContext(root, python)
+	if !ok {
+		return dmExitHandoff
+	}
+	c = ctx
+	return fn(c, &out)
+}
+
+func runMemoryReview(args []string) int {
+	asJSON := containsStr(args, "--json")
+	apply := containsStr(args, "--apply")
+	return mtWithCtx(func(c *ssCtx, out *strings.Builder) int {
+		line := func(s string) { out.WriteString(s + "\n") }
+		staleDays := int64(180)
+		projDir := ""
+		for i, a := range args {
+			switch {
+			case a == "--stale-days" && i+1 < len(args):
+				n, valid, sure := pyIntStr(args[i+1])
+				if !sure {
+					ptQFail("--stale-days this port does not parse")
+				}
+				if valid {
+					staleDays = n
+				}
+			case a == "--project-dir" && i+1 < len(args):
+				projDir = args[i+1]
+			}
+		}
+		emit := func(v pyObj) int {
+			line(pyDumpsIndent(v, true))
+			return 0
+		}
+
+		var projects string
+		if projDir != "" {
+			d, r, _ := mtPure(projDir)
+			abs := mtPathStr(projDir)
+			if d == "" && r == "" {
+				if c.env.cwd == "" {
+					ptQFail("relative --project-dir without a cwd")
+				}
+				abs = mtPathStr(c.env.cwd + `\` + abs)
+			} else if d == "" || r == "" {
+				ptQFail("drive- or root-relative --project-dir")
+			}
+			resolved, ok := ptResolveExisting(abs)
+			if !ok {
+				ptQFail("--project-dir Path.resolve() not reproduced")
+			}
+			home, ok := ptResolveExisting(mtHome())
+			if !ok {
+				ptQFail("Path.home().resolve() not reproduced")
+			}
+			if !strings.HasPrefix(resolved, home) {
+				if asJSON {
+					return emit(pyObj{{"error", "project-dir must be under user home directory"},
+						{"findings", []any{}}, {"summary", pyObj{}}})
+				}
+				line("  [Error] --project-dir must be under your home directory.")
+				return 0
+			}
+			projects = resolved
+		} else {
+			m := newSSStructM(c)
+			if m == nil {
+				ptQFail("no cwd for find_projects_dir")
+			}
+			pd, ok := m.findProjectsDir(true)
+			if ok {
+				projects = pd
+			}
+		}
+		if projects == "" {
+			if asJSON {
+				return emit(pyObj{{"error", "No project directory found"}, {"findings", []any{}}, {"summary", pyObj{}}})
+			}
+			line("  [Error] No Claude Code project directory found.")
+			line("  Use --project-dir PATH to specify manually.")
+			return 0
+		}
+		memDir := filepath.Join(projects, "memory")
+		memPath := filepath.Join(memDir, "MEMORY.md")
+		if !ssStructExists(memPath) {
+			if asJSON {
+				return emit(pyObj{{"error", "No MEMORY.md found"}, {"target", memDir}, {"findings", []any{}}, {"summary", pyObj{}}})
+			}
+			line("  [Info] No MEMORY.md found at " + memDir)
+			return 0
+		}
+		entries, links, total := mtMRParse(memPath)
+		files := dbMRScanTopicFiles(memDir)
+
+		// measure_components() for the CLAUDE.md cross-check (an exception it
+		// lets escape crashes memory_review: hand off).
+		var comps pyObj
+		m := newSSStructM(c)
+		if m == nil || ssStructCatch(func() { comps = m.measure() }) {
+			ptQFail("measure_components raised")
+		}
+		var claudeMDs []string
+		for _, kv := range comps {
+			if !strings.HasPrefix(kv.k, "claude_md") {
+				continue
+			}
+			comp, ok := kv.v.(pyObj)
+			if !ok || !ptQTruthy(ptQGet(comp, "exists", nil)) {
+				continue
+			}
+			p, _ := ptQGet(comp, "path", nil).(string)
+			if p == "" || !ssStructExists(p) {
+				continue
+			}
+			if text, err := mtReadText(p); err == nil {
+				claudeMDs = append(claudeMDs, text)
+			}
+		}
+
+		findings := mtMRFindings(c.env, entries, links, total, files, claudeMDs, staleDays)
+		byCat := pyObj{}
+		var totalSavings int64
+		sev := pyObj{{"high", int64(0)}, {"medium", int64(0)}, {"low", int64(0)}}
+		cats := pyObj{}
+		for _, f := range findings {
+			byCat = mtInc(byCat, mtFStr(f, "category"), mtFInt(f, "savings"))
+			totalSavings += mtFInt(f, "savings")
+		}
+		for _, f := range findings {
+			sev = mtInc(sev, mtFStr(f, "severity"), 1)
+		}
+		for _, f := range findings {
+			cats = mtInc(cats, mtFStr(f, "category"), 1)
+		}
+		ruleRe := mtRe(`\b(NEVER|ALWAYS|MUST|CRITICAL|NON-NEGOTIABLE)\b`, 0)
+		inventory := []any{}
+		for _, en := range entries {
+			for _, l := range en.raw {
+				if mtSearch(ruleRe, l.text) {
+					inventory = append(inventory, pyObj{{"text", pyStrip(l.text)}, {"source", "MEMORY.md"},
+						{"entry", pyHead(en.heading, 80)}, {"line", l.no + 1}})
+				}
+			}
+		}
+		for _, content := range claudeMDs {
+			for i, l := range pySplitlines(content) {
+				if mtSearch(ruleRe, l) {
+					inventory = append(inventory, pyObj{{"text", pyStrip(l)}, {"source", "CLAUDE.md"},
+						{"entry", ""}, {"line", int64(i + 1)}})
+				}
+			}
+		}
+		filesSet := map[string]bool{}
+		for _, f := range files {
+			filesSet[f] = true
+		}
+		linkedNames := map[string]bool{}
+		targets := map[string]bool{}
+		for _, l := range links {
+			targets[l.target] = true
+			if n := dbMRPathName(l.target); filesSet[n] {
+				linkedNames[n] = true
+			}
+		}
+		linkedCount := int64(len(linkedNames))
+		findingList := make([]any, len(findings))
+		for i, f := range findings {
+			findingList[i] = f
+		}
+		result := pyObj{
+			{"target", memPath},
+			{"total_lines", total},
+			{"entry_count", int64(len(entries))},
+			{"topic_files_count", int64(len(files))},
+			{"linked_files_count", linkedCount},
+			{"findings", findingList},
+			{"severity_counts", sev},
+			{"category_counts", cats},
+			{"savings", pyObj{{"total_tokens", totalSavings}, {"by_category", byCat}}},
+			{"truncated", total > mtMRLineLimit},
+			{"truncated_lines", max(0, total-mtMRLineLimit)},
+			{"rule_inventory", inventory},
+		}
+		if asJSON {
+			return emit(result)
+		}
+
+		line("\n" + strings.Repeat("=", 55))
+		line("  MEMORY REVIEW")
+		line(strings.Repeat("=", 55))
+		line("\n  Target: " + memPath)
+		status := " (OK)"
+		if total > mtMRLineLimit {
+			status = " (" + mtItoa(total-mtMRLineLimit) + " over)"
+		}
+		line("  Lines: " + mtItoa(total) + " / 200 limit" + status)
+		line("  Entries: " + mtItoa(int64(len(entries))) + " | Topic files: " + mtItoa(int64(len(files))) +
+			" | Linked: " + mtItoa(int64(len(targets))))
+		if len(findings) == 0 {
+			line("\n  No structural issues found.")
+			return 0
+		}
+		sevCount := func(k string) int64 { n, _ := ptQGet(sev, k, int64(0)).(int64); return n }
+		line("\n  Found " + mtItoa(int64(len(findings))) + " issue(s): " + mtItoa(sevCount("medium")) + " warnings, " +
+			mtItoa(sevCount("low")) + " notices, " + mtItoa(sevCount("info")) + " info")
+		labels := map[string]string{"high": "CRITICAL", "medium": "WARNING", "low": "NOTICE"}
+		colors := map[string]string{"high": "\033[31m", "medium": "\033[33m", "low": "\033[36m"}
+		for _, s := range []string{"high", "medium", "low"} {
+			var list []pyObj
+			for _, f := range findings {
+				if mtFStr(f, "severity") == s {
+					list = append(list, f)
+				}
+			}
+			if len(list) == 0 {
+				continue
+			}
+			line("\n  [" + labels[s] + "]")
+			for _, f := range list {
+				line("  " + colors[s] + "  " + mtFStr(f, "detail") + "\033[0m")
+				if fix := mtFStr(f, "fix"); fix != "" {
+					line("      Fix: " + fix)
+				}
+			}
+		}
+		if totalSavings > 0 {
+			line("\n  Estimated savings: ~" + mtComma(totalSavings) + " tokens")
+			sorted := append(pyObj(nil), byCat...)
+			sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].v.(int64) > sorted[j].v.(int64) })
+			for _, kv := range sorted {
+				if n := kv.v.(int64); n > 0 {
+					line("    " + mtTitle(strings.ReplaceAll(kv.k, "_", " ")) + ": ~" + mtComma(n) + " tokens")
+				}
+			}
+		}
+		count := func(cats ...string) int64 {
+			var n int64
+			for _, f := range findings {
+				if containsStr(cats, mtFStr(f, "category")) {
+					n++
+				}
+			}
+			return n
+		}
+		removable := count("inline_content")*4 + count("stale_keyword", "stale_date")*3 + count("task_leakage")*5
+		projected := max(0, total-removable)
+		orphanCount := count("orphan")
+		line("\n  After cleanup (projected):")
+		limitNote := ""
+		if total > mtMRLineLimit {
+			word := "under"
+			if projected > mtMRLineLimit {
+				word = "still over"
+			}
+			limitNote = " — " + word + " 200-line limit"
+		}
+		line("    Lines: ~" + mtItoa(projected) + " (currently " + mtItoa(total) + ")" + limitNote)
+		line("    Tokens saved: ~" + mtComma(totalSavings))
+		line("    Topic files reachable: " + mtItoa(linkedCount+orphanCount) + " of " + mtItoa(int64(len(files))) +
+			" (currently " + mtItoa(linkedCount) + ")")
+		if total > mtMRLineLimit && projected <= mtMRLineLimit {
+			line("    Truncation: eliminated (0 lines lost)")
+		} else if total > mtMRLineLimit {
+			line("    Truncation: ~" + mtItoa(projected-mtMRLineLimit) + " lines still over (down from " + mtItoa(total-mtMRLineLimit) + ")")
+		}
+		line("")
+		if apply {
+			mtMRApply(findings, line)
+		}
+		return 0
+	})
+}
+
+// mtMRApply is _mr_apply_fixes: it only prints the fixes.
+func mtMRApply(findings []pyObj, line func(string)) {
+	var actionable []pyObj
+	for _, f := range findings {
+		if mtFStr(f, "fix") == "" {
+			continue
+		}
+		switch mtFStr(f, "category") {
+		case "broken_link", "stale_keyword", "task_leakage", "inline_content", "truncation", "truncation_links", "orphan":
+			actionable = append(actionable, f)
+		}
+	}
+	if len(actionable) == 0 {
+		line("  No actionable fixes found.")
+		return
+	}
+	line("\n  " + mtItoa(int64(len(actionable))) + " actionable fix(es):")
+	line("  (Copy these into a Claude session to apply, or edit MEMORY.md manually)\n")
+	for i, f := range actionable {
+		line("  " + mtItoa(int64(i+1)) + ". [" + mtFStr(f, "category") + "] " + mtFStr(f, "detail"))
+		line("     Fix: " + mtFStr(f, "fix"))
+		if n := mtFInt(f, "savings"); n > 0 {
+			line("     Saves: ~" + mtItoa(n) + " tokens")
+		}
+		line("")
+	}
+}
