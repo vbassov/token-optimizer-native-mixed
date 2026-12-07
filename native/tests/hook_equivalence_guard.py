@@ -50,7 +50,7 @@ class Suite:
     expected path, extra env or None)]."""
 
     def __init__(self, label, script_rel, script_args, fixture_dir, scenarios, native_path,
-                 prep=None, state=None, settle=None, warm=None, env=None, pre=None):
+                 prep=None, state=None, settle=None, warm=None, env=None, pre=None, mask_out=None):
         self.label = label
         self.script_rel = script_rel
         self.script_args = list(script_args)
@@ -66,6 +66,8 @@ class Suite:
         # whose first run in a home installs and measures things (SessionStart) is then compared in the state
         # a real install is in, not only on the first-run path that hands off.
         self.pre = pre
+        # applied to every compared stdout: for text that differs on purpose between the two sides
+        self.mask_out = mask_out or (lambda data: data)
 
     def run_pre(self, root, home, env):
         """The suite's priming run through Python (never toidx), when it has one."""
@@ -336,7 +338,7 @@ def compare(suite, toidx):
                     trace.unlink()
                 code, stdout, _seen = he.run(cmd, env, out, he.expand_home(stdin, home), errs)
                 codes.append(code)
-                outs.append(mask(stdout, home))
+                outs.append(suite.mask_out(mask(stdout, home)))
                 taken = trace.read_text().strip() if trace.exists() else "?"
                 suite.settle(home)
             results.append((codes, outs, suite.state(home), any(he.timing_cut(e) for e in errs)))

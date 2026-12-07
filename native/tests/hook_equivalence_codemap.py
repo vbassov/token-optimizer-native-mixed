@@ -6,6 +6,8 @@ Compare only (the index file name hashes the project path, so a recording would 
 another machine): each scenario runs twice, through `python hooks/run.py ...` and through
 `toidx hook ...`, in fresh homes, and compares exit codes, stdout and a dump of the home,
 plus the path toidx took ("codemap-native", or "fast" when it handed the call to Python).
+The one intended difference is the command the hint names (the interpreter and codemap.py
+against `toidx codemap`), which is masked on both sides.
 
     python native/tests/hook_equivalence_codemap.py path/to/toidx.exe
 
@@ -14,6 +16,7 @@ so no `codemap.py refresh` runs. The driver comes from hook_equivalence_guard.py
 """
 import hashlib
 import os
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -25,6 +28,12 @@ import hook_equivalence_guard as hg  # noqa: E402
 CODEMAP = "skills/token-optimizer/scripts/codemap_hint.py"
 ON = {"TOKEN_OPTIMIZER_CODEMAP_HINT": "1"}
 PROJ = {}  # project dirs under the shared work dir, set by prep()
+HINT_CMD = re.compile(rb"(?<=inspect a file with `)(?:'[^'`]*python[^'`]*' '[^'`]*codemap\.py'"
+                      rb"|'?[^'`]*toidx(?:\.exe)?'? codemap)(?= outline )")
+
+
+def mask_command(stdout):
+    return HINT_CMD.sub(b"<codemap>", stdout)
 
 
 def prep(base):
@@ -104,9 +113,9 @@ def scenarios():
         seed_index(), ON)
     one("index without files", payload(code), native, seed_index(paths=()), ON)
     one("index being built (fresh lock)", payload(code), native, seed_index(complete="0", lock_age=10), ON)
-    one("index missing", payload(code), fast, None, ON)
-    one("index incomplete", payload(code), fast, seed_index(complete="0"), ON)
-    one("index incomplete, stale lock", payload(code), fast, seed_index(complete="0", lock_age=900), ON)
+    one("index missing", payload(code), native, None, ON)
+    one("index incomplete", payload(code), native, seed_index(complete="0"), ON)
+    one("index incomplete, stale lock", payload(code), native, seed_index(complete="0", lock_age=900), ON)
     one("relative cwd", he.js({"session_id": "eq-cm", "agent_id": "a", "cwd": "proj"}), fast, seed_index(), ON)
     one("payload is a list", b"[1]", fast, seed_index(), ON)
     return out
@@ -114,7 +123,7 @@ def scenarios():
 
 def main_codemap():
     suite = hg.Suite("codemap", CODEMAP, [], he.REPO / "native" / "toidx" / "testdata" / "codemap", scenarios,
-                     "codemap-native", prep=prep)
+                     "codemap-native", prep=prep, mask_out=mask_command)
     if len(sys.argv) < 2 or sys.argv[1].startswith("--"):
         raise SystemExit("usage: hook_equivalence_codemap.py path/to/toidx.exe (compare only)")
     failures = hg.compare(suite, Path(sys.argv[1]).resolve())

@@ -204,7 +204,7 @@ def pre_payloads():
     one("first read of a 20k go file", read_payload(PRE["blob.go"]), native)
     one("first read with offset and limit", read_payload(notes, offset=1, limit=1), native)
     one("first read of a python file with a range", read_payload(big, offset=10, limit=20), native)
-    one("first read of a 60k python file (skeleton path)", read_payload(big), "fast")
+    one("first read of a 60k python file (skeleton path)", read_payload(big), native)
     one("first read, delta mode off", read_payload(notes), native, env={"TOKEN_OPTIMIZER_READ_CACHE_DELTA": "0"})
     one("first read as an agent", read_payload(notes, top={"agent_id": "agent-7"}), native)
     one("first read, no tool id", he.js({"hook_event_name": "PreToolUse", "tool_name": "Read", "session_id": SID,
@@ -250,9 +250,9 @@ def pre_payloads():
         [read_payload(tiny), read_payload(tiny, "toolu_pr_2")], native)
     one("ranged re-read of a python file", [read_payload(tiny), read_payload(tiny, "toolu_pr_2", offset=1, limit=1)],
         native)
-    # generated-looking and over 1500 tokens: Python may serve a code-map outline
+    # generated-looking and over 1500 tokens: may serve a code-map outline
     one("re-read of a generated-looking js file", [read_payload(PRE["gen.js"]), read_payload(PRE["gen.js"], "toolu_pr_2")],
-        "fast")
+        native)
     # a whole re-read of a python file that needs the AST
     one("re-read of a 60k python file", read_payload(big, "toolu_pr_2"), "fast", seed_store(big, tokens=22000))
     one("whole re-read after a ranged first read of a python file",
