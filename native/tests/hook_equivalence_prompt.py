@@ -276,8 +276,8 @@ def prompt_payloads():
             NATIVE, combine(session_setup(SHORT, cache_age=30), prior_checkpoint(age_min=60 * 24), target_transcript())),
         one("prompt, resume: a session of another project is not reopened", prompt_payload(resume, cwd="<home:json>/work/elsewhere"),
             NATIVE, combine(session_setup(SHORT, cache_age=30), prior_checkpoint(), target_transcript())),
-        one("prompt, resume without a transcript of the target goes to Python (working-set credit)", prompt_payload(resume),
-            "fast", combine(session_setup(SHORT, cache_age=30), prior_checkpoint())),
+        one("prompt, resume without a transcript of the target (working-set credit)", prompt_payload(resume),
+            NATIVE, combine(session_setup(SHORT, cache_age=30), prior_checkpoint())),
         # the cold-session guard
         one("prompt, cold guard: an old session with a small context passes", prompt_payload("hello again"), NATIVE,
             session_setup(small_old, cache_age=30)),
@@ -292,7 +292,7 @@ def prompt_payloads():
         one("prompt, cold guard: a recent session with a big context passes", prompt_payload("hello again"), NATIVE,
             session_setup(recent_big, cache_age=30), live_only=True),
         # other switches and shapes
-        one("prompt, verbosity steer on goes to Python", prompt_payload("run it"), "fast", session_setup(SHORT, cache_age=30),
+        one("prompt, verbosity steer on", prompt_payload("run it"), NATIVE, session_setup(SHORT, cache_age=30),
             env={"TOKEN_OPTIMIZER_VERBOSITY_STEER": "1"}),
         one("prompt, not a local host goes to Python", prompt_payload("run it"), "fast", session_setup(SHORT, cache_age=30),
             env={"CLAUDE_CODE_CONTAINER_ID": "box-1"}),

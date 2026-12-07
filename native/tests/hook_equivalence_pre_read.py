@@ -225,14 +225,14 @@ def pre_payloads():
         [read_payload(PRE["notes.md"]), read_payload(PRE["notes.md"], "toolu_pr_2"), read_payload(PRE["notes.md"], "toolu_pr_3")],
         native, env=model)
     one("re-read of a markdown file, no model known", [read_payload(PRE["notes.md"]), read_payload(PRE["notes.md"], "toolu_pr_2")],
-        "fast", env=slow)
+        native, env=slow)
     one("re-read of a json file (key tree saves nothing)",
         [read_payload(PRE["data.json"]), read_payload(PRE["data.json"], "toolu_pr_2")], native)
     one("re-read of a markdown file in warn mode (eligible, let through)",
         [read_payload(PRE["notes.md"]), read_payload(PRE["notes.md"], "toolu_pr_2")], native,
         env={"TOKEN_OPTIMIZER_READ_CACHE_MODE": "warn"})
     one("read of a .contextignore'd file", read_payload(PRE["keys.secret"]), native, seed_contextignore("*.secret"), env=model)
-    one("read of a .contextignore'd file, no model known", read_payload(PRE["keys.secret"]), "fast",
+    one("read of a .contextignore'd file, no model known", read_payload(PRE["keys.secret"]), native,
         seed_contextignore("*.secret"), env=slow)
     one("re-read in block mode of a go file", [read_payload(PRE["blob.go"]), read_payload(PRE["blob.go"], "toolu_pr_2")],
         native, env=dict(model, TOKEN_OPTIMIZER_READ_CACHE_MODE="block"))
@@ -287,7 +287,7 @@ def pre_payloads():
         env=model)
     one("read after a delta with a credit to reverse", read_payload(PRE["delta.txt"], "toolu_pr_2"), native,
         seed_store(PRE["delta.txt"], last_type="delta_served", delta_debit=40), env=model)
-    one("file edited outside Claude (delta), no model known", read_payload(PRE["delta.txt"], "toolu_pr_2"), "fast",
+    one("file edited outside Claude (delta), no model known", read_payload(PRE["delta.txt"], "toolu_pr_2"), native,
         delta_row, env=slow)
     one("read after a delta", read_payload(notes, "toolu_pr_2"), native,
         seed_store(notes, last_type="delta_served"))
@@ -306,7 +306,7 @@ def pre_payloads():
         env=model)
     one("re-read of a hinted file (credited once)", [read_payload(notes), read_payload(notes, "toolu_pr_2")], native,
         seed_hints([(notes, 60, 0)]), env=model)
-    one("first read of a hinted file, no model known", read_payload(notes), "fast", seed_hints([(notes, 60, 0)]), env=slow)
+    one("first read of a hinted file, no model known", read_payload(notes), native, seed_hints([(notes, 60, 0)]), env=slow)
     one("first read of a file only another file's hint names", read_payload(notes), native, seed_hints([(other, 60, 0)]))
     one("first read of a file hinted over 4 hours ago", read_payload(notes), native, seed_hints([(notes, 5 * 3600, 0)]))
     one("first read of a file whose hint was credited", read_payload(notes), native, seed_hints([(notes, 60, 1)]))
@@ -344,7 +344,7 @@ def pre_payloads():
     one("empty file path", he.js({"hook_event_name": "PreToolUse", "tool_name": "Read", "session_id": SID,
                                   "tool_use_id": "toolu_pr_1", "tool_input": {"file_path": ""}}), native)
     one("not the Read tool", he.js({"hook_event_name": "PreToolUse", "tool_name": "Edit", "session_id": SID,
-                                    "tool_use_id": "toolu_pr_1", "tool_input": {"file_path": str(notes)}}), "fast")
+                                    "tool_use_id": "toolu_pr_1", "tool_input": {"file_path": str(notes)}}), native)
     one("empty payload", b"{}", native)
     one("invalid session id", read_payload(notes, sid="bad id"), "fast")
     # a file that is not there: no ledger entry = exit "first_read" and nothing written; an entry = the entry is

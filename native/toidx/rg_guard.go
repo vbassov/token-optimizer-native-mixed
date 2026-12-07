@@ -20,9 +20,9 @@ package main
 //
 // What this port does not judge goes to Python with the stdin bytes already
 // read (reason in guard-handoffs-<day>.log): a payload that is not a plain
-// JSON object, a user live-state list, a manifest entry whose tool_use_id is
-// not a plain id, a timestamp in a shape other than ISO-8601 with an offset,
-// TOKEN_OPTIMIZER_DEBUG (stderr lines), a changed Python module (rgPins).
+// JSON object, a manifest entry whose tool_use_id is not a plain id, a
+// timestamp in a shape other than ISO-8601 with an offset, a changed Python
+// module (rgPins).
 
 import (
 	"encoding/json"
@@ -113,6 +113,9 @@ func rgNativeTo(data []byte, now time.Time, stdout io.Writer) bool {
 		{"permissionDecision", "deny"},
 		{"permissionDecisionReason", reason},
 	}}}, true, false)
+	if rgDebugOn() { // refetch_guard._debug
+		_, _ = io.WriteString(os.Stderr, "[refetch_guard] denied re-fetch of "+d.tool+"; redirecting to expand "+d.id+"\r\n")
+	}
 	_, _ = io.WriteString(stdout, out+"\n")
 	return true
 }
@@ -143,10 +146,6 @@ var rgIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 // off.
 func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 	allow := &rgDecision{}
-	if rgDebugOn() {
-		ptHandOff("debug")
-		return nil, false
-	}
 	in, ok := ptParsePayload(data)
 	if !ok {
 		ptHandOff("payload")

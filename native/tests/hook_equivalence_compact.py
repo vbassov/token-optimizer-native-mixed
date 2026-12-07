@@ -251,10 +251,11 @@ def capture_scenarios(event, label):
     one(f"{label}: twice in a row", [payload(event), payload(event)], native, seed())
     one(f"{label}: transcript outside the projects dir", payload(event, transcript=str(he.SHARED["transcript"])),
         native, seed())
-    # hand-offs: _current_jsonl_for_hook, Path.resolve of a missing file, non-str identity
+    # without a transcript path the session's file is inferred (_current_jsonl_for_hook)
+    one(f"{label}: no transcript path", he.js({"hook_event_name": event, "session_id": SID}), native, seed())
+    one(f"{label}: empty payload", b"{}", native, seed())
+    # hand-offs: Path.resolve of a missing file, non-str identity
     one(f"{label}: transcript file missing", payload(event), fast, seed(lines=None))
-    one(f"{label}: no transcript path", he.js({"hook_event_name": event, "session_id": SID}), fast, seed())
-    one(f"{label}: empty payload", b"{}", fast, seed())
     one(f"{label}: payload is a list", b"[1]", fast, seed())
     one(f"{label}: session id that is a number", payload(event, sid=5), fast, seed())
     return out
@@ -373,9 +374,9 @@ def clear_scenarios():
         combine(store(sid="agent-7", files=[("x.go", 2, 10, 5.0)]), store(files=[("a.go", 2, 10, 5.0)])))
     one("clear: session id with surrounding whitespace", he.js({"session_id": f" {SID}\n"}), native, filled)
     one("clear: decisions directory missing", clr, native, filled)
-    # hand-offs: handle_clear("all") and ids the store sanitizes
-    one("clear: no session id means all", b"{}", fast, legacy_cache())
-    one("clear: session id all", he.js({"session_id": "all"}), fast, legacy_cache())
+    one("clear: no session id means all", b"{}", native, legacy_cache())
+    one("clear: session id all", he.js({"session_id": "all"}), native, legacy_cache())
+    # hand-offs: ids the store sanitizes, unusual types
     one("clear: odd session id", he.js({"session_id": "bad id/x"}), fast)
     one("clear: session id that is a list", he.js({"session_id": ["a"]}), fast)
     one("clear: payload is a list", b"[1]", fast)
@@ -413,10 +414,10 @@ def post_scenarios():
     one("post: nudge state outside the window is consumed", post, native, seed(extra=old_fire))
     one("post: no event name", payload(None), native, seed())
     one("post: extra payload fields", payload("PostCompact", trigger="auto", compact_summary="short"), native, seed())
+    one("post: no transcript path", he.js({"hook_event_name": "PostCompact", "session_id": SID}), native, seed())
+    one("post: transcript file missing", post, native, seed(lines=None))
     # hand-offs
     one("post: SessionStart event", payload("SessionStart"), fast, seed())
-    one("post: no transcript path", he.js({"hook_event_name": "PostCompact", "session_id": SID}), fast, seed())
-    one("post: transcript file missing", post, fast, seed(lines=None))
     one("post: transcript path that is a number", he.js({"hook_event_name": "PostCompact", "transcript_path": 5}), fast, seed())
     one("post: payload is a list", b"[1]", fast, seed())
     return out

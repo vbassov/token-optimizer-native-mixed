@@ -175,7 +175,7 @@ def posttool_payloads():
         seq("bash identical streak, no updatedToolOutput", [bash_payload("git status", "clean\n")] * 3,
             "posttool-native", env={"TOKEN_OPTIMIZER_NO_UPDATED_TOOL_OUTPUT": "1"}),
         one("bash expand recovery", bash_payload("python measure.py expand abc", "x"), "posttool-native"),
-        one("bash holdout", bash_payload("ls", "a\n"), "fast", env={"TOKEN_OPTIMIZER_HOLDOUT": "1"}),
+        one("bash holdout", bash_payload("ls", "a\n"), "posttool-native", env={"TOKEN_OPTIMIZER_HOLDOUT": "1"}),
         # PowerShell, Grep, Glob, Read, MCP
         one("powershell small", dict(bash_payload("Get-ChildItem", "a.txt\n"), tool_name="PowerShell"),
             "posttool-native"),
@@ -213,7 +213,7 @@ def posttool_payloads():
                           "tool_input": {"q": 1}, "tool_response": [{"type": "text", "text": "w" * 6000}]},
             "posttool-native"),
         one("mcp cap configured", {"tool_name": "mcp__srv__tool", "session_id": "eq-sess",
-                                   "tool_response": "ok"}, "fast", env={"MAX_MCP_OUTPUT_TOKENS": "1000"}),
+                                   "tool_response": "ok"}, "posttool-native", env={"MAX_MCP_OUTPUT_TOKENS": "1000"}),
         # Edit family
         one("edit", {"tool_name": "Edit", "session_id": "eq-sess", "tool_use_id": "toolu_e",
                      "tool_input": {"file_path": edited, "old_string": "a", "new_string": "b"},
@@ -643,7 +643,8 @@ def cat_payloads(one, seq):
         one("bash cat missing file", cat("cat missing.py", big, "toolu_cat4"), "posttool-native"),
         one("bash cat with stderr", cat("cat big.py", big, "toolu_cat5", tool_response={
             "stdout": big, "stderr": "warning", "interrupted": False, "isImage": False}), "posttool-native"),
-        one("bash cat after a compaction goes to python", cat("cat big.py", big, "toolu_cat6", SHARED["compacted"]), "fast"),
+        one("bash cat after a compaction", cat("cat big.py", big, "toolu_cat6", SHARED["compacted"]),
+            "posttool-native"),
     ]
 
 
@@ -652,7 +653,7 @@ def pipe_payloads(one):
     chains (classify_safe_pipeline): compressed as their producer, archived
     with a pointer (coverage compressed/pipe_compress), or falling through to
     the not_read_only row; eligible-effective shapes run the read-only path on
-    their effective command (shadow mode goes to Python)."""
+    their effective command (shadow mode only records it)."""
     out = git_compress_outputs()
     paths = "".join(f"./src/pkg_{i % 6}/mod_{i}.py\n" for i in range(60))
     ps = "CONTAINER ID   IMAGE   NAMES\n" + "".join(f"{i:012x}   app:{i}   svc_{i}\n" for i in range(30))
@@ -674,7 +675,7 @@ def pipe_payloads(one):
             "posttool-native"),
         one("bash eff: cd && short rg error", bash_payload("cd /repo && rg -n compute src", "", "rg: src: No such file"),
             "posttool-native"),
-        one("bash eff: shadow mode goes to python", bash_payload("cd /repo && rg -n compute src", grep), "fast",
+        one("bash eff: shadow mode", bash_payload("cd /repo && rg -n compute src", grep), "posttool-native",
             env={"TOKEN_OPTIMIZER_POST_RUN_CLASSIFY": "shadow"}),
         one("bash eff: classify off", bash_payload("cd /repo && rg -n compute src", grep), "posttool-native",
             env={"TOKEN_OPTIMIZER_POST_RUN_CLASSIFY": "off"}),
@@ -1113,7 +1114,7 @@ def mcp_payloads(one, seq):
         one("mcp tripwire demotes (shadow)", mcp("mcp__srv__noisy", markdown), "posttool-native", demoted),
         one("mcp tripwire demotes (active)", mcp("mcp__srv__noisy", markdown), "posttool-native", demoted,
             env={"TOKEN_OPTIMIZER_MCP_ARCHIVE_TRIPWIRE": "active"}),
-        one("mcp exempt list configured goes to python", mcp("mcp__srv__tool", markdown), "fast",
+        one("mcp exempt list configured", mcp("mcp__srv__tool", markdown), "posttool-native",
             env={"TOKEN_OPTIMIZER_ARCHIVE_EXEMPT_TOOLS": "mcp__srv__*"}),
     ]
 

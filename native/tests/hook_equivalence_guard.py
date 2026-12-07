@@ -465,9 +465,9 @@ def guard_scenarios():
         seed_archive([dict(entry, timestamp=ago_stamp(30, "naive"))], files))
     one("hand-off: tool id with odd characters", guard_payload(), fast,
         seed_archive([dict(entry, tool_use_id="toolu old")], files))
-    one("hand-off: user live-state list", guard_payload(), fast, seed_archive([entry], files),
+    one("deny: user live-state list that does not match", guard_payload(), native, seed_archive([entry], files),
         env={"TOKEN_OPTIMIZER_LIVE_STATE_TOOLS": "mcp__other__*"})
-    one("hand-off: debug output", guard_payload(), fast, None, env={"TOKEN_OPTIMIZER_DEBUG": "1"})
+    one("deny: debug output", guard_payload(), native, seed_archive([entry], files), env={"TOKEN_OPTIMIZER_DEBUG": "1"})
     one("hand-off: payload is a list", b"[1, 2]", fast)
     one("hand-off: tool name that is not text", js({"tool_name": ["mcp__x__y"], "session_id": SID}), fast)
     return out

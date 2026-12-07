@@ -133,10 +133,10 @@ def stop_scenarios():
     one("stop: cold quality cache, richer transcript", payload(), native, seed(lines=RICH, cache=None))
     one("stop: cold quality cache, transcript with usage", payload(), native, seed(lines=USAGE, cache=None))
     one("stop: cache without a score counts as cold", payload(), native, seed(cache={"grade": "C", "measured": True}))
-    one("stop: no identity", he.js({"hook_event_name": "Stop"}), fast, seed())
-    one("stop: no transcript path", he.js({"hook_event_name": "Stop", "session_id": SID}), fast, seed())
+    one("stop: no identity", he.js({"hook_event_name": "Stop"}), native, seed())
+    one("stop: no transcript path", he.js({"hook_event_name": "Stop", "session_id": SID}), native, seed())
     one("stop: payload is a list", b"[1]", fast, seed())
-    one("stop: empty payload", b"{}", fast, seed())
+    one("stop: empty payload", b"{}", native, seed())
     one("stop: hook-status.json with other keys",
         payload(), native, seed(status=b'{\r\n  "stop_flush": {\r\n    "at": "2020-01-01T00:00:00+00:00",\r\n'
                                        b'    "result": "ran"\r\n  },\r\n  "stop_payload": 5\r\n}'))
