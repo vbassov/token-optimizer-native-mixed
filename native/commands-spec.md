@@ -25,6 +25,9 @@ Exit 75 means "run Python instead": nothing was printed and nothing written.
 | `toidx read-cache-clear`, `read-cache-stats` | `mt_readcache_windows.go` | a session id the store would sanitize; a session store it cannot query |
 | `toidx health-selfcheck` | `mt_selfcheck_windows.go` | no plugin root or snapshot directory |
 | `toidx fleet detect\|scan\|audit\|report\|dashboard` (`fleet.py`) | `fa_*_windows.go` | unusual session-log, config, pricing or `fleet.db` values; arguments `int()` would read differently; `TZ` set |
+| `toidx subagent-cache status\|enable\|disable\|scan [--since X] [--json]` | `mc_sc_*_windows.go` | Cowork or remote; transcripts, markers or locks it cannot judge; a refused settings write |
+| `toidx recommendations [status\|refresh] [--json]` | `mc_recs_windows.go` | same; history lines Python would fail on |
+| `toidx keepwarm-tick [--dry-run] [--quiet]` | `mc_kwtick_windows.go` | every run that is not a `--dry-run` with a refused gate or a busy tick lock |
 | `toidx compact-advice [--json] [--days N]` | `mc_advice_windows.go` | transcript lines that are not UTF-8 or JSON it cannot judge; any other failure (it only reads) |
 | `toidx quality [id\|current] [--json]` | `mc_quality_windows.go` | what the quality parser or score cannot judge |
 | `toidx health` | `mc_health_windows.go` | a session record or settings hook it cannot judge |
@@ -61,6 +64,10 @@ are never written.
 
 ## Differences from Python
 
+- SessionStart starts `subagent-cache scan` and `recommendations refresh` as
+  `toidx ... --python-fallback`: on a hand-off the job runs Python itself.
+- `recommendations refresh` writes its provisional record after measuring, not
+  before; the lock still prevents a second run.
 - `fleet`: a database or file error after the first commit prints one line and
   exits 1; `--serve` is Go's `net/http` (same error bodies, standard status
   phrases, a busy port fails).
@@ -84,5 +91,5 @@ yet), `savings`, `trends`, `recommendations`, `coach`, `report`, `snapshot`,
 
 Independent of them, still to port:
 
-- setup: `keepwarm-tick`, `subagent-cache`
+- setup: the real (non dry-run) work of `keepwarm-tick`
 - maintenance: `deterministic-candidates` (with its pricing and coach data)

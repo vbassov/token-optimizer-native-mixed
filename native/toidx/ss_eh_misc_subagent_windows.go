@@ -334,16 +334,14 @@ func ssSCRecordDecision(c *ssCtx, marker, decision pyObj, now float64) {
 }
 
 // ssSCSpawnScan is _subagent_cache_spawn_scan(now, since_ts): take the scan
-// lock, then start `pythonw measure.py subagent-cache scan [--since X]`
-// detached with the lock token in its environment.
+// lock, then start `toidx subagent-cache scan [--since X]` detached with the
+// lock token in its environment.
 func ssSCSpawnScan(c *ssCtx, now float64, since *float64) {
-	if c.interp == "" {
-		ptQFail("unknown interpreter for the subagent-cache scan spawn")
-	}
-	argv := []string{stDetachedPython(c.interp), ssDmnMeasurePy(c), "subagent-cache", "scan"}
+	args := []string{"subagent-cache", "scan"}
 	if since != nil {
-		argv = append(argv, "--since", pyFloatStr(*since))
+		args = append(args, "--since", pyFloatStr(*since))
 	}
+	argv := mcSelfJob(c, args...)
 	lock := filepath.Join(c.snap, ssSCScanLockName)
 	token, ok := ssMiscLockAcquire(lock, ssSCLockStale, now)
 	if !ok {
@@ -379,10 +377,7 @@ func ssEHRecsFresh(c *ssCtx) {
 				return
 			}
 		}
-		if c.interp == "" {
-			ptQFail("unknown interpreter for the recommendations refresh spawn")
-		}
-		argv := []string{stDetachedPython(c.interp), ssDmnMeasurePy(c), "recommendations", "refresh"}
+		argv := mcSelfJob(c, "recommendations", "refresh")
 		lock := filepath.Join(c.snap, ssRecsLockName)
 		token, ok := ssMiscLockAcquire(lock, ssRecsLockStale, ssMiscNowS())
 		if !ok {

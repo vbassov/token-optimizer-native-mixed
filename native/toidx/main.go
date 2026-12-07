@@ -538,6 +538,12 @@ func main() {
 			os.Exit(runPullCheckpoint(os.Args[2:]))
 		case "fleet": // the fleet-auditor skill (fa_*_windows.go)
 			os.Exit(runFleet(os.Args[2:]))
+		case "subagent-cache": // mc_sc_*_windows.go
+			os.Exit(mcOrPython("subagent-cache", os.Args[2:], runSubagentCache))
+		case "recommendations": // mc_recs_windows.go
+			os.Exit(mcOrPython("recommendations", os.Args[2:], runRecommendations))
+		case "keepwarm-tick": // mc_kwtick_windows.go
+			os.Exit(runKeepwarmTick(os.Args[2:]))
 		case "compact-advice": // mc_advice_windows.go
 			os.Exit(runCompactAdvice(os.Args[2:]))
 		case "git-context": // maintenance commands (mt_*_windows.go)

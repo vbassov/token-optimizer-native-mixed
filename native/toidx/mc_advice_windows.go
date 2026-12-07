@@ -455,6 +455,13 @@ type mcAdviceReport struct {
 
 // mcCompactAdvice is compact_advice(days).
 func mcCompactAdvice(e *colEnv, days int) mcAdviceReport {
+	return mcCompactAdviceDL(e, days, time.Time{})
+}
+
+// mcCompactAdviceDL is compact_advice(days, max_sessions=None,
+// deadline_seconds=...): a non-zero deadline stops the replay before the
+// next transcript once passed (truncated: true), as Python's monotonic check.
+func mcCompactAdviceDL(e *colEnv, days int, deadline time.Time) mcAdviceReport {
 	var rep mcAdviceReport
 	rep.billing = (&dkModCtx{e: e, snap: e.SnapDir}).kwBillingMode()
 	files := colFindAllJSONLDays(e, days)
@@ -465,6 +472,10 @@ func mcCompactAdvice(e *colEnv, days int) mcAdviceReport {
 	modelCounts := map[string]int{}
 	var rereads, postCtx []int64
 	for _, jf := range files {
+		if !deadline.IsZero() && time.Now().After(deadline) {
+			truncated = true
+			break
+		}
 		d := mcAdviceSessionData(jf.Path)
 		truncated = truncated || d.unreadable
 		rereads = append(rereads, d.rereads...)
