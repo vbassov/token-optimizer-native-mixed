@@ -16,7 +16,7 @@ Normalisation:
 - headers lower-cased; Date, Server and Connection dropped; Content-Length dropped for an empty
   body; the test port becomes {PORT}; a fresh page's Last-Modified becomes {MTIME}
 - an error page (status >= 400, text/html) becomes its code, message and explanation (the
-  surrounding markup differs between Python versions)
+  surrounding markup differs between Python versions) and loses its Content-Length
 - a job id in a body becomes {JOB}; a step's {JOB} is the last job id the server handed out
 """
 import http.client
@@ -105,7 +105,7 @@ def profiles():
 
     get = lambda name, path="/", **kw: step(name, "GET", path, **kw)  # noqa: E731
     d = []
-    d += [get("ping"), get("ping, foreign host", "/__to_ping", host="evil.example"), get("ping with query", "/__to_ping?x=1"),
+    d += [get("ping", "/__to_ping"), get("ping, foreign host", "/__to_ping", host="evil.example"), get("ping with query", "/__to_ping?x=1"),
           get("health", "/api/health"), get("health, localhost origin", "/api/health", headers={"Origin": "http://127.0.0.1:5000"}),
           get("health, lookalike origin", "/api/health", headers={"Origin": "http://127.0.0.1.evil.com"}),
           get("token", "/api/token"), get("token, localhost origin", "/api/token", headers={"Origin": ORIGIN}),
@@ -394,6 +394,7 @@ def normalise(raw, port, fresh):
         out["error_page"] = dict(code=int(c.group(1)) if c else None, message=m.group(1) if m else None,
                                  explain=e.group(1) if e else None)
         out["body"] = ""
+        headers.pop("content-length", None)  # it measures that markup
     else:
         out["body"] = JOB_RE.sub('"job_id": "{JOB}"', body.replace(":%d" % port, ":{PORT}"))
     return out

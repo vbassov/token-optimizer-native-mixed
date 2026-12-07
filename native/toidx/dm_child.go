@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -163,11 +164,24 @@ func (s *dmServer) pythonPlan(child string, args ...string) dmChildPlan {
 // replaced by the Python one (each gets the full timeout).
 func (s *dmServer) runChild(env []string, timeout time.Duration, child string, args ...string) dmExecResult {
 	plan := s.planChild(child, args...)
-	res := s.exec.Run(plan.argv, env, timeout)
-	if !plan.python && !res.TimedOut && res.StartErr == nil && res.Code == dmExitHandoff {
-		res = s.exec.Run(s.pythonPlan(child, args...).argv, env, timeout)
+	if !plan.python {
+		res := s.exec.Run(plan.argv, env, timeout)
+		if res.TimedOut || res.StartErr != nil || res.Code != dmExitHandoff {
+			return res
+		}
+		plan = s.pythonPlan(child, args...)
 	}
-	return res
+	return s.exec.Run(plan.argv, dmPythonEnv(env), timeout)
+}
+
+// dmPythonEnv makes a Python child write UTF-8, which Run decodes. The script
+// reads its children with the ANSI code page they write by default, so it never
+// failed on non-ASCII output; without this the daemon would drop the request.
+func dmPythonEnv(env []string) []string {
+	if env == nil {
+		env = os.Environ()
+	}
+	return append(slices.Clip(env), "PYTHONIOENCODING=utf-8")
 }
 
 // childEnv is {**os.environ, "TOKEN_OPTIMIZER_INTERACTIVE": "1"} (regen

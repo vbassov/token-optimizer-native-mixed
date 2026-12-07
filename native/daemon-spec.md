@@ -52,7 +52,9 @@ A child runs as `toidx <sub> <args>` when it is registered in
 `dmNativeChildren` (`dm_child.go`). A Go command that exits 75 (hand-off,
 nothing printed) is re-run through Python. Otherwise the daemon runs
 `<python> <measure.py> <child> <args>`, finding `measure.py` like
-`_resolve_measure_py()`. `TOKEN_OPTIMIZER_DAEMON_FORCE_PYTHON=1` ignores the
+`_resolve_measure_py()`. A Python child whose output is read runs with
+`PYTHONIOENCODING=utf-8`.
+`TOKEN_OPTIMIZER_DAEMON_FORCE_PYTHON=1` ignores the
 registry (the A/B harness uses it).
 
 **The cut-over (G) removes every row below that still says Python.**
