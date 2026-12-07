@@ -1158,6 +1158,9 @@ def dump_state(home):
 
         if p.suffix in (".lease", ".qlease"):
             state["files"].append((name, "<lease>"))  # holds a pid and a deadline
+        elif p.suffix == ".building" and p.read_bytes().strip() != b"1":
+            # a rewritten build lock holds the builder's pid ("1" is the seeded lock)
+            state["files"].append((name, "<pid>"))
         elif p.name == "cohort_tripwire.json":
             # `_cached_ts` is repr(time.time()): its length varies run to run
             text = re.sub(r'"_cached_ts": [0-9.eE+-]+', '"_cached_ts": 0', p.read_bytes().decode("utf-8"))
