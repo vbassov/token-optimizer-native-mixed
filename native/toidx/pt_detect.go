@@ -7,40 +7,11 @@ package main
 // mixed-output gate). ok=false = "this port is not sure": hand off.
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/dlclark/regexp2"
 )
-
-// ptCommandFiltersInPlay: command_filters could load user TOML filters
-// (TOKEN_OPTIMIZER_COMMAND_FILTERS, or command-filters.toml in the user or
-// plugin-data config dir). Conservative: any doubt -> true.
-func ptCommandFiltersInPlay() bool {
-	if os.Getenv("TOKEN_OPTIMIZER_COMMAND_FILTERS") != "" {
-		return true
-	}
-	home, ok := ptClaudeHome()
-	if !ok {
-		return true
-	}
-	paths := []string{filepath.Join(home, "token-optimizer", "command-filters.toml")}
-	pd, ok := ptPluginDataDir()
-	if !ok {
-		return true
-	}
-	if pd != "" {
-		paths = append(paths, filepath.Join(pd, "config", "command-filters.toml"))
-	}
-	for _, p := range paths {
-		if rdPathMayExist(p) {
-			return true
-		}
-	}
-	return false
-}
 
 var ptGitLogShapeFlags = []string{"--oneline", "--format", "--pretty", "--porcelain", "--null",
 	"--name-status", "--name-only", "--numstat", "--stat", "--shortstat",
@@ -69,9 +40,24 @@ func ptIn(s string, set ...string) bool {
 	return false
 }
 
-// ptDetectPattern is bash_compress._detect_pattern(command) with no user
-// filters (callers check ptCommandFiltersInPlay). "" = None.
+// ptDetectStage is _detect_pattern(" ".join(shlex.quote(t) for t in tokens)).
+func ptDetectStage(tokens []string) (string, bool) {
+	quoted := make([]string, len(tokens))
+	for i, t := range tokens {
+		quoted[i] = chShlexQuote(t)
+	}
+	command := strings.Join(quoted, " ")
+	if hit, ok := ptUserFilters().excluded(command); !ok || hit {
+		return "", ok
+	}
+	return ptDetectTokens(tokens, command)
+}
+
+// ptDetectPattern is bash_compress._detect_pattern(command). "" = None.
 func ptDetectPattern(command string) (string, bool) {
+	if hit, ok := ptUserFilters().excluded(command); !ok || hit {
+		return "", ok
+	}
 	toks, err := ptShlexSplit(command)
 	if err != nil {
 		return "", true
@@ -113,13 +99,13 @@ func ptDetectPattern(command string) (string, bool) {
 			toks = punct
 		}
 	}
-	return ptDetectTokens(toks)
+	return ptDetectTokens(toks, command)
 }
 
 // ptDetectTokens is the rest of _detect_pattern for tokens (a pipeline's
 // stages come here without the re-tokenizing: Python re-quotes a stage with
 // shlex.quote first, so a `|` left inside a token is quoted and never splits).
-func ptDetectTokens(tokens []string) (string, bool) {
+func ptDetectTokens(tokens []string, command string) (string, bool) {
 	if len(tokens) == 0 {
 		return "", true
 	}
@@ -157,7 +143,7 @@ func ptDetectTokens(tokens []string) (string, bool) {
 		trimmer := func(n string) bool { return n == "head" || n == "tail" || n == "sort" }
 		var firstP string
 		if len(first) > 0 {
-			p, ok := ptDetectTokens(first)
+			p, ok := ptDetectStage(first)
 			if !ok {
 				return "", false
 			}
@@ -179,7 +165,7 @@ func ptDetectTokens(tokens []string) (string, bool) {
 			if len(st) == 0 {
 				continue
 			}
-			p, ok := ptDetectTokens(st)
+			p, ok := ptDetectStage(st)
 			if !ok {
 				return "", false
 			}
@@ -337,7 +323,10 @@ func ptDetectTokens(tokens []string) (string, bool) {
 	case ptIn(cmd, "grep", "rg", "ag", "ack"):
 		return "search_results", true
 	}
-	return ptExtraDetect(tokens), true
+	if p := ptExtraDetect(tokens); p != "" {
+		return p, true
+	}
+	return ptUserFilters().add(command)
 }
 
 func ptAnyContains(toks []string, sub string) bool {

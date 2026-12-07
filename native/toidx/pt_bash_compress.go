@@ -98,9 +98,6 @@ type ptCompressJob struct {
 // effective command of a harmless-prefix chain, else command itself); the
 // archive key, the coverage pattern, the log and the emit gate use command.
 func ptCompressPlan(command, compressCommand, stdout, stderr string, exitCode *int64, exitNonZero bool, sessionEnv string) (*ptCompressJob, bool) {
-	if pyStrip(os.Getenv("TOKEN_OPTIMIZER_LARGE_OUTPUT")) != "" {
-		return nil, false
-	}
 	cleaned := ptStripANSI(stdout)
 	compressed, ok := ptCompressBash(compressCommand, cleaned, exitCode, exitNonZero, stderr)
 	if !ok {

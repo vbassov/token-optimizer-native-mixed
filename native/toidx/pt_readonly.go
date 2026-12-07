@@ -665,7 +665,7 @@ func ptClassifySafePipelineInner(re *ptGateRegexps, command string, out *ptPipeC
 	case len(producer) >= 2 && producer[0] == "git" && producer[1] == "grep":
 		pattern = "search_results"
 	default:
-		p, ok := ptDetectTokens(producer)
+		p, ok := ptDetectStage(producer)
 		if !ok {
 			return false, false
 		}
@@ -781,8 +781,8 @@ func ptNotReadOnlyGate(re *ptGateRegexps, command, stdout string) (reason string
 	}
 	if ptPostRunMode() != "off" {
 		eff, ok := ptEligibleEffective(command)
-		if !ok || eff != "" {
-			return "", false, false, false // compressed as the effective command (or a shadow row)
+		if !ok || (eff != "" && ptPostRunMode() == "on") {
+			return "", false, false, false // compressed as the effective command
 		}
 	}
 	switch strings.ToLower(pyStrip(os.Getenv("TOKEN_OPTIMIZER_POST_RUN_CLASSIFY"))) {

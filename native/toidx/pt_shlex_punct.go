@@ -4,26 +4,32 @@ package main
 // whitespace_split = True (bash_compress._detect_pattern's re-tokenizing of a
 // command that holds a `|` inside a token): the CPython 3.12+ read_token state
 // machine, list(lexer). Unlike shlex.split, a lexer built directly keeps the
-// default comment character `#`.
+// default comment character `#`. command_filters lexes with another punctuation
+// set and without whitespace_split.
 
-import "errors"
+import (
+	"errors"
+	"strings"
+)
 
 var errShlexPunct = errors.New("shlex ValueError")
 
 const ptShlexPunctChars = "();<>|&"
 
-func ptShlexPunctIs(r rune) bool {
-	for _, c := range ptShlexPunctChars {
-		if r == c {
-			return true
-		}
-	}
-	return false
+// ptShlexWordChar: posix shlex.wordchars once punctuation_chars is set.
+func ptShlexWordChar(r rune) bool {
+	return r < 0x80 && (ptTomlBare(byte(r)) || strings.ContainsRune("~./*?=", r)) ||
+		(r >= 0xc0 && r <= 0xff && r != 0xd7 && r != 0xf7)
 }
 
 // ptShlexPunct returns the tokens of list(lexer), or errShlexPunct for the
 // ValueErrors ("No closing quotation", "No escaped character").
-func ptShlexPunct(s string) ([]string, error) {
+func ptShlexPunct(s string) ([]string, error) { return ptShlexLex(s, ptShlexPunctChars, true) }
+
+// ptShlexLex is list(shlex.shlex(s, posix=True, punctuation_chars=punct)),
+// with whitespace_split = split.
+func ptShlexLex(s, punct string, split bool) ([]string, error) {
+	ptShlexPunctIs := func(r rune) bool { return strings.ContainsRune(punct, r) }
 	rs := []rune(s)
 	pos := 0
 	var pushback []rune // _pushback_chars, a stack
@@ -88,9 +94,12 @@ func ptShlexPunct(s string) ([]string, error) {
 					state = 'c'
 				case isQuote(c):
 					state = c
-				default: // wordchars and whitespace_split alike
+				case split || ptShlexWordChar(c):
 					tok = append(tok[:0], c)
 					state = 'a'
+				default: // any other character is a token of its own
+					tok = append(tok[:0], c)
+					emitted = true
 				}
 			case isQuote(state):
 				quoted = true
@@ -141,7 +150,7 @@ func ptShlexPunct(s string) ([]string, error) {
 				case c == '\\':
 					escapedState = 'a'
 					state = '\\'
-				case !ptShlexPunctIs(c):
+				case ptShlexWordChar(c) || (split && !ptShlexPunctIs(c)):
 					tok = append(tok, c)
 				default:
 					pushback = append(pushback, c)

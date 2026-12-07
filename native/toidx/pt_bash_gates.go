@@ -461,10 +461,6 @@ func ptBashGateRest(command, stdout, stderr string, exitCode *int64, exitNonZero
 		return "not_read_only", "deliberate_read", true
 	}
 	// post_run_classify.unsafe_compound_output (slice 2)
-	if ptCommandFiltersInPlay() {
-		ptHandOff("bash_cmd_filters")
-		return "", "", false
-	}
 	unsafe, sure := ptUnsafeCompoundOutput(command)
 	if !sure {
 		return "", "", false
@@ -491,11 +487,7 @@ func ptBashGateRest(command, stdout, stderr string, exitCode *int64, exitNonZero
 		if !ok {
 			return "", "", false
 		}
-		if eff != "" {
-			if mode != "on" {
-				ptHandOff("bash_eff_shadow")
-				return "", "", false
-			}
+		if eff != "" && mode == "on" { // shadow mode only measures (pt_large.go)
 			r, ok := ptReadOnlyErrorGate(eff, stdout, stderr, exitCode, exitNonZero)
 			if !ok {
 				if r == "compress" {

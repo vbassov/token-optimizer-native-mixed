@@ -247,6 +247,10 @@ type ptBashJob struct {
 	build     *ptBuildJob    // the build output path (pt_build_compress.go)
 	pipe      *ptPipeJob     // safe pipelines (pt_pipe_compress.go), tried before build
 	cat       *ptCatJob      // bare `cat <file>` re-reads (pt_cat.go)
+	holdout   bool           // TOKEN_OPTIMIZER_HOLDOUT is on (pt_holdout.go)
+	control   *ptCompressionEvent
+	large     *ptBuildJob         // large_output_policy (pt_large.go)
+	shadow    *ptCompressionEvent // post_run_classify shadow mode
 }
 
 func (j *ptBashJob) needsSnap() bool { return j != nil && j.active }
@@ -254,7 +258,8 @@ func (j *ptBashJob) needsSnap() bool { return j != nil && j.active }
 // needsStatus: credential_patterns' state is loaded (a redaction in the
 // thrash guard, or pop_redaction_warning before an envelope).
 func (j *ptBashJob) needsStatus() bool {
-	return j != nil && j.active && (j.thrash != nil || j.noUpdated || (j.comp != nil && j.comp.helped) ||
+	return j != nil && j.active && (j.thrash != nil || j.noUpdated || (j.comp != nil && j.comp.helped) || j.large != nil ||
+		j.control != nil || j.shadow != nil ||
 		(j.build != nil && j.build.archive) || (j.pipe != nil && j.pipe.archive) || (j.cat != nil && j.cat.archive))
 }
 
@@ -377,9 +382,17 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 	if pyStrip(agent) == "" {
 		agentCtx = ptMainAgentSentinel
 	}
-	if pyStrip(os.Getenv("TOKEN_OPTIMIZER_HOLDOUT")) != "" {
-		ptHandOff("bash_holdout")
-		return nil, false
+	// Whether the session is in the control arm is only known at run time (it
+	// is stored on first sight), so both outcomes are planned.
+	holdout := ptHoldoutShare() > 0
+	var control *ptCompressionEvent
+	if holdout {
+		ev, ok := ptHoldoutShadow(command, stdout, exitCode != nil && exitNonZero, sessionEnv)
+		if !ok {
+			ptHandOff("bash_holdout")
+			return nil, false
+		}
+		control = ev
 	}
 	noUpdated := pyStrip(os.Getenv("TOKEN_OPTIMIZER_NO_UPDATED_TOOL_OUTPUT")) != ""
 	covGate, covReason := "error_or_short", "short"
@@ -388,10 +401,6 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 	var pipe *ptPipeJob
 	var cat *ptCatJob
 	if pyStrLen(stdout) >= 100 && !noUpdated {
-		if pyStrip(os.Getenv("TOKEN_OPTIMIZER_LARGE_OUTPUT")) != "" {
-			ptHandOff("bash_large_output_env")
-			return nil, false
-		}
 		gate, reason, ok := ptBashGateFull(command, stdout, stderr, exitCode, exitNonZero)
 		if !ok && gate == "cat" {
 			cj, isCat, ok2 := ptCatPlan(in, command, stdout, stderr, exitCode, exitNonZero, sessionEnv, ptDedupStoreID(sessionEnv, agentCtx))
@@ -449,8 +458,62 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 	if !ok {
 		return nil, false
 	}
-	return &ptBashJob{active: true, thrash: thrash, stdout: stdout, stderr: stderr, covSID: sessionEnv,
-		noUpdated: noUpdated, covGate: covGate, covReason: covReason, comp: comp, build: build, pipe: pipe, cat: cat}, true
+	job := &ptBashJob{active: true, thrash: thrash, stdout: stdout, stderr: stderr, covSID: sessionEnv,
+		noUpdated: noUpdated, covGate: covGate, covReason: covReason, comp: comp, build: build, pipe: pipe, cat: cat,
+		holdout: holdout, control: control}
+	if !ptBashExtras(job, command, exitCode, exitNonZero) {
+		ptHandOff("bash_compress")
+		return nil, false
+	}
+	return job, true
+}
+
+// ptBashExtras plans the opt-in steps taken once no compressor acted
+// (pt_large.go), on the paths bash_compress_hook takes them.
+func ptBashExtras(j *ptBashJob, command string, exitCode *int64, exitNonZero bool) bool {
+	if j.noUpdated || pyStrLen(j.stdout) < 100 {
+		return true
+	}
+	// The not-read-only branch, as opposed to the gates that end before it.
+	notReadOnly := j.covGate == "not_read_only" &&
+		!ptIn(j.covReason, "explicit_limit", "deliberate_read", "cat_file_read", "mixed_output")
+	eligible := notReadOnly || j.covReason == "mixed_output" || (j.covGate == "error_or_short" && j.covReason != "short") ||
+		(j.comp != nil && !j.comp.helped)
+	if eligible && pyStrip(os.Getenv("TOKEN_OPTIMIZER_LARGE_OUTPUT")) == "1" &&
+		!(exitCode != nil && exitNonZero) && pyStrip(j.stderr) == "" {
+		large, ok := ptLargePlan(command, j.stdout, j.covSID)
+		if !ok {
+			return false
+		}
+		j.large = large
+	}
+	if notReadOnly && ptPostRunMode() == "shadow" {
+		eff, ok := ptEligibleEffective(command)
+		if !ok {
+			return false
+		}
+		if eff != "" {
+			ev, ok := ptShadowPlan(command, eff, j.stdout, j.stderr, exitCode, exitNonZero, j.covSID)
+			if !ok {
+				return false
+			}
+			j.shadow = ev
+		}
+	}
+	return true
+}
+
+// runLarge emits the large-output replacement, "" when raw stdout stands.
+func (j *ptBashJob) runLarge(r *ptRun, nudge string) string {
+	if j.large == nil {
+		return ""
+	}
+	out := j.large.run(r, j.covSID)
+	if out == "" {
+		return ""
+	}
+	ptCoverageFull(r.snap, "compressed", j.large.feature, j.large.feature, j.stdout, j.large.removedToks, j.covSID)
+	return ptUpdatedToolOutput(out, j.stderr, nudge)
 }
 
 func pyNumberIsIntStr(s string) bool { return !strings.ContainsAny(s, ".eE") }
@@ -470,6 +533,12 @@ func (j *ptBashJob) run(r *ptRun) string {
 		return ""
 	}
 	nudge := j.thrash.run(r)
+	if j.holdout && ptHoldoutIsControl(r.snap, j.covSID) {
+		if j.control != nil {
+			ptLogCompressionEvent(r.snap, *j.control)
+		}
+		return ""
+	}
 	// pop_redaction_warning(): loads the custom pattern state (no warning
 	// without a custom file, which the plan rules out).
 	if j.noUpdated {
@@ -481,6 +550,9 @@ func (j *ptBashJob) run(r *ptRun) string {
 		return ""
 	}
 	if j.comp != nil {
+		if out := j.runLarge(r, nudge); out != "" {
+			return out // only planned when the compressor did not help
+		}
 		return j.comp.run(r, j.stdout, j.stderr, nudge, j.covSID)
 	}
 	if j.cat != nil {
@@ -501,7 +573,13 @@ func (j *ptBashJob) run(r *ptRun) string {
 			return ptUpdatedToolOutput(out, j.stderr, nudge)
 		}
 	}
+	if out := j.runLarge(r, nudge); out != "" {
+		return out
+	}
 	ptCoverage(r.snap, j.covGate, j.covReason, j.stdout, j.covSID)
+	if j.shadow != nil {
+		ptLogCompressionEvent(r.snap, *j.shadow)
+	}
 	if nudge == "" {
 		return ""
 	}
