@@ -604,6 +604,10 @@ func main() {
 			os.Exit(runKeepwarmQuotaValue(os.Args[2:]))
 		case "keepwarm-report":
 			os.Exit(runKeepwarmReport(os.Args[2:]))
+		case "keepwarm-forecast":
+			os.Exit(runKeepwarmForecast(os.Args[2:]))
+		case "keepwarm-backfill":
+			os.Exit(runKeepwarmBackfill(os.Args[2:]))
 		case "status-bar": // db_statusbar_compute*.go
 			os.Exit(runStatusBar(os.Args[2:]))
 		case "source-digest": // toidx source-digest <native/toidx dir>

@@ -53,6 +53,8 @@ Exit 75 means "run Python instead": nothing was printed and nothing written.
 | `toidx session-cost [words...] [--id I] [--date D] [--days N] [--limit N] [--json]` | `rp_session_cost_windows.go` | text NFKC or casefold would change (combining marks, compatibility characters, Cherokee, full case foldings); non-ASCII digits, an `--id` or session id with non-ASCII letters, a year before 1000; a `trends.db` no read-only mode opens, or a query error; a `collected_at` that is not plain `isoformat()`; a text answer for a session with no dated activity (Python raises) |
 | `toidx keepwarm-quota-value [--json]` | `rp_keepwarm_windows.go` | what the summary would raise (Python prints the exception): a ledger value `float()` rejects, an unhashable session id, a meter sample that is not a JSON object |
 | `toidx keepwarm-report [--json]` | `rp_kwreport_windows.go` | what the report would raise (Python prints the exception): a `trends.db` that exists but does not open or query, a ledger value `float()` rejects, an unhashable session id or pause key, a promotion or tripwire sidecar that is JSON but not an object; a tick stamp the scheduler status cannot read (Python falls back to `{"installed": false}`); a top session id that is not a str, a tripwire ratio that is not a number. A missing `trends.db` is ported (`unable to open database file`, exit 1) |
+| `toidx keepwarm-forecast [--days N] [--json]` | `rp_kwreplay_windows.go` | a transcript the native "turns" compute cannot answer, a turn that is not a dict; a `--days` beyond +-1e14; what the replay would raise (Python reports the forecast as unavailable) |
+| `toidx keepwarm-backfill [--days N] [--json] [--no-fence]` | same | same (Python prints the exception); writes `keepwarm_promotion.json` last, unless `--no-fence` |
 
 A real `keepwarm-tick` never exits 75 after its first write: a Stop file or legacy
 import it cannot judge waits for the next tick, such a pause books nothing this
@@ -105,6 +107,10 @@ are never written.
 - `keepwarm-report` reads the ledger and the verified pause keys of `trends.db`
   once (Python reads them for the gate and for each window), and the gate uses
   the report's clock.
+- `keepwarm-forecast` and `keepwarm-backfill` replay each pause once: the three
+  modes differ only in inputs `keepwarm_economics.decision` does not read (the
+  predictor's features), so their numbers are equal in Python too and the Go
+  replay copies them.
 - `session-cost`: `\w` tokens are letters, numbers and `_` (Go's Unicode
   tables); a transcript's modification time is rounded to the microsecond from
   nanoseconds, not from Python's float.
@@ -113,8 +119,7 @@ are never written.
 
 Waits for the dashboard and savings units: `quick`, `next`, `apply-safe`,
 `pilot-report`, `dashboard`, `status-bar` (so the desktop mod cannot be cut over
-yet), `savings`, `coach`, `keepwarm-forecast`,
-`keepwarm-backfill`, and writing the routing and coach blocks (`inject-routing`,
+yet), `savings`, `coach`, and writing the routing and coach blocks (`inject-routing`,
 `inject-coach`, `setup-coach-injection` without `--uninstall`).
 
 Independent of them, still to port:
