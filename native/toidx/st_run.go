@@ -11,7 +11,8 @@ package main
 //	Stop     continuity.compact_capture(trigger="stop") for the payload's
 //	         transcript, then start the detached flush worker
 //	         `measure.py session-end-flush-worker --trigger stop --quiet --defer
-//	         --session-id S --transcript-path T`
+//	         --session-id S --transcript-path T` (natively: `toidx flush-worker`,
+//	         fl_spawn_windows.go)
 //	SessionEnd  keepwarm_safety.mark_ended (kw2-ended-<sha256 sid> under the
 //	         snapshot dir, taken under the keep-warm state lock) and the same
 //	         worker with `--trigger end --defer`
@@ -224,7 +225,7 @@ func stPlanJob(in map[string]any, interp string, plan hookPlan, now time.Time) (
 		ptHandOff("measure_path")
 		return nil, false
 	}
-	j.argv = append([]string{stDetachedPython(interp), measure, "session-end-flush-worker"}, workerArgs...)
+	j.argv = flWorkerArgv(stDetachedPython(interp), measure, plan.root, workerArgs) // fl_spawn_windows.go
 	j.env = setEnv(append([]string(nil), plan.env...), "TOKEN_OPTIMIZER_RUNTIME", "claude")
 	if cwd, err := os.Getwd(); err == nil {
 		j.cwd = cwd

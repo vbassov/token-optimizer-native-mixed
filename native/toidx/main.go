@@ -484,6 +484,8 @@ func main() {
 			os.Exit(runCollect(os.Args[2:]))
 		case "upgrade-drain": // the detached full collect (col_upgrade.go)
 			os.Exit(runColUpgradeDrain(os.Args[2:]))
+		case "flush-worker": // the detached session-end flush worker (fl_main_windows.go)
+			os.Exit(runFlushWorker(os.Args[2:]))
 		case "v5": // feature toggles (dm_v5_windows.go)
 			os.Exit(runV5(os.Args[2:]))
 		case "api-manage": // the daemon's Manage tab (dm_manage_windows.go)
