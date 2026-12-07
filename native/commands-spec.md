@@ -24,6 +24,7 @@ Exit 75 means "run Python instead": nothing was printed and nothing written.
 | `toidx git-context [--json]` | `mt_gitctx_windows.go` | a `git.exe` in the current directory; git output that is not UTF-8 |
 | `toidx read-cache-clear`, `read-cache-stats` | `mt_readcache_windows.go` | a session id the store would sanitize; a session store it cannot query |
 | `toidx health-selfcheck` | `mt_selfcheck_windows.go` | no plugin root or snapshot directory |
+| `toidx compact-advice [--json] [--days N]` | `mc_advice_windows.go` | transcript lines that are not UTF-8 or JSON it cannot judge; any other failure (it only reads) |
 | `toidx quality [id\|current] [--json]` | `mc_quality_windows.go` | what the quality parser or score cannot judge |
 | `toidx health` | `mc_health_windows.go` | a session record or settings hook it cannot judge |
 | `toidx kill-stale [--hours N] [--dry-run]` | same | same, before any termination |
@@ -79,7 +80,6 @@ yet), `savings`, `trends`, `recommendations`, `coach`, `report`, `snapshot`,
 
 Independent of them, still to port:
 
-- checkpoints: `compact-advice`
 - setup: `keepwarm-tick`, `subagent-cache`
 - maintenance: `deterministic-candidates` (with its pricing and coach data)
 - skill scripts: `fleet.py`

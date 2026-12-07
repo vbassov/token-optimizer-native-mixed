@@ -1,0 +1,741 @@
+//go:build windows
+
+package main
+
+// mc_advice_windows.go: "compact-advice [--json] [--days N]": replay the
+// session history against candidate compact windows (quality_archive.py
+// compact_advice). Read only.
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+const (
+	mcAdviceSummaryTokens = 4_000
+	mcAdvicePostCompact   = 30_000
+	mcAdviceReread        = 20_000
+	mcAdviceMinMeasured   = 5
+	mcAdviceRereadTurns   = 10
+	mcAdviceMinSessions   = 3
+	mcAdviceAssumedTag    = "assumed, too few real compactions to measure"
+	mcAdviceSummarySource = "assumed; the summary length is not recoverable from a transcript"
+	mcAdviceCostPricedAs  = "summary_output_tokens x output + post_compact_context_tokens x " +
+		"cache_write + reread_tokens_per_compaction x (input + cache_write), " +
+		"all on the session's model card (the reread charge is deliberately conservative)"
+	mcAdviceNote = "A recorded compaction always happens in the replay; a candidate " +
+		"window can only add compactions before it. Your own resolved " +
+		"window is the reference row: 0 extra, 0 net by construction. " +
+		"Dollars are API-equivalent list-price estimates."
+)
+
+var (
+	mcAdviceCandidates = []int64{300_000, 400_000, 500_000, 650_000, 800_000}
+	mcAdviceDriveRe    = regexp.MustCompile(`^[A-Za-z]:/`)
+)
+
+// mcAdviceSession is what _advice_session_data keeps of one transcript.
+type mcAdviceSession struct {
+	turns, cacheReads []int64
+	boundaries        map[int]bool
+	model             string
+	postCtx, rereads  []int64
+	unreadable        bool
+}
+
+type mcAdviceBound struct {
+	start  int
+	seen   map[string]bool
+	reread int64
+}
+
+// mcAdviceNormPath is _advice_norm_path ("" for None).
+func mcAdviceNormPath(v any) string {
+	p, ok := v.(string)
+	if !ok || pyStrip(p) == "" {
+		return ""
+	}
+	s := strings.ReplaceAll(pyStrip(p), `\`, "/")
+	double := strings.HasPrefix(s, "//") && !strings.HasPrefix(s, "///")
+	s = path.Clean(s)
+	if double { // posixpath.normpath keeps exactly two leading slashes
+		s = "/" + s
+	}
+	if s == "." || s == "/" {
+		return ""
+	}
+	if mcAdviceDriveRe.MatchString(s) {
+		s = strings.ToLower(s)
+	}
+	return s
+}
+
+func mcAdviceDelimiter(r rune) bool {
+	return unicode.IsSpace(r) || (r >= 0x1c && r <= 0x1f) || strings.ContainsRune(`"'<>|;&()=,`, r)
+}
+
+// mcAdviceTargets is _advice_tool_targets(name, input).
+func mcAdviceTargets(name, input any) []string {
+	inp, isObj := input.(pyObj)
+	if !isObj {
+		return nil
+	}
+	var cands []any
+	switch name {
+	case "Read":
+		cands = []any{ptQGet(inp, "file_path", nil), ptQGet(inp, "path", nil)}
+	case "Grep", "Glob":
+		cands = []any{ptQGet(inp, "path", nil)}
+	case "Bash":
+		if cmd, isStr := ptQGet(inp, "command", nil).(string); isStr {
+			for _, tok := range strings.FieldsFunc(pyHead(cmd, 4000), mcAdviceDelimiter) {
+				if strings.ContainsAny(tok, `/\`) {
+					cands = append(cands, tok)
+				}
+			}
+		}
+	default:
+		return nil
+	}
+	var out []string
+	for _, c := range cands {
+		if n := mcAdviceNormPath(c); n != "" {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// mcAdviceResultText is _advice_result_text(content).
+func mcAdviceResultText(content any) string {
+	switch c := content.(type) {
+	case string:
+		return c
+	case []any:
+		var parts []string
+		for _, b := range c {
+			if o, isObj := b.(pyObj); isObj {
+				if s, isStr := ptQGet(o, "text", nil).(string); isStr {
+					parts = append(parts, s)
+				}
+			} else if s, isStr := b.(string); isStr {
+				parts = append(parts, s)
+			}
+		}
+		return strings.Join(parts, "\n")
+	}
+	return ""
+}
+
+// mcAdviceKey is a request or tool_use id used as a comparison key.
+func mcAdviceKey(v any) string {
+	s, isStr := v.(string)
+	if !isStr && v != nil {
+		ptQFail("transcript id that is not a string")
+	}
+	return s
+}
+
+type mcAdviceReader struct {
+	d       mcAdviceSession
+	seen    map[string]bool
+	bounds  []*mcAdviceBound
+	pending map[string]*mcAdviceBound
+	prevReq string
+}
+
+func (r *mcAdviceReader) line(line string) {
+	if !strings.Contains(line, `"assistant"`) && !strings.Contains(line, "compact_boundary") &&
+		!strings.Contains(line, `"tool_result"`) {
+		return
+	}
+	if !utf8.ValidString(line) {
+		ptQFail("transcript line that is not UTF-8")
+	}
+	v, err := pyJSONLoads(line)
+	if err == errPyJSONUnsure {
+		ptQFail("transcript JSON this port cannot judge")
+	}
+	rec, isObj := v.(pyObj)
+	if err != nil || !isObj {
+		return
+	}
+	rtype := ptQGet(rec, "type", nil)
+	if rtype == "system" && ptQGet(rec, "subtype", nil) == "compact_boundary" {
+		idx := len(r.d.turns)
+		if !r.d.boundaries[idx] {
+			r.d.boundaries[idx] = true
+			seen := make(map[string]bool, len(r.seen))
+			for k := range r.seen {
+				seen[k] = true
+			}
+			r.bounds = append(r.bounds, &mcAdviceBound{start: idx, seen: seen})
+		}
+		return
+	}
+	if ptQGet(rec, "isSidechain", nil) == true || ptQTruthy(ptQGet(rec, "agentId", nil)) {
+		return
+	}
+	msg, isObj := ptQGet(rec, "message", nil).(pyObj)
+	if !isObj {
+		return
+	}
+	content, isList := ptQGet(msg, "content", nil).([]any)
+	if rtype == "user" {
+		for _, b := range content {
+			blk, isObj := b.(pyObj)
+			if !isObj || ptQGet(blk, "type", nil) != "tool_result" {
+				continue
+			}
+			id := mcAdviceKey(ptQGet(blk, "tool_use_id", nil))
+			if ent := r.pending[id]; ent != nil {
+				delete(r.pending, id)
+				ent.reread += ptEstimateTokens(mcAdviceResultText(ptQGet(blk, "content", nil)))
+			}
+		}
+		return
+	}
+	if rtype != "assistant" || ptQGet(msg, "model", nil) == "<synthetic>" {
+		return
+	}
+	u, isObj := ptQGet(msg, "usage", nil).(pyObj)
+	if !isObj {
+		return
+	}
+	cr := ptQSafeInt(ptQGet(u, "cache_read_input_tokens", nil))
+	ctx := ptQContextTokenCount(ptQContextUsage(u))
+	if ctx <= 0 {
+		return
+	}
+	if m, isStr := ptQGet(msg, "model", nil).(string); isStr && m != "" {
+		r.d.model = m
+	}
+	reqV := ptQGet(rec, "requestId", nil)
+	if !ptQTruthy(reqV) {
+		reqV = ptQGet(msg, "id", nil)
+	}
+	req := mcAdviceKey(reqV)
+	if n := len(r.d.turns); reqV != nil && req == r.prevReq && n > 0 {
+		r.d.turns[n-1] = max(r.d.turns[n-1], ctx)
+		r.d.cacheReads[n-1] = max(r.d.cacheReads[n-1], cr)
+	} else {
+		if reqV == nil {
+			req = "\x00" // None: matches no later request id
+		}
+		r.prevReq = req
+		r.d.turns = append(r.d.turns, ctx)
+		r.d.cacheReads = append(r.d.cacheReads, cr)
+	}
+	if !isList {
+		return
+	}
+	turn := len(r.d.turns) - 1
+	var owner *mcAdviceBound
+	for _, b := range r.bounds {
+		if b.start <= turn && turn < b.start+mcAdviceRereadTurns {
+			owner = b
+		}
+	}
+	for _, b := range content {
+		blk, isObj := b.(pyObj)
+		if !isObj || ptQGet(blk, "type", nil) != "tool_use" {
+			continue
+		}
+		targets := mcAdviceTargets(ptQGet(blk, "name", nil), ptQGet(blk, "input", nil))
+		if len(targets) == 0 {
+			continue
+		}
+		if id := ptQGet(blk, "id", nil); owner != nil && ptQTruthy(id) {
+			if slices.ContainsFunc(targets, func(t string) bool { return owner.seen[t] }) {
+				r.pending[mcAdviceKey(id)] = owner
+			}
+		}
+		for _, t := range targets {
+			r.seen[t] = true
+		}
+	}
+}
+
+// mcAdviceSessionData is _advice_session_data(path).
+func mcAdviceSessionData(file string) mcAdviceSession {
+	unreadable := mcAdviceSession{unreadable: true}
+	f, err := os.Open(file)
+	if err != nil {
+		return unreadable
+	}
+	defer f.Close()
+	r := &mcAdviceReader{d: mcAdviceSession{boundaries: map[int]bool{}},
+		seen: map[string]bool{}, pending: map[string]*mcAdviceBound{}}
+	br := bufio.NewReaderSize(f, 1<<16)
+	for {
+		line, err := br.ReadString('\n')
+		if line != "" {
+			r.line(strings.TrimRight(line, "\r\n"))
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return unreadable
+		}
+	}
+	for _, b := range r.bounds {
+		if b.start < len(r.d.turns) {
+			r.d.postCtx = append(r.d.postCtx, r.d.turns[b.start])
+			r.d.rereads = append(r.d.rereads, b.reread)
+		}
+	}
+	return r.d
+}
+
+// mcAdvicePick is the median of the measured values, or the default below the
+// minimum count; the second result is the printed record.
+func mcAdvicePick(values []int64, def int64) (int64, pyObj) {
+	n, value, source := len(values), def, mcAdviceAssumedTag
+	if n >= mcAdviceMinMeasured {
+		v := slices.Clone(values)
+		slices.Sort(v)
+		if n%2 == 1 {
+			value = v[n/2]
+		} else {
+			value = int64(math.RoundToEven(float64(v[n/2-1]+v[n/2]) / 2))
+		}
+		source = "measured"
+	}
+	return value, pyObj{{"value", value}, {"n", int64(n)}, {"source", source}}
+}
+
+// mcAdviceReplay is _advice_replay: (extra compactions, avoided tokens).
+func mcAdviceReplay(s *mcAdviceSession, window, postCompact int64) (extra, avoided int64) {
+	turns := s.turns
+	if len(turns) == 0 {
+		return 0, 0
+	}
+	start := 0
+	for end := 1; end <= len(turns); end++ {
+		if end < len(turns) && !s.boundaries[end] && turns[end] >= turns[end-1] {
+			continue
+		}
+		seg := turns[start:end]
+		start = end
+		if window >= slices.Max(seg) {
+			continue
+		}
+		v, prev := seg[0], seg[0]
+		for _, ctx := range seg[1:] {
+			v += ctx - prev
+			if v >= window {
+				extra++
+				v = postCompact + (ctx - prev)
+			}
+			avoided += max(0, ctx-v)
+			prev = ctx
+		}
+	}
+	return extra, avoided
+}
+
+// mcAdviceBands is _advice_quality_by_fill_band ({} where Python raises).
+func mcAdviceBands(e *colEnv) pyObj {
+	dirs := []string{e.cacheDir, filepath.Join(e.claudeDir, "token-optimizer")}
+	if pd, ok := e.env("CLAUDE_PLUGIN_DATA"); ok && pyStrip(pd) != "" {
+		dirs = append(dirs, filepath.Join(pyStrip(pd), "token-optimizer"))
+	}
+	data := filepath.Join(e.claudeDir, "plugins", "data")
+	if entries, err := os.ReadDir(data); err == nil {
+		for _, d := range entries {
+			if strings.Contains(d.Name(), "token-optimizer") {
+				dirs = append(dirs, filepath.Join(data, d.Name(), "token-optimizer"))
+			}
+		}
+	}
+	names := []string{"<50%", "50-70%", "70-80%", "80%+"}
+	var sums [4]float64
+	var counts [4]int64
+	seen := map[string]bool{}
+	for _, d := range dirs {
+		entries, err := os.ReadDir(d)
+		if err != nil {
+			continue
+		}
+		for _, en := range entries {
+			low := strings.ToLower(en.Name())
+			if !strings.HasPrefix(low, "quality-cache-") || !strings.HasSuffix(low, ".json") {
+				continue
+			}
+			file := filepath.Join(d, en.Name())
+			if seen[file] {
+				continue
+			}
+			seen[file] = true
+			f := ptQReadJSON(file, false)
+			q, isObj := f.v.(pyObj)
+			if f.state != ptQFileOK || !isObj {
+				continue
+			}
+			cfd := pyObj{}
+			if bd := ptQGet(q, "breakdown", nil); ptQTruthy(bd) {
+				o, isObj := bd.(pyObj)
+				if !isObj {
+					return pyObj{}
+				}
+				if c := ptQGet(o, "context_fill_degradation", nil); ptQTruthy(c) {
+					if cfd, isObj = c.(pyObj); !isObj {
+						return pyObj{}
+					}
+				}
+			}
+			fill := ptQGet(cfd, "model_fill_pct", nil)
+			if fill == nil {
+				fill = ptQGet(cfd, "fill_pct", nil)
+			}
+			score := ptQGet(q, "score", nil)
+			_, scoreBool := score.(bool)
+			_, fillBool := fill.(bool)
+			sn, sok := ptQNumOf(score)
+			fn, fok := ptQNumOf(fill)
+			if !sok || !fok || scoreBool || fillBool {
+				continue
+			}
+			band := 3
+			switch v := fn.float(); {
+			case v < 50:
+				band = 0
+			case v < 70:
+				band = 1
+			case v < 80:
+				band = 2
+			}
+			sums[band] += sn.float()
+			counts[band]++
+		}
+	}
+	out := pyObj{}
+	for i, name := range names {
+		var avg any
+		if counts[i] > 0 {
+			avg = pyRoundN(pyFl(sums[i]/float64(counts[i])), 1).f
+		}
+		out = append(out, pyKV{name, pyObj{{"sessions", counts[i]}, {"avg_score", avg}}})
+	}
+	return out
+}
+
+type mcAdviceRow struct {
+	window                              int64
+	label                               string
+	extra, affected, avoided, cost, net int64
+	share, netUSD                       float64
+}
+
+type mcAdviceReport struct {
+	obj                         pyObj
+	rows                        []mcAdviceRow
+	bands                       pyObj
+	billing                     string
+	defaultTokens               int64
+	defaultSource               string
+	scanned, replayed, compacts int64
+	totalCacheRead, smallest    int64
+	postCtx, reread             pyObj
+	tooThin                     bool
+}
+
+// mcCompactAdvice is compact_advice(days).
+func mcCompactAdvice(e *colEnv, days int) mcAdviceReport {
+	var rep mcAdviceReport
+	rep.billing = (&dkModCtx{e: e, snap: e.SnapDir}).kwBillingMode()
+	files := colFindAllJSONLDays(e, days)
+	rep.scanned = int64(len(files))
+	truncated := false
+	var sessions []mcAdviceSession
+	var models []string
+	modelCounts := map[string]int{}
+	var rereads, postCtx []int64
+	for _, jf := range files {
+		d := mcAdviceSessionData(jf.Path)
+		truncated = truncated || d.unreadable
+		rereads = append(rereads, d.rereads...)
+		postCtx = append(postCtx, d.postCtx...)
+		if len(d.turns) < 2 {
+			continue
+		}
+		sessions = append(sessions, d)
+		if d.model != "" {
+			if modelCounts[d.model] == 0 {
+				models = append(models, d.model)
+			}
+			modelCounts[d.model]++
+		}
+	}
+	rep.replayed, rep.compacts = int64(len(sessions)), int64(len(postCtx))
+	for _, d := range sessions {
+		for _, c := range d.cacheReads {
+			rep.totalCacheRead += c
+		}
+	}
+	reread, rereadObj := mcAdvicePick(rereads, mcAdviceReread)
+	post, postObj := mcAdvicePick(postCtx, mcAdvicePostCompact)
+	rep.reread, rep.postCtx = rereadObj, postObj
+
+	var modal *string
+	var modalAny any
+	for i := range models {
+		if modal == nil || modelCounts[models[i]] > modelCounts[*modal] {
+			modal = &models[i]
+		}
+	}
+	if modal != nil {
+		modalAny = *modal
+	}
+	resolved := e.resolveCompactWindow(modal)
+	rep.defaultTokens, rep.defaultSource = resolved.tokens, resolved.source
+
+	candidates := slices.Clone(mcAdviceCandidates)
+	if !slices.Contains(candidates, rep.defaultTokens) {
+		candidates = append(candidates, rep.defaultTokens)
+	}
+	slices.Sort(candidates)
+
+	tier := colLoadPrices(e).tier(e.pricingTier())
+	windows := []any{}
+	var unrounded []float64 // net USD of the rows below the user's window, ascending
+	var below []int64
+	allZeroExtra := true
+	for _, w := range candidates {
+		reference := w >= rep.defaultTokens
+		row := mcAdviceRow{window: w, label: itoa64(w/1000) + "K"}
+		var avoidedUSD, costUSD float64
+		if !reference {
+			for i := range sessions {
+				extra, avoided := mcAdviceReplay(&sessions[i], w, post)
+				if extra <= 0 && avoided <= 0 {
+					continue
+				}
+				row.extra += extra
+				row.avoided += avoided
+				if extra > 0 {
+					row.affected++
+				}
+				var in, read, write, out float64
+				if m := sessions[i].model; m != "" {
+					if key, ok := colClaudePriceKey(m, tier.models); ok && key != "" {
+						card := tier.models[key]
+						in, out = card["input"], card["output"]
+						read, write = in, in
+						if v, has := card["cache_read"]; has {
+							read = v
+						}
+						if v, has := card["cache_write"]; has {
+							write = v
+						}
+					}
+				}
+				avoidedUSD += float64(avoided) * read / 1e6
+				costUSD += float64(extra) * (mcAdviceSummaryTokens*out + float64(post)*write +
+					float64(reread)*(in+write)) / 1e6
+			}
+		}
+		row.cost = row.extra * (mcAdviceSummaryTokens + post + reread)
+		row.net = row.avoided - row.cost
+		isDefault := w == rep.defaultTokens
+		if isDefault {
+			row.label += " default"
+		}
+		var affectedShare any = int64(0)
+		if len(sessions) > 0 {
+			affectedShare = pyRoundN(pyFl(float64(row.affected)/float64(len(sessions))), 3).f
+		}
+		if rep.totalCacheRead != 0 {
+			row.share = pyRoundN(pyFl(float64(row.avoided)/float64(rep.totalCacheRead)*100), 1).f
+		}
+		net := avoidedUSD - costUSD
+		row.netUSD = pyRoundN(pyFl(net), 2).f
+		if !reference {
+			below, unrounded = append(below, w), append(unrounded, net)
+		}
+		allZeroExtra = allZeroExtra && row.extra == 0
+		rep.rows = append(rep.rows, row)
+		windows = append(windows, pyObj{{"window", w}, {"label", row.label}, {"is_default", isDefault},
+			{"reference", reference}, {"extra_compactions", row.extra}, {"affected_sessions", row.affected},
+			{"affected_share", affectedShare}, {"cache_read_tokens_avoided", row.avoided},
+			{"avoided_share_pct", row.share}, {"compaction_cost_tokens", row.cost}, {"net_tokens", row.net},
+			{"net_usd", row.netUSD}, {"net_usd_unrounded", net}, {"estimate", true}})
+	}
+
+	var smallest any
+	for i := range below {
+		if !slices.ContainsFunc(unrounded[i:], func(v float64) bool { return !(v > 0) }) {
+			rep.smallest, smallest = below[i], below[i]
+			break
+		}
+	}
+	rep.tooThin = len(sessions) < mcAdviceMinSessions || (rep.compacts == 0 && allZeroExtra)
+	rep.bands = mcAdviceBands(e)
+	rep.obj = pyObj{{"schema", int64(2)}, {"days", int64(days)}, {"estimate", true}, {"billing", rep.billing},
+		{"sessions_scanned", rep.scanned}, {"sessions_replayed", rep.replayed},
+		{"recorded_compactions", rep.compacts}, {"total_cache_read_tokens", rep.totalCacheRead},
+		{"truncated", truncated}, {"too_thin", rep.tooThin},
+		{"default_window", pyObj{{"tokens", rep.defaultTokens}, {"source", rep.defaultSource}, {"model", modalAny}}},
+		{"smallest_positive_window", smallest},
+		{"assumptions", pyObj{{"post_compact_context_tokens", post}, {"reread_tokens_per_compaction", reread},
+			{"summary_output_tokens", int64(mcAdviceSummaryTokens)},
+			{"summary_output_tokens_source", mcAdviceSummarySource},
+			{"avoided_tokens_priced_as", "cache_read of the session's model card"},
+			{"compaction_cost_priced_as", mcAdviceCostPricedAs}, {"note", mcAdviceNote}}},
+		{"measurements", pyObj{{"reread_tokens_per_compaction", rereadObj}, {"post_compact_context_tokens", postObj}}},
+		{"windows", windows}, {"quality_by_fill_band", rep.bands}}
+	return rep
+}
+
+// mcAdviceUSD is _advice_usd(v): "-$1,234.50".
+func mcAdviceUSD(v float64) string {
+	whole, cents, _ := strings.Cut(strconv.FormatFloat(math.Abs(v), 'f', 2, 64), ".")
+	n, err := strconv.ParseInt(whole, 10, 64)
+	if err != nil {
+		ptQFail("dollar amount beyond int64")
+	}
+	sign := ""
+	if v < 0 {
+		sign = "-"
+	}
+	return sign + "$" + dbDetectComma(n) + "." + cents
+}
+
+// mcAdviceWrap is textwrap.wrap for the one static, hyphen-free sentence.
+func mcAdviceWrap(text string, width int, first, rest string) []string {
+	var out []string
+	line, empty := first, true
+	for _, w := range strings.Fields(text) {
+		switch {
+		case empty:
+			line, empty = line+w, false
+		case len(line)+1+len(w) <= width:
+			line += " " + w
+		default:
+			out = append(out, line)
+			line = rest + w
+		}
+	}
+	return append(out, line)
+}
+
+func mcAdviceText(rep mcAdviceReport, days int, line func(string)) {
+	line("\nTOKEN OPTIMIZER: COMPACT-WINDOW ADVICE (estimates only)")
+	line(strings.Repeat("=", 58))
+	line(fmt.Sprintf("  Sessions scanned: %d (%d replayed, last %d days, %d recorded compactions)",
+		rep.scanned, rep.replayed, days, rep.compacts))
+	if rep.defaultTokens != 0 {
+		line("  Your resolved window: " + dbDetectComma(rep.defaultTokens) + " (" + rep.defaultSource + ")")
+	}
+	if rep.tooThin {
+		line("\n  History is too thin to estimate: not enough sessions ever")
+		line("  reached a compaction context in this window. Re-run after more")
+		line("  real sessions (or widen --days).")
+	} else {
+		line("\n  Replays of YOUR sessions against candidate compact windows.")
+		line("  Recorded compactions always happen; a smaller window can only add")
+		line("  compactions before them. Your own window is the reference row")
+		line("  (0 extra, 0 net by construction).")
+		line("  Total cache-read tokens in this window: " + dbDetectComma(rep.totalCacheRead) + "\n")
+		line(fmt.Sprintf("  %-16s %6s %19s %7s %13s %12s %21s %9s", "window", "extra", "cache-read avoided",
+			"share", "compact cost", "net tokens", "net $ API-equivalent", "sessions"))
+		for _, r := range rep.rows {
+			line(fmt.Sprintf("  %-16s %6d %19s %6.1f%% %13s %12s %21s %9d", r.label, r.extra,
+				dbDetectComma(r.avoided), r.share, dbDetectComma(r.cost), dbDetectComma(r.net),
+				mcAdviceUSD(r.netUSD), r.affected))
+		}
+		line("\n  Token counts are not equal in price: a cache read costs far less than the")
+		line("  output and cache-write tokens a compaction spends, so the dollar column")
+		line("  is the priced net.")
+		if rep.billing == "api" {
+			line("  Dollars are API-equivalent: tokens priced at the list rate.")
+		} else {
+			line("  Dollars are API-equivalent: tokens priced at the list rate. On a")
+			line("  subscription this is not a bill, it is a size-of-the-effect gauge.")
+		}
+		header := false
+		for _, kv := range rep.bands {
+			v := kv.v.(pyObj)
+			n := ptQGet(v, "sessions", int64(0)).(int64)
+			if n == 0 {
+				continue
+			}
+			if !header {
+				header = true
+				line("\n  Average quality score by model-fill band (recorded caches):")
+			}
+			line(fmt.Sprintf("    %-7s avg %5s  (%d sessions)", kv.k,
+				pyDumps(ptQGet(v, "avg_score", nil), true, false), n))
+		}
+		line("  Compaction can drop early instructions; the quality score does not measure that.")
+		line("  Half of the score is context fill itself, so read this as the scoring")
+		line("  curve at work, not as separate evidence that fuller sessions go worse.")
+	}
+	line("\n  Assumptions (measured from your own recorded compactions where possible):")
+	for _, m := range []struct {
+		name string
+		obj  pyObj
+	}{{"reread_tokens_per_compaction", rep.reread}, {"post_compact_context_tokens", rep.postCtx}} {
+		line(fmt.Sprintf("    %s: %s (%s, n=%d)", m.name, dbDetectComma(ptQGet(m.obj, "value", int64(0)).(int64)),
+			ptQGet(m.obj, "source", ""), ptQGet(m.obj, "n", int64(0))))
+	}
+	line("    summary_output_tokens: " + dbDetectComma(mcAdviceSummaryTokens) + " (" + mcAdviceSummarySource + ")")
+	for _, ln := range mcAdviceWrap("compaction_cost_priced_as: "+mcAdviceCostPricedAs, 88, "    ", "      ") {
+		line(ln)
+	}
+	if rep.smallest != 0 && !rep.tooThin {
+		line("\n  Smallest window whose net stays positive after the measured costs: " + itoa64(rep.smallest/1000) + "K.")
+		line("  To try one: /autocompact <n>")
+	} else if !rep.tooThin {
+		line("\n  No candidate window had a net that stays positive after the measured costs.")
+	}
+	line("")
+}
+
+// runCompactAdvice hands off on any failure: nothing is written before the end.
+func runCompactAdvice(args []string) (code int) {
+	defer func() {
+		if r := recover(); r != nil {
+			code = dmExitHandoff
+		}
+	}()
+	days := 30
+	for i := 0; i < len(args); i++ {
+		if args[i] != "--days" || i+1 >= len(args) {
+			continue
+		}
+		i++
+		if n, err := strconv.Atoi(pyStrip(args[i])); err == nil {
+			days = max(1, n)
+		} else if strings.Contains(args[i], "_") {
+			return dmExitHandoff
+		}
+	}
+	ptPluginRoot = exFindPluginRoot()
+	e, ok := newColEnvLive(time.Now())
+	if !ok {
+		return dmExitHandoff
+	}
+	rep := mcCompactAdvice(e, days)
+	var out strings.Builder
+	if containsStr(args, "--json") {
+		out.WriteString(pyDumpsIndent(rep.obj, true) + "\n")
+	} else {
+		mcAdviceText(rep, days, func(s string) { out.WriteString(s + "\n") })
+	}
+	_, _ = io.WriteString(ptTextStdout(os.Stdout), out.String())
+	return 0
+}
