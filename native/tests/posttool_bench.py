@@ -11,16 +11,71 @@ Prints a Markdown table (median, p90, speedup of the medians and the path
 toidx took) and appends it to $GITHUB_STEP_SUMMARY when set. Informational:
 the exit code is 0 unless a run fails to start.
 """
+import ctypes
 import os
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
+from ctypes import wintypes
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hook_equivalence as eq
+
+
+class _Accounting(ctypes.Structure):  # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
+    _fields_ = [("user_time", ctypes.c_int64), ("kernel_time", ctypes.c_int64),
+                ("period_user_time", ctypes.c_int64), ("period_kernel_time", ctypes.c_int64),
+                ("page_faults", wintypes.DWORD), ("processes", wintypes.DWORD),
+                ("active", wintypes.DWORD), ("terminated", wintypes.DWORD)]
+
+
+class _BasicLimit(ctypes.Structure):  # JOBOBJECT_BASIC_LIMIT_INFORMATION
+    _fields_ = [("process_time", ctypes.c_int64), ("job_time", ctypes.c_int64), ("flags", wintypes.DWORD),
+                ("min_ws", ctypes.c_size_t), ("max_ws", ctypes.c_size_t), ("active_limit", wintypes.DWORD),
+                ("affinity", ctypes.c_size_t), ("priority", wintypes.DWORD), ("scheduling", wintypes.DWORD)]
+
+
+class _ExtendedLimit(ctypes.Structure):  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    _fields_ = [("basic", _BasicLimit), ("io", ctypes.c_uint64 * 6), ("process_limit", ctypes.c_size_t),
+                ("job_limit", ctypes.c_size_t), ("peak_process", ctypes.c_size_t), ("peak_job", ctypes.c_size_t)]
+
+
+_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+_kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+_kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+_kernel32.QueryInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                                wintypes.DWORD, ctypes.c_void_p]
+_kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+
+def run_measured(cmd, stdin, env):
+    """Run cmd in its own job object: (returncode, stderr, CPU ms, peak MB).
+
+    CPU and peak committed memory cover the whole process tree of the hook. The
+    child blocks on stdin until it is in the job, so it starts no child before.
+    """
+    job = _kernel32.CreateJobObjectW(None, None)
+    if not job:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, env=env) as proc:
+            if not _kernel32.AssignProcessToJobObject(job, int(proc._handle)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            _, stderr = proc.communicate(stdin, timeout=120)
+        accounting, limits = _Accounting(), _ExtendedLimit()
+        for info_class, info in ((1, accounting), (9, limits)):
+            if not _kernel32.QueryInformationJobObject(job, info_class, ctypes.byref(info),
+                                                       ctypes.sizeof(info), None):
+                raise ctypes.WinError(ctypes.get_last_error())
+        cpu_ms = (accounting.user_time + accounting.kernel_time) / 10_000
+        return proc.returncode, stderr, cpu_ms, limits.peak_job / (1024 * 1024)
+    finally:
+        _kernel32.CloseHandle(job)
 
 
 def scenarios(work):
@@ -79,36 +134,48 @@ def main():
         if trace.exists():
             trace.unlink()
         t0 = time.perf_counter()
-        proc = subprocess.run(cmd, input=stdin, capture_output=True, env=env, timeout=120, check=False)
+        code, stderr, cpu_ms, peak_mb = run_measured(cmd, stdin, env)
         elapsed = (time.perf_counter() - t0) * 1000
-        if proc.returncode not in (0, 2):
-            raise SystemExit(f"exit {proc.returncode}: {cmd}\n{proc.stderr.decode(errors='replace')[-2000:]}")
-        return elapsed, (trace.read_text().strip() if trace.exists() else "?")
+        if code not in (0, 2):
+            raise SystemExit(f"exit {code}: {cmd}\n{stderr.decode(errors='replace')[-2000:]}")
+        return elapsed, cpu_ms, peak_mb, (trace.read_text().strip() if trace.exists() else "?")
 
     rows = []
+    usage_rows = []
     for name, payload in scenarios(work):
         stdin = eq.js(payload)
         times = {}
+        usage = {}
         taken = "?"
         for label, cmd in paths.items():
             for _ in range(2):
                 once(cmd, stdin)
-            samples = []
+            samples, cpus, peaks = [], [], []
             for _ in range(runs):
-                ms, t = once(cmd, stdin)
+                ms, cpu_ms, peak_mb, t = once(cmd, stdin)
                 samples.append(ms)
+                cpus.append(cpu_ms)
+                peaks.append(peak_mb)
                 if label == "toidx":
                     taken = t
             samples.sort()
             times[label] = (statistics.median(samples), samples[min(len(samples) - 1, int(len(samples) * 0.9))])
+            # CPU time ticks in 15.6 ms steps on Windows, so it is averaged.
+            usage[label] = (statistics.mean(cpus), statistics.median(peaks))
         py, go = times["python"], times["toidx"]
         rows.append(f"| {name} | {py[0]:.0f} | {py[1]:.0f} | {go[0]:.0f} | {go[1]:.0f} | {py[0] / go[0]:.1f}x | {taken} |")
         print(rows[-1], flush=True)
+        py, go = usage["python"], usage["toidx"]
+        usage_rows.append(f"| {name} | {py[0]:.0f} | {go[0]:.0f} | {py[1]:.1f} | {go[1]:.1f} |")
+        print("USAGE " + usage_rows[-1], flush=True)
 
     table = "\n".join([
         f"### PostToolUse: run.py vs toidx ({runs} runs each, ms, Python {sys.version.split()[0]})", "",
         "| Scenario | Python median | Python p90 | toidx median | toidx p90 | Speedup | toidx path |",
-        "|---|---:|---:|---:|---:|---:|---|", *rows, ""])
+        "|---|---:|---:|---:|---:|---:|---|", *rows, "",
+        "CPU time (mean) and peak committed memory (median) of the hook's whole process tree:", "",
+        "| Scenario | Python CPU ms | toidx CPU ms | Python peak MB | toidx peak MB |",
+        "|---|---:|---:|---:|---:|", *usage_rows, ""])
     print("\n" + table)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
