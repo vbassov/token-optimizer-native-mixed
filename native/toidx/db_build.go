@@ -20,13 +20,38 @@ type dbBuilt struct {
 	Failed map[string]string   // unit id -> reason
 }
 
+// dbCallOrder is the order generate_standalone_dashboard calls the producers.
+// It matters: trends upgrades and backfills trends.db, and the later sections
+// read the upgraded rows. Keys not listed are computed last.
+var dbCallOrder = []string{
+	"snapshot", "trends", "health", "plan", "coach", "quality", "hooks", "manage", "session_turns",
+	"ttl_period_summary", "memory_review", "savings", "cache_health", "runway",
+}
+
+// buildOrder lists the units by the earliest producer call they stand for.
+func (r *dbRegistry) buildOrder() []string {
+	rank := func(id string) int {
+		best := len(dbCallOrder)
+		for _, key := range r.units[id].Keys {
+			top, _, _ := strings.Cut(key, ".")
+			if i := slices.Index(dbCallOrder, top); i >= 0 {
+				best = min(best, i)
+			}
+		}
+		return best
+	}
+	ids := r.ids()
+	slices.SortStableFunc(ids, func(a, b string) int { return rank(a) - rank(b) })
+	return ids
+}
+
 // dbBuild runs the units (all of them, or `only` and their dependencies) and
 // assembles whatever succeeded.
 func dbBuild(c *dbCtx, only []string) (*dbBuilt, error) {
 	defer c.close()
 	ids := only
 	if len(ids) == 0 {
-		ids = c.registry().ids()
+		ids = c.registry().buildOrder()
 	}
 	if err := dbRecover(func() error { dbResolveDays(c); return nil }); err != nil {
 		return nil, err
