@@ -6,10 +6,8 @@ package main
 // keepwarm_economics.headline_pool(facade, cutoff), see db_sv_est_windows.go.
 //
 // headline_pool first runs cache_policy.keepwarm_detect_realized(now=now), the booking step
-// that may append ledger markers, insert savings rows or write a scheduler log line. This
-// port runs only its no-op case: every armed record is skipped before the classifier (no
-// pings, a failed ping, or already booked), or the ledger pre-pass raises. Anything else
-// hands off (db_sv_est_keepwarm_booking_pending).
+// that may append ledger markers, insert savings rows or write a scheduler log line
+// (db_gap_keepwarm_windows.go, on the keep-warm tick's record loop).
 
 import "math"
 
@@ -24,7 +22,7 @@ func dbSvEstKeepwarm(c *dbCtx, cutoff string) any {
 	var pings, realizedCount int64
 	var net float64
 	if dbSvEstKWTry(func() {
-		dbSvEstKeepwarmDetectIdle(c)
+		dbGapKeepwarmDetect(c, now)
 		span := float64(now - start)
 		days := 0.0
 		if span > 0 {
@@ -60,66 +58,6 @@ func dbSvEstKWTry(fn func()) (raised bool) {
 	}()
 	fn()
 	return false
-}
-
-// dbSvEstKeepwarmDetectIdle is keepwarm_detect_realized(now=now) where it books nothing; it
-// hands off where the record loop would reach the classifier or raise (its except branch
-// writes a scheduler log line).
-func dbSvEstKeepwarmDetectIdle(c *dbCtx) {
-	records := (&dkModCtx{snap: c.SnapshotDir}).loadArms()
-	if len(records) == 0 {
-		return
-	}
-	rows := dbCacheLedgerRows(c)
-	booked := map[string]bool{}
-	proved := map[string]int{}
-	if dbCacheTry(func() {
-		for _, r := range rows {
-			if st := dbCacheStatus(r); st == "realized" || st == "loss" {
-				if key := ptQGet(r, "pause_key", nil); ptQTruthy(key) {
-					booked[ptQPyStr(key)] = true
-				}
-			}
-		}
-		for _, r := range rows {
-			if ptQGet(r, "source", nil) == "keepwarm-headless" && dbCacheStatus(r) == "ok" &&
-				ptQGet(r, "proof", nil) == true {
-				k := dbCacheHashKey(ptQGet(r, "pause_key", nil)) // setdefault: TypeError if unhashable
-				if _, has := pyObjGet(r, "ts"); !has {
-					dbCacheThrow("KeyError: ts")
-				}
-				proved[k]++
-			}
-		}
-	}) {
-		return // except (TypeError, ValueError, KeyError, OSError): return out
-	}
-	byPause := mcKwtByPause(records) // a TypeError here propagates: headline_pool's except
-	for _, key := range byPause.keys {
-		rec := byPause.vals[key]
-		sid, isStr := ptQGet(rec, "session_id", nil).(string)
-		if !isStr {
-			ptQFail("db_sv_est_keepwarm_record_sid")
-		}
-		pauseKey := dkModPauseKey(sid, ptQGet(rec, "ts", nil))
-		n := 0
-		switch p := dkModOr(ptQGet(rec, "pings_fired", nil), []any{}).(type) {
-		case []any:
-			n = len(p)
-		default:
-			ptQFail("db_sv_est_keepwarm_booking_pending") // len() of another type: the logged except
-		}
-		if m := proved["s"+pauseKey]; m > n {
-			n = m
-		}
-		if n == 0 || ptQTruthy(ptQGet(rec, "ping_failed", nil)) {
-			continue
-		}
-		if booked[pauseKey] {
-			continue
-		}
-		ptQFail("db_sv_est_keepwarm_booking_pending")
-	}
 }
 
 // dbSvEstKeepwarmVerified is keepwarm_economics.verified_summary(facade, days, now): pings,

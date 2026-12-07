@@ -19,8 +19,8 @@ package main
 //	_measure/output_reread.summary_pool / load_study                      below
 //	_measure/keepwarm_economics.headline_pool / verified_summary / manual_count,
 //	  cache_policy.keepwarm_spend_summary (pings, realized_count, net_usd),
-//	  cache_policy.keepwarm_detect_realized (only its "nothing to book" case)
 //	                                                                      db_sv_est_keepwarm_windows.go
+//	  cache_policy.keepwarm_detect_realized                               db_gap_keepwarm_windows.go
 //	_measure/mod_fresh_booking.summary / additive, mod_compaction_booking.summary
 //	                                                                      below
 //	_measure/savings._estimate_uncaptured_runtime / _estimate_behavioral_savings /
