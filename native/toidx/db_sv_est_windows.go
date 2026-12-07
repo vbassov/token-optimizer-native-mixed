@@ -82,6 +82,9 @@ func dbSvEstBuild(c *dbCtx) (out pyObj, err error) {
 		return nil, err
 	}
 	for _, kv := range dbSvEstMerged(c, dbSvCoreDays, "") {
+		if kv.k == "cold_guard_estimated" {
+			kv.v = dbSvEstColdRefresh(c) // the payload takes it after cold_guard's savings refresh
+		}
 		out = append(out, pyKV{"savings." + kv.k, kv.v})
 	}
 	return out, nil

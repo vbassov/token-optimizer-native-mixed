@@ -32,8 +32,18 @@ var colB2Sigma = [12][16]byte{
 
 // colBlake2b is BLAKE2b with no key and an outLen-byte digest (1..64).
 func colBlake2b(data []byte, outLen int) []byte {
+	return colBlake2bKeyed(data, nil, outLen)
+}
+
+// colBlake2bKeyed is colBlake2b with a key of at most 64 bytes (nil: unkeyed).
+func colBlake2bKeyed(data, key []byte, outLen int) []byte {
 	h := colB2IV
-	h[0] ^= 0x01010000 ^ uint64(outLen) // parameter block: fanout 1, depth 1, key length 0
+	h[0] ^= 0x01010000 ^ uint64(len(key))<<8 ^ uint64(outLen) // parameter block: fanout 1, depth 1
+	if len(key) > 0 {                                         // the key is a first block of its own
+		block := make([]byte, 128)
+		copy(block, key)
+		data = append(block, data...)
+	}
 	var t uint64
 	compress := func(block []byte, last bool) {
 		var m [16]uint64
