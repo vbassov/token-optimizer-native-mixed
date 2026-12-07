@@ -23,6 +23,14 @@ Exit 75 means "run Python instead": nothing was printed and nothing written.
 | `toidx mod-action` (event on stdin) | `dk_mod_*_windows.go` | `--selftest`, `--context-size`; a missing or old `trends.db`; undecodable or odd input, paths, values or times; a transcript over 96 MB |
 | `toidx keepwarm-decide [headless\|set\|status\|reset-headless-proof] ...` | `dk_kw_*_windows.go` | `watch`, `--context-size`; argument forms argparse treats specially; undecodable input; relative, UNC or `..` transcript paths |
 | `toidx keepwarm-{enable,disable,consent-status,consent-asked}` | `dk_kw_consent_windows.go` | - |
+| `toidx daemon-consent` | `mc_setup_windows.go` | - |
+| `toidx setup-quality-bar [--dry-run] [--force] [--uninstall] [--status]` | same | settings, hook or interpreter shapes it cannot judge |
+| `toidx check-hook` | `mc_hooksetup_windows.go` | unusual hook or settings shapes; a plugin `hooks.json` that does not decode |
+| `toidx setup-hook [--dry-run] [--uninstall]` | same | same; unreadable `settings.json` |
+| `toidx setup-smart-compact [--dry-run] [--status] [--uninstall]` | same | same; an unknown interpreter |
+| `toidx plugin-cleanup [--dry-run]` | `mc_cleanup_windows.go` | a plugin registry or settings of an unusual shape |
+| `toidx keepwarm-scheduler install\|uninstall\|status` | same | a tick stamp it cannot read |
+| `toidx inject-routing --uninstall`, `setup-coach-injection --uninstall` | same | every other form (writing the block needs the trends data) |
 
 `keepwarm-decide headless` never exits 75 once the latch is published (spending
 may have started): what it cannot judge takes the safe branch (cancel, unproved,
@@ -55,14 +63,13 @@ Waits for the dashboard and savings units: `quick`, `next`, `apply-safe`,
 `pilot-report`, `dashboard`, `status-bar` (so the desktop mod cannot be cut over
 yet), `savings`, `trends`, `recommendations`, `coach`, `report`, `snapshot`,
 `compare`, `compression-stats`, `session-cost`, `cache-report`, the other
-`keepwarm-*` reports.
+`keepwarm-*` reports, and writing the routing and coach blocks (`inject-routing`,
+`inject-coach`, `setup-coach-injection` without `--uninstall`).
 
 Independent of them, still to port:
 
 - checkpoints: `compact-advice`
-- setup: `check-hook`, `setup-hook`, `setup-smart-compact`, `setup-quality-bar`,
-  `plugin-cleanup`, `inject-routing`, `setup-coach-injection`,
-  `keepwarm-scheduler`, `keepwarm-tick`, `subagent-cache`, `daemon-consent`
+- setup: `keepwarm-tick`, `subagent-cache`
 - maintenance: `jsonl-*`, `attention-*`, `memory-review`, `git-context`,
   `read-cache-*`, `deterministic-candidates`, `health-selfcheck`
 - skill scripts: `fleet.py`, `pull_checkpoint.py`

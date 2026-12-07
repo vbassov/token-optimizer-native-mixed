@@ -1,0 +1,473 @@
+//go:build windows
+
+package main
+
+// mc_cleanup_windows.go: "plugin-cleanup", "keepwarm-scheduler" and the two
+// block removals, "inject-routing --uninstall" and "setup-coach-injection
+// --uninstall". Writing those blocks needs the dashboard's trends data, so
+// Python still does it (exit 75).
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// ---- managed blocks -----------------------------------------------------------
+
+var mcBlankRuns = regexp.MustCompile(`\n{3,}`)
+
+// mcRemoveBlock is injection.remove_managed_block(path, section): true when removed.
+func mcRemoveBlock(path, section string) bool {
+	if !ptQExists(path) {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		ptQFail("instruction file that does not read")
+	}
+	re := regexp.MustCompile(`(?s)\n?<!-- TOKEN_OPTIMIZER:` + section + ` -->.*?<!-- /TOKEN_OPTIMIZER:` + section + ` -->\n?`)
+	text := ssPyText(data)
+	m := re.FindStringIndex(text)
+	if m == nil {
+		return false
+	}
+	if !utf8.Valid(data) {
+		ptQFail("instruction file that is not UTF-8")
+	}
+	fresh := mcBlankRuns.ReplaceAllString(text[:m[0]]+text[m[1]:], "\n\n")
+	tmp := strings.TrimSuffix(path, filepath.Ext(path)) + "." + itoa64(int64(os.Getpid())) + ".tmp"
+	if os.WriteFile(tmp, []byte(ptQCRLF(fresh)), 0o666) != nil || os.Rename(tmp, path) != nil {
+		ptQFail("instruction file that does not write")
+	}
+	return true
+}
+
+// mcInstructionFiles is _managed_instruction_candidates().
+func mcInstructionFiles(c *ssCtx) []string {
+	if c.env.cwd == "" {
+		ptQFail("current directory unknown")
+	}
+	return []string{filepath.Join(c.env.cwd, "CLAUDE.md"), filepath.Join(c.env.cwd, ".claude", "CLAUDE.md"),
+		filepath.Join(c.env.claudeDir, "CLAUDE.md")}
+}
+
+func runInjectRouting(args []string) int {
+	if !containsStr(args, "--uninstall") {
+		return dmExitHandoff
+	}
+	return mcWithContext(func(c *ssCtx, out *strings.Builder) int {
+		for _, path := range mcInstructionFiles(c) {
+			if mcRemoveBlock(path, "MODEL_ROUTING") {
+				out.WriteString("  Removed MODEL_ROUTING block from " + path + "\n")
+			}
+		}
+		injected, hasI := ssReadMarker(c.snap, ssRoutingInjected)
+		_, hasR := ssReadMarker(c.snap, ssRoutingRemoved)
+		if hasI && !hasR {
+			ssRoutingAppendInterval(c.snap, pyObj{{"removed_at", ssRoutingToday()}}, &injected, nil)
+		}
+		ssWriteMarker(c.snap, ssRoutingRemoved, ssRoutingToday())
+		out.WriteString("  Routing guidance uninstalled.\n")
+		return 0
+	})
+}
+
+func runSetupCoachInjection(args []string) int {
+	if !containsStr(args, "--uninstall") {
+		return dmExitHandoff
+	}
+	return mcWithContext(func(c *ssCtx, out *strings.Builder) int {
+		for _, path := range mcInstructionFiles(c) {
+			if mcRemoveBlock(path, "COACH") {
+				out.WriteString("  Removed COACH block from " + path + "\n")
+			}
+		}
+		out.WriteString("  Coach injection uninstalled.\n")
+		return 0
+	})
+}
+
+// ---- plugin-cleanup -----------------------------------------------------------
+
+// mcInstallPaths is the installPath strings of installed_plugins.json for the
+// plugins enabled accepts; nil when the file is missing or not JSON.
+func mcInstallPaths(registry string, enabled func(key string) bool) []string {
+	f := ptQReadJSON(registry, false)
+	if f.state == ptQFileBadUTF8 {
+		ptQFail("installed_plugins.json that does not decode")
+	}
+	if f.state != ptQFileOK {
+		return nil
+	}
+	data, isObj := f.v.(pyObj)
+	plugins, isPlugins := ptQGet(data, "plugins", pyObj{}).(pyObj)
+	if !isObj || !isPlugins {
+		ptQFail("installed_plugins.json of an unusual shape")
+	}
+	var out []string
+	for _, kv := range plugins {
+		installs, isList := kv.v.([]any)
+		if !isList || !enabled(kv.k) {
+			continue
+		}
+		for _, i := range installs {
+			inst, isObj := i.(pyObj)
+			if !isObj {
+				ptQFail("plugin install that is not a dict")
+			}
+			raw := ptQGet(inst, "installPath", "")
+			if !ptQTruthy(raw) {
+				continue
+			}
+			s, isStr := raw.(string)
+			if !isStr {
+				ptQFail("installPath that is not a string")
+			}
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// mcSubdirs is the directories of dir, in WindowsPath order.
+func mcSubdirs(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		ptQFail("directory that does not list")
+	}
+	var out []string
+	for _, e := range entries {
+		if p := filepath.Join(dir, e.Name()); isDirFollow(p) {
+			out = append(out, p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i]) < strings.ToLower(out[j]) })
+	return out
+}
+
+func runPluginCleanup(args []string) int {
+	dry := containsStr(args, "--dry-run")
+	return mcWithContext(func(c *ssCtx, out *strings.Builder) int {
+		mcPluginCleanup(c, func(s string) { out.WriteString(s + "\n") }, dry)
+		return 0
+	})
+}
+
+func mcPluginCleanup(c *ssCtx, line func(string), dry bool) {
+	registry := filepath.Join(c.env.claudeDir, "plugins", "installed_plugins.json")
+	cache := filepath.Join(c.env.claudeDir, "plugins", "cache")
+	all := func(string) bool { return true }
+
+	active := map[string]bool{}
+	for _, p := range mcInstallPaths(registry, all) {
+		if r, ok := ptResolveExisting(p); ok {
+			active[r] = true
+		} else if ptQExists(p) {
+			ptQFail("installPath this port cannot resolve")
+		}
+	}
+	stale, withSkills := 0, 0
+	if ptQExists(cache) {
+		for _, marketplace := range mcSubdirs(cache) {
+			for _, plugin := range mcSubdirs(marketplace) {
+				for _, version := range mcSubdirs(plugin) {
+					r, ok := ptResolveExisting(version)
+					if !ok {
+						ptQFail("cache directory this port cannot resolve")
+					}
+					if !active[r] {
+						stale++
+						if isDirFollow(filepath.Join(version, "skills")) {
+							withSkills++
+						}
+					}
+				}
+			}
+		}
+	}
+	if stale > 0 {
+		line("\n  Stale plugin cache: " + itoa64(int64(stale)) + " unreferenced dirs (" + itoa64(int64(withSkills)) + " with skills)")
+		line("    These are NOT auto-deleted (Claude Code's loader may still use them).")
+		line("    Review manually: ls ~/.claude/plugins/cache/")
+	} else {
+		line("\n  Stale plugin cache: clean")
+	}
+
+	// enabledPlugins limits the overlap check to active plugins.
+	var enabled pyObj
+	haveEnabled := false
+	if ssIsRegular(ssSettingsPath(c)) {
+		f := ptQReadJSON(ssSettingsPath(c), false)
+		switch f.state {
+		case ptQFileBadUTF8:
+			ptQFail("settings.json that does not decode")
+		case ptQFileOK:
+			settings, isObj := f.v.(pyObj)
+			if !isObj {
+				ptQFail("settings.json that is not an object")
+			}
+			if v := ptQGet(settings, "enabledPlugins", nil); v != nil {
+				o, isObj := v.(pyObj)
+				if !isObj {
+					ptQFail("enabledPlugins that is not an object")
+				}
+				enabled, haveEnabled = o, true
+			}
+		}
+	}
+	names := map[string]bool{}
+	for _, p := range mcInstallPaths(registry, func(key string) bool {
+		return !haveEnabled || ptQTruthy(ptQGet(enabled, key, false))
+	}) {
+		skills := filepath.Join(p, "skills")
+		if !ptQExists(p) || !isDirFollow(skills) {
+			continue
+		}
+		for _, item := range mcSubdirs(skills) {
+			if ptQExists(filepath.Join(item, "SKILL.md")) {
+				names[filepath.Base(item)] = true
+			}
+		}
+	}
+
+	skillsDir := filepath.Join(c.env.claudeDir, "skills")
+	var overlaps []string
+	if ptQExists(skillsDir) && len(names) > 0 {
+		for _, item := range mcSubdirs(skillsDir) {
+			name := filepath.Base(item)
+			if !ptQExists(filepath.Join(item, "SKILL.md")) || !names[name] {
+				continue
+			}
+			if st, err := os.Lstat(item); err == nil && st.Mode()&os.ModeSymlink != 0 {
+				overlaps = append(overlaps, item)
+				continue
+			}
+			entries, err := os.ReadDir(item)
+			if err != nil {
+				ptQFail("skill directory that does not list")
+			}
+			var extra []string
+			for _, e := range entries {
+				if n := e.Name(); n != "SKILL.md" && !strings.HasPrefix(n, ".") {
+					extra = append(extra, n)
+				}
+			}
+			if len(extra) == 0 {
+				overlaps = append(overlaps, item)
+				continue
+			}
+			sort.Slice(extra, func(i, j int) bool { return strings.ToUpper(extra[i]) < strings.ToUpper(extra[j]) })
+			line("  [skip] " + name + ": local copy has extra files (" + strings.Join(extra[:min(3, len(extra))], ", ") + "), keeping it")
+		}
+	}
+
+	backups := filepath.Join(c.env.claudeDir, "_backups")
+	applied := 0
+	if len(overlaps) == 0 {
+		line("  Local/plugin overlaps: none")
+	} else {
+		line("  Local/plugin overlaps: " + itoa64(int64(len(overlaps))) + " skills loaded twice")
+		archiveName := "skills-deduped-" + c.env.localNaive(time.Now()).Format("20060102")
+		archive := filepath.Join(backups, archiveName)
+		for _, item := range overlaps {
+			name := filepath.Base(item)
+			if dry {
+				line("    [dry-run] would archive: " + name + " (exists as plugin + local)")
+				continue
+			}
+			dest := filepath.Join(archive, name)
+			err := os.MkdirAll(archive, 0o777)
+			if err == nil && ptQExists(dest) {
+				line("    [skip] " + name + ": already archived today")
+				continue
+			}
+			if err == nil {
+				err = mcArchiveSkill(item, dest)
+			}
+			if err != nil {
+				line("    [error] " + name + ": " + err.Error())
+				continue
+			}
+			line("    archived: " + name + " -> " + archiveName + "/")
+			dmRecordSkillArchive(c, name, dest)
+			applied++
+		}
+	}
+	if applied > 0 {
+		line("\n  " + itoa64(int64(applied)) + " fixes applied. Restart Claude Code to take effect.")
+		line("  Restore archived skills from: " + backups + "/skills-deduped-*/")
+	} else if !dry {
+		line("\n  Everything clean. No duplicates found.")
+	}
+	line("")
+}
+
+// mcArchiveSkill moves a skill directory; a link is recorded and only the link removed.
+func mcArchiveSkill(item, dest string) error {
+	st, err := os.Lstat(item)
+	if err != nil {
+		return err
+	}
+	if st.Mode()&os.ModeSymlink == 0 {
+		return os.Rename(item, dest)
+	}
+	target, err := os.Readlink(item)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dest, 0o777); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dest, dmSymlinkMarker), []byte(target), 0o666); err != nil {
+		return err
+	}
+	return os.Remove(item)
+}
+
+// ---- keepwarm-scheduler -------------------------------------------------------
+
+const (
+	mcKwLabel  = "com.token-optimizer.keepwarm"
+	mcKwMarker = ".keepwarm-scheduler-marker"
+)
+
+func runKeepwarmScheduler(args []string) (code int) {
+	defer func() {
+		if r := recover(); r != nil {
+			code = dmExitHandoff
+		}
+	}()
+	sub := ""
+	if len(args) > 0 {
+		sub = args[0]
+	}
+	say := func(s string) { _, _ = io.WriteString(ptTextStdout(os.Stdout), s+"\n") }
+	if sub != "install" && sub != "uninstall" && sub != "status" {
+		say("[Token Optimizer] usage: keepwarm-scheduler install|uninstall|status")
+		return 1
+	}
+	e, ok := newColEnvLive(time.Now())
+	home := pyHome()
+	if !ok || home == "" {
+		return dmExitHandoff
+	}
+	kw := &dkModCtx{e: e, snap: e.SnapDir}
+	plist := filepath.Join(home, "Library", "LaunchAgents", mcKwLabel+".plist")
+	marker := filepath.Join(e.SnapDir, mcKwMarker)
+	gate := func() string { // scheduler_gate: "" = allowed
+		reason := kw.kwHeadlessDisabled()
+		if reason == "" && kw.kwTripwireMode() == "off" {
+			reason = "tripwire-off"
+		}
+		return reason
+	}
+	switch sub {
+	case "install":
+		if reason := gate(); reason != "" {
+			say("[Token Optimizer] Keep-warm scheduler not installed: gate refused (" + reason +
+				"). Check the kill switch, opt-out and tripwire.")
+			return 1
+		}
+		say("[Token Optimizer] Keep-warm scheduler is unavailable on Windows; this is a " +
+			"documented gap (Task Scheduler support is not yet implemented). Track parity in " +
+			"the README platform table. The keepwarm-tick CLI still works if you " +
+			"wire your own cron/timer to run it every minute.")
+		return 1
+	case "uninstall":
+		c, ok := dmCLIContext("", "")
+		if !ok {
+			return dmExitHandoff
+		}
+		if ssDmnSandboxed(c) {
+			say("[Token Optimizer] " + dmSchedulerRefusal)
+			return 1
+		}
+		var removed []string
+		if ptQExists(plist) && os.Remove(plist) == nil {
+			removed = append(removed, plist)
+		}
+		if ptQExists(marker) {
+			_ = os.Remove(marker)
+			removed = append(removed, marker)
+		}
+		if len(removed) > 0 {
+			say("[Token Optimizer] Keep-warm scheduler removed:\n  " + strings.Join(removed, "\n  "))
+		} else {
+			say("[Token Optimizer] Keep-warm scheduler not installed. Nothing to remove.")
+		}
+		return 0
+	}
+	markerFile := ptQReadJSON(marker, false)
+	_, markerDict := markerFile.v.(pyObj)
+	hasMarker := markerFile.state == ptQFileOK && markerDict
+	hasPlist := ptQExists(plist)
+	reason := gate()
+	status := pyObj{{"installed", hasPlist && hasMarker}, {"plist_path", plist}, {"label", mcKwLabel},
+		{"plist_exists", hasPlist}, {"marker_exists", hasMarker},
+		{"last_tick_ok", mcKwLastTickOK(e.SnapDir)}, {"last_tick_age", mcKwLastTickAge(e.SnapDir)},
+		{"consent", kw.kwConsent()}, {"billing_mode", kw.kwBillingMode()}, {"gate_allowed", reason == ""}}
+	if reason != "" {
+		status = append(status, pyKV{"reason", reason})
+	}
+	say(pyDumps(status, true, false))
+	return 0
+}
+
+// mcKwStamp is _keepwarm_read_tick_stamp() (nil: None).
+func mcKwStamp(snap string) pyObj {
+	f := ptQReadJSON(filepath.Join(snap, ".keepwarm-tick-stamp.json"), false)
+	if f.state != ptQFileOK {
+		return nil
+	}
+	o, _ := f.v.(pyObj)
+	return o
+}
+
+// mcKwLastTickOK is _keepwarm_scheduler_last_tick_ok(): bool or nil.
+func mcKwLastTickOK(snap string) any {
+	if stamp := mcKwStamp(snap); stamp != nil {
+		v := ptQGet(stamp, "errors", int64(0))
+		if !ptQTruthy(v) {
+			return true
+		}
+		n, ok := ptQNumOf(v)
+		if !ok {
+			ptQFail("tick stamp errors that is not a number")
+		}
+		return int64(n.float()) == 0
+	}
+	data, err := os.ReadFile(filepath.Join(snap, "keepwarm-tick.log"))
+	if err != nil || len(data) == 0 {
+		return nil
+	}
+	lines := strings.SplitAfter(ssPyText(data), "\n")
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	tail := strings.Join(lines[max(0, len(lines)-20):], "")
+	return !strings.Contains(tail, "Traceback (most recent call last)")
+}
+
+// mcKwLastTickAge is _keepwarm_scheduler_last_tick_age(): float or nil.
+func mcKwLastTickAge(snap string) any {
+	stamp := mcKwStamp(snap)
+	if len(stamp) == 0 {
+		return nil
+	}
+	v := ptQGet(stamp, "ts", int64(0))
+	ts := 0.0
+	if ptQTruthy(v) {
+		f, state := pyFloatAny(v)
+		if state != pyFloatOK {
+			ptQFail("tick stamp ts that is not a number")
+		}
+		ts = f
+	}
+	return max(0.0, float64(time.Now().UnixNano())/1e9-ts)
+}
