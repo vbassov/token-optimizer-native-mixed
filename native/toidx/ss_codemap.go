@@ -10,8 +10,9 @@ package main
 //
 // session_text reuses the SubagentStart port (ch_hint.go: chHintEnabled,
 // chProjectRoot, chIndexComplete, chHintText, chCleanHints) and adds what that
-// port hands off: warm_index's detached `codemap.py refresh` build when the
-// index is missing or incomplete and no fresh .building lock exists.
+// port hands off: warm_index's detached index build (`toidx codemap refresh`,
+// the native codemap.py) when the index is missing or incomplete and no fresh
+// .building lock exists.
 
 import (
 	"crypto/sha256"
@@ -161,9 +162,16 @@ func ssCodemapWarm(c *ssCtx, root, db string) bool {
 	} else if !os.IsNotExist(err) {
 		return false // Path.exists() raises
 	}
-	dir, ok := ptResolveExisting(filepath.Join(c.plan.root, "skills", "token-optimizer", "scripts"))
-	if !ok || c.interp == "" {
-		ptQFail("codemap_script_path")
+	// The build is this binary's `codemap refresh` (cm_cmd.go), the native
+	// codemap.py, as the SubagentStart hook starts it (cmWarmIndex).
+	self, err := os.Executable()
+	if err != nil {
+		ptQFail("codemap_self_path")
+	}
+	// Under `go test` the executable is the test binary: starting it would run
+	// the whole suite again in the background.
+	if name := strings.ToLower(filepath.Base(self)); strings.HasSuffix(name, ".test") || strings.HasSuffix(name, ".test.exe") {
+		return false
 	}
 	if os.MkdirAll(filepath.Dir(lock), 0o777) != nil {
 		return false
@@ -171,8 +179,7 @@ func ssCodemapWarm(c *ssCtx, root, db string) bool {
 	if os.WriteFile(lock, []byte(strconv.Itoa(os.Getpid())), 0o666) != nil {
 		return false
 	}
-	argv := []string{c.interp, filepath.Join(dir, "codemap.py"), "refresh", "--root", root,
-		"--budget", "120", "--quiet", "--background"}
+	argv := []string{self, "codemap", "refresh", "--root", root, "--budget", "120", "--quiet", "--background"}
 	var env []string
 	if c.plan.env != nil {
 		env = setEnv(append([]string(nil), c.plan.env...), "TOKEN_OPTIMIZER_RUNTIME", "claude")
