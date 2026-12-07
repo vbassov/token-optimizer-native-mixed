@@ -1,0 +1,688 @@
+package main
+
+// prr_periphery.go: the ACTIVE branch of read_cache._first_read_compress
+// (read_cache.py:1035-1049) for a first whole-file read whose (language, size
+// band) cohort is in FIRST_READ_ACTIVE_COHORTS:
+//
+//   - _is_first_read_active_enabled() (v5_first_read_active, default on),
+//     _demoted_cohorts() (the cohort_tripwire.json sidecar) and a non-empty
+//     replacement text decide whether the cohort is served actively; otherwise
+//     the shadow measurement runs (prr_shadow.go);
+//   - first_read_revive.enabled(): only after an explicit re-promotion (a
+//     target_skeleton_v1 stamp); its serve() archives the file and denies the
+//     read, which stays in Python (hand-off "first_read_revive");
+//   - _serve_first_read_retarget -> _inject_periphery_skeletons: the target is
+//     served in full and bounded structure maps of its one-hop imports go out
+//     as additionalContext (structure_map.resolve_one_hop_relationships and
+//     build_periphery_skeleton, _measure/periphery_exposure.build), followed by
+//     the active_fr:<path> edit-rate markers (_arm_periphery_markers) and the
+//     "map" rows of diagnostics/periphery_exposures.jsonl (record_exposures).
+//
+// Everything is decided in the plan (read-only); run writes in Python's order:
+// the stdout line, the markers, the exposure rows. Whatever this port cannot
+// reproduce exactly (a path Windows or pathlib may spell differently, a file
+// that is not valid UTF-8, a summary that needs Python) hands the call off.
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/dlclark/regexp2"
+)
+
+const (
+	prrPeripheryMaxRelations = 8    // PERIPHERY_MAX_RELATIONS
+	prrPeripheryMaxFiles     = 5    // PERIPHERY_MAX_FILES
+	prrPeripheryBudget       = 1200 // PERIPHERY_BUDGET_CHARS
+	prrMaxAddlContext        = 2600 // MAX_ADDITIONAL_CONTEXT_CHARS
+	prrStrictAddlContext     = 1000 // STRICT_ADDITIONAL_CONTEXT_CHARS
+	prrTripwireSidecar       = "cohort_tripwire.json"
+)
+
+// _JS_TS_EXT_PROBE and _JS_TS_INDEX_PROBE
+var (
+	prrJSExtProbe   = []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"}
+	prrJSIndexProbe = []string{"index.ts", "index.js", "index.mjs", "index.cjs", "index.mts", "index.cts"}
+	prrJSSuffixes   = map[string]bool{".js": true, ".jsx": true, ".ts": true, ".tsx": true, ".mjs": true, ".cjs": true, ".mts": true, ".cts": true}
+)
+
+// prrPeriphery is what _inject_periphery_skeletons writes.
+type prrPeriphery struct {
+	stdoutJSON string   // _emit_pretool_response(None, None, text)
+	shown      []string // the paths whose maps were included, in order
+	keys       []string // _marker_key("active_fr", p) per shown path
+	language   string
+	band       string
+	toolUseID  string
+}
+
+// prrPlanActive is the active-cohort test and serve of _first_read_compress.
+// served=false: the cohort is not served actively and the shadow path runs.
+// ok=false: hand off (the reason is noted).
+func prrPlanActive(job *prrJob, result *prrSummary, filePath, language, band, content, toolUseID string) (served, ok bool) {
+	active, ok := ptV5Flag("v5_first_read_active", "TOKEN_OPTIMIZER_FIRST_READ_ACTIVE", true)
+	if !ok {
+		prrHandOff("flag")
+		return false, false
+	}
+	if !active || result.text == "" {
+		return false, true
+	}
+	demoted, all, ok := prrDemotedCohorts(job.snap)
+	if !ok {
+		prrHandOff("first_read_tripwire")
+		return false, false
+	}
+	if all || demoted[[2]string{language, band}] {
+		return false, true
+	}
+	maybe, ok := prrReviveMaybe(job.snap, language, band)
+	if !ok || maybe {
+		prrHandOff("first_read_revive")
+		return false, false
+	}
+	p, ok := prrPlanPeriphery(job, filePath, language, band, content, toolUseID)
+	if !ok {
+		return false, false
+	}
+	job.periphery = p // nil: nothing to inject
+	return true, true
+}
+
+// prrDemotedCohorts is read_cache._demoted_cohorts(): the demoted (lang, band)
+// pairs, or all=true for a sidecar that exists but is corrupt (fail-closed).
+// A missing sidecar (or one os.open cannot open, such as a directory) demotes
+// nothing. ok=false: the port cannot judge the file.
+func prrDemotedCohorts(snap string) (demoted map[[2]string]bool, all, ok bool) {
+	path := filepath.Join(snap, prrTripwireSidecar)
+	st, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, true
+		}
+		return nil, false, false
+	}
+	if st.IsDir() {
+		return nil, false, true // os.open(dir, O_RDONLY) raises PermissionError on Windows
+	}
+	if !st.Mode().IsRegular() {
+		return nil, false, false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false, false
+	}
+	if len(raw) == 0 {
+		return nil, false, true // data = {}: valid, nothing demoted
+	}
+	if !utf8.Valid(raw) || strings.HasPrefix(string(raw), "\xef\xbb\xbf") {
+		return nil, true, true // UnicodeDecodeError, or json.loads' "Unexpected UTF-8 BOM"
+	}
+	v, err := pyJSONLoads(string(raw))
+	if err != nil {
+		if err == errPyJSONUnsure {
+			return nil, false, false
+		}
+		return nil, true, true
+	}
+	d, isDict := v.(pyObj)
+	if !isDict {
+		return nil, true, true
+	}
+	demoted = map[[2]string]bool{}
+	if dem, has := pyObjGet(d, "demoted"); has {
+		l, isList := dem.([]any)
+		if !isList {
+			return nil, true, true
+		}
+		for _, p := range l {
+			pair, isPair := p.([]any)
+			if !isPair || len(pair) != 2 {
+				return nil, true, true
+			}
+			a, okA := pair[0].(string)
+			b, okB := pair[1].(string)
+			if !okA || !okB {
+				return nil, true, true
+			}
+			demoted[[2]string{a, b}] = true
+		}
+	}
+	if rates, has := pyObjGet(d, "edit_rates"); has {
+		if _, isDict := rates.(pyObj); !isDict {
+			return nil, true, true
+		}
+	}
+	return demoted, false, true
+}
+
+// prrReviveMaybe answers first_read_revive.enabled(sidecar, language, band)
+// where it is surely False; maybe=true whenever the sidecar holds a numeric
+// promotion stamp and a numeric target_skeleton_v1 marker for the cohort
+// (only an explicit re-promotion writes them; the call then goes to Python).
+func prrReviveMaybe(snap, language, band string) (maybe, ok bool) {
+	raw, err := os.ReadFile(filepath.Join(snap, prrTripwireSidecar))
+	if err != nil {
+		return false, true // OSError
+	}
+	if !utf8.Valid(raw) || strings.HasPrefix(string(raw), "\xef\xbb\xbf") {
+		return false, true // ValueError
+	}
+	v, err := pyJSONLoads(string(raw))
+	if err != nil {
+		if err == errPyJSONUnsure {
+			return false, false
+		}
+		return false, true
+	}
+	d, isDict := v.(pyObj)
+	if !isDict {
+		return false, true // TypeError on data["promoted_at"]
+	}
+	pv, has := pyObjGet(d, "promoted_at")
+	if !has {
+		return false, true // KeyError
+	}
+	if _, has := pyObjGet(d, "demoted"); !has {
+		return false, true // KeyError
+	}
+	promoted, isDict := pv.(pyObj)
+	if !isDict {
+		return false, true // TypeError (or KeyError for a str index)
+	}
+	key := language + "|" + band
+	stamp, has := pyObjGet(promoted, key)
+	if !has {
+		return false, true
+	}
+	marker, _ := pyObjGet(promoted, "target_skeleton_v1|"+key)
+	_, stampNum := stamp.(json.Number)
+	_, markerNum := marker.(json.Number)
+	return stampNum && markerNum, true
+}
+
+// prrPlanPeriphery is _serve_first_read_retarget / _inject_periphery_skeletons
+// up to its writes. nil with ok=true: the block is dropped (no relations, no
+// map, over the context cap) and nothing is written.
+func prrPlanPeriphery(job *prrJob, filePath, language, band, content, toolUseID string) (*prrPeriphery, bool) {
+	related, ok := prrOneHop(filePath, language, content)
+	if !ok {
+		return nil, false
+	}
+	if len(related) == 0 {
+		return nil, true
+	}
+	block, shown, ok := prrPeripheryBlock(related)
+	if !ok {
+		return nil, false
+	}
+	if block == "" {
+		return nil, true
+	}
+	text := "[Token Optimizer] Periphery skeletons for " + prrBaseName(filePath) +
+		" (one-hop relations: " + strconv.Itoa(len(related)) + "). The file you opened is served " +
+		"in full; these are bounded maps of related files." + "\n\n" + block
+	limit := prrMaxAddlContext
+	if prrHookContextSaved() {
+		limit = prrStrictAddlContext
+	}
+	if pyStrLen(text) > limit {
+		return nil, true // never withhold the target: the periphery block is dropped
+	}
+	if !prrNeedRedaction(job) { // _emit_pretool_response loads the custom redaction state
+		return nil, false
+	}
+	p := &prrPeriphery{shown: shown, language: language, band: band, toolUseID: toolUseID}
+	p.stdoutJSON = pyDumps(pyObj{{"hookSpecificOutput", pyObj{{"hookEventName", "PreToolUse"}, {"additionalContext", text}}}}, true, false)
+	for _, s := range shown {
+		safe, ok := redactCredentials(s, false)
+		if !ok {
+			prrHandOff("redact")
+			return nil, false
+		}
+		p.keys = append(p.keys, "active_fr:"+safe)
+	}
+	return p, true
+}
+
+// run writes what _inject_periphery_skeletons writes after its checks.
+func (p *prrPeriphery) run(j *prrJob, db *pyDB, stdout io.Writer) {
+	_, _ = io.WriteString(stdout, p.stdoutJSON+"\n")
+	for _, key := range p.keys {
+		value := pyDumps(pyObj{{"ts", ptNow()}, {"lang", p.language}, {"band", p.band}, {"resolved", int64(0)}}, true, false)
+		if _, err := db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", key, value); err != nil {
+			_ = db.rollback()
+			continue
+		}
+		if err := db.commit(); err != nil {
+			_ = db.rollback()
+		}
+	}
+	prrRecordExposures(j.snap, j.sid, p.toolUseID, p.shown, p.language, p.band)
+}
+
+// prrRecordExposures is periphery_exposure.record_exposures (arm "map"): one
+// row per distinct shown path, all appended in one write.
+func prrRecordExposures(snap, sessionID, toolUseID string, shown []string, language, band string) {
+	if sessionID == "" || toolUseID == "" {
+		return
+	}
+	str := func(s string) string { return pyDumps(s, true, false) }
+	compact := func(items ...string) string {
+		parts := make([]string, len(items))
+		for i, it := range items {
+			parts[i] = str(it)
+		}
+		return "[" + strings.Join(parts, ",") + "]"
+	}
+	seen := map[string]bool{}
+	var b strings.Builder
+	for _, path := range shown {
+		id := prrHexSHA(compact(sessionID, toolUseID, path, "map"))
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		b.WriteString(`{"exposure_id":` + str(id) +
+			`,"session_id":` + str(prrHexSHA(sessionID)) +
+			`,"tool_use_id":` + str(prrHexSHA(toolUseID)) +
+			`,"path_id":` + str(prrHexSHA(compact(sessionID, path))) +
+			`,"language":` + str(language) + `,"band":` + str(band) +
+			`,"timestamp":` + pyRepr(ptNow()) + `,"arm":"map","read_confirmed":false}` + prrNewline())
+	}
+	if b.Len() == 0 {
+		return
+	}
+	dir := filepath.Join(snap, "diagnostics")
+	if err := pyMkdir(dir, 0o700); err != nil {
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "periphery_exposures.jsonl"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	_, _ = f.WriteString(b.String())
+	_ = f.Close()
+}
+
+// ---- structure_map.resolve_one_hop_relationships --------------------------------------
+
+// prrOneHop is resolve_one_hop_relationships(file_path, language, content=...):
+// at most PERIPHERY_MAX_RELATIONS periphery candidates, each spelled as
+// str(candidate). ok=false: hand off.
+func prrOneHop(filePath, language, content string) ([]string, bool) {
+	var raw []string
+	var ok bool
+	switch strings.ToLower(language) {
+	case "python":
+		raw, ok = prrPythonOneHop(filePath, content)
+	case "javascript", "typescript":
+		raw, ok = prrJSOneHop(filePath, content)
+	default:
+		return nil, true
+	}
+	if !ok {
+		return nil, false
+	}
+	targetReal := filePath // already Path.resolve()d by handle_read
+	seen := map[string]bool{}
+	var out []string
+	for _, cand := range raw {
+		clean := filepath.Clean(cand)
+		real, exists := ptResolveExisting(clean)
+		if !exists {
+			// A path that cannot be opened is never a periphery file, and its
+			// non-strict resolve() cannot equal an existing file's.
+			if st, err := os.Stat(clean); err == nil && !st.IsDir() {
+				prrHandOff("periphery_resolve")
+				return nil, false
+			}
+			continue
+		}
+		if seen[real] {
+			continue
+		}
+		seen[real] = true
+		eligible, ok := prrPeripheryEligible(cand, clean, real, targetReal)
+		if !ok {
+			return nil, false
+		}
+		if eligible {
+			out = append(out, cand)
+		}
+		if len(out) >= prrPeripheryMaxRelations {
+			break
+		}
+	}
+	return out, true
+}
+
+// prrPeripheryEligible is _is_periphery_eligible(path, target).
+func prrPeripheryEligible(cand, clean, real, targetReal string) (bool, bool) {
+	st, err := os.Stat(clean)
+	if err != nil {
+		return false, true // is_file() is False
+	}
+	if st.Mode()&os.ModeIrregular != 0 {
+		prrHandOff("periphery_stat") // a reparse point os.stat may call a regular file
+		return false, false
+	}
+	if !st.Mode().IsRegular() {
+		return false, true
+	}
+	if real == targetReal {
+		return false, true
+	}
+	if strings.EqualFold(real, targetReal) {
+		prrHandOff("periphery_resolve") // PureWindowsPath compares lower()ed strings
+		return false, false
+	}
+	supported, ok := prrStructureSupported(cand)
+	if !ok {
+		prrHandOff("structure_support")
+		return false, false
+	}
+	if !supported {
+		return false, true
+	}
+	return st.Size() <= prrMaxASTBytes, true
+}
+
+// prrPathJoin is str(base / part) for one plain component.
+func prrPathJoin(base, part string) string {
+	if strings.HasSuffix(base, `\`) || strings.HasSuffix(base, "/") {
+		return base + part
+	}
+	return base + string(filepath.Separator) + part
+}
+
+// prrNameSuffix is PurePath.suffix of a final component.
+func prrNameSuffix(name string) string {
+	i := strings.LastIndex(name, ".")
+	if i > 0 && i < len(name)-1 {
+		return name[i:]
+	}
+	return ""
+}
+
+// prrWithSuffix is PurePath.with_suffix(ext); ok=false for an empty name
+// (ValueError: resolve_one_hop_relationships then returns []).
+func prrWithSuffix(p, ext string) (string, bool) {
+	i := strings.LastIndexAny(p, `\/`)
+	dir, name := p[:i+1], p[i+1:]
+	if name == "" || (len(name) == 2 && name[1] == ':') {
+		return "", false
+	}
+	if old := prrNameSuffix(name); old != "" {
+		name = name[:len(name)-len(old)]
+	}
+	return dir + name + ext, true
+}
+
+// prrPlainComponent: a component pathlib keeps as written and Windows opens
+// as written (no drive or stream colon, no control character, no trailing dot
+// or space that Win32 path normalization would strip).
+func prrPlainComponent(part string) bool {
+	if part == ".." {
+		return true
+	}
+	if strings.ContainsAny(part, `:`) || strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+		return false
+	}
+	for _, r := range part {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// prrPythonOneHop is _resolve_python_one_hop(target, content).
+func prrPythonOneHop(filePath, content string) ([]string, bool) {
+	tree, err := smParsePython(content)
+	if err != nil {
+		return nil, true // SyntaxError, ValueError, RecursionError, MemoryError
+	}
+	roots, ok := prrPythonSearchRoots(filePath)
+	if !ok {
+		return nil, false
+	}
+	var out []string
+	add := func(module, base string) bool {
+		cands, ok := prrModuleCandidates(module, base)
+		if !ok {
+			return false
+		}
+		out = append(out, cands...)
+		return true
+	}
+	for _, node := range tree.list("body") {
+		switch node.Kind {
+		case "Import":
+			for _, alias := range node.list("names") {
+				for _, root := range roots {
+					if !add(alias.str("name"), root) {
+						return nil, false
+					}
+				}
+			}
+		case "ImportFrom":
+			module := node.str("module")
+			if level := node.integer("level"); level > 0 {
+				base := filepath.Dir(filePath)
+				for i := int64(0); i < level-1; i++ {
+					base = filepath.Dir(base)
+				}
+				if module != "" {
+					if !add(module, base) {
+						return nil, false
+					}
+				} else {
+					for _, alias := range node.list("names") {
+						if !add(alias.str("name"), base) {
+							return nil, false
+						}
+					}
+				}
+			} else if module != "" {
+				for _, root := range roots {
+					if !add(module, root) {
+						return nil, false
+					}
+				}
+			}
+		}
+	}
+	return out, true
+}
+
+// prrModuleCandidates is _module_to_file_candidates(module_dotted, base).
+func prrModuleCandidates(module, base string) ([]string, bool) {
+	var parts []string
+	for _, p := range strings.Split(module, ".") {
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	if len(parts) == 0 {
+		return nil, true
+	}
+	b := base
+	for _, p := range parts {
+		if !ptASCII(p) || !prrPlainComponent(p) {
+			prrHandOff("periphery_module") // a name the parser may have normalized, or Windows may respell
+			return nil, false
+		}
+		b = prrPathJoin(b, p)
+	}
+	withPy, ok := prrWithSuffix(b, ".py")
+	if !ok {
+		prrHandOff("periphery_module")
+		return nil, false
+	}
+	return []string{withPy, prrPathJoin(b, "__init__.py")}, true
+}
+
+// prrPythonSearchRoots is _python_search_roots(target): the target's
+// directory, the current directory and every `src` ancestor, deduplicated by
+// their resolved spelling (the first one stays).
+func prrPythonSearchRoots(filePath string) ([]string, bool) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		prrHandOff("periphery_cwd")
+		return nil, false
+	}
+	roots := []string{filepath.Dir(filePath), cwd}
+	for p := filepath.Dir(filePath); ; {
+		if filepath.Base(p) == "src" && p != filepath.VolumeName(p)+`\` {
+			roots = append(roots, p)
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			break
+		}
+		p = parent
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, r := range roots {
+		real, ok := ptResolveExisting(filepath.Clean(r))
+		if !ok {
+			prrHandOff("periphery_cwd")
+			return nil, false
+		}
+		if !seen[real] {
+			seen[real] = true
+			out = append(out, r)
+		}
+	}
+	return out, true
+}
+
+// prrJSOneHop is _resolve_js_ts_one_hop(target, content).
+func prrJSOneHop(filePath, content string) ([]string, bool) {
+	re := smJS()
+	rawLines := pySplitlines(content)
+	cleanLines := pySplitlines(smStripJS(content))
+	var specs []string
+	for i := 0; i < len(rawLines) && i < len(cleanLines); i++ {
+		cs := pyStrip(cleanLines[i])
+		if cs == "" || pyMatch(re.imp, cs) == nil {
+			continue
+		}
+		for _, rx := range []*regexp2.Regexp{re.fromSpec, re.sideEffectSpec} {
+			for _, m := range pyFindAll(rx, rawLines[i]) {
+				spec, _ := smGroupN(m, 1)
+				if strings.HasPrefix(spec, ".") {
+					specs = append(specs, spec)
+				}
+			}
+		}
+	}
+	base := filepath.Dir(filePath)
+	var out []string
+	for _, spec := range specs {
+		cands, ok := prrJSSpecCandidates(spec, base)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, cands...)
+	}
+	return out, true
+}
+
+// prrJSSpecCandidates is _resolve_js_ts_spec(spec, base_dir).
+func prrJSSpecCandidates(spec, base string) ([]string, bool) {
+	target := base
+	for _, part := range strings.FieldsFunc(spec, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if part == "." {
+			continue // pathlib drops "." components
+		}
+		if !prrPlainComponent(part) {
+			prrHandOff("periphery_spec")
+			return nil, false
+		}
+		target = prrPathJoin(target, part)
+	}
+	suffix := prrNameSuffix(prrBaseName(target))
+	if !ptASCII(suffix) {
+		prrHandOff("periphery_spec")
+		return nil, false
+	}
+	if prrJSSuffixes[strings.ToLower(suffix)] {
+		return []string{target}, true
+	}
+	var out []string
+	for _, ext := range prrJSExtProbe {
+		c, ok := prrWithSuffix(target, ext)
+		if !ok {
+			prrHandOff("periphery_spec") // with_suffix's ValueError empties the whole result
+			return nil, false
+		}
+		out = append(out, c)
+	}
+	for _, idx := range prrJSIndexProbe {
+		out = append(out, prrPathJoin(target, idx))
+	}
+	return out, true
+}
+
+// ---- build_periphery_skeleton ----------------------------------------------------------
+
+// prrPeripheryBlock is build_periphery_skeleton(related, shown_paths=shown):
+// periphery_exposure.build(paths, PERIPHERY_MAX_FILES, PERIPHERY_BUDGET_CHARS,
+// summarize_code_file, shown).
+func prrPeripheryBlock(related []string) (string, []string, bool) {
+	var parts, shown []string
+	total := 0
+	for _, raw := range related {
+		if len(parts) >= prrPeripheryMaxFiles || total >= prrPeripheryBudget {
+			break
+		}
+		s, ok := prrSummarizeFile(raw)
+		if !ok {
+			return "", nil, false
+		}
+		if s.text == "" {
+			continue
+		}
+		chunk := "# periphery: " + prrBaseName(raw) + " (" + s.replacementType + ")\n" + s.text
+		n := pyStrLen(chunk)
+		if total+n > prrPeripheryBudget {
+			break
+		}
+		parts = append(parts, chunk)
+		total += n
+		shown = append(shown, raw)
+	}
+	return strings.Join(parts, "\n\n"), shown, true
+}
+
+// prrSummarizeFile is structure_map.summarize_code_file(path): the file read
+// with errors="replace" and universal newlines, its size as the UTF-8 length
+// of that text and its tokens estimated from it; an OSError gives the
+// "unreadable" digest. ok=false: hand off.
+func prrSummarizeFile(raw string) (*prrSummary, bool) {
+	b, err := os.ReadFile(filepath.Clean(raw))
+	if err != nil {
+		s := prrFallback(raw, "", "unreadable", 0.05, 0)
+		return s, true
+	}
+	if !utf8.Valid(b) {
+		prrHandOff("periphery_read") // the replace handler's U+FFFD runs are not reproduced
+		return nil, false
+	}
+	src := strings.ReplaceAll(strings.ReplaceAll(string(b), "\r\n", "\n"), "\r", "\n")
+	s, ok := prrSummarize(raw, src, 0, 0, ptEstimateTokens(src), int64(len(src)))
+	if !ok {
+		prrHandOff("periphery_structure")
+		return nil, false
+	}
+	return s, true
+}

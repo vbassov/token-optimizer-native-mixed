@@ -94,7 +94,8 @@ type prrJob struct {
 	exitName   string
 	toolUseID  string
 	shadow     *prrShadow
-	savings    *prrSavings // the measured removal this deny logs
+	periphery  *prrPeriphery // an active cohort's periphery maps (prr_periphery.go)
+	savings    *prrSavings   // the measured removal this deny logs
 	comp       *ptCompressionEvent
 	debitSav   *prrSavings // the reversal of a delta credit (emit_reread_debit)
 	debitEv    *ptCompressionEvent

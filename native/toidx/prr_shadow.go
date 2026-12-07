@@ -7,8 +7,8 @@ package main
 // from (an edit-rate marker in the session store, an opportunity row in
 // trends.db, a control row in diagnostics/periphery_exposures.jsonl and a
 // tool_outputs row) while the file itself is served in full. Cohorts that are
-// promoted to active serve a skeleton or periphery maps instead; those, and
-// every file this port cannot summarize without a parser, stay in Python.
+// promoted to active serve periphery maps instead (prr_periphery.go); a target
+// skeleton after an explicit re-promotion stays in Python.
 
 import (
 	"crypto/sha256"
@@ -107,8 +107,13 @@ func prrPlanShadow(job *prrJob, content *string, filePath, language string, size
 	}
 	band := prrSizeBand(size)
 	if prrActiveCohorts[[2]string{language, band}] {
-		prrHandOff("first_read_active")
-		return false
+		served, ok := prrPlanActive(job, result, filePath, language, band, text, toolUseID) // prr_periphery.go
+		if !ok {
+			return false
+		}
+		if served {
+			return true
+		}
 	}
 	if !prrNeedRedaction(job) || !ptCompressionLogSure() {
 		prrHandOff("redact")

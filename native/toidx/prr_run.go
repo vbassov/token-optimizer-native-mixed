@@ -154,6 +154,9 @@ func (j *prrJob) runStore(stdout io.Writer) {
 		if j.shadow != nil {
 			j.shadow.run(j, s, db)
 		}
+		if j.periphery != nil {
+			j.periphery.run(j, db, stdout)
+		}
 	case prrOpChanged, prrOpDelta:
 		switch j.cacheOp {
 		case prrCacheAfter:

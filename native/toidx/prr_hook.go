@@ -74,6 +74,8 @@ var prrNativePins = []struct{ rel, blob string }{
 	{"skills/token-optimizer/scripts/_measure/lifecycle.py", "b0683d72f0247e6a099a2694d661566c9a8e8466"},
 	{"skills/token-optimizer/scripts/_measure/periphery_exposure.py", "1b3951c384e69eacfd7241bb7edee841d92a2c1f"},
 	{"skills/token-optimizer/scripts/compression_log.py", "099968267479c3a1d5126184128fb13d46d40e16"},
+	// the active cohorts' re-promotion test (prr_periphery.go)
+	{"skills/token-optimizer/scripts/_measure/first_read_revive.py", "f761bbc3acf3e54c8f648e9b3f91cb98833ea63c"},
 }
 
 func prrEligible(scriptRel string, scriptArgs []string) bool {
