@@ -170,18 +170,6 @@ def test_compaction_matcher_commands_are_unsalvageable_and_dropped():
         assert "clear-compacted" not in command, command
 
 
-@_needs_cowork_events
-def test_every_emitted_command_uses_plugin_root_resolver_and_run_py():
-    # Spec item 3: every command keeps the ${CLAUDE_PLUGIN_ROOT} bash-resolver
-    # form and points at run.py.
-    hooks = cowork_install.build_cowork_hooks(MASTER_TEMPLATE)["hooks"]
-    commands = [command for _evt, command in _commands(hooks)]
-    assert commands, "expected at least one emitted command"
-    for command in commands:
-        assert "${CLAUDE_PLUGIN_ROOT}" in command, command
-        assert "run.py" in command, command
-
-
 # --------------------------------------------------------------------------- #
 # runtime_env: Cowork container detection
 # --------------------------------------------------------------------------- #

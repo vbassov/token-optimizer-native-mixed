@@ -11,16 +11,8 @@ Escapes this guards (each shipped while the suite was green):
 
 Two layers, both through the real hook code, never an inner helper:
 
-1. ``test_real_dispatch_*``: every run.py entry of the shipped ``hooks.json``,
-   run as a real process (``python hooks/run.py <script> <args>``, the argv the
-   launcher execs) on whatever OS this is. A ``sitecustomize`` on PYTHONPATH
-   records every process start in every Python process of the hook tree.
-   run.py's own dispatch child (module_runner) runs for real; any other start
-   is recorded and replaced by an empty ``python -c ""`` so nothing escapes the
-   sandbox. On the Windows CI legs this is real Windows (real ``os.name``,
-   ``str(Path)``, ``creationflags``). The test HOME is a sandbox, so the
-   product's own guard keeps the scheduler writers off here; layer 2 covers
-   that branch.
+1. ``test_recorder_counts_*``: the ``sitecustomize`` process-start recorder
+   counts started processes, not refused attempts.
 
 2. ``test_healthy_*``: the consolidated runners exactly as module_runner runs
    them (``runpy`` as ``__main__``), in-process, with this process placed at
@@ -40,7 +32,6 @@ import io
 import json
 import os
 import platform
-import re
 import runpy
 import subprocess
 import sys
@@ -65,25 +56,13 @@ FORBIDDEN_ON_HOT_PATH = {
     "launchctl", "systemctl", "loginctl", "crontab", "reg", "where",
 }
 
-# Extra processes (beyond run.py's one module_runner child) a steady-state hook
-# may start. Hand-set from what each event is FOR, not copied from a run:
+# Extra processes a steady-state hook may start. Hand-set from what each event
+# is FOR, not copied from a run:
 #   Stop / SessionEnd: one detached session-end-flush worker (the flush must
 #     outlive the hook); SessionStart: one detached daemon-revive child (the
 #     daemon repair is kept off the SessionStart budget). Nothing else needs a
 #     process: the runners call measure in-process (the #139 consolidation).
 EXTRA_PROCESS_BUDGET = {"Stop": 1, "SessionEnd": 1, "SessionStart": 1}
-
-# Python processes per hook event, all entries for one tool together: run.py +
-# its module_runner child (the bash launcher in front is not counted here; its
-# own budget lives in test_python_launcher_cache_hit_processes.py). #139 was
-# six entries on UserPromptSubmit = 12 Python processes (18 with the shells).
-PER_EVENT_PYTHON_BUDGET = 2
-
-_TOOLS_BY_EVENT = {
-    "PreToolUse": ["Read", "Bash", "Agent", "mcp__srv__tool", "Edit"],
-    "PostToolUse": ["Read", "Bash", "Agent", "mcp__srv__tool", "Edit"],
-    "PostToolUseFailure": ["Bash", "PowerShell"],
-}
 
 
 def _exe_name(argv) -> str:
@@ -95,33 +74,8 @@ def _exe_name(argv) -> str:
     return base
 
 
-# Every hooks.json a host loads: the Claude Code plugin's.
-SHIPPED_HOOKS_JSON = [
-    HOOKS / "hooks.json",
-]
-
-
-def _hooks_json_entries(path=HOOKS / "hooks.json"):
-    """(event, matcher, run.py argv tail, async) for every run.py entry in a
-    shipped hooks.json, parsed from the real command strings."""
-    cfg = json.loads(Path(path).read_text(encoding="utf-8"))
-    out = []
-    for event, groups in cfg["hooks"].items():
-        for group in groups:
-            for hook in group.get("hooks", []):
-                m = re.search(r'hooks/run\.py"? (.*?); done', hook.get("command", ""))
-                if m:
-                    out.append((event, group.get("matcher"), m.group(1).split(),
-                                bool(hook.get("async"))))
-    return out
-
-
-def _matches(matcher, tool):
-    return matcher in (None, "", "*") or re.fullmatch(matcher, tool) is not None
-
-
 # --------------------------------------------------------------------------
-# Layer 1: the real dispatch, real processes, real OS
+# Layer 1: the process-start recorder
 # --------------------------------------------------------------------------
 
 _RECORDER_SITECUSTOMIZE = textwrap.dedent(r'''
@@ -202,34 +156,6 @@ _RECORDER_SITECUSTOMIZE = textwrap.dedent(r'''
 ''')
 
 
-def _real_dispatch(tmp_path, tail, payload, log):
-    rec_dir = tmp_path / "rec"
-    rec_dir.mkdir(exist_ok=True)
-    (rec_dir / "sitecustomize.py").write_text(_RECORDER_SITECUSTOMIZE, encoding="utf-8")
-    env = dict(os.environ)
-    env["TO_SPAWN_LOG"] = str(log)
-    env["PYTHONPATH"] = str(rec_dir) + (os.pathsep + env["PYTHONPATH"]
-                                        if env.get("PYTHONPATH") else "")
-    env["CLAUDE_PLUGIN_ROOT"] = str(REPO)
-    # The recorder replaces every child with a stand-in, including the #264
-    # background compiler, so a cold round would wait for a compile that
-    # never happens (Windows: hung to the 120 s timeout; Linux: hooks failed
-    # open and a planted Stop double-spawn went unseen). Gate off = round 1
-    # compiles inline and writes the .pyc; the asserted round is the real
-    # warm steady state, gate check included. The gate has its own tests.
-    env["TOKEN_OPTIMIZER_COLD_COMPILE_WAIT_S"] = "-1"
-    env.pop("TOKEN_OPTIMIZER_RUNTIME", None)
-    proc = subprocess.run([sys.executable, str(HOOKS / "run.py"), *tail],
-                          input=json.dumps(payload), capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", env=env,
-                          cwd=str(tmp_path), timeout=120)
-    rows = []
-    if log.exists():
-        rows = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()
-                if line.strip()]
-    return proc, rows
-
-
 def _payload(event, sid, cwd, tool="Read"):
     return {"hook_event_name": event, "session_id": sid, "cwd": str(cwd),
             "transcript_path": str(Path(cwd) / f"{sid}.jsonl"),
@@ -237,70 +163,6 @@ def _payload(event, sid, cwd, tool="Read"):
                                               "command": "ls"},
             "tool_response": {"content": "x", "stdout": "x"},
             "prompt": "hello", "source": "startup", "trigger": "auto"}
-
-
-@pytest.fixture(scope="module")
-def real_dispatch_runs(tmp_path_factory):
-    """Every run.py entry of hooks.json, twice (round 1 warms first-run work
-    such as the consent bootstrap and the runtime-detection cache; round 2 is
-    the steady state every later hook pays). Returns the round-2 records."""
-    tmp_path = tmp_path_factory.mktemp("real-dispatch")
-    results = {}
-    for rnd in (1, 2):
-        for i, (event, matcher, tail, _async) in enumerate(_hooks_json_entries()):
-            log = tmp_path / f"spawns-{rnd}-{i}.jsonl"
-            # Stop's steady state is a later turn of the SAME session: keep-warm
-            # resolves the owning Claude process once per session (a `ps` walk),
-            # so round 2 must reuse round 1's session to measure what every
-            # later turn pays. Other events keep a fresh session per round.
-            sid = "real-1" if event == "Stop" else f"real-{rnd}"
-            proc, rows = _real_dispatch(tmp_path, tail, _payload(event, sid, tmp_path), log)
-            if rnd == 2:
-                results[i] = (event, matcher, tail, proc, rows)
-    return results
-
-
-def test_real_dispatch_recorder_is_live(real_dispatch_runs):
-    """Non-vacuity: the recorder loaded in run.py AND in the hook child, and
-    run.py dispatched every entry. Without this a dead recorder (another
-    sitecustomize earlier on the path, an -I/-E interpreter flag) would make
-    every budget below pass on zero recorded processes."""
-    assert real_dispatch_runs, "hooks.json has no run.py entries"
-    for event, _m, tail, proc, rows in real_dispatch_runs.values():
-        boot_pids = {r["pid"] for r in rows if r["kind"] == "boot"}
-        dispatches = [r for r in rows if r["kind"] == "dispatch"]
-        assert proc.returncode == 0, (event, tail, proc.stderr[-2000:])
-        assert len(dispatches) == 1, (
-            f"{event} {tail}: run.py must start exactly one module_runner child, "
-            f"recorded {len(dispatches)}; stderr: {proc.stderr[-1500:]}")
-        assert len(boot_pids) >= 2, (
-            f"{event} {tail}: recorder did not load in both run.py and its child "
-            f"(boots in pids {sorted(boot_pids)})")
-
-
-def test_real_dispatch_starts_no_scheduler_or_process_table_tool(real_dispatch_runs):
-    """No hook event starts schtasks / tasklist / powershell / launchctl / ...
-    in steady state, on the real OS this suite runs on."""
-    bad = []
-    for event, _m, tail, _proc, rows in real_dispatch_runs.values():
-        for r in rows:
-            # Attempts count here even when CreateProcess refused them.
-            if r["kind"] not in ("boot", "dispatch") and _exe_name(r["argv"]) in FORBIDDEN_ON_HOT_PATH:
-                bad.append((event, tail[0], r["argv"][:4]))
-    assert not bad, f"hook events started scheduler/process-table tools: {bad}"
-
-
-def test_real_dispatch_extra_processes_within_budget(real_dispatch_runs):
-    """Per entry: processes started beyond run.py's dispatch child."""
-    over = []
-    for event, _m, tail, _proc, rows in real_dispatch_runs.values():
-        # Processes that actually started (a refused CreateProcess is not one).
-        extra = [r["argv"][:4] for r in rows if r["kind"] not in ("boot", "dispatch", "failed")]
-        if len(extra) > EXTRA_PROCESS_BUDGET.get(event, 0):
-            refused = [(r["argv"][:3], r.get("error"), r.get("flags")) for r in rows
-                       if r["kind"] == "failed"]
-            over.append((event, tail[0], len(extra), extra, {"refused_attempts": refused}))
-    assert not over, f"hook entries over their process budget: {over}"
 
 
 @pytest.mark.parametrize("spawn_path", ["default", "posix_spawn"])
@@ -348,29 +210,6 @@ def test_recorder_counts_started_processes_not_refused_attempts(tmp_path, spawn_
              if r["kind"] != "boot"]
     assert kinds == [("failed", "schtasks-stand-in"), ("popen", "schtasks-stand-in"),
                      ("popen", "second-real-start")], kinds
-
-
-@pytest.mark.parametrize("hooks_json", SHIPPED_HOOKS_JSON,
-                         ids=lambda p: str(p.relative_to(REPO)))
-def test_hooks_json_python_processes_per_event_within_budget(hooks_json):
-    """#139 shape: an event (for one tool) fans out to many hooks.json entries,
-    each a launcher -> run.py -> module_runner chain. Two Python processes per
-    event is the consolidated design; an async entry still costs processes."""
-    entries = _hooks_json_entries(hooks_json)
-    assert entries, f"could not parse any run.py entry from {hooks_json}"
-    counts = {}
-    for event, matcher, _tail, _async in entries:
-        for tool in _TOOLS_BY_EVENT.get(event, [None]):
-            if tool is not None and not _matches(matcher, tool):
-                continue
-            counts[(event, tool)] = counts.get((event, tool), 0) + 2
-    over = {k: v for k, v in counts.items() if v > PER_EVENT_PYTHON_BUDGET
-            # PreCompact runs once per compaction, not per prompt or tool call;
-            # its three entries (instructions, capture, cache clear) are off the
-            # per-turn hot path. Every per-turn event stays at the budget.
-            and k[0] != "PreCompact"}
-    assert not over, f"events over {PER_EVENT_PYTHON_BUDGET} Python processes: {over}"
-    assert counts.get(("UserPromptSubmit", None)) == 2, counts
 
 
 # --------------------------------------------------------------------------

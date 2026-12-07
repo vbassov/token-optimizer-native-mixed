@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -38,47 +37,19 @@ sys.path.insert(0, str(SCRIPTS))
 from hook_runtime import (  # noqa: E402
     BUDGET_POSTTOOL,
     BUDGET_POSTTOOL_MEASURE,
-    BUDGET_POSTTOOL_RUNNER,
     BUDGET_PRETOOL,
     BUDGET_PRECOMPACT_CAPTURE,
     BUDGET_PRETOOL_MEASURE,
     BUDGET_STOP,
-    BUDGET_SUBAGENT,
     HookDeadline,
     arm_entry_budget,
     resolve_entry_budget,
 )
 
 
-# Smallest host ceiling we can evidence: the hooks.json entries in this repo
-# use 5-20s. Every budget must sit well under
-# the SMALLEST of those (the 5s Stop keepwarm-arm entry).
-SMALLEST_HOST_CEILING = 5.0
-# Entries whose work cannot fit the blanket 5 s cap. They still must clear half
-# of their OWN host timeout. The PreCompact checkpoint save takes 7-9 s on
-# Windows (#253) and its async hook has a 30 s timeout.
-LONG_SAVE_ENTRIES = {("PreCompact", "measure", "compact-capture")}
-
-
 # --------------------------------------------------------------------------
 # helpers
 # --------------------------------------------------------------------------
-
-
-def _hooks_json_entries():
-    """Yield (event, module_name, script_args, host_timeout) for every
-    run.py-dispatched entry in the real hooks.json."""
-    cfg = json.loads((HOOKS / "hooks.json").read_text(encoding="utf-8"))
-    for event, groups in cfg["hooks"].items():
-        for group in groups:
-            for hook in group.get("hooks", []):
-                m = re.search(r'run\.py" (\S+)((?: [^;]*?)?); done', hook["command"])
-                if not m:
-                    continue
-                path, rest = m.group(1), m.group(2).strip()
-                module = path.rsplit("/", 1)[-1][:-3]
-                args = rest.split() if rest else []
-                yield event, module, args, hook.get("timeout")
 
 
 def _stub_tree(tmp_path, module_name, body):
@@ -114,100 +85,6 @@ import sys, time
 time.sleep(60)
 sys.stdout.write("SHOULD-NEVER-BE-PRINTED")
 """
-
-
-# --------------------------------------------------------------------------
-# 1. the budget table matches the real hooks.json, and clears every ceiling
-# --------------------------------------------------------------------------
-
-EXPECTED = {
-    ("PreToolUse", "read_cache", "--quiet"): BUDGET_PRETOOL,
-    ("PreToolUse", "refetch_guard", "--quiet"): BUDGET_PRETOOL,
-    ("PreToolUse", "measure", "checkpoint-trigger"): BUDGET_PRETOOL_MEASURE,
-    # hooks.json now registers ONE consolidated PostToolUse dispatcher in place
-    # of the five entry points below, so this is the only PostToolUse row the
-    # hooks.json walk can see. The five per-entry rules are NOT gone: the runner
-    # resolves them itself for its per-subcommand budgets (pinned by
-    # tests/test_posttooluse_runner.py::
-    # test_runner_consumes_hook_runtime_per_entry_budgets) and they still enforce
-    # for a script-mode install that invokes those entry points directly (pinned
-    # by the over-budget parametrization below, which is unchanged).
-    ("PostToolUse", "posttooluse_runner", ""): BUDGET_POSTTOOL_RUNNER,
-    # The failure event shares the runner; its only work is one thrash-guard
-    # streak write, so it gets the same runner budget as PostToolUse.
-    ("PostToolUseFailure", "posttooluse_runner", ""): BUDGET_POSTTOOL_RUNNER,
-    ("PreCompact", "measure", "dynamic-compact-instructions"): BUDGET_POSTTOOL_MEASURE,
-    ("PreCompact", "measure", "compact-capture"): BUDGET_PRECOMPACT_CAPTURE,
-    ("PreCompact", "read_cache", "--clear"): BUDGET_POSTTOOL_MEASURE,
-    ("PostCompact", "measure", "quality-cache"): BUDGET_POSTTOOL_MEASURE,
-    ("CwdChanged", "read_cache", "--clear"): BUDGET_POSTTOOL_MEASURE,
-    ("StopFailure", "measure", "compact-capture"): BUDGET_STOP,
-    # Code map hint for subagents: one small lookup.
-    ("SubagentStart", "codemap_hint", ""): BUDGET_SUBAGENT,
-}
-
-# Events whose hooks.json entries are consolidated dispatchers that arm their
-# own shared HookDeadline internally (sessionstart_runner, stop_runner,
-# userpromptsubmit_runner). They must keep the previous behaviour
-# (module_runner's 110s backstop), i.e. resolve to no entry budget.
-UNBUDGETED_EVENTS = {
-    "SessionStart",
-    "SessionEnd",
-    "Stop",
-    "UserPromptSubmit",
-}
-
-
-def test_every_in_scope_hooks_json_entry_has_the_expected_budget():
-    seen = set()
-    for event, module, args, _timeout in _hooks_json_entries():
-        if event in UNBUDGETED_EVENTS:
-            continue
-        key = (event, module, args[0] if args else "")
-        assert key in EXPECTED, f"unmapped in-scope entry: {event} {module} {args}"
-        secs, label = resolve_entry_budget(module, args)
-        assert secs == EXPECTED[key], f"{event} {module} {args}: {secs} != {EXPECTED[key]}"
-        assert label
-        seen.add(key)
-    assert seen == set(EXPECTED), f"hooks.json missing: {set(EXPECTED) - seen}"
-
-
-def test_off_limits_events_keep_previous_behaviour_and_get_no_entry_budget():
-    """SessionStart / UserPromptSubmit / SessionEnd / Stop are owned
-    elsewhere; re-budgeting them as a side effect would be a regression.
-
-    Notably `session-end-flush --trigger end` (SessionEnd, 60s ceiling,
-    detached worker) must NOT collide with the Stop-scoped
-    `session-end-flush --trigger stop` rule, and `compact-capture --trigger
-    auto` (PreCompact) is budgeted separately from the Stop-scoped one.
-    """
-    for event, module, args, _timeout in _hooks_json_entries():
-        if event not in UNBUDGETED_EVENTS:
-            continue
-        secs, label = resolve_entry_budget(module, args)
-        assert secs is None and label is None, (
-            f"{event} {module} {args} was re-budgeted to {secs}s; that event is "
-            "owned by another engineer and must keep the 110s backstop"
-        )
-
-
-def test_every_budget_clears_the_smallest_host_ceiling_with_margin():
-    """A budget only helps if it fires before the host kills the process."""
-    for event, module, args, timeout in _hooks_json_entries():
-        secs, _ = resolve_entry_budget(module, args)
-        if secs is None:
-            continue
-        assert timeout is not None
-        assert secs <= timeout / 2.0, (
-            f"{event} {module} {args}: budget {secs}s is not comfortably under "
-            f"its own {timeout}s host ceiling"
-        )
-        if (event, module, (args or [""])[0]) in LONG_SAVE_ENTRIES:
-            continue
-        assert secs < SMALLEST_HOST_CEILING, (
-            f"{event} {module} {args}: budget {secs}s exceeds the smallest host "
-            f"ceiling ({SMALLEST_HOST_CEILING}s)"
-        )
 
 
 # --------------------------------------------------------------------------

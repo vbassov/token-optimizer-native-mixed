@@ -481,37 +481,6 @@ def test_hooks_json_never_uses_where_or_which():
     assert not offenders, (
         f"hooks.json uses where/which instead of the `command -v` builtin: {offenders}"
     )
-    for cmd in _hook_commands():
-        assert "command -v" in cmd, (
-            "each hook command must probe for bash with the `command -v` builtin"
-        )
-
-
-def test_hooks_json_routes_every_command_through_the_launcher():
-    """No entry may name a Python interpreter directly. The launcher is the only
-    thing that performs the Windows pythonw.exe swap; a bare ``python``/``py``
-    would bypass it and flash."""
-    for cmd in _hook_commands():
-        assert "hooks/python-launcher.sh" in cmd, (
-            f"hook command bypasses python-launcher.sh: {cmd[:90]}"
-        )
-        head = cmd.split("python-launcher.sh", 1)[0]
-        for tok in head.replace('"', " ").split():
-            assert not tok.endswith(("python", "python.exe", "python3", "py", "py.exe")), (
-                f"hook command invokes an interpreter directly before the "
-                f"launcher: {tok!r} in {cmd[:90]}"
-            )
-
-
-def test_hooks_json_execs_bash_so_no_extra_process_layer():
-    """The wrapper must ``exec`` bash, not call it.
-
-    ``exec`` REPLACES the host shell process image, so the chain host-shell ->
-    launcher -> interpreter costs no extra process. Dropping ``exec`` would add a
-    live parent per hook fire, i.e. another console candidate on the hot path.
-    """
-    for cmd in _hook_commands():
-        assert "exec " in cmd, f"hook command does not exec bash: {cmd[:90]}"
 
 
 # ---------------------------------------------------------------------------

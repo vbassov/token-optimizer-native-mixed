@@ -334,7 +334,7 @@
   {
     "name": "Stop starts the session-end flush worker twice",
     "tests": [
-      "tests/test_hot_path_process_budget.py::test_real_dispatch_extra_processes_within_budget"
+      "tests/test_hot_path_process_budget.py::test_healthy_stop_starts_only_its_flush_worker"
     ],
     "edits": 1,
     "origin": "scripts/mutations/platform.py"

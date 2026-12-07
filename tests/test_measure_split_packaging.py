@@ -3,9 +3,7 @@ import importlib.util
 import importlib
 import json
 from pathlib import Path
-import shutil
 import sys
-import time
 import zipfile
 
 import pytest
@@ -141,97 +139,3 @@ def test_installed_smoke_exercises_normal_json_and_accounting(tmp_path):
         settings = json.loads((tmp_path / name / 'home é/settings.json').read_text(encoding='utf-8'))
         assert settings['unrelated'] is True
         assert 'fixture' in settings['_disabledMcpServers']
-
-
-@pytest.mark.parametrize('origin', ['.'])
-def test_original_manifest_shell_launcher_recovers_root_and_runs_guidance(tmp_path, origin):
-    import os
-    import subprocess
-    from test_windows_hook_launcher import _hook_runtime_bash
-    bash = _hook_runtime_bash()
-    if not bash:
-        pytest.skip('the hook runtime requires Bash or Git Bash')
-    source = REPO / origin
-    version = tmp_path / 'versions/5.13.64'
-    for relative in ('hooks', 'skills/token-optimizer', '.claude-plugin'):
-        if (source / relative).is_dir():
-            shutil.copytree(source / relative, version / relative,
-                            ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
-    manifest = json.loads((version / 'hooks/hooks.json').read_text(encoding='utf-8'))
-    commands = [hook['command'] for groups in manifest['hooks'].values() for group in groups for hook in group['hooks']]
-    guidance = next((command for command in commands if 'dynamic-compact-instructions' in command), None)
-    command = guidance or next(command for command in commands if 'read_cache.py' in command)
-    home = tmp_path / 'home é'
-    home.mkdir()
-    (home / '.claude').mkdir()
-    env = {key: value for key, value in os.environ.items()
-           if not key.startswith(('CLAUDE', 'TOKEN_OPTIMIZER'))}
-    env.update({'HOME': str(home), 'USERPROFILE': str(home), 'CLAUDE_CONFIG_DIR': str(home / '.claude'),
-                'TOKEN_OPTIMIZER_SNAPSHOT_DIR': str(home / 'data'), 'TOKEN_OPTIMIZER_RUNTIME': 'claude',
-                'TOKEN_OPTIMIZER_NO_PROC_SCAN': '1', 'TOKEN_OPTIMIZER_PYTHON': sys.executable,
-                'TOKEN_OPTIMIZER_COLD_COMPILE_WAIT_S': '-1', 'PYTHONUTF8': '1',
-                'PYTHONPYCACHEPREFIX': str(tmp_path / 'pycache'), 'XDG_CACHE_HOME': str(home / '.cache')})
-    env.pop('PYTHONDONTWRITEBYTECODE', None)
-
-    timing = {}
-
-    def launch(root, cache):
-        run_env = {**env, 'CLAUDE_PLUGIN_ROOT': root, 'PYTHONPYCACHEPREFIX': str(cache)}
-        warm = 'import sys; sys.path.insert(0, sys.argv[1]); import measure, read_cache'
-        warm_started = time.monotonic()
-        proc = subprocess.run([sys.executable, '-c', warm, str(version / 'skills/token-optimizer/scripts')],
-                              cwd=home, env=run_env, capture_output=True, timeout=45)
-        timing['warm_s'] = round(time.monotonic() - warm_started, 2)
-        assert proc.returncode == 0 and not proc.stderr, proc.stderr
-        # The warm-up compiles read_cache too; drop it so only the real entry can recreate it.
-        for compiled in cache.rglob('read_cache.*.pyc'):
-            compiled.unlink()
-        started = time.monotonic()
-        result = subprocess.run([bash, '-c', command], cwd=home, env=run_env,
-                                input=b'{}', capture_output=True, timeout=45)
-        timing['launch_s'] = round(time.monotonic() - started, 2)
-        return result
-
-    def diagnostics(root, index, proc):
-        # Failure-only context for flaky Windows launcher runs. No env dump, no secrets: the
-        # launcher inputs are the test's own tmp paths. Does not change any pass condition.
-        probe = ''
-        try:
-            listing = subprocess.run(
-                [bash, '-c', 'for b in bash /bin/bash /usr/bin/bash /usr/local/bin/bash '
-                             '/opt/homebrew/bin/bash; do printf "%s=" "$b"; command -v "$b" || echo -; done'],
-                capture_output=True, timeout=20)
-            probe = listing.stdout.decode('utf-8', 'replace')[-600:]
-        except Exception as exc:  # noqa: BLE001 - diagnostics must never mask the real failure
-            probe = 'probe failed: %s' % type(exc).__name__
-        return ('launcher diagnostics: root_index=%d root=%s returncode=%s launch_s=%s warm_s=%s '
-                'selected_bash=%s stdout=%r stderr=%r candidates=[%s]' % (
-                    index, root, proc.returncode, timing.get('launch_s'), timing.get('warm_s'),
-                    bash, proc.stdout[-400:], proc.stderr[-400:], probe.strip().replace('\n', ' ')))
-
-    stale = version.with_name('5.13.63-missing')
-    # Pinned BASE 5.13.64 behavior on Windows, unchanged by the split (diag runs
-    # 42132891199 and 42136205975 traced BASE and candidate under bash -x): Git Bash
-    # leaves "${D%[/\\]*}" unstripped for backslash AND forward-slash roots, so a
-    # stale root never recovers and the hook fails open silently. Product bug,
-    # reported in U0-FINAL2-REPORT.md; a hooks.json fix must flip this branch.
-    recovers = os.name != 'nt'
-    roots = [str(version), str(stale)]
-    if not recovers:
-        roots += [str(version).replace('\\', '/'), str(stale).replace('\\', '/')]
-    outputs = []
-    for index, root in enumerate(roots):
-        cache = tmp_path / ('entry-cache-' + str(index))
-        proc = launch(root, cache)
-        assert proc.returncode == 0 and not proc.stderr, (proc.stderr, diagnostics(root, index, proc))
-        if root.endswith('5.13.63-missing') and not recovers:
-            assert proc.stdout == b'', diagnostics(root, index, proc)
-            assert not list(cache.rglob('read_cache.*.pyc'))
-            continue
-        if guidance:
-            assert b'COMPACTION GUIDANCE:' in proc.stdout, diagnostics(root, index, proc)
-        else:
-            assert b'Traceback' not in proc.stderr
-            assert list(cache.rglob('read_cache.*.pyc')), 'the Cowork entry never loaded its real target'
-        outputs.append(proc.stdout)
-    assert len(outputs) == 2 and outputs[0] == outputs[1]

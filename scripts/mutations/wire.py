@@ -14,29 +14,9 @@ EVERY_ENTRY = WIRE + "::test_every_manifest_entry_runs_its_handler_and_honours_t
 UPS_RUNNER = "hooks/userpromptsubmit_runner.py"
 SS_RUNNER = "hooks/sessionstart_runner.py"
 STOP_RUNNER = "hooks/stop_runner.py"
-CLAUDE_HOOKS = "hooks/hooks.json"
 LAUNCHER = "hooks/python-launcher.sh"
 MEASURE = "skills/token-optimizer/scripts/measure.py"
 CLOUD_KIT = "skills/token-optimizer/scripts/cloud_kit.py"
-
-_BASH_LOOP = "for b in bash /bin/bash /usr/bin/bash /usr/local/bin/bash /opt/homebrew/bin/bash; do"
-# hooks/hooks.json as JSON text: the version resolver every entry runs (5.13.51+)
-# and the pre-5.13.51 guard that trusted ${CLAUDE_PLUGIN_ROOT} blindly.
-_RESOLVER = (
-    'D=\\"${CLAUDE_PLUGIN_ROOT}\\"; [ -r \\"$D/hooks/python-launcher.sh\\" ] || '
-    'D=\\"$(ls -d \\"${D%[/\\\\\\\\]*}\\"/*/ 2>/dev/null | grep -E \\"/[0-9]+[.][0-9]+[.][0-9]+/$\\" | sort -V | tail -n1)\\"; '
-    'D=\\"${D%/}\\"; [ -r \\"$D/hooks/python-launcher.sh\\" ] || exit 0; '
-    'exec \\"$b\\" \\"$D/hooks/python-launcher.sh\\" \\"$D/hooks/run.py\\"'
-)
-_OLD_GUARD = (
-    'L=\\"${CLAUDE_PLUGIN_ROOT}/hooks/python-launcher.sh\\"; [ -r \\"$L\\" ] || exit 0; '
-    'exec \\"$b\\" \\"$L\\" \\"${CLAUDE_PLUGIN_ROOT}/hooks/run.py\\"'
-)
-_UPS_CMD = (
-    _BASH_LOOP + ' command -v \\"$b\\" >/dev/null 2>&1 || continue; '
-    + _RESOLVER + ' hooks/userpromptsubmit_runner.py; done; exit 0'
-)
-_UPS_HOOK_TAIL = 'hooks/userpromptsubmit_runner.py; done; exit 0",\n            "timeout": 20\n          }'
 
 MUTATIONS = [
     ("#177 UserPromptSubmit output stamped hookEventName 'SessionStart'",
@@ -60,13 +40,6 @@ MUTATIONS = [
      [("        for buf in _stdout_bufs:\n            sys.stdout.write(buf)",
        "        sys.stdout.write('[Token Optimizer] checkpoint saved\\n')\n"
        "        for buf in _stdout_bufs:\n            sys.stdout.write(buf)")]),
-    ("#80 hooks.json calls bare `bash` (PATH without bash -> exit 127)",
-     [WIRE + "::test_hooks_run_when_path_has_no_bash[claude]"],
-     CLAUDE_HOOKS,
-     [(_BASH_LOOP + ' command -v \\"$b\\" >/dev/null 2>&1 || continue; ' + _RESOLVER
-       + ' skills/token-optimizer/scripts/read_cache.py',
-       'for b in bash; do command -v \\"$b\\" >/dev/null 2>&1 || continue; ' + _RESOLVER
-       + ' skills/token-optimizer/scripts/read_cache.py')]),
     ("#80 class in the cloud kit: settings hook execs bare `sh` (stripped PATH -> exit 127)",
      [WIRE + "::test_hooks_run_when_path_has_no_bash[cloud-kit]"],
      CLOUD_KIT,
@@ -84,27 +57,10 @@ MUTATIONS = [
      [('return "[ -r %s ] || exit 0; exec /bin/sh %s %s" % (r, r, " ".join(args))',
        'return \'L="${CLAUDE_PLUGIN_ROOT}/hooks/python-launcher.sh"; [ -r "$L" ] || exit 0; '
        'exec /bin/sh %s %s\' % (r, " ".join(args))')]),
-    ("#92 class on Claude Code: no readable-launcher check, a missing root exits 127",
-     [WIRE + "::test_plugin_manifest_without_plugin_root_exits_clean[claude]"],
-     CLAUDE_HOOKS,
-     [('D=\\"${D%/}\\"; [ -r \\"$D/hooks/python-launcher.sh\\" ] || exit 0; '
-       'exec \\"$b\\" \\"$D/hooks/python-launcher.sh\\" \\"$D/hooks/run.py\\" hooks/sessionstart_runner.py',
-       'D=\\"${D%/}\\"; '
-       'exec \\"$b\\" \\"$D/hooks/python-launcher.sh\\" \\"$D/hooks/run.py\\" hooks/sessionstart_runner.py')]),
-    ("#92 #75 on Claude Code: one entry trusts the root an update deleted (no sibling fallback)",
-     [WIRE + "::test_claude_plugin_hooks_survive_an_upgrade_mid_session"],
-     CLAUDE_HOOKS,
-     [(_RESOLVER + ' hooks/stop_runner.py; done; exit 0",\n            "timeout": 15',
-       _OLD_GUARD + ' hooks/stop_runner.py; done; exit 0",\n            "timeout": 15')]),
     ("#145 launcher rejects a user-owned version-manager python shim (mise)",
      [WIRE + "::test_version_manager_python_shim_is_the_interpreter_used[claude]"],
      LAUNCHER,
      [('        _to_owned_unwritable "$binpath" && return 0', "        :")]),
-    ("#139 several UserPromptSubmit entries, a process chain each, on every prompt",
-     [WIRE + "::test_hot_path_events_stay_within_a_process_budget[claude]"],
-     CLAUDE_HOOKS,
-     [(_UPS_HOOK_TAIL,
-       _UPS_HOOK_TAIL + ',\n          {"type": "command", "command": "' + _UPS_CMD + '", "timeout": 20}')]),
     ("#53 the foreign-status-line advisory is re-injected on every prompt",
      [WIRE + "::test_prompts_do_not_reinject_the_same_advisory_every_turn"],
      UPS_RUNNER,

@@ -123,8 +123,8 @@
     "mutation": "resolver $(...) collapses every hook to one dedup identity (setup_all_hooks/cleanup)",
     "edit": 0,
     "file": "skills/token-optimizer/scripts/measure.py",
-    "old": "    if 'D=\"$(ls -d ' in cmd:\n",
-    "new": "    if False:\n",
+    "old": "        cmd = door.group(1)\n",
+    "new": "        cmd = 'run.py'\n",
     "symbol": "_hook_command_identity"
   }
 ]

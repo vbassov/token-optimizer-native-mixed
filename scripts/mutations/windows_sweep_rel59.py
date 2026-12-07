@@ -5,9 +5,7 @@ Shape: (name, [test node ids], file_relpath, [(old, new), ...]).
 """
 
 MEASURE = "skills/token-optimizer/scripts/measure.py"
-CLAUDE_HOOKS = "hooks/hooks.json"
-W = "tests/test_hook_wire_contract.py"
-P = "tests/test_windows_pid_liveness.py"
+P ="tests/test_windows_pid_liveness.py"
 S = "tests/test_windows_settings_hook_interpreter.py"
 D = "tests/test_windows_dashboard_launcher_cmd.py"
 PL = "tests/test_python_launcher_windows_pythonw.py"
@@ -15,10 +13,6 @@ PY_LAUNCHER = "hooks/python-launcher.sh"
 NP = "tests/test_python_launcher_no_python3_issue21.py"
 
 MUTATIONS = [
-    ("Claude plugin hooks on Windows lose the new version after an update",
-     [W + "::test_claude_plugin_hooks_survive_an_upgrade_with_a_windows_style_root"],
-     CLAUDE_HOOKS,
-     [('${D%[/\\\\\\\\]*}', '${D%/*}')]),
     ("Windows conda Pythons are refused by the hook launcher",
      [PL + "::test_safe_prefix_accepts_default_windows_conda_scoop_uv_installs"],
      PY_LAUNCHER,

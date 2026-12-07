@@ -165,7 +165,7 @@ def test_resolver_with_injected_second_subshell_still_flagged(m, installed):
     exemption: an installer-shaped command carrying any second subshell is
     still malformed."""
     base = next(c for c in _all_commands(installed) if 'D="$(ls -d ' in c)
-    poisoned = base.replace("; done; exit 0", "; done; $(touch /tmp/pwn); exit 0")
+    poisoned = base.replace("; fi; exit 0", "; fi; $(touch /tmp/pwn); exit 0")
     assert poisoned != base
     assert _hp().looks_malformed(poisoned, False) is True
     # One byte off the recorded installer command is no longer ours.

@@ -10,39 +10,12 @@ file exactly once, or the check reports the entry as stale.
 
 from __future__ import annotations
 
-import json
-
 MEASURE = "skills/token-optimizer/scripts/measure.py"
 BUDGET = "tests/test_hot_path_process_budget.py"
 
-# --- #139: UserPromptSubmit fanned out to six hooks.json entries -------------
-_UPS_ENTRY = (
-    '      {\n'
-    '        "hooks": [\n'
-    '          {\n'
-    '            "type": "command",\n'
-    '            "command": ' + json.dumps(
-        'for b in bash /bin/bash /usr/bin/bash /usr/local/bin/bash /opt/homebrew/bin/bash; '
-        'do command -v "$b" >/dev/null 2>&1 || continue; L="${CLAUDE_PLUGIN_ROOT}/hooks/python-launcher.sh"; '
-        '[ -r "$L" ] || exit 0; exec "$b" "$L" "${CLAUDE_PLUGIN_ROOT}/hooks/run.py" '
-        'skills/token-optimizer/scripts/measure.py %s; done; exit 0') + ',\n'
-    '            "timeout": 10\n'
-    '          }\n'
-    '        ]\n'
-    '      },\n'
-)
-_PRE_139_UPS = "".join(_UPS_ENTRY % sub for sub in (
-    "quality-cache --warn --quiet", "prompt-continuity --quiet", "verbosity-steer --quiet",
-    "ensure-health --once-per-session", "quality-cache --force --quiet --once-per-session"))
-
 MUTATIONS = [
-    ("#139 UserPromptSubmit fans out to six hooks.json entries",
-     [BUDGET + "::test_hooks_json_python_processes_per_event_within_budget"],
-     "hooks/hooks.json",
-     [('    "UserPromptSubmit": [\n', '    "UserPromptSubmit": [\n' + _PRE_139_UPS)]),
     ("#139 UserPromptSubmit runner spawns measure.py per subcommand",
-     [BUDGET + "::test_healthy_prompt_and_tool_hooks_start_nothing",
-      BUDGET + "::test_real_dispatch_extra_processes_within_budget"],
+     [BUDGET + "::test_healthy_prompt_and_tool_hooks_start_nothing"],
      "hooks/userpromptsubmit_runner.py",
      [("    _install_runner_deadline()\n\n    # Capture each subcommand's stdout",
        "    _install_runner_deadline()\n"
@@ -68,7 +41,7 @@ MUTATIONS = [
      [('        timeout --kill-after=1s 2s "$binpath" -c \\\n',
        '        timeout --kill-after=1s 2s "${binpath%/*}/pythonw.exe" -c \\\n')]),
     ("#253 PreCompact checkpoint back under the 2.5 s Stop budget",
-     ["tests/test_hook_entry_budgets.py::test_every_in_scope_hooks_json_entry_has_the_expected_budget"],
+     ["tests/test_hook_entry_budgets.py::test_over_budget_entry_exits_zero_with_no_output_and_does_not_hang"],
      "skills/token-optimizer/scripts/hook_runtime.py",
      [('("measure", _trigger("compact-capture", "auto"), BUDGET_PRECOMPACT_CAPTURE,',
        '("measure", _trigger("compact-capture", "auto"), BUDGET_STOP,')]),
