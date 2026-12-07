@@ -17,6 +17,7 @@ Exit 75 means "run Python instead": nothing was printed and nothing written.
 | `toidx continue-last` | same | - |
 | `toidx checkpoint-trigger [--milestone M] [--quiet]` | same | a milestone outside `[A-Za-z0-9_-]{1,64}`; what the pre-fanout hook hands off |
 | `toidx compact-instructions [--json] [--install] [--dry-run]` | same | a `trends.db` window it cannot judge; a non-string `compactInstructions` |
+| `toidx pull-checkpoint --prompt TEXT [--cwd D] [--session-id S]` (`pull_checkpoint.py`) | `mc_pull_windows.go` | argument forms argparse treats specially; a relevance knob in the environment; checkpoint or sidecar content it cannot judge |
 | `toidx quality [id\|current] [--json]` | `mc_quality_windows.go` | what the quality parser or score cannot judge |
 | `toidx health` | `mc_health_windows.go` | a session record or settings hook it cannot judge |
 | `toidx kill-stale [--hours N] [--dry-run]` | same | same, before any termination |
@@ -72,4 +73,4 @@ Independent of them, still to port:
 - setup: `keepwarm-tick`, `subagent-cache`
 - maintenance: `jsonl-*`, `attention-*`, `memory-review`, `git-context`,
   `read-cache-*`, `deterministic-candidates`, `health-selfcheck`
-- skill scripts: `fleet.py`, `pull_checkpoint.py`
+- skill scripts: `fleet.py`

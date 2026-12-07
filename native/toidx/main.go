@@ -532,6 +532,8 @@ func main() {
 			os.Exit(runInjectRouting(os.Args[2:]))
 		case "setup-coach-injection":
 			os.Exit(runSetupCoachInjection(os.Args[2:]))
+		case "pull-checkpoint": // the resume-checkpoint skill (mc_pull_windows.go)
+			os.Exit(runPullCheckpoint(os.Args[2:]))
 		case "mod-action": // the desktop mod's booking (dk_mod_windows.go)
 			os.Exit(runModAction(os.Args[2:]))
 		case "keepwarm-decide": // desktop auto keep-warm (dk_kw_windows.go)
