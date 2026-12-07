@@ -17,10 +17,12 @@ import json
 import math
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import time
+import traceback
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -168,6 +170,22 @@ def check_page(name, exe, env, work, expected):
     return got != expected
 
 
+def copy_home(source, target):
+    """copytree that keeps symlinks as symlinks, including a dangling directory one."""
+    links = []
+
+    def skip_links(folder, names):
+        found = [n for n in names if os.path.islink(os.path.join(folder, n))]
+        links.extend(Path(folder, n) for n in found)
+        return found
+
+    shutil.copytree(source, target, ignore=skip_links)
+    for link in links:
+        is_dir = bool(os.lstat(link).st_file_attributes & stat.FILE_ATTRIBUTE_DIRECTORY)
+        os.symlink(os.readlink(link).removeprefix("\\\\?\\"), target / link.relative_to(source),
+                   target_is_directory=is_dir)
+
+
 def run_scenario(name, module, exe, root, base, args):
     scenario = module.SCENARIO
     now = int(time.time())
@@ -182,11 +200,11 @@ def run_scenario(name, module, exe, root, base, args):
     if proc.returncode:
         print(f"{name}: FAIL (seeding) {tail(proc)}")
         return 1
-    shutil.copytree(home, pristine)
+    copy_home(home, pristine)
 
     def restore():
         shutil.rmtree(home)
-        shutil.copytree(pristine, home)
+        copy_home(pristine, home)
 
     py_out, go_out = base / name / "python", base / name / "toidx"
     coverage = ["--coverage"] if args.dump else []
@@ -234,8 +252,12 @@ def main():
         base = Path(tmp).resolve()
         root = plugin_root(base)
         for name in names:
-            module = importlib.import_module(f"dashboard_scenarios.{name}")
-            failures += run_scenario(name, module, exe, root, base, args)
+            try:
+                module = importlib.import_module(f"dashboard_scenarios.{name}")
+                failures += run_scenario(name, module, exe, root, base, args)
+            except Exception:  # noqa: BLE001 - one broken scenario must not hide the others' verdicts
+                print(f"{name}: FAIL (harness) {traceback.format_exc()[-2000:]}")
+                failures += 1
     print(f"{len(names)} scenarios, {failures} failures")
     return 1 if failures else 0
 
