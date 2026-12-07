@@ -41,8 +41,10 @@ def base_env(home):
 
 
 def python_do(env, code):
-    subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); " + code, str(SCRIPTS)],
-                   env=env, check=True, capture_output=True, timeout=180)
+    p = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); " + code, str(SCRIPTS)],
+                       env=env, capture_output=True, timeout=180)
+    if p.returncode:
+        raise RuntimeError("seeding failed:\n" + p.stderr.decode("utf-8", "replace")[-1500:])
 
 
 # ---- seeding ---------------------------------------------------------------------------
@@ -123,7 +125,7 @@ def searchable(home, snap, env):
              "src/app.py", "python", "compress_with_preservation", "alpha needle beta\ngamma delta", 0, 0),
             ("toolu_s2", "Read", "read", "C:\\repo\\notes.md", "cccc", 90000, 22000, "preview needle", 1764584000.0,
              None, None, None, "needle " * 40, 1, 1),
-            ("toolu_s3", "mcp__srv__fetch", "mcp", "fetch 100% of_it", None, 10, 2, None, 1764580000.0,
+            ("toolu_s3", "mcp__srv__fetch", "mcp", "fetch 100% of_it", "", 10, 2, None, 1764580000.0,
              None, None, "tool_archive", "unrelated text", None, None)]
     (home / "rows.json").write_text(json.dumps(rows), encoding="utf-8")
     python_do(env, "import json; from session_store import SessionStore; s = SessionStore('" + SID + "'); c = s._connect();"
@@ -261,9 +263,14 @@ def main():
         all_scenarios = scenarios()
         for scenario in all_scenarios:
             home = tmp / "home"
-            py = run_side(scenario, home, template, [sys.executable, str(SCRIPTS / "measure.py"), "expand"])
-            go = run_side(scenario, home, template, [str(toidx), "expand"])
             name = scenario["name"]
+            try:
+                py = run_side(scenario, home, template, [sys.executable, str(SCRIPTS / "measure.py"), "expand"])
+                go = run_side(scenario, home, template, [str(toidx), "expand"])
+            except Exception as exc:  # one broken scenario must not hide the others
+                failures.append(name)
+                print(f"ERROR {name}\n  {exc}")
+                continue
             diffs = []
             for (pc, po, pe), (gc, go_out, ge) in zip(py[0], go[0]):
                 if pc != gc:
