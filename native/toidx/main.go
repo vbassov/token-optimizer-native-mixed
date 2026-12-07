@@ -584,6 +584,22 @@ func main() {
 			os.Exit(runKillStale(os.Args[2:]))
 		case "dashboard-build": // generate_standalone_dashboard (db_cli.go)
 			os.Exit(runDashboardBuild(os.Args[2:]))
+		case "report": // report commands (rp_*_windows.go)
+			os.Exit(runReport(os.Args[2:]))
+		case "snapshot":
+			os.Exit(runSnapshot(os.Args[2:]))
+		case "compare":
+			os.Exit(runCompare(os.Args[2:]))
+		case "keepwarm-arm":
+			os.Exit(runKeepwarmArm(os.Args[2:]))
+		case "trends":
+			os.Exit(runTrendsCmd(os.Args[2:]))
+		case "compression-stats":
+			os.Exit(runCompressionStats(os.Args[2:]))
+		case "cache-report":
+			os.Exit(runCacheReport(os.Args[2:]))
+		case "session-cost":
+			os.Exit(runSessionCost(os.Args[2:]))
 		case "source-digest": // toidx source-digest <native/toidx dir>
 			if len(os.Args) == 3 {
 				if d, ok := sourceDigest(os.Args[2]); ok {

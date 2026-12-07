@@ -43,6 +43,14 @@ Exit 75 means "run Python instead": nothing was printed and nothing written.
 | `toidx plugin-cleanup [--dry-run]` | `mc_cleanup_windows.go` | a plugin registry or settings of an unusual shape |
 | `toidx keepwarm-scheduler install\|uninstall\|status` | same | a tick stamp it cannot read |
 | `toidx inject-routing --uninstall`, `setup-coach-injection --uninstall` | same | every other form (writing the block needs the trends data) |
+| `toidx report` | `rp_snapshot_windows.go` | a non-zero `--context-size` (all `rp_` commands); Cowork or remote; what the SessionStart measurement refuses or prints to stdout |
+| `toidx snapshot <label>` | same | no label (Python prints the usage text); a valid label with a trailing newline; a snapshot directory it cannot create; same as `report` |
+| `toidx compare` | same | a snapshot file that is not a regular UTF-8 JSON object, or a timestamp that is not plain `isoformat()`; same as `report` |
+| `toidx keepwarm-arm` | same | - (a no-op, exit 0) |
+| `toidx trends [--days N] [--json]` | `rp_trends_windows.go` | `--days` beyond 3,000,000; what the dashboard trends unit refuses (it may already have migrated `trends.db` or run upkeep, as Python does) |
+| `toidx compression-stats [--days N] [--json]` | same | `--days` beyond the date range; a coverage query error (Python prints its message); the `agent_result_skeleton` label; a tripwire sidecar that is not a regular file |
+| `toidx cache-report [--days N] [--fresh] [--json]` | same | `--verbose` (per-session detail is not ported); what the dashboard cache unit refuses |
+| `toidx session-cost [words...] [--id I] [--date D] [--days N] [--limit N] [--json]` | `rp_session_cost_windows.go` | text NFKC or casefold would change (combining marks, compatibility characters, Cherokee, full case foldings); non-ASCII digits, an `--id` or session id with non-ASCII letters, a year before 1000; a `trends.db` no read-only mode opens, or a query error; a `collected_at` that is not plain `isoformat()`; a text answer for a session with no dated activity (Python raises) |
 
 A real `keepwarm-tick` never exits 75 after its first write: a Stop file or legacy
 import it cannot judge waits for the next tick, such a pause books nothing this
@@ -90,14 +98,18 @@ are never written.
   fallback of the inventory and the "two queries disagree" case do not exist.
   `--include-orphans` is accepted and does nothing (Windows has no ORPHAN class).
 - `compact-capture` without a payload on a terminal stdin is treated as `{}`.
+- `snapshot` (Cowork off): with more than one suspicious-path reason the reasons
+  print sorted; Python prints them in its set's hash order.
+- `session-cost`: `\w` tokens are letters, numbers and `_` (Go's Unicode
+  tables); a transcript's modification time is rounded to the microsecond from
+  nanoseconds, not from Python's float.
 
 ## Not ported
 
 Waits for the dashboard and savings units: `quick`, `next`, `apply-safe`,
 `pilot-report`, `dashboard`, `status-bar` (so the desktop mod cannot be cut over
-yet), `savings`, `trends`, `coach`, `report`, `snapshot`,
-`compare`, `compression-stats`, `session-cost`, `cache-report`, the other
-`keepwarm-*` reports, and writing the routing and coach blocks (`inject-routing`,
+yet), `savings`, `coach`, `keepwarm-report`, `keepwarm-quota-value`,
+`keepwarm-forecast`, `keepwarm-backfill`, and writing the routing and coach blocks (`inject-routing`,
 `inject-coach`, `setup-coach-injection` without `--uninstall`).
 
 Independent of them, still to port:
