@@ -342,7 +342,7 @@ def custom_redaction_payloads(one):
         one("custom patterns in a large read", read, "posttool-native", seed(mine, cached)),
         one("custom patterns from the settings env block", bash_payload(command, "{\"ok\": true}"),
             "posttool-native", seed(mine, cached, settings=True)),
-        one("custom patterns without a cached probe", bash_payload(command, "{\"ok\": true}"), "fast", seed(mine)),
+        one("custom patterns without a cached probe", bash_payload(command, "{\"ok\": true}"), "posttool-native", seed(mine)),
         one("custom file holding only a built-in regex", bash_payload(command, "{\"ok\": true}"), "posttool-native",
             seed({"patterns": ["AKIA[0-9A-Z]{16}"]})),
     ]

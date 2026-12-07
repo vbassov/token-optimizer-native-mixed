@@ -1,8 +1,6 @@
 package main
 
-// redact_custom.go: credential_patterns._custom_state() for the cases this
-// port can reproduce exactly, so a CLAUDE_CONFIG_DIR install or a custom
-// redact-patterns file no longer hands every redacting call to Python.
+// redact_custom.go: credential_patterns._custom_state() without Python.
 //
 // What is ported (Python names in brackets):
 //
@@ -14,28 +12,40 @@ package main
 //   - the pattern file location [_resolve_custom_patterns_path]:
 //     TOKEN_OPTIMIZER_REDACT_PATTERNS_FILE, else the "env" block of the Claude
 //     home's settings.json [runtime_env.settings_env_value], else
-//     <home>/token-optimizer/redact-patterns.json;
-//   - the load [_load_custom_patterns] when it ends clean: valid JSON, a
-//     "patterns" list of at most 200 entries, every entry compiling
-//     [_compile_custom_entry] with no rejection, and the safety probe verdicts
-//     already cached for this file's hash [_cached_probe_verdicts];
-//   - the status file the first _custom_state() call of a process writes
-//     [_persist_custom_status].
+//     <home>/token-optimizer/redact-patterns.json; "~" and %VAR% / $VAR /
+//     ${VAR} are expanded as ntpath does (redact_path.go);
+//   - the load [_load_custom_patterns]: the file checks, at most 200 entries
+//     (the rest dropped with an error line), every entry compiled
+//     [_compile_custom_entry] with Python's rejection rules (a rejected entry
+//     is skipped and recorded, the others load), the duplicate check, and the
+//     safety probe [_run_safety_probe]: verdicts cached for the file's hash are
+//     used, otherwise the probe runs in process under the same time budget
+//     (redact_probe.go) and its verdicts are cached by writeRedactStatus;
+//   - the side effects of the first _custom_state() call of a process
+//     [_persist_custom_status, then one stderr line per error], done by
+//     writeRedactStatus, which also writes the probe cache when this process
+//     measured the verdicts [_cache_probe_verdicts].
 //
-// Everything else hands off to Python (rdCustomLoad returns a reason): a
-// rejected entry or any other state.errors line (Python prints each to
-// stderr), a failed load (it raises RedactionConfigError), a pattern file
-// whose probe verdicts are not cached yet (Python runs its subprocess probe
-// once and caches it; the next call is native), an invalid or missing explicit
-// file.
+// What still makes rdCustomLoad return a reason (callers hand off):
+//
+//   - rdWhyCustomFailed: a failed load, Python's RedactionConfigError (a
+//     missing or unreadable explicit file, a stat error, a file over 1 MB,
+//     undecodable bytes, bad JSON, no "patterns" list, a relative path).
+//     Python withholds every redacted write then; the hand-off keeps that
+//     fail-closed (with no interpreter the hook does nothing at all);
+//   - rdWhyCustom: a state this port cannot reproduce exactly: a regex pyre
+//     refuses that Python may accept (\B, inline (?x)/(?a)/(?L), \N{...},
+//     empty-body repeats, case-insensitive backreferences, ... unless the
+//     ReDoS lint rejects the entry anyway), a non-ASCII regex, a label whose
+//     characters Python may classify differently (U+0130, version-dependent
+//     letters), a JSON document or settings value this port does not follow,
+//     an unusual path spelling, or an internal regex error.
 //
 // A custom pattern is only accepted when pyCompile's translation is exact (see
-// pyre.go: constructs whose Python semantics it cannot reproduce, such as
-// \B, inline (?x)/(?a)/(?L), \N{...} or empty-body repeats, are errors) and the
-// regex is ASCII (the lint's \d and the quantifier syntax then agree with
-// Python's). Lookarounds, backreferences, named groups and the `keep` group
-// are translated by pyre; possessive quantifiers and atomic groups are
-// Python 3.11+ syntax pyre either translates exactly or refuses.
+// pyre.go) and the regex is ASCII (the lint's \d and the quantifier syntax
+// then agree with Python's). Lookarounds, backreferences, named groups and the
+// `keep` group are translated by pyre; possessive quantifiers and atomic
+// groups are Python 3.11+ syntax pyre either translates exactly or refuses.
 
 import (
 	"bytes"
@@ -43,6 +53,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -66,9 +77,10 @@ const (
 	rdProbeCacheFile     = "redact-probe-cache.json"
 
 	// Why rdCustomLoad cannot answer (also the hand-off reason names).
-	rdWhyHome   = "claude_config_dir"
-	rdWhyCustom = "custom_redact"
-	rdWhyStatus = "redact_status"
+	rdWhyHome         = "claude_config_dir"
+	rdWhyCustom       = "custom_redact"        // a state this port cannot reproduce exactly
+	rdWhyCustomFailed = "custom_redact_failed" // RedactionConfigError: fail closed
+	rdWhyStatus       = "redact_status"
 
 	rdPyUnicodeFlag = 32 // re.UNICODE: set on every str pattern
 )
@@ -81,71 +93,92 @@ const rdBenignSample = "The quick brown fox jumps over the lazy dog while the se
 	"User alice@example.com ran 3 reports at 12:30 and logged off.\n" +
 	"warning: retry 2 of 5 in worker-7, elapsed 481 ms\n"
 
-// rdCustomState is a clean load: where the status file goes and the compiled
-// patterns, in Python's order.
+// rdCustomState is a load that did not fail: where the status file goes, the
+// compiled patterns in Python's order, and what Python records about it.
 type rdCustomState struct {
 	dir        string // <claude home>/token-optimizer
 	source     string // str(path): the pattern file, whether or not it exists
 	sha        string // sha256 of the file bytes read; "" = None
 	patterns   []rdPattern
 	duplicates int
+	rejected   int
+	errors     []string    // state.errors, in Python's order
+	probed     []rdVerdict // verdicts this process measured (not in the cache file yet); nil = none
 }
 
-// rdCustomLoad is _load_custom_patterns for a clean outcome. why is "" when
-// st is exact; otherwise one of the rdWhy* names and Python must run.
+// reject is _reject_entry.
+func (st *rdCustomState) reject(msg string) {
+	st.errors = append(st.errors, msg)
+	st.rejected++
+}
+
+// rdCandidate is one entry that compiled and is not a duplicate.
+type rdCandidate struct {
+	index       int // 1-based entry number
+	pat         rdPattern
+	labelUnsure bool // the label is one this port cannot place exactly (matters only if loaded)
+}
+
+// rdCustomLoad is _load_custom_patterns. why is "" when st is exact;
+// otherwise one of the rdWhy* names and the caller must not redact natively.
+// It writes nothing (the safety probe, when it has to run, runs in memory).
 func rdCustomLoad() (st *rdCustomState, why string) {
 	home, why := rdClaudeHome()
 	if why != "" {
 		return nil, why
 	}
 	dir := filepath.Join(home, "token-optimizer")
-	path, explicit, ok := rdCustomPath(home)
-	if !ok {
-		return nil, rdWhyCustom
+	path, explicit, why := rdCustomPath(home)
+	if why != "" {
+		return nil, why
 	}
 	st = &rdCustomState{dir: dir, source: path}
 	fi, err := os.Stat(path)
 	switch {
 	case err == nil && fi.Mode().IsRegular():
-	case err == nil || os.IsNotExist(err): // is_file() is False
-		if explicit {
-			return nil, rdWhyCustom // "points to a path that is missing": a failed load
-		}
+	case explicit:
+		// is_file() False ("points to a path that is missing or not a regular
+		// file") or a stat error ("could not stat file"): both fail the load.
+		return nil, rdWhyCustomFailed
+	case err == nil || os.IsNotExist(err): // is_file() is False: nothing to load
 		return st, ""
 	default:
-		return nil, rdWhyCustom
+		return nil, rdWhyCustom // is_file() may swallow this error or raise it
 	}
 	if fi.Size() > rdCustomMaxFile {
-		return nil, rdWhyCustom
+		return nil, rdWhyCustomFailed // "file is larger than 1 MB; not loaded"
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, rdWhyCustom
+		return nil, rdWhyCustomFailed // "could not read file"
 	}
 	sum := sha256.Sum256(raw)
 	st.sha = hex.EncodeToString(sum[:])
 	body := bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}) // decode("utf-8-sig")
 	if !utf8.Valid(body) {
-		return nil, rdWhyCustom
+		return nil, rdWhyCustomFailed // UnicodeDecodeError: "could not parse file"
 	}
 	data, err := pyJSONLoads(string(body))
 	if err != nil {
-		return nil, rdWhyCustom
+		if errors.Is(err, errPyJSONUnsure) {
+			return nil, rdWhyCustom
+		}
+		return nil, rdWhyCustomFailed // JSONDecodeError: "could not parse file"
 	}
 	top, ok := data.(pyObj)
 	if !ok {
-		return nil, rdWhyCustom
+		return nil, rdWhyCustomFailed // 'top level must be an object with a "patterns" list'
 	}
 	pv, _ := pyObjGet(top, "patterns")
 	entries, ok := pv.([]any)
-	if !ok || len(entries) > rdCustomMaxPatterns {
-		return nil, rdWhyCustom
+	if !ok {
+		return nil, rdWhyCustomFailed
 	}
-	type candidate struct {
-		index int
-		pat   rdPattern
+	if len(entries) > rdCustomMaxPatterns {
+		st.errors = append(st.errors, fmt.Sprintf("%d patterns listed; only the first %d are used",
+			len(entries), rdCustomMaxPatterns))
+		entries = entries[:rdCustomMaxPatterns]
 	}
-	var cands []candidate
 	type key struct {
 		src   string
 		flags int
@@ -155,33 +188,44 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 	for _, b := range rdBuiltins {
 		builtin[key{b.src, rdPyUnicodeFlag | b.flags}] = true
 	}
+	var cands []rdCandidate
 	for i, entry := range entries {
-		p, ok := rdCompileEntry(entry)
-		if !ok {
+		where := "entry " + strconv.Itoa(i+1)
+		r := rdCompileEntry(entry)
+		switch {
+		case r.unsure:
 			return nil, rdWhyCustom
+		case r.reject != "":
+			st.reject(where + ": " + r.reject)
+			continue
 		}
-		k := key{p.src, p.flags}
+		k := key{r.pat.src, r.pat.flags}
 		if builtin[k] || seen[k] {
 			st.duplicates++
 			continue
 		}
 		seen[k] = true
-		cands = append(cands, candidate{i + 1, p})
+		cands = append(cands, rdCandidate{index: i + 1, pat: r.pat, labelUnsure: r.labelUnsure})
 	}
-	if len(cands) > 0 {
-		verdicts, ok := rdProbeVerdicts(dir, st.sha)
-		if !ok {
-			return nil, rdWhyCustom // Python probes and caches once; later calls are native
-		}
-		for _, c := range cands {
-			if v, present := verdicts[c.index]; present && v != nil {
-				if s, isStr := v.(string); !isStr || s != "" {
-					return nil, rdWhyCustom // rejected by the probe (or not understood)
-				}
-			}
-		}
+	if len(cands) == 0 {
+		return st, ""
 	}
+	// _run_safety_probe: cached verdicts for this content, else measure now.
+	verdicts, probed, ok := rdSafetyVerdicts(dir, st.sha, cands)
+	if !ok {
+		return nil, rdWhyCustom
+	}
+	st.probed = probed
 	for _, c := range cands {
+		v, present := verdicts[c.index]
+		msg, rejected := rdVerdictText(v, present)
+		if rejected {
+			st.reject("entry " + strconv.Itoa(c.index) + ": " + msg)
+			continue
+		}
+		if c.labelUnsure {
+			return nil, rdWhyCustom
+		}
 		st.patterns = append(st.patterns, c.pat)
 	}
 	return st, ""
@@ -214,40 +258,40 @@ func rdClaudeHome() (home, why string) {
 	return filepath.Join(h, ".claude"), ""
 }
 
-// rdCustomPath is _resolve_custom_patterns_path: the file, whether the user
-// named it, and ok=false when Python would fail the load, warn, or expand
-// something this port does not follow.
-func rdCustomPath(home string) (path string, explicit, ok bool) {
+// rdCustomPath is _resolve_custom_patterns_path: the file and whether the user
+// named it. why is rdWhyCustomFailed when Python fails the load (a relative
+// path) and rdWhyCustom when the answer depends on something this port does
+// not follow.
+func rdCustomPath(home string) (path string, explicit bool, why string) {
 	def := filepath.Join(home, "token-optimizer", rdPatternsFile)
 	raw := pyStrip(os.Getenv(rdCustomEnv))
 	if raw == "" {
 		v, sure := rdSettingsEnv(home, rdCustomEnv)
 		if !sure {
-			return "", false, false
+			return "", false, rdWhyCustom
 		}
 		raw = v
 	}
 	if raw == "" {
-		return def, false, true
+		return def, false, ""
 	}
 	if len(raw) >= 2 && raw[0] == raw[len(raw)-1] && (raw[0] == '"' || raw[0] == '\'') {
 		raw = pyStrip(raw[1 : len(raw)-1])
 	}
 	if raw == "" {
-		return def, false, true
+		return def, false, ""
 	}
-	if !rdPlainAbsPath(raw) {
-		return "", false, false // "~", "$VAR", "%VAR%", a relative path, odd syntax
+	p, why := rdExpandPath(raw)
+	if why != "" {
+		return "", true, why
 	}
-	return raw, true, true
+	return p, true, ""
 }
 
-// rdPlainAbsPath: an absolute path that pathlib prints back unchanged and
-// that expanduser/expandvars leave alone.
+// rdPlainAbsPath: an absolute path that pathlib prints back unchanged (and
+// that names the file Go opens with the same spelling).
 func rdPlainAbsPath(p string) bool {
-	// expanduser only acts on a leading "~" (never on an absolute path);
-	// expandvars on "$" and "%".
-	if !utf8.ValidString(p) || strings.ContainsAny(p, "$%\x00") || p != filepath.Clean(p) || !filepath.IsAbs(p) {
+	if !utf8.ValidString(p) || strings.ContainsRune(p, 0) || p != filepath.Clean(p) || !filepath.IsAbs(p) {
 		return false
 	}
 	if runtime.GOOS != "windows" {
@@ -305,10 +349,19 @@ func rdSettingsEnv(home, name string) (val string, sure bool) {
 	return pyStrip(s), true
 }
 
-// rdCompileEntry is _compile_custom_entry up to the duplicate check; ok=false
-// when Python rejects the entry or this port cannot prove it agrees. The
-// pattern's flags field holds Python's pat.flags (UNICODE plus I, M, S).
-func rdCompileEntry(entry any) (p rdPattern, ok bool) {
+// rdEntry is the outcome of _compile_custom_entry up to the duplicate check.
+type rdEntry struct {
+	pat         rdPattern
+	reject      string // Python's rejection text after "entry N: "; "" = compiled
+	unsure      bool   // this port cannot tell what Python does with the entry
+	labelUnsure bool   // compiled, but the label is one this port cannot place exactly
+}
+
+// rdCompileEntry is _compile_custom_entry up to the duplicate check, in
+// Python's order of checks. The pattern's flags field holds Python's
+// pat.flags (UNICODE plus I, M, S).
+func rdCompileEntry(entry any) rdEntry {
+	rej := func(msg string) rdEntry { return rdEntry{reject: msg} }
 	var regex any
 	label, ic := rdCustomDefaultLabel, false
 	switch e := entry.(type) {
@@ -321,37 +374,104 @@ func rdCompileEntry(entry any) (p rdPattern, ok bool) {
 		if iv, present := pyObjGet(e, "ignore_case"); present {
 			b, isBool := iv.(bool)
 			if !isBool {
-				return p, false
+				return rej("ignore_case must be true or false")
 			}
 			ic = b
 		}
 	default:
-		return p, false
+		return rej(`must be a string or an object with a "regex" key`)
 	}
 	src, isStr := regex.(string)
-	if !isStr || pyStrip(src) == "" || utf8.RuneCountInString(src) > rdCustomMaxRegex {
-		return p, false
+	if !isStr || pyStrip(src) == "" {
+		return rej("regex is missing or empty")
+	}
+	if utf8.RuneCountInString(src) > rdCustomMaxRegex {
+		return rej("regex longer than " + strconv.Itoa(rdCustomMaxRegex) + " characters")
 	}
 	for i := 0; i < len(src); i++ {
 		if src[i] >= 0x80 {
-			return p, false // non-ASCII regexes are not followed
+			return rdEntry{unsure: true} // non-ASCII regexes are not followed
 		}
-	}
-	if !utf8.ValidString(label) || strings.ContainsRune(label, 0x130) || pyUnicodeRisky(label) {
-		return p, false
 	}
 	re, flags, err := rdCompileCustom(src, ic)
 	if err != nil {
-		return p, false
+		if msg, invalid := rdPyreInvalid(err); invalid {
+			return rej("invalid regex (" + msg + ")")
+		}
+		// pyre refuses a construct Python may accept. Whatever Python's
+		// compile and empty-match checks say, the lint rejects this source
+		// afterwards, so the entry is rejected either way.
+		if lint := rdRedosLintMsg(src); lint != "" {
+			return rej("unsafe regex — " + lint)
+		}
+		return rdEntry{unsure: true}
 	}
-	if m, err := pyreSearchFrom(re, []rune{}, 0, false); err != nil || m != nil {
-		return p, false // matches the empty string (or cannot be evaluated)
+	m, err := pyreSearchFrom(re, []rune{}, 0, false)
+	if err != nil {
+		return rdEntry{unsure: true}
 	}
-	if rdRedosLint(src) || rdTooBroad(re) {
-		return p, false
+	if m != nil {
+		return rej("regex matches empty text")
 	}
-	return rdPattern{label: label, src: src, flags: flags, re: re,
-		keep: re.GroupNumberFromName("keep") >= 0}, true
+	if lint := rdRedosLintMsg(src); lint != "" {
+		return rej("unsafe regex — " + lint)
+	}
+	broad, ok := rdBroadness(re)
+	if !ok {
+		return rdEntry{unsure: true}
+	}
+	if broad != "" {
+		return rej(broad)
+	}
+	return rdEntry{
+		pat: rdPattern{label: label, src: src, flags: flags, re: re,
+			keep: re.GroupNumberFromName("keep") >= 0},
+		// The label lands in the redacted text, which later steps lower and
+		// classify (U+0130 changes length when lowered; other letters may be
+		// classified differently by the running CPython).
+		labelUnsure: !utf8.ValidString(label) || strings.ContainsRune(label, 0x130) || pyUnicodeRisky(label),
+	}
+}
+
+// rdPyreInvalidMsgs are the pyre errors raised only for sources CPython's
+// sre_parse rejects too (for an ASCII pattern): the entry is an invalid regex,
+// not a construct pyre merely declines. Prefix match on pyre's message.
+var rdPyreInvalidMsgs = []string{
+	"bad escape (end of pattern)",
+	`bad escape \`,
+	"unbalanced parenthesis",
+	"nothing to repeat",
+	"multiple repeat",
+	"min repeat greater than max repeat",
+	"unterminated character set",
+	"bad character range",
+	"missing ", // "), unterminated subpattern", "), unterminated comment", "group name", ">", ")"
+	"unknown group name",
+	"bad group name",
+	"invalid group reference",
+	"cannot refer to an open group",
+	"unknown extension ?",
+	"incomplete escape",
+	"octal escape out of range",
+	"redefinition of group name",
+	"unexpected end of pattern",
+	"bad group number",
+	"conditional backref with more than two branches",
+}
+
+// rdPyreInvalid reports whether err (from rdCompileCustom) means re.compile
+// raises re.error, with pyre's message (Python's adds " at position N").
+func rdPyreInvalid(err error) (string, bool) {
+	if !errors.Is(err, errPyreUnsupported) {
+		return "", false
+	}
+	msg := strings.TrimPrefix(err.Error(), errPyreUnsupported.Error()+": ")
+	for _, p := range rdPyreInvalidMsgs {
+		if strings.HasPrefix(msg, p) {
+			return msg, true
+		}
+	}
+	return "", false
 }
 
 // rdCompileCustom is re.compile(regex, re.I if ic else 0) through pyre,
@@ -396,12 +516,14 @@ func rdCleanLabel(v any) string {
 	return label
 }
 
-// rdTooBroad is _broadness_error != None.
-func rdTooBroad(re *regexp2.Regexp) bool {
+// rdBroadness is _broadness_error: the rejection text ("" = fine); ok=false
+// when the regex could not be run (Python would report "could not be
+// evaluated safely", but here that is an internal error, not Python's).
+func rdBroadness(re *regexp2.Regexp) (string, bool) {
 	sample := []rune(rdBenignSample)
 	ms, err := pyreFindAllRunes(re, sample)
 	if err != nil {
-		return true
+		return "", false
 	}
 	covered, limit := 0, float64(len(sample))*0.5
 	for _, m := range ms {
@@ -410,54 +532,14 @@ func rdTooBroad(re *regexp2.Regexp) bool {
 			width -= g.Length
 		}
 		if width <= 1 {
-			return true
+			return "matches single characters; too broad to be a credential shape", true
 		}
 		covered += width
 		if float64(covered) > limit {
-			return true
+			return "matches most of an ordinary paragraph; too broad to be a credential shape", true
 		}
 	}
-	return false
-}
-
-// rdProbeVerdicts is _cached_probe_verdicts: the verdicts (candidate index ->
-// nil or an error string) cached for this file hash, ok=false when Python would
-// not find a complete record.
-func rdProbeVerdicts(dir, hash string) (map[int]any, bool) {
-	data, err := os.ReadFile(filepath.Join(dir, rdProbeCacheFile))
-	if err != nil || !utf8.Valid(data) {
-		return nil, false
-	}
-	v, err := pyJSONLoads(string(data))
-	if err != nil {
-		return nil, false
-	}
-	top, ok := v.(pyObj)
-	if !ok {
-		return nil, false
-	}
-	rv, _ := pyObjGet(top, hash)
-	rec, ok := rv.(pyObj)
-	if !ok {
-		return nil, false
-	}
-	if c, _ := pyObjGet(rec, "complete"); c != true {
-		return nil, false
-	}
-	vv, _ := pyObjGet(rec, "verdicts")
-	vm, ok := vv.(pyObj)
-	if !ok {
-		return nil, false
-	}
-	out := make(map[int]any, len(vm))
-	for _, kv := range vm {
-		n, err := strconv.Atoi(kv.k)
-		if err != nil || strconv.Itoa(n) != kv.k || n < 0 {
-			return nil, false
-		}
-		out[n] = kv.v
-	}
-	return out, true
+	return "", true
 }
 
 // ---- _redos_lint ---------------------------------------------------------------
@@ -522,8 +604,17 @@ func rdQuantifierAt(src string, i int) (int, bool) {
 	return 0, false
 }
 
+const (
+	rdLintNested = "nested unbounded quantifiers can backtrack exponentially " +
+		"(a repeated group containing *, + or {n,})"
+	rdLintAlternation = "a repeated alternation with overlapping or empty branches can backtrack exponentially"
+)
+
 // rdRedosLint is _redos_lint != None: true when the lint rejects src.
-func rdRedosLint(src string) bool {
+func rdRedosLint(src string) bool { return rdRedosLintMsg(src) != "" }
+
+// rdRedosLintMsg is _redos_lint for an ASCII source: the error text, "" = None.
+func rdRedosLintMsg(src string) string {
 	stack := []*rdLintFrame{rdNewLintFrame()}
 	i, n := 0, len(src)
 	for i < n {
@@ -532,7 +623,7 @@ func rdRedosLint(src string) bool {
 		switch {
 		case ch == '\\':
 			if i+1 >= n {
-				return false
+				return ""
 			}
 			nxt := src[i+1]
 			if cur.awaiting && strings.IndexByte("AbBZGz", nxt) < 0 {
@@ -631,13 +722,13 @@ func rdRedosLint(src string) bool {
 			}
 			if unbounded {
 				if done.inner {
-					return true
+					return rdLintNested
 				}
 				firsts := map[string]bool{}
 				count := 0
 				for _, b := range done.branches {
 					if b.empty {
-						return true
+						return rdLintAlternation
 					}
 					if b.first != "" {
 						count++
@@ -645,7 +736,7 @@ func rdRedosLint(src string) bool {
 					}
 				}
 				if len(firsts) != count {
-					return true
+					return rdLintAlternation
 				}
 			}
 			parent := stack[len(stack)-1]
@@ -677,7 +768,7 @@ func rdRedosLint(src string) bool {
 		}
 		i++
 	}
-	return false
+	return ""
 }
 
 // rdInlineFlagsLen is the length of a leading "(?aiLmsux)" (0 = none).
@@ -727,8 +818,11 @@ func rdCustomReset() {
 	rdCustomMemo.mu.Unlock()
 }
 
+// rdStatusMaxErrors is the errors[:20] cut of _persist_custom_status.
+const rdStatusMaxErrors = 20
+
 // rdStatusBody is json.dumps(payload, indent=2) of _persist_custom_status for
-// a clean state (no errors, nothing rejected).
+// a load that did not fail (active, no failure).
 func rdStatusBody(st *rdCustomState, now time.Time) string {
 	var b strings.Builder
 	b.WriteString("{\n  \"source\": ")
@@ -741,37 +835,74 @@ func rdStatusBody(st *rdCustomState, now time.Time) string {
 	}
 	b.WriteString(",\n  \"active\": true,\n  \"failure\": null,\n  \"patterns_loaded\": ")
 	b.WriteString(strconv.Itoa(len(st.patterns)))
-	b.WriteString(",\n  \"entries_rejected\": 0,\n  \"duplicates_skipped\": ")
+	b.WriteString(",\n  \"entries_rejected\": ")
+	b.WriteString(strconv.Itoa(st.rejected))
+	b.WriteString(",\n  \"duplicates_skipped\": ")
 	b.WriteString(strconv.Itoa(st.duplicates))
-	b.WriteString(",\n  \"errors\": [],\n  \"updated_at\": ")
+	b.WriteString(",\n  \"errors\": ")
+	errs := st.errors
+	if len(errs) > rdStatusMaxErrors {
+		errs = errs[:rdStatusMaxErrors]
+	}
+	if len(errs) == 0 {
+		b.WriteString("[]")
+	} else {
+		b.WriteString("[")
+		for i, e := range errs {
+			if i > 0 {
+				b.WriteString(",")
+			}
+			b.WriteString("\n    ")
+			b.WriteString(rdPyJSONString(e))
+		}
+		b.WriteString("\n  ]")
+	}
+	b.WriteString(",\n  \"updated_at\": ")
 	b.WriteString(rdPyJSONString(rdPyISOUTC(now)))
 	b.WriteString("\n}")
 	return b.String()
 }
 
-// writeRedactStatus mirrors the one side effect of the first
-// credential_patterns._custom_state() call of a process:
-// _persist_custom_status writes <claude home>/token-optimizer/
-// redact-patterns-status.json. It returns false, writing nothing, when it
-// cannot be sure of the exact path and content Python would produce; write
-// errors are swallowed as in Python. The file is written in text mode
-// (Path.write_text), so on Windows every "\n" becomes "\r\n".
+// rdWarnOut is where _warn prints (sys.stderr); tests replace it.
+var rdWarnOut io.Writer = os.Stderr
+
+// writeRedactStatus mirrors the side effects of the first
+// credential_patterns._custom_state() call of a process, in Python's order:
+// the probe cache when this process measured the verdicts
+// [_cache_probe_verdicts, inside _load_custom_patterns], the status file
+// <claude home>/token-optimizer/redact-patterns-status.json
+// [_persist_custom_status], then one stderr line per state.errors entry.
+// It returns false, doing nothing, when rdCustomLoad gives a reason (the
+// caller hands off). Write errors are swallowed as in Python. The status file
+// is written in text mode (Path.write_text), so on Windows every "\n" becomes
+// "\r\n".
 func writeRedactStatus(now time.Time) bool {
 	st, why := rdCustomLoad()
 	if why != "" {
 		return false
 	}
+	if st.probed != nil {
+		rdCacheProbeVerdicts(st.dir, st.sha, st.probed, now)
+	}
+	rdPersistStatus(st, now)
+	for _, e := range st.errors {
+		_, _ = io.WriteString(rdWarnOut, "[token-optimizer] custom redaction patterns ("+st.source+"): "+e+"\n")
+	}
+	return true
+}
+
+// rdPersistStatus is _persist_custom_status (best effort).
+func rdPersistStatus(st *rdCustomState, now time.Time) {
 	body := rdStatusBody(st, now)
 	if runtime.GOOS == "windows" {
 		body = strings.ReplaceAll(body, "\n", "\r\n")
 	}
 	if err := os.MkdirAll(st.dir, 0o777); err != nil {
-		return true
+		return
 	}
 	tmp := filepath.Join(st.dir, rdStatusFile+".tmp")
 	if err := os.WriteFile(tmp, []byte(body), 0o666); err != nil {
-		return true
+		return
 	}
 	_ = os.Rename(tmp, filepath.Join(st.dir, rdStatusFile))
-	return true
 }

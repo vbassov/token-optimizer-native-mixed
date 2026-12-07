@@ -611,8 +611,8 @@ func TestCustomRedactionInPlay(t *testing.T) {
 	if err := os.WriteFile(pf, []byte(`{"patterns": ["MYCO-[0-9]{8}"]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if !customRedactionInPlay() {
-		t.Error("a pattern whose probe verdicts are not cached yet must hand off, got false")
+	if customRedactionInPlay() {
+		t.Error("a pattern whose probe verdicts are not cached yet is probed natively, got true")
 	}
 	if err := os.WriteFile(pf, []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)

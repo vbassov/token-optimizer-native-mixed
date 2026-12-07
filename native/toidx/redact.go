@@ -24,10 +24,11 @@ package main
 // U+0130 (str.lower() turns it into two characters, which changes Python's
 // anchor gates and switches _redact_assignments to its regex path), any
 // character pyUnicodeRisky flags (Unicode-version-dependent \w / \b / \d /
-// isalpha classification), a custom pattern state this port cannot load
-// exactly (redact_custom.go: callers also hand off when
-// customRedactionInPlay() is true), or an internal error. Custom patterns it
-// does load run first, on the text between existing placeholders, as in
+// isalpha classification), a custom pattern state that failed to load
+// (Python raises RedactionConfigError: nothing redacted may be produced) or
+// that this port cannot load exactly (redact_custom.go: callers also hand off
+// when customRedactionInPlay() is true), or an internal error. Custom patterns
+// it does load run first, on the text between existing placeholders, as in
 // _redact_custom.
 
 import (
@@ -706,15 +707,17 @@ func rdEndsWithQualifier(low []rune) bool {
 
 const rdCustomEnv = "TOKEN_OPTIMIZER_REDACT_PATTERNS_FILE"
 
-// customRedactionInPlay reports whether credential_patterns would load custom
-// pattern state this port cannot reproduce exactly (see redact_custom.go: a
-// failed or rejected load, a file whose probe verdicts are not cached yet, a
-// regex it cannot prove equivalent, ...). Callers hand off when it is true. A
-// configuration it does load (no custom file, an empty list, or patterns that
-// compile exactly) is answered natively and reports false.
+// customRedactionInPlay reports whether the custom pattern state is one
+// redaction must not run natively with (see redact_custom.go): a failed load
+// (Python's RedactionConfigError; handing off keeps every redacted write
+// withheld) or a state this port cannot reproduce exactly (a regex pyre
+// refuses, a non-ASCII regex, ...). Callers hand off when it is true. A load
+// that did not fail (no custom file, rejected entries skipped, the safety
+// probe run in process when its verdicts are not cached) is answered
+// natively and reports false.
 func customRedactionInPlay() bool {
 	_, why := rdCustomLoad()
-	return why == rdWhyCustom
+	return why == rdWhyCustom || why == rdWhyCustomFailed
 }
 
 // rdPathMayExist: something (even an unreadable entry) may be at p.
