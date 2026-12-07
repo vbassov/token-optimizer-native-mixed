@@ -602,6 +602,8 @@ func main() {
 			os.Exit(runSessionCost(os.Args[2:]))
 		case "keepwarm-quota-value":
 			os.Exit(runKeepwarmQuotaValue(os.Args[2:]))
+		case "status-bar": // db_statusbar_compute*.go
+			os.Exit(runStatusBar(os.Args[2:]))
 		case "source-digest": // toidx source-digest <native/toidx dir>
 			if len(os.Args) == 3 {
 				if d, ok := sourceDigest(os.Args[2]); ok {
