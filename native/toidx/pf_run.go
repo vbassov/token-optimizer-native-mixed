@@ -46,7 +46,7 @@ const (
 // dispatch, the stdin default and the cooldown constant in measure.py); the
 // engine's modules come from postToolNativePins (stEnginePrefixes).
 var pfOwnPins = []struct{ rel, blob string }{
-	{"hooks/module_runner.py", "0a85e520db5d6d152189b570df46176f2eb18162"},
+	{"hooks/module_runner.py", "bed573ac89de8111d897a1330b497692d8b0b1d1"},
 	{"skills/token-optimizer/scripts/measure.py", "5d3e80afdc23db0621b0bd7d4297af84ea325b22"},
 	{"skills/token-optimizer/scripts/_measure/cli.py", "8147044025d0f5fbcdca93b3d2f196e494815c22"},
 }

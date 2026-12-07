@@ -70,11 +70,13 @@ LEDGER_NAME = "hook_provenance.json"
 LEDGER_VERSION = 1
 
 # The exact version resolver every current installer-written command carries
-# (hooks/hooks.json). Removing ONE exact copy before the subshell test keeps
-# installer plumbing from reading as malformation; any other "$(" or backtick
-# still counts. tests/test_malformed_detector_installer_resolver.py pins it to
+# (hooks/hooks.json), and the one the releases before it wrote. Removing ONE
+# exact copy before the subshell test keeps installer plumbing from reading as
+# malformation; any other "$(" or backtick still counts.
+# tests/test_malformed_detector_installer_resolver.py pins the current one to
 # hooks.json byte for byte.
-CURRENT_RESOLVER = 'D="$(ls -d "${D%[/\\\\]*}"/*/ 2>/dev/null | grep -E "/[0-9]+[.][0-9]+[.][0-9]+/$" | sort -V | tail -n1)"'
+CURRENT_RESOLVER = 'D="$(ls -d "${D%[!0-9A-Za-z._+-]*}"/*/ 2>/dev/null | grep -E "/[0-9]+[.][0-9]+[.][0-9]+/$" | sort -V | tail -n1)"'
+PREVIOUS_RESOLVER = 'D="$(ls -d "${D%[/\\\\]*}"/*/ 2>/dev/null | grep -E "/[0-9]+[.][0-9]+[.][0-9]+/$" | sort -V | tail -n1)"'
 
 _DOUBLE_HOME = ("$HOME/Users/", "$HOME/home/", "${HOME}/Users/", "${HOME}/home/")
 _PLACEHOLDERS = ("${CLAUDE_PLUGIN_ROOT}", "$CLAUDE_PLUGIN_ROOT")
@@ -147,7 +149,8 @@ def settings_key(settings_path):
 def looks_malformed(command, darwin):
     """Main's syntactic malformation test, unchanged: a subshell or backtick
     left after removing one exact resolver, or a doubled $HOME on macOS."""
-    probe = command.replace(CURRENT_RESOLVER, 'D=""', 1)
+    resolver = CURRENT_RESOLVER if CURRENT_RESOLVER in command else PREVIOUS_RESOLVER
+    probe = command.replace(resolver, 'D=""', 1)
     if "$(" in probe or "`" in probe:
         return True
     return bool(darwin) and any(marker in command for marker in _DOUBLE_HOME)

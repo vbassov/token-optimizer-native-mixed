@@ -10,7 +10,7 @@ package main
 var upsNativePins = []struct{ rel, blob string }{
 	{"hooks/userpromptsubmit_runner.py", "ea50945f7f5b66bf630ff72195a40cc9518290fb"},
 	{"hooks/run.py", "a9e4c5f0a9600eee0d57e6d3656e6e5d8476df21"},
-	{"hooks/module_runner.py", "0a85e520db5d6d152189b570df46176f2eb18162"},
+	{"hooks/module_runner.py", "bed573ac89de8111d897a1330b497692d8b0b1d1"},
 	{"skills/token-optimizer/scripts/hook_io.py", "b26f3b1d2b36828f3d88cefb11b69c9d33a70ee6"},
 	{"skills/token-optimizer/scripts/hook_runtime.py", "165a2b2f307061db2637ea87cbfe34124e8163d1"},
 	{"skills/token-optimizer/scripts/plugin_env.py", "2c58ced1fb7dff76e3010dfde2fb95cf579912d4"},
@@ -28,7 +28,7 @@ var upsNativePins = []struct{ rel, blob string }{
 	{"skills/token-optimizer/scripts/_measure/quality_continuity.py", "52122fdfb76102741d03ab7557faf78af634d154"},
 	{"skills/token-optimizer/scripts/_measure/cache_policy.py", "8a9f62e77d7926d92e6c6e93388673714bde341c"},
 	{"skills/token-optimizer/scripts/_measure/runtime.py", "6b592a3d483d3263e453d6fb812ad93cb4f80ee3"},
-	{"skills/token-optimizer/scripts/_measure/lifecycle.py", "b0683d72f0247e6a099a2694d661566c9a8e8466"},
+	{"skills/token-optimizer/scripts/_measure/lifecycle.py", "395d00a69c8337715eb2ab2537fed0eb96506353"},
 	{"skills/token-optimizer/scripts/_measure/audit.py", "da44e652744ba8d3b767bf92b92b6c0723fef12c"},
 	{"skills/token-optimizer/scripts/_measure/daemon.py", "983e0616c8536799921205b68e3820ef6ccd48e4"},
 	{"skills/token-optimizer/scripts/_measure/trends.py", "186095c238ec09f500d571460fdb399eabe5e0d0"},

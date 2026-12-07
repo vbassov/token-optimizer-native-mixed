@@ -26,7 +26,7 @@ var ssCompactPins = []struct{ rel, blob string }{
 	{"skills/token-optimizer/scripts/measure.py", "5d3e80afdc23db0621b0bd7d4297af84ea325b22"},
 	{"skills/token-optimizer/scripts/_measure/pt_resume_cues.py", "bf05cb93b0898ace662448fb32c9e6362a7ec204"},
 	{"skills/token-optimizer/scripts/_measure/context_reset_marker.py", "1f7a5e0e4186e3fa523aa06151d5abb0be32e496"},
-	{"skills/token-optimizer/scripts/hook_provenance.py", "aa5b412c7e150e321cf1f27f6b75bba0ec3552ba"},
+	{"skills/token-optimizer/scripts/hook_provenance.py", "da701f3a981b48a889d97f421cfd709571e69d88"},
 }
 
 // The three steps live in ss_compact_restore.go, ss_compact_pointer.go and

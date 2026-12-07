@@ -8,7 +8,7 @@ package main
 
 var ssOwnPins = []struct{ rel, blob string }{
 	{"hooks/sessionstart_runner.py", "86229cbb71a3f05003a21e6683d091ab69d55c8b"},
-	{"hooks/module_runner.py", "0a85e520db5d6d152189b570df46176f2eb18162"},
+	{"hooks/module_runner.py", "bed573ac89de8111d897a1330b497692d8b0b1d1"},
 	{"hooks/run.py", "a9e4c5f0a9600eee0d57e6d3656e6e5d8476df21"},
 	{"skills/token-optimizer/scripts/codemap_hint.py", "f27c986377169c8d3926080f0334466df1bde0c0"},
 	{"skills/token-optimizer/scripts/settings_backup.py", "42f52f9f20386c2dd856bb0bb91cbd367176e10c"},
@@ -17,7 +17,7 @@ var ssOwnPins = []struct{ rel, blob string }{
 	{"skills/token-optimizer/scripts/_measure/config_cache.py", "643bcd75ff028338c5523b7b2023e3aa6c035550"},
 	{"skills/token-optimizer/scripts/hook_heal.py", "1f17934bea8b11ef34dcb0e1b59cd31b078f986c"},
 	{"skills/token-optimizer/scripts/owned_hooks.py", "e23ff2f8001add4724f553719d88127f17d415ce"},
-	{"skills/token-optimizer/scripts/shipped_hook_templates.py", "9b447a298805f99d0e535cbc0dcad06f47622de9"},
+	{"skills/token-optimizer/scripts/shipped_hook_templates.py", "483ec92f4c7a724ac856e7ab4155bfa0d731f1b5"},
 	{"skills/token-optimizer/scripts/_measure/sessions.py", "ee70a0ca04dfb7efebf59120d80003938851a23e"},
 	{"skills/token-optimizer/scripts/_measure/project_md_walk.py", "1a505893fb33e2111d094db56109875c7d4b45a4"},
 	{"skills/token-optimizer/scripts/session_activity.py", "484dee91c709cd1fd97c955813323d5c4c96ec03"},

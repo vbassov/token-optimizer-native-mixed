@@ -50,7 +50,7 @@ const (
 // LF text. Any other content hands off (TestRgPins fails until the port is
 // re-checked and the ids are updated).
 var rgPins = []struct{ rel, blob string }{
-	{"hooks/module_runner.py", "0a85e520db5d6d152189b570df46176f2eb18162"},
+	{"hooks/module_runner.py", "bed573ac89de8111d897a1330b497692d8b0b1d1"},
 	{"skills/token-optimizer/scripts/refetch_guard.py", "5a24f18680c9d2ba59b711b170e603abebf00a13"},
 	{"skills/token-optimizer/scripts/refetch_fingerprint.py", "bf67b45cf3694c0f56eeb50963224cd53a5bf4ea"},
 	{"skills/token-optimizer/scripts/hook_io.py", "b26f3b1d2b36828f3d88cefb11b69c9d33a70ee6"},

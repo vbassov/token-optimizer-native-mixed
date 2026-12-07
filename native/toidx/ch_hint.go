@@ -62,7 +62,7 @@ var chSuffixes = map[string]bool{".py": true, ".js": true, ".jsx": true, ".ts": 
 	".cjs": true, ".mts": true, ".cts": true}
 
 var chPins = []struct{ rel, blob string }{
-	{"hooks/module_runner.py", "0a85e520db5d6d152189b570df46176f2eb18162"},
+	{"hooks/module_runner.py", "bed573ac89de8111d897a1330b497692d8b0b1d1"},
 	{"skills/token-optimizer/scripts/codemap_hint.py", "f27c986377169c8d3926080f0334466df1bde0c0"},
 	{"skills/token-optimizer/scripts/codemap_index.py", "06a3aac783ce3b06b0bc2ea99e9cf59ffe1b5b4a"},
 	{"skills/token-optimizer/scripts/hook_io.py", "b26f3b1d2b36828f3d88cefb11b69c9d33a70ee6"},

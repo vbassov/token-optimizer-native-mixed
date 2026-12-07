@@ -53,10 +53,10 @@ const (
 // engine's modules come from postToolNativePins (stEnginePins).
 var stOwnPins = []struct{ rel, blob string }{
 	{"hooks/stop_runner.py", "351e99d56d4bf2a42274bc32414f96e8b74bc20d"},
-	{"hooks/module_runner.py", "0a85e520db5d6d152189b570df46176f2eb18162"},
+	{"hooks/module_runner.py", "bed573ac89de8111d897a1330b497692d8b0b1d1"},
 	{"skills/token-optimizer/scripts/_measure/keepwarm_safety.py", "c99f6ce57ad62a24acc9863fe7fcca5f1b49acae"},
 	{"skills/token-optimizer/scripts/_measure/keepwarm_rearm.py", "e981e9177fb3b9b839b82aafae4750193cbbce85"},
-	{"skills/token-optimizer/scripts/hook_provenance.py", "aa5b412c7e150e321cf1f27f6b75bba0ec3552ba"},
+	{"skills/token-optimizer/scripts/hook_provenance.py", "da701f3a981b48a889d97f421cfd709571e69d88"},
 	{"skills/token-optimizer/scripts/atomic_io.py", "e05e2bebf5799c68968b5f75b5b3f1880fec34f7"},
 	{"skills/token-optimizer/scripts/spawn_utils.py", "bbc79acb807ceabdd42e8e4d87ba10a3c409e592"},
 }

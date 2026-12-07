@@ -30,6 +30,7 @@ import (
 var (
 	ssResolverRe   = mustPy(`D="\$\(ls -d [^()]*\)"`, 0)
 	ssPyNameRe     = mustPy(`([\w.-]+\.py)`, 0)
+	ssDoorRe       = mustPy(`(?:\$X" hook --root "\$D"|(?:/hooks/python-launcher\.sh"|\$L") "[^"]*/hooks/run\.py") +([^;]*)`, 0)
 	ssCosmeticFlag = map[string]bool{"--quiet": true, "-q": true, "--warn": true, "--verbose": true, "-v": true}
 	ssShellNoise   = map[string]bool{"2>/dev/null": true, "||": true, "true": true, "&&": true, "|": true,
 		"sort": true, "tail": true, "-V": true, "-1": true, "-n": true, "head": true}
@@ -72,6 +73,11 @@ func ssHookCommandIdentity(cmd string) string {
 	}
 	if strings.Contains(cmd, `D="$(ls -d `) {
 		cmd = pySub(ssResolverRe, cmd, func(*regexp2.Match) string { return `D=""` }, 0)
+	}
+	// A hooks.json command names its handler after the front door (toidx hook,
+	// or run.py in older releases); the shell text around it is not identity.
+	if m := pySearch(ssDoorRe, cmd); m != nil {
+		cmd, _, _, _ = pyreGroup(m, 1)
 	}
 	if strings.Contains(cmd, "$(") || strings.Contains(cmd, "`") {
 		if m := pySearch(ssPyNameRe, cmd); m != nil {
@@ -676,13 +682,20 @@ func ssHealDanglingStatusline(c *ssCtx) bool {
 
 // ---- malformed hook commands (hook_heal + hook_provenance) -----------------------------
 
-const ssCurrentResolver = `D="$(ls -d "${D%[/\\]*}"/*/ 2>/dev/null | grep -E "/[0-9]+[.][0-9]+[.][0-9]+/$" | sort -V | tail -n1)"`
+const (
+	ssCurrentResolver  = `D="$(ls -d "${D%[!0-9A-Za-z._+-]*}"/*/ 2>/dev/null | grep -E "/[0-9]+[.][0-9]+[.][0-9]+/$" | sort -V | tail -n1)"`
+	ssPreviousResolver = `D="$(ls -d "${D%[/\\]*}"/*/ 2>/dev/null | grep -E "/[0-9]+[.][0-9]+[.][0-9]+/$" | sort -V | tail -n1)"`
+)
 
 var ssTOScriptNames = []string{"measure.py", "read_cache.py", "bash_hook.py", "archive_result.py", "context_intel.py"}
 
 // ssLooksMalformed is hook_provenance.looks_malformed(command, darwin=False).
 func ssLooksMalformed(cmd string) bool {
-	probe := strings.Replace(cmd, ssCurrentResolver, `D=""`, 1)
+	resolver := ssPreviousResolver
+	if strings.Contains(cmd, ssCurrentResolver) {
+		resolver = ssCurrentResolver
+	}
+	probe := strings.Replace(cmd, resolver, `D=""`, 1)
 	return strings.Contains(probe, "$(") || strings.Contains(probe, "`")
 }
 

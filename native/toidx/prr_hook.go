@@ -38,7 +38,7 @@ const (
 // Read to Python until the port is checked against the new code and the id
 // updated (TestPreReadNativePins fails meanwhile).
 var prrNativePins = []struct{ rel, blob string }{
-	{"hooks/module_runner.py", "0a85e520db5d6d152189b570df46176f2eb18162"},
+	{"hooks/module_runner.py", "bed573ac89de8111d897a1330b497692d8b0b1d1"},
 	{"skills/token-optimizer/scripts/read_cache.py", "83d1e306170737d99cac756798bc8960828d96f0"},
 	{"skills/token-optimizer/scripts/hook_io.py", "b26f3b1d2b36828f3d88cefb11b69c9d33a70ee6"},
 	{"skills/token-optimizer/scripts/hook_runtime.py", "165a2b2f307061db2637ea87cbfe34124e8163d1"},
@@ -50,7 +50,7 @@ var prrNativePins = []struct{ rel, blob string }{
 	{"skills/token-optimizer/scripts/reset_epoch.py", "88f91c24794995d4b7a48097bfc7143c4a2205c8"},
 	// the hint claim (prr_hint.go) and the compaction reset (prr_compact.go)
 	{"skills/token-optimizer/scripts/hint_paths.py", "f4487ee13048691d3e4d9173cce90b4a505eb3c7"},
-	{"skills/token-optimizer/scripts/hook_provenance.py", "aa5b412c7e150e321cf1f27f6b75bba0ec3552ba"},
+	{"skills/token-optimizer/scripts/hook_provenance.py", "da701f3a981b48a889d97f421cfd709571e69d88"},
 	{"skills/token-optimizer/scripts/_measure/context_reset_marker.py", "1f7a5e0e4186e3fa523aa06151d5abb0be32e496"},
 	{"skills/token-optimizer/scripts/_measure/lease_candidate_cleanup.py", "87b8e0ceb422b8223ebc85ac74599ace133dc1e6"},
 	{"skills/token-optimizer/scripts/delta_diff.py", "f02cf83135fb5c42ab156076adaf71e8319e7333"},
@@ -71,7 +71,7 @@ var prrNativePins = []struct{ rel, blob string }{
 	{"skills/token-optimizer/scripts/_measure/savings.py", "a8f2828039302f4cd7334340b7acf4ce199a378b"},
 	{"skills/token-optimizer/scripts/_measure/sessions.py", "ee70a0ca04dfb7efebf59120d80003938851a23e"},
 	{"skills/token-optimizer/scripts/_measure/quality_archive.py", "0da207f6c46fb5ee0c9c5f1eb835cfc76032bfa5"},
-	{"skills/token-optimizer/scripts/_measure/lifecycle.py", "b0683d72f0247e6a099a2694d661566c9a8e8466"},
+	{"skills/token-optimizer/scripts/_measure/lifecycle.py", "395d00a69c8337715eb2ab2537fed0eb96506353"},
 	{"skills/token-optimizer/scripts/_measure/periphery_exposure.py", "1b3951c384e69eacfd7241bb7edee841d92a2c1f"},
 	{"skills/token-optimizer/scripts/compression_log.py", "099968267479c3a1d5126184128fb13d46d40e16"},
 	// the active cohorts' re-promotion test (prr_periphery.go)

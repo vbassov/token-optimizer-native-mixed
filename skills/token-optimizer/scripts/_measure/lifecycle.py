@@ -1929,6 +1929,13 @@ def _hook_command_identity(cmd):
     if 'D="$(ls -d ' in cmd:
         cmd = _measure_facade.re.sub(r'D="\$\(ls -d [^()]*\)"', 'D=""', cmd)
 
+    # A hooks.json command names its handler after the front door (toidx hook,
+    # or run.py in older releases); the shell text around it is not identity.
+    door = _measure_facade.re.search(
+        r'(?:\$X" hook --root "\$D"|(?:/hooks/python-launcher\.sh"|\$L") "[^"]*/hooks/run\.py") +([^;]*)', cmd)
+    if door:
+        cmd = door.group(1)
+
     # Subshell fallback: commands with $(...) or backticks confuse shlex —
     # shell noise (2>/dev/null, |, sort, -V) leaks into identity tokens.
     # Extract .py name via regex and find subcommand/flags after the closing ).
