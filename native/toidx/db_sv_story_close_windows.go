@@ -812,13 +812,16 @@ func dbSvCloseRecordedCosts(c *dbCtx, db *pyDB, since string, now float64) pyObj
         FROM `+table+` WHERE event_type = 'autocompact_window_estimated'
         AND timestamp >= ? AND cost_saved_usd < 0`, since)
 	compaction := rows[0][0]
-	if c.Env.keepwarmEpoch(since) == nil {
+	start := dbKeepwarmEpoch(c, since)
+	if start == nil {
 		dbSvCloseRaise() // now - None: TypeError
 	}
-	if len(dbCacheLedgerRows(c)) > 0 {
-		ptQFail("db_sv_story_close_keepwarm_spend") // keepwarm_spend_summary's spend is not ported
+	days := max(0, float64(now-*start)) / 86400
+	warm := 0.0
+	if dbCacheTry(func() { _, _, _, warm = dbSvEstKeepwarmSpend(c, dbCacheLedgerRows(c), days, now) }) {
+		dbSvCloseRaise()
 	}
-	return pyObj{{"keepwarm", 0.0}, {"autocompact", compaction}}
+	return pyObj{{"keepwarm", warm}, {"autocompact", compaction}}
 }
 
 // dbSvCloseSources mirrors _historical_sources(facade, conn, since, seen, recheck=).
@@ -842,7 +845,7 @@ func dbSvCloseSources(c *dbCtx, db *pyDB, since string, seen map[string]bool, re
 			sources[key] = true
 		}
 	}
-	startP := c.Env.keepwarmEpoch(since)
+	startP := dbKeepwarmEpoch(c, since)
 	if startP == nil {
 		dbSvCloseRaise()
 	}

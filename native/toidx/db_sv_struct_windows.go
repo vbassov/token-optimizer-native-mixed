@@ -55,7 +55,7 @@ func dbSvStructBuild(c *dbCtx) (pyObj, error) {
 	}
 	snap, _ := res.(pyObj)
 	comps := dmObj(dmObj(snap, "snapshot"), "components")
-	detail := dbSvStructCompute(c)
+	detail := dbSvStructCompute(c, dbSvStructDays)
 	potential := dbSvStructPotential(c, comps)
 	listing := dbSvStructListingBudget(c)
 	return pyObj{
@@ -191,10 +191,10 @@ func dbSvStructZero() pyObj {
 	}
 }
 
-// dbSvStructCompute is structural_report.compute(days=30). Its `except Exception` logs
+// dbSvStructCompute is structural_report.compute(days). Its `except Exception` logs
 // the failure to structural-report.log and reports status "error": handed off instead.
-func dbSvStructCompute(c *dbCtx) (out pyObj) {
-	if cls := dbTrendsTry(func() { out = dbSvStructComputeBody(c) }); cls != "" {
+func dbSvStructCompute(c *dbCtx, days int) (out pyObj) {
+	if cls := dbTrendsTry(func() { out = dbSvStructComputeBody(c, days) }); cls != "" {
 		ptQFail("db_sv_struct_compute_raised")
 	}
 	return out
@@ -318,7 +318,7 @@ func dbSvStructStepped(c *dbCtx) {
 	}
 }
 
-func dbSvStructComputeBody(c *dbCtx) pyObj {
+func dbSvStructComputeBody(c *dbCtx, days int) pyObj {
 	zero := dbSvStructZero()
 	trims := dbSvStructLoadTrims(ssStructReadJSONL(filepath.Join(c.SnapshotDir, ssStructTrimsFile)))
 	trims = append(trims, dbSvStructDiscover(c, trims)...)
@@ -345,7 +345,7 @@ func dbSvStructComputeBody(c *dbCtx) pyObj {
 		trims[i] = t
 	}
 	dbSvStructStepped(c)
-	start, end := dbSvStructWindow(c, dbSvStructDays)
+	start, end := dbSvStructWindow(c, days)
 	cards := dbSvStructNewCards(c)
 	_, nowEpoch := dbSvStructNow(c)
 	winStart, winEnd := dbSvStructMidnight(c, start), nowEpoch

@@ -16,7 +16,7 @@ import "math"
 // dbSvEstKeepwarm mirrors keepwarm_economics.headline_pool(facade, cutoff).
 func dbSvEstKeepwarm(c *dbCtx, cutoff string) any {
 	now := dbEpoch(c.Now())
-	startP := c.Env.keepwarmEpoch(cutoff)
+	startP := dbKeepwarmEpoch(c, cutoff)
 	if startP == nil {
 		return nil
 	}
@@ -143,12 +143,13 @@ func dbSvEstKeepwarmVerified(c *dbCtx, days, now float64) (int64, int64, float64
 			kept = append(kept, row)
 		}
 	}
-	return dbSvEstKeepwarmSpend(c, kept, days, now)
+	pings, realizedCount, net, _ := dbSvEstKeepwarmSpend(c, kept, days, now)
+	return pings, realizedCount, net
 }
 
 // dbSvEstKeepwarmSpend is cache_policy.keepwarm_spend_summary(days, now, rows) for a float days:
-// pings, realized_count and net_usd (the per-session table only for what it can raise).
-func dbSvEstKeepwarmSpend(c *dbCtx, rows []pyObj, days, now float64) (int64, int64, float64) {
+// pings, realized_count, net_usd and spend_usd (the per-session table only for what it can raise).
+func dbSvEstKeepwarmSpend(c *dbCtx, rows []pyObj, days, now float64) (int64, int64, float64, float64) {
 	cutoff := float64(now - float64(days*86400.0))
 	tsOf := func(r pyObj) float64 {
 		f, ok := dbCacheFloatOr0(ptQGet(r, "ts", int64(0)))
@@ -231,7 +232,7 @@ func dbSvEstKeepwarmSpend(c *dbCtx, rows []pyObj, days, now float64) (int64, int
 	if math.IsInf(diff, 0) || diff != diff {
 		ptQFail("db_sv_est_keepwarm_spend_not_finite") // json.dumps would write Infinity / NaN
 	}
-	return pings, realizedCount, pyRoundN(pyFl(diff), 6).f
+	return pings, realizedCount, pyRoundN(pyFl(diff), 6).f, pyRoundN(pyFl(spend), 6).f
 }
 
 // dbSvEstKeepwarmManual is keepwarm_economics.manual_count(rows, start).

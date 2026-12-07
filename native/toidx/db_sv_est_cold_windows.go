@@ -94,7 +94,7 @@ func dbSvEstColdGuard(c *dbCtx, days int64, since string, handover pyObj, modFre
 	var cutoff pyNum
 	haveCutoff := false
 	if since != "" {
-		if ep := c.Env.keepwarmEpoch(since); ep != nil {
+		if ep := dbKeepwarmEpoch(c, since); ep != nil {
 			cutoff, haveCutoff = pyFl(*ep), true
 		}
 	}

@@ -31,6 +31,16 @@ func dbClock(getenv func(string) string) (func() time.Time, error) {
 // dbEpoch is time.time().
 func dbEpoch(t time.Time) float64 { return float64(t.UnixNano()) / 1e9 }
 
+// dbKeepwarmEpoch is cache_policy._keepwarm_iso_to_epoch(s) where s may be a bare
+// date (the since-install anchor): fromisoformat reads it as local midnight.
+func dbKeepwarmEpoch(c *dbCtx, s string) *float64 {
+	if t, err := time.ParseInLocation("2006-01-02", s, c.Loc); err == nil {
+		at := float64(t.Unix())
+		return &at
+	}
+	return c.Env.keepwarmEpoch(s)
+}
+
 // dbISOFormat is datetime.fromtimestamp(t).isoformat() in loc: naive local
 // time, microseconds only when they are not zero.
 func dbISOFormat(t time.Time, loc *time.Location) string {

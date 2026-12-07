@@ -17,9 +17,8 @@ package main
 // The merged view over the install window reuses the other units' entry points
 // (dbSvCoreSavingsSummary / dbSvCoreCompressionSummary / dbSvCoreMergeV5 /
 // dbSvCoreVerifiedLean, dbSvEstMerged, dbSvRouteRecipe + dbSvRouteProvenance) and the
-// structural card of savings-structural: that card is built for 30 days, so a window of
-// another length with trims recorded hands off (without trims every structural figure
-// since_install reads is zero for any window). session_effect.summary(days) is
+// structural card (savings-structural's for a 30-day window, else computed for the
+// window's length). session_effect.summary(days) is
 // dbEffectSummary. The merged view's other parts (output_waste, cache_drop, stale reads,
 // progressive disclosure, labels) are not read by since_install and are not computed.
 //
@@ -303,13 +302,15 @@ func dbSvStoryInstallFull(c *dbCtx, days int64, since string, fresh bool) pyObj 
 	_, addCost, _ := dbSvCoreMergeV5(&byCat, byFeature)
 	totalCost = float64(totalCost + addCost)
 
-	res, err := c.Result("savings-structural")
-	if err != nil {
-		ptQFail("db_sv_story_structural_unit_failed")
-	}
-	structural, _ := dbGet(res, "savings.structural_detail")
-	if trims, _ := dbGet(structural, "trims"); ptQTruthy(trims) && days != dbSvStructDays {
-		ptQFail("db_sv_story_structural_window") // trims are valued over the 30-day window only
+	var structural any
+	if days == dbSvStructDays {
+		res, err := c.Result("savings-structural")
+		if err != nil {
+			ptQFail("db_sv_story_structural_unit_failed")
+		}
+		structural, _ = dbGet(res, "savings.structural_detail")
+	} else {
+		structural = dbSvStructCompute(c, int(days))
 	}
 	sTok := dbPricingPyInt(dbSvCoreDictGet(structural, "tokens_saved", nil))
 	sCost := dbSvCoreFloatOr0(dbSvCoreDictGet(structural, "cost_saved_usd", nil))
