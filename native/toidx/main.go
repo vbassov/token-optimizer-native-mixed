@@ -600,6 +600,8 @@ func main() {
 			os.Exit(runCacheReport(os.Args[2:]))
 		case "session-cost":
 			os.Exit(runSessionCost(os.Args[2:]))
+		case "keepwarm-quota-value":
+			os.Exit(runKeepwarmQuotaValue(os.Args[2:]))
 		case "source-digest": // toidx source-digest <native/toidx dir>
 			if len(os.Args) == 3 {
 				if d, ok := sourceDigest(os.Args[2]); ok {

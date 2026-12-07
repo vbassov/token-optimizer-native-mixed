@@ -51,6 +51,7 @@ Exit 75 means "run Python instead": nothing was printed and nothing written.
 | `toidx compression-stats [--days N] [--json]` | same | `--days` beyond the date range; a coverage query error (Python prints its message); the `agent_result_skeleton` label; a tripwire sidecar that is not a regular file |
 | `toidx cache-report [--days N] [--fresh] [--json]` | same | `--verbose` (per-session detail is not ported); what the dashboard cache unit refuses |
 | `toidx session-cost [words...] [--id I] [--date D] [--days N] [--limit N] [--json]` | `rp_session_cost_windows.go` | text NFKC or casefold would change (combining marks, compatibility characters, Cherokee, full case foldings); non-ASCII digits, an `--id` or session id with non-ASCII letters, a year before 1000; a `trends.db` no read-only mode opens, or a query error; a `collected_at` that is not plain `isoformat()`; a text answer for a session with no dated activity (Python raises) |
+| `toidx keepwarm-quota-value [--json]` | `rp_keepwarm_windows.go` | what the summary would raise (Python prints the exception): a ledger value `float()` rejects, an unhashable session id, a meter sample that is not a JSON object |
 
 A real `keepwarm-tick` never exits 75 after its first write: a Stop file or legacy
 import it cannot judge waits for the next tick, such a pause books nothing this
@@ -108,8 +109,8 @@ are never written.
 
 Waits for the dashboard and savings units: `quick`, `next`, `apply-safe`,
 `pilot-report`, `dashboard`, `status-bar` (so the desktop mod cannot be cut over
-yet), `savings`, `coach`, `keepwarm-report`, `keepwarm-quota-value`,
-`keepwarm-forecast`, `keepwarm-backfill`, and writing the routing and coach blocks (`inject-routing`,
+yet), `savings`, `coach`, `keepwarm-report`, `keepwarm-forecast`,
+`keepwarm-backfill`, and writing the routing and coach blocks (`inject-routing`,
 `inject-coach`, `setup-coach-injection` without `--uninstall`).
 
 Independent of them, still to port:
