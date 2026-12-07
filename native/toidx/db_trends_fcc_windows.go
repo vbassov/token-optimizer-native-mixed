@@ -1,0 +1,608 @@
+package main
+
+// db_trends_fcc_windows.go: trends["first_call_context"].
+//
+// Mirrors (skills/token-optimizer/scripts/_measure/):
+//
+//	first_call_context._optimizer_commands / _text / observe / _quantile / summarize /
+//	  transcript / collect (_collect_uncached)          dbTrendsFirstCallContext and helpers
+//	evidence_parallel.first_call                      dbTrendsFirstCall (the process pool of
+//	                                                   256+ files yields the same items in order)
+//	structural_ledger._read_jsonl / load_trims / load_trims_from   dbTrendsLoadTrims
+//
+// collect's one-minute process cache never matters: the build calls it once.
+
+import (
+	"bufio"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+var dbTrendsRelevantType = mustPy(`"type"\s*:\s*"(?:assistant|user|attachment)"`, 0)
+
+// dbTrendsLazyCommands is _optimizer_commands() behind its lru_cache: read on first use only.
+func dbTrendsLazyCommands(c *dbCtx) func() map[string]bool {
+	var m map[string]bool
+	return func() map[string]bool {
+		if m == nil {
+			m = dbTrendsCommands(c)
+		}
+		return m
+	}
+}
+
+// dbTrendsCommands is first_call_context._optimizer_commands(): the command strings registered in
+// the plugin's hooks/hooks.json.
+func dbTrendsCommands(c *dbCtx) map[string]bool {
+	if c.PluginRoot == "" {
+		ptQFail("db_trends_no_plugin_root")
+	}
+	out := map[string]bool{}
+	f := ptQReadJSON(filepath.Join(c.PluginRoot, "hooks", "hooks.json"), false)
+	if f.state != ptQFileOK {
+		return out // OSError / ValueError: frozenset()
+	}
+	pending := []any{f.v}
+	for len(pending) > 0 {
+		item := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		switch x := item.(type) {
+		case pyObj:
+			if s, ok := ssStructObjVal(x, "command").(string); ok {
+				out[s] = true
+			}
+			for _, kv := range x {
+				pending = append(pending, kv.v)
+			}
+		case []any:
+			pending = append(pending, x...)
+		}
+	}
+	return out
+}
+
+// dbTrendsText is first_call_context._text(value).
+func dbTrendsText(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case []any:
+		parts := make([]string, len(x))
+		for i, it := range x {
+			parts[i] = dbTrendsText(it)
+		}
+		return strings.Join(parts, "\n")
+	case pyObj:
+		if t, ok := pyObjGet(x, "text"); ok {
+			return dbTrendsText(t)
+		}
+		cv, _ := pyObjGet(x, "content")
+		return dbTrendsText(cv)
+	}
+	return ""
+}
+
+// dbTrendsEstimate is `lambda value: round(len(value) / 4)` (code points, half to even).
+func dbTrendsEstimate(s string) int64 {
+	n := int64(pyStrLen(s))
+	q, r := n/4, n%4
+	if r > 2 || (r == 2 && q%2 == 1) {
+		q++
+	}
+	return q
+}
+
+// dbTrendsTranscript is first_call_context.transcript(path): the dict rows of a transcript read
+// as text (UTF-8, errors="replace", universal newlines), keeping only lines that can matter.
+// Opening or reading failures raise OSError.
+func dbTrendsTranscript(path string) func(func(pyObj) bool) {
+	return func(yield func(pyObj) bool) {
+		if st, err := os.Stat(path); err != nil || st.IsDir() {
+			dbTrendsThrow("OSError")
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			dbTrendsThrow("OSError")
+		}
+		defer f.Close()
+		r := bufio.NewReaderSize(f, 1<<16)
+		for {
+			raw, err := r.ReadBytes('\n')
+			if err != nil && err != io.EOF {
+				dbTrendsThrow("OSError")
+			}
+			if len(raw) > 0 {
+				text, _ := ssStructDecode(raw)
+				for _, line := range strings.Split(text, "\r") {
+					if !strings.Contains(line, `\u`) && (!strings.Contains(line, `"type"`) || pySearch(dbTrendsRelevantType, line) == nil) {
+						continue
+					}
+					if strings.HasPrefix(line, string(rune(0xFEFF))) {
+						continue // json.loads: "Unexpected UTF-8 BOM"
+					}
+					v, jerr := pyJSONLoads(line)
+					if jerr == errPyJSONUnsure {
+						ptQFail("db_trends_transcript_json_unsure")
+					}
+					if jerr != nil {
+						continue
+					}
+					if row, ok := v.(pyObj); ok && !yield(row) {
+						return
+					}
+				}
+			}
+			if err == io.EOF {
+				return
+			}
+		}
+	}
+}
+
+// dbTrendsHookOutput is one (hookEvent, additionalContext) a token-optimizer hook printed.
+type dbTrendsHookOutput struct {
+	event any
+	ctx   string
+}
+
+// dbTrendsGetDictOr is `row.get(k) or {}` used as a dict (.get on anything else raises
+// AttributeError).
+func dbTrendsGetDictOr(row pyObj, k string) pyObj {
+	v, _ := pyObjGet(row, k)
+	if !ptQTruthy(v) {
+		return pyObj{}
+	}
+	return dbTrendsDict(v)
+}
+
+// dbTrendsIter is `for item in v or []` over a JSON value (a dict yields its keys, a str its
+// characters; a number is not iterable: TypeError).
+func dbTrendsIter(v any) []any {
+	if !ptQTruthy(v) {
+		return nil
+	}
+	switch x := v.(type) {
+	case []any:
+		return x
+	case pyObj:
+		out := make([]any, len(x))
+		for i, kv := range x {
+			out[i] = kv.k
+		}
+		return out
+	case string:
+		var out []any
+		for _, r := range x {
+			out = append(out, string(r))
+		}
+		return out
+	}
+	dbTrendsThrow("TypeError")
+	return nil
+}
+
+// dbTrendsStrOf is str(v or "") for a JSON value.
+func dbTrendsStrOf(v any) string {
+	if !ptQTruthy(v) {
+		return ""
+	}
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return ptQStr(v)
+}
+
+// dbTrendsObservation is observe()'s dict: month, total, components.
+type dbTrendsObservation struct {
+	month      string
+	total      int64
+	components pyObj // name -> int64, in first-touch order
+}
+
+func (o *dbTrendsObservation) obj() pyObj {
+	return pyObj{{"month", o.month}, {"total", o.total}, {"components", append(pyObj{}, o.components...)}}
+}
+
+// dbTrendsObserve is first_call_context.observe(rows, estimate): the first parent call's measured
+// input and the estimated parts in front of it, or nil (None).
+func dbTrendsObserve(commands func() map[string]bool, rows func(func(pyObj) bool)) *dbTrendsObservation {
+	parts := pyObj{}
+	add := func(name string, n int64) {
+		cur, _ := pyObjGet(parts, name)
+		c, _ := cur.(int64)
+		parts = pyObjSet(parts, name, pyAddN(pyI(c), pyI(n)).i)
+	}
+	firstUser := false
+	var hookOutputs []dbTrendsHookOutput
+	for row := range rows {
+		if ptQTruthy(ssStructObjVal(row, "isSidechain")) {
+			continue
+		}
+		kind := ssStructObjVal(row, "type")
+		if kind == "assistant" {
+			message := dbTrendsGetDictOr(row, "message")
+			usage, _ := pyObjGet(message, "usage")
+			if !ptQTruthy(usage) {
+				usage = pyObj{}
+			}
+			ud, ok := usage.(pyObj)
+			if !ok || len(ud) == 0 {
+				continue
+			}
+			total := pyI(0)
+			for _, k := range []string{"input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"} {
+				n, ok := dbPricingIntOrSkip(ptQGet(ud, k, nil))
+				if !ok {
+					return nil // TypeError / ValueError
+				}
+				total = pyAddN(total, pyI(n))
+			}
+			ts, isStr := ssStructObjVal(row, "timestamp").(string)
+			if total.i <= 0 || !isStr || pyStrLen(ts) < 7 {
+				return nil
+			}
+			return &dbTrendsObservation{month: pyHead(ts, 7), total: total.i, components: parts}
+		}
+		if kind == "user" && !firstUser && !ptQTruthy(ssStructObjVal(row, "isMeta")) {
+			mv, _ := pyObjGet(row, "message")
+			if !ptQTruthy(mv) {
+				mv = pyObj{}
+			}
+			if message, ok := mv.(pyObj); ok && ssStructObjVal(message, "role") == "user" {
+				add("first_user", dbTrendsEstimate(dbTrendsText(ssStructObjVal(message, "content"))))
+				firstUser = true
+			}
+		}
+		if kind != "attachment" {
+			continue
+		}
+		av, _ := pyObjGet(row, "attachment")
+		if !ptQTruthy(av) {
+			av = pyObj{}
+		}
+		a, ok := av.(pyObj)
+		if !ok {
+			continue
+		}
+		typ := ssStructObjVal(a, "type")
+		if typ == "hook_success" {
+			command := dbTrendsStrOf(ssStructObjVal(a, "command"))
+			low := ssStructLower(command)
+			if commands()[command] || strings.Contains(low, "token-optimizer") || strings.Contains(low, "token_optimizer") {
+				dbTrendsHookContext(a, &hookOutputs)
+			}
+		}
+		switch typ.(type) {
+		case []any, pyObj:
+			dbTrendsThrow("TypeError") // `typ in mapping`: unhashable
+		}
+		typS, _ := typ.(string)
+		mapping := map[string][2]string{
+			"skill_listing":          {"skills", "content"},
+			"deferred_tools_delta":   {"mcp_tools", "addedLines"},
+			"mcp_instructions_delta": {"mcp_instructions", "addedBlocks"},
+			"agent_listing_delta":    {"agents", "addedLines"},
+		}
+		if m, ok := mapping[typS]; ok {
+			add(m[0], dbTrendsEstimate(dbTrendsText(ssStructObjVal(a, m[1]))))
+			if typS == "deferred_tools_delta" {
+				var sum int64
+				for _, item := range dbTrendsIter(ssStructObjVal(a, "surfacedDefinitions")) {
+					if d, ok := item.(pyObj); ok {
+						sum += dbTrendsEstimate(dbTrendsText(ssStructObjVal(d, "definition")))
+					}
+				}
+				add(m[0], sum)
+			}
+			continue
+		}
+		switch typS {
+		case "instructions":
+			for _, item := range dbTrendsIter(ssStructObjVal(a, "files")) {
+				d, ok := item.(pyObj)
+				if !ok {
+					continue
+				}
+				path := ssStructLower(strings.ReplaceAll(dbTrendsStrOf(ssStructObjVal(d, "path")), `\`, "/"))
+				k := ssStructLower(dbTrendsStrOf(ssStructObjVal(d, "type")))
+				name := "other_instructions"
+				switch {
+				case strings.HasSuffix(path, "/claude.md") || path == "claude.md":
+					name = "claude_md"
+				case strings.Contains(path, "/memory/") || strings.HasSuffix(path, "/memory.md") || k == "memory":
+					name = "memory_files"
+				}
+				add(name, dbTrendsEstimate(dbTrendsText(ssStructObjVal(d, "content"))))
+			}
+		case "hook_additional_context":
+			event, ok := ssStructObjVal(a, "hookEvent").(string)
+			if !ok || (event != "SessionStart" && event != "UserPromptSubmit") {
+				continue
+			}
+			content := dbTrendsText(ssStructObjVal(a, "content"))
+			for _, item := range append([]dbTrendsHookOutput(nil), hookOutputs...) {
+				if ev, ok := item.event.(string); !ok || ev != event || !strings.Contains(content, item.ctx) {
+					continue
+				}
+				add(event+"_token_optimizer", dbTrendsEstimate(item.ctx))
+				content = strings.Replace(content, item.ctx, "", 1)
+				for i, h := range hookOutputs {
+					if ev, ok := h.event.(string); ok && ev == event && h.ctx == item.ctx {
+						hookOutputs = append(hookOutputs[:i:i], hookOutputs[i+1:]...)
+						break
+					}
+				}
+			}
+			add(event+"_other_or_unknown", dbTrendsEstimate(content))
+		}
+	}
+	return nil
+}
+
+// dbTrendsHookContext is the hook_success branch's try block: the hook's JSON stdout and its
+// additionalContext (ValueError / TypeError / AttributeError are swallowed).
+func dbTrendsHookContext(a pyObj, out *[]dbTrendsHookOutput) {
+	stdout := ssStructObjVal(a, "stdout")
+	if !ptQTruthy(stdout) {
+		stdout = "{}"
+	}
+	s, ok := stdout.(string)
+	if !ok {
+		return // json.loads(non-str): TypeError
+	}
+	v, err := pyJSONLoads(s)
+	if err == errPyJSONUnsure {
+		ptQFail("db_trends_hook_stdout_unsure")
+	}
+	if err != nil {
+		return
+	}
+	output, ok := v.(pyObj)
+	if !ok {
+		return // AttributeError
+	}
+	hso := ssStructObjVal(output, "hookSpecificOutput")
+	if !ptQTruthy(hso) {
+		hso = pyObj{}
+	}
+	hd, ok := hso.(pyObj)
+	if !ok {
+		return // AttributeError
+	}
+	if ctx, ok := ssStructObjVal(hd, "additionalContext").(string); ok && ctx != "" {
+		*out = append(*out, dbTrendsHookOutput{ssStructObjVal(a, "hookEvent"), ctx})
+	}
+}
+
+// dbTrendsFirstCall is evidence_parallel.first_call(path): (observation, failed).
+func dbTrendsFirstCall(commands func() map[string]bool, path string) (*dbTrendsObservation, bool) {
+	var obs *dbTrendsObservation
+	cls := dbTrendsTry(func() { obs = dbTrendsObserve(commands, dbTrendsTranscript(path)) })
+	if cls != "" {
+		if dbTrendsIsA(cls, "OSError", "ValueError", "TypeError") {
+			return nil, true
+		}
+		dbTrendsThrow(cls)
+	}
+	return obs, false
+}
+
+// dbTrendsMedianRound is round(statistics.median(values)) for ints.
+func dbTrendsMedianRound(values []int64) int64 {
+	v := append([]int64(nil), values...)
+	sort.Slice(v, func(i, j int) bool { return v[i] < v[j] })
+	n := len(v)
+	if n%2 == 1 {
+		return v[n/2]
+	}
+	return pyRound0(pyDivN(pyAddN(pyI(v[n/2-1]), pyI(v[n/2])), pyI(2)))
+}
+
+// dbTrendsQuantile is first_call_context._quantile(values, fraction).
+func dbTrendsQuantile(values []int64, fraction float64) int64 {
+	v := append([]int64(nil), values...)
+	sort.Slice(v, func(i, j int) bool { return v[i] < v[j] })
+	index := float64(float64(len(v)-1) * fraction)
+	lo := int(index)
+	hi := min(lo+1, len(v)-1)
+	diff := pySubN(pyI(v[hi]), pyI(v[lo])).float()
+	return pyRound0(pyFl(float64(float64(v[lo]) + float64(diff*float64(index-float64(lo))))))
+}
+
+// dbTrendsSummarize is first_call_context.summarize(observations).
+func dbTrendsSummarize(obs []*dbTrendsObservation) []any {
+	groups := map[string][]*dbTrendsObservation{}
+	var months []string
+	for _, o := range obs {
+		if _, ok := groups[o.month]; !ok {
+			months = append(months, o.month)
+		}
+		groups[o.month] = append(groups[o.month], o)
+	}
+	sort.Strings(months)
+	result := []any{}
+	for _, month := range months {
+		rows := groups[month]
+		totals := make([]int64, len(rows))
+		names := map[string]bool{}
+		for i, r := range rows {
+			totals[i] = r.total
+			for _, kv := range r.components {
+				names[kv.k] = true
+			}
+		}
+		sorted := make([]string, 0, len(names))
+		for n := range names {
+			sorted = append(sorted, n)
+		}
+		sort.Strings(sorted)
+		components := pyObj{}
+		for _, name := range sorted {
+			var found []int64
+			for _, r := range rows {
+				if v, ok := pyObjGet(r.components, name); ok {
+					found = append(found, v.(int64))
+				}
+			}
+			components = append(components, pyKV{name, pyObj{{"median", dbTrendsMedianRound(found)}, {"observed", int64(len(found))}}})
+		}
+		result = append(result, pyObj{
+			{"month", month}, {"n", int64(len(rows))}, {"median", dbTrendsMedianRound(totals)},
+			{"p25", dbTrendsQuantile(totals, .25)}, {"p75", dbTrendsQuantile(totals, .75)},
+			{"components", components},
+		})
+	}
+	return result
+}
+
+// dbTrendsFirstCallContext is first_call_context.collect(TRENDS_DB, SNAPSHOT_DIR).
+func dbTrendsFirstCallContext(c *dbCtx) pyObj {
+	empty := func(missing int64) pyObj {
+		return pyObj{{"months", []any{}}, {"trim_dates", []any{}}, {"missing", missing}}
+	}
+	if !ssStructIsFile(c.TrendsDB) {
+		return empty(0)
+	}
+	var missing int64
+	var out pyObj
+	cls := dbTrendsTry(func() {
+		db, err := c.DB()
+		if err != nil {
+			dbTrendsThrow("sqlite3.Error")
+		}
+		rows := dbTrendsQ(db, "SELECT DISTINCT jsonl_path FROM session_log WHERE jsonl_path IS NOT NULL AND COALESCE(is_sidechain,0)=0")
+		seen := map[string]bool{}
+		var files []string
+		for _, r := range rows {
+			name, ok := r[0].(string)
+			if !ok {
+				if _, blob := r[0].([]byte); blob {
+					ptQFail("db_trends_jsonl_path_blob")
+				}
+				dbTrendsThrow("TypeError") // Path(number)
+			}
+			p := dbTrendsPathStr(name)
+			key := ssStructLower(p)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			if strings.ContainsRune(p, 0) {
+				missing++ // ValueError: embedded null character
+				continue
+			}
+			if _, err := os.Stat(p); err != nil {
+				missing++
+				continue
+			}
+			files = append(files, p)
+		}
+		commands := dbTrendsLazyCommands(c)
+		var observations []*dbTrendsObservation
+		for _, p := range files {
+			item, failed := dbTrendsFirstCall(commands, p)
+			if failed {
+				missing++
+			}
+			if item != nil {
+				observations = append(observations, item)
+			}
+		}
+		dates := map[string]bool{}
+		for _, t := range dbTrendsLoadTrims(ssStructReadJSONL(filepath.Join(c.SnapshotDir, "structural_trims.jsonl"))) {
+			ts := ssStructObjVal(t.row, "ts")
+			if ptQTruthy(ts) && t.tokens > 0 {
+				dates[pyHead(ptQStr(ts), 10)] = true
+			}
+		}
+		sorted := make([]string, 0, len(dates))
+		for d := range dates {
+			sorted = append(sorted, d)
+		}
+		sort.Strings(sorted)
+		trimDates := make([]any, len(sorted))
+		for i, d := range sorted {
+			trimDates[i] = d
+		}
+		out = pyObj{{"months", dbTrendsSummarize(observations)}, {"trim_dates", trimDates}, {"missing", missing}}
+	})
+	if cls != "" {
+		if dbTrendsIsA(cls, "sqlite3.Error", "OSError", "ValueError", "TypeError") {
+			return empty(missing)
+		}
+		dbTrendsThrow(cls)
+	}
+	return out
+}
+
+// ---- structural_ledger.load_trims -------------------------------------------------------------
+
+// dbTrendsTrim is one load_trims_from entry: the record plus its resolved state.
+type dbTrendsTrim struct {
+	row         pyObj
+	tsEpoch     float64
+	closed      bool
+	closedEpoch float64
+	tokens      int64
+}
+
+// dbTrendsLoadTrims is structural_ledger.load_trims_from(rows) (load_trims(data_dir) when rows
+// is _read_jsonl(data_dir/structural_trims.jsonl)).
+func dbTrendsLoadTrims(rows []any) []dbTrendsTrim {
+	voided := map[string]bool{}
+	for _, r := range rows {
+		if ssStructGet(r, "kind") == "void" {
+			if b := ssStructGet(r, "batch"); ptQTruthy(b) {
+				voided[ssStructKey(b)] = true
+			}
+		}
+	}
+	closes := map[string]float64{}
+	for _, r := range rows {
+		if ssStructGet(r, "kind") != "close" {
+			continue
+		}
+		tid := ssStructGet(r, "trim_id")
+		if !ptQTruthy(tid) {
+			continue
+		}
+		e, has, _ := ssStructuralToEpoch(ssStructGet(r, "ts"))
+		if !has {
+			continue
+		}
+		k := ssStructKey(tid)
+		if prev, ok := closes[k]; !ok || e < prev {
+			closes[k] = e
+		}
+	}
+	var out []dbTrendsTrim
+	seen := map[string]bool{}
+	for _, r := range rows {
+		if ssStructGet(r, "kind") != "trim" {
+			continue
+		}
+		idk := ssStructKey(ssStructGet(r, "id"))
+		if seen[idk] {
+			continue
+		}
+		seen[idk] = true
+		if b := ssStructGet(r, "batch"); ptQTruthy(b) && voided[ssStructKey(b)] {
+			continue
+		}
+		row := r.(pyObj)
+		e, has, _ := ssStructuralToEpoch(ssStructObjVal(row, "ts"))
+		if !has {
+			continue
+		}
+		t := dbTrendsTrim{row: row, tsEpoch: e}
+		if ce, ok := closes[ssStructKey(ssStructItem(row, "id"))]; ok {
+			t.closed, t.closedEpoch = true, ce
+		}
+		t.tokens = ssStructInt(ssStructItem(row, "tokens_before")) - ssStructInt(ssStructItem(row, "tokens_after"))
+		out = append(out, t)
+	}
+	return out
+}

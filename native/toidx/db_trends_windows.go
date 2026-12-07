@@ -1,0 +1,489 @@
+package main
+
+// db_trends_windows.go: the trends unit (native/dashboard-contract.md, unit "trends"): the
+// dashboard's usage-trends dict (key "trends").
+//
+// Mirrors (skills/token-optimizer/scripts/_measure/):
+//
+//	dashboard._collect_trends_data          dbTrendsCollectData
+//	dashboard._collect_trends_from_db       dbTrendsFromDB
+//	sessions._read_path_upkeep              dbTrendsUpkeep
+//	dashboard._collect_trends_from_jsonl    dbTrendsFromJSONL (see there: only its "no transcript" case)
+//	dashboard._collect_git_commits          dbTrendsGitCommits
+//	ttl_period.base_trends                  dbTrendsBase (the small-ttl unit's input)
+//	_query_trends_db and its helpers        db_trends_query_windows.go
+//	first_call_context.collect              db_trends_fcc_windows.go
+//	setup_step.collect                      db_trends_setup_windows.go
+//
+// generate_standalone_dashboard wraps _collect_trends_data in `except Exception: trends = None`.
+// Python exceptions are modelled as dbTrendsRaise panics (plus the ssStructRaise and colDBError
+// the reused helpers raise); dbTrendsTry catches them and names the class, so each except clause
+// is a class test. A hand-off (ptQFail, or the collect helpers' colHandoff / fallbackErr turned
+// into one) is never caught there: the native build then falls back to Python.
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha1"
+	"encoding/hex"
+	"errors"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+func init() {
+	dbRegister(dbUnit{ID: "trends", Keys: []string{"trends"}, Deps: []string{"snapshot"}, Build: dbTrendsBuild})
+}
+
+func dbTrendsBuild(c *dbCtx) (out pyObj, err error) {
+	defer dbTrendsGuard()
+	if c.Days <= 0 {
+		ptQFail("db_trends_days_unresolved")
+	}
+	var res any
+	if cls := dbTrendsTry(func() { res = dbTrendsCollectData(c, c.Days) }); cls != "" {
+		res = nil // except Exception: trends = None
+	}
+	return pyObj{{"trends", res}}, nil
+}
+
+// dbTrendsGuard turns a hand-off of the reused collect code into ptQFail.
+func dbTrendsGuard() {
+	switch r := recover().(type) {
+	case nil:
+	case colHandoff:
+		ptQFail("db_trends_" + colReasonSlug(r.why))
+	case fallbackErr:
+		ptQFail("db_trends_" + colReasonSlug(r.reason))
+	case dbTrendsRaise, ssStructRaise, colDBError:
+		ptQFail("db_trends_uncaught_exception") // never escapes a dbTrendsTry; kept as a guard
+	default:
+		panic(r)
+	}
+}
+
+// ---- Python exceptions ----------------------------------------------------------------------
+
+// dbTrendsRaise is a Python exception of the named class on its way to an except clause.
+type dbTrendsRaise struct{ class string }
+
+func dbTrendsThrow(class string) { panic(dbTrendsRaise{class}) }
+
+// dbTrendsTry runs fn and returns the class of the Python exception that escaped it ("" when
+// none did). sqlite3 errors the collect helpers raise (colDBError) are "sqlite3.Error".
+func dbTrendsTry(fn func()) (class string) {
+	defer func() {
+		switch r := recover().(type) {
+		case nil:
+		case dbTrendsRaise:
+			class = r.class
+		case ssStructRaise:
+			class = r.what
+			if i := strings.IndexByte(class, ':'); i >= 0 {
+				class = class[:i]
+			}
+		case colDBError:
+			class = "sqlite3.Error"
+		default:
+			panic(r)
+		}
+	}()
+	fn()
+	return ""
+}
+
+// dbTrendsIsA is isinstance(exc, bases) for the classes this unit raises.
+func dbTrendsIsA(class string, bases ...string) bool {
+	for _, b := range bases {
+		switch {
+		case b == "Exception", b == class:
+			return true
+		case b == "ValueError" && (class == "UnicodeDecodeError" || class == "JSONDecodeError"):
+			return true
+		case b == "OSError" && (class == "PermissionError" || class == "FileNotFoundError"):
+			return true
+		}
+	}
+	return false
+}
+
+// ---- _collect_trends_data ----------------------------------------------------------------------
+
+// dbTrendsCollectData is _collect_trends_data(days): the dict, or nil (None).
+func dbTrendsCollectData(c *dbCtx, days int) any {
+	if res := dbTrendsFromDB(c, days); res != nil {
+		fcc := dbTrendsFirstCallContext(c)
+		res = pyObjSet(res, "first_call_context", fcc)
+		res = pyObjSet(res, "git_commits", dbTrendsGitCommits(c, days))
+		var steps pyObj
+		if dbTrendsTry(func() { steps = dbTrendsSetupSteps(c) }) == "" {
+			merged := append(pyObj{}, fcc...)
+			merged = pyObjSet(merged, "setup_steps", steps)
+			res = pyObjSet(res, "first_call_context", merged)
+		} // except Exception: pass (the card renders without the measured steps)
+		return res
+	}
+	if res := dbTrendsFromJSONL(c, days); res != nil {
+		return pyObjSet(res, "git_commits", dbTrendsGitCommits(c, days))
+	}
+	return nil
+}
+
+// dbTrendsBase is ttl_period.base_trends(facade, days): the DB query, else the JSONL fallback.
+func dbTrendsBase(c *dbCtx, days int) pyObj {
+	if res := dbTrendsFromDB(c, days); res != nil {
+		return res
+	}
+	return dbTrendsFromJSONL(c, days)
+}
+
+// dbTrendsFromDB is _collect_trends_from_db(days): nil when trends.db is missing, unusable or has
+// nothing for the window. It writes what Python writes: _init_trends_db's migrations and the
+// read-path upkeep (dedupe, metric and daily-usage backfills).
+func dbTrendsFromDB(c *dbCtx, days int) pyObj {
+	if !ssStructExists(c.TrendsDB) {
+		return nil
+	}
+	e := *dbDetectColEnv(c)
+	e.DB = nil
+	var db *pyDB
+	switch cls := dbTrendsTry(func() { db = colInitTrendsDB(&e) }); cls {
+	case "":
+	case "sqlite3.Error":
+		return nil // conn.close() then raises NameError, swallowed: None
+	default:
+		dbTrendsThrow(cls)
+	}
+	defer func() {
+		db.close()
+		e.DB = nil
+	}()
+	if _, err := db.query("SELECT 1 FROM session_log LIMIT 1"); err != nil {
+		return nil
+	}
+	var res pyObj
+	switch cls := dbTrendsTry(func() {
+		dbTrendsUpkeep(c, &e, db, days)
+		res = dbTrendsQuery(c, db, days)
+	}); cls {
+	case "":
+		return res
+	case "sqlite3.Error":
+		return nil
+	default:
+		dbTrendsThrow(cls)
+	}
+	return nil
+}
+
+// dbTrendsUpkeep is sessions._read_path_upkeep(conn, days). The backfills read datetime.now()
+// through colBfWallNow, pointed at this build's clock while they run.
+func dbTrendsUpkeep(c *dbCtx, e *colEnv, db *pyDB, days int) {
+	if _, err := db.query("PRAGMA busy_timeout=200"); err != nil {
+		dbTrendsThrow("sqlite3.Error")
+	}
+	saved := colBfWallNow
+	colBfWallNow = func() time.Time { return c.Now().In(c.Loc) }
+	defer func() { colBfWallNow = saved }()
+	e.DB = db
+	func() {
+		defer func() {
+			switch r := recover().(type) {
+			case nil:
+			case colDBError:
+				_ = db.rollback()
+			case colHandoff:
+				ptQFail("db_trends_upkeep_" + colReasonSlug(r.why))
+			default:
+				panic(r)
+			}
+		}()
+		if colDedupeSessionRows(db) > 0 {
+			colRebuildAggregateTables(db)
+		}
+		if err := db.commit(); err != nil {
+			colDBFail(err)
+		}
+		colBackfillSessionMetrics(e, days, 50)
+		colBackfillDailyUsage(e, days, 3.0)
+	}()
+	_, _ = db.query("PRAGMA busy_timeout=5000")
+}
+
+// dbTrendsFromJSONL is _collect_trends_from_jsonl(days), the fallback when trends.db has nothing.
+// With no transcript at all its in-memory database is empty and the query returns None; with
+// transcripts it parses, dedupes and scores every one of them, which this port does not
+// reproduce: it hands off.
+func dbTrendsFromJSONL(c *dbCtx, days int) pyObj {
+	e := *dbDetectColEnv(c)
+	e.DB = nil
+	if len(colFindAllJSONL(&e)) > 0 {
+		ptQFail("db_trends_jsonl_fallback")
+	}
+	_ = days
+	return nil
+}
+
+// ---- _collect_git_commits --------------------------------------------------------------------------
+
+// dbTrendsGitCommits is _collect_git_commits(days): {date: [{"repo", "commits"}]} from the git
+// repos behind the project directories and the skill folders.
+func dbTrendsGitCommits(c *dbCtx, days int) pyObj {
+	cutoff := dbSmallNaive(c).AddDate(0, 0, -days).Format("2006-01-02")
+	type repo struct{ path, name string }
+	var repos []repo
+	add := func(path, name string) {
+		for i := range repos {
+			if repos[i].path == path {
+				repos[i].name = name
+				return
+			}
+		}
+		repos = append(repos, repo{path, name})
+	}
+	projects := filepath.Join(c.ClaudeDir, "projects")
+	if ssStructExists(projects) {
+		names, ok := ssStructListDir(projects)
+		if !ok {
+			dbTrendsThrow("OSError")
+		}
+		for _, name := range names {
+			if !ssStructIsDir(filepath.Join(projects, name)) {
+				continue
+			}
+			rp := dbTrendsPathStr("/" + strings.ReplaceAll(strings.TrimLeft(name, "-"), "-", "/"))
+			if ssStructIsDir(rp) && ssStructExists(filepath.Join(rp, ".git")) {
+				add(rp, colCleanProjectName(name))
+			}
+		}
+	}
+	skills := filepath.Join(c.ClaudeDir, "skills")
+	if ssStructExists(skills) {
+		names, ok := ssStructListDir(skills)
+		if !ok {
+			dbTrendsThrow("OSError")
+		}
+		for _, name := range names {
+			p := filepath.Join(skills, name)
+			if ssStructIsDir(p) && ssStructExists(filepath.Join(p, ".git")) {
+				add(p, name)
+			}
+		}
+	}
+	result := pyObj{}
+	for _, r := range repos {
+		stdout, ok := dbTrendsGitLog(r.path, cutoff)
+		if !ok || pyStrip(stdout) == "" {
+			continue
+		}
+		for _, line := range strings.Split(pyStrip(stdout), "\n") {
+			datePart, msg, found := strings.Cut(line, "|")
+			if !found {
+				continue
+			}
+			date := pyHead(pyStrip(datePart), 10)
+			entries, _ := pyObjGet(result, date)
+			list, _ := entries.([]any)
+			var entry pyObj
+			idx := -1
+			for i, it := range list {
+				if o := it.(pyObj); ssStructObjVal(o, "repo") == r.name {
+					entry, idx = o, i
+					break
+				}
+			}
+			if entry == nil {
+				entry = pyObj{{"repo", r.name}, {"commits", []any{}}}
+			}
+			commits, _ := ssStructObjVal(entry, "commits").([]any)
+			entry = pyObjSet(entry, "commits", append(commits, pyStrip(msg)))
+			if idx >= 0 {
+				list[idx] = entry
+			} else {
+				list = append(list, entry)
+			}
+			result = pyObjSet(result, date, list)
+		}
+	}
+	return result
+}
+
+// dbTrendsGitRun runs git; a seam for the scenarios that have no repo.
+var dbTrendsGitRun = func(dir, cutoff string) (stdout, stderr []byte, code int, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "log", "--oneline", "--since="+cutoff, "--format=%ai|%s")
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: ptQCreateNoWindow}
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	err = cmd.Run()
+	if ctx.Err() != nil {
+		return nil, nil, 0, ctx.Err() // TimeoutExpired
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return out.Bytes(), errb.Bytes(), ee.ExitCode(), nil
+	}
+	return out.Bytes(), errb.Bytes(), 0, err
+}
+
+// dbTrendsGitLog is the subprocess.run(..., text=True, timeout=10) of _collect_git_commits:
+// stdout with universal newlines, ok=false where Python continues (OSError, TimeoutExpired, a
+// non-zero exit). Output Python would decode with the ANSI code page is handed off unless ASCII.
+func dbTrendsGitLog(dir, cutoff string) (string, bool) {
+	stdout, stderr, code, err := dbTrendsGitRun(dir, cutoff)
+	if err != nil {
+		return "", false
+	}
+	for _, b := range [][]byte{stdout, stderr} {
+		for _, ch := range b {
+			if ch >= 0x80 {
+				ptQFail("db_trends_git_non_ascii_output")
+			}
+		}
+	}
+	if code != 0 {
+		return "", false
+	}
+	s := strings.ReplaceAll(string(stdout), "\r\n", "\n")
+	return strings.ReplaceAll(s, "\r", "\n"), true
+}
+
+// ---- shared value helpers ------------------------------------------------------------------------
+
+// dbTrendsPathStr is str(Path(name)) on Windows: separators made backslashes, repeated ones and
+// "." parts dropped, no trailing separator. UNC and device paths hand off.
+func dbTrendsPathStr(name string) string {
+	s := strings.ReplaceAll(name, "/", `\`)
+	if strings.HasPrefix(s, `\\`) {
+		ptQFail("db_trends_unc_path")
+	}
+	drive := ""
+	if len(s) >= 2 && s[1] == ':' && (s[0]|0x20) >= 'a' && (s[0]|0x20) <= 'z' {
+		drive, s = s[:2], s[2:]
+	}
+	root := strings.HasPrefix(s, `\`)
+	var parts []string
+	for _, p := range strings.Split(s, `\`) {
+		if p != "" && p != "." {
+			parts = append(parts, p)
+		}
+	}
+	out := drive
+	if root {
+		out += `\`
+	}
+	out += strings.Join(parts, `\`)
+	if out == "" {
+		return "."
+	}
+	return out
+}
+
+// dbTrendsSessionKey is trends._make_session_key(jsonl_path).
+func dbTrendsSessionKey(p any) any {
+	if !dbTrendsSQLTruthy(p) {
+		return nil
+	}
+	s, ok := p.(string)
+	if !ok {
+		ptQFail("db_trends_session_key_not_str")
+	}
+	sum := sha1.Sum([]byte(ssStructResolve(s)))
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+// dbTrendsSQLTruthy is bool(v) for a value sqlite3 returned.
+func dbTrendsSQLTruthy(v any) bool {
+	if b, ok := v.([]byte); ok {
+		return len(b) > 0
+	}
+	return ptQTruthy(v)
+}
+
+// dbTrendsRaw is a column value passed through (a blob would come out as bytes: handed off).
+func dbTrendsRaw(v any) any {
+	if _, ok := v.([]byte); ok {
+		ptQFail("db_trends_blob_value")
+	}
+	return v
+}
+
+// dbTrendsOr0 is `v or 0` for a column value.
+func dbTrendsOr0(v any) any {
+	switch x := dbTrendsRaw(v).(type) {
+	case nil:
+		return int64(0)
+	case int64:
+		if x == 0 {
+			return int64(0)
+		}
+	case float64:
+		if x == 0 {
+			return int64(0)
+		}
+	case string:
+		if x == "" {
+			return int64(0)
+		}
+	}
+	return v
+}
+
+// dbTrendsN is a column value Python does arithmetic on (text would raise or repeat: handed off).
+func dbTrendsN(v any) pyNum {
+	switch x := v.(type) {
+	case int64:
+		return pyI(x)
+	case float64:
+		return pyFl(x)
+	}
+	ptQFail("db_trends_arithmetic_on_non_number")
+	return pyNum{}
+}
+
+// dbTrendsInt is int(v or 0) for a JSON or column value; TypeError / ValueError raise.
+func dbTrendsInt(v any) int64 {
+	n, ok := dbPricingIntOrSkip(v)
+	if !ok {
+		dbTrendsThrow("TypeError")
+	}
+	return n
+}
+
+// dbTrendsLoadsOrEmpty is `json.loads(v) if v else {}` with JSONDecodeError / TypeError -> {}.
+func dbTrendsLoadsOrEmpty(v any) any {
+	if b, ok := v.([]byte); ok {
+		if len(b) == 0 {
+			return pyObj{}
+		}
+		ptQFail("db_trends_json_blob")
+	}
+	if !ptQTruthy(v) {
+		return pyObj{}
+	}
+	s, ok := v.(string)
+	if !ok {
+		return pyObj{}
+	}
+	r, err := pyJSONLoads(s)
+	if err == errPyJSONUnsure {
+		ptQFail("db_trends_json_unsure")
+	}
+	if err != nil {
+		return pyObj{}
+	}
+	return r
+}
+
+// dbTrendsDict is v as a dict for .items() / .keys() (AttributeError otherwise).
+func dbTrendsDict(v any) pyObj {
+	d, ok := v.(pyObj)
+	if !ok {
+		dbTrendsThrow("AttributeError")
+	}
+	return d
+}
