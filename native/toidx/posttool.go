@@ -439,7 +439,7 @@ var postToolNativePins = []struct{ rel, blob string }{
 	{"skills/token-optimizer/scripts/_measure/config_cache.py", "643bcd75ff028338c5523b7b2023e3aa6c035550"},
 	{"skills/token-optimizer/scripts/_measure/continuity.py", "85749485f5c1c0a72988b2843f84d2a25fdc45e7"},
 	{"skills/token-optimizer/scripts/_measure/daemon.py", "983e0616c8536799921205b68e3820ef6ccd48e4"},
-	{"skills/token-optimizer/scripts/_measure/lifecycle.py", "df1c57617dcde9f5234f49108fd72a1671bb4ce0"},
+	{"skills/token-optimizer/scripts/_measure/lifecycle.py", "b0683d72f0247e6a099a2694d661566c9a8e8466"},
 	{"skills/token-optimizer/scripts/_measure/pricing.py", "f672487a33fa4f9d54217407bcc1b6451b9cc27d"},
 	{"skills/token-optimizer/scripts/_measure/quality_archive.py", "0da207f6c46fb5ee0c9c5f1eb835cfc76032bfa5"},
 	{"skills/token-optimizer/scripts/_measure/quality_checkpoint.py", "4c0bf95d72f9cffc623b110ec5e6c36b6dca1b21"},

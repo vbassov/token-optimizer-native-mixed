@@ -71,7 +71,7 @@ var prrNativePins = []struct{ rel, blob string }{
 	{"skills/token-optimizer/scripts/_measure/savings.py", "a8f2828039302f4cd7334340b7acf4ce199a378b"},
 	{"skills/token-optimizer/scripts/_measure/sessions.py", "ee70a0ca04dfb7efebf59120d80003938851a23e"},
 	{"skills/token-optimizer/scripts/_measure/quality_archive.py", "0da207f6c46fb5ee0c9c5f1eb835cfc76032bfa5"},
-	{"skills/token-optimizer/scripts/_measure/lifecycle.py", "df1c57617dcde9f5234f49108fd72a1671bb4ce0"},
+	{"skills/token-optimizer/scripts/_measure/lifecycle.py", "b0683d72f0247e6a099a2694d661566c9a8e8466"},
 	{"skills/token-optimizer/scripts/_measure/periphery_exposure.py", "1b3951c384e69eacfd7241bb7edee841d92a2c1f"},
 	{"skills/token-optimizer/scripts/compression_log.py", "099968267479c3a1d5126184128fb13d46d40e16"},
 }
