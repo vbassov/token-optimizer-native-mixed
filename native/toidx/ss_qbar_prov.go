@@ -439,8 +439,18 @@ func ssQBarAtomicText(dir, pattern, dest, text string) bool {
 }
 
 // ssQBarLedgerUpdate is hook_provenance._update(path, mutate): (written,
-// reset). mutate nil is `lambda data: False`.
-func ssQBarLedgerUpdate(path string, mutate func(pyObj) (pyObj, bool)) (bool, bool) {
+// reset). mutate nil is `lambda data: False`. It runs after the settings
+// write, so a ledger this port cannot judge is "not written" (the caller then
+// queues the record), never a hand-off.
+func ssQBarLedgerUpdate(path string, mutate func(pyObj) (pyObj, bool)) (written, reset bool) {
+	defer func() {
+		if x := recover(); x != nil {
+			if _, ok := x.(ptQUnsure); !ok {
+				panic(x)
+			}
+			written, reset = false, false
+		}
+	}()
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return false, false
 	}
@@ -453,7 +463,6 @@ func ssQBarLedgerUpdate(path string, mutate func(pyObj) (pyObj, bool)) (bool, bo
 	if status == "unreadable" {
 		return false, false
 	}
-	reset := false
 	if status == "corrupt" {
 		if os.Rename(path, path+".corrupt-"+strconv.FormatInt(time.Now().Unix(), 10)) != nil {
 			return false, false
@@ -470,7 +479,7 @@ func ssQBarLedgerUpdate(path string, mutate func(pyObj) (pyObj, bool)) (bool, bo
 	}
 	var b strings.Builder
 	ssQBarDumpLedger(&b, data, 0)
-	written := ssQBarAtomicText(filepath.Dir(path), ".hook_provenance-*.json", path, b.String())
+	written = ssQBarAtomicText(filepath.Dir(path), ".hook_provenance-*.json", path, b.String())
 	if written {
 		for _, p := range pending {
 			_ = os.Remove(p)

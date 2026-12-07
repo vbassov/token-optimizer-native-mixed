@@ -18,6 +18,19 @@ func mcHint(c *ssCtx, s string) string {
 	return strings.ReplaceAll(s, "python3 measure.py", ssDmnMeasureCLI(c))
 }
 
+// mcPastWrite runs a step that follows a settings write: a value this port
+// cannot judge skips the step, because handing off would be too late.
+func mcPastWrite(step func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			if _, ok := r.(ptQUnsure); !ok {
+				panic(r)
+			}
+		}
+	}()
+	step()
+}
+
 // mcSettingsForWrite is _read_settings_for_write(allow_missing=True).
 func mcSettingsForWrite(c *ssCtx) (pyObj, bool) {
 	path := ssSettingsPath(c)
@@ -67,7 +80,9 @@ func runDaemonConsent(args []string) int {
 			consent = true
 		case "no", "n", "false", "0":
 		case "unset":
-			_ = os.Remove(path)
+			if st, err := os.Lstat(path); err == nil && !st.IsDir() { // unlink() never removes a directory
+				_ = os.Remove(path)
+			}
 			line("consent cleared")
 			return 0
 		default:
@@ -219,14 +234,15 @@ func mcQualityBarRemove(c *ssCtx, line func(string), settings pyObj, dry bool) {
 		return
 	}
 	mine = pyObjSet(mine, "hooks", hooks)
+	hint := mcHint(c, "  To re-enable later, run: python3 measure.py setup-quality-bar")
 	if !ssMisc2WriteRemovingAs(c, mine, "statusLine", true) {
 		c.Warn("[Error] settings.json write was refused; Quality Bar was not removed.\n")
 		return
 	}
-	c.writeConfigFlag("quality_bar_disabled", true)
+	mcPastWrite(func() { c.writeConfigFlag("quality_bar_disabled", true) })
 	line("[Token Optimizer] Quality bar removed. " + n + " component(s) removed.")
 	line("  Opt-out is sticky: SessionStart will not auto-restore.")
-	line(mcHint(c, "  To re-enable later, run: python3 measure.py setup-quality-bar"))
+	line(hint)
 }
 
 const mcQualityBarSnippet = "You already have a custom status line configured.\n" +
@@ -309,6 +325,7 @@ func mcQualityBarInstall(c *ssCtx, line func(string), settings pyObj, cur ssQBar
 		return 0
 	}
 	if len(installed) > 0 {
+		hint := mcHint(c, "\n  To remove: python3 measure.py setup-quality-bar --uninstall")
 		if !ssWriteSettingsUser(c, p.mine) {
 			c.Warn("[Error] settings.json write was refused; Quality Bar was not installed.\n")
 			return 0
@@ -316,7 +333,7 @@ func mcQualityBarInstall(c *ssCtx, line func(string), settings pyObj, cur ssQBar
 		if p.installedHook {
 			ssQBarRecordWritten(c, p.rec)
 		}
-		_ = ssQBarClearDisabled(c) // past the write nothing can be handed off
+		mcPastWrite(func() { _ = ssQBarClearDisabled(c) })
 		line("[Token Optimizer] Quality Bar installed.")
 		line("  Components: " + strings.Join(installed, ", "))
 		if len(skipped) > 0 {
@@ -326,7 +343,7 @@ func mcQualityBarInstall(c *ssCtx, line func(string), settings pyObj, cur ssQBar
 		line("    Status line:  model | effort | project ████ 43% | ContextQ:74")
 		line("    Quality updates every ~2 minutes during active sessions")
 		line("    Colors: green (85%+), dim (70-84%), yellow (50-69%), red (<50%)")
-		line(mcHint(c, "\n  To remove: python3 measure.py setup-quality-bar --uninstall"))
+		line(hint)
 	}
 	if p.warned {
 		line("")

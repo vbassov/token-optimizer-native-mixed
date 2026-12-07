@@ -21,10 +21,12 @@ import (
 
 var mcBlankRuns = regexp.MustCompile(`\n{3,}`)
 
-// mcRemoveBlock is injection.remove_managed_block(path, section): true when removed.
-func mcRemoveBlock(path, section string) bool {
+// mcFindBlock reads path: found with the text that is left once the section's
+// block is cut out. It writes nothing and hands off where the removal could not
+// be done.
+func mcFindBlock(path, section string) (fresh string, found bool) {
 	if !ptQExists(path) {
-		return false
+		return "", false
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -34,12 +36,20 @@ func mcRemoveBlock(path, section string) bool {
 	text := ssPyText(data)
 	m := re.FindStringIndex(text)
 	if m == nil {
-		return false
+		return "", false
 	}
 	if !utf8.Valid(data) {
 		ptQFail("instruction file that is not UTF-8")
 	}
-	fresh := mcBlankRuns.ReplaceAllString(text[:m[0]]+text[m[1]:], "\n\n")
+	return mcBlankRuns.ReplaceAllString(text[:m[0]]+text[m[1]:], "\n\n"), true
+}
+
+// mcRemoveBlock is injection.remove_managed_block(path, section): true when removed.
+func mcRemoveBlock(path, section string) bool {
+	fresh, found := mcFindBlock(path, section)
+	if !found {
+		return false
+	}
 	tmp := strings.TrimSuffix(path, filepath.Ext(path)) + "." + itoa64(int64(os.Getpid())) + ".tmp"
 	if os.WriteFile(tmp, []byte(ptQCRLF(fresh)), 0o666) != nil || os.Rename(tmp, path) != nil {
 		ptQFail("instruction file that does not write")
@@ -56,16 +66,46 @@ func mcInstructionFiles(c *ssCtx) []string {
 		filepath.Join(c.env.claudeDir, "CLAUDE.md")}
 }
 
+// mcRemoveBlocks removes the section from every candidate file. All of them
+// are read before the first write, so a hand-off leaves nothing half done.
+// failed: a write failed after another file was already rewritten (too late to
+// hand off), and the remaining files were left alone.
+func mcRemoveBlocks(c *ssCtx, out *strings.Builder, section string) (failed bool) {
+	paths := mcInstructionFiles(c)
+	for _, path := range paths {
+		mcFindBlock(path, section)
+	}
+	wrote := false
+	for _, path := range paths {
+		removed := false
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					if _, ok := r.(ptQUnsure); !ok || !wrote {
+						panic(r)
+					}
+					failed = true
+				}
+			}()
+			removed = mcRemoveBlock(path, section)
+		}()
+		if failed {
+			return
+		}
+		if removed {
+			wrote = true
+			out.WriteString("  Removed " + section + " block from " + path + "\n")
+		}
+	}
+	return
+}
+
 func runInjectRouting(args []string) int {
 	if !containsStr(args, "--uninstall") {
 		return avInject("inject-routing", args)
 	}
 	return mcWithContext(func(c *ssCtx, out *strings.Builder) int {
-		for _, path := range mcInstructionFiles(c) {
-			if mcRemoveBlock(path, "MODEL_ROUTING") {
-				out.WriteString("  Removed MODEL_ROUTING block from " + path + "\n")
-			}
-		}
+		mcRemoveBlocks(c, out, "MODEL_ROUTING") // Python swallows a failure and records the removal
 		injected, hasI := ssReadMarker(c.snap, ssRoutingInjected)
 		_, hasR := ssReadMarker(c.snap, ssRoutingRemoved)
 		if hasI && !hasR {
@@ -82,10 +122,9 @@ func runSetupCoachInjection(args []string) int {
 		return avInject("setup-coach-injection", args)
 	}
 	return mcWithContext(func(c *ssCtx, out *strings.Builder) int {
-		for _, path := range mcInstructionFiles(c) {
-			if mcRemoveBlock(path, "COACH") {
-				out.WriteString("  Removed COACH block from " + path + "\n")
-			}
+		if mcRemoveBlocks(c, out, "COACH") {
+			out.WriteString("  [Error] An instruction file could not be rewritten; run the command again.\n")
+			return 1
 		}
 		out.WriteString("  Coach injection uninstalled.\n")
 		return 0
