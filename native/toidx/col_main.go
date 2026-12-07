@@ -9,6 +9,7 @@ package main
 // <cache>/collect-handoffs-<date>.log.
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -100,7 +101,12 @@ func runCollect(args []string) int {
 		dl := time.AfterFunc(20*time.Second, func() { os.Exit(0) })
 		defer dl.Stop()
 	}
+	// A hand-off prints nothing (Python runs the command and prints it all), so
+	// the output is held until the collect is done.
+	var out bytes.Buffer
+	e.Out = &out
 	if colDispatchCollect(e, func(m string) { colLogHandoff(e, m) }) {
+		os.Stdout.Write(out.Bytes())
 		return 0
 	}
 	return colExitHandoff

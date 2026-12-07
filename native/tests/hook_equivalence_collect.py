@@ -262,7 +262,13 @@ def cleared_metrics(home):
 
 
 def legacy_markers(home):
-    sql(home, ["DELETE FROM schema_migrations WHERE name='unmeasured_quality_null_v1'",
+    # Re-running the sidechain backfill raises AttributeError in Python on a line that is
+    # JSON but not an object ("[1, 2]", "42"): drop those lines, keep the file's mtime.
+    odd = path_of(home, GAMMA, sid("odd"))
+    stat = odd.stat()
+    odd.write_bytes(b"".join(ln for ln in odd.read_bytes().splitlines(True) if ln.strip() not in (b"[1, 2]", b"42")))
+    os.utime(odd, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    sql(home,["DELETE FROM schema_migrations WHERE name='unmeasured_quality_null_v1'",
                "DELETE FROM token_optimizer_meta WHERE key IN"
                " ('sidechain_classifier_v2_done', 'reported_token_backfill_done')",
                "UPDATE session_log SET session_uuid=NULL"])

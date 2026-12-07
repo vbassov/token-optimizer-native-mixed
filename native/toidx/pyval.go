@@ -13,7 +13,6 @@ package main
 // for that file so Python computes it instead.
 
 import (
-	"bytes"
 	"math"
 	"strconv"
 	"time"
@@ -169,8 +168,8 @@ func pyFloatValid(v val) bool {
 	return !math.IsInf(f, 0) && !math.IsNaN(f) && f >= 0
 }
 
-// strVal decodes a JSON string. Lines with surrogate escapes never get here
-// (checkLine), so fastjson's unescape matches Python's.
+// strVal decodes a JSON string. Lines with lone surrogate escapes never get
+// here (checkLine), so fastjson's unescape matches Python's.
 func strVal(v val) string {
 	b, _ := v.StringBytes()
 	return string(b)
@@ -194,28 +193,14 @@ func pyStrKey(v val) string {
 }
 
 // checkLine rejects lines the fastjson path must not interpret: invalid
-// JSON or UTF-8 (verbatim copies of uncertain source lines) and surrogate
-// escapes (Go and Python decode lone surrogates differently).
+// JSON or UTF-8 (verbatim copies of uncertain source lines) and lone
+// surrogate escapes (Go and Python decode them differently).
 func checkLine(b []byte) {
 	if !validJSON(b) {
 		fb("unparsed projection line")
 	}
-	if i := bytes.Index(b, []byte(`\u`)); i >= 0 {
-		for ; i+5 < len(b); i++ {
-			if b[i] != '\\' {
-				continue
-			}
-			if b[i+1] == '\\' {
-				i++
-				continue
-			}
-			if b[i+1] == 'u' && (b[i+2] == 'd' || b[i+2] == 'D') {
-				switch b[i+3] {
-				case '8', '9', 'a', 'b', 'c', 'd', 'e', 'f', 'A', 'B', 'C', 'D', 'E', 'F':
-					fb("surrogate escape")
-				}
-			}
-		}
+	if hasLoneSurrogateEscape(b) {
+		fb("surrogate escape")
 	}
 }
 

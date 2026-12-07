@@ -522,7 +522,7 @@ func computeOne(ctx *computeCtx, cacheDir string, j computeJob, p *fastjson.Pars
 	case "product":
 		result = computeProduct(projectionRawLines(f, p))
 	default:
-		result = computeSession(js, projectionLines(f, p), j)
+		result = computeSession(js, sessionProjectionLines(f, p), j)
 	}
 	if len(js.missing) > 0 {
 		names := make([]string, 0, len(js.missing))
@@ -573,8 +573,19 @@ func computeCountedJob(ctx *computeCtx, j computeJob, size, mtime int64, p *fast
 // anything kept (rawOrNullV). A line that is not a valid JSON object is a
 // verbatim copy of something uncertain: Python must handle the whole file.
 func projectionLines(f *os.File, p *fastjson.Parser) func(yield func(val) bool) {
+	return projectionValues(projectionRawLines(f, p))
+}
+
+// sessionProjectionLines is projectionLines for the "session" kind:
+// sessions._parse_session_jsonl skips a line json.loads rejects, so a line it
+// surely rejects (a truncated write, garbage) is skipped here too.
+func sessionProjectionLines(f *os.File, p *fastjson.Parser) func(yield func(val) bool) {
+	return projectionValues(scanProjection(f, p, true))
+}
+
+func projectionValues(lines func(yield func([]byte, val) bool)) func(yield func(val) bool) {
 	return func(yield func(val) bool) {
-		for _, v := range projectionRawLines(f, p) {
+		for _, v := range lines {
 			if !yield(v) {
 				return
 			}
@@ -584,6 +595,10 @@ func projectionLines(f *os.File, p *fastjson.Parser) func(yield func(val) bool) 
 
 // projectionRawLines is projectionLines that also yields the line bytes.
 func projectionRawLines(f *os.File, p *fastjson.Parser) func(yield func([]byte, val) bool) {
+	return scanProjection(f, p, false)
+}
+
+func scanProjection(f *os.File, p *fastjson.Parser, skipNotJSON bool) func(yield func([]byte, val) bool) {
 	return func(yield func([]byte, val) bool) {
 		r := bufio.NewReaderSize(f, 1<<20)
 		for {
@@ -596,7 +611,7 @@ func projectionRawLines(f *os.File, p *fastjson.Parser) func(yield func([]byte, 
 				}
 				b = big
 			}
-			if len(b) > 0 {
+			if len(b) > 0 && !(skipNotJSON && pySurelyNotJSON(b)) {
 				checkLine(b)
 				v, perr := p.ParseBytes(b)
 				if perr != nil || v.Type() != fastjson.TypeObject {

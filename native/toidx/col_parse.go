@@ -194,7 +194,7 @@ func colTopicFromProjection(e *colEnv, key string, size, mtime int64) (string, b
 	r := bufio.NewReaderSize(f, 1<<20)
 	for {
 		line, err := r.ReadBytes('\n')
-		if len(bytes.TrimSpace(line)) > 0 {
+		if len(bytes.TrimSpace(line)) > 0 && !pySurelyNotJSON(line) {
 			v, jerr := pyJSONLoads(string(line))
 			rec, ok := v.(pyObj)
 			if jerr != nil || !ok {
