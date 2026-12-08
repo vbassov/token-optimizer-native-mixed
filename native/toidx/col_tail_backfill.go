@@ -519,7 +519,7 @@ func colTBHookTrace(att any) string {
 	return ""
 }
 
-// colTBScanTranscript is scan_transcript(path) for a file up to LARGE_BYTES.
+// colTBScanTranscript is scan_transcript(path).
 func colTBScanTranscript(path string) *colTBScan {
 	out := &colTBScan{traces: map[string]int{}, unsized: map[string]int{}}
 	info, err := os.Stat(path)
@@ -527,15 +527,23 @@ func colTBScanTranscript(path string) *colTBScan {
 		out.err = true
 		return out
 	}
+	toolUses := map[string]colTBToolUse{}
 	if info.Size() > largeBytes {
-		colFail("transcript_backfill_large_transcript") // open_transcript reads it through the index
+		// open_transcript reads it through the transcript index: valid UTF-8 lines.
+		r, err := colTSOpenIndexed(path)
+		if err != nil {
+			out.err = true
+			return out
+		}
+		defer r.Close()
+		colTSEachLine(r, func(line []byte) { colTBScanLine(string(line), toolUses, out) })
+		return out
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		out.err = true
 		return out
 	}
-	toolUses := map[string]colTBToolUse{}
 	colTBEachRawLine(raw, func(line string) { colTBScanLine(line, toolUses, out) })
 	return out
 }

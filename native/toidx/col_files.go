@@ -331,10 +331,12 @@ func colExtractSkillsAndAgentsFromSubagent(e *colEnv, path string) (skills, agen
 	if err != nil {
 		return // open_transcript's stat raises OSError: caught
 	}
+	var f io.ReadCloser
 	if st.Size() > largeBytes {
-		colFail("parse_large_transcript") // read through transcript_stream's SQLite index
+		f, err = colTSOpenIndexed(path) // open_transcript reads the transcript index
+	} else {
+		f, err = os.Open(path)
 	}
-	f, err := os.Open(path)
 	if err != nil {
 		return
 	}

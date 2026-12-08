@@ -36,20 +36,31 @@ it now creates or migrates the database natively.
 | `col_counted*.go` | counted-savings ledger |
 | `col_tail*.go` | spool drain, transcript backfill, anchors, study |
 
+## Transcripts over 96 MB
+
+`col_tstream_windows.go` ports `transcript_stream.records` / `open_transcript`:
+each read of such a transcript (session parse, sub-agent skills, counted walk
+and media results, transcript backfill, verbosity study, pre-tool anchor)
+first advances `<snapshot>/transcript-index.db` by one pass (64 MB / 1 s,
+conversation records only, bulky fields dropped), then reads the indexed
+records as Python's compact re-encoded lines. Like Python, a long session is
+counted over several collects while the index catches up (`needs_resume`
+keeps it uncollected). Rows are streamed; the session parse projects them into
+a temporary file. Approximations: a line that is not UTF-8, or that
+`json.detect_encoding` reads as UTF-16/32, counts as a skipped record.
+
 ## Remaining hand-offs
 
 Each is logged to `<snapshot>/toidx/collect-handoffs-<date>.log`. A hand-off
-after partial native writes is safe: Python's writes are idempotent.
+after partial native writes is safe while Python is there: its writes are
+idempotent. Collect cannot hand off before its first write (the spool drain,
+the schema migration and each file's rows are written as the run goes), so
+after the cut-over a hand-off leaves the writes of the steps before it.
 
-1. **Transcripts over 96 MB whose records must be read** (parse, counted walk,
-   transcript backfill, study, pre-tool anchor). Python reads them through
-   transcript-index.db; a faithful port needs that record reader and a
-   `compute.go` entry for projected lines. While the pre-tool anchor is not
-   pinned, one such file hands off every collect.
-2. **Inputs normal data does not produce:** unexpected DB or JSON value types,
+1. **Inputs normal data does not produce:** unexpected DB or JSON value types,
    non-ASCII text where Python's regex or `lower()` is Unicode-aware, ints
    beyond int64, a set `TZ` variable, unusual timestamp shapes, walker
-   fallback reasons.
+   fallback reasons, transcript JSON nested more than 200 levels.
 
 ## Known differences
 
@@ -57,6 +68,10 @@ after partial native writes is safe: Python's writes are idempotent.
   order is hash-randomized); the rows are identical.
 - The verbosity study's nearest-control ranking uses Go's `log1p`; it can
   differ from the Windows C library only on near-ties.
+- The project-level `pricing_tier` (`$CLAUDE_PROJECT_DIR/.claude/token-optimizer.json`)
+  is not read: Python reads that layer only inside a Claude Code cloud VM, and
+  there `toidx collect` does not run natively (not a local host). Not a
+  difference in practice.
 
 ## What the A/B run must check
 
@@ -68,4 +83,5 @@ after partial native writes is safe: Python's writes are idempotent.
 - A DST-change timestamp under a time zone that has DST.
 - `workload_anchor.json`, the pre-tool anchor, `verbosity-study.json`.
 - Spool events, MCP archive rows, `resume_lean` markers.
-- Project-level `pricing_tier` (`e.pricingTier()` does not read it).
+- A transcript over 96 MB: `transcript-index.db` rows (`files`, `records`)
+  after one pass, the session row, and that the next pass resumes.

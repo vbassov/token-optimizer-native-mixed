@@ -71,7 +71,15 @@ func colCtdWalk(path string, sidechain bool) *colCtdData {
 		return colCtdEmpty()
 	}
 	if st.Size() > largeBytes {
-		colFail("counted_large_transcript") // read through transcript_stream's index
+		// walk_transcript / index_transcript_results each read it through
+		// open_transcript (one index pass per call) and are never memoized.
+		r, err := colTSOpenIndexed(path)
+		if err != nil {
+			return colCtdEmpty()
+		}
+		defer r.Close()
+		var p fastjson.Parser
+		return colCtdDecode(computeCounted(r, sidechain, &p))
 	}
 	if st.IsDir() {
 		return colCtdEmpty() // open(dir) raises OSError

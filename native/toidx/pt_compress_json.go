@@ -26,6 +26,11 @@ type pyJSONParser struct {
 	s     []rune
 	i     int
 	depth int
+	// wtf8 (the transcript index, col_tstream_windows.go): a lone surrogate
+	// escape becomes its 3-byte WTF-8 form in the string, where Python keeps
+	// the surrogate, and an int over 4300 digits is errPyJSONDecode (the
+	// ValueError Python raises) instead of errPyJSONUnsure.
+	wtf8 bool
 }
 
 // pyJSONLoads is json.loads(s): values are nil, bool, string, json.Number,
@@ -137,6 +142,9 @@ func (p *pyJSONParser) number() (any, error) {
 	}
 	text := string(p.s[start:p.i])
 	if !isFloat && len(strings.TrimPrefix(text, "-")) > 4300 {
+		if p.wtf8 {
+			return nil, errPyJSONDecode
+		}
 		return nil, errPyJSONUnsure // int() raises ValueError (sys.int_info.str_digits_check_threshold)
 	}
 	return json.Number(text), nil
@@ -220,6 +228,12 @@ func (p *pyJSONParser) str() (any, error) {
 						continue
 					}
 					p.i = save
+				}
+				if p.wtf8 {
+					b.WriteByte(0xED)
+					b.WriteByte(byte(0x80 | (u>>6)&0x3F))
+					b.WriteByte(byte(0x80 | u&0x3F))
+					continue
 				}
 				return nil, errPyJSONUnsure // a lone surrogate in a Python str
 			}

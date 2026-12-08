@@ -128,10 +128,12 @@ func colVSWalkRequests(path string) *colVSWalk {
 	if err != nil {
 		return w
 	}
+	var f io.ReadCloser
 	if st.Size() > largeBytes {
-		colFail("verbosity_large_transcript") // open_transcript reads the transcript index
+		f, err = colTSOpenIndexed(path) // open_transcript reads the transcript index
+	} else {
+		f, err = os.Open(path)
 	}
-	f, err := os.Open(path)
 	if err != nil {
 		return w
 	}

@@ -1,0 +1,665 @@
+package main
+
+// col_tstream_windows.go: transcript_stream.records / open_transcript
+// (skills/token-optimizer/scripts/_measure/transcript_stream.py:16-41, 68-154,
+// 166-222) for transcripts over LARGE_BYTES. Python never reads such a file
+// directly: each open_transcript call first advances a durable index in
+// <snapshot>/transcript-index.db (at most PASS_BYTES and PASS_SECONDS per
+// call, conversation records only, a few bulky fields dropped), then yields
+// the records indexed so far, each re-encoded as
+// json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n".
+// A long session is therefore counted over several collects, as the index
+// catches up. colTSOpenIndexed reproduces that pass and that line stream
+// (rows are streamed, not held in memory), so the readers that take a
+// transcript reader run unchanged over it.
+//
+// Differences kept small on purpose:
+//   - a line whose bytes are not UTF-8 counts as a skipped record. Python
+//     decodes json.loads(bytes) with surrogatepass, so raw surrogate bytes in
+//     a dropped field (toolUseResult...) would still be stored; Claude Code
+//     never writes such bytes (lone surrogates come escaped, which is exact).
+//   - a line json.detect_encoding reads as UTF-16/32 (a NUL in its first two
+//     bytes, a UTF-16/32 BOM) counts as skipped; Python decodes it with that
+//     codec, which gives a record only for a UTF-16 line inside a UTF-8 file.
+//   - nesting deeper than the shared JSON parser judges (200 levels) hands
+//     off: the depth of Python's RecursionError is not knowable here.
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/ncruces/go-sqlite3"
+)
+
+const (
+	colTSPassBytes   = 64 * 1024 * 1024 // PASS_BYTES
+	colTSLineBytes   = 16 * 1024 * 1024 // LINE_BYTES
+	colTSPassSeconds = 1.0              // PASS_SECONDS
+	colTSVersion     = "2"              // VERSION
+)
+
+const colTSSchema = `
+        CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, identity TEXT,
+          offset INTEGER, size INTEGER, mtime INTEGER, anchor TEXT, skipped INTEGER);
+        CREATE TABLE IF NOT EXISTS records(path TEXT, offset INTEGER, data TEXT,
+          PRIMARY KEY(path, offset));
+    `
+
+var (
+	errColTSResolve = errors.New("transcript path does not resolve")
+
+	colTSMemoMu sync.Mutex
+	colTSMemo   = map[string][2]int64{} // _FULL_LINES: resolved path -> (size, mtime_ns) fully indexed
+)
+
+// colTSKey is str(Path(path).resolve()) for an existing file.
+func colTSKey(path string) (string, bool) {
+	real, ok := ptResolveExisting(path)
+	if ok {
+		return real, true
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", false
+	}
+	return ptResolveExisting(abs)
+}
+
+// colTSConnect is transcript_stream._connect().
+func colTSConnect() (*pyDB, error) {
+	snap, ok := ptSnapshotDir()
+	if !ok {
+		colFail("transcript_index_snapshot_dir")
+	}
+	if err := os.MkdirAll(snap, 0o777); err != nil {
+		return nil, err
+	}
+	db, err := pyConnect(filepath.Join(snap, "transcript-index.db"), 100*time.Millisecond, false)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.exec("PRAGMA journal_mode=WAL"); err != nil {
+		db.close()
+		return nil, err
+	}
+	if err := db.script(colTSSchema); err != nil {
+		db.close()
+		return nil, err
+	}
+	return db, nil
+}
+
+// colTSOpenIndexed is open_transcript(path) for a file over LARGE_BYTES: the
+// line stream of the indexed records after one records() pass (or none, when
+// this process already saw the file fully indexed and unchanged: _memo_lines).
+// err != nil where open_transcript raises OSError (an unreadable file, or a
+// sqlite3.Error such as a locked index).
+func colTSOpenIndexed(path string) (io.ReadCloser, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	key, ok := colTSKey(path)
+	if !ok {
+		return nil, errColTSResolve
+	}
+	stamp := [2]int64{st.Size(), st.ModTime().UnixNano()}
+	memo := os.Getenv("TOKEN_OPTIMIZER_NATIVE_INDEX") != "0"
+	if memo {
+		colTSMemoMu.Lock()
+		have, hit := colTSMemo[key]
+		colTSMemoMu.Unlock()
+		if hit && have == stamp {
+			// Python serves the lines it kept; they are re-read from the index here.
+			snap, ok := ptSnapshotDir()
+			if !ok {
+				colFail("transcript_index_snapshot_dir")
+			}
+			if db, ok := pyConnectRO(filepath.Join(snap, "transcript-index.db"), 100*time.Millisecond); ok {
+				if r, err := colTSRows(db, key); err == nil {
+					return r, nil
+				}
+			}
+		}
+	}
+	db, indexed, source, err := colTSRecordsPass(key)
+	if err != nil {
+		return nil, err
+	}
+	if memo {
+		after, err := os.Stat(path)
+		if err == nil && indexed == source && source == stamp[0] &&
+			after.Size() == stamp[0] && after.ModTime().UnixNano() == stamp[1] {
+			colTSMemoMu.Lock()
+			colTSMemo[key] = stamp
+			colTSMemoMu.Unlock()
+		}
+	}
+	r, err := colTSRows(db, key)
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// colTSRecordsPass is the indexing half of records(path): it returns the open
+// connection (the cursor runs on it) and info's indexed/source bytes.
+func colTSRecordsPass(key string) (db *pyDB, indexed, source int64, err error) {
+	db, err = colTSConnect()
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			db.close() // an open transaction rolls back
+		}
+	}()
+	f, err := os.Open(key)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	defer f.Close()
+	st, err := os.Stat(key)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	dev, ino, ok := colTSStatIdentity(key)
+	if !ok {
+		return nil, 0, 0, errColTSResolve
+	}
+	identity := colTSVersion + ":" + dev + ":" + ino
+	size, mtime := st.Size(), st.ModTime().UnixNano()
+	if err := db.begin("BEGIN IMMEDIATE"); err != nil {
+		return nil, 0, 0, err
+	}
+	row, err := db.queryRow("SELECT identity,offset,size,mtime,anchor,skipped FROM files WHERE path=?", key)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	restart := row == nil
+	if !restart {
+		stored, isStr := row[0].(string)
+		same := isStr && stored == identity
+		if isStr && !same {
+			// Another CPython stat path may spell the same file differently
+			// (colTSIdentities); keep its spelling so neither side restarts.
+			if ids, ok := colTSIdentities(key); ok {
+				for _, id := range ids {
+					if id == stored {
+						same, identity = true, stored
+						break
+					}
+				}
+			}
+		}
+		restart = !same
+	}
+	var offset, skipped int64
+	if !restart {
+		off, ok := row[1].(int64)
+		if !ok {
+			colFail("transcript_index_offset_type") // a float seeks with TypeError, None compares with TypeError
+		}
+		switch {
+		case off > size:
+			restart = true
+		case off < 0:
+			colFail("transcript_index_offset_negative") // read(-n) hashes the whole file
+		default:
+			anchor, err := colTSAnchor(f, off)
+			if err != nil {
+				return nil, 0, 0, err
+			}
+			stored, isStr := row[4].(string)
+			restart = !isStr || stored != anchor || (colCtdEqDB(row[2], size) && !colCtdEqDB(row[3], mtime))
+		}
+		if !restart {
+			sk, ok := row[5].(int64)
+			if !ok {
+				colFail("transcript_index_skipped_type")
+			}
+			offset, skipped = off, sk
+		}
+	}
+	if restart {
+		offset, skipped = 0, 0
+		if _, err := db.exec("DELETE FROM records WHERE path=?", key); err != nil {
+			return nil, 0, 0, err
+		}
+	}
+	ins, _, err := db.c.Prepare("INSERT OR REPLACE INTO records VALUES (?,?,?)")
+	if err != nil {
+		return nil, 0, 0, pyErr(err)
+	}
+	defer ins.Close()
+	insert := func(start int64, data string) error {
+		if err := ins.BindText(1, key); err != nil {
+			return pyErr(err)
+		}
+		if err := ins.BindInt64(2, start); err != nil {
+			return pyErr(err)
+		}
+		if err := ins.BindText(3, data); err != nil {
+			return pyErr(err)
+		}
+		ins.Step()
+		err := ins.Err()
+		if rerr := ins.Reset(); err == nil && rerr != nil {
+			err = rerr
+		}
+		return pyErr(err)
+	}
+
+	lr := &colTSLineReader{f: f, pos: offset}
+	stop := min(size, offset+colTSPassBytes)
+	deadline := time.Now().Add(time.Duration(colTSPassSeconds * float64(time.Second)))
+	progressed := false
+	for lr.pos < stop && (time.Now().Before(deadline) || !progressed) {
+		progressed = true
+		start := lr.pos
+		line, err := lr.readline(colTSLineBytes + 1)
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		if len(line) == 0 {
+			break
+		}
+		endsNL := func(b []byte) bool { return len(b) > 0 && b[len(b)-1] == '\n' }
+		if len(line) > colTSLineBytes {
+			// A pathological single record is explicit missing coverage.
+			for len(line) > 0 && !endsNL(line) && time.Now().Before(deadline) {
+				if line, err = lr.readline(65536); err != nil {
+					return nil, 0, 0, err
+				}
+			}
+			if !endsNL(line) {
+				lr.pos = start
+				break
+			}
+			skipped++
+		} else if !endsNL(line) {
+			lr.pos = start
+			break
+		} else {
+			data, status := colTSProjectLine(line)
+			switch status {
+			case colTSStored:
+				if err := insert(start, data); err != nil {
+					return nil, 0, 0, err
+				}
+			case colTSSkipped:
+				skipped++
+			}
+		}
+		offset = lr.pos
+	}
+	anchor, err := colTSAnchor(f, offset)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	if _, err := db.exec("INSERT OR REPLACE INTO files VALUES (?,?,?,?,?,?,?)",
+		key, identity, offset, size, mtime, anchor, skipped); err != nil {
+		return nil, 0, 0, err
+	}
+	if err := db.commit(); err != nil {
+		return nil, 0, 0, err
+	}
+	keep = true
+	return db, offset, size, nil
+}
+
+// colTSAnchor is _anchor(handle, offset): sha256 of the (up to) 4096 bytes before offset.
+func colTSAnchor(f *os.File, offset int64) (string, error) {
+	buf := make([]byte, min(offset, 4096))
+	n, err := f.ReadAt(buf, max(0, offset-4096))
+	if err != nil && err != io.EOF {
+		return "", err
+	}
+	sum := sha256.Sum256(buf[:n])
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// colTSLineReader is the pass's binary file handle: readline(size) and tell/seek.
+type colTSLineReader struct {
+	f      *os.File
+	buf    []byte
+	bufPos int64
+	pos    int64
+}
+
+// readline is handle.readline(limit): up to and including "\n", at most limit bytes.
+func (r *colTSLineReader) readline(limit int) ([]byte, error) {
+	var out []byte
+	for len(out) < limit {
+		if r.pos < r.bufPos || r.pos >= r.bufPos+int64(len(r.buf)) {
+			if cap(r.buf) == 0 {
+				r.buf = make([]byte, 0, 1<<20)
+			}
+			n, err := r.f.ReadAt(r.buf[:cap(r.buf)], r.pos)
+			r.buf, r.bufPos = r.buf[:n], r.pos
+			if n == 0 {
+				if err != nil && err != io.EOF {
+					return nil, err
+				}
+				break
+			}
+		}
+		chunk := r.buf[r.pos-r.bufPos:]
+		take := min(len(chunk), limit-len(out))
+		if i := bytes.IndexByte(chunk[:take], '\n'); i >= 0 {
+			out = append(out, chunk[:i+1]...)
+			r.pos += int64(i + 1)
+			return out, nil
+		}
+		out = append(out, chunk[:take]...)
+		r.pos += int64(take)
+	}
+	return out, nil
+}
+
+const (
+	colTSNone    = iota // not a dict, or _project returned None: nothing stored, not skipped
+	colTSStored         // INSERT OR REPLACE the data
+	colTSSkipped        // (ValueError, UnicodeError, RecursionError): skipped += 1
+)
+
+var colTSBOMs = [][]byte{{0x00, 0x00, 0xFE, 0xFF}, {0xFF, 0xFE}, {0xFE, 0xFF}}
+
+// colTSProjectLine is the body of records()'s loop for one complete line:
+// json.loads(line), _project(record), json.dumps(compact, ensure_ascii=False).
+func colTSProjectLine(line []byte) (string, int) {
+	b := line
+	if bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}) {
+		b = b[3:] // utf-8-sig
+	} else {
+		for _, bom := range colTSBOMs {
+			if bytes.HasPrefix(b, bom) {
+				return "", colTSSkipped
+			}
+		}
+		if len(b) >= 2 && (b[0] == 0 || b[1] == 0) {
+			return "", colTSSkipped // detect_encoding picks UTF-16/32
+		}
+	}
+	if !utf8.Valid(b) {
+		return "", colTSSkipped
+	}
+	v, err := colTSLoads(string(b))
+	if err == errPyJSONUnsure {
+		colFail("transcript_index_deep_json")
+	}
+	if err != nil {
+		return "", colTSSkipped
+	}
+	rec, ok := v.(pyObj)
+	if !ok {
+		return "", colTSNone
+	}
+	compact := colTSProject(rec)
+	if compact == nil {
+		return "", colTSNone
+	}
+	if colTSHasSurrogate(compact) {
+		return "", colTSSkipped // sqlite3 cannot encode a lone surrogate (UnicodeEncodeError)
+	}
+	return pyDumps(compact, false, false), colTSStored
+}
+
+// colTSLoads is json.loads(str) keeping a lone surrogate escape as its WTF-8
+// bytes and reading an int over 4300 digits as the ValueError it raises.
+func colTSLoads(s string) (any, error) {
+	p := &pyJSONParser{s: []rune(s), wtf8: true}
+	p.ws()
+	v, err := p.value()
+	if err != nil {
+		return nil, err
+	}
+	p.ws()
+	if p.i != len(p.s) {
+		return nil, errPyJSONDecode
+	}
+	return v, nil
+}
+
+// colTSProject is _project(record).
+func colTSProject(rec pyObj) pyObj {
+	conversation := false
+	if t, ok := ptQGet(rec, "type", nil).(string); ok {
+		switch t {
+		case "assistant", "user", "system", "attachment", "tool_result":
+			conversation = true
+		}
+	}
+	if !conversation {
+		if !ptQTruthy(ptQGet(rec, "timestamp", nil)) {
+			return nil
+		}
+		out := pyObj{}
+		for _, k := range []string{"type", "timestamp", "isSidechain", "version", "slug"} {
+			if v, has := pyObjGet(rec, k); has {
+				out = append(out, pyKV{k, v})
+			}
+		}
+		return out
+	}
+	out := make(pyObj, 0, len(rec))
+	for _, kv := range rec {
+		switch kv.k {
+		case "toolUseResult", "snapshot", "fileHistorySnapshot", "data":
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
+}
+
+// colTSHasSurrogate: a WTF-8 encoded surrogate (ED A0..BF ..) in any key or string.
+func colTSHasSurrogate(v any) bool {
+	has := func(s string) bool {
+		for i := 0; i+1 < len(s); i++ {
+			if s[i] == 0xED && s[i+1] >= 0xA0 && s[i+1] <= 0xBF {
+				return true
+			}
+		}
+		return false
+	}
+	switch x := v.(type) {
+	case string:
+		return has(x)
+	case pyObj:
+		for _, kv := range x {
+			if has(kv.k) || colTSHasSurrogate(kv.v) {
+				return true
+			}
+		}
+	case []any:
+		for _, e := range x {
+			if colTSHasSurrogate(e) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ---- the cursor ------------------------------------------------------------------------
+
+// colTSReader streams `SELECT data FROM records WHERE path=? ORDER BY offset`,
+// each row as its _indexed_lines line.
+type colTSReader struct {
+	db   *pyDB
+	st   *sqlite3.Stmt
+	line []byte
+	off  int
+	done bool
+}
+
+func colTSRows(db *pyDB, key string) (io.ReadCloser, error) {
+	st, _, err := db.c.Prepare("SELECT data FROM records WHERE path=? ORDER BY offset")
+	if err != nil {
+		db.close()
+		return nil, pyErr(err)
+	}
+	if err := st.BindText(1, key); err != nil {
+		st.Close()
+		db.close()
+		return nil, pyErr(err)
+	}
+	return &colTSReader{db: db, st: st}, nil
+}
+
+func (r *colTSReader) Read(p []byte) (int, error) {
+	for r.off >= len(r.line) {
+		if r.done {
+			return 0, io.EOF
+		}
+		if !r.st.Step() {
+			if r.st.Err() != nil {
+				colFail("transcript_index_read") // sqlite3.Error inside the reader's loop
+			}
+			r.done = true
+			continue
+		}
+		if r.st.ColumnType(0) != sqlite3.TEXT {
+			colFail("transcript_index_record_type")
+		}
+		r.line = append(colTSCompact(r.line[:0], r.st.ColumnText(0)), '\n')
+		r.off = 0
+	}
+	n := copy(p, r.line[r.off:])
+	r.off += n
+	return n, nil
+}
+
+func (r *colTSReader) Close() error {
+	if r.st != nil {
+		r.st.Close()
+		r.st = nil
+	}
+	r.db.close()
+	return nil
+}
+
+// colTSCompact appends json.dumps(json.loads(data), ensure_ascii=False,
+// separators=(",", ":")). data is json.dumps(compact, ensure_ascii=False)
+// output, so only the ", " and ": " separators outside strings change; any
+// other shape takes the full decode and encode.
+func colTSCompact(dst []byte, data string) []byte {
+	start := len(dst)
+	inStr := false
+	for i := 0; i < len(data); i++ {
+		c := data[i]
+		if inStr {
+			dst = append(dst, c)
+			switch c {
+			case '\\':
+				if i+1 < len(data) {
+					i++
+					dst = append(dst, data[i])
+				}
+			case '"':
+				inStr = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inStr = true
+		case ',', ':':
+			if i+1 >= len(data) || data[i+1] != ' ' {
+				return colTSCompactSlow(dst[:start], data)
+			}
+			dst = append(dst, c)
+			i++
+			continue
+		case ' ', '\t', '\n', '\r':
+			return colTSCompactSlow(dst[:start], data)
+		}
+		dst = append(dst, c)
+	}
+	if inStr || !utf8.Valid(dst[start:]) {
+		return colTSCompactSlow(dst[:start], data)
+	}
+	return dst
+}
+
+func colTSCompactSlow(dst []byte, data string) []byte {
+	if !utf8.ValidString(data) {
+		colFail("transcript_index_record_utf8") // sqlite3 cannot decode the column
+	}
+	v, err := pyJSONLoads(data)
+	if err != nil {
+		colFail("transcript_index_record_json")
+	}
+	var b strings.Builder
+	colTSDumpCompact(&b, v)
+	return append(dst, b.String()...)
+}
+
+// colTSDumpCompact is json.dumps(v, ensure_ascii=False, separators=(",", ":")).
+func colTSDumpCompact(b *strings.Builder, v any) {
+	switch x := v.(type) {
+	case []any:
+		b.WriteByte('[')
+		for i, e := range x {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			colTSDumpCompact(b, e)
+		}
+		b.WriteByte(']')
+	case pyObj:
+		b.WriteByte('{')
+		for i, kv := range x {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			pyDumpStr(b, kv.k, false)
+			b.WriteByte(':')
+			colTSDumpCompact(b, kv.v)
+		}
+		b.WriteByte('}')
+	case nil, bool, string, float64, json.Number:
+		pyDumpTo(b, x, false, false)
+	default:
+		colFail("transcript_index_record_value")
+	}
+}
+
+// colTSEachLine yields every "\n"-terminated line of r (the last one may lack
+// it), with no length limit: _indexed_lines yields every record.
+func colTSEachLine(r io.Reader, yield func(line []byte)) error {
+	br := bufio.NewReaderSize(r, 1<<20)
+	for {
+		line, err := br.ReadSlice('\n')
+		if err == bufio.ErrBufferFull {
+			big := append([]byte(nil), line...)
+			for err == bufio.ErrBufferFull {
+				line, err = br.ReadSlice('\n')
+				big = append(big, line...)
+			}
+			line = big
+		}
+		if len(line) > 0 {
+			yield(line)
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+}

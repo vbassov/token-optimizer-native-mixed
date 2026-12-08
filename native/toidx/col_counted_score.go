@@ -11,6 +11,7 @@ package main
 // Times are naive UTC datetimes held as Unix microseconds.
 
 import (
+	"io"
 	"math"
 	"os"
 	"sort"
@@ -589,15 +590,20 @@ func colCtdMediaResults(path string) []colCtdMedia {
 	if err != nil {
 		return nil
 	}
+	var f io.ReadCloser
 	if st.Size() > largeBytes {
-		colFail("counted_large_transcript") // read through the transcript index
-	}
-	f, err := os.Open(path)
-	if err != nil || st.IsDir() {
-		if f != nil {
-			f.Close()
+		if f, err = colTSOpenIndexed(path); err != nil { // open_transcript reads the transcript index
+			return nil
 		}
-		return nil
+	} else {
+		of, err := os.Open(path)
+		if err != nil || st.IsDir() {
+			if of != nil {
+				of.Close()
+			}
+			return nil
+		}
+		f = of
 	}
 	defer f.Close()
 	names := map[string]string{} // "s:"+id / "n" (None) -> tool name

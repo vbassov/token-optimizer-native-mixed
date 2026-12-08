@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -60,7 +61,7 @@ func colParseSession(e *colEnv, path string) pyObj {
 		return nil // opening raises OSError / PermissionError: None
 	}
 	if st.Size() > largeBytes {
-		colFail("parse_large_transcript") // transcript_stream's SQLite index
+		return colParseLarge(e, path)
 	}
 	mk := colParseKey{path, st.Size(), st.ModTime().UnixNano()}
 	if v, ok := colParseMemo[mk]; ok {
@@ -121,7 +122,7 @@ func colParseSession(e *colEnv, path string) pyObj {
 		if !ok {
 			colFail("parse_result_shape")
 		}
-		out = colApplyTopic(e, o, key, size, mtime)
+		out = colApplyTopic(e, o, func() (string, bool) { return colTopicFromProjection(e, key, size, mtime) })
 	}
 	if len(colParseMemo) >= 4096 { // measure._PARSE_CACHE_MAX-like bound
 		clear(colParseMemo)
@@ -133,14 +134,137 @@ func colParseSession(e *colEnv, path string) pyObj {
 	return colDeepCopy(out).(pyObj)
 }
 
+// colParseLarge is _parse_session_jsonl(path) for a transcript over
+// LARGE_BYTES. Python reads it through transcript_stream.open_transcript (one
+// pass of the transcript index; the result is never memoized), so the
+// indexed lines are projected with the "session" profile into a temporary
+// file and computeSession runs over that projection.
+func colParseLarge(e *colEnv, path string) pyObj {
+	r, err := colTSOpenIndexed(path)
+	if err != nil {
+		return nil // open_transcript raises OSError: None
+	}
+	proj := colProjectSessionTemp(r)
+	defer os.Remove(proj)
+	job := computeJob{kind: "session", src: colPathKey(path), reason: colSidechainPathReason(path)}
+	var p fastjson.Parser
+	var body []byte
+	for runs := 1; body == nil; runs++ {
+		line := colComputeSessionFile(colBuildComputeCtx(e, nil), job, proj, &p)
+		head, rest, _ := bytes.Cut(line, []byte{'\t'})
+		var h struct {
+			Status string   `json:"status"`
+			Reason string   `json:"reason"`
+			Models []string `json:"models"`
+		}
+		if json.Unmarshal(head, &h) != nil {
+			colFail("parse_bad_header")
+		}
+		switch h.Status {
+		case "ok":
+			body = append([]byte(nil), rest...)
+		case "need_models":
+			if runs >= colModelRoundsMax {
+				colFail("parse_need_models")
+			}
+			colBuildComputeCtx(e, h.Models)
+		default:
+			colFail("parse_fallback_" + colReasonSlug(h.Reason))
+		}
+	}
+	v, err := pyJSONLoads(string(body))
+	if err != nil {
+		colFail("parse_result_json")
+	}
+	if v == nil {
+		return nil
+	}
+	o, ok := v.(pyObj)
+	if !ok {
+		colFail("parse_result_shape")
+	}
+	return colApplyTopic(e, o, func() (string, bool) {
+		f, err := os.Open(proj)
+		if err != nil {
+			colFail("parse_topic_projection")
+		}
+		defer f.Close()
+		return colTopicFromReader(e, f)
+	})
+}
+
+// colProjectSessionTemp writes the "session" projection of every line of r
+// (closed here) to a temporary file and returns its path.
+func colProjectSessionTemp(r io.ReadCloser) string {
+	defer r.Close()
+	tmp, err := os.CreateTemp("", "toidx-session-*.jsonl")
+	if err != nil {
+		colFail("parse_large_projection")
+	}
+	name := tmp.Name()
+	done := false
+	defer func() {
+		if !done { // a hand-off while reading
+			tmp.Close()
+			os.Remove(name)
+		}
+	}()
+	w := bufio.NewWriterSize(tmp, 1<<20)
+	colTSEachLine(r, func(line []byte) {
+		if out, keep := projectSession(line); keep {
+			w.Write(out)
+			w.WriteByte('\n')
+		}
+	})
+	if w.Flush() != nil || tmp.Close() != nil {
+		colFail("parse_large_projection")
+	}
+	done = true
+	return name
+}
+
+// colComputeSessionFile is computeOne's "session" step over a projection that
+// is not cached (no result cache either: the index may still be catching up).
+func colComputeSessionFile(ctx *computeCtx, j computeJob, proj string, p *fastjson.Parser) (line []byte) {
+	f, err := os.Open(proj)
+	if err != nil {
+		return header(j, "fallback", obj{{"reason", jsonStr("projection open")}})
+	}
+	defer f.Close()
+	js := &jobState{ctx: ctx, missing: map[string]bool{}}
+	defer func() {
+		if r := recover(); r != nil {
+			reason := fmt.Sprint(r)
+			if fe, ok := r.(fallbackErr); ok {
+				reason = fe.reason
+			}
+			line = header(j, "fallback", obj{{"reason", jsonStr(reason)}})
+		}
+	}()
+	result := computeSession(js, sessionProjectionLines(f, p), j)
+	if len(js.missing) > 0 {
+		names := make([]string, 0, len(js.missing))
+		for m := range js.missing {
+			names = append(names, m)
+		}
+		sort.Strings(names)
+		items := make([][]byte, len(names))
+		for i, n := range names {
+			items[i] = jsonStr(n)
+		}
+		return header(j, "need_models", obj{{"models", encodeArr(items)}})
+	}
+	return append(append(header(j, "ok", nil), '\t'), result...)
+}
+
 // colApplyTopic is the topic step of native_compute.session: pop the
 // candidates, then topic = first non-None _extract_topic(_task_user_text(r)).
 // When none of the kept candidates yields one and Go kept no more, Python
 // parses the whole file itself; here the projection is read again for the
 // remaining user records (the same lines Python's parser would read).
-func colApplyTopic(e *colEnv, o pyObj, key string, size, mtime int64) pyObj {
+func colApplyTopic(e *colEnv, o pyObj, more func() (string, bool)) pyObj {
 	cands, _ := ptQGet(o, "__topic_candidates", nil).([]any)
-	more, _ := ptQGet(o, "__topic_more", nil).(bool)
+	haveMore, _ := ptQGet(o, "__topic_more", nil).(bool)
 	out := make(pyObj, 0, len(o))
 	for _, kv := range o {
 		if kv.k != "__topic_candidates" && kv.k != "__topic_more" {
@@ -159,8 +283,8 @@ func colApplyTopic(e *colEnv, o pyObj, key string, size, mtime int64) pyObj {
 			break
 		}
 	}
-	if !found && more {
-		if t, ok := colTopicFromProjection(e, key, size, mtime); ok {
+	if !found && haveMore {
+		if t, ok := more(); ok {
 			topic = t
 		}
 	}
@@ -191,6 +315,11 @@ func colTopicFromProjection(e *colEnv, key string, size, mtime int64) (string, b
 		colFail("parse_topic_projection")
 	}
 	defer f.Close()
+	return colTopicFromReader(e, f)
+}
+
+// colTopicFromReader is colTopicFromProjection over an open projection.
+func colTopicFromReader(e *colEnv, f io.Reader) (string, bool) {
 	r := bufio.NewReaderSize(f, 1<<20)
 	for {
 		line, err := r.ReadBytes('\n')
