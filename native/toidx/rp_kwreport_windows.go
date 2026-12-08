@@ -231,7 +231,7 @@ func rpKWReport(c *dbCtx, kw *dkModCtx, now float64) (rep pyObj, errMsg string) 
 	}
 	vrows := rpKWVerifiedRows(rows, keys)
 	s7 := rpKWSpendSummary(c, vrows, int64(7), now)
-	s30 := rpKWSpendSummary(c, vrows, nil, now)
+	s30 := rpKWSpendSummary(c, vrows, int64(30), now) // measure.py binds keepwarm_report(days=30)
 	s30 = append(s30, pyKV{"manual_pings", dbSvEstKeepwarmManual(rows, now-30*86400)})
 	health := rpKWTripwireHealth(rows)
 	twRatio, _ := rpKWSidecarGet(filepath.Join(c.SnapshotDir, "keepwarm_tripwire.json"), "ratio_7d")

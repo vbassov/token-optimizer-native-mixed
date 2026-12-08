@@ -7,7 +7,6 @@ package main
 
 import (
 	"errors"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -803,9 +802,14 @@ func (x *cmIndex) relOf(path string) (string, bool) {
 
 // ---- open_synced ----
 
+// cmFileURI is the SQLite URI of a Windows path. Not "file:///C:/...": the
+// ncruces VFS hands "/C:/..." to Windows, which refuses it.
 func cmFileURI(p string, extra string) string {
-	u := url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(p)}
-	return u.String() + extra
+	s := strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23").Replace(filepath.ToSlash(p))
+	if strings.HasPrefix(s, "//") { // UNC: an empty authority, then the path
+		s = "//" + s
+	}
+	return "file:" + s + extra
 }
 
 // cmOpenSynced is open_synced(start, budget_s).
