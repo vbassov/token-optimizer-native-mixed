@@ -628,10 +628,24 @@ var pcFloatRe = regexp.MustCompile(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
 
 // pcPyFloat is float(s): valid=false where Python raises ValueError.
 func pcPyFloat(s string) (f float64, valid bool) {
-	s = pyStrip(s)
-	if !ptQASCII(s) || strings.Contains(s, "_") {
-		ptQFail("float() of an unusual string")
+	// float() takes any Unicode decimal digit, and "_" only between digits.
+	rs := []rune(pyStrip(s))
+	plain := make([]rune, 0, len(rs))
+	for i, r := range rs {
+		switch {
+		case r == '_':
+			if i == 0 || i == len(rs)-1 || !unicode.IsDigit(rs[i-1]) || !unicode.IsDigit(rs[i+1]) {
+				return 0, false
+			}
+		case unicode.IsDigit(r):
+			plain = append(plain, '0'+rune(rpDigitValue(r)))
+		case r < 0x80:
+			plain = append(plain, r)
+		default:
+			return 0, false
+		}
 	}
+	s = string(plain)
 	if pcFloatRe.MatchString(s) {
 		f, err := strconv.ParseFloat(s, 64)
 		if err != nil && !errors.Is(err, strconv.ErrRange) {
