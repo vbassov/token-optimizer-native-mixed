@@ -86,10 +86,7 @@ func ptStructureLanguage(p string) (string, bool) {
 	if i := strings.LastIndexAny(name, seps); i >= 0 {
 		name = name[i+1:]
 	}
-	if strings.HasSuffix(name, ".") || name == "" {
-		return "unknown", !strings.HasSuffix(name, ".")
-	}
-	suffix := ""
+	suffix := "" // a name ending in a dot has none (or ".", unknown either way)
 	if i := strings.LastIndex(name, "."); i > 0 && i < len(name)-1 {
 		suffix = strings.ToLower(name[i:])
 	}
@@ -124,51 +121,14 @@ func ptIsExtend(r rune, have bool) bool {
 
 func ptIsRI(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }
 
-// ptPreviewSlice is _preview_slice(text, 1500); ok=false when a character
-// near the cut is one whose mark category may differ between Unicode versions.
-func ptPreviewSlice(text string) (string, bool) {
+// ptPreviewSlice is _preview_slice(text, 1500).
+func ptPreviewSlice(text string) string {
 	rs := []rune(text)
 	end := min(ptArchivePreview, len(rs))
-	breaks := func(end int) bool {
-		prev := rs[end-1]
-		nxt, have := rune(0), end < len(rs)
-		if have {
-			nxt = rs[end]
-		}
-		if prev == 0x200D || (have && nxt == 0x200D) {
-			return true
-		}
-		if ptIsExtend(nxt, have) {
-			return true
-		}
-		if ptIsRI(prev) {
-			run := 0
-			for i := end - 1; i >= 0 && ptIsRI(rs[i]); i-- {
-				run++
-			}
-			if run%2 == 1 {
-				return true
-			}
-		}
-		return false
-	}
-	for end > 0 && breaks(end) {
-		if end < len(rs) && pyreVersionRiskyRune(rs[end]) {
-			return "", false
-		}
+	for end > 0 && ptBreaksCluster(rs, end) {
 		end--
 	}
-	if end < len(rs) && (pyreVersionRiskyRune(rs[end]) || !ptRuneStable(rs[end])) {
-		return "", false
-	}
-	return string(rs[:end]), true
-}
-
-// ptRuneStable: the character is assigned in Go's tables (a newer CPython
-// could call an unassigned one a combining mark).
-func ptRuneStable(r rune) bool {
-	return r < 0x80 || unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S, unicode.Z,
-		unicode.Cc, unicode.Cf, unicode.Co, unicode.Cs)
+	return string(rs[:end])
 }
 
 // ptBoundIndex is session_store._bound_tool_output_index.
@@ -350,7 +310,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		job.toolType = "mcp"
 	} else {
 		job.toolType = strings.ToLower(tool)
-		if job.toolType != tool && !ptASCII(tool) {
+		if ptLowerRisky(tool) {
 			return nil, false
 		}
 	}
@@ -371,11 +331,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		}
 		job.sourceFile, job.language = pyHead(red, 500), lang
 	}
-	preview, ok := ptPreviewSlice(safe)
-	if !ok {
-		return nil, false
-	}
-	job.preview = preview
+	job.preview = ptPreviewSlice(safe)
 	job.insertRow = true
 	if err := job.attachBuiltin(snap, in, tool, key, tuid, sid, origChars); err != nil {
 		return nil, false

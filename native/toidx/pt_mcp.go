@@ -171,42 +171,36 @@ func ptMCPRegex() bool {
 	return ptMCPHeadingRe != nil && ptMCPKeyRe != nil
 }
 
-// ptBreaksCluster is archive_result._breaks_cluster on runes; ok=false when
-// a character involved is one whose class may differ between Unicode versions.
-func ptBreaksCluster(rs []rune, end int) (bool, bool) {
+// ptBreaksCluster is archive_result._breaks_cluster on runes.
+func ptBreaksCluster(rs []rune, end int) bool {
 	prev := rs[end-1]
 	nxt, have := rune(0), end < len(rs)
 	if have {
 		nxt = rs[end]
-		if pyreVersionRiskyRune(nxt) || !ptRuneStable(nxt) {
-			return false, false
-		}
 	}
 	if prev == 0x200D || (have && nxt == 0x200D) {
-		return true, true
+		return true
 	}
 	if ptIsExtend(nxt, have) {
-		return true, true
+		return true
 	}
 	if ptIsRI(prev) {
 		run := 0
 		for i := end - 1; i >= 0 && ptIsRI(rs[i]); i-- {
 			run++
 		}
-		if run%2 == 1 {
-			return true, true
-		}
+		return run%2 == 1
 	}
-	return false, true
+	return false
 }
 
 // ptStructuredPreview is mcp_archive_tripwire.structured_preview(text,
 // breaks_cluster=_breaks_cluster).
-func ptStructuredPreview(text string) (string, bool) {
+func ptStructuredPreview(text string) string {
 	const limit = 3500
 	rs := []rune(text)
 	if len(rs) <= limit {
-		return text, true
+		return text
 	}
 	var headings []string
 	seen := map[string]bool{}
@@ -234,27 +228,13 @@ func ptStructuredPreview(text string) (string, bool) {
 	head := remaining * 2 / 3
 	tail := remaining - head
 	tailStart := len(rs) - tail
-	for head > 0 {
-		b, ok := ptBreaksCluster(rs, head)
-		if !ok {
-			return "", false
-		}
-		if !b {
-			break
-		}
+	for head > 0 && ptBreaksCluster(rs, head) {
 		head--
 	}
-	for tailStart < len(rs) {
-		b, ok := ptBreaksCluster(rs, tailStart)
-		if !ok {
-			return "", false
-		}
-		if !b {
-			break
-		}
+	for tailStart < len(rs) && ptBreaksCluster(rs, tailStart) {
 		tailStart++
 	}
-	return string(rs[:head]) + prefix + sep + string(rs[tailStart:]), true
+	return string(rs[:head]) + prefix + sep + string(rs[tailStart:])
 }
 
 // ptDetectOutputType is archive_result._detect_output_type; ok=false when
@@ -522,10 +502,7 @@ func (j *ptMCPJob) planReplace(snap string, in map[string]any, key, rawTUID, saf
 	if !ok {
 		return false
 	}
-	preview, ok := ptStructuredPreview(safe)
-	if !ok {
-		return false
-	}
+	preview := ptStructuredPreview(safe)
 	suffix := ""
 	if outType != "text" {
 		suffix = " (" + outType + ")"
