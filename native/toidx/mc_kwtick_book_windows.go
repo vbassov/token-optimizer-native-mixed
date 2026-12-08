@@ -476,8 +476,8 @@ type mcKwtInsert struct {
 // prepareInsert settles every hand-off of _keepwarm_log_realized_savings
 // before the ledger marker is written.
 func (k *mcKwt) prepareInsert(sid string, model any) mcKwtInsert {
-	if _, set := os.LookupEnv("TZ"); set {
-		ptQFail("TZ is set: datetime.now() is not reproduced")
+	if tz, set := os.LookupEnv("TZ"); set {
+		mtWall(time.Now().Unix(), tz, set) // an unreadable TZ is refused here
 	}
 	if !k.x.e.trendsReady() {
 		ptQFail("trends.db that _init_trends_db cannot ready natively")
@@ -507,7 +507,8 @@ func (k *mcKwt) insertRealized(p mcKwtInsert, net float64, sid, pauseKey string)
 	defer db.close()
 	stamp := k.stamp
 	if stamp == "" {
-		stamp = ptPyNowISO(time.Now())
+		tz, set := os.LookupEnv("TZ")
+		stamp = ptPyNowISO(mtLocalNaive(time.Now(), tz, set))
 	}
 	n, err := db.exec("INSERT OR IGNORE INTO savings_events "+
 		"(timestamp, event_type, tokens_saved, cost_saved_usd, "+

@@ -12,9 +12,17 @@ package main
 // first Sunday of November from 2007, first Sunday of April to the last
 // Sunday of October before). An IANA name such as "Europe/Berlin" therefore
 // reads as UTC with US daylight saving time, as it does in Python.
+//
+// Shared helpers, TZ set or not (pass os.LookupEnv("TZ") or e.env("TZ")):
+//   - mtLocalNaive / mtEnvLocalNaive: datetime.now();
+//   - mtWall: time.localtime(sec), as seconds read as UTC;
+//   - mtNaiveEpoch: datetime(...).timestamp() of a naive value;
+//   - mtTZTable: native_compute._tz_table().
 
 import (
+	"syscall"
 	"time"
+	"unicode/utf16"
 )
 
 // mtCRTAtol is _wtol(s): leading white space, an optional sign, digits.
@@ -46,14 +54,11 @@ func mtCRTAtol(s string) (int64, bool) {
 }
 
 // mtCRTParseTZ reads a TZ value as tzset_from_environment does: offset is
-// _timezone (seconds west of UTC), daylight is _daylight. ok=false for a value
-// this port does not reproduce (shorter than three characters, non-ASCII,
-// long, or numbers past six digits).
+// _timezone (seconds west of UTC), daylight is _daylight. ok=false only for
+// numbers past six digits.
 func mtCRTParseTZ(tz string) (offset int64, daylight, ok bool) {
-	if len(tz) < 3 || len(tz) > 200 || !ptQASCII(tz) {
-		return 0, false, false
-	}
-	p := tz[3:]
+	w := utf16.Encode([]rune(tz)) // the CRT skips three wide characters of name
+	p := string(utf16.Decode(w[min(3, len(w)):]))
 	i := 0
 	neg := false
 	if i < len(p) && p[i] == '-' {
@@ -133,24 +138,92 @@ func mtCRTIsDST(tm time.Time) bool {
 	return ms < endMS
 }
 
+// mtWall is localtime_s(sec): the local wall time as seconds since the epoch
+// read as UTC. A TZ number past six digits hands off.
+func mtWall(sec int64, tz string, set bool) int64 {
+	if set && tz != "" {
+		offset, daylight, ok := mtCRTParseTZ(tz)
+		if !ok {
+			ptQFail("a TZ value this port does not read like the C runtime")
+		}
+		lt := sec - offset
+		if daylight && mtCRTIsDST(time.Unix(lt, 0).UTC()) {
+			lt += 3600
+		}
+		return lt
+	}
+	var tzi syscall.Timezoneinformation
+	if sec > 3*86400 {
+		if rc, _ := syscall.GetTimeZoneInformation(&tzi); rc != 0xFFFFFFFF {
+			return dkModCRTLocal(sec, &tzi)
+		}
+	}
+	_, off := time.Unix(sec, 0).In(time.Local).Zone()
+	return sec + int64(off)
+}
+
+// mtNaiveEpoch is CPython's local_to_seconds (fold=0), which is what
+// datetime.timestamp() does to a naive value: wall is the local time as
+// seconds read as UTC, the result the epoch second.
+func mtNaiveEpoch(wall int64, tz string, set bool) int64 {
+	local := func(u int64) int64 { return mtWall(u, tz, set) }
+	a := local(wall) - wall
+	u1 := wall - a
+	t1 := local(u1)
+	var b int64
+	if t1 == wall {
+		u2 := u1 - 86400
+		b = local(u2) - u2
+		if a == b {
+			return u1
+		}
+	} else {
+		b = t1 - u1
+	}
+	u2 := wall - b
+	switch {
+	case local(u2) == wall:
+		return u2
+	case t1 == wall:
+		return u1
+	}
+	return max(u1, u2) // a wall time skipped by a DST change
+}
+
+// mtTZTable is colTZTable with the C runtime's offsets: [first second, UTC
+// offset] from 2015-01-01 UTC, stepping one day and bisecting each change, and
+// the end of the table.
+func mtTZTable(tz string, set bool, now time.Time) ([][2]int64, int64) {
+	offset := func(t int64) int64 { return mtWall(t, tz, set) - t }
+	start := time.Date(2015, 1, 1, 0, 0, 0, 0, time.UTC).Unix()
+	end := (now.Unix()/86400 + 401) * 86400
+	t, cur := start, offset(start)
+	table := [][2]int64{{start, cur}}
+	for ; t < end; t += 86400 {
+		o := offset(t + 86400)
+		if o == cur {
+			continue
+		}
+		lo, hi := t, t+86400
+		for hi-lo > 1 {
+			if mid := (lo + hi) / 2; offset(mid) == cur {
+				lo = mid
+			} else {
+				hi = mid
+			}
+		}
+		table = append(table, [2]int64{hi, o})
+		cur = o
+	}
+	return table, end
+}
+
 // mtLocalNaive is datetime.now() for the moment t: the local wall time as a
 // UTC-located time, to the microsecond (as ptQEnv.localNaive rounds it). tz
-// and set are the TZ variable; a TZ value this port does not read hands off.
+// and set are the TZ variable.
 func mtLocalNaive(t time.Time, tz string, set bool) time.Time {
 	us := (t.Nanosecond() + 500) / 1000
-	if !set || tz == "" {
-		l := t.In(time.Local)
-		return time.Date(l.Year(), l.Month(), l.Day(), l.Hour(), l.Minute(), l.Second(), us*1000, time.UTC)
-	}
-	offset, daylight, ok := mtCRTParseTZ(tz)
-	if !ok {
-		ptQFail("a TZ value this port does not read like the C runtime")
-	}
-	lt := time.Unix(t.Unix()-offset, 0).UTC()
-	if daylight && mtCRTIsDST(lt) {
-		lt = lt.Add(time.Hour)
-	}
-	return time.Date(lt.Year(), lt.Month(), lt.Day(), lt.Hour(), lt.Minute(), lt.Second(), us*1000, time.UTC)
+	return time.Unix(mtWall(t.Unix(), tz, set), int64(us)*1000).UTC()
 }
 
 // mtEnvLocalNaive is mtLocalNaive with TZ from the command's environment.

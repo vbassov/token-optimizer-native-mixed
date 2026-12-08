@@ -828,23 +828,15 @@ func dkModSplitStamp(t float64) (int64, int64) {
 }
 
 // dkModLocalISO is datetime.fromtimestamp(t).isoformat() (local, naive):
-// the UCRT's localtime_s fields (dkModCRTLocal) plus the microseconds. TZ,
-// timestamps the C runtime may refuse and a failing GetTimeZoneInformation
-// hand off.
+// the UCRT's localtime_s fields (mtWall) plus the microseconds. Timestamps the
+// C runtime may refuse hand off.
 func dkModLocalISO(t float64) string {
-	if _, set := os.LookupEnv("TZ"); set {
-		ptQFail("TZ is set: the C runtime's localtime is not reproduced")
-	}
 	if !(t > 3*86400 && t < 3e10) {
 		ptQFail("fromtimestamp outside the range this port reproduces")
 	}
-	var tzi syscall.Timezoneinformation
-	if rc, _ := syscall.GetTimeZoneInformation(&tzi); rc == 0xFFFFFFFF {
-		ptQFail("GetTimeZoneInformation failed (the C runtime falls back to US rules)")
-	}
 	sec, us := dkModSplitStamp(t)
-	local := dkModCRTLocal(sec, &tzi)
-	return ptPyNowISO(time.Unix(local, us*1000).UTC())
+	tz, set := os.LookupEnv("TZ")
+	return ptPyNowISO(time.Unix(mtWall(sec, tz, set), us*1000).UTC())
 }
 
 // dkModCRTLocal is the UCRT's _localtime64_s(sec) without TZ (tzset from
