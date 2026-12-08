@@ -48,6 +48,8 @@ Exit 75 means "run Python instead": nothing was printed and nothing written.
 | `toidx apply-safe [--list] [--json] [--yes] [--only IDS] [--undo ID]` | `av_apply*_windows.go` | `--context-size`; Cowork or remote; argparse special forms (`-h`, unknown or positional arguments, a missing value or one starting with `-`, `=value` on a flag); the interactive prompt (items selected without `--yes` or `--json`); receipts, backups, components or plan inputs it cannot judge. Only before the first write |
 | `toidx next [--json] [--all]`, decline and restore | `av_next_windows.go` | `--context-size`; Cowork or remote; `--refresh-cache` (the worker stays Python); no known interpreter to start it; a cached report, timestamp or pid record it cannot judge |
 | `toidx pilot-report [--json]` | `av_pilot_windows.go` | `--context-size`; Cowork or remote; what the savings units refuse for the install window or the 7 days (the first window's upkeep writes may already have happened, as in Python); report values of an unusual type |
+| `toidx coach [--json] [--focus F]` | `av_coach_windows.go` | Cowork or remote; components, trends, compact advice or recommendations it cannot judge; same as `deterministic-candidates` (which it runs with an 8 s, 60-session budget) |
+| `toidx deterministic-candidates [--days N] [--json] [--budget S] [--max-sessions N] [--no-cache]` | `av_detc*_windows.go` | Cowork or remote; a transcript over 96 MB; text the redaction port refuses, or a custom redaction pattern state it cannot reproduce; a transcript line `json.loads` would read differently (very deep nesting, huge ints, some lone surrogates); a list or dict where Python takes `str()` or a hash; `lower()` of a name Go may fold differently; numbers or command-line values it does not judge; a cache file it cannot reproduce; a projects directory that does not read; pricing it refuses. The cache and redaction status are written last |
 | `toidx report` | `rp_snapshot_windows.go` | a non-zero `--context-size` (all `rp_` commands); Cowork or remote; what the SessionStart measurement refuses or prints to stdout |
 | `toidx snapshot <label>` | same | no label (Python prints the usage text); a valid label with a trailing newline; a snapshot directory it cannot create; same as `report` |
 | `toidx compare` | same | a snapshot file that is not a regular UTF-8 JSON object, or a timestamp that is not plain `isoformat()`; same as `report` |
@@ -100,6 +102,11 @@ an item becomes that item's error (`RuntimeError`), outside one it prints
 - `apply-safe`: the OSError text in the `[!] Failed to ...` lines is rebuilt from
   the Go error; a settings backup in UTF-16 or UTF-32 counts as a ValueError.
 - `next`: the microsecond digit of `as_of` can differ by one.
+- `deterministic-candidates`: progress and other stderr text appear when the
+  command ends, not live; `cost_usd` sums turns in (session, turn) order; NUL does
+  not count as a terminal.
+- `coach` writes the candidates cache and the compact-advice cache before its last
+  possible hand-off; Python then reads the same caches.
 - SessionStart starts `subagent-cache scan` and `recommendations refresh` as
   `toidx ... --python-fallback`: on a hand-off the job runs Python itself.
 - `recommendations refresh` writes its provisional record after measuring, not
@@ -135,9 +142,5 @@ an item becomes that item's error (`RuntimeError`), outside one it prints
 
 ## Not ported
 
-Waits for the dashboard and savings units: `dashboard`, `status-bar` (so the
-desktop mod cannot be cut over yet) and `coach`.
-
-Independent of them, still to port:
-
-- maintenance: `deterministic-candidates` (with its pricing and coach data)
+Waits for the dashboard and savings units: `dashboard` and `status-bar` (so the
+desktop mod cannot be cut over yet).
