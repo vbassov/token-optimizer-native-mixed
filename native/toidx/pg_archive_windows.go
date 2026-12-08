@@ -1,0 +1,179 @@
+//go:build windows
+
+package main
+
+// pg_archive_windows.go: `toidx archive-cleanup [SESSION_ID]`, the port of
+// measure.py archive-cleanup (quality_archive.archive_cleanup).
+//
+// Every manifest is read before the first deletion, so a value the port
+// cannot judge hands off (exit 75) with nothing deleted. Python only skips a
+// session directory that is a symlink; a junction (which Path.is_symlink()
+// does not see) is skipped here too, and a linked tool-archive root is
+// refused: deletions never go through a link (pg_tree_windows.go).
+
+import (
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// pgArchiveRetentionHours is _ARCHIVE_RETENTION_HOURS
+// (_int_env("TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", 24)); warn is the
+// stderr line _int_env prints for an invalid value.
+func pgArchiveRetentionHours() (hours int64, warn string) {
+	const key = "TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS"
+	raw := pyStrip(os.Getenv(key))
+	if raw == "" {
+		return 24, ""
+	}
+	v, valid, sure := pyIntStr(raw)
+	if !sure {
+		ptQFail("retention hours this port cannot parse")
+	}
+	if !valid {
+		return 24, "[Token Optimizer] Warning: invalid " + key + "=" + pyReprStr(raw) + ", using default 24\n"
+	}
+	return v, ""
+}
+
+// pgManifestTotals counts a session archive's manifest.jsonl: one result per
+// JSON line, "chars" summed (_measure archive_cleanup's inner loop).
+func pgManifestTotals(dir string) (count, chars int64) {
+	path := filepath.Join(dir, "manifest.jsonl")
+	if !ptQExists(path) {
+		return 0, 0
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, 0 // OSError: pass
+	}
+	if !utf8.Valid(data) {
+		ptQFail("manifest.jsonl that is not UTF-8") // UnicodeDecodeError escapes in Python
+	}
+	for _, line := range strings.Split(ssPyText(data), "\n") {
+		line = pyStrip(line)
+		if line == "" {
+			continue
+		}
+		v, err := pyJSONLoads(line)
+		if err == errPyJSONUnsure {
+			ptQFail("manifest line this port cannot decode")
+		}
+		if err != nil {
+			continue // JSONDecodeError
+		}
+		entry, isObj := v.(pyObj)
+		if !isObj {
+			ptQFail("manifest entry that is not a dict") // AttributeError escapes
+		}
+		count++
+		switch x := ptQGet(entry, "chars", int64(0)).(type) {
+		case int64:
+			chars += x
+		case bool:
+			if x {
+				chars++
+			}
+		case json.Number:
+			n, valid, sure := pyIntStr(string(x))
+			if !valid || !sure || !pyNumberIsInt(x) {
+				ptQFail("manifest chars that is not a plain int")
+			}
+			chars += n
+		default:
+			ptQFail("manifest chars that is not an int")
+		}
+	}
+	return count, chars
+}
+
+func runArchiveCleanup(args []string) int {
+	sid, haveSID := "", false
+	for _, a := range args {
+		if strings.HasPrefix(a, "--") {
+			continue
+		}
+		sid, haveSID = a, true
+		break
+	}
+	warn := ""
+	code := mcWithContext(func(c *ssCtx, out *strings.Builder) int {
+		line := func(s string) { out.WriteString(s + "\n") }
+		var hours int64
+		hours, warn = pgArchiveRetentionHours()
+		root := filepath.Join(c.snap, "tool-archive")
+		if pgIsReparse(root) && !pgIsLink(root) {
+			line("[Tool Archive] " + root + " is a junction or other reparse point; not following it. Nothing cleaned.")
+			return 0
+		}
+		if !isDirFollow(root) || pgIsLink(root) {
+			line("[Tool Archive] No archive directory found. Nothing to clean.")
+			return 0
+		}
+
+		if haveSID && sid != "" {
+			clean := ptSanitizeSessionID(sid)
+			target := filepath.Join(root, clean)
+			if pgIsReparse(target) {
+				line("[Tool Archive] Skipping symlink: " + clean)
+				return 0
+			}
+			if !pgIsRealDir(target) {
+				line("[Tool Archive] No archive found for session " + clean + ".")
+				return 0
+			}
+			n, chars := pgManifestTotals(target)
+			_ = pgRemoveTree(target) // ignore_errors=True
+			line("[Tool Archive] Cleaned session " + clean + ": " + dbDetectComma(n) + " results, " +
+				dbDetectComma(chars) + " chars freed.")
+			return 0
+		}
+
+		// Plan first: every manifest is read before anything is deleted.
+		cutoff := float64(time.Now().UnixNano())/1e9 - float64(hours*3600)
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			ptQFail("tool-archive that does not list") // iterdir raises in Python
+		}
+		var stale []string
+		var cleaned, cleanedChars int64
+		for _, e := range entries {
+			sd := filepath.Join(root, e.Name())
+			if !pgIsRealDir(sd) {
+				continue // a link, a junction or a file
+			}
+			st, err := os.Stat(sd)
+			if err != nil {
+				continue
+			}
+			if float64(st.ModTime().UnixNano())/1e9 < cutoff {
+				n, chars := pgManifestTotals(sd)
+				cleaned += n
+				cleanedChars += chars
+				stale = append(stale, sd)
+			}
+		}
+		for _, sd := range stale {
+			_ = pgRemoveTree(sd) // ignore_errors=True
+		}
+		h := itoa64(hours)
+		if cleaned != 0 {
+			line("[Tool Archive] Cleaned " + dbDetectComma(cleaned) + " archived results (" + dbDetectComma(cleanedChars) +
+				" chars) older than " + h + "h.")
+		} else {
+			line("[Tool Archive] No stale archives to clean (all < " + h + "h old).")
+		}
+		if rest, err := os.ReadDir(root); err == nil && len(rest) == 0 && pgIsRealDir(root) {
+			_ = ssDmn2Rmdir(root)
+		}
+		return 0
+	})
+	if code != dmExitHandoff && warn != "" {
+		_, _ = io.WriteString(ptTextStdout(os.Stderr), warn)
+	}
+	return code
+}

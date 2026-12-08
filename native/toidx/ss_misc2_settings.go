@@ -21,19 +21,26 @@ import (
 	"strings"
 )
 
-// ssMisc2Guard is _settings_write_guard(data, {allowed}, dest): the plain
-// guard with the licensed key counted as kept (it only changes which on-disk
+// ssMisc2Guard is _settings_write_guard(data, allowed, dest): the plain
+// guard with the licensed keys counted as kept (it only changes which on-disk
 // keys count as dropped).
-func ssMisc2Guard(data pyObj, allowed, dest string) (bool, string) {
+func ssMisc2Guard(data pyObj, allowed []string, dest string) (bool, string) {
 	probe := data
-	if !ssObjHas(data, allowed) {
-		probe = append(ssObjCopy(data), pyKV{allowed, nil})
+	for _, k := range allowed {
+		if !ssObjHas(probe, k) {
+			probe = append(ssObjCopy(probe), pyKV{k, nil})
+		}
 	}
 	return ssSettingsWriteGuard(probe, dest)
 }
 
 // ssMisc2WriteLocked is _write_settings_atomic_locked(data, {allowed}, False, expect).
 func ssMisc2WriteLocked(c *ssCtx, data pyObj, allowed string, expect *ssFileIdentity) bool {
+	return ssMisc2WriteLockedSet(c, data, []string{allowed}, expect)
+}
+
+// ssMisc2WriteLockedSet is _write_settings_atomic_locked(data, set(allowed), False, expect).
+func ssMisc2WriteLockedSet(c *ssCtx, data pyObj, allowed []string, expect *ssFileIdentity) bool {
 	ssSettingsState.identityChanged = false
 	ssSettingsState.osError = false
 	dest := ssResolveLoose(ssSettingsPath(c))
@@ -74,14 +81,14 @@ func ssMisc2WriteLocked(c *ssCtx, data pyObj, allowed string, expect *ssFileIden
 	return true
 }
 
-// ssMisc2Merge is _merge_concurrent_settings(snap, mine, {allowed}) (nil: None).
-func ssMisc2Merge(c *ssCtx, snap *ssSettingsSnapshot, mine pyObj, allowed string) pyObj {
+// ssMisc2Merge is _merge_concurrent_settings(snap, mine, set(allowed)) (nil: None).
+func ssMisc2Merge(c *ssCtx, snap *ssSettingsSnapshot, mine pyObj, allowed []string) pyObj {
 	if snap == nil || snap.path != ssResolveLoose(ssSettingsPath(c)) {
 		return nil
 	}
 	base := snap.base
 	for _, kv := range base {
-		if kv.k != allowed && !ssObjHas(mine, kv.k) {
+		if !containsStr(allowed, kv.k) && !ssObjHas(mine, kv.k) {
 			return nil
 		}
 	}
@@ -113,8 +120,10 @@ func ssMisc2Merge(c *ssCtx, snap *ssSettingsSnapshot, mine pyObj, allowed string
 			merged = pyObjSet(merged, kv.k, kv.v)
 		}
 	}
-	if !ssObjHas(mine, allowed) {
-		merged = ssObjDel(merged, allowed)
+	for _, k := range allowed {
+		if !ssObjHas(mine, k) {
+			merged = ssObjDel(merged, k)
+		}
 	}
 	return merged
 }
@@ -127,6 +136,12 @@ func ssMisc2WriteSettingsRemoving(c *ssCtx, data pyObj, allowed string) bool {
 
 // ssMisc2WriteRemovingAs adds user_initiated=True (see ssWriteSettingsUser).
 func ssMisc2WriteRemovingAs(c *ssCtx, data pyObj, allowed string, user bool) bool {
+	return ssMisc2WriteRemovingSet(c, data, []string{allowed}, user)
+}
+
+// ssMisc2WriteRemovingSet is _write_settings_atomic(data,
+// allow_removing_keys=set(allowed), user_initiated=user) (cleanup licenses two keys).
+func ssMisc2WriteRemovingSet(c *ssCtx, data pyObj, allowed []string, user bool) bool {
 	snap := ssSettingsState.snapshot
 	ssSettingsState.snapshot = nil
 	ssSettingsState.lastRefusal = ""
@@ -156,7 +171,7 @@ func ssMisc2WriteRemovingAs(c *ssCtx, data pyObj, allowed string, user bool) boo
 		if payload == nil {
 			payload = data
 		}
-		if ssMisc2WriteLocked(c, payload, allowed, identity) {
+		if ssMisc2WriteLockedSet(c, payload, allowed, identity) {
 			return true
 		}
 		if !ssSettingsState.identityChanged {
@@ -183,7 +198,7 @@ func ssMisc2WriteRemovingAs(c *ssCtx, data pyObj, allowed string, user bool) boo
 		return refuse()
 	}
 	for _, kv := range snap.base {
-		if kv.k != allowed && !ssObjHas(data, kv.k) {
+		if !containsStr(allowed, kv.k) && !ssObjHas(data, kv.k) {
 			return refuse()
 		}
 	}
@@ -199,10 +214,12 @@ func ssMisc2WriteRemovingAs(c *ssCtx, data pyObj, allowed string, user bool) boo
 		}
 		merged = pyObjSet(merged, kv.k, kv.v)
 	}
-	if !ssObjHas(data, allowed) {
-		merged = ssObjDel(merged, allowed)
+	for _, k := range allowed {
+		if !ssObjHas(data, k) {
+			merged = ssObjDel(merged, k)
+		}
 	}
-	if ssMisc2WriteLocked(c, merged, allowed, &identity) {
+	if ssMisc2WriteLockedSet(c, merged, allowed, &identity) {
 		return true
 	}
 	if ssSettingsState.identityChanged {

@@ -532,6 +532,14 @@ func main() {
 			done(runSetupSmartCompact(os.Args[2:]))
 		case "plugin-cleanup": // mc_cleanup_windows.go
 			done(runPluginCleanup(os.Args[2:]))
+		case "purge": // data removal (pg_*_windows.go)
+			done(runPurge(os.Args[2:]))
+		case "cleanup":
+			done(runCleanup(os.Args[2:]))
+		case "archive-cleanup":
+			done(runArchiveCleanup(os.Args[2:]))
+		case "consent":
+			done(runConsent(os.Args[2:]))
 		case "keepwarm-scheduler":
 			done(runKeepwarmScheduler(os.Args[2:]))
 		case "inject-routing": // --uninstall only; the rest hands off
