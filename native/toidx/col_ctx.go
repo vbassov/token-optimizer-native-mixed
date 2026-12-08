@@ -7,7 +7,8 @@ package main
 // runtime._skill_scan_dirs / _project_claude_dir, runtime.py:766-806), and the
 // UTC-offset table of native_compute._tz_table built from Go's time.Local
 // (Windows: GetTimeZoneInformation, the current rule for every year, as the
-// C runtime's localtime does).
+// C runtime's localtime does), or from the C runtime's own reading of TZ when
+// that is set (colTZWall, mt_crttz_windows.go).
 //
 // One context per process (collect is one process): cards are added for the
 // model strings computeSession asks for, and computeCtx.prepare re-run.
@@ -46,13 +47,11 @@ func colCtxFor(e *colEnv) *colCtxState {
 	if colCtxCur != nil && colCtxCur.e == e {
 		return colCtxCur
 	}
-	if _, set := e.getenv("TZ"); set {
-		colFail("tz_env_set") // the C runtime's localtime parses TZ: not reproduced
-	}
+	wall := colTZWall(e.getenv("TZ")) // a TZ the C runtime reads itself
 	s := &colCtxState{e: e, tier: e.pricingTier()}
 	ctx := &computeCtx{V: 1, Models: map[string]*priceCard{}}
 	ctx.Skills.OK, ctx.Skills.Names, ctx.Skills.NameToDir = colScanSkills(e)
-	ctx.TZ, ctx.TZMax = colTZTable(time.Local, e.now)
+	ctx.TZ, ctx.TZMax = colTZTable(wall, e.now)
 	ctx.prepare()
 	s.ctx = ctx
 	colCtxCur = s
@@ -78,11 +77,16 @@ func colBuildComputeCtx(e *colEnv, models []string) *computeCtx {
 
 // ---- time zone ------------------------------------------------------------------
 
-// colTZTable is native_compute._tz_table() for loc at now: [first second,
-// UTC offset] from 2015-01-01 UTC, stepping one day and bisecting each change.
-func colTZTable(loc *time.Location, now time.Time) ([][2]int64, int64) {
+// colTZTable is native_compute._tz_table() at now: [first second, UTC offset]
+// from 2015-01-01 UTC, stepping one day and bisecting each change. wall is
+// colTZWall's local time for a TZ the C runtime reads itself; nil is Go's
+// time.Local (TZ unset or empty: the Windows zone the C runtime asks for).
+func colTZTable(wall func(int64) int64, now time.Time) ([][2]int64, int64) {
 	offset := func(t int64) int64 {
-		_, o := time.Unix(t, 0).In(loc).Zone()
+		if wall != nil {
+			return wall(t) - t
+		}
+		_, o := time.Unix(t, 0).In(time.Local).Zone()
 		return int64(o)
 	}
 	start := time.Date(2015, 1, 1, 0, 0, 0, 0, time.UTC).Unix()
@@ -123,11 +127,8 @@ func colTZDefault() *computeCtx {
 	if colCtxCur != nil {
 		return colCtxCur.ctx
 	}
-	if _, set := os.LookupEnv("TZ"); set {
-		colFail("tz_env_set")
-	}
 	c := &computeCtx{V: 1}
-	c.TZ, c.TZMax = colTZTable(time.Local, time.Now())
+	c.TZ, c.TZMax = colTZTable(colTZWall(os.LookupEnv("TZ")), time.Now())
 	return c
 }
 

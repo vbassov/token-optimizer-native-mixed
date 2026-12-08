@@ -7,7 +7,6 @@ package main
 
 import (
 	"math"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -136,10 +135,7 @@ func colTailStr(v any, why string) string {
 func colTailLocalWall(utcUS int64) int64 {
 	sec := colFloorDiv(utcUS, 1_000_000)
 	frac := utcUS - sec*1_000_000
-	if _, set := os.LookupEnv("TZ"); set {
-		colFail("tz_env_set")
-	}
-	lw, ok := colCtdLocal(sec)
+	lw, ok := colCtdLocal(sec) // TZ included (colTZWall)
 	if !ok {
 		colFail("tail_localtime_range") // OSError / OverflowError in Python
 	}

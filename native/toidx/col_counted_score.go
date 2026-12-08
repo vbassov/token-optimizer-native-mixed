@@ -217,10 +217,13 @@ func colCtdParseISO(raw string) (int64, bool) {
 
 // colCtdLocal is CPython's local(u) (_datetimemodule.c): the local wall time
 // of Unix second u, read back as if it were UTC. ok=false where Windows
-// localtime fails.
+// localtime fails. A TZ the C runtime reads itself is followed (colTZWall).
 func colCtdLocal(u int64) (int64, bool) {
 	if u < 0 || u > 32536850399 {
 		return 0, false
+	}
+	if wall := colTZWall(os.LookupEnv("TZ")); wall != nil {
+		return wall(u), true
 	}
 	t := time.Unix(u, 0).In(time.Local)
 	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), 0, time.UTC).Unix(), true
@@ -277,9 +280,6 @@ func colCtdLocalToSeconds(t int64, fold bool) (int64, bool) {
 // time t (fold=0): CPython's local_timezone_from_local, then the UTC offset
 // at that instant. Result: UTC seconds.
 func colCtdLocalToUTC(t int64) (int64, bool) {
-	if _, set := os.LookupEnv("TZ"); set {
-		colFail("tz_env_set") // the C runtime's localtime parses TZ: not reproduced
-	}
 	seconds, ok := colCtdLocalToSeconds(t, false)
 	if !ok {
 		return 0, false
