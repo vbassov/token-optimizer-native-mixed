@@ -66,6 +66,8 @@ the internal `hook`, `procs` and `compute` entry points). The global
 | `toidx keepwarm-report [--json]` | `rp_kwreport_windows.go` | what the report would raise (Python prints the exception): a `trends.db` that exists but does not open or query, a ledger value `float()` rejects, an unhashable session id or pause key, a promotion or tripwire sidecar that is JSON but not an object; a tick stamp the scheduler status cannot read (Python falls back to `{"installed": false}`); a top session id that is not a str, a tripwire ratio that is not a number. A missing `trends.db` is ported (`unable to open database file`, exit 1) |
 | `toidx keepwarm-forecast [--days N] [--json]` | `rp_kwreplay_windows.go` | a transcript the native "turns" compute cannot answer, a turn that is not a dict; a `--days` beyond +-1e14; what the replay would raise (Python reports the forecast as unavailable) |
 | `toidx keepwarm-backfill [--days N] [--json] [--no-fence]` | same | same (Python prints the exception); writes `keepwarm_promotion.json` last, unless `--no-fence` |
+| `toidx collect [--days N] [--quiet\|-q] [--rebuild] [--hook\|--user] [--worker]` | `col_*.go` ([collect-spec.md](collect-spec.md)) | not a local host (Cowork, remote), no Claude home or snapshot directory; a set `TZ`; a custom redaction pattern state it cannot reproduce or that fails to load (the topic is redacted); a transcript line with a lone `\uD800`-`\uDFFF` escape (read by the counted walk, the transcript backfill, the verbosity study, the sub-agent skill count or the stale-read quality parser) or with bytes that are not UTF-8 (counted walk, sub-agent skill count, quality parser); transcript JSON nested over 200 levels; `trends.db`, state-file or transcript values of types normal data does not have. Unlike the other commands it hands off after writing: the spool drain, migrations and each file's rows are written as the run goes (Python's writes are idempotent) |
+| `toidx upgrade-drain [--quiet]` | `col_upgrade.go` | same as `collect`; it then runs `measure.py upgrade-drain` itself |
 
 A real `keepwarm-tick` never exits 75 after its first write: a Stop file or legacy
 import it cannot judge waits for the next tick, such a pause books nothing this
@@ -151,6 +153,13 @@ an item becomes that item's error (`RuntimeError`), outside one it prints
   depend on its writes), so a hand-off happens before any booking. A failure
   while writing stops the booking at the same point as Python's swallowed
   exception, and the command goes on.
+
+- `collect`: a transcript over 96 MB is read through `transcript-index.db` as
+  Python does (one 64 MB / 1 s pass per read); a line in it that is not UTF-8,
+  or that `json.detect_encoding` reads as UTF-16/32, counts as a skipped
+  record (Python decodes some of those). The project-level `pricing_tier` is
+  not read (Python reads it only in a Claude Code cloud VM, where `collect`
+  does not run natively).
 
 ## Not ported
 
