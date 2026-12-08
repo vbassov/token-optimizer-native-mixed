@@ -689,13 +689,13 @@ func avKwPricedValue(x *avCtx, tokens int64, model string) (float64, float64) {
 }
 
 type avKwPause struct {
-	at, start  float64
-	path       string
-	number     int
-	model      string
-	tokens     int64
-	end        float64
-	hasEnd     bool
+	at, start float64
+	path      string
+	number    int
+	model     string
+	tokens    int64
+	end       float64
+	hasEnd    bool
 }
 
 // avKwCompare is Python's `a > b` for two numbers the turns hold.

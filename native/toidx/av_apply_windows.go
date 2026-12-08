@@ -373,7 +373,7 @@ func avSortedSet(s map[string]bool) []any {
 	return out
 }
 
-// avItemName is ident.split(':', 1)[1] if ':' in ident else ''.
+// avItemName is ident.split(':', 1)[1] if ':' in ident else ”.
 func avItemName(ident string) string {
 	_, after, found := strings.Cut(ident, ":")
 	if !found {
