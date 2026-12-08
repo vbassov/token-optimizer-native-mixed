@@ -116,6 +116,11 @@ func ptQPlanCohortTripwire(snap string, now float64) (write, ok bool) {
 
 // runCohortTripwire is the recompute branch: lease, re-read, rewrite.
 func ptQRunCohortTripwire(snap string, remaining func() float64) {
+	ptQEvaluateTripwire(snap, remaining, false)
+}
+
+// ptQEvaluateTripwire is runCohortTripwire; force skips the TTL fast path.
+func ptQEvaluateTripwire(snap string, remaining func() float64, force bool) {
 	l := newPtLease(filepath.Join(snap, ptQTripwireLock), 0.075, true)
 	l.deadline = ptLeaseDeadline(remaining)
 	if !l.acquire() {
@@ -125,9 +130,18 @@ func ptQRunCohortTripwire(snap string, remaining func() float64) {
 	d, corrupt, ok := ptQTripwireSidecarRead(snap)
 	if !ok || corrupt {
 		d = pyObj{}
-	} else if ptQTripwireFresh(d, ptNow()) {
+	} else if !force && ptQTripwireFresh(d, ptNow()) {
 		return
 	}
+	promoted, isDict := ptQGet(d, "promoted_at", pyObj{}).(pyObj)
+	if !isDict {
+		promoted = pyObj{}
+	}
+	ptQWriteTripwire(snap, ptQDemoted(d), promoted)
+}
+
+// ptQDemoted is the sidecar's demoted cohorts, once each, sorted.
+func ptQDemoted(d pyObj) [][2]string {
 	var demoted [][2]string
 	seen := map[[2]string]bool{}
 	if l, isList := ptQGet(d, "demoted", []any{}).([]any); isList {
@@ -148,13 +162,14 @@ func ptQRunCohortTripwire(snap string, remaining func() float64) {
 		}
 		return demoted[i][1] < demoted[j][1]
 	})
+	return demoted
+}
+
+// ptQWriteTripwire is _write_tripwire_sidecar(demoted, {}, promoted_at).
+func ptQWriteTripwire(snap string, demoted [][2]string, promoted pyObj) {
 	dem := make([]any, len(demoted))
 	for i, p := range demoted {
 		dem[i] = []any{p[0], p[1]}
-	}
-	promoted, isDict := ptQGet(d, "promoted_at", pyObj{}).(pyObj)
-	if !isDict {
-		promoted = pyObj{}
 	}
 	record := pyObj{{"demoted", dem}, {"edit_rates", pyObj{}}, {"promoted_at", promoted},
 		{"basis", pyObj{}}, {"_cached_ts", ptNow()}}

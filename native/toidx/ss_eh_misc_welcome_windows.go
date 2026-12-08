@@ -50,41 +50,6 @@ var ssV5Features = []ssV5Feature{
 		true, true, ""},
 }
 
-// ssV5Interpret is plugin_env.interpret_flag_value(v, env_truthy_value=tv)
-// close enough for a log-only banner: (decision, decisive).
-func ssV5Interpret(v any, tv string) (bool, bool) {
-	if tv != "" {
-		if s, ok := v.(string); ok {
-			w := strings.ToLower(pyStrip(s))
-			if w == tv {
-				return true, true
-			}
-			switch w {
-			case "0", "false", "no", "off", "":
-				return false, true
-			}
-			return false, false
-		}
-	}
-	return ptQInterpretFlag(v)
-}
-
-// ssV5Enabled is _is_v5_feature_enabled(name).
-func ssV5Enabled(c *ssCtx, f ssV5Feature) (enabled, envSet bool) {
-	if v, set := c.env.resolveFeatureEnv(f.envVar); set {
-		envSet = true
-		if r, ok := ssV5Interpret(v, f.envTruthy); ok {
-			return r, envSet
-		}
-	}
-	if v := c.readConfigFlag(f.configKey, nil); v != nil {
-		if r, ok := ssV5Interpret(v, f.envTruthy); ok {
-			return r, envSet
-		}
-	}
-	return f.def, envSet
-}
-
 // ssV5WelcomeText is the text _show_v5_welcome prints.
 func ssV5WelcomeText(c *ssCtx) string {
 	rule := "  " + strings.Repeat("=", 68)
@@ -96,9 +61,9 @@ func ssV5WelcomeText(c *ssCtx) string {
 		"    measure.py v5 enable <feature>",
 		"    measure.py v5 disable <feature>", ""}
 	for _, f := range ssV5Features {
-		enabled, envSet := ssV5Enabled(c, f)
+		_, envSet := c.env.resolveFeatureEnv(f.envVar)
 		mark := "[OFF]"
-		if enabled {
+		if dmV5Enabled(c, f) {
 			mark = "[ON]"
 		}
 		rec := ""

@@ -620,6 +620,22 @@ func main() {
 			os.Exit(runKeepwarmBackfill(os.Args[2:]))
 		case "status-bar": // db_statusbar_compute*.go
 			os.Exit(runStatusBar(os.Args[2:]))
+		case "route": // user commands (uc_*_windows.go)
+			os.Exit(runRoute(os.Args[2:]))
+		case "doctor":
+			os.Exit(runDoctor(os.Args[2:]))
+		case "drift":
+			os.Exit(runDrift(os.Args[2:]))
+		case "cohorts":
+			os.Exit(runCohorts(os.Args[2:]))
+		case "pricing-tier":
+			os.Exit(runPricingTier(os.Args[2:]))
+		case "set-baseline":
+			os.Exit(runSetBaseline(os.Args[2:]))
+		case "skill":
+			os.Exit(runSkill(os.Args[2:]))
+		case "mcp":
+			os.Exit(runMCPCommand(os.Args[2:]))
 		case "source-digest": // toidx source-digest <native/toidx dir>
 			if len(os.Args) == 3 {
 				if d, ok := sourceDigest(os.Args[2]); ok {
