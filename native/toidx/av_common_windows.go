@@ -32,7 +32,7 @@ func avRun(args []string, fn func(x *avCtx, rest []string) int) (code int) {
 		}
 	}()
 	if !ptLocalHost() {
-		return avNoPort("a Cowork or remote host")
+		return avNoPort(avWhyRemoteHost)
 	}
 	root, python, rest := dmCLIFlags(args)
 	c, ok := dmCLIContext(root, python)

@@ -27,7 +27,7 @@ import (
 func mtReadCacheSetup() (snap string, present bool) {
 	ptPluginRoot = exFindPluginRoot()
 	if !ptLocalHost() {
-		ptQFail("not a local host (snapshot dir resolution)")
+		ptQFail(avWhyRemoteHost)
 	}
 	snap, ok := ptSnapshotDir()
 	if !ok {

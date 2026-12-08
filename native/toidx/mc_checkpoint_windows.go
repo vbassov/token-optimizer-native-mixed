@@ -57,7 +57,7 @@ func mcPanicWhy(r any) string {
 // mcEnvWhy names why ptQualityEnvLive refused this process.
 func mcEnvWhy() string {
 	if !ptLocalHost() {
-		return "Cowork or remote host"
+		return avWhyRemoteHost
 	}
 	return "a Claude home that does not resolve"
 }

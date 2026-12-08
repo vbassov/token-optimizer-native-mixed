@@ -10,6 +10,10 @@ import (
 	"strings"
 )
 
+// avWhyRemoteHost is the reason every command gives on a cloud or Cowork host
+// (ptLocalHost false): avNoPort(avWhyRemoteHost), which avExit prints.
+const avWhyRemoteHost = "not supported on a cloud or Cowork host"
+
 // avWhy is the reason of the latest hand-off (ptQFail, colFail, avNoPort).
 var avWhy string
 

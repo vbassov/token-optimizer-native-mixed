@@ -55,7 +55,7 @@ func (x *mcScEnv) line(s string) { x.c.out.WriteString(s + "\n") }
 // Output is buffered and written only when fn returns.
 func mcScWith(args []string, fn func(x *mcScEnv, rest []string) int) (code int) {
 	if !ptLocalHost() {
-		return avNoPort("Cowork or remote host") // _subagent_cache_claude_only() is False
+		return avNoPort(avWhyRemoteHost) // _subagent_cache_claude_only() is False
 	}
 	root, python, rest := dmCLIFlags(args)
 	c, ok := dmCLIContext(root, python)
