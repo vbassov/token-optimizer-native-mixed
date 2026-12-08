@@ -33,7 +33,10 @@ import (
 // ptQUnsure is the panic value of a hand-off inside the quality scorer.
 type ptQUnsure struct{ why string }
 
-func ptQFail(why string) { panic(ptQUnsure{why}) }
+func ptQFail(why string) {
+	avWhy = why
+	panic(ptQUnsure{why})
+}
 
 // pyNum is a Python int (isF false) or float.
 type pyNum struct {

@@ -412,6 +412,9 @@ func (e *ptQEnv) contextWindowForModelStr(model *string) *int64 {
 			return &v
 		}
 	}
+	if v := avCLIContextSize; v != 0 {
+		return &v
+	}
 	m := ""
 	if model != nil {
 		m = pyStrip(ptQLower(*model))
@@ -480,6 +483,9 @@ func (e *ptQEnv) detectContextWindowUncached() (int64, string) {
 			}
 			return v, "env: TOKEN_OPTIMIZER_CONTEXT_SIZE"
 		}
+	}
+	if avCLIContextSize > 0 {
+		return avCLIContextSize, "cli: --context-size"
 	}
 	model, _ := e.env("CLAUDE_MODEL")
 	model = ptQLower(model)

@@ -37,7 +37,10 @@ import (
 type colHandoff struct{ why string }
 
 // colFail abandons the native run; Python's `measure.py collect` takes over.
-func colFail(why string) { panic(colHandoff{why}) }
+func colFail(why string) {
+	avWhy = why
+	panic(colHandoff{why})
+}
 
 // colDBError is raised by steps for a database error Python would let
 // propagate (an uncaught sqlite3.Error). A locked/busy one ends the run
