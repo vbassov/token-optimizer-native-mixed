@@ -224,7 +224,7 @@ def posttool_payloads():
         one("multiedit by an agent", {"tool_name": "MultiEdit", "session_id": "eq-sess", "agent_id": "agent-3",
                                       "tool_input": {"file_path": edited}}, "posttool-native"),
         one("edit of a missing file", {"tool_name": "Edit", "session_id": "eq-sess",
-                                       "tool_input": {"file_path": missing}}, "fast"),
+                                       "tool_input": {"file_path": missing}}, "posttool-native"),
         one("edit, tool_input not a dict", {"tool_name": "Edit", "session_id": "eq-sess", "tool_input": ["x"]},
             "fast"),
         # Unusual payloads
