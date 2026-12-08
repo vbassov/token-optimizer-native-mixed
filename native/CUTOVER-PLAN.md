@@ -11,10 +11,8 @@ Where this disagrees with `PYTHON-REMOVAL-INVENTORY.md` sections 0-2, this file 
 | `next`, `apply-safe`, `pilot-report` | in progress (`av_*.go`, uncommitted, no `case` in `main.go` yet) |
 | `keepwarm-forecast`, `keepwarm-backfill` | in progress (uncommitted `main.go`) |
 | `dashboard --user` / `--serve` (build **and open** the page) | `dashboard-build` only builds, and has no production caller |
-| `savings`, `deterministic-candidates`, `route`, `v5 status\|info\|welcome`, `mod-action --selftest` | not ported; all are named in skills, hints or the injected CLAUDE.md block |
+| `savings`, `deterministic-candidates` | not ported; named in skills, hints or the injected CLAUDE.md block |
 | `quality-cache`, `session-end-flush` as commands | not ported; only the `settings.json` writers need them (area 5) |
-| `doctor`, `purge`, `consent`, `cleanup` (typed by a person, nothing calls them) | not ported; to port (decision 2) |
-| `drift`, `cohorts` | not ported; unclassified (decision 2). The other uncalled developer and cloud commands are dropped |
 
 ## 1. Hooks
 
@@ -157,7 +155,14 @@ exit 0 and do nothing. A revert has the same short gap.
    replacement. Anyone using it loses it. The call goes at cut-over, together with `fl_py_windows.go`.
 2. **Commands nothing calls: port only the user-facing ones** (`doctor`, `purge`, `consent`, `cleanup`).
    Developer and cloud ones are dropped (`benchmark`, `coverage-replay`, `structure-proof`, `cloud-*`,
-   `setup-vscode-extension`). `drift` and `cohorts` are in neither list: classify them in step 0.
+   `setup-vscode-extension`).
+   - Ported, none run for real: `route`, `v5`, `mod-action --selftest`, `doctor`, `drift`, `cohorts`,
+     `pricing-tier`, `set-baseline`, `skill`, `mcp`, `security-report`, `purge`, `cleanup`,
+     `archive-cleanup`, `consent`.
+   - Also dropped: `file-refetch`, `structure-map` (developer diagnostics); `counted-backfill`,
+     `pin-baseline` (`collect` does the same work in steps); `check-staleness`, `runway-json` (internal);
+     `setup-all-hooks`, `cleanup-duplicate-hooks` (decision 4; SessionStart already removes duplicate
+     hooks); `validate-impact` (in no user document). `dashboard-diagnose` is left to the dashboard work.
 3. **Old `measure.py expand <id>` pointers: dropped at once**, no forwarder. A resumed old session cannot
    expand what was archived before the cut-over.
 4. **Non-plugin ("script") installs: dropped**, with their `settings.json` hooks and the `install.sh`
