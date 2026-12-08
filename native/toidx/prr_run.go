@@ -154,6 +154,16 @@ func (j *prrJob) runStore(stdout io.Writer) {
 			prrUpsertCached(s, db, j.filePath, j.cacheText, j.cacheHash)
 		}
 		prrUpsertEntry(db, j.filePath, j.entry, j.epoch)
+		// try_big_noncode_read and first_read_revive.serve archive first; when they
+		// answer the read, handle_read returns without its first_read decision line.
+		if j.big != nil && j.big.run(j, db, stdout) {
+			j.decName = ""
+			break
+		}
+		if j.revive != nil && j.revive.run(j, stdout) {
+			j.decName = ""
+			break
+		}
 		if j.shadow != nil {
 			j.shadow.run(j, s, db)
 		}

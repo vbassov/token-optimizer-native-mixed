@@ -37,6 +37,8 @@ PRE = {}  # the files this script adds to the shared work dir
 # repr(time.time()) varies in length: masked in the two telemetry files the hook appends to
 DECISION_TS = re.compile(r'"ts": [0-9.eE+-]+')
 FUNNEL_TS = re.compile(r'"timestamp":[0-9.eE+-]+')
+# datetime.now().isoformat() of the pending first-read confirmation row
+LOCAL_TS = re.compile(r'"timestamp_local":"[^"]*"')
 
 
 def pre_root(base):
@@ -72,6 +74,20 @@ def pre_work(base):
         "hashed.jsonl": b'{"type": "user"}\n{"type": "system", "subtype": "microcompact_boundary"}\n',
         "evicted.jsonl": (b'{"type": "user"}\n{"type": "assistant", "message": {"context_management":'
                           b' {"client_cut_tool_uses": 2}}}\n'),
+        # 40 KiB+ non-code files the opt-in big non-code preview answers (TOKEN_OPTIMIZER_BIG_NONCODE_READ=1)
+        "app.log": "".join(f"2026-01-01T10:{i // 60 % 60:02d}:{i % 60:02d} INFO request {i} handled in 12ms\n"
+                           if i % 100 else f"2026-01-01T10:{i // 60 % 60:02d}:{i % 60:02d} ERROR upstream timeout talking to db\n"
+                           for i in range(1, 901)).encode("utf-8"),
+        "table.csv": ("id,name,city,score\n" + "".join(f"{i},name {i},city {i % 7},{i * 3}\n" for i in range(1, 1601)))
+        .encode("utf-8"),
+        "events.jsonl": "".join(json.dumps({"id": i, "level": "error" if i % 200 == 0 else "info",
+                                            "msg": f"event number {i} happened"}) + "\n" for i in range(1, 801)).encode("utf-8"),
+        "package-lock.json": json.dumps({"name": "demo", "lockfileVersion": 3, "packages": dict(
+            [("", {"name": "demo", "version": "1.0.0"})] + [
+                (f"node_modules/pkg-{i}", {"version": f"1.0.{i}", "resolved": f"https://registry.example/pkg-{i}.tgz"})
+                for i in range(400)])}, indent=2).encode("utf-8"),
+        "dump.json": json.dumps([{"id": i, "name": f"item {i}", "tags": ["a", "b"], "price": 1.5}
+                                 for i in range(1200)]).encode("utf-8"),
     }
     for name, data in files.items():
         (work / name).write_bytes(data)
@@ -180,6 +196,16 @@ def seed_contextignore(pattern):
         d = home / ".claude"
         d.mkdir(parents=True, exist_ok=True)
         (d / ".contextignore").write_text(pattern + "\n", encoding="utf-8")
+    return setup
+
+
+def seed_promotion(stamps):
+    """<snap>/cohort_tripwire.json with promoted_at {key: stamp} (target_skeleton_v1|lang|band markers included)."""
+    def setup(home):
+        d = home / "snap"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "cohort_tripwire.json").write_text(json.dumps({"demoted": [], "edit_rates": {}, "promoted_at": stamps}),
+                                                encoding="utf-8")
     return setup
 
 
@@ -361,6 +387,33 @@ def pre_payloads():
         seed_store(gone, mtime=1, size=3))
     one("read of a gone file in a hinted, compacted session", read_payload(gone, "toolu_pr_2", top=boundary), native,
         seed_all(seed_store(gone, mtime=1, size=3), seed_hints([(other, 60, 0)])))
+    # the opt-in big non-code preview: the original is archived, the read denied with a structured preview
+    big_on = dict(model, TOKEN_OPTIMIZER_BIG_NONCODE_READ="1")
+    one("big non-code read of a log (structured preview)", read_payload(PRE["app.log"]), native, env=big_on)
+    one("big non-code read of a csv file", read_payload(PRE["table.csv"]), native, env=big_on)
+    one("big non-code read of a jsonl file", read_payload(PRE["events.jsonl"]), native, env=big_on)
+    one("big non-code read of a lockfile", read_payload(PRE["package-lock.json"]), native, env=big_on)
+    one("big non-code read of a json data dump", read_payload(PRE["dump.json"]), native, env=big_on)
+    one("big non-code read, then the full re-read (escape hatch)",
+        [read_payload(PRE["app.log"]), read_payload(PRE["app.log"], "toolu_pr_2")], native, env=big_on)
+    one("big non-code read under the strict context cap", read_payload(PRE["app.log"]), native,
+        env=dict(big_on, CLAUDE_CODE_SAVE_HOOK_ADDITIONAL_CONTEXT="1"))
+    one("big non-code read in warn mode (not intercepted)", read_payload(PRE["app.log"]), native,
+        env=dict(big_on, TOKEN_OPTIMIZER_READ_CACHE_MODE="warn"))
+    one("big non-code read, flag off", read_payload(PRE["app.log"]), native, env=model)
+    # an explicit re-promotion (stamp and target_skeleton_v1 marker): the first read is archived and served as
+    # the target's outline when it fits; otherwise the periphery path runs
+    stamps = {k: 1700000000.0 for band in ("16-64KB", "64-256KB")
+              for k in (f"python|{band}", f"target_skeleton_v1|python|{band}")}
+    one("re-promoted cohort: first read served as an outline", read_payload(big), native, seed_promotion(stamps), env=slow)
+    one("re-promoted cohort under the strict context cap", read_payload(big), native, seed_promotion(stamps),
+        env=dict(slow, CLAUDE_CODE_SAVE_HOOK_ADDITIONAL_CONTEXT="1"))
+    one("re-promoted cohort as a subagent", read_payload(big, top={"agent_id": "agent-7"}), native,
+        seed_promotion(stamps), env=slow)
+    one("promotion without the outline marker (periphery)", read_payload(big), native,
+        seed_promotion({"python|16-64KB": 1700000000.0, "python|64-256KB": 1700000000.0}), env=slow)
+    one("promotion whose marker differs (periphery)", read_payload(big), native,
+        seed_promotion({k: (1.0 if k.startswith("target") else 2.0) for k in stamps}), env=slow)
     return scenarios
 
 
@@ -371,9 +424,10 @@ def pre_state(home):
     for name, value in state["files"]:
         if name.endswith(".jsonl") and ("read-cache/decisions/" in name or name.endswith(
                 ("diagnostics/structure_funnel.jsonl", "diagnostics/periphery_exposures.jsonl",
-                 "diagnostics/unexpected_tool_invocations.jsonl"))):
+                 "diagnostics/unexpected_tool_invocations.jsonl", "diagnostics/first_read_pending.jsonl"))):
             text = (home / name).read_bytes().decode("utf-8").replace("\r\n", "\n")
             value = FUNNEL_TS.sub('"timestamp":0.0', DECISION_TS.sub('"ts": 0.0', text))
+            value = LOCAL_TS.sub('"timestamp_local":"<iso>"', value)
         fixed.append((name, value))
     state["files"] = fixed
     # the shadow marker in session_meta carries its own repr(time.time())

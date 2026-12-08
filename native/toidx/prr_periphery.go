@@ -10,7 +10,7 @@ package main
 //     the shadow measurement runs (prr_shadow.go);
 //   - first_read_revive.enabled(): only after an explicit re-promotion (a
 //     target_skeleton_v1 stamp); its serve() archives the file and denies the
-//     read, which stays in Python (hand-off "first_read_revive");
+//     read with the target's outline (prr_revive.go), else the periphery runs;
 //   - _serve_first_read_retarget -> _inject_periphery_skeletons: the target is
 //     served in full and bounded structure maps of its one-hop imports go out
 //     as additionalContext (structure_map.resolve_one_hop_relationships and
@@ -24,7 +24,6 @@ package main
 // that is not valid UTF-8, a summary that needs Python) hands the call off.
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -82,9 +81,12 @@ func prrPlanActive(job *prrJob, result *prrSummary, filePath, language, band, co
 	if all || demoted[[2]string{language, band}] {
 		return false, true
 	}
-	maybe, ok := prrReviveMaybe(job.snap, language, band)
-	if !ok || maybe {
+	enabled, ok := prrReviveEnabled(job.snap, language, band)
+	if !ok {
 		prrHandOff("first_read_revive")
+		return false, false
+	}
+	if enabled && !prrPlanRevive(job, result, filePath, language, band, content, toolUseID) { // prr_revive.go
 		return false, false
 	}
 	p, ok := prrPlanPeriphery(job, filePath, language, band, content, toolUseID)
@@ -160,51 +162,6 @@ func prrDemotedCohorts(snap string) (demoted map[[2]string]bool, all, ok bool) {
 		}
 	}
 	return demoted, false, true
-}
-
-// prrReviveMaybe answers first_read_revive.enabled(sidecar, language, band)
-// where it is surely False; maybe=true whenever the sidecar holds a numeric
-// promotion stamp and a numeric target_skeleton_v1 marker for the cohort
-// (only an explicit re-promotion writes them; the call then goes to Python).
-func prrReviveMaybe(snap, language, band string) (maybe, ok bool) {
-	raw, err := os.ReadFile(filepath.Join(snap, prrTripwireSidecar))
-	if err != nil {
-		return false, true // OSError
-	}
-	if !utf8.Valid(raw) || strings.HasPrefix(string(raw), "\xef\xbb\xbf") {
-		return false, true // ValueError
-	}
-	v, err := pyJSONLoads(string(raw))
-	if err != nil {
-		if err == errPyJSONUnsure {
-			return false, false
-		}
-		return false, true
-	}
-	d, isDict := v.(pyObj)
-	if !isDict {
-		return false, true // TypeError on data["promoted_at"]
-	}
-	pv, has := pyObjGet(d, "promoted_at")
-	if !has {
-		return false, true // KeyError
-	}
-	if _, has := pyObjGet(d, "demoted"); !has {
-		return false, true // KeyError
-	}
-	promoted, isDict := pv.(pyObj)
-	if !isDict {
-		return false, true // TypeError (or KeyError for a str index)
-	}
-	key := language + "|" + band
-	stamp, has := pyObjGet(promoted, key)
-	if !has {
-		return false, true
-	}
-	marker, _ := pyObjGet(promoted, "target_skeleton_v1|"+key)
-	_, stampNum := stamp.(json.Number)
-	_, markerNum := marker.(json.Number)
-	return stampNum && markerNum, true
 }
 
 // prrPlanPeriphery is _serve_first_read_retarget / _inject_periphery_skeletons

@@ -95,6 +95,9 @@ type prrJob struct {
 	toolUseID      string
 	shadow         *prrShadow
 	periphery      *prrPeriphery  // an active cohort's periphery maps (prr_periphery.go)
+	big            *prrBig        // the big non-code preview (prr_bignoncode.go)
+	revive         *prrRevive     // a re-promoted cohort's target outline (prr_revive.go)
+	parentSID      string         // str(hook_input.get("session_id") or "")
 	savings        *prrSavings    // the measured removal this deny logs
 	structBeta     *prrStructBeta // the structure-map beta telemetry row (prr_structbeta.go)
 	unexpectedTool string         // prrNoop: a non-Read tool_name to log (prr_structbeta.go)
@@ -651,7 +654,7 @@ func prrPlan(data []byte) *prrJob {
 	if !ok1 || !ok2 || !ok3 {
 		return prrNo("payload")
 	}
-	job := &prrJob{snap: snap, fun: newPrrFunnel(sessionStr, agentStr, toolUseStr, mode)}
+	job := &prrJob{snap: snap, fun: newPrrFunnel(sessionStr, agentStr, toolUseStr, mode), parentSID: sessionStr}
 
 	var ti map[string]any
 	if tiV, present := in["tool_input"]; !present {
@@ -902,7 +905,11 @@ func prrPlanFirst(job *prrJob, mode, language string, saveCtx bool, filePath str
 		return prrNo("flag")
 	}
 	if big && (mode == "soft_block" || mode == "block") && offset == 0 && limit == 0 && size >= 40*1024 && size <= 10*1024*1024 {
-		return prrNo("big_noncode")
+		// The archive is written first; the run serves the preview or falls through
+		// to the first-read compress path planned below (prr_bignoncode.go).
+		if !prrPlanBig(job, e, mode, saveCtx, filePath, offset, limit, size, cachedContent, deltaContent) {
+			return nil
+		}
 	}
 	// _first_read_compress: a structure-supported whole file of 16 KiB..2 MiB is summarized.
 	shadow, ok := ptV5Flag("v5_first_read_shadow", "TOKEN_OPTIMIZER_FIRST_READ_SHADOW", true)

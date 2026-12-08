@@ -7,15 +7,14 @@ package main
 // the plan cannot judge exactly, goes to the Python hook with the stdin bytes
 // toidx already read, as posttool.go does.
 //
-// What stays in Python (each a hand-off reason in the log, see prr_plan.go):
-// every deny the hook can emit (structure map of an unchanged re-read, delta
-// diff of a changed file, code-map outline, big non-code preview, the
-// .contextignore block, mode=block), the first-read skeleton / periphery
-// measurement for structure-supported files of 16 KB to 2 MB, and the odd
-// shapes of payloads, files and store rows. Native: the allow paths (first
-// reads, ranged and other-range reads, unchanged re-reads Python lets through,
-// duplicate tool ids, binary-ingestion warnings) with every row, file and
-// byte they leave behind.
+// Native: the allow and deny paths (first reads with their shadow, periphery,
+// big non-code preview (prr_bignoncode.go) and re-promoted outline
+// (prr_revive.go); re-reads with structure maps, code-map outlines, deltas and
+// blocks; .contextignore; binary-ingestion warnings) with every row, file and
+// byte they leave behind. What stays in Python is what the plan cannot judge
+// exactly (each a hand-off reason in the log): odd shapes of payloads, files,
+// store rows and sidecars, text whose Unicode handling may differ, custom
+// redaction patterns.
 
 import (
 	"os"
@@ -79,6 +78,12 @@ var prrNativePins = []struct{ rel, blob string }{
 	{"skills/token-optimizer/scripts/_measure/session_activity.py", "88ae90d99ec356d9e3b1bedd13732f1fd277c930"},
 	// the active cohorts' re-promotion test (prr_periphery.go)
 	{"skills/token-optimizer/scripts/_measure/first_read_revive.py", "f761bbc3acf3e54c8f648e9b3f91cb98833ea63c"},
+	{"skills/token-optimizer/scripts/_measure/first_read_outcomes.py", "25fef2b9d7fc4b58bb799b95b1104763ae16eb39"},
+	// the archive, pointer and safety gates of the big non-code preview and the revived outline
+	{"skills/token-optimizer/scripts/archive_result.py", "57c56fa814355ba43d1c70a0149f686bd5fd2ddd"},
+	{"skills/token-optimizer/scripts/refetch_fingerprint.py", "bf67b45cf3694c0f56eeb50963224cd53a5bf4ea"},
+	{"skills/token-optimizer/scripts/visibility_rule.py", "b27a28f48d9e385e435c78ae7709a49c04499525"},
+	{"skills/token-optimizer/scripts/emit_safety_gate.py", "a771c8345e95b3d1e6bed03296147b95a14d1448"},
 }
 
 func prrEligible(scriptRel string, scriptArgs []string) bool {
