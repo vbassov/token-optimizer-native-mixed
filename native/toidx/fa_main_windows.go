@@ -63,19 +63,41 @@ type faResult struct {
 	post   func(out io.Writer) int // runs after stdout is flushed (dashboard open / serve)
 }
 
-// faGuard runs plan; a hand-off panic becomes ok=false.
+// faGuard runs plan; a hand-off panic becomes ok=false. An mcFail is where
+// fleet.py raises: its message on stderr and exit 1, nothing on stdout.
 func faGuard(plan func() *faResult) (res *faResult, ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
-			switch r.(type) {
+			switch b := r.(type) {
 			case ptQUnsure, colHandoff:
 				res, ok = nil, false
+				return
+			case mcBroken:
+				res, ok = &faResult{stderr: "[Token Optimizer] error: " + b.why + "\n", code: 1}, true
 				return
 			}
 			panic(r)
 		}
 	}()
 	return plan(), true
+}
+
+// faInitOnRaise runs a command that calls _init_fleet_db() before the code
+// that can raise (scan, audit): when the plan reproduces such a raise, the
+// schema set-up Python did first is done here too (its uncommitted rows are
+// gone with the crash, so there is nothing else to write).
+func (e *faEnv) faInitOnRaise(cmd func() *faResult) *faResult {
+	defer func() {
+		if r := recover(); r != nil {
+			if _, raised := r.(mcBroken); raised {
+				if err := e.faInitOnly(); err != nil {
+					faDBFail(nil, err)
+				}
+			}
+			panic(r)
+		}
+	}()
+	return cmd()
 }
 
 const faHelp = `
@@ -110,9 +132,9 @@ func runFleet(args []string) int {
 		case "detect":
 			return e.cmdDetect(rest)
 		case "scan":
-			return e.cmdScan(rest)
+			return e.faInitOnRaise(func() *faResult { return e.cmdScan(rest) })
 		case "audit":
-			return e.cmdAudit(rest)
+			return e.faInitOnRaise(func() *faResult { return e.cmdAudit(rest) })
 		case "report":
 			return e.cmdReport(rest)
 		case "dashboard":
@@ -121,7 +143,11 @@ func runFleet(args []string) int {
 		return &faResult{stdout: "  Unknown command: " + args[0] + "\n  Run 'fleet.py --help' for usage.\n", code: 1}
 	})
 	if !ok {
-		return dmExitHandoff
+		why := avWhy // ptQFail / colFail named the case
+		if why == "" {
+			why = "fleet case this port does not reproduce"
+		}
+		return avNoPort(why)
 	}
 	out := ptTextStdout(os.Stdout)
 	if res.stdout != "" {

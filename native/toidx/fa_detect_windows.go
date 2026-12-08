@@ -245,7 +245,10 @@ func faBlockingHook(cfg *faConfig, system string) []*faFinding {
 					ptQFail("hook command that is not a str")
 				}
 				if strings.Contains(cmd, `"decision"`) && strings.Contains(cmd, `"block"`) {
-					ptQFail("decision:block hook: naive DB date minus aware now raises TypeError")
+					// datetime.now(timezone.utc) - r.timestamp: the runs audit
+					// rebuilds from fleet.db hold naive dates, and there is at
+					// least one run here, so Python raises (audit exits 1).
+					mcFail("can't subtract offset-naive and offset-aware datetimes (BlockingHookDetector)")
 				}
 				for _, kw := range []string{"curl ", " anthropic", " openai", " gemini"} {
 					if strings.Contains(cmd, kw) {

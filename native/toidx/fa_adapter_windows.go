@@ -248,8 +248,9 @@ func faTokVal(v any) pyNum {
 		return pyI(1)
 	case json.Number, float64:
 		n, _ := ptQNumOf(x)
-		if n.isF && (math.IsNaN(n.f) || math.IsInf(n.f, 0)) {
-			ptQFail("usage count that is not finite")
+		// NaN and infinities stay: max() may drop them; int() raises on them.
+		if n.isF && !math.IsNaN(n.f) && !math.IsInf(n.f, 0) && (n.f > pyExactInt || n.f < -pyExactInt) {
+			ptQFail("usage count beyond 2**53")
 		}
 		if !n.isF && (n.i > pyExactInt || n.i < -pyExactInt) {
 			ptQFail("usage count beyond 2**53")
@@ -260,25 +261,18 @@ func faTokVal(v any) pyNum {
 	return pyNum{}
 }
 
-// faPyInt is int(n).
+// faPyInt is int(n): a NaN or infinite count raises (scan exits 1).
 func faPyInt(n pyNum) int64 {
 	if n.isF {
+		switch {
+		case math.IsNaN(n.f):
+			mcFail("cannot convert float NaN to integer (ValueError in _parse_session)")
+		case math.IsInf(n.f, 0):
+			mcFail("cannot convert float infinity to integer (OverflowError in _parse_session)")
+		}
 		return pyTruncInt(n.f)
 	}
 	return n.i
-}
-
-// faTruthyStr is a value Python uses as str (a str(), .replace or dict key)
-// once truthy: "" when falsy, the str itself, otherwise a hand-off.
-func faTruthyStr(v any, what string) string {
-	if !ptQTruthy(v) {
-		return ""
-	}
-	s, ok := v.(string)
-	if !ok {
-		ptQFail(what + " that is not a str")
-	}
-	return s
 }
 
 // parseSession is ClaudeCodeAdapter._parse_session(path, project_dir_name,
@@ -321,21 +315,27 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 		curKey, cur = "", nil
 	}
 
-	raw, err := os.ReadFile(path)
-	if err == nil {
-		for _, ln := range mtSplitLines(cmDecodeUTF8Replace(raw)) {
-			v, jerr := pyJSONLoads(ln.text)
-			if jerr == errPyJSONUnsure {
-				ptQFail("session-log line this port cannot judge")
+	// iter_jsonl: text mode with errors="replace", one json.loads per line; a
+	// JSONDecodeError skips the line, an OSError ends the file quietly, any
+	// other exception ends the scan (exit 1).
+	sm := &surMasker{}
+	toolKinds := map[string]bool{} // sorted(tools_used_set) compares str, numbers and None
+	_ = mtEachLine(path, func(_ int, text string, _ bool) {
+		v, ok := mtLoads(sm, text)
+		if !ok {
+			return
+		}
+		rec, ok := v.(pyObj)
+		if !ok {
+			mcFail(mtNoGet(v) + " (session-log line in _parse_session)")
+		}
+		if tv := ptQGet(rec, "timestamp", nil); ptQTruthy(tv) {
+			s, isStr := tv.(string)
+			if !isStr {
+				mcFail("'" + mtTypeName(tv) + "' object has no attribute 'replace' (parse_timestamp)")
 			}
-			if jerr != nil {
-				continue
-			}
-			rec, ok := v.(pyObj)
-			if !ok {
-				ptQFail("session-log line that is not an object (record.get raises)")
-			}
-			if s := faTruthyStr(ptQGet(rec, "timestamp", nil), "timestamp"); s != "" {
+			// A lone surrogate makes fromisoformat raise ValueError: None.
+			if !sm.leaked(s) {
 				if ts, ok := colTailISO(strings.ReplaceAll(s, "Z", "+00:00")); ok {
 					if !hasTS {
 						first = ts
@@ -343,106 +343,128 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 					last, hasTS = ts, true
 				}
 			}
-			recType, _ := ptQGet(rec, "type", nil).(string)
-			if recType == "user" || recType == "assistant" {
-				msgCount++
+		}
+		recType, _ := ptQGet(rec, "type", nil).(string)
+		if recType == "user" || recType == "assistant" {
+			msgCount++
+		}
+		if recType != "assistant" {
+			return
+		}
+		msg := pyObj{}
+		if mv, present := pyObjGet(rec, "message"); present {
+			m, ok := mv.(pyObj)
+			if !ok {
+				mcFail(mtNoGet(mv) + " (assistant message in _parse_session)")
 			}
-			if recType != "assistant" {
-				continue
-			}
-			msg := pyObj{}
-			if mv, present := pyObjGet(rec, "message"); present {
-				m, ok := mv.(pyObj)
+			msg = m
+		}
+		if content, ok := ptQGet(msg, "content", []any{}).([]any); ok {
+			for _, b := range content {
+				block, ok := b.(pyObj)
 				if !ok {
-					ptQFail("assistant message that is not an object")
+					continue
 				}
-				msg = m
-			}
-			if content, ok := ptQGet(msg, "content", []any{}).([]any); ok {
-				for _, b := range content {
-					block, ok := b.(pyObj)
-					if !ok {
-						continue
-					}
-					if t, _ := ptQGet(block, "type", nil).(string); t != "tool_use" {
-						continue
-					}
-					if _, isStr := ptQGet(block, "name", "").(string); !isStr {
-						ptQFail("tool_use name that is not a str (set/sorted not reproduced)")
-					}
+				if t, _ := ptQGet(block, "type", nil).(string); t != "tool_use" {
+					continue
 				}
-			}
-			uv, present := pyObjGet(msg, "usage")
-			if !present || !ptQTruthy(uv) {
-				continue
-			}
-			u, ok := uv.(pyObj)
-			if !ok {
-				ptQFail("usage that is not an object")
-			}
-			cc, ok := ptQGet(u, "cache_creation", nil).(pyObj)
-			if !ok {
-				cc = pyObj{}
-			}
-			pick := func(k string) any {
-				if v := ptQGet(cc, k, nil); ptQTruthy(v) {
-					return v
+				// tools_used is never stored: only set.add and sorted() can raise.
+				switch name := ptQGet(block, "name", "").(type) {
+				case string:
+					toolKinds["str"] = true
+				case nil:
+					toolKinds["NoneType"] = true
+				case bool, json.Number, float64:
+					toolKinds["number"] = true
+				default:
+					mcFail("unhashable type: '" + mtTypeName(name) + "' (tools_used_set.add)")
 				}
-				return ptQGet(u, k, nil)
-			}
-			c := &faUsage{
-				in:   faTokVal(ptQGet(u, "input_tokens", nil)),
-				out:  faTokVal(ptQGet(u, "output_tokens", nil)),
-				cr:   faTokVal(ptQGet(u, "cache_read_input_tokens", nil)),
-				cw1h: faTokVal(pick("ephemeral_1h_input_tokens")),
-				cw5m: faTokVal(pick("ephemeral_5m_input_tokens")),
-			}
-			if raw := ptQGet(u, "cache_creation_input_tokens", nil); ptQTruthy(raw) {
-				c.cw = faTokVal(raw)
-			} else {
-				c.cw = pyAddN(c.cw1h, c.cw5m)
-			}
-			c.model = "unknown"
-			if mv, present := pyObjGet(msg, "model"); present {
-				c.model = faTruthyStr(mv, "model")
-			}
-			req := ptQGet(rec, "requestId", nil)
-			if !ptQTruthy(req) {
-				req = ptQGet(msg, "id", nil)
-			}
-			key := faTruthyStr(req, "request id")
-			if key == "" {
-				flush()
-				addUsage(c)
-				continue
-			}
-			if cur == nil || curKey != key {
-				// current_req_key != key: a new request (cur is None only
-				// before the first keyed chunk, when the key is None too).
-				flush()
-				curKey, cur = key, c
-				continue
-			}
-			cur.in = pyMaxN(cur.in, c.in)
-			cur.out = pyMaxN(cur.out, c.out)
-			cur.cr = pyMaxN(cur.cr, c.cr)
-			cur.cw = pyMaxN(cur.cw, c.cw)
-			cur.cw1h = pyMaxN(cur.cw1h, c.cw1h)
-			cur.cw5m = pyMaxN(cur.cw5m, c.cw5m)
-			if c.model != "" && c.model != "unknown" {
-				cur.model = c.model
 			}
 		}
-	}
+		uv, present := pyObjGet(msg, "usage")
+		if !present || !ptQTruthy(uv) {
+			return
+		}
+		u, ok := uv.(pyObj)
+		if !ok {
+			mcFail(mtNoGet(uv) + " (message usage in _parse_session)")
+		}
+		cc, ok := ptQGet(u, "cache_creation", nil).(pyObj)
+		if !ok {
+			cc = pyObj{}
+		}
+		pick := func(k string) any {
+			if v := ptQGet(cc, k, nil); ptQTruthy(v) {
+				return v
+			}
+			return ptQGet(u, k, nil)
+		}
+		c := &faUsage{
+			in:   faTokVal(ptQGet(u, "input_tokens", nil)),
+			out:  faTokVal(ptQGet(u, "output_tokens", nil)),
+			cr:   faTokVal(ptQGet(u, "cache_read_input_tokens", nil)),
+			cw1h: faTokVal(pick("ephemeral_1h_input_tokens")),
+			cw5m: faTokVal(pick("ephemeral_5m_input_tokens")),
+		}
+		if raw := ptQGet(u, "cache_creation_input_tokens", nil); ptQTruthy(raw) {
+			c.cw = faTokVal(raw)
+		} else {
+			c.cw = pyAddN(c.cw1h, c.cw5m)
+		}
+		c.model = "unknown"
+		if mv, present := pyObjGet(msg, "model"); present {
+			// str(model) once truthy; a lone surrogate would reach fleet.db.
+			c.model = ""
+			if ptQTruthy(mv) {
+				if sm.leakedValue(mv) {
+					ptQFail("model with a lone surrogate (sqlite3 cannot encode it)")
+				}
+				c.model = mtPyStr(mv, sm)
+			}
+		}
+		req := ptQGet(rec, "requestId", nil)
+		if !ptQTruthy(req) {
+			req = ptQGet(msg, "id", nil)
+		}
+		// str(req_id) is only compared, so a stand-in is harmless there.
+		key := ""
+		if ptQTruthy(req) {
+			key = mtPyStr(req, sm)
+		}
+		if key == "" {
+			flush()
+			addUsage(c)
+			return
+		}
+		if cur == nil || curKey != key {
+			// current_req_key != key: a new request (cur is None only
+			// before the first keyed chunk, when the key is None too).
+			flush()
+			curKey, cur = key, c
+			return
+		}
+		cur.in = pyMaxN(cur.in, c.in)
+		cur.out = pyMaxN(cur.out, c.out)
+		cur.cr = pyMaxN(cur.cr, c.cr)
+		cur.cw = pyMaxN(cur.cw, c.cw)
+		cur.cw1h = pyMaxN(cur.cw1h, c.cw1h)
+		cur.cw5m = pyMaxN(cur.cw5m, c.cw5m)
+		if c.model != "" && c.model != "unknown" {
+			cur.model = c.model
+		}
+	})
 	if msgCount == 0 {
 		return nil
 	}
 	flush()
+	if len(toolKinds) > 1 {
+		mcFail("'<' not supported between the tool_use names (sorted(tools_used_set) raised TypeError)")
+	}
 
 	duration := 0.0
 	if hasTS {
 		if first.aware != last.aware {
-			ptQFail("naive minus aware timestamp (TypeError)")
+			mcFail("can't subtract offset-naive and offset-aware datetimes (_parse_session duration)")
 		}
 		a, b := first.wallUS, last.wallUS
 		if first.aware {
@@ -622,17 +644,18 @@ func (e *faEnv) parseConfig() *faConfig {
 	if ssStructExists(settings) {
 		f := ptQReadJSON(settings, false)
 		switch f.state {
+		// The raises below are not caught: audit exits 1 (fleet.db set up).
 		case ptQFileBadUTF8:
-			ptQFail("settings.json that is not UTF-8 (UnicodeDecodeError is not caught)")
+			mcFail("'utf-8' codec can't decode " + settings + " (UnicodeDecodeError in parse_config)")
 		case ptQFileOK:
 			s, ok := f.v.(pyObj)
 			if !ok {
-				ptQFail("settings.json that is not an object (settings.get raises)")
+				mcFail(mtNoGet(f.v) + " (settings.json in parse_config)")
 			}
 			if mv, present := pyObjGet(s, "mcpServers"); present {
 				m, ok := mv.(pyObj)
 				if !ok {
-					ptQFail("mcpServers that is not an object (.keys() raises)")
+					mcFail("'" + mtTypeName(mv) + "' object has no attribute 'keys' (mcpServers in parse_config)")
 				}
 				for _, kv := range m {
 					c.mcp = append(c.mcp, kv.k)

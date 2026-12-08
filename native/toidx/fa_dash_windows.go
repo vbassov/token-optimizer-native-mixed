@@ -41,9 +41,8 @@ func (e *faEnv) cmdDashboard(args []string) *faResult {
 	if !ssStructExists(e.dbPath) {
 		return &faResult{stdout: "  No fleet.db found. Run 'fleet.py scan' first.\n", code: 1}
 	}
-	if tz, ok := os.LookupEnv("TZ"); ok && tz != "" {
-		ptQFail("TZ is set: datetime.now() follows the C runtime's TZ rules there")
-	}
+	tz, tzSet := os.LookupEnv("TZ")
+	now := mtLocalNaive(time.Now(), tz, tzSet) // datetime.now(), as the CRT reads TZ
 	var allowed map[string]bool
 	if serve {
 		allowed = map[string]bool{"127.0.0.1": true, "localhost": true, "[::1]": true, mtLower(host): true}
@@ -95,7 +94,7 @@ func (e *faEnv) cmdDashboard(args []string) *faResult {
 		}
 	}
 
-	page := e.faDashboardHTML(daily, waste, stats, mix, projects, unpriced, time.Now())
+	page := e.faDashboardHTML(daily, waste, stats, mix, projects, unpriced, now)
 
 	if err := e.faInitOnly(); err != nil {
 		faDBFail(nil, err)
