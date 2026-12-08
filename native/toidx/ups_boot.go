@@ -19,6 +19,11 @@ package main
 //
 // A transcript that does not resolve is not a bootstrap: quality_cache returns
 // None before it computes anything, and so does the recovery run.
+//
+// A prompt without transcript_path makes `_quality_cache_is_missing` look at the
+// legacy global quality-cache.json, which nothing writes any more: the recovery
+// run follows the --warn call whatever that call did (wrote the per-session
+// cache, or was throttled), so it is computed against the state left behind.
 
 import (
 	"os"
@@ -29,19 +34,17 @@ import (
 
 // upsBoot is the planned recovery run.
 type upsBoot struct {
-	run    *pcPost
-	marker string // the quality-cache-force once-per-session marker ("" = none)
+	run    *pcPost // nil with sj: planned at run time
+	marker string  // the quality-cache-force once-per-session marker ("" = none)
+	sj     string  // the transcript found by identity ("" = the payload named it)
 }
 
-// planBootRetry plans `_sub_quality_cache_force` for the case that the first
-// attempt left the cache missing. The run reuses the first attempt's plan: a
-// bootstrap has no previous cache, so both attempts compute the same result.
-func (t *upsTick) planBootRetry(in map[string]any) {
-	e := t.e
-	marker := ""
+// bootMarker is the recovery run's once-per-session marker; done means it
+// exists, so the run returns at its check.
+func (t *upsTick) bootMarker(in map[string]any) (marker string, done bool) {
 	switch v := in["session_id"].(type) {
 	case string:
-		if m, ok := e.onceMarker("quality-cache-force", v); ok {
+		if m, ok := t.e.onceMarker("quality-cache-force", v); ok {
 			marker = m
 		}
 	case nil:
@@ -50,13 +53,42 @@ func (t *upsTick) planBootRetry(in map[string]any) {
 			ptQFail("session_id of an unusual type")
 		}
 	}
-	if marker != "" && ptQExists(marker) {
-		return // the recovery run returns at its marker check
+	return marker, marker != "" && ptQExists(marker)
+}
+
+// planBootRetry plans `_sub_quality_cache_force` for the case that the first
+// attempt left the cache missing. The run reuses the first attempt's plan: a
+// bootstrap has no previous cache, so both attempts compute the same result.
+func (t *upsTick) planBootRetry(in map[string]any) {
+	marker, done := t.bootMarker(in)
+	if done {
+		return
 	}
-	f := &pcPost{e: e, plan: t.plan, bootstrap: true, msgs: t.msgs}
+	f := &pcPost{e: t.e, plan: t.plan, bootstrap: true, msgs: t.msgs}
 	f.planFollow()
-	e.tickCheckpoints(t.plan, f.finalResult, f.finalWrite, true) // a capture this port cannot build hands off now
+	t.e.tickCheckpoints(t.plan, f.finalResult, f.finalWrite, true) // a capture this port cannot build hands off now
 	t.retry = &upsBoot{run: f, marker: marker}
+}
+
+// planBootByIdentity records the recovery run of a prompt without
+// transcript_path. The plan made here is only the hand-off check.
+func (t *upsTick) planBootByIdentity(in map[string]any, sj, cachePath string) {
+	marker, done := t.bootMarker(in)
+	if done {
+		return
+	}
+	t.e.planForced(sj, cachePath)
+	t.retry = &upsBoot{marker: marker, sj: sj}
+}
+
+// planForced plans one `quality-cache --force` of sj against the current state.
+func (e *ptQEnv) planForced(sj, cachePath string) *pcPost {
+	f := &pcPost{e: e, bootstrap: !ptQExists(cachePath)}
+	f.plan = e.planQualityCacheBody(sj, cachePath)
+	f.msgs = e.planTickMessages(f.plan)
+	f.planFollow()
+	e.tickCheckpoints(f.plan, f.finalResult, f.finalWrite, true)
+	return f
 }
 
 // lockLease takes the lease of the --warn call: the 2 s bootstrap lease when
@@ -75,16 +107,30 @@ func (t *upsTick) cacheWrittenByOther() bool {
 	return ptQExists(p.cachePath) && len(ptQReadQualityCache(p.cachePath)) > 0
 }
 
-// runBootRetry is the runner's recovery branch: only when the cache is still
-// missing after the --warn call.
+// runBootRetry is the runner's recovery branch: only when the cache it looks at
+// is still missing after the --warn call.
 func (t *upsTick) runBootRetry(r *ptRun, stderr *strings.Builder) string {
 	b := t.retry
-	if b == nil || t.plan == nil || ptQExists(t.plan.cachePath) {
+	if b == nil {
 		return ""
 	}
-	p := t.plan
+	run := b.run
+	switch {
+	case b.sj != "":
+		func() {
+			defer func() { _ = recover() }() // past the plan nothing can be handed off
+			t.e.now = time.Now()             // the second call stamps its own timestamp
+			run = t.e.planForced(b.sj, t.e.cachePathFor(b.sj))
+		}()
+	case t.plan == nil || ptQExists(t.plan.cachePath):
+		return ""
+	}
+	if run == nil {
+		return ""
+	}
+	p := run.plan
 	var out, diag strings.Builder
-	b.run.run(r, &out, &diag)
+	run.run(r, &out, &diag)
 	if diag.Len() > 0 {
 		stderr.WriteString("--- quality-cache --force (bootstrap) ---\n" + diag.String())
 	}

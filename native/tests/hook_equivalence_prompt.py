@@ -226,7 +226,7 @@ def prompt_payloads():
         one("prompt, quality cache missing (the 2 s bootstrap)", prompt_payload("run it"), NATIVE,
             session_setup(SHORT, with_cache=False)),
         one("prompt, no transcript path", {"hook_event_name": "UserPromptSubmit", "session_id": SID, "prompt": "run it"},
-            "fast", session_setup(SHORT)),
+            NATIVE, session_setup(SHORT)),
         one("prompt, transcript missing", prompt_payload("run it"), NATIVE,
             lambda home: (qdir(home) / f"quality-cache-{SID}.json").write_text('{"score": 90}')),
         one("prompt, transcript not written yet (its project folder does not exist)",

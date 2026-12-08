@@ -61,7 +61,7 @@ func (e *ptQEnv) upsPlanTick(in map[string]any, steerCache string) *upsTick {
 	t.selfHeal = e.upsSelfHealNoop(ptPluginRoot)
 
 	sj, isStr := in["transcript_path"].(string)
-	byID := false
+	byID, forced := false, false
 	if !isStr || sj == "" {
 		if !isStr && pyTruthy(in["transcript_path"]) {
 			ptQFail("transcript_path of an unusual type")
@@ -84,15 +84,7 @@ func (e *ptQEnv) upsPlanTick(in map[string]any, steerCache string) *upsTick {
 		if !ok {
 			return t // filepath None: both calls return None before writing anything
 		}
-		if !ptQExists(filepath.Join(e.cacheDir, "quality-cache.json")) {
-			marker := ""
-			if s, isS := in["session_id"].(string); isS {
-				marker, _ = e.onceMarker("quality-cache-force", s)
-			}
-			if marker == "" || !ptQExists(marker) {
-				ptQFail("no transcript_path and no global quality cache: the recovery run forces a recompute")
-			}
-		}
+		forced = !ptQExists(filepath.Join(e.cacheDir, "quality-cache.json"))
 		sj, byID = found, true
 	}
 	tst, err := os.Stat(sj)
@@ -102,6 +94,9 @@ func (e *ptQEnv) upsPlanTick(in map[string]any, steerCache string) *upsTick {
 		return t
 	}
 	cachePath := e.cachePathFor(sj)
+	if forced {
+		t.planBootByIdentity(in, sj, cachePath) // before the throttle: --force ignores it
+	}
 	cst, err := os.Stat(cachePath)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -125,7 +120,7 @@ func (e *ptQEnv) upsPlanTick(in map[string]any, steerCache string) *upsTick {
 	t.plan = e.planQualityCacheBody(sj, cachePath)
 	t.msgs = e.planTickMessages(t.plan)
 	t.planWarn()
-	if t.bootstrap && !byID { // by identity the recovery check reads the global cache (present here)
+	if t.bootstrap && !byID { // by identity the recovery check reads the global cache (planned above)
 		t.planBootRetry(in)
 	}
 	return t
