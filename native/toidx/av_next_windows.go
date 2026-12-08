@@ -4,14 +4,13 @@ package main
 
 // av_next_windows.go: `toidx next [--json] [--all]` and `toidx next decline|restore
 // ID` (next_actions.main / _foreground_result / _cached_summary / _cached_plan /
-// _report / _result / _start_refresh). The background worker
-// (`next --refresh-cache`) stays Python: the foreground spawns it exactly as
-// Python does, `<python> measure.py next --refresh-cache`, and this port hands
-// that form off.
+// _report / _result / _start_refresh), and the background worker the foreground
+// starts, `toidx next --refresh-cache` (_refresh_worker / _refresh).
 
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"math"
 	"os"
@@ -529,13 +528,16 @@ func avSpawnDetachedPid(argv []string) (int64, any, bool) {
 	return 0, nil, false
 }
 
-// avNextStartRefresh is _start_refresh(facade) on Windows; its OSErrors are swallowed.
+// avNextStartRefresh is _start_refresh(facade) on Windows, with this binary as
+// the worker; its OSErrors are swallowed.
 func avNextStartRefresh(x *avCtx) {
-	measure := filepath.Join(x.c.plan.root, "skills", "token-optimizer", "scripts", "measure.py")
-	if r, ok := ptResolveExisting(measure); ok {
-		measure = r
+	self, err := os.Executable()
+	// Under `go test` the executable is the test binary: starting it would run
+	// the whole suite again in the background.
+	if name := strings.ToLower(filepath.Base(self)); err != nil || strings.HasSuffix(name, ".test") || strings.HasSuffix(name, ".test.exe") {
+		return
 	}
-	argv := []string{x.c.interp, measure, "next", "--refresh-cache"}
+	argv := []string{self, "next", "--refresh-cache", "--plugin-root", x.c.plan.root}
 	dir := x.c.snap
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
@@ -565,17 +567,102 @@ func avNextStartRefresh(x *avCtx) {
 	}
 }
 
+// ---- refresh worker ------------------------------------------------------------------------
+
+// avNextRefreshWorker is _refresh_worker: one worker at a time, under the lock.
+// Its stdio is the null device and the counted closes it writes come first, so
+// every failure is exit 1, never a hand-off.
+func avNextRefreshWorker(x *avCtx) (code int) {
+	defer func() {
+		if r := recover(); r != nil {
+			why := avWhy
+			if why == "" {
+				why = fmt.Sprint("internal error: ", r)
+			}
+			x.c.Warn("toidx next --refresh-cache: " + why + "\n")
+			code = 1
+		}
+	}()
+	lock := filepath.Join(x.c.snap, avNextLock)
+	if os.MkdirAll(x.c.snap, 0o777) != nil {
+		return 1
+	}
+	held, release := prrExclusive(lock, 0)
+	if !held {
+		return 0
+	}
+	defer release()
+	marker := filepath.Join(x.c.snap, avNextPidMarker)
+	if avEqInt(ptQGet(avNextRead(marker), "pid", nil), int64(os.Getpid())) {
+		_ = os.Remove(marker)
+	}
+	return avNextRefresh(x)
+}
+
+// avNextRefresh is _refresh(facade).
+func avNextRefresh(x *avCtx) int {
+	summary := avNextMerged(x.db)
+	var headline any
+	if avCatch(func() { headline = dbSvCloseHeadline(x.db, true) }) != "" || headline == nil {
+		since := ptQGet(summary, "since_install", nil)
+		if !ptQTruthy(since) {
+			since = nil
+			avCatch(func() { since = dbSvStorySinceInstall(x.db, false) })
+		}
+		sinceObj, _ := since.(pyObj)
+		allIn := avDictOr(ptQGet(sinceObj, "all_in", nil))
+		if !ptQTruthy(ptQGet(allIn, "routing_pending", nil)) && !ptQTruthy(ptQGet(allIn, "remeasuring", nil)) {
+			// A merged summary has no action_savings, so no window figure.
+			avCatch(func() { dbSvCloseRefresh(x.db, sinceObj, ptQGet(allIn, "estimated_usd", nil), nil) })
+		}
+	}
+	var plan pyObj
+	if avCatch(func() { plan = avBuildPlan(x) }) != "" || plan == nil {
+		return 1
+	}
+	pool, ok := dbGapRfPool(x.db).(pyObj)
+	if !ok {
+		return 1
+	}
+	report := avNextBuildReport(summary, dbGapRfISO(time.Now().UTC().Truncate(time.Microsecond)), plan, pool)
+	cands := []any{}
+	for _, c := range report.cands {
+		cands = append(cands, []any{c.id, c.label, c.value, c.bound, c.basis, c.how})
+	}
+	if avNextWrite(filepath.Join(x.c.snap, avNextReport), pyObj{{"schema", int64(1)}, {"as_of", report.asOf}, {"candidates", cands},
+		{"overlap", append([]any{}, report.overlap...)}, {"has_plan_items", report.hasPlanItems}}) != nil {
+		return 1
+	}
+	return 0
+}
+
+// avNextMerged is _get_merged_savings(30), the parts the report and the counted
+// closes read.
+func avNextMerged(d *dbCtx) pyObj {
+	var s pyObj
+	add := func(o pyObj) {
+		for _, kv := range o {
+			s = pyObjSet(s, kv.k, kv.v)
+		}
+	}
+	add(dbSvCoreMerged(d, 30, ""))
+	res, err := d.Result("savings-structural")
+	if err != nil {
+		ptQFail("savings_structural_unit_failed")
+	}
+	listing, _ := dbGet(res, "savings.skill_listing_budget")
+	s = pyObjSet(s, "skill_listing_budget", listing)
+	add(dbSvEstMerged(d, 30, ""))
+	add(dbSvRouteMerged(d, 30, ""))
+	return s
+}
+
 // ---- main ----------------------------------------------------------------------------------
 
 func avNext(x *avCtx, args []string) int {
 	c := x.c
-	for _, a := range args {
-		if a == "--context-size" || strings.HasPrefix(a, "--context-size=") {
-			ptQFail("measure.py strips the global --context-size")
-		}
-	}
 	if len(args) > 0 && args[0] == "--refresh-cache" {
-		ptQFail("the next refresh worker stays Python")
+		return avNextRefreshWorker(x)
 	}
 	if len(args) > 0 && (args[0] == "decline" || args[0] == "restore") {
 		known := false
@@ -618,10 +705,6 @@ func avNext(x *avCtx, args []string) int {
 			return 2
 		}
 	}
-	if c.interp == "" {
-		ptQFail("no interpreter for the refresh worker")
-	}
-
 	// _foreground_result
 	file := avNextRead(filepath.Join(c.snap, avNextReport))
 	_, candList := ptQGet(file, "candidates", nil).([]any)

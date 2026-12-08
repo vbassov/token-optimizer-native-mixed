@@ -21,11 +21,6 @@ import (
 
 func runPilotReport(args []string) int {
 	_, _, rest := dmCLIFlags(args)
-	for _, a := range rest {
-		if a == "--context-size" || strings.HasPrefix(a, "--context-size=") {
-			return dmExitHandoff // measure.py strips (or rejects) the global flag first
-		}
-	}
 	asJSON := false
 	for _, a := range rest {
 		switch a {

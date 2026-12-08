@@ -8,20 +8,26 @@ package main
 // selected-items path of dashboard.plugin_cleanup, dashboard._manage_skill /
 // _manage_mcp with their printed lines, daemon._backup_settings_file).
 //
-// Output is buffered. Anything this port cannot judge before the first write
-// hands off (exit 75, nothing printed). From the first write on (the settings
-// backup, or the first mutation of an undo) nothing hands off: a case this
-// port cannot judge inside an item's try is that item's exception, and one
-// outside it is poc_commands' "failed (...)" line.
+// Output is buffered, except that the plan is written out before the terminal
+// question. Anything this port cannot judge before the first write hands off
+// (exit 75). From the first write on (the settings backup, or the first
+// mutation of an undo) nothing hands off: a case this port cannot judge inside
+// an item's try is that item's exception, and one outside it is poc_commands'
+// "failed (...)" line.
 
 import (
+	"bufio"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -94,26 +100,47 @@ type avApplyOpts struct {
 	undo            *string
 }
 
-// avApplyArgs is the parser for the forms callers use; ok=false for -h, errors
-// and anything else argparse would treat specially (Python prints those).
-func avApplyArgs(args []string) (o avApplyOpts, ok bool) {
+const (
+	avApplyUsage = "usage: measure.py apply-safe [-h] [--json] [--yes] [--token TOKEN]\n" +
+		"                             [--only ONLY] [--undo UNDO] [--list]"
+	avApplyHelp = avApplyUsage + "\n\noptions:\n  -h, --help     show this help message and exit\n" +
+		"  --json\n  --yes\n  --token TOKEN\n  --only ONLY\n  --undo UNDO\n  --list"
+)
+
+var avNegativeNumber = regexp.MustCompile(`^-(\d+|\d*\.\d+)$`)
+
+// avApplyArgs is the argparse parser: help is -h, problem the text argparse puts
+// after "error: ".
+func avApplyArgs(args []string) (o avApplyOpts, help bool, problem string) {
 	names := []string{"json", "yes", "token", "only", "undo", "list", "help"}
+	var extra []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		if !strings.HasPrefix(a, "--") || a == "--" {
-			return o, false
+		if strings.HasPrefix(a, "-h") {
+			return o, true, ""
+		}
+		if a == "--" {
+			extra = append(extra, args[i+1:]...)
+			break
+		}
+		if !strings.HasPrefix(a, "--") {
+			extra = append(extra, a)
+			continue
 		}
 		key, val, hasVal := strings.Cut(a[2:], "=")
 		var name string
 		for _, n := range names {
 			if key != "" && strings.HasPrefix(n, key) {
-				name = n
+				name = n // no two names share a first letter
 			}
 		}
 		switch name {
-		case "json", "yes", "list":
+		case "json", "yes", "list", "help":
 			if hasVal {
-				return o, false
+				return o, false, "argument --" + name + ": ignored explicit argument '" + val + "'"
+			}
+			if name == "help" {
+				return o, true, ""
 			}
 			switch name {
 			case "json":
@@ -125,8 +152,8 @@ func avApplyArgs(args []string) (o avApplyOpts, ok bool) {
 			}
 		case "token", "only", "undo":
 			if !hasVal {
-				if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
-					return o, false
+				if i+1 >= len(args) || (len(args[i+1]) > 1 && args[i+1][0] == '-' && !avNegativeNumber.MatchString(args[i+1])) {
+					return o, false, "argument --" + name + ": expected one argument"
 				}
 				i++
 				val = args[i]
@@ -141,19 +168,27 @@ func avApplyArgs(args []string) (o avApplyOpts, ok bool) {
 				o.undo = &v
 			}
 		default:
-			return o, false
+			extra = append(extra, a)
 		}
 	}
-	return o, true
+	if len(extra) > 0 {
+		return o, false, "unrecognized arguments: " + strings.Join(extra, " ")
+	}
+	return o, false, ""
 }
 
 // ---- main ----------------------------------------------------------------------------------
 
 func (r *avApplyRun) main(args []string) int {
 	c := r.x.c
-	o, ok := avApplyArgs(args)
-	if !ok {
-		ptQFail("apply-safe argument form handled by argparse")
+	o, help, problem := avApplyArgs(args)
+	if help {
+		c.Print(avApplyHelp)
+		return 0
+	}
+	if problem != "" {
+		c.Warn(avApplyUsage + "\nmeasure.py apply-safe: error: " + problem + "\n")
+		return 2
 	}
 	if o.list {
 		c.Print(pyDumpsIndent(avItemsAny(avReceipts(r.x)), true))
@@ -228,15 +263,34 @@ func (r *avApplyRun) main(args []string) int {
 	if len(selected) == 0 || (o.json && !o.yes) {
 		return 0
 	}
-	if !o.yes {
-		// The interactive prompt (sys.stdin.isatty(), input()) stays Python's.
-		ptQFail("apply-safe without --yes asks on the terminal")
-	}
-	if o.token == nil || *o.token == "" {
+	var token string
+	switch {
+	case !o.yes:
+		var mode uint32
+		if windows.GetConsoleMode(windows.Handle(os.Stdin.Fd()), &mode) != nil {
+			return 0 // not sys.stdin.isatty()
+		}
+		// The plan has to be on screen before the question.
+		_, _ = io.WriteString(ptTextStdout(os.Stdout), c.out.String()+"Apply these "+strconv.Itoa(len(selected))+" changes? [y/N] ")
+		c.out.Reset()
+		answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		if strings.ToLower(strings.TrimSpace(answer)) != "y" {
+			return 0
+		}
+		var chosen []pyObj
+		for _, it := range items {
+			if slices.Contains(selected, ptQGet(it, "id", nil).(string)) {
+				chosen = append(chosen, it)
+			}
+		}
+		token = avPlanToken(chosen)
+	case o.token == nil || *o.token == "":
 		c.Print("--yes requires --token from the displayed plan.")
 		return 2
+	default:
+		token = *o.token
 	}
-	result := r.apply(selected, *o.token)
+	result := r.apply(selected, token)
 	c.Print(pyDumpsIndent(result, true))
 	if ptQTruthy(ptQGet(result, "ok", nil)) {
 		return 0

@@ -6,6 +6,7 @@ package main
 // the routing / coach block writers).
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"time"
@@ -22,27 +23,31 @@ type avCtx struct {
 // printed.
 func avRun(args []string, fn func(x *avCtx, rest []string) int) (code int) {
 	defer func() {
-		if r := recover(); r != nil {
+		switch r := recover().(type) {
+		case nil:
+		case ptQUnsure, colHandoff: // they recorded their reason
 			code = dmExitHandoff
+		default:
+			code = avNoPort(fmt.Sprint("internal error: ", r))
 		}
 	}()
 	if !ptLocalHost() {
-		return dmExitHandoff
+		return avNoPort("a Cowork or remote host")
 	}
 	root, python, rest := dmCLIFlags(args)
 	c, ok := dmCLIContext(root, python)
 	if !ok {
-		return dmExitHandoff
+		return avNoPort("the plugin folder or data folder was not found")
 	}
 	e, ok := newColEnvLive(c.now)
 	if !ok {
-		return dmExitHandoff
+		return avNoPort("the data folder was not found")
 	}
 	e.Warn = func(s string) { c.Warn(s) }
 	e.Out = nil
 	d, err := dbNewCtx(time.Now)
 	if err != nil {
-		return dmExitHandoff
+		return avNoPort(err.Error())
 	}
 	defer d.close()
 	if d.PluginRoot == "" {
