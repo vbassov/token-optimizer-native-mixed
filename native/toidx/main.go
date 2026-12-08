@@ -604,6 +604,8 @@ func main() {
 			done(runKillStale(os.Args[2:]))
 		case "dashboard-build": // generate_standalone_dashboard (db_cli.go)
 			done(runDashboardBuild(os.Args[2:]))
+		case "dashboard": // measure.py dashboard: build, open or serve (dsh_*_windows.go)
+			os.Exit(runDashboard(os.Args[2:]))
 		case "report": // report commands (rp_*_windows.go)
 			done(runReport(os.Args[2:]))
 		case "snapshot":

@@ -69,11 +69,16 @@ func dbNewCtx(now func() time.Time) (*dbCtx, error) {
 	if !ok {
 		return nil, errors.New("db_ctx: plugin data dir")
 	}
+	// CLAUDE_PLUGIN_ROOT wins when set; without it (the scheduled task, a
+	// command run by hand) the plugin tree the binary lives in, as the other
+	// commands find it.
 	root := ""
 	if v := pyStrip(os.Getenv("CLAUDE_PLUGIN_ROOT")); v != "" {
 		if r, ok := ptPathOverride(v); ok {
 			root = r
 		}
+	} else {
+		root = exFindPluginRoot()
 	}
 	return &dbCtx{
 		Home:          home,
