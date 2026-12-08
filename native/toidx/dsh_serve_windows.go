@@ -23,6 +23,8 @@ package main
 //     http://localhost:<port>, echoed when the Origin is exactly that.
 //   - Every response carries nosniff, X-Frame-Options DENY, no-referrer and
 //     the dashboard CSP; only the page file itself is served (403 otherwise).
+//   - POST /api/session-turns reads only a file that Windows opens under
+//     <claude>\projects, junctions followed (403 otherwise).
 
 import (
 	"crypto/subtle"
@@ -40,6 +42,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 const dshMaxBody = 65536
@@ -518,7 +522,27 @@ func dshPythonChild(sub string, args, env []string, timeout time.Duration) dmExe
 		return dmExecResult{StartErr: errors.New("no Python interpreter or plugin tree for the fallback")}
 	}
 	measure := filepath.Join(root, "skills", "token-optimizer", "scripts", "measure.py")
+	if dshBatchArgsUnsafe(py, args) {
+		return dmExecResult{StartErr: errors.New("argument cmd.exe would interpret for a batch-file interpreter")}
+	}
 	return dmOSExec{}.Run(append([]string{py, measure, sub}, args...), dmPythonEnv(env), timeout)
+}
+
+// dshBatchArgsUnsafe: a .bat or .cmd interpreter (TOKEN_OPTIMIZER_PYTHON may
+// name one) runs through cmd.exe, which os/exec does not quote for, and args
+// can hold a name taken from a request.
+func dshBatchArgsUnsafe(program string, args []string) bool {
+	switch strings.ToLower(filepath.Ext(strings.TrimRight(program, ". "))) {
+	case ".bat", ".cmd":
+	default:
+		return false
+	}
+	for _, a := range args {
+		if strings.ContainsAny(a, "\"&|<>^%!()\r\n") {
+			return true
+		}
+	}
+	return false
 }
 
 // postSessionTurns is /api/session-turns: a transcript under CLAUDE_DIR/projects only.
@@ -550,6 +574,12 @@ func (s *dshServer) postSessionTurns(w http.ResponseWriter, r *http.Request, bod
 	st, err := os.Stat(path)
 	if err != nil {
 		s.json(w, r, 404, pyObj{{"error", "Session log not found"}})
+		return
+	}
+	// dshRealpath leaves junctions as written (filepath.EvalSymlinks does not
+	// follow them), Python's resolve() does not.
+	if !dshOpensUnder(path, filepath.Join(s.claudeDir, "projects")) {
+		forbidden()
 		return
 	}
 	if st.IsDir() {
@@ -638,6 +668,30 @@ func dshRealpath(p string) string {
 		}
 		cur = parent
 	}
+}
+
+// dshOpensUnder reports whether the file Windows opens for p lies under the
+// directory it opens for root; false when either cannot be told.
+func dshOpensUnder(p, root string) bool {
+	final := func(name string) (string, bool) {
+		f, err := os.Open(name)
+		if err != nil {
+			return "", false
+		}
+		defer f.Close()
+		buf := make([]uint16, 32768)
+		n, err := windows.GetFinalPathNameByHandle(windows.Handle(f.Fd()), &buf[0], uint32(len(buf)), 0)
+		if err != nil || n == 0 || int(n) >= len(buf) {
+			return "", false
+		}
+		return windows.UTF16ToString(buf[:n]), true
+	}
+	fp, ok := final(p)
+	if !ok {
+		return false
+	}
+	fr, ok := final(root)
+	return ok && dshUnder(fp, fr)
 }
 
 // dshUnder is PureWindowsPath.relative_to succeeding (case-insensitive).
