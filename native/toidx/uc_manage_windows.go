@@ -228,56 +228,17 @@ func runSkill(args []string) int {
 			c.Print("  [!] Invalid skill name: " + name)
 			return 1
 		}
-		if action == "archive" {
-			return ucArchiveSkill(c, name)
+		// _manage_skill: the lock comes first, so a skipped run prints nothing.
+		run := &avApplyRun{x: &avCtx{c: c}}
+		ok := false
+		if exc := avCatch(func() { ok = run.manageSkill(action, name) }); exc != "" {
+			c.Warn("[Token Optimizer] error: " + exc + "\n")
 		}
-		return ucRestoreSkill(c, name)
+		if !ok {
+			return 1
+		}
+		return 0
 	})
-}
-
-func ucArchiveSkill(c *ssCtx, name string) int {
-	skills := filepath.Join(c.env.claudeDir, "skills")
-	archive := "skills-archived-" + ssMiscNow().Format("20060102")
-	if !dmLexists(filepath.Join(skills, name)) {
-		c.Print("  Skill '" + name + "' not found in " + skills)
-		return 1
-	}
-	if dmLexists(filepath.Join(c.env.claudeDir, "_backups", archive, name)) {
-		c.Print("  Skill '" + name + "' already archived. Remove it first.")
-		return 1
-	}
-	if !dmArchiveSkill(c, name) {
-		c.Print("  [!] Failed to archive '" + name + "'")
-		return 1
-	}
-	c.Print("  Archived: " + name + " -> " + archive + "/")
-	return 0
-}
-
-func ucRestoreSkill(c *ssCtx, name string) int {
-	// The same pick as dmRestoreSkill: the last archive folder holding the name.
-	backups := filepath.Join(c.env.claudeDir, "_backups")
-	dirs, from := dmSortedNames(backups), ""
-	for i := len(dirs) - 1; i >= 0 && from == ""; i-- {
-		ad := filepath.Join(backups, dirs[i])
-		if dmIsDir(ad) && dmArchivePrefix(dirs[i]) && dmLexists(filepath.Join(ad, name)) {
-			from = dirs[i]
-		}
-	}
-	if from == "" {
-		c.Print("  Skill '" + name + "' not found in any archive directory.")
-		return 1
-	}
-	if dmLexists(filepath.Join(c.env.claudeDir, "skills", name)) {
-		c.Print("  Skill '" + name + "' already exists in skills/. Remove it first.")
-		return 1
-	}
-	if !dmRestoreSkill(c, name) {
-		c.Print("  [!] Failed to restore '" + name + "'")
-		return 1
-	}
-	c.Print("  Restored: " + name + " from " + from + "/")
-	return 0
 }
 
 func runMCPCommand(args []string) int {

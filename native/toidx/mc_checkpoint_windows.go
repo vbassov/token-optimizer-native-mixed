@@ -248,7 +248,9 @@ func mcCapture(j *pcCaptureJob, budget float64) (path string) {
 	}
 	dl := startPtDeadline(budget, io.Discard)
 	defer dl.cancel()
-	if !j.outside {
+	if j.outside {
+		_ = os.MkdirAll(j.e.checkpointDir(), 0o777) // compact_capture makes it before confining
+	} else {
 		path = j.e.compactCapture(j.args, false)
 	}
 	if path == "" && j.e.redactStatus != nil {

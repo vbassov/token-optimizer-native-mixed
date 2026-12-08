@@ -1475,6 +1475,10 @@ def run_side(head, case, ctx):
     for number, step in enumerate(case.steps):
         if number:
             time.sleep(1.1)  # backups are named by the second
+            # A released lease stays reserved for about 10 s, in which the next
+            # command skips its write: run as if that time had passed.
+            for lease in ctx.home.rglob("*.lease"):
+                lease.unlink()
         argv = step.argv(outs) if callable(step.argv) else step.argv
         argv = [a.replace("<home>", str(ctx.home)) for a in argv]
         stdin = step.stdin(ctx.home) if callable(step.stdin) else step.stdin

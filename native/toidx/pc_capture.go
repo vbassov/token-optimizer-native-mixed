@@ -25,6 +25,7 @@ package main
 
 import (
 	"io"
+	"os"
 	"sync"
 	"time"
 )
@@ -114,7 +115,8 @@ func (j *pcCaptureJob) run(stderr io.Writer) {
 	dl := startPtDeadline(pcCaptureBudgetS, stderr)
 	defer dl.cancel()
 	if j.outside {
-		j.e.redactStatus() // only the notice's status read remains
+		_ = os.MkdirAll(j.e.checkpointDir(), 0o777) // compact_capture makes it before confining
+		j.e.redactStatus()                          // only the notice's status read remains
 		return
 	}
 	if j.e.compactCapture(j.args, false) == "" {
