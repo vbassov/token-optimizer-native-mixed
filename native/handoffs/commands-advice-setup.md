@@ -69,7 +69,7 @@ Coach also calls `avDetcData` (av_coach:55) and `mcCompactAdviceCapped` (av_coac
 | av_apply_plan:416 | `_collect_management_data` (`dmManageData`) refuses | missing feature | unlikely | port | M | av_apply_plan_windows.go, dm_manage_windows.go |
 | av_apply_plan:545 | skills directory cannot be listed (permission denied) | rare input | unlikely | skip and log | S | av_apply_plan_windows.go |
 | **partly 3fe45b6c** (naive done; odd offsets still hand off) av_apply_lanes:70 | transcript timestamp of a shape the port does not judge (naive, odd offset) | rare input | unlikely | port | S | av_apply_lanes_windows.go |
-| av_apply_lanes:96; mc_kwtick_book:299 | `parse_session_turns` not answered natively (`dmTurns` ok=false: no CacheRoot, compute header unparseable, reasons exhausted) | missing feature | unlikely | port | M | dm_conversation_windows.go, av_apply_lanes_windows.go, mc_kwtick_book_windows.go |
+| **done** (dmTurns is colTurns; only an engine bug is left) av_apply_lanes:96; mc_kwtick_book:299 | `parse_session_turns` not answered natively (`dmTurns` ok=false: no CacheRoot, compute header unparseable, reasons exhausted) | missing feature | unlikely | port | M | dm_conversation_windows.go, av_apply_lanes_windows.go, mc_kwtick_book_windows.go |
 | **done 1d252dcd** (colCtdWalk reads a transcript over 96 MiB through the transcript index, colTSOpenIndexed; neither caller checks the size first) av_apply_lanes:165; dk_mod_fresh:145 | `colCtdWalk` hands off on a transcript over 96 MiB | missing feature | likely | port (stream large transcripts) | M | col_counted_scan.go |
 | av_apply_lanes:100, :106, :132, :148, :221, :364, :455, :752 | value shapes (modelSettings entry not a dict and similar) | broken data | never | clear error | S | av_apply_lanes_windows.go |
 | **done 3fe45b6c** av_apply_lanes:266 | `CLAUDE_CODE_AUTO_COMPACT_WINDOW` set in settings.json `env` | missing feature | unlikely | port | S | av_apply_lanes_windows.go |
@@ -133,7 +133,7 @@ Coach also calls `avDetcData` (av_coach:55) and `mcCompactAdviceCapped` (av_coac
 |---|---|---|---|---|---|---|
 | mc_setup:153; uc_doctor:299 | quality bar state raises (`ssQBarInstalled`: statusLine / hooks not a dict, plugin hooks.json bad UTF-8) | broken data | unlikely | clear error | S | mc_setup_windows.go, uc_doctor_windows.go, ss_qbar.go |
 | mc_setup:191, :199, :206, :213, :234 | settings shapes on `--uninstall` | broken data | unlikely | clear error | S | mc_setup_windows.go |
-| mc_setup:286-288 | script (non-plugin) install: `ssQBarPlanInstall` writes a UserPromptSubmit hook `<python> <measure.py> quality-cache --quiet` into settings.json, or hands off (`qbar_unknown_interpreter`) when no Python is found | missing feature | unlikely | port (write a toidx command) | M | ss_qbar.go, mc_setup_windows.go |
+| **done 908228af** (script installs dropped, decision 4: a clear reason once measure.py is gone) mc_setup:286-288 | script (non-plugin) install: `ssQBarPlanInstall` writes a UserPromptSubmit hook `<python> <measure.py> quality-cache --quiet` into settings.json, or hands off (`qbar_unknown_interpreter`) when no Python is found | missing feature | unlikely | port (write a toidx command) | M | ss_qbar.go, mc_setup_windows.go |
 | mc_setup:332 | config.json not UTF-8 | broken data | unlikely | clear error | S | mc_setup_windows.go |
 | mc_setup:23-32 (used at :252, :344, :346); mc_hooksetup:371, :663 | `mcPastWrite`: a hand-off in a step after the settings write is swallowed (record, clear disabled flag) | missing feature | unlikely | skip and log | S | mc_setup_windows.go, mc_hooksetup_windows.go |
 
@@ -144,7 +144,7 @@ Coach also calls `avDetcData` (av_coach:55) and `mcCompactAdviceCapped` (av_coac
 | mc_hooksetup:85 (also doctor uc_doctor:61) | `mcHookInstalled` meets a settings hook shape it cannot judge | broken data | unlikely | clear error | S | mc_hooksetup_windows.go |
 | mc_hooksetup:223, :227 | settings.json unreadable, invalid JSON or not an object (Python prints the exception text) | broken data | unlikely | clear error | S | mc_hooksetup_windows.go |
 | mc_hooksetup:293, :332 | hook entry shapes | broken data | never | clear error | S | mc_hooksetup_windows.go |
-| mc_hooksetup:286 | script install: `ssHHealHookCommand` writes `<python> measure.py session-end-flush`, or hands off when the interpreter is empty or not absolute | missing feature | unlikely | port (write a toidx command) | M | ss_hheal_fossil.go, mc_hooksetup_windows.go |
+| **done 908228af** (as mc_setup:286) mc_hooksetup:286 | script install: `ssHHealHookCommand` writes `<python> measure.py session-end-flush`, or hands off when the interpreter is empty or not absolute | missing feature | unlikely | port (write a toidx command) | M | ss_hheal_fossil.go, mc_hooksetup_windows.go |
 
 ### setup-smart-compact
 
