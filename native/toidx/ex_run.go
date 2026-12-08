@@ -50,9 +50,6 @@ func exPlan(args []string) (res *exResult, why string) {
 			return nil, "--runtime"
 		}
 	}
-	if !ptLocalHost() {
-		return nil, "not a local Claude host"
-	}
 	args, bad := exFilterContextSize(args)
 	if bad != nil {
 		return bad, ""

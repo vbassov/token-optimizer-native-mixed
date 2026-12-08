@@ -132,7 +132,8 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 		}
 	}
 	wanted = exMergeRanges(wanted)
-	if total <= 0 || len(wanted) == 0 {
+	// A cloud or Cowork VM has no local savings ledger: read, do not debit.
+	if total <= 0 || len(wanted) == 0 || !ptLocalHost() {
 		return nil
 	}
 	sid := ptSanitizeSessionID(sdName)
@@ -231,6 +232,9 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 }
 
 func exPlanFullFetch(sdName, id, response string) func() {
+	if !ptLocalHost() {
+		return func() {}
+	}
 	_, dbPath := exTrends()
 	tokens := ptEstimateTokens(response)
 	return func() {
