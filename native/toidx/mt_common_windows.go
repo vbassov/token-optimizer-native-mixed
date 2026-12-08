@@ -24,6 +24,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
@@ -142,7 +143,8 @@ func mtInc(o pyObj, k string, by int64) pyObj {
 	return append(o, pyKV{k, by})
 }
 
-// mtPyInt is int(v) for the value of `int(x or 0)` (a falsy value is 0).
+// mtPyInt is int(v) for the value of `int(x or 0)` (a falsy value is 0). A
+// str int() rejects raises ValueError in Python (mcFail).
 func mtPyInt(v any) int64 {
 	if !ptQTruthy(v) {
 		return 0
@@ -167,8 +169,11 @@ func mtPyInt(v any) int64 {
 		return pyTruncInt(pyFloatOf(x))
 	case string:
 		n, valid, sure := pyIntStr(x)
-		if !sure || !valid {
-			ptQFail("int() of a str this port does not judge or that raises")
+		if !sure {
+			ptQFail("int() of a str this port does not judge")
+		}
+		if !valid {
+			mcFail("invalid literal for int() with base 10: " + upsRepr(x)) // ValueError
 		}
 		return n
 	}
@@ -304,6 +309,59 @@ func mtExpandUser(p string) string {
 	return mtPathStr(mtHome() + `\` + strings.Join(parts[1:], `\`))
 }
 
+// mtResolvePath is str(Path(p).resolve()) (ntpath.realpath, strict=False) for
+// a path that is absolute, relative to cwd or rooted on cwd's drive: the
+// final path of the longest existing prefix, with the parts that do not exist
+// appended as spelled (_getfinalpathname_nonstrict). ok=false for what this
+// port does not follow (drive-relative paths, UNC results, a prefix that
+// exists but does not resolve).
+func mtResolvePath(p, cwd string) (string, bool) {
+	d, r, parts := mtPure(p)
+	switch {
+	case d != "" && r != "":
+	case d == "" && cwd != "":
+		cd, cr, cparts := mtPure(cwd)
+		if cd == "" || cr == "" {
+			return "", false
+		}
+		if r != "" {
+			d = cd // rooted on the current drive
+		} else {
+			d, parts = cd, append(append([]string(nil), cparts...), parts...)
+		}
+		r = `\`
+	default:
+		return "", false
+	}
+	// normpath: "." and ".." are folded lexically, as Windows also does.
+	var clean []string
+	for _, part := range parts {
+		if part == ".." {
+			if len(clean) > 0 {
+				clean = clean[:len(clean)-1]
+			}
+			continue
+		}
+		clean = append(clean, part)
+	}
+	for k := len(clean); k >= 0; k-- {
+		prefix := mtJoinPure(d, r, clean[:k])
+		if real, ok := ptResolveExisting(prefix); ok {
+			if k == len(clean) {
+				return real, true
+			}
+			if !strings.HasSuffix(real, `\`) {
+				real += `\`
+			}
+			return real + strings.Join(clean[k:], `\`), true
+		}
+		if _, err := os.Lstat(prefix); err == nil {
+			return "", false
+		}
+	}
+	return mtJoinPure(d, r, clean), true
+}
+
 // mtExists is Path(p).exists().
 func mtExists(p string) bool { return ssStructExists(mtPathStr(p)) }
 
@@ -340,13 +398,167 @@ func mtSplitLines(s string) []mtLine {
 	return out
 }
 
-// mtDecodeStrict is the bytes as errors="replace" decodes them, for bytes
-// that need no replacement: anything else hands off.
-func mtDecodeStrict(raw []byte) string {
-	if !utf8.Valid(raw) {
-		ptQFail("text that is not UTF-8 (errors=\"replace\" not reproduced)")
+// mtDecodeReplace is raw.decode("utf-8", errors="replace"): one U+FFFD per
+// maximal ill-formed subpart, as CPython replaces them.
+func mtDecodeReplace(raw []byte) string { return cmDecodeUTF8Replace(raw) }
+
+// mtEachLine iterates p as a file opened with encoding="utf-8",
+// errors="replace" in text mode: universal newlines ("\r\n", "\r" and "\n"
+// each end a line). Lines are decoded one by one: a line break byte is never
+// part of an ill-formed sequence, so this is the decoding of the whole file,
+// without holding it in memory. fn gets the 0-based index, the text without
+// its newline and whether a newline ended it. err is what opening or reading
+// raised.
+func mtEachLine(p string, fn func(idx int, text string, nl bool)) error {
+	f, err := os.Open(p)
+	if err != nil {
+		return err
 	}
-	return string(raw)
+	defer f.Close()
+	if st, err := f.Stat(); err == nil && st.IsDir() {
+		return &fs.PathError{Op: "open", Path: p, Err: syscall.ERROR_ACCESS_DENIED}
+	}
+	r := bufio.NewReaderSize(f, 1<<20)
+	idx := 0
+	for {
+		chunk, rerr := r.ReadBytes('\n')
+		start := 0
+		for i := 0; i < len(chunk); i++ {
+			switch chunk[i] {
+			case '\n':
+				fn(idx, mtDecodeReplace(chunk[start:i]), true)
+				idx++
+				start = i + 1
+			case '\r':
+				fn(idx, mtDecodeReplace(chunk[start:i]), true)
+				idx++
+				if i+1 < len(chunk) && chunk[i+1] == '\n' {
+					i++
+				}
+				start = i + 1
+			}
+		}
+		if start < len(chunk) {
+			fn(idx, mtDecodeReplace(chunk[start:]), false)
+			idx++
+		}
+		if rerr == io.EOF {
+			return nil
+		}
+		if rerr != nil {
+			return rerr
+		}
+	}
+}
+
+// mtOSErrorText is str(e) of the OSError open() or a read raises, for the
+// errors whose Python text this port knows (errno 2 and 13, which Windows'
+// access-denied and sharing-violation errors map to); ok=false otherwise.
+func mtOSErrorText(err error, path string) (string, bool) {
+	var errno syscall.Errno
+	if !errors.As(err, &errno) {
+		return "", false
+	}
+	switch errno {
+	case syscall.ERROR_FILE_NOT_FOUND, syscall.ERROR_PATH_NOT_FOUND:
+		return "[Errno 2] No such file or directory: " + upsRepr(path), true
+	case syscall.ERROR_ACCESS_DENIED, syscall.Errno(32): // ERROR_SHARING_VIOLATION
+		return "[Errno 13] Permission denied: " + upsRepr(path), true
+	}
+	return "", false
+}
+
+// ---- str() and repr() of JSON values ---------------------------------------------------
+
+// mtPyStr is str(v) for a decoded JSON value: a str itself, repr() for a
+// container, Python's spelling for the scalars. m (nil-safe) is the file's
+// surrogate masker: a stand-in it made is a lone surrogate, which repr()
+// writes as \udXXX.
+func mtPyStr(v any, m *surMasker) string {
+	switch v.(type) {
+	case pyObj, []any:
+		return mtRepr(v, m)
+	}
+	return upsFmtAny(v)
+}
+
+// mtRepr is repr(v) for a decoded JSON value.
+func mtRepr(v any, m *surMasker) string {
+	switch x := v.(type) {
+	case string:
+		return mtReprStr(x, m)
+	case []any:
+		parts := make([]string, len(x))
+		for i, e := range x {
+			parts[i] = mtRepr(e, m)
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	case pyObj:
+		parts := make([]string, len(x))
+		for i, kv := range x {
+			parts[i] = mtReprStr(kv.k, m) + ": " + mtRepr(kv.v, m)
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
+	}
+	return dbDetectRepr(v)
+}
+
+// mtReprStr is repr(s): upsRepr, with each stand-in of a lone surrogate
+// written as the escape Python writes for the surrogate.
+func mtReprStr(s string, m *surMasker) string {
+	if !m.leaked(s) {
+		return upsRepr(s)
+	}
+	q := "'"
+	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
+		q = `"`
+	}
+	var b strings.Builder
+	b.WriteString(q)
+	for _, r := range s {
+		switch {
+		case r >= surMaskLo && r <= surMaskHi:
+			b.WriteString(`\u` + hexN(int(0xD800+r-surMaskLo), 4))
+		case string(r) == q:
+			b.WriteString(`\` + q)
+		case r == '\'' || r == '"':
+			b.WriteRune(r)
+		default:
+			// One character as upsRepr spells it (no quote involved).
+			one := upsRepr(string(r))
+			b.WriteString(one[1 : len(one)-1])
+		}
+	}
+	b.WriteString(q)
+	return b.String()
+}
+
+// mtUnmaskDumped is json.dumps output (ensure_ascii) with each stand-in of a
+// lone surrogate, which pyDumps escapes as a surrogate pair, written back as
+// the single \udXXX escape Python writes for the surrogate.
+func mtUnmaskDumped(s string, m *surMasker) string {
+	if m == nil || !m.masked || !strings.Contains(s, `\udb8`) {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 >= len(s) {
+			b.WriteByte(s[i])
+			continue
+		}
+		if s[i+1] == 'u' && escapedSurMaskAt(s, i) {
+			hi, _ := surHex4(s, i+2)
+			lo, _ := surHex4(s, i+8)
+			u := 0xD800 + utf16.DecodeRune(hi, lo) - surMaskLo
+			b.WriteString(`\u` + hexN(int(u), 4))
+			i += 11
+			continue
+		}
+		b.WriteByte(s[i])
+		b.WriteByte(s[i+1])
+		i++
+	}
+	return b.String()
 }
 
 // mtDecodeIgnore is raw.decode("utf-8", errors="ignore"): every byte outside a
@@ -372,7 +584,7 @@ func mtReadText(p string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return ssDmnUniversalNewlines(mtDecodeStrict(raw)), nil
+	return ssDmnUniversalNewlines(mtDecodeReplace(raw)), nil
 }
 
 // mtUnlink is Path.unlink(): a directory is an error, never removed.

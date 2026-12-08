@@ -45,9 +45,9 @@ func mtMRLinkRe() string { return `\[([^\]]*)\]\((?!https?://)([^)]+\.md)\)` }
 func mtMRParse(path string) (entries []*mtMREntry, links []mtMRLink, total int64) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		ptQFail("MEMORY.md open raised")
+		mcFail("cannot read " + path + ": " + mtErrText(err)) // open() is not guarded in Python
 	}
-	text := ssDmnUniversalNewlines(mtDecodeStrict(raw))
+	text := ssDmnUniversalNewlines(mtDecodeReplace(raw))
 	if text == "" {
 		return nil, nil, 0
 	}
@@ -106,7 +106,7 @@ func mtMRDateAge(e *ptQEnv, date string) (int64, bool) {
 	if err != nil || d.Year() == 0 {
 		return 0, false
 	}
-	now := e.localNaive(time.Now())
+	now := mtEnvLocalNaive(e, time.Now())
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	return (today.Unix() - d.Unix()) / 86400, true
 }
@@ -406,16 +406,22 @@ func mtTitle(s string) string {
 }
 
 // mtWithCtx runs fn with the measure context, buffering stdout and stderr; a
-// ptQFail exits 75 with nothing printed.
+// ptQFail exits 75 with nothing printed, an mcFail (input Python crashes on)
+// prints its error and exits 1.
 func mtWithCtx(fn func(c *ssCtx, out *strings.Builder) int) (code int) {
 	var out strings.Builder
 	var c *ssCtx
 	defer func() {
 		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
+			switch b := r.(type) {
+			case ptQUnsure:
+				code = dmExitHandoff
+			case mcBroken:
+				_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: "+b.why+"\n")
+				code = 1
+			default:
 				panic(r)
 			}
-			code = dmExitHandoff
 			return
 		}
 		if c != nil {
@@ -426,7 +432,7 @@ func mtWithCtx(fn func(c *ssCtx, out *strings.Builder) int) (code int) {
 	root, python, _ := dmCLIFlags(nil)
 	ctx, ok := dmCLIContext(root, python)
 	if !ok {
-		return dmExitHandoff
+		return avNoPort("Cowork or remote host, or no Claude home, snapshot directory or plugin root")
 	}
 	c = ctx
 	return fn(c, &out)
@@ -460,19 +466,9 @@ func runMemoryReview(args []string) int {
 
 		var projects string
 		if projDir != "" {
-			d, r, _ := mtPure(projDir)
-			abs := mtPathStr(projDir)
-			if d == "" && r == "" {
-				if c.env.cwd == "" {
-					ptQFail("relative --project-dir without a cwd")
-				}
-				abs = mtPathStr(c.env.cwd + `\` + abs)
-			} else if d == "" || r == "" {
-				ptQFail("drive- or root-relative --project-dir")
-			}
-			resolved, ok := ptResolveExisting(abs)
+			resolved, ok := mtResolvePath(projDir, c.env.cwd)
 			if !ok {
-				ptQFail("--project-dir Path.resolve() not reproduced")
+				ptQFail("--project-dir Path.resolve() not reproduced (drive-relative, UNC, or no cwd)")
 			}
 			home, ok := ptResolveExisting(mtHome())
 			if !ok {

@@ -10,19 +10,27 @@ package main
 // _extract_user_text, _extract_tool_result_text, _find_session_jsonl_by_id and
 // _find_current_session_jsonl).
 //
-// The transcript is read as Python reads it in text mode (UTF-8, universal
-// newlines); a file that is not UTF-8 hands off (errors="replace" is not
-// reproduced). --apply keeps Python's file effects: a shutil.copy2 backup
-// <file>.<YYYYmmdd-HHMMSS>.bak, the rewrite through a temp file in the same
-// directory and os.replace, every line written in text mode (so with CRLF on
-// Windows, as Python writes it), and for jsonl-trim the .trimmed.jsonl sidecar.
-// Every hand-off is decided before the backup; a failure after it prints the
-// "[Error] ... failed" lines Python prints (with Go's error text).
+// The transcript is read as Python reads it in text mode (UTF-8 with
+// errors="replace", universal newlines), streamed line by line. A lone
+// surrogate escape (Claude Code writes one when it cuts tool output inside an
+// emoji) reads as its stand-in (json_surrogate.go); where Python would carry
+// the surrogate into output, json.dumps and repr() write its \udXXX escape and
+// str.encode() fails as it does in Python. --apply keeps Python's file
+// effects: a shutil.copy2 backup <file>.<YYYYmmdd-HHMMSS>.bak, the rewrite
+// through a temp file in the same directory and os.replace, every line written
+// in text mode (so with CRLF on Windows, and invalid bytes as U+FFFD, as
+// Python writes them), and for jsonl-trim the .trimmed.jsonl sidecar. Every
+// hand-off is decided before the backup; a failure after it prints the
+// "[Error] ... failed" lines Python prints (with Go's error text). Input
+// Python itself crashes on (a record that is not an object where .get is
+// called, an int over 4300 digits, a lone surrogate that is hashed) ends with
+// "[Token Optimizer] error: ..." on stderr and exit 1.
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -33,7 +41,8 @@ import (
 // ---- shared ---------------------------------------------------------------------------
 
 // mtNewestTranscript is _find_current_session_jsonl(): the most recently
-// modified projects/*/*.jsonl ("" for None).
+// modified projects/*/*.jsonl ("" for None). A file that vanishes before its
+// stat makes Python's max() raise.
 func mtNewestTranscript(claudeDir string) string {
 	base := filepath.Join(claudeDir, "projects")
 	if !ssStructExists(base) {
@@ -52,7 +61,7 @@ func mtNewestTranscript(claudeDir string) string {
 			p := filepath.Join(dir, n)
 			st, err := os.Stat(p)
 			if err != nil {
-				ptQFail("stat of a transcript raised")
+				mcFail("stat of " + p + " failed: " + mtErrText(err))
 			}
 			if t := st.ModTime().UnixNano(); !have || t > bestT {
 				best, bestT, have = p, t, true
@@ -80,24 +89,85 @@ func mtResolveJSONL(e *ptQEnv, arg string) (string, string) {
 	return "", "No active session found. Provide a session ID or path."
 }
 
-// mtReadJSONLLines reads the transcript for a scan that must not guess; a
-// read error hands off (Python's "[Error] Cannot read file: {e}" text is not
-// reproduced).
-func mtReadJSONLLines(path string) []mtLine {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		ptQFail("transcript read raised")
+// mtScanJSONL is the first pass's `with open(...) as f: for idx, line in
+// enumerate(f)` inside `try: ... except (PermissionError, OSError) as e`:
+// errText is str(e) when opening or reading raised (an error whose Python
+// text this port does not know hands off).
+func mtScanJSONL(path string, fn func(idx int, text string)) (errText string) {
+	err := mtEachLine(path, func(idx int, text string, _ bool) { fn(idx, text) })
+	if err == nil {
+		return ""
 	}
-	return mtSplitLines(mtDecodeStrict(raw))
+	s, ok := mtOSErrorText(err, path)
+	if !ok {
+		ptQFail("transcript read raised an error this port does not word")
+	}
+	return s
 }
 
-// mtLoads is json.loads(line): ok=false for a JSONDecodeError.
-func mtLoads(line string) (any, bool) {
-	v, err := pyJSONLoads(line)
-	if err == errPyJSONUnsure {
-		ptQFail("JSON line this port cannot judge")
+// mtIntLimitErr is the ValueError json.loads raises for an int over 4300 digits.
+const mtIntLimitErr = "Exceeds the limit (4300 digits) for integer string conversion"
+
+// mtLoads is json.loads(line) for one transcript line: ok=false for a
+// JSONDecodeError. A lone surrogate escape reads as its stand-in (m). An int
+// over 4300 digits raises ValueError, which no except clause here catches:
+// Python crashes, the port ends with that error (exit 1). JSON nested deeper
+// than the parser follows, or a file whose stand-ins would be ambiguous,
+// hands off.
+func mtLoads(m *surMasker, line string) (any, bool) {
+	v, err := m.loads(line)
+	if err != errPyJSONUnsure {
+		return v, err == nil
 	}
-	return v, err == nil
+	if mtIntTooLong(line) {
+		mcFail(mtIntLimitErr + " (json.loads raised ValueError)")
+	}
+	ptQFail("transcript line this port cannot judge (deep nesting, or lone surrogates next to U+F0000-U+F07FF characters)")
+	return nil, false
+}
+
+// mtIntTooLong: parsing line stops at an int over 4300 digits (the parser's
+// wtf8 mode turns exactly that into a decode error, and reads lone surrogates).
+func mtIntTooLong(line string) bool {
+	p := &pyJSONParser{s: []rune(line), wtf8: true}
+	p.ws()
+	_, err := p.value()
+	return err == errPyJSONDecode
+}
+
+// mtNoGet is the AttributeError of v.get(...) on a value that is not a dict.
+func mtNoGet(v any) string {
+	return "'" + mtTypeName(v) + "' object has no attribute 'get'"
+}
+
+// mtLen is len(v) for a str, list or dict (TypeError otherwise).
+func mtLen(v any) int64 {
+	switch x := v.(type) {
+	case string:
+		return int64(pyStrLen(x))
+	case []any:
+		return int64(len(x))
+	case pyObj:
+		return int64(len(x))
+	}
+	mcFail("object of type '" + mtTypeName(v) + "' has no len()")
+	return 0
+}
+
+// mtHashText is hashlib.sha256(s.encode()).hexdigest()[:16]: a lone
+// surrogate makes encode() raise UnicodeEncodeError.
+func mtHashText(s string, m *surMasker) string {
+	if m.leaked(s) {
+		pos := 0
+		for _, r := range s {
+			if r >= surMaskLo && r <= surMaskHi {
+				mcFail("'utf-8' codec can't encode character '\\u" + hexN(int(0xD800+r-surMaskLo), 4) +
+					"' in position " + mtItoa(int64(pos)) + ": surrogates not allowed")
+			}
+			pos++
+		}
+	}
+	return mtHash16(s)
 }
 
 // mtRecType is record.get("type", ""), with a falsy value read as "" (both
@@ -120,40 +190,41 @@ func mtIsStr(v any, s string) bool {
 }
 
 // mtJoinTexts is " ".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in items).
-func mtJoinTexts(items []any) string {
+func mtJoinTexts(items []any, m *surMasker) string {
 	parts := make([]string, len(items))
 	for i, b := range items {
 		if bo, ok := b.(pyObj); ok {
-			t, isStr := ptQGet(bo, "text", "").(string)
+			v := ptQGet(bo, "text", "")
+			t, isStr := v.(string)
 			if !isStr {
-				ptQFail("str.join of a non-str text") // TypeError
+				mcFail("sequence item " + mtItoa(int64(i)) + ": expected str instance, " + mtTypeName(v) + " found")
 			}
 			parts[i] = t
 			continue
 		}
-		parts[i] = upsPyStr(b)
+		parts[i] = mtPyStr(b, m)
 	}
 	return strings.Join(parts, " ")
 }
 
 // mtToolResultText is _extract_tool_result_text(block).
-func mtToolResultText(block pyObj) string {
+func mtToolResultText(block pyObj, m *surMasker) string {
 	rc := ptQGet(block, "content", "")
 	if list, ok := rc.([]any); ok {
-		return mtJoinTexts(list)
+		return mtJoinTexts(list, m)
 	}
-	return upsPyStr(rc)
+	return mtPyStr(rc, m)
 }
 
 // mtUserText is _extract_user_text(record).
-func mtUserText(rec pyObj) string {
+func mtUserText(rec pyObj, m *surMasker) string {
 	switch msg := ptQGet(rec, "message", pyObj{}).(type) {
 	case pyObj:
 		switch c := ptQGet(msg, "content", "").(type) {
 		case string:
 			return c
 		case []any:
-			return mtJoinTexts(c)
+			return mtJoinTexts(c, m)
 		}
 	case string:
 		return msg
@@ -173,10 +244,10 @@ func mtMsgContent(rec pyObj) []any {
 }
 
 // mtClassify is _classify_record(record).
-func mtClassify(rec pyObj, t string) string {
+func mtClassify(rec pyObj, t string, m *surMasker) string {
 	switch t {
 	case "system":
-		msg := upsPyStr(ptQGet(rec, "message", ""))
+		msg := mtPyStr(ptQGet(rec, "message", ""), m)
 		if _, has := pyObjGet(rec, "compactMetadata"); has || mtIsStr(ptQGet(rec, "subtype", nil), "compact_boundary") {
 			return "compact_boundary"
 		}
@@ -200,15 +271,16 @@ func mtClassify(rec pyObj, t string) string {
 }
 
 // mtRecordSize is _jsonl_record_text_size(record).
-func mtRecordSize(rec pyObj, t string) int64 {
+func mtRecordSize(rec pyObj, t string, m *surMasker) int64 {
 	var total int64
 	switch t {
 	case "user":
-		total += int64(pyStrLen(mtUserText(rec)))
+		total += int64(pyStrLen(mtUserText(rec, m)))
 	case "assistant":
-		msg, ok := ptQGet(rec, "message", pyObj{}).(pyObj)
+		mv := ptQGet(rec, "message", pyObj{})
+		msg, ok := mv.(pyObj)
 		if !ok {
-			ptQFail("assistant message that is not a dict") // msg.get: AttributeError
+			mcFail(mtNoGet(mv))
 		}
 		if content, ok := ptQGet(msg, "content", []any{}).([]any); ok {
 			for _, b := range content {
@@ -218,19 +290,19 @@ func mtRecordSize(rec pyObj, t string) int64 {
 				}
 				switch {
 				case mtIsStr(ptQGet(bo, "type", nil), "text"):
-					total += ptQLen(ptQGet(bo, "text", ""))
+					total += mtLen(ptQGet(bo, "text", ""))
 				case mtIsStr(ptQGet(bo, "type", nil), "tool_use"):
-					total += int64(pyStrLen(pyDumps(ptQGet(bo, "input", pyObj{}), true, false)))
+					total += int64(pyStrLen(mtUnmaskDumped(pyDumps(ptQGet(bo, "input", pyObj{}), true, false), m)))
 				}
 			}
 		}
 	case "system":
-		total += int64(pyStrLen(upsPyStr(ptQGet(rec, "message", ""))))
+		total += int64(pyStrLen(mtPyStr(ptQGet(rec, "message", ""), m)))
 	}
 	if t != "user" {
 		for _, b := range mtMsgContent(rec) {
 			if bo, ok := b.(pyObj); ok && mtIsStr(ptQGet(bo, "type", nil), "tool_result") {
-				total += int64(pyStrLen(mtToolResultText(bo)))
+				total += int64(pyStrLen(mtToolResultText(bo, m)))
 			}
 		}
 	}
@@ -244,7 +316,7 @@ func mtHash16(s string) string {
 
 // mtBackupName is str(filepath) + f".{datetime.now():%Y%m%d-%H%M%S}.bak".
 func mtBackupName(e *ptQEnv, path string) string {
-	return path + "." + e.localNaive(time.Now()).Format("20060102-150405") + ".bak"
+	return path + "." + mtEnvLocalNaive(e, time.Now()).Format("20060102-150405") + ".bak"
 }
 
 // ---- jsonl-inspect --------------------------------------------------------------------
@@ -275,43 +347,47 @@ func runJsonlInspect(args []string) int {
 		}
 		st, err := os.Stat(path)
 		if err != nil {
-			ptQFail("stat of the transcript raised")
+			mcFail("stat of " + path + " failed: " + mtErrText(err)) // filepath.stat() raises
 		}
 		size := st.Size()
 		counts := pyObj{}
 		var total, compactions, toolChars, msgChars, remChars int64
 		var hashes []string
 		var largest []mtLargest // the heap: at most 10, the smallest (chars, idx) replaced
-		for idx, ln := range mtReadJSONLLines(path) {
-			v, ok := mtLoads(ln.text)
+		m := &surMasker{}
+		readErr := mtScanJSONL(path, func(idx int, text string) {
+			v, ok := mtLoads(m, text)
 			if !ok {
-				continue
+				return
 			}
 			rec, isObj := v.(pyObj)
 			if !isObj {
-				continue
+				return
 			}
 			total++
 			t := mtRecType(rec)
-			cat := mtClassify(rec, t)
+			cat := mtClassify(rec, t, m)
+			if m.leaked(cat) {
+				ptQFail("record type holding a lone surrogate (printed)")
+			}
 			counts = mtInc(counts, cat, 1)
 			if cat == "compact_boundary" {
 				compactions++
 			}
-			chars := mtRecordSize(rec, t)
+			chars := mtRecordSize(rec, t, m)
 			switch cat {
 			case "tool_result":
 				toolChars += chars
 			case "system_reminder":
 				remChars += chars
-				hashes = append(hashes, mtHash16(upsPyStr(ptQGet(rec, "message", ""))))
+				hashes = append(hashes, mtHashText(mtPyStr(ptQGet(rec, "message", ""), m), m))
 			case "user", "assistant", "system":
 				msgChars += chars
 			}
 			entry := mtLargest{chars, int64(idx), cat}
 			if len(largest) < 10 {
 				largest = append(largest, entry)
-				continue
+				return
 			}
 			lo := 0
 			for i := range largest {
@@ -322,6 +398,14 @@ func runJsonlInspect(args []string) int {
 			if chars > largest[lo].chars {
 				largest[lo] = entry
 			}
+		})
+		if readErr != "" {
+			if asJSON {
+				line(pyDumps(pyObj{{"error", readErr}}, true, false))
+			} else {
+				line("[Error] Cannot read file: " + readErr)
+			}
+			return 0
 		}
 		sort.Slice(largest, func(i, j int) bool { return mtLargestLess(largest[j], largest[i]) })
 		estTokens := mtTokens(toolChars + msgChars + remChars)
@@ -414,7 +498,7 @@ type mtTrimmable struct {
 // mtTrimBlocks walks the tool_result blocks of one record over the threshold
 // (the loop body both passes of jsonl_trim share). fn gets the content list,
 // the block's index in it, the block and its text length.
-func mtTrimBlocks(rec pyObj, threshold int64, fn func(content []any, i int, block pyObj, n int64)) {
+func mtTrimBlocks(rec pyObj, threshold int64, m *surMasker, fn func(content []any, i int, block pyObj, n int64)) {
 	msg, ok := ptQGet(rec, "message", pyObj{}).(pyObj)
 	if !ok {
 		return
@@ -428,10 +512,25 @@ func mtTrimBlocks(rec pyObj, threshold int64, fn func(content []any, i int, bloc
 		if !ok || !mtIsStr(ptQGet(bo, "type", nil), "tool_result") {
 			continue
 		}
-		if n := int64(pyStrLen(mtToolResultText(bo))); n > threshold {
+		if n := int64(pyStrLen(mtToolResultText(bo, m))); n > threshold {
 			fn(content, i, bo, n)
 		}
 	}
+}
+
+// mtTrimRowFail ends jsonl-trim at the row of a tool_use_id that is not a
+// str: Python has printed the lines before it, then `len(t[1])`,
+// `t[1][:20]` or the ">20s" format raises.
+func mtTrimRowFail(out *strings.Builder, id any) {
+	_, _ = io.WriteString(ptTextStdout(os.Stdout), out.String())
+	out.Reset()
+	switch id.(type) {
+	case []any:
+		mcFail("unsupported format string passed to list.__format__")
+	case pyObj:
+		mcFail("unsupported format string passed to dict.__format__")
+	}
+	mcFail("object of type '" + mtTypeName(id) + "' has no len()")
 }
 
 func runJsonlTrim(args []string) int {
@@ -464,18 +563,23 @@ func runJsonlTrim(args []string) int {
 			return 0
 		}
 		var trimmable []mtTrimmable
-		for idx, ln := range mtReadJSONLLines(path) {
-			v, ok := mtLoads(ln.text)
+		m := &surMasker{}
+		readErr := mtScanJSONL(path, func(idx int, text string) {
+			v, ok := mtLoads(m, text)
 			if !ok {
-				continue
+				return
 			}
 			rec, isObj := v.(pyObj)
 			if !isObj {
-				ptQFail("record that is not a dict") // record.get: AttributeError
+				mcFail(mtNoGet(v))
 			}
-			mtTrimBlocks(rec, threshold, func(_ []any, _ int, bo pyObj, n int64) {
+			mtTrimBlocks(rec, threshold, m, func(_ []any, _ int, bo pyObj, n int64) {
 				trimmable = append(trimmable, mtTrimmable{int64(idx), ptQGet(bo, "tool_use_id", "unknown"), n, mtTokens(n)})
 			})
+		})
+		if readErr != "" {
+			line("[Error] Cannot read file: " + readErr)
+			return 0
 		}
 		if len(trimmable) == 0 {
 			line("[Token Optimizer] No tool results exceed " + mtItoa(threshold) + " chars. Nothing to trim.")
@@ -490,8 +594,8 @@ func runJsonlTrim(args []string) int {
 		sort.SliceStable(top, func(i, j int) bool { return top[i].chars > top[j].chars })
 		top = top[:min(5, len(top))]
 		for _, t := range top {
-			if _, ok := t.id.(string); !ok {
-				ptQFail("tool_use_id that is not a str") // format(id, ">20s"): TypeError
+			if s, ok := t.id.(string); ok && m.leaked(s) {
+				ptQFail("tool_use_id holding a lone surrogate (printed)")
 			}
 		}
 		var backup string
@@ -515,7 +619,11 @@ func runJsonlTrim(args []string) int {
 		line("    " + mtPadL("Line", 8) + "  " + mtPadL("Tool ID", 20) + "  " + mtPadL("Chars", 10) + "  " + mtPadL("~Tokens", 8))
 		line("    " + strings.Repeat("-", 8) + "  " + strings.Repeat("-", 20) + "  " + strings.Repeat("-", 10) + "  " + strings.Repeat("-", 8))
 		for _, t := range top {
-			line("    " + mtPadL(mtComma(t.idx), 8) + "  " + mtPadL(pyHead(t.id.(string), 20), 20) + "  " +
+			id, ok := t.id.(string)
+			if !ok {
+				mtTrimRowFail(out, t.id)
+			}
+			line("    " + mtPadL(mtComma(t.idx), 8) + "  " + mtPadL(pyHead(id, 20), 20) + "  " +
 				mtPadL(mtComma(t.chars), 10) + "  " + mtPadL(mtComma(t.tok), 8))
 		}
 		line("")
@@ -555,73 +663,72 @@ func runJsonlTrim(args []string) int {
 }
 
 // mtTrimRewrite is the try block of jsonl_trim's apply: the second pass over a
-// fresh read of the file, os.replace, then the sidecar. A ptQFail here is an
-// exception Python's `except Exception` catches.
+// fresh read of the file, os.replace, then the sidecar. A ptQFail or an
+// error Python raises here is an exception `except Exception` catches.
 func mtTrimRewrite(path string, tmp *mtTemp, trimLines map[int64]bool, threshold int64, sidecar string) (trimmed int64, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			u, is := r.(ptQUnsure)
-			if !is {
+			switch x := r.(type) {
+			case ptQUnsure:
+				err = mtErr("exception: " + x.why)
+			case mcBroken:
+				err = mtErr(x.why)
+			default:
 				panic(r)
 			}
-			err = mtErr("exception: " + u.why)
 		}
 	}()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return 0, err
-	}
-	text := string(raw)
-	if !utf8Valid(raw) {
-		text = strings.ToValidUTF8(text, "�")
-	}
 	var entries []string
-	for idx, ln := range mtSplitLines(text) {
+	var werr error
+	m := &surMasker{}
+	rerr := mtEachLine(path, func(idx int, text string, hasNL bool) {
+		if werr != nil {
+			return
+		}
 		nl := ""
-		if ln.nl {
+		if hasNL {
 			nl = "\n"
 		}
 		if !trimLines[int64(idx)] {
-			if err := tmp.text(ln.text + nl); err != nil {
-				return 0, err
-			}
-			continue
+			werr = tmp.text(text + nl)
+			return
 		}
-		v, perr := pyJSONLoads(ln.text)
-		if perr != nil {
-			if err := tmp.text(ln.text + nl); err != nil {
-				return 0, err
-			}
-			continue
+		v, parsed := mtLoads(m, text) // a ValueError or a hand-off panics: an exception here
+		if !parsed {
+			werr = tmp.text(text + nl) // JSONDecodeError: the line as read
+			return
 		}
 		rec, isObj := v.(pyObj)
 		if !isObj {
-			return 0, mtErr("'" + mtTypeName(v) + "' object has no attribute 'get'")
+			werr = mtErr(mtNoGet(v))
+			return
 		}
-		msg, ok := ptQGet(rec, "message", pyObj{}).(pyObj)
-		if ok {
-			_, ok = ptQGet(msg, "content", []any{}).([]any)
+		msg, isDict := ptQGet(rec, "message", pyObj{}).(pyObj)
+		if isDict {
+			_, isDict = ptQGet(msg, "content", []any{}).([]any)
 		}
-		if !ok {
+		if !isDict {
 			// message not a dict, or content not a list: the line as read.
-			if err := tmp.text(ln.text + nl); err != nil {
-				return 0, err
-			}
-			continue
+			werr = tmp.text(text + nl)
+			return
 		}
-		mtTrimBlocks(rec, threshold, func(content []any, i int, bo pyObj, n int64) {
-			entries = append(entries, pyDumps(pyObj{
+		mtTrimBlocks(rec, threshold, m, func(content []any, i int, bo pyObj, n int64) {
+			entries = append(entries, mtUnmaskDumped(pyDumps(pyObj{
 				{"record_index", int64(idx)},
 				{"tool_use_id", ptQGet(bo, "tool_use_id", "unknown")},
 				{"original_chars", n},
 				{"original_content", ptQGet(bo, "content", "")},
-			}, true, false)+"\n")
+			}, true, false), m)+"\n")
 			content[i] = pyObjSet(bo, "content", "[trimmed - "+mtItoa(n)+" chars, "+mtItoa(mtTokens(n))+" tokens]")
 			trimmed++
 		})
-		if err := tmp.text(pyDumps(rec, true, false) + "\n"); err != nil {
-			return 0, err
-		}
+		werr = tmp.text(mtUnmaskDumped(pyDumps(rec, true, false), m) + "\n")
+	})
+	if werr != nil {
+		return 0, werr
+	}
+	if rerr != nil {
+		return 0, rerr
 	}
 	if err := tmp.replace(path); err != nil {
 		return 0, err
@@ -681,31 +788,35 @@ func runJsonlDedup(args []string) int {
 			line("[Error] " + msg)
 			return 0
 		}
-		lines := mtReadJSONLLines(path)
 		seen := map[string]int64{}
 		var dups []mtDup
-		for idx, ln := range lines {
-			v, ok := mtLoads(ln.text)
+		m := &surMasker{}
+		readErr := mtScanJSONL(path, func(idx int, text string) {
+			v, ok := mtLoads(m, text)
 			if !ok {
-				continue
+				return
 			}
 			rec, isObj := v.(pyObj)
 			if !isObj {
-				ptQFail("record that is not a dict") // record.get: AttributeError
+				mcFail(mtNoGet(v))
 			}
 			if !mtIsStr(ptQGet(rec, "type", ""), "system") {
-				continue
+				return
 			}
-			content := upsPyStr(ptQGet(rec, "message", ""))
+			content := mtPyStr(ptQGet(rec, "message", ""), m)
 			if !strings.Contains(content, "system-reminder") {
-				continue
+				return
 			}
-			h := mtHash16(content)
+			h := mtHashText(content, m)
 			if _, dup := seen[h]; dup {
 				dups = append(dups, mtDup{int64(idx), h, int64(pyStrLen(content))})
 			} else {
 				seen[h] = int64(idx)
 			}
+		})
+		if readErr != "" {
+			line("[Error] Cannot read file: " + readErr)
+			return 0
 		}
 		var wasteChars int64
 		for _, d := range dups {
@@ -792,27 +903,26 @@ func runJsonlDedup(args []string) int {
 // mtDedupRewrite is the try block of jsonl_dedup's apply: a fresh read, every
 // line but the duplicates written in text mode, os.replace.
 func mtDedupRewrite(path string, tmp *mtTemp, drop map[int64]bool) (int64, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return 0, err
-	}
-	text := string(raw)
-	if !utf8Valid(raw) {
-		text = strings.ToValidUTF8(text, "�")
-	}
 	var removed int64
-	for idx, ln := range mtSplitLines(text) {
+	var werr error
+	rerr := mtEachLine(path, func(idx int, text string, hasNL bool) {
+		if werr != nil {
+			return
+		}
 		if drop[int64(idx)] {
 			removed++
-			continue
+			return
 		}
-		nl := ""
-		if ln.nl {
-			nl = "\n"
+		if hasNL {
+			text += "\n"
 		}
-		if err := tmp.text(ln.text + nl); err != nil {
-			return 0, err
-		}
+		werr = tmp.text(text)
+	})
+	if werr != nil {
+		return 0, werr
+	}
+	if rerr != nil {
+		return 0, rerr
 	}
 	return removed, tmp.replace(path)
 }
