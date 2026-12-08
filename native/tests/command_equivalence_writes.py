@@ -155,6 +155,7 @@ MICRO = re.compile(r"<now>-\d{6}(?!\d)")
 CHECKPOINT_ID = re.compile(r"-u[0-9a-f]{16}(?![0-9a-f])")
 UUID_HEX = re.compile(r"(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])")
 TRIM_ID = re.compile(r"(?<![0-9a-f])[0-9a-f]{20}(?![0-9a-f])")
+FALLBACK_ID = re.compile(r"fallback-[0-9a-f]{12}(?![0-9a-f])")
 MILLIS = re.compile(r'("ts": ?)(\d{13})(?!\d)')
 
 
@@ -178,6 +179,7 @@ class Masks(cer.Masks):
         value = MICRO.sub("<now>", value)  # %Y%m%d-%H%M%S-%f backup folders
         value = CHECKPOINT_ID.sub("-u<id>", value)  # random checkpoint file suffix
         value = UUID_HEX.sub("<id>", value)  # apply-safe receipt_id (uuid4().hex)
+        value = FALLBACK_ID.sub("fallback-<id>", value)  # SessionStore's random store
         return TRIM_ID.sub("<trim-id>", value)  # hash of the trim's timestamp
 
 
@@ -1384,8 +1386,8 @@ def read_cache_cases():
         case("session without store", steps([c, "--session", "other"])),
         case("odd arguments", steps([c, "--session"], [c, "--session", ""])),
         case("nothing cached", steps([c], [c, "--session", "x"]), consented),
-        case("unsafe session id",
-             [Step([c, "--session", "../x"], expect="handoff")]),
+        # SessionStore opens a random fallback-<12 hex> store for this id.
+        case("unsafe session id", steps([c, "--session", "../x"])),
     ]  # fmt: skip
 
 

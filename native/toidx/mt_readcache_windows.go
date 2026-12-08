@@ -6,9 +6,12 @@ package main
 // and `toidx read-cache-stats [--session ID]` (cli.py "read-cache-clear" /
 // "read-cache-stats", which run read_cache.py --clear / --stats as a child:
 // read_cache.handle_clear and handle_stats). The child's exit status never
-// reaches measure.py's, so both exit 0.
+// reaches measure.py's, so both exit 0, also where the child crashes (its
+// traceback becomes one "[Token Optimizer] error:" line on stderr).
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
@@ -48,17 +51,57 @@ func mtSessionArg(args []string, def string) string {
 	return sid
 }
 
-// mtHandoff runs fn, turning a ptQFail into exit 75.
+// mtHandoff runs fn, turning a ptQFail into exit 75. An mcFail is the
+// traceback of the read_cache.py child: measure.py ignores the child's exit
+// status, so the message goes to stderr and the exit stays 0.
 func mtHandoff(fn func() int) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
+			switch b := r.(type) {
+			case ptQUnsure:
+				code = dmExitHandoff
+			case mcBroken:
+				_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: "+b.why+"\n")
+				code = 0
+			default:
 				panic(r)
 			}
-			code = dmExitHandoff
 		}
 	}()
 	return fn()
+}
+
+// mtCacheSafeID is read_cache's re.sub(r"[^a-zA-Z0-9_-]", "", sid) or "unknown"
+// (_cache_path, _decisions_log_path).
+func mtCacheSafeID(sid string) string {
+	var b strings.Builder
+	for i := 0; i < len(sid); i++ {
+		if c := sid[i]; c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' {
+			b.WriteByte(c)
+		}
+	}
+	if b.Len() == 0 {
+		return "unknown"
+	}
+	return b.String()
+}
+
+// mtStoreSID is SessionStore's _sanitize_session_id(sid): the id itself, or
+// for an id outside [a-zA-Z0-9_-]+ a fresh "fallback-<12 hex>" store (Python
+// creates and opens it, so this port does too). An id with a trailing
+// newline (`$` matches before it) hands off.
+func mtStoreSID(sid string) string {
+	if ptSessionIDOK(sid) {
+		return sid
+	}
+	if strings.HasSuffix(sid, "\n") && ptSessionIDOK(sid[:len(sid)-1]) {
+		ptQFail("session id with a trailing newline (SessionStore keeps it)")
+	}
+	var buf [6]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		ptQFail("no random source for the fallback session store")
+	}
+	return "fallback-" + hex.EncodeToString(buf[:])
 }
 
 func runReadCacheClear(args []string) int {
@@ -73,15 +116,14 @@ func runReadCacheClear(args []string) int {
 		cacheDir := filepath.Join(snap, "read-cache")
 		switch {
 		case sid != "" && sid != "all":
-			if !ptSessionIDOK(sid) {
-				ptQFail("session id SessionStore would sanitize")
-			}
+			storeSID := mtStoreSID(sid)
 			// Past here nothing hands off: the store is cleared first.
-			if !(&pcClearJob{snap: snap, sid: sid}).clearFileReads() {
+			if !(&pcClearJob{snap: snap, sid: storeSID}).clearFileReads() {
 				_, _ = io.WriteString(stderr, "[read_cache] clear_file_entries failed: session store unavailable\n")
 				return 0
 			}
-			cp := filepath.Join(cacheDir, sid+".json")
+			safe := mtCacheSafeID(sid)
+			cp := filepath.Join(cacheDir, safe+".json")
 			if ssStructExists(cp) {
 				if err := mtUnlink(cp); err != nil {
 					_, _ = io.WriteString(stderr, "[read_cache] "+mtErrText(err)+"\n")
@@ -93,7 +135,7 @@ func runReadCacheClear(args []string) int {
 				_, _ = io.WriteString(stderr, "[read_cache] "+mtErrText(err)+"\n")
 				return 0
 			}
-			if dp := filepath.Join(decisions, sid+".jsonl"); ssStructExists(dp) {
+			if dp := filepath.Join(decisions, safe+".jsonl"); ssStructExists(dp) {
 				_ = mtUnlink(dp)
 			}
 			if !quiet {
@@ -144,10 +186,7 @@ func runReadCacheStats(args []string) int {
 		if !present {
 			return 0
 		}
-		if !ptSessionIDOK(sid) {
-			ptQFail("session id SessionStore would sanitize")
-		}
-		s := newPtStore(snap, sid)
+		s := newPtStore(snap, mtStoreSID(sid))
 		defer s.close()
 		db, err := s.connect()
 		if err != nil {
@@ -179,38 +218,38 @@ func runReadCacheStats(args []string) int {
 		var eligible, repeats, avoided int64
 		decDir := filepath.Join(snap, "read-cache", "decisions")
 		if err := pyMkdir(decDir, 0o700); err != nil {
-			ptQFail("decisions dir mkdir raised")
+			mcFail("cannot create " + decDir + ": " + mtErrText(err)) // _decisions_log_path raises
 		}
-		if lp := filepath.Join(decDir, sid+".jsonl"); ssStructExists(lp) {
+		m := &surMasker{}
+		if lp := filepath.Join(decDir, mtCacheSafeID(sid)+".jsonl"); ssStructExists(lp) {
 			if raw, err := os.ReadFile(lp); err == nil {
 				if !utf8Valid(raw) {
-					ptQFail("decisions log that is not UTF-8")
+					// read_text(encoding="utf-8") raises UnicodeDecodeError, which
+					// `except OSError` does not catch.
+					mcFail("'utf-8' codec can't decode the decisions log " + lp)
 				}
 				for _, l := range pySplitlines(ssDmnUniversalNewlines(string(raw))) {
-					v, err := pyJSONLoads(l)
-					if err != nil {
-						if err == errPyJSONDecode {
-							continue
-						}
-						ptQFail("decisions line this port does not parse")
+					v, ok := mtLoads(m, l)
+					if !ok {
+						continue
 					}
 					ev, ok := v.(pyObj)
 					if !ok {
-						ptQFail("decisions event that is not a dict")
+						mcFail(mtNoGet(v))
 					}
 					str := func(k string) string {
 						x := ptQGet(ev, k, "")
 						if !ptQTruthy(x) {
 							return ""
 						}
-						return upsPyStr(x)
+						return mtPyStr(x, m)
 					}
 					decisions = mtInc(decisions, str("decision"), 1)
 					if rc := str("reason_code"); rc != "" {
 						reasons = mtInc(reasons, rc, 1)
 					}
 					if rt := ptQGet(ev, "replacement_type", nil); ptQTruthy(rt) {
-						replacements = mtInc(replacements, upsPyStr(rt), 1)
+						replacements = mtInc(replacements, mtPyStr(rt, m), 1)
 					}
 					if ptQTruthy(ptQGet(ev, "eligible", nil)) {
 						eligible++
@@ -224,7 +263,7 @@ func runReadCacheStats(args []string) int {
 				}
 			}
 		}
-		out = pyDumpsIndent(pyObj{
+		out = mtUnmaskDumped(pyDumpsIndent(pyObj{
 			{"session_id", sid},
 			{"cached_files", int64(len(files))},
 			{"total_reads", reads},
@@ -237,7 +276,7 @@ func runReadCacheStats(args []string) int {
 				{"replacement_types", replacements},
 				{"reason_codes", reasons},
 			}},
-		}, true) + "\n"
+		}, true), m) + "\n"
 		return 0
 	})
 	if code == 0 && out != "" {
