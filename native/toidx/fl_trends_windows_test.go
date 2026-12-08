@@ -43,9 +43,14 @@ func TestFlTrendsInvalidRetentionDaysDeletesNothing(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The inserts open a transaction, as in Python: close alone rolls it back.
+	if err := db.commit(); err != nil {
+		t.Fatal(err)
+	}
 	db.close()
 
-	for _, v := range []string{"abc", "1.5", "-"} {
+	// The last two are values this port cannot read as int() would.
+	for _, v := range []string{"abc", "1.5", "-", "١٠", "99999999999999999999"} {
 		t.Setenv("TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS", v)
 		c := &flCtx{snap: snap}
 		if c.trends() {
