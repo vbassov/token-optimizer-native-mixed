@@ -228,7 +228,7 @@ test('a hand-off still being stamped is held; one a crash left half-saved is dro
 
 test('the dashboard link runs the dashboard command and nothing else, with its own bounded timeout', () => {
   // No --quiet: quiet regenerates without opening the browser.
-  // --user: a person clicked, so measure.py must not apply the 20 s hook budget (the runner's stdin is
+  // --user: a person clicked, so tokopt must not apply the 20 s hook budget (the runner's stdin is
   // not a tty and it cannot pass env, so without the flag a heavy rebuild is cut off and nothing opens).
   assert.deepEqual([...DASHBOARD_ARGS], ['dashboard', '--user'])
   assert.ok(DASHBOARD_TIMEOUT_MS > 0)
@@ -238,7 +238,7 @@ test('the dashboard link runs the dashboard command and nothing else, with its o
 })
 
 test('the dashboard timeout covers a heavy rebuild with margin', () => {
-  // Measured: `measure.py dashboard --user` on a real, heavy history, cold (nothing cached): 80 s.
+  // Measured (with the former Python command): `dashboard --user` on a real, heavy history, cold (nothing cached): 80 s.
   // (A synthetic 800-session / 1.1 GB history took 38 s, which undersized the first limit.)
   // The timeout keeps at least 3x the real one for a slower disk.
   const MEASURED_COLD_HEAVY_MS = 80_000
@@ -269,8 +269,8 @@ test('the dashboard run failed when it threw, timed out, exited non-zero, or the
   // A runner answer with no stdout must not throw: the band would sit on "Opening" with no note.
   assert.equal(dashboardFailed({ exitCode: 0 } as unknown as { exitCode: number; stdout: string }), false)
   assert.equal(dashboardFailed({ exitCode: 1, stdout: '' }), true)
-  assert.equal(dashboardFailed({ exitCode: 2, stdout: 'usage: measure.py' }), true)
-  // measure.py prints this and still exits 0 when xdg-open / open / startfile fails.
+  assert.equal(dashboardFailed({ exitCode: 2, stdout: 'usage: tokopt' }), true)
+  // tokopt prints this and still exits 0 when the OS opener fails.
   assert.equal(dashboardFailed({ exitCode: 0, stdout: '\n  Could not auto-open browser. Open manually:\n  file:///x/dashboard.html\n' }), true)
 })
 

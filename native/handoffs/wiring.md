@@ -130,6 +130,12 @@ marked **DONE** or **PARTLY** below; their file:line is from before the fix. Not
 
 `register.tsx:713, :735, :838, :899` only call `runMeasure`: unchanged if the name stays.
 
+**K1-K5 DONE** (commit B part): the mod runs `<install>/native/bin/tokopt.exe`. Every command, flag,
+stdin form and output it reads has a Go form (`status-bar`, `mod-action`, `keepwarm-decide` and
+`headless`, `dashboard --user`, `compact-capture`, `resume-lean`). Exit 75 reads as "no answer".
+Script installs are looked for in `<claude>/token-optimizer` (the skill folder alone holds no binary).
+Left for commit C: `dashboard` still hands off through `dmPythonCLI`.
+
 ## CI
 
 | ID | file:line | depends on Python | must change | size | files a fix edits |

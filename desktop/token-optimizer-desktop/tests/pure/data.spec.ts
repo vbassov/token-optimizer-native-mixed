@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 
 import {
   NOT_FOUND,
-  NO_PYTHON,
+  NO_BINARY,
   OUTDATED,
   findTokenOptimizerRoot,
   STATUS_TIMEOUT_MS,
@@ -14,17 +14,13 @@ import {
   mergeStored,
   readQuality,
   readStatusBar,
-  PYTHON_PROBE,
-  PYTHON_PROBE_TIMEOUT_MS,
-  PYTHON_PROOF,
-  PythonNotFoundError,
-  resetLauncher,
+  BinaryMissingError,
   runMeasure,
   shouldReset,
   transcriptClock,
   type DataIo,
 } from '../../hooks/data.ts'
-import { NO_PYTHON_REASON, prepareHandoff } from '../../src/actions.ts'
+import { NO_BINARY_REASON, prepareHandoff } from '../../src/actions.ts'
 
 const HOME = '/home/me'
 
@@ -41,8 +37,8 @@ const NOW_MS = Date.parse('2026-10-03T10:00:00Z')
 const LEGACY_DIR = `${HOME}/.claude/token-optimizer`
 const DATA_DIR = `${HOME}/.claude/plugins/data/token-optimizer-alexgreensh-token-optimizer/token-optimizer`
 const TO_ROOT = `${HOME}/.claude/plugins/cache/alexgreensh-token-optimizer/token-optimizer/5.13.26`
-const SCRIPTS = `${TO_ROOT}/skills/token-optimizer/scripts`
-const RUNNER = `${TO_ROOT}/hooks/module_runner.py`
+const EXE = `${TO_ROOT}/native/bin/tokopt.exe`
+const LAUNCHER = `${TO_ROOT}/hooks/tokopt-launch.sh`
 
 const quality = (score: number, compactions: number) =>
   JSON.stringify({ resource_health: score, resource_health_grade: 'B', compactions, tool_calls: 12, last_checkpoint_epoch: NOW_MS / 1000 - 600 })
@@ -81,8 +77,8 @@ function withTokenOptimizer(w: World): World {
     1,
     JSON.stringify({ version: 2, plugins: { 'token-optimizer@alexgreensh-token-optimizer': [{ scope: 'user', installPath: TO_ROOT }] } }),
   ]
-  w.files[`${SCRIPTS}/measure.py`] = [1, '#']
-  w.files[RUNNER] = [1, '#']
+  w.files[EXE] = [1, '#']
+  w.files[LAUNCHER] = [1, '#']
 
   return w
 }
@@ -137,7 +133,7 @@ function fakeIo(w: World): DataIo {
       }
 
       if (w.status === 'noisy') {
-        // A stray line printed before the JSON (an interpreter warning, say).
+        // A stray line printed before the JSON (a warning, say).
         return { exitCode: 0, stdout: `warning: something chatty\n${STATUS}` }
       }
 
@@ -235,7 +231,7 @@ test('a status command that times out keeps the last savings and does not throw'
   assert.equal(first.checkpointEpoch, NOW_MS / 1000 - 120)
   const launched = w.runs.find(run => run.argv.includes('status-bar'))
   assert.deepEqual(launched, {
-    argv: ['python3', RUNNER, SCRIPTS, 'measure', 'status-bar', '--session', 'sess-1', '--json'],
+    argv: [EXE, 'status-bar', '--session', 'sess-1', '--json'],
     timeoutMs: STATUS_TIMEOUT_MS,
   })
 
@@ -298,14 +294,26 @@ test('an unavailable refresh keeps the last savings, marked stale', async () => 
   const outdated = await gather({ ...io, run: async (argv, init) => argv.includes('status-bar') ? { exitCode: 2, stdout: 'usage' } : io.run(argv, init) }, first, { savings: true })
   assert.equal(outdated.savings, null)
   assert.equal(outdated.savingsReason, OUTDATED)
-  resetLauncher()
-  const noPython = await gather({ ...io, run: async (argv, init) => {
-    if (argv.includes('status-bar')) throw new Error('spawn ENOENT')
-    return io.run(argv, init)
+  // The install is there but its first hook has not downloaded the binary yet.
+  delete w.files[EXE]
+  const waiting = await gather(io, first, { savings: true })
+  assert.equal(waiting.savings, null)
+  assert.equal(waiting.savingsReason, NO_BINARY)
+})
+
+test('exit 75 (a case the binary does not handle) keeps the last savings, with no second run', async () => {
+  const w = withTokenOptimizer(world())
+  const io = fakeIo(w)
+  const first = await gather(io, null, { savings: true })
+  let runs = 0
+  const next = await gather({ ...io, run: async (argv, init) => {
+    if (!argv.includes('status-bar')) return io.run(argv, init)
+    runs++
+    return { exitCode: 75, stdout: '', stderr: 'tokopt status-bar: cannot handle this' }
   } }, first, { savings: true })
-  assert.equal(noPython.savings, null)
-  assert.equal(noPython.savingsReason, NO_PYTHON)
-  resetLauncher()
+  assert.equal(runs, 1)
+  assert.deepEqual(next.savings, first.savings)
+  assert.equal(next.savingsState, 'fresh')
 })
 
 test('a gather without the status command keeps savings and spawns nothing but git', async () => {
@@ -348,51 +356,17 @@ test('without Token Optimizer savings and checkpoint are null and everything els
   assert.ok(w.runs.every(run => run.argv[0] === 'git'))
 })
 
-test('the skill install runs measure.py directly', async () => {
+test('the script install under the Claude folder runs its own binary', async () => {
   const w = world()
-  w.files[`${HOME}/.claude/skills/token-optimizer/scripts/measure.py`] = [1, '#']
+  const exe = `${HOME}/.claude/token-optimizer/native/bin/tokopt.exe`
+  w.files[exe] = [1, '#']
   await gather(fakeIo(w), null, { savings: true, transcript: '/t/s.jsonl' })
 
   const launched = w.runs.find(run => run.argv.includes('status-bar'))
-  assert.deepEqual(launched?.argv, [
-    'python3',
-    `${HOME}/.claude/skills/token-optimizer/scripts/measure.py`,
-    'status-bar',
-    '--session',
-    'sess-1',
-    '--json',
-    '--transcript',
-    '/t/s.jsonl',
-  ])
+  assert.deepEqual(launched?.argv, [exe, 'status-bar', '--session', 'sess-1', '--json', '--transcript', '/t/s.jsonl'])
 })
 
-test('without python3 the launcher falls back to python, then py -3, and remembers what worked', async () => {
-  resetLauncher()
-  const w = withTokenOptimizer(world())
-  const io = fakeIo(w)
-  const missing = new Set(['python3', 'python'])
-  const run = io.run
-  io.run = async (argv, init) => {
-    if (missing.has(argv[0] ?? '')) {
-      w.runs.push({ argv, timeoutMs: init.timeoutMs })
-      throw new Error(`spawn ${argv[0]} ENOENT`)
-    }
-    return run(argv, init)
-  }
-
-  const s = await gather(io, null, { savings: true })
-  assert.equal(s.savings?.sessionTokens, 41_000)
-  const tried = w.runs.filter(r => r.argv.includes('status-bar')).map(r => r.argv.slice(0, 2))
-  assert.deepEqual(tried, [['python3', RUNNER], ['python', RUNNER], ['py', '-3']])
-
-  w.runs = []
-  await gather(io, s, { savings: true })
-  assert.deepEqual(w.runs.filter(r => r.argv.includes('status-bar')).map(r => r.argv[0]), ['py'])
-  resetLauncher()
-})
-
-test('a timed-out status command is not retried with another launcher', async () => {
-  resetLauncher()
+test('a timed-out status command is run once', async () => {
   const w = withTokenOptimizer(world({ status: 'timeout' }))
   await gather(fakeIo(w), null, { savings: true })
   assert.equal(w.runs.filter(r => r.argv.includes('status-bar')).length, 1)
@@ -404,7 +378,7 @@ test('a registry entry outside the Claude folder is never run', async () => {
     1,
     JSON.stringify({ version: 2, plugins: { 'token-optimizer@x': [{ scope: 'user', installPath: '/tmp/elsewhere/5.13.29' }] } }),
   ]
-  w.files['/tmp/elsewhere/5.13.29/skills/token-optimizer/scripts/measure.py'] = [1, '#']
+  w.files['/tmp/elsewhere/5.13.29/native/bin/tokopt.exe'] = [1, '#']
   const s = await gather(fakeIo(w), null, { savings: true })
   assert.equal(w.runs.some(r => r.argv.some(a => a.startsWith('/tmp/elsewhere'))), false)
   assert.equal(s.savingsReason, NOT_FOUND)
@@ -434,29 +408,33 @@ test('on Windows a registry install under the Claude folder is found, whatever t
   const root = `${win}\\.claude\\plugins\\cache\\alexgreensh-token-optimizer\\token-optimizer\\5.13.29`
   const w = world()
   w.files[`${win}/.claude/plugins/installed_plugins.json`] = [1, JSON.stringify({ version: 2, plugins: { 'token-optimizer@x': [{ scope: 'user', installPath: root }] } })]
-  w.files[`${root}/skills/token-optimizer/scripts/measure.py`] = [1, '#']
+  w.files[`${root}/native/bin/tokopt.exe`] = [1, '#']
   const io = { ...fakeIo(w), envHome: async () => undefined, envUserProfile: async () => win }
   const found = await findTokenOptimizerRoot(io, win)
-  assert.equal(found?.scriptsDir, `${root}/skills/token-optimizer/scripts`)
+  assert.equal(found?.exe, `${root}/native/bin/tokopt.exe`)
 })
 
-test('shipped inside Token Optimizer, its own scripts are used before any registry entry', async () => {
+test('shipped inside Token Optimizer, its own binary is used before any registry entry', async () => {
   const w = world()
   const other = `${HOME}/.claude/plugins/cache/alexgreensh-token-optimizer/token-optimizer/5.13.1`
   w.files[`${HOME}/.claude/plugins/installed_plugins.json`] = [1, JSON.stringify({ version: 2, plugins: { 'token-optimizer@x': [{ scope: 'user', installPath: other }] } })]
-  w.files[`${other}/skills/token-optimizer/scripts/measure.py`] = [1, '#']
-  w.files[`${SCRIPTS}/measure.py`] = [1, '#']
-  w.files[RUNNER] = [1, '#']
+  w.files[`${other}/native/bin/tokopt.exe`] = [1, '#']
+  w.files[EXE] = [1, '#']
   const found = await findTokenOptimizerRoot({ ...fakeIo(w), pluginRoot: () => TO_ROOT }, HOME)
-  assert.deepEqual(found, { scriptsDir: SCRIPTS, runner: RUNNER })
+  assert.deepEqual(found, { dir: TO_ROOT, exe: EXE })
+
+  // Before its own download lands, an install that already has a binary answers.
+  delete w.files[EXE]
+  w.files[LAUNCHER] = [1, '#']
+  assert.equal((await findTokenOptimizerRoot({ ...fakeIo(w), pluginRoot: () => TO_ROOT }, HOME))?.dir, other)
 })
 
-test('loaded on its own from a checkout, the scripts two folders up are used', async () => {
+test('loaded on its own from a checkout, the binary two folders up is used', async () => {
   const w = world()
   const repo = '/work/token-optimizer'
-  w.files[`${repo}/skills/token-optimizer/scripts/measure.py`] = [1, '#']
+  w.files[`${repo}/native/bin/tokopt.exe`] = [1, '#']
   const found = await findTokenOptimizerRoot({ ...fakeIo(w), pluginRoot: () => `${repo}/desktop/token-optimizer-desktop` }, HOME)
-  assert.equal(found?.scriptsDir, `${repo}/skills/token-optimizer/scripts`)
+  assert.equal(found?.exe, `${repo}/native/bin/tokopt.exe`)
 })
 
 test('gather reads the auto-compaction ceiling and re-reads changes each refresh', async () => {
@@ -539,194 +517,16 @@ test('an older Token Optimizer that reports no compact window changes nothing', 
   assert.equal(got.contextPercent, 20)
 })
 
-const WINDOWS_SCRIPTS = 'C:\\Users\\me\\.claude\\skills\\token-optimizer\\scripts'
-const STORE_MISSING = 'Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.'
-// The same notice on a German Windows (#247): the alias speaks the user's language.
-const STORE_MISSING_DE = 'Python wurde nicht gefunden; ohne Argumente ausführen, um aus dem Microsoft Store zu installieren, oder deaktivieren Sie diese Verknüpfung unter "Einstellungen > Apps > Erweiterte App-Einstellungen > App-Ausführungsaliase".'
-
-// On a Windows install (#261) every launcher must prove it is a live Python 3
-// before it runs measure.py: `py -3` first, then `python`, then `python3`. The
-// proof is the probe's printed answer, never an exit code or a message, so a
-// WindowsApps Store alias stub is skipped in any language and with any exit.
-type Answer = { exitCode: number; stdout: string; stderr?: string } | 'enoent' | 'timeout'
-const PROVEN: Answer = { exitCode: 0, stdout: `${PYTHON_PROOF}\r\n` }
-const ALIAS_9009: Answer = { exitCode: 9009, stdout: '', stderr: STORE_MISSING }
-
-const isProbe = (argv: readonly string[]) => argv.includes(PYTHON_PROBE)
-
-/** A Windows host: each launcher answers the probe, then measure.py. */
-function windowsIo(w: World, launchers: Record<string, { probe: Answer; measure?: Answer }>): DataIo {
+test('without the binary nothing is spawned, and Start fresh and the status read say why', async () => {
+  const w = world()
   const io = fakeIo(w)
-  io.run = async (argv, init) => {
-    w.runs.push({ argv, timeoutMs: init.timeoutMs })
-    const host = launchers[argv[0] ?? '']
-    const answer = host === undefined ? 'enoent' : isProbe(argv) ? host.probe : (host.measure ?? { exitCode: 0, stdout: STATUS })
-    if (answer === 'enoent') throw new Error(`spawn ${argv[0]} ENOENT`)
-    if (answer === 'timeout') throw new Error('process.run: timed out')
-    return answer
-  }
-  return io
-}
-
-const tried = (w: World) => w.runs.map(r => `${r.argv[0]}${isProbe(r.argv) ? ' probe' : ''}`)
-const WINDOWS_ROOT = { scriptsDir: WINDOWS_SCRIPTS, runner: null }
-
-test('on Windows py -3 goes first, is proven once, then runs measure.py without another probe', async () => {
-  resetLauncher()
-  const w = world()
-  const io = windowsIo(w, { py: { probe: PROVEN }, python: { probe: ALIAS_9009 }, python3: { probe: ALIAS_9009 } })
-  assert.equal((await runMeasure(io, WINDOWS_ROOT, ['status-bar'], { timeoutMs: 1000 })).exitCode, 0)
-  assert.deepEqual(tried(w), ['py probe', 'py'])
-  assert.deepEqual(w.runs[0]?.argv, ['py', '-3', '-I', '-c', PYTHON_PROBE])
-  assert.equal(w.runs[0]?.timeoutMs, PYTHON_PROBE_TIMEOUT_MS)
-  assert.deepEqual(w.runs[1]?.argv.slice(0, 3), ['py', '-3', `${WINDOWS_SCRIPTS}/measure.py`])
-  w.runs = []
-  await runMeasure(io, WINDOWS_ROOT, ['status-bar'], { timeoutMs: 1000 })
-  assert.deepEqual(tried(w), ['py'])
-  resetLauncher()
-})
-
-// The Store alias stub as the reporter met it: python and python3 resolve to
-// WindowsApps, whatever exit code arrives and wherever its notice goes.
-for (const [name, stub] of [
-  ['exit 9009, English notice on stderr', ALIAS_9009],
-  ['exit 49 (low byte), German notice', { exitCode: 49, stdout: '', stderr: STORE_MISSING_DE }],
-  ['exit 49, notice to the console only', { exitCode: 49, stdout: '' }],
-  ['notice printed to stdout', { exitCode: 9009, stdout: STORE_MISSING }],
-  ['exit 0 with the notice on stdout', { exitCode: 0, stdout: STORE_MISSING }],
-  ['an unknown exit code with nothing printed', { exitCode: 1, stdout: '' }],
-] as const) {
-  test(`a Store alias stub (${name}) is skipped and the real interpreter is remembered`, async () => {
-    resetLauncher()
-    const w = world()
-    const io = windowsIo(w, { python: { probe: stub }, python3: { probe: PROVEN } })
-    assert.equal((await runMeasure(io, WINDOWS_ROOT, ['status-bar'], { timeoutMs: 1000 })).exitCode, 0)
-    assert.deepEqual(tried(w), ['py probe', 'python probe', 'python3 probe', 'python3'])
-    w.runs = []
-    await runMeasure(io, WINDOWS_ROOT, ['status-bar'], { timeoutMs: 1000 })
-    assert.deepEqual(tried(w), ['python3'])
-    resetLauncher()
-  })
-}
-
-test('a real Store-installed Python (it passes the probe) is used like any other', async () => {
-  resetLauncher()
-  const w = world()
-  const io = windowsIo(w, { python: { probe: PROVEN } })
-  assert.equal((await runMeasure(io, WINDOWS_ROOT, ['status-bar'], { timeoutMs: 1000 })).exitCode, 0)
-  assert.deepEqual(tried(w), ['py probe', 'python probe', 'python'])
-  resetLauncher()
-})
-
-test('py -3 with no Python 3 behind it moves on instead of failing Start fresh', async () => {
-  resetLauncher()
-  const w = world()
-  const io = windowsIo(w, { py: { probe: { exitCode: 103, stdout: '', stderr: 'No suitable Python runtime found' } }, python: { probe: PROVEN } })
-  assert.equal((await runMeasure(io, WINDOWS_ROOT, ['status-bar'], { timeoutMs: 1000 })).exitCode, 0)
-  assert.deepEqual(tried(w), ['py probe', 'python probe', 'python'])
-  resetLauncher()
-})
-
-test('only Store alias stubs and no py launcher rejects as PythonNotFoundError, and the band says Python is needed', async () => {
-  resetLauncher()
-  const w = world()
-  const io = windowsIo(w, { python: { probe: ALIAS_9009 }, python3: { probe: { exitCode: 49, stdout: '', stderr: STORE_MISSING_DE } } })
-  await assert.rejects(runMeasure(io, WINDOWS_ROOT, ['compact-capture'], { timeoutMs: 1000 }), (error: unknown) => error instanceof PythonNotFoundError && error.name === 'PythonNotFoundError')
-  assert.deepEqual(tried(w), ['py probe', 'python probe', 'python3 probe'])
-  assert.equal(w.runs.some(r => r.argv.includes('compact-capture')), false)
-  w.runs = []
-  assert.equal(await readStatusBar(io, WINDOWS_ROOT, 'sess-1'), 'nopython')
-  resetLauncher()
-})
-
-test('Start fresh on a Windows box with only Store alias stubs says Python 3 is missing', async () => {
-  resetLauncher()
-  const w = world()
-  const io = windowsIo(w, { python: { probe: ALIAS_9009 }, python3: { probe: ALIAS_9009 } })
+  const root = { dir: TO_ROOT, exe: EXE }
+  await assert.rejects(runMeasure(io, root, ['compact-capture'], { timeoutMs: 1000 }), BinaryMissingError)
+  assert.equal(await readStatusBar(io, root, 'sess-1'), 'nobinary')
   const r = await prepareHandoff(
-    { run: (args, stdin) => runMeasure(io, WINDOWS_ROOT, args, { timeoutMs: 1000, ...(stdin === undefined ? {} : { stdin }) }), read: io.read },
+    { run: (args, stdin) => runMeasure(io, root, args, { timeoutMs: 1000, ...(stdin === undefined ? {} : { stdin }) }), read: io.read },
     { sessionId: 'sess-1', transcriptPath: null, cwd: '/work/project', now: NOW_MS },
   )
-  assert.deepEqual(r, { ok: false, reason: NO_PYTHON_REASON })
-  resetLauncher()
-})
-
-test('the status bar reads through a localized Store alias', async () => {
-  resetLauncher()
-  const w = world()
-  const io = windowsIo(w, { python: { probe: { exitCode: 49, stdout: '', stderr: STORE_MISSING_DE } }, python3: { probe: PROVEN } })
-  const bar = await readStatusBar(io, WINDOWS_ROOT, 'sess-1')
-  assert.ok(bar !== null && bar !== 'outdated' && bar !== 'nopython', `status bar read: ${String(bar)}`)
-  assert.equal(bar.savings?.sessionTokens, 41_000)
-  resetLauncher()
-})
-
-test('a timed-out probe is not retried with another launcher', async () => {
-  resetLauncher()
-  const w = world()
-  const io = windowsIo(w, { py: { probe: 'timeout' }, python: { probe: PROVEN } })
-  await assert.rejects(runMeasure(io, WINDOWS_ROOT, ['status-bar'], { timeoutMs: 1000 }), /timed out/)
-  assert.deepEqual(tried(w), ['py probe'])
-  resetLauncher()
-})
-
-test('macOS and Linux keep python3 first and are never probed', async () => {
-  resetLauncher()
-  const w = withTokenOptimizer(world())
-  await gather(fakeIo(w), null, { savings: true })
-  assert.equal(w.runs.some(r => isProbe(r.argv)), false)
-  assert.equal(w.runs.find(r => r.argv.includes('status-bar'))?.argv[0], 'python3')
-  resetLauncher()
-})
-
-// Second line of defence: a proven launcher whose measure.py run still comes
-// back as the alias (exit 9009, or 49 with nothing printed) moves on.
-for (const exitCode of [9009, 49]) {
-  test(`after a proof, a measure.py run that exits ${exitCode} with nothing printed still falls through`, async () => {
-    resetLauncher()
-    const w = world()
-    const io = windowsIo(w, {
-      python: { probe: PROVEN, measure: { exitCode, stdout: '', stderr: STORE_MISSING } },
-      python3: { probe: PROVEN },
-    })
-    assert.equal((await runMeasure(io, WINDOWS_ROOT, ['status-bar'], { timeoutMs: 1000 })).exitCode, 0)
-    assert.deepEqual(tried(w), ['py probe', 'python probe', 'python', 'python3 probe', 'python3'])
-    resetLauncher()
-  })
-}
-
-for (const scenario of [
-  { name: 'POSIX root', scriptsDir: SCRIPTS, stdout: '', stderr: STORE_MISSING, runs: 1 },
-  { name: 'command already produced output', scriptsDir: WINDOWS_SCRIPTS, stdout: STATUS, stderr: STORE_MISSING, runs: 2 },
-]) {
-  test(`exit 49 is not retried for ${scenario.name}`, async () => {
-    resetLauncher()
-    const w = world()
-    const io = fakeIo(w)
-    io.run = async (argv, init) => {
-      w.runs.push({ argv, timeoutMs: init.timeoutMs })
-      return isProbe(argv) ? PROVEN as { exitCode: number; stdout: string } : { exitCode: 49, stdout: scenario.stdout, stderr: scenario.stderr }
-    }
-    assert.equal((await runMeasure(io, { scriptsDir: scenario.scriptsDir, runner: null }, ['status-bar'], { timeoutMs: 1000 })).exitCode, 49)
-    assert.equal(w.runs.length, scenario.runs)
-    resetLauncher()
-  })
-}
-
-test('a real script exit 305 is not treated as a low-byte missing-Python result', async () => {
-  resetLauncher()
-  const w = world()
-  const io = windowsIo(w, { py: { probe: PROVEN, measure: { exitCode: 305, stdout: '', stderr: STORE_MISSING } } })
-  assert.equal((await runMeasure(io, WINDOWS_ROOT, ['status-bar'], { timeoutMs: 1000 })).exitCode, 305)
-  assert.deepEqual(tried(w), ['py probe', 'py'])
-  resetLauncher()
-})
-
-test('py is never treated as an alias: its exit 49 is a real answer', async () => {
-  resetLauncher()
-  const w = world()
-  const io = windowsIo(w, { py: { probe: PROVEN, measure: { exitCode: 49, stdout: '' } }, python: { probe: PROVEN } })
-  assert.equal((await runMeasure(io, WINDOWS_ROOT, ['status-bar'], { timeoutMs: 1000 })).exitCode, 49)
-  assert.deepEqual(tried(w), ['py probe', 'py'])
-  resetLauncher()
+  assert.deepEqual(r, { ok: false, reason: NO_BINARY_REASON })
+  assert.deepEqual(w.runs, [])
 })

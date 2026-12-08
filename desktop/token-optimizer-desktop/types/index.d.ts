@@ -32,7 +32,7 @@ export type TokenOptimizerDesktopSavings = {
   daily: number[]
 }
 
-/** `savings_headline` from `measure.py status-bar`; display is null when nothing is worth a number. */
+/** `savings_headline` from `tokopt status-bar`; display is null when nothing is worth a number. */
 export type TokenOptimizerDesktopSavingsHeadline = {
   usd30d: number | null
   usdWeek: number | null

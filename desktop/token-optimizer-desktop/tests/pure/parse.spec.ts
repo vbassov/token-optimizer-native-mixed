@@ -2,10 +2,7 @@
 // shapes. Pure: every input is passed in.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 
 import {
   parseQualityCache,
@@ -135,29 +132,10 @@ const STATUS = {
   last_checkpoint_epoch: 1_790_985_752,
 }
 
-test('status bar: parses the headline in a real Python savings payload', () => {
-  const home = mkdtempSync(join(tmpdir(), 'to-payload-'))
-  const scripts = resolve('..', '..', 'skills', 'token-optimizer', 'scripts')
-  const code = `import json, sys, datetime
-sys.path.insert(0, sys.argv[1])
-import measure
-c = measure._init_trends_db()
-c.execute("INSERT INTO savings_events (timestamp,event_type,tokens_saved,cost_saved_usd,session_id,session_uuid) VALUES (?,?,?,?,?,?)", (datetime.datetime.now().isoformat(), 'tool_archive', 3000000, 12.0, 'session-123', 'session-123'))
-c.commit(); c.close()
-print(json.dumps(measure.status_bar_payload('session-123', sync=True)))`
-  // Windows has no python3 by default; try the py launcher first there.
-  const launchers: Array<[string, ...string[]]> = process.platform === 'win32' ? [['py', '-3'], ['python'], ['python3']] : [['python3'], ['python']]
-  const options = { encoding: 'utf8' as const, env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, '.claude'), TOKEN_OPTIMIZER_SNAPSHOT_DIR: join(home, 'data'), PYTHONDONTWRITEBYTECODE: '1' } }
-  let result: SpawnSyncReturns<string> | undefined
-  for (const [exe, ...prefix] of launchers) {
-    result = spawnSync(exe, [...prefix, '-c', code, scripts], options)
-    if (!result.error) break
-  }
-  assert.ok(result)
-  assert.equal(result.status, 0, result.stderr)
-  const raw = JSON.parse(result.stdout)
-  assert.ok(raw.savings.savings_headline.display)
-  assert.equal(parseStatusBar(raw)?.savingsHeadline?.display?.short, raw.savings.savings_headline.display.short)
+test('status bar: the headline inside the savings object, as tokopt nests it, comes through', () => {
+  const display = { kind: 'tokens', short: '3M tokens kept out', long: '3M tokens kept out of context', url: null }
+  const s = parseStatusBar({ ...STATUS, savings: { ...STATUS.savings, savings_headline: { usd_30d: 12, usd_week: null, tokens_30d: 3_000_000, display } } })
+  assert.equal(s?.savingsHeadline?.display?.short, display.short)
 })
 
 test('status bar: savings, clock anchor, lifetime and checkpoint come through', () => {
@@ -324,17 +302,15 @@ const INSTALLED = {
   },
 }
 
-test('Token Optimizer root: newest plugin install first, then the skill install', () => {
+const root = (dir: string) => ({ dir, exe: `${dir}/native/bin/tokopt.exe` })
+
+test('Token Optimizer root: newest plugin install first, then the script install', () => {
   const roots = resolveTokenOptimizerRoot(JSON.stringify(INSTALLED), '/home/me/.claude')
-  assert.deepEqual(roots, [
-    { scriptsDir: '/c/to/5.13.26/skills/token-optimizer/scripts', runner: '/c/to/5.13.26/hooks/module_runner.py' },
-    { scriptsDir: '/c/to/5.13.20/skills/token-optimizer/scripts', runner: '/c/to/5.13.20/hooks/module_runner.py' },
-    { scriptsDir: '/home/me/.claude/skills/token-optimizer/scripts', runner: null },
-  ])
+  assert.deepEqual(roots, [root('/c/to/5.13.26'), root('/c/to/5.13.20'), root('/home/me/.claude/token-optimizer')])
 })
 
-test('Token Optimizer root: no registry, or a broken one, still offers the skill install', () => {
-  const skill = [{ scriptsDir: '/home/me/.claude/skills/token-optimizer/scripts', runner: null }]
+test('Token Optimizer root: no registry, or a broken one, still offers the script install', () => {
+  const skill = [root('/home/me/.claude/token-optimizer')]
   assert.deepEqual(resolveTokenOptimizerRoot(null, '/home/me/.claude'), skill)
   assert.deepEqual(resolveTokenOptimizerRoot('{nope', '/home/me/.claude'), skill)
   assert.deepEqual(resolveTokenOptimizerRoot({ plugins: { 'token-optimizer@m': 'x' } }, '/home/me/.claude'), skill)
@@ -345,16 +321,16 @@ test('Token Optimizer root: a Windows home keeps its own separators out of the w
     { plugins: { 'token-optimizer@m': [{ installPath: 'C:\\Users\\me\\.claude\\plugins\\cache\\to\\5.13.26\\' }] } },
     'C:\\Users\\me/.claude',
   )
-  assert.equal(roots[0]?.scriptsDir, 'C:\\Users\\me\\.claude\\plugins\\cache\\to\\5.13.26/skills/token-optimizer/scripts')
-  assert.equal(roots[1]?.scriptsDir, 'C:\\Users\\me/.claude/skills/token-optimizer/scripts')
+  assert.equal(roots[0]?.exe, 'C:\\Users\\me\\.claude\\plugins\\cache\\to\\5.13.26/native/bin/tokopt.exe')
+  assert.equal(roots[1]?.exe, 'C:\\Users\\me/.claude/token-optimizer/native/bin/tokopt.exe')
 })
 
 test('Token Optimizer root: no home gives only registry entries', () => {
   assert.deepEqual(resolveTokenOptimizerRoot(null, ''), [])
 })
 
-test('Token Optimizer root: a relocated Claude folder (CLAUDE_CONFIG_DIR) is where the skill install lives', () => {
-  assert.deepEqual(resolveTokenOptimizerRoot(null, '/data/claude'), [{ scriptsDir: '/data/claude/skills/token-optimizer/scripts', runner: null }])
+test('Token Optimizer root: a relocated Claude folder (CLAUDE_CONFIG_DIR) is where the script install lives', () => {
+  assert.deepEqual(resolveTokenOptimizerRoot(null, '/data/claude'), [root('/data/claude/token-optimizer')])
 })
 
 test('usage: auto-compaction ceiling replaces both the model window and host percent', () => {

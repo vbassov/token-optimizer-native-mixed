@@ -110,7 +110,7 @@ export function renewalPhrase(iso: string | null, nowMs: number, opts: FormatOpt
   return r && r.startsWith('today ') ? r.slice('today '.length) : r
 }
 
-/** Letter grade with the same boundaries as score_to_grade in measure.py. */
+/** Letter grade with the same boundaries as Token Optimizer's `score_to_grade`. */
 export function gradeOf(score: number): 'S' | 'A' | 'B' | 'C' | 'D' | 'F' {
   if (score >= 90) return 'S'
   if (score >= 80) return 'A'

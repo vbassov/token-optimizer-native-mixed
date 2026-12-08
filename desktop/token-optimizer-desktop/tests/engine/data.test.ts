@@ -15,8 +15,7 @@ const NOW_MS = Date.parse('2026-10-03T10:00:00Z')
 const LEGACY_DIR = `${HOME}/.claude/token-optimizer`
 const DATA_DIR = `${HOME}/.claude/plugins/data/token-optimizer-alexgreensh-token-optimizer/token-optimizer`
 const TO_ROOT = '/home/me/.claude/plugins/cache/alexgreensh-token-optimizer/token-optimizer/5.13.26'
-const SCRIPTS = `${TO_ROOT}/skills/token-optimizer/scripts`
-const RUNNER = `${TO_ROOT}/hooks/module_runner.py`
+const EXE = `${TO_ROOT}/native/bin/tokopt.exe`
 
 type Stored = {
   sessionId: string
@@ -77,8 +76,7 @@ const withTokenOptimizer = (w: World): World => {
     1,
     JSON.stringify({ version: 2, plugins: { 'token-optimizer@alexgreensh-token-optimizer': [{ scope: 'user', installPath: TO_ROOT }] } }),
   ]
-  w.files[`${SCRIPTS}/measure.py`] = [1, '#']
-  w.files[RUNNER] = [1, '#']
+  w.files[EXE] = [1, '#']
 
   return w
 }
@@ -212,7 +210,7 @@ test('a status command that times out keeps the last savings and does not throw'
   expect(first?.savings?.sessionTokens).toBe(41_000)
   expect(first?.savings?.daily.length).toBe(30)
   expect(w.runs.find(argv => argv.includes('status-bar'))).toEqual([
-    'python3', RUNNER, SCRIPTS, 'measure', 'status-bar', '--session', 'sess-1', '--json',
+    EXE, 'status-bar', '--session', 'sess-1', '--json',
   ])
 
   w.status = 'timeout'

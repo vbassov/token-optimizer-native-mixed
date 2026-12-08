@@ -3,13 +3,13 @@
 // rather than throwing, so one bad read never blanks the band.
 import type { Limit, Quality, Savings, SavingsHeadline } from './contracts.ts'
 
-/** How fresh `measure.py status-bar`'s savings are. */
+/** How fresh `tokopt status-bar`'s savings are. */
 export type SavingsState = 'fresh' | 'stale' | 'loading' | 'unavailable'
 
 /** The last measured cache-write lifetime on the main thread. */
 export type CacheLifetime = '1h' | '5m'
 
-/** `measure.py status-bar --json`, reduced to what the band uses. Epochs in seconds. */
+/** `tokopt status-bar --json`, reduced to what the band uses. Epochs in seconds. */
 export type StatusBar = {
   savings: Savings | null
   /** The shared savings headline; null on installs that predate it. */
@@ -49,11 +49,17 @@ export type UsageView = {
   week: Limit | null
 }
 
-/** Where one Token Optimizer install keeps measure.py, and its fast launcher when it has one. */
+/** One Token Optimizer install and the binary inside it. */
 export type TokenOptimizerRoot = {
-  scriptsDir: string
-  /** hooks/module_runner.py in a plugin install; null for the skill install. */
-  runner: string | null
+  /** The install folder: a plugin version folder, a checkout or a script install. */
+  dir: string
+  /** `native/bin/tokopt.exe` inside it. The install's first hook downloads it, so it may not exist yet. */
+  exe: string
+}
+
+export function tokenOptimizerRoot(dir: string): TokenOptimizerRoot {
+  const clean = trimSlash(dir)
+  return { dir: clean, exe: `${clean}/native/bin/tokopt.exe` }
 }
 
 /** Days of savings bars. */
@@ -210,7 +216,7 @@ function parseSavings(value: unknown): Savings | null {
 const HEADLINE_KINDS = ['week', '30d', 'tokens'] as const
 
 /**
- * `savings_headline` from `measure.py status-bar`: absent or malformed reads
+ * `savings_headline` from `tokopt status-bar`: absent or malformed reads
  * as null (no pill), a `display` with neither text reads as no display. The
  * numbers are kept for completeness; the band shows only `display`.
  */
@@ -236,7 +242,7 @@ export function parseSavingsHeadline(value: unknown): SavingsHeadline | null {
 
 const STATES: readonly SavingsState[] = ['fresh', 'stale', 'loading', 'unavailable']
 
-/** `measure.py status-bar --json` stdout, raw text or parsed; null when it is not a JSON object. */
+/** `tokopt status-bar --json` stdout, raw text or parsed; null when it is not a JSON object. */
 export function parseStatusBar(json: unknown): StatusBar | null {
   const out = toRecord(json)
 
@@ -366,12 +372,11 @@ function trimSlash(path: string): string {
 }
 
 /**
- * Where to look for measure.py, in order: every `token-optimizer@<market>`
+ * Where to look for the binary, in order: every `token-optimizer@<market>`
  * install in `~/.claude/plugins/installed_plugins.json`, newest first, then
- * the skill install `~/.claude/skills/token-optimizer`. The caller keeps the
- * first whose measure.py exists.
+ * the script install `~/.claude/token-optimizer`. The caller picks among them.
+ * `claudeDir`: the Claude folder (CLAUDE_CONFIG_DIR, else ~/.claude).
  */
-/** `claudeDir`: the Claude folder (CLAUDE_CONFIG_DIR, else ~/.claude). */
 export function resolveTokenOptimizerRoot(installedPluginsJson: unknown, claudeDir: string): TokenOptimizerRoot[] {
   const plugins = toRecord(toRecord(installedPluginsJson)?.plugins)
   const installs: { path: string; updated: number }[] = []
@@ -392,13 +397,11 @@ export function resolveTokenOptimizerRoot(installedPluginsJson: unknown, claudeD
     }
   }
 
-  const roots: TokenOptimizerRoot[] = installs
-    .sort((a, b) => b.updated - a.updated)
-    .map(({ path }) => ({ scriptsDir: `${path}/skills/token-optimizer/scripts`, runner: `${path}/hooks/module_runner.py` }))
+  const roots = installs.sort((a, b) => b.updated - a.updated).map(({ path }) => tokenOptimizerRoot(path))
 
   if (claudeDir) {
-    roots.push({ scriptsDir: `${trimSlash(claudeDir)}/skills/token-optimizer/scripts`, runner: null })
+    roots.push(tokenOptimizerRoot(`${trimSlash(claudeDir)}/token-optimizer`))
   }
 
-  return roots.filter((root, i) => roots.findIndex(other => other.scriptsDir === root.scriptsDir) === i)
+  return roots.filter((root, i) => roots.findIndex(other => other.dir === root.dir) === i)
 }

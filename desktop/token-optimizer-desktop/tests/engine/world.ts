@@ -7,8 +7,7 @@ export const HOME = '/home/me'
 export const NOW_MS = Date.parse('2026-10-03T10:00:00Z')
 export const LEGACY_DIR = `${HOME}/.claude/token-optimizer`
 export const TO_ROOT = '/home/me/.claude/plugins/cache/alexgreensh-token-optimizer/token-optimizer/5.13.26'
-export const SCRIPTS = `${TO_ROOT}/skills/token-optimizer/scripts`
-export const RUNNER = `${TO_ROOT}/hooks/module_runner.py`
+export const EXE = `${TO_ROOT}/native/bin/tokopt.exe`
 
 export const BAND = {
   plugin: 'token-optimizer',
@@ -95,7 +94,7 @@ export const START = { cwd: '/work/project', surface: 'desktop', isInteractive: 
 
 export type Status = {
   savings: { session_tokens: number; total_30d_tokens: number; daily: { date: string; tokens: number }[] } | null
-  /** `savings_headline` verbatim from measure.py; absent means an install that predates it. */
+  /** `savings_headline` verbatim from tokopt; absent means an install that predates it. */
   savings_headline?: unknown
   savings_state: string
   savings_reason: string | null
@@ -116,7 +115,7 @@ export type World = {
   /** How the next compact-capture / resume-lean runs answer. */
   capture: 'ok' | 'fail' | 'stub'
   lean: string
-  /** How `measure.py dashboard` answers: opened, exits 1, exits 0 but could not open the browser, the runner throws, or never answers. */
+  /** How `tokopt dashboard` answers: opened, exits 1, exits 0 but could not open the browser, the runner throws, or never answers. */
   dashboard: 'ok' | 'fail' | 'browser-fail' | 'throws' | 'hang'
   /** Mocked-clock delay before the dashboard command answers (ms). */
   dashboardDelayMs: number
@@ -199,7 +198,7 @@ const DAILY = Array.from({ length: 30 }, (_, i) => ({ date: `2026-09-${String(i 
 
 export const SAVED: Status['savings'] = { session_tokens: 41_000, total_30d_tokens: 2_400_000, daily: DAILY }
 
-/** A `savings_headline` as measure.py emits it: the 30-day branch of the shared display contract. */
+/** A `savings_headline` as tokopt emits it: the 30-day branch of the shared display contract. */
 export const HEADLINE = {
   usd_30d: 237,
   usd_week: null,
@@ -225,8 +224,7 @@ export function stub(on: On, patch: Partial<Omit<World, 'clock' | 'runs' | 'toas
         1,
         JSON.stringify({ version: 2, plugins: { 'token-optimizer@alexgreensh-token-optimizer': [{ scope: 'user', installPath: TO_ROOT }] } }),
       ],
-      [`${SCRIPTS}/measure.py`]: [1, '#'],
-      [RUNNER]: [1, '#'],
+      [EXE]: [1, '#'],
       [`${LEGACY_DIR}/quality-cache-sess-1.json`]: [1, quality(88, 0)],
     },
     status: { savings: SAVED, savings_state: 'fresh', savings_reason: null, requestAgoS: 30, cache_lifetime: '1h' },

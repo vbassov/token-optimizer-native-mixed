@@ -85,7 +85,7 @@ test('renewalPhrase drops "today" for the sentence', () => {
   assert.equal(renewalPhrase('2026-10-08T13:00:00Z', NOW, TZ), 'Thursday, Oct 8 at 9:00 AM')
 })
 
-test('grades use the score_to_grade boundaries in measure.py', () => {
+test('grades use Token Optimizer\'s score_to_grade boundaries', () => {
   const cases: Array<[number, string]> = [
     [100, 'S'], [90, 'S'], [89.9, 'A'], [80, 'A'], [79, 'B'], [70, 'B'],
     [69, 'C'], [55, 'C'], [54, 'D'], [40, 'D'], [39, 'F'], [0, 'F'],

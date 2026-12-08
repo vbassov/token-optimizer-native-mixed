@@ -22,7 +22,7 @@ export const HANDOFF_TTL_MS = 10 * 60_000
 export const RESUME_TIMEOUT_MS = 20_000
 
 /**
- * `measure.py dashboard` regenerates the page and opens it in the browser (whatever the OS
+ * `tokopt dashboard` regenerates the page and opens it in the browser (whatever the OS
  * opener is), so it can take a while on a long history. Bounded, and under the dashboard's
  * busy timeout (see busyTimeoutMs) so the runner answers before the busy state gives up on its
  * own. Measured cold on a real, heavy history: 80 s (a synthetic 800-session / 1.1 GB one took
@@ -34,7 +34,7 @@ const DASHBOARD_BUSY_GRACE_MS = 30_000
 /**
  * The arguments of that command. Never `--quiet`: quiet regenerates without opening anything.
  * `--user` marks the run as a person's click: the runner cannot pass env and its stdin is not a tty,
- * so without it measure.py reads the run as a hook and cuts a heavy rebuild off at its 20 s hook budget.
+ * so without it tokopt reads the run as a hook and cuts a heavy rebuild off at its 20 s hook budget.
  */
 export const DASHBOARD_ARGS = ['dashboard', '--user'] as const
 /** The band's note line while the dashboard opens. */
@@ -126,7 +126,7 @@ export function canOpenDashboard(ui: UiState, now: number): boolean {
   return busyNow(ui, now) === null
 }
 
-/** measure.py prints this and still exits 0 when the OS opener failed. */
+/** tokopt prints this and still exits 0 when the OS opener failed. */
 const BROWSER_FAILED = 'Could not auto-open browser'
 
 /** The dashboard run failed: it threw or timed out (`null`), exited non-zero, or could not open the browser. */
@@ -273,7 +273,7 @@ export function attachesHandoff(originKind: string | undefined): boolean {
   return originKind === undefined || TYPED.has(originKind)
 }
 
-/** What Start fresh needs from the host: measure.py by arguments (stdin optional), and a file read. */
+/** What Start fresh needs from the host: tokopt by arguments (stdin optional), and a file read. */
 export type HandoffPort = {
   run: (args: string[], stdin?: string) => Promise<{ exitCode: number; stdout: string }>
   read: (path: string) => Promise<string>
@@ -281,15 +281,12 @@ export type HandoffPort = {
 
 export type HandoffResult = { ok: true; handoff: Handoff } | { ok: false; reason: string }
 
-/**
- * Why Start fresh stopped when no launcher was a real Python 3 (#261): on
- * Windows that is usually the Store's python shortcuts standing in for one.
- */
-export const NO_PYTHON_REASON = 'no working Python 3 was found (the Microsoft Store python shortcuts are not one; install Python 3 from python.org)'
+/** Why Start fresh stopped before the install's binary was downloaded. */
+export const NO_BINARY_REASON = 'Token Optimizer has not downloaded its binary (native/bin/tokopt.exe) yet'
 
-/** The host's runner rejects with an error of this name when no Python 3 starts. */
-function isNoPython(error: unknown): boolean {
-  return error instanceof Error && error.name === 'PythonNotFoundError'
+/** The host's runner rejects with an error of this name when the binary is not there. */
+function isNoBinary(error: unknown): boolean {
+  return error instanceof Error && error.name === 'BinaryMissingError'
 }
 
 /**
@@ -308,7 +305,7 @@ export async function prepareHandoff(
   try {
     captured = await port.run(['compact-capture', '--trigger', 'start-fresh', '--budget-seconds', String(CAPTURE_BUDGET_SECONDS)], stdin)
   } catch (error) {
-    return fail(isNoPython(error) ? NO_PYTHON_REASON : 'the checkpoint could not be saved')
+    return fail(isNoBinary(error) ? NO_BINARY_REASON : 'the checkpoint could not be saved')
   }
   if (captured.exitCode !== 0) return fail('the checkpoint could not be saved')
   const path = checkpointPathFrom(captured.stdout)

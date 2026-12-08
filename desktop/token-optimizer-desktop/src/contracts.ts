@@ -55,7 +55,7 @@ export type Quality = {
   fillPct?: number | null
 }
 
-/** What `measure.py status-bar` returns, reduced to what the band shows. */
+/** What `tokopt status-bar` returns, reduced to what the band shows. */
 export type Savings = {
   sessionTokens: number | null
   last30Tokens: number | null
@@ -63,7 +63,7 @@ export type Savings = {
   daily: number[]
 }
 
-/** `savings_headline.display` from `measure.py status-bar`: the one savings line every surface shares. */
+/** `savings_headline.display` from `tokopt status-bar`: the one savings line every surface shares. */
 export type SavingsHeadlineDisplay = {
   kind: 'week' | '30d' | 'tokens' | null
   short: string
@@ -71,7 +71,7 @@ export type SavingsHeadlineDisplay = {
   url: string | null
 }
 
-/** `savings_headline` from `measure.py status-bar`; display is null when nothing is worth a number. */
+/** `savings_headline` from `tokopt status-bar`; display is null when nothing is worth a number. */
 export type SavingsHeadline = {
   usd30d: number | null
   usdWeek: number | null

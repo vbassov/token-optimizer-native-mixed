@@ -4,7 +4,7 @@ import type { On } from 'claude-code'
 import { expect, type Engine } from 'claude-code/testing'
 
 import { BUSY_TIMEOUT_MS, busyTimeoutMs, DASHBOARD_TIMEOUT_MS, NOTE_MS } from '../../src/actions.ts'
-import { BAND, HEADLINE, SAVED, START, quality, stub, SCRIPTS, type Status, type World, test } from './world.ts'
+import { BAND, HEADLINE, SAVED, START, quality, stub, EXE, type Status, type World, test } from './world.ts'
 
 const OPENING = 'Opening the dashboard.'
 const FAILED = 'Could not open the dashboard.'
@@ -62,7 +62,7 @@ for (const size of ['full', 'slim'] as const) {
     expect(keys[keys.length - 1]).toBe('dashboard')
   })
 
-  test(`${size}: a click runs measure.py dashboard through the runner with its own bounded timeout, argv only`, async ($, on) => {
+  test(`${size}: a click runs tokopt dashboard with its own bounded timeout, argv only`, async ($, on) => {
     const { w, ui } = await mounted($, on, {}, size)
     await ui.press({ key: 'dashboard' })
     await w.clock.settle()
@@ -70,11 +70,8 @@ for (const size of ['full', 'slim'] as const) {
     const runs = dashboardRuns(w)
     expect(runs.length).toBe(1)
     const argv = runs[0]!.argv
-    // The same launcher the other measure.py calls use: python, the module runner, the scripts folder, then the command.
-    expect(argv.slice(-2)).toEqual(['dashboard', '--user'])
-    expect(argv.some(a => a.endsWith('module_runner.py'))).toBe(true)
-    expect(argv).toContain(SCRIPTS)
-    expect(argv).not.toContain('--quiet')
+    // The binary itself, then the command.
+    expect(argv).toEqual([EXE, 'dashboard', '--user'])
     // No shell string: every argument is its own element and none is a command line.
     expect(argv.some(a => /^(sh|bash|cmd|cmd\.exe|powershell)(\.exe)?$/i.test(a) || a === '-c' || a === '/c')).toBe(false)
     expect(argv.filter(a => /\s/.test(a))).toEqual([])
@@ -126,7 +123,7 @@ for (const size of ['full', 'slim'] as const) {
       expect(await has(ui, FAILED)).toBe(true)
       await w.clock.advance(2_000)
       expect(await has(ui, FAILED)).toBe(false)
-      // Free again: a click runs it once more (a runner that cannot start tries each Python launcher, hence "more than before").
+      // Free again: a click runs it once more.
       const before = dashboardRuns(w).length
       await ui.press({ key: 'dashboard' })
       await w.clock.settle()
@@ -166,9 +163,9 @@ for (const size of ['full', 'slim'] as const) {
     expect(dashboardRuns(w).length).toBe(1)
   })
 
-  test(`${size}: without Token Optimizer's scripts the link fails the same way and runs nothing`, async ($, on) => {
+  test(`${size}: without Token Optimizer's binary the link fails the same way and runs nothing`, async ($, on) => {
     const w = stub(on)
-    delete w.files[`${SCRIPTS}/measure.py`]
+    delete w.files[EXE]
     await $.session.start(START)
     await w.clock.settle()
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })

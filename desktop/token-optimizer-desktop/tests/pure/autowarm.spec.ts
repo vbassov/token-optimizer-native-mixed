@@ -39,7 +39,7 @@ test('only supplied live meters appear in argv', () => {
   ])
 })
 
-test('proof matches the Python thresholds and fails closed on missing usage', () => {
+test('proof matches tokopt\'s thresholds and fails closed on missing usage', () => {
   assert.equal(proofOk({ cache_read_input_tokens: 90_000, cache_creation_input_tokens: 5_000 }, 100_000), true)
   assert.equal(proofOk({ cache_read_input_tokens: 89_999, cache_creation_input_tokens: 5_000 }, 100_000), false)
   assert.equal(proofOk({ cache_read_input_tokens: 90_000, cache_creation_input_tokens: 5_001 }, 100_000), false)

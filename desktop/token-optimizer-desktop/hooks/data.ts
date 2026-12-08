@@ -18,6 +18,7 @@ import {
   parseUsage,
   resolveTokenOptimizerRoot,
   smallerCompactWindow,
+  tokenOptimizerRoot,
   type StatusBar,
   type TokenOptimizerRoot,
 } from '../src/parse.ts'
@@ -37,72 +38,16 @@ export const GIT_TIMEOUT_MS = 1_000
 
 /** Shown as the savings reason when no Token Optimizer install is found. */
 export const NOT_FOUND = 'Token Optimizer not found'
-/** No Python 3 launcher starts: Token Optimizer's scripts cannot run. */
-export const NO_PYTHON = 'Token Optimizer needs Python 3 to measure savings.'
+/** The install is there but its binary has not been downloaded yet. */
+export const NO_BINARY = 'Token Optimizer has not downloaded its binary yet.'
 /** The installed Token Optimizer predates the status command this band reads. */
 export const OUTDATED = 'Update Token Optimizer to see savings.'
 
-/**
- * Python launchers in the order tried on macOS and Linux. A launcher that
- * cannot start (or Windows' Store stub, exit 9009) moves on to the next. The
- * first that starts is remembered for the module's life.
- */
-export const PYTHON_LAUNCHERS: readonly (readonly string[])[] = [['python3'], ['python'], ['py', '-3']]
-
-/**
- * The order on a Windows install (#261). `py -3` is the python.org launcher in
- * C:\\Windows and is never a Store alias, so it goes first; `python` and
- * `python3` are often the WindowsApps "app execution alias" stubs, which are
- * not an interpreter at all.
- */
-export const WINDOWS_PYTHON_LAUNCHERS: readonly (readonly string[])[] = [['py', '-3'], ['python'], ['python3']]
-
-/**
- * What a live Python 3 prints for the proof-of-life probe. The probe holds no
- * spaces or double quotes, so it reaches Python intact through any Windows
- * command-line quoting (and through `py`, which re-quotes for the child).
- */
-export const PYTHON_PROOF = 'token-optimizer-python-ok'
-export const PYTHON_PROBE = `print(('','${PYTHON_PROOF}')[__import__('sys').version_info[0]>=3])`
-/** A cold interpreter start on Windows (Defender scanning it) can take seconds. */
-export const PYTHON_PROBE_TIMEOUT_MS = 8_000
-
-/** Windows' "app execution alias" stub for a missing python exits with this. */
-const WINDOWS_NOT_FOUND = 9009
-// Some Bun Windows runtimes expose only the low byte of the process exit code.
-const WINDOWS_NOT_FOUND_LOW_BYTE = WINDOWS_NOT_FOUND & 0xff
-
-/**
- * The names Windows' App Installer claims as Store aliases (python.exe and
- * python3.exe under WindowsApps). `py` is the real launcher in C:\\Windows
- * and is never an alias, so its exit 49 is a real answer.
- */
-function isStoreAliasName(launcher: readonly string[] | undefined): boolean {
-  return launcher?.[0] === 'python3' || launcher?.[0] === 'python'
-}
-
-/** A drive-letter or UNC scripts folder: the install is on Windows. */
-function isWindowsRoot(scriptsDir: string): boolean {
-  return /^[A-Za-z]:[\\/]/.test(scriptsDir) || scriptsDir.startsWith('\\\\')
-}
-
-let launcherIndex = 0
-let windowsLauncherIndex = 0
-/** The Windows launcher index whose proof-of-life probe passed, or -1. */
-let windowsProven = -1
-
-/** Forgets which launcher worked (tests, and nothing else). */
-export function resetLauncher(): void {
-  launcherIndex = 0
-  windowsLauncherIndex = 0
-  windowsProven = -1
-}
-
-/** No Python 3 interpreter could be found: every launcher was tried. */
-export class PythonNotFoundError extends Error {
+/** The install has no `native/bin/tokopt.exe` yet, so nothing was run. */
+export class BinaryMissingError extends Error {
   constructor() {
-    super('python launcher not found')
-    this.name = 'PythonNotFoundError'
+    super('tokopt.exe is not downloaded yet')
+    this.name = 'BinaryMissingError'
   }
 }
 
@@ -238,20 +183,19 @@ export async function readQuality(io: DataIo, home: string, sid: string): Promis
 }
 
 /**
- * Token Optimizer's scripts: the installed-plugins registry first, then
- * the skill install; the first whose measure.py exists. null when neither does.
+ * The Token Optimizer install to run: this plugin's own tree, then the
+ * installed-plugins registry, then the script install. The first with a binary
+ * wins; else the first install still waiting for its download; else null.
  */
 export async function findTokenOptimizerRoot(io: DataIo, home: string): Promise<TokenOptimizerRoot | null> {
   const claude = await claudeDir(io, home)
   const registry = claude ? await attempt(() => io.read(`${claude}/plugins/installed_plugins.json`), null) : null
   // Shipped inside Token Optimizer, the plugin root is Token Optimizer itself; loaded on its
-  // own from a checkout (desktop/<this plugin>), the scripts two folders up are the matching version.
-  const root = io.pluginRoot ? await attempt(async () => io.pluginRoot!(), '') : ''
-  const sibling = [root.replace(/[\\/]+$/, ''), trimTwo(root)]
-    .filter(dir => dir !== '')
-    .map(dir => ({ scriptsDir: `${dir}/skills/token-optimizer/scripts`, runner: `${dir}/hooks/module_runner.py` }))
+  // own from a checkout (desktop/<this plugin>), the tree two folders up is the matching version.
+  const own = io.pluginRoot ? await attempt(async () => io.pluginRoot!(), '') : ''
+  const sibling = [own, trimTwo(own)].filter(dir => dir !== '').map(tokenOptimizerRoot)
 
-  // Only scripts inside the Claude folder run (or beside this plugin in a checkout): a
+  // Only a binary inside the Claude folder runs (or beside this plugin in a checkout): a
   // tampered or stale registry entry pointing elsewhere is skipped, never executed.
   // Compared with one separator and one case of drive letter, so a Windows home
   // (C:\\Users\\me) and a registry path (C:\\Users\\me\\.claude\\...) agree.
@@ -260,19 +204,21 @@ export async function findTokenOptimizerRoot(io: DataIo, home: string): Promise<
   const fold = (p: string) => (/^[a-z]:\//.test(norm(claude)) ? norm(p).toLowerCase() : norm(p))
   const base = fold(claude)
   const inside = (p: string) => base !== '' && (fold(p) === base || fold(p).startsWith(`${base}/`))
-  const listed = resolveTokenOptimizerRoot(registry, claude).filter(r => inside(r.scriptsDir))
+  const listed = resolveTokenOptimizerRoot(registry, claude).filter(r => inside(r.dir))
+  let waiting: TokenOptimizerRoot | null = null
+
   for (const root of [...sibling, ...listed]) {
-    if (!(await attempt(() => io.stat(`${root.scriptsDir}/measure.py`), null))) {
-      continue
+    if (await attempt(() => io.stat(root.exe), null)) {
+      return root
     }
 
-    const { runner } = root
-    const hasRunner = runner !== null && (await attempt(() => io.stat(runner), null)) !== null
-
-    return { scriptsDir: root.scriptsDir, runner: hasRunner ? runner : null }
+    // The launcher is what downloads the binary, so a tree that has it is an install.
+    if (!waiting && (await attempt(() => io.stat(`${root.dir}/hooks/tokopt-launch.sh`), null))) {
+      waiting = root
+    }
   }
 
-  return null
+  return waiting
 }
 
 function newer(a: number | null, b: number | null): number | null {
@@ -285,48 +231,15 @@ function trimTwo(path: string): string {
   return parts.length > 2 ? parts.slice(0, -2).join('/') : ''
 }
 
-/** The argv for `measure.py <args>`, through module_runner when the install has it (bytecode reuse). */
-export function measureArgv(root: TokenOptimizerRoot, args: readonly string[], python: readonly string[] = PYTHON_LAUNCHERS[0] ?? ['python3']): string[] {
-  const launch = root.runner ? [...python, root.runner, root.scriptsDir, 'measure'] : [...python, `${root.scriptsDir}/measure.py`]
-
-  return [...launch, ...args]
-}
-
-/** The arguments of `measure.py status-bar` for one session. */
+/** The arguments of `tokopt status-bar` for one session. */
 function statusBarArgs(sid: string, transcript?: string): string[] {
   return ['status-bar', '--session', sid, '--json', ...(transcript ? ['--transcript', transcript] : [])]
 }
 
-function isTimeout(error: unknown): boolean {
-  const name = error instanceof Error ? error.name : ''
-  return name === 'TimeoutError' || /timed? ?out|deadline/i.test(error instanceof Error ? error.message : String(error))
-}
-
-/** No Python launcher could start at all (every one was tried). */
-function noLauncher(error: unknown): boolean {
-  return /no python launcher|python launcher not found|ENOENT|not found/i.test(error instanceof Error ? error.message : String(error))
-}
-
 /**
- * Windows only: does this launcher start a real Python 3? The answer is the
- * probe's printed proof, never an exit code or a message, so a Store alias
- * stub fails it in any language and however its exit code arrives, while a
- * real Store-installed Python (also under WindowsApps) passes. Rejects on a
- * spawn failure or a timeout, like any run.
- */
-async function provesPython(io: DataIo, launcher: readonly string[]): Promise<boolean> {
-  const probe = await io.run([...launcher, '-I', '-c', PYTHON_PROBE], { timeoutMs: PYTHON_PROBE_TIMEOUT_MS })
-
-  return probe.exitCode === 0 && probe.stdout.split(/\r?\n/).some(line => line.trim() === PYTHON_PROOF)
-}
-
-/**
- * Runs `measure.py <args>` with the first Python launcher that starts. On a
- * Windows install each launcher must first pass a proof-of-life probe (once,
- * then remembered), the same rule the hook launcher applies to WindowsApps
- * candidates. A timeout is the command's own answer and is never retried, so
- * a slow read costs one timeout, not three. Rejects as the last attempt did,
- * or with PythonNotFoundError when no launcher was a Python 3.
+ * Runs `tokopt <args>`. Exit 75 (a case the binary does not handle) comes back
+ * like any other failure: the callers read it as "no answer". Rejects with
+ * BinaryMissingError before spawning when the binary is not there.
  */
 export async function runMeasure(
   io: DataIo,
@@ -334,79 +247,32 @@ export async function runMeasure(
   args: readonly string[],
   init: { timeoutMs: number; stdin?: string },
 ): Promise<{ exitCode: number; stdout: string; stderr?: string }> {
-  const windowsRoot = isWindowsRoot(root.scriptsDir)
-  const launchers = windowsRoot ? WINDOWS_PYTHON_LAUNCHERS : PYTHON_LAUNCHERS
-  let lastError: unknown = new PythonNotFoundError()
-
-  for (let i = windowsRoot ? windowsLauncherIndex : launcherIndex; i < launchers.length; i++) {
-    const launcher = launchers[i]
-    try {
-      if (windowsRoot && windowsProven !== i) {
-        if (!(await provesPython(io, launcher ?? []))) {
-          lastError = new PythonNotFoundError()
-          continue
-        }
-        windowsProven = i
-      }
-
-      const result = await io.run(measureArgv(root, args, launcher), init)
-
-      // The Store alias (AppInstallerPythonRedirector) exits 9009, seen as 49
-      // where the runtime keeps the low byte, prints nothing to stdout, and
-      // writes its notice in the user's language, or straight to the console
-      // and so not to stderr at all. The text is therefore never consulted:
-      // on a Windows install, exit 49 with an empty stdout from the python3 or
-      // python name is the alias. measure.py never exits 49 of its own, so the
-      // one thing this can mistake is a script failure that also printed
-      // nothing, and that costs one more launcher attempt, not a wrong answer.
-      // The probe above already keeps the alias out on Windows; this stays as
-      // the second line of defence.
-      const storeAliasMissing = result.exitCode === WINDOWS_NOT_FOUND_LOW_BYTE
-        && windowsRoot
-        && isStoreAliasName(launcher)
-        && result.stdout.trim() === ''
-
-      if ((result.exitCode === WINDOWS_NOT_FOUND || storeAliasMissing) && i < launchers.length - 1) {
-        lastError = new PythonNotFoundError()
-        continue
-      }
-
-      if (windowsRoot) windowsLauncherIndex = i
-      else launcherIndex = i
-      return result
-    } catch (error) {
-      if (isTimeout(error)) {
-        throw error
-      }
-
-      lastError = error
-    }
+  if (!(await attempt(() => io.stat(root.exe), null))) {
+    throw new BinaryMissingError()
   }
 
-  throw noLauncher(lastError) ? new PythonNotFoundError() : lastError
+  return io.run([root.exe, ...args], init)
 }
 
 /**
- * `measure.py status-bar --json`; 'outdated' when the install has no
- * such command (it prints usage, not JSON), null when it fails, times out or
- * prints something else.
+ * `tokopt status-bar --json`; 'outdated' when the install has no
+ * such command (it prints usage, not JSON), 'nobinary' before the download,
+ * null when it fails, times out or prints something else.
  */
 export async function readStatusBar(
   io: DataIo,
   root: TokenOptimizerRoot,
   sid: string,
   transcript?: string,
-): Promise<StatusBar | 'outdated' | 'nopython' | null> {
+): Promise<StatusBar | 'outdated' | 'nobinary' | null> {
   const args = statusBarArgs(sid, transcript)
-  let result: { exitCode: number; stdout: string; stderr?: string } | 'nopython' | null = null
+  let result: { exitCode: number; stdout: string; stderr?: string }
   try {
     result = await runMeasure(io, root, args, { timeoutMs: STATUS_TIMEOUT_MS })
   } catch (error) {
-    result = noLauncher(error) ? 'nopython' : null
+    return error instanceof BinaryMissingError ? 'nobinary' : null
   }
 
-  if (result === 'nopython') return 'nopython'
-  if (!result) return null
   if (result.exitCode !== 0 && io.log) {
     // Why the status read failed, where `claude --debug` shows it.
     void attempt(() => io.log!(`token-optimizer status bar: status-bar exited ${result.exitCode}: ${(result.stderr ?? '').trim().slice(0, 300)}`), undefined)
@@ -479,7 +345,7 @@ export async function gather(
   const quality = await readQuality(io, home, sid)
   const transcriptState = options.transcript ? transcriptClock(await attempt(() => io.read(options.transcript!), '')) : null
 
-  let status: StatusBar | 'outdated' | 'nopython' | null = null
+  let status: StatusBar | 'outdated' | 'nobinary' | null = null
   let notFound = false
 
   if (options.savings && sid) {
@@ -511,8 +377,8 @@ export async function gather(
     ? { ...kept, savings: null, savingsHeadline: null, savingsState: 'unavailable' as const, savingsReason: NOT_FOUND, checkpointEpoch: null }
     : status === 'outdated'
       ? { ...kept, savings: null, savingsHeadline: null, savingsState: 'unavailable' as const, savingsReason: OUTDATED }
-    : status === 'nopython'
-      ? { ...kept, savings: null, savingsHeadline: null, savingsState: 'unavailable' as const, savingsReason: NO_PYTHON }
+    : status === 'nobinary'
+      ? { ...kept, savings: null, savingsHeadline: null, savingsState: 'unavailable' as const, savingsReason: NO_BINARY }
     : status
       ? {
           // While savings load, the last known figures stay on show.
