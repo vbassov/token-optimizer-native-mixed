@@ -49,6 +49,7 @@ func avRun(args []string, fn func(x *avCtx, rest []string) int) (code int) {
 		d.PluginRoot = c.plan.root
 	}
 	d.Warn = func(s string) { c.Warn(s + "\n") }
+	ptPluginRoot = d.PluginRoot // the reused ports read prices.json from it
 	code = fn(&avCtx{c: c, db: d, sc: &mcScEnv{c: c, e: e, dk: &dkModCtx{e: e, snap: e.SnapDir}}}, rest)
 	_, _ = io.WriteString(ptTextStdout(os.Stdout), c.out.String())
 	_, _ = io.WriteString(ptTextStdout(os.Stderr), c.err.String())
