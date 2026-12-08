@@ -69,6 +69,16 @@ func (e *colEnv) colParseCollected(v any) (colEpoch, bool) {
 		if err != nil || len(s) > 26 {
 			continue
 		}
+		// Near a DST change, or more than a year away (what isoEpoch leaves
+		// out): datetime.timestamp() is CPython's local_to_seconds (fold=0)
+		// over the C runtime's zone, ported as colCtdLocalToSeconds.
+		if _, set := e.getenv("TZ"); !set {
+			if w, err := time.ParseInLocation(layout, s, time.UTC); err == nil && w.Nanosecond()%1000 == 0 {
+				if sec, ok := colCtdLocalToSeconds(w.Unix(), false); ok {
+					return colEpoch{v: float64(float64(sec) + float64(w.Nanosecond()/1000)/1e6)}, true
+				}
+			}
+		}
 		margin := 2 * 3600.0
 		if _, set := e.getenv("TZ"); set {
 			margin = 27 * 3600.0
