@@ -264,10 +264,7 @@ func resolveLoose(p string) string {
 // the Claude runtime: the CLAUDE_PLUGIN_DATA dir when installed_plugins.json
 // declares it as this plugin's, else "".
 func claudePluginDataIdentity(home string) (string, bool) {
-	dir, ok := claudeConfigDir()
-	if !ok {
-		return "", false
-	}
+	dir := ptConfigDir()
 	if dir == "" {
 		dir = filepath.Join(home, ".claude")
 	}
@@ -275,10 +272,7 @@ func claudePluginDataIdentity(home string) (string, bool) {
 	if envVal == "" {
 		return "", true
 	}
-	resolved, changed := resolvePlain(envVal)
-	if changed {
-		return "", false
-	}
+	resolved := ptResolveLoose(envVal)
 	base := filepath.Join(dir, "plugins", "data")
 	if !isSafeSubdir(resolved, base) {
 		return "", true
@@ -303,11 +297,7 @@ func claudePluginDataIdentity(home string) (string, bool) {
 	}
 	reg, ok := loadJSONObject(registry, 1_048_576)
 	if !ok {
-		var probe any
-		if json.Unmarshal(data, &probe) == nil {
-			return "", true // valid JSON, not a dict -> no candidates
-		}
-		return "", false
+		return "", true // not JSON or not an object -> no candidates
 	}
 	plugins := map[string]any{}
 	if pv, present := reg["plugins"]; present {
@@ -329,11 +319,7 @@ func claudePluginDataIdentity(home string) (string, bool) {
 		if !isSafeSubdir(cand, base) {
 			continue
 		}
-		cres, changed := resolvePlain(cand)
-		if changed {
-			return "", false
-		}
-		if samePath(cres, resolved) {
+		if samePath(ptResolveLoose(cand), resolved) {
 			return resolved, true
 		}
 	}

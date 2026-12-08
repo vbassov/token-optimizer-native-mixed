@@ -56,37 +56,6 @@ func ptSnapshotCandidates() ([]string, bool) {
 	return out, true
 }
 
-// ptResolveLoose is Path.resolve(strict=False) as far as a comparison key
-// needs it: the deepest existing ancestor with its links resolved, the
-// missing tail appended as written. (Used only to tell roots apart; an 8.3
-// name or a /var -> /private/var link must not make the port hand off.)
-func ptResolveLoose(p string) string {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return p
-	}
-	tail := ""
-	dir := abs
-	for {
-		if real, err := filepath.EvalSymlinks(dir); err == nil {
-			if tail == "" {
-				return real
-			}
-			return filepath.Join(real, tail)
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return abs
-		}
-		if tail == "" {
-			tail = filepath.Base(dir)
-		} else {
-			tail = filepath.Join(filepath.Base(dir), tail)
-		}
-		dir = parent
-	}
-}
-
 func ptNormcase(p string) string {
 	if runtime.GOOS == "windows" {
 		return strings.ToLower(strings.ReplaceAll(p, "/", `\`))
