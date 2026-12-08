@@ -31,10 +31,13 @@ package main
 // the since-install helpers' dbSvStoryExc) gives a nil card. A hand-off of the reused code stays
 // a hand-off (ptQFail).
 //
-// Hand-offs beyond odd value types: a timestamp near the edges of the Windows time range, a
-// whole-workload weekly pool that would be priced (_session_weight_pool_savings returning a
-// pool), and the reused units' hand-offs. _counted_refresh_native only warms the native cache
-// and never raises; it is not ported.
+// Writes, as Python does: weekly_full_value.json (the 60-second weekly whole-workload cache,
+// atomic replace, no lock) when the weekly work-unit pool is priced and the methods agree, and
+// workload_anchor.json through the pool's first anchor capture (db_sv_route_wp_windows.go).
+//
+// Hand-offs beyond odd value types: a timestamp near the edges of the Windows time range and
+// the reused units' hand-offs. _counted_refresh_native only warms the native cache and never
+// raises; it is not ported.
 
 import (
 	"errors"
@@ -361,9 +364,53 @@ func dbRunwayWeeklySignal(c *dbCtx, resets any, now float64) bool {
 			return dbRunwayPositive(value)
 		}
 	}
-	// _session_weight_pool_savings: returns only when it is None; a priced pool hands off.
-	dbSvRouteWeightPool(c)
-	return false
+	startISO, endISO := dbCountedISOUTC(startUS), dbCountedISOUTC(endUS)
+	pool, keyErr := dbRunwayWeeklyPool(c, startISO, startUS, endUS)
+	if keyErr || pool == nil || !pool.verdict() {
+		return false // KeyError: caught; no pool; the two work-unit methods disagree
+	}
+	saving := pyMaxN(pyFl(0.0), pyMinN(pyFl(pool.transformation), pyFl(pool.actual))).f
+	value := pyObj{
+		{"saved_usd", dbRunwayRound(saving, 2)}, {"start", startISO}, {"end", endISO},
+		{"method", "full workload"},
+		{"uncapped_usd", dbRunwayRound(pool.transformation, 2)},
+		{"actual_usd", dbRunwayRound(pool.actual, 2)},
+		{"counterfactual_usd", dbRunwayRound(pool.cf, 2)},
+		{"api_calls", pool.nUnits.value()}, {"anchor_month", pool.anchorMonth},
+		{"coverage", pool.coverage},
+	}
+	var stamp any
+	if st, err := os.Stat(filepath.Join(c.SnapshotDir, "workload_anchor.json")); err == nil {
+		stamp = st.ModTime().UnixNano()
+	}
+	version, err := dbVersion(c)
+	if err != nil {
+		ptQFail("db_runway_version")
+	}
+	_ = colTailWriteBaselineState(cachePath, pyObj{ // except OSError: pass
+		{"computed_at", float64(endUS) / 1e6}, {"start", startISO}, {"anchor_stamp", stamp},
+		{"activity_basis", int64(2)}, {"version", version}, {"value", value},
+	})
+	return dbRunwayPositive(value)
+}
+
+// dbRunwayWeeklyPool is the weekly _session_weight_pool_savings(start.isoformat(), days=7,
+// activity_window=(start, end)); keyErr when a KeyError escaped it (caught by the caller). Any
+// other raise escaping the pool goes on to runway_snapshot's except Exception.
+func dbRunwayWeeklyPool(c *dbCtx, startISO string, startUS, endUS int64) (pool *dbSvRoutePool, keyErr bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			if e, isRaise := r.(dbSvRouteRaise); isRaise {
+				if e.kind == "key" {
+					pool, keyErr = nil, true
+					return
+				}
+				dbRunwayRaise(e.kind)
+			}
+			panic(r)
+		}
+	}()
+	return dbSvRouteWeightPool(c, startISO, 7, &dbSvRouteActWin{startUS, endUS}), false
 }
 
 // dbRunwayWeeklyCache is the 60-second weekly_full_value.json check; hit=false where Python

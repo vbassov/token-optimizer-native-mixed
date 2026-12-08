@@ -12,31 +12,34 @@ package main
 //	  _measure/routing_credit.compute / baseline, _measure/routing_savings.unrestricted   below
 //	_measure/baseline_provenance: _day, _iso, _read_json, _first_event_day,
 //	  _earliest_session_day, install_evidence, window_coverage, _span,
-//	  _transformation_copy, transformation (no work-unit pool), _routing_window, routing   below
+//	  _transformation_copy, transformation, _routing_window, routing          below
 //	_measure/install_baseline.get / compute, _measure/savings._get_baseline_state /
 //	  _winsorized_mean_session / _install_date / _baseline_shrink_is_material /
 //	  _baseline_priced_cost / _adopt_orphaned_baseline / _baseline_adoption_candidates /
 //	  _baseline_is_well_formed / _migrate_baseline, plugin_env.find_sibling_plugin_data_dirs  below
 //	_measure/savings._estimate_before_after_savings, _subagent_pool_savings (+ its memo,
 //	  sidecar read and _write_subagent_pool_sidecar), _short_session_pool_savings,
-//	  _session_weight_pool_savings (its "no pool" branches), _baseline_progress,
+//	  _baseline_progress,
 //	  _mix_from_session_rows, _cost_per_session, _subagent_model_cost, _opus_baseline_shares,
 //	  _opus_floor_consented, _routing_mix_reprice_ratio, _routing_reprice_basis,
-//	  _subagent_pool_ttl / _subagent_pool_key_str, like_for_like.method_disclosures(None)
-//	                                                                    db_sv_route_ba_windows.go
+//	  _subagent_pool_ttl / _subagent_pool_key_str                       db_sv_route_ba_windows.go
+//	_measure/savings._session_weight_pool_savings and its readers, install_baseline.
+//	  workload_anchor / _stable_workload_anchor, own_price_card, like_for_like,
+//	  baseline_provenance.weight_pool_caveat                             db_sv_route_wp_windows.go
+//	_measure/weekly_activity.price (the runway's activity-window "now" arm)
+//	                                                                    db_sv_route_wact_windows.go
 //	measure._ROUTING_CLASSES, _ROUTABLE_OPUS_FRACTION, _BASELINE_*, _AFTER_MIN_SESSIONS,
 //	  _SESSION_QUALITY_FILTER(_NEGATED), _SUBAGENT_POOL_*                    both files
 //
 // Writes, as Python does: baseline_state.json when the baseline freezes (install_baseline.get,
 // after a one-time shutil.copy2 of an older version to baseline_state.v<version>.json),
 // baseline_state.candidate.json when the shrink guard rejects a recapture, and
-// subagent_pool.json (the subagent-pool sidecar). An adopted orphaned baseline
-// (_adopt_orphaned_baseline) is returned, not written.
+// subagent_pool.json (the subagent-pool sidecar), and workload_anchor.json when the work-unit
+// pool first captures (or lends model classes to) its anchor month. An adopted orphaned
+// baseline (_adopt_orphaned_baseline) is returned, not written.
 //
-// Hand-offs (ptQFail) beyond odd value types: a work-unit (session-weight) pool that would be
-// priced (a pinned anchor, a frozen window with rows, an anchor month: own_price_card /
-// like_for_like are not ported) and any raise that escapes the merged view (Python would fall
-// back to the bare savings summary).
+// Hand-offs (ptQFail) beyond odd value types: any raise that escapes the merged view (Python
+// would fall back to the bare savings summary).
 //
 // Entry points for the later savings units (story, runway): dbSvRouteRecipe(c, days, since)
 // (the memoized _routing_recipe) and dbSvRouteMerged(c, days, since) (model_routing with its
@@ -1043,19 +1046,31 @@ func dbSvRoutePct(v any) string {
 	return s
 }
 
-// dbSvRouteTransformation is baseline_provenance.transformation(facade, baseline, None)
-// (nil for None).
-func dbSvRouteTransformation(c *dbCtx, baseline pyObj) (res any) {
-	if dbSvRouteCatch(func() { res = dbSvRouteTransformationTry(c, baseline) }, "*") {
+// dbSvRouteTransformation is baseline_provenance.transformation(facade, baseline, weight_pool)
+// (nil for None; wp nil for no pool).
+func dbSvRouteTransformation(c *dbCtx, baseline pyObj, wp *dbSvRoutePool) (res any) {
+	if dbSvRouteCatch(func() { res = dbSvRouteTransformationTry(c, baseline, wp) }, "*") {
 		return nil
 	}
 	return res
 }
 
-func dbSvRouteTransformationTry(c *dbCtx, baseline pyObj) pyObj {
+func dbSvRouteTransformationTry(c *dbCtx, baseline pyObj, wp *dbSvRoutePool) any {
 	window := dbSvRouteDict(ptQGet(baseline, "window", nil))
+	anchor, start, end := "frozen_session", ptQGet(window, "start", nil), ptQGet(window, "end", nil)
+	var pending any
+	if wp != nil {
+		var ok bool
+		if anchor, start, end, pending, ok = dbSvRoutePoolAnchor(c, wp, start, end); !ok {
+			return nil // datetime() of a bad month raised: except Exception
+		}
+	}
+	unit := "session"
+	if wp != nil {
+		unit = "request"
+	}
 	date, source := dbSvRouteInstallEvidence(c)
-	cov := dbSvRouteWindowCoverage(ptQGet(window, "start", nil), ptQGet(window, "end", nil), date, source)
+	cov := dbSvRouteWindowCoverage(start, end, date, source)
 	if colCtdJSONEqStr(ptQGet(window, "coverage", nil), "post_install") {
 		cov = pyObjSet(cov, "coverage", "post_install")
 	}
@@ -1071,7 +1086,7 @@ func dbSvRouteTransformationTry(c *dbCtx, baseline pyObj) pyObj {
 	case ptQTruthy(ptQGet(baseline, "model_shares", nil)) || share > 0:
 		mixSource = "measured"
 	}
-	cov = append(cov, pyKV{"anchor", "frozen_session"}, pyKV{"pending_anchor", nil}, pyKV{"mix_source", mixSource})
+	cov = append(cov, pyKV{"anchor", anchor}, pyKV{"pending_anchor", pending}, pyKV{"mix_source", mixSource})
 	lead, note := dbSvRouteTransformationCopy(cov)
 	cov = append(cov, pyKV{"lead", lead}, pyKV{"note", note})
 	if st, _ := ptQGet(cov, "coverage", nil).(string); st == "post_install" || st == "partial" {
@@ -1081,9 +1096,9 @@ func dbSvRouteTransformationTry(c *dbCtx, baseline pyObj) pyObj {
 			where = " (" + span + ")"
 		}
 		cov = append(cov,
-			pyKV{"versus", "at your earliest month's cost per session"},
-			pyKV{"versus_label", "At your earliest month's cost per session"},
-			pyKV{"claim", "At the cost per session of your earliest tracked month" + where +
+			pyKV{"versus", "at your earliest month's cost per " + unit},
+			pyKV{"versus_label", "At your earliest month's cost per " + unit},
+			pyKV{"claim", "At the cost per " + unit + " of your earliest tracked month" + where +
 				", this period would cost you this much more."})
 	}
 	notes := map[string]string{

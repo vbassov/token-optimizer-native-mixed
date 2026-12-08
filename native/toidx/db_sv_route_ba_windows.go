@@ -295,90 +295,6 @@ func dbSvRouteProgressTry(c *dbCtx) any {
 	}
 }
 
-// ---- _session_weight_pool_savings (its "no pool" branches) ------------------------------------
-
-// dbSvRouteWeightPool is `bool(_session_weight_pool_savings(cutoff, days, tier))`: it returns
-// only when the pool is None and hands off wherever a pool would be priced.
-func dbSvRouteWeightPool(c *dbCtx) {
-	if !ssStructExists(c.TrendsDB) {
-		return
-	}
-	dbSvRouteCatch(func() { dbSvRouteWeightPoolTry(c) }, "sqlite", "os", "value", "type", "zerodiv")
-}
-
-func dbSvRouteWeightPoolTry(c *dbCtx) {
-	db := dbSvRouteActivityDB(c)
-	var months []string
-	for _, r := range dbSvRouteQuery(db, "SELECT DISTINCT substr(date, 1, 7) AS ym FROM session_activity "+
-		"WHERE input_tokens IS NOT NULL AND COALESCE(is_sidechain, 0) = 0 ORDER BY ym") {
-		if len(r) > 0 && dbPricingSQLTruthy(r[0]) {
-			months = append(months, dbPricingSQLStr(r[0]))
-		}
-	}
-	if colTailPinnedAnchor(dbDetectColEnv(c)) {
-		ptQFail("db_sv_route_weight_pool_pinned") // own_price_card / like_for_like are not ported
-	}
-	if dbSvRouteWorkloadAnchor(c, db) {
-		ptQFail("db_sv_route_weight_pool_window")
-	}
-	if len(months) < 2 || dbSvRouteHasInstallAnchor(c) {
-		return
-	}
-	row, err := db.queryRow("SELECT MIN(date) FROM session_activity WHERE input_tokens IS NOT NULL " +
-		"AND COALESCE(is_sidechain, 0) = 0")
-	if err != nil {
-		dbSvRouteThrow("sqlite")
-	}
-	firstDay := ""
-	if len(row) > 0 && dbPricingSQLTruthy(row[0]) {
-		firstDay = pyHead(dbPricingSQLStr(row[0]), 10)
-	}
-	thisMonth := dbSmallNaive(c).Format("2006-01")
-	for _, ym := range months {
-		if ym == thisMonth {
-			continue
-		}
-		if firstDay != "" && ym == pyHead(firstDay, 7) && !strings.HasSuffix(firstDay, "-01") {
-			continue
-		}
-		ptQFail("db_sv_route_weight_pool_anchor_month")
-	}
-}
-
-// dbSvRouteWorkloadAnchor is `bool(install_baseline.workload_anchor(f, conn, tier))`: the
-// frozen window has rows to price.
-func dbSvRouteWorkloadAnchor(c *dbCtx, db *pyDB) bool {
-	v, ok := colTailReadJSON(filepath.Join(c.SnapshotDir, "baseline_state.json"), "db_sv_route_anchor_json")
-	if !ok {
-		return false
-	}
-	state, isDict := v.(pyObj)
-	if !isDict {
-		dbSvRouteThrow("attribute") // state.get: not caught there, nor by the pool
-	}
-	if !colCtdJSONEqInt(ptQGet(state, "version", nil), dbSvRouteBaselineVersion) {
-		return false
-	}
-	window := dbSvRouteDict(ptQGet(state, "window", nil))
-	start, end := ptQGet(window, "start", nil), ptQGet(window, "end", nil)
-	if !ptQTruthy(start) || !ptQTruthy(end) {
-		return false
-	}
-	s, okS := start.(string)
-	e, okE := end.(string)
-	if !okS || !okE {
-		ptQFail("db_sv_route_anchor_window_type")
-	}
-	row, err := db.queryRow("SELECT COUNT(*) FROM session_activity WHERE input_tokens IS NOT NULL "+
-		"AND (COALESCE(is_sidechain, 0) = 0 OR COALESCE(usage_parser_version, 0) >= ?) "+
-		"AND date >= ? AND date <= ?", int64(dbPricingUsageParserVer), s, e)
-	if err != nil {
-		dbSvRouteThrow("sqlite")
-	}
-	n, _ := ptQNumOf(row[0])
-	return n.truthy()
-}
-
 // dbSvRouteHasInstallAnchor is install_baseline.has_install_anchor(f).
 func dbSvRouteHasInstallAnchor(c *dbCtx) bool {
 	v, ok := colTailReadJSON(filepath.Join(c.SnapshotDir, "baseline_state.json"), "db_sv_route_anchor_json")
@@ -839,8 +755,8 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyObj) py
 		"WHERE input_tokens IS NOT NULL AND date >= ? "+
 		"AND COALESCE(is_sidechain, 0) = 0", cutoff)
 	recentN := dbSvRouteDistinct(recent, 5)
-	dbSvRouteWeightPool(c) // None unless handed off
-	if recentN < dbSvRouteIntEnv(c, "TOKEN_OPTIMIZER_AFTER_MIN_SESSIONS", 10) {
+	wp := dbSvRouteWeightPool(c, cutoff, days, nil)
+	if recentN < dbSvRouteIntEnv(c, "TOKEN_OPTIMIZER_AFTER_MIN_SESSIONS", 10) && wp == nil {
 		return dbSvRouteWith(zero, pyKV{"before_sessions", bn}, pyKV{"reason", "no_recent_sessions"},
 			pyKV{"baseline_building", dbSvRouteProgress(c)})
 	}
@@ -852,7 +768,7 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyObj) py
 		CR = float64(CR + v[2])
 	}
 	totalIn := float64(float64(F+CR) + CW)
-	if !(totalIn > 0) {
+	if totalIn <= 0 && wp == nil {
 		return dbSvRouteWith(zero, pyKV{"before_sessions", bn}, pyKV{"after_sessions", recentN},
 			pyKV{"reason", "no_recent_sessions"})
 	}
@@ -863,7 +779,7 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyObj) py
 	}
 	if !dbSvRouteAnyPositive(after) {
 		after = dbSvRouteMixFromRows(c, cutoff)
-		if !dbSvRouteAnyPositive(after) {
+		if !dbSvRouteAnyPositive(after) && wp == nil {
 			return dbSvRouteWith(zero, pyKV{"before_sessions", bn}, pyKV{"after_sessions", recentN},
 				pyKV{"reason", "no_mix"})
 		}
@@ -906,8 +822,11 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyObj) py
 	curFs := float64(tPool - curCRs)
 	nowCps := float64(price(curFs, curCRs, bout, after) + cwCost(after))
 	if !(dbSvRouteFinite(oldCps) && dbSvRouteFinite(nowCps) && oldCps > 0 && nowCps > 0) {
-		return dbSvRouteWith(zero, pyKV{"before_sessions", bn}, pyKV{"after_sessions", recentN},
-			pyKV{"reason", "insufficient_history"})
+		if wp == nil {
+			return dbSvRouteWith(zero, pyKV{"before_sessions", bn}, pyKV{"after_sessions", recentN},
+				pyKV{"reason", "insufficient_history"})
+		}
+		oldCps, nowCps = 0.0, 0.0 // the pool supersedes the frozen-anchor arms
 	}
 	actualMonthly := float64(nowCps * float64(recentN))
 	cfMonthly := float64(oldCps * float64(recentN))
@@ -942,11 +861,24 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyObj) py
 	mainT := float64(cfMonthly - actualMonthly)
 	subActual, subCF := subWA, subWCF
 	subDelta := float64(subCF - subActual)
+	subWindowDelta := subDelta
 	premiumDeleg := dbSvRouteFloat(ptQGet(sub, "premium_delegation_usd", 0.0))
+	if wp != nil {
+		// The session-weight pool supersedes every other transformation pool.
+		mainT, actualMonthly, cfMonthly = wp.transformation, wp.actual, wp.cf
+		subActual, subCF, subDelta = 0.0, 0.0, 0.0
+		shortA, shortCF, shortDelta = 0.0, 0.0, 0.0
+		compAddback, verbosityAddback, evAddback = 0.0, 0.0, 0.0
+		for i := range evPools {
+			p := evPools[i].v.(pyObj)
+			p = pyObjSet(p, "superseded_by", "session_weight")
+			evPools[i].v = pyObjSet(p, "transformation_usd", 0.0)
+		}
+	}
 	combinedActual := float64(float64(actualMonthly+subActual) + shortA)
 	combinedCF := float64(float64(float64(float64(float64(cfMonthly+subCF)+shortCF)+compAddback)+verbosityAddback) + evAddback)
 	net := float64(combinedCF - combinedActual)
-	provenance := dbSvRouteTransformation(c, baseline)
+	provenance := dbSvRouteTransformation(c, baseline, wp)
 	beforeLabel, afterLabel := dbPricingMixLabel(before), dbPricingMixLabel(after)
 	tokens := pyTruncInt(float64(float64(tPool+bcw) + bout))
 	beforeHit := 0.0
@@ -959,6 +891,17 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyObj) py
 	}
 	opusR := pyRoundN(baselineOpus, 4).value()
 	afterOpusR := pyRoundN(afterOpus, 4).value()
+	// The per-session keys: the pool's arms when it drove the headline.
+	sessionsOut, beforeTok, afterTok := recentN, tokens, tokens
+	beforeCps, afterCps := oldCps, nowCps
+	var poolPayload any
+	if wp != nil {
+		sessionsOut = dbSvRouteTrunc(wp.nN)
+		beforeTok, afterTok = pyTruncInt(wp.beforeTPS), pyTruncInt(wp.nTPS)
+		beforeCps, afterCps = wp.beforeCPS, wp.nowCPS
+		poolPayload = wp.payload()
+	}
+	disclosures := dbSvRouteMethodDisclosures(wp, subWA, subWCF, subWindowDelta)
 
 	notHeadlined := dbSvRouteWith(zero,
 		pyKV{"before_sessions", bn}, pyKV{"after_sessions", recentN},
@@ -991,24 +934,36 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyObj) py
 		pyKV{"after_opus", afterOpusR},
 		pyKV{"before_mix_label", beforeLabel},
 		pyKV{"after_mix_label", afterLabel},
-		pyKV{"sessions_per_month", recentN},
-		pyKV{"before_tokens", tokens},
-		pyKV{"after_tokens", tokens},
+		pyKV{"sessions_per_month", sessionsOut},
+		pyKV{"before_tokens", beforeTok},
+		pyKV{"after_tokens", afterTok},
 		pyKV{"baseline_source", baselineSource}, pyKV{"baseline_provenance", provenance},
-		pyKV{"before_cost_per_session", dbSvRouteR4(oldCps)},
-		pyKV{"after_cost_per_session", dbSvRouteR4(nowCps)},
-		pyKV{"savings_per_session", dbSvRouteR4(float64(oldCps - nowCps))},
+		pyKV{"before_cost_per_session", dbSvRouteR4(beforeCps)},
+		pyKV{"after_cost_per_session", dbSvRouteR4(afterCps)},
+		pyKV{"savings_per_session", dbSvRouteR4(float64(beforeCps - afterCps))},
 		pyKV{"before_cache_hit", dbSvRouteR4(beforeHit)},
 		pyKV{"after_cache_hit", dbSvRouteR4(afterHit)},
 		pyKV{"before_opus_label", beforeLabel},
-		pyKV{"session_weight_pool", nil},
+		pyKV{"session_weight_pool", poolPayload},
 	)
-	// like_for_like.method_disclosures(None, ...) is {}.
+	for _, kv := range disclosures {
+		notHeadlined = pyObjSet(notHeadlined, kv.k, kv.v)
+	}
+	if wp != nil && wp.flat(combinedCF) {
+		return dbSvRouteWith(notHeadlined,
+			pyKV{"transformation_state", "flat"},
+			pyKV{"reason", "flat"})
+	}
 	if net < 0.01 {
 		return dbSvRouteWith(notHeadlined,
 			pyKV{"net_shortfall_usd", dbSvRouteR2(net)},
 			pyKV{"transformation_state", "net_negative"},
 			pyKV{"reason", "net_negative"})
+	}
+	if wp != nil && !wp.verdict() {
+		return dbSvRouteWith(notHeadlined,
+			pyKV{"transformation_state", "methods_disagree"},
+			pyKV{"reason", "methods_disagree"})
 	}
 
 	transformation := net
@@ -1023,16 +978,29 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyObj) py
 		key, pos, neg string
 		d             float64
 	}
-	levers := []lever{
-		{"routing", "Smarter model routing (lighter mix)", "Model mix shifted to costlier models (added cost)", sRoute},
-		{"context_rereads", "Lighter sessions (better cache reuse)", "Heavier context re-reads (added cost)", sCache},
-		{"subagent_routing", "Cheaper subagents (lighter models)", "Costlier subagents (premium models)", subDelta},
-		{"short_sessions", "Quick one-shot sessions (lighter mix)", "Quick one-shot sessions (costlier mix)", shortDelta},
-		{"context_compression", "Lighter context (fewer re-reads, metered)", "Lighter context (fewer re-reads, metered)", compAddback},
-		{"verbosity_steer", "Lean output nudges (less output, estimated)", "Verbosity nudges (less output, estimated)", verbosityAddback},
+	var levers []lever
+	if wp != nil {
+		unitLabel := "message"
+		if wp.unit == "api_call" {
+			unitLabel = "API call"
+		}
+		levers = []lever{{"session_weight", "Lighter work (fewer tokens per " + unitLabel + ")",
+			"Heavier work (more tokens per " + unitLabel + ")", mainT}}
+	} else {
+		levers = []lever{
+			{"routing", "Smarter model routing (lighter mix)", "Model mix shifted to costlier models (added cost)", sRoute},
+			{"context_rereads", "Lighter sessions (better cache reuse)", "Heavier context re-reads (added cost)", sCache},
+			{"subagent_routing", "Cheaper subagents (lighter models)", "Costlier subagents (premium models)", subDelta},
+			{"short_sessions", "Quick one-shot sessions (lighter mix)", "Quick one-shot sessions (costlier mix)", shortDelta},
+		}
 	}
-	for i, pl := range dbSvRoutePoolLabels {
-		levers = append(levers, lever{pl.key, pl.label, pl.label, evTerms[i].f})
+	levers = append(levers,
+		lever{"context_compression", "Lighter context (fewer re-reads, metered)", "Lighter context (fewer re-reads, metered)", compAddback},
+		lever{"verbosity_steer", "Lean output nudges (less output, estimated)", "Verbosity nudges (less output, estimated)", verbosityAddback})
+	if wp == nil {
+		for i, pl := range dbSvRoutePoolLabels {
+			levers = append(levers, lever{pl.key, pl.label, pl.label, evTerms[i].f})
+		}
 	}
 	type entry struct {
 		abs float64
@@ -1054,7 +1022,7 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyObj) py
 		breakdown[i] = e.obj
 	}
 	about := ""
-	if pyGT(baselineOpus, pyI(0)) {
+	if wp == nil && pyGT(baselineOpus, pyI(0)) {
 		about = "about " + strconv.FormatInt(pyRound0(pyMulN(pyI(100), baselineOpus)), 10) + "% Opus, "
 	}
 	caveat := "Counterfactual attribution: your FROZEN typical pre-TO session is priced two " +
@@ -1076,6 +1044,13 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyObj) py
 		"transformation. The " +
 		"per-session volume anchor is frozen, so workload size never inflates or zeroes " +
 		"the baseline."
+	if wp != nil {
+		caveat = dbSvRouteWeightPoolCaveat(wp.anchorMonth, provenance)
+	}
+	beforeSessions, afterSessions := bn, recentN
+	if wp != nil {
+		beforeSessions, afterSessions = dbSvRouteTrunc(wp.bN), dbSvRouteTrunc(wp.nN)
+	}
 
 	uncapped := transformation
 	capped := false
@@ -1092,13 +1067,13 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyObj) py
 			pct = transformation / combinedCF
 		}
 	}
-	return pyObj{
-		{"before_cost_per_session", dbSvRouteR4(oldCps)},
-		{"after_cost_per_session", dbSvRouteR4(nowCps)},
-		{"savings_per_session", dbSvRouteR4(float64(oldCps - nowCps))},
+	out := pyObj{
+		{"before_cost_per_session", dbSvRouteR4(beforeCps)},
+		{"after_cost_per_session", dbSvRouteR4(afterCps)},
+		{"savings_per_session", dbSvRouteR4(float64(beforeCps - afterCps))},
 		{"before_cache_hit", dbSvRouteR4(beforeHit)},
 		{"after_cache_hit", dbSvRouteR4(afterHit)},
-		{"sessions_per_month", recentN},
+		{"sessions_per_month", sessionsOut},
 		{"monthly_savings_usd", dbSvRouteR2(transformation)},
 		{"uncapped_monthly_savings_usd", dbSvRouteR2(uncapped)},
 		{"savings_capped", capped},
@@ -1131,22 +1106,25 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyObj) py
 		{"transformation_pct", dbSvRouteR4(pct)},
 		{"transformation_state", "ok"},
 		{"reason", nil},
-		{"session_weight_pool", nil},
+		{"session_weight_pool", poolPayload},
+	}
+	out = append(out, disclosures...)
+	return append(out, pyObj{
 		{"capacity_neutral_monthly_usd", nil},
 		{"baseline_opus_share", opusR},
 		{"before_opus", opusR},
 		{"after_opus", afterOpusR},
 		{"before_mix_label", beforeLabel},
 		{"after_mix_label", afterLabel},
-		{"before_tokens", tokens},
-		{"after_tokens", tokens},
-		{"before_sessions", bn},
-		{"after_sessions", recentN},
+		{"before_tokens", beforeTok},
+		{"after_tokens", afterTok},
+		{"before_sessions", beforeSessions},
+		{"after_sessions", afterSessions},
 		{"baseline_source", baselineSource}, {"baseline_provenance", provenance},
 		{"breakdown", breakdown},
 		{"breakdown_caveat", caveat},
 		{"evidence", "estimated"},
-	}
+	}...)
 }
 
 // dbSvRouteMoney is f"{x:,.2f}".
