@@ -66,6 +66,7 @@ func runUserPrompt(interp string, plan hookPlan) int {
 	default:
 		upsRecordHandOff(upsHandOffReason("plan"), now)
 	}
+	rdHandOffNotice(plan.root, ptTextStdout(os.Stdout))
 	if _, err := spawnWaitFed(interp, plan.args, plan.env, 120, in.feed); err != nil {
 		return hookNotHandled
 	}

@@ -910,6 +910,60 @@ func rdStatusBody(st *rdCustomState, now time.Time) string {
 	return b.String()
 }
 
+// rdPopWarning is credential_patterns.pop_redaction_warning(): the notice that
+// custom redaction is off, once per pattern-file content ("" afterwards, or
+// when nothing is wrong). A pattern this port cannot run is told the same way.
+func rdPopWarning() string {
+	st, why := rdCustomLoad()
+	home, homeWhy := rdClaudeHome()
+	if why == "" || homeWhy != "" {
+		return "" // without a home there is nowhere to remember it was said
+	}
+	sum := func(s string) string {
+		h := sha256.Sum256([]byte(s))
+		return hex.EncodeToString(h[:])
+	}
+	var msg, key string
+	if why == rdWhyCustomFailed {
+		source := st.source
+		if source == "" {
+			source = "None"
+		}
+		msg = "[Token Optimizer] Custom credential redaction is INACTIVE: " + st.failure +
+			" (file: " + source + "). Tool outputs and file contents are not being written " +
+			"to local caches until the pattern file is fixed or removed."
+		if key = st.sha; key == "" {
+			key = sum(source + "|" + st.failure)
+		}
+	} else {
+		msg, _ = rdCustomProblem()
+		path, _, _ := rdCustomPath(home)
+		raw, _ := os.ReadFile(path)
+		key = sum(why + "|" + string(raw))
+	}
+	dir := filepath.Join(home, "token-optimizer")
+	flag := filepath.Join(dir, "redact-warning-"+key[:16]+".flag")
+	if _, err := os.Stat(flag); err == nil {
+		return ""
+	}
+	if os.MkdirAll(dir, 0o777) == nil {
+		_ = os.WriteFile(flag, []byte("warned\r\n"), 0o666) // write_text on Windows
+	}
+	return msg
+}
+
+// rdHandOffNotice runs where a hook hands off. With measure.py gone nothing
+// answers, so the notice is the hook's only output; while it ships Python
+// shows it.
+func rdHandOffNotice(root string, out io.Writer) {
+	if !rpScriptGone(root, "measure.py") {
+		return
+	}
+	if msg := rdPopWarning(); msg != "" {
+		_, _ = io.WriteString(out, pyDumps(pyObj{{"systemMessage", msg}}, true, false)+"\n")
+	}
+}
+
 // rdWarnOut is where _warn prints (sys.stderr); tests replace it.
 var rdWarnOut io.Writer = os.Stderr
 

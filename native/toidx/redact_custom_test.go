@@ -64,6 +64,44 @@ func rdSeedPatterns(t *testing.T, claude, patterns, verdicts string) string {
 	return hash
 }
 
+// TestRdHandOffNotice: with measure.py gone a broken pattern file is told to
+// the user once per file content, and the notice never carries file content.
+func TestRdHandOffNotice(t *testing.T) {
+	home := rdIsolateHome(t)
+	claude := filepath.Join(home, ".claude")
+	t.Cleanup(rdCustomReset)
+	gone, shipped := t.TempDir(), t.TempDir()
+	rdWriteFile(t, filepath.Join(shipped, rpScriptsDirRel, "measure.py"), "")
+	say := func(root string) string {
+		var b strings.Builder
+		rdHandOffNotice(root, &b)
+		return b.String()
+	}
+
+	rdSeedPatterns(t, claude, `{"patterns": ["MYCO-12345678"`, "")
+	if got := say(shipped); got != "" {
+		t.Errorf("measure.py ships: %q, want Python to tell it", got)
+	}
+	first := say(gone)
+	if !strings.Contains(first, `"systemMessage"`) || !strings.Contains(first, "redaction is INACTIVE") {
+		t.Fatalf("broken file: %q", first)
+	}
+	if strings.Contains(first, "12345678") {
+		t.Errorf("the notice leaks the pattern file: %q", first)
+	}
+	if got := say(gone); got != "" {
+		t.Errorf("same file again: %q", got)
+	}
+	rdSeedPatterns(t, claude, `{"patterns": {}}`, "")
+	if got := say(gone); !strings.Contains(got, "redaction is INACTIVE") {
+		t.Errorf("a changed broken file: %q", got)
+	}
+	rdSeedPatterns(t, claude, `{"patterns": []}`, "")
+	if got := say(gone); got != "" {
+		t.Errorf("a good file: %q", got)
+	}
+}
+
 func TestRdCustomLoadAndRedact(t *testing.T) {
 	home := rdIsolateHome(t)
 	claude := filepath.Join(home, ".claude")

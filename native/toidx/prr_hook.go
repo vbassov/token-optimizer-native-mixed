@@ -173,6 +173,7 @@ func runPreRead(interp string, plan hookPlan) int {
 	default:
 		prrRecordHandOff(prrHandOffReason("plan"), now)
 	}
+	rdHandOffNotice(plan.root, ptTextStdout(os.Stdout))
 	if _, err := spawnWaitFed(interp, plan.args, plan.env, 120, in.feed); err != nil {
 		// Never started. stdin is consumed, so the launcher's own path will
 		// read an empty payload (a no-op); it also re-records the interpreter.

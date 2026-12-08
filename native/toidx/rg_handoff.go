@@ -117,6 +117,9 @@ func rgNativeStdin(capBytes int) *hookInput {
 // rgPython hands the call to the Python hook with the bytes already read.
 func rgPython(kind, reason string, interp string, plan hookPlan, in *hookInput, now time.Time) int {
 	rgRecordHandOff(kind, reason, now)
+	if kind == "sessionstart" { // the others do not show a hook's systemMessage reliably
+		rdHandOffNotice(plan.root, ptTextStdout(os.Stdout))
+	}
 	var err error
 	if in == nil {
 		_, err = spawnWait(interp, plan.args, plan.env, 120)
