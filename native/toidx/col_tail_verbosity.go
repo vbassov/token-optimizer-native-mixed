@@ -141,6 +141,7 @@ func colVSWalkRequests(path string) *colVSWalk {
 	byKey := map[string]int{}
 	turnAt := map[string]int{}
 	var seenLines, lastPrompt int64
+	var sm surMasker
 	br := bufio.NewReaderSize(f, 1<<20)
 	for {
 		raw, rerr := br.ReadBytes('\n')
@@ -151,7 +152,7 @@ func colVSWalkRequests(path string) *colVSWalk {
 			break
 		}
 		if len(raw) <= colVSLineBytes {
-			colVSWalkLine(w, cmDecodeUTF8Replace(raw), byKey, turnAt, &seenLines, &lastPrompt)
+			colVSWalkLine(w, cmDecodeUTF8Replace(raw), byKey, turnAt, &seenLines, &lastPrompt, &sm)
 		}
 		if rerr == io.EOF {
 			break
@@ -162,11 +163,14 @@ func colVSWalkRequests(path string) *colVSWalk {
 	return w
 }
 
-func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seenLines, lastPrompt *int64) {
+// colVSWalkLine reads one line; a lone surrogate is a stand-in (sm). The walk
+// keeps request keys and models (and caches them as JSON): a stand-in there
+// hands off.
+func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seenLines, lastPrompt *int64, sm *surMasker) {
 	if !strings.Contains(line, `"assistant"`) && !strings.Contains(line, `"user"`) && !strings.Contains(line, "compact_boundary") {
 		return
 	}
-	v, err := pyJSONLoads(line)
+	v, err := sm.loads(line)
 	if err != nil {
 		if errors.Is(err, errPyJSONUnsure) {
 			colFail("verbosity_walk_json")
@@ -202,6 +206,9 @@ func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seen
 		return
 	}
 	key, hasKey := colVSRequestKey(entry, msg)
+	if sm.leaked(key) || sm.leakedValue(colGet(msg, "model")) {
+		colFail("verbosity_walk_lone_surrogate")
+	}
 	produced := ptQSafeInt(ptQGet(usage, "output_tokens", int64(0)))
 	if produced > 0 {
 		okey := key

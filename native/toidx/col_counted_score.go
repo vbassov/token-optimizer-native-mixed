@@ -618,11 +618,12 @@ func colCtdMediaResults(path string) []colCtdMedia {
 	}
 	var out []colCtdMedia
 	var p fastjson.Parser
+	var sm surMasker // a stand-in only meets tool names here, compared with stored text
 	rerr := rawTranscriptLines(f, func(line []byte) {
 		if !strings.Contains(string(line), `"tool_use"`) && !strings.Contains(string(line), `"tool_result"`) {
 			return
 		}
-		d, ok := countedParse(&p, line)
+		d, ok := countedParse(&p, line, &sm)
 		if !ok {
 			return
 		}

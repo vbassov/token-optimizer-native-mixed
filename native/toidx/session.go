@@ -322,7 +322,11 @@ func computeSession(j *jobState, lines func(func(val) bool), job computeJob) []b
 		if recUser && !taskTextCertainlyEmpty(rec) {
 			// `if rec_type == "user" and topic is None`: Python takes the first hit.
 			if len(candidates) < topicCandidates {
-				candidates = append(candidates, rawJSON(nil, rec))
+				c := rawJSON(nil, rec)
+				if j.sm.masked {
+					c = unmaskJSON(c) // json.loads gives the reader the surrogate back
+				}
+				candidates = append(candidates, c)
 			} else {
 				moreCandidates = true
 			}
@@ -589,7 +593,7 @@ func computeSession(j *jobState, lines func(func(val) bool), job computeJob) []b
 	if sidechainReason != "" {
 		reason = jsonStr(sidechainReason)
 	}
-	return obj{
+	res := obj{
 		{"version", orNull(version)},
 		{"slug", orNull(slug)},
 		{"topic", jsonNull}, // filled in by Python from __topic_candidates
@@ -622,7 +626,15 @@ func computeSession(j *jobState, lines func(func(val) bool), job computeJob) []b
 		{"sidechain_reason", reason},
 		{"__topic_candidates", encodeArr(candidates)},
 		{"__topic_more", jsonBool(moreCandidates)},
-	}.encode()
+	}
+	// A stand-in outside the candidates (which carry the escapes again) is a
+	// lone surrogate in a name, id or version that Python carries on.
+	for _, p := range res {
+		if p.k != "__topic_candidates" && j.sm.leakedBytes(p.v) {
+			fb("surrogate escape")
+		}
+	}
+	return res.encode()
 }
 
 // pySum is CPython 3.12+ sum() of floats from start 0 (Neumaier compensation).

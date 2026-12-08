@@ -80,8 +80,10 @@ func rawTranscriptLines(r io.Reader, yield func([]byte)) error {
 }
 
 // countedParse is `json.loads(line)` with `except ValueError: continue`.
-// ok=false: Python surely fails to decode the line too.
-func countedParse(p *fastjson.Parser, line []byte) (val, bool) {
+// ok=false: Python surely fails to decode the line too. A lone surrogate
+// escape is read as its stand-in (json_surrogate.go); sm.leaked* tells the
+// caller whether one reached a value it keeps.
+func countedParse(p *fastjson.Parser, line []byte, sm *surMasker) (val, bool) {
 	if !utf8.Valid(line) {
 		fb("invalid utf-8") // Python decodes with errors="replace" first
 	}
@@ -94,8 +96,9 @@ func countedParse(p *fastjson.Parser, line []byte) (val, bool) {
 		}
 		return nil, false
 	}
-	if hasLoneSurrogateEscape(line) {
-		fb("surrogate escape")
+	line, ok := sm.line(line)
+	if !ok {
+		fb("surrogate escape") // a stand-in character of the file's own
 	}
 	if longDigitRun(line) {
 		fb("long integer") // Python refuses ints over 4300 digits (ValueError)
@@ -576,6 +579,7 @@ func (x *countedIndex) record(rec val) {
 func computeCounted(r io.Reader, sidechain bool, p *fastjson.Parser) []byte {
 	w := &countedWalk{sidechain: sidechain, markersOK: true, seen: map[string]countedSeen{}}
 	x := &countedIndex{sidechain: sidechain, uses: map[string]countedUse{}}
+	var sm surMasker
 	err := rawTranscriptLines(r, func(line []byte) {
 		w.marker(line)
 		walkLine := bytes.Contains(line, tagAssistantQ) || bytes.Contains(line, tagCompact)
@@ -583,7 +587,7 @@ func computeCounted(r io.Reader, sidechain bool, p *fastjson.Parser) []byte {
 		if !walkLine && !indexLine {
 			return
 		}
-		rec, ok := countedParse(p, line)
+		rec, ok := countedParse(p, line, &sm)
 		if !ok || !isObj(rec) {
 			return
 		}
@@ -598,6 +602,10 @@ func computeCounted(r io.Reader, sidechain bool, p *fastjson.Parser) []byte {
 		fb("read")
 	}
 	turns, compacts, markers := w.encode()
-	return obj{{"turns", turns}, {"compacts", compacts}, {"markers", markers},
+	out := obj{{"turns", turns}, {"compacts", compacts}, {"markers", markers},
 		{"results", encodeArr(x.results)}}.encode()
+	if sm.leakedBytes(out) {
+		fb("surrogate escape") // a lone surrogate in a model, tool name, id or command
+	}
+	return out
 }

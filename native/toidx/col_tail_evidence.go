@@ -229,8 +229,9 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 	}
 	uses := map[string]any{}
 	var results []colAVResult
+	var sm surMasker // results are only counted; a tool name is compared with stored text
 	for _, lb := range colRevLines(raw) {
-		v, jerr := pyJSONLoads(string(lb))
+		v, jerr := sm.loads(string(lb))
 		if errors.Is(jerr, errPyJSONUnsure) {
 			colFail("archive_void_json")
 		}
@@ -311,7 +312,7 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 	hits := map[int]int{}
 	for k, ex := range expected {
 		for i, r := range results {
-			if !colCtdJSONEqStr(r.name, ex.tool) || r.chars != ex.size {
+			if !colCtdJSONEqStr(r.name, ex.tool) || r.chars != ex.size || sm.leakedValue(r.name) {
 				continue
 			}
 			if ex.aware {
@@ -598,11 +599,12 @@ func colLRScan(path string, receiver any, targets map[string][]colLRTarget) ([]i
 	}
 	var found []int64
 	seen := map[int64]bool{}
+	var sm surMasker
 	for _, lb := range colRevLines(raw) {
 		if !bytes.Contains(lb, []byte(colLRMark)) {
 			continue
 		}
-		v, jerr := pyJSONLoads(cmDecodeUTF8Replace(lb))
+		v, jerr := sm.loads(cmDecodeUTF8Replace(lb))
 		if errors.Is(jerr, errPyJSONUnsure) {
 			colFail("lean_receivers_json")
 		}

@@ -328,6 +328,15 @@ func colRevInspect(path string, exposure pyObj) (confirmed bool, status int) {
 	started, readOK, delivered := false, false, false
 	turns := 0
 	seenMessages := map[string]bool{}
+	var sm surMasker
+	// hashEq is colRevHashEq; _hash encodes str(id) with errors="replace",
+	// which turns a lone surrogate into "?".
+	hashEq := func(v any) bool {
+		if s, ok := v.(string); ok && sm.leaked(s) {
+			return colCtdSHA(surMaskReplace(s, "?")) == token
+		}
+		return colRevHashEq(v, token)
+	}
 	for _, line := range colRevLines(raw) {
 		if len(line) == 0 {
 			continue
@@ -336,7 +345,7 @@ func colRevInspect(path string, exposure pyObj) (confirmed bool, status int) {
 			bytes.Contains(line, []byte("tool_use")) && bytes.Contains(line, []byte("Read"))) {
 			continue // cannot hold a Read tool_use block
 		}
-		v, jerr := pyJSONLoads(cmDecodeUTF8Replace(line))
+		v, jerr := sm.loads(cmDecodeUTF8Replace(line))
 		if errors.Is(jerr, errPyJSONUnsure) {
 			colFail("counted_first_read_transcript_json")
 		}
@@ -351,7 +360,7 @@ func colRevInspect(path string, exposure pyObj) (confirmed bool, status int) {
 			for _, b := range blocks {
 				bo, ok := b.(pyObj)
 				if ok && colCtdJSONEqStr(colCtdGet(bo, "type"), "tool_use") && colCtdJSONEqStr(colCtdGet(bo, "name"), "Read") &&
-					colTruthy(colCtdGet(bo, "id")) && colRevHashEq(colCtdGet(bo, "id"), token) {
+					colTruthy(colCtdGet(bo, "id")) && hashEq(colCtdGet(bo, "id")) {
 					started = true
 					break
 				}
@@ -385,7 +394,7 @@ func colRevInspect(path string, exposure pyObj) (confirmed bool, status int) {
 			if !ok {
 				return false, colRevAbort
 			}
-			if tu := colCtdGet(a, "toolUseID"); colTruthy(tu) && colRevHashEq(tu, token) {
+			if tu := colCtdGet(a, "toolUseID"); colTruthy(tu) && hashEq(tu) {
 				needle := "[Token Optimizer] Periphery skeletons"
 				if arm == "legacy_skeleton" {
 					needle = "large-file first read served as"
@@ -412,7 +421,7 @@ func colRevInspect(path string, exposure pyObj) (confirmed bool, status int) {
 			}
 			if colCtdJSONEqStr(colCtdGet(bo, "type"), "tool_result") {
 				tid := colCtdGet(bo, "tool_use_id")
-				if colTruthy(tid) && colRevHashable(tid) && colRevHashEq(tid, token) {
+				if colTruthy(tid) && colRevHashable(tid) && hashEq(tid) {
 					if arm == "legacy_skeleton" {
 						readOK = readOK || colRevContains(colRevStrOrEmpty(colCtdGet(bo, "content")), "large-file first read served as")
 					} else {

@@ -528,6 +528,7 @@ func colTBScanTranscript(path string) *colTBScan {
 		return out
 	}
 	toolUses := map[string]colTBToolUse{}
+	var sm surMasker
 	if info.Size() > largeBytes {
 		// open_transcript reads it through the transcript index: valid UTF-8 lines.
 		r, err := colTSOpenIndexed(path)
@@ -536,7 +537,7 @@ func colTBScanTranscript(path string) *colTBScan {
 			return out
 		}
 		defer r.Close()
-		colTSEachLine(r, func(line []byte) { colTBScanLine(string(line), toolUses, out) })
+		colTSEachLine(r, func(line []byte) { colTBScanLine(string(line), toolUses, out, &sm) })
 		return out
 	}
 	raw, err := os.ReadFile(path)
@@ -544,11 +545,14 @@ func colTBScanTranscript(path string) *colTBScan {
 		out.err = true
 		return out
 	}
-	colTBEachRawLine(raw, func(line string) { colTBScanLine(line, toolUses, out) })
+	colTBEachRawLine(raw, func(line string) { colTBScanLine(line, toolUses, out, &sm) })
 	return out
 }
 
-func colTBScanLine(line string, toolUses map[string]colTBToolUse, out *colTBScan) {
+// colTBScanLine reads one line; a lone surrogate is a stand-in (sm). The
+// result text is only measured; a stand-in in what build_rows stores or
+// compares (id, tool, model, command, timestamp) hands off.
+func colTBScanLine(line string, toolUses map[string]colTBToolUse, out *colTBScan, sm *surMasker) {
 	isAssistant := strings.Contains(line, `"tool_use"`) && strings.Contains(line, `"assistant"`)
 	isResult := strings.Contains(line, `"tool_result"`)
 	isHook := false
@@ -563,7 +567,7 @@ func colTBScanLine(line string, toolUses map[string]colTBToolUse, out *colTBScan
 	if !(isAssistant || isResult || isHook) {
 		return
 	}
-	v, jerr := pyJSONLoads(line)
+	v, jerr := sm.loads(line)
 	if errors.Is(jerr, errPyJSONUnsure) {
 		colFail("transcript_backfill_json")
 	}
@@ -623,7 +627,13 @@ func colTBScanLine(line string, toolUses map[string]colTBToolUse, out *colTBScan
 			if err != nil {
 				colFail("transcript_backfill_marker_chars") // Unicode digits or beyond int64
 			}
-			out.sized = append(out.sized, colTBSized{tid: tid, ts: colGet(rec, "timestamp"), tool: use.name,
+			ts := colGet(rec, "timestamp")
+			for _, x := range []any{tid, ts, use.name, use.model, use.command} {
+				if sm.leakedValue(x) {
+					colFail("transcript_backfill_lone_surrogate")
+				}
+			}
+			out.sized = append(out.sized, colTBSized{tid: tid, ts: ts, tool: use.name,
 				model: use.model, command: use.command, chars: n, text: text})
 			continue
 		}

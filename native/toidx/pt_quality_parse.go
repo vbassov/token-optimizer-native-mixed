@@ -562,7 +562,13 @@ type ptQRec struct {
 	notices      []ptQNotice
 	hookseen     []string // set of tuples, in insertion order (Python's order is hash-random)
 	hookKeys     map[string][]any
+	sm           *surMasker // lenient parse only: lone surrogates read as stand-ins
 }
+
+// ptQRaised is the panic value of an exception the lenient parse reproduces
+// (its caller catches every exception): the UnicodeEncodeError of encoding
+// a str that holds a lone surrogate.
+type ptQRaised struct{ name string }
 
 func newPtQRec() *ptQRec {
 	return &ptQRec{pending: newPtQOMap[*ptQCall](), latestSig: newPtQOMap[*ptQCall](),
@@ -686,6 +692,9 @@ func (r *ptQRec) trackToolUse(block pyObj, idx int64, ts any, cwd string) {
 	inp, _ := ptQGet(block, "input", nil).(pyObj)
 	if inp == nil {
 		inp = pyObj{}
+	}
+	if r.sm.leaked(name) || r.sm.leakedValue(inp) {
+		panic(ptQRaised{"UnicodeEncodeError"}) // (name + json.dumps(inp, ensure_ascii=False)).encode()
 	}
 	sum := sha256.Sum256([]byte(name + ptQDumpsCompactSorted(inp)))
 	sig := hex.EncodeToString(sum[:])
@@ -1276,7 +1285,35 @@ func ptQReadTranscript(path string) (*ptQTranscript, bool) {
 	return &ptQTranscript{data: data, dev: dev, ino: ino, size: size}, true
 }
 
+// parseJSONLForQualityLenient is the parse of quality_archive.
+// _session_stale_waste_tokens, which catches every exception: lone surrogate
+// escapes are read as stand-ins (json_surrogate.go), and raised=true where
+// Python raises on such a str (Python's caller then returns 0). ok=false
+// hands off.
+func (e *ptQEnv) parseJSONLForQualityLenient(path string) (qd *ptQualityData, reason string, raised, ok bool) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			switch rec.(type) {
+			case ptQUnsure:
+				qd, reason, raised, ok = nil, "", false, false
+			case ptQRaised:
+				qd, reason, raised, ok = nil, "", true, true
+			default:
+				panic(rec)
+			}
+		}
+	}()
+	qd, reason = e.parseJSONLForQualityWith(path, nil, &surMasker{})
+	return qd, reason, false, true
+}
+
 func (e *ptQEnv) parseJSONLForQualityRaw(path string, checkpoint any) (*ptQualityData, string) {
+	return e.parseJSONLForQualityWith(path, checkpoint, nil)
+}
+
+// parseJSONLForQualityWith is the parser; sm != nil reads lone surrogate
+// escapes (the lenient parse), nil hands them off as before.
+func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMasker) (*ptQualityData, string) {
 	t, ok := ptQReadTranscript(path)
 	if !ok {
 		return nil, "unreadable"
@@ -1328,6 +1365,7 @@ func (e *ptQEnv) parseJSONLForQualityRaw(path string, checkpoint any) (*ptQualit
 		}
 	}
 
+	rec.sm = sm
 	resetLists := func() {
 		qd.Reads, qd.Writes, qd.ToolResults, qd.ToolResultMeta = nil, nil, nil, nil
 		toolNameByID = map[string]any{}
@@ -1351,7 +1389,13 @@ func (e *ptQEnv) parseJSONLForQualityRaw(path string, checkpoint any) (*ptQualit
 			ptQFail("transcript line that is not UTF-8 (errors=\"replace\")")
 		}
 		line := string(raw)
-		v, err := pyJSONLoads(line)
+		var v any
+		var err error
+		if sm != nil {
+			v, err = sm.loads(line)
+		} else {
+			v, err = pyJSONLoads(line)
+		}
 		if err != nil {
 			if err == errPyJSONUnsure {
 				ptQFail("transcript JSON this port cannot judge")
@@ -1458,6 +1502,9 @@ func (e *ptQEnv) parseJSONLForQualityRaw(path string, checkpoint any) (*ptQualit
 		if recType == "system" {
 			msg := ptQPyStr(ptQGet(record, "message", ""))
 			if strings.Contains(msg, "system-reminder") {
+				if sm.leaked(msg) {
+					panic(ptQRaised{"UnicodeEncodeError"}) // msg_content.encode()
+				}
 				sum := sha256.Sum256([]byte(msg))
 				qd.SystemReminders = append(qd.SystemReminders,
 					ptQReminder{idx, hex.EncodeToString(sum[:])[:16], int64(pyStrLen(msg))})
@@ -1622,6 +1669,9 @@ func (e *ptQEnv) parseJSONLForQualityRaw(path string, checkpoint any) (*ptQualit
 		qd.Model = &s
 	}
 	qd.CompactionEvents = rec.boundaries
+	if sm.leakedValue(firstTS) || sm.leakedValue(lastTS) || sm.leakedValue(currentModel) {
+		ptQFail("lone surrogate in a timestamp or model") // ordered and parsed as text
+	}
 	if s, ok := firstTS.(string); ok && s != "" {
 		qd.FirstTS = e.keepwarmEpoch(s)
 	}

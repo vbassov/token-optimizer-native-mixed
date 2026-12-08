@@ -112,7 +112,8 @@ func colParseSession(e *colEnv, path string) pyObj {
 			colFail("parse_fallback_" + colReasonSlug(h.Reason))
 		}
 	}
-	v, err := pyJSONLoads(string(body))
+	var sm surMasker // the topic candidates carry lone surrogate escapes as the transcript did
+	v, err := sm.loads(string(body))
 	if err != nil {
 		colFail("parse_result_json")
 	}
@@ -122,7 +123,7 @@ func colParseSession(e *colEnv, path string) pyObj {
 		if !ok {
 			colFail("parse_result_shape")
 		}
-		out = colApplyTopic(e, o, func() (string, bool) { return colTopicFromProjection(e, key, size, mtime) })
+		out = colApplyTopic(e, o, &sm, func() (string, bool) { return colTopicFromProjection(e, key, size, mtime) })
 	}
 	if len(colParseMemo) >= 4096 { // measure._PARSE_CACHE_MAX-like bound
 		clear(colParseMemo)
@@ -172,7 +173,8 @@ func colParseLarge(e *colEnv, path string) pyObj {
 			colFail("parse_fallback_" + colReasonSlug(h.Reason))
 		}
 	}
-	v, err := pyJSONLoads(string(body))
+	var sm surMasker
+	v, err := sm.loads(string(body))
 	if err != nil {
 		colFail("parse_result_json")
 	}
@@ -183,7 +185,7 @@ func colParseLarge(e *colEnv, path string) pyObj {
 	if !ok {
 		colFail("parse_result_shape")
 	}
-	return colApplyTopic(e, o, func() (string, bool) {
+	return colApplyTopic(e, o, &sm, func() (string, bool) {
 		f, err := os.Open(proj)
 		if err != nil {
 			colFail("parse_topic_projection")
@@ -241,7 +243,7 @@ func colComputeSessionFile(ctx *computeCtx, j computeJob, proj string, p *fastjs
 			line = header(j, "fallback", obj{{"reason", jsonStr(reason)}})
 		}
 	}()
-	result := computeSession(js, sessionProjectionLines(f, p), j)
+	result := computeSession(js, sessionProjectionLines(f, p, &js.sm), j)
 	if len(js.missing) > 0 {
 		names := make([]string, 0, len(js.missing))
 		for m := range js.missing {
@@ -261,8 +263,10 @@ func colComputeSessionFile(ctx *computeCtx, j computeJob, proj string, p *fastjs
 // candidates, then topic = first non-None _extract_topic(_task_user_text(r)).
 // When none of the kept candidates yields one and Go kept no more, Python
 // parses the whole file itself; here the projection is read again for the
-// remaining user records (the same lines Python's parser would read).
-func colApplyTopic(e *colEnv, o pyObj, more func() (string, bool)) pyObj {
+// remaining user records (the same lines Python's parser would read). A topic
+// holding a lone surrogate (sm: the stand-ins of the decoded result) hands
+// off: Python stores that str as it is.
+func colApplyTopic(e *colEnv, o pyObj, sm *surMasker, more func() (string, bool)) pyObj {
 	cands, _ := ptQGet(o, "__topic_candidates", nil).([]any)
 	haveMore, _ := ptQGet(o, "__topic_more", nil).(bool)
 	out := make(pyObj, 0, len(o))
@@ -279,6 +283,9 @@ func colApplyTopic(e *colEnv, o pyObj, more func() (string, bool)) pyObj {
 			colFail("parse_topic_candidate")
 		}
 		if t, ok := colExtractTopic(e, colTaskUserText(e, rec)); ok {
+			if sm.leaked(t) {
+				colFail("topic_lone_surrogate")
+			}
 			topic, found = t, true
 			break
 		}
@@ -321,16 +328,20 @@ func colTopicFromProjection(e *colEnv, key string, size, mtime int64) (string, b
 // colTopicFromReader is colTopicFromProjection over an open projection.
 func colTopicFromReader(e *colEnv, f io.Reader) (string, bool) {
 	r := bufio.NewReaderSize(f, 1<<20)
+	var sm surMasker
 	for {
 		line, err := r.ReadBytes('\n')
 		if len(bytes.TrimSpace(line)) > 0 && !pySurelyNotJSON(line) {
-			v, jerr := pyJSONLoads(string(line))
+			v, jerr := sm.loads(string(line))
 			rec, ok := v.(pyObj)
 			if jerr != nil || !ok {
 				colFail("parse_topic_projection_line")
 			}
 			if ptQGet(rec, "type", nil) == "user" {
 				if t, ok := colExtractTopic(e, colTaskUserText(e, rec)); ok {
+					if sm.leaked(t) {
+						colFail("topic_lone_surrogate")
+					}
 					return t, true
 				}
 			}

@@ -341,6 +341,7 @@ func colExtractSkillsAndAgentsFromSubagent(e *colEnv, path string) (skills, agen
 		return
 	}
 	defer f.Close()
+	var sm surMasker // a stand-in that becomes a skill or agent key hands off
 	colEachRawLine(f, func(line []byte) {
 		// Only an assistant record with a tool_use block counts. Without a \u
 		// escape both words can only be spelled literally.
@@ -355,7 +356,7 @@ func colExtractSkillsAndAgentsFromSubagent(e *colEnv, path string) (skills, agen
 		if utf8.RuneCount(line) > maxLineChars {
 			return
 		}
-		v, err := pyJSONLoads(string(line))
+		v, err := sm.loads(string(line))
 		if err == errPyJSONUnsure {
 			colFail("subagent_json_unsure")
 		}
@@ -387,11 +388,17 @@ func colExtractSkillsAndAgentsFromSubagent(e *colEnv, path string) (skills, agen
 				if !isStr {
 					colFail("subagent_skill_not_str") // a non-str dict key (or a TypeError)
 				}
+				if sm.leaked(k) {
+					colFail("subagent_lone_surrogate")
+				}
 				skills = colCountKey(skills, k)
 			case name == "Task" || name == "Agent":
 				k, isStr := ptQGet(inp, "subagent_type", "unknown").(string)
 				if !isStr {
 					colFail("subagent_agent_type_not_str")
+				}
+				if sm.leaked(k) {
+					colFail("subagent_lone_surrogate")
 				}
 				agents = colCountKey(agents, k)
 			}

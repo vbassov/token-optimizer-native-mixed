@@ -21,8 +21,8 @@ import (
 	"unicode/utf8"
 )
 
-// pyLen is len(str) of a decoded JSON string. Lines with lone surrogate
-// escapes never get here (checkLine), so code points equal runes.
+// pyLen is len(str) of a decoded JSON string. A lone surrogate is one
+// stand-in rune here (checkLine), so code points equal runes.
 func pyLen(v val) int64 {
 	b, _ := v.StringBytes()
 	return int64(utf8.RuneCount(b))

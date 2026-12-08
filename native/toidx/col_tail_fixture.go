@@ -231,6 +231,7 @@ func colFVFirstTS(path string) (int64, bool) {
 	}
 	defer f.Close()
 	br := bufio.NewReaderSize(f, 1<<16)
+	var sm surMasker // only a timestamp is read
 	for n := 0; n < 50; n++ {
 		var buf []byte
 		end := false
@@ -257,7 +258,7 @@ func colFVFirstTS(path string) (int64, bool) {
 		if end && len(buf) == 0 {
 			return 0, false
 		}
-		v, jerr := pyJSONLoads(cmDecodeUTF8Replace(buf))
+		v, jerr := sm.loads(cmDecodeUTF8Replace(buf))
 		if jerr != nil {
 			if errorsIsUnsureJSON(jerr) {
 				colFail("fixture_void_first_ts_json")

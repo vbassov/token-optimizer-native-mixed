@@ -197,12 +197,12 @@ func (e *colEnv) colScoreSessionQuality(parsed pyObj) (any, any) {
 
 // colSessionStaleWasteTokens is _session_stale_waste_tokens(path).
 func (e *colEnv) colSessionStaleWasteTokens(path string) int64 {
-	qd, reason, ok := e.ptQEnv.parseJSONLForQuality(path, nil)
+	qd, reason, raised, ok := e.ptQEnv.parseJSONLForQualityLenient(path)
 	if !ok {
 		colFail("stale_waste_quality_parse_unsure")
 	}
-	if reason != "" || qd == nil {
-		return 0 // ParseFailure: caught, 0
+	if raised || reason != "" || qd == nil {
+		return 0 // ParseFailure, or an exception: caught, 0
 	}
 	_, _, waste := ptDetectStaleReads(qd)
 	return waste

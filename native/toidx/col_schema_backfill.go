@@ -193,6 +193,7 @@ func colClassifyJSONLIsSidechain(path string, maxLines int) (*bool, string) {
 	}
 	parsed := 0
 	firstUserSeen := false
+	var sm surMasker
 	result := (*bool)(nil)
 	reason := ""
 	done := false
@@ -204,7 +205,7 @@ func colClassifyJSONLIsSidechain(path string, maxLines int) (*bool, string) {
 		if line == "" {
 			return true
 		}
-		v, perr := pyJSONLoads(line)
+		v, perr := sm.loads(line) // only flags and prompt markers are read: stand-ins are exact
 		if perr == errPyJSONUnsure {
 			if colSchHugeInt(line) {
 				result, done = nil, true // int() ValueError: the whole scan returns (None, None)

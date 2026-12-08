@@ -168,8 +168,9 @@ func pyFloatValid(v val) bool {
 	return !math.IsInf(f, 0) && !math.IsNaN(f) && f >= 0
 }
 
-// strVal decodes a JSON string. Lines with lone surrogate escapes never get
-// here (checkLine), so fastjson's unescape matches Python's.
+// strVal decodes a JSON string. Lone surrogate escapes reach it only as
+// their stand-ins (checkLine, countedParse), so fastjson's unescape matches
+// Python's character for character.
 func strVal(v val) string {
 	b, _ := v.StringBytes()
 	return string(b)
@@ -193,15 +194,18 @@ func pyStrKey(v val) string {
 }
 
 // checkLine rejects lines the fastjson path must not interpret: invalid
-// JSON or UTF-8 (verbatim copies of uncertain source lines) and lone
-// surrogate escapes (Go and Python decode them differently).
-func checkLine(b []byte) {
+// JSON or UTF-8 (verbatim copies of uncertain source lines). It returns the
+// line to parse: lone surrogate escapes become their stand-ins
+// (json_surrogate.go), and the caller makes sure none reaches its result.
+func checkLine(m *surMasker, b []byte) []byte {
 	if !validJSON(b) {
 		fb("unparsed projection line")
 	}
-	if hasLoneSurrogateEscape(b) {
+	b, ok := m.line(b)
+	if !ok {
 		fb("surrogate escape")
 	}
+	return b
 }
 
 // rawJSON re-encodes a value as JSON for output: numbers keep their exact
