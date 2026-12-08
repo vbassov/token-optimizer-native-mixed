@@ -165,7 +165,14 @@ func flAnnounceReclaim(msg, active string) {
 // TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS asks for a positive window.
 func (c *flCtx) trends() bool {
 	const key = "TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS"
-	if v, set := os.LookupEnv(key); !set || pyStrip(v) == "" {
+	v, set := os.LookupEnv(key)
+	if !set || pyStrip(v) == "" {
+		return false
+	}
+	// _int_env: a value int() rejects warns (on the worker's NUL stderr) and
+	// is 0, so nothing is pruned. Only a value int() may read differently
+	// (non-ASCII digits, ...) still goes to Python.
+	if _, valid, sure := pyIntStr(pyStrip(v)); sure && !valid {
 		return false
 	}
 	var cutoff time.Time
