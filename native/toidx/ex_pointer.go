@@ -110,9 +110,6 @@ func exIsToidxExpand(command string) (isExpand, sure bool) {
 	if !ptExpandTailOK(tokens[2:]) {
 		return false, true
 	}
-	if !ptASCII(tokens[0]) {
-		return false, false
-	}
 	if !filepath.IsAbs(tokens[0]) && !strings.HasPrefix(tokens[0], "/") {
 		return false, true
 	}

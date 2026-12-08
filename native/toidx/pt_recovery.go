@@ -20,9 +20,8 @@ import (
 var (
 	ptRuntimePinRe  = regexp.MustCompile(`^--runtime [a-z][a-z0-9-]{0,31} `)
 	ptRuntimeNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
-	// _PYTHON: re.IGNORECASE, fullmatch. Only judged on ASCII names (`\d` also
-	// matches other Unicode digits there).
-	ptPythonNameRe = regexp.MustCompile(`(?i)^(?:python(?:3(?:\.[0-9]+)?)?|py)(?:\.exe)?$`)
+	// _PYTHON: re.IGNORECASE, fullmatch (`\d` is any Unicode digit there).
+	ptPythonNameRe = regexp.MustCompile(`(?i)^(?:python(?:3(?:\.\p{Nd}+)?)?|py)(?:\.exe)?$`)
 )
 
 var ptExpandValueFlags = map[string]bool{"--session": true, "--lines": true, "--start": true, "--chars": true,
@@ -154,38 +153,27 @@ func ptIsPrintedHint(command string) (hint, sure bool) {
 	return false, true
 }
 
-// ptWinPathName is str(PureWindowsPath(s).name); ok=false for UNC-looking
-// paths and other platforms.
+// ptWinPathName is str(PureWindowsPath(s).name); ok=false on other platforms.
+// In a UNC path the server and share are the drive, never the name.
 func ptWinPathName(s string) (string, bool) {
 	if runtime.GOOS != "windows" {
 		return "", false
 	}
 	isSep := func(r rune) bool { return r == '\\' || r == '/' }
 	rs := []rune(s)
+	drive := 0 // leading parts that belong to the drive
 	if len(rs) >= 2 && isSep(rs[0]) && isSep(rs[1]) {
-		return "", false
-	}
-	if len(rs) >= 2 && rs[1] == ':' {
+		drive = 2
+	} else if len(rs) >= 2 && rs[1] == ':' {
 		rs = rs[2:]
 	}
 	name := ""
-	for _, part := range strings.FieldsFunc(string(rs), isSep) {
-		if part != "." {
+	for i, part := range strings.FieldsFunc(string(rs), isSep) {
+		if i >= drive && part != "." {
 			name = part
 		}
 	}
 	return name, true
-}
-
-// ptPythonName is _PYTHON.fullmatch(name).
-func ptPythonName(name string) (match, sure bool) {
-	if !ptASCII(name) {
-		if len(name) < 2 || !strings.EqualFold(name[:2], "py") {
-			return false, true // cannot start with py/python
-		}
-		return false, false
-	}
-	return ptPythonNameRe.MatchString(name), true
 }
 
 // ptIsMeasureScript is `Path(p).is_absolute() and Path(p).resolve() ==
@@ -196,29 +184,21 @@ func ptIsMeasureScript(p string) (same, sure bool) {
 	}
 	isSep := func(r rune) bool { return r == '\\' || r == '/' }
 	rs := []rune(p)
-	if len(rs) >= 2 && isSep(rs[0]) && isSep(rs[1]) {
-		return false, false // UNC, \\?\ ...
+	unc := len(rs) >= 2 && isSep(rs[0]) && isSep(rs[1])
+	if !unc {
+		if len(rs) < 3 || rs[1] != ':' || !isSep(rs[2]) {
+			return false, true // not absolute (no drive + root)
+		}
+		if !(rs[0] >= 'a' && rs[0] <= 'z' || rs[0] >= 'A' && rs[0] <= 'Z') {
+			return false, true // a drive that is not a letter never equals the plugin's
+		}
 	}
-	if len(rs) < 3 || rs[1] != ':' || !isSep(rs[2]) {
-		return false, true // not absolute (no drive + root)
-	}
-	if !(rs[0] >= 'a' && rs[0] <= 'z' || rs[0] >= 'A' && rs[0] <= 'Z') {
-		return false, true // a drive that is not a letter never equals the plugin's
-	}
-	if strings.ContainsRune(p, 0) || strings.ContainsAny(p, `<>"|?*`) {
+	if strings.ContainsRune(p, 0) || strings.ContainsAny(p, `<>"|*`) || (!unc && strings.ContainsRune(p, '?')) {
 		return false, true // resolve() raises or finds nothing
 	}
-	var parts []string
-	for _, part := range strings.FieldsFunc(string(rs[3:]), isSep) {
-		if part == "." || part == ".." || strings.Contains(part, ":") {
-			return false, false
-		}
-		parts = append(parts, part)
-	}
-	rebuilt := string(rs[:2]) + `\` + strings.Join(parts, `\`)
-	real, ok := ptResolveExisting(rebuilt)
+	real, ok := ptResolveExisting(p)
 	if !ok {
-		if _, err := os.Lstat(rebuilt); errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
 			// resolve() keeps a path that does not exist, and an installation's
 			// measure.py always exists: no need to look at the plugin files.
 			return false, true
@@ -237,13 +217,8 @@ func ptIsMeasureScript(p string) (same, sure bool) {
 		}
 		return false, false
 	}
-	if real == expected {
-		return true, true
-	}
-	if ptASCII(real) && ptASCII(expected) {
-		return strings.EqualFold(real, expected), true
-	}
-	return false, false
+	// WindowsPath equality compares the lower-cased strings.
+	return strings.ToLower(real) == strings.ToLower(expected), true
 }
 
 // ptIsExpandCommand is recovery_output.is_expand_command(command).
@@ -279,9 +254,7 @@ func ptIsExpandCommand(command string) (isExpand, sure bool) {
 	if !ok {
 		return false, false
 	}
-	if py, ok := ptPythonName(name); !ok {
-		return false, false
-	} else if !py {
+	if !ptPythonNameRe.MatchString(name) {
 		return false, true
 	}
 	if !ptExpandTailOK(tokens[3:]) {
