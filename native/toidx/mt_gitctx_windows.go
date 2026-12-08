@@ -10,13 +10,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 // mtGitExe is where CreateProcess finds "git" (git.exe; no PATHEXT): "" when
@@ -68,15 +68,14 @@ func mtRunGit(exe string, args ...string) string {
 	}
 	if err != nil {
 		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			return ""
+		if errors.As(err, &ee) || errors.Is(err, fs.ErrNotExist) {
+			return "" // a non-zero exit, or FileNotFoundError
 		}
-		ptQFail("git start failure other than FileNotFoundError")
+		// subprocess.run raises (PermissionError, OSError): only
+		// FileNotFoundError and TimeoutExpired are caught.
+		mcFail("cannot start " + exe + ": " + err.Error())
 	}
-	if !utf8.Valid(stdout.Bytes()) {
-		ptQFail("git output that is not UTF-8 (errors=\"replace\" not reproduced)")
-	}
-	return pyStrip(ssDmnUniversalNewlines(stdout.String()))
+	return pyStrip(ssDmnUniversalNewlines(mtDecodeReplace(stdout.Bytes())))
 }
 
 type mtCoChange struct {
