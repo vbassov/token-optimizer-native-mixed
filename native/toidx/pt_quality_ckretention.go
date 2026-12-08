@@ -74,15 +74,9 @@ type ptQCheckpoint struct {
 }
 
 // ptQLocalNaive is datetime.fromtimestamp(t) (naive local time) as a UTC value
-// that compares like the naive datetime. The C runtime's zone is only
-// reproduced when TZ is unset.
+// that compares like the naive datetime, with the C runtime's reading of TZ.
 func (e *ptQEnv) localNaive(t time.Time) time.Time {
-	if _, set := e.env("TZ"); set {
-		ptQFail("TZ changes the C runtime's local time")
-	}
-	l := t.In(time.Local)
-	us := (l.Nanosecond() + 500) / 1000
-	return time.Date(l.Year(), l.Month(), l.Day(), l.Hour(), l.Minute(), l.Second(), us*1000, time.UTC)
+	return mtEnvLocalNaive(e, t)
 }
 
 // safeCheckpointFile is _safe_checkpoint_file: the file's path, or "" for

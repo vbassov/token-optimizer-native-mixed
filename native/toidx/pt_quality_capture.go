@@ -223,10 +223,8 @@ func (e *ptQEnv) compactCapture(a ptQCaptureArgs, dry bool) string {
 	if !dry {
 		now = time.Now()
 	}
-	if _, set := e.env("TZ"); set {
-		ptQFail("TZ changes the C runtime's local time")
-	}
-	ln := now.In(time.Local)
+	// datetime.now().astimezone() as the C runtime sees TZ
+	ln := now.In(time.FixedZone("", int(mtEnvLocalNaive(e, now.Truncate(time.Second)).Unix()-now.Unix())))
 	ts := ln.Format("2006-01-02T15:04:05-0700")
 	tsFile := ln.Format("20060102-150405") + "-u" + ptQRandHex(8)
 

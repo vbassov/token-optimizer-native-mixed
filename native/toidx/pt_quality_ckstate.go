@@ -4,10 +4,6 @@ package main
 // result_excerpt (skills/token-optimizer/scripts/checkpoint_state.py), the
 // versioned task_state of a session checkpoint (compact_capture, slice B4f of
 // posttool-spec.md section 13). Pure: every input is already redacted.
-//
-// str.lower() is only exact here for text without case-risky characters
-// (pyCaseRisky: final sigma, dotted I, three-way case orbits): such text
-// hands off.
 
 import (
 	"strings"
@@ -38,12 +34,12 @@ var (
 	ptQSentenceSplitRe = lazyPy(`(?<=[.!?])\s+|\n+`, 0)
 )
 
-// ptQPyLower is str.lower() (case-risky text hands off).
+// ptQPyLower is str.lower() (text newer than CPython's tables hands off).
 func ptQPyLower(s string) string {
-	if pyCaseRisky(s) || pyUnicodeRisky(s) {
-		ptQFail("str.lower() of case-risky text")
+	if pyUnicodeRisky(s) {
+		ptQFail("str.lower() of text newer than CPython's tables")
 	}
-	return strings.ToLower(s)
+	return pyLower(s)
 }
 
 // ptQClip is checkpoint_state._clip(text, limit) for a str.

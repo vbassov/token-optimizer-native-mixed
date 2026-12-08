@@ -92,12 +92,9 @@ func (e *ptQEnv) env(key string) (string, bool) {
 	return v, ok
 }
 
-// ptQLower is str.lower() for ASCII (anything else is refused).
+// ptQLower is str.lower().
 func ptQLower(s string) string {
-	if !ptQASCII(s) {
-		ptQFail("str.lower() of non-ASCII")
-	}
-	return strings.ToLower(s)
+	return ptQPyLower(s)
 }
 
 // ---- JSON files -------------------------------------------------------------------

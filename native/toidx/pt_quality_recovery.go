@@ -51,9 +51,8 @@ func ptQDigits(s string, i, n int) (int, bool) {
 // isoEpoch is datetime.fromisoformat(s).timestamp() under CPython 3.11+ for
 // "YYYY-MM-DD[T ]HH:MM:SS[.f{1,6}][Z|+HH:MM|-HH:MM]" (Z only when allowZ):
 // ptQISOInvalid where Python certainly raises ValueError, ptQISOUnsure for
-// every other shape. A naive value is local time; it is converted with Go's
-// zone (the same Windows rules the C runtime uses) only when TZ is unset,
-// the year is within a year of now and no offset change lies within a day.
+// every other shape. A naive value is local time, converted as the C runtime
+// does it (TZ and DST gaps included).
 func (e *ptQEnv) isoEpoch(s string, allowZ bool) (float64, int) {
 	if len(s) < 19 || s[4] != '-' || s[7] != '-' || (s[10] != 'T' && s[10] != ' ') || s[13] != ':' || s[16] != ':' {
 		return 0, ptQISOUnsure
@@ -123,24 +122,12 @@ func (e *ptQEnv) isoEpoch(s string, allowZ bool) (float64, int) {
 		}
 		return float64(us) / 1e6, ptQISOOK
 	}
-	if _, set := e.env("TZ"); set {
-		return 0, ptQISOUnsure
+	if y < 1971 || y > 3000 {
+		return 0, ptQISOUnsure // the Windows C runtime raises there
 	}
-	if ny := e.now.Year(); y < ny-1 || y > ny+1 {
-		return 0, ptQISOUnsure
-	}
-	t := time.Date(y, time.Month(mo), d, h, mi, sec, 0, time.Local)
-	if t.Year() != y || int(t.Month()) != mo || t.Day() != d || t.Hour() != h || t.Minute() != mi || t.Second() != sec {
-		return 0, ptQISOUnsure // a wall time skipped by a DST change
-	}
-	_, o0 := t.Zone()
-	_, o1 := t.Add(-26 * time.Hour).Zone()
-	_, o2 := t.Add(26 * time.Hour).Zone()
-	if o0 != o1 || o0 != o2 {
-		return 0, ptQISOUnsure
-	}
+	tz, set := e.env("TZ")
 	// datetime.timestamp() of a naive value: (seconds - EPOCH) + us / 1e6.
-	return float64(float64(t.Unix()) + float64(frac)/1e6), ptQISOOK
+	return float64(float64(mtNaiveEpoch(wall.Unix(), tz, set)) + float64(frac)/1e6), ptQISOOK
 }
 
 // ---- trends.db --------------------------------------------------------------------------
