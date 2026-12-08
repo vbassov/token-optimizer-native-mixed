@@ -544,6 +544,8 @@ func main() {
 			os.Exit(runNext(os.Args[2:]))
 		case "pilot-report":
 			os.Exit(runPilotReport(os.Args[2:]))
+		case "deterministic-candidates": // av_detc_*_windows.go
+			os.Exit(runDeterministicCandidates(os.Args[2:]))
 		case "setup-coach-injection":
 			os.Exit(runSetupCoachInjection(os.Args[2:]))
 		case "pull-checkpoint": // the resume-checkpoint skill (mc_pull_windows.go)

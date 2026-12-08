@@ -2,17 +2,572 @@
 
 package main
 
-// av_detc_windows.go: placeholder until deterministic_candidates.py is ported.
+// av_detc_windows.go: `toidx deterministic-candidates [--days N] [--json]
+// [--budget SECONDS] [--max-sessions N] [--no-cache]`
+// (_measure/audit.py _cmd_deterministic_candidates and
+// _deterministic_candidates_data) and deterministic_candidates.py's
+// orchestration: run, summary_line, the runtime support table, Throttle and
+// the result cache (cache_key, cache_load, cache_store), which Python and this
+// port read and write in the same format.
+//
+// The other parts of the module: av_detc_norm_windows.go (normalisation,
+// inline scripts, check commands, tool-call keys), av_detc_scan_windows.go
+// (transcript reader) and av_detc_detect_windows.go (detectors, pricing).
+//
+// Writes happen only once nothing can hand off any more: the redaction status
+// file (Python writes it on the first redact_credentials call of the process)
+// and the cache, both at the end of run. Progress lines and stderr output are
+// buffered and written before stdout when the command ends (Python prints
+// them while it runs).
 
-// avDetcData is _deterministic_candidates_data(days, budget_s, max_sessions,
-// use_cache, progress); a nil progress is None.
-func avDetcData(x *avCtx, days int, budgetS float64, maxSessions int, useCache bool, progress func(string)) pyObj {
-	ptQFail("deterministic candidates are not ported")
-	return nil
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"golang.org/x/sys/windows"
+)
+
+const (
+	detcAlgoVersion        = 4 // ALGO_VERSION
+	detcBasis              = "measured on your transcripts"
+	detcUsedNotSavedNote   = "Moving a step to code removes those turns; the saving is at most this much."
+	detcProgressIntervalS  = 2.0   // PROGRESS_MIN_INTERVAL_S
+	detcPartialCacheTTLS   = 600.0 // PARTIAL_CACHE_TTL_S
+	detcCacheName          = "deterministic-candidates-cache.json"
+	detcCacheMaxEntries    = 6
+	detcCLIBudgetS         = 60.0 // _DETCAND_CLI_BUDGET_S
+	detcCLIMaxSessions     = 300  // _DETCAND_CLI_MAX_SESSIONS
+	detcErrorSummary       = "Deterministic candidates: unavailable (analysis error, coach output unaffected)"
+	detcNotMeasurableWhy   = "this runtime does not keep ordered tool-call inputs in a transcript Token Optimizer reads"
+	detcPartialSuffix      = " (partial: time budget reached)"
+	detcTemplatedTokenNote = "launching turns only; subagent transcripts are not attributed"
+)
+
+var (
+	detcT0     time.Time
+	detcT0Once sync.Once
+)
+
+// detcMono is time.monotonic() (seconds from an arbitrary origin).
+func detcMono() float64 {
+	detcT0Once.Do(func() { detcT0 = time.Now() })
+	return time.Since(detcT0).Seconds()
 }
 
-// avDetcSummary is data.get("summary") or deterministic_candidates.summary_line(data).
+// detcExc is an exception Python's run() catches into a status "error" result.
+type detcExc struct{ name, msg string }
+
+// detcScan holds what one run shares: the context, the pricing tier, the
+// redactor, the key maker and seen_ids.
+type detcScan struct {
+	x    *avCtx
+	tier string
+	red  *detcRedactor
+	keys *detcKeys
+	seen map[string]bool
+}
+
+// detcThrottle is Throttle(fn): at most one call per PROGRESS_MIN_INTERVAL_S.
+type detcThrottle struct {
+	fn   func(string)
+	last float64
+	has  bool
+}
+
+func (t *detcThrottle) call(msg string) {
+	now := detcMono()
+	if t.has && now-t.last < detcProgressIntervalS {
+		return
+	}
+	t.last, t.has = now, true
+	t.fn(msg)
+}
+
+// ---- CLI ----------------------------------------------------------------------------
+
+func runDeterministicCandidates(args []string) int { return avRun(args, avDetcCLI) }
+
+// avDetcCLI is _cmd_deterministic_candidates(args).
+func avDetcCLI(x *avCtx, args []string) int {
+	asJSON := containsStr(args, "--json")
+	days := max(1, avDetcOptInt(args, "--days", 30))
+	budget := avDetcOptFloat(args, "--budget", detcCLIBudgetS)
+	if !(budget > 1.0) { // max(1.0, budget); NaN gives 1.0
+		budget = 1.0
+	}
+	maxSessions := max(1, avDetcOptInt(args, "--max-sessions", detcCLIMaxSessions))
+	var tty, ttyKnown bool
+	progress := func(msg string) {
+		// Quiet unless a person is watching: never in --json, never when stderr is piped.
+		if asJSON {
+			return
+		}
+		if !ttyKnown {
+			tty, ttyKnown = avDetcStderrTTY(), true
+		}
+		if tty {
+			x.c.Warn("  " + msg + "\n")
+		}
+	}
+	data := avDetcData(x, days, budget, maxSessions, !containsStr(args, "--no-cache"), progress)
+	if asJSON {
+		x.c.Print(pyDumpsIndent(data, true))
+	} else {
+		avDetcText(x, data)
+	}
+	// Nothing can hand off any more: stderr (progress) goes out before stdout,
+	// in the order Python printed it.
+	_, _ = io.WriteString(ptTextStdout(os.Stderr), x.c.err.String())
+	x.c.err.Reset()
+	return 0
+}
+
+// avDetcStderrTTY is sys.stderr.isatty(): a console handle.
+func avDetcStderrTTY() bool {
+	var mode uint32
+	return windows.GetConsoleMode(windows.Handle(os.Stderr.Fd()), &mode) == nil
+}
+
+// avDetcOpt is the value after the first flag, when there is one.
+func avDetcOpt(args []string, flag string) (string, bool) {
+	for i, a := range args {
+		if a == flag {
+			if i+1 < len(args) {
+				return args[i+1], true
+			}
+			return "", false
+		}
+	}
+	return "", false
+}
+
+// avDetcOptInt is _opt(flag, int, def).
+func avDetcOptInt(args []string, flag string, def int) int {
+	s, ok := avDetcOpt(args, flag)
+	if !ok {
+		return def
+	}
+	v, valid, sure := pyIntStr(s)
+	if !sure {
+		ptQFail("deterministic-candidates: int() of an unusual " + flag + " value")
+	}
+	if !valid {
+		return def
+	}
+	return int(v)
+}
+
+// avDetcOptFloat is _opt(flag, float, def).
+func avDetcOptFloat(args []string, flag string, def float64) float64 {
+	s, ok := avDetcOpt(args, flag)
+	if !ok {
+		return def
+	}
+	v, valid, sure := pyParseFloatStr(s)
+	if !sure {
+		ptQFail("deterministic-candidates: float() of an unusual " + flag + " value")
+	}
+	if !valid {
+		return def
+	}
+	return v
+}
+
+// avDetcText is the text output of _cmd_deterministic_candidates.
+func avDetcText(x *avCtx, data pyObj) {
+	p := x.c.Print
+	p("")
+	p("  " + colStripANSI(avDetcSummary(data)))
+	candsV := ptQGet(data, "candidates", nil)
+	var cands []any
+	if ptQTruthy(candsV) {
+		l, ok := candsV.([]any)
+		if !ok {
+			ptQFail("deterministic-candidates: candidates that are not a list")
+		}
+		cands = l
+	}
+	for i, cv := range cands {
+		c, ok := cv.(pyObj)
+		if !ok {
+			ptQFail("deterministic-candidates: candidate that is not a dict")
+		}
+		tok, ok := dbCoachMust(c, "tokens").(pyObj)
+		if !ok {
+			ptQFail("deterministic-candidates: tokens that are not a dict")
+		}
+		must := func(o pyObj, k string) string { return ptQStr(dbCoachMust(o, k)) }
+		comma := func(k string) string { return dbCoachComma(dbCoachNum(dbCoachMust(tok, k), k)) }
+		p("\n  " + strconv.Itoa(i+1) + ". [" + must(c, "kind") + "] seen " + must(c, "times_seen") + "x in " +
+			must(c, "sessions_seen") + " session(s)")
+		p("     " + colStripANSI(must(c, "example")))
+		p("     the turns that ran them used " + comma("total_tokens") + " tokens (" + comma("input_tokens") +
+			" in incl. " + comma("cache_read_tokens") + " cache read, " + comma("output_tokens") + " out), " +
+			"~$" + dbCoachFixed(dbCoachNum(dbCoachMust(c, "cost_usd"), "cost_usd"), 2) + " API-equivalent, " + detcBasis)
+		p("     -> " + must(c, "suggestion"))
+	}
+	if ptQTruthy(candsV) {
+		p("\n  " + detcUsedNotSavedNote)
+	}
+	p("")
+}
+
+// ---- _deterministic_candidates_data ---------------------------------------------------
+
+// avDetcData is _deterministic_candidates_data(days, budget_s, max_sessions,
+// use_cache, progress); a nil progress is None. Where Python's own except
+// would turn an unexpected failure into a status "error" dict, this port hands
+// off instead (the failures it can name are reproduced).
+func avDetcData(x *avCtx, days int, budgetS float64, maxSessions int, useCache bool, progress func(string)) pyObj {
+	runtime := x.sc.e.colDetectRuntime()
+	tier := dbPricingTier(x.db)
+	var files []colFile
+	for _, f := range colFindAllJSONLDays(x.sc.e, days) {
+		if colSidechainPathReason(f.Path) == "" {
+			files = append(files, f)
+		}
+	}
+	return detcRun(x, runtime, files, tier, days, budgetS, maxSessions, useCache, progress)
+}
+
+// avDetcSummary is data.get("summary") or deterministic_candidates.summary_line(data), as str().
 func avDetcSummary(data pyObj) string {
-	ptQFail("deterministic candidates are not ported")
+	if v := ptQGet(data, "summary", nil); ptQTruthy(v) {
+		return ptQStr(v)
+	}
+	return detcSummaryLine(data)
+}
+
+// detcSummaryLine is summary_line(result).
+func detcSummaryLine(r pyObj) string {
+	switch ptQGet(r, "status", nil) {
+	case "not_measurable":
+		reason := ptQGet(r, "reason", nil)
+		if !ptQTruthy(reason) {
+			reason = "not measurable on this runtime"
+		}
+		return "Deterministic candidates: " + ptQStr(reason)
+	case "error":
+		return detcErrorSummary
+	}
+	window := "last " + ptQStr(ptQGet(r, "days", int64(30))) + "d, " + ptQStr(ptQGet(r, "sessions_scanned", int64(0))) + " sessions"
+	candsV := ptQGet(r, "candidates", nil)
+	suffix := ""
+	if ptQTruthy(ptQGet(r, "partial", nil)) {
+		suffix = detcPartialSuffix
+	}
+	if !ptQTruthy(candsV) {
+		return "Deterministic candidates: none found (" + window + "; " + detcBasis + ")" + suffix
+	}
+	cands, ok := candsV.([]any)
+	if !ok {
+		ptQFail("deterministic candidates summary: candidates that are not a list")
+	}
+	var tot pyObj
+	if tv := ptQGet(r, "totals", nil); ptQTruthy(tv) {
+		if tot, ok = tv.(pyObj); !ok {
+			ptQFail("deterministic candidates summary: totals that are not a dict")
+		}
+	}
+	top, ok := cands[0].(pyObj)
+	if !ok {
+		ptQFail("deterministic candidates summary: candidate that is not a dict")
+	}
+	example, ok := dbCoachMust(top, "example").(string)
+	if !ok {
+		ptQFail("deterministic candidates summary: example that is not a str")
+	}
+	return "Deterministic candidates: " + strconv.Itoa(len(cands)) + " workflow pattern(s) that could be plain code; " +
+		"the turns that ran them used " + dbCoachComma(dbCoachNum(ptQGet(tot, "total_tokens", int64(0)), "total_tokens")) +
+		" tokens (~$" + dbCoachFixed(dbCoachNum(ptQGet(tot, "cost_usd", int64(0)), "cost_usd"), 2) + " API-equivalent) (" +
+		window + "; " + detcBasis + "). Top: " + ptQStr(dbCoachMust(top, "kind")) + " x" +
+		ptQStr(dbCoachMust(top, "times_seen")) + ": " + pyHead(example, 80) + suffix
+}
+
+// detcRuntimeSupportTable is runtime_support_table() (RUNTIME_SUPPORT holds
+// only "claude", which is measurable).
+func detcRuntimeSupportTable() []any {
+	return []any{pyObj{{"runtime", "claude"}, {"measurable", true}}}
+}
+
+// ---- run ----------------------------------------------------------------------------
+
+// detcRun is deterministic_candidates.run(runtime, files, price, days=...,
+// budget_s=..., max_sessions=..., cache_dir=SNAPSHOT_DIR, tier=..., use_cache=...,
+// progress=..., split_usage=_billed_usage_parts).
+func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, budgetS float64,
+	maxSessions int, useCache bool, progress func(string)) (base pyObj) {
+	started := detcMono()
+	base = pyObj{
+		{"runtime", runtime}, {"days", int64(days)}, {"basis", detcBasis}, {"tokens_note", detcUsedNotSavedNote},
+		{"partial", false}, {"candidates", []any{}}, {"runtime_support", detcRuntimeSupportTable()},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			exc, ok := r.(detcExc)
+			if !ok {
+				panic(r)
+			}
+			base = pyObjSet(base, "status", "error")
+			base = pyObjSet(base, "error", exc.name+": "+pyHead(exc.msg, 120))
+			base = pyObjSet(base, "partial", true)
+			base = pyObjSet(base, "sessions_scanned", int64(0))
+			base = pyObjSet(base, "summary", detcErrorSummary)
+		}
+	}()
+	if runtime != "claude" {
+		nm := pyObj{{"runtime", runtime}, {"measurable", false},
+			{"reason", "not measurable on " + runtime + ": " + detcNotMeasurableWhy}}
+		base = pyObjSet(base, "status", "not_measurable")
+		base = pyObjSet(base, "reason", nm[2].v)
+		base = pyObjSet(base, "sessions_scanned", int64(0))
+		base = pyObjSet(base, "not_measurable", []any{nm})
+		base = pyObjSet(base, "summary", detcSummaryLine(base))
+		return base
+	}
+	files = append([]colFile(nil), files...)
+	sort.SliceStable(files, func(a, b int) bool { return files[a].Mtime > files[b].Mtime })
+	considered := files[:min(len(files), max(1, maxSessions))]
+	key := detcCacheKey(runtime, days, maxSessions, tier, considered)
+	if useCache {
+		if hit := detcCacheLoad(x.c.snap, key, detcNow()); hit != nil {
+			hit = append(pyObj{}, hit...)
+			return pyObjSet(hit, "cached", true)
+		}
+	}
+	red := &detcRedactor{x: x}
+	s := &detcScan{x: x, tier: tier, red: red, keys: &detcKeys{red: red, memo: map[string]detcCmdHit{}},
+		seen: map[string]bool{}}
+	var th *detcThrottle
+	if progress != nil {
+		th = &detcThrottle{fn: progress}
+	}
+	parseDeadline := started + budgetS*0.7
+	totalDeadline := started + budgetS
+	var traces []*detcTrace
+	partial := false
+	var scanned int64
+	for i, f := range considered {
+		// >=: a spent budget must stop even when the clock has not ticked.
+		if detcMono() >= parseDeadline {
+			partial = true
+			break
+		}
+		if th != nil {
+			th.call(fmt.Sprintf("deterministic-candidates: reading session %d/%d", i+1, len(considered)))
+		}
+		tr, res := s.extract(f.Path, parseDeadline)
+		if res == detcExtractBudget {
+			partial = true
+			break
+		}
+		if res == detcExtractOSErr {
+			continue
+		}
+		scanned++
+		if tr != nil {
+			traces = append(traces, tr)
+		}
+	}
+	if len(files) > len(considered) {
+		base = append(base, pyKV{"sessions_not_scanned_cap", int64(len(files) - len(considered))})
+	}
+	cands, totals, aPartial := s.analyse(traces, totalDeadline)
+	partial = partial || aPartial
+	status := "no_data"
+	if len(cands) > 0 {
+		status = "ok"
+	}
+	base = pyObjSet(base, "status", status)
+	base = pyObjSet(base, "candidates", cands)
+	base = pyObjSet(base, "totals", totals)
+	base = pyObjSet(base, "partial", partial)
+	base = pyObjSet(base, "sessions_scanned", scanned)
+	base = pyObjSet(base, "sessions_found", int64(len(files)))
+	base = pyObjSet(base, "elapsed_s", pyRoundN(pyFl(detcMono()-started), 2).f)
+	base = pyObjSet(base, "cached", false)
+	base = pyObjSet(base, "summary", detcSummaryLine(base))
+	if red.used {
+		detcRedactStatus(x, red.firstAt)
+	}
+	if useCache {
+		detcCacheStore(x.c.snap, key, base, detcNow())
+	}
+	return base
+}
+
+// detcNow is time.time().
+func detcNow() float64 { return float64(time.Now().UnixNano()) / 1e9 }
+
+// detcRedactStatus performs the side effects of the process's first
+// redact_credentials call (the redaction status file, its stderr lines), now
+// that nothing can hand off. The stderr lines go where Python printed them:
+// after what was on stderr when the first redaction ran.
+func detcRedactStatus(x *avCtx, at int) {
+	var buf strings.Builder
+	prev := rdWarnOut
+	rdWarnOut = &buf
+	func() {
+		defer func() { rdWarnOut = prev }()
+		colRedactStatusOnce.Do(func() { writeRedactStatus(time.Now()) })
+	}()
+	if buf.Len() == 0 {
+		return
+	}
+	s := x.c.err.String()
+	at = min(max(at, 0), len(s))
+	x.c.err.Reset()
+	x.c.err.WriteString(s[:at] + buf.String() + s[at:])
+}
+
+// ---- cache ----------------------------------------------------------------------------
+
+// detcCacheKey is cache_key(runtime, days, cap, tier, files).
+func detcCacheKey(runtime string, days, maxSessions int, tier string, files []colFile) string {
+	var newest int64
+	for _, f := range files {
+		newest = max(newest, int64(f.Mtime*1e9))
+	}
+	raw := fmt.Sprintf("%d|%s|%d|%d|%s|%d|%d", detcAlgoVersion, runtime, days, maxSessions, tier, newest, len(files))
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])[:24]
+}
+
+// detcReadCacheFile is json.loads(path.read_text(encoding="utf-8")); ok=false
+// where Python raises OSError or ValueError.
+func detcReadCacheFile(path string) (any, bool) {
+	b, err := os.ReadFile(path)
+	if err != nil || !utf8.Valid(b) {
+		return nil, false
+	}
+	v, jerr := pyJSONLoads(string(b))
+	if jerr == errPyJSONUnsure {
+		ptQFail("deterministic-candidates cache: json.loads cannot be reproduced")
+	}
+	return v, jerr == nil
+}
+
+// detcCacheLoad is cache_load(cache_dir, key, now); nil is None.
+func detcCacheLoad(dir, key string, now float64) pyObj {
+	v, ok := detcReadCacheFile(filepath.Join(dir, detcCacheName))
+	if !ok {
+		return nil
+	}
+	data, ok := v.(pyObj)
+	if !ok {
+		return nil // AttributeError
+	}
+	entries, ok := ptQGet(data, "entries", pyObj{}).(pyObj)
+	if !ok {
+		return nil // AttributeError
+	}
+	entry, ok := ptQGet(entries, key, nil).(pyObj)
+	if !ok {
+		return nil
+	}
+	result, ok := ptQGet(entry, "result", nil).(pyObj)
+	if !ok {
+		return nil
+	}
+	if ptQTruthy(ptQGet(result, "partial", nil)) {
+		saved, st := pyFloatAny(detcOr(ptQGet(entry, "saved_at", nil), int64(0)))
+		if st != pyFloatOK || now-saved > detcPartialCacheTTLS {
+			return nil
+		}
+	}
+	return result
+}
+
+// detcTypeName is type(v).__name__ for a decoded JSON value.
+func detcTypeName(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "NoneType"
+	case bool:
+		return "bool"
+	case string:
+		return "str"
+	case []any:
+		return "list"
+	case pyObj:
+		return "dict"
+	case json.Number:
+		if pyNumberIsInt(x) {
+			return "int"
+		}
+		return "float"
+	case float64:
+		return "float"
+	case int64, int:
+		return "int"
+	}
+	ptQFail("deterministic-candidates cache: value of an unexpected type")
 	return ""
+}
+
+// detcCacheStore is cache_store(cache_dir, key, result, now) (its bool is unused).
+func detcCacheStore(dir, key string, result pyObj, now float64) {
+	if os.MkdirAll(dir, 0o777) != nil {
+		return
+	}
+	path := filepath.Join(dir, detcCacheName)
+	var entries pyObj
+	if v, ok := detcReadCacheFile(path); ok {
+		if d, isDict := v.(pyObj); isDict {
+			entries, _ = ptQGet(d, "entries", nil).(pyObj)
+		}
+	}
+	if entries == nil {
+		entries = pyObj{}
+	}
+	entries = pyObjSet(entries, key, pyObj{{"saved_at", now}, {"result", result}})
+	if len(entries) > detcCacheMaxEntries {
+		type aged struct {
+			k string
+			t float64
+		}
+		ages := make([]aged, 0, len(entries))
+		for _, kv := range entries {
+			d, ok := kv.v.(pyObj)
+			if !ok { // entries[k].get: AttributeError, which cache_store does not catch
+				panic(detcExc{"AttributeError", "'" + detcTypeName(kv.v) + "' object has no attribute 'get'"})
+			}
+			t, st := pyFloatAny(detcOr(ptQGet(d, "saved_at", nil), int64(0)))
+			if st != pyFloatOK {
+				return // TypeError / ValueError: return False
+			}
+			if t != t {
+				ptQFail("deterministic-candidates cache: NaN saved_at")
+			}
+			ages = append(ages, aged{kv.k, t})
+		}
+		sort.SliceStable(ages, func(a, b int) bool { return ages[a].t < ages[b].t })
+		drop := map[string]bool{}
+		for _, a := range ages[:len(entries)-detcCacheMaxEntries] {
+			drop[a.k] = true
+		}
+		kept := pyObj{}
+		for _, kv := range entries {
+			if !drop[kv.k] {
+				kept = append(kept, kv)
+			}
+		}
+		entries = kept
+	}
+	tmp := filepath.Join(dir, detcCacheName+"."+strconv.Itoa(os.Getpid())+".tmp")
+	if os.WriteFile(tmp, []byte(pyDumps(pyObj{{"entries", entries}}, true, false)), 0o666) != nil {
+		return
+	}
+	_ = os.Rename(tmp, path)
 }
