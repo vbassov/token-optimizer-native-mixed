@@ -7,8 +7,8 @@ package main
 // _session_cost_entry, _session_cost_components, _print_session_cost_entry;
 // sessions._price_session_row for the rows it reads). Strictly read-only.
 //
-// Hand-offs: text with a character newer than Unicode 13.0 that NFKC or
-// casefold would touch (an older CPython leaves it as it is), a date word or
+// Hand-offs: text with a character newer than Unicode 15.0 that NFKC or
+// casefold would touch (CPython 3.12 leaves it as it is), a date word or
 // an --id / session id with such a character, a year before 1000, a
 // transcript name holding U+FFFD, a trends.db that no read-only mode opens or a query
 // error (Python prints SQLite's message), a collected_at that is not a plain
@@ -82,13 +82,13 @@ func rpSCNorm(s string) string {
 		ptQFail("session-cost text this port cannot normalize")
 	}
 	for _, r := range s {
-		if mtNewerThanPython(r) && !rpSCInert(r) {
-			ptQFail("session-cost text with a character newer than Unicode 13.0")
+		if pyNewerThanPython(r) && !rpSCInert(r) {
+			ptQFail("session-cost text with a character newer than Unicode 15.0")
 		}
 	}
 	// unicodedata.normalize("NFKC", s).casefold(): x/text's NFKC and full
 	// case folding (CaseFolding.txt C+F, as str.casefold). For characters
-	// assigned by Unicode 13.0 every CPython agrees with x/text's newer
+	// assigned by Unicode 15.0 CPython 3.12 agrees with x/text's newer
 	// tables (normalization and case-folding stability); a newer character
 	// is let through only when it is inert under both, as an unknown
 	// character is to an older CPython.
@@ -136,8 +136,8 @@ func rpSCResolveDate(word string, today time.Time) string {
 			return ""
 		}
 		if r > '9' {
-			if mtNewerThanPython(r) {
-				ptQFail("date word with a digit newer than Unicode 13.0")
+			if pyNewerThanPython(r) {
+				ptQFail("date word with a digit newer than Unicode 15.0")
 			}
 			if i == 5 || i == 6 || i == 8 || i == 9 && rs[8] != '1' && rs[8] != '2' {
 				return "" // strptime raises ValueError

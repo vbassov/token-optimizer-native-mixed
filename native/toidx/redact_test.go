@@ -543,13 +543,17 @@ func TestRedactStraddlingAndLargeInput(t *testing.T) {
 }
 
 func TestRedactHandOffCases(t *testing.T) {
-	for _, s := range []string{"a\xffb token=x", "İ token=abc", "Ɤ key=abc", "\U00010400 password=x"} {
+	// Invalid UTF-8 and a letter newer than Unicode 15.0 (U+A7CB) are refused.
+	for _, s := range []string{"a\xffb token=x", "Ɤ key=abc"} {
 		if _, ok := redactCredentials(s, false); ok {
 			t.Errorf("redactCredentials(%q) ok=true, want a hand-off", s)
 		}
 	}
-	if out, ok := redactCredentials("Привет, 世界 é token=FAKEtokVal9", false); !ok || strings.Contains(out, "FAKEtokVal9") {
-		t.Errorf("ordinary non-ASCII text: %q %v", out, ok)
+	for _, s := range []string{"Привет, 世界 é token=FAKEtokVal9", "İ token=FAKEtokVal9",
+		"\U00010400 token=FAKEtokVal9", "\U0001d400 token=FAKEtokVal9"} {
+		if out, ok := redactCredentials(s, false); !ok || strings.Contains(out, "FAKEtokVal9") {
+			t.Errorf("non-ASCII text %q: %q %v", s, out, ok)
+		}
 	}
 	if out, ok := redactCredentials("", false); !ok || out != "" {
 		t.Errorf("empty: %q %v", out, ok)

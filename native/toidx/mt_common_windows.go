@@ -28,7 +28,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
-	"golang.org/x/text/unicode/rangetable"
 )
 
 // mtLinesep is os.linesep: Python's text-mode writes turn every "\n" into it.
@@ -89,21 +88,10 @@ func mtPatternClassy(p string) bool {
 	return false
 }
 
-// mtUni13 is the set of code points assigned in Unicode 13.0, the oldest
-// table a supported CPython (3.9+) ships: every CPython knows these the way
-// Go's tables do.
-var mtUni13 = rangetable.Assigned("13.0.0")
-
-// mtNewerThanPython reports whether r is a non-ASCII character a supported
-// CPython may not know yet (assigned after Unicode 13.0, or unassigned).
-func mtNewerThanPython(r rune) bool {
-	return r >= 0x80 && (mtUni13 == nil || !unicode.Is(mtUni13, r))
-}
-
 // mtRegexSubjectRisky reports whether matching re against s may differ from
 // CPython's: invalid UTF-8, or, for a pattern whose result depends on
-// character classification, a letter or number newer than Unicode 13.0
-// (Go's tables call it \w, an older CPython calls it unassigned).
+// character classification, a letter or number newer than Unicode 15.0
+// (Go's tables call it \w, CPython 3.12 calls it unassigned).
 func mtRegexSubjectRisky(re *regexp2.Regexp, s string) bool {
 	if !utf8.ValidString(s) {
 		return true
@@ -112,7 +100,7 @@ func mtRegexSubjectRisky(re *regexp2.Regexp, s string) bool {
 		return false
 	}
 	for _, r := range s {
-		if r >= 0x80 && (unicode.IsLetter(r) || unicode.IsNumber(r)) && mtNewerThanPython(r) {
+		if pyreVersionRiskyRune(r) {
 			return true
 		}
 	}
@@ -157,60 +145,12 @@ func mtFindAll(re *regexp2.Regexp, s string) []*regexp2.Match {
 
 // ---- str ------------------------------------------------------------------------------
 
-// mtLower is str.lower(): the full lowercase mapping, which is the simple one
-// except U+0130 (i + U+0307) and U+03A3 under CPython's final-sigma rule. A
-// character with a lowercase mapping that is newer than Unicode 13.0 hands
-// off (an older CPython leaves it as it is), as does a newer character next
-// to a capital sigma (its cased / case-ignorable property is unknown there).
+// mtLower is str.lower() (pyLower); text that is not UTF-8 hands off.
 func mtLower(s string) string {
-	if ptQASCII(s) {
-		return strings.ToLower(s)
-	}
 	if !utf8.ValidString(s) {
 		ptQFail("str.lower() of text that is not UTF-8")
 	}
-	rs := []rune(s)
-	for _, r := range rs {
-		if unicode.ToLower(r) != r && mtNewerThanPython(r) {
-			ptQFail("str.lower() of a character newer than Unicode 13.0")
-		}
-	}
-	var b strings.Builder
-	b.Grow(len(s))
-	for i, r := range rs {
-		switch r {
-		case 0x130:
-			b.WriteString("i̇")
-		case 0x3A3:
-			if mtFinalSigma(rs, i) {
-				b.WriteRune(0x3C2)
-			} else {
-				b.WriteRune(0x3C3)
-			}
-		default:
-			b.WriteRune(unicode.ToLower(r))
-		}
-	}
-	return b.String()
-}
-
-// mtFinalSigma is CPython's handle_capital_sigma: the sigma at i is final when
-// a cased character precedes it and none follows, case-ignorable characters
-// skipped on both sides.
-func mtFinalSigma(rs []rune, i int) bool {
-	casedAt := func(j, step int) bool {
-		for ; j >= 0 && j < len(rs); j += step {
-			if mtNewerThanPython(rs[j]) {
-				ptQFail("final-sigma context with a character newer than Unicode 13.0")
-			}
-			if !mtCaseIgnorable(rs[j]) {
-				return unicode.In(rs[j], unicode.Lu, unicode.Ll, unicode.Lt,
-					unicode.Other_Uppercase, unicode.Other_Lowercase)
-			}
-		}
-		return false
-	}
-	return casedAt(i-1, -1) && !casedAt(i+1, 1)
+	return pyLower(s)
 }
 
 // mtCaseIgnorable is Unicode's Case_Ignorable property: Mn, Me, Cf, Lm, Sk

@@ -28,6 +28,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ptQUnsure is the panic value of a hand-off inside the quality scorer.
@@ -305,14 +307,11 @@ func pyFormatG(f float64) string {
 	return trim(strconv.FormatFloat(f, 'f', 5-exp, 64))
 }
 
-// pyReprStr is repr(s) for a str of printable ASCII plus \t \n \r and other
-// control characters; non-ASCII (whose isprintable() this port does not
-// judge) is refused.
+// pyReprStr is repr(s). str.isprintable() is unicode.IsPrint for the
+// characters CPython 3.12 knows; invalid UTF-8 is refused.
 func pyReprStr(s string) string {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 {
-			ptQFail("repr of a non-ASCII str")
-		}
+	if !utf8.ValidString(s) {
+		ptQFail("repr of text that is not UTF-8")
 	}
 	q := byte('\'')
 	if strings.IndexByte(s, '\'') >= 0 && strings.IndexByte(s, '"') < 0 {
@@ -320,12 +319,17 @@ func pyReprStr(s string) string {
 	}
 	var b strings.Builder
 	b.WriteByte(q)
-	for i := 0; i < len(s); i++ {
-		c := s[i]
+	hex := func(prefix string, r rune, width int) {
+		b.WriteString(prefix)
+		for shift := (width - 1) * 4; shift >= 0; shift -= 4 {
+			b.WriteByte(hexDigits[(r>>shift)&0xF])
+		}
+	}
+	for _, c := range s {
 		switch {
-		case c == q || c == '\\':
+		case c == rune(q) || c == '\\':
 			b.WriteByte('\\')
-			b.WriteByte(c)
+			b.WriteRune(c)
 		case c == '\t':
 			b.WriteString(`\t`)
 		case c == '\n':
@@ -333,11 +337,15 @@ func pyReprStr(s string) string {
 		case c == '\r':
 			b.WriteString(`\r`)
 		case c < 0x20 || c == 0x7f:
-			b.WriteString(`\x`)
-			b.WriteByte(hexDigits[c>>4])
-			b.WriteByte(hexDigits[c&0xF])
+			hex(`\x`, c, 2)
+		case c < 0x80 || unicode.IsPrint(c) && !pyNewerThanPython(c):
+			b.WriteRune(c)
+		case c < 0x100:
+			hex(`\x`, c, 2)
+		case c < 0x10000:
+			hex(`\u`, c, 4)
 		default:
-			b.WriteByte(c)
+			hex(`\U`, c, 8)
 		}
 	}
 	b.WriteByte(q)

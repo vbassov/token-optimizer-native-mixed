@@ -45,9 +45,9 @@ package main
 // ones CPython runs on the same input, so their worst cases are CPython's.
 //
 // Unicode tables: \w/\d/\s and case mappings come from Go's unicode package
-// (Unicode 17.0 in Go 1.27). A CPython with an older Unicode database
-// classifies characters assigned since then differently; pyUnicodeRisky(s)
-// reports subjects holding such characters so callers can hand off.
+// (Unicode 17.0 in Go 1.27). CPython 3.12, the oracle, ships Unicode 15.0 and
+// classifies letters and numbers assigned since then differently;
+// pyUnicodeRisky(s) reports subjects holding one so callers can hand off.
 
 import (
 	"errors"
@@ -61,6 +61,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
+	"golang.org/x/text/unicode/rangetable"
 )
 
 // Flags (CPython's values, OR-able).
@@ -384,12 +385,9 @@ func pyreCaseRiskyRune(r rune) bool {
 	return unicode.SimpleFold(f1) != r
 }
 
-// pyUnicodeRisky reports whether s holds a character whose \w / \d / \s /
-// isalpha / case classification may differ between Go's Unicode tables and
-// the running CPython's (CPython 3.9+ assumed, Unicode 13.0 or later): any
-// letter or number outside the blocks below (which gained no letters or
-// numbers after Unicode 13.0), and any character Go considers unassigned
-// (a newer CPython may know it). Invalid UTF-8 is risky too.
+// pyUnicodeRisky reports whether s is one Go may not classify the way CPython
+// 3.12 does: a letter or number assigned after Unicode 15.0 (\w to Go,
+// unassigned to Python), or invalid UTF-8.
 func pyUnicodeRisky(s string) bool {
 	for i := 0; i < len(s); {
 		c := s[i]
@@ -409,38 +407,69 @@ func pyUnicodeRisky(s string) bool {
 	return false
 }
 
-var pyreStableLN = [][2]rune{
-	{0x0080, 0x077F}, // Latin-1 .. Cyrillic, Armenian, Hebrew, Arabic, Syriac, Arabic Supplement
-	{0x0900, 0x09FF}, // Devanagari, Bengali
-	{0x0E00, 0x0E7F}, // Thai
-	{0x10A0, 0x11FF}, // Georgian, Hangul Jamo
-	{0x1E00, 0x1FFF}, // Latin Extended Additional, Greek Extended
-	{0x2070, 0x209F}, // super/subscripts
-	{0x2100, 0x218F}, // letterlike symbols, number forms
-	{0x2460, 0x24FF}, // enclosed alphanumerics
-	{0x2C60, 0x2C7F}, // Latin Extended-C
-	{0x3000, 0x312F}, // CJK symbols, kana, Bopomofo
-	{0x3130, 0x318F}, // Hangul compatibility jamo
-	{0x31F0, 0x32FF}, // katakana extension, enclosed CJK
-	{0x3400, 0x4DBF}, // CJK Extension A
-	{0x4E00, 0x9FEF}, // CJK Unified Ideographs (as of Unicode 11)
-	{0xAC00, 0xD7A3}, // Hangul syllables
-	{0xF900, 0xFDFF}, // CJK compatibility, presentation forms A
-	{0xFE70, 0xFEFF}, // Arabic presentation forms B
-	{0xFF00, 0xFFEF}, // half/fullwidth forms
+// pyUni15 is the set of code points CPython 3.12 knows (Unicode 15.0).
+var pyUni15 = rangetable.Assigned("15.0.0")
+
+// pyNewerThanPython reports whether r is a non-ASCII character CPython 3.12
+// does not know (assigned after Unicode 15.0, or unassigned).
+func pyNewerThanPython(r rune) bool {
+	return r >= 0x80 && (pyUni15 == nil || !unicode.Is(pyUni15, r))
 }
 
 func pyreVersionRiskyRune(r rune) bool {
-	if r < 0x80 {
+	return (unicode.IsLetter(r) || unicode.IsNumber(r)) && pyNewerThanPython(r)
+}
+
+// ---- str.lower() ------------------------------------------------------------------
+
+// pyLower is str.lower(): the full lowercase mapping, which is the simple one
+// except U+0130 (i + U+0307) and U+03A3 under CPython's final-sigma rule. Use
+// it in place of a pyCaseRisky guard in front of strings.ToLower.
+func pyLower(s string) string {
+	if !strings.ContainsRune(s, 0x130) && !strings.ContainsRune(s, 0x3A3) {
+		return strings.ToLower(s)
+	}
+	rs := []rune(s)
+	var b strings.Builder
+	b.Grow(len(s))
+	for i, r := range rs {
+		switch r {
+		case 0x130:
+			b.WriteString("i̇")
+		case 0x3A3:
+			if pyFinalSigma(rs, i) {
+				b.WriteRune(0x3C2)
+			} else {
+				b.WriteRune(0x3C3)
+			}
+		default:
+			b.WriteRune(unicode.ToLower(r))
+		}
+	}
+	return b.String()
+}
+
+// pyFinalSigma is CPython's handle_capital_sigma: the sigma at i is final when
+// a cased character precedes it and none follows, case-ignorable characters
+// skipped on both sides.
+func pyFinalSigma(rs []rune, i int) bool {
+	casedAt := func(j, step int) bool {
+		for ; j >= 0 && j < len(rs); j += step {
+			if !pyCaseIgnorable(rs[j]) {
+				return unicode.In(rs[j], unicode.Lu, unicode.Ll, unicode.Lt,
+					unicode.Other_Uppercase, unicode.Other_Lowercase)
+			}
+		}
 		return false
 	}
-	if unicode.IsLetter(r) || unicode.IsNumber(r) {
-		i := sort.Search(len(pyreStableLN), func(i int) bool { return pyreStableLN[i][1] >= r })
-		return i == len(pyreStableLN) || r < pyreStableLN[i][0]
-	}
-	// Not unicode.C: Go's C table also holds the unassigned code points (Cn),
-	// exactly the ones a newer CPython may know.
-	return !unicode.In(r, unicode.M, unicode.P, unicode.S, unicode.Z, unicode.Cc, unicode.Cf, unicode.Co, unicode.Cs)
+	return casedAt(i-1, -1) && !casedAt(i+1, 1)
+}
+
+// pyCaseIgnorable is Unicode's Case_Ignorable property: Mn, Me, Cf, Lm, Sk
+// and the Word_Break MidLetter, MidNumLet and Single_Quote characters.
+func pyCaseIgnorable(r rune) bool {
+	return unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf, unicode.Lm, unicode.Sk) ||
+		strings.ContainsRune("'.:··՟״‘’․‧︓﹒﹕＇．：", r)
 }
 
 // ---- parser -------------------------------------------------------------------------

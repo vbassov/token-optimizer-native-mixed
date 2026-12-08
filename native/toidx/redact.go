@@ -38,7 +38,6 @@ import (
 	"sync"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
 )
@@ -261,7 +260,7 @@ func (t *rdText) str() string {
 // redactCredentials is credential_patterns.redact_credentials(text, command=command)
 // with no custom patterns. ok=false: hand the input to Python.
 func redactCredentials(text string, command bool) (string, bool) {
-	if !utf8.ValidString(text) || strings.ContainsRune(text, 0x130) || pyUnicodeRisky(text) {
+	if pyUnicodeRisky(text) {
 		return "", false
 	}
 	e, err := rdEngineGet()
@@ -275,7 +274,7 @@ func redactCredentials(text string, command bool) (string, bool) {
 	return out, true
 }
 
-func rdPyLower(s string) string { return strings.ToLower(s) }
+func rdPyLower(s string) string { return pyLower(s) }
 
 // rdMayContainCredentials is _text_may_contain_credentials.
 func rdMayContainCredentials(text string) bool {

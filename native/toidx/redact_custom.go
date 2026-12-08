@@ -426,10 +426,8 @@ func rdCompileEntry(entry any) rdEntry {
 	return rdEntry{
 		pat: rdPattern{label: label, src: src, flags: flags, re: re,
 			keep: re.GroupNumberFromName("keep") >= 0},
-		// The label lands in the redacted text, which later steps lower and
-		// classify (U+0130 changes length when lowered; other letters may be
-		// classified differently by the running CPython).
-		labelUnsure: !utf8.ValidString(label) || strings.ContainsRune(label, 0x130) || pyUnicodeRisky(label),
+		// The label lands in the redacted text, which later steps classify.
+		labelUnsure: pyUnicodeRisky(label),
 	}
 }
 
