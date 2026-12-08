@@ -51,6 +51,9 @@ func ssHHealIsCollectFossil(cmd any) bool {
 
 // ssHHealHookCommand is measure.HOOK_COMMAND (Windows).
 func ssHHealHookCommand(c *ssCtx) string {
+	if rpScriptGone(c.plan.root, "measure.py") {
+		ptQFail(ssWhyScriptInstall)
+	}
 	if c.interp == "" || !filepath.IsAbs(c.interp) {
 		ptQFail("hook_command_interp_unknown")
 	}

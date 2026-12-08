@@ -319,6 +319,9 @@ func ssQBarShlexQuote(s string) string {
 // sys.executable (the interpreter the hook process runs, c.interp) and mp,
 // both with forward slashes and shell-quoted.
 func ssQBarPythonAndScript(c *ssCtx, mp string) (string, string) {
+	if rpScriptGone(c.plan.root, "measure.py") {
+		ptQFail(ssWhyScriptInstall)
+	}
 	if runtime.GOOS != "windows" {
 		return "python3", "'" + mp + "'"
 	}
@@ -327,6 +330,10 @@ func ssQBarPythonAndScript(c *ssCtx, mp string) (string, string) {
 	}
 	return ssQBarShlexQuote(strings.ReplaceAll(c.interp, `\`, "/")), ssQBarShlexQuote(strings.ReplaceAll(mp, `\`, "/"))
 }
+
+// ssWhyScriptInstall: a script (non-plugin) install writes hooks that run
+// measure.py, so there is nothing to write once it is gone.
+const ssWhyScriptInstall = "script installs are not supported; install the plugin"
 
 // ssQBarClearDisabled is _set_quality_bar_disabled(False). _write_config_flag
 // lets a UnicodeDecodeError of config.json escape (writeConfigFlag abandons

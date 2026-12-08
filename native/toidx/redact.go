@@ -720,13 +720,22 @@ func customRedactionInPlay() bool {
 	return why == rdWhyCustom || why == rdWhyCustomFailed
 }
 
-// rdNoteFailedLoad records a failed load once measure.py is gone: until then
-// the hand-off lets Python write the status file.
+// rdNoteFailedLoad says why a redacted write is withheld once measure.py is
+// gone: until then the hand-off lets Python report it.
 func rdNoteFailedLoad(why string) {
-	if why == rdWhyCustomFailed && rpScriptGone(ptPluginRoot, "measure.py") {
+	switch {
+	case why == "" || !rpScriptGone(ptPluginRoot, "measure.py"):
+	case why == rdWhyCustomFailed:
 		writeRedactStatus(time.Now())
+	default:
+		rdProblemOnce.Do(func() {
+			msg, _ := rdCustomProblem()
+			_, _ = fmt.Fprintln(rdWarnOut, msg)
+		})
 	}
 }
+
+var rdProblemOnce sync.Once
 
 // rdPathMayExist: something (even an unreadable entry) may be at p.
 func rdPathMayExist(p string) bool {
