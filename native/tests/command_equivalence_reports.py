@@ -386,7 +386,12 @@ class Fixture:
 
     def hold(self, command, argv):
         """Holding next's refresh lock keeps both sides from starting the detached worker;
-        the worker itself is compared by the --refresh-cache case."""
+        the worker itself is compared by the --refresh-cache case.
+
+        coach starts the detached recommendations refresh on both sides. That worker outlives
+        its run and writes into the home restored for the other side, so its lock is held too."""
+        if command == "coach":
+            (self.home / "snap" / "usage_recommendations_refresh.lock").write_text("held", encoding="ascii")
         if command != "next" or "--refresh-cache" in argv:
             return nullcontext()
         # From the fake plugin's scripts, which main() puts on sys.path.

@@ -53,7 +53,7 @@ func TestHwKwExtractCwdReplaceDecode(t *testing.T) {
 	if err := os.WriteFile(tp, []byte(data), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	c := &dkModCtx{e: &colEnv{}}
+	c := &dkModCtx{e: &colEnv{ptQEnv: &ptQEnv{}}}
 	if got := c.kwExtractCwd(tp); got != proj {
 		t.Errorf("kwExtractCwd = %q, want %q", got, proj)
 	}
