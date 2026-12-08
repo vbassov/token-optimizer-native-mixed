@@ -25,34 +25,41 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-go@v7
         with:
-          python-version: "3.12"
+          go-version-file: native/pricerefresh/go.mod
+          cache: false # standard library only: no go.sum
 
+      # A broken tool must not write prices.
+      - name: Check the price tool
+        run: |
+          go vet -C native/pricerefresh ./...
+          go test -C native/pricerefresh -run '^TestRefresh' ./...
+          go build -C native/pricerefresh -o "$RUNNER_TEMP/pricerefresh" .
+
+      # Run the built binary: `go run` would turn exit 10 and 3 into 1.
       - name: Rebuild the price table
         id: refresh
         run: |
           set +e
-          python3 scripts/refresh_prices.py --summary "$RUNNER_TEMP/prices-summary.md"
+          "$RUNNER_TEMP/pricerefresh" --summary "$RUNNER_TEMP/prices-summary.md"
           code=$?
           set -e
           echo "code=$code" >> "$GITHUB_OUTPUT"
           case "$code" in
             0)  echo "No price changes." ;;
             10|3) echo "Prices changed." ;;
-            *)  echo "::error::refresh_prices.py failed ($code); nothing written."; exit "$code" ;;
+            *)  echo "::error::pricerefresh failed ($code); nothing written."; exit "$code" ;;
           esac
 
-      # Only the price tests here (about a minute). The full suite takes ~37 min
-      # unsharded and hit the job timeout; it runs sharded on the review branch
-      # through tests.yml (dispatched below).
-      - name: Run the price tests
+      # The new table: valid, and equal to the literals toidx falls back to. A
+      # failure still opens the PR, which says so. The Python suite runs on the
+      # review branch through tests.yml (dispatched below).
+      - name: Check the new price table
         id: tests
         if: steps.refresh.outputs.code != '0'
         continue-on-error: true
-        run: |
-          python -m pip install --quiet pytest
-          python -m pytest -q tests/*pric*.py tests/test_session_cost.py
+        run: go test -C native/pricerefresh -run '^TestShipped' ./...
 
       - name: Open a review PR
         if: steps.refresh.outputs.code != '0'
@@ -71,7 +78,7 @@ jobs:
             echo "The daily price refresh found changes."
             echo
             if [ "${{ steps.tests.outcome }}" != "success" ]; then
-              echo "**The price tests failed with the new prices.** Check the workflow run log."
+              echo "**The price check failed with the new prices.** Update the literals in native/toidx/col_ctx_price.go; see the workflow run log."
               echo
             fi
             echo "The full suite runs on this branch (Tests workflow); see the checks."

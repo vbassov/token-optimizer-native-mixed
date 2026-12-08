@@ -13,7 +13,8 @@ Where this disagrees with `PYTHON-REMOVAL-INVENTORY.md` sections 0-2, this file 
 | `dashboard --user` / `--serve` (build **and open** the page) | `dashboard-build` only builds, and has no production caller |
 | `savings`, `deterministic-candidates`, `route`, `v5 status\|info\|welcome`, `mod-action --selftest` | not ported; all are named in skills, hints or the injected CLAUDE.md block |
 | `quality-cache`, `session-end-flush` as commands | not ported; only the `settings.json` writers need them (area 5) |
-| CLI-only commands nothing calls (`doctor`, `drift`, `purge`, `consent`, `cleanup`, `cohorts`, `benchmark`, ...) | not ported; decision 2 |
+| `doctor`, `purge`, `consent`, `cleanup` (typed by a person, nothing calls them) | not ported; to port (decision 2) |
+| `drift`, `cohorts` | not ported; unclassified (decision 2). The other uncalled developer and cloud commands are dropped |
 
 ## 1. Hooks
 
@@ -112,7 +113,7 @@ cloud/Cowork, which this Windows fork does not use: delete it. Binary install is
 | `native.yml` build | compares Go and Python digests | delete the step |
 | `native.yml` hooks matrix | 13 `hook_equivalence*.py` + `posttool_bench.py`, Python is the oracle | freeze fixtures once, then delete |
 | `tests.yml` `pytest`, `no-python-hook-safety` | Python suite; tests a launcher no hook uses | delete; add "hooks exit 0 with no binary" |
-| `refresh-prices.yml` | `scripts/refresh_prices.py` + pytest | decision 5 |
+| `refresh-prices.yml` | none: builds and runs `native/pricerefresh` (decision 5) | done |
 
 ## Removing the fallbacks (exit 75 and pins)
 
@@ -144,27 +145,23 @@ exit 0 and do nothing. A revert has the same short gap.
 - `hooks/*.py`, `hooks/python-launcher.sh`.
 - Every `.py` under `skills/` (`_measure/`, `detectors/`, `fleet-auditor`, `resume-checkpoint`).
   Delete files, not folders: `pricing/prices.json`, `statusline.js`, assets and markdown stay.
-- `tests/`, `native/tests/`, `scripts/*.py`, `scripts/mutations/` (except per decision 5).
+- `tests/`, `native/tests/`, `scripts/*.py`, `scripts/mutations/`.
 - Go: pins, hand-off spawns, `fd_python*.go`, `ss_dmn2_template.go`, the `.cmd` launcher writer, the
   daemon's Python child path, `fl_py_windows.go`, the `toidx hook <run.py>` form, and the entry points only
   Python calls (`-cache`, `procs`, `compute`; keep the code the Go dashboard and collect use).
 - The CI jobs in area 7.
 
-## Decisions for you
+## Decisions (2026-12-07)
 
-1. **`<config>/extensions/post_flush.py`** (your own script run after each session).
-   Drop it: no Python left; anyone using it loses it. Keep an optional call: needs Python on that machine.
-   Recommended: drop (no user of it is known).
-2. **Commands nothing calls.** Port all: no loss, the most work. Port only what a person would type
-   (`doctor`, `purge`, `consent`, `cleanup`) and drop developer and cloud ones (`benchmark`,
-   `coverage-replay`, `structure-proof`, `cloud-*`, `setup-vscode-extension`): less work, those are gone.
-   Recommended: the second.
-3. **Old `measure.py expand <id>` pointers** in existing transcripts. Keep a tiny `measure.py` forwarder
-   for one release: old sessions still recover content, one Python file remains and needs Python.
-   Drop at once: simplest, resumed old sessions cannot expand. Recommended: forwarder for one release.
-4. **Non-plugin ("script") installs**: their `settings.json` hooks and the `install.sh` self-update.
-   Drop: less code; anyone on a script install stops being served. This fork ships only as a plugin.
-   Recommended: drop.
-5. **Price refresh in CI.** Keep `refresh_prices.py` (runs only on GitHub; replace its pytest step with a
-   Go check): cheap, one Python file stays in the repo. Rewrite in Go: no Python at all, more work.
-   Recommended: keep for now.
+1. **`<config>/extensions/post_flush.py`** (your own script run after each session): **open**, you are
+   deciding. Drop it: no Python left; anyone using it loses it. Keep an optional call: needs Python on that
+   machine.
+2. **Commands nothing calls: port only the user-facing ones** (`doctor`, `purge`, `consent`, `cleanup`).
+   Developer and cloud ones are dropped (`benchmark`, `coverage-replay`, `structure-proof`, `cloud-*`,
+   `setup-vscode-extension`). `drift` and `cohorts` are in neither list: classify them in step 0.
+3. **Old `measure.py expand <id>` pointers: dropped at once**, no forwarder. A resumed old session cannot
+   expand what was archived before the cut-over.
+4. **Non-plugin ("script") installs: dropped**, with their `settings.json` hooks and the `install.sh`
+   self-update.
+5. **Price refresh: rewritten in Go** (`native/pricerefresh`, its own module, not part of `toidx`). No
+   Python stays in the repo. `refresh_prices.py` and its tests go in step 4.
