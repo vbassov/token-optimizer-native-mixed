@@ -342,6 +342,10 @@ func (e *ptQEnv) cleanupQualityCache(dry bool) {
 
 // rotateCheckpointEvents is _rotate_checkpoint_events().
 func (e *ptQEnv) rotateCheckpointEvents(dry bool) {
+	limit := e.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_EVENT_MAX", 1000)
+	if limit <= 0 {
+		return // no limit: Python's lines[-0:] keeps every line
+	}
 	file := e.checkpointEventLog()
 	st, err := os.Stat(file)
 	if err != nil || !st.Mode().IsRegular() {
@@ -350,10 +354,6 @@ func (e *ptQEnv) rotateCheckpointEvents(dry bool) {
 	data, err := os.ReadFile(file)
 	if err != nil || !utf8Valid(data) {
 		return // OSError / UnicodeDecodeError: swallowed
-	}
-	limit := e.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_EVENT_MAX", 1000)
-	if limit <= 0 {
-		limit = 1000 // Python's lines[-limit:] is meaningless there
 	}
 	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
 	lines := pySplitlines(text)

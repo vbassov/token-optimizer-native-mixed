@@ -4,20 +4,9 @@ package main
 // recover a stored tool result ("expand pointer"), and how a command that
 // looks like one is recognised.
 //
-// Two engines can serve `expand`: the original `python measure.py expand` and
-// `tokopt expand`. A pointer names the engine that is serving the hooks:
-//
-//   - the running binary is <plugin>/native/bin/tokopt.exe (the installed copy
-//     every native hook runs from): `<that path> expand <key>`;
-//   - anything else (a test binary, CI's native/toidx/dist/tokopt.exe, a hook
-//     that Python is running): `python measure.py expand <key>`, byte for byte
-//     what refetch_fingerprint.expand_command prints.
-//
-// TOKEN_OPTIMIZER_EXPAND_POINTER=python|toidx forces one form (toidx only
-// when <plugin>/native/bin/tokopt.exe exists). Both forms are always
-// recognised (exIsToidxExpand, the emit gate), so transcripts that hold either
-// keep working. Cut-over (native/PYTHON-REMOVAL-INVENTORY.md, package G) makes
-// the toidx form the only one by returning true from exPointerToidx.
+// A pointer is `<plugin>/native/bin/tokopt.exe expand <key>` (the running
+// binary where the plugin has none: tests, CI). exIsToidxExpand and the emit
+// gate recognise it.
 
 import (
 	"os"
@@ -46,45 +35,13 @@ func exToidxPath() string {
 	return real
 }
 
-// exPointerToidx reports whether pointers name `toidx expand`, and the
-// toidx path to print. Once measure.py is gone the toidx form is the only
-// one (decision 3 of native/CUTOVER-PLAN.md).
-func exPointerToidx() (string, bool) {
-	if rpScriptGone(ptPluginRoot, "measure.py") {
-		p := exToidxPath()
-		return p, p != ""
-	}
-	switch strings.ToLower(pyStrip(os.Getenv("TOKEN_OPTIMIZER_EXPAND_POINTER"))) {
-	case "python":
-		return "", false
-	case "toidx":
-		p := exToidxPath()
-		return p, p != ""
-	}
-	p := exToidxPath()
-	if p == "" {
-		return "", false
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return "", false
-	}
-	if real, ok := ptResolveExisting(exe); ok {
-		exe = real
-	}
-	if !samePath(exe, p) {
-		return "", false
-	}
-	return p, true
-}
-
-// exPointerCommand is the pointer's command for key: ptExpandCommand's
-// replacement. ok=false when no plugin root is known (the caller hands off).
+// exPointerCommand is the pointer's command for key. ok=false when no plugin
+// root is known (the caller hands off).
 func exPointerCommand(key string) (string, bool) {
-	if p, yes := exPointerToidx(); yes {
-		return ptShellPath(p) + " expand " + key, true
+	if ptPluginRoot == "" {
+		return "", false
 	}
-	return ptExpandCommandPython(key)
+	return ptShellPath(rpToidxPath(ptPluginRoot)) + " expand " + key, true
 }
 
 // exIsToidxExpand is: does `command` run THIS installation's `toidx expand`?

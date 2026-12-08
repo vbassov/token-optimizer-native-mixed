@@ -274,10 +274,8 @@ func ssRun(in map[string]any, interp string, plan hookPlan, now time.Time, stder
 	return ssEnvelope(c.wrapped), true
 }
 
-// ssEnabled: the native run is on once ssReady is flipped (after the CI
-// equivalence run is green); until then it is opt-in with
-// TOKEN_OPTIMIZER_NATIVE_SESSIONSTART=1, which the equivalence harness and the
-// golden replay set.
+// ssEnabled: the native run is on (ssReady). The equivalence harness and the
+// golden replay also set TOKEN_OPTIMIZER_NATIVE_SESSIONSTART=1.
 func ssEnabled() bool {
 	return ssReady || os.Getenv("TOKEN_OPTIMIZER_NATIVE_SESSIONSTART") == "1"
 }
@@ -302,7 +300,7 @@ var (
 	ssStepCodemapCleanup ssStep // codemap_hint.cleanup_old_indexes_daily
 	ssStepCodemapHint    ssStep // codemap_hint.session_text
 	ssStepRoutingDefault ssStep // routing_default.session_start
-	ssReady              = false
+	ssReady              = true
 )
 
 // ---- diagnostics log (sessionstart_runner._write_diagnostics) ----------------------------

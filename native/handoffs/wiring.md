@@ -249,6 +249,11 @@ folder (renaming it only loses caches) and every `TOKEN_OPTIMIZER_*` variable.
    plus `structural.py tick --force` with `"$X" api-manage skill/archive <name>`, which records the
    trim itself. No new command is needed.
 
+**Done** (items 1-5 and 6). Left for C: the dead branches behind `ssDmn2LaunchGoDaemon`, `health.cli`
+and the other hints that still name `python` while `measure.py` ships. CI equivalence jobs that compare
+the changed output with Python (settings writers, expand pointer text, `ensure-health` notices) now
+differ on purpose.
+
 ### Commit C: remove the fallbacks and pins
 
 Callers first, so the compiler lists what is left:

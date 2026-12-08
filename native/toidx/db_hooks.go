@@ -324,7 +324,7 @@ func dbHooksSmartCompact(c *dbCtx, settings any) pyObj {
 				if !isStr {
 					continue
 				}
-				if dbHooksIsRunner(cmd, event) || strings.Contains(cmd, "measure.py") && (strings.Contains(cmd, "compact-capture") ||
+				if dbHooksIsRunner(cmd, event) || mcIsToidxCompact(c.PluginRoot, cmd) || strings.Contains(cmd, "measure.py") && (strings.Contains(cmd, "compact-capture") ||
 					strings.Contains(cmd, "compact-restore") ||
 					(event == "SessionEnd" && (strings.Contains(cmd, "session-end-flush") || strings.Contains(cmd, "collect")))) {
 					installed = true

@@ -6,8 +6,6 @@ package main
 //
 //	_cloud_kit_owns_hooks (2163)             ssQBarCloudKitOwnsHooks
 //	_is_quality_bar_installed (3270)         ssQBarInstalled
-//	_get_measure_py_path (2438)              ssQBarMeasurePyPath
-//	_settings_hook_python_and_script (2567)  ssQBarPythonAndScript
 //	_set_quality_bar_disabled(False) (3316)  ssQBarClearDisabled
 //	run_ensure_health quality_bar block      ssQBarEHPlugin / ssQBarEHRestore / ssQBarEHSetup
 //
@@ -29,13 +27,11 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 )
 
 const (
 	ssQBarCloudKitMarker = "/token-optimizer-cloud-run.sh" // measure._CLOUD_KIT_RUNNER_MARKER
-	ssQBarPluginMeasure  = "${CLAUDE_PLUGIN_ROOT}/skills/token-optimizer/scripts/measure.py"
 	ssQBarSource         = "setup_quality_bar"
 )
 
@@ -289,14 +285,6 @@ func ssQBarInstalled(c *ssCtx, settings pyObj) (ssQBarState, error) {
 	return st, nil
 }
 
-// ssQBarMeasurePyPath is _get_measure_py_path().
-func ssQBarMeasurePyPath(c *ssCtx) string {
-	if ssIsRunningFromPluginCache(c) || ssIsRunningFromSyncedPlugin(c) {
-		return ssQBarPluginMeasure
-	}
-	return ssMeasurePy(c)
-}
-
 // ssQBarShlexQuote is shlex.quote.
 func ssQBarShlexQuote(s string) string {
 	if s == "" {
@@ -315,24 +303,7 @@ func ssQBarShlexQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
 }
 
-// ssQBarPythonAndScript is _settings_hook_python_and_script(mp): on Windows
-// sys.executable (the interpreter the hook process runs, c.interp) and mp,
-// both with forward slashes and shell-quoted.
-func ssQBarPythonAndScript(c *ssCtx, mp string) (string, string) {
-	if rpScriptGone(c.plan.root, "measure.py") {
-		ptQFail(ssWhyScriptInstall)
-	}
-	if runtime.GOOS != "windows" {
-		return "python3", "'" + mp + "'"
-	}
-	if c.interp == "" {
-		ptQFail("qbar_unknown_interpreter")
-	}
-	return ssQBarShlexQuote(strings.ReplaceAll(c.interp, `\`, "/")), ssQBarShlexQuote(strings.ReplaceAll(mp, `\`, "/"))
-}
-
-// ssWhyScriptInstall: a script (non-plugin) install writes hooks that run
-// measure.py, so there is nothing to write once it is gone.
+// ssWhyScriptInstall: why setup-hook writes nothing outside a plugin install.
 const ssWhyScriptInstall = "script installs are not supported; install the plugin"
 
 // ssQBarClearDisabled is _set_quality_bar_disabled(False). _write_config_flag
@@ -372,16 +343,12 @@ func ssQBarSetup(c *ssCtx, force bool) error {
 	if err != nil {
 		return err
 	}
-	installed := p.installedHook || p.installedSL
-	if !installed && !p.warned {
+	if !p.installedSL && !p.warned {
 		return ssQBarClearDisabled(c)
 	}
-	if installed {
+	if p.installedSL {
 		if !ssWriteSettingsAtomic(c, p.mine) {
 			return nil
-		}
-		if p.installedHook {
-			ssQBarRecordWritten(c, p.rec)
 		}
 		return ssQBarClearDisabled(c)
 	}
@@ -390,15 +357,15 @@ func ssQBarSetup(c *ssCtx, force bool) error {
 
 // ssQBarPlanned is what one setup_quality_bar install would write.
 type ssQBarPlanned struct {
-	mine                               pyObj
-	installedHook, installedSL, warned bool // warned: a custom status line is kept
-	isPlugin                           bool
-	rec                                *ssQBarRecord
+	mine                pyObj
+	installedSL, warned bool // warned: a custom status line is kept
+	isPlugin            bool
 }
 
 // ssQBarPlanInstall is the install branch of setup_quality_bar up to its write.
+// Only the statusLine is written: script installs, which also got a cache hook,
+// are dropped.
 func ssQBarPlanInstall(c *ssCtx, settings pyObj, cur ssQBarState, force bool) (*ssQBarPlanned, error) {
-	mp := ssQBarMeasurePyPath(c)
 	slPath := ssGetStatuslinePath(c)
 	isPlugin := ssIsRunningFromPluginCache(c)
 	if !isPlugin {
@@ -410,41 +377,8 @@ func ssQBarPlanInstall(c *ssCtx, settings pyObj, cur ssQBarState, force bool) (*
 	}
 
 	mine := ssObjCopy(settings)
-	var installedHook, installedSL, warned bool
-	var rec *ssQBarRecord
+	var installedSL, warned bool
 
-	// 1. The UserPromptSubmit cache hook (script installs only).
-	if !isPlugin && !cur.hook {
-		before := ssQBarContextsOf(settings)
-		hv, has := pyObjGet(mine, "hooks") // settings.setdefault("hooks", {})
-		py, script := ssQBarPythonAndScript(c, mp)
-		hookCmd := py + " " + script + " quality-cache --quiet"
-		hooks := pyObj{}
-		if has {
-			h, isObj := hv.(pyObj)
-			if !isObj {
-				return nil, ssNoAttr(hv, "setdefault")
-			}
-			hooks = ssObjCopy(h)
-		}
-		var ups []any
-		if uv, has := pyObjGet(hooks, "UserPromptSubmit"); has {
-			l, isList := uv.([]any)
-			if !isList {
-				return nil, ssNoAttr(uv, "append")
-			}
-			ups = append(ups, l...)
-		} else {
-			ups = []any{}
-		}
-		ups = append(ups, pyObj{{"hooks", []any{pyObj{{"type", "command"}, {"command", hookCmd}}}}})
-		hooks = pyObjSet(hooks, "UserPromptSubmit", ups)
-		mine = pyObjSet(mine, "hooks", hooks)
-		installedHook = true
-		rec = ssQBarPlanRecord(c, before, mine, hookCmd)
-	}
-
-	// 2. The statusLine.
 	if !cur.statusline {
 		ev, has := pyObjGet(settings, "statusLine") // settings.get("statusLine", {})
 		set := force
@@ -469,8 +403,7 @@ func ssQBarPlanInstall(c *ssCtx, settings pyObj, cur ssQBarState, force bool) (*
 		}
 	}
 
-	return &ssQBarPlanned{mine: mine, installedHook: installedHook, installedSL: installedSL,
-		warned: warned, isPlugin: isPlugin, rec: rec}, nil
+	return &ssQBarPlanned{mine: mine, installedSL: installedSL, warned: warned, isPlugin: isPlugin}, nil
 }
 
 // ---- run_ensure_health's quality_bar block ------------------------------------------
@@ -504,7 +437,7 @@ func ssQBarEHPlugin(c *ssCtx, fail func(error)) {
 	}
 	if ssStatuslineCmdIsOurs(cmd) {
 		c.Warn("  [Token Optimizer] Quality statusline enabled (context % + quality score). " +
-			"Opt out: measure.py setup-quality-bar --uninstall\n")
+			mcHint(c, "Opt out: python3 measure.py setup-quality-bar --uninstall\n"))
 	}
 }
 
@@ -512,7 +445,7 @@ func ssQBarEHPlugin(c *ssCtx, fail func(error)) {
 // cache hook is still in settings.json.
 func ssQBarEHRestore(c *ssCtx, fail func(error)) {
 	c.Warn("  [Token Optimizer] Statusline was replaced (e.g. /statusline). " +
-		"Auto-restored. Opt out: measure.py setup-quality-bar --uninstall\n")
+		mcHint(c, "Auto-restored. Opt out: python3 measure.py setup-quality-bar --uninstall\n"))
 	if err := ssQBarSetup(c, true); err != nil {
 		fail(err)
 	}

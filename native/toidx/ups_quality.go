@@ -179,12 +179,9 @@ func (e *ptQEnv) upsSelfHealNoop(pluginRoot string) (run bool) {
 	if ptQExists(filepath.Join(e.claudeDir, "settings.json")) {
 		// A script install: the run phase repeats the whole self-heal
 		// (ssQualitySelfHeal, the same code as sessionstart_runner's) and may run
-		// setup_quality_bar there. Its two port limits are checked now.
+		// setup_quality_bar there. Its port limit is checked now.
 		if strings.ContainsAny(e.claudeDir, "*?[") {
 			ptQFail("qbar_glob_magic_in_claude_dir")
-		}
-		if ptInterp == "" {
-			ptQFail("qbar_unknown_interpreter")
 		}
 		return true
 	}

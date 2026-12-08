@@ -49,7 +49,7 @@ func ucDoctorRun(x *avCtx, args []string) int {
 	case isSkill:
 		d.add(true, "Install", "skill mode (symlink)")
 	default:
-		d.add(false, "Install", "not detected (run install.sh)")
+		d.add(false, "Install", "not detected (install the plugin)")
 	}
 	d.add(true, "tokopt", "native binary")
 	window, source := c.env.detectContextWindow()

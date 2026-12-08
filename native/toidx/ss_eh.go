@@ -49,7 +49,6 @@ func ssEHRegister(key string, fn ssStep) { ssEHBlocks[key] = fn }
 //	tmp_cleanup     settings temp files + checkpoint temp files
 //	prune           quality-cache-* and read-cache/decisions pruning
 //	quality_bar     quality bar statusLine / hook self-heal            (not lean)
-//	update_check    daily install.sh update spawn                       (not lean)
 //	autoupdate_nudge first-run auto-update tip
 var ssEHOrder = []string{
 	"lean", "self_heal", "cleanup_period", "subagent_cache", "recs_fresh", "baseline",
@@ -57,7 +56,7 @@ var ssEHOrder = []string{
 	"keepwarm_repair", "win_welcome", "hook_heal", "v5_welcome", "stale_paths",
 	"statusline_stable", "statusline_dangling", "keepwarm_plist", "console_flash",
 	"malformed_hooks", "data_migration", "tmp_cleanup", "prune", "quality_bar",
-	"update_check", "autoupdate_nudge",
+	"autoupdate_nudge",
 }
 
 // ssEHDone is raised by a block (via panic(ssEHReturn{})) where Python

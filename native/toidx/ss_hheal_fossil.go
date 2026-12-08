@@ -2,9 +2,8 @@ package main
 
 // ss_hheal_fossil.go: the SessionEnd fossil reconcile of ensure-health
 // (lifecycle._reconcile_sessionend_fossils 1537-1651 and its print at 5170,
-// _rewrite_collect_fossil_hook 1508, _sessionend_cmd_is_flush /
-// _sessionend_cmd_is_collect_fossil 892-911, measure.HOOK_COMMAND) and the
-// ownership test it acts through (owned_hooks.py: owner, matches_shape,
+// _sessionend_cmd_is_flush / _sessionend_cmd_is_collect_fossil 892-911) and
+// the ownership test it acts through (owned_hooks.py: owner, matches_shape,
 // is_install_script, _our_interpreter, _token_views, _install_roots,
 // SESSION_END_SHAPES, _map_groups, _plugin_provides_stop_flush,
 // apply_fossil_reconcile).
@@ -47,19 +46,6 @@ func ssHHealIsCollectFossil(cmd any) bool {
 		return false
 	}
 	return pySearch(ssSessionEndCmdRe, s) != nil
-}
-
-// ssHHealHookCommand is measure.HOOK_COMMAND (Windows).
-func ssHHealHookCommand(c *ssCtx) string {
-	if rpScriptGone(c.plan.root, "measure.py") {
-		ptQFail(ssWhyScriptInstall)
-	}
-	if c.interp == "" || !filepath.IsAbs(c.interp) {
-		ptQFail("hook_command_interp_unknown")
-	}
-	return ssQBarShlexQuote(strings.ReplaceAll(c.interp, `\`, "/")) + " " +
-		ssQBarShlexQuote(strings.ReplaceAll(ssMeasurePy(c), `\`, "/")) +
-		" session-end-flush --trigger end >/dev/null 2>&1"
 }
 
 // ---- owned_hooks -----------------------------------------------------------------------
@@ -436,10 +422,11 @@ func ssHHealProvidesStopFlush(c *ssCtx) bool {
 	return false
 }
 
-type ssHHealFossilResult struct{ rewritten, removed, stopRemoved int }
+type ssHHealFossilResult struct{ removed, stopRemoved int }
 
 // ssHHealApplyFossil is owned_hooks.apply_fossil_reconcile(facade, settings,
-// result): the new settings and whether anything changed.
+// result): the new settings and whether anything changed. Unlike Python it
+// only removes: script installs are dropped, so no hook is rewritten.
 func ssHHealApplyFossil(c *ssCtx, settings pyObj, res *ssHHealFossilResult) (pyObj, bool) {
 	hooks, isObj := ptQGet(settings, "hooks", nil).(pyObj)
 	if !isObj {
@@ -449,36 +436,13 @@ func ssHHealApplyFossil(c *ssCtx, settings pyObj, res *ssHHealFossilResult) (pyO
 	ours := func(event string, group, hook pyObj, shape func(any) bool) bool {
 		return shape(ptQGet(hook, "command", "")) && o.owns(event, group, hook)
 	}
-	hasCurrent := false
-	if groups, ok := ptQGet(hooks, "SessionEnd", nil).([]any); ok {
-	scan:
-		for _, g := range groups {
-			grp, isObj := g.(pyObj)
-			if !isObj {
-				continue
-			}
-			entries, _ := ptQGet(grp, "hooks", nil).([]any)
-			for _, h := range entries {
-				if ho, ok := h.(pyObj); ok && ours("SessionEnd", grp, ho, ssHHealIsFlush) {
-					hasCurrent = true
-					break scan
-				}
-			}
-		}
-	}
-	hooks, d1, r1 := ssHHealMapGroups(hooks, "SessionEnd", func(group, hook pyObj) (any, bool, bool) {
+	hooks, dropped, _ := ssHHealMapGroups(hooks, "SessionEnd", func(group, hook pyObj) (any, bool, bool) {
 		if !ours("SessionEnd", group, hook, ssHHealIsCollectFossil) {
 			return hook, true, false
 		}
-		if hasCurrent {
-			res.removed++
-			return nil, false, false
-		}
-		res.rewritten++
-		hasCurrent = true
-		return ssHHealRewriteFossil(c, hook), true, true
+		res.removed++
+		return nil, false, false
 	})
-	changed := d1 > 0 || r1 > 0
 	provides, seen := ssHHealProvidesStopFlush(c), false
 	hooks, stopRemoved, _ := ssHHealMapGroups(hooks, "Stop", func(group, hook pyObj) (any, bool, bool) {
 		if ours("Stop", group, hook, ssHHealIsCollectFossil) {
@@ -493,25 +457,10 @@ func ssHHealApplyFossil(c *ssCtx, settings pyObj, res *ssHHealFossilResult) (pyO
 		return hook, true, false
 	})
 	res.stopRemoved += stopRemoved
-	if !changed && stopRemoved == 0 {
+	if dropped == 0 && stopRemoved == 0 {
 		return settings, false
 	}
 	return pyObjSet(ssObjCopy(settings), "hooks", hooks), true
-}
-
-// ssHHealRewriteFossil is _rewrite_collect_fossil_hook(hook).
-func ssHHealRewriteFossil(c *ssCtx, hook pyObj) pyObj {
-	out := ssObjCopy(hook)
-	t := ptQGet(hook, "type", nil)
-	if !ptQTruthy(t) {
-		t = "command"
-	}
-	out = pyObjSet(out, "type", t)
-	out = pyObjSet(out, "command", ssHHealHookCommand(c))
-	if !ssObjHas(out, "async") {
-		out = append(out, pyKV{"async", true})
-	}
-	return out
 }
 
 // ssHHealSettingsLease is `with _settings_lock() as acquired` (not
@@ -558,9 +507,9 @@ func ssHHealFossilBackup(c *ssCtx) {
 func ssHHealReconcileFossils(c *ssCtx) {
 	res := &ssHHealFossilResult{}
 	ssHHealReconcileInto(c, res)
-	if removed := res.removed + res.stopRemoved; res.rewritten != 0 || removed != 0 {
-		c.Warn("  [Token Optimizer] Reconciled SessionEnd fossil hook(s) (rewritten=" + itoa(res.rewritten) +
-			", removed=" + itoa(removed) + "). Restart to apply.\n")
+	if removed := res.removed + res.stopRemoved; removed != 0 {
+		c.Warn("  [Token Optimizer] Removed SessionEnd fossil hook(s) (removed=" + itoa(removed) +
+			"). Restart to apply.\n")
 	}
 }
 
@@ -580,7 +529,6 @@ func ssHHealReconcileInto(c *ssCtx, res *ssHHealFossilResult) {
 		return
 	}
 	// Everything a write could hand off on is decided before the lease.
-	ssHHealHookCommand(c)
 	ssHHealSettingsKey(ssSettingsPath(c))
 	release, acquired := ssHHealSettingsLease(c)
 	if !acquired {
@@ -600,13 +548,7 @@ func ssHHealReconcileInto(c *ssCtx, res *ssHHealFossilResult) {
 	if _, isObj := ptQGet(fresh, "hooks", nil).(pyObj); !isObj {
 		return
 	}
-	before := ssHHealContextsOf(fresh)
-	fresh, changed := ssHHealApplyFossil(c, fresh, res)
-	if !changed {
-		return
+	if fresh, changed := ssHHealApplyFossil(c, fresh, res); changed {
+		ssWriteSettingsLocked(c, fresh, false, nil)
 	}
-	if !ssWriteSettingsLocked(c, fresh, false, nil) {
-		return
-	}
-	ssHHealRecordWritten(c, before, fresh, []string{ssHHealHookCommand(c)}, "sessionend_fossil_reconcile")
 }

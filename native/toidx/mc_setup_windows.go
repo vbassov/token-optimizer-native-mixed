@@ -15,7 +15,7 @@ import (
 
 // mcHint is _hint(text): the command line spelled for this install.
 func mcHint(c *ssCtx, s string) string {
-	return strings.ReplaceAll(s, "python3 measure.py", ssDmnMeasureCLI(c))
+	return strings.ReplaceAll(s, "python3 measure.py", ptShellPath(rpToidxPath(c.plan.root)))
 }
 
 // mcPastWrite runs a step that follows a settings write: a value this port
@@ -116,7 +116,7 @@ func runDaemonConsent(args []string) (code int) {
 		line(record)
 		return 0
 	}
-	line(mcCmdText(exFindPluginRoot(), "Usage: measure.py daemon-consent --get | --set yes|no|unset"))
+	line("Usage: " + ptShellPath(rpToidxPath(exFindPluginRoot())) + " daemon-consent --get | --set yes|no|unset")
 	return 1
 }
 
@@ -296,7 +296,7 @@ func mcQualityBarInstall(c *ssCtx, line func(string), settings pyObj, cur ssQBar
 	case cur.hook:
 		skipped = append(skipped, "cache hook")
 	default:
-		installed = append(installed, "cache hook")
+		skipped = append(skipped, "cache hook ("+ssWhyScriptInstall+")")
 	}
 	switch {
 	case cur.statusline:
@@ -339,9 +339,6 @@ func mcQualityBarInstall(c *ssCtx, line func(string), settings pyObj, cur ssQBar
 		if !ssWriteSettingsUser(c, p.mine) {
 			c.Warn("[Error] settings.json write was refused; Quality Bar was not installed.\n")
 			return 0
-		}
-		if p.installedHook {
-			mcPastWrite(func() { ssQBarRecordWritten(c, p.rec) })
 		}
 		mcPastWrite(func() { _ = ssQBarClearDisabled(c) })
 		line("[Token Optimizer] Quality Bar installed.")

@@ -2803,7 +2803,7 @@ var DB = (function() {
         // That CLI command is a PREVIEW (--dry-run), so the button is labelled as one;
         // only the plain `kill <pid>` branch is a kill command.
         var tagged = (data.health && data.health.running_sessions || []).some(function(s) { return !!s.identity; });
-        var cli = (data.health && data.health.cli) || 'python3 measure.py';
+        var cli = (data.health && data.health.cli) || 'tokopt';
         var cmd = tagged ? cli + ' kill-stale --hours 24 --dry-run' : stalePids.map(function(p) { return 'kill ' + parseInt(p, 10); }).join(' && ');
         var idleLabel = killStaleBtn.getAttribute('data-label') || killStaleBtn.textContent;
         if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -4271,7 +4271,7 @@ var DB = (function() {
             : '';
           return '<div style="margin-top:var(--s-3);font-size:13px;color:' + col + ';">' +
             (stale ? '⚠ ' : '') + 'Window reading as of ' + esc(whenStr) + ' (' + ageStr + ').' + staleNote +
-            (window.location.protocol === 'file:' ? (window.__TOKEN_FILE_DAEMON_LIVE ? ' Open ' + DAEMON_URL + '/token-optimizer for live numbers.' : ' Run <code>python3 skills/token-optimizer/scripts/measure.py setup-daemon</code> to see live numbers.') : ' <button id="to-regen-btn" onclick="window.__TOKEN_REGENERATE&&window.__TOKEN_REGENERATE()" ' +
+            (window.location.protocol === 'file:' ? (window.__TOKEN_FILE_DAEMON_LIVE ? ' Open ' + DAEMON_URL + '/token-optimizer for live numbers.' : tcliHtml(' Run <code>python3 measure.py setup-daemon</code> to see live numbers.')) : ' <button id="to-regen-btn" onclick="window.__TOKEN_REGENERATE&&window.__TOKEN_REGENERATE()" ' +
             'style="margin-left:8px;padding:2px 10px;font:inherit;font-size:12px;cursor:pointer;' +
             'background:transparent;color:inherit;border:1px solid currentColor;border-radius:4px;">' +
             'Regenerate savings</button>') +
@@ -4939,7 +4939,7 @@ var DB = (function() {
           var demStr = twDemoted.map(function(c) { return esc(String(c[0])) + ':' + esc(String(c[1])); }).join(', ');
           ccHtml += '<div style="font-size:13px;color:var(--c-text-dim);margin-top:4px;">' +
             'Demoted &rarr; measure-only: <span style="font-family:var(--font-mono);">' + demStr + '</span>. ' +
-            'Re-promote: <span style="font-family:var(--font-mono);">measure.py cohorts promote &lt;lang:band&gt;</span></div>';
+            tcliHtml('Re-promote: <span style="font-family:var(--font-mono);">python3 measure.py cohorts promote &lt;lang:band&gt;</span></div>');
         }
         ccHtml += '</div>';
       }
@@ -5082,7 +5082,7 @@ var DB = (function() {
 
     // Sessions hosted by the desktop app (DESKTOP) or with unreadable identity
     // (UNVERIFIED) are never offered for termination. ORPHAN sessions (terminal
-    // gone, macOS/Linux) are only ended by the explicit --include-orphans opt-in.
+    // gone, macOS/Linux) are never offered either.
     var staleCount = sessions.filter(function(s) { var fl = s.flags || []; return !fl.some(function(f) { return f === 'DESKTOP' || f === 'UNVERIFIED' || f === 'ORPHAN'; }) && fl.some(function(f) { return f === 'STALE' || f === 'ZOMBIE'; }); }).length;
     var orphanSessions = sessions.filter(function(s) { return (s.flags || []).indexOf('ORPHAN') !== -1; });
 
@@ -5092,7 +5092,7 @@ var DB = (function() {
       // Kill stale button + explanation
       if (staleCount > 0) {
         var taggedInventory = sessions.some(function(s) { return !!s.identity; });
-        var cliCmd = esc(h.cli || 'python3 measure.py');
+        var cliCmd = esc(h.cli || 'tokopt');
         var killLabel = taggedInventory ? 'Copy Preview Command' : 'Copy Kill Command';
         html += '<div style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.2);border-radius:8px;padding:var(--s-3);margin-bottom:var(--s-3)">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">' +
@@ -5111,8 +5111,7 @@ var DB = (function() {
       if (orphanSessions.length > 0) {
         html += '<div style="background:rgba(251,146,60,0.08);border:1px solid rgba(251,146,60,0.25);border-radius:8px;padding:var(--s-3);margin-bottom:var(--s-3);font-size:13px;color:var(--c-text-dim);line-height:1.5">' +
           '<div style="font-weight:500;color:var(--c-warning-soft, #fb923c);margin-bottom:4px">' + orphanSessions.length + ' orphaned session' + (orphanSessions.length !== 1 ? 's' : '') + ': terminal gone</div>' +
-          'Their terminal closed and the process was left running. They are never ended automatically. To preview ending them, run ' +
-          '<code style="font-family:var(--font-mono);color:var(--c-accent-cyan)">' + esc(h.cli || 'python3 measure.py') + ' kill-stale --include-orphans --dry-run</code>.' +
+          'Their terminal closed and the process was left running. They are never ended automatically.' +
           '</div>';
       }
 
@@ -5151,7 +5150,7 @@ var DB = (function() {
         '<span class="flag-badge orchestrated" style="font-size:10px">ORCHESTRATED</span> = tmux/outsourcerer-managed' +
         ' &nbsp; <span class="flag-badge desktop" style="font-size:10px">DESKTOP</span> = hosted by the Claude desktop app (never auto-terminated)' +
           ' &nbsp; <span class="flag-badge unverified" style="font-size:10px">UNVERIFIED</span> = process identity could not be read (never auto-terminated)' +
-          ' &nbsp; <span class="flag-badge orphan" style="font-size:10px">ORPHAN</span> = terminal gone (only ended with <code>kill-stale --include-orphans</code>)' +
+          ' &nbsp; <span class="flag-badge orphan" style="font-size:10px">ORPHAN</span> = terminal gone (never ended automatically)' +
         ' &nbsp; <span class="flag-badge outdated" style="font-size:10px">OUTDATED</span> = older version than installed' +
         '</div>';
     }

@@ -909,7 +909,8 @@ var (
 	dbEffectMessageRe   = regexp.MustCompile(`"message"` + dbEffectWS + `*:` + dbEffectWS + `*\{[^{}]*?"id"` + dbEffectWS + `*:` + dbEffectWS + `*"([^"]+)"`)
 	dbEffectAssistantRe = regexp.MustCompile(`"type"` + dbEffectWS + `*:` + dbEffectWS + `*"assistant"`)
 	// $ of the Python pattern also matches before a final "\n", which \s already covers.
-	dbEffectExpandRe = regexp.MustCompile(`(?:^|[ /])measure\.py["']?` + dbEffectUWS + `+(?:--runtime` + dbEffectUWS +
+	// Python knows only measure.py; the binary's pointers count too.
+	dbEffectExpandRe = regexp.MustCompile(`(?:(?:^|[ /])measure\.py|(?:^|[ /\\"'])(?:tokopt|toidx)(?:\.exe)?)["']?` + dbEffectUWS + `+(?:--runtime` + dbEffectUWS +
 		`+[A-Za-z0-9_-]+` + dbEffectUWS + `+)?expand` + dbEffectUWS + `+[A-Za-z0-9_-]+(?:` + dbEffectUWS + `|\z)`)
 )
 
@@ -1062,7 +1063,8 @@ func dbEffectScanLine(line []byte, out *dbEffectScanOut, seen, expandSeen map[st
 					}
 				}
 			}
-			if assistant && bytes.Contains(line, []byte("measure.py")) {
+			if assistant && bytes.Contains(line, []byte("expand")) && (bytes.Contains(line, []byte("measure.py")) ||
+				bytes.Contains(line, []byte("tokopt")) || bytes.Contains(line, []byte("toidx"))) {
 				dbEffectExpand(line, out, expandSeen, day, &active, &unseen, &activeExp, &unseenExp)
 			}
 		}
@@ -1104,8 +1106,8 @@ func dbEffectInjection(line []byte) (string, bool) {
 	return strings.Join(hits, "\n"), true
 }
 
-// dbEffectExpand is the scan's `measure.py ... expand <id>` branch: each new Bash tool_use
-// whose command runs measure.py expand counts as an injection. An exception the scan
+// dbEffectExpand is the scan's `... expand <id>` branch: each new Bash tool_use whose
+// command runs measure.py expand or the binary's expand counts as an injection. An exception the scan
 // swallows (ValueError, TypeError, AttributeError) ends the line, keeping what was counted.
 func dbEffectExpand(line []byte, out *dbEffectScanOut, expandSeen map[string]bool, day string,
 	active, unseen, activeExp, unseenExp *int64) {

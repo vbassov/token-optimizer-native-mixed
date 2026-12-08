@@ -22,7 +22,7 @@ package main
 //	lifecycle.py _pid_is_running / _win_pid_is_running
 //
 // Where the task's action points is decided in ONE place,
-// ssDmn2LaunchTarget. Every process start, sleep and socket goes through a
+// ssDmn2GoServeAction. Every process start, sleep and socket goes through a
 // package var below so unit tests never touch the OS. Anything that has to
 // hand off (ptQFail) is decided before the flow's first write.
 
@@ -83,28 +83,11 @@ var (
 
 // ---- the launch target ---------------------------------------------------------------
 
-// ssDmn2LaunchGoDaemon selects the Scheduled Task's target. false (today):
-// Python's generated dashboard-server.py, exactly as daemon.py registers it.
-// true: the Go daemon, `toidx serve` (dm_serve.go). The cut-over (package D2)
-// flips only this selector (it is a var so a test can turn it on).
-var ssDmn2LaunchGoDaemon = false
+// ssDmn2LaunchGoDaemon: the Scheduled Task starts the Go daemon. The Python
+// generator and its guards still read it until they are deleted.
+var ssDmn2LaunchGoDaemon = true
 
-// ssDmn2LaunchTarget is _windows_task_exec_action(daemon_script, launcher):
-// the Scheduled Task's <Exec> command and arguments, THE single place that
-// decides what the task starts. arguments "" means the console .cmd fallback
-// (the installer prints its note for it).
-func ssDmn2LaunchTarget(c *ssCtx, script, launcher string) (command, arguments string) {
-	if ssDmn2LaunchGoDaemon {
-		return ssDmn2GoServeAction(c)
-	}
-	// The Python server: pythonw.exe beside the hook interpreter, else the .cmd.
-	if ssDmnHasGUIPython(c.interp) {
-		return filepath.Join(filepath.Dir(c.interp), "pythonw.exe"), `"` + script + `"`
-	}
-	return launcher, ""
-}
-
-// ssDmn2GoServeAction is the Go-daemon branch: `tokopt serve` from this
+// ssDmn2GoServeAction is the Scheduled Task's <Exec>: `tokopt serve` from this
 // plugin's own binary with every value the generated script would bake in.
 // No --version: serve reads plugin.json beside --measure-py, the same file
 // TOKEN_OPTIMIZER_DAEMON_VERSION came from.
@@ -711,11 +694,7 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 			return false, err
 		}
 	}
-	command, arguments := ssDmn2LaunchTarget(c, script, launcher)
-	if arguments == "" {
-		c.Print("[Token Optimizer] Note: pythonw.exe not found next to this interpreter; " +
-			"falling back to the .cmd launcher, which shows a console window when the task runs.")
-	}
+	command, arguments := ssDmn2GoServeAction(c)
 	xmlPath := filepath.Join(c.snap, ssDmn2TaskXMLName)
 	if err := os.WriteFile(xmlPath, ssDmn2UTF16LEBOM(ssDmn2SchtasksXML(user, command, arguments)), 0o666); err != nil {
 		return false, err
@@ -786,7 +765,7 @@ func ssDmn2MoveTask(c *ssCtx) {
 	if !has || enabled == 0 {
 		return // not installed, or disabled by the user
 	}
-	want, _ := ssDmn2LaunchTarget(c, "", "")
+	want, _ := ssDmn2GoServeAction(c)
 	current := ssDmnCleanCommand(command)
 	if samePath(current, want) || !isFileFollow(want) {
 		return

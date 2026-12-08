@@ -135,27 +135,6 @@ func mcHookInstalledRaise(c *ssCtx, settings any) (bool, string) {
 	return false, ""
 }
 
-// mcHookCurrent is _is_hook_current(settings).
-func mcHookCurrent(c *ssCtx, settings any) bool {
-	for _, hook := range mcOwnSessionEnd(c, settings) {
-		cmd, ok := ptQGet(hook, "command", "").(string)
-		if !ok {
-			continue
-		}
-		if ssHHealIsCollectFossil(cmd) {
-			return false
-		}
-		if ssHHealIsFlush(cmd) {
-			return !mcNulRedirectRe(cmd)
-		}
-	}
-	return false
-}
-
-var mcNulRe = mustPy(`>\s*NUL\b`, 0)
-
-func mcNulRedirectRe(cmd string) bool { return pySearch(mcNulRe, cmd) != nil }
-
 func runCheckHook([]string) int {
 	return mcWithContext(func(c *ssCtx, _ *strings.Builder) int {
 		if ssIsRegular(ssSettingsPath(c)) && ptQReadJSON(ssSettingsPath(c), true).state == ptQFileBadUTF8 {
@@ -268,7 +247,6 @@ func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 	}
 
 	installed := mcHookInstalledCLI(c, settings)
-	current := mcHookCurrent(c, settings)
 	if ssIsRunningFromPluginCache(c) || ssIsPluginInstalled(c) {
 		if installed {
 			line("[Token Optimizer] SessionEnd hook active via plugin hooks.json. Nothing to do.")
@@ -277,106 +255,8 @@ func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 		}
 		return 0
 	}
-	if installed && current {
-		line("[Token Optimizer] SessionEnd hook already installed and up to date. Nothing to do.")
-		return 0
-	}
-
-	before := ssQBarContextsOf(settings)
-	command := ssHHealHookCommand(c)
-	newHook := pyObj{{"type", "command"}, {"command", command}, {"async", true}}
-	mine := ssDeepCopy(settings).(pyObj)
-	hooks := pyObj{}
-	if v, has := pyObjGet(mine, "hooks"); has {
-		h, isObj := v.(pyObj)
-		if !isObj {
-			ptQFail("hooks that is not a dict")
-		}
-		hooks = h
-	}
-
-	upgrading := false
-	if installed && !current { // replace_session_end_fossil
-		owner := &ssHHealOwner{c: c, shapes: ssHHealSessionEndShapes}
-		groups, _ := ptQGet(hooks, "SessionEnd", nil).([]any)
-		for _, g := range groups {
-			group, _ := g.(pyObj)
-			entries, _ := ptQGet(group, "hooks", nil).([]any)
-			for i, h := range entries {
-				hook, isObj := h.(pyObj)
-				if isObj && ssHHealIsCollectFossil(ptQGet(hook, "command", "")) && owner.owns("SessionEnd", group, hook) {
-					entries[i] = newHook
-					upgrading = true
-					break
-				}
-			}
-		}
-	}
-	if !upgrading {
-		fresh := []any{pyObj{{"hooks", []any{newHook}}}}
-		v, has := pyObjGet(hooks, "SessionEnd")
-		list, isList := v.([]any)
-		switch {
-		case !has || !isList || len(list) == 0:
-			hooks = pyObjSet(hooks, "SessionEnd", fresh)
-		default:
-			first, isObj := list[0].(pyObj)
-			if !isObj {
-				hooks = pyObjSet(hooks, "SessionEnd", append(list, fresh[0]))
-				break
-			}
-			entries := []any{}
-			if v, has := pyObjGet(first, "hooks"); has {
-				l, ok := v.([]any)
-				if !ok {
-					ptQFail("SessionEnd hooks that are not a list")
-				}
-				entries = l
-			}
-			list[0] = pyObjSet(first, "hooks", append(entries, newHook))
-		}
-	}
-	mine = pyObjSet(mine, "hooks", hooks)
-	dashboard := filepath.Join(c.snap, "dashboard.html")
-
-	if dry {
-		action := "install"
-		if upgrading {
-			action = "upgrade"
-		}
-		line("[Token Optimizer] Dry run. Would " + action + " a SessionEnd hook.\n")
-		line("  What it does:")
-		line("    When you close a Claude Code session, it automatically:")
-		line("    1. Saves your session stats (skills used, tokens, model mix)")
-		line("    2. Refreshes your dashboard with the latest data\n")
-		line("  Where data is stored:")
-		line("    " + filepath.Join(c.snap, "trends.db"))
-		line("    " + dashboard + "\n")
-		line("  JSON that would be added to settings.json:")
-		line(pyDumpsIndent(ptQGet(hooks, "SessionEnd", []any{}), true))
-		line("\n  No changes written.")
-		return 0
-	}
-
-	rec := ssQBarPlanRecord(c, before, mine, command)
-	rec.source = "setup_hook"
-	backup, ok := mcBackupSettings(c, "pre-hook")
-	if !ok {
-		mcFail("could not back up settings.json") // mkdir / copy2 raise: a traceback
-	}
-	if !ssWriteSettingsUser(c, mine) {
-		c.Warn("[Error] settings.json write was refused; SessionEnd hook was not installed.\n")
-		return 0
-	}
-	mcPastWrite(func() { ssQBarRecordWritten(c, rec) })
-	action := "installed"
-	if upgrading {
-		action = "upgraded"
-	}
-	line("[Token Optimizer] SessionEnd hook " + action + ".")
-	line("  Backup: " + backup)
-	line("  Hook collects data + regenerates dashboard after each session.")
-	line("  Dashboard: " + dashboard)
+	line("[Token Optimizer] No hook written: " + ssWhyScriptInstall + ".")
+	line(mcHint(c, "  To remove an old one: python3 measure.py setup-hook --uninstall"))
 	return 0
 }
 
@@ -465,19 +345,8 @@ func mcCompactStatus(c *ssCtx, settings pyObj) []bool {
 	return status
 }
 
-// mcCompactCommands is _smart_compact_hook_commands(), in mcCompactEvents order.
-// Once measure.py is gone the hooks run the toidx binary and need no Python.
-func mcCompactCommands(c *ssCtx) []string {
-	if rpScriptGone(c.plan.root, "measure.py") {
-		return mcToidxCompactCommands(c.plan.root)
-	}
-	py, mp := ssQBarPythonAndScript(c, ssQBarMeasurePyPath(c))
-	head := "[ -r " + mp + " ] || exit 0; " + py + " " + mp + " "
-	return []string{head + "compact-capture --trigger auto", head + "compact-restore",
-		head + "compact-capture --trigger stop", head + "compact-capture --trigger end"}
-}
-
-// mcToidxCompactCommands is the same four hooks run by the toidx binary.
+// mcToidxCompactCommands is the four smart-compact hooks, run by the binary, in
+// mcCompactEvents order.
 func mcToidxCompactCommands(root string) []string {
 	bin := ssHHealSh(rpToidxPath(root))
 	head := "[ -r " + bin + " ] || exit 0; " + bin + " "
@@ -562,7 +431,7 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 	}
 
 	// Only a script install writes hooks, so only it builds the commands.
-	commands := mcCompactCommands(c)
+	commands := mcToidxCompactCommands(c.plan.root)
 	before := ssQBarContextsOf(settings)
 	mine := ssDeepCopy(settings).(pyObj)
 	hooks := pyObj{}

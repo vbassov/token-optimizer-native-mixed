@@ -57,27 +57,9 @@ func ptShellPath(p string) string {
 	return `"` + text + `"`
 }
 
-// ptExpandCommand is the command an archive pointer tells the model to run:
-// `toidx expand <key>` when the installed binary serves the hooks, else
-// refetch_fingerprint.expand_command(key) (ex_pointer.go decides).
+// ptExpandCommand is the command an archive pointer tells the model to run
+// (ex_pointer.go).
 func ptExpandCommand(key string) (string, bool) { return exPointerCommand(key) }
-
-// ptExpandCommandPython is refetch_fingerprint.expand_command(key); ok=false
-// when the measure.py path cannot be resolved the way Python resolves it.
-func ptExpandCommandPython(key string) (string, bool) {
-	if ptPluginRoot == "" {
-		return "", false
-	}
-	dir, ok := ptResolveExisting(filepath.Join(ptPluginRoot, "skills", "token-optimizer", "scripts"))
-	if !ok {
-		return "", false
-	}
-	py := "python3"
-	if runtime.GOOS == "windows" {
-		py = "python"
-	}
-	return py + " " + ptShellPath(filepath.Join(dir, "measure.py")) + " expand " + key, true
-}
 
 // ptCompressJob is the planned compression tail.
 type ptCompressJob struct {

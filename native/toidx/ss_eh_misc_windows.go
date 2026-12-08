@@ -17,7 +17,6 @@ package main
 //	data_migration   the CLAUDE_PLUGIN_DATA .migrated copy
 //	tmp_cleanup      .settings-*.json and .checkpoint-*.md temp files older than an hour
 //	prune            quality-cache-* (keep 10, 7 days) and read-cache/decisions/*.jsonl
-//	update_check     the daily install.sh spawn (script installs only)
 //	autoupdate_nudge the first-run auto-update tip
 //
 // Every block is fail-open like its Python try/except. The steady state is
@@ -50,7 +49,6 @@ func init() {
 	ssEHRegister("data_migration", ssEHDataMigration)
 	ssEHRegister("tmp_cleanup", ssEHTmpCleanup)
 	ssEHRegister("prune", ssEHPrune)
-	ssEHRegister("update_check", ssEHUpdateCheck)
 	ssEHRegister("autoupdate_nudge", ssEHAutoupdateNudge)
 }
 
@@ -400,40 +398,6 @@ func ssMiscStableSortDesc(idx []int, key []float64) {
 			idx[j], idx[j-1] = idx[j-1], idx[j]
 		}
 	}
-}
-
-// ---- update_check ------------------------------------------------------------------------
-
-// ssEHUpdateCheck is the daily `bash install.sh` spawn of a script install.
-func ssEHUpdateCheck(c *ssCtx) {
-	installDir := filepath.Join(c.home, "token-optimizer")
-	marker := filepath.Join(installDir, ".last-update-check")
-	installer := filepath.Join(installDir, "install.sh")
-	if c.lean || !isDirFollow(filepath.Join(installDir, ".git")) || !ssMiscExists(installer) {
-		return
-	}
-	if st, err := os.Stat(marker); err == nil && ssMiscNowS()-ssMiscMtime(st) <= 86400 {
-		return
-	}
-	log, err := os.OpenFile(filepath.Join(installDir, ".last-update.log"), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return
-	}
-	spawned := false
-	if bash, found := ssMiscSearchExe(c, "bash"); found {
-		argv := []string{bash, installer}
-		flags := uint32(ptQDetachedProcess | ptQNewProcessGroup | ptQBreakawayFromJob | ptQCreateNoWindow)
-		if _, err := ssMiscSpawnFlags(argv, ssMiscBaseEnv(c), installDir, flags, log); err == nil {
-			spawned = true
-		} else if _, err := ssMiscSpawnFlags(argv, ssMiscBaseEnv(c), installDir, flags&^ptQBreakawayFromJob, log); err == nil {
-			spawned = true
-		}
-	}
-	_ = log.Close()
-	if !spawned {
-		stLogSpawnFailure(c.snap, "update installer spawn failed")
-	}
-	_ = ssMiscTouch(marker)
 }
 
 // ---- vscode ------------------------------------------------------------------------------
