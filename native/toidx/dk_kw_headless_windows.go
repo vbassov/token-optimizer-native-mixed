@@ -143,6 +143,18 @@ func (c *dkModCtx) kwHeadless(text string, args []string) (res pyObj) {
 	if !isS {
 		dkModRaise("TypeError") // Path(non-str)
 	}
+	if dkKwUNCTranscript(tp) {
+		// resolve(strict=True) of \\server\share\... raises OSError or gives a
+		// network path, whose parents never include the local projects dir:
+		// ValueError either way (a symlink loop's RuntimeError hands off).
+		if _, err := mtMRFinalPath(strings.ReplaceAll(tp, "/", `\`)); errors.Is(err, syscall.Errno(1921)) {
+			ptQFail("resolve() of a UNC path in a symlink loop")
+		}
+		if projects := dkKwResolveStrict(filepath.Join(c.e.claudeDir, "projects")); strings.HasPrefix(projects, `\\`) {
+			ptQFail("projects directory on a network path")
+		}
+		dkModRaise("ValueError") // unexpected transcript path
+	}
 	path := dkKwResolveStrict(tp)
 	projects := dkKwResolveStrict(filepath.Join(c.e.claudeDir, "projects"))
 	lp, lproj := ssStructLower(path), strings.TrimSuffix(ssStructLower(projects), `\`)+`\`
@@ -185,19 +197,45 @@ func (c *dkModCtx) kwHeadless(text string, args []string) (res pyObj) {
 	return c.kwFireHeadless(record, live, v.five, v.week)
 }
 
-// dkKwResolveStrict is str(Path(p).resolve(strict=True)) for an absolute
-// local path; relative, UNC and ".." paths hand off.
+// dkKwUNCTranscript reports whether p is a UNC path (`\\server\share...`,
+// not a device path) without a NUL.
+func dkKwUNCTranscript(p string) bool {
+	q := strings.ReplaceAll(p, "/", `\`)
+	if !strings.HasPrefix(q, `\\`) || strings.ContainsRune(q, 0) {
+		return false
+	}
+	_, _, ok := mtUNCDrive(q)
+	return ok
+}
+
+// dkKwResolveStrict is str(Path(p).resolve(strict=True)) for a local path:
+// ntpath.realpath folds "." and ".." lexically (normpath), joins a relative
+// path to os.getcwd() (a rooted one to its drive, `C:x` to cwd when cwd is on
+// C:), then opens the result. UNC and device paths, a path relative to
+// another drive's cwd and a UNC cwd hand off.
 func dkKwResolveStrict(p string) string {
 	if strings.ContainsRune(p, 0) {
 		dkModRaise("ValueError")
 	}
 	q := strings.ReplaceAll(p, "/", `\`)
-	if !filepath.IsAbs(q) || strings.HasPrefix(q, `\\`) {
-		ptQFail("resolve() of a relative or UNC path")
+	if strings.HasPrefix(q, `\\`) {
+		ptQFail("resolve() of a UNC or device path")
 	}
-	for _, part := range strings.Split(q, `\`) {
-		if part == ".." {
-			ptQFail("resolve() of a path with ..")
+	if !filepath.IsAbs(q) {
+		cwd, err := os.Getwd()
+		if err != nil || len(cwd) < 3 || cwd[1] != ':' || cwd[2] != '\\' {
+			ptQFail("resolve() of a relative path without a local cwd")
+		}
+		switch {
+		case strings.HasPrefix(q, `\`):
+			q = cwd[:2] + q
+		case len(q) >= 2 && q[1] == ':':
+			if !strings.EqualFold(q[:2], cwd[:2]) {
+				ptQFail("resolve() relative to another drive's cwd")
+			}
+			q = q[:2] + `\` + cwd[3:] + `\` + q[2:] // ntpath.join keeps the argument's drive
+		default:
+			q = cwd + `\` + q
 		}
 	}
 	q = filepath.Clean(q)
@@ -478,10 +516,9 @@ func (c *dkModCtx) kwExtractCwd(tpV any) string {
 	if err != nil {
 		return ""
 	}
-	if !utf8.Valid(data) {
-		ptQFail("transcript bytes that errors='replace' would rewrite")
-	}
-	lines := dkModTextLines(string(data))
+	// open(..., encoding="utf-8", errors="replace"): one U+FFFD per maximal
+	// ill-formed subpart, as CPython replaces them.
+	lines := dkModTextLines(mtDecodeReplace(data))
 	for i := len(lines) - 1; i >= 0; i-- {
 		line := pyStrip(lines[i])
 		if line == "" {

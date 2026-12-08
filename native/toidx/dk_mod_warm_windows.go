@@ -24,7 +24,7 @@ func (c *dkModCtx) snapshot(ev pyObj, sid string) pyObj {
 	if !isS {
 		dkModRaise("TypeError") // Path(non-str)
 	}
-	p := dkModPathOf(tp)
+	p := dkModTranscriptPath(tp)
 	sizeV, has := pyObjGet(ev, "byte_size")
 	if !has {
 		dkModRaise("KeyError")
@@ -78,7 +78,7 @@ func dkModStillUsable(snap pyObj) bool {
 	if !isS {
 		return false
 	}
-	p := dkModPathOf(ps)
+	p := dkModTranscriptPath(ps)
 	st, err := os.Stat(p.str)
 	if err != nil {
 		return false

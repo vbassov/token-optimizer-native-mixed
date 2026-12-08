@@ -11,7 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -32,31 +35,64 @@ const (
 	dkModMaxTurns  = 10
 )
 
-// globSession is list((CLAUDE_DIR / 'projects').glob('*/' + sid + '.jsonl')).
-// A match spelled differently on disk hands off: Python versions differ on
-// whether the result keeps the pattern's spelling.
+// globSession is list((CLAUDE_DIR / 'projects').glob('*/' + sid + '.jsonl'))
+// as CPython 3.12's pathlib runs it: every segment is a _WildcardSelector, so
+// each project directory is listed and its names matched with
+// re.IGNORECASE; a match keeps its on-disk spelling (dkModGlobName).
 func (c *dkModCtx) globSession(sid string) []string {
 	projects := filepath.Join(c.e.claudeDir, "projects")
 	ents, err := os.ReadDir(projects)
 	if err != nil {
 		return nil
 	}
+	want := sid + ".jsonl"
 	var out []string
 	for _, en := range ents {
 		dir := filepath.Join(projects, en.Name())
 		if !isDirFollow(dir) {
 			continue
 		}
-		cand := filepath.Join(dir, sid+".jsonl")
-		if _, err := os.Lstat(cand); err != nil {
+		files, err := os.ReadDir(dir)
+		if err != nil {
 			continue
 		}
-		if dkModDiskName(cand) != sid+".jsonl" {
-			ptQFail("a session file spelled differently on disk")
+		for _, f := range files {
+			if dkModGlobName(f.Name(), want) {
+				if strings.ContainsRune(f.Name(), utf8.RuneError) {
+					ptQFail("session file name with U+FFFD (maybe a lone surrogate)")
+				}
+				out = append(out, filepath.Join(dir, f.Name()))
+			}
 		}
-		out = append(out, cand)
 	}
 	return out
+}
+
+// dkModGlobName is re.compile(fnmatch.translate(pat), re.IGNORECASE).match
+// for a pat of [A-Za-z0-9._-] only (no wildcard): a letter matches every
+// character whose simple lowercase is its lowercase (U+0130 for i, U+212A
+// for k) plus sre's extra equivalences i / U+0131 and s / U+017F; the rest
+// match exactly.
+func dkModGlobName(name, pat string) bool {
+	rs := []rune(name)
+	if len(rs) != len(pat) {
+		return false
+	}
+	for i, r := range rs {
+		p := rune(pat[i])
+		lp := unicode.ToLower(p)
+		if lp == p && unicode.ToUpper(p) == p { // not cased: '.', '-', '_', digits
+			if r != p {
+				return false
+			}
+			continue
+		}
+		if unicode.ToLower(r) == lp || lp == 'i' && r == 0x131 || lp == 's' && r == 0x17F {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 // dkModColInt is int(value) for a session_log.api_calls value.
@@ -124,7 +160,7 @@ func (c *dkModCtx) fresh(ev pyObj) (res pyObj) {
 	usable := false
 	var p dkModPath
 	if havePath {
-		p = dkModPathOf(pathStr)
+		p = dkModTranscriptPath(pathStr)
 		if p.name == sid+".jsonl" && !isSymlink(p.str) {
 			st, err := os.Stat(p.str)
 			switch {

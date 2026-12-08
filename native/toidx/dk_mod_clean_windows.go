@@ -127,7 +127,7 @@ func (c *dkModCtx) boundary(ev pyObj, sid string, compactID any, verified bool) 
 	if !isS {
 		dkModRaise("TypeError")
 	}
-	p := dkModPathOf(tp)
+	p := dkModTranscriptPath(tp)
 	if p.name != sid+".jsonl" || isSymlink(p.str) {
 		return nil
 	}
