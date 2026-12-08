@@ -22,10 +22,9 @@ import (
 )
 
 // ssStructFdopenNL is "\n" as json.dump writes it through
-// os.fdopen(os.open(...), "w"): the TextIOWrapper makes it "\r\n", and the
-// descriptor os.open made without O_BINARY is a text-mode MSVCRT descriptor
-// whose write() turns that LF into CR LF again. CI must confirm the bytes.
-const ssStructFdopenNL = "\r\r\n"
+// os.fdopen(os.open(...), "w"): the TextIOWrapper makes it "\r\n" (confirmed
+// against CPython 3.12 by the command comparison).
+const ssStructFdopenNL = "\r\n"
 
 const ssStructCaptureLine = "  [Token Optimizer] Captured baseline snapshot for structural savings\n"
 

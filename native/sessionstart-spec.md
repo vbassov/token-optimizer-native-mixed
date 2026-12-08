@@ -51,7 +51,7 @@ Codes ending in `_posix` or `*_other.go` stubs belong to platforms this fork dro
 | A `source` that is present but not `"startup"` (including `null`) skips the new-session pointer: the raw value is compared, not `str(...)` | `_sub_compact_restore_new_session` | `ssStepNewSession` | Same decision as Python. |
 | `is_compact` is truthy in the Python sense (`"no"`, `[0]`, `2` are all true) | `_is_compact_start` | `ssCtx.isCompactStart` (`pyTruthy`) | Same decision as Python. |
 | The envelope event is always `SessionStart`: `_envelope_event` returns the payload's event only when it already equals `SessionStart` | `_envelope_event` | `ssEvent` | A payload with another event name still gets the SessionStart envelope. |
-| Text-mode writes on Windows: ledger and jsonl lines end in CRLF; `snapshot_before.json` ends lines in `\r\r\n` (`ssStructFdopenNL`, not yet confirmed against Python) | `os.open` without `O_BINARY` | `ssStruct*`, `ssHHeal*` | Same bytes as Python. |
+| Text-mode writes on Windows: ledger and jsonl lines end in CRLF; `snapshot_before.json` ends lines in `\r\n` (`ssStructFdopenNL`) | `os.open` without `O_BINARY` | `ssStruct*`, `ssHHeal*` | Same bytes as Python. |
 | VS Code check: `code.cmd` on PATH is never started (Popen passes no application name) | `_ensure_vscode_extension` | `ssMisc2VSCodeDue` | Same decision as Python. |
 | Forced quality-cache plans again when the cache changed while it waited for the lease | reads under the lease | `ssQForce.run` | Keeps PostCompact's bump; no second nudge credit. |
 
