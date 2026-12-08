@@ -380,7 +380,7 @@ def pre_payloads():
     one("missing file in a missing directory", read_payload(notes.parent / "no-dir" / "deeper" / "x.txt"), native)
     one("missing file, read twice", [read_payload(notes.parent / "missing-file.txt"),
                                      read_payload(notes.parent / "missing-file.txt", "toolu_pr_2")], native)
-    one("missing file with a name the port does not spell", read_payload(notes.parent / "has space.txt"), "fast")
+    one("missing file with a space and an accent", read_payload(notes.parent / "has space é.txt"), native)
     one("read of a file the ledger remembers but that is gone", read_payload(gone, "toolu_pr_2"), native,
         seed_store(gone, mtime=1, size=3))
     one("the same tool id on a file that is gone", read_payload(gone, "toolu_prev"), native,

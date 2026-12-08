@@ -18,13 +18,14 @@ import (
 )
 
 // prrResolveMissing is Path(raw).resolve() (non-strict) for a path whose tail does
-// not exist: the longest existing prefix is resolved, the missing rest is kept as
-// typed. Only plain tails are followed (letters, digits, "_-." and no reserved
-// device name); anything else hands off as "path".
+// not exist: the normalized path's longest existing prefix is resolved, the
+// missing rest is kept. UNC paths, and tails Windows would rewrite (a trailing
+// dot or space, a reserved device name), hand off as "path".
 func prrResolveMissing(raw string) (string, bool) {
-	if raw == "" || pyStrip(raw) != raw || !ptQASCII(raw) || !isAbsClean(raw) || strings.HasPrefix(raw, `\\`) {
+	if !filepath.IsAbs(raw) || strings.HasPrefix(raw, `\\`) || strings.HasPrefix(raw, "//") {
 		return "", false
 	}
+	raw = filepath.Clean(raw)
 	tail := ""
 	cur := raw
 	for {
@@ -52,14 +53,9 @@ func prrResolveMissing(raw string) (string, bool) {
 }
 
 func prrPlainName(n string) bool {
-	if n == "" || strings.HasSuffix(n, ".") {
+	if n == "" || strings.HasSuffix(n, ".") || strings.HasSuffix(n, " ") ||
+		strings.ContainsAny(n, `<>:"|?*`) || strings.ContainsFunc(n, func(r rune) bool { return r < 0x20 }) {
 		return false
-	}
-	for i := 0; i < len(n); i++ {
-		c := n[i]
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.') {
-			return false
-		}
 	}
 	base := strings.ToUpper(n)
 	if i := strings.IndexByte(base, '.'); i >= 0 {

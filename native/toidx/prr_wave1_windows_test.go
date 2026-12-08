@@ -36,6 +36,31 @@ func TestPrrScanCompactionResetsDamagedCursor(t *testing.T) {
 	}
 }
 
+// The big-file preview plans a read whose call also resets the ledger.
+func TestPrrPlanBigAfterReset(t *testing.T) {
+	t.Setenv("USERPROFILE", t.TempDir())
+	p := prrW1File(t, "a.log", "x\n")
+	job := &prrJob{snap: t.TempDir(), sid: "s1", reset: &prrResetPlan{full: true}}
+	if !prrPlanBig(job, &prrEntry{}, "warn", false, p, 0, 0, 2, nil, nil) || job.big == nil {
+		t.Fatalf("hand-off: %q", prrWhy)
+	}
+}
+
+// A missing file resolves whatever its name; the edit refresh still plans.
+func TestPrrResolveMissingAndRefreshGone(t *testing.T) {
+	t.Setenv("USERPROFILE", t.TempDir())
+	p := filepath.Join(t.TempDir(), "has space é.go")
+	if got, ok := prrResolveMissing(p); !ok || !strings.HasSuffix(got, `\has space é.go`) {
+		t.Fatalf("resolve: %q %v", got, ok)
+	}
+	if _, ok := prrResolveMissing(p + "."); ok {
+		t.Fatal("a trailing dot must not be judged")
+	}
+	if job, ok := ptRefreshPlan(p); !ok || job == nil {
+		t.Fatal("refresh plan of a vanished file")
+	}
+}
+
 // Paths differing only in case are the same file, as for PureWindowsPath.
 func TestPrrPeripheryCaseOnlyDifferenceIsTheTarget(t *testing.T) {
 	p := prrW1File(t, "a.py", "x = 1\n")

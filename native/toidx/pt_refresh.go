@@ -152,7 +152,10 @@ func ptRefreshPlan(filePath string) (*ptRefreshJob, bool) {
 	if delta && ptDeltaEligible(filePath) {
 		fc, _, ok := ptTextRead(filePath)
 		if !ok {
-			return nil, false
+			if _, err := os.Stat(filePath); err == nil {
+				return nil, false
+			}
+			return &ptRefreshJob{delta: delta}, true // gone: run() drops the row
 		}
 		if len(fc) <= ptMaxContentCacheBytes {
 			if _, ok := redactCredentials(fc, false); !ok {

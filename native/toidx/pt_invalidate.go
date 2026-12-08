@@ -49,6 +49,9 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 	}
 	filePath, ok := ptResolveExisting(raw)
 	if !ok {
+		filePath, ok = prrResolveMissing(raw) // the file is gone again: resolve() still names it
+	}
+	if !ok {
 		ptHandOff("edit_path")
 		return nil, false
 	}

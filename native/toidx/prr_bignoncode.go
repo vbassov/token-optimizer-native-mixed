@@ -1704,10 +1704,8 @@ func prrPlanBig(job *prrJob, e *prrEntry, mode string, saveCtx bool, filePath st
 	if kind == "" || (kind == "json_data" && size < bnJSONMinBytes) {
 		return true
 	}
-	if job.reset != nil {
-		prrHandOff("big_noncode_reset") // the ledger was reset in this call: was_file_edited reads the reset store
-		return false
-	}
+	// A reset planned in this call keeps the checkpoint_edit rows, so reading the
+	// store before it gives was_file_edited's answer.
 	edited, ok := prrWasFileEdited(job.snap, job.sid, filePath)
 	if !ok {
 		prrHandOff("big_noncode_store")
