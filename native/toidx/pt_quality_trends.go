@@ -17,6 +17,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -212,15 +213,80 @@ func ptQNormalizeModelName(v any) string {
 	return m
 }
 
-// resolveSessionModel is pricing._resolve_session_model(session_id) for the
-// first two tiers (the session transcript, CLAUDE_MODEL/ANTHROPIC_MODEL);
-// the third (the trends session_activity view) hands off.
+// resolveSessionModel is pricing._resolve_session_model(session_id): the
+// session transcript, CLAUDE_MODEL/ANTHROPIC_MODEL, the most recent day of the
+// trends session_activity view, else "sonnet".
 func (e *ptQEnv) resolveSessionModel(sessionID string) string {
 	if m, ok := e.resolveSessionModelTier12(sessionID); ok {
 		return m
 	}
-	ptQFail("session model from the trends session_activity view")
-	return ""
+	switch m := e.trendsSessionModel(); m {
+	case "opus", "sonnet", "haiku":
+		return m
+	}
+	return "sonnet"
+}
+
+// trendsSessionModel is that third tier; "" when it gives nothing, as on any
+// database or JSON error.
+func (e *ptQEnv) trendsSessionModel() string {
+	path, ok := e.trendsDB()
+	if !ok || !ptQExists(path) || !e.trendsReady() {
+		return ""
+	}
+	db, ok := pyConnectRO(path, 5*time.Second)
+	if !ok {
+		return ""
+	}
+	defer db.close()
+	if colEnsureActivityView(db) != nil { // a TEMP view: allowed on a read-only database
+		return ""
+	}
+	row, err := db.queryRow("SELECT model_usage_json FROM session_activity " +
+		"WHERE model_usage_json IS NOT NULL AND model_usage_json != '' ORDER BY date DESC LIMIT 1")
+	if err != nil || len(row) == 0 {
+		return ""
+	}
+	raw, _ := row[0].(string)
+	doc, err := pyJSONLoads(raw)
+	usage, isObj := doc.(pyObj)
+	if err != nil || !isObj {
+		return ""
+	}
+	counts := map[string]int64{}
+	var order []string
+	for _, kv := range usage {
+		name := ptQNormalizeModelName(kv.k)
+		if name == "" {
+			name = kv.k
+		}
+		var n int64
+		switch v := kv.v.(type) { // int(v); what it rejects is skipped
+		case string:
+			i, ok := pyParseIntStr(v)
+			if !ok {
+				continue
+			}
+			n = int64(i)
+		default:
+			f, st := pyFloatAny(v)
+			if st != pyFloatOK || math.IsNaN(f) || math.IsInf(f, 0) {
+				continue
+			}
+			n = int64(f)
+		}
+		if _, seen := counts[name]; !seen {
+			order = append(order, name)
+		}
+		counts[name] += n
+	}
+	best := ""
+	for _, name := range order {
+		if best == "" || counts[name] > counts[best] {
+			best = name
+		}
+	}
+	return best
 }
 
 // resolveSessionModelTier12 is the first two tiers; ok=false when Python

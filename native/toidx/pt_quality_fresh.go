@@ -2,17 +2,13 @@ package main
 
 // pt_quality_fresh.go: _maybe_fresh_session_nudge's message (quality_archive.py
 // 4580-4727): the tokens a fresh session reclaims and the per-turn dollar
-// estimate with its break-even. The rate card comes from the bundled
-// pricing/prices.json (Python merges it over the literals in measure.py, and a
-// regression test pins literal == bundled), so a call that would need the
-// literals instead (bundled prices disabled, pinned as-of date, a file
-// override, a missing or unusable file, a model without a card) hands off.
+// estimate with its break-even. The rate card is the collector's price table
+// (colLoadPrices: measure.py's literals with pricing/prices.json over them).
 
 import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -42,61 +38,31 @@ func (e *ptQEnv) pricingTier() string {
 }
 
 // priceCard is PRICING_TIERS[tier]["claude_models"].get(model, ...get("sonnet", {}))
-// reduced to in / cache_read / cache_write, read from the bundled prices.
-func (e *ptQEnv) priceCard(model, tier string) ptQRate {
-	if e.envOr("TOKEN_OPTIMIZER_PRICING_AS_OF") != "" {
-		ptQFail("pricing pinned to a date: the built-in rate literals apply")
-	}
-	if pyStrip(e.envOr("TOKEN_OPTIMIZER_BUNDLED_PRICES")) == "0" {
-		ptQFail("bundled prices disabled: the built-in rate literals apply")
-	}
-	if pyStrip(e.envOr("TOKEN_OPTIMIZER_PRICES_FILE")) != "" {
-		ptQFail("prices file override")
-	}
-	if ptPluginRoot == "" {
-		ptQFail("no plugin root to find pricing/prices.json")
-	}
-	path := filepath.Join(ptPluginRoot, "skills", "token-optimizer", "pricing", "prices.json")
-	st, err := os.Stat(path)
-	if err != nil || !st.Mode().IsRegular() || st.Size() > ptQPricesFileMax {
-		ptQFail("prices.json unavailable")
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		ptQFail("prices.json unreadable")
-	}
-	doc, err := pyJSONLoads(string(raw))
-	root, isObj := doc.(pyObj)
-	if err != nil || !isObj {
-		ptQFail("prices.json not an object")
-	}
-	schema, _ := pyObjGet(root, "schema")
-	if !ptQIsNumber(schema) {
-		ptQFail("prices.json schema")
-	}
-	if sv, st := pyFloatAny(schema); st != pyFloatOK || sv != 1 {
-		ptQFail("prices.json schema")
-	}
-	cards, _ := ptQGet(root, "anthropic", nil).(pyObj)
-	card, ok := ptQCleanCard(cards, model)
-	if !ok {
-		if card, ok = ptQCleanCard(cards, "sonnet"); !ok {
-			ptQFail("no rate card for the session model and no sonnet card")
+// reduced to in / cache_read / cache_write.
+func (e *ptQEnv) priceCard(model, tier string) (rate ptQRate) {
+	defer func() {
+		if r := recover(); r != nil {
+			if h, is := r.(colHandoff); is {
+				ptQFail("price table: " + h.why)
+			}
+			panic(r)
 		}
-		// A model that is only in the literals would be priced there: prices.json
-		// mirrors them, so the file's absence of the key means no card at all.
+	}()
+	prices := colLoadPrices(&colEnv{ptQEnv: e}) // literals, prices.json and the TOKEN_OPTIMIZER_* overrides
+	t := prices[tier]
+	if t == nil {
+		t = prices["anthropic"]
 	}
-	mult := 1.0
-	if tier == "vertex-regional" {
-		mult = 1.1
+	card, ok := t.models[model]
+	if !ok {
+		card = t.models["sonnet"]
 	}
-	adj := func(v float64) float64 { return pyRoundN(pyFl(v*mult), 6).float() }
-	in := adj(card["input"])
+	in := card["input"]
 	cr, cw := in, in
-	if v := adj(card["cache_read"]); v != 0 {
+	if v := card["cache_read"]; v != 0 {
 		cr = v
 	}
-	if v := adj(card["cache_write"]); v != 0 {
+	if v := card["cache_write"]; v != 0 {
 		cw = v
 	}
 	return ptQRate{in: in, cacheRead: cr, cacheWrite: cw}
@@ -175,39 +141,29 @@ func (e *ptQEnv) freshSavingsEstimate(fill, window any) int64 {
 
 // checkpointRestoreRecoveryTokens is continuity._checkpoint_restore_recovery_tokens.
 // It reads the session store's repeatedly-read files; a store that does not
-// exist yet (Python would create it) or that cannot be read hands off.
+// exist yet or that cannot be read counts as no such files.
 func (e *ptQEnv) checkpointRestoreRecoveryTokens(sid string, floor int64) int64 {
 	floor = max(0, floor)
-	if sid == "" {
+	if sid == "" || !ptSessionIDOK(sid) {
 		return floor
-	}
-	if !ptSessionIDOK(sid) {
-		ptQFail("session store id Python would replace")
 	}
 	trends, ok := e.trendsDB() // TRENDS_DB lives in SNAPSHOT_DIR, where the session stores are
 	if !ok {
-		ptQFail("snapshot dir this port cannot resolve")
+		return floor
 	}
-	path := filepath.Join(filepath.Dir(trends), "session-store", sid+".db")
-	if !ptQExists(path) {
-		ptQFail("session store not created yet")
-	}
-	db, ok := pyConnectRO(path, time.Second)
+	db, ok := pyConnectRO(filepath.Join(filepath.Dir(trends), "session-store", sid+".db"), time.Second)
 	if !ok {
-		ptQFail("session store unreadable")
+		return floor
 	}
 	defer db.close()
 	rows, err := db.query("SELECT COALESCE(tokens_est, 0) FROM file_reads WHERE read_count >= 2 ORDER BY last_access DESC LIMIT 25")
 	if err != nil {
-		ptQFail("session store query")
+		return floor
 	}
 	var active int64
 	for _, r := range rows {
-		switch v := r[0].(type) {
-		case int64:
+		if v, isInt := r[0].(int64); isInt {
 			active += v
-		default:
-			ptQFail("tokens_est of an unusual type")
 		}
 	}
 	return min(ptQCheckpointRecoveryCap, max(floor, active))

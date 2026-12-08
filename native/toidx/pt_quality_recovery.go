@@ -16,9 +16,7 @@ package main
 // the same dicts Python's quality_data holds afterwards.
 
 import (
-	"errors"
 	"math"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -171,9 +169,7 @@ type ptQDBEvent struct {
 }
 
 // sessionRecoveryDBEvents is _session_recovery_db_events(sid, since).
-// Python returns [] on any exception; this port returns [] only where that
-// exception is certain (missing table or column, a text value that is not
-// UTF-8) and hands off on any other database error.
+// Python returns [] on any exception; so does this port.
 func (e *ptQEnv) sessionRecoveryDBEvents(sid string, since *pyNum) []ptQDBEvent {
 	uuid := ptExtractSessionUUID(sid)
 	if uuid == "" {
@@ -183,25 +179,14 @@ func (e *ptQEnv) sessionRecoveryDBEvents(sid string, since *pyNum) []ptQDBEvent 
 	if !ok {
 		ptQFail("TRENDS_DB not resolved")
 	}
-	st, err := os.Stat(path)
-	if err != nil {
-		return nil // TRENDS_DB.exists() is False
-	}
-	if !st.Mode().IsRegular() || strings.ContainsAny(path, "?#%") || strings.HasPrefix(path, `\\`) {
-		ptQFail("trends.db path this port does not open like a sqlite URI")
-	}
-	db, ok := pyConnectRO(path, 5*time.Second)
+	db, ok := pyConnectRO(path, 5*time.Second) // a plain path, no URI escaping needed
 	if !ok {
-		ptQFail("trends.db did not open read-only")
+		return nil // missing or not openable
 	}
 	defer db.close()
 	rows, err := db.query(ptQRecoverySQL, uuid, uuid)
 	if err != nil {
-		var pe *pyDBError
-		if errors.As(err, &pe) && (strings.Contains(pe.msg, "no such table") || strings.Contains(pe.msg, "no such column")) {
-			return nil
-		}
-		ptQFail("trends.db query failed")
+		return nil
 	}
 	for _, row := range rows {
 		for _, v := range row {
