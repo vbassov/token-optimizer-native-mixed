@@ -169,7 +169,8 @@ func (e *ptQEnv) ssPlanQualityForce(sj string) *ssQForce {
 }
 
 // ssQFloatEnv is quality_archive._float_env(key, default): the stderr warning
-// of an invalid value is left out (it only reaches the diagnostics log).
+// of an invalid value is left out (it only reaches the diagnostics log). A
+// value that is not a plain finite number keeps the default.
 func (e *ptQEnv) ssQFloatEnv(key string, def float64) float64 {
 	raw, _ := e.env(key)
 	raw = pyStrip(raw)
@@ -177,14 +178,8 @@ func (e *ptQEnv) ssQFloatEnv(key string, def float64) float64 {
 		return def
 	}
 	f, valid, sure := pyParseFloatStr(raw)
-	if !sure {
-		ptQFail(key + " that float() may read differently")
-	}
-	if !valid {
+	if !valid || !sure || math.IsNaN(f) || math.IsInf(f, 0) {
 		return def
-	}
-	if math.IsNaN(f) || math.IsInf(f, 0) {
-		ptQFail(key + " that is not finite")
 	}
 	return f
 }

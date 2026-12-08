@@ -29,6 +29,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"golang.org/x/sys/windows"
@@ -323,9 +324,8 @@ func ssDmnUniversalNewlines(s string) string {
 
 // ssDmnQueryTaskXML is the `schtasks /Query /TN TokenOptimizerDashboard /XML
 // ONE` run of _windows_task_action_info (capture_output, text, timeout 10 s,
-// CREATE_NO_WINDOW), NULs stripped. ok=false: the query failed (OSError,
-// timeout, non-zero exit). schtasks writes the console code page to a pipe and
-// Python decodes it with the locale encoding: only ASCII output is read here.
+// CREATE_NO_WINDOW), decoded. ok=false: the query failed (OSError, timeout,
+// non-zero exit).
 func ssDmnQueryTaskXML() (string, bool) {
 	cmd := exec.Command("schtasks", "/Query", "/TN", ptQDaemonTaskName, "/XML", "ONE")
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: ptQCreateNoWindow}
@@ -346,16 +346,39 @@ func ssDmnQueryTaskXML() (string, bool) {
 		<-done
 		return "", false
 	}
-	raw := bytes.ReplaceAll(out.Bytes(), []byte{0}, nil)
-	for _, b := range raw {
-		if b >= 0x80 {
-			ptQFail("non-ASCII schtasks output")
-		}
-	}
-	return ssDmnUniversalNewlines(string(raw)), true
+	return ssDmnUniversalNewlines(ssDmnDecodeConsole(out.Bytes())), true
 }
 
-// Python's \s for a str pattern, restricted to ASCII (the XML is ASCII here).
+// ssDmnDecodeConsole reads schtasks output: UTF-16 LE (with or without a BOM),
+// UTF-8, or the console (OEM) code page. Python decodes with the ANSI code
+// page, which garbles a non-ASCII user name and makes its own task look dead;
+// reading the right one is deliberate.
+func ssDmnDecodeConsole(out []byte) string {
+	if len(out) >= 2 && (out[1] == 0 || out[0] == 0xff && out[1] == 0xfe) {
+		units := make([]uint16, 0, len(out)/2)
+		for i := 0; i+1 < len(out); i += 2 {
+			units = append(units, uint16(out[i])|uint16(out[i+1])<<8)
+		}
+		if units[0] == 0xfeff {
+			units = units[1:]
+		}
+		return strings.ReplaceAll(string(utf16.Decode(units)), "\x00", "")
+	}
+	raw := bytes.ReplaceAll(out, []byte{0}, nil)
+	if utf8.Valid(raw) {
+		return string(raw)
+	}
+	const oem = 1 // CP_OEMCP
+	if n, err := windows.MultiByteToWideChar(oem, 0, &raw[0], int32(len(raw)), nil, 0); err == nil && n > 0 {
+		wide := make([]uint16, n)
+		if n, err = windows.MultiByteToWideChar(oem, 0, &raw[0], int32(len(raw)), &wide[0], n); err == nil {
+			return string(utf16.Decode(wide[:n]))
+		}
+	}
+	return strings.ToValidUTF8(string(raw), "�")
+}
+
+// Python's \s for a str pattern, restricted to ASCII.
 const ssDmnPySpace = `[\t\n\x0b\f\r \x1c-\x1f]`
 
 var (

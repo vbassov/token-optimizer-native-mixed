@@ -72,9 +72,7 @@ func ssPyIsAbs(s string) bool {
 	if n >= 2 && r[0] == '\\' && r[1] == '\\' {
 		return true // UNC / device path: absolute in 3.12 and 3.13 alike
 	}
-	if n > 0 && r[0] == '\\' {
-		ptQFail("os.path.isabs of a rooted path") // 3.13 changed this answer
-	}
+	// A rooted path without a drive is not absolute (CPython 3.13+).
 	return n == 3 && r[1] == ':' && r[2] == '\\'
 }
 
@@ -100,12 +98,8 @@ func ssBudgetValue(e *ptQEnv) any {
 		return nil
 	}
 	n, valid, sure := pyIntStr(raw)
-	if !sure {
-		// Non-ASCII digits, or an int beyond int64 (Python's INSERT then raises
-		// OverflowError, which observe_hook does not catch).
-		ptQFail("SLASH_COMMAND_TOOL_CHAR_BUDGET that int() may read differently")
-	}
-	if !valid || n < 0 {
+	// !sure: non-ASCII digits, or an int past int64. A damaged value is no budget.
+	if !valid || !sure || n < 0 {
 		return nil
 	}
 	return n

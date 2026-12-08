@@ -104,10 +104,7 @@ func ssParseSemver(v any) ([3]int64, bool) {
 	var out [3]int64
 	for i, p := range parts {
 		n, valid, sure := pyIntStr(p)
-		if !sure {
-			ptQFail("int() of an unusual version part")
-		}
-		if !valid {
+		if !valid || !sure {
 			return [3]int64{}, false
 		}
 		out[i] = n
@@ -125,14 +122,17 @@ func ssSemverGreater(a, b [3]int64) bool {
 }
 
 // ssDashSpawnSelfheal is _spawn_detached_dashboard_selfheal(force=True,
-// hook_timeout=False). The argv and --days are settled before the launch
-// claim is taken (they only read), so a hand-off never leaves a claim behind.
+// hook_timeout=False); the child is this binary. The argv and --days are
+// settled before the launch claim is taken (they only read), so a hand-off
+// never leaves a claim behind.
 func ssDashSpawnSelfheal(c *ssCtx) {
-	if c.interp == "" {
-		ptQFail("unknown interpreter for the dashboard self-heal")
-	}
 	days := ssDashSelectedDays(c)
-	argv := []string{c.interp, ssDmnMeasurePy(c), "dashboard", "--quiet", "--days", strconv.FormatInt(days, 10), "--force"}
+	exe, err := os.Executable()
+	if err != nil {
+		stLogSpawnFailure(c.snap, "dashboard self-heal spawn failed: OSError: "+err.Error())
+		return
+	}
+	argv := []string{exe, "dashboard", "--quiet", "--days", strconv.FormatInt(days, 10), "--force"}
 	if !ssDashClaim(c) {
 		return
 	}
@@ -195,11 +195,7 @@ func ssDashBackoffActive(c *ssCtx) bool {
 	}
 	limit := float64(ssDashBackoffS)
 	if raw, _ := c.env.env("TOKEN_OPTIMIZER_SELFHEAL_BACKOFF_SECONDS"); raw != "" {
-		f, valid, sure := pyParseFloatStr(raw)
-		if !sure {
-			ptQFail("float() of an unusual backoff value")
-		}
-		if valid && f > 0 {
+		if f, valid, sure := pyParseFloatStr(raw); valid && sure && f > 0 {
 			limit = f
 		}
 	}

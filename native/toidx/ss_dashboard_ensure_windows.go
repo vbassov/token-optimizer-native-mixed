@@ -1,0 +1,72 @@
+//go:build windows
+
+package main
+
+// ss_dashboard_ensure_windows.go: daemon._ensure_dashboard_file, the first
+// dashboard.html a daemon installer needs, built by the native generator.
+
+import (
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// ssDmn2EnsureDashboardFile is _ensure_dashboard_file(to_stderr=True): false
+// when there is still no page.
+func ssDmn2EnsureDashboardFile(c *ssCtx) bool {
+	if ssDmn2DashboardExists(c) {
+		return true
+	}
+	c.Warn("  Generating initial dashboard...\n")
+	if err := ssDashGenerate(c); err != nil {
+		c.Warn("[Token Optimizer] dashboard generation failed: " + err.Error() + "\n")
+	}
+	if ssDmn2DashboardExists(c) {
+		return true
+	}
+	c.Warn("[Error] Could not generate dashboard. Run 'measure.py dashboard' first.\n")
+	return false
+}
+
+// ssDashGenerate is generate_standalone_dashboard(quiet=True) in this process:
+// the persisted history window, and under a hook deadline a detached rebuild
+// armed just before the deadline ends the process. A test replaces it.
+var ssDashGenerate = func(c *ssCtx) error {
+	now, err := dbClock(os.Getenv)
+	if err != nil {
+		return err
+	}
+	return dbRecover(func() error {
+		d, err := dbNewCtx(now)
+		if err != nil {
+			return err
+		}
+		if c.plan.root != "" {
+			d.PluginRoot = c.plan.root
+		}
+		d.SnapshotDir = c.snap
+		d.TrendsDB = filepath.Join(c.snap, "trends.db")
+		d.DashboardPath = filepath.Join(c.snap, ssDmn2DashboardName)
+		prev := ptPluginRoot
+		ptPluginRoot = d.PluginRoot // the reused collect ports read it
+		defer func() { ptPluginRoot = prev }()
+
+		days := dshResolveChoice(d, nil)
+		d.Days, d.Quiet = days, true
+		var arm func()
+		if c.dl != nil {
+			var timer *time.Timer
+			defer func() {
+				if timer != nil {
+					timer.Stop()
+				}
+			}()
+			arm = func() {
+				wait := time.Duration(max(0, c.dl.remaining()-1) * float64(time.Second))
+				timer = time.AfterFunc(wait, func() { dshSpawnSelfheal(d, days) })
+			}
+		}
+		_, err = dshGenerate(d, arm)
+		return err
+	})
+}

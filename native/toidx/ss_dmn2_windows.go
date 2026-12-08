@@ -223,11 +223,7 @@ func ssDmn2GetHealth() (string, bool) {
 func ssDmn2VerifyDaemonPort(c *ssCtx) bool {
 	total := int64(30)
 	if raw, ok := c.env.env("TOKEN_OPTIMIZER_DASHBOARD_TIMEOUT"); ok {
-		v, valid, sure := pyIntStr(raw)
-		if !sure {
-			ptQFail("unusual TOKEN_OPTIMIZER_DASHBOARD_TIMEOUT")
-		}
-		if valid {
+		if v, valid, sure := pyIntStr(raw); valid && sure {
 			total = max(0, v)
 		}
 	}
@@ -664,10 +660,8 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 		}
 		return false, nil
 	}
-	if !ssDmn2DashboardExists(c) {
-		// _ensure_dashboard_file: generate_standalone_dashboard() in-process.
-		// The callers check this before their first write; this is the backstop.
-		ptQFail("daemon_install_dashboard_missing")
+	if !ssDmn2EnsureDashboardFile(c) {
+		return fail("", "[Error] Dashboard file missing; cannot start daemon.")
 	}
 	if !ssDmn2LaunchGoDaemon && c.interp != "" && ssDmnIsStoreAlias(c.interp) {
 		return fail("ms-store-python-alias",
@@ -882,10 +876,8 @@ func ssDmn2FloatEnv(c *ssCtx, key string, def float64, defRepr string) float64 {
 			return f
 		}
 	}
-	low := strings.ToLower(raw)
-	if strings.Contains(raw, "_") || strings.Contains(low, "inf") || strings.Contains(low, "nan") || ssDmn2FloatRe.MatchString(raw) {
-		ptQFail("unusual float in " + key)
-	}
+	// Anything else, "inf", "nan" and digit underscores included, is not a
+	// usable timeout.
 	c.Warn("[Token Optimizer] Warning: invalid " + key + "=" + ssDmn2PyRepr(raw) + ", using default " + defRepr + "\n")
 	return def
 }
@@ -1013,8 +1005,8 @@ func ssDmn2EnsureAttempt(c *ssCtx, installed, force bool) string {
 		}
 		return status
 	}
-	if !ssDmn2DashboardExists(c) {
-		ptQFail("daemon_install_dashboard_missing") // _ensure_dashboard_file generates it
+	if !ssDmn2EnsureDashboardFile(c) {
+		return "install-failed" // transient: the 24h throttle bounds the retry
 	}
 	ssDmn2EnsureToken(c)
 	ok, exc := ssDmn2Install(c, "127.0.0.1")
@@ -1093,9 +1085,6 @@ func ssDmn2EnsureDue(c *ssCtx, installed bool) {
 	if ssDmn2SchedulerRefused(c) {
 		return // noop-sandbox
 	}
-	if !ssDmn2DashboardExists(c) {
-		ptQFail("daemon_ensure_dashboard_missing") // before the attempt stamp
-	}
 	ssDmn2CachedTaskXML() // a task query this port cannot read hands off before any write
 	ssDmn2EnsureNotice(c, ssDmn2EnsureAttempt(c, installed, false))
 }
@@ -1104,9 +1093,6 @@ func ssDmn2EnsureDue(c *ssCtx, installed bool) {
 // task's action needs re-registering: the shim heal, the check stamp, then
 // _heal_windows_task_action(stop_first=True, throttle=True).
 func ssDmn2ConsoleFlashHeal(c *ssCtx) {
-	if !ssDmn2SchedulerRefused(c) && !ssDmn2DashboardExists(c) {
-		ptQFail("console_flash_dashboard_missing") // before any write
-	}
 	healed := false
 	logDir := filepath.Join(c.snap, "logs")
 	for _, base := range []string{c.snap, filepath.Join(c.home, "_backups", "token-optimizer")} {
@@ -1157,11 +1143,6 @@ func ssDmn2AtomicWrite(p, text string) error {
 func ssDmn2Refresh(c *ssCtx, paths []string) {
 	blocked := ssDmnResurrectionBlocked(c)
 	if !blocked {
-		if !ssDmn2DashboardExists(c) {
-			// the restart's heal / stale escalation may need a fresh install,
-			// which generates the dashboard in-process
-			ptQFail("daemon_update_dashboard_missing")
-		}
 		ssDmn2CachedTaskXML() // a task query this port cannot read hands off before any write
 	}
 	release, acquired, err := ssDmn2Lock(c)

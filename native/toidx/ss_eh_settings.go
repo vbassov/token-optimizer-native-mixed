@@ -53,8 +53,8 @@ func ssEHCleanupPeriod(c *ssCtx) {
 	}
 }
 
-// ssPyIntOrZero is int(v or 0); ok=false where Python raises (the block's
-// blanket except then ends it).
+// ssPyIntOrZero is int(v or 0); ok=false where Python raises, or for a damaged
+// value (past int64, non-ASCII digits): the block ends there.
 func ssPyIntOrZero(v any) (int64, bool) {
 	if !ptQTruthy(v) {
 		return 0, true
@@ -66,26 +66,20 @@ func ssPyIntOrZero(v any) (int64, bool) {
 		if pyNumberIsInt(x) {
 			n, err := strconv.ParseInt(pyIntRepr(x), 10, 64)
 			if err != nil {
-				ptQFail("int_flag_out_of_range")
+				return 0, false
 			}
 			return n, true
 		}
 		f := pyFloatOf(x)
-		if math.IsNaN(f) || math.IsInf(f, 0) {
+		if math.IsNaN(f) || math.Abs(f) > 9e18 {
 			return 0, false
-		}
-		if math.Abs(f) > 9e18 {
-			ptQFail("int_flag_out_of_range")
 		}
 		return int64(f), true
 	case float64:
 		return 0, false // NaN / inf
 	case string:
 		n, valid, sure := pyIntStr(x)
-		if !sure {
-			ptQFail("int_of_str_unsure")
-		}
-		return n, valid
+		return n, valid && sure
 	}
 	return 0, false
 }
