@@ -277,16 +277,13 @@ func ssOpeningContext(cwd string) string {
 	if name == "" {
 		return ""
 	}
-	if strings.Contains(strings.ToLower(cwd), "localcache") {
-		ptQFail("cwd that _unvirtualize_msix_path may remap")
-	}
 	home, ok := ptHome()
 	if !ok {
 		ptQFail("home dir this port cannot resolve")
 	}
 	generic := upsSet(ssOpeningGenericBase...)
 	generic[ptQPathName(home)] = true
-	generic[strings.TrimLeft(upsEncodeProjectDir(cwd), "-")] = true
+	generic[strings.TrimLeft(upsEncodeProjectDir(ssStructUnvirtualize(cwd)), "-")] = true
 	if generic[name] || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "-") {
 		return ""
 	}
@@ -444,7 +441,7 @@ func ssPathTF(e *ptQEnv, path string) map[string]int {
 // ssResumeIntent is _resume_intent(text).
 func ssResumeIntent(text string) bool {
 	intent, pt, _ := upsResumeRegexps()
-	if pyCaseRisky(text) || pyUnicodeRisky(text) {
+	if pyUnicodeRisky(text) { // no case guard: see upsResumeRequested
 		ptQFail("opening text the resume-cue regexes may read differently")
 	}
 	for _, cue := range []string{"继续", "이어서", "계속", "続ける"} {

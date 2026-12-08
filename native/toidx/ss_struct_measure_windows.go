@@ -19,7 +19,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -51,9 +50,6 @@ var ssStructRealHome = func() string {
 func newSSStructM(c *ssCtx) *ssStructM {
 	if c.env.cwd == "" {
 		return nil
-	}
-	if strings.HasPrefix(c.env.cwd, `\\`) {
-		ptQFail("UNC cwd")
 	}
 	home := pyHome()
 	if home == "" {
@@ -165,24 +161,6 @@ func (m *ssStructM) measure() pyObj {
 }
 
 // ---- project dirs ----------------------------------------------------------------------------
-
-var ssStructMSIXRe = regexp.MustCompile(`(?i)^([A-Za-z]:[\\/]Users[\\/][^\\/]+)[\\/]AppData[\\/]Local[\\/]Packages[\\/][^\\/]+[\\/]LocalCache[\\/](Roaming|Local)((?:[\\/].*)?)$`)
-
-// ssStructUnvirtualize is runtime._unvirtualize_msix_path.
-func ssStructUnvirtualize(text string) string {
-	if strings.Contains(text, "\n") {
-		ptQFail("path with a newline")
-	}
-	g := ssStructMSIXRe.FindStringSubmatch(text)
-	if g == nil {
-		return text
-	}
-	sep := "/"
-	if strings.Contains(text, `\`) {
-		sep = `\`
-	}
-	return g[1] + sep + "AppData" + sep + g[2] + g[3]
-}
 
 // findProjectsDir is runtime.find_projects_dir(allow_mtime_guess=guess)
 // without a payload cwd or transcript.

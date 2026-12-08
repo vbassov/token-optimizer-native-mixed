@@ -43,7 +43,12 @@ func ssRuneHead(s string, n int) string { return runeSlice(s, 0, n) }
 // ssWinPathName is PureWindowsPath(s).name for a token ending in ".py".
 func ssWinPathName(s string) string {
 	if strings.HasPrefix(s, `\\`) || strings.HasPrefix(s, "//") || strings.HasPrefix(s, `\/`) || strings.HasPrefix(s, `/\`) {
-		ptQFail("unc_hook_path")
+		// UNC: \\server\share is the anchor and has no name of its own.
+		parts := strings.FieldsFunc(s, func(r rune) bool { return r == '/' || r == '\\' })
+		if len(parts) < 3 {
+			return ""
+		}
+		return parts[len(parts)-1]
 	}
 	if len(s) >= 2 && s[1] == ':' && ((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z')) {
 		s = s[2:]

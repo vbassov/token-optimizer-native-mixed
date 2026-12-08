@@ -34,6 +34,19 @@ const (
 	upsLeanDecisionLimit = 4
 )
 
+// upsResumeKnobs is _RESUME_NAMED_TOPIC_BAR and _RESUME_RECENCY_CAP_MIN as
+// _float_env / _int_env read them: a value that does not parse keeps the default.
+func (e *ptQEnv) upsResumeKnobs() (topicBar, recencyMin float64) {
+	topicBar, recencyMin = upsResumeTopicBar, upsResumeRecencyMin
+	if v, valid, sure := pyParseFloatStr(e.envOr("TOKEN_OPTIMIZER_RESUME_TOPIC_BAR")); valid && sure {
+		topicBar = v
+	}
+	if v, valid, sure := pyIntStr(e.envOr("TOKEN_OPTIMIZER_RESUME_RECENCY_MIN")); valid && sure {
+		recencyMin = float64(v)
+	}
+	return topicBar, recencyMin
+}
+
 // upsCues is what the prompt asks for.
 type upsCues struct {
 	intent    bool   // _resume_intent(text)
@@ -46,7 +59,7 @@ func (c upsCues) requested() bool { return c.intent || c.namedID != "" }
 // upsResumeCuesOf is `_resume_intent(text)` and `_extract_session_id_from_prompt(text)`.
 func upsResumeCuesOf(text string) upsCues {
 	intent, pt, sessionRe := upsResumeRegexps()
-	if pyCaseRisky(text) || pyUnicodeRisky(text) {
+	if pyUnicodeRisky(text) { // no case guard: see upsResumeRequested
 		ptQFail("prompt text the resume-cue regexes may read differently")
 	}
 	var c upsCues
@@ -76,11 +89,6 @@ func upsResumeCuesOf(text string) upsCues {
 // upsPlanResume plans the resume branch for a prompt with a cwd: the job, or
 // nil for "no hint".
 func (e *ptQEnv) upsPlanResume(text, sid, sidSafe, cwd string, cps []ptQCheckpoint, cues upsCues) *upsContJob {
-	for _, k := range []string{"TOKEN_OPTIMIZER_RESUME_TOPIC_BAR", "TOKEN_OPTIMIZER_RESUME_RECENCY_MIN"} {
-		if _, set := e.env(k); set {
-			ptQFail("resume threshold override (_float_env / _int_env)")
-		}
-	}
 	block, credit := e.upsResumeBlock(text, sidSafe, cwd, cps, cues)
 	if block == "" {
 		return nil
@@ -171,7 +179,8 @@ func (e *ptQEnv) upsResumeBlockOf(text, sidSafe, cwd string, cps []ptQCheckpoint
 		}
 	}
 	var chosen scored
-	if best >= upsResumeTopicBar {
+	topicBar, recencyMin := e.upsResumeKnobs()
+	if best >= topicBar {
 		sort.SliceStable(same, func(i, j int) bool {
 			if same[i].score != same[j].score {
 				return same[i].score > same[j].score
@@ -187,7 +196,7 @@ func (e *ptQEnv) upsResumeBlockOf(text, sidSafe, cwd string, cps []ptQCheckpoint
 			}
 		}
 		ageMin := e.localNaive(e.now).Sub(chosen.cp.created).Seconds() / 60
-		if ageMin > upsResumeRecencyMin {
+		if ageMin > recencyMin {
 			return "", ""
 		}
 	}

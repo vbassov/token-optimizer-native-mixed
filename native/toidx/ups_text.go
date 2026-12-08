@@ -15,22 +15,12 @@ import (
 	"github.com/dlclark/regexp2"
 )
 
-// upsLower is str.lower() for text whose lowercase Go computes like CPython.
+// upsLower is str.lower().
 func upsLower(s string) string {
-	ascii := true
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 {
-			ascii = false
-			break
-		}
+	if pyUnicodeRisky(s) {
+		ptQFail("str.lower() of text newer than Python's Unicode tables, or not UTF-8")
 	}
-	if ascii {
-		return strings.ToLower(s)
-	}
-	if !utf8.ValidString(s) || pyUnicodeRisky(s) || pyCaseRisky(s) || strings.ContainsRune(s, 0x3A3) {
-		ptQFail("str.lower() of text this port cannot case-map exactly")
-	}
-	return strings.ToLower(s)
+	return pyLower(s)
 }
 
 // upsCasefold is str.casefold() as a comparison key (ups_casefold.go).

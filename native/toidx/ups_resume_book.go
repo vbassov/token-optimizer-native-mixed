@@ -5,14 +5,12 @@ package main
 // rate card of the avoided reload (the family card of the target's model, then
 // the exact card of the model its session_log row recorded) and the INSERT.
 //
-// The rate cards come from the bundled pricing/prices.json exactly as in
-// pt_quality_fresh.go (Python merges it over its literals, and a test pins
-// literal == bundled): a call that would need the literals instead hands off.
+// The rate cards are collect's (col_ctx_price.go): literals, then the bundled
+// pricing/prices.json.
 
 import (
 	"encoding/json"
 	"math"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -25,66 +23,15 @@ type upsPriceTables struct {
 	models, lc map[string]map[string]float64
 }
 
-// upsPriceTables loads the bundled cards of a tier (defaults, tier multiplier).
+// upsPriceTables is the cards of a tier as measure.py leaves them after
+// import: the built-in literals, then pricing/prices.json (or its override).
 func (e *ptQEnv) upsPriceTables(tier string) upsPriceTables {
-	if e.envOr("TOKEN_OPTIMIZER_PRICING_AS_OF") != "" {
-		ptQFail("pricing pinned to a date: the built-in rate literals apply")
+	prices := colLoadPrices(&colEnv{ptQEnv: e})
+	t := prices[tier]
+	if t == nil {
+		t = prices["anthropic"]
 	}
-	if pyStrip(e.envOr("TOKEN_OPTIMIZER_BUNDLED_PRICES")) == "0" {
-		ptQFail("bundled prices disabled: the built-in rate literals apply")
-	}
-	if pyStrip(e.envOr("TOKEN_OPTIMIZER_PRICES_FILE")) != "" {
-		ptQFail("prices file override")
-	}
-	if ptPluginRoot == "" {
-		ptQFail("no plugin root to find pricing/prices.json")
-	}
-	path := filepath.Join(ptPluginRoot, "skills", "token-optimizer", "pricing", "prices.json")
-	st, err := os.Stat(path)
-	if err != nil || !st.Mode().IsRegular() || st.Size() > ptQPricesFileMax {
-		ptQFail("prices.json unavailable")
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		ptQFail("prices.json unreadable")
-	}
-	doc, err := pyJSONLoads(string(raw))
-	root, isObj := doc.(pyObj)
-	if err != nil || !isObj {
-		ptQFail("prices.json not an object")
-	}
-	schema, _ := pyObjGet(root, "schema")
-	if !ptQIsNumber(schema) {
-		ptQFail("prices.json schema")
-	}
-	if sv, st := pyFloatAny(schema); st != pyFloatOK || sv != 1 {
-		ptQFail("prices.json schema")
-	}
-	mult := 1.0
-	if tier == "vertex-regional" {
-		mult = 1.1
-	}
-	adj := func(v float64) float64 { return pyRoundN(pyFl(v*mult), 6).float() }
-	load := func(section string) map[string]map[string]float64 {
-		out := map[string]map[string]float64{}
-		cards, _ := ptQGet(root, section, nil).(pyObj)
-		for _, kv := range cards {
-			card, ok := ptQCleanCard(cards, kv.k)
-			if !ok {
-				continue
-			}
-			if _, has := card["cache_write_1h"]; !has {
-				card["cache_write_1h"] = pyRoundN(pyFl(card["input"]*2), 6).float()
-			}
-			tuned := map[string]float64{}
-			for f, v := range card {
-				tuned[f] = adj(v)
-			}
-			out[kv.k] = tuned
-		}
-		return out
-	}
-	return upsPriceTables{models: load("anthropic"), lc: load("anthropic_long_context")}
+	return upsPriceTables{models: t.models, lc: t.lc}
 }
 
 var (

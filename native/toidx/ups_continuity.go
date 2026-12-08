@@ -48,10 +48,7 @@ func (e *ptQEnv) upsFloatEnv(key string, def float64) float64 {
 		return def
 	}
 	f, valid, sure := pyParseFloatStr(raw)
-	if !sure {
-		ptQFail("_float_env value this port cannot parse like float()")
-	}
-	if !valid {
+	if !valid || !sure {
 		return def
 	}
 	return f
@@ -141,7 +138,9 @@ func upsResumeRegexps() (*regexp2.Regexp, *regexp2.Regexp, *regexp2.Regexp) {
 // upsResumeRequested is `_resume_intent(text) or _extract_session_id_from_prompt(text)`.
 func upsResumeRequested(text string) bool {
 	intent, pt, sessionRe := upsResumeRegexps()
-	if pyCaseRisky(text) || pyUnicodeRisky(text) {
+	// The patterns' only non-ASCII letters (ú ã á) have plain two-way case
+	// pairs, so no case guard is needed.
+	if pyUnicodeRisky(text) {
 		ptQFail("prompt text the resume-cue regexes may read differently")
 	}
 	for _, cue := range []string{"继续", "이어서", "계속", "続ける"} {
@@ -907,9 +906,6 @@ func upsManifestTail(path string, limit int) []pyObj {
 func (e *ptQEnv) upsDescriptor(path string) string {
 	sc := e.readCheckpointSidecar(path)
 	paths := upsSidecarPaths(sc, true)
-	if strings.Contains(e.cwd, "LocalCache") {
-		ptQFail("cwd that _unvirtualize_msix_path may remap")
-	}
 	home, ok := ptHome()
 	if !ok {
 		ptQFail("home dir this port cannot resolve")
@@ -919,7 +915,7 @@ func (e *ptQEnv) upsDescriptor(path string) string {
 	if e.cwd == "" {
 		ptQFail("current directory unknown")
 	}
-	generic[strings.TrimLeft(upsEncodeProjectDir(e.cwd), "-")] = true
+	generic[strings.TrimLeft(upsEncodeProjectDir(ssStructUnvirtualize(e.cwd)), "-")] = true
 	proj := ""
 	if len(paths) > 0 {
 		counts := map[string]int{}

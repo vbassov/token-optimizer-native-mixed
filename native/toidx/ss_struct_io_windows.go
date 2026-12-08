@@ -418,9 +418,6 @@ func ssStructResolve(p string) string {
 	if err != nil {
 		return p
 	}
-	if strings.HasPrefix(abs, `\\`) {
-		ptQFail("Path.resolve() of a UNC path")
-	}
 	tail := ""
 	dir := abs
 	for {
