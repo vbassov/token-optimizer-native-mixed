@@ -5,14 +5,15 @@ package main
 // helpers it reads through (quality_archive._task_user_text and
 // _command_task_text), slice B4f of posttool-spec.md section 13.
 //
-// Whatever needs a file-system skill scan (a bare built-in slash command: the
-// installed-skill lookup walks measure_components) hands off.
+// A bare built-in slash command is a task only when a skill of that name is
+// installed (installedSkill scans the skill directories).
 
 import (
 	"bytes"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -72,8 +73,19 @@ func ptQCommandTag(text string, pos int) (name string, end int, ok bool) {
 	return "", 0, false
 }
 
-// ptQCommandTaskText is quality_archive._command_task_text.
-func ptQCommandTaskText(text string) string {
+// installedSkill is "_resolve_installed_skill(name) is not None" for a name
+// without ":" (the built-in command names).
+func (e *ptQEnv) installedSkill(name string) bool {
+	ok, names, nameToDir := colScanSkills(&colEnv{ptQEnv: e})
+	if !ok {
+		return false
+	}
+	_, aliased := nameToDir[name]
+	return aliased || slices.Contains(names, name)
+}
+
+// commandTaskText is quality_archive._command_task_text.
+func (e *ptQEnv) commandTaskText(text string) string {
 	fields := map[string]string{}
 	pos := 0
 	for pos < len(text) {
@@ -106,10 +118,8 @@ func ptQCommandTaskText(text string) string {
 		return ""
 	}
 	args := pyStrip(fields["args"])
-	if args == "" && ptQLocalSlashCommands[lower] {
-		// "and not _resolve_installed_skill(name)": the installed-skill
-		// lookup is measure_components' skill scan, not ported.
-		ptQFail("installed-skill lookup of a bare built-in slash command")
+	if args == "" && ptQLocalSlashCommands[lower] && !e.installedSkill(name) {
+		return ""
 	}
 	if args != "" {
 		return "/" + name + " " + args
@@ -117,8 +127,8 @@ func ptQCommandTaskText(text string) string {
 	return "/" + name
 }
 
-// ptQTaskUserText is quality_archive._task_user_text(record).
-func ptQTaskUserText(rec pyObj) string {
+// taskUserText is quality_archive._task_user_text(record).
+func (e *ptQEnv) taskUserText(rec pyObj) string {
 	if ptQTruthy(ptQGet(rec, "isMeta", nil)) || ptQTruthy(ptQGet(rec, "isCompactSummary", nil)) {
 		return ""
 	}
@@ -175,7 +185,7 @@ func ptQTaskUserText(rec pyObj) string {
 		}
 		if strings.HasPrefix(text, "<command-name>") || strings.HasPrefix(text, "<command-message>") ||
 			strings.HasPrefix(text, "<command-args>") {
-			text = ptQCommandTaskText(text)
+			text = e.commandTaskText(text)
 			if text == "" {
 				continue
 			}
@@ -300,12 +310,12 @@ func ptQMergeConstraints(recent, cached any) []any {
 	return result
 }
 
-// ptQDirectionScan is checkpoint_direction.scan(...): the (up to 3) recent
+// directionScan is checkpoint_direction.scan(...): the (up to 3) recent
 // user directions and the (up to 8) constraints, both oldest first. ok=false
 // is an OSError before the first line (Python still returns what it had
 // collected, so a read error mid-way is not distinguishable here: the whole
 // file is read at once).
-func ptQDirectionScan(path string) (direction []any, constraints []any) {
+func (e *ptQEnv) directionScan(path string) (direction []any, constraints []any) {
 	var recent, cons []any
 	seen := map[string]bool{}
 	ptQReverseLines(path, func(line []byte) bool {
@@ -320,7 +330,7 @@ func ptQDirectionScan(path string) (direction []any, constraints []any) {
 		if !isDict || ptQGet(rec, "type", nil) != "user" || ptQTruthy(ptQGet(rec, "isSidechain", nil)) {
 			return true
 		}
-		raw := ptQTaskUserText(rec)
+		raw := e.taskUserText(rec)
 		if pyStrip(raw) == "" {
 			return true
 		}

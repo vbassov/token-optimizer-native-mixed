@@ -92,7 +92,7 @@ func ptQTailRecords(path string, n int) (recs []any, ok bool) {
 	}
 	size := st.Size()
 	if size > ptQLargeBytes {
-		ptQFail("transcript over 96 MiB reads through the transcript index")
+		return ptQIndexedTail(path, n)
 	}
 	pos := size
 	var buf []byte
@@ -140,6 +140,52 @@ func ptQTailRecords(path string, n int) (recs []any, ok bool) {
 	}
 }
 
+// ptQIndexedTail is transcript_stream.tail_lines(path, n) as
+// _extract_session_state consumes it: the valid records among the last n
+// lines of the transcript index (a file over LARGE_BYTES is never read
+// directly). ok=false is an OSError.
+func ptQIndexedTail(path string, n int) (recs []any, ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			if h, is := r.(colHandoff); is {
+				ptQFail("transcript index: " + h.why)
+			}
+			panic(r)
+		}
+	}()
+	src, err := colTSOpenIndexed(path)
+	if err != nil {
+		return nil, false
+	}
+	defer src.Close()
+	br := bufio.NewReaderSize(src, 1<<20)
+	var lines [][]byte
+	for {
+		line, err := br.ReadBytes('\n')
+		if len(line) > 0 {
+			lines = append(lines, line)
+			if len(lines) > n {
+				lines = lines[1:]
+			}
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, false
+		}
+	}
+	for _, line := range lines {
+		if utf8.RuneCount(line) > ptQMaxJSONLChars {
+			continue
+		}
+		if v, isJSON := ptQParseLine(line); isJSON {
+			recs = append(recs, v)
+		}
+	}
+	return recs, true
+}
+
 // ptQToolResultTextOf is continuity._tool_result_text(content).
 func ptQToolResultTextOf(content any) string {
 	switch c := content.(type) {
@@ -180,9 +226,9 @@ func ptQToolCallTarget(inp any) string {
 	return ""
 }
 
-// ptQFirstTaskUserMessage is continuity._first_task_user_message: the first
+// firstTaskUserMessage is continuity._first_task_user_message: the first
 // user task text and its source id (id nil when missing).
-func ptQFirstTaskUserMessage(path string) (text string, id any, found bool) {
+func (e *ptQEnv) firstTaskUserMessage(path string) (text string, id any, found bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", nil, false
@@ -234,7 +280,7 @@ func ptQFirstTaskUserMessage(path string) (text string, id any, found bool) {
 		if !isDict || ptQGet(rec, "type", nil) != "user" || ptQTruthy(ptQGet(rec, "isSidechain", nil)) {
 			continue
 		}
-		t := pyStrip(ptQTaskUserText(rec))
+		t := pyStrip(e.taskUserText(rec))
 		if t == "" {
 			continue
 		}
@@ -307,7 +353,7 @@ func (e *ptQEnv) extractSessionState(path string) (state pyObj, ok bool) {
 		recType := ptQGet(record, "type", nil)
 
 		if recType == "user" {
-			text := redact(ptQTaskUserText(record))
+			text := redact(e.taskUserText(record))
 			if pyStrip(text) != "" {
 				lastUser = pyStrip(text)
 				userTexts = append(userTexts, ptQTextSrc{lastUser, ptQGet(record, "uuid", nil)})
@@ -489,10 +535,10 @@ func (e *ptQEnv) extractSessionState(path string) (state pyObj, ok bool) {
 	}
 
 	var objective pyObj
-	if objText, objID, found := ptQFirstTaskUserMessage(path); found {
+	if objText, objID, found := e.firstTaskUserMessage(path); found {
 		objective = pyObj{{"text", redact(objText)}, {"source", pyObj{{"kind", "user_message"}, {"id", objID}}}}
 	}
-	direction, constraints := ptQDirectionScan(path)
+	direction, constraints := e.directionScan(path)
 
 	var changed []ptQChanged
 	for _, f := range activeFiles {
