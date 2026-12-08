@@ -19,8 +19,8 @@ package main
 //
 // The common calls change nothing (an unknown transcript, a cooldown, a
 // milestone taken earlier); those return without writing. Whatever the plan
-// cannot judge (a cache in a shape Python would crash on, two transcripts with
-// one mtime, ...) hands the call to Python before anything is written; the
+// cannot judge (a cache in a shape Python would crash on, ...) hands the call
+// to Python before anything is written; the
 // reason goes to fanout-handoffs-<day>.log. Remaining hand-offs, with the
 // Python function they fall into, are listed in native/prefanout-spec.md.
 
@@ -35,11 +35,10 @@ import (
 )
 
 const (
-	pfScriptRel  = "skills/token-optimizer/scripts/measure.py"
-	pfStdinCap   = 65536 // measure._read_stdin_hook_input(max_bytes=65536)
-	pfBudget     = 2.0   // hook_runtime.BUDGET_PRETOOL_MEASURE
-	pfMilestone  = "pre-fanout"
-	pfMtimeSlack = 2000 // ns: below this two mtimes may be one Python float
+	pfScriptRel = "skills/token-optimizer/scripts/measure.py"
+	pfStdinCap  = 65536 // measure._read_stdin_hook_input(max_bytes=65536)
+	pfBudget    = 2.0   // hook_runtime.BUDGET_PRETOOL_MEASURE
+	pfMilestone = "pre-fanout"
 )
 
 // pfOwnPins: the Python this file mirrors itself (the entry point, the CLI
@@ -340,24 +339,21 @@ func pfCurrentTranscript(e *ptQEnv, hookSID string) (string, bool) {
 		}
 	}
 	if safe := ptSanitizeSessionID(hookSID); hookSID != "" && safe != "unknown" {
-		var hits []string
+		var hit string
+		var hitAt time.Time
 		for _, d := range dirs {
 			cand := filepath.Join(projects, d, safe+".jsonl")
-			if _, err := os.Stat(cand); err == nil {
-				hits = append(hits, cand)
+			// Several projects can hold the id: the newest copy is the session's.
+			if st, err := os.Stat(cand); err == nil && (hit == "" || st.ModTime().After(hitAt)) {
+				hit, hitAt = cand, st.ModTime()
 			}
 		}
-		switch len(hits) {
-		case 1:
-			return hits[0], true
-		case 0:
-		default:
-			ptQFail("session transcript in several project directories (iterdir order decides)")
+		if hit != "" {
+			return hit, true
 		}
 	}
 	var best string
-	var bestNS int64
-	ties := 0
+	var bestAt float64 // st_mtime: max() keeps the first of two equal floats
 	for _, d := range dirs {
 		files, err := os.ReadDir(filepath.Join(projects, d))
 		if err != nil {
@@ -373,20 +369,11 @@ func pfCurrentTranscript(e *ptQEnv, hookSID string) (string, bool) {
 			if err != nil {
 				ptQFail("transcript that cannot be stat'ed")
 			}
-			ns := st.ModTime().UnixNano()
-			switch {
-			case best == "" || ns > bestNS+pfMtimeSlack:
-				best, bestNS, ties = p, ns, 0
-			case ns >= bestNS-pfMtimeSlack:
-				ties++
-				if ns > bestNS {
-					best, bestNS = p, ns
-				}
+			at := float64(st.ModTime().Unix()) + float64(st.ModTime().Nanosecond())*1e-9
+			if best == "" || at > bestAt {
+				best, bestAt = p, at
 			}
 		}
-	}
-	if ties > 0 {
-		ptQFail("transcripts with the same mtime (max() keeps the first in iterdir order)")
 	}
 	return best, best != ""
 }

@@ -128,7 +128,7 @@ def scenarios():
     # hand-offs
     one("hand-off: payload is a list", b"[1]", fast, seed())
     one("hand-off: session id that is a number", payload(sid=5), fast, seed())
-    one("hand-off: two newest transcripts with one mtime", payload(sid="eq-nobody-9"), fast,
+    one("capture: two newest transcripts with one mtime", payload(sid="eq-nobody-9"), native,
         seed(second=("eq-fanout-2", LINES)))
     one("hand-off: milestones that are not text", payload(), fast, seed(extra={"milestones_captured": [1]}))
     one("hand-off: a cache that is a list", payload(), fast, seed(cache=b"[1]"))
