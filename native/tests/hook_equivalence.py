@@ -1881,9 +1881,9 @@ def front_door_checks(toidx, base, root, clean, out, trace):
     # marker is pre-made so no bootstrap (a download) is started from CI.
     stale_bin = base / "stale" / "native" / "bin"
     stale_bin.mkdir(parents=True)
-    copy = stale_bin / "toidx.exe"
+    copy = stale_bin / "tokopt.exe"
     shutil.copy2(toidx, copy)
-    (stale_bin / "toidx.exe.digest").write_text("0" * 64 + "\n")
+    (stale_bin / "tokopt.exe.digest").write_text("0" * 64 + "\n")
     (stale_bin / ".bootstrap-attempt").write_text("1\n")
     code, stdout, seen = run([str(copy), "hook", *root_door, probe], env, out)
     path = taken()
@@ -1893,7 +1893,7 @@ def front_door_checks(toidx, base, root, clean, out, trace):
 
 
 def bootstrap_checks(toidx, base, clean):
-    """hooks/toidx-bootstrap.ps1: what it installs, and that every refusal
+    """hooks/tokopt-bootstrap.ps1: what it installs, and that every refusal
     (and a failed download) exits 0 and leaves native/bin alone."""
     repo = Path(__file__).resolve().parents[2]
     sources = [*(repo / "native" / "toidx").glob("*.go"),
@@ -1901,7 +1901,7 @@ def bootstrap_checks(toidx, base, clean):
     shell = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
     binary = toidx.read_bytes()
     sha = hashlib.sha256(binary).hexdigest()
-    tag = "toidx-000000000000"  # no such release
+    tag = "tokopt-000000000000"  # no such release
     failures = 0
 
     cases = (  # name, lock overrides, cached copy, download allowed, local build, installs
@@ -1918,19 +1918,19 @@ def bootstrap_checks(toidx, base, clean):
         (root / "hooks").mkdir()
         for path in sources:
             shutil.copy2(path, root / "native" / "toidx" / path.name)
-        shutil.copy2(repo / "hooks" / "toidx-bootstrap.ps1", root / "hooks")
+        shutil.copy2(repo / "hooks" / "tokopt-bootstrap.ps1", root / "hooks")
         done = subprocess.run([str(toidx), "source-digest", str(root / "native" / "toidx")],
                               capture_output=True, text=True, timeout=60, check=False)
         digest = done.stdout.strip()
-        assets = ("toidx-windows-amd64.exe", "toidx-windows-arm64.exe")
-        (root / "native" / "toidx.lock.json").write_text(json.dumps({
+        assets = ("tokopt-windows-amd64.exe", "tokopt-windows-arm64.exe")
+        (root / "native" / "tokopt.lock.json").write_text(json.dumps({
             "tag": tag, "source": lock.get("source", digest),
             "assets": {asset: lock.get("sha", sha) for asset in assets}}))
         if cached:
-            (data / "toidx" / "bin" / tag).mkdir(parents=True)
+            (data / "tokopt" / "bin" / tag).mkdir(parents=True)
             for asset in assets:
-                (data / "toidx" / "bin" / tag / asset).write_bytes(binary)
-        exe = root / "native" / "bin" / "toidx.exe"
+                (data / "tokopt" / "bin" / tag / asset).write_bytes(binary)
+        exe = root / "native" / "bin" / "tokopt.exe"
         if local:
             exe.parent.mkdir()
             exe.write_bytes(b"local")
@@ -1938,7 +1938,7 @@ def bootstrap_checks(toidx, base, clean):
         if not download:
             env["TOKEN_OPTIMIZER_NATIVE_DOWNLOAD"] = "0"
         proc = subprocess.run([str(shell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                               "-File", str(root / "hooks" / "toidx-bootstrap.ps1"), "-Root", str(root)],
+                               "-File", str(root / "hooks" / "tokopt-bootstrap.ps1"), "-Root", str(root)],
                               env=env, capture_output=True, timeout=300, check=False)
         marker = Path(str(exe) + ".digest")
         got = (proc.returncode, exe.read_bytes() if exe.is_file() else None,
@@ -1947,7 +1947,7 @@ def bootstrap_checks(toidx, base, clean):
             want = (0, binary, (digest + "\n").encode())
         else:
             want = (0, b"local" if local else None, None)
-        leftovers = sorted(p.name for p in exe.parent.glob("*") if p.name not in ("toidx.exe", "toidx.exe.digest"))
+        leftovers = sorted(p.name for p in exe.parent.glob("*") if p.name not in ("tokopt.exe", "tokopt.exe.digest"))
         same = len(digest) == 64 and got == want and not leftovers
         failures += not same
         print(f"{'ok  ' if same else 'DIFF'} bootstrap: {name}")

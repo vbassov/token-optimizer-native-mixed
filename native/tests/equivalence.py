@@ -35,7 +35,7 @@ def timed(label, fn):
 def main():
     days = int(sys.argv[1]) if len(sys.argv) > 1 else 30
     facade = _compat.facade()
-    assert native_index.binary() is not None, "build native/bin/toidx first"
+    assert native_index.binary() is not None, "build native/bin/tokopt first"
     files = [Path(fp) for fp, _m, _p in facade._find_all_jsonl_files(days)]
     print(f"{len(files)} transcripts in the last {days} days")
     failures = 0

@@ -31,7 +31,7 @@ func avExit(command string, code int) {
 		if why == "" {
 			why = "input or state this version does not support"
 		}
-		_, _ = fmt.Fprintf(os.Stderr, "toidx %s: cannot handle this (%s)\n", command, strings.ReplaceAll(why, "\n", " "))
+		_, _ = fmt.Fprintf(os.Stderr, "tokopt %s: cannot handle this (%s)\n", command, strings.ReplaceAll(why, "\n", " "))
 	}
 	os.Exit(code)
 }

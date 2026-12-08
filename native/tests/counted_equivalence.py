@@ -87,7 +87,7 @@ def scope_view(scope):
 def main():
     days = int(sys.argv[1]) if len(sys.argv) > 1 else 30
     f = _compat.facade()
-    assert native_index.binary() is not None, "build native/bin/toidx first"
+    assert native_index.binary() is not None, "build native/bin/tokopt first"
     mains = [Path(p) for p, _m, _pr in f._find_all_jsonl_files(days)]
     subs = [s for p in mains for s in cs.subagent_files(p)]
     pairs = [(p, False) for p in mains] + [(s, True) for s in subs]

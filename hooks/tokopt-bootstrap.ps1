@@ -1,13 +1,13 @@
-# Install the toidx binary this copy of the plugin was released with
+# Install the tokopt binary this copy of the plugin was released with
 # (native/README.md, "Distribution"). Windows PowerShell 5.1 or later.
 #
-#   powershell -File hooks\toidx-bootstrap.ps1 -Root <plugin root>
+#   powershell -File hooks\tokopt-bootstrap.ps1 -Root <plugin root>
 #
-# Started detached and hidden by hooks\toidx-launch.sh (no binary yet) and by
-# toidx itself (binary built from other sources). Trust: only the SHA-256 in
-# the committed native\toidx.lock.json; the download is never run before its
+# Started detached and hidden by hooks\tokopt-launch.sh (no binary yet) and by
+# tokopt itself (binary built from other sources). Trust: only the SHA-256 in
+# the committed native\tokopt.lock.json; the download is never run before its
 # hash matches, and it is installed only when the lock also matches the Go
-# sources shipped here. A build you made yourself (native\bin\toidx.exe with no
+# sources shipped here. A build you made yourself (native\bin\tokopt.exe with no
 # .digest marker) is never touched. Always exits 0.
 param([Parameter(Mandatory = $true)][string]$Root)
 
@@ -23,7 +23,7 @@ function Get-Sha256([string]$Path) {
 }
 
 # Ask the (hash-verified) binary for the digest of the Go sources next to it.
-# toidx is a GUI-subsystem program, so its output is read through a pipe.
+# tokopt is a GUI-subsystem program, so its output is read through a pipe.
 function Get-SourceDigest([string]$Exe, [string]$Sources) {
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = $Exe
@@ -41,11 +41,11 @@ function Get-SourceDigest([string]$Exe, [string]$Sources) {
 $lockFile = $null
 try {
     $bin = Join-Path $Root 'native\bin'
-    $exe = Join-Path $bin 'toidx.exe'
+    $exe = Join-Path $bin 'tokopt.exe'
     $marker = "$exe.digest"
     if ((Test-Path -LiteralPath $exe) -and -not (Test-Path -LiteralPath $marker)) { exit 0 } # a local build
 
-    $lock = Get-Content -LiteralPath (Join-Path $Root 'native\toidx.lock.json') -Raw | ConvertFrom-Json
+    $lock = Get-Content -LiteralPath (Join-Path $Root 'native\tokopt.lock.json') -Raw | ConvertFrom-Json
     $machine = $env:PROCESSOR_ARCHITEW6432
     if (-not $machine) { $machine = $env:PROCESSOR_ARCHITECTURE }
     switch ($machine) {
@@ -53,11 +53,11 @@ try {
         'ARM64' { $arch = 'arm64' }
         default { exit 0 }
     }
-    $asset = "toidx-windows-$arch.exe"
+    $asset = "tokopt-windows-$arch.exe"
     $tag = [string]$lock.tag
     $expected = ([string]$lock.assets.$asset).ToLowerInvariant()
     $source = [string]$lock.source
-    if ($tag -notmatch '^toidx-[0-9a-f]{12}$' -or $expected -notmatch '^[0-9a-f]{64}$' -or $source -notmatch '^[0-9a-f]{64}$') { exit 0 }
+    if ($tag -notmatch '^tokopt-[0-9a-f]{12}$' -or $expected -notmatch '^[0-9a-f]{64}$' -or $source -notmatch '^[0-9a-f]{64}$') { exit 0 }
 
     if ((Test-Path -LiteralPath $exe) -and ((Get-Content -LiteralPath $marker -Raw).Trim() -eq $source) -and ((Get-Sha256 $exe) -eq $expected)) { exit 0 }
 
@@ -72,7 +72,7 @@ try {
 
     # The plugin data folder keeps one download per release across plugin versions.
     $cached = $null
-    if ($env:CLAUDE_PLUGIN_DATA) { $cached = Join-Path $env:CLAUDE_PLUGIN_DATA "toidx\bin\$tag\$asset" }
+    if ($env:CLAUDE_PLUGIN_DATA) { $cached = Join-Path $env:CLAUDE_PLUGIN_DATA "tokopt\bin\$tag\$asset" }
     $new = "$exe.new"
     $fromCache = $cached -and (Test-Path -LiteralPath $cached) -and ((Get-Sha256 $cached) -eq $expected)
     if ($fromCache) {
@@ -96,7 +96,7 @@ try {
 
     # The release must be the one built from the sources shipped here.
     # PowerShell only starts a file named *.exe as a program.
-    $probe = Join-Path $bin 'toidx.verify.exe'
+    $probe = Join-Path $bin 'tokopt.verify.exe'
     Move-Item -LiteralPath $new -Destination $probe -Force
     if ((Get-SourceDigest $probe (Join-Path $Root 'native\toidx')) -ne $source) {
         Remove-Item -LiteralPath $probe -Force
@@ -104,11 +104,11 @@ try {
     }
 
     # A running binary cannot be overwritten on Windows, but it can be renamed.
-    Get-ChildItem -LiteralPath $bin -Filter 'toidx.old-*.exe' | ForEach-Object {
+    Get-ChildItem -LiteralPath $bin -Filter 'tokopt.old-*.exe' | ForEach-Object {
         try { Remove-Item -LiteralPath $_.FullName -Force } catch {}
     }
     if (Test-Path -LiteralPath $exe) {
-        Move-Item -LiteralPath $exe -Destination (Join-Path $bin "toidx.old-$PID.exe") -Force
+        Move-Item -LiteralPath $exe -Destination (Join-Path $bin "tokopt.old-$PID.exe") -Force
     }
     # Marker first: an exe without one reads as a local build and would run
     # unchecked. Until the move below, there is no exe to run at all.
@@ -118,7 +118,7 @@ try {
     # Offline, locked or half-installed: the next attempt starts over.
 } finally {
     if ($lockFile) {
-        foreach ($partial in 'toidx.exe.new', 'toidx.verify.exe') {
+        foreach ($partial in 'tokopt.exe.new', 'tokopt.verify.exe') {
             Remove-Item -LiteralPath (Join-Path $Root "native\bin\$partial") -Force -ErrorAction SilentlyContinue
         }
         $lockFile.Close()

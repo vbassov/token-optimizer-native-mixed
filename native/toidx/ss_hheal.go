@@ -647,7 +647,29 @@ func ssHHealShippedContexts(c *ssCtx) []ssHHealCtx {
 	if !ok {
 		ptQFail("shipped_templates_unparsed")
 	}
+	ctxs = ssHHealRenamed(ctxs)
 	ssHHealShipped.path, ssHHealShipped.ctxs = p, ctxs
+	return ctxs
+}
+
+// ssHHealRenamed adds, for every shipped front-door line naming toidx, the line
+// naming tokopt, and keeps the old one so a copy of it in settings.json is
+// still ours. The module lists both itself; the copy in rp_shipped_hooks.go was
+// generated before the rename.
+func ssHHealRenamed(ctxs []ssHHealCtx) []ssHHealCtx {
+	have := make(map[ssHHealCtx]bool, len(ctxs))
+	for _, x := range ctxs {
+		have[x] = true
+	}
+	rename := strings.NewReplacer("hooks/toidx-launch.sh", "hooks/tokopt-launch.sh",
+		"native/bin/toidx.exe", "native/bin/tokopt.exe")
+	for _, x := range ctxs {
+		x.cmd = rename.Replace(x.cmd)
+		if !have[x] {
+			have[x] = true
+			ctxs = append(ctxs, x)
+		}
+	}
 	return ctxs
 }
 

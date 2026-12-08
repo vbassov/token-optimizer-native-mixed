@@ -9,6 +9,6 @@ import (
 
 // runProcs is Windows-only: elsewhere daemon.py uses ps, which is fast.
 func runProcs(args []string) int {
-	fmt.Fprintln(os.Stderr, "toidx procs: Windows only")
+	fmt.Fprintln(os.Stderr, "tokopt procs: Windows only")
 	return 2
 }

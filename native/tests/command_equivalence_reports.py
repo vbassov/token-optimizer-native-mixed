@@ -351,8 +351,8 @@ def restore(home, pristine):
 
 def interpreter_row(stdout):
     """doctor: the one row that differs by design (see uc_doctor_windows.go)."""
-    stdout = re.sub(r"Python \d+\.\d+\.\d+:   >= 3\.12", "toidx:   native binary", stdout)
-    return re.sub(r'"Python \d+\.\d+\.\d+",(\s+"detail": )">= 3\.12"', r'"toidx",\1"native binary"', stdout)
+    stdout = re.sub(r"Python \d+\.\d+\.\d+:   >= 3\.12", "tokopt:   native binary", stdout)
+    return re.sub(r'"Python \d+\.\d+\.\d+",(\s+"detail": )">= 3\.12"', r'"tokopt",\1"native binary"', stdout)
 
 
 class Fixture:

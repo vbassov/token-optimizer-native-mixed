@@ -5,16 +5,16 @@ package main
 // looks like one is recognised.
 //
 // Two engines can serve `expand`: the original `python measure.py expand` and
-// `toidx expand`. A pointer names the engine that is serving the hooks:
+// `tokopt expand`. A pointer names the engine that is serving the hooks:
 //
-//   - the running binary is <plugin>/native/bin/toidx.exe (the installed copy
+//   - the running binary is <plugin>/native/bin/tokopt.exe (the installed copy
 //     every native hook runs from): `<that path> expand <key>`;
-//   - anything else (a test binary, CI's native/toidx/dist/toidx.exe, a hook
+//   - anything else (a test binary, CI's native/toidx/dist/tokopt.exe, a hook
 //     that Python is running): `python measure.py expand <key>`, byte for byte
 //     what refetch_fingerprint.expand_command prints.
 //
 // TOKEN_OPTIMIZER_EXPAND_POINTER=python|toidx forces one form (toidx only
-// when <plugin>/native/bin/toidx.exe exists). Both forms are always
+// when <plugin>/native/bin/tokopt.exe exists). Both forms are always
 // recognised (exIsToidxExpand, the emit gate), so transcripts that hold either
 // keep working. Cut-over (native/PYTHON-REMOVAL-INVENTORY.md, package G) makes
 // the toidx form the only one by returning true from exPointerToidx.
@@ -26,15 +26,15 @@ import (
 	"strings"
 )
 
-// exToidxPath is <plugin root>/native/bin/toidx.exe as written for a pointer
+// exToidxPath is <plugin root>/native/bin/tokopt.exe as written for a pointer
 // (resolved like Path.resolve), "" when there is no plugin root or no file.
 func exToidxPath() string {
 	if ptPluginRoot == "" {
 		return ""
 	}
-	name := "toidx"
+	name := "tokopt"
 	if runtime.GOOS == "windows" {
-		name = "toidx.exe"
+		name = "tokopt.exe"
 	}
 	real, ok := ptResolveExisting(filepath.Join(ptPluginRoot, "native", "bin", name))
 	if !ok {
@@ -89,7 +89,7 @@ func exPointerCommand(key string) (string, bool) {
 
 // exIsToidxExpand is: does `command` run THIS installation's `toidx expand`?
 // The twin of recovery_output.is_expand_command for the toidx form: an
-// absolute path whose resolved form is <plugin>/native/bin/toidx.exe, then
+// absolute path whose resolved form is <plugin>/native/bin/tokopt.exe, then
 // `expand`, then <key> and --flag value pairs, no shell operator. (false,
 // false) = this port is not sure: hand off.
 func exIsToidxExpand(command string) (isExpand, sure bool) {
@@ -104,7 +104,7 @@ func exIsToidxExpand(command string) (isExpand, sure bool) {
 		return false, true
 	}
 	name := strings.ToLower(filepath.Base(strings.ReplaceAll(tokens[0], `\`, "/")))
-	if name != "toidx.exe" && name != "toidx" {
+	if name != "tokopt.exe" && name != "tokopt" {
 		return false, true
 	}
 	if !ptExpandTailOK(tokens[2:]) {

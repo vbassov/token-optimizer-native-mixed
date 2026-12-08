@@ -138,13 +138,13 @@ def _is_printed_hint(command: str) -> bool:
 
 
 def _is_toidx_expand(command: str) -> bool:
-    """``<plugin>/native/bin/toidx expand <key> ...``, what the native hooks print."""
+    """``<plugin>/native/bin/tokopt expand <key> ...``, what the native hooks print."""
     try:
         tokens = _expand_split(command)
         if len(tokens) < 3 or tokens[1] != 'expand' or not _expand_tail_ok(tokens[2:]):
             return False
         exe = Path(tokens[0])
-        if exe.name.lower() not in ('toidx', 'toidx.exe') or not exe.is_absolute() or not exe.is_file():
+        if exe.name.lower() not in ('tokopt', 'tokopt.exe') or not exe.is_absolute() or not exe.is_file():
             return False
         return exe.resolve().parent == Path(__file__).resolve().parents[3] / 'native' / 'bin'
     except (ValueError, OSError, RuntimeError):

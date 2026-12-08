@@ -485,9 +485,13 @@ func mcToidxCompactCommands(root string) []string {
 		head + "compact-capture --trigger stop", head + "compact-capture --trigger end"}
 }
 
-// mcIsToidxCompact reports a hook command exactly as the toidx install wrote it.
+// mcIsToidxCompact reports a hook command exactly as this install wrote it,
+// under the binary's current or former name (toidx). Only script installs
+// write these lines, so the folder is the same before and after the rename.
 func mcIsToidxCompact(root, cmd string) bool {
-	return containsStr(mcToidxCompactCommands(root), strings.TrimSuffix(cmd, " --new-session-only"))
+	cmd = strings.TrimSuffix(cmd, " --new-session-only")
+	cmd = strings.ReplaceAll(cmd, "/native/bin/toidx.exe", "/native/bin/tokopt.exe")
+	return containsStr(mcToidxCompactCommands(root), cmd)
 }
 
 func runSetupSmartCompact(args []string) int {

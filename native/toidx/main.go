@@ -665,10 +665,10 @@ func main() {
 	cacheDir := flag.String("cache", "", "cache root directory (required)")
 	jobs := flag.Int("j", runtime.NumCPU(), "parallel workers")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: toidx -cache DIR [-j N] < jobs.txt   (one \"<profile>\\t<absolute path>\" per line)")
-		fmt.Fprintln(os.Stderr, "       toidx compute -cache DIR -ctx CTX.json < jobs")
-		fmt.Fprintln(os.Stderr, "       toidx procs get-process PREFIX | cim PREFIX | names")
-		fmt.Fprintln(os.Stderr, "       toidx version")
+		fmt.Fprintln(os.Stderr, "usage: tokopt -cache DIR [-j N] < jobs.txt   (one \"<profile>\\t<absolute path>\" per line)")
+		fmt.Fprintln(os.Stderr, "       tokopt compute -cache DIR -ctx CTX.json < jobs")
+		fmt.Fprintln(os.Stderr, "       tokopt procs get-process PREFIX | cim PREFIX | names")
+		fmt.Fprintln(os.Stderr, "       tokopt version")
 		fmt.Fprintln(os.Stderr, "profiles: turns, product, nudge, session, detect")
 	}
 	flag.Parse()

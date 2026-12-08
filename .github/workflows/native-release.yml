@@ -1,14 +1,14 @@
 name: Native release
 
-# Publishes the toidx binaries the plugin downloads (native/README.md,
+# Publishes the tokopt binaries the plugin downloads (native/README.md,
 # "Distribution"). Runs when the Go sources change on main, or by hand.
 #
 # 1. Hash the Go sources (native/source-digest.sh); the release tag is
-#    toidx-<first 12 hex digits>, so the same sources never publish twice.
+#    tokopt-<first 12 hex digits>, so the same sources never publish twice.
 # 2. Cross-compile the six binaries (CGO off, -trimpath) and record their
 #    SHA-256.
 # 3. Create the GitHub release with the binaries attached.
-# 4. Commit native/toidx.lock.json (tag, source digest, asset hashes) to
+# 4. Commit native/tokopt.lock.json (tag, source digest, asset hashes) to
 #    main. The plugin trusts only the hashes in that committed file and only
 #    when its source digest matches the sources it ships.
 on:
@@ -40,7 +40,7 @@ jobs:
         run: |
           digest=$(bash native/source-digest.sh)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo "tag=toidx-${digest:0:12}" >> "$GITHUB_OUTPUT"
+          echo "tag=tokopt-${digest:0:12}" >> "$GITHUB_OUTPUT"
 
       - name: Skip if already released
         id: exists
@@ -66,10 +66,10 @@ jobs:
             os=${t%/*}; arch=${t#*/}; ext=""; gui=""
             # Windows: GUI subsystem, so the hook front door never opens a console window.
             [ "$os" = windows ] && ext=".exe" && gui="-H windowsgui"
-            GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w $gui" -o "dist/toidx-$os-$arch$ext" .
+            GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w $gui" -o "dist/tokopt-$os-$arch$ext" .
           done
           # No host-side `go run . version` smoke: the host is Linux and the binaries are
-          # Windows only. native.yml already runs the built toidx.exe on a Windows runner.
+          # Windows only. native.yml already runs the built tokopt.exe on a Windows runner.
 
       - name: Publish release
         if: steps.exists.outputs.released == 'false'
@@ -77,21 +77,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd native/toidx/dist
-          sha256sum toidx-* > SHA256SUMS
-          gh release create "${{ steps.meta.outputs.tag }}" toidx-* SHA256SUMS \
+          sha256sum tokopt-* > SHA256SUMS
+          gh release create "${{ steps.meta.outputs.tag }}" tokopt-* SHA256SUMS \
             --target "$GITHUB_SHA" --title "${{ steps.meta.outputs.tag }}" \
-            --notes "toidx built from native/toidx at $GITHUB_SHA (source digest ${{ steps.meta.outputs.digest }})."
+            --notes "tokopt built from native/toidx at $GITHUB_SHA (source digest ${{ steps.meta.outputs.digest }})."
 
-      - name: Pin the release in native/toidx.lock.json
+      - name: Pin the release in native/tokopt.lock.json
         if: steps.exists.outputs.released == 'false'
         run: |
           jq -S -R -n --arg tag "${{ steps.meta.outputs.tag }}" --arg source "${{ steps.meta.outputs.digest }}" \
             '{tag: $tag, source: $source,
               assets: ([inputs | split(" ") | map(select(. != "")) | {(.[1] | ltrimstr("*")): .[0]}] | add)}' \
-            native/toidx/dist/SHA256SUMS > native/toidx.lock.json
+            native/toidx/dist/SHA256SUMS > native/tokopt.lock.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add native/toidx.lock.json
+          git add native/tokopt.lock.json
           git commit -m "chore(native): pin ${{ steps.meta.outputs.tag }}"
           git pull --rebase origin main
           git push origin HEAD:main

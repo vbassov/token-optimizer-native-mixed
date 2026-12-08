@@ -102,7 +102,7 @@ func (r *dshRun) handOff(why string) int {
 	}
 	c, ok := dmCLIContext("", "")
 	if !ok {
-		fmt.Fprintf(os.Stderr, "toidx dashboard: cannot handle this (%s)\n", strings.ReplaceAll(why, "\n", " "))
+		fmt.Fprintf(os.Stderr, "tokopt dashboard: cannot handle this (%s)\n", strings.ReplaceAll(why, "\n", " "))
 		return dmExitHandoff
 	}
 	if left >= 0 {

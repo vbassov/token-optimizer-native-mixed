@@ -130,7 +130,7 @@ func stem(name string) string {
 //	names               ProcessId,ParentProcessId,Name        (every process)
 func runProcs(args []string) int {
 	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: toidx procs get-process PREFIX | cim PREFIX | names")
+		fmt.Fprintln(os.Stderr, "usage: tokopt procs get-process PREFIX | cim PREFIX | names")
 		return 2
 	}
 	list, err := snapshot()

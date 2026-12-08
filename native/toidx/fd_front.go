@@ -3,7 +3,7 @@ package main
 // fd_front.go: the hook front door without Python (package B of
 // native/PYTHON-REMOVAL-INVENTORY.md).
 //
-// hooks/hooks.json starts `toidx.exe hook --root <plugin root> <script> [args]`
+// hooks/hooks.json starts `tokopt.exe hook --root <plugin root> <script> [args]`
 // directly. This file is that command's entry:
 //
 //   - A hook never fails: whatever happens below, the exit code is 0 (run.py
@@ -11,13 +11,13 @@ package main
 //   - No interpreter record is needed. A hand-off to a Python original gets
 //     the interpreter from fdPython(); with none, the hand-off does not run.
 //   - A binary that no longer matches the plugin's Go sources never runs. It
-//     starts hooks/toidx-bootstrap.ps1 (at most once per ten minutes) and
+//     starts hooks/tokopt-bootstrap.ps1 (at most once per ten minutes) and
 //     exits 0; the bootstrap downloads the binary the committed
-//     native/toidx.lock.json names, verifies its SHA-256 and installs it.
+//     native/tokopt.lock.json names, verifies its SHA-256 and installs it.
 //   - TOKEN_OPTIMIZER_NATIVE_HOOK=0 (or NATIVE_INDEX=0) is the way back to the
 //     Python run.py, while that file exists.
 //
-// The legacy form `toidx hook <path to run.py> <script> [args]` is still
+// The legacy form `tokopt hook <path to run.py> <script> [args]` is still
 // accepted: native/tests/hook_equivalence*.py run both doors side by side.
 
 import (
@@ -57,7 +57,7 @@ func fdLogFailure(msg string) {
 // fdKickBootstrap starts the bootstrap script detached and hidden. root is the
 // plugin root; binDir holds the binary and the throttle marker.
 func fdKickBootstrap(root, binDir string) {
-	script := filepath.Join(root, "hooks", "toidx-bootstrap.ps1")
+	script := filepath.Join(root, "hooks", "tokopt-bootstrap.ps1")
 	if !isFileFollow(script) {
 		return
 	}
@@ -74,7 +74,7 @@ func fdKickBootstrap(root, binDir string) {
 	if st, err := os.Stat(marker); err == nil && time.Since(st.ModTime()) < fdBootstrapThrottle {
 		return
 	}
-	// Epoch seconds: hooks/toidx-launch.sh reads the content, not the mtime.
+	// Epoch seconds: hooks/tokopt-launch.sh reads the content, not the mtime.
 	now := []byte(strconv.FormatInt(time.Now().Unix(), 10) + "\n")
 	if os.MkdirAll(binDir, 0o777) != nil || os.WriteFile(marker, now, 0o666) != nil {
 		return

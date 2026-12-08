@@ -51,7 +51,7 @@ func ucDoctorRun(x *avCtx, args []string) int {
 	default:
 		d.add(false, "Install", "not detected (run install.sh)")
 	}
-	d.add(true, "toidx", "native binary")
+	d.add(true, "tokopt", "native binary")
 	window, source := c.env.detectContextWindow()
 	d.add(true, "Context window", avFmtWindow(window)+" detected ("+source+")")
 

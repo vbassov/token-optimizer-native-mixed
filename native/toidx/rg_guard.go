@@ -54,7 +54,7 @@ var rgPins = []struct{ rel, blob string }{
 	{"skills/token-optimizer/scripts/refetch_guard.py", "5a24f18680c9d2ba59b711b170e603abebf00a13"},
 	{"skills/token-optimizer/scripts/refetch_fingerprint.py", "bf67b45cf3694c0f56eeb50963224cd53a5bf4ea"},
 	{"skills/token-optimizer/scripts/hook_io.py", "b26f3b1d2b36828f3d88cefb11b69c9d33a70ee6"},
-	{"skills/token-optimizer/scripts/recovery_output.py", "c9770bff2774ee9c14c556372b5e6272b4bfc0cb"},
+	{"skills/token-optimizer/scripts/recovery_output.py", "66dd0762fce056204899229b7ed528ab898b76e2"},
 	{"skills/token-optimizer/scripts/session_store.py", "24f2399759c16e32a94780a3f956f0afd1f117eb"},
 	{"skills/token-optimizer/scripts/plugin_env.py", "2c58ced1fb7dff76e3010dfde2fb95cf579912d4"},
 	{"skills/token-optimizer/scripts/runtime_env.py", "c955e317e4ad7112b06820fedfcffe4454d2cf52"},

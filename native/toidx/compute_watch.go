@@ -43,6 +43,6 @@ func startComputeWatchdog() {
 // computeAbort ends the process: a non-zero exit, which the caller reads as
 // "no results" (what its timeout gives too).
 func computeAbort(why string) {
-	fmt.Fprintln(os.Stderr, "toidx compute: stopped:", why)
+	fmt.Fprintln(os.Stderr, "tokopt compute: stopped:", why)
 	os.Exit(1)
 }

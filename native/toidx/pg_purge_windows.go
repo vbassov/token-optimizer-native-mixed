@@ -136,8 +136,8 @@ func pgPurgeDiscover(c *ssCtx, force bool) (plan *pgPurgePlan, ok bool) {
 		if list, err := snapshot(); err == nil {
 			name = mcProcessNames(list)[uint32(plan.running)].name
 		}
-		// toidx is the native daemon; Python only knew its own two names.
-		plan.ours = strings.Contains(name, "python") || strings.Contains(name, "measure") || strings.Contains(name, "toidx")
+		// tokopt (formerly toidx) is the native daemon; Python only knew its own two names.
+		plan.ours = strings.Contains(name, "python") || strings.Contains(name, "measure") || strings.Contains(name, "tokopt") || strings.Contains(name, "toidx")
 	}
 	return plan, true
 }

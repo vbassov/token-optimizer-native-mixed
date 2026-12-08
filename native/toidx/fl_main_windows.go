@@ -66,7 +66,7 @@ var flOwnPins = []struct{ rel, blob string }{
 	{"skills/token-optimizer/scripts/_measure/session_flush_lock.py", "dadea5126bb856b43fee7da9fcaf8b30772a1d23"},
 	{"skills/token-optimizer/scripts/_measure/lease_candidate_cleanup.py", "87b8e0ceb422b8223ebc85ac74599ace133dc1e6"},
 	{"skills/token-optimizer/scripts/_measure/native_collect.py", "d4b4308ba042e49120354522e2e8234b966a5427"},
-	{"skills/token-optimizer/scripts/_measure/native_index.py", "a3e81f07a48e7ec792c6b1c730221ef8b3624603"},
+	{"skills/token-optimizer/scripts/_measure/native_index.py", "e5b4a3a338174b9d2a60c2dbf6bcc243ec07e6f3"},
 	{"skills/token-optimizer/scripts/_measure/cli.py", "8147044025d0f5fbcdca93b3d2f196e494815c22"},
 	{"skills/token-optimizer/scripts/archive_result.py", "57c56fa814355ba43d1c70a0149f686bd5fd2ddd"},
 	{"skills/token-optimizer/scripts/measure.py", "5d3e80afdc23db0621b0bd7d4297af84ea325b22"},

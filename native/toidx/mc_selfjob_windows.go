@@ -20,7 +20,7 @@ const mcPyFallbackFlag = "--python-fallback"
 func mcSelfJob(c *ssCtx, args ...string) []string {
 	self, err := os.Executable()
 	if err != nil {
-		ptQFail("toidx path for a detached job")
+		ptQFail("tokopt path for a detached job")
 	}
 	// Under `go test` the executable is the test binary: starting it would run
 	// the whole suite again in the background.

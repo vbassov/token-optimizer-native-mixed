@@ -538,9 +538,9 @@ func sourceDigest(dir string) (string, bool) {
 	return hex.EncodeToString(h.Sum(nil)), true
 }
 
-// binaryMatchesSources: a release copy installed by hooks/toidx-bootstrap.ps1
+// binaryMatchesSources: a release copy installed by hooks/tokopt-bootstrap.ps1
 // carries a "<exe>.digest" marker (the source digest the committed
-// native/toidx.lock.json names); it may only run while the plugin's Go sources
+// native/tokopt.lock.json names); it may only run while the plugin's Go sources
 // are the ones it was built from. A local build has no marker.
 func binaryMatchesSources() bool {
 	exe, err := os.Executable()

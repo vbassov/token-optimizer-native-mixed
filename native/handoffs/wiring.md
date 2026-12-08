@@ -175,7 +175,26 @@ Left:
 | `structural tick --force` (T4) | session-hooks file plus main.go; commit B avoids the need |
 | commands with no `toidx` form | port or drop is the user's decision |
 
-## The final switch change (plan only, nothing below is done)
+## The final switch change (commit A is done, B to E are not)
+
+**Commit A as made (2026-12-08):** the table below, plus what it missed: `native_index.py`,
+`recovery_output.py`, `python-launcher.sh`, the `toidx expand` pattern in `pt_emitgate.go`, and the
+pins of the two edited `.py` files and of the templates. `rp_shipped_hooks.go` is unchanged:
+`ssHHealRenamed` derives the `tokopt` lines. `mcIsToidxCompact` accepts the former name in the same
+folder only (script installs; a plugin install has no such lines).
+
+**Before the first commit, state:**
+
+- Tag `last-python` is on `f5910a6e`, local only.
+- No fixtures were recorded: the Go golden tests that replayed them were deleted (92203ab0), so
+  nothing would read them. The tag keeps the Python oracle, and the harnesses still take `--record`.
+- Dropped by the user: cloud, Cowork and remote hosts (commit C: do nothing and log),
+  `cloud-setup-script`, `cloud-doctor`, `dashboard-diagnose`,
+  `structural.py status|seed|attest|whatif|close`.
+- Still open, port or drop: `coverage-replay`, `file-refetch`, `runway-json`, `setup-all-hooks`,
+  `cleanup-duplicate-hooks`, `check-staleness`, `validate-impact`, `counted-backfill`, `benchmark`,
+  `structure-map`, `setup-vscode-extension`, `pin-baseline`, `structure-proof`. No command, skill,
+  hook or the desktop mod calls any of them.
 
 Five commits on local `main`, in this order. Names are symbols, not line numbers: lines still move.
 
@@ -259,7 +278,7 @@ no `tokopt` release (it would download nothing until the next version).
   until restarted.
 - Recovery commands already in transcripts name the old folder's `toidx.exe`. After that folder goes,
   the same result is read with the new binary: the archive is shared.
-- If `setup-smart-compact` was ever run, run it once more: its lines point into one version folder.
+- `setup-smart-compact` writes lines only for script installs; a plugin install has none to redo.
 - Old downloads under the plugin data folder `toidx\bin\` are unused and can be deleted.
 
 Check afterwards: `daemon-status` shows the new version, the task action is `tokopt.exe serve`, the

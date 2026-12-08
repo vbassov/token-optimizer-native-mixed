@@ -17,7 +17,7 @@ var ssOwnPins = []struct{ rel, blob string }{
 	{"skills/token-optimizer/scripts/_measure/config_cache.py", "643bcd75ff028338c5523b7b2023e3aa6c035550"},
 	{"skills/token-optimizer/scripts/hook_heal.py", "1f17934bea8b11ef34dcb0e1b59cd31b078f986c"},
 	{"skills/token-optimizer/scripts/owned_hooks.py", "e23ff2f8001add4724f553719d88127f17d415ce"},
-	{"skills/token-optimizer/scripts/shipped_hook_templates.py", "483ec92f4c7a724ac856e7ab4155bfa0d731f1b5"},
+	{"skills/token-optimizer/scripts/shipped_hook_templates.py", "d78e56ad3356bbc840f41d66fb52d1caea020eca"},
 	{"skills/token-optimizer/scripts/_measure/sessions.py", "ee70a0ca04dfb7efebf59120d80003938851a23e"},
 	{"skills/token-optimizer/scripts/_measure/project_md_walk.py", "1a505893fb33e2111d094db56109875c7d4b45a4"},
 	{"skills/token-optimizer/scripts/session_activity.py", "484dee91c709cd1fd97c955813323d5c4c96ec03"},

@@ -397,7 +397,7 @@ func runCompute(args []string) int {
 		}
 	}
 	if cacheDir == "" || ctxPath == "" {
-		fmt.Fprintln(os.Stderr, "usage: toidx compute -cache DIR -ctx CTX.json < jobs")
+		fmt.Fprintln(os.Stderr, "usage: tokopt compute -cache DIR -ctx CTX.json < jobs")
 		return 2
 	}
 	startComputeWatchdog()  // always ends, even orphaned (compute_watch.go)

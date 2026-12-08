@@ -29,7 +29,7 @@ CODEMAP = "skills/token-optimizer/scripts/codemap_hint.py"
 ON = {"TOKEN_OPTIMIZER_CODEMAP_HINT": "1"}
 PROJ = {}  # project dirs under the shared work dir, set by prep()
 HINT_CMD = re.compile(rb"(?<=inspect a file with `)(?:'[^'`]*python[^'`]*' '[^'`]*codemap\.py'"
-                      rb"|'?[^'`]*toidx(?:\.exe)?'? codemap)(?= outline )")
+                      rb"|'?[^'`]*tokopt(?:\.exe)?'? codemap)(?= outline )")
 
 
 def mask_command(stdout):

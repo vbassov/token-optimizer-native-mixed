@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Reached from hooks/hooks.json only when native/bin/toidx.exe is missing (a
-# fresh install or a new plugin version). Starts hooks/toidx-bootstrap.ps1 in
+# Reached from hooks/hooks.json only when native/bin/tokopt.exe is missing (a
+# fresh install or a new plugin version). Starts hooks/tokopt-bootstrap.ps1 in
 # the background, at most once per ten minutes, and exits.
 #
-#   bash toidx-launch.sh <plugin root>
+#   bash tokopt-launch.sh <plugin root>
 #
 # HOOK-SAFETY: always exit 0. A non-zero hook can block the user's tool call.
 # stdin, stdout and stderr stay untouched: the host reads them.
@@ -15,7 +15,7 @@ case "${OSTYPE:-}" in
     msys*|cygwin*) ;;
     *) exit 0 ;;
 esac
-script="$root/hooks/toidx-bootstrap.ps1"
+script="$root/hooks/tokopt-bootstrap.ps1"
 [ -r "$script" ] || exit 0
 
 # The fixed system path, never a PATH lookup.
@@ -35,5 +35,5 @@ printf '%s\n' "$now" > "$marker" 2>/dev/null || exit 0
 
 win_root=$(cygpath -w "$root" 2>/dev/null) || win_root=$root
 "$shell" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden \
-    -File "$win_root\\hooks\\toidx-bootstrap.ps1" -Root "$win_root" </dev/null >/dev/null 2>&1 &
+    -File "$win_root\\hooks\\tokopt-bootstrap.ps1" -Root "$win_root" </dev/null >/dev/null 2>&1 &
 exit 0

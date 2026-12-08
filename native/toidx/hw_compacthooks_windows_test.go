@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,5 +30,62 @@ func TestHwCompactCommandsWithoutPython(t *testing.T) {
 	}
 	if mcIsToidxCompact(root, "echo compact-restore") {
 		t.Error("a user's command is claimed")
+	}
+}
+
+// A line written under the former binary name is still ours to remove; the
+// same line pointing into another folder is not.
+func TestHwCompactRecognisesFormerBinaryName(t *testing.T) {
+	root := t.TempDir()
+	exe := filepath.Join(root, "native", "bin", "tokopt.exe")
+	if err := os.MkdirAll(filepath.Dir(exe), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exe, nil, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range mcToidxCompactCommands(root) {
+		old := strings.ReplaceAll(cmd, "/tokopt.exe", "/toidx.exe")
+		if old == cmd || !mcIsToidxCompact(root, old) {
+			t.Errorf("former line not recognised: %q", old)
+		}
+		if mcIsToidxCompact(root, strings.ReplaceAll(old, "/native/bin/", "/other/native/bin/")) {
+			t.Errorf("another folder's line is claimed: %q", old)
+		}
+	}
+}
+
+// Every command hooks.json ships must be provably ours without the Python
+// module, or the healer would leave copies of it in settings.json.
+func TestHwShippedContextsCoverHooksJSON(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "hooks", "hooks.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Hooks map[string][]struct {
+			Matcher string
+			Hooks   []struct{ Type, Command string }
+		}
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	parsed, ok := ssHHealParseContexts(rpShippedHookContextsSrc, "SHIPPED_HOOK_CONTEXTS")
+	if !ok {
+		t.Fatal("embedded templates do not parse")
+	}
+	have := map[ssHHealCtx]bool{}
+	for _, x := range ssHHealRenamed(parsed) {
+		have[x] = true
+	}
+	for event, groups := range doc.Hooks {
+		for _, g := range groups {
+			for _, h := range g.Hooks {
+				if !have[ssHHealCtx{event: event, matcher: g.Matcher, typ: h.Type, cmd: h.Command}] {
+					t.Errorf("%s %q not shipped: %s", event, g.Matcher, h.Command)
+				}
+			}
+		}
 	}
 }

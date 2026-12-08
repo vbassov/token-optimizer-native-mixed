@@ -411,13 +411,13 @@ func (x colBfExc) Error() string { return x.msg }
 func colBfDefaultDrainArgv() ([]string, error) {
 	self, err := os.Executable()
 	if err != nil {
-		return nil, colBfExc{"FileNotFoundError", "toidx executable: " + err.Error()}
+		return nil, colBfExc{"FileNotFoundError", "tokopt executable: " + err.Error()}
 	}
 	if real, ok := ptResolveExisting(self); ok {
 		self = real
 	}
-	if !strings.EqualFold(strings.TrimSuffix(strings.ToLower(filepath.Base(self)), ".exe"), "toidx") {
-		return nil, colBfExc{"OSError", "not the toidx binary: " + self}
+	if !strings.EqualFold(strings.TrimSuffix(strings.ToLower(filepath.Base(self)), ".exe"), "tokopt") {
+		return nil, colBfExc{"OSError", "not the tokopt binary: " + self}
 	}
 	return []string{self, "upgrade-drain", "--quiet"}, nil
 }
@@ -438,7 +438,7 @@ func colBfPythonDrainArgv() ([]string, error) {
 	// Never this binary: the child must be Python's upgrade-drain, which runs
 	// with TOKEN_OPTIMIZER_UPGRADE_DRAIN=1 (drain "full": it only marks done).
 	if self, err := os.Executable(); err == nil && strings.EqualFold(filepath.Clean(self), filepath.Clean(interp)) {
-		return nil, colBfExc{"OSError", "interpreter is toidx itself"}
+		return nil, colBfExc{"OSError", "interpreter is tokopt itself"}
 	}
 	measure := dmDefaultMeasurePy()
 	if ptPluginRoot != "" {

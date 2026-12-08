@@ -48,7 +48,7 @@ tr-probe-out/
 # Local scratch folders from test and review runs
 .scratch*/
 
-# Local toidx builds; users get release binaries (native/toidx.lock.json)
+# Local tokopt builds; users get release binaries (native/tokopt.lock.json)
 native/bin/
 native/toidx/dist/
 # A plain `go build` in native/toidx

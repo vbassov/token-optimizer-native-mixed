@@ -104,7 +104,7 @@ func ssDmn2LaunchTarget(c *ssCtx, script, launcher string) (command, arguments s
 	return launcher, ""
 }
 
-// ssDmn2GoServeAction is the Go-daemon branch: `toidx serve` from this
+// ssDmn2GoServeAction is the Go-daemon branch: `tokopt serve` from this
 // plugin's own binary with every value the generated script would bake in.
 // No --version: serve reads plugin.json beside --measure-py, the same file
 // TOKEN_OPTIMIZER_DAEMON_VERSION came from.
@@ -118,7 +118,7 @@ func ssDmn2GoServeAction(c *ssCtx) (command, arguments string) {
 	if c.interp != "" {
 		args = append(args, "--python", `"`+c.interp+`"`)
 	}
-	return filepath.Join(c.plan.root, "native", "bin", "toidx.exe"), strings.Join(args, " ")
+	return filepath.Join(c.plan.root, "native", "bin", "tokopt.exe"), strings.Join(args, " ")
 }
 
 // ssDmn2Script is _generate_daemon_script() for this install.
@@ -775,7 +775,7 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 // ---- the move to the Go daemon ----------------------------------------------------------
 
 // ssDmn2MoveTask re-registers an installed task that does not start this
-// plugin version's toidx.exe: the Python daemon left by an older release, or an
+// plugin version's tokopt.exe: the Python daemon left by an older release, or an
 // older version's binary. It only moves forward, so sessions of two versions
 // cannot flip the task back and forth. Called only in Go-daemon mode.
 func ssDmn2MoveTask(c *ssCtx) {
@@ -793,7 +793,7 @@ func ssDmn2MoveTask(c *ssCtx) {
 	}
 	version := ssDmnVersion(c)
 	if isFileFollow(current) {
-		// <root>\native\bin\toidx.exe, where <root> is named after the version.
+		// <root>\native\bin\<binary>.exe, where <root> is named after the version.
 		have, ok := ssParseSemver(filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(current)))))
 		mine, okMine := ssParseSemver(version)
 		if ok && okMine && ssSemverGreater(have, mine) {

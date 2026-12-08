@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// In Go-daemon mode an installed Python task is re-registered to toidx.exe,
+// In Go-daemon mode an installed Python task is re-registered to tokopt.exe,
 // without writing the Python script and without adding hook output; once the
 // task points at the binary, nothing runs.
 func TestSsDmn2MoveTask(t *testing.T) {
@@ -26,7 +26,7 @@ func TestSsDmn2MoveTask(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exe := filepath.Join(root, "native", "bin", "toidx.exe")
+	exe := filepath.Join(root, "native", "bin", "tokopt.exe")
 	write(exe, "x")
 	write(filepath.Join(root, ".claude-plugin", "plugin.json"), `{"version":"5.0.0"}`)
 	write(filepath.Join(root, "skills", "token-optimizer", "scripts", "keep"), "")

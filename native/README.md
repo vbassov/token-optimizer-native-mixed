@@ -1,7 +1,7 @@
 # Native fast paths
 
 This edition keeps the original's Python code (alexgreensh/token-optimizer,
-"upstream" below) and adds one Go binary, `toidx`
+"upstream" below) and adds one Go binary, `tokopt` (sources in `native/toidx`)
 (dependencies: `github.com/valyala/fastjson`; for the PostToolUse runner
 `github.com/ncruces/go-sqlite3`, `github.com/dlclark/regexp2` and
 `golang.org/x/sys`), for the three things that made
@@ -18,9 +18,9 @@ This edition keeps the original's Python code (alexgreensh/token-optimizer,
 
 ## How it works
 
-### 1. Transcript projections (`toidx -cache DIR`)
+### 1. Transcript projections (`tokopt -cache DIR`)
 
-For each reader there is a *profile*. `toidx` reads a transcript once and
+For each reader there is a *profile*. `tokopt` reads a transcript once and
 writes a projected copy that keeps exactly the lines and fields that reader
 acts on. 3 GB of transcripts become about 100 MB per profile.
 
@@ -50,7 +50,7 @@ reader. Output is identical by construction:
 | `nudge`   | `nudge_followthrough._rows`      | text mode, every dict row kept (order matters) |
 | `detect`  | `detectors._read_records` (five transcript detectors) | text mode, non-dict JSON lines kept (the detectors raise on them) |
 
-### 2. Native parsers (`toidx compute`)
+### 2. Native parsers (`tokopt compute`)
 
 `native/toidx/turns.go` and `session.go` are line-for-line ports of
 `parse_session_turns` and `_parse_session_jsonl` (with
@@ -111,17 +111,17 @@ transcript many times (one 101 MB session cost about 25 s per regen).
 index covers the whole file, for as long as the file's size and mtime stay
 the same. The lines are the ones upstream would produce.
 
-### 4. Process table (`toidx procs`)
+### 4. Process table (`tokopt procs`)
 
-`toidx procs get-process claude | cim claude | names` prints the same CSV
+`tokopt procs get-process claude | cim claude | names` prints the same CSV
 columns (and row order) the PowerShell pipelines printed, read with
 Toolhelp32, `QueryFullProcessImageName`, `NtQueryInformationProcess` and
 `GetProcessTimes`. 0.15 s instead of 2-20 s. Paths may differ in letter case
 from WMI; the callers only `stat` them, which is case-insensitive on Windows.
 
-### 5. Hook front door (`toidx hook`, Windows)
+### 5. Hook front door (`tokopt hook`, Windows)
 
-Each command in `hooks/hooks.json` runs `native/bin/toidx.exe hook --root
+Each command in `hooks/hooks.json` runs `native/bin/tokopt.exe hook --root
 <plugin root> <target> [args]` from Git Bash. No Python is looked for on the
 way. (Before, a bash launcher probed for a Python and `run.py` started the
 handler in a second one: about 0.7 s before any hook work.)
@@ -138,7 +138,7 @@ handler in a second one: about 0.7 s before any hook work.)
   finds that interpreter (recorded path, `TOKEN_OPTIMIZER_PYTHON`, then a
   `PATH` lookup limited to the launcher's trusted locations). Without one, the
   hand-off does not happen and the hook still succeeds.
-- `toidx.exe` is built for the Windows GUI subsystem (`-H windowsgui`), like
+- `tokopt.exe` is built for the Windows GUI subsystem (`-H windowsgui`), like
   `pythonw.exe`, so it never opens a console window.
 
 When the binary is missing or out of date:
@@ -146,7 +146,7 @@ When the binary is missing or out of date:
 | Situation | What the hook does |
 |---|---|
 | The host names a removed plugin version | uses the newest sibling version folder |
-| No `native/bin/toidx.exe` | `hooks/toidx-launch.sh` starts the bootstrap in the background (once per 10 minutes) and exits 0; the hook does no work this time |
+| No `native/bin/tokopt.exe` | `hooks/tokopt-launch.sh` starts the bootstrap in the background (once per 10 minutes) and exits 0; the hook does no work this time |
 | Installed from other Go sources (`.digest` differs) | toidx starts the bootstrap the same way and exits 0 without doing the hook's work |
 | Download fails, wrong hash, no network, no PowerShell, `TOKEN_OPTIMIZER_NATIVE_DOWNLOAD=0` | nothing is installed; every hook keeps exiting 0 and does nothing until a later attempt succeeds |
 | Neither binary nor launcher | exits 0 |
@@ -226,7 +226,7 @@ appears between the plan's read-only look and the edit run is not refreshed;
 the binary grew from 4.4 MB to 11.4 MB (SQLite).
 
 `native/tests/hook_equivalence.py` (run by CI on Windows) runs the same
-scenarios through `run.py` and `toidx hook` and compares what the handler
+scenarios through `run.py` and `tokopt hook` and compares what the handler
 received, and for PostToolUse the exit code, the stdout and the stdin bytes
 the runner got.
 
@@ -284,7 +284,7 @@ event, and `counted_subagents.SessionScope` rolls each session up over its
 parent and every `subagents/agent-*.jsonl` (`index_results` on each, then a
 walk of the sub-agents that hold an event). `native/toidx/counted.go` ports
 `counted_subagents.walk` and `index_results` as the `counted` kind of
-`toidx compute`: one pass over the raw transcript yields both (they read most
+`tokopt compute`: one pass over the raw transcript yields both (they read most
 lines, so there is no projection; the result lives in the compute result
 cache). `native_index.warm_window` sends the `session`, `turns` and `counted`
 jobs of a regen in one binary run (main transcripts as parents, sub-agent
@@ -322,18 +322,18 @@ path runs unchanged. In hooks: see the table in section 5.
 
 No binary is committed: an 11 MB file rebuilt on every Go change would bloat
 the git history of every install. The plugin ships a hash instead, and
-`native/bin/toidx.exe` (git-ignored) is one of:
+`native/bin/tokopt.exe` (git-ignored) is one of:
 
-- a local build (no `toidx.exe.digest` next to it): always used, never replaced;
-- the release binary, installed by `hooks/toidx-bootstrap.ps1`.
+- a local build (no `tokopt.exe.digest` next to it): always used, never replaced;
+- the release binary, installed by `hooks/tokopt-bootstrap.ps1`.
 
 The bootstrap (Windows PowerShell, started hidden by the hook launcher, by
 toidx, or by `native_index` for the dashboard) takes the release named in
-`native/toidx.lock.json`, from `<plugin data>/toidx/bin/<tag>/` or from
+`native/tokopt.lock.json`, from `<plugin data>/tokopt/bin/<tag>/` or from
 `https://github.com/vbassov/token-optimizer-native-mixed/releases/download/<tag>/<asset>`.
 Nothing is run or installed unless its SHA-256 equals the committed one.
 
-The lock also holds a digest of the Go sources (`toidx source-digest`:
+The lock also holds a digest of the Go sources (`tokopt source-digest`:
 `native/toidx/*.go`, `go.mod`, `go.sum`, line endings normalized). The
 binary is installed with that digest as its marker and used only while it
 matches the sources the plugin ships, so a binary built from other code never
@@ -342,7 +342,7 @@ runs, even in the minutes between a Go change and its release.
 `TOKEN_OPTIMIZER_TOIDX=<path>` overrides the binary for the dashboard.
 
 Releases are automatic: `.github/workflows/native-release.yml` runs when
-`native/toidx/**` changes on main. It names the release `toidx-<digest[:12]>`,
+`native/toidx/**` changes on main. It names the release `tokopt-<digest[:12]>`,
 cross-compiles six binaries (Windows, Linux and macOS; amd64 and arm64),
 attaches them with `SHA256SUMS`, and commits the new lock file to main.
 
@@ -352,12 +352,12 @@ Requires Go 1.24+ (see `go.mod`); `go build` fetches fastjson, pinned in
 `go.sum`. From the repo root:
 
 ```powershell
-cd native/toidx; go build -trimpath -ldflags="-s -w -H windowsgui" -o ../bin/toidx.exe .
+cd native/toidx; go build -trimpath -ldflags="-s -w -H windowsgui" -o ../bin/tokopt.exe .
 ```
 
 `go test ./...` runs the hook front door's unit tests.
 
-On macOS/Linux build `../bin/toidx`. A local build always wins over the
+On macOS/Linux build `../bin/tokopt`. A local build always wins over the
 release binary.
 
 ## Verify
@@ -393,14 +393,14 @@ Native layer:
 - `native/` (new): Go source, binary, tests, this README.
 - `_measure/native_index.py` (new): projection cache client, binary lookup
   and download trigger.
-- `hooks/toidx-bootstrap.ps1`, `hooks/toidx-launch.sh` (new): hash-checked
+- `hooks/tokopt-bootstrap.ps1`, `hooks/tokopt-launch.sh` (new): hash-checked
   release download, without Python.
-- `hooks/hooks.json`: every command starts `toidx hook` directly.
-- `hooks/python-launcher.sh`: tries `toidx hook` first (Windows); no longer
+- `hooks/hooks.json`: every command starts `tokopt hook` directly.
+- `hooks/python-launcher.sh`: tries `tokopt hook` first (Windows); no longer
   used by `hooks.json`.
 - `native/toidx/hook.go`: no Codex checks (`CODEX_HOME`, `~/.codex/plugins`);
   the runtime is always Claude Code, as in `runtime_env.detect_runtime`.
-- `native/toidx/posttool.go` (new): `toidx hook` answers the certain no-op
+- `native/toidx/posttool.go` (new): `tokopt hook` answers the certain no-op
   PostToolUse / PostToolUseFailure calls itself and feeds the stdin it read
   to the runner otherwise (no Python change).
 - `native/toidx/pt_*.go`, `pyre.go`, `redact.go` (new): the PostToolUse
@@ -413,7 +413,7 @@ Native layer:
   and Go on stdout, exit code and the resulting database rows and files;
   `native/tests/posttool_replay.py` (new) replays payloads rebuilt from
   transcripts through both.
-- `hooks/run.py`: records its interpreter for `toidx hook` (Windows).
+- `hooks/run.py`: records its interpreter for `tokopt hook` (Windows).
 - `PRIVACY.md`: the one network request (the binary download).
 - `_measure/native_compute.py` (new): native parser client (context, jobs, results).
 - `_measure/sessions.py`: both parsers return prepared native results; their
@@ -428,7 +428,7 @@ Native layer:
   fully indexed large transcript.
 - `_measure/nudge_followthrough.py`: `_rows` reads `nudge`.
 - `_measure/daemon.py`: `_native_procs_csv` replaces the three PowerShell calls.
-- `native/toidx/compute_cache.go`: `toidx compute` keeps ok results on disk,
+- `native/toidx/compute_cache.go`: `tokopt compute` keeps ok results on disk,
   keyed by binary + job + the ctx parts the kind reads as a whole (none for
   `counted` / `product`, skills for `session`) and named by the source's size
   and mtime (`TOIDX_COMPUTE_CACHE=0` turns it off). Price cards and the
@@ -448,7 +448,7 @@ Native layer:
   (`TOKEN_OPTIMIZER_LEAN_SCORE_CACHE=0` turns the disk part off).
 - `_measure/audit.py` (coach) and `_measure/savings.py` (`_counted_window_summary`):
   recent / in-window transcripts that changed after the regen's batch are
-  re-sent to `toidx compute` (`native_compute.refresh_session` /
+  re-sent to `tokopt compute` (`native_compute.refresh_session` /
   `refresh_counted`, only when they add up to 4 MB); `_extract_costly_prompts`
   is kept per file state (`TOKEN_OPTIMIZER_COACH_PROMPT_CACHE=0`).
 - `_measure/savings.py`: the build memo's sub-results no longer key on

@@ -5,7 +5,7 @@ name: Native
 # native-release.yml (native/README.md, "Distribution").
 #
 # Two stages, so a push is judged in minutes instead of one long serial job:
-#   build  gofmt, vet, go test, the binary, the source digest; uploads toidx.exe.
+#   build  gofmt, vet, go test, the binary, the source digest; uploads tokopt.exe.
 #   hooks  one parallel job per hook: a live comparison of the binary with the
 #          Python implementation it replaces. No stored fixtures; the harnesses
 #          can still record them (--record) before the Python code is removed.
@@ -55,15 +55,15 @@ jobs:
         if: ${{ !cancelled() }}
         # GUI subsystem, so the hook front door never opens a console window
         # (pipes still work, as for pythonw.exe).
-        run: go build -trimpath -ldflags="-s -w -H windowsgui" -o dist/toidx.exe .
+        run: go build -trimpath -ldflags="-s -w -H windowsgui" -o dist/tokopt.exe .
       - name: smoke
         if: ${{ !cancelled() }}
-        run: test "$(./dist/toidx.exe version)" -ge 2
+        run: test "$(./dist/tokopt.exe version)" -ge 2
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: toidx-${{ runner.os }}
-          path: native/toidx/dist/toidx.exe
+          name: tokopt-${{ runner.os }}
+          path: native/toidx/dist/tokopt.exe
       - uses: actions/setup-python@v7
         if: ${{ !cancelled() }}
         with:
@@ -71,7 +71,7 @@ jobs:
       - name: source digest matches native_index.source_digest
         if: ${{ !cancelled() }}
         run: |
-          go_digest=$(./dist/toidx.exe source-digest .)
+          go_digest=$(./dist/tokopt.exe source-digest .)
           py_digest=$(cd ../.. && python -c "import sys; sys.path.insert(0, 'skills/token-optimizer/scripts'); from _measure.native_index import source_digest; print(source_digest('.'))")
           sh_digest=$(bash ../source-digest.sh)  # what native-release.yml tags
           echo "go=$go_digest py=$py_digest sh=$sh_digest"
@@ -99,7 +99,7 @@ jobs:
           - {hook: "SessionStart", script: hook_equivalence_session_start.py}
           - {hook: "pre-fanout checkpoint", script: hook_equivalence_fanout.py}
           - {hook: "compaction hooks", script: hook_equivalence_compact.py}
-          - {hook: "dashboard daemon (toidx serve)", script: hook_equivalence_daemon.py}
+          - {hook: "dashboard daemon (tokopt serve)", script: hook_equivalence_daemon.py}
           - {hook: "collect (trends.db)", script: hook_equivalence_collect.py}
           - {hook: "expand (recovery command)", script: hook_equivalence_expand.py}
           - {hook: "Dashboard build (data model)", script: hook_equivalence_dashboard.py}
@@ -121,12 +121,12 @@ jobs:
           python-version: '3.12'
       - uses: actions/download-artifact@v8
         with:
-          name: toidx-${{ runner.os }}
+          name: tokopt-${{ runner.os }}
           path: native/toidx/dist
       - name: ${{ matrix.hook }} matches run.py
         if: ${{ !cancelled() }}
-        run: python native/tests/${{ matrix.script }} native/toidx/dist/toidx.exe
-      - name: PostToolUse timing, run.py vs toidx
+        run: python native/tests/${{ matrix.script }} native/toidx/dist/tokopt.exe
+      - name: PostToolUse timing, run.py vs tokopt
         if: ${{ !cancelled() && matrix.bench }}
         continue-on-error: true  # informational; the table lands in the job summary
-        run: python native/tests/posttool_bench.py native/toidx/dist/toidx.exe 12
+        run: python native/tests/posttool_bench.py native/toidx/dist/tokopt.exe 12

@@ -579,7 +579,7 @@ func avNextRefreshWorker(x *avCtx) (code int) {
 			if why == "" {
 				why = fmt.Sprint("internal error: ", r)
 			}
-			x.c.Warn("toidx next --refresh-cache: " + why + "\n")
+			x.c.Warn("tokopt next --refresh-cache: " + why + "\n")
 			code = 1
 		}
 	}()

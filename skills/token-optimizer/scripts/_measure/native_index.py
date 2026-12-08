@@ -1,6 +1,6 @@
 """Fork-only: native projection cache for the transcript readers of the dashboard.
 
-The native ``toidx`` binary (source in ``native/toidx`` at the repo root)
+The native ``tokopt`` binary (source in ``native/toidx`` at the repo root)
 reads a transcript once and writes, per reader "profile", a projected copy
 that keeps only the records and fields that reader looks at. Projections are
 keyed by path and named by the source's size and mtime, so a dashboard regen
@@ -64,12 +64,12 @@ def source_digest(root=None):
 
 
 def _local_binary():
-    return _repo_root() / "native" / "bin" / ("toidx.exe" if sys.platform == "win32" else "toidx")
+    return _repo_root() / "native" / "bin" / ("tokopt.exe" if sys.platform == "win32" else "tokopt")
 
 
 def _bootstrap():
-    """Windows: start hooks/toidx-bootstrap.ps1 in the background, at most once
-    per ten minutes. It installs the release binary native/toidx.lock.json
+    """Windows: start hooks/tokopt-bootstrap.ps1 in the background, at most once
+    per ten minutes. It installs the release binary native/tokopt.lock.json
     names (SHA-256 checked) into native/bin, for a later call to find."""
     if sys.platform != "win32" or os.environ.get(_DOWNLOAD_ENV, "1") == "0" or _FETCH_STARTED:
         return
@@ -77,7 +77,7 @@ def _bootstrap():
     try:
         import time
         root = _repo_root()
-        script = root / "hooks" / "toidx-bootstrap.ps1"
+        script = root / "hooks" / "tokopt-bootstrap.ps1"
         shell = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
         marker = _local_binary().parent / ".bootstrap-attempt"
         if not script.is_file() or not shell.is_file():
@@ -85,7 +85,7 @@ def _bootstrap():
         if marker.is_file() and time.time() - marker.stat().st_mtime < 600:
             return
         marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_bytes(b"%d\n" % int(time.time()))  # no CR: toidx-launch.sh reads it
+        marker.write_bytes(b"%d\n" % int(time.time()))  # no CR: tokopt-launch.sh reads it
         from spawn_utils import spawn_detached
         spawn_detached([str(shell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                         "-WindowStyle", "Hidden", "-File", str(script), "-Root", str(root)],
@@ -110,10 +110,10 @@ def _usable_local():
 
 
 def binary():
-    """The toidx binary to run, or None (the Python paths are used).
+    """The tokopt binary to run, or None (the Python paths are used).
 
-    In order: TOKEN_OPTIMIZER_TOIDX, then native/bin/toidx.exe (a local build,
-    or the release binary hooks/toidx-bootstrap.ps1 installed there). When
+    In order: TOKEN_OPTIMIZER_TOIDX, then native/bin/tokopt.exe (a local build,
+    or the release binary hooks/tokopt-bootstrap.ps1 installed there). When
     there is none, the bootstrap is started for a later call.
     """
     override = os.environ.get(_BINARY_ENV)
