@@ -102,8 +102,11 @@ Then in Claude Code: `/token-optimizer`
 
 > **Coming from the original plugin?** Uninstall it first (`/plugin uninstall token-optimizer@alexgreensh-token-optimizer`) so the two do not run the same hooks twice. Its data lives in `~/.claude/plugins/data/token-optimizer-alexgreensh-token-optimizer`; copy that folder to `token-optimizer-token-optimizer-native-mixed` to keep your history and savings ledger.
 
+Updating from 5.x? Read the [6.0.0 notes](CHANGELOG.md#600---2026-12-08) first:
+Python is gone and some things were dropped.
+
 The native binary needs no setup. The first time the plugin needs it, it
-downloads the one for your OS and CPU from this repo's GitHub releases in the
+downloads the one for your CPU (amd64 or arm64) from this repo's GitHub releases in the
 background and checks its SHA-256 against the hash committed in
 `native/tokopt.lock.json`; until then (or with
 `TOKEN_OPTIMIZER_NATIVE_DOWNLOAD=0`) the plugin does nothing.
@@ -120,8 +123,11 @@ $X = (Get-ChildItem "$HOME\.claude\plugins\cache\*\token-optimizer\*\native\bin\
 ```
 
 ```powershell
-& $X doctor
+& $X doctor | Out-Host
 ```
+
+Keep `| Out-Host`: `tokopt.exe` is built as a windowless program, which PowerShell
+does not wait for unless its output is piped.
 
 <details>
 <summary>Uninstall</summary>
@@ -140,8 +146,8 @@ installed, leaving your own hooks, config, and session data intact. Details in
 
 Token Optimizer is by [Alex Greenshpun](https://github.com/alexgreensh/token-optimizer)
 (Required Notice: Copyright Alex Greenshpun, https://linkedin.com/in/alexgreensh).
-This edition adds the native layer in `native/` and the Claude Code-only packaging.
-Both are distributed under the original's license,
+This edition rewrites it in Go (sources in `native/`) and packages it for Claude Code only.
+It is distributed under the original's license,
 [PolyForm Noncommercial 1.0.0](LICENSE) (with the
 [small-business permission](LICENSE-SMALL-BUSINESS.md)): free for noncommercial
 use; for commercial licensing contact the original author.
@@ -196,16 +202,16 @@ These ten rows are the ones where Token Optimizer is the only 🟢 in the row: w
 | No command rewriting required | 🟢 Hook-wired, fires automatically | 🟢 Transparent proxy | 🟢 Hook-based rewrite | 🟢 `boost init` wires supported agents; terminal use can be prefixed | 🟡 Automatic on hook-capable platforms | N/A Native command |
 | Full original recoverable | 🟢 Raw archived before compression, `expand` retrieves it; failures never compressed | 🟢 Reversible retrieval | 🟡 Full output saved on command failure | 🟢 Vendor documents command-output recovery | — | N/A Does not compress |
 | Register a custom command filter | 🟢 Custom TOML filters (`command-filters.toml`, additive + exclude, safety-gated) | — | 🟢 Custom TOML filters | 🟢 TOML filters | — | N/A |
-| User-tunable configuration | 🟢 137 code-referenced `TOKEN_OPTIMIZER_*` names, explicitly split into user-facing and internal controls; additive allowlist; `.contextignore` | 🟢 Documented configuration | 🟢 `config.toml` and environment controls | 🟢 Filter TOML | 🟢 Documented configuration | N/A |
+| User-tunable configuration | 🟢 `TOKEN_OPTIMIZER_*` environment variables; additive allowlist; `.contextignore` | 🟢 Documented configuration | 🟢 `config.toml` and environment controls | 🟢 Filter TOML | 🟢 Documented configuration | N/A |
 | Cache-safe | 🟢 Never modifies existing context prefix | 🟡 Proxy mode rewrites in-flight | 🟢 Pre-shell only | 🟢 Pre-shell only | 🟡 MCP overhead | 🟢 |
 | Zero baseline context overhead | 🟢 External process, no context injection | 🔴 Injects instructions | 🟢 Shell-level only | 🟢 Shell-level only | 🔴 MCP server overhead | 🟢 Native |
-| Zero runtime dependencies | 🟢 Single Go binary | 🟡 Python + Rust + optional model | 🟢 Single Rust binary | 🟢 Single binary | 🟡 SQLite adapter required | 🟢 N/A |
+| Zero runtime dependencies | 🟢 Single Go binary (the optional terminal status line needs Node.js) | 🟡 Python + Rust + optional model | 🟢 Single Rust binary | 🟢 Single binary | 🟡 SQLite adapter required | 🟢 N/A |
 | Zero telemetry | 🟢 Nothing leaves the machine | 🟡 `HEADROOM_TELEMETRY` opt-in, off by default | 🟡 Opt-in | 🔴 Collects commands invoked, command arguments, exit codes, duration, CI attributes, IP | 🟡 Varies | 🟢 |
 | Multi-platform | 🔴 Claude Code only (CLI, VS Code, Desktop), on Windows | 🟢 Multiple agents | 🟢 15 integrations | 🟡 Several agents | 🟢 17 integrations | 🔴 Claude Code only |
 | Per-task model and effort advice | 🟢 `route` sizes the task before you spend | — | — | — | — | — |
 | Keep-Warm (cache TTL refresh) | 🟡 Automatic pings paused; manual desktop refresh available | 🔴 | 🔴 | — | 🔴 | 🔴 |
 | End-to-end task-outcome benchmark | 🟡 Controlled A/B on 7 real tasks (output tokens) + measured real-session with/without savings; pass-rate study not yet run | — | — | 🟢 Vendor reports Terminal-Bench 2.0 with the same pass rate and ~12% lower cost | — | N/A |
-| Signed and checksum-verified install | 🟢 Binary SHA-256 checked against the hash committed in the repo | — | — | 🔴 Installer verifies neither a checksum nor a signature | — | N/A |
+| Checksum-verified install | 🟢 Binary SHA-256 checked against the hash committed in the repo | — | — | 🔴 Installer verifies neither a checksum nor a signature | — | N/A |
 
 </details>
 An em dash means the capability was not verified from first-party material in the 2026-07-26 source audit (Boost's first-party material re-verified 2026-08-26); it is not a claim that the capability is absent. This page scores command-output compression only; JFrog Boost's separately-shipped BoostGraph, a local code-map its agent queries on request, is a different capability and out of scope here. Boost's "pre-shell" and "shell-level" cells are sourced from its documented wrapper form (`boost <command>`); the mechanism `boost init` uses to wire an agent is not described in its first-party material. Token Optimizer's compression claims are tested against real sessions. **[Full benchmark methodology and results →](BENCHMARK.md)**
@@ -613,7 +619,7 @@ Prefer a button? The [desktop status bar](#desktop-status-bar) has a manual **Ke
 
 ### Subagent prompt cache
 
-Claude Code only. Subagents get a 5-minute prompt cache even on a subscription, so a subagent returned to after five minutes rewrites its whole prefix. On Claude Code 2.1.243+, Token Optimizer measures whether `subagentPromptCacheTtl: "1h"` would pay on your own transcripts -- at least 200 subagent requests in the last 30 days and an estimated saving of at least 1.15x the 1-hour write premium -- and **recommends** it; it never sets the key for you. The recommendation carries your numbers and the exact command, in `status`, `doctor`, `quick`, `coach`, and the audit. Anyone whose subagents run once, or too rarely, gets a neutral verdict instead. The scan reads your transcripts in a background process, never inside session start. `enable` never overrides a value you set, never fights a `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` or `FORCE_PROMPT_CACHING_5M` override, and `disable` is final. Under the `=1` opt-in (the only automatic write), a 14-day tripwire (needs at least 200 subagent requests, else "not enough data") reverts a Token Optimizer set if your own transcripts show the 1h write premium costing more than the rewrites it avoids, counting reuse across spawns as well as within one agent.
+Claude Code only. Subagents get a 5-minute prompt cache even on a subscription, so a subagent returned to after five minutes rewrites its whole prefix. On Claude Code 2.1.243+, Token Optimizer measures whether `subagentPromptCacheTtl: "1h"` would pay on your own transcripts -- at least 200 subagent requests in the last 30 days and an estimated saving of at least 1.15x the 1-hour write premium -- and **recommends** it; it never sets the key for you. The recommendation carries your numbers and the exact command, in `subagent-cache status`, `doctor`, `quick`, `coach`, and the audit. Anyone whose subagents run once, or too rarely, gets a neutral verdict instead. The scan reads your transcripts in a background process, never inside session start. `enable` never overrides a value you set, never fights a `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` or `FORCE_PROMPT_CACHING_5M` override, and `disable` is final. Under the `=1` opt-in (the only automatic write), a 14-day tripwire (needs at least 200 subagent requests, else "not enough data") reverts a Token Optimizer set if your own transcripts show the 1h write premium costing more than the rewrites it avoids, counting reuse across spawns as well as within one agent.
 
 ```bash
 tokopt subagent-cache status    # state, the verdict and why, the advice, estimated net
@@ -625,7 +631,7 @@ TOKEN_OPTIMIZER_SUBAGENT_CACHE_1H=0           # never: opt out permanently
 
 ### Usage recommendations
 
-Claude Code only. Once a day, Token Optimizer re-measures the two settings your own history can answer -- the auto-compact window and the subagent cache lifetime -- against your last 30 days and writes one `usage_recommendations.json` record in its own data directory. The measurement runs as a detached background process (spawned at session start or when the dashboard collects its data), never inside a hook, and a partial run retries the next day. The record shows in `quick`, `doctor`, `status`, `coach`, the audit, and the dashboard's Coach view under "From your own usage". When you act on a recommendation and the measured numbers move, the record says so as a "since you changed it" win -- observational, never causal. Token Optimizer never writes either setting: every command it prints is one you run yourself.
+Claude Code only. Once a day, Token Optimizer re-measures the two settings your own history can answer -- the auto-compact window and the subagent cache lifetime -- against your last 30 days and writes one `usage_recommendations.json` record in its own data directory. The measurement runs as a detached background process (spawned at session start or when the dashboard collects its data), never inside a hook, and a partial run retries the next day. The record shows in `quick`, `doctor`, `coach`, the audit, and the dashboard's Coach view under "From your own usage". When you act on a recommendation and the measured numbers move, the record says so as a "since you changed it" win -- observational, never causal. Token Optimizer never writes either setting: every command it prints is one you run yourself.
 
 ```bash
 tokopt recommendations            # the daily record: state, numbers, the exact command
@@ -667,7 +673,7 @@ No. Token Optimizer never touches content already in your context. It works on n
 <details>
 <summary><b>📡 Does it send any data anywhere?</b></summary>
 
-No analytics, no telemetry endpoint, no product data leaves your machine. Measurement events are local SQLite rows you own. Zero network calls.
+No analytics, no telemetry endpoint, no product data leaves your machine. Measurement events are local SQLite rows you own. The binary is a plain download from this repo's GitHub releases; [PRIVACY.md](PRIVACY.md) lists the network activity.
 
 </details>
 
@@ -681,7 +687,7 @@ No. All hooks are non-blocking with fail-open design. If a Token Optimizer hook 
 <details>
 <summary><b>📦 Any runtime dependencies?</b></summary>
 
-None to install. The plugin downloads one Go binary on first use. Its hooks and commands run from Git Bash, which Claude Code on Windows already uses.
+No Python. The plugin downloads one Go binary on first use. Its hooks and commands run from Git Bash. The optional terminal status line (`tokopt setup-quality-bar`) is a Node.js script, so it needs Node.js.
 
 </details>
 

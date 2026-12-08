@@ -2,9 +2,9 @@
 
 Token Optimizer is additive and reversible. The uninstall removes only
 what we installed. Your own hooks, config keys,
-and plugin entries are never clobbered. Session data and trends are left in
-place by design (they're yours); the section below names the exact command
-to ALSO purge that data if you want a full wipe.
+and plugin entries are never clobbered. `cleanup` leaves session data and trends
+in place by design (they're yours); the section below names the exact commands
+to ALSO delete that data if you want a full wipe.
 
 ## Claude Code
 
@@ -14,7 +14,10 @@ to ALSO purge that data if you want a full wipe.
 /plugin uninstall token-optimizer@token-optimizer-native-mixed
 ```
 
-That removes the plugin and its hooks. To also drop the marketplace:
+That removes the plugin and its hooks. Claude Code also deletes the plugin's data
+folder (`~/.claude/plugins/data/<id>/`); to keep it, uninstall from a shell with
+`claude plugin uninstall token-optimizer@token-optimizer-native-mixed --keep-data`.
+To also drop the marketplace:
 
 ```
 /plugin marketplace remove token-optimizer-native-mixed
@@ -38,13 +41,13 @@ $X = (Get-ChildItem "$HOME\.claude\plugins\cache\*\token-optimizer\*\native\bin\
 
 ```powershell
 # 1. Preview. Changes nothing, and lists every data path that is retained.
-& $X cleanup --dry-run
+& $X cleanup --dry-run | Out-Host
 ```
 
 ```powershell
 # 2. Apply. --confirm is required; a bare `cleanup` refuses and explains why,
 #    so a mistyped --dry-run can never perform a real run.
-& $X cleanup --confirm
+& $X cleanup --confirm | Out-Host
 ```
 
 Add `--this-install-only` to either form when you deliberately run
@@ -102,23 +105,23 @@ Undo each opt-in component you enabled. Each `--uninstall` removes ONLY Token
 Optimizer's own entries and leaves your other hooks intact (`$X` as above):
 
 ```powershell
-& $X setup-smart-compact --uninstall
+& $X setup-smart-compact --uninstall | Out-Host
 ```
 
 ```powershell
-& $X setup-quality-bar --uninstall
+& $X setup-quality-bar --uninstall | Out-Host
 ```
 
 ```powershell
-& $X setup-daemon --uninstall
+& $X setup-daemon --uninstall | Out-Host
 ```
 
 ```powershell
-& $X setup-coach-injection --uninstall
+& $X setup-coach-injection --uninstall | Out-Host
 ```
 
 ```powershell
-& $X setup-hook --uninstall
+& $X setup-hook --uninstall | Out-Host
 ```
 
 `setup-daemon --uninstall` is identity-sweeping by default (all

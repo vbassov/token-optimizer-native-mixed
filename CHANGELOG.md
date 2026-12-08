@@ -1,5 +1,70 @@
 # Changelog
 
+## [6.0.0] - 2026-12-08
+
+Token Optimizer is now one Go program, `tokopt`, and no longer needs Python. Hooks, slash commands, skills, the desktop status bar and the dashboard server all run it. Windows only.
+
+### Breaking changes
+
+- **Windows only** (amd64 and arm64). No Linux or macOS binaries are released.
+- **No Claude Code cloud (claude.ai/code), Cowork or remote hosts.**
+- **Plugin installs only.** Script (non-plugin) installs and the hooks they wrote into `settings.json` are no longer supported. Install the plugin instead.
+- **`measure.py`, `fleet.py` and `pull_checkpoint.py` are gone.** Slash commands and skills keep their names. In your own scripts, call `native\bin\tokopt.exe` in the installed plugin folder: `measure.py <command>` is now `tokopt <command>`, `fleet.py` is `tokopt fleet`, `pull_checkpoint.py` is `tokopt pull-checkpoint`.
+- **Old recovery commands do not run.** A resumed session may still hold a `measure.py expand <id>` line. If the archived result has not expired, `tokopt expand <id>` reads it.
+- **Your `extensions/post_flush.py`** (a script of your own run after each session) is no longer run. There is no replacement.
+- **Commands dropped:** `benchmark`, `coverage-replay`, `structure-proof`, `structure-map`, `file-refetch`, `cloud-setup-script`, `cloud-doctor`, `setup-vscode-extension`, `counted-backfill`, `pin-baseline`, `check-staleness`, `runway-json`, `setup-all-hooks`, `cleanup-duplicate-hooks`, `validate-impact`, `dashboard-diagnose` and the `structural.py` commands `status`, `seed`, `attest`, `whatif` and `close`. Also dropped: `kill-stale --include-orphans` and `list-checkpoints --cwd` / `--max-age`.
+- **Custom redaction patterns** run in Go. Some Python-only regex syntax cannot be reproduced (for example `(?a)`, `(?L)`, `\N{...}`). If your pattern file uses it, custom redaction is inactive and nothing that needs redacting is written until you fix the file; `tokopt doctor` shows this.
+- **No Python fallback.** When `tokopt` cannot handle an input, a hook does nothing (your tool call still runs) and logs the reason under `~/.cache/token-optimizer/native-hook/`; a command prints `tokopt <command>: cannot handle this (<reason>)` and exits 1.
+
+### How to update
+
+1. Update the plugin (automatic if you enabled auto-update for the marketplace):
+
+   ```powershell
+   claude plugin marketplace update token-optimizer-native-mixed
+   ```
+
+   ```powershell
+   claude plugin update token-optimizer@token-optimizer-native-mixed
+   ```
+
+2. Restart your Claude Code sessions.
+3. The first hook downloads `tokopt` from this repository's GitHub releases and checks its SHA-256. Hooks do nothing until the download succeeds.
+4. If you installed the dashboard server, the next session start moves its scheduled task to `tokopt`.
+
+Your history, savings ledger and archived results stay where they are.
+
+### How to go back
+
+The git tag `last-python` is the last source with the Python code (5.13.86). No release binary was built from exactly that source, so you need Python 3 and Go 1.27 or newer. These steps have not been tried.
+
+1. If you installed the dashboard server, remove its task while 6.0.0 is still installed (`tokopt setup-daemon --uninstall`). The old version does not replace it.
+2. Uninstall **with `--keep-data`**. Without it, Claude Code deletes the plugin's data folder.
+
+   ```powershell
+   claude plugin uninstall token-optimizer@token-optimizer-native-mixed --keep-data
+   ```
+
+3. Add the marketplace pinned to the tag, then install:
+
+   ```powershell
+   claude plugin marketplace remove token-optimizer-native-mixed
+   ```
+
+   ```powershell
+   claude plugin marketplace add vbassov/token-optimizer-native-mixed#last-python
+   ```
+
+   ```powershell
+   claude plugin install token-optimizer@token-optimizer-native-mixed
+   ```
+
+4. In the installed plugin folder, go to `native\toidx` and build the binary under its old name:
+
+   ```powershell
+   go build -trimpath -ldflags="-s -w -H windowsgui" -o ../bin/toidx.exe .
+   ```
+
 ## [5.13.86] - 2026-12-08
 
 - **Security, network mode only** (`TOKEN_OPTIMIZER_DASHBOARD_HOST=0.0.0.0`): websites open in a browser on the same machine, rebound DNS names and local proxies could read the dashboard token, and `dashboard --serve` gave it to machines on the network. Both are closed.
