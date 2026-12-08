@@ -128,7 +128,7 @@ func runArchiveCleanup(args []string) int {
 			}
 			n, chars := pgManifestTotals(target)
 			_ = pgRemoveTree(target) // ignore_errors=True
-			line("[Tool Archive] Cleaned session " + clean + ": " + dbDetectComma(n) + " results, " +
+			line("[Tool Archive] Cleaned session " + clean + ": " + itoa64(n) + " results, " +
 				dbDetectComma(chars) + " chars freed.")
 			return 0
 		}
@@ -162,7 +162,7 @@ func runArchiveCleanup(args []string) int {
 		}
 		h := itoa64(hours)
 		if cleaned != 0 {
-			line("[Tool Archive] Cleaned " + dbDetectComma(cleaned) + " archived results (" + dbDetectComma(cleanedChars) +
+			line("[Tool Archive] Cleaned " + itoa64(cleaned) + " archived results (" + dbDetectComma(cleanedChars) +
 				" chars) older than " + h + "h.")
 		} else {
 			line("[Tool Archive] No stale archives to clean (all < " + h + "h old).")
