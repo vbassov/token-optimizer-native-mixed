@@ -8,8 +8,8 @@ package main
 // Mirrors (skills/token-optimizer/scripts/_measure/):
 //
 //	savings.savings_report                                   runSavingsCmd, rpSvSummary, rpSvText
-//	autocompact_advice.refresh_if_allowed(explicit=True) /
-//	  _applications / apply_safe._receipts                   rpSvAutocompactGate (hand-off gate)
+//	autocompact_advice.refresh_if_allowed(explicit=True)     rpSvAutocompactRefresh
+//	                                                         (rp_autocompact_windows.go)
 //	cold_guard.on_savings_refresh (no action_savings yet)    dbSvEstColdRefresh
 //	headline.attach / cli_headline, session_effect.cli_lines rpSvSummary, rpSvCLIHeadline,
 //	                                                         rpSvEffectLines
@@ -28,9 +28,9 @@ package main
 // effect scan cache, cold-guard markers) as they go. The text run then writes
 // headline_history.json, last, once its text is built.
 //
-// Hand-offs (exit 75): an apply-safe receipt that may book an earlier auto-compact
-// (refresh_bookings is not ported), --days of 700,000 or more (Python's datetime range),
-// a non-zero --context-size, and whatever the reused units refuse.
+// Hand-offs (exit 75): --days of 700,000 or more (Python's datetime range), a non-zero
+// --context-size, what the auto-compact booking cannot judge before its first write, and
+// whatever the reused units refuse.
 
 import (
 	"math"
@@ -58,7 +58,7 @@ func runSavingsCmd(args []string) int {
 		c := rpDbCtx()
 		defer c.close()
 		c.SavDays = days
-		rpSvAutocompactGate(c)
+		rpSvAutocompactRefresh(c)
 		s := rpSvSummary(c, days)
 		if asJSON {
 			o.P(pyDumpsIndent(s, true))
@@ -67,52 +67,6 @@ func runSavingsCmd(args []string) int {
 		rpSvTextRun(o, c, s, days)
 		return 0
 	})
-}
-
-// rpSvAutocompactGate is autocompact_advice.refresh_if_allowed(explicit=True) as far as it
-// can be judged here: with no apply-safe receipt that applied the auto-compact window,
-// refresh_bookings books nothing and writes nothing. Any such receipt (or one this port
-// cannot read the way Python does) hands off.
-func rpSvAutocompactGate(c *dbCtx) {
-	for _, k := range []string{"CLAUDE_CODE_AUTO_COMPACT_WINDOW", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"} {
-		if c.Getenv(k) != "" {
-			return // _applications returns [] (an empty value is handed off below, if it matters)
-		}
-	}
-	raw, err := os.ReadFile(filepath.Join(c.SnapshotDir, "apply_safe_receipts.jsonl"))
-	if err != nil || !utf8.Valid(raw) {
-		return // OSError: no receipts; UnicodeDecodeError: refresh_if_allowed swallows it
-	}
-	for _, line := range pySplitlines(string(raw)) {
-		v, jerr := pyJSONLoads(line)
-		if jerr == errPyJSONUnsure {
-			ptQFail("savings_receipt_json")
-		}
-		row, isRow := v.(pyObj)
-		if jerr != nil || !isRow {
-			continue
-		}
-		if st, _ := pyObjGet(row, "status"); st != "complete" {
-			continue
-		}
-		items, has := pyObjGet(row, "items")
-		if !has {
-			continue
-		}
-		list, isList := items.([]any)
-		if !isList {
-			ptQFail("savings_receipt_items_shape")
-		}
-		for _, it := range list {
-			item, isItem := it.(pyObj)
-			if !isItem {
-				ptQFail("savings_receipt_item_shape")
-			}
-			if k, _ := pyObjGet(item, "kind"); k == "autocompact_window" && ptQTruthy(ptQGet(item, "ok", nil)) {
-				ptQFail("savings_autocompact_refresh_bookings") // refresh_bookings is not ported
-			}
-		}
-	}
 }
 
 // rpSvSummary is the summary savings_report builds before it prints, in its key order.
