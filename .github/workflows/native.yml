@@ -102,6 +102,7 @@ jobs:
           - {hook: "expand (recovery command)", script: hook_equivalence_expand.py}
           - {hook: "Dashboard build (data model)", script: hook_equivalence_dashboard.py}
           - {hook: "commands: reports", script: command_equivalence_reports.py}
+          - {hook: "commands: writes", script: command_equivalence_writes.py}
     name: hook (${{ matrix.hook }})
     defaults:
       run:
