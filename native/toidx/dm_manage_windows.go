@@ -11,7 +11,6 @@ package main
 // (exit 75, Python does the whole operation).
 
 import (
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -20,8 +19,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"golang.org/x/sys/windows"
 )
 
 const (
@@ -139,14 +136,9 @@ func dmSkillLock(c *ssCtx) (release func(), ok bool) {
 	return l.release, true
 }
 
-// dmMove is shutil.move for the rename case; a cross-volume move is Python's.
-func dmMove(src, dst string) bool {
-	err := os.Rename(src, dst)
-	if errors.Is(err, windows.ERROR_NOT_SAME_DEVICE) {
-		ptQFail("skill move across volumes")
-	}
-	return err == nil
-}
+// dmMove is shutil.move: across volumes src is removed only once every file
+// reached dst (avMove).
+func dmMove(src, dst string) bool { return avMove(src, dst) == nil }
 
 func dmArchiveSkill(c *ssCtx, name string) bool {
 	release, ok := dmSkillLock(c)

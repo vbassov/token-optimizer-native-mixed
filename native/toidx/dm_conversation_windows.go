@@ -5,15 +5,17 @@ package main
 // dm_conversation_windows.go: `toidx conversation <session-id> --json`, the
 // daemon's per-turn breakdown (cli.py "conversation" with
 // quality_archive._find_session_jsonl_by_id and sessions.parse_session_turns).
-// The turns themselves are turns.go, priced with the collect context. The text
-// table and the "current session" form (no id) exit 75: still Python.
+// The turns themselves are turns.go, priced with the collect context. Without
+// --json it prints the text table; without an id it takes the newest session.
 
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -52,6 +54,73 @@ func dmFindSession(claudeDir, sid string) string {
 	return ""
 }
 
+// dmCurrentSession is _find_current_session_jsonl(): the most recently written
+// transcript of any project ("" when there is none).
+func dmCurrentSession(claudeDir string) string {
+	projects := filepath.Join(claudeDir, "projects")
+	best, newest := "", time.Time{}
+	for _, project := range dmSortedNames(projects) {
+		entries, err := os.ReadDir(filepath.Join(projects, project))
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".jsonl") {
+				continue
+			}
+			if info, err := entry.Info(); err == nil && (best == "" || info.ModTime().After(newest)) {
+				best, newest = filepath.Join(projects, project, entry.Name()), info.ModTime()
+			}
+		}
+	}
+	return best
+}
+
+// dmTurnsTable is the text form of the command (without --json).
+func dmTurnsTable(turns []any, tierLabel string) string {
+	var b strings.Builder
+	row := func(cols ...any) {
+		fmt.Fprintf(&b, "  %3s  %8s  %8s  %8s  %8s  %8s  %s\n", cols...)
+	}
+	fmt.Fprintf(&b, "\n  Per-Turn Token Breakdown (%d API calls)\n  Pricing: %s\n", len(turns), tierLabel)
+	row("#", "Input", "Output", "Cache R", "Cache W", "Cost", "Model")
+	row("---", "--------", "--------", "--------", "--------", "--------", "----------")
+	total := 0.0
+	for _, v := range turns {
+		t, _ := v.(pyObj)
+		num := func(key string) float64 {
+			x, _ := pyObjGet(t, key)
+			f, _ := ptQFloatOrZero(x)
+			return f
+		}
+		count := func(key string) string { return dbDetectComma(int64(num(key))) }
+		cost, costText := num("cost_usd"), "$0"
+		if cost > 0 {
+			costText = "$" + dbDetectFixed(cost, 4)
+		}
+		total += cost
+		name, _ := pyObjGet(t, "model")
+		model := ptQNormalizeModelName(name)
+		if model == "" {
+			s, _ := name.(string)
+			model = pyHead(s, 12)
+		}
+		used, _ := pyObjGet(t, "tools_used")
+		if list, _ := used.([]any); len(list) > 0 {
+			var tools []string
+			for _, x := range list[:min(3, len(list))] {
+				s, _ := x.(string)
+				tools = append(tools, s)
+			}
+			model += "  [" + strings.Join(tools, ", ") + "]"
+		}
+		row(strconv.FormatInt(int64(num("turn_index")), 10), count("input_tokens"), count("output_tokens"),
+			count("cache_read"), count("cache_creation"), costText, model)
+	}
+	fmt.Fprintf(&b, "\n  Total cost: $%s\n\n", dbDetectFixed(total, 4))
+	return b.String()
+}
+
 func runConversation(args []string) (code int) {
 	sid := ""
 	for _, a := range args {
@@ -59,9 +128,6 @@ func runConversation(args []string) (code int) {
 			sid = a
 			break
 		}
-	}
-	if sid == "" || !containsStr(args, "--json") {
-		return dmExitHandoff
 	}
 	defer func() {
 		if r := recover(); r != nil {
@@ -79,56 +145,31 @@ func runConversation(args []string) (code int) {
 	}
 	ptPluginRoot = exFindPluginRoot() // pricing/prices.json
 	out := ptTextStdout(os.Stdout)
-	path := dmFindSession(e.claudeDir, sid)
+	var path, missing string
+	if sid == "" {
+		path, missing = dmCurrentSession(e.claudeDir), "[Error] No session ID provided and no active session found."
+	} else {
+		path, missing = dmFindSession(e.claudeDir, sid), "[Error] Session '"+sid+"' not found."
+	}
 	if path == "" {
-		_, _ = io.WriteString(out, "[Error] Session '"+sid+"' not found.\n")
+		_, _ = io.WriteString(out, missing+"\n")
 		return 1
 	}
 	turns, ok := dmTurns(e, path)
 	if !ok {
 		return dmExitHandoff
 	}
-	_, _ = io.WriteString(out, pyDumpsIndent(turns, true)+"\n")
+	if containsStr(args, "--json") {
+		_, _ = io.WriteString(out, pyDumpsIndent(turns, true)+"\n")
+		return 0
+	}
+	list, _ := turns.([]any)
+	_, _ = io.WriteString(out, dmTurnsTable(list, dbSmallPricingTierLabel(e.pricingTier())))
 	return 0
 }
 
 // dmTurns is parse_session_turns(path) as a JSON value.
-func dmTurns(e *colEnv, path string) (any, bool) {
-	if e.CacheRoot == "" {
-		return nil, false
-	}
-	colComputeCacheOnce.Do(func() { initComputeCache(e.CacheRoot) })
-	if st, err := os.Stat(path); err == nil && st.Size() > largeBytes {
-		return dmTurnsLarge(e, path)
-	}
-	job := computeJob{kind: "turns", src: colPathKey(path)}
-	var p fastjson.Parser
-	changed := 0
-	for rounds := 0; rounds < colModelRoundsMax+3; rounds++ {
-		line := computeOne(colBuildComputeCtx(e, nil), e.CacheRoot, job, &p)
-		head, body, _ := bytes.Cut(line, []byte{'\t'})
-		var h struct {
-			Status string   `json:"status"`
-			Reason string   `json:"reason"`
-			Models []string `json:"models"`
-		}
-		if json.Unmarshal(head, &h) != nil {
-			return nil, false
-		}
-		switch {
-		case h.Status == "ok":
-			v, err := pyJSONLoads(string(body))
-			return v, err == nil
-		case h.Status == "need_models":
-			colBuildComputeCtx(e, h.Models)
-		case (h.Reason == "projection" || h.Reason == "stat") && changed < 2:
-			changed++ // a live transcript changed under the projection
-		default:
-			return nil, false
-		}
-	}
-	return nil, false
-}
+func dmTurns(e *colEnv, path string) (any, bool) { return colTurns(e, path) }
 
 // dmTurnsLarge is parse_session_turns(path) for a transcript over
 // LARGE_BYTES: native_compute.turns misses, so Python reads it through
