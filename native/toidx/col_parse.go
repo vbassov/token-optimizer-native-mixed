@@ -72,12 +72,12 @@ func colParseSessionWindow(e *colEnv, path, ws, we string) pyObj {
 	if v, ok := colParseMemo[mk]; ok {
 		return colDeepCopy(v).(pyObj)
 	}
-	if e.CacheRoot == "" {
-		colFail("parse_no_cache_root")
-	}
-	colComputeCacheOnce.Do(func() { initComputeCache(e.CacheRoot) })
 	key := colPathKey(path)
 	job := computeJob{kind: "session", src: key, reason: colSidechainPathReason(path), ws: ws, we: we}
+	if e.CacheRoot == "" {
+		return colParseSnapshot(e, path, job) // no projection cache: Python parses the file itself
+	}
+	colComputeCacheOnce.Do(func() { initComputeCache(e.CacheRoot) })
 	var p fastjson.Parser
 	var body []byte
 	var size, mtime int64
@@ -117,6 +117,9 @@ func colParseSessionWindow(e *colEnv, path, ws, we string) pyObj {
 				}
 				// Still changing (another session keeps appending): Python just
 				// reads what is there. Project the bytes the stat saw instead.
+				return colParseSnapshot(e, path, job)
+			}
+			if colCacheUnusable(h.Reason) {
 				return colParseSnapshot(e, path, job)
 			}
 			colFail("parse_fallback_" + colReasonSlug(h.Reason))
@@ -191,14 +194,14 @@ func colParseSnapshot(e *colEnv, path string, job computeJob) pyObj {
 // snapshot (colTurnsSnapshot) instead of handing off, as Python reads what is
 // there. ok=false is a transcript the native compute cannot answer.
 func colTurns(e *colEnv, path string) (any, bool) {
+	job := computeJob{kind: "turns", src: colPathKey(path)}
 	if e.CacheRoot == "" {
-		return nil, false
+		return colTurnsSnapshot(e, path, job) // no projection cache: Python parses the file itself
 	}
 	colComputeCacheOnce.Do(func() { initComputeCache(e.CacheRoot) })
 	if st, err := os.Stat(path); err == nil && st.Size() > largeBytes {
 		return dmTurnsLarge(e, path)
 	}
-	job := computeJob{kind: "turns", src: colPathKey(path)}
 	var p fastjson.Parser
 	changed := 0
 	for rounds := 0; rounds < colModelRoundsMax+3; rounds++ {
@@ -224,11 +227,21 @@ func colTurns(e *colEnv, path string) (any, bool) {
 				continue
 			}
 			return colTurnsSnapshot(e, path, job)
+		case colCacheUnusable(h.Reason):
+			return colTurnsSnapshot(e, path, job)
 		default:
 			return nil, false
 		}
 	}
 	return nil, false
+}
+
+// colCacheUnusable: computeOne gave up because the projection cache cannot be
+// used (its directory cannot be created, or the projection it just wrote
+// cannot be opened: a read-only cache, antivirus). Python parses the file
+// itself then, so the same bytes are projected into a temporary file instead.
+func colCacheUnusable(reason string) bool {
+	return reason == "cache dir" || reason == "projection open"
 }
 
 // colTurnsSnapshot is colParseSnapshot for the "turns" kind: the first size
@@ -531,21 +544,41 @@ func pyObjSetKey(o pyObj, k string, v any) pyObj {
 	return append(o, pyKV{k, v})
 }
 
-// colTopicFromProjection walks every user record of the session projection.
+// colTopicFromProjection walks every user record of the session projection
+// the result was computed from (the file at size and mtime).
 func colTopicFromProjection(e *colEnv, key string, size, mtime int64) (string, bool) {
-	dir := filepath.Join(e.CacheRoot, "session", fmt.Sprintf("v%d", formatVersion))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if f, ok := colCachedProjection(e, key, size, mtime); ok {
+		defer f.Close()
+		return colTopicFromReader(e, f)
+	}
+	// No cached projection of that file state: the transcript grew since (a
+	// running session), or the cache cannot be used. Its first size bytes, the
+	// ones the result was computed from, are projected into a temporary file.
+	proj, ok := colSnapshotProject(key, size, projectSession)
+	if !ok {
 		colFail("parse_topic_projection")
 	}
-	if status, err := buildOne(profiles["session"], key, dir); err != nil || status == "changed" {
-		colFail("parse_topic_projection")
-	}
-	f, err := os.Open(filepath.Join(dir, cacheName("session", key, size, mtime)))
+	defer os.Remove(proj)
+	f, err := os.Open(proj)
 	if err != nil {
 		colFail("parse_topic_projection")
 	}
 	defer f.Close()
 	return colTopicFromReader(e, f)
+}
+
+// colCachedProjection opens the cached session projection of key at size and
+// mtime, building it when the file still has that state.
+func colCachedProjection(e *colEnv, key string, size, mtime int64) (*os.File, bool) {
+	dir := filepath.Join(e.CacheRoot, "session", fmt.Sprintf("v%d", formatVersion))
+	if os.MkdirAll(dir, 0o700) != nil {
+		return nil, false
+	}
+	if status, err := buildOne(profiles["session"], key, dir); err != nil || status == "changed" {
+		return nil, false
+	}
+	f, err := os.Open(filepath.Join(dir, cacheName("session", key, size, mtime)))
+	return f, err == nil
 }
 
 // colTopicFromReader is colTopicFromProjection over an open projection.
