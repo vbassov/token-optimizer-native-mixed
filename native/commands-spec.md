@@ -54,14 +54,14 @@ the internal `hook`, `procs` and `compute` entry points). The global
 | `toidx coach [--json] [--focus F]` | `av_coach_windows.go` | Cowork or remote; components, trends, compact advice or recommendations it cannot judge; same as `deterministic-candidates` (which it runs with an 8 s, 60-session budget) |
 | `toidx deterministic-candidates [--days N] [--json] [--budget S] [--max-sessions N] [--no-cache]` | `av_detc*_windows.go` | Cowork or remote; a transcript over 96 MB; text the redaction port refuses, or a custom redaction pattern state it cannot reproduce; a transcript line `json.loads` would read differently (very deep nesting, huge ints, some lone surrogates); a list or dict where Python takes `str()` or a hash; `lower()` of a name Go may fold differently; numbers or command-line values it does not judge; a cache file it cannot reproduce; a projects directory that does not read; pricing it refuses. The cache and redaction status are written last |
 | `toidx report` | `rp_snapshot_windows.go` | a non-zero `--context-size` (all `rp_` commands); Cowork or remote; what the SessionStart measurement refuses or prints to stdout |
-| `toidx snapshot <label>` | same | no label (Python prints the usage text); a valid label with a trailing newline; a snapshot directory it cannot create; same as `report` |
+| `toidx snapshot <label>` | same | a valid label with a trailing newline; a snapshot directory it cannot create; same as `report` |
 | `toidx compare` | same | a snapshot file that is not a regular UTF-8 JSON object, or a timestamp that is not plain `isoformat()`; same as `report` |
 | `toidx keepwarm-arm` | same | - (a no-op, exit 0) |
 | `toidx trends [--days N] [--json]` | `rp_trends_windows.go` | `--days` beyond 3,000,000; what the dashboard trends unit refuses (it may already have migrated `trends.db` or run upkeep, as Python does) |
-| `toidx savings [--days N] [--json]` | `rp_savings*_windows.go`, `rp_autocompact_windows.go` | `--days` of 700,000 or more; before the auto-compact booking's first write (`autocompact_advice.refresh_bookings`, run when an apply-safe receipt applied the auto-compact window): a receipt line or timestamp it cannot judge (a naive receipt time more than a year away or near a DST change), a window applied 100,000+ days ago, a transcript over 96 MiB or one the native turns parser refuses, a boundary timestamp that is a JSON number or a uuid that is a container; what the savings units refuse for the window (their upkeep writes may already have happened, as in Python); summary values of an unusual type. Writes `headline_history.json` last, after its text is built |
-| `toidx compression-stats [--days N] [--json]` | same | `--days` beyond the date range; a coverage query error (Python prints its message); the `agent_result_skeleton` label; a tripwire sidecar that is not a regular file |
-| `toidx cache-report [--days N] [--fresh] [--verbose] [--json]` | same | what the dashboard cache unit refuses (`--verbose` computes fresh through it, with the per-session detail) |
-| `toidx session-cost [words...] [--id I] [--date D] [--days N] [--limit N] [--json]` | `rp_session_cost_windows.go` | text NFKC or casefold would change (combining marks, compatibility characters, Cherokee, full case foldings); non-ASCII digits, an `--id` or session id with non-ASCII letters, a year before 1000; a `trends.db` no read-only mode opens, or a query error; a `collected_at` that is not plain `isoformat()`; a text answer for a session with no dated activity (Python raises) |
+| `toidx savings [--days N] [--json]` | `rp_savings*_windows.go`, `rp_autocompact_windows.go` | `--days` of 700,000 or more; before the auto-compact booking's first write (`autocompact_advice.refresh_bookings`, run when an apply-safe receipt applied the auto-compact window): a receipt line or timestamp it cannot judge (a naive receipt time more than a year away or near a DST change), a window applied 100,000+ days ago, a transcript the native turns parser or the transcript index reader refuses, a boundary timestamp that is a JSON number or a uuid that is a container; what the savings units refuse for the window (their upkeep writes may already have happened, as in Python); summary values of an unusual type. Writes `headline_history.json` last, after its text is built |
+| `toidx compression-stats [--days N] [--json]` | same | `--days` beyond the date range; a coverage query error (Python prints its message); a tripwire sidecar that is not a regular file |
+| `toidx cache-report [--days N] [--fresh] [--verbose] [--json]` | same | what the dashboard cache unit refuses (`--verbose` computes fresh through it, with the per-session detail): a transcript the turns parser cannot answer (corrupt data, or a transcript index it cannot read), a `cache_health.json` it cannot judge, values of an unusual type |
+| `toidx session-cost [words...] [--id I] [--date D] [--days N] [--limit N] [--json]` | `rp_session_cost_windows.go` | text with a character newer than Go's Unicode tables or outside the blocks the port trusts for classification; non-ASCII digits in a date, an `--id` or session id with non-ASCII letters, a year before 1000; a `trends.db` no read-only mode opens, or a query error; a `collected_at` that is not plain `isoformat()`; a text answer for a session with no dated activity (Python raises) |
 | `toidx keepwarm-quota-value [--json]` | `rp_keepwarm_windows.go` | what the summary would raise (Python prints the exception): a ledger value `float()` rejects, an unhashable session id, a meter sample that is not a JSON object |
 | `toidx keepwarm-report [--json]` | `rp_kwreport_windows.go` | what the report would raise (Python prints the exception): a `trends.db` that exists but does not open or query, a ledger value `float()` rejects, an unhashable session id or pause key, a promotion or tripwire sidecar that is JSON but not an object; a tick stamp the scheduler status cannot read (Python falls back to `{"installed": false}`); a top session id that is not a str, a tripwire ratio that is not a number. A missing `trends.db` is ported (`unable to open database file`, exit 1) |
 | `toidx keepwarm-forecast [--days N] [--json]` | `rp_kwreplay_windows.go` | a transcript the native "turns" compute cannot answer, a turn that is not a dict; a `--days` beyond +-1e14; what the replay would raise (Python reports the forecast as unavailable) |
@@ -148,7 +148,17 @@ an item becomes that item's error (`RuntimeError`), outside one it prints
   replay copies them.
 - `session-cost`: `\w` tokens are letters, numbers and `_` (Go's Unicode
   tables); a transcript's modification time is rounded to the microsecond from
-  nanoseconds, not from Python's float.
+  nanoseconds, not from Python's float. NFKC and casefold come from
+  `golang.org/x/text` (its Unicode tables, not the running Python's).
+- `parse_session_turns` of a transcript over 96 MB (`savings`' auto-compact
+  booking, `cache-report`, `keepwarm-forecast`, `keepwarm-backfill`,
+  `conversation`, `apply-safe`) reads it through the transcript index, as
+  Python does: the turns are computed from the indexed records, without the
+  result cache. The `savings` session-effect scan of such a file reads the
+  stored index records (`binary_lines`).
+- `trends` and `compression-stats` label `agent_result_skeleton` rows with the
+  harm figure of `archive_result` (39%); Python drops the figure only when that
+  module fails to import.
 - `savings` builds its merged view from the dashboard's savings units: the
   structural card comes with the unit's skill-listing budget, and the setup
   measurement with session baselines and the context window (read-only extra

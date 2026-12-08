@@ -26,7 +26,7 @@ package main
 // stops the writes at the same point; the commits before it stay, as in Python.
 //
 // Hand-offs (before any write): what the reused readers refuse (parse_session_turns not
-// answered natively, a transcript over LARGE_BYTES, an unusual timestamp or JSON), an
+// answered natively, what the transcript index reader refuses, an unusual timestamp or JSON), an
 // applied window older than 100,000 days, a boundary timestamp that is a JSON number, a
 // boundary uuid that is a container, token counts beyond 2**53.
 
@@ -35,6 +35,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"regexp"
 	"sort"
@@ -447,16 +448,21 @@ func rpAcAutoBoundaries(x *avCtx, path string) ([]rpAcBoundary, bool) {
 	if err != nil {
 		return nil, false
 	}
+	var f io.ReadCloser
+	each := colEachRawLine
 	if st.Size() > largeBytes {
-		ptQFail("autocompact_large_transcript") // open_transcript reads it through the index
+		// open_transcript reads it through the transcript index: every indexed record.
+		f, err = colTSOpenIndexed(path)
+		each = colTSEachLine
+	} else {
+		f, err = os.Open(path)
 	}
-	f, err := os.Open(path)
 	if err != nil {
 		return nil, false
 	}
 	defer f.Close()
 	var found []rpAcBoundary
-	err = colEachRawLine(f, func(line []byte) {
+	err = each(f, func(line []byte) {
 		// errors='replace' only touches invalid bytes: the ASCII needle is found either way.
 		if !bytes.Contains(line, []byte("compact_boundary")) {
 			return

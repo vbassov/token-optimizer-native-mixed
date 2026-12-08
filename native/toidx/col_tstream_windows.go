@@ -497,13 +497,35 @@ func colTSHasSurrogate(v any) bool {
 // ---- the cursor ------------------------------------------------------------------------
 
 // colTSReader streams `SELECT data FROM records WHERE path=? ORDER BY offset`,
-// each row as its _indexed_lines line.
+// each row as its _indexed_lines line (raw: the stored text as it is, as
+// binary_lines yields it).
 type colTSReader struct {
 	db   *pyDB
 	st   *sqlite3.Stmt
 	line []byte
 	off  int
 	done bool
+	raw  bool
+}
+
+// colTSOpenRaw is transcript_stream.binary_lines(path) for a file over
+// LARGE_BYTES: one records(path, raw=True) pass (binary_lines keeps no memo),
+// then each stored record text plus "\n". err != nil where records raises.
+func colTSOpenRaw(path string) (io.ReadCloser, error) {
+	key, ok := colTSKey(path)
+	if !ok {
+		return nil, errColTSResolve
+	}
+	db, _, _, err := colTSRecordsPass(key)
+	if err != nil {
+		return nil, err
+	}
+	r, err := colTSRows(db, key)
+	if err != nil {
+		return nil, err
+	}
+	r.(*colTSReader).raw = true
+	return r, nil
 }
 
 func colTSRows(db *pyDB, key string) (io.ReadCloser, error) {
@@ -535,7 +557,15 @@ func (r *colTSReader) Read(p []byte) (int, error) {
 		if r.st.ColumnType(0) != sqlite3.TEXT {
 			colFail("transcript_index_record_type")
 		}
-		r.line = append(colTSCompact(r.line[:0], r.st.ColumnText(0)), '\n')
+		if r.raw {
+			text := r.st.ColumnText(0)
+			if !utf8.ValidString(text) {
+				colFail("transcript_index_record_utf8") // sqlite3 cannot decode the column
+			}
+			r.line = append(append(r.line[:0], text...), '\n')
+		} else {
+			r.line = append(colTSCompact(r.line[:0], r.st.ColumnText(0)), '\n')
+		}
 		r.off = 0
 	}
 	n := copy(p, r.line[r.off:])

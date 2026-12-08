@@ -98,6 +98,9 @@ func dmTurns(e *colEnv, path string) (any, bool) {
 		return nil, false
 	}
 	colComputeCacheOnce.Do(func() { initComputeCache(e.CacheRoot) })
+	if st, err := os.Stat(path); err == nil && st.Size() > largeBytes {
+		return dmTurnsLarge(e, path)
+	}
 	job := computeJob{kind: "turns", src: colPathKey(path)}
 	var p fastjson.Parser
 	changed := 0
@@ -120,6 +123,52 @@ func dmTurns(e *colEnv, path string) (any, bool) {
 			colBuildComputeCtx(e, h.Models)
 		case (h.Reason == "projection" || h.Reason == "stat") && changed < 2:
 			changed++ // a live transcript changed under the projection
+		default:
+			return nil, false
+		}
+	}
+	return nil, false
+}
+
+// dmTurnsLarge is parse_session_turns(path) for a transcript over
+// LARGE_BYTES: native_compute.turns misses, so Python reads it through
+// transcript_stream.open_transcript (one pass of the transcript index, which
+// it advances). The indexed lines are projected with the "turns" profile into
+// a temporary file and computeTurns runs over that (no cache: the index may
+// still be catching up). What the index reader refuses is ok=false.
+func dmTurnsLarge(e *colEnv, path string) (v any, ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			if _, is := r.(colHandoff); !is {
+				panic(r)
+			}
+			v, ok = nil, false
+		}
+	}()
+	r, err := colTSOpenIndexed(path)
+	if err != nil {
+		return []any{}, true // except (PermissionError, OSError): no turns
+	}
+	proj := colProjectTemp(r, projectTurns)
+	defer os.Remove(proj)
+	job := computeJob{kind: "turns", src: colPathKey(path)}
+	var p fastjson.Parser
+	for rounds := 0; rounds < colModelRoundsMax; rounds++ {
+		line := colComputeProjFile(colBuildComputeCtx(e, nil), job, proj, &p)
+		head, body, _ := bytes.Cut(line, []byte{'\t'})
+		var h struct {
+			Status string   `json:"status"`
+			Models []string `json:"models"`
+		}
+		if json.Unmarshal(head, &h) != nil {
+			return nil, false
+		}
+		switch h.Status {
+		case "ok":
+			v, err := pyJSONLoads(string(body))
+			return v, err == nil
+		case "need_models":
+			colBuildComputeCtx(e, h.Models)
 		default:
 			return nil, false
 		}

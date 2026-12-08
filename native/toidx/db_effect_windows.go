@@ -947,8 +947,25 @@ func dbEffectScan(path string) *dbEffectScanOut {
 	if err != nil {
 		return nil
 	}
+	out := &dbEffectScanOut{days: map[string]*[4]int64{}}
+	var active, unseen, activeExp, unseenExp int64
+	seen := map[string]bool{}
+	expandSeen := map[string]bool{}
+	day := ""
 	if st.Size() > largeBytes {
-		ptQFail("db_effect_large_transcript") // read through transcript_stream's index
+		// binary_lines reads it through transcript_stream's index (records(raw=True)) while
+		// the scan iterates: an index error there is an OSError that propagates.
+		r, err := colTSOpenRaw(path)
+		if err != nil {
+			ptQFail("db_effect_transcript_read")
+		}
+		defer r.Close()
+		if colTSEachLine(r, func(line []byte) {
+			dbEffectScanLine(line, out, seen, expandSeen, &day, &active, &unseen, &activeExp, &unseenExp)
+		}) != nil {
+			ptQFail("db_effect_transcript_read")
+		}
+		return out
 	}
 	if st.IsDir() {
 		return nil // open(dir) raises PermissionError
@@ -958,12 +975,6 @@ func dbEffectScan(path string) *dbEffectScanOut {
 		return nil
 	}
 	defer f.Close()
-	out := &dbEffectScanOut{days: map[string]*[4]int64{}}
-	var active, unseen, activeExp, unseenExp int64
-	seen := map[string]bool{}
-	expandSeen := map[string]bool{}
-	day := ""
-	marker := []byte("[Token Optimizer")
 	br := bufio.NewReaderSize(f, 1<<20)
 	for {
 		raw, rerr := br.ReadBytes('\n')
@@ -984,6 +995,25 @@ func dbEffectScan(path string) *dbEffectScanOut {
 		if !utf8.Valid(line) {
 			line = []byte(cmDecodeUTF8Replace(line))
 		}
+		dbEffectScanLine(line, out, seen, expandSeen, &day, &active, &unseen, &activeExp, &unseenExp)
+		if eof {
+			break
+		}
+	}
+	return out
+}
+
+// dbEffectScanLine is one line of scan_transcript's loop.
+func dbEffectScanLine(line []byte, out *dbEffectScanOut, seen, expandSeen map[string]bool, dayP *string,
+	activeP, unseenP, activeExpP, unseenExpP *int64) {
+	marker := []byte("[Token Optimizer")
+	day := *dayP
+	active, unseen, activeExp, unseenExp := *activeP, *unseenP, *activeExpP, *unseenExpP
+	defer func() {
+		*dayP = day
+		*activeP, *unseenP, *activeExpP, *unseenExpP = active, unseen, activeExp, unseenExp
+	}()
+	{
 		if m := dbEffectTSRe.FindSubmatch(line); m != nil {
 			day = string(m[1])
 		}
@@ -1036,11 +1066,7 @@ func dbEffectScan(path string) *dbEffectScanOut {
 				dbEffectExpand(line, out, expandSeen, day, &active, &unseen, &activeExp, &unseenExp)
 			}
 		}
-		if eof {
-			break
-		}
 	}
-	return out
 }
 
 // dbEffectInjection is _injection_text(json.loads(line).get('attachment')): TO's own

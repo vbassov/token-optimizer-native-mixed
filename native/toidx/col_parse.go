@@ -145,13 +145,13 @@ func colParseLarge(e *colEnv, path string) pyObj {
 	if err != nil {
 		return nil // open_transcript raises OSError: None
 	}
-	proj := colProjectSessionTemp(r)
+	proj := colProjectTemp(r, projectSession)
 	defer os.Remove(proj)
 	job := computeJob{kind: "session", src: colPathKey(path), reason: colSidechainPathReason(path)}
 	var p fastjson.Parser
 	var body []byte
 	for runs := 1; body == nil; runs++ {
-		line := colComputeSessionFile(colBuildComputeCtx(e, nil), job, proj, &p)
+		line := colComputeProjFile(colBuildComputeCtx(e, nil), job, proj, &p)
 		head, rest, _ := bytes.Cut(line, []byte{'\t'})
 		var h struct {
 			Status string   `json:"status"`
@@ -195,9 +195,9 @@ func colParseLarge(e *colEnv, path string) pyObj {
 	})
 }
 
-// colProjectSessionTemp writes the "session" projection of every line of r
-// (closed here) to a temporary file and returns its path.
-func colProjectSessionTemp(r io.ReadCloser) string {
+// colProjectTemp writes the projection (projectSession, projectTurns) of every
+// line of r (closed here) to a temporary file and returns its path.
+func colProjectTemp(r io.ReadCloser, project func(line []byte) ([]byte, bool)) string {
 	defer r.Close()
 	tmp, err := os.CreateTemp("", "toidx-session-*.jsonl")
 	if err != nil {
@@ -213,7 +213,7 @@ func colProjectSessionTemp(r io.ReadCloser) string {
 	}()
 	w := bufio.NewWriterSize(tmp, 1<<20)
 	colTSEachLine(r, func(line []byte) {
-		if out, keep := projectSession(line); keep {
+		if out, keep := project(line); keep {
 			w.Write(out)
 			w.WriteByte('\n')
 		}
@@ -225,9 +225,10 @@ func colProjectSessionTemp(r io.ReadCloser) string {
 	return name
 }
 
-// colComputeSessionFile is computeOne's "session" step over a projection that
-// is not cached (no result cache either: the index may still be catching up).
-func colComputeSessionFile(ctx *computeCtx, j computeJob, proj string, p *fastjson.Parser) (line []byte) {
+// colComputeProjFile is computeOne's "session" or "turns" step over a
+// projection that is not cached (no result cache either: the index may still
+// be catching up).
+func colComputeProjFile(ctx *computeCtx, j computeJob, proj string, p *fastjson.Parser) (line []byte) {
 	f, err := os.Open(proj)
 	if err != nil {
 		return header(j, "fallback", obj{{"reason", jsonStr("projection open")}})
@@ -243,7 +244,15 @@ func colComputeSessionFile(ctx *computeCtx, j computeJob, proj string, p *fastjs
 			line = header(j, "fallback", obj{{"reason", jsonStr(reason)}})
 		}
 	}()
-	result := computeSession(js, sessionProjectionLines(f, p, &js.sm), j)
+	var result []byte
+	if j.kind == "turns" {
+		result = computeTurns(js, projectionLines(f, p, &js.sm))
+		if js.sm.leakedBytes(result) {
+			fb("surrogate escape") // as computeOne
+		}
+	} else {
+		result = computeSession(js, sessionProjectionLines(f, p, &js.sm), j)
+	}
 	if len(js.missing) > 0 {
 		names := make([]string, 0, len(js.missing))
 		for m := range js.missing {
