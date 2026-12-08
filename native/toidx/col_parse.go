@@ -36,8 +36,8 @@ import (
 const colModelRoundsMax = 3 // native_compute._MODEL_ROUNDS_MAX
 
 type colParseKey struct {
-	path        string
-	size, mtime int64
+	path, ws, we string
+	size, mtime  int64
 }
 
 // colParseMemo is _parse_session_jsonl_cache (per process).
@@ -55,15 +55,19 @@ func colPathKey(path string) string {
 
 // colParseSession is _parse_session_jsonl(path) (no window). nil is Python's
 // None. The result is the caller's own copy.
-func colParseSession(e *colEnv, path string) pyObj {
+func colParseSession(e *colEnv, path string) pyObj { return colParseSessionWindow(e, path, "", "") }
+
+// colParseSessionWindow is _parse_session_jsonl(path, window_start, window_end)
+// with the bounds as their isoformat() ("" = None), as native_compute passes them.
+func colParseSessionWindow(e *colEnv, path, ws, we string) pyObj {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return nil // opening raises OSError / PermissionError: None
 	}
 	if st.Size() > largeBytes {
-		return colParseLarge(e, path)
+		return colParseLarge(e, path, ws, we)
 	}
-	mk := colParseKey{path, st.Size(), st.ModTime().UnixNano()}
+	mk := colParseKey{path, ws, we, st.Size(), st.ModTime().UnixNano()}
 	if v, ok := colParseMemo[mk]; ok {
 		return colDeepCopy(v).(pyObj)
 	}
@@ -72,7 +76,7 @@ func colParseSession(e *colEnv, path string) pyObj {
 	}
 	colComputeCacheOnce.Do(func() { initComputeCache(e.CacheRoot) })
 	key := colPathKey(path)
-	job := computeJob{kind: "session", src: key, reason: colSidechainPathReason(path)}
+	job := computeJob{kind: "session", src: key, reason: colSidechainPathReason(path), ws: ws, we: we}
 	var p fastjson.Parser
 	var body []byte
 	var size, mtime int64
@@ -128,7 +132,7 @@ func colParseSession(e *colEnv, path string) pyObj {
 	if len(colParseMemo) >= 4096 { // measure._PARSE_CACHE_MAX-like bound
 		clear(colParseMemo)
 	}
-	colParseMemo[colParseKey{path, size, mtime}] = out
+	colParseMemo[colParseKey{path, ws, we, size, mtime}] = out
 	if out == nil {
 		return nil
 	}
@@ -140,14 +144,14 @@ func colParseSession(e *colEnv, path string) pyObj {
 // pass of the transcript index; the result is never memoized), so the
 // indexed lines are projected with the "session" profile into a temporary
 // file and computeSession runs over that projection.
-func colParseLarge(e *colEnv, path string) pyObj {
+func colParseLarge(e *colEnv, path, ws, we string) pyObj {
 	r, err := colTSOpenIndexed(path)
 	if err != nil {
 		return nil // open_transcript raises OSError: None
 	}
 	proj := colProjectTemp(r, projectSession)
 	defer os.Remove(proj)
-	job := computeJob{kind: "session", src: colPathKey(path), reason: colSidechainPathReason(path)}
+	job := computeJob{kind: "session", src: colPathKey(path), reason: colSidechainPathReason(path), ws: ws, we: we}
 	var p fastjson.Parser
 	var body []byte
 	for runs := 1; body == nil; runs++ {
