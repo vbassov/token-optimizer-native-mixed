@@ -37,6 +37,26 @@ const (
 	upsHintRecencyMinutes = 180
 )
 
+// upsFloatEnv is quality_archive._float_env(key, def), which measure.py runs
+// at import: an empty or unset value is the default, a value float() rejects
+// is the default too (Python's warning goes to the runner's stderr, which the
+// host does not show). Non-ASCII digits and underscores hand off.
+func (e *ptQEnv) upsFloatEnv(key string, def float64) float64 {
+	raw, _ := e.env(key)
+	raw = pyStrip(raw)
+	if raw == "" {
+		return def
+	}
+	f, valid, sure := pyParseFloatStr(raw)
+	if !sure {
+		ptQFail("_float_env value this port cannot parse like float()")
+	}
+	if !valid {
+		return def
+	}
+	return f
+}
+
 var upsHarnessTaskPrefixes = []string{
 	"<local-command-caveat>", "<local-command-stdout>", "<local-command-stderr>", "<task-notification>",
 	"[SYSTEM NOTIFICATION", "[Request interrupted by user", "Your response above was cut off mid-stream",
@@ -220,11 +240,8 @@ func (e *ptQEnv) upsPlanContinuity(in map[string]any) *upsContJob {
 		// session, or nothing (never the un-gated lightweight hint).
 		return e.upsPlanResume(text, sid, sidSafe, cwd, checkpoints, cues)
 	}
-	for _, k := range []string{"TOKEN_OPTIMIZER_RELEVANCE_THRESHOLD", "TOKEN_OPTIMIZER_RELEVANCE_FULL_THRESHOLD"} {
-		if _, set := os.LookupEnv(k); set {
-			ptQFail("relevance threshold override (_float_env)")
-		}
-	}
+	teaserFloor := e.upsFloatEnv("TOKEN_OPTIMIZER_RELEVANCE_THRESHOLD", upsRelevanceTeaser)
+	fullThreshold := e.upsFloatEnv("TOKEN_OPTIMIZER_RELEVANCE_FULL_THRESHOLD", upsRelevanceFull)
 
 	// Group by session (recent-first inside each), in first-seen order.
 	perSession := map[string][]ptQCheckpoint{}
@@ -250,7 +267,7 @@ func (e *ptQEnv) upsPlanContinuity(in map[string]any) *upsContJob {
 				continue
 			}
 			score, sidecar := e.upsTopicScore(text, cp, cwd)
-			if score >= upsRelevanceTeaser {
+			if score >= teaserFloor {
 				if cwd != "" && !upsInProject(sidecar, cwd) {
 					continue
 				}
@@ -287,9 +304,9 @@ func (e *ptQEnv) upsPlanContinuity(in map[string]any) *upsContJob {
 	top := ranked[0]
 
 	extMemory := e.upsExternalMemory()
-	fullBar := upsRelevanceFull
-	if extMemory {
-		fullBar = math.Max(0.6, upsRelevanceFull)
+	fullBar := fullThreshold
+	if extMemory && !(fullThreshold > 0.6) { // max(0.6, x): 0.6 unless x is larger (a NaN is not)
+		fullBar = 0.6
 	}
 	form := "full"
 	if top.score < fullBar {

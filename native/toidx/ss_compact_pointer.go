@@ -29,7 +29,8 @@ import (
 )
 
 // The env-tunable relevance knobs at their defaults (variables: pull-checkpoint
-// reads the environment's values into them, mc_pull_windows.go).
+// and the compact-restore pointer read the environment's values into them,
+// mcPullKnobs in mc_pull_windows.go).
 var (
 	ssRelevanceThreshold  = 0.25 // measure.CHECKPOINT_RELEVANCE_THRESHOLD
 	ssRelevanceIDFCap     = 3.0  // _RELEVANCE_IDF_CAP
@@ -45,15 +46,6 @@ const (
 	ssRelevanceCwdBonus    = 0.10 // _RELEVANCE_CWD_BONUS
 	ssPointerMaxAge        = 86400 * time.Second
 )
-
-// The relevance knobs measure.py reads from the environment at import time.
-var ssRelevanceKnobs = []string{
-	"TOKEN_OPTIMIZER_CHECKPOINT_RELEVANCE_THRESHOLD",
-	"TOKEN_OPTIMIZER_RELEVANCE_IDF_CAP",
-	"TOKEN_OPTIMIZER_RELEVANCE_PATH_TF_WEIGHT",
-	"TOKEN_OPTIMIZER_RELEVANCE_PATH_TF_CAP",
-	"TOKEN_OPTIMIZER_RELEVANCE_RESUME_BONUS_PRECISION_FLOOR",
-}
 
 var ssScaffoldWords = upsSet("retainer", "deliverables", "deliverable", "clients", "client",
 	"reports", "report", "references", "reference", "scripts", "script",
@@ -139,11 +131,9 @@ func ssNewSessionPointer(c *ssCtx, sid string) string {
 	}
 	best, bestScore := -1, 0.0
 	if chosen < 0 {
-		for _, k := range ssRelevanceKnobs {
-			if _, set := e.env(k); set {
-				ptQFail("relevance knob set in the environment")
-			}
-		}
+		// The knobs measure.py reads at import (_float_env / _int_env, then
+		// _clamp), with the warning an invalid value prints (mc_pull_windows.go).
+		mcPullKnobs(e)
 		opening := ssOpeningContext(cur)
 		sc := &ssScorer{e: e, pool: cands, docs: map[string]map[string]bool{}}
 		for i, cp := range cands {
