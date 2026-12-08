@@ -262,8 +262,8 @@ func dshPathlib(p string) string {
 	return out
 }
 
-// dshLeanCarry is lean_resume_carry.summary(days=30) where no resume_lean row
-// falls in the window; scoring events (transcript replay) is the Python one's.
+// dshLeanCarry is lean_resume_carry.summary(days=30); the events are scored in
+// dsh_lean_carry_windows.go.
 func dshLeanCarry(c *dbCtx) pyObj {
 	out := pyObj{
 		{"available", false}, {"evidence", "shadow"}, {"included_in_totals", false}, {"days", 30},
@@ -292,9 +292,5 @@ func dshLeanCarry(c *dbCtx) pyObj {
 	if err != nil {
 		return out
 	}
-	if len(rows) > 0 {
-		ptQFail("dsh_lean_resume_carry_events")
-	}
-	out[0].v = true
-	return append(out, pyKV{"event_details", []any{}})
+	return dshLeanCarryEvents(c, out, rows)
 }

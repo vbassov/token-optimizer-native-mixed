@@ -50,11 +50,17 @@ func dbGapLeanVerified(c *dbCtx, days int64, since string) any {
 		}
 		cutoff = dbSvCoreCutoffISO(c, d)
 	}
-	g := c.Memo("db_gap_lean.state", func() any {
+	g := dbGapLeanState(c)
+	return c.Memo("db_gap_lean.verified|"+cutoff, func() any { return g.verified(cutoff) })
+}
+
+// dbGapLeanState is what this build has read of the transcripts (shared with
+// lean_resume_carry.summary, dsh_lean_carry_windows.go).
+func dbGapLeanState(c *dbCtx) *dbGapLean {
+	return c.Memo("db_gap_lean.state", func() any {
 		return &dbGapLean{c: c, paths: map[string]string{}, scans: map[string]dbGapLeanScanned{},
 			history: map[string][]dbGapLeanComp{}}
 	}).(*dbGapLean)
-	return c.Memo("db_gap_lean.verified|"+cutoff, func() any { return g.verified(cutoff) })
 }
 
 func (g *dbGapLean) verified(cutoff string) (res any) {
