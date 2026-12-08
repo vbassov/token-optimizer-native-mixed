@@ -58,11 +58,9 @@ func runUserPrompt(interp string, plan hookPlan) int {
 	ptInterp = interp
 	upsWhy = ""
 	switch {
-	case !in.eof:
-		upsRecordHandOff("stdin", now) // over 1 MB, or no EOF in time
 	case !pinsMatch(plan.root, upsNativePins):
 		upsRecordHandOff("pins", now)
-	case upsNativeTo(in.buf, now, ptTextStdout(os.Stdout), io.Discard):
+	case upsNativeTo(upsReadPayload(in), now, ptTextStdout(os.Stdout), io.Discard):
 		hookTrace("prompt-native")
 		return 0
 	default:
@@ -72,6 +70,25 @@ func runUserPrompt(interp string, plan hookPlan) int {
 		return hookNotHandled
 	}
 	return 0
+}
+
+// upsReadPayload is the payload the runner's read_stdin_hook_input
+// (max_bytes=1_000_000) ends up parsing. A read that saw EOF is the whole
+// payload. Past the cap Python parses only the first 1_000_000 bytes, which
+// are not a JSON object for any real payload, and a read the host left open
+// past the silence or total limit gives ""; both are {} there, and the runner
+// then goes on with an empty input.
+func upsReadPayload(in *hookInput) []byte {
+	if in.eof {
+		return in.buf
+	}
+	if len(in.buf) > upsPayloadCap {
+		v, err := pyJSONLoads(strings.ToValidUTF8(string(in.buf[:upsPayloadCap]), "�"))
+		if _, isObj := v.(pyObj); err == errPyJSONUnsure || err == nil && isObj {
+			return in.buf[:upsPayloadCap] // the payload parser decides (or hands off)
+		}
+	}
+	return []byte("{}")
 }
 
 // ---- hand-off reasons ---------------------------------------------------------------
