@@ -97,7 +97,7 @@ it when the version folder changes and must treat the old Python lines as its ow
 | Site | Today | Replacement |
 |---|---|---|
 | Stop -> `flush-worker` | needs `--python`, `--measure`; falls back to `session-end-flush-worker` | drop both arguments and `pythonWorker` |
-| flush steps (`fl_py_windows.go`) | `flush_worker_steps.py`: dashboard always, the rest on doubt, `post_flush.py` | `dashboard-build`; skip and log the rest; decision 1 |
+| flush steps (`fl_py_windows.go`) | `flush_worker_steps.py`: dashboard always, the rest on doubt, `post_flush.py` | `dashboard-build`; skip and log the rest; remove the `post_flush.py` call (decision 1) |
 | `daemon-revive`, `setup-daemon`, `subagent-cache`/`recommendations --python-fallback`, `upgrade-drain`, `expand` | run `measure.py <cmd>` when unsure | print the reason, exit 1 |
 | about 20 files resolve `measure.py`, `read_cache.py` or `fleet.py` | missing file = hand-off or disabled feature | find with `git grep -n '\.py"' native/toidx`; use the plugin root |
 | `interp == ""` guards (`st_run`, daemon pulse and revive, self-heal, settings writers) | path disabled with no Python installed | delete with `fd_python*.go` and the interpreter record |
@@ -153,9 +153,8 @@ exit 0 and do nothing. A revert has the same short gap.
 
 ## Decisions (2026-12-07)
 
-1. **`<config>/extensions/post_flush.py`** (your own script run after each session): **open**, you are
-   deciding. Drop it: no Python left; anyone using it loses it. Keep an optional call: needs Python on that
-   machine.
+1. **`<config>/extensions/post_flush.py`** (your own script run after each session): **dropped**, no
+   replacement. Anyone using it loses it. The call goes at cut-over, together with `fl_py_windows.go`.
 2. **Commands nothing calls: port only the user-facing ones** (`doctor`, `purge`, `consent`, `cleanup`).
    Developer and cloud ones are dropped (`benchmark`, `coverage-replay`, `structure-proof`, `cloud-*`,
    `setup-vscode-extension`). `drift` and `cohorts` are in neither list: classify them in step 0.
