@@ -425,7 +425,7 @@ A lower reading stays on hold for seven days. A completed pricing update can
 correct it immediately. A newly observed day with net costs records a debit
 correction when first booked. Each decrease records the previous value, the
 revised value and the reason. The headline shows the most recent correction
-for 14 days, and counted corrections are kept for 90
+for 14 days, and `tokopt counted-total` lists counted corrections for 90
 days. The subtotal and the all-in balance have separate correction histories.
 
 ### 11.2 Apply safe savings and compact-window advice (lane B)

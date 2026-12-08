@@ -625,6 +625,8 @@ function Get-CommandCases($Sandbox) {
     New-Cmd 'compact-advice'
     New-Cmd 'next'
     New-Cmd 'pilot-report'
+    New-Cmd 'counted-total'
+    New-Cmd 'counted-total --json'
     New-Cmd 'apply-safe --json'
     New-Cmd 'apply-safe --list'
     New-Cmd 'deterministic-candidates'

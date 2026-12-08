@@ -916,6 +916,25 @@ func dbSvCloseCorrectionOf(stamp, before, after, reason any) any {
 	return pyObj{{"date", pyHead(s, 10)}, {"delta_usd", pyRoundN(pySubN(a, b), 6).value()}, {"reason", reason}}
 }
 
+// dbSvCloseCorrections mirrors counted_closes.corrections(conn, today): the
+// counted corrections of the last 90 days, newest first; empty on an SQL error.
+func dbSvCloseCorrections(db *pyDB, today string) []any {
+	out := []any{}
+	rows, err := db.query(`SELECT applied_at, from_usd, to_usd, reason_text FROM counted_corrections
+            WHERE substr(applied_at, 1, 10) BETWEEN date(?, '-90 days') AND ?
+            ORDER BY applied_at DESC, id DESC`, today, today)
+	if err != nil {
+		if colDBErr(err) == nil {
+			panic(err)
+		}
+		return out
+	}
+	for _, r := range rows {
+		out = append(out, dbSvCloseCorrectionOf(r[0], r[1], r[2], r[3]))
+	}
+	return out
+}
+
 // dbSvCloseTotal mirrors counted_closes.total(conn) (ok=false: conn is None).
 func dbSvCloseTotal(db *pyDB, ok bool) pyObj {
 	empty := pyObj{{"usd", 0.0}, {"tokens", int64(0)}, {"since", nil}, {"held_days", int64(0)}, {"last_correction", nil}}
