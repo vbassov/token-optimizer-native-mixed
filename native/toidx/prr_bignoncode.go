@@ -128,14 +128,9 @@ func bnRegex() *bnRegexps {
 	return bnRe
 }
 
-// bnLower is str.lower() where the result is only compared with ASCII text
-// (or the text is in Unicode blocks whose case mapping is stable): Go's
-// simple mapping agrees with Python's except for U+0130 and the final sigma.
+// bnLower is str.lower(); ok is always true.
 func bnLower(s string) (string, bool) {
-	if strings.ContainsRune(s, 0x130) || strings.ContainsRune(s, 0x3A3) {
-		return "", false
-	}
-	return strings.ToLower(s), true
+	return pyLower(s), true
 }
 
 // bnClassify is classify_big_noncode_file ("" = never intercepted);
@@ -894,7 +889,7 @@ func bnPreviewCSV(in *bnInput) (string, int, error) {
 
 // bnErrKeyMatch is _ERROR_KEY_RE.match(k) for a decoded key.
 func bnErrKeyMatch(k string) (bool, error) {
-	if pyUnicodeRisky(k) || ptLowerRisky(k) {
+	if pyUnicodeRisky(k) {
 		prrHandOff(bnHandOffUnicode)
 		return false, errBNUnsure
 	}
@@ -1571,7 +1566,7 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 	if kind != "minified" && kind != "json_data" && len(lines) < bnMinLines {
 		return nil, nil
 	}
-	if pyUnicodeRisky(content) || ptLowerRisky(content) {
+	if pyUnicodeRisky(content) {
 		prrHandOff(bnHandOffUnicode)
 		return nil, errBNUnsure
 	}
@@ -1641,7 +1636,7 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 	if pyStrLen(preview) > maxChars {
 		return nil, nil
 	}
-	if pyUnicodeRisky(preview) || ptLowerRisky(preview) {
+	if pyUnicodeRisky(preview) {
 		prrHandOff(bnHandOffUnicode)
 		return nil, errBNUnsure
 	}

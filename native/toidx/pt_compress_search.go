@@ -80,7 +80,7 @@ func ptExplicitlyTargeted(re *ptSearchRegexps, command string) (map[string]bool,
 	}
 	if len(toks) > 1 {
 		for _, tok := range toks[1:] {
-			low := strings.ReplaceAll(strings.ToLower(tok), `\`, "/")
+			low := strings.ReplaceAll(pyLower(tok), `\`, "/")
 			var parts []string
 			for _, p := range pySplit(re.tokSplit, low) {
 				if p != "" {
@@ -129,7 +129,7 @@ func ptClassifyNoisyPath(re *ptSearchRegexps, fp string, folders map[string]bool
 			return strings.Join(parts[:idx+1], "/") + "/"
 		}
 	}
-	baseLow := strings.ToLower(parts[len(parts)-1])
+	baseLow := pyLower(parts[len(parts)-1])
 	parent := "./"
 	if len(parts) > 1 {
 		parent = strings.Join(parts[:len(parts)-1], "/") + "/"
@@ -309,9 +309,6 @@ func ptCompressSearchResults(re *ptSearchRegexps, vis *ptVisRegexps, output, com
 	}
 	if len(pySplitlines(pyStrip(output))) < 30 {
 		return output, true
-	}
-	if ptLowerRisky(command) {
-		return "", false
 	}
 	lines := pySplitlines(pyStrip(ptStripANSI(output)))
 	if len(lines) < 30 {

@@ -86,7 +86,7 @@ func ptCompressLint(re *ptMiscRegexps, output string) string {
 			}
 		}
 		if code == "" {
-			if ptContainsAny(strings.ToLower(st), "found", "error", "warning", "problem", "clean", "passed", "failed", "checked") {
+			if ptContainsAny(pyLower(st), "found", "error", "warning", "problem", "clean", "passed", "failed", "checked") {
 				summary = append(summary, st)
 			}
 			continue

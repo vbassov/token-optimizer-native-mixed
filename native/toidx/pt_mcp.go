@@ -107,12 +107,8 @@ func ptGlobMatch(name, pat string) bool {
 	return match(0, 0)
 }
 
-// ptFnmatch is fnmatch.fnmatch (normcase on both sides); ok=false when the
-// case mapping is uncertain.
+// ptFnmatch is fnmatch.fnmatch (normcase on both sides); ok is always true.
 func ptFnmatch(name, pat string) (bool, bool) {
-	if ptLowerRisky(name) {
-		return false, false
-	}
 	return ptGlobMatch(ptNormcase(name), ptNormcase(pat)), true
 }
 
@@ -131,13 +127,9 @@ func ptMCPExempt(tool string) (bool, bool) {
 	return false, true
 }
 
-// ptLiveState is refetch_fingerprint.is_live_state_tool; ok=false when the
-// case mapping is uncertain.
+// ptLiveState is refetch_fingerprint.is_live_state_tool; ok is always true.
 func ptLiveState(tool string) (bool, bool) {
-	if ptLowerRisky(tool) {
-		return false, false
-	}
-	name := strings.ToLower(tool)
+	name := pyLower(tool)
 	user := ptLiveStateUserPatterns()
 	for _, p := range append(user, ptLiveStatePatterns...) {
 		m, ok := ptFnmatch(name, p)

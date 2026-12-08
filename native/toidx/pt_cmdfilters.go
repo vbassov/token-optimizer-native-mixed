@@ -102,7 +102,7 @@ func ptBaseName(token string) string {
 	if len(s) >= 2 && s[1] == ':' {
 		s = s[2:]
 	}
-	return strings.ToLower(s[strings.LastIndexByte(s, '/')+1:])
+	return pyLower(s[strings.LastIndexByte(s, '/')+1:])
 }
 
 func ptNormCmd(token string) string {
@@ -241,7 +241,7 @@ func ptSegmentDestructive(tokens []string) bool {
 		if len(sub) == 0 {
 			return true
 		}
-		name := strings.ToLower(sub[0])
+		name := pyLower(sub[0])
 		return ptGitWrites[name] || ptGitWritesOutput(sub) || !ptGitReads[name]
 	case "find":
 		for _, t := range tokens {
@@ -270,8 +270,7 @@ func ptTokensDestructive(tokens []string) bool {
 
 // ptIsDestructive is is_destructive_command.
 func ptIsDestructive(command string) bool {
-	if strings.ContainsAny(command, "\n\r`") || strings.Contains(command, "$(") || strings.Contains(command, "<(") ||
-		ptLowerRisky(command) {
+	if strings.ContainsAny(command, "\n\r`") || strings.Contains(command, "$(") || strings.Contains(command, "<(") {
 		return true
 	}
 	tokens, err := ptShlexLex(command, ptFilterPunct, false)
@@ -285,7 +284,7 @@ func ptIsDestructive(command string) bool {
 func ptSafeAdd(command, handler string) bool {
 	stripped := pyStrip(command)
 	if stripped == "" || !ptFilterHandlers[handler] || strings.ContainsAny(command, ";|&`$(){}><\n\r\x00") ||
-		strings.Trim(stripped, "*") == "" || ptLowerRisky(command) {
+		strings.Trim(stripped, "*") == "" {
 		return false
 	}
 	tokens := pyFields(stripped)
@@ -310,7 +309,7 @@ func ptSafeAdd(command, handler string) bool {
 			return false
 		}
 		if sub := ptGitSubTokens(tokens); len(sub) > 0 {
-			name := strings.ToLower(sub[0])
+			name := pyLower(sub[0])
 			if ptGitWrites[name] || ptGitWritesOutput(sub) || ptGlobCanMatch(name, ptGitWrites) {
 				return false
 			}

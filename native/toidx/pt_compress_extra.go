@@ -399,7 +399,7 @@ func ptCompressNpmInstall(output string) (string, bool) {
 	}
 	var kept []string
 	for _, ln := range pySplitlines(pyStrip(output)) {
-		if st := pyStrip(ln); st != "" && ptContainsAny(strings.ToLower(ln), "added", "removed", "audited", "packages",
+		if st := pyStrip(ln); st != "" && ptContainsAny(pyLower(ln), "added", "removed", "audited", "packages",
 			"vulnerabilit", "up to date", "successfully installed", "warn", "error", "fatal") {
 			kept = append(kept, st)
 		}

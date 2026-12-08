@@ -6,12 +6,9 @@ import (
 )
 
 // A µ, Å or π must not stop the gates, the failure detector, intel or the
-// glob matching; İ and Σ still do.
+// glob matching.
 func TestPtCaseGuardLetsMicroSignThrough(t *testing.T) {
 	const s = "took 12 µs in Å, π"
-	if ptLowerRisky(s) || !ptLowerRisky("İ") || !ptLowerRisky("Σ") {
-		t.Fatal("ptLowerRisky")
-	}
 	if r, handOff := ptReadOnlyErrorGate("grep -r x src", s, s, nil, false); r != "compress" || handOff {
 		t.Fatalf("read-only gate: %q %v", r, handOff)
 	}

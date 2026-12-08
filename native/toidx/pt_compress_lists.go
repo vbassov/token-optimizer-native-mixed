@@ -108,7 +108,7 @@ func ptCompressList(output string) string {
 			continue
 		}
 		if !seen && (strings.Trim(st, "-= ") == "" ||
-			ptHasPrefixAny(strings.ToLower(st), []string{"package", "name ", "container", "image", "repository"})) {
+			ptHasPrefixAny(pyLower(st), []string{"package", "name ", "container", "image", "repository"})) {
 			header = append(header, line)
 			continue
 		}
@@ -181,7 +181,7 @@ func ptCompressProgress(output string) (string, bool) {
 		if st == "" {
 			continue
 		}
-		if ptContainsAny(strings.ToLower(st), ptProgressKeep...) {
+		if ptContainsAny(pyLower(st), ptProgressKeep...) {
 			keep = append(keep, st)
 			continue
 		}

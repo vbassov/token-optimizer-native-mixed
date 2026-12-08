@@ -164,12 +164,12 @@ func ptGitLogDate(re *ptGitRegexps, raw string) string {
 	if len(parts) < 5 {
 		return fail
 	}
-	if !ptIn(strings.ToLower(parts[0]), ptWeekdays...) {
+	if !ptIn(pyLower(parts[0]), ptWeekdays...) {
 		return fail
 	}
 	mon := -1
 	for i, m := range ptMonths {
-		if strings.ToLower(parts[1]) == m || strings.ToLower(parts[1]) == ptMonthsLong[i] {
+		if pyLower(parts[1]) == m || pyLower(parts[1]) == ptMonthsLong[i] {
 			mon = i + 1
 		}
 	}
@@ -351,7 +351,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 		}
 		var coauth []string
 		for _, t := range trailers {
-			if strings.HasPrefix(strings.ToLower(pyStrip(t)), "co-authored-by") {
+			if strings.HasPrefix(pyLower(pyStrip(t)), "co-authored-by") {
 				_, after, _ := strings.Cut(t, ":")
 				coauth = append(coauth, pyStrip(pySub(re.emailTail, after, func(*regexp2.Match) string { return "" }, 0)))
 			}
@@ -719,7 +719,7 @@ func ptCompressBash(command, raw string, exitCode *int64, exitNonZero bool, stde
 		return raw, true
 	}
 	cleaned := ptStripANSI(raw)
-	if ptLowerRisky(cleaned) || pyUnicodeRisky(cleaned) {
+	if pyUnicodeRisky(cleaned) {
 		return "", false
 	}
 	pattern, ok := ptDetectPattern(command)

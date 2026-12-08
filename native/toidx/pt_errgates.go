@@ -72,7 +72,7 @@ func ptIsSearchMatchLine(line string) bool {
 	if line == "" {
 		return false
 	}
-	low := strings.ToLower(strings.TrimLeftFunc(line, isPySpace))
+	low := pyLower(strings.TrimLeftFunc(line, isPySpace))
 	if ptHasPrefixAny(low, ptSearchToolErrPrefixes) {
 		return false
 	}
@@ -123,14 +123,14 @@ func ptReadOnlyErrorGate(command, stdout, stderr string, exitCode *int64, exitNo
 	if !ptErrGateRegex() || ptThrashRegex() == nil {
 		return "", false
 	}
-	if ptLowerRisky(stderr) || pyUnicodeRisky(stderr) {
+	if pyUnicodeRisky(stderr) {
 		return "", false
 	}
 	if ptLooksLikeFailureBC(exitCode, exitNonZero, stderr) {
 		return "failed_command", true
 	}
 	cleaned := ptStripANSI(stdout)
-	if ptLowerRisky(cleaned) || pyUnicodeRisky(cleaned) {
+	if pyUnicodeRisky(cleaned) {
 		return "", false
 	}
 	pattern, ok := ptDetectPattern(command)

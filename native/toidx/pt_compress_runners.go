@@ -483,7 +483,7 @@ func ptCompressPytest(re *ptRunnerRegexps, output, command string) string {
 			}
 			continue
 		}
-		low := strings.ToLower(stripped)
+		low := pyLower(stripped)
 		hit := false
 		for _, kw := range ptPytestSummaryKW {
 			if strings.Contains(low, kw) {

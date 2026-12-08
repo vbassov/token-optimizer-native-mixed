@@ -204,7 +204,7 @@ func ptIsStageReadOnly(tokens []string) (bool, string) {
 		return true, "find-read-only"
 	case "sqlite3":
 		for _, t := range tokens[start:] {
-			lt := strings.ToLower(t) // the keywords are ASCII; non-ASCII tokens are refused by the caller
+			lt := pyLower(t) // the keywords are ASCII; non-ASCII tokens are refused by the caller
 			for _, kw := range []string{"insert", "update", "delete", "drop", "alter", "create", "replace", "vacuum", "pragma"} {
 				if strings.Contains(lt, kw) {
 					return false, "sqlite3-mutation:" + kw
@@ -351,7 +351,7 @@ func ptRejectCategory(reason string) (string, bool) {
 	if !ptASCII(text) {
 		return "", false
 	}
-	text = strings.ToLower(text)
+	text = pyLower(text)
 	var b strings.Builder
 	inBad := false
 	for i := 0; i < len(text); i++ {
@@ -376,7 +376,7 @@ func ptRejectCategory(reason string) (string, bool) {
 
 // ptPostRunMode is post_run_classify.mode().
 func ptPostRunMode() string {
-	switch strings.ToLower(pyStrip(os.Getenv("TOKEN_OPTIMIZER_POST_RUN_CLASSIFY"))) {
+	switch pyLower(pyStrip(os.Getenv("TOKEN_OPTIMIZER_POST_RUN_CLASSIFY"))) {
 	case "0", "off", "false", "no":
 		return "off"
 	case "1", "on", "true", "yes":
@@ -785,7 +785,7 @@ func ptNotReadOnlyGate(re *ptGateRegexps, command, stdout string) (reason string
 			return "", false, false, false // compressed as the effective command
 		}
 	}
-	switch strings.ToLower(pyStrip(os.Getenv("TOKEN_OPTIMIZER_POST_RUN_CLASSIFY"))) {
+	switch pyLower(pyStrip(os.Getenv("TOKEN_OPTIMIZER_POST_RUN_CLASSIFY"))) {
 	case "0", "off", "false", "no", "shadow":
 	default:
 		pattern, ok := ptClassifySafePipelinePattern(re, command)

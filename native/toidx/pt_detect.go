@@ -538,7 +538,7 @@ func ptShapeEligible(command string) (bool, bool) {
 	if !ptASCII(cmd) {
 		return false, false
 	}
-	parts := strings.FieldsFunc(strings.ToLower(cmd), func(r rune) bool {
+	parts := strings.FieldsFunc(pyLower(cmd), func(r rune) bool {
 		return r == '-' || r == '_' || r == '.' || r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' || r == '\v'
 	})
 	for _, p := range parts {

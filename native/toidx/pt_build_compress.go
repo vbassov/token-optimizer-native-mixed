@@ -234,14 +234,14 @@ func ptCollapseNearIdenticalWarnings(br *ptBuildRegexps, lines []string) []strin
 	var out []string
 	for i := 0; i < len(lines); {
 		cur := lines[i]
-		if !strings.Contains(strings.ToLower(cur), "warning") {
+		if !strings.Contains(pyLower(cur), "warning") {
 			out = append(out, cur)
 			i++
 			continue
 		}
 		nc := norm(cur)
 		run := 1
-		for i+run < len(lines) && strings.Contains(strings.ToLower(lines[i+run]), "warning") && norm(lines[i+run]) == nc {
+		for i+run < len(lines) && strings.Contains(pyLower(lines[i+run]), "warning") && norm(lines[i+run]) == nc {
 			run++
 		}
 		if run > 1 {
@@ -492,7 +492,7 @@ func ptCompressBuildPattern(output string) (string, bool) {
 		if st == "" {
 			continue
 		}
-		low := strings.ToLower(st)
+		low := pyLower(st)
 		if ptHasPrefixAny(low, ptBuildCleanSummary) || pyMatch(ptFoundNErrorsRe, low) != nil || pyMatch(ptErrHeaderRe, low) != nil {
 			sums = append(sums, st)
 			continue
@@ -566,7 +566,7 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 		return nil, false
 	}
 	cleaned := ptStripANSI(stdout)
-	if ptLowerRisky(cleaned) || pyUnicodeRisky(cleaned) {
+	if pyUnicodeRisky(cleaned) {
 		return nil, false
 	}
 	j := &ptBuildJob{cleaned: cleaned, stdout: stdout}

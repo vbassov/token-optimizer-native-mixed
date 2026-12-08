@@ -155,7 +155,7 @@ func ptBuildCompIndex(re *ptEmitRe, comp string) *ptCompIndex {
 				}
 			}
 		}
-		low := strings.ToLower(s)
+		low := pyLower(s)
 		for _, m := range pyFindAll(re.linenoToken, s) {
 			l, _, _, ok1 := pyreGroup(m, 1)
 			if !ok1 || l == "" {
@@ -191,7 +191,7 @@ func ptLineVisible(re *ptEmitRe, line string, ix *ptCompIndex, isSearch bool, fe
 				if body == "" {
 					return true
 				}
-				key := strings.ToLower(pyHead(body, 40))
+				key := pyLower(pyHead(body, 40))
 				for _, cnd := range cands {
 					if strings.Contains(cnd, key) {
 						return true
@@ -222,7 +222,7 @@ func ptLineVisible(re *ptEmitRe, line string, ix *ptCompIndex, isSearch bool, fe
 }
 
 func ptCriticalReasons(re *ptEmitRe, line string, isSearch, isGhList, hasSearchStrict bool) []string {
-	low := strings.ToLower(line)
+	low := pyLower(line)
 	if isGhList && strings.Contains(line, "\t") && (strings.Contains(low, "completed\tsuccess") || strings.Contains(low, "\tsuccess\t")) {
 		return nil
 	}
@@ -307,7 +307,7 @@ func ptCheckDeclaration(re *ptEmitRe, comp string, hiddenNonempty, hiddenRaw int
 		rs = append(rs, "inaccurate_hidden_count")
 	default:
 		single := ptMatchStrs(re.singleOmit, comp, 1)
-		low := strings.ToLower(comp)
+		low := pyLower(comp)
 		breakdown := false
 		for _, k := range []string{"more matches", "more files", "folded noisy", "[git log:"} {
 			if strings.Contains(low, k) {
@@ -355,7 +355,7 @@ func ptClassifyOutput(re *ptEmitRe, original, compressed, feature, tool, command
 	if strings.Contains(compressed, "\x1b") {
 		comp = ptAnsiEG.ReplaceAllString(compressed, "")
 	}
-	compLow := strings.ToLower(comp)
+	compLow := pyLower(comp)
 	ix := ptBuildCompIndex(re, comp)
 	isSearch := ptIsSearchContext(re, feature, tool, command, comp)
 	isGhList := feature == "cmd_gh_list" || (tool == "Bash" && strings.HasPrefix(pyStrip(command), "gh "))
@@ -389,7 +389,7 @@ func ptClassifyOutput(re *ptEmitRe, original, compressed, feature, tool, command
 			core = line[i+2:]
 		}
 		core = pyStrip(pyHead(core, 60))
-		if !(core != "" && pyStrLen(core) >= 12 && strings.Contains(compLow, strings.ToLower(core))) {
+		if !(core != "" && pyStrLen(core) >= 12 && strings.Contains(compLow, pyLower(core))) {
 			for _, r := range rs {
 				crit[r] = true
 			}

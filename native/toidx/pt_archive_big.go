@@ -309,10 +309,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 	if strings.Contains(tool, "__") {
 		job.toolType = "mcp"
 	} else {
-		job.toolType = strings.ToLower(tool)
-		if ptLowerRisky(tool) {
-			return nil, false
-		}
+		job.toolType = pyLower(tool)
 	}
 	job.commandOrPath = pyHead(safeCop, 500)
 	job.outputHash = ptSHA256Hex(pyHead(safe, 10000))[:16]

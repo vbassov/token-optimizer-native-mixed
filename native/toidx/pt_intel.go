@@ -113,7 +113,7 @@ func ptExtractPaths(re *ptIntelRegexps, text string) []string {
 		if seen[m] || strings.HasPrefix(m, "/dev/") || strings.HasPrefix(m, "/proc/") {
 			continue
 		}
-		lower := strings.ToLower(m) // ASCII-only class: [\w./-] may hold non-ASCII \w, see ptIntelPlan
+		lower := pyLower(m)
 		sensitive := false
 		for _, seg := range ptSensitiveSegments {
 			if strings.Contains(lower, seg) {
@@ -313,9 +313,6 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 		if !ok {
 			return nil, false
 		}
-		if ptLowerRisky(pyHead(resp, 50_000)) {
-			return nil, false // str.lower() of a found path differs from Go's
-		}
 		job.toolUseID = tuid
 		job.considerIntel = true
 		job.summary = ptSummarize(re, tool, resp)
@@ -330,9 +327,6 @@ func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, re
 		return nil, false, true
 	}
 	sample := pyHead(text, 5000)
-	if ptLowerRisky(sample) {
-		return nil, false, false
-	}
 	if pySearch(re.decision, sample) == nil {
 		return nil, false, true
 	}
@@ -341,7 +335,7 @@ func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, re
 		return nil, false, false
 	}
 	sample = pyHead(red, 5000)
-	if ptLowerRisky(sample) || pyUnicodeRisky(sample) {
+	if pyUnicodeRisky(sample) {
 		return nil, false, false
 	}
 	var out []string
