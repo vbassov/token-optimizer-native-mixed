@@ -191,6 +191,31 @@ func mcSubdirs(dir string) []string {
 	return out
 }
 
+// mcDirsAt and mcAmongDirs compare folders by identity, which is what comparing
+// Path.resolve() results decides, junctions, long and UNC paths included.
+func mcDirsAt(paths []string) []os.FileInfo {
+	var out []os.FileInfo
+	for _, p := range paths {
+		if st, err := os.Stat(p); err == nil {
+			out = append(out, st)
+		}
+	}
+	return out
+}
+
+func mcAmongDirs(path string, dirs []os.FileInfo) bool {
+	st, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	for _, d := range dirs {
+		if os.SameFile(st, d) {
+			return true
+		}
+	}
+	return false
+}
+
 func runPluginCleanup(args []string) int {
 	dry := containsStr(args, "--dry-run")
 	return mcWithContext(func(c *ssCtx, out *strings.Builder) int {
@@ -204,24 +229,13 @@ func mcPluginCleanup(c *ssCtx, line func(string), dry bool) {
 	cache := filepath.Join(c.env.claudeDir, "plugins", "cache")
 	all := func(string) bool { return true }
 
-	active := map[string]bool{}
-	for _, p := range mcInstallPaths(registry, all) {
-		if r, ok := ptResolveExisting(p); ok {
-			active[r] = true
-		} else if ptQExists(p) {
-			ptQFail("installPath this port cannot resolve")
-		}
-	}
+	active := mcDirsAt(mcInstallPaths(registry, all))
 	stale, withSkills := 0, 0
 	if ptQExists(cache) {
 		for _, marketplace := range mcSubdirs(cache) {
 			for _, plugin := range mcSubdirs(marketplace) {
 				for _, version := range mcSubdirs(plugin) {
-					r, ok := ptResolveExisting(version)
-					if !ok {
-						ptQFail("cache directory this port cannot resolve")
-					}
-					if !active[r] {
+					if !mcAmongDirs(version, active) {
 						stale++
 						if isDirFollow(filepath.Join(version, "skills")) {
 							withSkills++

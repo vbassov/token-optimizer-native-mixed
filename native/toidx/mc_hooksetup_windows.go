@@ -453,7 +453,7 @@ func mcCompactStatus(c *ssCtx, settings pyObj) []bool {
 				if !ok {
 					continue
 				}
-				if mcCompactionRunner(cmd, event) || strings.Contains(cmd, "measure.py") &&
+				if mcCompactionRunner(cmd, event) || mcIsToidxCompact(c.plan.root, cmd) || strings.Contains(cmd, "measure.py") &&
 					(strings.Contains(cmd, "compact-capture") || strings.Contains(cmd, "compact-restore") ||
 						event == "SessionEnd" && (strings.Contains(cmd, "session-end-flush") || strings.Contains(cmd, "collect"))) {
 					status[i] = true
@@ -466,11 +466,28 @@ func mcCompactStatus(c *ssCtx, settings pyObj) []bool {
 }
 
 // mcCompactCommands is _smart_compact_hook_commands(), in mcCompactEvents order.
+// Once measure.py is gone the hooks run the toidx binary and need no Python.
 func mcCompactCommands(c *ssCtx) []string {
+	if rpScriptGone(c.plan.root, "measure.py") {
+		return mcToidxCompactCommands(c.plan.root)
+	}
 	py, mp := ssQBarPythonAndScript(c, ssQBarMeasurePyPath(c))
 	head := "[ -r " + mp + " ] || exit 0; " + py + " " + mp + " "
 	return []string{head + "compact-capture --trigger auto", head + "compact-restore",
 		head + "compact-capture --trigger stop", head + "compact-capture --trigger end"}
+}
+
+// mcToidxCompactCommands is the same four hooks run by the toidx binary.
+func mcToidxCompactCommands(root string) []string {
+	bin := ssHHealSh(rpToidxPath(root))
+	head := "[ -r " + bin + " ] || exit 0; " + bin + " "
+	return []string{head + "compact-capture --trigger auto", head + "compact-restore",
+		head + "compact-capture --trigger stop", head + "compact-capture --trigger end"}
+}
+
+// mcIsToidxCompact reports a hook command exactly as the toidx install wrote it.
+func mcIsToidxCompact(root, cmd string) bool {
+	return containsStr(mcToidxCompactCommands(root), strings.TrimSuffix(cmd, " --new-session-only"))
 }
 
 func runSetupSmartCompact(args []string) int {
@@ -499,7 +516,6 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 		}
 	}
 	current := mcCompactStatus(c, settings)
-	commands := mcCompactCommands(c)
 
 	if statusOnly {
 		line("\n  Smart Compaction Hook Status")
@@ -541,6 +557,8 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 		return 0
 	}
 
+	// Only a script install writes hooks, so only it builds the commands.
+	commands := mcCompactCommands(c)
 	before := ssQBarContextsOf(settings)
 	mine := ssDeepCopy(settings).(pyObj)
 	hooks := pyObj{}
@@ -689,7 +707,7 @@ func mcSmartCompactRemove(c *ssCtx, line func(string), settings pyObj, dry bool)
 			kept, dropped, _ := ssHHealMapGroups(hooks, event, func(group, hook pyObj) (any, bool, bool) {
 				cmd, ok := ptQGet(hook, "command", nil).(string)
 				drop := ok && (strings.Contains(cmd, "compact-capture") || strings.Contains(cmd, "compact-restore")) &&
-					owner.owns(event, group, hook)
+					(mcIsToidxCompact(c.plan.root, cmd) || owner.owns(event, group, hook))
 				return hook, !drop, false
 			})
 			hooks = kept
