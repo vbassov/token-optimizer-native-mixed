@@ -326,19 +326,12 @@ func prrPeripheryEligible(cand, clean, real, targetReal string) (bool, bool) {
 	if err != nil {
 		return false, true // is_file() is False
 	}
-	if st.Mode()&os.ModeIrregular != 0 {
-		prrHandOff("periphery_stat") // a reparse point os.stat may call a regular file
-		return false, false
-	}
-	if !st.Mode().IsRegular() {
+	// os.stat calls an unknown reparse point (a cloud placeholder) a regular file.
+	if st.Mode()&os.ModeType&^os.ModeIrregular != 0 {
 		return false, true
 	}
-	if real == targetReal {
+	if strings.EqualFold(real, targetReal) { // PureWindowsPath compares lower()ed strings
 		return false, true
-	}
-	if strings.EqualFold(real, targetReal) {
-		prrHandOff("periphery_resolve") // PureWindowsPath compares lower()ed strings
-		return false, false
 	}
 	supported, ok := prrStructureSupported(cand)
 	if !ok {
@@ -631,11 +624,7 @@ func prrSummarizeFile(raw string) (*prrSummary, bool) {
 		s := prrFallback(raw, "", "unreadable", 0.05, 0)
 		return s, true
 	}
-	if !utf8.Valid(b) {
-		prrHandOff("periphery_read") // the replace handler's U+FFFD runs are not reproduced
-		return nil, false
-	}
-	src := strings.ReplaceAll(strings.ReplaceAll(string(b), "\r\n", "\n"), "\r", "\n")
+	src := strings.ReplaceAll(strings.ReplaceAll(cmDecodeUTF8Replace(b), "\r\n", "\n"), "\r", "\n")
 	s, ok := prrSummarize(raw, src, 0, 0, ptEstimateTokens(src), int64(len(src)))
 	if !ok {
 		prrHandOff("periphery_structure")

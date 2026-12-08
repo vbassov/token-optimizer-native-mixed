@@ -34,7 +34,7 @@ import (
 const (
 	prrCompactMaxPaths = 32       // _COMPACT_SCAN_MAX_PATHS
 	prrCompactMaxSeen  = 256      // _COMPACT_SCAN_MAX_SEEN
-	prrCompactScanCap  = 64 << 20 // a delta this big may outrun the 0.25 s scan budget: Python decides
+	prrCompactScanCap  = 64 << 20 // one call's share of the scan; the cursor resumes there next time
 )
 
 type prrPathOff struct {
@@ -299,7 +299,7 @@ func prrScanCompaction(rawCursor any, haveCursor bool, transcript string) (curso
 	size := st.Size()
 	cur, ok := prrLoadCompactCursor(rawCursor, haveCursor)
 	if !ok {
-		return "", false, false
+		cur = prrCompactCursor{} // a damaged cursor starts over
 	}
 	offset := cur.offset(transcript)
 	if offset > size {
@@ -307,9 +307,6 @@ func prrScanCompaction(rawCursor any, haveCursor bool, transcript string) (curso
 	}
 	if offset == size {
 		return "", false, true
-	}
-	if size-offset > prrCompactScanCap {
-		return "", false, false
 	}
 	f, err := os.Open(transcript)
 	if err != nil {
@@ -319,7 +316,7 @@ func prrScanCompaction(rawCursor any, haveCursor bool, transcript string) (curso
 	if _, err := f.Seek(offset, io.SeekStart); err != nil {
 		return "", false, true
 	}
-	data, err := io.ReadAll(io.LimitReader(f, size-offset))
+	data, err := io.ReadAll(io.LimitReader(f, min(size-offset, prrCompactScanCap)))
 	if err != nil {
 		return "", false, true
 	}

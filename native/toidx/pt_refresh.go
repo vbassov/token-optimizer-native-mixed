@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
 )
 
 const ptMaxContentCacheBytes = 50 * 1024
@@ -111,9 +110,8 @@ func ptDeltaEligible(p string) bool {
 	return false
 }
 
-// ptTextRead is open(p, encoding="utf-8", errors="replace").read() for a
-// valid UTF-8 file (universal newlines); ok=false for invalid UTF-8 (the
-// replace handler's per-byte U+FFFD is not reproduced).
+// ptTextRead is open(p, encoding="utf-8", errors="replace").read() with
+// universal newlines; ok=false when the file cannot be read.
 func ptTextRead(p string) (string, os.FileInfo, bool) {
 	f, err := os.Open(p)
 	if err != nil {
@@ -128,13 +126,9 @@ func ptTextRead(p string) (string, os.FileInfo, bool) {
 	if _, err := buf.ReadFrom(f); err != nil {
 		return "", nil, false
 	}
-	b := buf.Bytes()
-	if !utf8.Valid(b) {
-		return "", nil, false
-	}
-	b = bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))
-	b = bytes.ReplaceAll(b, []byte("\r"), []byte("\n"))
-	return string(b), st, true
+	s := cmDecodeUTF8Replace(buf.Bytes())
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	return strings.ReplaceAll(s, "\r", "\n"), st, true
 }
 
 func ptTokensFromBytes(n int64) int64 {
