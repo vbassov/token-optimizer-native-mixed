@@ -85,16 +85,23 @@ func runFanout(interp string, plan hookPlan, _ []string) int {
 	switch {
 	case !in.eof:
 		return rgPython("fanout", "stdin", interp, plan, in, now)
-	case len(in.buf) > pfStdinCap: // Python reads 64 KiB: the JSON is cut and the payload is {}
-		return rgPython("fanout", "stdin_big", interp, plan, in, now)
 	case !pinsMatch(plan.root, pfPins()):
 		return rgPython("fanout", "pins", interp, plan, in, now)
 	}
-	if pfNativeTo(in.buf, now) {
+	if pfNativeTo(pfPayload(in.buf), now) {
 		hookTrace("fanout-native")
 		return 0
 	}
 	return rgPython("fanout", ptHandOffReason("plan"), interp, plan, in, now)
+}
+
+// pfPayload: Python reads 64 KiB of stdin, so a longer payload is cut, does
+// not parse and counts as {}.
+func pfPayload(buf []byte) []byte {
+	if len(buf) > pfStdinCap {
+		return []byte("{}")
+	}
+	return buf
 }
 
 // pfNativeTo runs one payload; false = hand off (nothing was written).
