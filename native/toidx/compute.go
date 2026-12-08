@@ -400,6 +400,7 @@ func runCompute(args []string) int {
 		fmt.Fprintln(os.Stderr, "usage: toidx compute -cache DIR -ctx CTX.json < jobs")
 		return 2
 	}
+	startComputeWatchdog()  // always ends, even orphaned (compute_watch.go)
 	debug.SetGCPercent(400) // short-lived process: trade memory for fewer GC cycles
 	data, err := os.ReadFile(ctxPath)
 	if err != nil {
@@ -450,9 +451,14 @@ func runCompute(args []string) int {
 			for j := range ch {
 				line := computeOne(&ctx, cacheDir, j, &p)
 				mu.Lock()
-				out.Write(line)
-				out.WriteByte('\n')
+				_, err := out.Write(line)
+				if err == nil {
+					err = out.WriteByte('\n')
+				}
 				mu.Unlock()
+				if err != nil { // nobody reads the output any more
+					computeAbort("stdout closed")
+				}
 			}
 		}()
 	}
