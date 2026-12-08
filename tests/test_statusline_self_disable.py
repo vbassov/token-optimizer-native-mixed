@@ -96,6 +96,21 @@ def test_guard_does_not_fire_when_tree_intact(tmp_path):
     )
 
 
+def test_guard_does_not_fire_without_measure_py(tmp_path):
+    """A tree that ships hooks/hooks.json but no measure.py still renders."""
+    if not _node_available():
+        print("  SKIP  node not available")
+        return
+    install = tmp_path / "skills" / "token-optimizer" / "scripts"
+    install.mkdir(parents=True)
+    shutil.copy2(STATUSLINE, install / "statusline.js")
+    (tmp_path / "hooks").mkdir()
+    (tmp_path / "hooks" / "hooks.json").write_text("{}", encoding="utf-8")
+    result = _run_statusline(install / "statusline.js", _minimal_payload())
+    assert result.returncode == 0, f"stderr={result.stderr!r}"
+    assert "Test" in result.stdout, f"guard fired without measure.py: {result.stdout!r}"
+
+
 def _build_clone_install(tmp_path, mkt="alexgreensh-token-optimizer", *, with_cache=True, version="5.11.67"):
     """Marketplace-clone layout the statusLine points at for plugin-cache installs.
 

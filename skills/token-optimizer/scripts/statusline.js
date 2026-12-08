@@ -40,11 +40,13 @@ const { execFileSync } = require('child_process');
 function _pluginTreeGone() {
   // __dirname is this script's directory: <tree>/skills/token-optimizer/scripts
   // (plugin cache) or <repo>/skills/token-optimizer/scripts (dev/script install).
-  // measure.py is the canonical sibling every real install ships alongside
-  // statusline.js. If it is gone while statusline.js remains, the plugin tree
-  // is being or has been removed, and a working status line would be a lie.
+  // A real install ships measure.py beside statusline.js, or hooks/hooks.json at
+  // the root of the tree (which stays once measure.py is replaced by toidx). If
+  // both are gone while statusline.js remains, the plugin tree is being or has
+  // been removed, and a working status line would be a lie.
   try {
-    if (!fs.existsSync(path.join(__dirname, 'measure.py'))) return true;
+    if (!fs.existsSync(path.join(__dirname, 'measure.py')) &&
+        !fs.existsSync(path.join(__dirname, '..', '..', '..', 'hooks', 'hooks.json'))) return true;
   } catch (e) { return true; }
   return false;
 }
