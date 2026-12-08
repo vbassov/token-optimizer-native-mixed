@@ -12,15 +12,15 @@ the internal `hook`, `procs` and `compute` entry points). The global
 
 | Command | Code | Hands off when |
 |---|---|---|
-| `toidx compact-capture [--trigger T] [--budget-seconds N] [--quiet]` | `mc_checkpoint_windows.go` | custom redaction patterns; a transcript path that does not resolve; no transcript at all (the stub checkpoint) |
-| `toidx resume-lean [<#\|id>] [--print] [--json] [--days N]` | same | `trends.db` older than the query (Python migrates it first); sidecar values it cannot render |
+| `toidx compact-capture [--trigger T] [--budget-seconds N] [--quiet]` | `mc_checkpoint_windows.go` | Cowork or remote; a snapshot directory that does not resolve; a `session_log` text column that is not a str |
+| `toidx resume-lean [<#\|id>] [--print] [--json] [--days N]` | same | same |
 | `toidx list-checkpoints` | same | - |
-| `toidx checkpoint-stats [--days N] [--json]` | same | a log line or timestamp it cannot read |
-| `toidx compact-restore [--compact] [--new-session-only] [--once-mark]` | `mc_restore_windows.go` | `--once-per-session` (Cowork); a hook event other than SessionStart; payload values that are not strings |
+| `toidx checkpoint-stats [--days N] [--json]` | same | same |
+| `toidx compact-restore [--compact] [--new-session-only] [--once-mark]` | `mc_restore_windows.go` | Cowork or remote; a `--milestone`, payload milestone or `session_id` that is not a plain string (lone surrogates included); a payload list or object where a string is expected |
 | `toidx continue-last` | same | - |
-| `toidx checkpoint-trigger [--milestone M] [--quiet]` | same | a milestone outside `[A-Za-z0-9_-]{1,64}`; what the pre-fanout hook hands off |
-| `toidx compact-instructions [--json] [--install] [--dry-run]` | same | a `trends.db` window it cannot judge; a non-string `compactInstructions` |
-| `toidx pull-checkpoint --prompt TEXT [--cwd D] [--session-id S]` (`pull_checkpoint.py`) | `mc_pull_windows.go` | argument forms argparse treats specially; a relevance knob in the environment; checkpoint or sidecar content it cannot judge |
+| `toidx checkpoint-trigger [--milestone M] [--quiet]` | same | same as `compact-restore` |
+| `toidx compact-instructions [--json] [--install] [--dry-run]` | same | same as `compact-restore` |
+| `toidx pull-checkpoint --prompt TEXT [--cwd D] [--session-id S]` (`pull_checkpoint.py`) | `mc_pull_windows.go` | a relevance knob with non-ASCII digits; a sidecar field that is not a list; a modified-file path that is a container |
 | `toidx jsonl-inspect`, `jsonl-trim`, `jsonl-dedup` | `mt_jsonl_windows.go` | input that is not UTF-8 or JSON it cannot judge; unusual path spellings; a failed backup |
 | `toidx attention-score`, `attention-optimize` | `mt_attention_windows.go` | same |
 | `toidx memory-review [--json] [--apply] [--stale-days N] [--project-dir P]` | `mt_memory_windows.go` | same; a `--project-dir` that does not resolve; components it cannot measure |
@@ -28,23 +28,23 @@ the internal `hook`, `procs` and `compute` entry points). The global
 | `toidx read-cache-clear`, `read-cache-stats` | `mt_readcache_windows.go` | a session id the store would sanitize; a session store it cannot query |
 | `toidx health-selfcheck` | `mt_selfcheck_windows.go` | no plugin root or snapshot directory |
 | `toidx fleet detect\|scan\|audit\|report\|dashboard` (`fleet.py`) | `fa_*_windows.go` | unusual session-log, config, pricing or `fleet.db` values; arguments `int()` would read differently; `TZ` set |
-| `toidx subagent-cache status\|enable\|disable\|scan [--since X] [--json]` | `mc_sc_*_windows.go` | Cowork or remote; transcripts, markers or locks it cannot judge; a refused settings write |
-| `toidx recommendations [status\|refresh] [--json]` | `mc_recs_windows.go` | same; history lines Python would fail on |
-| `toidx keepwarm-tick [--dry-run] [--quiet]` | `mc_kwtick*_windows.go` | Cowork or remote; a real tick only while evaluating its gate (before the log rotation, its first write); a `--dry-run` for anything it cannot judge |
-| `toidx compact-advice [--json] [--days N]` | `mc_advice_windows.go` | transcript lines that are not UTF-8 or JSON it cannot judge; any other failure (it only reads) |
-| `toidx quality [id\|current] [--json]` | `mc_quality_windows.go` | what the quality parser or score cannot judge |
-| `toidx health` | `mc_health_windows.go` | a session record or settings hook it cannot judge |
-| `toidx kill-stale [--hours N] [--dry-run]` | same | same, before any termination |
-| `toidx mod-action` (event on stdin) | `dk_mod_*_windows.go` | `--selftest`, `--context-size`; a missing or old `trends.db`; undecodable or odd input, paths, values or times; a transcript over 96 MB |
-| `toidx keepwarm-decide [headless\|set\|status\|reset-headless-proof] ...` | `dk_kw_*_windows.go` | `watch`, `--context-size`; argument forms argparse treats specially; undecodable input; relative, UNC or `..` transcript paths |
-| `toidx keepwarm-{enable,disable,consent-status,consent-asked}` | `dk_kw_consent_windows.go` | - |
+| `toidx subagent-cache status\|enable\|disable\|scan [--since X] [--json]` | `mc_sc_*_windows.go` | Cowork or remote; a home, snapshot directory or plugin root that does not resolve; `int` or `float` values beyond what the port reads exactly; record items that are not a list |
+| `toidx recommendations [status\|refresh] [--json]` | `mc_recs_windows.go` | compact-advice or record values of an unusual type; `int()` of a float beyond int64 |
+| `toidx keepwarm-tick [--dry-run] [--quiet]` | `mc_kwtick*_windows.go` | Cowork or remote; a dry-run session or `rate-limits.json` it cannot judge; a surrogate in the tick records; its gate. A real tick hands off only before the log rotation, its first write |
+| `toidx compact-advice [--json] [--days N]` | `mc_advice_windows.go` | a transcript id that is not a str; a dollar amount beyond int64; JSON nested too deep; `--days` with non-ASCII digits |
+| `toidx quality [id\|current] [--json]` | `mc_quality_windows.go` | Cowork or remote |
+| `toidx health` | `mc_health_windows.go` | a snapshot directory that does not resolve; no plugin root; a session record nested too deep |
+| `toidx kill-stale [--hours N] [--dry-run]` | same | same, plus `--hours` with non-ASCII digits; before any termination |
+| `toidx mod-action` (event on stdin) | `dk_mod_*_windows.go` | Cowork or remote; a `trends.db` the native init cannot create or migrate; unreadable stdin; non-UTF-8 bytes inside a JSON string; very deep JSON; a lone surrogate that reaches output; a container diagnostic reason; the boundary scan that raises AttributeError |
+| `toidx keepwarm-decide [watch\|headless\|set\|status\|reset-headless-proof] ...` | `dk_kw_*_windows.go` | argparse forms not parsed exactly; invalid UTF-8 on the headless stdin; `watch` with an fd above 2 |
+| `toidx keepwarm-{enable,disable,consent-status,consent-asked}` | `dk_kw_consent_windows.go` | Cowork or remote |
 | `toidx daemon-consent` | `mc_setup_windows.go` | - |
-| `toidx setup-quality-bar [--dry-run] [--force] [--uninstall] [--status]` | same | settings, hook or interpreter shapes it cannot judge |
-| `toidx check-hook` | `mc_hooksetup_windows.go` | unusual hook or settings shapes; a plugin `hooks.json` that does not decode |
-| `toidx setup-hook [--dry-run] [--uninstall]` | same | same; unreadable `settings.json` |
-| `toidx setup-smart-compact [--dry-run] [--status] [--uninstall]` | same | same; an unknown interpreter |
-| `toidx plugin-cleanup [--dry-run]` | `mc_cleanup_windows.go` | a plugin registry or settings of an unusual shape |
-| `toidx keepwarm-scheduler install\|uninstall\|status` | same | a tick stamp it cannot read |
+| `toidx setup-quality-bar [--dry-run] [--force] [--uninstall] [--status]` | same | a snapshot directory that does not resolve; settings hooks or `statusLine` of an unusual shape; a `config.json` that does not decode |
+| `toidx check-hook` | `mc_hooksetup_windows.go` | a `settings.json` that does not read or decode, or is not an object; hook entries of an unusual shape |
+| `toidx setup-hook [--dry-run] [--uninstall]` | same | same |
+| `toidx setup-smart-compact [--dry-run] [--status] [--uninstall]` | same | same |
+| `toidx plugin-cleanup [--dry-run]` | `mc_cleanup_windows.go` | `installed_plugins.json` or `settings.json` that does not decode or has an unusual shape |
+| `toidx keepwarm-scheduler install\|uninstall\|status` | same | Cowork or remote; a home, plugin root or snapshot directory that does not resolve; marker or stamp JSON nested too deep |
 | `toidx inject-routing --uninstall`, `setup-coach-injection --uninstall` | same | - |
 | `toidx inject-routing [--dry-run] [--file P]`, `inject-coach [--dry-run] [--file P]`, `setup-coach-injection [--file P]` | `av_inject_windows.go` | Cowork or remote; trends data it cannot judge; an instruction file that does not read as UTF-8 or does not write |
 | `toidx quick [--json]` | `av_quick_windows.go` | Cowork or remote; components, transcript checks, trends or recommendations it cannot judge; a measured count that is not an int |
@@ -104,6 +104,13 @@ an item becomes that item's error (`RuntimeError`), outside one it prints
 
 ## Differences from Python
 
+- Checkpoint, keep-warm, health and setup commands: where Python would end in a
+  traceback they print `[Token Optimizer] error: ...` and exit 1.
+- `checkpoint-stats` skips lines that do not decode; `pull-checkpoint`'s argparse
+  handling is approximate.
+- `mod-action`: the native `trends.db` migration can run before a later hand-off
+  (it is idempotent); a transcript over 96 MB is read through the transcript
+  index.
 - `apply-safe`: the OSError text in the `[!] Failed to ...` lines is rebuilt from
   the Go error; a settings backup in UTF-16 or UTF-32 counts as a ValueError.
 - `next`: the microsecond digit of `as_of` can differ by one. The refresh worker
