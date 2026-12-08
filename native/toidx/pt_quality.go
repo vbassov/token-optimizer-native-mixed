@@ -6,8 +6,6 @@ package main
 // than 120 s. A due tick imports measure.py and goes to Python.
 
 import (
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,20 +14,27 @@ import (
 
 const ptQualityMarginS = 5.0
 
-// ptQualityMarkerName is quality_cache_gate._throttle_marker's file name;
-// ok=false when Path(...).stem might differ from this port's.
+// ptPathStem is PureWindowsPath(p).stem: pathlib drops trailing separators and
+// "." components first, and a bare root or drive has no name.
+func ptPathStem(p string) string {
+	for {
+		p = strings.TrimRight(p, `/\`)
+		if !strings.HasSuffix(p, "/.") && !strings.HasSuffix(p, `\.`) {
+			break
+		}
+		p = p[:len(p)-1]
+	}
+	if p == "." || p == filepath.VolumeName(p) {
+		return ""
+	}
+	return pyStem(p)
+}
+
+// ptQualityMarkerName is quality_cache_gate._throttle_marker's file name.
 func ptQualityMarkerName(in map[string]any) (string, bool) {
 	identity := ""
 	if fp, ok := in["transcript_path"].(string); ok && fp != "" {
-		if strings.HasSuffix(fp, ".") || strings.HasSuffix(fp, "/") || strings.HasSuffix(fp, `\`) {
-			return "", false
-		}
-		for _, part := range pathParts(fp) {
-			if part == "." || part == ".." {
-				return "", false
-			}
-		}
-		identity = pyStem(fp)
+		identity = ptPathStem(fp)
 	} else if sid, ok := in["session_id"].(string); ok && sid != "" {
 		var b strings.Builder
 		for _, r := range sid {
@@ -76,7 +81,7 @@ func ptQualityIdle(in map[string]any, now time.Time) bool {
 	}
 	st, err := os.Stat(filepath.Join(home, "token-optimizer", name))
 	if err != nil {
-		return errors.Is(err, fs.ErrNotExist)
+		return true // _tick_due: a missing or unreadable marker is not due
 	}
 	return now.Sub(st.ModTime()).Seconds() < 120-ptQualityMarginS
 }
