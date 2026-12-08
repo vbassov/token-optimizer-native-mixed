@@ -20,14 +20,12 @@ import (
 	"strings"
 )
 
-// mtReadCacheSetup is the shared preamble: the plugin root, a local host and
-// the snapshot dir. measure.py does nothing when read_cache.py is missing;
-// this port runs either way (the Python file is deleted at cut-over).
+// mtReadCacheSetup is the shared preamble: a local host and the snapshot
+// dir. measure.py does nothing when read_cache.py is missing; this port runs
+// either way (the Python file is deleted at cut-over), so it needs no plugin
+// root: the snapshot dir and the session stores do not depend on it.
 func mtReadCacheSetup() (snap string, present bool) {
 	ptPluginRoot = exFindPluginRoot()
-	if ptPluginRoot == "" {
-		ptQFail("plugin root not found")
-	}
 	if !ptLocalHost() {
 		ptQFail("not a local host (snapshot dir resolution)")
 	}

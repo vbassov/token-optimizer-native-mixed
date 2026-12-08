@@ -11,12 +11,17 @@ package main
 // the topic-file scan and link names are db_small_memory.go's.
 
 import (
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 const mtMRLineLimit = 200
@@ -467,14 +472,20 @@ func runMemoryReview(args []string) int {
 		var projects string
 		if projDir != "" {
 			resolved, ok := mtResolvePath(projDir, c.env.cwd)
+			remote := false
 			if !ok {
-				ptQFail("--project-dir Path.resolve() not reproduced (drive-relative, UNC, or no cwd)")
+				// A network path resolves to a network path (\\server\share\...
+				// or \\?\UNC\...), never under a local home.
+				if !mtMRResolvesRemote(projDir) {
+					ptQFail("--project-dir Path.resolve() not reproduced (other drive's cwd, or no cwd)")
+				}
+				remote = true
 			}
 			home, ok := ptResolveExisting(mtHome())
 			if !ok {
 				ptQFail("Path.home().resolve() not reproduced")
 			}
-			if !strings.HasPrefix(resolved, home) {
+			if remote || !strings.HasPrefix(resolved, home) {
 				if asJSON {
 					return emit(pyObj{{"error", "project-dir must be under user home directory"},
 						{"findings", []any{}}, {"summary", pyObj{}}})
@@ -718,4 +729,87 @@ func mtMRApply(findings []pyObj, line func(string)) {
 		}
 		line("")
 	}
+}
+
+// mtMRRealpathAllowed is ntpath._getfinalpathname_nonstrict's
+// allowed_winerror (CPython 3.12): resolution stops at these errors, any
+// other one raises.
+var mtMRRealpathAllowed = map[syscall.Errno]bool{1: true, 2: true, 3: true, 5: true, 21: true, 32: true,
+	50: true, 53: true, 65: true, 67: true, 87: true, 123: true, 161: true, 1920: true, 1921: true}
+
+// mtMRFinalPath is nt._getfinalpathname(p): CreateFileW (no access, no
+// sharing, backup semantics) then GetFinalPathNameByHandleW (normalized,
+// DOS volume name). err is what either call failed with.
+func mtMRFinalPath(p string) (string, error) {
+	name, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		return "", err
+	}
+	h, err := windows.CreateFile(name, 0, 0, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return "", err
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]uint16, 512)
+	for {
+		n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0)
+		if err != nil {
+			return "", err
+		}
+		if int(n) < len(buf) {
+			return windows.UTF16ToString(buf[:n]), nil
+		}
+		buf = make([]uint16, n+1)
+	}
+}
+
+// mtMRResolvesRemote reports whether Path(p).resolve() (ntpath.realpath,
+// strict=False) returns a network path without raising, for an absolute p
+// (a UNC path, or a drive path whose final path is on a share): the longest
+// prefix that opens has a \\?\UNC\ final path, or none opens and the walk
+// ends on a UNC root. false = not sure: an error realpath raises on, a
+// reparse point _readlink_deep may follow, a local result, or a symlink loop
+// that resolve()'s closing stat() turns into RuntimeError.
+func mtMRResolvesRemote(p string) bool {
+	d, r, parts := mtPure(p)
+	if d == "" || r == "" {
+		return false
+	}
+	var clean []string // normpath
+	for _, part := range parts {
+		if part == ".." {
+			if len(clean) > 0 {
+				clean = clean[:len(clean)-1]
+			}
+			continue
+		}
+		clean = append(clean, part)
+	}
+	remote, probe := false, ""
+	for k := len(clean); ; k-- {
+		path := mtJoinPure(d, r, clean[:k])
+		final, err := mtMRFinalPath(path)
+		if err == nil {
+			remote, probe = strings.HasPrefix(final, `\\?\UNC\`), final
+			break
+		}
+		var errno syscall.Errno
+		if !errors.As(err, &errno) || !mtMRRealpathAllowed[errno] {
+			return false
+		}
+		if st, lerr := os.Lstat(path); lerr == nil && st.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+			return false
+		}
+		if k == 0 { // the root: realpath returns it joined with the tail
+			remote, probe = strings.HasPrefix(d, `\\`), mtJoinPure(d, r, clean)
+			break
+		}
+	}
+	if !remote {
+		return false
+	}
+	if _, err := os.Stat(probe); errors.Is(err, syscall.Errno(1921)) { // ERROR_CANT_RESOLVE_FILENAME
+		return false
+	}
+	return true
 }

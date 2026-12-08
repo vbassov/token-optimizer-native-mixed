@@ -23,10 +23,12 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
+	"golang.org/x/text/unicode/rangetable"
 )
 
 // mtLinesep is os.linesep: Python's text-mode writes turn every "\n" into it.
@@ -42,6 +44,11 @@ func mtTokens(n int64) int64 { return pyTruncInt(float64(n) / mtCharsPerToken) }
 
 var mtReCache sync.Map // flags + "\x00" + pattern -> *regexp2.Regexp
 
+// mtReClassy maps each regexp mtRe compiled to whether its result can depend
+// on how a character is classified (\w, \d, \b and their negations, or a
+// non-ASCII pattern).
+var mtReClassy sync.Map // *regexp2.Regexp -> bool
+
 // mtRe is re.compile(pattern, flags), compiled on first use: a pattern the
 // translation layer refuses hands off instead of failing at start-up.
 func mtRe(pattern string, flags int) *regexp2.Regexp {
@@ -53,13 +60,68 @@ func mtRe(pattern string, flags int) *regexp2.Regexp {
 	if err != nil {
 		ptQFail("regex translation: " + pattern)
 	}
+	mtReClassy.Store(re, mtPatternClassy(pattern))
 	mtReCache.Store(key, re)
 	return re
 }
 
+// mtPatternClassy reports whether a match of pattern can depend on the
+// letter / digit classification of the subject's characters: a \w \W \b \B
+// \d \D escape, or any non-ASCII character in the pattern (a literal or a
+// range whose case folding could reach a new character). ASCII literals,
+// ".", "\s" and ASCII sets match the same characters under every Unicode
+// version: no character added after Unicode 13.0 is white space or folds to
+// ASCII.
+func mtPatternClassy(p string) bool {
+	if !ptQASCII(p) {
+		return true
+	}
+	for i := 0; i+1 < len(p); i++ {
+		if p[i] != '\\' {
+			continue
+		}
+		switch p[i+1] {
+		case 'w', 'W', 'b', 'B', 'd', 'D':
+			return true
+		}
+		i++
+	}
+	return false
+}
+
+// mtUni13 is the set of code points assigned in Unicode 13.0, the oldest
+// table a supported CPython (3.9+) ships: every CPython knows these the way
+// Go's tables do.
+var mtUni13 = rangetable.Assigned("13.0.0")
+
+// mtNewerThanPython reports whether r is a non-ASCII character a supported
+// CPython may not know yet (assigned after Unicode 13.0, or unassigned).
+func mtNewerThanPython(r rune) bool {
+	return r >= 0x80 && (mtUni13 == nil || !unicode.Is(mtUni13, r))
+}
+
+// mtRegexSubjectRisky reports whether matching re against s may differ from
+// CPython's: invalid UTF-8, or, for a pattern whose result depends on
+// character classification, a letter or number newer than Unicode 13.0
+// (Go's tables call it \w, an older CPython calls it unassigned).
+func mtRegexSubjectRisky(re *regexp2.Regexp, s string) bool {
+	if !utf8.ValidString(s) {
+		return true
+	}
+	if v, ok := mtReClassy.Load(re); ok && !v.(bool) {
+		return false
+	}
+	for _, r := range s {
+		if r >= 0x80 && (unicode.IsLetter(r) || unicode.IsNumber(r)) && mtNewerThanPython(r) {
+			return true
+		}
+	}
+	return false
+}
+
 // mtSearch is bool(re.search(s)).
 func mtSearch(re *regexp2.Regexp, s string) bool {
-	if pyUnicodeRisky(s) {
+	if mtRegexSubjectRisky(re, s) {
 		ptQFail("regex subject with characters newer than the Unicode tables")
 	}
 	m, err := pyreFindAt(re, []rune(s), 0)
@@ -71,7 +133,7 @@ func mtSearch(re *regexp2.Regexp, s string) bool {
 
 // mtMatch is bool(re.match(s)).
 func mtMatch(re *regexp2.Regexp, s string) bool {
-	if pyUnicodeRisky(s) {
+	if mtRegexSubjectRisky(re, s) {
 		ptQFail("regex subject with characters newer than the Unicode tables")
 	}
 	m, err := pyreMatchAt(re, []rune(s), 0)
@@ -83,7 +145,7 @@ func mtMatch(re *regexp2.Regexp, s string) bool {
 
 // mtFindAll is re.finditer(s).
 func mtFindAll(re *regexp2.Regexp, s string) []*regexp2.Match {
-	if pyUnicodeRisky(s) {
+	if mtRegexSubjectRisky(re, s) {
 		ptQFail("regex subject with characters newer than the Unicode tables")
 	}
 	ms, err := pyreFindAllRunes(re, []rune(s))
@@ -95,16 +157,67 @@ func mtFindAll(re *regexp2.Regexp, s string) []*regexp2.Match {
 
 // ---- str ------------------------------------------------------------------------------
 
-// mtLower is str.lower(): exact for ASCII and for the characters whose full
-// lowercase mapping is the simple one (U+0130 and the final-sigma rule are not).
+// mtLower is str.lower(): the full lowercase mapping, which is the simple one
+// except U+0130 (i + U+0307) and U+03A3 under CPython's final-sigma rule. A
+// character with a lowercase mapping that is newer than Unicode 13.0 hands
+// off (an older CPython leaves it as it is), as does a newer character next
+// to a capital sigma (its cased / case-ignorable property is unknown there).
 func mtLower(s string) string {
 	if ptQASCII(s) {
 		return strings.ToLower(s)
 	}
-	if pyUnicodeRisky(s) || strings.ContainsRune(s, 0x130) || strings.ContainsRune(s, 0x3A3) {
-		ptQFail("str.lower() this port does not reproduce")
+	if !utf8.ValidString(s) {
+		ptQFail("str.lower() of text that is not UTF-8")
 	}
-	return strings.ToLower(s)
+	rs := []rune(s)
+	for _, r := range rs {
+		if unicode.ToLower(r) != r && mtNewerThanPython(r) {
+			ptQFail("str.lower() of a character newer than Unicode 13.0")
+		}
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i, r := range rs {
+		switch r {
+		case 0x130:
+			b.WriteString("i̇")
+		case 0x3A3:
+			if mtFinalSigma(rs, i) {
+				b.WriteRune(0x3C2)
+			} else {
+				b.WriteRune(0x3C3)
+			}
+		default:
+			b.WriteRune(unicode.ToLower(r))
+		}
+	}
+	return b.String()
+}
+
+// mtFinalSigma is CPython's handle_capital_sigma: the sigma at i is final when
+// a cased character precedes it and none follows, case-ignorable characters
+// skipped on both sides.
+func mtFinalSigma(rs []rune, i int) bool {
+	casedAt := func(j, step int) bool {
+		for ; j >= 0 && j < len(rs); j += step {
+			if mtNewerThanPython(rs[j]) {
+				ptQFail("final-sigma context with a character newer than Unicode 13.0")
+			}
+			if !mtCaseIgnorable(rs[j]) {
+				return unicode.In(rs[j], unicode.Lu, unicode.Ll, unicode.Lt,
+					unicode.Other_Uppercase, unicode.Other_Lowercase)
+			}
+		}
+		return false
+	}
+	return casedAt(i-1, -1) && !casedAt(i+1, 1)
+}
+
+// mtCaseIgnorable is Unicode's Case_Ignorable property: Mn, Me, Cf, Lm, Sk
+// and the Word_Break MidLetter, MidNumLet and Single_Quote characters.
+func mtCaseIgnorable(r rune) bool {
+	return unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf, unicode.Lm, unicode.Sk) ||
+		strings.ContainsRune("'.:··՟״‘’․‧︓﹒﹕＇．：", r)
 }
 
 // mtPadL is format(s, ">w"): right-aligned in w code points.
@@ -201,14 +314,43 @@ func mtFirstPositional(args []string) (string, bool) {
 
 // ---- PureWindowsPath --------------------------------------------------------------------
 
+// mtUNCDrive splits the drive of a UNC path off s (separators already "\",
+// s starts with `\\`) as ntpath.splitroot and PureWindowsPath do:
+// `\\server\share`, whose root is always "\". ok=false for a device path
+// (`\\?\`, `\\.\`), a missing server or share, or a ':' in either.
+func mtUNCDrive(s string) (drive, rest string, ok bool) {
+	body := s[2:]
+	i := strings.IndexByte(body, '\\')
+	if i <= 0 {
+		return "", "", false
+	}
+	server := body[:i]
+	if strings.Contains("?.", server) { // PureWindowsPath: drv_parts[2] not in '?.'
+		return "", "", false
+	}
+	share := body[i+1:]
+	if j := strings.IndexByte(share, '\\'); j >= 0 {
+		share = share[:j]
+	}
+	if share == "" || strings.Contains(server+share, ":") {
+		return "", "", false
+	}
+	drive = s[:2+i+1+len(share)]
+	return drive, s[len(drive):], true
+}
+
 // mtPure splits p the way PureWindowsPath does for the spellings this port
-// follows (no UNC or device paths, no ':' past a drive letter).
+// follows (UNC `\\server\share` drives, no device paths, no ':' past a
+// drive).
 func mtPure(p string) (drive, root string, parts []string) {
 	s := strings.ReplaceAll(p, "/", `\`)
 	if strings.HasPrefix(s, `\\`) {
-		ptQFail("UNC or device path")
-	}
-	if len(s) >= 2 && s[1] == ':' {
+		d, rest, ok := mtUNCDrive(s)
+		if !ok {
+			ptQFail("device path or incomplete UNC path")
+		}
+		drive, root, s = d, `\`, rest
+	} else if len(s) >= 2 && s[1] == ':' {
 		c := s[0]
 		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') {
 			ptQFail("drive that is not a letter")
@@ -312,20 +454,31 @@ func mtExpandUser(p string) string {
 // a path that is absolute, relative to cwd or rooted on cwd's drive: the
 // final path of the longest existing prefix, with the parts that do not exist
 // appended as spelled (_getfinalpathname_nonstrict). ok=false for what this
-// port does not follow (drive-relative paths, UNC results, a prefix that
-// exists but does not resolve).
+// port does not follow (UNC paths or results, a path relative to another
+// drive's current directory, a prefix that exists but does not resolve). A
+// path relative to the current drive (`C:x` with cwd on C:) joins cwd as
+// ntpath.join does, keeping the argument's spelling of the drive.
 func mtResolvePath(p, cwd string) (string, bool) {
 	d, r, parts := mtPure(p)
+	if strings.HasPrefix(d, `\\`) {
+		return "", false
+	}
 	switch {
 	case d != "" && r != "":
-	case d == "" && cwd != "":
+	case cwd != "" && (d == "" || r == ""):
 		cd, cr, cparts := mtPure(cwd)
-		if cd == "" || cr == "" {
+		if cd == "" || cr == "" || strings.HasPrefix(cd, `\\`) {
 			return "", false
 		}
-		if r != "" {
+		switch {
+		case d != "": // drive-relative
+			if !strings.EqualFold(d, cd) {
+				return "", false
+			}
+			parts = append(append([]string(nil), cparts...), parts...)
+		case r != "":
 			d = cd // rooted on the current drive
-		} else {
+		default:
 			d, parts = cd, append(append([]string(nil), cparts...), parts...)
 		}
 		r = `\`
@@ -708,13 +861,14 @@ func mtErrText(err error) string {
 // ---- hints ------------------------------------------------------------------------------
 
 // mtMeasureHint is dashboard._hint(text) on Windows: "python3 measure.py"
-// becomes _measure_cli(), `python "<resolved measure.py>"`.
+// becomes _measure_cli(), `python "<resolved measure.py>"`. Without a plugin
+// root there is no measure.py to name: the toidx binary takes its place.
 func mtMeasureHint(text string) string {
 	if strings.Contains(text, "TOKEN_OPTIMIZER_RUNTIME=") {
 		ptQFail("runtime-prefixed hint")
 	}
 	if ptPluginRoot == "" {
-		ptQFail("measure.py path unknown")
+		return strings.ReplaceAll(text, "python3 measure.py", ptShellPath(rpToidxPath("")))
 	}
 	cli, ok := rpMeasureCLI(ptPluginRoot) // the toidx binary once measure.py is gone
 	if !ok {

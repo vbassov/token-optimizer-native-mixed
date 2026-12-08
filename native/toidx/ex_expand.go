@@ -547,11 +547,15 @@ func exArchived(o *exOptions) *exResult {
 }
 
 // exWindowCommand is _expand_window_command: a runnable expand command for one
-// window, the entry's own session pinned.
+// window, the entry's own session pinned. Without a plugin root there is no
+// measure.py to name: the running toidx binary serves the command.
 func exWindowCommand(id, sdName, args string) string {
 	base, ok := exPointerCommand(id)
 	if !ok {
-		ptQFail("no plugin root for the expand command")
+		if ptPluginRoot != "" {
+			ptQFail("plugin scripts directory unresolved for the expand command")
+		}
+		base = ptShellPath(rpToidxPath("")) + " expand " + id
 	}
 	cmd := base + " --session " + ptShellPath(sdName)
 	if args != "" {
