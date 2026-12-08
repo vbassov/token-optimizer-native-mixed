@@ -345,28 +345,58 @@ func pcAnys(l []string) []any {
 	return out
 }
 
-// pcLower is str.lower(): Go's per-rune mapping is the same except for U+0130
-// and the final sigma, which are refused.
+// pcLower is str.lower(): Go's per-rune mapping, plus the two cases where
+// CPython differs (U+0130 gives two characters; a word-final U+03A3 gives ς).
 func pcLower(s string) string {
 	if ptQASCII(s) {
 		return strings.ToLower(s)
 	}
-	if !utf8.ValidString(s) || strings.ContainsRune(s, 'İ') || strings.ContainsRune(s, 'Σ') {
-		ptQFail("str.lower() special casing")
+	if !utf8.ValidString(s) {
+		ptQFail("str.lower() of invalid UTF-8")
 	}
-	return strings.ToLower(s)
+	rs := []rune(s)
+	var b strings.Builder
+	b.Grow(len(s))
+	for i, r := range rs {
+		switch {
+		case r == 'İ':
+			b.WriteString("i̇")
+		case r == 'Σ' && pcFinalSigma(rs, i):
+			b.WriteRune('ς')
+		default:
+			b.WriteRune(unicode.ToLower(r))
+		}
+	}
+	return b.String()
 }
 
-// pcNormpath is os.path.normpath on Windows for drive-absolute, rooted and
-// relative paths.
-func pcNormpath(p string) string {
-	if strings.ContainsRune(p, 0) || len(p) >= 2 && (p[:2] == `\\` || p[:2] == "//" || p[:2] == `\/` || p[:2] == `/\`) {
-		ptQFail("unusual path")
+// pcFinalSigma is CPython's handle_capital_sigma: a cased character before
+// rs[i] and none after it, case-ignorable ones skipped.
+func pcFinalSigma(rs []rune, i int) bool {
+	cased := func(r rune) bool {
+		return unicode.In(r, unicode.Lu, unicode.Ll, unicode.Lt, unicode.Other_Uppercase, unicode.Other_Lowercase)
 	}
-	if len(p) >= 2 && p[1] == ':' {
-		if !(len(p) >= 3 && (p[2] == '\\' || p[2] == '/') && pyreIsASCIILetter(rune(p[0]))) {
-			ptQFail("drive-relative path")
-		}
+	ignorable := func(r rune) bool {
+		return unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf, unicode.Lm, unicode.Sk) ||
+			strings.ContainsRune("'.:··՟״‘’․‧︓﹒﹕＇．：", r)
+	}
+	j := i - 1
+	for j >= 0 && ignorable(rs[j]) {
+		j--
+	}
+	if j < 0 || !cased(rs[j]) {
+		return false
+	}
+	for j = i + 1; j < len(rs) && ignorable(rs[j]); j++ {
+	}
+	return j == len(rs) || !cased(rs[j])
+}
+
+// pcNormpath is os.path.normpath on Windows. Its results are only compared
+// with each other, so UNC and drive-relative paths need no exact ntpath form.
+func pcNormpath(p string) string {
+	if strings.ContainsRune(p, 0) {
+		ptQFail("unusual path")
 	}
 	return filepath.Clean(p)
 }
