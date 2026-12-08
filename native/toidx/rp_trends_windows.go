@@ -271,7 +271,10 @@ var rpCoverageLabels = map[string]string{
 // rpCoverageLabel is trends._coverage_feature_label(feature).
 func rpCoverageLabel(feature string) string {
 	if feature == "agent_result_skeleton" {
-		ptQFail("agent-result label") // _AGENT_RESULT_LABEL is rendered from read_cache at import
+		// measure._AGENT_RESULT_LABEL with archive_result._AGENT_RESULT_HARM_PCT = 39.1 (":.0f"
+		// gives 39). Python falls back to "Agent/Task result (measure-only)" only when importing
+		// archive_result fails, which a working install does not.
+		return "Agent/Task result (measure-only, harm 39%)"
 	}
 	if l := rpCoverageLabels[feature]; l != "" {
 		return l

@@ -7,6 +7,7 @@ require (
 	github.com/ncruces/go-sqlite3 v0.38.1
 	github.com/valyala/fastjson v1.6.10
 	golang.org/x/sys v0.50.0
+	golang.org/x/text v0.44.0
 )
 
 require (
