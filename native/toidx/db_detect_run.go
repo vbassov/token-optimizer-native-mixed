@@ -388,17 +388,17 @@ func dbDetectFoldContains(text, word string) bool {
 	return strings.Contains(string(b), word)
 }
 
-// dbDetectLower is str.lower(): Go's simple lowercase mapping plus CPython's one unconditional
-// special case (U+0130). Final sigma (context dependent) and characters whose classification may
-// differ between Go's and CPython's Unicode tables hand off.
+// dbDetectLower is str.lower(): pyLower (pyre.go), Go's simple lowercase mapping plus CPython's
+// special cases (U+0130, final sigma). Characters whose classification may differ between Go's
+// and CPython's Unicode tables hand off.
 func dbDetectLower(s string) string {
 	if ptQASCII(s) {
 		return strings.ToLower(s)
 	}
-	if !utf8.ValidString(s) || pyUnicodeRisky(s) || strings.ContainsRune(s, 0x3A3) {
+	if !utf8.ValidString(s) || pyUnicodeRisky(s) {
 		ptQFail("db_detect_lower_unicode")
 	}
-	return strings.ToLower(strings.ReplaceAll(s, "İ", "i̇"))
+	return pyLower(s)
 }
 
 // dbDetectWordSet is set(text.lower().split()).

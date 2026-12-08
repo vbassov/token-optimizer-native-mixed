@@ -559,10 +559,10 @@ func dbPlanRecommendations(c *dbCtx, comps pyObj, trends any) string {
 	}
 
 	// Rule 15: claude.ai MCP servers.
-	if v, _ := c.Env.resolveFeatureEnv("ENABLE_CLAUDEAI_MCP_SERVERS"); ssStructLower(v) != "false" {
-		if strings.ContainsRune(v, 0x130) {
-			ptQFail("db_plan_lower_dotted_capital_i")
-		}
+	// v.lower() != "false": a non-ASCII value never lowers to it (the only
+	// non-ASCII letter whose lowercase is ASCII is the Kelvin sign, "k"; U+0130
+	// keeps a U+0307), as in db_coach_windows.go.
+	if v, _ := c.Env.resolveFeatureEnv("ENABLE_CLAUDEAI_MCP_SERVERS"); !ptQASCII(v) || strings.ToLower(v) != "false" {
 		local := dbPlanItoa(dbPlanIntGet(mcp, "server_count", 0))
 		b.medium = append(b.medium,
 			"**Check for cloud-synced MCP servers (~300-500 tokens each)**: "+

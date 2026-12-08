@@ -215,14 +215,13 @@ func dbMRScanTopicFiles(dir string) []string {
 		if len(name) < 3 || !strings.EqualFold(name[len(name)-3:], ".md") {
 			continue
 		}
-		if strings.ContainsRune(name, 0x130) {
-			ptQFail("db_small_memory_dotted_capital_i") // str.lower maps it to two code points
-		}
 		// name.upper() != "MEMORY.MD": no non-ASCII letter upper-cases into these letters.
 		if !(ptQASCII(name) && strings.ToUpper(name) == "MEMORY.MD") {
 			out = append(out, name)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return strings.ToLower(out[i]) < strings.ToLower(out[j]) })
+	// str.lower() in full (pyLower): U+0130 maps to two code points, a capital
+	// sigma by the final-sigma rule.
+	sort.SliceStable(out, func(i, j int) bool { return pyLower(out[i]) < pyLower(out[j]) })
 	return out
 }
