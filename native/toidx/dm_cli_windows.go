@@ -74,7 +74,7 @@ func dmCLIContext(root, python string) (*ssCtx, bool) {
 		return nil, false
 	}
 	if python == "" {
-		python, _ = fdPython()
+		python = fdConsolePython()
 	}
 	ptPluginRoot = root
 	return &ssCtx{in: map[string]any{}, now: now, interp: python, plan: hookPlan{root: root},

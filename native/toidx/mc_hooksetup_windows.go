@@ -673,6 +673,9 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 	line("    PreCompact hook:      Captures structured state before compaction")
 	line("    SessionStart hook:    Restores what was lost after compaction")
 	line("    Stop hook:            Saves checkpoint when session ends normally")
+	line("    SessionEnd hook:      Saves checkpoint on /clear or termination")
+	line("\n  Checkpoints stored in: " + c.env.checkpointDir())
+	line(mcHint(c, "  To remove: python3 measure.py setup-smart-compact --uninstall"))
 	return 0
 }
 

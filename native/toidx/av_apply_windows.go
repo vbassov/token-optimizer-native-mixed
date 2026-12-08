@@ -202,7 +202,11 @@ func (r *avApplyRun) main(args []string) int {
 		}
 		return 1
 	}
-	plan := avBuildPlan(r.x)
+	var plan pyObj
+	if avCatch(func() { plan = avBuildPlan(r.x) }) != "" { // `except Exception` around build_plan
+		c.Print("Could not build a safe plan from the available history.")
+		return 1
+	}
 	items := avPlanItems(plan)
 	if o.only != nil && *o.only != "" {
 		requested := strings.Split(*o.only, ",")
@@ -945,6 +949,8 @@ func (r *avApplyRun) manageSkill(action, name string) bool {
 					return false
 				}
 			} else {
+				// shutil.move falls back to copytree, which makes a missing skills/.
+				_ = os.MkdirAll(skills, 0o777) // a failure surfaces in the rename
 				if err := os.Rename(src, dst); err != nil {
 					if strings.Contains(err.Error(), "different disk drive") {
 						ptQFail("skill move across volumes")

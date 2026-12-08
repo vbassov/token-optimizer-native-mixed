@@ -92,8 +92,18 @@ func fdGUITwin(interp string) string {
 	return interp
 }
 
-// fdRecordedPython reads the record for this PATH and TOKEN_OPTIMIZER_PYTHON.
+// fdRecordedPython is the recorded interpreter in the form a hook runs.
 func fdRecordedPython() (string, bool) {
+	line, ok := fdRecordLine()
+	if !ok {
+		return "", false
+	}
+	interp := fdGUITwin(line)
+	return interp, interp != ""
+}
+
+// fdRecordLine reads the record for this PATH and TOKEN_OPTIMIZER_PYTHON.
+func fdRecordLine() (string, bool) {
 	p, ok := hookRecordPath()
 	if !ok {
 		return "", false
@@ -110,8 +120,7 @@ func fdRecordedPython() (string, bool) {
 	if len(lines) != 2 || lines[0] != "v1" || !filepath.IsAbs(lines[1]) || !fdRegularFile(lines[1]) {
 		return "", false
 	}
-	interp := fdGUITwin(lines[1])
-	return interp, interp != ""
+	return lines[1], true
 }
 
 func fdWritePythonRecord(interp string) {
@@ -137,6 +146,33 @@ func fdPython() (string, bool) {
 	if interp, ok := fdRecordedPython(); ok {
 		return interp, true
 	}
+	found := fdSearchPython()
+	if found == "" {
+		return "", false
+	}
+	interp := fdGUITwin(found)
+	return interp, interp != ""
+}
+
+// fdConsolePython is the sys.executable of a measure.py command a user types
+// ("" = none found). The setup commands write it into settings.json, so it is
+// never swapped for pythonw.exe, however stdout is connected.
+func fdConsolePython() string {
+	found, ok := fdRecordLine()
+	if !ok {
+		found = fdSearchPython()
+	}
+	dir, base := filepath.Split(found)
+	if strings.EqualFold(base, "pythonw.exe") {
+		if twin := filepath.Join(dir, "python.exe"); fdRegularFile(twin) {
+			return twin
+		}
+	}
+	return found
+}
+
+// fdSearchPython looks the interpreter up and records what it found.
+func fdSearchPython() string {
 	found := ""
 	if ov := os.Getenv("TOKEN_OPTIMIZER_PYTHON"); ov != "" && filepath.IsAbs(ov) && fdRegularFile(ov) && fdProbePython(ov) {
 		found = ov // an explicit user choice: outside the allow-list, but it must run
@@ -160,10 +196,8 @@ func fdPython() (string, bool) {
 			break
 		}
 	}
-	if found == "" {
-		return "", false
+	if found != "" {
+		fdWritePythonRecord(found)
 	}
-	fdWritePythonRecord(found)
-	interp := fdGUITwin(found)
-	return interp, interp != ""
+	return found
 }

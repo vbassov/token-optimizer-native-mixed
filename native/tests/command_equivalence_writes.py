@@ -155,6 +155,7 @@ MICRO = re.compile(r"<now>-\d{6}(?!\d)")
 CHECKPOINT_ID = re.compile(r"-u[0-9a-f]{16}(?![0-9a-f])")
 UUID_HEX = re.compile(r"(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])")
 TRIM_ID = re.compile(r"(?<![0-9a-f])[0-9a-f]{20}(?![0-9a-f])")
+MILLIS = re.compile(r'("ts": ?)(\d{13})(?!\d)')
 
 
 class Masks(cer.Masks):
@@ -166,7 +167,13 @@ class Masks(cer.Masks):
             return "<!-- updated <now> -->"
         return match.group(0)
 
+    def _millis(self, match):
+        if self.low <= int(match.group(2)) / 1000 <= self.high:
+            return match.group(1) + "<now>"
+        return match.group(0)
+
     def text(self, value):
+        value = MILLIS.sub(self._millis, value)  # resume and once-mark stamps
         value = super().text(UPDATED.sub(self._updated, value))
         value = MICRO.sub("<now>", value)  # %Y%m%d-%H%M%S-%f backup folders
         value = CHECKPOINT_ID.sub("-u<id>", value)  # random checkpoint file suffix
@@ -175,6 +182,10 @@ class Masks(cer.Masks):
 
 
 # ---- state --------------------------------------------------------------------------
+
+
+# Journals and locks; a lease holds the writer's pid and expiry.
+TRANSIENT = ("-wal", "-shm", "-journal", ".lock", ".guard", ".lease")
 
 
 def tree(home):
@@ -189,15 +200,18 @@ def tree(home):
                 rel = path.relative_to(home).as_posix()
                 if rel == ".cache/token-optimizer/native-hook":  # the harness's own
                     continue
+                if rel == "snap/toidx":  # toidx's own compute cache
+                    continue
                 if entry.name == "__pycache__":
                     continue
                 attributes = entry.stat(follow_symlinks=False).st_file_attributes
                 if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
                     out[rel] = f"<link to {os.readlink(path)}>"
                 elif entry.is_dir(follow_symlinks=False):
-                    out[rel + "/"] = "<dir>"
+                    if rel != "snap":  # may exist only to hold that cache
+                        out[rel + "/"] = "<dir>"
                     folders.append(path)
-                elif not rel.endswith(("-wal", "-shm", "-journal", ".lock", ".guard")):
+                elif not rel.endswith(TRANSIENT):
                     data = path.read_bytes()
                     is_db = data.startswith(b"SQLite format 3\0")
                     out[rel] = cer.dump_db(path) if is_db else data
@@ -1197,7 +1211,7 @@ def instructions_cases():
         Case(c, "no settings", steps(install, install)),
         Case(c, "unreadable settings", steps(install), seed=(broken_settings,)),
         Case(c, "not a string",
-             [Step(install, expect="handoff-ok", py_crash=True)],
+             [Step(install, check=go_refuses(), py_crash=True)],
              seed=(bad_instructions,)),
     ]  # fmt: skip
 
@@ -1284,7 +1298,8 @@ def checkpoint_cases():
              [Step([res], after), Step([res, "--new-session-only"], fresh)]),
         case(res, "once per session", [
             Step([res, "--new-session-only", "--once-per-session"], fresh,
-                 expect="handoff"),
+                 changes=True),
+            Step([res, "--new-session-only", "--once-per-session"], fresh),
         ], captured),
     ]  # fmt: skip
 

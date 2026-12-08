@@ -153,8 +153,14 @@ func pgUnlink(p string) (removed bool, err error) {
 
 // pgDirSize is _dir_size_bytes(p): the size of every file under p (a file
 // link counts its target), 0 when any listing fails. Links and junctions to
-// directories are not descended into.
+// directories are not descended into, except p itself: rglob lists through a
+// linked root, WalkDir does not. This only reads; deletion refuses that root.
 func pgDirSize(p string) int64 {
+	if pgIsReparse(p) {
+		if target, ok := ptResolveExisting(p); ok {
+			p = target
+		}
+	}
 	var total int64
 	err := filepath.WalkDir(p, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
