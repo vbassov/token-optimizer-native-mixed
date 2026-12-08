@@ -3,6 +3,7 @@
 package main
 
 import (
+	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -14,11 +15,19 @@ import (
 var ptGitBashDriveRe = regexp.MustCompile(`^/([A-Za-z])(/|$)`)
 
 // ptResolveBashPath is pipe_file_compress._resolve_bash_path on Windows
-// (Git Bash /c/... drives, shell-root paths kept POSIX); ok=false for the
-// shapes whose ntpath semantics are not reproduced (~, UNC, drive-relative,
-// a bare backslash root).
+// (~ expanded, Git Bash /c/... drives, shell-root paths kept POSIX); ok=false
+// for the shapes whose ntpath semantics are not reproduced (~user, UNC,
+// drive-relative, a bare backslash root).
 func ptResolveBashPath(target, cwd string) (string, bool, bool) {
-	if strings.HasPrefix(target, "~") || strings.HasPrefix(target, `\`) || strings.HasPrefix(target, "//") {
+	if strings.HasPrefix(target, "~") {
+		// ntpath.expanduser: "~" before a separator is %USERPROFILE%.
+		home, rest := os.Getenv("USERPROFILE"), target[1:]
+		if home == "" || (rest != "" && rest[0] != '/' && rest[0] != '\\') {
+			return "", false, false
+		}
+		target = home + rest
+	}
+	if strings.HasPrefix(target, `\`) || strings.HasPrefix(target, "//") {
 		return "", false, false
 	}
 	if m := ptGitBashDriveRe.FindStringSubmatch(target); m != nil {
