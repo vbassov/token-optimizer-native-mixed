@@ -626,7 +626,8 @@ var (
 		"Execute the following plan:",
 	}
 
-	colRedactStatusOnce sync.Once
+	colRedactStatusOnce  sync.Once
+	colRedactProblemOnce sync.Once
 )
 
 // colStripANSI is runtime._strip_ansi(text).
@@ -682,7 +683,10 @@ func colExtractTopic(e *colEnv, text string) (string, bool) {
 			break
 		}
 	}
-	text = colRedact(e, text)
+	text, ok := colRedact(e, text)
+	if !ok {
+		return "", false // redact_credentials raised: `except Exception: return None`
+	}
 	if pyStrLen(text) > 120 {
 		text = pyHead(text, 117) + "..."
 	}
@@ -691,16 +695,29 @@ func colExtractTopic(e *colEnv, text string) (string, bool) {
 
 // colRedact is credential_patterns.redact_credentials(text). Its first call
 // in a process writes redact-patterns-status.json (_custom_state).
-func colRedact(e *colEnv, text string) string {
+//
+// ok=false when the custom patterns cannot be applied: a file that failed to
+// load (Python raises RedactionConfigError, and _extract_topic returns None)
+// or a custom setup this port cannot run exactly. Both give no topic, so no
+// text is ever stored that the user's patterns were not applied to; the
+// reason goes to stderr once (rdCustomProblem). Python's status file for a
+// failed load is not written here (redact_custom.go writes only loads that
+// did not fail).
+func colRedact(e *colEnv, text string) (string, bool) {
 	if customRedactionInPlay() || !ptRedactStatusSure() {
-		colFail("topic_redaction_" + colReasonSlug(ptRedactStatusWhy()))
+		colRedactProblemOnce.Do(func() {
+			if msg, blocked := rdCustomProblem(); blocked {
+				e.warn(msg + "\n")
+			}
+		})
+		return "", false
 	}
 	colRedactStatusOnce.Do(func() { writeRedactStatus(time.Now()) })
 	out, ok := redactCredentials(text, false)
 	if !ok {
 		colFail("topic_redaction_unsure")
 	}
-	return out
+	return out, true
 }
 
 // colCommandTaskText is quality_archive._command_task_text(text).
