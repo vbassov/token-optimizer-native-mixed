@@ -78,6 +78,22 @@ jobs:
           test "$go_digest" = "$py_digest"
           test "$go_digest" = "$sh_digest"
 
+  rehearsal:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: tokopt-${{ runner.os }}
+          path: native/toidx/dist
+      - name: plugin without Python
+        shell: pwsh
+        continue-on-error: true  # remove once the to-do table is empty
+        run: ./native/rehearsal.ps1 -Exe native/toidx/dist/tokopt.exe
+
   hooks:
     needs: build
     # Run even when `build` is red (its tests may fail for reasons unrelated to
