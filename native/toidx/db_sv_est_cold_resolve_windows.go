@@ -22,13 +22,13 @@ import (
 // dbSvEstColdRefresh is the cold_guard_estimated value on_savings_refresh leaves in the
 // dashboard payload, memoized per build. The merged view must be computed first.
 func dbSvEstColdRefresh(c *dbCtx) pyObj {
-	merged := dbSvEstMerged(c, dbSvCoreDays, "")
+	merged := dbSvEstMerged(c, c.savDays(), "")
 	return c.Memo("db_sv_est.cold_refresh", func() any {
 		dbSvEstColdResolve(c)
 		handover, _ := pyObjGet(merged, "handover_rerun")
 		modFresh, _ := pyObjGet(merged, "mod_fresh_estimated")
 		h, _ := handover.(pyObj)
-		return dbSvEstColdGuard(c, dbSvCoreDays, "", h, modFresh)
+		return dbSvEstColdGuard(c, c.savDays(), "", h, modFresh)
 	}).(pyObj)
 }
 

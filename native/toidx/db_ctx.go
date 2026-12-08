@@ -24,6 +24,7 @@ type dbCtx struct {
 	Now      func() time.Time
 	Loc      *time.Location // Python's "local" zone
 	Days     int            // history window; 0 until the build resolves it (dashboard-history.json)
+	SavDays  int64          // days of _dashboard_savings_data; 0 = 30 (pilot-report asks for less)
 	Quiet    bool
 	Force    bool
 	Deadline time.Time // zero = no hook budget
@@ -35,6 +36,14 @@ type dbCtx struct {
 	building map[string]bool
 	memo     map[string]any
 	db       *pyDB
+}
+
+// savDays is the days _dashboard_savings_data passes down (30 in the dashboard build).
+func (c *dbCtx) savDays() int64 {
+	if c.SavDays > 0 {
+		return c.SavDays
+	}
+	return 30
 }
 
 type dbResult struct {

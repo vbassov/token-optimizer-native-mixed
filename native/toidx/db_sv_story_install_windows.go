@@ -303,7 +303,7 @@ func dbSvStoryInstallFull(c *dbCtx, days int64, since string, fresh bool) pyObj 
 	totalCost = float64(totalCost + addCost)
 
 	var structural any
-	if days == dbSvStructDays {
+	if days == c.savDays() {
 		res, err := c.Result("savings-structural")
 		if err != nil {
 			ptQFail("db_sv_story_structural_unit_failed")

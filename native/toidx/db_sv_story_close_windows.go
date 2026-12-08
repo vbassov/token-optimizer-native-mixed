@@ -81,12 +81,16 @@ func dbSvCloseBuild(c *dbCtx) (out pyObj, err error) {
 	// counted_closes.on_savings_refresh
 	sinceObj, _ := since.(pyObj)
 	allIn := dbSvStoryOrDictSafe(dbSvStoryGet(sinceObj, "all_in"))
-	dbSvCloseRefresh(c, sinceObj, dbSvStoryGet(allIn, "estimated_usd"), dbSvStoryGet(action, "total_usd"))
+	var windowUSD any // counted_closes: only a 30-day summary closes the window figure
+	if c.savDays() == 30 {
+		windowUSD = dbSvStoryGet(action, "total_usd")
+	}
+	dbSvCloseRefresh(c, sinceObj, dbSvStoryGet(allIn, "estimated_usd"), windowUSD)
 	counted := dbSvCloseHeadline(c, false)
 	overall := dbSvCloseHeadline(c, true)
 
 	// cold_guard.on_savings_refresh
-	pre, _ := pyObjGet(dbSvEstMerged(c, dbSvCoreDays, ""), "cold_guard_estimated")
+	pre, _ := pyObjGet(dbSvEstMerged(c, c.savDays(), ""), "cold_guard_estimated")
 	post := dbSvEstColdRefresh(c)
 	if !dbSvCloseEq(pre, post) && since != nil {
 		since = dbSvStorySinceInstall(c, true)
@@ -118,10 +122,10 @@ func dbSvClosePreSummary(c *dbCtx) (pyObj, error) {
 			parts[kv.k] = kv.v
 		}
 	}
-	for _, kv := range dbSvEstMerged(c, dbSvCoreDays, "") {
+	for _, kv := range dbSvEstMerged(c, c.savDays(), "") {
 		parts["savings."+kv.k] = kv.v
 	}
-	for _, kv := range dbSvRouteMerged(c, dbSvCoreDays, "") {
+	for _, kv := range dbSvRouteMerged(c, c.savDays(), "") {
 		parts["savings."+kv.k] = kv.v
 	}
 	var s pyObj

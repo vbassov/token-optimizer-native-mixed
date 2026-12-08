@@ -81,7 +81,7 @@ func dbSvEstBuild(c *dbCtx) (out pyObj, err error) {
 	if _, err := c.Result("savings-core"); err != nil {
 		return nil, err
 	}
-	for _, kv := range dbSvEstMerged(c, dbSvCoreDays, "") {
+	for _, kv := range dbSvEstMerged(c, c.savDays(), "") {
 		if kv.k == "cold_guard_estimated" {
 			kv.v = dbSvEstColdRefresh(c) // the payload takes it after cold_guard's savings refresh
 		}

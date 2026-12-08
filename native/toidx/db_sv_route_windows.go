@@ -64,7 +64,7 @@ func dbSvRouteBuild(c *dbCtx) (out pyObj, err error) {
 			return nil, err
 		}
 	}
-	for _, kv := range dbSvRouteMerged(c, dbSvCoreDays, "") {
+	for _, kv := range dbSvRouteMerged(c, c.savDays(), "") {
 		out = append(out, pyKV{"savings." + kv.k, kv.v})
 	}
 	return out, nil

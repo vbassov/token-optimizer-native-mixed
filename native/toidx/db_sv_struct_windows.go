@@ -45,8 +45,8 @@ func init() {
 	})
 }
 
-// dbSvStructDays is the days _dashboard_savings_data passes down (30 in the dashboard build).
-const dbSvStructDays = 30
+// dbSvStructProjectionDays is compute()'s projection_days, whatever the window is.
+const dbSvStructProjectionDays = 30
 
 func dbSvStructBuild(c *dbCtx) (pyObj, error) {
 	res, err := c.Result("snapshot")
@@ -55,7 +55,7 @@ func dbSvStructBuild(c *dbCtx) (pyObj, error) {
 	}
 	snap, _ := res.(pyObj)
 	comps := dmObj(dmObj(snap, "snapshot"), "components")
-	detail := dbSvStructCompute(c, dbSvStructDays)
+	detail := dbSvStructCompute(c, int(c.savDays()))
 	potential := dbSvStructPotential(c, comps)
 	listing := dbSvStructListingBudget(c)
 	return pyObj{
@@ -126,7 +126,7 @@ func dbSvStructUnusedBody(c *dbCtx, comps pyObj) int64 {
 	used := map[string]bool{}
 	if ssStructExists(c.TrendsDB) {
 		now, _ := dbSvStructNow(c)
-		cutoff := now.AddDate(0, 0, -dbSvStructDays).Format("2006-01-02")
+		cutoff := now.AddDate(0, 0, -int(c.savDays())).Format("2006-01-02")
 		db, err := c.DB()
 		if err != nil {
 			dbTrendsThrow("sqlite3.Error")
@@ -357,7 +357,7 @@ func dbSvStructComputeBody(c *dbCtx, days int) pyObj {
 	}
 	sessions := dbSvStructLoadSessions(c, canon)
 	real := dbSvStructValueTrims(c, db, trims, start, end, cards, false, sessions)
-	pstart, pend := dbSvStructWindow(c, dbSvStructDays) // projection_days=30
+	pstart, pend := dbSvStructWindow(c, dbSvStructProjectionDays)
 	proj := dbSvStructValueTrims(c, db, trims, pstart, pend, cards, true, sessions)
 	cover := dbSvStructCoverage(db, start)
 
@@ -668,7 +668,7 @@ func dbSvStructListingBudgetBody(c *dbCtx) pyObj {
 		// price_synthetic(growth, 30): a global trim of g tokens, projected over the window
 		t := pyObj{{"id", "synthetic"}, {"component", "synthetic"}, {"item", "*"}, {"scope", "global"},
 			{"tokens", g}, {"ts_epoch", 0.0}, {"closed_at", nil}}
-		start, endDay := dbSvStructWindow(c, dbSvStructDays)
+		start, endDay := dbSvStructWindow(c, int(c.savDays()))
 		res := dbSvStructValueTrims(c, db, []pyObj{t}, start, endDay, dbSvStructNewCards(c), true,
 			dbSvStructLoadSessions(c, dbSvStructCanonical(db)))
 		dbSvStructCoverage(db, start)
@@ -676,7 +676,7 @@ func dbSvStructListingBudgetBody(c *dbCtx) pyObj {
 		calls = ssStructObjVal(a, "requests").(int64)
 		cost = pyRoundN(pyFl(ssStructObjVal(a, "usd").(float64)), 4).f
 	}
-	out := pyObj{{"available", true}, {"period_days", int64(dbSvStructDays)}}
+	out := pyObj{{"available", true}, {"period_days", c.savDays()}}
 	out = append(out, growth...)
 	return append(out, pyKV{"calls", calls}, pyKV{"cost_usd", cost},
 		pyKV{"basis", "growth tokens x local calls in the window x each call's cache-read rate"})

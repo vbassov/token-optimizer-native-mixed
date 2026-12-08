@@ -81,15 +81,12 @@ func init() {
 	})
 }
 
-// dbSvCoreDays is the days _dashboard_savings_data passes down in the dashboard build.
-const dbSvCoreDays = 30
-
 func dbSvCoreBuild(c *dbCtx) (out pyObj, err error) {
 	defer dbSvCoreGuard()
 	// _get_merged_savings runs (and opens trends.db through _init_trends_db) before the
 	// counted summaries.
 	dbCountedInitDB(c)
-	merged := dbSvCoreMerged(c, dbSvCoreDays, "")
+	merged := dbSvCoreMerged(c, c.savDays(), "")
 	res, err := c.Result("savings-counted")
 	if err != nil {
 		return nil, err
@@ -228,8 +225,8 @@ func dbSvCoreMerged(c *dbCtx, days int64, since string) pyObj {
 }
 
 func dbSvCoreMergedCompute(c *dbCtx, days int64, since string) pyObj {
-	if days != dbSvStructDays {
-		ptQFail("db_sv_core_structural_window") // the structural unit is built for 30 days only
+	if days != c.savDays() {
+		ptQFail("db_sv_core_structural_window") // the structural unit is built for one window
 	}
 	sum := dbSvCoreSavingsSummary(c, days, since)
 	comp := dbSvCoreCompressionSummary(c, days, since)

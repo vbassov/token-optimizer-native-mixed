@@ -49,9 +49,6 @@ func init() {
 	dbRegister(dbUnit{ID: "savings-effect", Keys: []string{"savings.session_effect"}, Build: dbEffectBuild})
 }
 
-// dbEffectDays is the days _dashboard_savings_data(days=30) hands to headline.attach.
-const dbEffectDays = 30
-
 const (
 	dbEffectScannerVersion = 4
 	dbEffectDefaultBudget  = 20.0 // DEFAULT_SCAN_BUDGET_S
@@ -62,9 +59,9 @@ func dbEffectBuild(c *dbCtx) (pyObj, error) {
 	// _dashboard_savings_data computes the merged view first, and its keep-warm detector books
 	// savings_events rows that put their sessions in the logged_no_ledger class.
 	if ssStructExists(c.TrendsDB) {
-		dbSvEstMerged(c, dbSvCoreDays, "")
+		dbSvEstMerged(c, c.savDays(), "")
 	}
-	return pyObj{{"savings.session_effect", dbEffectAttach(c, dbEffectDays)}}, nil
+	return pyObj{{"savings.session_effect", dbEffectAttach(c, int(c.savDays()))}}, nil
 }
 
 // dbEffectGuard turns a hand-off of the reused collect code into ptQFail.

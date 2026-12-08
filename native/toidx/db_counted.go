@@ -46,10 +46,6 @@ func init() {
 	})
 }
 
-// dbCountedDashboardDays is the days argument generate_standalone_dashboard passes to
-// _dashboard_savings_data.
-const dbCountedDashboardDays = 30
-
 const dbCountedMethod = "removals x deduped turns to next real compaction, " +
 	"exact known per-turn cache-read rates; unpriced credits/debits " +
 	"and unverifiable historical prices reported separately; " +
@@ -64,7 +60,7 @@ func dbCountedBuild(c *dbCtx) (pyObj, error) {
 	// Each call is wrapped in `except Exception: {"available": False}`; the summary
 	// itself returns that for the exceptions it catches and hands off the rest.
 	cumulative := dbCountedSummary(c, 0, false)
-	period := dbCountedSummary(c, dbCountedDashboardDays, true)
+	period := dbCountedSummary(c, c.savDays(), true)
 	breakdown, ok := dbGet(period, "token_type_breakdown")
 	if !ok {
 		breakdown = pyObj{}
