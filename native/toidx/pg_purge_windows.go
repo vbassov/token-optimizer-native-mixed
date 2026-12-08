@@ -182,8 +182,7 @@ func pgReadConfirm(w io.Writer) (string, bool) {
 func runPurge(args []string) int {
 	confirm := containsStr(args, "--confirm")
 	force := containsStr(args, "--force")
-	root, python, _ := dmCLIFlags(nil)
-	c, ok := dmCLIContext(root, python)
+	c, ok := dmCLIContext("")
 	if !ok {
 		return dmExitHandoff
 	}

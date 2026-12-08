@@ -11,9 +11,8 @@ package main
 // (daemon.py _setup_daemon_cli / setup_daemon / _uninstall_task_scheduler_daemon,
 // cli.py "daemon-revive" and "daemon-status"). Install, ensure, heal and restart
 // are the SessionStart port's (ss_dmn2_windows.go); this file only adds the
-// command surface around them. All take --plugin-root and --python. Where the
-// port refuses to guess (ptQFail) the command runs the Python one itself: there
-// is no hook runner above it to do that.
+// command surface around them. All take --plugin-root. Where the port refuses
+// to guess (ptQFail) the command says why and exits 1.
 
 import (
 	"errors"
@@ -21,7 +20,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -39,25 +37,21 @@ const dmSchedulerRefusal = "refused: HOME is redirected away from this account's
 	"Run `setup-daemon --uninstall` from the install that owns it first, or set " +
 	"TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER=1 to override"
 
-// dmCLIFlags takes --plugin-root and --python out of args.
-func dmCLIFlags(args []string) (root, python string, rest []string) {
+// dmCLIFlags takes --plugin-root out of args.
+func dmCLIFlags(args []string) (root string, rest []string) {
 	for i := 0; i < len(args); i++ {
-		switch {
-		case args[i] == "--plugin-root" && i+1 < len(args):
+		if args[i] == "--plugin-root" && i+1 < len(args) {
 			i++
 			root = args[i]
-		case args[i] == "--python" && i+1 < len(args):
-			i++
-			python = args[i]
-		default:
-			rest = append(rest, args[i])
+			continue
 		}
+		rest = append(rest, args[i])
 	}
 	return
 }
 
 // dmCLIContext is the context the daemon helpers need outside a hook.
-func dmCLIContext(root, python string) (*ssCtx, bool) {
+func dmCLIContext(root string) (*ssCtx, bool) {
 	now := time.Now()
 	e, ok := ptQualityEnvLive(now)
 	if !ok {
@@ -73,73 +67,54 @@ func dmCLIContext(root, python string) (*ssCtx, bool) {
 	if root == "" {
 		return nil, false
 	}
-	// Only what measure.py would run, or what is written to start it, needs one.
-	if python == "" && !rpScriptGone(root, "measure.py") {
-		python = fdConsolePython()
-	}
 	ptPluginRoot = root
-	return &ssCtx{in: map[string]any{}, now: now, interp: python, plan: hookPlan{root: root},
+	return &ssCtx{in: map[string]any{}, now: now, plan: hookPlan{root: root},
 		home: e.claudeDir, snap: snap, env: e, stderr: os.Stderr}, true
 }
 
-// dmPythonCLI is the temporary fallback: `<python> <measure.py> <args>` with
-// this process's stdio.
-func dmPythonCLI(c *ssCtx, args []string) int {
-	if c.interp == "" || testing.Testing() {
-		return dmExitHandoff
-	}
-	measure := filepath.Join(c.plan.root, "skills", "token-optimizer", "scripts", "measure.py")
-	cmd := exec.Command(c.interp, append([]string{measure}, args...)...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	dmHideWindow(cmd)
-	err := cmd.Run()
-	var ee *exec.ExitError
-	switch {
-	case err == nil:
-		return 0
-	case errors.As(err, &ee):
-		return ee.ExitCode()
-	}
-	return dmExitHandoff
-}
-
-// dmCLICommand runs fn; a ptQFail anywhere discards its output and runs the
-// Python command instead.
+// dmCLICommand runs fn; a ptQFail anywhere discards its output, says why and
+// exits 1.
 func dmCLICommand(name string, args []string, fn func(c *ssCtx, args []string) int) int {
-	root, python, rest := dmCLIFlags(args)
-	c, ok := dmCLIContext(root, python)
-	if !ok {
-		return dmExitHandoff
+	fail := func(why string) int {
+		_, _ = io.WriteString(ptTextStdout(os.Stderr), "tokopt "+name+": cannot handle this ("+why+")\n")
+		return 1
 	}
-	code, handOff := dmCLIGuard(c, rest, fn)
-	if handOff {
-		return dmPythonCLI(c, append([]string{name}, rest...))
+	root, rest := dmCLIFlags(args)
+	c, ok := dmCLIContext(root)
+	if !ok {
+		return fail("no home, data dir or plugin root")
+	}
+	code, why := dmCLIGuard(c, rest, fn)
+	if why != "" {
+		return fail(why)
 	}
 	_, _ = io.WriteString(ptTextStdout(os.Stdout), c.out.String())
 	_, _ = io.WriteString(ptTextStdout(os.Stderr), c.err.String())
 	return code
 }
 
-func dmCLIGuard(c *ssCtx, args []string, fn func(c *ssCtx, args []string) int) (code int, handOff bool) {
+func dmCLIGuard(c *ssCtx, args []string, fn func(c *ssCtx, args []string) int) (code int, why string) {
 	defer func() {
 		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
+			u, is := r.(ptQUnsure)
+			if !is {
 				panic(r)
 			}
-			handOff = true
+			why = u.why
 		}
 	}()
-	return fn(c, args), false
+	return fn(c, args), ""
 }
 
 // dmReviveArgv is the detached `daemon-revive` child of the SessionStart and
-// mid-session pulses: this binary (a test binary must never start itself).
-func dmReviveArgv(root, python string) []string {
-	if exe, err := os.Executable(); err == nil && !testing.Testing() {
-		return []string{exe, "daemon-revive", "--plugin-root", root, "--python", python}
+// mid-session pulses: this binary (nil under `go test`: a test binary must never
+// start itself).
+func dmReviveArgv(root string) []string {
+	exe, err := os.Executable()
+	if err != nil || testing.Testing() {
+		return nil
 	}
-	return []string{stDetachedPython(python),
-		filepath.Join(root, "skills", "token-optimizer", "scripts", "measure.py"), "daemon-revive"}
+	return []string{exe, "daemon-revive", "--plugin-root", root}
 }
 
 // ---- setup-daemon -----------------------------------------------------------
@@ -249,8 +224,7 @@ func dmInstallDryRun(c *ssCtx, host string) {
 	c.Print("  What it does:")
 	c.Print("    - Registers a per-user Scheduled Task (no UAC / admin rights needed)")
 	c.Print("    - Starts automatically when you log into Windows")
-	c.Print("    - Launched hidden by the Scheduled Task (via 'py -3', a stable")
-	c.Print("      interpreter path across upgrades; falls back to pythonw.exe)")
+	c.Print("    - Launched hidden by the Scheduled Task (tokopt.exe of this plugin)")
 	if host == "0.0.0.0" {
 		c.Print("    - Network mode: reachable on your LAN (bound 0.0.0.0)")
 		c.Print("    - Token auth still required for any change (toggle/disable)")
@@ -259,7 +233,7 @@ func dmInstallDryRun(c *ssCtx, host string) {
 	}
 	c.Print("    - Uses ~2MB of memory\n")
 	c.Print("  Files it creates:")
-	c.Print("    " + filepath.Join(c.snap, ssDmnScriptName))
+	c.Print("    " + filepath.Join(c.snap, ssDmn2TokenName))
 	c.Print("    Scheduled Task: " + ptQDaemonTaskName + "\n")
 	c.Print("  No changes written.")
 }
@@ -461,7 +435,7 @@ func dmDaemonRevive(c *ssCtx, _ []string) int {
 		defer func() {
 			if r := recover(); r != nil {
 				if _, is := r.(ptQUnsure); is {
-					panic(r) // the Python command takes over
+					panic(r) // dmCLICommand says why
 				}
 				status = "exception:panic"
 			}

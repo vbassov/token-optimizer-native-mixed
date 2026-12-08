@@ -116,7 +116,7 @@ func avInjectBlock(path, section, content string, dry bool) (action, diff string
 func avRoutingBlock(x *avCtx) string {
 	trends := dbCoachRecollectTrends(x.db)
 	if trends == nil {
-		return ssRoutingBody
+		return ssRoutingText(ptPluginRoot)
 	}
 	return dbPricingRoutingBlock(trends)
 }

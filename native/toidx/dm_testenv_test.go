@@ -23,8 +23,8 @@ type dmFakeChild struct {
 	Sleep  float64 `json:"sleep"`
 }
 
-// dmFakeExec answers children from a table keyed by the arguments after
-// measure.py (for example "v5 enable alpha --json") and records every call.
+// dmFakeExec answers children from a table keyed by the arguments after the
+// binary (for example "v5 enable alpha --json") and records every call.
 type dmFakeExec struct {
 	mu    sync.Mutex
 	calls []string
@@ -33,7 +33,7 @@ type dmFakeExec struct {
 }
 
 func (f *dmFakeExec) lookup(argv []string, env []string) dmFakeChild {
-	key := strings.Join(argv[2:], " ")
+	key := strings.Join(argv[1:], " ")
 	interactive := false
 	for _, e := range env {
 		if e == "TOKEN_OPTIMIZER_INTERACTIVE=1" {
@@ -100,8 +100,8 @@ type dmResp struct {
 	Closed bool // "Connection: close" (the client strips the header)
 }
 
-// newDmEnv seeds <tmp>/snap (token, a stale dashboard.html) and a fake plugin
-// tree for measure.py, and starts the server. mod may change the config first.
+// newDmEnv seeds <tmp>/snap (token, a stale dashboard.html) and starts the
+// server. mod may change the config first.
 func newDmEnv(t *testing.T, mod func(*dmConfig)) *dmEnv {
 	t.Helper()
 	root := t.TempDir()
@@ -109,24 +109,14 @@ func newDmEnv(t *testing.T, mod func(*dmConfig)) *dmEnv {
 	if err := os.MkdirAll(snap, 0o777); err != nil {
 		t.Fatal(err)
 	}
-	measure := filepath.Join(root, "cache", "mkt", "token-optimizer", "1.0.0", "skills", "token-optimizer", "scripts", "measure.py")
-	if err := os.MkdirAll(filepath.Dir(measure), 0o777); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(measure, []byte("# stub\n"), 0o666); err != nil {
-		t.Fatal(err)
-	}
 	cfg := dmConfig{
-		Dashboard:       filepath.Join(snap, "dashboard.html"),
-		TokenPath:       filepath.Join(snap, "daemon-token"),
-		HostPath:        filepath.Join(snap, "dashboard-host"),
-		ThrashPath:      filepath.Join(snap, ".daemon-thrash"),
-		LogDir:          filepath.Join(snap, "logs"),
-		Port:            24842,
-		Version:         "9.9.9",
-		MeasureFallback: measure,
-		Marketplace:     "mkt",
-		Python:          "PY",
+		Dashboard:  filepath.Join(snap, "dashboard.html"),
+		TokenPath:  filepath.Join(snap, "daemon-token"),
+		HostPath:   filepath.Join(snap, "dashboard-host"),
+		ThrashPath: filepath.Join(snap, ".daemon-thrash"),
+		LogDir:     filepath.Join(snap, "logs"),
+		Port:       24842,
+		Version:    "9.9.9",
 	}
 	if mod != nil {
 		mod(&cfg)
@@ -137,7 +127,6 @@ func newDmEnv(t *testing.T, mod func(*dmConfig)) *dmEnv {
 	e.fake = &dmFakeExec{table: map[string]dmFakeChild{}}
 	e.srv = newDmServer(cfg)
 	e.srv.exec = e.fake
-	e.srv.native = nil // Python-fallback argv: the fake keys on the args after measure.py
 	e.ts = httptest.NewServer(e.srv)
 	t.Cleanup(e.ts.Close)
 	t.Cleanup(e.waitIdle) // background jobs finish before the temp dir goes away

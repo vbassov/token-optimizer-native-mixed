@@ -100,5 +100,5 @@ func ssV5WelcomeText(c *ssCtx) string {
 		"Run 'measure.py consent --show' to check consent status.",
 		"Run 'measure.py purge --confirm' to delete all Token Optimizer data.",
 		"")
-	return strings.Join(lines, "\n") + "\n"
+	return mcCmdText(c.plan.root, strings.Join(lines, "\n")+"\n")
 }

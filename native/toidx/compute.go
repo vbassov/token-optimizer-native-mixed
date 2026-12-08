@@ -1,20 +1,11 @@
 package main
 
-// "toidx compute": native ports of sessions.parse_session_turns and
+// Native ports of sessions.parse_session_turns and
 // sessions._parse_session_jsonl, run over the turns/session projections.
 //
-// Python writes a context file (pricing cards resolved per model string by
-// its own pricing code, installed skills, a local-time offset table) and
-// sends jobs on stdin:
-//
-//	turns\t<path>\t<sidechain reason>
-//	session\t<path>\t<sidechain reason>\t<window start iso>\t<window end iso>
-//	product\t<path>\t
-//	counted\t<path>\t<"1" for a sub-agent transcript>   (counted.go)
-//
-// Each job yields one stdout line: a JSON header, a tab, then the result
-// JSON (or nothing). Header status is "ok", "fallback" (Python must compute
-// this file itself) or "need_models" (resolve these model strings and rerun).
+// A job (computeJob) yields one line: a JSON header, a tab, then the result
+// JSON (or nothing). Header status is "ok", "fallback" (the file cannot be
+// handled) or "need_models" (resolve these model strings and rerun).
 
 import (
 	"bufio"
@@ -23,12 +14,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
-	"runtime/debug"
-	"runtime/pprof"
 	"sort"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	"github.com/valyala/fastjson"
@@ -372,103 +359,6 @@ type computeJob struct {
 	idx            int
 	kind, src      string
 	reason, ws, we string
-}
-
-func runCompute(args []string) int {
-	var cacheDir, ctxPath string
-	jobs := runtime.NumCPU()
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "-cache":
-			i++
-			cacheDir = args[i]
-		case "-ctx":
-			i++
-			ctxPath = args[i]
-		case "-j":
-			i++
-			fmt.Sscan(args[i], &jobs)
-		case "-cpuprofile":
-			i++
-			if pf, err := os.Create(args[i]); err == nil {
-				pprof.StartCPUProfile(pf)
-				defer pprof.StopCPUProfile()
-			}
-		}
-	}
-	if cacheDir == "" || ctxPath == "" {
-		fmt.Fprintln(os.Stderr, "usage: tokopt compute -cache DIR -ctx CTX.json < jobs")
-		return 2
-	}
-	startComputeWatchdog()  // always ends, even orphaned (compute_watch.go)
-	debug.SetGCPercent(400) // short-lived process: trade memory for fewer GC cycles
-	data, err := os.ReadFile(ctxPath)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	var ctx computeCtx
-	if err := json.Unmarshal(data, &ctx); err != nil {
-		fmt.Fprintln(os.Stderr, "ctx:", err)
-		return 1
-	}
-	ctx.prepare()
-	initComputeCache(cacheDir)
-
-	var list []computeJob
-	sc := bufio.NewScanner(os.Stdin)
-	sc.Buffer(make([]byte, 64*1024), 1<<20)
-	for sc.Scan() {
-		f := strings.Split(strings.TrimRight(sc.Text(), "\r"), "\t")
-		if len(f) < 3 {
-			continue
-		}
-		j := computeJob{idx: len(list), kind: f[0], src: f[1], reason: f[2]}
-		if len(f) >= 5 {
-			j.ws, j.we = f[3], f[4]
-		}
-		list = append(list, j)
-	}
-	// Largest files first, so one big transcript does not finish last alone.
-	sizes := make(map[int]int64, len(list))
-	for _, j := range list {
-		if st, err := os.Stat(j.src); err == nil {
-			sizes[j.idx] = st.Size()
-		}
-	}
-	order := append([]computeJob(nil), list...)
-	sort.SliceStable(order, func(a, b int) bool { return sizes[order[a].idx] > sizes[order[b].idx] })
-
-	out := bufio.NewWriterSize(os.Stdout, 1<<20)
-	var mu sync.Mutex
-	ch := make(chan computeJob)
-	var wg sync.WaitGroup
-	for w := 0; w < max(1, jobs); w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			var p fastjson.Parser // one reusable parser per worker
-			for j := range ch {
-				line := computeOne(&ctx, cacheDir, j, &p)
-				mu.Lock()
-				_, err := out.Write(line)
-				if err == nil {
-					err = out.WriteByte('\n')
-				}
-				mu.Unlock()
-				if err != nil { // nobody reads the output any more
-					computeAbort("stdout closed")
-				}
-			}
-		}()
-	}
-	for _, j := range order {
-		ch <- j
-	}
-	close(ch)
-	wg.Wait()
-	out.Flush()
-	return 0
 }
 
 func header(j computeJob, status string, extra obj) []byte {

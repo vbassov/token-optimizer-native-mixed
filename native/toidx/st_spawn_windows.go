@@ -3,8 +3,8 @@
 package main
 
 // st_spawn_windows.go: the Windows pieces of the Stop / SessionEnd port: the
-// detached worker spawn (spawn_utils.spawn_detached with the interpreter
-// lifecycle._defer_session_end_flush picks) and the keep-warm state lock
+// detached worker spawn (spawn_utils.spawn_detached) and the keep-warm state
+// lock
 // (hook_provenance._acquire(path, 0, busy=False, nofollow=True), which on
 // Windows is msvcrt.locking(fd, LK_NBLCK, 1) on byte 0 of the lock file).
 
@@ -12,27 +12,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
 	"golang.org/x/sys/windows"
 )
-
-// stDetachedPython is runtime._detached_python_exe(): pythonw.exe beside the
-// interpreter unless either is a Microsoft Store alias.
-func stDetachedPython(interp string) string {
-	isAlias := func(p string) bool {
-		return strings.Contains(strings.ToLower(strings.ReplaceAll(p, "/", `\`)), `\windowsapps\`)
-	}
-	if interp != "" && !isAlias(interp) {
-		cand := filepath.Join(filepath.Dir(interp), "pythonw.exe")
-		if _, err := os.Stat(cand); err == nil && !isAlias(cand) {
-			return cand
-		}
-	}
-	return interp
-}
 
 // stSpawnDetached is spawn_detached(argv, stdin/stdout/stderr=DEVNULL, cwd,
 // env): DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB

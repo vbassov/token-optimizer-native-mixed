@@ -106,17 +106,13 @@ func ssWinWhich(c *ssCtx, name string) bool {
 }
 
 // ssWinSearchExe is CreateProcess(NULL, "<name> ...")'s search: ".exe" is
-// appended to a name without an extension, then the directory of the
-// calling program (the Python interpreter), the current directory, the
+// appended to a name without an extension, then the current directory, the
 // system directories, the Windows directory and PATH are tried in order.
 func ssWinSearchExe(c *ssCtx, name string) (string, bool) {
 	if filepath.Ext(name) == "" {
 		name += ".exe"
 	}
 	var dirs []string
-	if c.interp != "" {
-		dirs = append(dirs, filepath.Dir(c.interp))
-	}
 	if ssWinNeedCwd(c) {
 		if cwd, err := os.Getwd(); err == nil {
 			dirs = append(dirs, cwd)

@@ -422,35 +422,6 @@ func colBfDefaultDrainArgv() ([]string, error) {
 	return []string{self, "upgrade-drain", "--quiet"}, nil
 }
 
-// colBfPythonDrainArgv is [sys.executable, measure.py, "upgrade-drain", "--quiet"]:
-// the interpreter the front door resolved (or its own lookup), measure.py of
-// the plugin root. runColUpgradeDrain runs it when the native drain hands off.
-func colBfPythonDrainArgv() ([]string, error) {
-	interp := ptInterp
-	if interp == "" {
-		if p, ok := fdPython(); ok {
-			interp = p
-		}
-	}
-	if interp == "" {
-		return nil, colBfExc{"FileNotFoundError", "no Python interpreter"}
-	}
-	// Never this binary: the child must be Python's upgrade-drain, which runs
-	// with TOKEN_OPTIMIZER_UPGRADE_DRAIN=1 (drain "full": it only marks done).
-	if self, err := os.Executable(); err == nil && strings.EqualFold(filepath.Clean(self), filepath.Clean(interp)) {
-		return nil, colBfExc{"OSError", "interpreter is tokopt itself"}
-	}
-	measure := dmDefaultMeasurePy()
-	if ptPluginRoot != "" {
-		measure = filepath.Join(ptPluginRoot, "skills", "token-optimizer", "scripts", "measure.py")
-	}
-	m, ok := ptResolveExisting(measure)
-	if !ok {
-		return nil, colBfExc{"FileNotFoundError", "measure.py not found: " + measure}
-	}
-	return []string{stDetachedPython(interp), m, "upgrade-drain", "--quiet"}, nil
-}
-
 // colSpawnUpgradeDrain is _spawn_upgrade_drain(): true when the child started.
 // e.Spawn (tests) replaces the start; it reports no pid, so nothing is published.
 func colSpawnUpgradeDrain(e *colEnv) bool {

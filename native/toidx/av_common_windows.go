@@ -34,8 +34,8 @@ func avRun(args []string, fn func(x *avCtx, rest []string) int) (code int) {
 	if !ptLocalHost() {
 		return avNoPort(avWhyRemoteHost)
 	}
-	root, python, rest := dmCLIFlags(args)
-	c, ok := dmCLIContext(root, python)
+	root, rest := dmCLIFlags(args)
+	c, ok := dmCLIContext(root)
 	if !ok {
 		return avNoPort("the plugin folder or data folder was not found")
 	}

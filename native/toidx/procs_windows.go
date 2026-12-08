@@ -1,16 +1,9 @@
 //go:build windows
 
-// "toidx procs": the Windows process table straight from the Win32 API, in
-// the CSV shapes daemon.py used to get from three PowerShell pipelines
-// (Get-Process, Get-CimInstance Win32_Process). Starting PowerShell costs
-// 1-20 s on some machines; this takes milliseconds.
+// The Windows process table straight from the Win32 API.
 package main
 
 import (
-	"encoding/csv"
-	"fmt"
-	"os"
-	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -121,84 +114,4 @@ func stem(name string) string {
 		return name[:i]
 	}
 	return name
-}
-
-// runProcs writes one CSV per requested view:
-//
-//	get-process PREFIX  Id,ProcessName,SessionId,StartTime   (ProcessName without extension LIKE PREFIX*)
-//	cim PREFIX          ProcessId,ParentProcessId,ExecutablePath,CommandLine,CreationDate (Name LIKE PREFIX%)
-//	names               ProcessId,ParentProcessId,Name        (every process)
-func runProcs(args []string) int {
-	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tokopt procs get-process PREFIX | cim PREFIX | names")
-		return 2
-	}
-	list, err := snapshot()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "snapshot:", err)
-		return 1
-	}
-	w := csv.NewWriter(os.Stdout)
-	w.UseCRLF = false
-	switch args[0] {
-	case "get-process":
-		if len(args) != 2 {
-			return 2
-		}
-		prefix := strings.ToLower(args[1])
-		// Get-Process returns processes sorted by name, then id; callers keep that order.
-		sort.SliceStable(list, func(i, j int) bool {
-			a, b := strings.ToLower(stem(list[i].name)), strings.ToLower(stem(list[j].name))
-			if a != b {
-				return a < b
-			}
-			return list[i].pid < list[j].pid
-		})
-		w.Write([]string{"Id", "ProcessName", "SessionId", "StartTime"})
-		for _, p := range list {
-			name := stem(p.name)
-			if !strings.HasPrefix(strings.ToLower(name), prefix) {
-				continue
-			}
-			sid := ""
-			if s, ok := sessionID(p.pid); ok {
-				sid = fmt.Sprint(s)
-			}
-			start := ""
-			if h, ok := openLimited(p.pid); ok {
-				start = startTimeUTC(h)
-				syscall.CloseHandle(h)
-			}
-			w.Write([]string{fmt.Sprint(p.pid), name, sid, start})
-		}
-	case "cim":
-		if len(args) != 2 {
-			return 2
-		}
-		prefix := strings.ToLower(args[1])
-		w.Write([]string{"ProcessId", "ParentProcessId", "ExecutablePath", "CommandLine", "CreationDate"})
-		for _, p := range list {
-			if !strings.HasPrefix(strings.ToLower(p.name), prefix) {
-				continue
-			}
-			path, cmd, start := "", "", ""
-			if h, ok := openLimited(p.pid); ok {
-				path, cmd, start = imagePath(h), commandLine(h), startTimeUTC(h)
-				syscall.CloseHandle(h)
-			}
-			w.Write([]string{fmt.Sprint(p.pid), fmt.Sprint(p.ppid), path, cmd, start})
-		}
-	case "names":
-		w.Write([]string{"ProcessId", "ParentProcessId", "Name"})
-		for _, p := range list {
-			w.Write([]string{fmt.Sprint(p.pid), fmt.Sprint(p.ppid), p.name})
-		}
-	default:
-		return 2
-	}
-	w.Flush()
-	if w.Error() != nil {
-		return 1
-	}
-	return 0
 }

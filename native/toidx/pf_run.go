@@ -19,10 +19,8 @@ package main
 //
 // The common calls change nothing (an unknown transcript, a cooldown, a
 // milestone taken earlier); those return without writing. Whatever the plan
-// cannot judge (a cache in a shape Python would crash on, ...) hands the call
-// to Python before anything is written; the
-// reason goes to fanout-handoffs-<day>.log. Remaining hand-offs, with the
-// Python function they fall into, are listed in native/prefanout-spec.md.
+// cannot judge (a cache in a shape Python would crash on, ...) skips the call
+// before anything is written; the reason goes to fanout-handoffs-<day>.log.
 
 import (
 	"io"
@@ -41,57 +39,31 @@ const (
 	pfMilestone = "pre-fanout"
 )
 
-// pfOwnPins: the Python this file mirrors itself (the entry point, the CLI
-// dispatch, the stdin default and the cooldown constant in measure.py); the
-// engine's modules come from postToolNativePins (stEnginePrefixes).
-var pfOwnPins = []struct{ rel, blob string }{
-	{"hooks/module_runner.py", "bed573ac89de8111d897a1330b497692d8b0b1d1"},
-	{"skills/token-optimizer/scripts/measure.py", "5d3e80afdc23db0621b0bd7d4297af84ea325b22"},
-	{"skills/token-optimizer/scripts/_measure/cli.py", "8147044025d0f5fbcdca93b3d2f196e494815c22"},
-}
-
-func pfPins() []struct{ rel, blob string } {
-	pins := append([]struct{ rel, blob string }(nil), pfOwnPins...)
-	for _, p := range postToolNativePins {
-		for _, pre := range stEnginePrefixes {
-			if strings.HasPrefix(p.rel, pre) {
-				pins = append(pins, p)
-				break
-			}
-		}
-	}
-	return pins
-}
-
 func pfEligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == pfScriptRel &&
 		slices.Equal(scriptArgs, []string{"checkpoint-trigger", "--milestone", pfMilestone, "--quiet"})
 }
 
-// runFanout replaces the planFast spawn for the pre-fanout checkpoint.
-func runFanout(interp string, plan hookPlan, _ []string) int {
+// runFanout is the pre-fanout checkpoint hook.
+func runFanout(plan hookPlan, _ []string) int {
 	now := time.Now()
 	if rgSwitchOff("FANOUT") {
-		return rgPython("fanout", "switch_off", interp, plan, nil, now)
+		return rgSkip("fanout", "switch_off", now)
 	}
 	in := rgNativeStdin(pfStdinCap)
 	if in == nil {
-		return rgPython("fanout", "no_stdin", interp, plan, nil, now)
+		return rgSkip("fanout", "no_stdin", now)
 	}
 	ptPluginRoot = plan.root
-	ptInterp = interp
 	ptWhy = ""
-	switch {
-	case !in.eof:
-		return rgPython("fanout", "stdin", interp, plan, in, now)
-	case !pinsMatch(plan.root, pfPins()):
-		return rgPython("fanout", "pins", interp, plan, in, now)
+	if !in.eof {
+		return rgSkip("fanout", "stdin", now)
 	}
 	if pfNativeTo(pfPayload(in.buf), now) {
 		hookTrace("fanout-native")
 		return 0
 	}
-	return rgPython("fanout", ptHandOffReason("plan"), interp, plan, in, now)
+	return rgSkip("fanout", ptHandOffReason("plan"), now)
 }
 
 // pfPayload: Python reads 64 KiB of stdin, so a longer payload is cut, does

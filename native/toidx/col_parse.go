@@ -715,12 +715,7 @@ func colRedact(e *colEnv, text string) (string, bool) {
 	colRedactStatusOnce.Do(func() { writeRedactStatus(time.Now()) })
 	out, ok := redactCredentials(text, false)
 	if !ok {
-		// Python judges this text while measure.py ships; afterwards the
-		// topic is withheld, as for patterns that cannot be applied.
-		if rpScriptGone(ptPluginRoot, "measure.py") {
-			return "", false
-		}
-		colFail("topic_redaction_unsure")
+		return "", false // text redaction cannot judge is withheld
 	}
 	return out, true
 }

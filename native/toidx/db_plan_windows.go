@@ -384,7 +384,7 @@ func dbPlanRecommendations(c *dbCtx, comps pyObj, trends any) string {
 					"Run `"+cli()+" setup-hook`. "+
 					"This enables the Trends tab (which skills you actually use, model mix, daily patterns) "+
 					"and the Health tab (stale sessions, version checks). Without it, you only get data "+
-					"from manual `measure.py collect` runs. The hook runs automatically after every session "+
+					"from manual `"+mcCmdText(c.PluginRoot, "measure.py")+" collect` runs. The hook runs automatically after every session "+
 					"(~2 seconds, no background process).")
 		}
 	}
@@ -587,7 +587,7 @@ func dbPlanRecommendations(c *dbCtx, comps pyObj, trends any) string {
 			where+
 			"Run /compact proactively when the conversation gets long or the topic changes, "+
 			"and use `/autocompact <tokens>` to pull the line in for a model. "+
-			"`measure.py compact-advice` replays your own session history to estimate "+
+			"`"+mcCmdText(c.PluginRoot, "measure.py")+" compact-advice` replays your own session history to estimate "+
 			"whether compacting earlier would save tokens.",
 		"**Use /clear between unrelated topics**: "+
 			"Each message re-sends your entire config stack. Starting fresh with /clear "+

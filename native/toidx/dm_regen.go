@@ -148,18 +148,13 @@ func (s *dmServer) maybeRefreshDashboard() {
 			s.mu.Unlock()
 		}
 	}()
-	plan := s.planChild("dashboard", "--quiet")
-	if plan.python && !dmIsFile(plan.target) {
-		s.logRegen("SKIP regen: measure.py not found at " + plan.target)
-		return
-	}
 	dmCapLog(s.regenLog, dmLogCapBytes)
 	errf, err = os.OpenFile(s.regenLog, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o666)
 	if err != nil {
 		s.logRegen("regen launch failed: " + err.Error())
 		return
 	}
-	wait, err := s.exec.Start(plan.argv, dmInteractiveEnv(), errf)
+	wait, err := s.exec.Start(dmChildArgv("dashboard", "--quiet"), dmInteractiveEnv(), errf)
 	if err != nil {
 		s.logRegen("regen launch failed: " + (dmExecResult{StartErr: err}).errText())
 		return

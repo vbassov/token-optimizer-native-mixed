@@ -28,14 +28,11 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
-	"sync"
 	"unicode/utf8"
 )
 
@@ -472,10 +469,6 @@ func main() {
 	if len(os.Args) > 1 {
 		done := func(code int) { avExit(os.Args[1], code) }
 		switch os.Args[1] {
-		case "procs":
-			done(runProcs(os.Args[2:]))
-		case "compute":
-			done(runCompute(os.Args[2:]))
 		case "hook":
 			done(runHook(os.Args[2:]))
 		case "codemap": // codemap.py (cm_cmd.go)
@@ -565,9 +558,9 @@ func main() {
 		case "fleet": // the fleet-auditor skill (fa_*_windows.go)
 			done(runFleet(os.Args[2:]))
 		case "subagent-cache": // mc_sc_*_windows.go
-			done(mcOrPython("subagent-cache", os.Args[2:], runSubagentCache))
+			done(mcLogged("subagent-cache", runSubagentCache(os.Args[2:])))
 		case "recommendations": // mc_recs_windows.go
-			done(mcOrPython("recommendations", os.Args[2:], runRecommendations))
+			done(mcLogged("recommendations", runRecommendations(os.Args[2:])))
 		case "keepwarm-tick": // mc_kwtick_windows.go
 			done(runKeepwarmTick(os.Args[2:]))
 		case "compact-advice": // mc_advice_windows.go
@@ -662,76 +655,12 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	cacheDir := flag.String("cache", "", "cache root directory (required)")
-	jobs := flag.Int("j", runtime.NumCPU(), "parallel workers")
-	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: tokopt -cache DIR [-j N] < jobs.txt   (one \"<profile>\\t<absolute path>\" per line)")
-		fmt.Fprintln(os.Stderr, "       tokopt compute -cache DIR -ctx CTX.json < jobs")
-		fmt.Fprintln(os.Stderr, "       tokopt procs get-process PREFIX | cim PREFIX | names")
-		fmt.Fprintln(os.Stderr, "       tokopt version")
-		fmt.Fprintln(os.Stderr, "profiles: turns, product, nudge, session, detect")
-	}
-	flag.Parse()
-	if flag.NArg() == 1 && flag.Arg(0) == "version" {
+	if len(os.Args) == 2 && os.Args[1] == "version" {
 		fmt.Println(formatVersion)
 		return
 	}
-	if *cacheDir == "" {
-		flag.Usage()
-		os.Exit(2)
-	}
-	type job struct {
-		p   profile
-		src string
-		dir string
-	}
-	jobsCh := make(chan job)
-	var mu sync.Mutex
-	out := bufio.NewWriter(os.Stdout)
-	report := func(format string, a ...interface{}) {
-		mu.Lock()
-		fmt.Fprintf(out, format, a...)
-		mu.Unlock()
-	}
-	var wg sync.WaitGroup
-	for i := 0; i < max(1, *jobs); i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := range jobsCh {
-				status, err := buildOne(j.p, j.src, j.dir)
-				if err != nil {
-					report("error\t%s\t%s\t%s\n", j.p.name, j.src, strings.ReplaceAll(err.Error(), "\n", " "))
-				} else {
-					report("%s\t%s\t%s\n", status, j.p.name, j.src)
-				}
-			}
-		}()
-	}
-	dirs := map[string]string{}
-	sc := bufio.NewScanner(os.Stdin)
-	sc.Buffer(make([]byte, 64*1024), 1<<20)
-	for sc.Scan() {
-		name, src, ok := strings.Cut(strings.TrimRight(sc.Text(), "\r"), "\t")
-		p, known := profiles[name]
-		if !ok || !known || src == "" {
-			report("error\t%s\t%s\tbad job line\n", name, src)
-			continue
-		}
-		dir, seen := dirs[name]
-		if !seen {
-			dir = filepath.Join(*cacheDir, name, fmt.Sprintf("v%d", formatVersion))
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				report("error\t%s\t%s\t%s\n", name, src, err)
-				continue
-			}
-			dirs[name] = dir
-		}
-		jobsCh <- job{p, src, dir}
-	}
-	close(jobsCh)
-	wg.Wait()
-	out.Flush()
+	fmt.Fprintln(os.Stderr, "usage: tokopt <command> [args]   (tokopt version prints the cache format)")
+	os.Exit(2)
 }
 
 var _ = hasKey

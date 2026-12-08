@@ -97,7 +97,7 @@ func runHealthSelfcheck(args []string) int {
 	})
 
 	check("health data end-to-end", func() (bool, string) {
-		c, ok := dmCLIContext("", "")
+		c, ok := dmCLIContext("")
 		if !ok {
 			return false, "no measure context (plugin root or snapshot dir not found)"
 		}

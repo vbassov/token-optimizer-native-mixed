@@ -66,7 +66,7 @@ func runDashboard(args []string) int {
 	return code
 }
 
-// main returns the exit code, or the reason to run the Python command instead.
+// main returns the exit code, or the reason it cannot handle this run.
 func (r *dshRun) main() (code int, why string) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -87,32 +87,16 @@ func (r *dshRun) main() (code int, why string) {
 	return r.standalone(o)
 }
 
-// handOff runs `python measure.py dashboard <args>` with this process's stdio.
-// The hook budget left over travels in TOKEN_OPTIMIZER_DASHBOARD_HOOK_BUDGET.
+// handOff ends a case this binary does not handle: one line, exit 1.
 func (r *dshRun) handOff(why string) int {
 	r.releaseLock()
 	if r.guard != nil {
 		close(r.guard)
 		r.guard = nil
 	}
-	left := -1.0
-	if r.watch != nil {
-		left = r.watch.stop()
-		r.watch = nil
-	}
-	c, ok := dmCLIContext("", "")
-	if !ok {
-		fmt.Fprintf(os.Stderr, "tokopt dashboard: cannot handle this (%s)\n", strings.ReplaceAll(why, "\n", " "))
-		return dmExitHandoff
-	}
-	if left >= 0 {
-		_ = os.Setenv("TOKEN_OPTIMIZER_DASHBOARD_HOOK_BUDGET", strconv.FormatFloat(max(1, left), 'f', 3, 64))
-	}
-	argv := append([]string{"dashboard"}, r.args...)
-	if avCLIContextSize != 0 {
-		argv = append(argv, "--context-size", strconv.FormatInt(avCLIContextSize, 10))
-	}
-	return dmPythonCLI(c, argv)
+	r.stopWatch()
+	fmt.Fprintf(os.Stderr, "tokopt dashboard: cannot handle this (%s)\n", strings.ReplaceAll(why, "\n", " "))
+	return 1
 }
 
 func dshPrint(s string) { _, _ = io.WriteString(ptTextStdout(os.Stdout), s+"\n") }
@@ -503,16 +487,11 @@ func dshSpawnSelfheal(c *dbCtx, days int) {
 	defer func() { _ = recover() }() // the callback's `except Exception: pass`
 	sc := &ssCtx{in: map[string]any{}, now: time.Now(), plan: hookPlan{root: c.PluginRoot},
 		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
-	if !ssDashClaim(sc) {
+	exe, err := os.Executable()
+	if err != nil || !ssDashClaim(sc) {
 		return
 	}
-	argv := []string{"dashboard", "--quiet", "--days", strconv.Itoa(days), "--force"}
-	if exe, err := os.Executable(); err == nil {
-		argv = append([]string{exe}, argv...)
-	} else {
-		py, _ := fdPython()
-		argv = append([]string{stDetachedPython(py), filepath.Join(c.PluginRoot, "skills", "token-optimizer", "scripts", "measure.py")}, argv...)
-	}
+	argv := []string{exe, "dashboard", "--quiet", "--days", strconv.Itoa(days), "--force"}
 	env := os.Environ()
 	env = setEnv(env, "TOKEN_OPTIMIZER_INTERACTIVE", "1")
 	env = setEnv(env, "TOKEN_OPTIMIZER_DASHBOARD_SELFHEAL", "1")

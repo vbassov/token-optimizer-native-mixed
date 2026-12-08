@@ -581,8 +581,7 @@ func dbCoachPriceParts(c *dbCtx, parts []dbCoachPart, tier string) float64 {
 // dbCoachUsageRecommendations is `_recs_ensure_fresh(); _recs_block()` (a local Claude host:
 // the block is never None). The refresh it may start is the native one (mcSelfJob).
 func dbCoachUsageRecommendations(c *dbCtx) pyObj {
-	interp, _ := fdPython()
-	sc := &ssCtx{in: map[string]any{}, now: c.Now(), interp: interp, plan: hookPlan{root: c.PluginRoot},
+	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
 		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env, stderr: io.Discard}
 	ssEHRecsFresh(sc)
 	return mcRecsBlock(&mcScEnv{c: sc})

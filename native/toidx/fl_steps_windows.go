@@ -2,11 +2,9 @@
 
 package main
 
-// fl_steps_windows.go: the steps of a due flush (lifecycle.py:176-267), each
-// one native when this port is sure of it, else run by Python
-// (fl_py_windows.go). Every step swallows its own errors, as the worker's
-// `try: ... except Exception: pass` blocks do; a step returns true only when
-// it hit the budget (Python's _HookTimeout).
+// fl_steps_windows.go: the steps of a due flush (lifecycle.py:176-267). A step
+// this port is not sure of is skipped and logged (flSure). Every step swallows
+// its own errors.
 
 import (
 	"encoding/json"
@@ -26,10 +24,8 @@ import (
 
 // collect is the worker's collect block: the first-ever run is a deep
 // backfill (.initial-backfill-done / .initial-backfill-attempts), then
-// native_collect.run([--days N, --quiet], under_hook=True, worker=True) and,
-// when that hands the run back, collect_sessions(days=N, quiet=True,
-// rebuild=False) in Python with TOKEN_OPTIMIZER_NATIVE_COLLECT=0.
-func (c *flCtx) collect() bool {
+// `tokopt collect --days N --quiet --hook --worker`.
+func (c *flCtx) collect() {
 	done := filepath.Join(c.snap, ".initial-backfill-done")
 	attemptsPath := filepath.Join(c.snap, ".initial-backfill-attempts")
 	var deep, raised bool
@@ -50,15 +46,8 @@ func (c *flCtx) collect() bool {
 			maxAttempts = e.intEnv("TOKEN_OPTIMIZER_INITIAL_BACKFILL_MAX_ATTEMPTS", colInitialBackfillMax)
 			attempts = flReadAttempts(attemptsPath)
 		}
-	}) {
-		_, timedOut := c.pyNow("collect-block", nil, nil)
-		return timedOut
-	}
-	if c.flush() {
-		return true
-	}
-	if raised {
-		return false
+	}) || raised {
+		return
 	}
 	if deep {
 		// Counted BEFORE the heavy call, so a killed run still counts.
@@ -69,21 +58,13 @@ func (c *flCtx) collect() bool {
 			_ = flTouch(done)
 		}
 	}
-	ok := flNativeCollect(days)
-	if !ok {
-		outcome, timedOut := c.pyNow("collect", []string{"--days", strconv.FormatInt(days, 10)},
-			[]string{"TOKEN_OPTIMIZER_NATIVE_COLLECT", "0"})
-		if timedOut {
-			return true
-		}
-		ok = outcome == "ok"
+	if !flNativeCollect(days) {
+		flLog("step collect: failed")
+		return
 	}
-	if ok && deep {
-		if os.MkdirAll(c.snap, 0o777) == nil {
-			_ = flTouch(done)
-		}
+	if deep && os.MkdirAll(c.snap, 0o777) == nil {
+		_ = flTouch(done)
 	}
-	return false
 }
 
 // flExistsFalse: the stat error for which pathlib's Path.exists() returns
@@ -123,11 +104,9 @@ func flReadAttempts(path string) int64 {
 	return v
 }
 
-// flNativeCollect is native_collect.run(["--days", N, "--quiet"],
-// under_hook=True, worker=True): `toidx collect ... --hook --worker` as a
-// child (stdin NUL, 1800 s timeout), true on exit 0 or a timeout.
-// TOKEN_OPTIMIZER_TOIDX picks the binary as native_index.binary() does;
-// otherwise it is this binary.
+// flNativeCollect is `tokopt collect ... --hook --worker` as a child (stdin
+// NUL, 1800 s timeout), true on exit 0 or a timeout. TOKEN_OPTIMIZER_TOIDX
+// picks the binary; otherwise it is this binary.
 func flNativeCollect(days int64) bool {
 	if os.Getenv("TOKEN_OPTIMIZER_NATIVE_COLLECT") == "0" || os.Getenv("TOKEN_OPTIMIZER_NATIVE_INDEX") == "0" {
 		return false
@@ -166,31 +145,22 @@ func flNativeCollect(days int64) bool {
 
 // dashboard: generate_standalone_dashboard(quiet=True) unless the lean
 // profile, the hook back-off or a running self-heal says no. The lean profile
-// never reaches the native worker (blocker "not_local"). The rebuild is
-// `toidx dashboard --quiet` as a child under the worker's budget: it runs
-// as a hook (TOKEN_OPTIMIZER_HOOK=1) with TOKEN_OPTIMIZER_DASHBOARD_HOOK_BUDGET
-// = the seconds left, so when the budget ends its HookDeadline arms the
-// detached self-heal and exits, as the worker's deadline does in Python; this
-// process ends at the same moment (ptDeadline, checkBudget). Every failure is
-// swallowed, as the worker's `except Exception: pass` does.
-func (c *flCtx) dashboard() bool {
+// never reaches the worker (blocker "not_local"). The rebuild is
+// `tokopt dashboard --quiet` as a child under the worker's budget: it runs as
+// a hook (TOKEN_OPTIMIZER_HOOK=1) with TOKEN_OPTIMIZER_DASHBOARD_HOOK_BUDGET =
+// the seconds left, so when the budget ends its HookDeadline arms the detached
+// self-heal and exits; this process ends at the same moment (ptDeadline,
+// checkBudget). Every failure is swallowed.
+func (c *flCtx) dashboard() {
 	var skip bool
 	if !flSure("dashboard", func() {
 		version := ssDmnVersion(&ssCtx{plan: hookPlan{root: c.root}})
 		skip = flDashHookBackoffActive(c.snap, version, ptNow()) || flDashSelfhealInflight(c.snap)
-	}) {
-		_, timedOut := c.pyNow("dashboard", nil, nil)
-		return timedOut
-	}
-	if c.flush() {
-		return true
-	}
-	if skip {
-		return false
+	}) || skip {
+		return
 	}
 	flNativeDashboard(c.end)
 	c.checkBudget()
-	return false
 }
 
 // flDashHookBackoffActive is lifecycle._dashboard_hook_backoff_active(): the
@@ -291,8 +261,8 @@ func flDashboardEnv(env []string, end, now time.Time) []string {
 // status line. A given transcript path is confined (the Stop hook's capture,
 // st_capture.go); without one the session's transcript is inferred
 // (_current_jsonl_for_hook) and used only when it is a plain path inside the
-// projects directory. Anything else is Python's.
-func (c *flCtx) checkpoint() bool {
+// projects directory. Anything else is skipped.
+func (c *flCtx) checkpoint() {
 	trigger, sid, transcript := "end", "", ""
 	for i, a := range c.args {
 		if i+1 >= len(c.args) {
@@ -333,59 +303,39 @@ func (c *flCtx) checkpoint() bool {
 		e.redactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
 		capture = func() string { return e.compactCapture(args, false) }
 	}) {
-		c.queue("checkpoint")
-		return false
-	}
-	if c.flush() {
-		return true
+		return
 	}
 	rdCustomReset()
 	path := ""
 	if flSwallow(func() { path = capture() }) {
-		return false // compact_capture raised: no status line
+		return // compact_capture raised: no status line
 	}
 	result := "no checkpoint written (session transcript not found)"
 	if path != "" {
 		result = "ok: checkpoint written"
 	}
 	c.status("stop_capture", result)
-	return false
 }
 
 // ---- 7. retention -----------------------------------------------------------------------
 
 // qualityCache is _cleanup_quality_cache() (pt_quality_ckretention.go).
-func (c *flCtx) qualityCache() bool {
-	if c.flush() {
-		return true
+func (c *flCtx) qualityCache() {
+	if flSure("quality-cache", func() { flEnv().cleanupQualityCache(true) }) {
+		flSwallow(func() { flEnv().cleanupQualityCache(false) })
 	}
-	if !flSure("quality-cache", func() { flEnv().cleanupQualityCache(true) }) {
-		c.queue("quality-cache")
-		return false
-	}
-	flSwallow(func() { flEnv().cleanupQualityCache(false) })
-	return false
 }
 
 // events is _rotate_checkpoint_events() (pt_quality_ckretention.go).
-func (c *flCtx) events() bool {
-	if c.flush() {
-		return true
+func (c *flCtx) events() {
+	if flSure("events", func() { flEnv().rotateCheckpointEvents(true) }) {
+		flSwallow(func() { flEnv().rotateCheckpointEvents(false) })
 	}
-	if !flSure("events", func() { flEnv().rotateCheckpointEvents(true) }) {
-		c.queue("events")
-		return false
-	}
-	flSwallow(func() { flEnv().rotateCheckpointEvents(false) })
-	return false
 }
 
 // archives is archive_result.cleanup_old_archives() (pt_cleanup.go), after a
 // read-only check that the port deletes exactly what Python would.
-func (c *flCtx) archives() bool {
-	if c.flush() {
-		return true
-	}
+func (c *flCtx) archives() {
 	var roots []string
 	if !flSure("archives", func() {
 		var ok bool
@@ -394,11 +344,9 @@ func (c *flCtx) archives() bool {
 		}
 		flArchivesSure(roots)
 	}) {
-		c.queue("archives")
-		return false
+		return
 	}
 	flSwallow(func() { ptCleanupOldArchives(roots, "") })
-	return false
 }
 
 // flArchivesSure fails (ptQFail) where ptCleanupOldArchives could delete

@@ -256,6 +256,9 @@ differ on purpose.
 
 ### Commit C: remove the fallbacks and pins
 
+**DONE.** Messages that name a command go through `mcCmdText`, so they keep Python's text while
+`measure.py` ships and name the binary once Commit D removes it.
+
 Callers first, so the compiler lists what is left:
 
 1. Daemon (D4, D7, D8): `pythonPlan`, `resolveMeasurePy`, `dmPythonEnv`, `dmFindPython`, the retry in

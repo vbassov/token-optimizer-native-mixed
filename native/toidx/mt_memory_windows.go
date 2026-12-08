@@ -434,8 +434,7 @@ func mtWithCtx(fn func(c *ssCtx, out *strings.Builder) int) (code int) {
 		}
 		_, _ = io.WriteString(ptTextStdout(os.Stdout), out.String())
 	}()
-	root, python, _ := dmCLIFlags(nil)
-	ctx, ok := dmCLIContext(root, python)
+	ctx, ok := dmCLIContext("")
 	if !ok {
 		return avNoPort("Cowork or remote host, or no Claude home, snapshot directory or plugin root")
 	}

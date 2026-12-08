@@ -343,8 +343,7 @@ func runCleanup(args []string) int {
 		say("  Nothing was changed.")
 		return 1
 	}
-	root, python, _ := dmCLIFlags(nil)
-	c, ok := dmCLIContext(root, python)
+	c, ok := dmCLIContext("")
 	if !ok {
 		return dmExitHandoff
 	}

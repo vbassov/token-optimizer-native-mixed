@@ -16,14 +16,12 @@ package main
 //
 // and every stdout folded into at most one JSON envelope (ss_envelope.go).
 //
-// Native design: the steps are Go functions wired into ssSteps (one file each,
+// Design: the steps are Go functions wired into ssSteps (one file each,
 // ss_<step>.go); a step that meets something it cannot reproduce exactly
-// panics ptQFail("why"). That abandons the native run and hands the hook to
-// the Python runner with the stdin bytes already read, logged as
-// sessionstart-handoffs-<day>.log. Nothing is printed before the end, and every
-// state a step writes before such a hand-off is rewritten by Python the same
-// way (markers are overwritten, the heals are idempotent), so a late hand-off
-// is safe.
+// panics ptQFail("why"). That abandons the run, logged in
+// sessionstart-handoffs-<day>.log. Nothing is printed before the end, and what
+// earlier steps wrote is safe to repeat on the next start (markers are
+// overwritten, the heals are idempotent).
 
 import (
 	"io"
@@ -49,34 +47,30 @@ func ssEligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == ssScriptRel && len(scriptArgs) == 0
 }
 
-// runSessionStart replaces the planFast spawn for hooks/sessionstart_runner.py.
-func runSessionStart(interp string, plan hookPlan, _ []string) int {
+// runSessionStart is the hook for hooks/sessionstart_runner.py.
+func runSessionStart(plan hookPlan, _ []string) int {
 	now := time.Now()
 	if rgSwitchOff("SESSIONSTART") {
-		return rgPython("sessionstart", "switch_off", interp, plan, nil, now)
+		return rgSkip("sessionstart", "switch_off", now)
 	}
 	in := rgNativeStdin(ssStdinCap)
 	if in == nil {
-		return rgPython("sessionstart", "no_stdin", interp, plan, nil, now)
+		return rgSkip("sessionstart", "no_stdin", now)
 	}
 	ptPluginRoot = plan.root
-	ptInterp = interp
 	ptWhy = ""
-	switch {
-	case !in.eof:
-		return rgPython("sessionstart", "stdin", interp, plan, in, now)
-	case !pinsMatch(plan.root, ssPins()):
-		return rgPython("sessionstart", "pins", interp, plan, in, now)
+	if !in.eof {
+		return rgSkip("sessionstart", "stdin", now)
 	}
-	if ssNativeTo(in.buf, interp, plan, now, ptTextStdout(os.Stdout), os.Stderr) {
+	if ssNativeTo(in.buf, plan, now, ptTextStdout(os.Stdout), os.Stderr) {
 		hookTrace("sessionstart-native")
 		return 0
 	}
-	return rgPython("sessionstart", ptHandOffReason("plan"), interp, plan, in, now)
+	return rgSkip("sessionstart", ptHandOffReason("plan"), now)
 }
 
-// ssNativeTo runs one payload; false = hand off (nothing was printed).
-func ssNativeTo(data []byte, interp string, plan hookPlan, now time.Time, stdout, stderr io.Writer) bool {
+// ssNativeTo runs one payload; false = skip (nothing was printed).
+func ssNativeTo(data []byte, plan hookPlan, now time.Time, stdout, stderr io.Writer) bool {
 	in, ok := ptParsePayload(data)
 	if !ok {
 		ptHandOff("payload")
@@ -85,7 +79,7 @@ func ssNativeTo(data []byte, interp string, plan hookPlan, now time.Time, stdout
 	var text string
 	if !rgSafe(func() bool {
 		var done bool
-		text, done = ssRun(in, interp, plan, now, stderr)
+		text, done = ssRun(in, plan, now, stderr)
 		return done
 	}) {
 		return false
@@ -99,7 +93,6 @@ func ssNativeTo(data []byte, interp string, plan hookPlan, now time.Time, stdout
 type ssCtx struct {
 	in      map[string]any // the hook payload (never nil; empty = Python's {})
 	now     time.Time
-	interp  string
 	plan    hookPlan
 	home    string // measure.CLAUDE_DIR
 	snap    string // measure.SNAPSHOT_DIR
@@ -200,8 +193,8 @@ func (c *ssCtx) capture(name string, fn ssStep) {
 	}
 }
 
-// ssRun is main(): the envelope text to print (ok=false: hand off).
-func ssRun(in map[string]any, interp string, plan hookPlan, now time.Time, stderr io.Writer) (text string, ok bool) {
+// ssRun is main(): the envelope text to print (ok=false: skip).
+func ssRun(in map[string]any, plan hookPlan, now time.Time, stderr io.Writer) (text string, ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			u, is := r.(ptQUnsure)
@@ -235,7 +228,7 @@ func ssRun(in map[string]any, interp string, plan hookPlan, now time.Time, stder
 		ptHandOff("snap_dir")
 		return "", false
 	}
-	c := &ssCtx{in: in, now: now, interp: interp, plan: plan, home: e.claudeDir, snap: snap, env: e, stderr: stderr}
+	c := &ssCtx{in: in, now: now, plan: plan, home: e.claudeDir, snap: snap, env: e, stderr: stderr}
 	isCompact, isReset := c.isCompactStart(), c.isContextReset()
 	rdCustomReset() // one process = one run in Python
 

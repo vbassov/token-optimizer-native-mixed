@@ -25,16 +25,6 @@ import (
 	"time"
 )
 
-// ssCodemapPins: the Python these steps mirror beyond ssOwnPins (to be merged
-// into ssPins).
-var ssCodemapPins = []struct{ rel, blob string }{
-	{"skills/token-optimizer/scripts/codemap_hint.py", "f27c986377169c8d3926080f0334466df1bde0c0"},
-	{"skills/token-optimizer/scripts/codemap_index.py", "06a3aac783ce3b06b0bc2ea99e9cf59ffe1b5b4a"},
-	{"skills/token-optimizer/scripts/structure_map.py", "08487422d10b583c2bc05b2334df5b19c168a5d8"},
-	{"skills/token-optimizer/scripts/plugin_env.py", "2c58ced1fb7dff76e3010dfde2fb95cf579912d4"},
-	{"skills/token-optimizer/scripts/spawn_utils.py", "bbc79acb807ceabdd42e8e4d87ba10a3c409e592"},
-}
-
 // ssCodemapSpawn starts the detached index build (spawn_detached); tests
 // replace it.
 var ssCodemapSpawn = stSpawnDetached
@@ -129,7 +119,7 @@ func ssCodemapSessionText(c *ssCtx) string {
 	if agentID != "" {
 		sid += ":" + agentID
 	}
-	hint, ok := chHintText(db, c.interp)
+	hint, ok := chHintText(db)
 	if !ok {
 		fail("hint_text")
 	}

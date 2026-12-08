@@ -7,11 +7,11 @@ package main
 // script answers with sys.exit(0) exits 0 here too, so a service manager's
 // "restart on unsuccessful exit" never hot-loops.
 //
-//	toidx serve [--snapshot-dir DIR] [--port N] [--dashboard FILE] [--token-path FILE]
-//	            [--host-path FILE] [--thrash-path FILE] [--log-dir DIR]
-//	            [--measure-py FILE] [--marketplace NAME] [--python EXE] [--version V]
+//	tokopt serve [--snapshot-dir DIR] [--port N] [--dashboard FILE] [--token-path FILE]
+//	             [--host-path FILE] [--thrash-path FILE] [--log-dir DIR]
+//	             [--plugin-root DIR] [--version V]
 //
-// Every path defaults to the one measure.py derives from the snapshot dir.
+// Every path defaults to the one derived from the snapshot dir.
 
 import (
 	"flag"
@@ -21,7 +21,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 )
@@ -44,14 +43,12 @@ func runServe(args []string) int {
 	hostPath := fs.String("host-path", "", "dashboard-host path")
 	thrashPath := fs.String("thrash-path", "", ".daemon-thrash path")
 	logDir := fs.String("log-dir", "", "log directory")
-	measurePy := fs.String("measure-py", "", "measure.py the daemon was generated against (fallback children)")
-	marketplace := fs.String("marketplace", "", "marketplace identity of the generating install")
-	python := fs.String("python", "", "interpreter for the temporary Python fallback children")
-	version := fs.String("version", "", "version reported by /api/health (default: plugin.json beside measure.py)")
+	pluginRoot := fs.String("plugin-root", "", "plugin root (default: the one this binary is in)")
+	version := fs.String("version", "", "version reported by /api/health (default: the plugin.json of --plugin-root)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	cfg, err := dmBuildConfig(*snap, *port, *dashboard, *tokenPath, *hostPath, *thrashPath, *logDir, *measurePy, *marketplace, *python, *version)
+	cfg, err := dmBuildConfig(*snap, *port, *dashboard, *tokenPath, *hostPath, *thrashPath, *logDir, *pluginRoot, *version)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "[Token Optimizer] serve:", err)
 		return 2
@@ -83,7 +80,7 @@ func runServe(args []string) int {
 	return 0
 }
 
-func dmBuildConfig(snap string, port int, dashboard, tokenPath, hostPath, thrashPath, logDir, measurePy, marketplace, python, version string) (dmConfig, error) {
+func dmBuildConfig(snap string, port int, dashboard, tokenPath, hostPath, thrashPath, logDir, pluginRoot, version string) (dmConfig, error) {
 	if snap == "" {
 		d, ok := ptSnapshotDir()
 		if !ok && (dashboard == "" || tokenPath == "" || hostPath == "" || thrashPath == "" || logDir == "") {
@@ -98,67 +95,29 @@ func dmBuildConfig(snap string, port int, dashboard, tokenPath, hostPath, thrash
 		return filepath.Join(snap, name)
 	}
 	cfg := dmConfig{
-		Dashboard:       pick(dashboard, "dashboard.html"),
-		TokenPath:       pick(tokenPath, "daemon-token"),
-		HostPath:        pick(hostPath, "dashboard-host"),
-		ThrashPath:      pick(thrashPath, ".daemon-thrash"),
-		LogDir:          pick(logDir, "logs"),
-		Port:            port,
-		MeasureFallback: measurePy,
-		Marketplace:     marketplace,
-		Python:          python,
-		Version:         version,
-	}
-	if cfg.MeasureFallback == "" {
-		cfg.MeasureFallback = dmDefaultMeasurePy()
-	}
-	if cfg.Python == "" {
-		cfg.Python = dmFindPython()
+		Dashboard:  pick(dashboard, "dashboard.html"),
+		TokenPath:  pick(tokenPath, "daemon-token"),
+		HostPath:   pick(hostPath, "dashboard-host"),
+		ThrashPath: pick(thrashPath, ".daemon-thrash"),
+		LogDir:     pick(logDir, "logs"),
+		Port:       port,
+		Version:    version,
 	}
 	if cfg.Version == "" {
-		cfg.Version = dmPluginVersion(cfg.MeasureFallback)
+		if pluginRoot == "" {
+			pluginRoot = exFindPluginRoot()
+		}
+		cfg.Version = dmPluginVersion(pluginRoot)
 	}
 	return cfg, nil
 }
 
-// dmDefaultMeasurePy is where measure.py lives when the task did not say:
-// TOKEN_OPTIMIZER_MEASURE_PY, CLAUDE_PLUGIN_ROOT, then beside this binary
-// (<plugin>/native/bin/toidx.exe).
-func dmDefaultMeasurePy() string {
-	rel := filepath.Join("skills", "token-optimizer", "scripts", "measure.py")
-	if v := os.Getenv("TOKEN_OPTIMIZER_MEASURE_PY"); v != "" {
-		return v
-	}
-	if v := os.Getenv("CLAUDE_PLUGIN_ROOT"); v != "" {
-		return filepath.Join(v, rel)
-	}
-	if exe, err := os.Executable(); err == nil {
-		dir := filepath.Dir(exe)
-		for i := 0; i < 3; i++ {
-			// Once measure.py is gone its place still names the plugin root
-			// and version (dmPluginVersion), while the scripts dir remains.
-			if cand := filepath.Join(dir, rel); dmIsFile(cand) || rpGone(cand) && dmIsDir(filepath.Dir(cand)) {
-				return cand
-			}
-			dir = filepath.Dir(dir)
-		}
-	}
-	return rel
-}
-
 // dmPluginVersion is _read_plugin_version(): <plugin root>/.claude-plugin/
-// plugin.json "version" for the shipped layout, else "0.0.0".
-func dmPluginVersion(measurePy string) string {
-	abs, err := filepath.Abs(measurePy)
-	if err != nil {
+// plugin.json "version", else "0.0.0".
+func dmPluginVersion(root string) string {
+	if root == "" {
 		return "0.0.0"
 	}
-	parts := strings.Split(abs, string(os.PathSeparator))
-	n := len(parts)
-	if n < 5 || parts[n-1] != "measure.py" || parts[n-2] != "scripts" || parts[n-3] != "token-optimizer" || parts[n-4] != "skills" {
-		return "0.0.0"
-	}
-	root := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(abs))))
 	data, err := os.ReadFile(filepath.Join(root, ".claude-plugin", "plugin.json"))
 	if err != nil || !dmUTF8Valid(data) {
 		return "0.0.0"

@@ -936,11 +936,11 @@ func dbSbarChildEnv(token string) []string {
 
 // runStatusBar is `toidx status-bar --session <id> [--json] [--transcript P] [--sync
 // [--release-lock]]`: one JSON object, exit 0 (2 on bad usage). Exit 75 (dbExitFallback)
-// hands the call to measure.py when this port cannot reproduce it.
+// when this binary cannot handle the call.
 func runStatusBar(args []string) int {
 	stdout, stderr := ptTextStdout(os.Stdout), ptTextStdout(os.Stderr)
 	if slices.Contains(args, "--help") || slices.Contains(args, "-h") {
-		_, _ = io.WriteString(stdout, dbSbarHelp+"\n")
+		_, _ = io.WriteString(stdout, mcCmdText(exFindPluginRoot(), dbSbarHelp)+"\n")
 		return 0
 	}
 	opt := func(name string) (string, bool) {
@@ -952,7 +952,7 @@ func runStatusBar(args []string) int {
 	}
 	session, _ := opt("--session")
 	if session == "" {
-		_, _ = io.WriteString(stderr, dbSbarHelp+"\n")
+		_, _ = io.WriteString(stderr, mcCmdText(exFindPluginRoot(), dbSbarHelp)+"\n")
 		return 2
 	}
 	now, err := dbClock(os.Getenv)

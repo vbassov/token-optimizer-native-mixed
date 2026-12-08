@@ -427,21 +427,10 @@ func (s *dshServer) postRegenerate(w http.ResponseWriter, r *http.Request, body 
 			choice = "all"
 		}
 	}
-	out, handOff := dshRegenNative(choice, hasDays)
-	if handOff {
-		args := []string{"--quiet", "--force"}
-		if hasDays {
-			args = append(args, "--days", dshChoiceArg(choice))
-		}
-		if avCLIContextSize != 0 {
-			args = append(args, "--context-size", strconv.FormatInt(avCLIContextSize, 10))
-		}
-		res := dshPythonChild("dashboard", args, dmInteractiveEnv(), 30*time.Minute)
-		if res.TimedOut || res.StartErr != nil {
-			s.json(w, r, 500, pyObj{{"ok", false}, {"msg", "regeneration failed"}})
-			return
-		}
-		out = res.Code == 0
+	out, why := dshRegenNative(choice, hasDays)
+	if why != "" {
+		s.json(w, r, 500, pyObj{{"ok", false}, {"msg", "regeneration failed: " + why}})
+		return
 	}
 	code := 500
 	if out {
@@ -465,84 +454,39 @@ func dshValidChoice(v any) bool {
 	return false
 }
 
-func dshChoiceArg(choice any) string {
-	if n, ok := choice.(int64); ok {
-		return strconv.FormatInt(n, 10)
-	}
-	return "all"
-}
-
-// dshRegenNative is the in-process rebuild: out is Python's bool(out).
-func dshRegenNative(choice any, save bool) (out, handOff bool) {
+// dshRegenNative is the in-process rebuild: out is Python's bool(out), why is
+// set when this binary cannot handle the build.
+func dshRegenNative(choice any, save bool) (out bool, why string) {
 	defer func() {
 		if p := recover(); p != nil {
-			if _, is := p.(ptQUnsure); !is {
+			u, is := p.(ptQUnsure)
+			if !is {
 				panic(p)
 			}
-			out, handOff = false, true
+			out, why = false, u.why
 		}
 	}()
 	c, why := dshContext()
 	if why != "" {
-		return false, true
+		return false, why
 	}
 	c.Days, c.Quiet, c.Force = dshResolveChoice(c, choice), true, true
 	path, err := dshGenerate(c, nil)
 	if errors.Is(err, errDbFallback) {
-		return false, true
+		return false, err.Error()
 	}
 	if err != nil || path == "" {
-		return false, false
+		return false, ""
 	}
 	if save {
 		dshSaveHistory(c.RuntimeDir, choice)
 	}
-	return true, false
+	return true, ""
 }
 
-// dshChild runs `toidx <sub> <args>`, then the Python command where it hands off.
+// dshChild runs `tokopt <sub> <args>`.
 func dshChild(sub string, args, env []string, timeout time.Duration) dmExecResult {
-	if exe, err := os.Executable(); err == nil {
-		res := dmOSExec{}.Run(append([]string{exe, sub}, args...), env, timeout)
-		if res.TimedOut || res.StartErr != nil || res.Code != dmExitHandoff {
-			return res
-		}
-	}
-	return dshPythonChild(sub, args, env, timeout)
-}
-
-// dshPythonChild is `<python> <measure.py> <sub> <args>`.
-func dshPythonChild(sub string, args, env []string, timeout time.Duration) dmExecResult {
-	py, _ := fdPython()
-	root := ptPluginRoot
-	if root == "" {
-		root = exFindPluginRoot()
-	}
-	if py == "" || root == "" {
-		return dmExecResult{StartErr: errors.New("no Python interpreter or plugin tree for the fallback")}
-	}
-	measure := filepath.Join(root, "skills", "token-optimizer", "scripts", "measure.py")
-	if dshBatchArgsUnsafe(py, args) {
-		return dmExecResult{StartErr: errors.New("argument cmd.exe would interpret for a batch-file interpreter")}
-	}
-	return dmOSExec{}.Run(append([]string{py, measure, sub}, args...), dmPythonEnv(env), timeout)
-}
-
-// dshBatchArgsUnsafe: a .bat or .cmd interpreter (TOKEN_OPTIMIZER_PYTHON may
-// name one) runs through cmd.exe, which os/exec does not quote for, and args
-// can hold a name taken from a request.
-func dshBatchArgsUnsafe(program string, args []string) bool {
-	switch strings.ToLower(filepath.Ext(strings.TrimRight(program, ". "))) {
-	case ".bat", ".cmd":
-	default:
-		return false
-	}
-	for _, a := range args {
-		if strings.ContainsAny(a, "\"&|<>^%!()\r\n") {
-			return true
-		}
-	}
-	return false
+	return dmOSExec{}.Run(dmChildArgv(sub, args...), env, timeout)
 }
 
 // postSessionTurns is /api/session-turns: a transcript under CLAUDE_DIR/projects only.

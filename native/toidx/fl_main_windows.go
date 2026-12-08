@@ -2,41 +2,33 @@
 
 package main
 
-// fl_main_windows.go: `toidx flush-worker`, the detached session-end flush
-// worker that every native Stop and SessionEnd starts (st_run.go builds the
-// command with flWorkerArgv, fl_spawn_windows.go). Port of
-// `measure.py session-end-flush-worker`: keepwarm_safety.run_flush_worker
-// (keepwarm_safety.py:765; the keep-warm arm record and the terminal watcher
-// are POSIX-only and inert on Windows, so they are not ported) calling
-// lifecycle._run_session_end_flush_worker (lifecycle.py:157-300).
+// fl_main_windows.go: `tokopt flush-worker`, the detached session-end flush
+// worker that every Stop and SessionEnd starts (st_run.go builds the command
+// with flWorkerArgv, fl_spawn_windows.go). Port of
+// lifecycle._run_session_end_flush_worker (the keep-warm arm record and the
+// terminal watcher are POSIX-only and inert on Windows, so they are not here).
 //
-//	toidx flush-worker [--python PYTHONW] [--measure MEASURE_PY] --root PLUGIN_ROOT
+//	tokopt flush-worker --root PLUGIN_ROOT
 //	    -- WORKER_ARGS   (--trigger stop|end [--quiet] --defer [--session-id S --transcript-path T])
 //
-// Python's order, its 20 s budget and its per-step error swallowing:
+// In order, under a 20 s budget, each step swallowing its own errors:
 //
 //  1. the flush singleton (session_flush_lock.acquire, fl_lock_windows.go);
 //     busy: hook-status "stop_flush" = "skipped: another refresh was already running"
 //  2. the 20 s budget (HookDeadline: at expiry the process exits 0, no status)
 //  3. the 2-minute throttle (_session_refresh_due); a young marker skips 4-6
-//  4. collect: deep-backfill markers, the native collect (`toidx collect
-//     --worker` as a child, like native_collect.run), its Python hand-off
-//  5. dashboard: always Python (another package ports it)
+//  4. collect: deep-backfill markers, `tokopt collect --worker` as a child
+//  5. dashboard: `tokopt dashboard --quiet` as a child
 //  6. checkpoint (_flush_capture_checkpoint) with the compact_capture engine,
 //     then the retention cleanups (fl_steps_windows.go)
-//  7. lock released, then <config>/extensions/post_flush.py (Python, only
-//     when such a file may exist)
-//  8. hook-status "stop_flush" = "ran" / "skipped: ..." / "timed out: ..."
+//  7. hook-status "stop_flush" = "ran" / "skipped: ..."
 //
-// Whatever this port cannot judge goes to Python before anything is written:
-// the whole worker (`measure.py session-end-flush-worker`, detached) when it
-// is decided before the lock is taken, otherwise only that step
-// (skills/token-optimizer/scripts/flush_worker_steps.py, fl_py_windows.go).
-// Reasons go to the native-hook cache's flush-handoffs-<day>.log.
+// What the worker cannot judge is skipped before anything is written: the whole
+// worker when that is decided before the lock is taken, otherwise only that
+// step. Reasons go to the native-hook cache's flush-handoffs-<day>.log.
 //
 // No respawn loop: every process this worker starts carries
-// TOKEN_OPTIMIZER_FLUSH_WORKER=1 and a worker that finds it set exits at once;
-// neither the Python worker nor flush_worker_steps.py starts a flush worker.
+// TOKEN_OPTIMIZER_FLUSH_WORKER=1 and a worker that finds it set exits at once.
 
 import (
 	"fmt"
@@ -46,53 +38,28 @@ import (
 )
 
 const (
-	flBudget      = 20.0  // _run_session_end_flush_worker(budget_seconds=20)
-	flRefreshAge  = 120.0 // _session_refresh_due(min_interval_seconds=120)
-	flLockMaxAge  = 120.0 // _acquire_session_end_flush_lock(max_age_seconds=120)
-	flMarkerEnv   = "TOKEN_OPTIMIZER_FLUSH_WORKER"
-	flStepsScript = "flush_worker_steps.py"
+	flBudget     = 20.0  // _run_session_end_flush_worker(budget_seconds=20)
+	flRefreshAge = 120.0 // _session_refresh_due(min_interval_seconds=120)
+	flLockMaxAge = 120.0 // _acquire_session_end_flush_lock(max_age_seconds=120)
+	flMarkerEnv  = "TOKEN_OPTIMIZER_FLUSH_WORKER"
 
-	flResultRan      = "ran"
-	flResultSkipped  = "skipped: last refresh and checkpoint were under 2 minutes ago"
-	flResultBusy     = "skipped: another refresh was already running"
-	flResultTimedOut = "timed out: refresh hit its time budget and resumes next turn"
+	flResultRan     = "ran"
+	flResultSkipped = "skipped: last refresh and checkpoint were under 2 minutes ago"
+	flResultBusy    = "skipped: another refresh was already running"
 )
-
-// flOwnPins: the Python this worker mirrors beyond what stPins() already pins
-// (lifecycle, continuity, keepwarm_safety, hook_provenance, plugin_env,
-// quality_archive, runtime, hook_runtime). A change hands the whole worker to
-// Python until the port is checked and the id updated.
-var flOwnPins = []struct{ rel, blob string }{
-	{"skills/token-optimizer/scripts/_measure/session_flush_lock.py", "dadea5126bb856b43fee7da9fcaf8b30772a1d23"},
-	{"skills/token-optimizer/scripts/_measure/lease_candidate_cleanup.py", "87b8e0ceb422b8223ebc85ac74599ace133dc1e6"},
-	{"skills/token-optimizer/scripts/_measure/native_collect.py", "d4b4308ba042e49120354522e2e8234b966a5427"},
-	{"skills/token-optimizer/scripts/_measure/native_index.py", "e5b4a3a338174b9d2a60c2dbf6bcc243ec07e6f3"},
-	{"skills/token-optimizer/scripts/_measure/cli.py", "8147044025d0f5fbcdca93b3d2f196e494815c22"},
-	{"skills/token-optimizer/scripts/archive_result.py", "57c56fa814355ba43d1c70a0149f686bd5fd2ddd"},
-	{"skills/token-optimizer/scripts/measure.py", "5d3e80afdc23db0621b0bd7d4297af84ea325b22"},
-	{"skills/token-optimizer/scripts/flush_worker_steps.py", "a0fd7f2ad11aaeb7a91535a8f04bf436bfe4d98b"},
-}
-
-func flPins() []struct{ rel, blob string } {
-	return append(stPins(), flOwnPins...)
-}
 
 // flCtx is one worker run.
 type flCtx struct {
-	python  string   // the detached interpreter (pythonw.exe) the Python worker would run under
-	measure string   // measure.py
-	root    string   // the plugin root
-	args    []string // the worker's own arguments
-	script  string   // flush_worker_steps.py next to measure.py
+	root string   // the plugin root
+	args []string // the worker's own arguments
 
 	home string // runtime_env.claude_home()
 	snap string // SNAPSHOT_DIR
 
-	end     time.Time // wall-clock end of the budget (zero before it starts)
-	pending []string  // Python steps waiting to run, in order
+	end time.Time // wall-clock end of the budget (zero before it starts)
 }
 
-// flLog notes a hand-off reason.
+// flLog notes why the worker or a step was skipped.
 func flLog(reason string) { rgRecordHandOff("flush", reason, time.Now()) }
 
 func flParseArgs(argv []string) (*flCtx, bool) {
@@ -106,33 +73,16 @@ func flParseArgs(argv []string) (*flCtx, bool) {
 		if i+1 >= len(argv) {
 			return nil, false
 		}
-		switch a {
-		case "--python":
-			c.python = argv[i+1]
-		case "--measure":
-			c.measure = argv[i+1]
-		case "--root":
-			c.root = argv[i+1]
-		default:
+		if a != "--root" {
 			return nil, false
 		}
+		c.root = argv[i+1]
 		i++
 	}
-	// --python and --measure are optional: without them (no Python installed,
-	// measure.py gone) the steps that only Python can do are skipped and logged.
-	if c.root == "" {
-		return nil, false
-	}
-	scripts := filepath.Join(c.root, "skills", "token-optimizer", "scripts")
-	if c.measure != "" {
-		scripts = filepath.Dir(c.measure)
-	}
-	c.script = filepath.Join(scripts, flStepsScript)
-	return c, true
+	return c, c.root != ""
 }
 
-// runFlushWorker is the entry of `toidx flush-worker`. It always exits 0, like
-// cli.py's session-end-flush-worker branch.
+// runFlushWorker is the entry of `tokopt flush-worker`. It always exits 0.
 func runFlushWorker(argv []string) int {
 	if os.Getenv(flMarkerEnv) != "" {
 		flLog("respawn_refused") // started below a flush worker: never run a second one
@@ -144,7 +94,7 @@ func runFlushWorker(argv []string) int {
 		return 0
 	}
 	if why := c.blocker(); why != "" {
-		c.pythonWorker(why)
+		flLog("worker " + why)
 		return 0
 	}
 	ptPluginRoot = c.root
@@ -152,13 +102,10 @@ func runFlushWorker(argv []string) int {
 	return 0
 }
 
-// blocker is why the whole worker must run in Python ("" = native).
+// blocker is why the whole worker is skipped ("" = it runs).
 func (c *flCtx) blocker() string {
 	if rgSwitchOff("FLUSH") {
 		return "switch_off"
-	}
-	if !pinsMatch(c.root, flPins()) {
-		return "pins"
 	}
 	if !ptLocalHost() {
 		return "not_local" // _remote_lean_profile and the cloud paths
@@ -171,24 +118,6 @@ func (c *flCtx) blocker() string {
 		return "snap_dir"
 	}
 	return ""
-}
-
-// pythonWorker starts `measure.py session-end-flush-worker WORKER_ARGS`
-// detached, as the Stop hook did before this port.
-func (c *flCtx) pythonWorker(why string) {
-	flLog("worker " + why)
-	if c.python == "" || c.measure == "" {
-		flLog("worker " + why + ": no interpreter or measure.py, skipped")
-		return
-	}
-	argv := append([]string{c.python, c.measure, "session-end-flush-worker"}, c.args...)
-	cwd, err := os.Getwd()
-	if err != nil {
-		return
-	}
-	if !stSpawnDetached(argv, flChildEnv(), cwd) {
-		flLog("worker spawn failed")
-	}
 }
 
 // flChildEnv is this process's environment plus the no-respawn marker.
@@ -209,59 +138,38 @@ func (c *flCtx) run() {
 	}
 	dl := startPtDeadline(flBudget, os.Stderr)
 	c.end = time.Now().Add(time.Duration(flBudget * float64(time.Second)))
-	result := "error: stopped early"
-	aborted := false // an exception left the try block: the else branch (post-flush) is skipped
+	result := flResultRan
 	func() {
 		defer func() {
-			if r := recover(); r != nil { // Python: `except Exception as exc` records the type and re-raises
+			if r := recover(); r != nil {
 				result = "error: " + flPanicName(r)
-				aborted = true
 			}
 		}()
 		if !flRefreshDue(c.snap) {
 			result = flResultSkipped
-		} else {
-			result = flResultRan
+			return
 		}
-		if result == flResultRan && c.ranSteps() {
-			result = flResultTimedOut
-			aborted = true
-		}
+		c.collect()
+		c.dashboard()
+		c.checkpoint()
+		c.qualityCache()
+		c.archives()
+		c.orphans()
+		c.events()
+		c.trends()
 	}()
-	if !aborted {
-		// M-5: the lock is released before the extension runs.
-		lock.release()
-		lock = nil
-		if c.postFlushMayExist() {
-			c.py([]string{"post-flush"}, true)
-		}
-	}
-	if lock != nil {
-		lock.release()
-	}
+	lock.release()
 	dl.cancel()
 	c.status("stop_flush", result)
 }
 
-// ranSteps runs the steps of a flush that is due; true when one of them hit
-// the time budget (Python's _HookTimeout).
-func (c *flCtx) ranSteps() bool {
-	for _, step := range []func() bool{
-		c.collect,
-		c.dashboard,
-		c.checkpoint,
-		c.qualityCache,
-		c.archives,
-		c.orphans,
-		c.events,
-		c.trends,
-		c.flush,
-	} {
-		if step() {
-			return true
-		}
+// checkBudget: a child that ran into the end of the budget was ended by its own
+// HookDeadline; this process ends the same moment (its own timer may be a few
+// milliseconds behind). Nothing more of the flush runs.
+func (c *flCtx) checkBudget() {
+	if !c.end.IsZero() && !time.Now().Before(c.end.Add(-50*time.Millisecond)) {
+		os.Exit(0)
 	}
-	return false
 }
 
 func flPanicName(r any) string {
@@ -337,24 +245,4 @@ func flEnv() *ptQEnv {
 		ptQFail("quality environment")
 	}
 	return e
-}
-
-// postFlushMayExist: _run_post_flush_extensions opens
-// <CONFIG_DIR>/extensions/post_flush.py and does nothing more when it is not
-// there. CONFIG_DIR is SNAPSHOT_DIR/config (override), <plugin data>/config or
-// <claude home>/token-optimizer; every candidate is looked at, so a Python
-// process starts whenever the file might exist and decides itself.
-func (c *flCtx) postFlushMayExist() bool {
-	cands := []string{
-		filepath.Join(c.home, "token-optimizer"),
-		filepath.Join(c.snap, "config"),
-		filepath.Join(filepath.Dir(c.snap), "config"),
-	}
-	for _, d := range cands {
-		_, err := os.Lstat(filepath.Join(d, "extensions", "post_flush.py"))
-		if err == nil || !os.IsNotExist(err) {
-			return true
-		}
-	}
-	return false
 }

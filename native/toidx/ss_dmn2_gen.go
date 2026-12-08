@@ -1,9 +1,7 @@
 package main
 
-// ss_dmn2_gen.go: the pure text generators of the Windows daemon install /
-// refresh (skills/token-optimizer/scripts/_measure/daemon.py):
+// ss_dmn2_gen.go: the pure text generators of the Windows daemon install:
 //
-//	_generate_daemon_script   ssDmn2RenderScript (template in ss_dmn2_template.go)
 //	_generate_schtasks_xml    ssDmn2SchtasksXML
 //	repr(str)                 ssDmn2PyRepr
 //
@@ -19,10 +17,8 @@ import (
 )
 
 const (
-	ssDmn2Port            = 24842                          // DAEMON_PORT
-	ssDmn2Magic           = "token-optimizer-dashboard-v1" // DAEMON_IDENTITY_MAGIC
-	ssDmn2TombstoneMarker = "uninstalled"                  // _UNINSTALL_TOMBSTONE_MARKER
-	ssDmn2DefaultMarket   = "alexgreensh-token-optimizer"  // _generate_daemon_script's default
+	ssDmn2Port  = 24842                          // DAEMON_PORT
+	ssDmn2Magic = "token-optimizer-dashboard-v1" // DAEMON_IDENTITY_MAGIC
 )
 
 // ssDmn2PyRepr is repr(s) for a str. Non-printable characters (Python's
@@ -63,58 +59,6 @@ func ssDmn2PyRepr(s string) string {
 	}
 	b.WriteRune(q)
 	return b.String()
-}
-
-// ssDmn2ScriptVals are the values _generate_daemon_script interpolates.
-type ssDmn2ScriptVals struct {
-	version     string // TOKEN_OPTIMIZER_VERSION
-	dashboard   string // str(DASHBOARD_PATH)
-	measurePy   string // str(Path(measure.__file__).resolve())
-	marketplace string // the path part after "cache", else the default
-	tokenPath   string // str(DAEMON_TOKEN_PATH)
-	hostPath    string // str(DAEMON_HOST_PATH)
-	thrashPath  string // str(DAEMON_THRASH_BREADCRUMB)
-	logDir      string // str(DAEMON_LOG_DIR)
-}
-
-// ssDmn2RenderScript is _generate_daemon_script()'s return value ("\n" line
-// ends; the text-mode write turns them into CRLF).
-func ssDmn2RenderScript(v ssDmn2ScriptVals) string {
-	return ssDmn2EvalFString(ssDmn2ScriptSrc, map[string]string{
-		"_measure_facade.TOKEN_OPTIMIZER_VERSION": v.version,
-		"_measure_facade.DAEMON_PORT":             strconv.Itoa(ssDmn2Port),
-		"log_dir_literal":                         ssDmn2PyRepr(v.logDir),
-		"dashboard_literal":                       ssDmn2PyRepr(v.dashboard),
-		"token_path_literal":                      ssDmn2PyRepr(v.tokenPath),
-		"host_path_literal":                       ssDmn2PyRepr(v.hostPath),
-		"thrash_path_literal":                     ssDmn2PyRepr(v.thrashPath),
-		"tombstone_marker_literal":                ssDmn2PyRepr(ssDmn2TombstoneMarker),
-		"magic_literal":                           ssDmn2PyRepr(ssDmn2Magic),
-		"measure_py_literal":                      ssDmn2PyRepr(v.measurePy),
-		"measure_marketplace_literal":             ssDmn2PyRepr(v.marketplace),
-	})
-}
-
-// ssDmn2Marketplace is the measure_marketplace of _generate_daemon_script:
-// the path part right after the first part named "cache" (Path.parts of a
-// Windows path: the drive/UNC anchor, then the components).
-func ssDmn2Marketplace(measurePy, volume string) string {
-	rest := measurePy[len(volume):]
-	var parts []string
-	for _, p := range strings.FieldsFunc(rest, func(r rune) bool { return r == '\\' || r == '/' }) {
-		if p != "." {
-			parts = append(parts, p)
-		}
-	}
-	for i, p := range parts {
-		if p == "cache" {
-			if i+1 < len(parts) {
-				return parts[i+1]
-			}
-			break
-		}
-	}
-	return ssDmn2DefaultMarket
 }
 
 // ssDmn2XMLEscape is saxutils.escape(s, {"'": "&apos;", '"': "&quot;"}).
@@ -189,6 +133,3 @@ func ssDmn2UTF16LEBOM(s string) []byte {
 	}
 	return out
 }
-
-// ssDmn2TextMode is a text-mode write's newline translation on Windows.
-func ssDmn2TextMode(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }

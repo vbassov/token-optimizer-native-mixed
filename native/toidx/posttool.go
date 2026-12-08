@@ -1,12 +1,10 @@
 package main
 
-// toidx hook, PostToolUse: the front door answers the PostToolUse and
-// PostToolUseFailure events (both run hooks/posttooluse_runner.py) itself
-// when the runner would certainly do nothing: exit 0, no output, no writes.
-// Everything else goes to the runner exactly as before, with the stdin bytes
-// toidx read handed over unchanged (see native/README.md, "Hook front door").
+// tokopt hook, PostToolUse: the PostToolUse and PostToolUseFailure events
+// (both keyed hooks/posttooluse_runner.py). A call that certainly needs
+// nothing ends at once: exit 0, no output, no writes.
 //
-// What the runner does nothing for (posttooluse_runner.main, hook_fastpath):
+// What needs nothing (posttooluse_runner.main, hook_fastpath):
 //
 //   - PostToolUse whose tool name none of the runner's own matchers find
 //     (re.search of Bash, PowerShell, Read, Glob, Grep, Agent, Edit, Write,
@@ -18,28 +16,18 @@ package main
 //
 // Every Bash, Read, Edit, ... call reaches context_intel (an activity row in
 // the session store) and often archive_result, bash_compress (thrash guard,
-// coverage row) or read_cache. Those calls go to pt_run.go next, which runs
-// the whole runner in Go when every handler the payload needs is ported
-// (pt_*.go, posttool-spec in native/README.md) and hands off otherwise: large
-// results (archive, MCP/Grep replacement), Bash output of 100+ characters
-// (compression), read-cache refreshes and due quality ticks stay in Python.
+// coverage row) or read_cache. Those calls go to pt_run.go (pt_*.go,
+// posttool-spec in native/README.md). What it cannot judge is left alone and
+// logged.
 //
-// Exactness: the decision is made only on a payload read to EOF, at most
+// The decision is made only on a payload read to EOF, at most
 // postToolAnswerCap bytes, valid UTF-8 that encoding/json accepts as an
-// object (duplicate keys: the last wins, as in json.loads). Whatever Python
-// could read differently (NaN, deep nesting, huge integers) either makes
-// encoding/json fail, so toidx hands off, or makes Python see {}, which is a
-// no-op as well. The runner, hook_fastpath and hook_io must be the versions
-// this port mirrors (postToolPins), else toidx hands off.
+// object (duplicate keys: the last wins).
 
 import (
 	"bytes"
-	"crypto/sha1"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -52,25 +40,16 @@ import (
 const (
 	postToolRunnerRel = "hooks/posttooluse_runner.py"
 	// posttooluse_runner._STDIN_MAX_BYTES (5 MB of result plus JSON overhead);
-	// larger payloads are streamed to Python without a decision.
+	// larger payloads are skipped.
 	postToolAnswerCap = 5_242_880 + 262_144
-	// hook_io._STDIN_TIMEOUT and _STDIN_TOTAL_CAP: no EOF by then, hand off.
+	// hook_io._STDIN_TIMEOUT and _STDIN_TOTAL_CAP: no EOF by then, skip.
 	hookStdinSilence = 500 * time.Millisecond
 	hookStdinTotal   = 5 * time.Second
-	// hook_fastpath._QUALITY_THROTTLE_S. Python checks a little later than
-	// toidx would; a cache this close to due goes to Python.
+	// hook_fastpath._QUALITY_THROTTLE_S; a cache within the margin of due is
+	// left to the full run.
 	qualityThrottleS = 120.0
 	qualityMarginS   = 15.0
 )
-
-// postToolPins: the Python sources postToolNoOp mirrors, as git blob ids of
-// their LF text. Any other content: hand off. TestPostToolPins fails when the
-// repo's copies change; re-check the port, then update the ids.
-var postToolPins = []struct{ rel, blob string }{
-	{"hooks/posttooluse_runner.py", "dde4383e24158d88525503efe2cd465ab35d5ff4"},
-	{"skills/token-optimizer/scripts/hook_fastpath.py", "46dca6774f7728a7af296b7def38e9b7e39a07f2"},
-	{"skills/token-optimizer/scripts/hook_io.py", "b26f3b1d2b36828f3d88cefb11b69c9d33a70ee6"},
-}
 
 // postToolHandlerNames: every tool name one of the runner's matchers finds
 // with re.search (MultiEdit and NotebookEdit contain Edit; "mcp__.*" is a
@@ -84,56 +63,41 @@ func postToolEligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == postToolRunnerRel && len(scriptArgs) == 0
 }
 
-// runPostTool replaces the planFast spawn for hooks/posttooluse_runner.py.
-func runPostTool(interp string, plan hookPlan) int {
+// runPostTool is the hook for hooks/posttooluse_runner.py.
+func runPostTool(plan hookPlan) int {
 	stdin := hookStdin()
 	if stdin == nil || os.Getenv("TOKEN_OPTIMIZER_NATIVE_POSTTOOL") == "0" {
-		if _, err := spawnWait(interp, plan.args, plan.env, 120); err != nil {
-			return hookNotHandled
-		}
 		return 0
 	}
 	in := readHookInput(stdin, postToolAnswerCap, hookStdinSilence, hookStdinTotal)
-	if in.eof && postToolNoOp(in.buf, time.Now()) && postToolPinsMatch(plan.root) {
+	if in.eof && postToolNoOp(in.buf, time.Now()) {
 		hookTrace("posttool")
 		return 0
 	}
-	// The whole runner in Go (pt_run.go) when every handler the payload needs
-	// is ported and every ported Python module is the version it mirrors.
 	ptPluginRoot = plan.root
-	ptInterp = interp
 	now := time.Now()
 	switch {
 	case !in.eof:
-		ptRecordHandOff("stdin", now) // over 1 MiB, or no EOF in time
-	case !pinsMatch(plan.root, postToolNativePins):
-		ptRecordHandOff("pins", now)
+		ptRecordHandOff("stdin", now) // too large, or no EOF in time
 	case ptNative(in.buf, now):
 		hookTrace("posttool-native")
 		return 0
 	default:
 		ptRecordHandOff(ptHandOffReason("plan"), now)
 	}
-	rdHandOffNotice(plan.root, ptTextStdout(os.Stdout))
-	if _, err := spawnWaitFed(interp, plan.args, plan.env, 120, in.feed); err != nil {
-		// Never started. stdin is consumed, so the launcher's own path will
-		// read an empty payload (a no-op); it also re-records the interpreter.
-		return hookNotHandled
-	}
+	rdHandOffNotice(ptTextStdout(os.Stdout))
 	return 0
 }
 
 // ---- stdin --------------------------------------------------------------------
 
-// hookInput is what toidx read of its stdin before deciding.
+// hookInput is what was read of stdin.
 type hookInput struct {
-	buf  []byte
-	eof  bool          // buf is the whole stream
-	more <-chan []byte // the rest of the stream, when !eof
+	buf []byte
+	eof bool // buf is the whole stream
 }
 
 // readHookInput reads f until EOF, more than capBytes, silence or total.
-// A reader goroutine keeps going afterwards; feed forwards what it reads.
 func readHookInput(f *os.File, capBytes int, silence, total time.Duration) *hookInput {
 	ch := make(chan []byte, 8)
 	var readErr error
@@ -151,7 +115,7 @@ func readHookInput(f *os.File, capBytes int, silence, total time.Duration) *hook
 			}
 		}
 	}()
-	in := &hookInput{more: ch}
+	in := &hookInput{}
 	deadline := time.Now().Add(total)
 	timer := time.NewTimer(silence)
 	defer timer.Stop()
@@ -170,25 +134,6 @@ func readHookInput(f *os.File, capBytes int, silence, total time.Duration) *hook
 			timer.Reset(min(wait, silence)) // Go 1.23+ timers: no stale tick
 		case <-timer.C:
 			return in
-		}
-	}
-}
-
-// feed writes the stream to the child's stdin: what was read, then the rest.
-func (in *hookInput) feed(w io.WriteCloser) {
-	defer w.Close()
-	// Never a zero-length write: a pipe reader can take one for EOF.
-	if len(in.buf) > 0 {
-		if _, err := w.Write(in.buf); err != nil {
-			return
-		}
-	}
-	if in.eof {
-		return
-	}
-	for c := range in.more {
-		if _, err := w.Write(c); err != nil {
-			return
 		}
 	}
 }
@@ -370,103 +315,4 @@ func qualityTickIdle(sessionID string, now time.Time) bool {
 		return false
 	}
 	return now.Sub(st.ModTime()).Seconds() < qualityThrottleS-qualityMarginS
-}
-
-// ---- pins ----------------------------------------------------------------------
-
-func gitBlobID(data []byte) string {
-	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
-	h := sha1.New()
-	fmt.Fprintf(h, "blob %d\x00", len(data))
-	h.Write(data)
-	return hex.EncodeToString(h.Sum(nil))
-}
-
-// postToolNativePins: one pin per Python module the native runner
-// (pt_*.go) reproduces, as git blob ids of their LF text. A change to any of
-// them (an upstream merge, a local fix) makes toidx hand every PostToolUse
-// call to Python until the port is checked against the new code and the id
-// updated (TestPostToolNativePins fails meanwhile).
-var postToolNativePins = []struct{ rel, blob string }{
-	{"hooks/posttooluse_runner.py", "dde4383e24158d88525503efe2cd465ab35d5ff4"},
-	{"hooks/module_runner.py", "bed573ac89de8111d897a1330b497692d8b0b1d1"},
-	{"skills/token-optimizer/scripts/hook_io.py", "b26f3b1d2b36828f3d88cefb11b69c9d33a70ee6"},
-	{"skills/token-optimizer/scripts/hook_fastpath.py", "46dca6774f7728a7af296b7def38e9b7e39a07f2"},
-	{"skills/token-optimizer/scripts/hook_runtime.py", "165a2b2f307061db2637ea87cbfe34124e8163d1"},
-	{"skills/token-optimizer/scripts/context_intel.py", "1a40bd0998a745f70802e472d01e4298cfd7d55f"},
-	{"skills/token-optimizer/scripts/activity_tracker.py", "8be499561e6a7581954db7a900c3bd3cd01c9bd1"},
-	{"skills/token-optimizer/scripts/session_store.py", "24f2399759c16e32a94780a3f956f0afd1f117eb"},
-	{"skills/token-optimizer/scripts/session_store_guard.py", "07805f96d77d565730ce17c64d0ec612c5283bda"},
-	{"skills/token-optimizer/scripts/_measure/session_store_spool.py", "d3959a6686b8ca83ce06bafe59502c349a977b42"},
-	{"skills/token-optimizer/scripts/archive_result.py", "57c56fa814355ba43d1c70a0149f686bd5fd2ddd"},
-	{"skills/token-optimizer/scripts/recovery_output.py", "66dd0762fce056204899229b7ed528ab898b76e2"},
-	{"skills/token-optimizer/scripts/read_cache.py", "83d1e306170737d99cac756798bc8960828d96f0"},
-	{"skills/token-optimizer/scripts/reset_epoch.py", "88f91c24794995d4b7a48097bfc7143c4a2205c8"},
-	{"skills/token-optimizer/scripts/delta_diff.py", "f02cf83135fb5c42ab156076adaf71e8319e7333"},
-	{"skills/token-optimizer/scripts/thrash_guard.py", "fed41578f61e0b1d0f5151e19bb86ab3476c180e"},
-	{"skills/token-optimizer/scripts/bash_compress_hook.py", "cdfd70a5efdbe63030d4f4cb3870163306df8338"},
-	{"skills/token-optimizer/scripts/bash_compress.py", "29e2f1a58b47cce9b990626d6fbd81ec8dda3700"},
-	{"skills/token-optimizer/scripts/coverage_funnel.py", "1fe071c438a2386824dd65c6a535f173cf7af631"},
-	{"skills/token-optimizer/scripts/quality_cache_gate.py", "718d631c9e2ac1f954a7f8eb383e41d16df8ab32"},
-	{"skills/token-optimizer/scripts/credential_patterns.py", "371c777a094966e8037d52f71fb344feea923bdd"},
-	{"skills/token-optimizer/scripts/credential_url_patterns.py", "2bfdae5013612a4503028aab92c56fcafc009515"},
-	{"skills/token-optimizer/scripts/plugin_env.py", "2c58ced1fb7dff76e3010dfde2fb95cf579912d4"},
-	{"skills/token-optimizer/scripts/runtime_env.py", "c955e317e4ad7112b06820fedfcffe4454d2cf52"},
-	{"skills/token-optimizer/scripts/token_estimate.py", "da7b72a1d1cadaca1fc1a7e726d79b60ea3c7ff9"},
-	{"skills/token-optimizer/scripts/structure_map.py", "08487422d10b583c2bc05b2334df5b19c168a5d8"},
-	{"skills/token-optimizer/scripts/compression_log.py", "099968267479c3a1d5126184128fb13d46d40e16"},
-	{"skills/token-optimizer/scripts/refetch_fingerprint.py", "bf67b45cf3694c0f56eeb50963224cd53a5bf4ea"},
-	{"skills/token-optimizer/scripts/pipe_file_compress.py", "4a311d2aa43f8a1d0543fd16f6faad0d9c502054"},
-	{"skills/token-optimizer/scripts/large_output_policy.py", "0722f6b18bde49c84dfdcd2dba2f386d1515416c"},
-	{"skills/token-optimizer/scripts/post_run_classify.py", "1b24d609e9ca45f3f34e3b45af2347910cded949"},
-	{"skills/token-optimizer/scripts/build_output_compress.py", "dd8ef937af4052583a5ec9e74b25506cfd9148ac"},
-	{"skills/token-optimizer/scripts/command_compress_extra.py", "f7b99c6533785410d7ecb755cbb5353c4796b915"},
-	{"skills/token-optimizer/scripts/command_filters.py", "c2ab50683aa61d45c7efff140ecf1defa0c37361"},
-	{"skills/token-optimizer/scripts/pipeline_analyzer.py", "c81c29d230889a1617ff903719cbcfbc26becee8"},
-	{"skills/token-optimizer/scripts/visibility_rule.py", "b27a28f48d9e385e435c78ae7709a49c04499525"},
-	{"skills/token-optimizer/scripts/preserved_reinject.py", "64869fc12e4c52f2e85c1d8765d2c71cf8804c39"},
-	{"skills/token-optimizer/scripts/emit_safety_gate.py", "a771c8345e95b3d1e6bed03296147b95a14d1448"},
-	{"skills/token-optimizer/scripts/go_cargo_test_compress.py", "3061f52b02c86196800cc4542fd1131293e8bbcf"},
-	{"skills/token-optimizer/scripts/bash_search_results.py", "392beac546beb86ba438dcc0656c3e4cde416aa0"},
-	{"skills/token-optimizer/scripts/builtin_tool_compress.py", "2e4daedf3c9505fee85c2839a8d605efba01e03d"},
-	{"skills/token-optimizer/scripts/archive_verify.py", "f952e749b82ddbbf475ebfee8cb6bc94f739cc7a"},
-	{"skills/token-optimizer/scripts/_measure/mcp_archive_tripwire.py", "ca7792cfa0ca112ad4de14756d42ce8e1dc2243b"},
-	{"skills/token-optimizer/scripts/compact_markers.py", "1af56a569ea002ac1cd3c360a51965e7a54f4488"},
-	// The due quality tick (pt_quality_*.go).
-	{"skills/token-optimizer/scripts/_measure/audit.py", "da44e652744ba8d3b767bf92b92b6c0723fef12c"},
-	{"skills/token-optimizer/scripts/_measure/cache_policy.py", "8a9f62e77d7926d92e6c6e93388673714bde341c"},
-	{"skills/token-optimizer/scripts/_measure/checkpoint_direction.py", "82b04e92cb6b8c7c69f3e3cf20d9728c2c44c6ea"},
-	{"skills/token-optimizer/scripts/_measure/checkpoint_retention.py", "fab8d112085046eb36de12f86b5d369f1e0a03e3"},
-	{"skills/token-optimizer/scripts/_measure/config_cache.py", "643bcd75ff028338c5523b7b2023e3aa6c035550"},
-	{"skills/token-optimizer/scripts/_measure/continuity.py", "85749485f5c1c0a72988b2843f84d2a25fdc45e7"},
-	{"skills/token-optimizer/scripts/_measure/daemon.py", "4ab77703caa19aa4a24b5300a3e107b199a2aa97"},
-	{"skills/token-optimizer/scripts/_measure/lifecycle.py", "395d00a69c8337715eb2ab2537fed0eb96506353"},
-	{"skills/token-optimizer/scripts/_measure/pricing.py", "f672487a33fa4f9d54217407bcc1b6451b9cc27d"},
-	{"skills/token-optimizer/scripts/_measure/quality_archive.py", "0da207f6c46fb5ee0c9c5f1eb835cfc76032bfa5"},
-	{"skills/token-optimizer/scripts/_measure/quality_checkpoint.py", "4c0bf95d72f9cffc623b110ec5e6c36b6dca1b21"},
-	{"skills/token-optimizer/scripts/_measure/quality_continuity.py", "52122fdfb76102741d03ab7557faf78af634d154"},
-	{"skills/token-optimizer/scripts/_measure/runtime.py", "6b592a3d483d3263e453d6fb812ad93cb4f80ee3"},
-	{"skills/token-optimizer/scripts/_measure/transcript_stream.py", "7082cac5d8fec116c116fda20125e28d0a805d02"},
-	{"skills/token-optimizer/scripts/_measure/trends.py", "186095c238ec09f500d571460fdb399eabe5e0d0"},
-	{"skills/token-optimizer/scripts/checkpoint_state.py", "16a48210be147db95a76a10b58126f1cb809e15a"},
-	{"skills/token-optimizer/scripts/context_pressure.py", "b1f2ed263a485440c2d6997b2a54a460c0f6566f"},
-}
-
-// postToolPinsMatch: the plugin under root runs the Python the no-op port
-// mirrors (posttooluse_runner._resolve_scripts_dir takes this scripts dir
-// only when it holds measure.py).
-func postToolPinsMatch(root string) bool { return pinsMatch(root, postToolPins) }
-
-func pinsMatch(root string, pins []struct{ rel, blob string }) bool {
-	if root == "" || !isFileFollow(filepath.Join(root, "skills", "token-optimizer", "scripts", "measure.py")) {
-		return false
-	}
-	defer hookCacheSave()
-	for _, pin := range pins {
-		blob, ok := cachedBlobID(filepath.Join(root, filepath.FromSlash(pin.rel)))
-		if !ok || blob != pin.blob {
-			return false
-		}
-	}
-	return true
 }

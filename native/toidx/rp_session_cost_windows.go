@@ -1018,7 +1018,7 @@ func rpSCQuery(c *dbCtx, argv []string) pyObj {
 	if opts.id != "" {
 		if onDisk := rpSCUncollected(c, opts.id); len(onDisk) > 0 {
 			out = pyObjSet(out, "note", "That session has a transcript but is not collected yet. "+
-				"Collection runs when a session ends; run `measure.py collect` "+
+				"Collection runs when a session ends; run `"+mcCmdText(exFindPluginRoot(), "measure.py")+" collect` "+
 				"to collect now, then ask again.")
 			return append(out, pyKV{"uncollected_transcripts", rpStrList(onDisk)})
 		}

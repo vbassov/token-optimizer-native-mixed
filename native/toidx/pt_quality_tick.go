@@ -23,10 +23,6 @@ import (
 	"time"
 )
 
-// ptInterp is the interpreter the launcher would run the Python hook with
-// (sys.executable of the hook process, which the daemon revive reuses).
-var ptInterp string
-
 type ptQTickRun struct {
 	e        *ptQEnv
 	pulse    *ptQPulse
@@ -68,7 +64,7 @@ func ptPlanDueTick(in map[string]any, now time.Time) (run *ptQTickRun) {
 		return nil
 	}
 	t := &ptQTickRun{e: e}
-	t.pulse = e.planDaemonPulse(ptInterp, ptPluginRoot)
+	t.pulse = e.planDaemonPulse(ptPluginRoot)
 	e.selfHealIsNoop(ptPluginRoot)
 
 	var transcript any

@@ -39,7 +39,7 @@ func (e *faEnv) cmdDashboard(args []string) *faResult {
 		}
 	}
 	if !ssStructExists(e.dbPath) {
-		return &faResult{stdout: "  No fleet.db found. Run 'fleet.py scan' first.\n", code: 1}
+		return &faResult{stdout: mcCmdText(ptPluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
 	}
 	tz, tzSet := os.LookupEnv("TZ")
 	now := mtLocalNaive(time.Now(), tz, tzSet) // datetime.now(), as the CRT reads TZ
@@ -366,15 +366,15 @@ func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRow
 		"@@COST_UNDERSTATED@@", understated,
 		"@@SYSTEM_COUNT@@", strconv.Itoa(len(statRows)),
 		"@@TOTAL_WASTE@@", faFmtCost(totalWaste),
-		"@@SYS_OVERVIEW@@", or(sys, `<div class="empty-state">No systems scanned yet.<br>Run: python3 fleet.py scan</div>`),
-		"@@WASTE_HTML@@", or(wasteHTML.String(), `<div class="empty-state">No waste patterns detected.<br>Run: python3 fleet.py audit</div>`),
+		"@@SYS_OVERVIEW@@", or(sys, mcCmdText(ptPluginRoot, `<div class="empty-state">No systems scanned yet.<br>Run: python3 fleet.py scan</div>`)),
+		"@@WASTE_HTML@@", or(wasteHTML.String(), mcCmdText(ptPluginRoot, `<div class="empty-state">No waste patterns detected.<br>Run: python3 fleet.py audit</div>`)),
 		"@@SYS_SYSTEMS@@", or(sys, `<div class="empty-state">No data yet.</div>`),
 		"@@PROJ_HTML@@", or(projHTML.String(), `<div class="empty-state" style="padding: var(--s-3);">No project data.</div>`),
 		"@@ACTIVE_DAYS@@", activeDays.str(),
 		"@@SEV_BREAKDOWN@@", or(sevHTML.String(), `<span style="color:var(--c-success)">Clean fleet</span>`),
 		"@@DAILY_JSON@@", pyDumps(daily, true, false),
 		"@@MODEL_JSON@@", pyDumps(models, true, false),
-	).Replace(faDashTpl)
+	).Replace(mcCmdText(ptPluginRoot, faDashTpl)) // its Quick Commands
 }
 
 // ---- opening the page --------------------------------------------------------------------

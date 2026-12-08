@@ -153,7 +153,8 @@ func (e *ptQEnv) upsColdTexts(context int64, model any, idle float64, ttl string
 		}
 	}
 	cold := "cache went cold (idle " + strconv.FormatInt(hours, 10) + "h " + strconv.FormatInt(mins, 10) + "m)."
-	return "Token Optimizer: " + cold + " This message re-reads " + size + ". To be asked first next time: measure.py cold-guard set ask"
+	return "Token Optimizer: " + cold + " This message re-reads " + size + ". To be asked first next time: " +
+		mcCmdText(ptPluginRoot, "measure.py cold-guard set ask")
 }
 
 // upsPlanColdWarn plans the warn decision (read-only).

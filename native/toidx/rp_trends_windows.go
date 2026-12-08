@@ -500,7 +500,7 @@ func runCompressionStats(args []string) int {
 					parts[i] = l[0].(string) + ":" + l[1].(string)
 				}
 				o.P("    demoted -> measure-only: " + strings.Join(parts, ", "))
-				o.P("    re-promote via: measure.py cohorts promote <lang:band>")
+				o.P(mcCmdText(exFindPluginRoot(), "    re-promote via: measure.py cohorts promote <lang:band>"))
 			}
 		}
 		o.P("")

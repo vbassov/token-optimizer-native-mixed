@@ -24,7 +24,7 @@ func ssDmn2EnsureDashboardFile(c *ssCtx) bool {
 	if ssDmn2DashboardExists(c) {
 		return true
 	}
-	c.Warn("[Error] Could not generate dashboard. Run 'measure.py dashboard' first.\n")
+	c.Warn(mcCmdText(c.plan.root, "[Error] Could not generate dashboard. Run 'measure.py dashboard' first.\n"))
 	return false
 }
 

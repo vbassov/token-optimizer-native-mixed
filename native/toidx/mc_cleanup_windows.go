@@ -437,7 +437,7 @@ func runKeepwarmScheduler(args []string) (code int) {
 			"wire your own cron/timer to run it every minute.")
 		return 1
 	case "uninstall":
-		c, ok := dmCLIContext("", "")
+		c, ok := dmCLIContext("")
 		if !ok {
 			return avNoPort("no plugin root or snapshot directory found")
 		}

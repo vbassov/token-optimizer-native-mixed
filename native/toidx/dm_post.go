@@ -363,11 +363,6 @@ func (s *dmServer) runRegen(days string) {
 		s.mu.Lock()
 		s.job.progress = progress
 		s.mu.Unlock()
-		plan := s.planChild(step, args...)
-		if plan.python && !dmIsFile(plan.target) {
-			fail("measure.py missing")
-			return
-		}
 		res := s.runChild(dmInteractiveEnv(), timeout, step, args...)
 		if res.TimedOut || res.StartErr != nil {
 			fail(res.errText())

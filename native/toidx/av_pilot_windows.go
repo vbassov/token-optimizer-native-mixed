@@ -20,7 +20,7 @@ import (
 )
 
 func runPilotReport(args []string) int {
-	_, _, rest := dmCLIFlags(args)
+	_, rest := dmCLIFlags(args)
 	asJSON := false
 	for _, a := range rest {
 		switch a {

@@ -10,8 +10,7 @@ package main
 //	daemon.py    _read_plugin_version (TOKEN_OPTIMIZER_VERSION),
 //	             _daemon_install_failed_marker_state / _present / _reason,
 //	             _clear_daemon_install_failed_marker, _daemon_resurrection_blocked,
-//	             _windows_gui_python, _generate_windows_launcher_cmd,
-//	             _heal_one_launcher_shim, _windows_task_action_info,
+//	             _windows_task_action_info,
 //	             _windows_action_is_console_flasher, _windows_action_is_dead_path,
 //	             _daemon_ensure_throttle_seconds
 //	dashboard.py _measure_cli
@@ -59,10 +58,9 @@ var (
 	ssDmnNow              = time.Now            // time.time()
 )
 
-// ssDmnRemoteLean is runtime._remote_lean_profile(). The native run only
-// starts where remote_host() is "" or "remote" (ssRun hands a cloud / Cowork
-// VM to Python), where is_claude_code_cloud() is False, so the answer is
-// always False here.
+// ssDmnRemoteLean is runtime._remote_lean_profile(). The run only starts where
+// remote_host() is "" or "remote" (ssRun skips a cloud / Cowork VM), where
+// is_claude_code_cloud() is False, so the answer is always False here.
 func ssDmnRemoteLean(c *ssCtx) bool {
 	switch strings.ToLower(pyStrip(c.env.envOr("TOKEN_OPTIMIZER_REMOTE_LEAN"))) {
 	case "0", "false", "no", "off":
@@ -198,122 +196,6 @@ func ssDmnResurrectionBlocked(c *ssCtx) bool {
 func ssDmnThrottled(c *ssCtx, key string) bool {
 	last, ok := ptQFloatOrZero(c.readConfigFlag(key, int64(0)))
 	return ok && ssDmnNowS()-last < ssDmnThrottleS(c)
-}
-
-// ---- interpreter -------------------------------------------------------------------------
-
-func ssDmnIsStoreAlias(p string) bool {
-	return strings.Contains(strings.ToLower(strings.ReplaceAll(p, "/", `\`)), `\windowsapps\`)
-}
-
-// ssDmnHasGUIPython is _windows_gui_python() is not None for sys.executable.
-func ssDmnHasGUIPython(interp string) bool {
-	if interp == "" || ssDmnIsStoreAlias(interp) {
-		return false // Path("").with_name raises: the helper degrades to None
-	}
-	cand := filepath.Join(filepath.Dir(interp), "pythonw.exe")
-	if _, err := os.Stat(cand); err != nil {
-		return false
-	}
-	return !ssDmnIsStoreAlias(cand)
-}
-
-// ---- the .cmd launcher shim ---------------------------------------------------------------
-
-// ssDmnLauncherCmd is _generate_windows_launcher_cmd(script, log_dir).
-func ssDmnLauncherCmd(script, logDir string) string {
-	rung := func(inv string) string {
-		return inv + ` "%DAEMON_SCRIPT%" 1>>"%STDOUT_LOG%" 2>>"%STDERR_LOG%"` + "\r\n" +
-			`if not "%ERRORLEVEL%"=="9009" exit /b %ERRORLEVEL%` + "\r\n"
-	}
-	script = strings.ReplaceAll(script, "%", "%%")
-	logDir = strings.ReplaceAll(logDir, "%", "%%")
-	return "@echo off\r\n" +
-		"chcp 65001\r\n" +
-		"REM Token Optimizer dashboard daemon launcher (v5.3.2+).\r\n" +
-		"REM Auto-generated. Resolves Python at runtime so interpreter upgrades\r\n" +
-		"REM do not break the scheduled task.\r\n" +
-		"REM GUI-subsystem interpreters first (pythonw/pyw) so the daemon\r\n" +
-		"REM itself never owns a console. 9009 = cmd's 'command not found'.\r\n" +
-		"REM The pythonw.exe rung skips Microsoft Store aliases (WindowsApps):\r\n" +
-		"REM they exit 0 silently under Task Scheduler and would end the ladder\r\n" +
-		"REM with no daemon started.\r\n" +
-		"setlocal\r\n" +
-		`set "DAEMON_SCRIPT=` + script + `"` + "\r\n" +
-		`set "STDOUT_LOG=` + logDir + `\stdout.log"` + "\r\n" +
-		`set "STDERR_LOG=` + logDir + `\stderr.log"` + "\r\n" +
-		`if not exist "%DAEMON_SCRIPT%" (` + "\r\n" +
-		`  echo [%DATE% %TIME%] daemon script missing: "%DAEMON_SCRIPT%" >> "%STDERR_LOG%"` + "\r\n" +
-		"  exit /b 1\r\n" +
-		")\r\n" +
-		`set "PYW_EXE="` + "\r\n" +
-		`for %%I in (pythonw.exe) do set "PYW_EXE=%%~$PATH:I"` + "\r\n" +
-		`if defined PYW_EXE if /i not "%PYW_EXE:windowsapps=%"=="%PYW_EXE%" set "PYW_EXE="` + "\r\n" +
-		`if defined PYW_EXE "%PYW_EXE%" "%DAEMON_SCRIPT%" 1>>"%STDOUT_LOG%" 2>>"%STDERR_LOG%"` + "\r\n" +
-		`if defined PYW_EXE if not "%ERRORLEVEL%"=="9009" exit /b %ERRORLEVEL%` + "\r\n" +
-		rung("pyw.exe -3") +
-		rung("py.exe -3") +
-		rung("python.exe") +
-		`echo [%DATE% %TIME%] No Python found on PATH -- install python.org or winget install Python.Python.3 >> "%STDERR_LOG%"` + "\r\n" +
-		"exit /b 2\r\n"
-}
-
-// ssDmnLinkCount is os.lstat(path).st_nlink.
-func ssDmnLinkCount(p string) (uint32, error) {
-	name, err := windows.UTF16PtrFromString(p)
-	if err != nil {
-		return 0, err
-	}
-	h, err := windows.CreateFile(name, windows.FILE_READ_ATTRIBUTES,
-		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
-		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
-	if err != nil {
-		return 0, err
-	}
-	defer windows.CloseHandle(h)
-	var info windows.ByHandleFileInformation
-	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
-		return 0, err
-	}
-	return info.NumberOfLinks, nil
-}
-
-// ssDmnHealOneShim is _heal_one_launcher_shim(launcher, daemon_script): an
-// EXISTING shim whose bytes differ from today's is replaced atomically, never
-// through a symlink or a hard link. Any OSError: no rewrite (the caller's
-// `except OSError: continue`).
-func ssDmnHealOneShim(launcher, script, logDir string) bool {
-	if st, err := os.Stat(launcher); err != nil || !st.Mode().IsRegular() {
-		return false
-	}
-	desired := ssDmnLauncherCmd(script, logDir)
-	cur, err := os.ReadFile(launcher)
-	if err != nil || string(cur) == desired {
-		return false
-	}
-	lst, err := os.Lstat(launcher)
-	if err != nil || lst.Mode()&os.ModeSymlink != 0 {
-		return false
-	}
-	if n, err := ssDmnLinkCount(launcher); err != nil || n > 1 {
-		return false
-	}
-	_ = os.MkdirAll(logDir, 0o777)
-	tmp, err := os.CreateTemp(filepath.Dir(launcher), ".dashboard-launcher.*.tmp")
-	if err != nil {
-		return false
-	}
-	name := tmp.Name()
-	_, werr := tmp.WriteString(desired)
-	if cerr := tmp.Close(); werr != nil || cerr != nil {
-		_ = os.Remove(name)
-		return false
-	}
-	if err := os.Rename(name, launcher); err != nil {
-		_ = os.Remove(name)
-		return false
-	}
-	return true
 }
 
 // ---- the registered Scheduled Task -------------------------------------------------------

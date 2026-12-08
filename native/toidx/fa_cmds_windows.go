@@ -272,7 +272,7 @@ func (e *faEnv) cmdAudit(args []string) *faResult {
 		return r
 	}
 	if !ssStructExists(e.dbPath) {
-		return &faResult{stdout: "  No fleet.db found. Run 'fleet.py scan' first.\n", code: 1}
+		return &faResult{stdout: mcCmdText(ptPluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
 	}
 	order, by := e.faAuditRuns(days, system, hasSystem)
 	var all []*faRun
@@ -386,7 +386,7 @@ func (e *faEnv) cmdReport(args []string) *faResult {
 		return r
 	}
 	if !ssStructExists(e.dbPath) {
-		return &faResult{stdout: "  No fleet.db found. Run 'fleet.py scan' first.\n", code: 1}
+		return &faResult{stdout: mcCmdText(ptPluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
 	}
 	cutoff := faYMD(faSince(time.Now(), days))
 	where := "WHERE date >= ?"
@@ -508,7 +508,7 @@ func faReportText(days int64, stats, waste [][]any) string {
 			usds[i] = faOr0(wr[4])
 		}
 		l.p("\n  Waste detected: $" + faF(pySumN(usds...).float(), 2) + "/month potential savings")
-		l.p("  Run 'fleet.py audit' for detailed recommendations.")
+		l.p(mcCmdText(ptPluginRoot, "  Run 'fleet.py audit' for detailed recommendations."))
 	}
 	l.p("")
 	return l.String()

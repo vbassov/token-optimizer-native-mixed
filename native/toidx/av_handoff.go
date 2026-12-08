@@ -26,7 +26,7 @@ func avNoPort(why string) int {
 // avExit ends a command. Exit 75 comes with one line on stderr; the caller
 // still decides what to do with the code.
 func avExit(command string, code int) {
-	if code == dmExitHandoff && command != "hook" && command != "procs" && command != "compute" {
+	if code == dmExitHandoff && command != "hook" {
 		why := avWhy
 		if why == "" {
 			why = "input or state this version does not support"
@@ -63,7 +63,7 @@ func avGlobalArgs(argv []string) []string {
 	}
 	if len(out) > 1 {
 		switch out[1] {
-		case "hook", "procs", "compute", "codemap", "pull-checkpoint", "fleet", "source-digest":
+		case "hook", "codemap", "pull-checkpoint", "fleet", "source-digest":
 			return argv
 		}
 	}

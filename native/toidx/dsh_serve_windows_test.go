@@ -59,20 +59,3 @@ func TestDshSessionTurnsRefusesAJunctionOutOfProjects(t *testing.T) {
 		t.Error("a transcript under a junctioned projects directory was refused")
 	}
 }
-
-func TestDshBatchInterpreterRefusesShellCharacters(t *testing.T) {
-	for _, c := range []struct {
-		program, arg string
-		unsafe       bool
-	}{
-		{`C:\py\python.bat`, "x&calc", true},
-		{`C:\py\python.CMD`, `x" | calc`, true},
-		{`C:\py\python.bat. `, "%PATH%", true},
-		{`C:\py\python.bat`, "my-server", false},
-		{`C:\py\python.exe`, "x&calc", false},
-	} {
-		if got := dshBatchArgsUnsafe(c.program, []string{"mcp/disable", c.arg}); got != c.unsafe {
-			t.Errorf("dshBatchArgsUnsafe(%q, %q) = %v", c.program, c.arg, got)
-		}
-	}
-}

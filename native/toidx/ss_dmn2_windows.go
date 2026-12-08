@@ -83,40 +83,15 @@ var (
 
 // ---- the launch target ---------------------------------------------------------------
 
-// ssDmn2LaunchGoDaemon: the Scheduled Task starts the Go daemon. The Python
-// generator and its guards still read it until they are deleted.
-var ssDmn2LaunchGoDaemon = true
-
 // ssDmn2GoServeAction is the Scheduled Task's <Exec>: `tokopt serve` from this
-// plugin's own binary with every value the generated script would bake in.
-// No --version: serve reads plugin.json beside --measure-py, the same file
-// TOKEN_OPTIMIZER_DAEMON_VERSION came from.
+// plugin's own binary. No --version: serve reads plugin.json under
+// --plugin-root.
 func ssDmn2GoServeAction(c *ssCtx) (command, arguments string) {
-	mp := ssDmnMeasurePy(c)
 	args := []string{"serve",
 		"--snapshot-dir", `"` + c.snap + `"`,
 		"--port", strconv.Itoa(ssDmn2Port),
-		"--measure-py", `"` + mp + `"`,
-		"--marketplace", `"` + ssDmn2Marketplace(mp, filepath.VolumeName(mp)) + `"`}
-	if c.interp != "" {
-		args = append(args, "--python", `"`+c.interp+`"`)
-	}
+		"--plugin-root", `"` + c.plan.root + `"`}
 	return filepath.Join(c.plan.root, "native", "bin", "tokopt.exe"), strings.Join(args, " ")
-}
-
-// ssDmn2Script is _generate_daemon_script() for this install.
-func ssDmn2Script(c *ssCtx) string {
-	mp := ssDmnMeasurePy(c)
-	return ssDmn2RenderScript(ssDmn2ScriptVals{
-		version:     ssDmnVersion(c),
-		dashboard:   filepath.Join(c.snap, ssDmn2DashboardName),
-		measurePy:   mp,
-		marketplace: ssDmn2Marketplace(mp, filepath.VolumeName(mp)),
-		tokenPath:   filepath.Join(c.snap, ssDmn2TokenName),
-		hostPath:    filepath.Join(c.snap, ssDmn2HostName),
-		thrashPath:  filepath.Join(c.snap, ssDmnThrash),
-		logDir:      filepath.Join(c.snap, "logs"),
-	})
 }
 
 func ssDmn2DashboardExists(c *ssCtx) bool {
@@ -646,15 +621,6 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 	if !ssDmn2EnsureDashboardFile(c) {
 		return fail("", "[Error] Dashboard file missing; cannot start daemon.")
 	}
-	if !ssDmn2LaunchGoDaemon && c.interp != "" && ssDmnIsStoreAlias(c.interp) {
-		return fail("ms-store-python-alias",
-			"[Error] Microsoft Store Python detected (App Execution Alias).",
-			"  Task Scheduler cannot launch Store aliases as background services,",
-			"  so the daemon would never start. Install a real Python build instead:",
-			"    winget install Python.Python.3.12",
-			"  or download from python.org (make sure 'Add to PATH' is checked).",
-			"  Then re-run: python -m measure setup-daemon")
-	}
 	user := ssDmn2UserID(c)
 	if user == "" {
 		return fail("",
@@ -665,7 +631,7 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 		return fail("",
 			"[Error] Port "+strconv.Itoa(ssDmn2Port)+" is already bound: "+owner,
 			"  Release the port (or run --uninstall if it is our own stale",
-			"  pythonw), then re-run setup. Reclaim: taskkill /PID <pid> /F")
+			"  daemon), then re-run setup. Reclaim: taskkill /PID <pid> /F")
 	}
 	ssDmn2EnsureToken(c)
 
@@ -683,16 +649,6 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 	}
 	if err := os.MkdirAll(logDir, 0o777); err != nil {
 		return false, err
-	}
-	script := filepath.Join(c.snap, ssDmnScriptName)
-	launcher := filepath.Join(c.snap, ssDmnLauncherName)
-	if !ssDmn2LaunchGoDaemon { // the Go daemon needs neither file
-		if err := os.WriteFile(script, []byte(ssDmn2TextMode(ssDmn2Script(c))), 0o666); err != nil {
-			return false, err
-		}
-		if err := os.WriteFile(launcher, []byte(ssDmnLauncherCmd(script, logDir)), 0o666); err != nil {
-			return false, err
-		}
 	}
 	command, arguments := ssDmn2GoServeAction(c)
 	xmlPath := filepath.Join(c.snap, ssDmn2TaskXMLName)
@@ -740,7 +696,7 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 		}
 		c.Print("  It updates automatically after every Claude Code session.")
 		c.Print("  Starts at logon, so the URL always works.\n")
-		c.Print("  To remove: python -m measure setup-daemon --uninstall")
+		c.Print("  To remove: " + ssDmnMeasureCLI(c) + " setup-daemon --uninstall")
 	} else {
 		c.Print("[Token Optimizer] Task registered but port not yet reachable.")
 		c.Print("  Give it 30s, then open: " + ssDmn2URL)
@@ -756,7 +712,7 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 // ssDmn2MoveTask re-registers an installed task that does not start this
 // plugin version's tokopt.exe: the Python daemon left by an older release, or an
 // older version's binary. It only moves forward, so sessions of two versions
-// cannot flip the task back and forth. Called only in Go-daemon mode.
+// cannot flip the task back and forth.
 func ssDmn2MoveTask(c *ssCtx) {
 	if ssDmnResurrectionBlocked(c) {
 		return
@@ -811,11 +767,7 @@ func ssDmn2HealTaskAction(c *ssCtx, stopFirst, throttle bool) bool {
 	if !has || enabled == 0 {
 		return false
 	}
-	flasher, dead := ssDmnIsConsoleFlasher(command), ssDmnIsDeadPath(command)
-	if !flasher && !dead {
-		return false
-	}
-	if flasher && !dead && !ssDmnHasGUIPython(c.interp) {
+	if !ssDmnIsConsoleFlasher(command) && !ssDmnIsDeadPath(command) {
 		return false
 	}
 	if ssDmn2SchedulerRefused(c) {
@@ -952,25 +904,6 @@ func ssDmn2Restart(c *ssCtx) string {
 	return "restarted"
 }
 
-// ssDmn2ApplyRestartOutcome is _apply_daemon_restart_outcome(status)'s message.
-func ssDmn2ApplyRestartOutcome(c *ssCtx, status string) string {
-	version := ssDmnVersion(c)
-	switch status {
-	case "restarted":
-		return "Auto-updated daemon to v" + version
-	case "restart-stale":
-		if ptQTruthy(c.readConfigFlag("daemon_disabled", false)) {
-			return "daemon serving a stale version after auto-update; run: measure.py setup-daemon"
-		}
-		escalated := ssDmn2EnsureDashboardDaemon(c, true)
-		if escalated == "installed" || escalated == "restarted" {
-			return "Auto-updated daemon to v" + version + " (via reinstall)"
-		}
-		return "daemon still serving a stale version after auto-update (" + escalated + "); run: measure.py setup-daemon"
-	}
-	return "daemon restart failed after auto-update"
-}
-
 // ssDmn2EnsureAttempt is the costly tail of _ensure_dashboard_daemon: the
 // attempt stamp (not when forced), then restart or install.
 func ssDmn2EnsureAttempt(c *ssCtx, installed, force bool) string {
@@ -1011,8 +944,8 @@ func ssDmn2EnsureAttempt(c *ssCtx, installed, force bool) string {
 	return "installed"
 }
 
-// ssDmn2EnsureDashboardDaemon is _ensure_dashboard_daemon(force) in full (the
-// restart-stale escalation calls it with force=True).
+// ssDmn2EnsureDashboardDaemon is _ensure_dashboard_daemon(force) in full
+// (`daemon-revive` calls it with force=True).
 func ssDmn2EnsureDashboardDaemon(c *ssCtx, force bool) string {
 	if ssDmnSandboxed(c) {
 		return "noop-sandbox"
@@ -1050,11 +983,12 @@ func ssDmn2EnsureNotice(c *ssCtx, status string) {
 	case "installed":
 		c.Print(pyDumps(pyObj{{"systemMessage",
 			"  [Token Optimizer] Dashboard daemon installed. URL: " + ssDmn2URL +
-				" (path required). Opt out: measure.py setup-daemon --uninstall"}}, true, false))
+				" (path required). Opt out: " + ssDmnMeasureCLI(c) + " setup-daemon --uninstall"}}, true, false))
 	case "restarted":
 		c.Warn("  [Token Optimizer] Restarted the dashboard daemon.\n")
 	case "restart-stale":
-		c.Warn("  [Token Optimizer] dashboard daemon restarted but still serving a stale version; run: measure.py setup-daemon\n")
+		c.Warn("  [Token Optimizer] dashboard daemon restarted but still serving a stale version; run: " +
+			ssDmnMeasureCLI(c) + " setup-daemon\n")
 	}
 }
 
@@ -1069,99 +1003,11 @@ func ssDmn2EnsureDue(c *ssCtx, installed bool) {
 }
 
 // ssDmn2ConsoleFlashHeal is the rest of _heal_windows_console_flash once the
-// task's action needs re-registering: the shim heal, the check stamp, then
+// task's action needs re-registering: the check stamp, then
 // _heal_windows_task_action(stop_first=True, throttle=True).
 func ssDmn2ConsoleFlashHeal(c *ssCtx) {
-	healed := false
-	logDir := filepath.Join(c.snap, "logs")
-	for _, base := range []string{c.snap, filepath.Join(c.home, "_backups", "token-optimizer")} {
-		if ssDmnHealOneShim(filepath.Join(base, ssDmnLauncherName), filepath.Join(base, ssDmnScriptName), logDir) {
-			healed = true
-		}
-	}
 	c.writeConfigFlag("last_windows_task_action_check", ssDmnNow().Unix())
 	if ssDmn2HealTaskAction(c, true, true) {
-		healed = true
-	}
-	if healed {
 		c.Warn("  [Token Optimizer] Healed Windows daemon launcher, console flashing removed\n")
-	}
-}
-
-// ssDmn2AtomicWrite is the refresh's mkstemp(prefix=".dashsrv-",
-// suffix=".tmp") + text-mode write + os.replace.
-func ssDmn2AtomicWrite(p, text string) error {
-	dir := filepath.Dir(p)
-	if err := os.MkdirAll(dir, 0o777); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".dashsrv-*.tmp")
-	if err != nil {
-		return err
-	}
-	name := f.Name()
-	_, werr := f.WriteString(text)
-	cerr := f.Close()
-	if werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		_ = os.Remove(name)
-		return werr
-	}
-	if err := os.Rename(name, p); err != nil {
-		_ = os.Remove(name)
-		return err
-	}
-	return nil
-}
-
-// ssDmn2Refresh is the daemon-script auto-update once a stale script was
-// found: lock, token, regenerate + write every candidate path, then restart
-// (unless the resurrection gate is closed) and log the outcome.
-func ssDmn2Refresh(c *ssCtx, paths []string) {
-	blocked := ssDmnResurrectionBlocked(c)
-	if !blocked {
-		ssDmn2CachedTaskXML() // a task query this port cannot read hands off before any write
-	}
-	release, acquired, err := ssDmn2Lock(c)
-	if err != nil {
-		c.Warn("  [Token Optimizer] daemon auto-update check failed: " + err.Error() + "\n")
-		return
-	}
-	if !acquired {
-		return // another session is refreshing
-	}
-	defer release()
-	ssDmn2EnsureToken(c)
-	script := ssDmn2TextMode(ssDmn2Script(c))
-	type failure struct {
-		path string
-		err  error
-	}
-	var failures []failure
-	wrote := false
-	for _, p := range paths {
-		if err := ssDmn2AtomicWrite(p, script); err != nil {
-			failures = append(failures, failure{p, err})
-		} else {
-			wrote = true
-		}
-	}
-	if len(failures) > 0 {
-		head := "[Token Optimizer] Note: daemon auto-update skipped unwritable path(s):\n"
-		if !wrote {
-			head = "[Token Optimizer] Warning: daemon auto-update could not write any dashboard-server.py path:\n"
-		}
-		c.Warn(head)
-		for _, f := range failures {
-			c.Warn("  " + f.path + ": " + f.err.Error() + "\n")
-		}
-		if !wrote {
-			panic(ssEHReturn{}) // `return` out of run_ensure_health (the lock is released first)
-		}
-	}
-	if !blocked {
-		c.Warn("  [Token Optimizer] " + ssDmn2ApplyRestartOutcome(c, ssDmn2Restart(c)) + "\n")
 	}
 }

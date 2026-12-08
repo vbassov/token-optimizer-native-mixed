@@ -57,8 +57,8 @@ func mcScWith(args []string, fn func(x *mcScEnv, rest []string) int) (code int) 
 	if !ptLocalHost() {
 		return avNoPort(avWhyRemoteHost) // _subagent_cache_claude_only() is False
 	}
-	root, python, rest := dmCLIFlags(args)
-	c, ok := dmCLIContext(root, python)
+	root, rest := dmCLIFlags(args)
+	c, ok := dmCLIContext(root)
 	if !ok {
 		return avNoPort("a Claude home, snapshot directory or plugin root that does not resolve")
 	}

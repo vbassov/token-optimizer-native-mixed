@@ -56,15 +56,13 @@ var ssRoutingBody = strings.Join([]string{
 	"- For a specific task, run: `measure.py route --task \"...\"`.",
 }, "\n")
 
-// ssRoutingPins: the Python this step mirrors beyond ssOwnPins /
-// postToolNativePins (to be merged into ssPins).
-var ssRoutingPins = []struct{ rel, blob string }{
-	{"skills/token-optimizer/scripts/_measure/routing_default.py", "1f00f8afe8bfad5598f785155d9928fd8166feb3"},
-	{"skills/token-optimizer/scripts/_measure/pricing.py", "f672487a33fa4f9d54217407bcc1b6451b9cc27d"},
-	{"skills/token-optimizer/scripts/_measure/structural_ledger.py", "3ea1d2f2dcc36fc9a90243030655e2a8f725e7de"},
-	{"skills/token-optimizer/scripts/injection.py", "d63dce91e1cd951aeb1f674b3681ab794bca6bf2"},
-	{"skills/token-optimizer/scripts/routing_advisor.py", "deb20f30879193ab0aa2f7624f122290b238107b"},
-	{"skills/token-optimizer/scripts/runtime_env.py", "c955e317e4ad7112b06820fedfcffe4454d2cf52"},
+// ssRoutingText is ssRoutingBody for the plugin at root. It goes into
+// CLAUDE.md, so it names `tokopt` and not a versioned path.
+func ssRoutingText(root string) string {
+	if !rpScriptGone(root, "measure.py") {
+		return ssRoutingBody
+	}
+	return strings.ReplaceAll(ssRoutingBody, "measure.py", "tokopt")
 }
 
 func init() {
@@ -143,7 +141,7 @@ func (p *ssRoutingPlan) planInject(c *ssCtx) {
 	if !has {
 		injected = ssRoutingToday()
 	}
-	block := ssRoutingOpen + "\n" + ssRoutingBody + "\n<!-- updated " + injected + "T00:00 -->\n" + ssRoutingClose
+	block := ssRoutingOpen + "\n" + ssRoutingText(c.plan.root) + "\n<!-- updated" + injected + "T00:00 -->\n" + ssRoutingClose
 	p.planBlock(block)
 }
 

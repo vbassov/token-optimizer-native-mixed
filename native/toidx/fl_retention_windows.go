@@ -19,17 +19,11 @@ import (
 
 // orphans: without TOKEN_OPTIMIZER_RECLAIM_ORPHANED_DATA Python deletes nothing
 // and only prints to stderr (NUL for this detached worker).
-func (c *flCtx) orphans() bool {
+func (c *flCtx) orphans() {
 	switch strings.ToLower(pyStrip(os.Getenv("TOKEN_OPTIMIZER_RECLAIM_ORPHANED_DATA"))) {
 	case "1", "true", "yes", "on":
-	default:
-		return false
+		flSwallow(flReclaimOrphans)
 	}
-	if c.flush() {
-		return true
-	}
-	flSwallow(flReclaimOrphans)
-	return false
 }
 
 // flReclaimOrphans removes plugin-data identities that are neither active nor
@@ -163,17 +157,17 @@ func flAnnounceReclaim(msg, active string) {
 
 // trends is _prune_trends_db(): a no-op unless
 // TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS asks for a positive window.
-func (c *flCtx) trends() bool {
+func (c *flCtx) trends() {
 	const key = "TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS"
 	v, set := os.LookupEnv(key)
 	if !set || pyStrip(v) == "" {
-		return false
+		return
 	}
 	// _int_env: a value int() rejects warns (on the worker's NUL stderr) and
 	// is 0, so nothing is pruned. A value this port cannot read (non-ASCII
 	// digits, past int64) prunes nothing either: never delete on a guess.
 	if _, valid, sure := pyIntStr(pyStrip(v)); !valid || !sure {
-		return false
+		return
 	}
 	var cutoff time.Time
 	if !flSure("trends", func() {
@@ -183,26 +177,18 @@ func (c *flCtx) trends() bool {
 			tz, set := e.env("TZ")
 			cutoff = time.Unix(mtWall(time.Now().Unix(), tz, set), 0).UTC().AddDate(0, 0, -int(days))
 		}
-	}) {
-		c.queue("trends")
-		return false
-	}
-	if cutoff.IsZero() {
-		return false
-	}
-	if c.flush() {
-		return true
+	}) || cutoff.IsZero() {
+		return
 	}
 	path := filepath.Join(c.snap, "trends.db")
 	if _, err := os.Stat(path); err != nil {
-		return false
+		return
 	}
 	iso := cutoff.Format("2006-01-02T15:04:05")
 	if us := cutoff.Nanosecond() / 1000; us != 0 {
 		iso += fmt.Sprintf(".%06d", us)
 	}
 	flSwallow(func() { flPruneTrends(path, iso) })
-	return false
 }
 
 // flPruneTrends deletes source rows older than the cutoff; daily closes and

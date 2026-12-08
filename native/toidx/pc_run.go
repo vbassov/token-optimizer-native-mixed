@@ -12,10 +12,9 @@ package main
 //	PostCompact  measure.py quality-cache --force --quiet          (pc_post.go)
 //
 // Same two phases as the other native hooks: the plan reads the payload, the
-// environment and the files and decides whether it can answer exactly like
-// Python; it writes nothing. Only then does the run phase write and print.
-// Whatever the plan is not certain of goes to the Python hook with the stdin
-// bytes already read, and the reason ("<command>:<why>") is appended to
+// environment and the files and decides whether it can answer; it writes
+// nothing. Only then does the run phase write and print. Whatever the plan is
+// not certain of is skipped, and the reason ("<command>:<why>") is appended to
 // compact-handoffs-<day>.log next to the other hand-off logs.
 
 import (
@@ -36,16 +35,6 @@ const (
 	pcCaptureBudgetS  = 14.0      // _COMPACT_CAPTURE_BUDGET_DEFAULT_S
 	pcPostBudgetS     = 8.0       // quality-cache: _install_hook_budget(8)
 )
-
-// pcExtraPins: Python modules these ports mirror that postToolNativePins does
-// not already pin.
-var pcExtraPins = []struct{ rel, blob string }{
-	{"skills/token-optimizer/scripts/_measure/nudge_followthrough.py", "7b33d17bef6c37af59967653fdb170f0a3d689b0"},
-}
-
-func pcPins() []struct{ rel, blob string } {
-	return append(append([]struct{ rel, blob string }(nil), postToolNativePins...), pcExtraPins...)
-}
 
 // pcKindOf names the command: "capture" (PreCompact), "failure" (StopFailure),
 // "dynamic", "post", "clear" or "" for anything this file does not answer.
@@ -90,36 +79,31 @@ func pcStdinCap(kind string) int {
 	return pcWideStdinCap
 }
 
-// runCompact replaces the planFast spawn for the commands above.
-func runCompact(interp string, plan hookPlan, args []string) int {
+// runCompact is the hook for the commands above.
+func runCompact(plan hookPlan, args []string) int {
 	now := time.Now()
 	kind := pcKindOfArgs(args)
 	if kind == "" || rgSwitchOff("COMPACT") {
-		return rgPython("compact", kind+":switch_off", interp, plan, nil, now)
+		return rgSkip("compact", kind+":switch_off", now)
 	}
 	in := rgNativeStdin(pcStdinCap(kind))
 	if in == nil {
-		return rgPython("compact", kind+":no_stdin", interp, plan, nil, now)
+		return rgSkip("compact", kind+":no_stdin", now)
 	}
 	ptPluginRoot = plan.root
-	ptInterp = interp
 	ptWhy = ""
-	switch {
-	case !in.eof:
-		return rgPython("compact", kind+":stdin", interp, plan, in, now)
-	case !pinsMatch(plan.root, pcPins()):
-		return rgPython("compact", kind+":pins", interp, plan, in, now)
+	if !in.eof {
+		return rgSkip("compact", kind+":stdin", now)
 	}
-	if pcNativeTo(kind, in.buf, interp, plan, now, ptTextStdout(os.Stdout), os.Stderr) {
+	if pcNativeTo(kind, in.buf, now, ptTextStdout(os.Stdout), os.Stderr) {
 		hookTrace(pcNativeLabel)
 		return 0
 	}
-	return rgPython("compact", kind+":"+ptHandOffReason("plan"), interp, plan, in, now)
+	return rgSkip("compact", kind+":"+ptHandOffReason("plan"), now)
 }
 
-// pcNativeTo answers one payload natively (true) or hands it off (false,
-// nothing written).
-func pcNativeTo(kind string, data []byte, interp string, plan hookPlan, now time.Time, stdout, stderr io.Writer) bool {
+// pcNativeTo answers one payload (true) or skips it (false, nothing written).
+func pcNativeTo(kind string, data []byte, now time.Time, stdout, stderr io.Writer) bool {
 	in, ok := ptParsePayload(data)
 	if !ok {
 		ptHandOff("payload")

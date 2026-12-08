@@ -1,25 +1,17 @@
 package main
 
-// toidx hook: the hook front door, which replaces hooks/python-launcher.sh and
-// hooks/run.py (Windows only; see native/README.md, "Hook front door").
+// tokopt hook: the hook front door (Windows only; see native/README.md, "Hook
+// front door").
 //
-// hooks/hooks.json runs `toidx hook --root <plugin root> <script_rel> [args...]`
-// directly (fd_front.go is the entry). planHook below decides, the way run.py
-// does, what the hook should do, and the handlers start at most ONE Python for
-// whatever they still hand off:
+// hooks/hooks.json runs `tokopt hook --root <plugin root> <script_rel> [args...]`
+// directly (fd_front.go is the entry). planHook below decides what the hook
+// should do:
 //
-//   - exit: run.py would exit 0 without running anything (plugin disabled,
-//     the Cowork copy standing down, consent opted out, a bad target path,
-//     the prompt hook switched off): exit 0.
-//   - fast: run.py would start module_runner.py with the environment it
-//     builds. The native handlers answer first (posttool.go, prr_hook.go,
-//     ups_run.go, rg_handoff.go); what they cannot answer goes to that Python.
-//
-// run.py's decisions that used to be left to `python run.py` (the consent
-// backfill that rewrites config.json, a TOKEN_OPTIMIZER_RUNTIME other than
-// "claude", an unusual CLAUDE_CONFIG_DIR) are decided in fd_run.go. The
-// interpreter, when a hand-off needs one, comes from fd_python.go; no record
-// and no exit code 75 are needed any more.
+//   - exit: exit 0 without running anything (plugin disabled, the Cowork copy
+//     standing down, consent opted out, a bad target path, the prompt hook
+//     switched off).
+//   - fast: run the handler (posttool.go, prr_hook.go, ups_run.go,
+//     rg_handoff.go). What it cannot judge it leaves alone and logs why.
 
 import (
 	"bytes"
@@ -37,11 +29,6 @@ import (
 	"unicode/utf8"
 )
 
-// hookNotHandled is what the native hook handlers return when their Python
-// hand-off could not even start. The front door maps it to 0: there is no
-// launcher left to fall back to, and a hook must never fail.
-const hookNotHandled = 75
-
 type hookPlanKind int
 
 const (
@@ -51,8 +38,7 @@ const (
 
 type hookPlan struct {
 	kind hookPlanKind
-	args []string // fast: module_runner argv after the interpreter
-	env  []string // fast: child environment
+	env  []string // fast: environment for processes the handler starts
 	root string   // fast: the resolved plugin root the target lives in
 }
 
@@ -70,17 +56,13 @@ func pyStrip(s string) string {
 
 // ---- per-user native-hook directory -------------------------------------------
 
-// hookRecordPath is the interpreter record's path (fd_python.go reads and
-// writes it); its directory is also where the hand-off logs and the hash cache
-// live, so every handler keys off it.
-func hookRecordPath() (string, bool) {
+// hookStateDir is where the hand-off logs and the hash cache live.
+func hookStateDir() (string, bool) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return "", false
 	}
-	sum := sha256.Sum256([]byte("v1\x00" + os.Getenv("PATH") + "\x00" + os.Getenv("TOKEN_OPTIMIZER_PYTHON")))
-	name := "python-" + hex.EncodeToString(sum[:])[:24] + ".txt"
-	return filepath.Join(home, ".cache", "token-optimizer", "native-hook", name), true
+	return filepath.Join(home, ".cache", "token-optimizer", "native-hook"), true
 }
 
 // ---- small Python-semantics helpers ------------------------------------------
@@ -335,62 +317,6 @@ func checkConsent() (allowed, sure bool) {
 
 // ---- run.py main() -------------------------------------------------------------
 
-func remoteVMEnv() bool {
-	switch strings.ToLower(pyStrip(os.Getenv("CLAUDE_CODE_REMOTE"))) {
-	case "1", "true", "yes", "on":
-		return true
-	}
-	if pyStrip(os.Getenv("CLAUDE_CODE_REMOTE_SESSION_ID")) != "" || pyStrip(os.Getenv("TOKEN_OPTIMIZER_CLOUD_KIT_VERSION")) != "" {
-		return true
-	}
-	switch strings.ToLower(pyStrip(os.Getenv("TOKEN_OPTIMIZER_REMOTE_HOST"))) {
-	case "cloud", "cowork":
-		return true
-	}
-	return false
-}
-
-func insideGitWorkTree(p string) bool {
-	cur := p
-	for i := 0; i < 64; i++ {
-		if _, err := os.Stat(filepath.Join(cur, ".git")); err == nil {
-			return true
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return false
-		}
-		cur = parent
-	}
-	return false
-}
-
-// bytecodePrefix is run.py's _bytecode_prefix_for ("" = none).
-func bytecodePrefix(pluginRoot string) string {
-	if pyStrip(os.Getenv("PYTHONPYCACHEPREFIX")) != "" {
-		return ""
-	}
-	if !(remoteVMEnv() || insideGitWorkTree(pluginRoot)) {
-		return ""
-	}
-	base := ""
-	if runtime.GOOS == "windows" {
-		if raw := pyStrip(os.Getenv("LOCALAPPDATA")); raw != "" && filepath.IsAbs(raw) {
-			base = raw
-		}
-	} else if raw := pyStrip(os.Getenv("XDG_CACHE_HOME")); raw != "" && filepath.IsAbs(raw) {
-		base = raw
-	}
-	if base == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return ""
-		}
-		base = filepath.Join(home, ".cache")
-	}
-	return filepath.Join(base, "token-optimizer", "pycache")
-}
-
 func setEnv(env []string, key, value string) []string {
 	return append(unsetEnv(env, key), key+"="+value)
 }
@@ -420,22 +346,17 @@ func pyStem(p string) string {
 	return base
 }
 
-// planHook mirrors run.py main() up to the Popen. Every case is decided here:
-// the front door has no run.py to ask (fd_run.go ports what used to be asked).
-func planHook(runPy, scriptRel string, scriptArgs []string) hookPlan {
+// planHook mirrors run.py main() up to the dispatch (fd_run.go has its
+// checks). root is the plugin root the command line names.
+func planHook(root, scriptRel string, scriptArgs []string) hookPlan {
 	exit := hookPlan{kind: planExit}
 
-	runPyDir, err := resolveStrict(filepath.Dir(runPy))
+	hooksDir, err := resolveStrict(filepath.Join(root, "hooks"))
 	if err != nil {
 		return exit // no hooks directory: nothing to dispatch
 	}
-	selfRoot := filepath.Dir(runPyDir)
+	selfRoot := filepath.Dir(hooksDir)
 	prRaw := pyStrip(os.Getenv("CLAUDE_PLUGIN_ROOT"))
-	prefixRoot := selfRoot
-	if prRaw != "" {
-		prefixRoot = prRaw
-	}
-	prefix := bytecodePrefix(prefixRoot)
 
 	if fdPluginDisabledByHost(prRaw) || fdCoworkStandDown(prRaw) {
 		return exit
@@ -488,8 +409,6 @@ func planHook(runPy, scriptRel string, scriptArgs []string) hookPlan {
 	}
 
 	env := os.Environ()
-	env = setEnv(env, "PYTHONUTF8", "1")
-	env = setEnv(env, "PYTHONIOENCODING", "utf-8")
 	st := pyStem(scriptPath)
 	if st == "stop_runner" || (len(scriptArgs) > 0 && scriptArgs[0] == "session-end-flush") {
 		env = setEnv(env, "TOKEN_OPTIMIZER_HOOK_PARENT_PID", strconv.Itoa(os.Getppid()))
@@ -499,18 +418,9 @@ func planHook(runPy, scriptRel string, scriptArgs []string) hookPlan {
 	if stale {
 		env = setEnv(env, "CLAUDE_PLUGIN_ROOT", rootResolved)
 	}
-	if prefix != "" {
-		env = setEnv(env, "PYTHONPYCACHEPREFIX", prefix)
-	}
-	// run.py resolves the runtime here (detect_runtime) and hands it to the
-	// child; it only does so when the plugin's scripts directory exists.
-	if isDirFollow(filepath.Join(rootResolved, "skills", "token-optimizer", "scripts")) {
-		fdRuntimeWarn()
-		env = setEnv(env, "TOKEN_OPTIMIZER_RUNTIME", "claude")
-	}
-
-	args := append([]string{filepath.Join(runPyDir, "module_runner.py"), filepath.Dir(scriptPath), st}, scriptArgs...)
-	return hookPlan{kind: planFast, args: args, env: env, root: rootResolved}
+	fdRuntimeWarn()
+	env = setEnv(env, "TOKEN_OPTIMIZER_RUNTIME", "claude")
+	return hookPlan{kind: planFast, env: env, root: rootResolved}
 }
 
 // sourceDigest is native_index.source_digest(): SHA-256 over *.go, go.mod
@@ -564,6 +474,6 @@ func hookTrace(kind string) {
 	}
 }
 
-// runHook is `toidx hook ...` (fd_front.go): `--root DIR script [args]`, or the
-// legacy `run.py script [args]`. The exit code is always 0.
+// runHook is `tokopt hook --root DIR script [args]` (fd_front.go). The exit
+// code is always 0.
 func runHook(args []string) int { return fdRunHook(args) }

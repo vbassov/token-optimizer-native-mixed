@@ -502,54 +502,6 @@ func TestDmBackgroundRefresh(t *testing.T) {
 	e3.waitIdle()
 }
 
-// A Go child runs as `toidx <sub> <args>` (the fake keys on <args>); its
-// hand-off exit code re-runs the Python child.
-func TestDmNativeChildHandoff(t *testing.T) {
-	e := newDmEnv(t, nil)
-	e.srv.native = map[string]string{"collect": "collect"}
-	e.child("--quiet", dmFakeChild{Code: dmExitHandoff})
-	e.child("collect --quiet", dmFakeChild{})
-	e.child("dashboard --quiet --force", dmFakeChild{})
-	dmWantStatus(t, e.post("/api/regenerate", `{}`, nil), 202)
-	e.waitIdle()
-	if got := strings.Join(e.fake.callList(), "|"); got != "--quiet|collect --quiet|dashboard --quiet --force" {
-		t.Errorf("calls = %s", got)
-	}
-	if e.srv.job.state != "done" {
-		t.Errorf("job state = %s", e.srv.job.state)
-	}
-}
-
-func TestDmMeasureResolution(t *testing.T) {
-	e := newDmEnv(t, nil)
-	mk := func(version string) string {
-		p := filepath.Join(e.root, "cache", "mkt", "token-optimizer", version, "skills", "token-optimizer", "scripts", "measure.py")
-		if err := os.MkdirAll(filepath.Dir(p), 0o777); err != nil {
-			t.Fatal(err)
-		}
-		e.writeFile(p, "#")
-		return p
-	}
-	if got := e.srv.resolveMeasurePy(); got != e.cfg.MeasureFallback {
-		t.Errorf("only 1.0.0 installed: got %s", got)
-	}
-	mk("5.11.60")
-	want := mk("5.11.66-rc1") // the leading numeric run wins: (5,11,66) > (5,11,60)
-	mk("5.9.99")
-	e.srv.measure.when = 0 // drop the 300 s cache
-	if got := e.srv.resolveMeasurePy(); got != want {
-		t.Errorf("got %s, want %s", got, want)
-	}
-	for in, want := range map[string]string{"5.11.66-rc1": "[5 11 66]", "1.2": "[1 2]", "x": "[]", "3.a.4": "[3]", "10.0.0": "[10 0 0]"} {
-		if got := fmt.Sprint(dmVersionParts(in)); got != want {
-			t.Errorf("parts(%s) = %s, want %s", in, got, want)
-		}
-	}
-	if !dmVersionGreater([]int{5, 11, 0}, []int{5, 11}) || dmVersionGreater([]int{5, 11}, []int{5, 11, 0}) || dmVersionGreater([]int{5}, []int{5}) {
-		t.Error("tuple comparison")
-	}
-}
-
 func TestDmThrashCheck(t *testing.T) {
 	newCfg := func(t *testing.T) (dmConfig, string) {
 		dir := t.TempDir()

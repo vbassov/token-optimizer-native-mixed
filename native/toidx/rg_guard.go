@@ -18,11 +18,10 @@ package main
 // (300 s, TOKEN_OPTIMIZER_REFETCH_GUARD_WINDOW_SECONDS) and than the
 // session's last context reset, whose archive file is still renderable.
 //
-// What this port does not judge goes to Python with the stdin bytes already
-// read (reason in guard-handoffs-<day>.log): a payload that is not a plain
-// JSON object, a manifest entry whose tool_use_id is not a plain id, a
-// timestamp in a shape other than ISO-8601 with an offset, a changed Python
-// module (rgPins).
+// What this port does not judge it skips, allowing the call without output
+// (reason in guard-handoffs-<day>.log): a payload that is not a plain JSON
+// object, a manifest entry whose tool_use_id is not a plain id, a timestamp in
+// a shape other than ISO-8601 with an offset.
 
 import (
 	"encoding/json"
@@ -46,48 +45,30 @@ const (
 	rgNeutral       = `{"hookSpecificOutput": {"hookEventName": "PreToolUse"}}`
 )
 
-// rgPins: the Python modules the guard port mirrors, as git blob ids of their
-// LF text. Any other content hands off (TestRgPins fails until the port is
-// re-checked and the ids are updated).
-var rgPins = []struct{ rel, blob string }{
-	{"hooks/module_runner.py", "bed573ac89de8111d897a1330b497692d8b0b1d1"},
-	{"skills/token-optimizer/scripts/refetch_guard.py", "5a24f18680c9d2ba59b711b170e603abebf00a13"},
-	{"skills/token-optimizer/scripts/refetch_fingerprint.py", "bf67b45cf3694c0f56eeb50963224cd53a5bf4ea"},
-	{"skills/token-optimizer/scripts/hook_io.py", "b26f3b1d2b36828f3d88cefb11b69c9d33a70ee6"},
-	{"skills/token-optimizer/scripts/recovery_output.py", "66dd0762fce056204899229b7ed528ab898b76e2"},
-	{"skills/token-optimizer/scripts/session_store.py", "24f2399759c16e32a94780a3f956f0afd1f117eb"},
-	{"skills/token-optimizer/scripts/plugin_env.py", "2c58ced1fb7dff76e3010dfde2fb95cf579912d4"},
-	{"skills/token-optimizer/scripts/runtime_env.py", "c955e317e4ad7112b06820fedfcffe4454d2cf52"},
-	{"skills/token-optimizer/scripts/archive_result.py", "57c56fa814355ba43d1c70a0149f686bd5fd2ddd"},
-}
-
 func rgEligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == rgScriptRel && len(scriptArgs) == 1 && scriptArgs[0] == "--quiet"
 }
 
-// runGuard replaces the planFast spawn for refetch_guard.py.
-func runGuard(interp string, plan hookPlan, _ []string) int {
+// runGuard is the hook for refetch_guard.py.
+func runGuard(plan hookPlan, _ []string) int {
 	now := time.Now()
 	if rgSwitchOff("GUARD") {
-		return rgPython("guard", "switch_off", interp, plan, nil, now)
+		return rgSkip("guard", "switch_off", now)
 	}
 	in := rgNativeStdin(rgStdinCap)
 	if in == nil {
-		return rgPython("guard", "no_stdin", interp, plan, nil, now)
+		return rgSkip("guard", "no_stdin", now)
 	}
 	ptPluginRoot = plan.root
 	ptWhy = ""
-	switch {
-	case !in.eof:
-		return rgPython("guard", "stdin", interp, plan, in, now)
-	case !pinsMatch(plan.root, rgPins):
-		return rgPython("guard", "pins", interp, plan, in, now)
+	if !in.eof {
+		return rgSkip("guard", "stdin", now)
 	}
 	if rgSafe(func() bool { return rgNativeTo(in.buf, now, ptTextStdout(os.Stdout)) }) {
 		hookTrace("guard-native")
 		return 0
 	}
-	return rgPython("guard", ptHandOffReason("plan"), interp, plan, in, now)
+	return rgSkip("guard", ptHandOffReason("plan"), now)
 }
 
 // rgNativeTo answers one payload; false = hand off (nothing was written).

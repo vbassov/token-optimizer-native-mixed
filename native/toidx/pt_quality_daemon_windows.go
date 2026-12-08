@@ -10,7 +10,7 @@ package main
 // (daemon.py 4028), lifecycle._write_config_flag (3471, under _config_lock),
 // _verify_daemon_port (daemon.py 3594, retries=1, timeout 1 s, no sleep),
 // _daemon_service_installed (5809: schtasks /Query) and the detached
-// `pythonw measure.py daemon-revive` spawn (spawn_utils.spawn_detached).
+// `tokopt daemon-revive` spawn (spawn_utils.spawn_detached).
 //
 // planDaemonPulse is read-only and settles every early return (sandbox,
 // tombstone, opt-out, install-failed marker, the 60 s probe throttle).
@@ -48,7 +48,6 @@ const (
 // early and touches nothing).
 type ptQPulse struct {
 	snap          string
-	interp        string // Python for the reviver's own hand-off; may be empty
 	measurePy     string
 	reviveSeconds int64
 }
@@ -91,7 +90,7 @@ func (e *ptQEnv) homeRedirected() bool {
 // planDaemonPulse: nil when _daemon_midsession_pulse returns before any
 // write (noop-sandbox / -tombstoned / -disabled / -install-failed /
 // pulse-throttled).
-func (e *ptQEnv) planDaemonPulse(interp, pluginRoot string) *ptQPulse {
+func (e *ptQEnv) planDaemonPulse(pluginRoot string) *ptQPulse {
 	if pyStrip(e.envOr("TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || e.homeRedirected() {
 		return nil // noop-sandbox (frozen at measure import)
 	}
@@ -116,7 +115,6 @@ func (e *ptQEnv) planDaemonPulse(interp, pluginRoot string) *ptQPulse {
 			return nil // pulse-throttled
 		}
 	}
-	// An empty interp is fine: the reviver is this binary (dmReviveArgv).
 	measurePy, err := rpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
 	if err != nil {
 		ptQFail("measure.py path")
@@ -124,7 +122,7 @@ func (e *ptQEnv) planDaemonPulse(interp, pluginRoot string) *ptQPulse {
 	if a, err := filepath.Abs(measurePy); err == nil {
 		measurePy = a
 	}
-	return &ptQPulse{snap: snap, interp: interp, measurePy: measurePy,
+	return &ptQPulse{snap: snap, measurePy: measurePy,
 		reviveSeconds: e.intEnv("TOKEN_OPTIMIZER_DAEMON_PULSE_REVIVE", 300)}
 }
 
@@ -234,7 +232,10 @@ func (e *ptQEnv) runDaemonPulse(p *ptQPulse, remaining func() float64) {
 	for i := 0; i < 4; i++ {
 		root = filepath.Dir(root)
 	}
-	argv := dmReviveArgv(root, p.interp)
+	argv := dmReviveArgv(root)
+	if argv == nil {
+		return
+	}
 	flags := uint32(ptQDetachedProcess | ptQNewProcessGroup | ptQBreakawayFromJob | ptQCreateNoWindow)
 	spawn := func(fl uint32) error {
 		cmd := exec.Command(argv[0], argv[1:]...)

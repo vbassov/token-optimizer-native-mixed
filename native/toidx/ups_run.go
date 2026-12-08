@@ -6,8 +6,8 @@ package main
 // and the files the runner would look at, and decides whether every
 // subcommand it would run is one this port reproduces exactly; it writes
 // nothing. Only then does the run phase write and print, in the runner's
-// order. Otherwise the caller hands the untouched stdin bytes to the Python
-// runner and the reason is appended to a per-day log.
+// order. Otherwise the call is skipped and the reason is appended to a per-day
+// log.
 //
 // The runner (main()): consent gate; cold-session guard; prompt-continuity
 // hint; verbosity steer; quality-cache --warn; (harness-only: ensure-health,
@@ -19,7 +19,7 @@ package main
 // guard's "pass" and "warn" (ups_cold*.go), the continuity hint and the lean
 // resume (ups_continuity.go, ups_resume*.go), the verbosity steer
 // (ups_verbosity.go), the quality tick with its warn branch and its bootstrap
-// (ups_quality.go, ups_boot.go). Python: harness hosts.
+// (ups_quality.go, ups_boot.go). Harness hosts are skipped.
 
 import (
 	"io"
@@ -43,33 +43,22 @@ func upsEligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == upsRunnerRel && len(scriptArgs) == 0
 }
 
-// runUserPrompt replaces the planFast spawn for hooks/userpromptsubmit_runner.py.
-func runUserPrompt(interp string, plan hookPlan) int {
+// runUserPrompt is the hook for hooks/userpromptsubmit_runner.py.
+func runUserPrompt(plan hookPlan) int {
 	stdin := hookStdin()
 	if stdin == nil || os.Getenv("TOKEN_OPTIMIZER_NATIVE_PROMPT") == "0" {
-		if _, err := spawnWait(interp, plan.args, plan.env, 120); err != nil {
-			return hookNotHandled
-		}
 		return 0
 	}
 	in := readHookInput(stdin, upsPayloadCap, hookStdinSilence, hookStdinTotal)
 	now := time.Now()
 	ptPluginRoot = plan.root
-	ptInterp = interp
 	upsWhy = ""
-	switch {
-	case !pinsMatch(plan.root, upsNativePins):
-		upsRecordHandOff("pins", now)
-	case upsNativeTo(upsReadPayload(in), now, ptTextStdout(os.Stdout), io.Discard):
+	if upsNativeTo(upsReadPayload(in), now, ptTextStdout(os.Stdout), io.Discard) {
 		hookTrace("prompt-native")
 		return 0
-	default:
-		upsRecordHandOff(upsHandOffReason("plan"), now)
 	}
-	rdHandOffNotice(plan.root, ptTextStdout(os.Stdout))
-	if _, err := spawnWaitFed(interp, plan.args, plan.env, 120, in.feed); err != nil {
-		return hookNotHandled
-	}
+	upsRecordHandOff(upsHandOffReason("plan"), now)
+	rdHandOffNotice(ptTextStdout(os.Stdout))
 	return 0
 }
 
@@ -113,11 +102,10 @@ func upsHandOffReason(fallback string) string {
 // upsRecordHandOff appends one "HH:MM:SS reason" line to
 // ~/.cache/token-optimizer/native-hook/prompt-handoffs-YYYY-MM-DD.log.
 func upsRecordHandOff(reason string, now time.Time) {
-	rec, ok := hookRecordPath()
+	dir, ok := hookStateDir()
 	if !ok {
 		return
 	}
-	dir := filepath.Dir(rec)
 	const prefix = "prompt-handoffs-"
 	path := filepath.Join(dir, prefix+now.Format("2006-01-02")+".log")
 	line := now.Format("15:04:05") + " " + strings.Map(func(r rune) rune {

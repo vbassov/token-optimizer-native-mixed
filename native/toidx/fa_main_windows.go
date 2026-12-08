@@ -140,7 +140,7 @@ func runFleet(args []string) int {
 		case "dashboard":
 			return e.cmdDashboard(rest)
 		}
-		return &faResult{stdout: "  Unknown command: " + args[0] + "\n  Run 'fleet.py --help' for usage.\n", code: 1}
+		return &faResult{stdout: "  Unknown command: " + args[0] + mcCmdText(ptPluginRoot, "\n  Run 'fleet.py --help' for usage.\n"), code: 1}
 	})
 	if !ok {
 		why := avWhy // ptQFail / colFail named the case

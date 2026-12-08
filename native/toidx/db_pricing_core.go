@@ -725,9 +725,9 @@ func dbPricingBreakdown(c *dbCtx, breakdown any, tier string, cc1h, cc5m any) fl
 // collection that found nothing: no "last 30 days" line, as in Python.
 func dbPricingRoutingBlock(trends any) string {
 	if line, ok := dbPricingRoutingMixLine(trends); ok {
-		return ssRoutingBody + "\n" + line
+		return ssRoutingText(ptPluginRoot) + "\n" + line
 	}
-	return ssRoutingBody
+	return ssRoutingText(ptPluginRoot)
 }
 
 // dbPricingRoutingMixLine is the "Your last 30 days" line; ok=false where Python adds none

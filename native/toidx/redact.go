@@ -720,11 +720,10 @@ func customRedactionInPlay() bool {
 	return why == rdWhyCustom || why == rdWhyCustomFailed
 }
 
-// rdNoteFailedLoad says why a redacted write is withheld once measure.py is
-// gone: until then the hand-off lets Python report it.
+// rdNoteFailedLoad says why a redacted write is withheld.
 func rdNoteFailedLoad(why string) {
 	switch {
-	case why == "" || !rpScriptGone(ptPluginRoot, "measure.py"):
+	case why == "":
 	case why == rdWhyCustomFailed:
 		writeRedactStatus(time.Now())
 	default:

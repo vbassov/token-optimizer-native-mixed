@@ -1,6 +1,6 @@
 package main
 
-// pt_handoff.go: why a PostToolUse call went to Python. The plan notes a
+// pt_handoff.go: why a PostToolUse call was skipped. The plan notes a
 // reason code where it gives up (the most specific one wins: deep checks
 // run first, their callers add a coarse code only when none is set), and
 // runPostTool appends it to a per-day log next to the native-hook cache:
@@ -44,11 +44,10 @@ func ptHandOffReason(fallback string) string {
 
 // ptRecordHandOff appends one line for this hand-off (best effort).
 func ptRecordHandOff(reason string, now time.Time) {
-	rec, ok := hookRecordPath()
+	dir, ok := hookStateDir()
 	if !ok {
 		return
 	}
-	dir := filepath.Dir(rec)
 	day := now.Format("2006-01-02")
 	path := filepath.Join(dir, "posttool-handoffs-"+day+".log")
 	line := now.Format("15:04:05") + " " + strings.Map(func(r rune) rune {

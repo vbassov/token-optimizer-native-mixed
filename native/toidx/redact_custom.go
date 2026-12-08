@@ -952,13 +952,9 @@ func rdPopWarning() string {
 	return msg
 }
 
-// rdHandOffNotice runs where a hook hands off. With measure.py gone nothing
-// answers, so the notice is the hook's only output; while it ships Python
-// shows it.
-func rdHandOffNotice(root string, out io.Writer) {
-	if !rpScriptGone(root, "measure.py") {
-		return
-	}
+// rdHandOffNotice runs where a hook skips a call: a broken redaction pattern
+// file is told to the user once, and then the notice is the hook's only output.
+func rdHandOffNotice(out io.Writer) {
 	if msg := rdPopWarning(); msg != "" {
 		_, _ = io.WriteString(out, pyDumps(pyObj{{"systemMessage", msg}}, true, false)+"\n")
 	}

@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// In Go-daemon mode an installed Python task is re-registered to tokopt.exe,
-// without writing the Python script and without adding hook output; once the
-// task points at the binary, nothing runs.
+// An installed Python task is re-registered to tokopt.exe, without writing a
+// Python script and without adding hook output; once the task points at the
+// binary, nothing runs.
 func TestSsDmn2MoveTask(t *testing.T) {
 	dir := t.TempDir()
 	root := filepath.Join(dir, "5.0.0")
@@ -32,18 +32,17 @@ func TestSsDmn2MoveTask(t *testing.T) {
 	write(filepath.Join(root, "skills", "token-optimizer", "scripts", "keep"), "")
 	write(filepath.Join(snap, ssDmn2DashboardName), "<html></html>")
 
-	oldMode, oldSandbox, oldXML := ssDmn2LaunchGoDaemon, ssDmnSandboxed, ssDmnTaskXML
+	oldSandbox, oldXML := ssDmnSandboxed, ssDmnTaskXML
 	oldRun, oldNet, oldVerify := ssDmn2Schtasks, ssDmn2Netstat, ssDmn2VerifyPortFull
 	oldSleep, oldToken := ssDmn2Sleep, ssDmn2NewToken
 	t.Cleanup(func() {
-		ssDmn2LaunchGoDaemon, ssDmnSandboxed, ssDmnTaskXML = oldMode, oldSandbox, oldXML
+		ssDmnSandboxed, ssDmnTaskXML = oldSandbox, oldXML
 		ssDmn2Schtasks, ssDmn2Netstat, ssDmn2VerifyPortFull = oldRun, oldNet, oldVerify
 		ssDmn2Sleep, ssDmn2NewToken = oldSleep, oldToken
 	})
 
 	command := filepath.Join(dir, "pythonw.exe")
 	var calls []string
-	ssDmn2LaunchGoDaemon = true
 	ssDmnSandboxed = func(*ssCtx) bool { return false }
 	ssDmnTaskXML = func() (string, bool) { return "<Command>" + command + "</Command>", true }
 	ssDmn2Schtasks = func(args []string, _ time.Duration) ssDmn2Proc {

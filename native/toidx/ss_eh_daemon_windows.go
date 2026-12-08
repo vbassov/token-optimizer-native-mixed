@@ -14,16 +14,12 @@ package main
 //	keepwarm_plist      lifecycle._heal_keepwarm_plist_path
 //	console_flash       daemon._heal_windows_console_flash
 //
-// The steady state (healthy daemon, current script, nothing to repair) is
-// native. A repair that has to regenerate the daemon script, restart or
-// install the Scheduled Task, or re-register its action is handed to Python
-// (ptQFail) BEFORE this port writes anything that Python's own run of the
-// block would then read differently (the throttle stamps).
+// What these blocks cannot judge is skipped (ptQFail) before anything is
+// written.
 
 import (
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 func init() {
@@ -37,15 +33,16 @@ func init() {
 }
 
 // ssEHDaemonReviveFirst is _ensure_health_daemon_revive_first(): fire a
-// detached `toidx daemon-revive` child (stdio DEVNULL, the hook process's
-// environment and cwd) unless remote-lean or sandboxed. The child is this
-// binary, so no interpreter is needed: with none known it gets `--python ""`
-// and looks one up itself only if it has to hand off.
+// detached `tokopt daemon-revive` child (stdio DEVNULL, the hook process's
+// environment and cwd) unless remote-lean or sandboxed.
 func ssEHDaemonReviveFirst(c *ssCtx) {
 	if ssDmnRemoteLean(c) || ssDmnSandboxed(c) {
 		return // noop-remote / noop-sandbox
 	}
-	argv := dmReviveArgv(c.plan.root, c.interp)
+	argv := dmReviveArgv(c.plan.root)
+	if argv == nil {
+		return
+	}
 	var env []string
 	if len(c.plan.env) > 0 {
 		env = append([]string(nil), c.plan.env...)
@@ -55,51 +52,19 @@ func ssEHDaemonReviveFirst(c *ssCtx) {
 	}
 }
 
-// ssEHDaemonUpdate is the daemon-script auto-update block: a
-// dashboard-server.py (plugin-data SNAPSHOT_DIR or the legacy
-// ~/.claude/_backups/token-optimizer) that lacks this build's version marker
-// needs the regen + restart, which this port hands to Python.
+// ssEHDaemonUpdate is the daemon auto-update: an installed task that does not
+// start this plugin version's binary is moved to it.
 func ssEHDaemonUpdate(c *ssCtx) {
 	if ssDmnSandboxed(c) || c.lean {
-		return // candidate_paths = set()
-	}
-	if ssDmn2LaunchGoDaemon {
-		ssDmn2MoveTask(c) // no generated script to refresh
 		return
 	}
-	paths := []string{filepath.Join(c.snap, ssDmnScriptName)}
-	if legacy := filepath.Join(c.home, "_backups", "token-optimizer", ssDmnScriptName); legacy != paths[0] {
-		paths = append(paths, legacy)
-	}
-	marker := ""
-	for _, p := range paths {
-		if _, err := os.Stat(p); err != nil {
-			continue // Path.exists() False
-		}
-		data, err := os.ReadFile(p)
-		if err != nil {
-			continue // OSError: continue
-		}
-		if marker == "" {
-			marker = `TOKEN_OPTIMIZER_DAEMON_VERSION = "` + ssDmnVersion(c) + `"`
-		}
-		// An ASCII marker is found in the raw bytes exactly when it is found
-		// in the errors="replace" text.
-		if !strings.Contains(string(data), marker) {
-			// _generate_daemon_script + the atomic writes to both paths +
-			// _daemon_install_lock + _restart_dashboard_daemon /
-			// _apply_daemon_restart_outcome (incl. the `return` out of
-			// run_ensure_health when no path is writable).
-			ssDmn2Refresh(c, paths)
-			return
-		}
-	}
+	ssDmn2MoveTask(c)
 }
 
 // ssEHDaemonEnsure is _ensure_dashboard_daemon() and run_ensure_health's
-// handling of its result. Native: every no-op outcome, the marker clear on a
-// verified-live daemon, and the noop-install-failed systemMessage. A due
-// install / restart (not throttled) goes to Python.
+// handling of its result: the no-op outcomes, the marker clear on a
+// verified-live daemon, the noop-install-failed systemMessage and a due
+// install / restart.
 func ssEHDaemonEnsure(c *ssCtx) {
 	if ssDmnSandboxed(c) || ssDmnRemoteLean(c) {
 		return // noop-sandbox / noop-remote
@@ -148,7 +113,7 @@ func ssEHKeepwarmRepair(c *ssCtx) {}
 // ssEHKeepwarmPlist is _heal_keepwarm_plist_path(): a macOS LaunchAgent plist
 // rewrite. On Windows the plist (~/Library/LaunchAgents/
 // com.token-optimizer.keepwarm.plist) never exists, so the heal is False;
-// one that does exist goes to Python (plistlib).
+// one that does exist is not handled.
 func ssEHKeepwarmPlist(c *ssCtx) {
 	if ssDmnSandboxed(c) {
 		return
@@ -163,34 +128,21 @@ func ssEHKeepwarmPlist(c *ssCtx) {
 	}
 }
 
-// ssEHConsoleFlash is _heal_windows_console_flash(): rewrite an outdated
-// dashboard-launcher.cmd (plugin-data and legacy dirs) in place, and once per
-// ensure-throttle window look at the Scheduled Task's action. A task whose
-// action still needs re-registering (console flasher or dead interpreter
-// path, heal not throttled) goes to Python before any write.
+// ssEHConsoleFlash is _heal_windows_console_flash(): once per ensure-throttle
+// window, re-register a Scheduled Task whose action flashes a console (an old
+// Python launcher) or points at nothing.
 func ssEHConsoleFlash(c *ssCtx) {
 	if ssDmnResurrectionBlocked(c) {
 		return
 	}
-	taskDue := ssDmnNowS()-ssDmnFlagFloat(c, "last_windows_task_action_check") >= ssDmnThrottleS(c)
-	if taskDue && ssDmnTaskHealDue(c) {
-		// The stamp, then _heal_windows_task_action(stop_first=True, throttle=True).
+	if ssDmnNowS()-ssDmnFlagFloat(c, "last_windows_task_action_check") < ssDmnThrottleS(c) {
+		return
+	}
+	if ssDmnTaskHealDue(c) {
 		ssDmn2ConsoleFlashHeal(c)
 		return
 	}
-	healed := false
-	logDir := filepath.Join(c.snap, "logs") // DAEMON_LOG_DIR
-	for _, base := range []string{c.snap, filepath.Join(c.home, "_backups", "token-optimizer")} {
-		if ssDmnHealOneShim(filepath.Join(base, ssDmnLauncherName), filepath.Join(base, ssDmnScriptName), logDir) {
-			healed = true
-		}
-	}
-	if taskDue {
-		c.writeConfigFlag("last_windows_task_action_check", ssDmnNow().Unix())
-	}
-	if healed {
-		c.Warn("  [Token Optimizer] Healed Windows daemon launcher, console flashing removed\n")
-	}
+	c.writeConfigFlag("last_windows_task_action_check", ssDmnNow().Unix())
 }
 
 // ssDmnFlagFloat is float(_read_config_flag(key, 0) or 0), 0.0 where float()
@@ -204,19 +156,13 @@ func ssDmnFlagFloat(c *ssCtx, key string) float64 {
 
 // ssDmnTaskHealDue: _heal_windows_task_action(stop_first=True, throttle=True)
 // would get past its read-only gates (registered, enabled, a console flasher
-// or dead action with something better to migrate to, the flash-heal attempt
-// throttle). The job-ownership check (_scheduler_install_refused) is left to
-// Python: it only matters once the heal is due.
+// or dead action, the flash-heal attempt throttle).
 func ssDmnTaskHealDue(c *ssCtx) bool {
 	command, has, enabled := ssDmnTaskAction()
 	if !has || enabled == 0 {
 		return false
 	}
-	flasher, dead := ssDmnIsConsoleFlasher(command), ssDmnIsDeadPath(command)
-	if !flasher && !dead {
-		return false
-	}
-	if flasher && !dead && !ssDmnHasGUIPython(c.interp) {
+	if !ssDmnIsConsoleFlasher(command) && !ssDmnIsDeadPath(command) {
 		return false
 	}
 	return !ssDmnThrottled(c, "last_daemon_flash_heal_attempt")

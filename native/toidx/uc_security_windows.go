@@ -50,15 +50,7 @@ func ucCustomRedaction() pyObj {
 			}
 		}
 	default:
-		msg, _ := rdCustomProblem()
-		root := ptPluginRoot
-		if root == "" {
-			root = exFindPluginRoot()
-		}
-		if !rpScriptGone(root, "measure.py") {
-			ptQFail(msg) // Python can still run these patterns
-		}
-		failure = msg
+		failure, _ = rdCustomProblem()
 	}
 	return pyObj{{"active", why == ""}, {"failure", failure}, {"count", count}, {"labels", labels},
 		{"source", source}, {"sha256", sha}, {"errors", errs}, {"rejected", rejected},

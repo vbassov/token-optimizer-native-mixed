@@ -859,8 +859,7 @@ func mcWithContext(fn func(c *ssCtx, out *strings.Builder) int) (code int) {
 		}
 		_, _ = io.WriteString(ptTextStdout(os.Stdout), out.String())
 	}()
-	root, python, _ := dmCLIFlags(nil)
-	c, ok := dmCLIContext(root, python)
+	c, ok := dmCLIContext("")
 	if !ok {
 		if _, live := ptQualityEnvLive(time.Now()); !live {
 			return avNoPort(mcEnvWhy())

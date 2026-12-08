@@ -17,11 +17,11 @@ package main
 //
 // The SessionStart runner shares chSessionText (session_text() in Python).
 //
-// Hand-offs (reason in codemap-handoffs-<day>.log): a cwd or home this port
-// cannot resolve exactly, a project tree of more than 400 entries whose code
-// probe depends on the OS's listing order, a corrupt index, links in the probed
-// tree, a changed Python module (chPins). A missing or incomplete index starts a
-// detached `toidx codemap refresh` and says nothing, as Python does.
+// Skipped, with the reason in codemap-handoffs-<day>.log: a cwd or home this
+// port cannot resolve exactly, a project tree of more than 400 entries whose
+// code probe depends on the OS's listing order, a corrupt index, links in the
+// probed tree. A missing or incomplete index starts a detached `tokopt codemap
+// refresh` and says nothing.
 
 import (
 	"crypto/sha256"
@@ -61,53 +61,40 @@ var chRootMarkers = []string{".git", "pyproject.toml", "package.json", "setup.py
 var chSuffixes = map[string]bool{".py": true, ".js": true, ".jsx": true, ".ts": true, ".tsx": true, ".mjs": true,
 	".cjs": true, ".mts": true, ".cts": true}
 
-var chPins = []struct{ rel, blob string }{
-	{"hooks/module_runner.py", "bed573ac89de8111d897a1330b497692d8b0b1d1"},
-	{"skills/token-optimizer/scripts/codemap_hint.py", "f27c986377169c8d3926080f0334466df1bde0c0"},
-	{"skills/token-optimizer/scripts/codemap_index.py", "06a3aac783ce3b06b0bc2ea99e9cf59ffe1b5b4a"},
-	{"skills/token-optimizer/scripts/hook_io.py", "b26f3b1d2b36828f3d88cefb11b69c9d33a70ee6"},
-	{"skills/token-optimizer/scripts/plugin_env.py", "2c58ced1fb7dff76e3010dfde2fb95cf579912d4"},
-	{"skills/token-optimizer/scripts/runtime_env.py", "c955e317e4ad7112b06820fedfcffe4454d2cf52"},
-	{"skills/token-optimizer/scripts/structure_map.py", "08487422d10b583c2bc05b2334df5b19c168a5d8"},
-}
-
 func chEligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == chScriptRel && len(scriptArgs) == 0
 }
 
-// runCodemap replaces the planFast spawn for codemap_hint.py.
-func runCodemap(interp string, plan hookPlan, _ []string) int {
+// runCodemap is the hook for codemap_hint.py.
+func runCodemap(plan hookPlan, _ []string) int {
 	now := time.Now()
 	if rgSwitchOff("CODEMAP") {
-		return rgPython("codemap", "switch_off", interp, plan, nil, now)
+		return rgSkip("codemap", "switch_off", now)
 	}
 	in := rgNativeStdin(chStdinCap)
 	if in == nil {
-		return rgPython("codemap", "no_stdin", interp, plan, nil, now)
+		return rgSkip("codemap", "no_stdin", now)
 	}
 	ptPluginRoot = plan.root
 	ptWhy = ""
-	switch {
-	case !in.eof:
-		return rgPython("codemap", "stdin", interp, plan, in, now)
-	case !pinsMatch(plan.root, chPins):
-		return rgPython("codemap", "pins", interp, plan, in, now)
+	if !in.eof {
+		return rgSkip("codemap", "stdin", now)
 	}
-	if rgSafe(func() bool { return chNativeTo(in.buf, interp, now, ptTextStdout(os.Stdout)) }) {
+	if rgSafe(func() bool { return chNativeTo(in.buf, now, ptTextStdout(os.Stdout)) }) {
 		hookTrace("codemap-native")
 		return 0
 	}
-	return rgPython("codemap", ptHandOffReason("plan"), interp, plan, in, now)
+	return rgSkip("codemap", ptHandOffReason("plan"), now)
 }
 
 // chNativeTo answers one payload; false = hand off (nothing was written).
-func chNativeTo(data []byte, interp string, now time.Time, stdout io.Writer) bool {
+func chNativeTo(data []byte, now time.Time, stdout io.Writer) bool {
 	in, ok := ptParsePayload(data)
 	if !ok {
 		ptHandOff("payload")
 		return false
 	}
-	text, run, ok := chPlan(in, interp, now)
+	text, run, ok := chPlan(in, now)
 	if !ok {
 		return false
 	}
@@ -128,7 +115,7 @@ func chNativeTo(data []byte, interp string, now time.Time, stdout io.Writer) boo
 // chPlan is subagent_payload(hook_input) up to its output: the hint text when
 // nothing has to be written, or run, which creates the marker and returns the
 // text (or "" when the marker already exists). ok=false hands off.
-func chPlan(in map[string]any, interp string, now time.Time) (text string, run func() string, ok bool) {
+func chPlan(in map[string]any, now time.Time) (text string, run func() string, ok bool) {
 	if len(in) == 0 {
 		return "", nil, true
 	}
@@ -140,11 +127,11 @@ func chPlan(in map[string]any, interp string, now time.Time) (text string, run f
 	if chSkipAgents[agentType] {
 		return "", nil, true
 	}
-	return chSessionPlan(in, interp, now)
+	return chSessionPlan(in, now)
 }
 
 // chSessionPlan is session_text(hook_input) (SessionStart shares it).
-func chSessionPlan(in map[string]any, interp string, now time.Time) (string, func() string, bool) {
+func chSessionPlan(in map[string]any, now time.Time) (string, func() string, bool) {
 	if !ptLocalHost() {
 		ptHandOff("not_local")
 		return "", nil, false
@@ -205,7 +192,7 @@ func chSessionPlan(in map[string]any, interp string, now time.Time) (string, fun
 	if agentID != "" {
 		sid += ":" + agentID
 	}
-	hint, ok := chHintText(db, interp)
+	hint, ok := chHintText(db)
 	if !ok {
 		return "", nil, false
 	}
@@ -415,9 +402,8 @@ func chShlexQuote(s string) string {
 }
 
 // chHintText is hint_text(root): "" when the index lists no file. The command it
-// names is this binary's `codemap outline` (Python names its interpreter and
-// codemap.py).
-func chHintText(db, _ string) (string, bool) {
+// names is this binary's `codemap outline`.
+func chHintText(db string) (string, bool) {
 	self, err := os.Executable()
 	if err != nil {
 		ptHandOff("script_path")

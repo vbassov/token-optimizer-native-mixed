@@ -92,7 +92,7 @@ func dmV5Run(c *ssCtx, args []string) int {
 		return dmV5Info(c, args)
 	default:
 		c.Print("[Error] Unknown v5 subcommand '" + sub + "'")
-		c.Print("  Usage: measure.py v5 [status|enable|disable|welcome|info] [feature]")
+		c.Print(mcCmdText(c.plan.root, "  Usage: measure.py v5 [status|enable|disable|welcome|info] [feature]"))
 		return 1
 	}
 	return 0
@@ -127,7 +127,7 @@ func dmV5PrintStatus(c *ssCtx, asJSON bool) {
 		c.Print("")
 	}
 	c.Print("  * = recommended to keep enabled")
-	c.Print("\n  Toggle: measure.py v5 enable|disable <feature_name>")
+	c.Print(mcCmdText(c.plan.root, "\n  Toggle: measure.py v5 enable|disable <feature_name>"))
 	c.Print("  Features: " + dmV5Names())
 	c.Print("")
 }
@@ -135,7 +135,7 @@ func dmV5PrintStatus(c *ssCtx, asJSON bool) {
 // dmV5Info is `v5 info <feature>`.
 func dmV5Info(c *ssCtx, args []string) int {
 	if len(args) < 2 {
-		c.Print("[Error] Usage: measure.py v5 info <feature_name>")
+		c.Print(mcCmdText(c.plan.root, "[Error] Usage: measure.py v5 info <feature_name>"))
 		return 1
 	}
 	name := args[1]
@@ -168,7 +168,7 @@ func dmV5Info(c *ssCtx, args []string) int {
 	c.Print("    " + how)
 	c.Print("\n  Risk level:")
 	c.Print("    " + risk)
-	c.Print("\n  Toggle: measure.py v5 " + toggle + " " + name)
+	c.Print(mcCmdText(c.plan.root, "\n  Toggle: measure.py v5 ") + toggle + " " + name)
 	c.Print("")
 	return 0
 }
@@ -194,7 +194,7 @@ func dmV5KeepwarmEnabled(c *ssCtx) bool {
 func dmV5Toggle(c *ssCtx, args []string) int {
 	sub := args[0]
 	if len(args) < 2 {
-		c.Print("[Error] Usage: measure.py v5 " + sub + " <feature_name>")
+		c.Print(mcCmdText(c.plan.root, "[Error] Usage: measure.py v5 ") + sub + " <feature_name>")
 		c.Print("  Available: " + dmV5Names())
 		return 1
 	}

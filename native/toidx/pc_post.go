@@ -102,7 +102,7 @@ func pcPlanPost(in map[string]any, now time.Time) *pcPost {
 	if s, isStr := in["hook_event_name"].(string); isStr && s == "PostCompact" {
 		t.post = true
 	}
-	t.pulse = e.planDaemonPulse(ptInterp, ptPluginRoot)
+	t.pulse = e.planDaemonPulse(ptPluginRoot)
 	e.upsSelfHealNoop(ptPluginRoot)
 
 	sj, isStr := in["transcript_path"].(string)

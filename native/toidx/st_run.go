@@ -20,14 +20,13 @@ package main
 // and exits 0 (the HookDeadline of 13 s / 58 s ends the process earlier, with
 // the same notice as PostToolUse). The checkpoint step reuses the quality
 // tick's compact_capture engine (pt_quality_capture.go), planned in a dry run
-// first: whatever it cannot judge (cold quality cache, odd transcript, custom
-// redaction, ...) hands the whole hook to Python before anything is written
-// (st_capture.go; a cold quality cache is scored from the transcript natively).
+// first: whatever it cannot judge (odd transcript, custom redaction, ...)
+// skips the whole hook before anything is written (st_capture.go; a cold
+// quality cache is scored from the transcript).
 //
-// Other hand-offs (reason in stop-handoffs-<day>.log): a payload that is not
-// an object, an identity field that is not a string, a non-local host (cloud keeps
-// the flush inline), a hook-status.json this port cannot parse exactly, a
-// changed Python module (stPins).
+// Also skipped (reason in stop-handoffs-<day>.log): a payload that is not an
+// object, an identity field that is not a string, a non-local host, a
+// hook-status.json this port cannot parse exactly.
 
 import (
 	"crypto/sha256"
@@ -48,96 +47,41 @@ const (
 	stEndBudget  = 58.0
 )
 
-// stOwnPins: the Python modules this file mirrors itself; the compact_capture
-// engine's modules come from postToolNativePins (stEnginePins).
-var stOwnPins = []struct{ rel, blob string }{
-	{"hooks/stop_runner.py", "351e99d56d4bf2a42274bc32414f96e8b74bc20d"},
-	{"hooks/module_runner.py", "bed573ac89de8111d897a1330b497692d8b0b1d1"},
-	{"skills/token-optimizer/scripts/_measure/keepwarm_safety.py", "c99f6ce57ad62a24acc9863fe7fcca5f1b49acae"},
-	{"skills/token-optimizer/scripts/_measure/keepwarm_rearm.py", "e981e9177fb3b9b839b82aafae4750193cbbce85"},
-	{"skills/token-optimizer/scripts/hook_provenance.py", "da701f3a981b48a889d97f421cfd709571e69d88"},
-	{"skills/token-optimizer/scripts/atomic_io.py", "e05e2bebf5799c68968b5f75b5b3f1880fec34f7"},
-	{"skills/token-optimizer/scripts/spawn_utils.py", "bbc79acb807ceabdd42e8e4d87ba10a3c409e592"},
-}
-
-// stEnginePrefixes: which postToolNativePins entries compact_capture depends
-// on (the whole _measure package it reaches, redaction, environment).
-var stEnginePrefixes = []string{
-	"skills/token-optimizer/scripts/_measure/audit.py",
-	"skills/token-optimizer/scripts/_measure/cache_policy.py",
-	"skills/token-optimizer/scripts/_measure/checkpoint_",
-	"skills/token-optimizer/scripts/_measure/config_cache.py",
-	"skills/token-optimizer/scripts/_measure/continuity.py",
-	"skills/token-optimizer/scripts/_measure/daemon.py",
-	"skills/token-optimizer/scripts/_measure/lifecycle.py",
-	"skills/token-optimizer/scripts/_measure/pricing.py",
-	"skills/token-optimizer/scripts/_measure/quality_",
-	"skills/token-optimizer/scripts/_measure/runtime.py",
-	"skills/token-optimizer/scripts/_measure/transcript_stream.py",
-	"skills/token-optimizer/scripts/_measure/trends.py",
-	"skills/token-optimizer/scripts/credential_",
-	"skills/token-optimizer/scripts/plugin_env.py",
-	"skills/token-optimizer/scripts/runtime_env.py",
-	"skills/token-optimizer/scripts/hook_io.py",
-	"skills/token-optimizer/scripts/hook_runtime.py",
-	"skills/token-optimizer/scripts/checkpoint_state.py",
-	"skills/token-optimizer/scripts/context_pressure.py",
-	"skills/token-optimizer/scripts/token_estimate.py",
-	"skills/token-optimizer/scripts/structure_map.py",
-}
-
-func stPins() []struct{ rel, blob string } {
-	pins := append([]struct{ rel, blob string }(nil), stOwnPins...)
-	for _, p := range postToolNativePins {
-		for _, pre := range stEnginePrefixes {
-			if strings.HasPrefix(p.rel, pre) {
-				pins = append(pins, p)
-				break
-			}
-		}
-	}
-	return pins
-}
-
 func stEligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == stScriptRel && len(scriptArgs) == 0
 }
 
-// runStop replaces the planFast spawn for stop_runner.py.
-func runStop(interp string, plan hookPlan, _ []string) int {
+// runStop is the hook for stop_runner.py.
+func runStop(plan hookPlan, _ []string) int {
 	now := time.Now()
 	if rgSwitchOff("STOP") {
-		return rgPython("stop", "switch_off", interp, plan, nil, now)
+		return rgSkip("stop", "switch_off", now)
 	}
 	in := rgNativeStdin(stStdinCap)
 	if in == nil {
-		return rgPython("stop", "no_stdin", interp, plan, nil, now)
+		return rgSkip("stop", "no_stdin", now)
 	}
 	ptPluginRoot = plan.root
-	ptInterp = interp
 	ptWhy = ""
-	switch {
-	case !in.eof:
-		return rgPython("stop", "stdin", interp, plan, in, now)
-	case !pinsMatch(plan.root, stPins()):
-		return rgPython("stop", "pins", interp, plan, in, now)
+	if !in.eof {
+		return rgSkip("stop", "stdin", now)
 	}
-	if stNativeTo(in.buf, interp, plan, now, os.Stderr) {
+	if stNativeTo(in.buf, plan, now, os.Stderr) {
 		hookTrace("stop-native")
 		return 0
 	}
-	return rgPython("stop", ptHandOffReason("plan"), interp, plan, in, now)
+	return rgSkip("stop", ptHandOffReason("plan"), now)
 }
 
-// stNativeTo runs one payload; false = hand off (nothing was written).
-func stNativeTo(data []byte, interp string, plan hookPlan, now time.Time, stderr io.Writer) bool {
+// stNativeTo runs one payload; false = skip (nothing was written).
+func stNativeTo(data []byte, plan hookPlan, now time.Time, stderr io.Writer) bool {
 	in, ok := ptParsePayload(data)
 	if !ok {
 		ptHandOff("payload")
 		return false
 	}
 	var j *stJob
-	if !rgSafe(func() bool { j, ok = stPlanJob(in, interp, plan, now); return ok }) {
+	if !rgSafe(func() bool { j, ok = stPlanJob(in, plan, now); return ok }) {
 		return false
 	}
 	func() {
@@ -169,7 +113,7 @@ func stIsSessionEnd(ev string) bool {
 	return strings.ToLower(ev) == "sessionend"
 }
 
-func stPlanJob(in map[string]any, interp string, plan hookPlan, now time.Time) (*stJob, bool) {
+func stPlanJob(in map[string]any, plan hookPlan, now time.Time) (*stJob, bool) {
 	if !ptLocalHost() {
 		ptHandOff("not_local")
 		return nil, false
@@ -219,13 +163,7 @@ func stPlanJob(in map[string]any, interp string, plan hookPlan, now time.Time) (
 			}
 		}
 	}
-	// The worker runs without Python: with no interpreter or no measure.py it
-	// is started without them and skips the steps only Python can do.
-	measure, ok := ptResolveExisting(filepath.Join(plan.root, "skills", "token-optimizer", "scripts", "measure.py"))
-	if !ok {
-		measure = ""
-	}
-	j.argv = flWorkerArgv(stDetachedPython(interp), measure, plan.root, workerArgs) // fl_spawn_windows.go
+	j.argv = flWorkerArgv(plan.root, workerArgs) // fl_spawn_windows.go
 	j.env = setEnv(append([]string(nil), plan.env...), "TOKEN_OPTIMIZER_RUNTIME", "claude")
 	if cwd, err := os.Getwd(); err == nil {
 		j.cwd = cwd
@@ -277,7 +215,7 @@ func (j *stJob) run(stderr io.Writer) {
 	} else if j.capture != nil {
 		j.capture()
 	}
-	if j.cwd != "" && (len(j.argv) == 0 || !stSpawn(j.argv, j.env, j.cwd)) {
+	if j.cwd != "" && len(j.argv) > 0 && !stSpawn(j.argv, j.env, j.cwd) {
 		stLogSpawnFailure(j.snap, "session-end flush spawn failed")
 	}
 }

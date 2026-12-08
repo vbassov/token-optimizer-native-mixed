@@ -1,13 +1,12 @@
 package main
 
-// hook_cache.go: a stat-keyed cache of the hashes the hook front door
-// recomputes on every call (the git blob ids pinsMatch checks and the
-// sourceDigest a release copy is matched against). An entry is used only
-// when the file's path, size and modification time all match what was
-// hashed; anything else recomputes. Files modified in the last two seconds
-// are never cached (a same-size rewrite within one mtime tick would look
-// unchanged). The cache lives next to the interpreter record and is trusted
-// only under the same privateFile check.
+// hook_cache.go: a stat-keyed cache of the sourceDigest a release copy is
+// matched against on every hook call. An entry is used only when every hashed
+// file's name, size and modification time match what was hashed; anything else
+// recomputes. Files modified in the last two seconds are never cached (a
+// same-size rewrite within one mtime tick would look unchanged). The cache
+// lives with the hand-off logs and is trusted only under the privateFile
+// check.
 
 import (
 	"crypto/sha256"
@@ -22,14 +21,7 @@ import (
 )
 
 type hookHashCache struct {
-	Files   map[string]hookCachedFile   `json:"files"`
 	Digests map[string]hookCachedDigest `json:"digests"`
-}
-
-type hookCachedFile struct {
-	Size  int64  `json:"size"`
-	Mtime int64  `json:"mtime_ns"`
-	Blob  string `json:"blob"`
 }
 
 type hookCachedDigest struct {
@@ -44,11 +36,11 @@ var (
 )
 
 func hookCachePath() (string, bool) {
-	rec, ok := hookRecordPath()
+	dir, ok := hookStateDir()
 	if !ok {
 		return "", false
 	}
-	return filepath.Join(filepath.Dir(rec), "hash-cache-v1.json"), true
+	return filepath.Join(dir, "hash-cache-v1.json"), true
 }
 
 // hookCacheLoad returns the cache (empty when absent, unreadable or not private).
@@ -56,7 +48,7 @@ func hookCacheLoad() *hookHashCache {
 	if hookCacheData != nil {
 		return hookCacheData
 	}
-	c := &hookHashCache{Files: map[string]hookCachedFile{}, Digests: map[string]hookCachedDigest{}}
+	c := &hookHashCache{Digests: map[string]hookCachedDigest{}}
 	hookCacheData = c
 	p, ok := hookCachePath()
 	if !ok {
@@ -71,13 +63,8 @@ func hookCacheLoad() *hookHashCache {
 		return c
 	}
 	var loaded hookHashCache
-	if json.Unmarshal(data, &loaded) == nil {
-		if loaded.Files != nil {
-			c.Files = loaded.Files
-		}
-		if loaded.Digests != nil {
-			c.Digests = loaded.Digests
-		}
+	if json.Unmarshal(data, &loaded) == nil && loaded.Digests != nil {
+		c.Digests = loaded.Digests
 	}
 	return c
 }
@@ -110,33 +97,6 @@ func hookCacheSave() {
 
 func hookCacheable(st os.FileInfo) bool {
 	return time.Since(st.ModTime()) > 2*time.Second
-}
-
-// cachedBlobID is gitBlobID(os.ReadFile(path)) through the cache.
-func cachedBlobID(path string) (string, bool) {
-	st, err := os.Stat(path)
-	if err != nil || !st.Mode().IsRegular() {
-		return "", false
-	}
-	hookCacheMu.Lock()
-	c := hookCacheLoad()
-	e, hit := c.Files[path]
-	hookCacheMu.Unlock()
-	if hit && e.Size == st.Size() && e.Mtime == st.ModTime().UnixNano() {
-		return e.Blob, true
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", false
-	}
-	blob := gitBlobID(data)
-	if hookCacheable(st) && int64(len(data)) == st.Size() {
-		hookCacheMu.Lock()
-		c.Files[path] = hookCachedFile{Size: st.Size(), Mtime: st.ModTime().UnixNano(), Blob: blob}
-		hookCacheDirty = true
-		hookCacheMu.Unlock()
-	}
-	return blob, true
 }
 
 // cachedSourceDigest is sourceDigest(dir) through the cache: the fingerprint

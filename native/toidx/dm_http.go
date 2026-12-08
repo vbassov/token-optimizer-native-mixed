@@ -32,17 +32,14 @@ const (
 // dmConfig is everything the generator baked into the script, plus the paths
 // derived from the snapshot dir.
 type dmConfig struct {
-	Dashboard       string // DASHBOARD
-	TokenPath       string // TOKEN_PATH
-	HostPath        string // HOST_PATH
-	ThrashPath      string // THRASH_PATH
-	LogDir          string // LOG_DIR
-	Port            int    // PORT
-	Version         string // TOKEN_OPTIMIZER_DAEMON_VERSION
-	MeasureFallback string // MEASURE_PY_FALLBACK
-	Marketplace     string // MEASURE_PY_MARKETPLACE
-	Python          string // sys.executable of the fallback children
-	NetworkMode     bool   // HOST == "0.0.0.0"
+	Dashboard   string // DASHBOARD
+	TokenPath   string // TOKEN_PATH
+	HostPath    string // HOST_PATH
+	ThrashPath  string // THRASH_PATH
+	LogDir      string // LOG_DIR
+	Port        int    // PORT
+	Version     string // TOKEN_OPTIMIZER_DAEMON_VERSION
+	NetworkMode bool   // HOST == "0.0.0.0"
 }
 
 type dmJob struct{ id, state, progress string }
@@ -52,11 +49,9 @@ func (j dmJob) obj() pyObj {
 }
 
 type dmServer struct {
-	cfg     dmConfig
-	exec    dmExecer
-	native  map[string]string // child -> toidx subcommand (dmNativeChildren)
-	clock   func() float64    // time.time()
-	measure dmMeasureCache
+	cfg   dmConfig
+	exec  dmExecer
+	clock func() float64 // time.time()
 
 	mu            sync.Mutex // _STATE_LOCK
 	lastRegen     float64
@@ -67,14 +62,9 @@ type dmServer struct {
 }
 
 func newDmServer(cfg dmConfig) *dmServer {
-	native := dmNativeChildren
-	if os.Getenv("TOKEN_OPTIMIZER_DAEMON_FORCE_PYTHON") == "1" {
-		native = nil
-	}
 	return &dmServer{
 		cfg:        cfg,
 		exec:       dmOSExec{},
-		native:     native,
 		clock:      func() float64 { return float64(time.Now().UnixNano()) / 1e9 },
 		rejectLast: map[string]float64{},
 		regenLog:   dmJoin(dmDir(cfg.Dashboard), "daemon-regen.log"),
