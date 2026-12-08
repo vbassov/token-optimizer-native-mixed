@@ -205,7 +205,7 @@ No Windows scheduler starts keepwarm-tick; it runs only when invoked.
 | mc_kwtick:330 | rate-limits.json JSON the port cannot judge | broken data | unlikely | skip and log | S | mc_kwtick_windows.go |
 | mc_kwtick:287-303; mc_kwtick_book:85 | after the first write: unjudged sessions count as errors with no ping, nothing is booked for that pause, sidecar compaction is skipped | missing feature | unlikely | skip and log | S | mc_kwtick_windows.go, mc_kwtick_book_windows.go |
 | mc_kwtick_book:96, :113, :295, :314, :368 | pause sid not a string, classification unjudged, transcript path not a string, shapes | broken data | never | clear error | S | mc_kwtick_book_windows.go |
-| mc_kwtick_book:483; dk_mod:268 | trends.db cannot be created or migrated natively | missing feature | unlikely | port | M | mc_kwtick_book_windows.go, dk_mod_windows.go |
+| **done ae524569** (an `_init_trends_db` that raises in Python too: the keep-warm booking inserts 0 rows; the mod-action bookings raise the same class into their except, `_observe` answers False; unsure still hands off) mc_kwtick_book:483; dk_mod:268 | trends.db cannot be created or migrated natively | missing feature | unlikely | port | M | mc_kwtick_book_windows.go, dk_mod_windows.go |
 | mc_kwtick_state:56, :59, :224, :306, :311, :318, :463 | records JSON deep or with surrogates; end-marker float; transcript tail in UTF-16/32 or with surrogate-escape bytes; tail JSON unjudged; no Win32 file data | rare input | unlikely | skip and log | S | mc_kwtick_state_windows.go |
 
 ### compact-advice
