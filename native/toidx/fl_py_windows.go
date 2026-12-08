@@ -70,6 +70,15 @@ func (c *flCtx) py(steps []string, budget bool, optsEnv ...[]string) map[string]
 	if len(optsEnv) > 1 {
 		extraEnv = optsEnv[1]
 	}
+	if c.python == "" {
+		// No interpreter: every step is an error, which the worker swallows.
+		flLog("python steps " + strings.Join(steps, ",") + ": no interpreter, skipped")
+		res := map[string]string{}
+		for _, s := range steps {
+			res[s] = "error"
+		}
+		return res
+	}
 	argv := []string{c.python, c.script}
 	if budget && !c.end.IsZero() {
 		argv = append(argv, "--end", strconv.FormatFloat(float64(c.end.UnixNano())/1e9, 'f', 6, 64))

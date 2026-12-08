@@ -10,7 +10,7 @@ package main
 // are POSIX-only and inert on Windows, so they are not ported) calling
 // lifecycle._run_session_end_flush_worker (lifecycle.py:157-300).
 //
-//	toidx flush-worker --python PYTHONW --measure MEASURE_PY --root PLUGIN_ROOT
+//	toidx flush-worker [--python PYTHONW] [--measure MEASURE_PY] --root PLUGIN_ROOT
 //	    -- WORKER_ARGS   (--trigger stop|end [--quiet] --defer [--session-id S --transcript-path T])
 //
 // Python's order, its 20 s budget and its per-step error swallowing:
@@ -118,10 +118,16 @@ func flParseArgs(argv []string) (*flCtx, bool) {
 		}
 		i++
 	}
-	if c.python == "" || c.measure == "" || c.root == "" {
+	// --python and --measure are optional: without them (no Python installed,
+	// measure.py gone) the steps that only Python can do are skipped and logged.
+	if c.root == "" {
 		return nil, false
 	}
-	c.script = filepath.Join(filepath.Dir(c.measure), flStepsScript)
+	scripts := filepath.Join(c.root, "skills", "token-optimizer", "scripts")
+	if c.measure != "" {
+		scripts = filepath.Dir(c.measure)
+	}
+	c.script = filepath.Join(scripts, flStepsScript)
 	return c, true
 }
 
@@ -171,6 +177,10 @@ func (c *flCtx) blocker() string {
 // detached, as the Stop hook did before this port.
 func (c *flCtx) pythonWorker(why string) {
 	flLog("worker " + why)
+	if c.python == "" || c.measure == "" {
+		flLog("worker " + why + ": no interpreter or measure.py, skipped")
+		return
+	}
 	argv := append([]string{c.python, c.measure, "session-end-flush-worker"}, c.args...)
 	cwd, err := os.Getwd()
 	if err != nil {

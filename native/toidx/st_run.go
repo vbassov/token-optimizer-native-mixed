@@ -219,10 +219,11 @@ func stPlanJob(in map[string]any, interp string, plan hookPlan, now time.Time) (
 			}
 		}
 	}
+	// The worker runs without Python: with no interpreter or no measure.py it
+	// is started without them and skips the steps only Python can do.
 	measure, ok := ptResolveExisting(filepath.Join(plan.root, "skills", "token-optimizer", "scripts", "measure.py"))
-	if !ok || interp == "" {
-		ptHandOff("measure_path")
-		return nil, false
+	if !ok {
+		measure = ""
 	}
 	j.argv = flWorkerArgv(stDetachedPython(interp), measure, plan.root, workerArgs) // fl_spawn_windows.go
 	j.env = setEnv(append([]string(nil), plan.env...), "TOKEN_OPTIMIZER_RUNTIME", "claude")
@@ -276,7 +277,7 @@ func (j *stJob) run(stderr io.Writer) {
 	} else if j.capture != nil {
 		j.capture()
 	}
-	if j.cwd != "" && !stSpawn(j.argv, j.env, j.cwd) {
+	if j.cwd != "" && (len(j.argv) == 0 || !stSpawn(j.argv, j.env, j.cwd)) {
 		stLogSpawnFailure(j.snap, "session-end flush spawn failed")
 	}
 }
