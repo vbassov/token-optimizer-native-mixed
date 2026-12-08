@@ -13,6 +13,9 @@ func TestPtPreviewCutAndTrailingDot(t *testing.T) {
 	if got := ptPreviewSlice(text); got != text[:ptArchivePreview] {
 		t.Fatalf("preview length %d", len(got))
 	}
+	if !ptMCPRegex() { // the caller compiles them before asking for a preview
+		t.Fatal("preview regexes do not compile")
+	}
 	if got := ptStructuredPreview(strings.Repeat("\U00020000", 4000)); !strings.Contains(got, "middle omitted") {
 		t.Fatal("structured preview")
 	}
