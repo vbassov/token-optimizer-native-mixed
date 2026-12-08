@@ -155,6 +155,26 @@ J2, J3, `TOKEN_OPTIMIZER_DAEMON_FORCE_PYTHON` (D8), and that the rollback does n
 
 **Answered:** "check that a plugin update rewrites the task": it does not (D2).
 
+## Wave 2: rows for `dm_*`, `fd_*`, `main.go`
+
+Closed (`be8edd40`, `ed2b2c5f`), in whichever list names them:
+
+- dashboard-collect: the daemon's dashboard child and `/api/regenerate`; `conversation` text and
+  current-session forms; `/api/session-turns` on a running transcript; skill move across disks.
+- commands, commands-advice-setup: the same `conversation`, `dmTurns` and skill-move rows; the Python
+  lookup at command setup.
+- session-hooks, tool-hooks: the Python lookup on every hook (skipped once `measure.py` is gone).
+
+Left:
+
+| Row | Why |
+|---|---|
+| av_apply_plan with `dmManageData` | it refuses only where Python raises; nothing to port in `dm_*` |
+| `--python-fallback` (mc_selfjob, ss, main.go) | several owners: removed in commit C |
+| `serve --plugin-root` (D5) | dm_serve and ss_dmn2: commit C |
+| `structural tick --force` (T4) | session-hooks file plus main.go; commit B avoids the need |
+| commands with no `toidx` form | port or drop is the user's decision |
+
 ## The final switch change (plan only, nothing below is done)
 
 Five commits on local `main`, in this order. Names are symbols, not line numbers: lines still move.
