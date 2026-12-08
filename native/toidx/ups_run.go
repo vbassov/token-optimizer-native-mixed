@@ -152,6 +152,26 @@ func upsPruneHandOffLogs(dir, prefix string, now time.Time) {
 	}
 }
 
+// upsHarnessContext is the runner's _harness_only_context(): a container id,
+// a truthy CLAUDE_CODE_REMOTE, or a synced plugin root / data path. It reads
+// the raw markers, so it can hold where remote_host() is "" (a pinned local
+// host) and it always holds where it is "remote".
+func upsHarnessContext() bool {
+	if pyStrip(os.Getenv("CLAUDE_CODE_CONTAINER_ID")) != "" {
+		return true
+	}
+	switch strings.ToLower(pyStrip(os.Getenv("CLAUDE_CODE_REMOTE"))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	for _, k := range []string{"CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA"} {
+		if strings.Contains(strings.ReplaceAll(os.Getenv(k), `\`, "/"), "/plugins/synced/") {
+			return true
+		}
+	}
+	return false
+}
+
 // ---- the plan -------------------------------------------------------------------------
 
 type upsPlanned struct {
@@ -210,7 +230,13 @@ func upsPlan(in map[string]any, now time.Time) (plan *upsPlanned) {
 		return nil
 	}
 	if !ptLocalHost() {
-		upsHandOff("not_local") // Cowork, cloud: the harness-only subcommands
+		upsHandOff("not_local") // Cowork, cloud: other state dirs, the lean profile
+		return nil
+	}
+	if upsHarnessContext() {
+		// ensure-health, quality-cache --force and compact-restore run in
+		// this runner (and ensure-health alone without consent): not ported.
+		upsHandOff("harness")
 		return nil
 	}
 	if !allowed {

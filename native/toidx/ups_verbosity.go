@@ -241,7 +241,7 @@ func (r *upsSavingsRow) write(e *ptQEnv) {
 	_, err = db.exec("INSERT INTO savings_events "+
 		"(timestamp, event_type, tokens_saved, cost_saved_usd, session_id, session_uuid, detail, model, unjoinable, origin) "+
 		"SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?",
-		ptPyNowISO(time.Now()), r.eventType, r.tokens, r.cost, sid, r.uuid, r.detail, r.model, r.unjoinable, "local")
+		ptPyNowISO(time.Now()), r.eventType, r.tokens, r.cost, sid, r.uuid, r.detail, r.model, r.unjoinable, ptRunOrigin())
 	if err != nil {
 		_ = db.rollback()
 		return

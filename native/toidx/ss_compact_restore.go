@@ -579,7 +579,7 @@ func (cr *ssRestoreCredit) write(e *ptQEnv, est int64) {
 		"(timestamp, event_type, tokens_saved, cost_saved_usd, session_id, session_uuid, detail, model, unjoinable, origin) "+
 		"SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?",
 		ptPyNowISO(time.Now()), "checkpoint_restore", est, float64(est)*cr.rate/1e6, cr.sid, cr.uuid, detail,
-		cr.model, cr.unjoinable, "local")
+		cr.model, cr.unjoinable, ptRunOrigin())
 	if err != nil {
 		_ = db.rollback()
 		return

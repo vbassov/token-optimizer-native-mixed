@@ -668,7 +668,7 @@ func (cr *rpSavingsCredit) write(e *ptQEnv) {
 		"(timestamp, event_type, tokens_saved, cost_saved_usd, session_id, session_uuid, detail, model, unjoinable, origin) "+
 		"SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?",
 		ptPyNowISO(time.Now()), cr.event, cr.tokens.value(), cr.cost.value(), nil, nil, cr.detail,
-		cr.model, int64(0), "local")
+		cr.model, int64(0), ptRunOrigin())
 	if err != nil {
 		_ = db.rollback()
 		return

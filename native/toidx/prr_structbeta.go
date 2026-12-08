@@ -85,7 +85,7 @@ func (b *prrStructBeta) run() {
 		"compressed_tokens, compression_ratio, quality_preserved, verified, detail, model, tier, origin) "+
 		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		ptPyNowISO(time.Now()), p.sessionID, p.sessionUUID, p.feature, b.cmd, p.original, p.compressed, p.ratio,
-		int64(1), p.verified, p.detail, p.model, p.tier, "local")
+		int64(1), p.verified, p.detail, p.model, p.tier, ptRunOrigin())
 	if err != nil {
 		_ = db.rollback()
 		return

@@ -763,7 +763,7 @@ func ptLogSavingsEvent(snap, eventType string, tokens int64, sid, detail string,
 	now := ptPyNowISO(time.Now())
 	if hasOrigin {
 		_, err = db.exec("INSERT INTO savings_events (timestamp, event_type, tokens_saved, cost_saved_usd, session_id, detail, origin) "+
-			"VALUES (?, ?, ?, ?, ?, ?, ?)", now, eventType, tokens, cost, sid, detail, "local")
+			"VALUES (?, ?, ?, ?, ?, ?, ?)", now, eventType, tokens, cost, sid, detail, ptRunOrigin())
 	} else {
 		_, err = db.exec("INSERT INTO savings_events (timestamp, event_type, tokens_saved, cost_saved_usd, session_id, detail) "+
 			"VALUES (?, ?, ?, ?, ?, ?)", now, eventType, tokens, cost, sid, detail)

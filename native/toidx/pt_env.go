@@ -94,30 +94,62 @@ func ptClaudeHome() (string, bool) {
 	return filepath.Join(h, ".claude"), true
 }
 
-// ptLocalHost: runtime_env.remote_host() is "" (not a cloud or Cowork VM) and
-// no hosted-VM marker is set at all. Anything else goes to Python.
+// ptLocalHost: runtime_env.remote_host() is neither "cloud" nor "cowork".
+// Only those two change what the hooks do (is_claude_code_cloud: the lean
+// profile and the project config layer; is_cowork: the per-session state
+// base); "" and "remote" (a bare CLAUDE_CODE_REMOTE) run the local code, and
+// differ only in the origin column (ptRunOrigin). Cloud and Cowork go to
+// Python. The UserPromptSubmit runner's harness guard reads the raw markers
+// itself (upsHarnessContext).
 func ptLocalHost() bool {
-	for _, k := range []string{"CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE", "TOKEN_OPTIMIZER_CLOUD_KIT_VERSION",
-		"CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_CONTAINER_ID"} {
-		if pyStrip(os.Getenv(k)) != "" {
-			return false
-		}
-	}
-	switch strings.ToLower(pyStrip(os.Getenv("TOKEN_OPTIMIZER_REMOTE_HOST"))) {
-	case "", "local", "none", "off":
-	default:
-		return false
-	}
-	for _, k := range []string{"CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA"} {
-		if strings.Contains(strings.ReplaceAll(os.Getenv(k), `\`, "/"), "/plugins/synced/") {
-			return false
-		}
-	}
-	switch strings.ToLower(pyStrip(os.Getenv("CLAUDE_CODE_REMOTE"))) {
-	case "1", "true", "yes", "on":
+	switch ptRemoteHost() {
+	case "cloud", "cowork":
 		return false
 	}
 	return true
+}
+
+// ptRemoteHost is runtime_env.remote_host(): "cloud", "cowork", "remote" or
+// "" (a local machine), in the order runtime_env documents.
+func ptRemoteHost() string {
+	switch pinned := strings.ToLower(pyStrip(os.Getenv("TOKEN_OPTIMIZER_REMOTE_HOST"))); pinned {
+	case "cloud", "cowork":
+		return pinned
+	case "local", "none", "off":
+		return ""
+	}
+	envType := strings.ToLower(pyStrip(os.Getenv("CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE")))
+	if strings.HasPrefix(envType, "cloud") {
+		return "cloud"
+	}
+	if strings.Contains(envType, "cowork") {
+		return "cowork"
+	}
+	if pyStrip(os.Getenv("TOKEN_OPTIMIZER_CLOUD_KIT_VERSION")) != "" || pyStrip(os.Getenv("CLAUDE_CODE_REMOTE_SESSION_ID")) != "" {
+		return "cloud"
+	}
+	for _, k := range []string{"CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA"} {
+		if strings.Contains(strings.ReplaceAll(os.Getenv(k), `\`, "/"), "/plugins/synced/") {
+			return "cowork"
+		}
+	}
+	if pyStrip(os.Getenv("CLAUDE_CODE_CONTAINER_ID")) != "" {
+		return "cowork"
+	}
+	switch strings.ToLower(pyStrip(os.Getenv("CLAUDE_CODE_REMOTE"))) {
+	case "1", "true", "yes", "on":
+		return "remote"
+	}
+	return ""
+}
+
+// ptRunOrigin is runtime_env.run_origin(): the origin column of the trends
+// rows a hook writes.
+func ptRunOrigin() string {
+	if h := ptRemoteHost(); h != "" {
+		return h
+	}
+	return "local"
 }
 
 // ptPathOverride is Path(value).expanduser(). A relative value stays relative

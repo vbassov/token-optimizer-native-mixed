@@ -390,7 +390,7 @@ func (s *prrSavings) write(snap string) bool {
 		_, err2 = db.exec("INSERT INTO savings_events "+
 			"(timestamp, event_type, tokens_saved, cost_saved_usd, session_id, session_uuid, detail, model, unjoinable, origin) "+
 			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-			now, s.eventType, s.tokens, s.cost, s.sessionID, s.uuid, s.detail, s.model, s.unjoinable, "local")
+			now, s.eventType, s.tokens, s.cost, s.sessionID, s.uuid, s.detail, s.model, s.unjoinable, ptRunOrigin())
 	} else {
 		_, err2 = db.exec("INSERT INTO savings_events "+
 			"(timestamp, event_type, tokens_saved, cost_saved_usd, session_id, session_uuid, detail, model, unjoinable) "+

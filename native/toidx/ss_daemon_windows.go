@@ -60,8 +60,9 @@ var (
 )
 
 // ssDmnRemoteLean is runtime._remote_lean_profile(). The native run only
-// starts on a local host (ssRun hands a cloud / Cowork VM to Python), where
-// is_claude_code_cloud() is False, so the answer is always False here.
+// starts where remote_host() is "" or "remote" (ssRun hands a cloud / Cowork
+// VM to Python), where is_claude_code_cloud() is False, so the answer is
+// always False here.
 func ssDmnRemoteLean(c *ssCtx) bool {
 	switch strings.ToLower(pyStrip(c.env.envOr("TOKEN_OPTIMIZER_REMOTE_LEAN"))) {
 	case "0", "false", "no", "off":

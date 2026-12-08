@@ -658,7 +658,7 @@ func ptLogCompressionEvent(snap string, ev ptCompressionEvent) {
 		"compressed_tokens, compression_ratio, quality_preserved, verified, detail, model, tier"
 	if hasOrigin {
 		sql += ", origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-		vals = append(vals, "local")
+		vals = append(vals, ptRunOrigin())
 	} else {
 		sql += ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 	}
