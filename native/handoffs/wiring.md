@@ -115,8 +115,9 @@ marked **DONE** or **PARTLY** below; their file:line is from before the fix. Not
 
 **M1-M9 and T4 DONE** (commit B part): callers run `native/bin/tokopt.exe` (T4: the playbook uses
 `skill archive <name>`). Deleted: `hooks-starter.json`, `docs/local-extensions.md`, `docs/evals/README.md`
-(its evaluator is Python only). No `tokopt` form, so removed from the docs: `kill-stale --include-orphans`
-(`dbassets/dashboard.html` still prints it), `list-checkpoints --cwd/--max-age`, `counted-total`.
+(its evaluator is Python only). Removed from the docs and not ported: `kill-stale --include-orphans`
+(no effect on Windows), `list-checkpoints --cwd/--max-age` (Python's CLI never had them; doc error).
+`counted-total` is ported and back in METHODOLOGY.md.
 
 ## Desktop mod
 
