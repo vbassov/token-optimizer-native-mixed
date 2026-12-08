@@ -285,7 +285,7 @@ No Windows scheduler starts keepwarm-tick; it runs only when invoked.
 
 | file:line | trigger in plain words | type | normal Windows PC | proposed handling | size | Go files a fix would edit |
 |---|---|---|---|---|---|---|
-| pg_purge:74 | home directory is a drive root (`C:\`) | rare input | never | port | S | pg_purge_windows.go |
+| **done 75a899ae** pg_purge:74 | home directory is a drive root (`C:\`) | rare input | never | port | S | pg_purge_windows.go |
 | pg_purge:125, :135 | daemon.pid unparseable; PID beyond a DWORD | broken data | never | clear error | S | pg_purge_windows.go |
 
 ### cleanup
