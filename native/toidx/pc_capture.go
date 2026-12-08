@@ -81,7 +81,8 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJ
 	if transcript == "" {
 		j.args = e.inferredCaptureArgs(sid, trigger)
 	} else {
-		file, inside := e.confineTranscriptPath(transcript)
+		// A transcript that does not exist yet takes the placeholder checkpoint.
+		file, inside := e.confineTranscriptPathOpt(transcript, true)
 		if !inside {
 			// compact_capture returns None before touching any redaction state;
 			// the notice then reads it (and writes the status file).
@@ -93,7 +94,7 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJ
 		if ptQExists(file) {
 			cache = ptQReadQualityCache(e.cachePathFor(file))
 		}
-		j.args = ptQCaptureArgs{transcript: transcript, sessionID: sid, trigger: trigger, cache: cache, parseCold: true}
+		j.args = ptQCaptureArgs{transcript: transcript, sessionID: sid, trigger: trigger, cache: cache, parseCold: true, resolveMissing: true}
 	}
 	if e.compactCapture(j.args, true) == "" {
 		j.noticeGuard()

@@ -58,18 +58,14 @@ func ptQSanitizeTrigger(trigger string) string {
 	return trigger
 }
 
-// confineTranscriptPath is _confine_transcript_path(path): the resolved path,
-// or ok=false for None.
-func (e *ptQEnv) confineTranscriptPath(p string) (string, bool) {
-	return e.confineTranscriptPathOpt(p, false)
-}
-
-// confineTranscriptPathOpt is confineTranscriptPath; missingOK resolves a path
-// that does not exist yet the way Path.resolve() does (ptQResolveMissing,
-// st_capture.go) instead of handing the call off.
+// confineTranscriptPathOpt is _confine_transcript_path(path): the resolved
+// path, or ok=false for None. missingOK resolves a path that does not exist yet
+// the way Path.resolve() does (ptQResolveMissing, st_capture.go) instead of
+// handing the call off.
 func (e *ptQEnv) confineTranscriptPathOpt(p string, missingOK bool) (string, bool) {
-	if strings.HasPrefix(p, "~") {
-		ptQFail("transcript path with ~ (expanduser)")
+	p, ok := ptExpandUser(p)
+	if !ok {
+		return "", false // expanduser() raises: _confine_transcript_path gives None
 	}
 	abs, err := filepath.Abs(p)
 	if err != nil {

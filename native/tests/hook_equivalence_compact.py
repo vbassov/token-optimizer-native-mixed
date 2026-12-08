@@ -254,8 +254,9 @@ def capture_scenarios(event, label):
     # without a transcript path the session's file is inferred (_current_jsonl_for_hook)
     one(f"{label}: no transcript path", he.js({"hook_event_name": event, "session_id": SID}), native, seed())
     one(f"{label}: empty payload", b"{}", native, seed())
-    # hand-offs: Path.resolve of a missing file, non-str identity
-    one(f"{label}: transcript file missing", payload(event), fast, seed(lines=None))
+    # a transcript that does not exist yet takes the placeholder checkpoint
+    one(f"{label}: transcript file missing", payload(event), native, seed(lines=None))
+    # hand-offs: non-str identity
     one(f"{label}: payload is a list", b"[1]", fast, seed())
     one(f"{label}: session id that is a number", payload(event, sid=5), fast, seed())
     return out
