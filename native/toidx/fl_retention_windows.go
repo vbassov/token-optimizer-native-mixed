@@ -180,7 +180,8 @@ func (c *flCtx) trends() bool {
 		e := flEnv()
 		// A window past year 1 raises in Python and deletes nothing.
 		if days := e.intEnv(key, 0); days > 0 && days <= 700_000 {
-			cutoff = e.localNaive(time.Now()).AddDate(0, 0, -int(days))
+			tz, set := e.env("TZ")
+			cutoff = time.Unix(mtWall(time.Now().Unix(), tz, set), 0).UTC().AddDate(0, 0, -int(days))
 		}
 	}) {
 		c.queue("trends")

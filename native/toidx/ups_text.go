@@ -265,7 +265,7 @@ func upsScalarText(v any) string {
 // upsSafeRecovered is _safe_recovered_scalar(value, limit).
 func upsSafeRecovered(value any, limit int) string {
 	raw := upsScalarText(value)
-	if pyUnicodeRisky(raw) || pyCaseRisky(raw) {
+	if pyUnicodeRisky(raw) {
 		ptQFail("_safe_recovered_scalar of text with unusual Unicode")
 	}
 	text := strings.Join(pyFields(raw), " ")

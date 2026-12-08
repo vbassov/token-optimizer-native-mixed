@@ -310,16 +310,19 @@ func (s *ssScrubber) flagged(text string) bool {
 	if !s.ready {
 		// credential_patterns._custom_state(): the first one of the process
 		// writes redact-patterns-status.json.
-		if !ptRedactStatusSure() {
-			ptQFail("redact_status_unsure")
-		}
 		ssQRedactOnce(s.c.env)
 		s.c.env.redactStatus()
 		s.ready = true
 	}
 	red, ok := redactCredentials(text, false)
 	if !ok {
-		ptQFail("settings_scrub_redact_unsure")
+		// A broken pattern file: the built-in detectors only, as
+		// settings_backup does. Patterns or text this port cannot judge:
+		// withhold the value.
+		if _, why := rdCustomCached(); why == rdWhyCustomFailed && !pyUnicodeRisky(text) {
+			return ssBuiltinFlagged(text)
+		}
+		return true
 	}
 	if red != text {
 		return true
@@ -327,15 +330,30 @@ func (s *ssScrubber) flagged(text string) bool {
 	return rdMayContainCredentials(text) && ssScanForCredentials(text)
 }
 
-// ssScanForCredentials is bool(credential_patterns.scan_for_credentials(text)).
-func ssScanForCredentials(text string) bool {
+// ssBuiltinFlagged searches text with the shipped detectors alone.
+func ssBuiltinFlagged(text string) bool {
 	e, err := rdEngineGet()
 	if err != nil {
-		ptQFail("redact_engine")
+		return true
+	}
+	for i := range e.pats {
+		if pySearch(e.pats[i].re, text) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// ssScanForCredentials is bool(credential_patterns.scan_for_credentials(text)).
+func ssScanForCredentials(text string) bool {
+	// A detector that cannot run counts as a hit: the value is withheld.
+	e, err := rdEngineGet()
+	if err != nil {
+		return true
 	}
 	custom, why := rdCustomCached()
 	if why != "" {
-		ptQFail("redact_custom_unsure")
+		return true
 	}
 	ordered := append(append([]rdPattern{}, custom.patterns...), e.pats...)
 	hit := func(seg string) bool {
@@ -350,7 +368,7 @@ func ssScanForCredentials(text string) bool {
 		rs := []rune(line)
 		ms, err := pyreFindAllRunes(e.placeholder, rs)
 		if err != nil {
-			ptQFail("redact_placeholder_scan")
+			return true
 		}
 		last := 0
 		var segments []string

@@ -35,29 +35,13 @@ import (
 
 // ---- Python str helpers ------------------------------------------------------------
 
-// ssHHealPyLower is str.lower(): U+0130 lowers to "i" + U+0307 (the one
-// unconditional multi-character lowercase mapping); a capital sigma (the
-// final-sigma rule) and characters whose class may differ between Go's and
-// CPython's Unicode tables hand off.
+// ssHHealPyLower is str.lower(). Only characters whose class may differ between
+// Go's and CPython's Unicode tables hand off.
 func ssHHealPyLower(s string) string {
-	if ptQASCII(s) {
-		return strings.ToLower(s)
-	}
 	if pyUnicodeRisky(s) {
 		ptQFail("str_lower_unicode")
 	}
-	var b strings.Builder
-	for _, r := range s {
-		switch r {
-		case 0x130:
-			b.WriteString("i̇")
-		case 0x3A3:
-			ptQFail("str_lower_capital_sigma")
-		default:
-			b.WriteRune(unicode.ToLower(r))
-		}
-	}
-	return b.String()
+	return pyLower(s)
 }
 
 // ssHHealDumpSorted1 is json.dumps(v, sort_keys=True, indent=1) (ensure_ascii).
@@ -620,16 +604,14 @@ func ssHHealRewritesCommit(c *ssCtx, p *ssHHealProv, ctxs []ssHHealCtx, source s
 	}
 }
 
-// ssHHealEchoCommand is echo_command(command, limit): redacted, then cut.
+// ssHHealEchoCommand is echo_command(command, limit): redacted, then cut. When
+// redaction is unavailable nothing of the command is shown.
 func ssHHealEchoCommand(c *ssCtx, cmd string, limit int) string {
-	if !ptRedactStatusSure() {
-		ptQFail("redact_status_unsure")
-	}
 	ssQRedactOnce(c.env)
 	c.env.redactStatus()
 	shown, ok := redactCredentials(cmd, true)
 	if !ok {
-		ptQFail("echo_command_redact_unsure")
+		return "(command not shown)"
 	}
 	rs := []rune(shown)
 	if len(rs) <= limit {

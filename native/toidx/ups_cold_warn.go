@@ -169,12 +169,11 @@ func (e *ptQEnv) upsPlanColdWarn(dir, marker, sid, projectDir, gapKey string, mo
 	w.stateJSON = `{"gap_key":` + pyDumps(gapKey, true, false) + `,"told_at":` + pyFloatStr(w.told) +
 		`,"kind":"warn","context":` + strconv.FormatInt(context, 10) + `,"model":` + pyDumps(model, true, false) +
 		`,"ttl":"` + ttl + `","session_id":` + pyDumps(sid, true, false) + `,"project_id":"` + hex.EncodeToString(sum[:]) + `"}`
-	// The event's detail goes through credential_patterns: custom patterns, or a
-	// status file this port cannot write exactly, are Python's.
-	if customRedactionInPlay() || !ptRedactStatusSure() {
-		ptQFail("custom redaction or an unwritable redaction status: " + ptRedactStatusWhy())
+	// The event's texts go through credential_patterns: where redaction cannot
+	// run, the warning is still told and no event row is written.
+	if ptCompressionLogSure() {
+		w.event = e.planCompressionEvent(ptQCompressionEvent{feature: "cold_guard", sessionID: sid, detail: "warn", tier: "estimated"})
 	}
-	w.event = e.planCompressionEvent(ptQCompressionEvent{feature: "cold_guard", sessionID: sid, detail: "warn", tier: "estimated"})
 	return w
 }
 
@@ -241,6 +240,8 @@ func (w *upsColdWarn) run(r *ptRun) string {
 		return ""
 	}
 	r.redactStatus() // _log_compression_event's first redaction writes the status file
-	w.e.runCompressionEvent(w.event)
+	if w.event != nil {
+		w.e.runCompressionEvent(w.event)
+	}
 	return pyDumps(pyObj{{"systemMessage", w.text}}, true, false) + "\n"
 }

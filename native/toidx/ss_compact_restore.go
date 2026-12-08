@@ -232,7 +232,7 @@ func ssNeutralize(text string, limit int) string {
 	if text == "" {
 		return ""
 	}
-	if pyUnicodeRisky(text) || pyCaseRisky(text) {
+	if pyUnicodeRisky(text) {
 		ptQFail("recovered body with Unicode the defanging regexes may read differently")
 	}
 	var b strings.Builder
