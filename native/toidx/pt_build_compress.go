@@ -566,7 +566,7 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 		return nil, false
 	}
 	cleaned := ptStripANSI(stdout)
-	if pyCaseRisky(cleaned) || pyUnicodeRisky(cleaned) {
+	if ptLowerRisky(cleaned) || pyUnicodeRisky(cleaned) {
 		return nil, false
 	}
 	j := &ptBuildJob{cleaned: cleaned, stdout: stdout}

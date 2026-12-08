@@ -310,7 +310,7 @@ func ptCompressSearchResults(re *ptSearchRegexps, vis *ptVisRegexps, output, com
 	if len(pySplitlines(pyStrip(output))) < 30 {
 		return output, true
 	}
-	if pyCaseRisky(command) {
+	if ptLowerRisky(command) {
 		return "", false
 	}
 	lines := pySplitlines(pyStrip(ptStripANSI(output)))

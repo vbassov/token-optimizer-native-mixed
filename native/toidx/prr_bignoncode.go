@@ -894,7 +894,7 @@ func bnPreviewCSV(in *bnInput) (string, int, error) {
 
 // bnErrKeyMatch is _ERROR_KEY_RE.match(k) for a decoded key.
 func bnErrKeyMatch(k string) (bool, error) {
-	if pyUnicodeRisky(k) || pyCaseRisky(k) {
+	if pyUnicodeRisky(k) || ptLowerRisky(k) {
 		prrHandOff(bnHandOffUnicode)
 		return false, errBNUnsure
 	}
@@ -1571,7 +1571,7 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 	if kind != "minified" && kind != "json_data" && len(lines) < bnMinLines {
 		return nil, nil
 	}
-	if pyUnicodeRisky(content) || pyCaseRisky(content) {
+	if pyUnicodeRisky(content) || ptLowerRisky(content) {
 		prrHandOff(bnHandOffUnicode)
 		return nil, errBNUnsure
 	}
@@ -1641,7 +1641,7 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 	if pyStrLen(preview) > maxChars {
 		return nil, nil
 	}
-	if pyUnicodeRisky(preview) || pyCaseRisky(preview) {
+	if pyUnicodeRisky(preview) || ptLowerRisky(preview) {
 		prrHandOff(bnHandOffUnicode)
 		return nil, errBNUnsure
 	}

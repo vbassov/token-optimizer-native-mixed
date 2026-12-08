@@ -295,7 +295,7 @@ func ptLooksLikeFailure(re *ptThrashRegexps, stdout, stderr string, exitCode *in
 		return false, true
 	}
 	check := func(t string) (bool, bool) {
-		if pyCaseRisky(t) || pyUnicodeRisky(t) {
+		if ptLowerRisky(t) || pyUnicodeRisky(t) {
 			return false, false
 		}
 		return ptTextHasFailure(re, t), true

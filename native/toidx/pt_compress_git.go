@@ -719,7 +719,7 @@ func ptCompressBash(command, raw string, exitCode *int64, exitNonZero bool, stde
 		return raw, true
 	}
 	cleaned := ptStripANSI(raw)
-	if pyCaseRisky(cleaned) || pyUnicodeRisky(cleaned) {
+	if ptLowerRisky(cleaned) || pyUnicodeRisky(cleaned) {
 		return "", false
 	}
 	pattern, ok := ptDetectPattern(command)

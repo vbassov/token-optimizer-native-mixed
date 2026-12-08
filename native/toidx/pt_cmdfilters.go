@@ -271,7 +271,7 @@ func ptTokensDestructive(tokens []string) bool {
 // ptIsDestructive is is_destructive_command.
 func ptIsDestructive(command string) bool {
 	if strings.ContainsAny(command, "\n\r`") || strings.Contains(command, "$(") || strings.Contains(command, "<(") ||
-		pyCaseRisky(command) {
+		ptLowerRisky(command) {
 		return true
 	}
 	tokens, err := ptShlexLex(command, ptFilterPunct, false)
@@ -285,7 +285,7 @@ func ptIsDestructive(command string) bool {
 func ptSafeAdd(command, handler string) bool {
 	stripped := pyStrip(command)
 	if stripped == "" || !ptFilterHandlers[handler] || strings.ContainsAny(command, ";|&`$(){}><\n\r\x00") ||
-		strings.Trim(stripped, "*") == "" || pyCaseRisky(command) {
+		strings.Trim(stripped, "*") == "" || ptLowerRisky(command) {
 		return false
 	}
 	tokens := pyFields(stripped)

@@ -313,7 +313,7 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 		if !ok {
 			return nil, false
 		}
-		if pyCaseRisky(pyHead(resp, 50_000)) {
+		if ptLowerRisky(pyHead(resp, 50_000)) {
 			return nil, false // str.lower() of a found path differs from Go's
 		}
 		job.toolUseID = tuid
@@ -330,7 +330,7 @@ func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, re
 		return nil, false, true
 	}
 	sample := pyHead(text, 5000)
-	if pyCaseRisky(sample) {
+	if ptLowerRisky(sample) {
 		return nil, false, false
 	}
 	if pySearch(re.decision, sample) == nil {
@@ -341,7 +341,7 @@ func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, re
 		return nil, false, false
 	}
 	sample = pyHead(red, 5000)
-	if pyCaseRisky(sample) || pyUnicodeRisky(sample) {
+	if ptLowerRisky(sample) || pyUnicodeRisky(sample) {
 		return nil, false, false
 	}
 	var out []string
