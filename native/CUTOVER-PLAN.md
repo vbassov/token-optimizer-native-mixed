@@ -64,7 +64,7 @@ Not checked: whether the mod is loaded in the live install.
 | Caller | Today | Replacement |
 |---|---|---|
 | task `TokenOptimizerDashboard` (written by Go and Python) | `pythonw dashboard-server.py` or `dashboard-launcher.cmd` | `toidx serve`: flip `ssDmn2LaunchGoDaemon` |
-| `serve` child `dashboard`; flush step `dashboard`; SessionStart self-heal | always `measure.py dashboard` | `dashboard-build` (register in `dmNativeChildren`, change both spawns) |
+| `serve` child `dashboard`; flush step `dashboard`; SessionStart self-heal | always `measure.py dashboard` | `toidx dashboard` with the same flags (the command port, with its hook budget, self-heal and history; `dashboard-build` stays a harness entry). Register in `dmNativeChildren`, change both spawns |
 | `serve` children `collect`, `v5`, `api-manage`, `conversation` | Go, Python on exit 75 | remove the retry |
 
 Needed before the flip:
@@ -95,7 +95,7 @@ it when the version folder changes and must treat the old Python lines as its ow
 | Site | Today | Replacement |
 |---|---|---|
 | Stop -> `flush-worker` | needs `--python`, `--measure`; falls back to `session-end-flush-worker` | drop both arguments and `pythonWorker` |
-| flush steps (`fl_py_windows.go`) | `flush_worker_steps.py`: dashboard always, the rest on doubt, `post_flush.py` | `dashboard-build`; skip and log the rest; remove the `post_flush.py` call (decision 1) |
+| flush steps (`fl_py_windows.go`) | `flush_worker_steps.py`: dashboard always, the rest on doubt, `post_flush.py` | `toidx dashboard --quiet`; skip and log the rest; remove the `post_flush.py` call (decision 1) |
 | `daemon-revive`, `setup-daemon`, `subagent-cache`/`recommendations --python-fallback`, `upgrade-drain`, `expand` | run `measure.py <cmd>` when unsure | print the reason, exit 1 |
 | about 20 files resolve `measure.py`, `read_cache.py` or `fleet.py` | missing file = hand-off or disabled feature | find with `git grep -n '\.py"' native/toidx`; use the plugin root |
 | `interp == ""` guards (`st_run`, daemon pulse and revive, self-heal, settings writers) | path disabled with no Python installed | delete with `fd_python*.go` and the interpreter record |
@@ -133,7 +133,7 @@ exit 0 and do nothing. A revert has the same short gap.
 | Step | Content | Gate to continue | Way back |
 |---|---|---|---|
 | 0 | finish "Not ported"; the user's memory/startup optimization; review the new commands | they build; CI green | - |
-| 1 | switch on, one release each: `ssReady`, `dashboard` -> `dashboard-build`, then the daemon task | a few days of hand-off logs with nothing common; dashboard opens | flip the constant back (daemon: also bump its version) |
+| 1 | switch on, one release each: `ssReady`, `measure.py dashboard` -> `toidx dashboard`, then the daemon task | a few days of hand-off logs with nothing common; dashboard opens | flip the constant back (daemon: also bump its version) |
 | 2 | move callers (areas 2, 3, 5). While exit 75 exists: wrap every command in `mcOrPython`, markdown passes `--python-fallback`, the mod reruns Python on 75 (it keeps the stdin) | each command and mod button used once for real | revert the commit; Python is still shipped |
 | 3 | freeze golden fixtures; change `native-release.yml`; remove fallbacks and pins | **rehearsal**: copy the plugin, delete every `.py`, run each hook and command against a temporary `CLAUDE_CONFIG_DIR` with no Python on `PATH` | revert; Python files are untouched |
 | 4 | delete Python, its tests and CI jobs; version bump | CI green; one day of normal use | tag `last-python` before it; revert the commit |
