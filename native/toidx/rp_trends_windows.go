@@ -10,9 +10,7 @@ package main
 // dbTrendsCollectData (trends), dbSvCoreCompressionSummary (savings-core),
 // dbCacheTTLWasteCached (cache).
 //
-// Hand-offs: `cache-report --verbose` (the per-session rows of
-// _get_cache_ttl_waste(collect_sessions=True) are not ported), a --days value
-// outside int64, a compression-coverage query error (Python prints its
+// Hand-offs: a --days value outside int64, a compression-coverage query error (Python prints its
 // message), and whatever the reused units refuse. The trends read path writes
 // what Python writes (migrations, upkeep) before it can hand off.
 
@@ -513,9 +511,7 @@ func runCacheReport(args []string) int {
 	return rpMain(args, func(o *rpOut, args []string) int {
 		asJSON := containsStr(args, "--json")
 		fresh := containsStr(args, "--fresh")
-		if containsStr(args, "--verbose") {
-			ptQFail("cache-report --verbose (per-session detail not ported)")
-		}
+		verbose := containsStr(args, "--verbose")
 		days := rpDaysLoose(args, 30)
 		if days < 1 || days > 365 {
 			clamped := min(int64(365), max(int64(1), days))
@@ -527,7 +523,12 @@ func runCacheReport(args []string) int {
 		var report pyObj
 		func() {
 			defer dbCacheGuard()
-			report = dbCacheTTLWasteCached(c, days, fresh)
+			if verbose {
+				// --verbose: always fresh, never through the sidecar.
+				report = dbCacheTTLWasteDetail(c, days, true)
+			} else {
+				report = dbCacheTTLWasteCached(c, days, fresh)
+			}
 		}()
 		report = ssStructObjDel(append(pyObj{}, report...), "_cached_ts")
 		if asJSON {
@@ -571,6 +572,24 @@ func runCacheReport(args []string) int {
 						rpF(rpIdx(p, "sessions"), "4d") + " " + rpF(rpIdx(p, "affected_sessions"), "4d") + "  " +
 						"$" + rpF(rpIdx(p, "wasted_cost_usd"), "8.2f") + "  " + rpStr(rpIdx(p, "confidence")))
 					o.P("        remedy: " + rpStr(rpIdx(p, "remedy")))
+				}
+			}
+			if verbose {
+				detail := rpListAny(rpGet(report, "session_detail", nil))
+				o.P("\n  Per-session detail (affected sessions, biggest waste first):")
+				if len(detail) == 0 {
+					o.P("    (no affected sessions in window)")
+				} else {
+					o.P("    " + rpF("session", "40s") + " " + rpF("gap(s)", ">8s") + " " + rpF("rewritten tok", ">14s") +
+						" " + rpF("est $", ">9s"))
+					for _, d := range detail {
+						sess, ok := rpIdx(d, "session").(string)
+						if !ok {
+							ptQFail("session name that is not a str")
+						}
+						o.P("    " + rpF(pyHead(sess, 40), "40s") + " " + rpF(rpIdx(d, "gap_seconds"), ">8d") + " " +
+							rpF(rpIdx(d, "rewritten_tokens"), ">14,") + " $" + rpF(rpIdx(d, "est_cost_usd"), ">8.2f"))
+					}
 				}
 			}
 			o.P("\n  Headline remedy:\n    " + rpStr(rpIdx(report, "recommendation")))

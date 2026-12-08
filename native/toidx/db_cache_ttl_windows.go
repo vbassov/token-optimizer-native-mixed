@@ -5,8 +5,8 @@ package main
 //
 // Mirrors (skills/token-optimizer/scripts/):
 //
-//	_measure/cache_policy.py _get_cache_ttl_waste(days, collect_sessions=None): the dashboard never
-//	  asks for session_detail, so that branch is not ported
+//	_measure/cache_policy.py _get_cache_ttl_waste(days, collect_sessions): the session_detail
+//	  branch only for cache-report --verbose (dbCacheTTLWasteDetail)
 //	_measure/ttl_file_memo.py _summarize, summary, split_in_window, events_in_window, _stamp
 //
 // Transcripts are listed by col_files.go (_find_all_jsonl_files) and parsed by the native
@@ -16,6 +16,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 )
@@ -198,7 +199,11 @@ type dbCacheProv struct {
 }
 
 // dbCacheTTLWaste mirrors cache_policy._get_cache_ttl_waste(days) for the claude runtime.
-func dbCacheTTLWaste(c *dbCtx, days int64) pyObj {
+func dbCacheTTLWaste(c *dbCtx, days int64) pyObj { return dbCacheTTLWasteDetail(c, days, false) }
+
+// dbCacheTTLWasteDetail is _get_cache_ttl_waste(days, collect_sessions): with collect the
+// result gains "session_detail" (cache-report --verbose; the dashboard never asks for it).
+func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) pyObj {
 	const runtime = "claude"
 	base := pyObj{
 		{"available", false}, {"tier", "opportunity"}, {"period_days", days},
@@ -303,6 +308,11 @@ func dbCacheTTLWaste(c *dbCtx, days int64) pyObj {
 	var rbCost, rbWrite, rbRead float64
 	var rbTTL any
 	rbSessions := map[string]bool{}
+	type detailRow struct {
+		row pyObj
+		est float64
+	}
+	var detail []detailRow
 	topCost := -1.0
 	for _, key := range rebuildOrder {
 		p := provs[key]
@@ -393,6 +403,19 @@ func dbCacheTTLWaste(c *dbCtx, days int64) pyObj {
 				rb1h = pyAddN(pyI(rb1h), pyI(t1h)).i
 				rb5m = pyAddN(pyI(rb5m), pySubN(pyI(ev.tokens), pyI(t1h))).i
 			}
+			if collect {
+				gap := ptQMustNum(kept[0].gap)
+				for _, ev := range kept[1:] {
+					gap = pyMaxN(gap, ptQMustNum(ev.gap))
+				}
+				gapInt := gap.i
+				if gap.isF {
+					gapInt = pyTruncInt(gap.f)
+				}
+				est := dbCacheRound4(sCost)
+				detail = append(detail, detailRow{pyObj{{"session", filepath.Base(s)}, {"gap_seconds", gapInt},
+					{"rewritten_tokens", sTokens}, {"est_cost_usd", est}}, est})
+			}
 		}
 		if provCost > topCost {
 			topCost = provCost
@@ -447,6 +470,14 @@ func dbCacheTTLWaste(c *dbCtx, days int64) pyObj {
 	set("by_provider", byProvider)
 	set("rebuild", rebuild)
 	set("engine", int64(2))
+	if collect {
+		sort.SliceStable(detail, func(i, j int) bool { return -detail[i].est < -detail[j].est })
+		rows := []any{}
+		for _, d := range detail {
+			rows = append(rows, d.row)
+		}
+		set("session_detail", rows)
+	}
 	remedy := dbPricingCacheRemedyText("claude_code")
 	if len(byProvider) > 0 {
 		top := byProvider[0].(pyObj)
