@@ -46,24 +46,49 @@ func upsPyOr(vals ...any) any {
 	return last
 }
 
-// upsColdPrune is _prune's scan: a marker older than the retention window
-// would be removed under a lease, which Python does. Hands off then.
+// upsColdPrune is cold_guard._prune: up to 50 markers older than the
+// retention window are removed under the markers lease (a busy lease removes
+// none), each one only if it is still that old.
+//
+// This is the one write of the plan phase, on purpose: evaluate() prunes
+// before it reads the session's own marker, so the plan must see the
+// directory after the prune. It is safe before a hand-off: Python's own
+// prune then finds nothing older than the window and ends where this one did.
 func upsColdPrune(dir string, now time.Time) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
 	cutoff := float64(now.UnixNano())/1e9 - upsColdRetention
+	var stale []string
 	for _, en := range entries {
 		if !upsColdMarkerRe.MatchString(en.Name()) {
 			continue
 		}
-		li, err := os.Lstat(filepath.Join(dir, en.Name()))
+		path := filepath.Join(dir, en.Name())
+		li, err := os.Lstat(path) // entry.is_file(follow_symlinks=False)
 		if err != nil || !li.Mode().IsRegular() {
 			continue
 		}
 		if float64(li.ModTime().UnixNano())/1e9 < cutoff {
-			ptQFail("cold-guard marker older than the retention window (pruned under a lease)")
+			stale = append(stale, path)
+			if len(stale) == 50 {
+				break
+			}
+		}
+	}
+	if len(stale) == 0 {
+		return
+	}
+	lease := newPtLease(filepath.Join(dir, ".markers.lease"), 0.025, true)
+	lease.reclaimReleased = true
+	if !lease.acquire() {
+		return
+	}
+	defer lease.release()
+	for _, path := range stale {
+		if st, err := os.Stat(path); err == nil && float64(st.ModTime().UnixNano())/1e9 < cutoff {
+			_ = os.Remove(path)
 		}
 	}
 }
