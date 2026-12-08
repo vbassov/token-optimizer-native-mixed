@@ -53,6 +53,7 @@ Exit 75 means "run Python instead": nothing was printed and nothing written.
 | `toidx compare` | same | a snapshot file that is not a regular UTF-8 JSON object, or a timestamp that is not plain `isoformat()`; same as `report` |
 | `toidx keepwarm-arm` | same | - (a no-op, exit 0) |
 | `toidx trends [--days N] [--json]` | `rp_trends_windows.go` | `--days` beyond 3,000,000; what the dashboard trends unit refuses (it may already have migrated `trends.db` or run upkeep, as Python does) |
+| `toidx savings [--days N] [--json]` | `rp_savings*_windows.go` | `--days` of 700,000 or more; an apply-safe receipt that applied the auto-compact window, unless an auto-compact env override is set (`autocompact_advice.refresh_bookings` is not ported), or a receipt whose items it cannot read; what the savings units refuse for the window (their upkeep writes may already have happened, as in Python); summary values of an unusual type. Writes `headline_history.json` last, after its text is built |
 | `toidx compression-stats [--days N] [--json]` | same | `--days` beyond the date range; a coverage query error (Python prints its message); the `agent_result_skeleton` label; a tripwire sidecar that is not a regular file |
 | `toidx cache-report [--days N] [--fresh] [--verbose] [--json]` | same | what the dashboard cache unit refuses (`--verbose` computes fresh through it, with the per-session detail) |
 | `toidx session-cost [words...] [--id I] [--date D] [--days N] [--limit N] [--json]` | `rp_session_cost_windows.go` | text NFKC or casefold would change (combining marks, compatibility characters, Cherokee, full case foldings); non-ASCII digits, an `--id` or session id with non-ASCII letters, a year before 1000; a `trends.db` no read-only mode opens, or a query error; a `collected_at` that is not plain `isoformat()`; a text answer for a session with no dated activity (Python raises) |
@@ -126,11 +127,16 @@ an item becomes that item's error (`RuntimeError`), outside one it prints
 - `session-cost`: `\w` tokens are letters, numbers and `_` (Go's Unicode
   tables); a transcript's modification time is rounded to the microsecond from
   nanoseconds, not from Python's float.
+- `savings` builds its merged view from the dashboard's savings units: the
+  structural card comes with the unit's skill-listing budget, and the setup
+  measurement with session baselines and the context window (read-only extra
+  work Python's CLI skips). The session-effect scan runs serially (Python's CLI
+  may scan 256+ new transcripts in parallel; same results).
 
 ## Not ported
 
 Waits for the dashboard and savings units: `dashboard`, `status-bar` (so the
-desktop mod cannot be cut over yet), `savings` and `coach`.
+desktop mod cannot be cut over yet) and `coach`.
 
 Independent of them, still to port:
 

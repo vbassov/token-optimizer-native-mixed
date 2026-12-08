@@ -600,6 +600,8 @@ func main() {
 			os.Exit(runKeepwarmArm(os.Args[2:]))
 		case "trends":
 			os.Exit(runTrendsCmd(os.Args[2:]))
+		case "savings":
+			os.Exit(runSavingsCmd(os.Args[2:]))
 		case "compression-stats":
 			os.Exit(runCompressionStats(os.Args[2:]))
 		case "cache-report":
