@@ -105,7 +105,8 @@ func flExistsFalse(err error) bool {
 }
 
 // flReadAttempts is int(attempts_marker.read_text().strip() or "0") with
-// (OSError, ValueError) -> 0.
+// (OSError, ValueError) -> 0. A damaged count (non-ASCII digits, near the
+// int64 limits) is 0 too.
 func flReadAttempts(path string) int64 {
 	raw, err := os.ReadFile(path)
 	if err != nil || !utf8.Valid(raw) {
@@ -116,14 +117,8 @@ func flReadAttempts(path string) int64 {
 		return 0
 	}
 	v, valid, sure := pyIntStr(s)
-	if !sure {
-		ptQFail("backfill attempt count this port cannot parse like int()")
-	}
-	if !valid {
+	if !valid || !sure || v >= 1<<62 || v <= -(1<<62) {
 		return 0
-	}
-	if v >= 1<<62 || v <= -(1<<62) {
-		ptQFail("backfill attempt count near the int64 limits")
 	}
 	return v
 }
@@ -353,7 +348,7 @@ func (c *flCtx) checkpoint() bool {
 	if path != "" {
 		result = "ok: checkpoint written"
 	}
-	c.status("stop_capture", result, true)
+	c.status("stop_capture", result)
 	return false
 }
 

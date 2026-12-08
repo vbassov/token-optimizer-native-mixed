@@ -202,13 +202,9 @@ func flChildEnv(extra ...string) []string {
 
 // run is _run_session_end_flush_worker(args) after the routing.
 func (c *flCtx) run() {
-	lock, unsure := flAcquireLock(c.snap, flLockMaxAge)
-	if unsure != "" {
-		c.pythonWorker("lock " + unsure) // nothing written yet
-		return
-	}
+	lock := flAcquireLock(c.snap, flLockMaxAge)
 	if lock == nil {
-		c.status("stop_flush", flResultBusy, false)
+		c.status("stop_flush", flResultBusy)
 		return
 	}
 	dl := startPtDeadline(flBudget, os.Stderr)
@@ -244,7 +240,7 @@ func (c *flCtx) run() {
 		lock.release()
 	}
 	dl.cancel()
-	c.status("stop_flush", result, false)
+	c.status("stop_flush", result)
 }
 
 // ranSteps runs the steps of a flush that is due; true when one of them hit

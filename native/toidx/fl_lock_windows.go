@@ -27,16 +27,16 @@ type flLock struct {
 	owner  string
 }
 
-// flAcquireLock returns the held lock, nil when Python's acquire returns None,
-// or unsure != "" when this port cannot tell what Python would do (nothing
-// has been written then besides the guard file, which Python creates too).
-func flAcquireLock(root string, maxAge float64) (l *flLock, unsure string) {
+// flAcquireLock returns the held lock, or nil where Python's acquire returns
+// None. An owner pid no Windows process can have (beyond a DWORD) is a corrupt
+// marker: it is taken over.
+func flAcquireLock(root string, maxAge float64) *flLock {
 	if os.MkdirAll(root, 0o777) != nil {
-		return nil, ""
+		return nil
 	}
 	f := flGuard(filepath.Join(root, ".session-end-flush.guard"))
 	if f == nil {
-		return nil, ""
+		return nil
 	}
 	held := false
 	defer func() {
@@ -48,52 +48,49 @@ func flAcquireLock(root string, maxAge float64) (l *flLock, unsure string) {
 	err := os.Mkdir(marker, 0o700)
 	if err != nil {
 		if !os.IsExist(err) {
-			return nil, "" // an OSError other than FileExistsError
+			return nil // an OSError other than FileExistsError
 		}
 		ownerPath := filepath.Join(marker, "owner")
 		if _, serr := os.Stat(ownerPath); serr == nil {
 			raw, rerr := os.ReadFile(ownerPath)
 			if rerr != nil || !ptQASCII(string(raw)) {
-				return nil, "" // OSError / UnicodeError
+				return nil // OSError / UnicodeError
 			}
 			fields := flSplitASCII(string(raw))
 			if len(fields) != 2 || !flDigits(fields[0]) || len(fields[1]) != 32 || !flLowerHex(fields[1]) {
-				return nil, ""
+				return nil
 			}
 			pid, perr := strconv.ParseInt(fields[0], 10, 64)
-			if perr != nil || pid > 0xFFFFFFFF {
-				return nil, "owner pid beyond a DWORD" // ctypes' conversion of a huge pid is not pinned
-			}
-			if !prrOwnerIsGone(pid) {
-				return nil, ""
+			if perr == nil && pid <= 0xFFFFFFFF && !prrOwnerIsGone(pid) {
+				return nil
 			}
 			if ssDmn2Unlink(ownerPath) != nil {
-				return nil, ""
+				return nil
 			}
 		} else if os.IsNotExist(serr) {
 			st, err := os.Stat(marker)
 			if err != nil {
-				return nil, ""
+				return nil
 			}
 			if ptNow()-float64(st.ModTime().UnixNano())/1e9 <= maxAge {
-				return nil, ""
+				return nil
 			}
 		} else {
-			return nil, "owner file that cannot be stat'ed" // Path.exists() may raise or say False
+			return nil // an owner file that cannot be stat'ed: Path.exists() raises
 		}
 		if ssDmn2Rmdir(marker) != nil {
-			return nil, ""
+			return nil
 		}
 		if os.Mkdir(marker, 0o700) != nil {
-			return nil, ""
+			return nil
 		}
 	}
 	owner := strconv.Itoa(os.Getpid()) + " " + ptUUID4Hex()
 	if os.WriteFile(filepath.Join(marker, "owner"), []byte(owner), 0o666) != nil {
-		return nil, ""
+		return nil
 	}
 	held = true
-	return &flLock{f: f, marker: marker, owner: owner}, ""
+	return &flLock{f: f, marker: marker, owner: owner}
 }
 
 // release is _Handle.close(): the marker goes only while it is still ours.

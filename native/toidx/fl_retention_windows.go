@@ -170,9 +170,9 @@ func (c *flCtx) trends() bool {
 		return false
 	}
 	// _int_env: a value int() rejects warns (on the worker's NUL stderr) and
-	// is 0, so nothing is pruned. Only a value int() may read differently
-	// (non-ASCII digits, ...) still goes to Python.
-	if _, valid, sure := pyIntStr(pyStrip(v)); sure && !valid {
+	// is 0, so nothing is pruned. A value this port cannot read (non-ASCII
+	// digits, past int64) prunes nothing either: never delete on a guess.
+	if _, valid, sure := pyIntStr(pyStrip(v)); !valid || !sure {
 		return false
 	}
 	var cutoff time.Time
