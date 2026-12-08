@@ -64,6 +64,10 @@ func ssEHDaemonUpdate(c *ssCtx) {
 	if ssDmnSandboxed(c) || c.lean {
 		return // candidate_paths = set()
 	}
+	if ssDmn2LaunchGoDaemon {
+		ssDmn2MoveTask(c) // no generated script to refresh
+		return
+	}
 	paths := []string{filepath.Join(c.snap, ssDmnScriptName)}
 	if legacy := filepath.Join(c.home, "_backups", "token-optimizer", ssDmnScriptName); legacy != paths[0] {
 		paths = append(paths, legacy)

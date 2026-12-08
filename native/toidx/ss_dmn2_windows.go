@@ -86,8 +86,8 @@ var (
 // ssDmn2LaunchGoDaemon selects the Scheduled Task's target. false (today):
 // Python's generated dashboard-server.py, exactly as daemon.py registers it.
 // true: the Go daemon, `toidx serve` (dm_serve.go). The cut-over (package D2)
-// flips only this selector.
-const ssDmn2LaunchGoDaemon = false
+// flips only this selector (it is a var so a test can turn it on).
+var ssDmn2LaunchGoDaemon = false
 
 // ssDmn2LaunchTarget is _windows_task_exec_action(daemon_script, launcher):
 // the Scheduled Task's <Exec> command and arguments, THE single place that
@@ -669,7 +669,7 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 		// The callers check this before their first write; this is the backstop.
 		ptQFail("daemon_install_dashboard_missing")
 	}
-	if c.interp != "" && ssDmnIsStoreAlias(c.interp) {
+	if !ssDmn2LaunchGoDaemon && c.interp != "" && ssDmnIsStoreAlias(c.interp) {
 		return fail("ms-store-python-alias",
 			"[Error] Microsoft Store Python detected (App Execution Alias).",
 			"  Task Scheduler cannot launch Store aliases as background services,",
@@ -708,12 +708,14 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 		return false, err
 	}
 	script := filepath.Join(c.snap, ssDmnScriptName)
-	if err := os.WriteFile(script, []byte(ssDmn2TextMode(ssDmn2Script(c))), 0o666); err != nil {
-		return false, err
-	}
 	launcher := filepath.Join(c.snap, ssDmnLauncherName)
-	if err := os.WriteFile(launcher, []byte(ssDmnLauncherCmd(script, logDir)), 0o666); err != nil {
-		return false, err
+	if !ssDmn2LaunchGoDaemon { // the Go daemon needs neither file
+		if err := os.WriteFile(script, []byte(ssDmn2TextMode(ssDmn2Script(c))), 0o666); err != nil {
+			return false, err
+		}
+		if err := os.WriteFile(launcher, []byte(ssDmnLauncherCmd(script, logDir)), 0o666); err != nil {
+			return false, err
+		}
 	}
 	command, arguments := ssDmn2LaunchTarget(c, script, launcher)
 	if arguments == "" {
@@ -774,6 +776,55 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 		c.Print("  and task status: schtasks /Query /TN " + ptQDaemonTaskName + " /V /FO LIST")
 	}
 	return true, nil
+}
+
+// ---- the move to the Go daemon ----------------------------------------------------------
+
+// ssDmn2MoveTask re-registers an installed task that does not start this
+// plugin version's toidx.exe: the Python daemon left by an older release, or an
+// older version's binary. It only moves forward, so sessions of two versions
+// cannot flip the task back and forth. Called only in Go-daemon mode.
+func ssDmn2MoveTask(c *ssCtx) {
+	if ssDmnResurrectionBlocked(c) {
+		return
+	}
+	command, has, enabled := ssDmnTaskAction()
+	if !has || enabled == 0 {
+		return // not installed, or disabled by the user
+	}
+	want, _ := ssDmn2LaunchTarget(c, "", "")
+	current := ssDmnCleanCommand(command)
+	if samePath(current, want) || !isFileFollow(want) {
+		return
+	}
+	version := ssDmnVersion(c)
+	if isFileFollow(current) {
+		// <root>\native\bin\toidx.exe, where <root> is named after the version.
+		have, ok := ssParseSemver(filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(current)))))
+		mine, okMine := ssParseSemver(version)
+		if ok && okMine && ssSemverGreater(have, mine) {
+			return
+		}
+	}
+	const stamp = "last_daemon_move_attempt"
+	if ssDmn2SchedulerRefused(c) || !ssDmn2DashboardExists(c) || ssDmnThrottled(c, stamp) {
+		return
+	}
+	c.writeConfigFlag(stamp, ssDmnNow().Unix())
+	// The installer refuses a bound port, so the running daemon stops first.
+	ssDmn2Schtasks([]string{"/End", "/TN", ptQDaemonTaskName}, 5*time.Second)
+	ssDmn2Sleep(2 * time.Second)
+	said := c.out.String()
+	ok, err := ssDmn2Install(c, ssDmn2EffectiveHost(c))
+	// The installer's "installed" text must not reach the SessionStart output.
+	c.out.Reset()
+	c.out.WriteString(said)
+	if !ok || err != nil {
+		ssDmn2Schtasks([]string{"/Run", "/TN", ptQDaemonTaskName}, 5*time.Second)
+		return
+	}
+	c.writeConfigFlag(stamp, int64(0)) // the throttle holds back failures only
+	c.Warn("  [Token Optimizer] Dashboard daemon moved to v" + version + "\n")
 }
 
 // ---- heal / restart / ensure ------------------------------------------------------------
