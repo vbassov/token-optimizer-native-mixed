@@ -664,13 +664,18 @@ Two hand-offs remain, both fail-closed (after cut-over the hook stores nothing):
 - `custom_redact`: a regex whose Python meaning the port cannot reproduce (`\B`, inline `(?x)`/`(?a)`,
   `\N{...}`, empty-body repeats, case-insensitive backreferences, non-ASCII), or an unusual path.
 
-### 8.2 Still to port (not done in this pass)
+### 8.2 Ported in the second pass
 
-| Hand-off | What it is | Size |
-|---|---|---|
-| `big_noncode` (Read) | preview of a 40 KiB to 10 MiB non-code file; opt-in, off by default | `big_noncode_read.py`, about 1,000 lines |
-| `first_read_revive` (Read) | serves a re-promoted first-read cohort from an archive; only after explicit re-promotion | `first_read_revive.py` plus archive pieces |
-| prompt without `transcript_path` and without the global quality cache | the forced recompute of the recovery run; Claude Code always sends the path | small |
+Nothing from the first pass is left to port. Now native: the big non-code Read preview
+(`prr_bignoncode.go`), first-read revive (`prr_revive.go`), and the forced recompute for a prompt
+without `transcript_path` (`ups_boot.go`).
+
+The two Read ports hand off only under the exactness guards of 8.1, plus one case of their own:
+`big_noncode_reset` (a compaction reset in the same call as a big preview). After cut-over such a read
+is served unchanged.
+
+Before the golden fixtures are frozen, re-record the pre-Read ones: new files in the test work folder
+changed its listing.
 
 ### 8.3 Needs a user decision
 
