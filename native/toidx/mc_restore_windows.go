@@ -259,7 +259,7 @@ func mcSplitInstructions(text string) (string, bool) {
 // not repeated here.
 func mcRecentSubagents(c *ssCtx) bool {
 	path := filepath.Join(c.snap, "trends.db")
-	if !ptQExists(path) || !c.env.trendsReady() {
+	if !ptQExists(path) || !c.env.trendsReadyOr("trends.db that _init_trends_db cannot ready natively", trendsAnyErr) {
 		return false
 	}
 	db, ok := pyConnectRO(path, 3*time.Second)

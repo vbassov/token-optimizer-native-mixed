@@ -639,10 +639,11 @@ type rpSavingsCredit struct {
 
 // rpPlanSavingsEvent resolves what _log_savings_event computes before its INSERT
 // (read-only). The model is _resolve_session_model(None); the rate the input
-// rate of its card.
+// rate of its card. nil: _init_trends_db raises, which _log_savings_event's
+// own `except Exception: pass` swallows (no row).
 func rpPlanSavingsEvent(e *ptQEnv, event string, tokens pyNum, detail string) *rpSavingsCredit {
-	if !e.trendsReady() {
-		ptQFail("trends.db that _init_trends_db would still migrate")
+	if !e.trendsReadyOr("trends.db that _init_trends_db would still migrate", trendsAnyErr) {
+		return nil
 	}
 	model := e.resolveSessionModel("")
 	rate := e.priceCard(model, e.pricingTier()).in

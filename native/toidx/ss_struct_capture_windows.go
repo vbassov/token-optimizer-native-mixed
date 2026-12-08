@@ -347,8 +347,9 @@ func ssStructModelMix(c *ssCtx, days int) pyObj {
 		return out
 	}
 	cutoff := ssMiscNow().AddDate(0, 0, -days).Format("2006-01-02")
-	if !c.env.trendsReady() {
-		ptQFail("_model_mix_shares would run _init_trends_db on an unmigrated trends.db")
+	if !c.env.trendsReadyOr("_model_mix_shares would run _init_trends_db on an unmigrated trends.db",
+		trendsSQLite|trendsOSError) {
+		return out // except (sqlite3.Error, OSError): pass
 	}
 	db, ok := pyConnectRO(path, 5*time.Second)
 	if !ok {

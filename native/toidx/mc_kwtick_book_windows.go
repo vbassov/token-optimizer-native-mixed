@@ -471,6 +471,7 @@ type mcKwtInsert struct {
 	uuid   any
 	unjoin int64
 	model  string
+	raised bool // _init_trends_db raises: nothing is inserted (0)
 }
 
 // prepareInsert settles every hand-off of _keepwarm_log_realized_savings
@@ -479,10 +480,9 @@ func (k *mcKwt) prepareInsert(sid string, model any) mcKwtInsert {
 	if tz, set := os.LookupEnv("TZ"); set {
 		mtWall(time.Now().Unix(), tz, set) // an unreadable TZ is refused here
 	}
-	if !k.x.e.trendsReady() {
-		ptQFail("trends.db that _init_trends_db cannot ready natively")
-	}
 	p := mcKwtInsert{model: k.modelNorm(model)}
+	// _init_trends_db raising ends in the function's `except Exception: return 0`.
+	p.raised = !k.x.e.trendsReadyOr("trends.db that _init_trends_db cannot ready natively", trendsAnyErr)
 	if u := ptExtractSessionUUID(sid); u != "" {
 		p.uuid = u
 	} else {
@@ -500,6 +500,9 @@ func (k *mcKwt) prepareInsert(sid string, model any) mcKwtInsert {
 // insertRealized is the INSERT OR IGNORE of _keepwarm_log_realized_savings:
 // the rows inserted (0 on a duplicate pause_key or any error).
 func (k *mcKwt) insertRealized(p mcKwtInsert, net float64, sid, pauseKey string) int64 {
+	if p.raised {
+		return 0
+	}
 	db, err := colConnectTrendsErr(k.x.e.TrendsPath)
 	if err != nil {
 		return 0

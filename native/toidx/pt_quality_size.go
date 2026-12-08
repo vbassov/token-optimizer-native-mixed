@@ -39,6 +39,63 @@ type ptQNudgeRow struct {
 	tokens any // nil: None
 	model  string
 	path   string
+	diag   string // record's _init_trends_db raised this class: a _diagnostic line, no row
+}
+
+// nudgeRows is record_emitted's loop over the shown kinds: a row each, or,
+// when record's _init_trends_db raises, a _diagnostic line each (its
+// `except Exception as exc`). record returns before the database without a sid.
+func (e *ptQEnv) nudgeRows(sid string, kinds []string, tokens any, model, path string) []ptQNudgeRow {
+	if sid == "" || len(kinds) == 0 {
+		return nil
+	}
+	diag := ""
+	if ok, class := e.trendsReadyClass("nudge_followthrough.record would run _init_trends_db on an unmigrated trends.db",
+		trendsAnyErr); !ok {
+		diag = class
+	}
+	rows := make([]ptQNudgeRow, 0, len(kinds))
+	for _, kind := range kinds {
+		rows = append(rows, ptQNudgeRow{kind: kind, tokens: tokens, model: model, path: path, diag: diag})
+	}
+	return rows
+}
+
+// nudgeDiag is nudge_followthrough._diagnostic(facade, exc): one
+// {"operation", "error"} line in SNAPSHOT_DIR/nudge-resolve.log (text mode:
+// "\r\n"), the file restarted past 64 KiB. Errors are swallowed.
+func (e *ptQEnv) nudgeDiag(class string) {
+	trends, ok := e.trendsDB()
+	if !ok {
+		return
+	}
+	dir := filepath.Dir(trends)
+	if os.MkdirAll(dir, 0o777) != nil {
+		return
+	}
+	path := filepath.Join(dir, "nudge-resolve.log")
+	line := `{"operation": "resolve", "error": "` + class + `"}`
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	st, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return
+	}
+	if st.Size()+int64(len(line)+1) > 65536 {
+		_ = f.Close()
+		g, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+		if err != nil {
+			return
+		}
+		_, _ = g.WriteString(line + "\r\n")
+		_ = g.Close()
+		return
+	}
+	_, _ = f.WriteString(line + "\r\n")
+	_ = f.Close()
 }
 
 const ptQNudgeSchema = `CREATE TABLE IF NOT EXISTS nudge_events (id INTEGER PRIMARY KEY, session_uuid TEXT NOT NULL, kind TEXT NOT NULL, ` +
@@ -48,6 +105,12 @@ const ptQNudgeSchema = `CREATE TABLE IF NOT EXISTS nudge_events (id INTEGER PRIM
 // recordNudges is nudge_followthrough.record for each row (errors swallowed).
 func (e *ptQEnv) recordNudges(sid string, rows []ptQNudgeRow) {
 	if len(rows) == 0 || sid == "" {
+		return
+	}
+	if rows[0].diag != "" {
+		for range rows {
+			e.nudgeDiag(rows[0].diag)
+		}
 		return
 	}
 	path, ok := e.trendsDB()

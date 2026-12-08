@@ -106,17 +106,20 @@ func exDebitName(toolName string) string {
 	return name[:min(len(name), 120)]
 }
 
-// exTrends is the ready trends.db the writes go to.
-func exTrends() (snap, dbPath string) {
+// exTrends is the trends.db the writes go to, made ready as _init_trends_db
+// leaves it. ready=false: _init_trends_db raises, which the caller's own
+// `except Exception` swallows (nothing more is written).
+func exTrends() (snap, dbPath string, ready bool) {
 	e, ok := ptQualityEnvLive(time.Now())
 	if !ok {
 		ptQFail("not a local Claude host")
 	}
 	dbPath, ok = e.trendsDB()
-	if !ok || !e.trendsReady() {
-		ptQFail("trends.db is not ready")
+	if !ok {
+		ptQFail("trends.db path this port cannot resolve")
 	}
-	return filepath.Dir(dbPath), dbPath
+	ready = e.trendsReadyOr("trends.db is not ready", trendsAnyErr)
+	return filepath.Dir(dbPath), dbPath, ready
 }
 
 func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int, bounded bool) []func() {
@@ -140,7 +143,7 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 	if strings.HasPrefix(sid, "rollout-") {
 		ptQFail("rollout session uuid")
 	}
-	snap, dbPath := exTrends()
+	snap, dbPath, ready := exTrends()
 	var writes []func()
 	if strings.Contains(toolName, "__") {
 		writes = append(writes, func() {
@@ -149,9 +152,16 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 				sid, id, ptNow(), sid, id)
 		})
 	}
+	// From here _record_expand_debit's `except Exception: pass` ends the call
+	// on any error: _init_trends_db raising (here, or in _log_savings_event
+	// for a database that did not exist), the database not opening, the
+	// query failing. The expand result is still printed.
+	if !ready {
+		return writes
+	}
 	db, ok := pyConnectRO(dbPath, 5*time.Second)
 	if !ok {
-		ptQFail("trends.db does not open")
+		return writes
 	}
 	defer db.close()
 	n := len(id)
@@ -160,7 +170,7 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 		"AND (detail = ? OR substr(detail, 1, ?) = ? OR substr(detail, 1, ?) = ?)",
 		sid, sid, id, n+2, id+" (", n+1, id+" ")
 	if err != nil {
-		ptQFail("savings_events query")
+		return writes
 	}
 	var covered [][2]int
 	for _, row := range rows {
@@ -235,7 +245,10 @@ func exPlanFullFetch(sdName, id, response string) func() {
 	if !ptLocalHost() {
 		return func() {}
 	}
-	_, dbPath := exTrends()
+	_, dbPath, ready := exTrends()
+	if !ready {
+		return func() {} // record_full_bash_fetch's except Exception: pass
+	}
 	tokens := ptEstimateTokens(response)
 	return func() {
 		db, err := pyConnect(dbPath, 5*time.Second, false)

@@ -93,8 +93,9 @@ func prrTrendsModel() (string, bool) {
 			ptQFail("trends model: snapshot dir")
 		}
 		// _init_trends_db also creates a missing database, before the row is written.
-		if !e.trendsReady() {
-			ptQFail("trends model: _init_trends_db")
+		// except (sqlite3.Error, json.JSONDecodeError, OSError): pass
+		if !e.trendsReadyOr("trends model: _init_trends_db", trendsSQLite|trendsOSError) {
+			return "sonnet"
 		}
 		db, ok := pyConnectRO(path, 5*time.Second)
 		if !ok {

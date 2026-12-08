@@ -504,8 +504,14 @@ func mcCandidates(e *ptQEnv, days int) []mcCandidate {
 	// _init_trends_db() first (an old schema is migrated); any failure there or
 	// in the query is Python's `except (sqlite3.Error, OSError, ValueError)`:
 	// no rows.
-	if ptQExists(path) && e.trendsReady() {
-		rows = mcCandidateRows(path, days, limit)
+	if ptQExists(path) {
+		ready, raised, class := e.trendsInitClass()
+		if !ready && (raised == trendsUnsure || raised == trendsOtherErr && class != "ValueError") {
+			ptQFail("trends.db that _init_trends_db cannot ready natively")
+		}
+		if ready {
+			rows = mcCandidateRows(path, days, limit)
+		}
 	}
 	bySID := map[string][]ptQCheckpoint{}
 	for _, cp := range e.listCheckpoints() {

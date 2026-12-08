@@ -318,24 +318,12 @@ func (e *ptQEnv) planTickMessages(p *ptQCachePlan) ptQTickMessages {
 		if advisoryMsg != "" && emitMsgs {
 			kinds = append(kinds, "context_size")
 		}
-		if _, ok := e.resolveSessionModelTier12(p.sessionID); !ok {
-			if path, ok := e.trendsDB(); ok && ptQExists(path) && !e.trendsReady() {
-				ptQFail("record_emitted would run _init_trends_db on an unmigrated trends.db")
-			}
+		model := e.resolveSessionModel(p.sessionID) // its trends tier has its own except
+		var tokens any
+		if tel != nil {
+			tokens = tel.tokens
 		}
-		if len(kinds) > 0 {
-			if !e.trendsReady() {
-				ptQFail("nudge_followthrough.record would run _init_trends_db on an unmigrated trends.db")
-			}
-			model := e.resolveSessionModel(p.sessionID)
-			var tokens any
-			if tel != nil {
-				tokens = tel.tokens
-			}
-			for _, kind := range kinds {
-				out.nudges = append(out.nudges, ptQNudgeRow{kind: kind, tokens: tokens, model: model, path: p.filepath})
-			}
-		}
+		out.nudges = e.nudgeRows(p.sessionID, kinds, tokens, model, p.filepath)
 		out.stdout = pyDumps(pyObj{{"systemMessage", strings.Join(emitted, "\n\n")}}, true, false) + "\n"
 	}
 	// _write_quality_cache(second write) only happens with messages: without

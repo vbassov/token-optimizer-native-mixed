@@ -66,6 +66,9 @@ func prrLogUnexpectedTool(snap, toolName string) {
 
 // run is the INSERT of trends._log_compression_event (errors are swallowed).
 func (b *prrStructBeta) run() {
+	if b.ev == nil {
+		return // _init_trends_db raised: _log_compression_event wrote nothing
+	}
 	path, ok := b.e.trendsDB()
 	if !ok {
 		return

@@ -303,20 +303,12 @@ func res0(o pyObj, key string) any { return ptQGet(o, key, nil) }
 // upsNudgeRows is nudge_followthrough.record_emitted for one kind (the model
 // lookup and _init_trends_db run even when no row follows).
 func (e *ptQEnv) upsNudgeRows(p *ptQCachePlan, tel *ptQAbsTokens, kind string) []ptQNudgeRow {
-	if _, ok := e.resolveSessionModelTier12(p.sessionID); !ok {
-		if path, ok := e.trendsDB(); ok && ptQExists(path) && !e.trendsReady() {
-			ptQFail("record_emitted would run _init_trends_db on an unmigrated trends.db")
-		}
-	}
-	if !e.trendsReady() {
-		ptQFail("nudge_followthrough.record would run _init_trends_db on an unmigrated trends.db")
-	}
-	model := e.resolveSessionModel(p.sessionID)
+	model := e.resolveSessionModel(p.sessionID) // its trends tier has its own except
 	var tokens any
 	if tel != nil {
 		tokens = tel.tokens
 	}
-	return []ptQNudgeRow{{kind: kind, tokens: tokens, model: model, path: p.filepath}}
+	return e.nudgeRows(p.sessionID, []string{kind}, tokens, model, p.filepath)
 }
 
 // run is _sub_quality_cache_warn's body: its stdout, and its stderr text

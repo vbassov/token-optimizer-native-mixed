@@ -46,6 +46,8 @@ type pcFollow struct {
 	result    pyObj            // the result with the fire state consumed (what the cache gets)
 	candidate bool             // fill_delta > 5 and within the window (the credit still checks already_credited)
 	event     *ptQPlannedEvent // the credit, planned (candidate only)
+
+	initRaised bool // _checkpoint_restore_credited_recently's _init_trends_db raises: not credited
 }
 
 type pcPost struct {
@@ -167,11 +169,13 @@ func (t *pcPost) planFollow() {
 		within = pyLE(pySubN(pyFl(ptQEpoch(e.now)), ptQMustNum(fe)), pyI(pcFollowWindowS))
 	}
 	// _checkpoint_restore_credited_recently opens trends.db through
-	// _init_trends_db: only one it would leave alone.
-	if path, ok := e.trendsDB(); ok && ptQExists(path) && !e.trendsReady() {
-		ptQFail("_init_trends_db would migrate trends.db")
+	// _init_trends_db; when that raises, its except (sqlite3.Error, OSError)
+	// answers False.
+	initRaised := false
+	if path, ok := e.trendsDB(); ok && ptQExists(path) {
+		initRaised = !e.trendsReadyOr("_init_trends_db would migrate trends.db", trendsSQLite|trendsOSError)
 	}
-	f := &pcFollow{candidate: pyGT(delta, pyI(pcFollowMinDropPct)) && within}
+	f := &pcFollow{candidate: pyGT(delta, pyI(pcFollowMinDropPct)) && within, initRaised: initRaised}
 	f.result = ptQPyObjDel(ptQPyObjDel(result, "_nudge_fill_pct_at_fire"), "_nudge_fire_epoch")
 	if f.candidate {
 		window, _ := e.detectContextWindow()
@@ -253,7 +257,7 @@ func (t *pcPost) runFollow(r *ptRun) {
 	}
 	e, p := t.e, t.plan
 	credited := false
-	if f.candidate {
+	if f.candidate && !f.initRaised {
 		credited = e.checkpointRestoreCreditedRecently(p.sessionID)
 	}
 	consumed := ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, f.result)

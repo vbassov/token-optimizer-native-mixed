@@ -75,6 +75,8 @@ type dkModCtx struct {
 	prices colPrices // PRICING_TIERS (lazy)
 	tierN  string    // _load_pricing_tier() (lazy)
 	ready  bool      // trends.db checked: _init_trends_db would change nothing
+	// initErr: the class _init_trends_db raised (it raises the same again).
+	initErr string
 }
 
 func runModAction(args []string) (code int) {
@@ -259,20 +261,27 @@ func dkModFlags(o pyObj) pyObj {
 // ---- trends.db and pricing ------------------------------------------------------
 
 // ensureReady is _init_trends_db(): a missing or older trends.db is created
-// or migrated natively; it hands off only when that cannot complete.
-func (c *dkModCtx) ensureReady() {
-	if c.ready {
-		return
+// or migrated natively. "" when it completed; else type(exc).__name__ of what
+// _init_trends_db raises in Python too (remembered: one attempt per call).
+// It hands off only when the port cannot tell.
+func (c *dkModCtx) ensureReady() string {
+	if c.ready || c.initErr != "" {
+		return c.initErr
 	}
-	if !c.e.trendsReady() {
-		ptQFail("a trends.db the native _init_trends_db cannot create or migrate")
+	ok, class := c.e.trendsReadyClass("a trends.db the native _init_trends_db cannot create or migrate", trendsAnyErr)
+	if ok {
+		c.ready = true
+		return ""
 	}
-	c.ready = true
+	c.initErr = class
+	return class
 }
 
 // connect is _init_trends_db() on a database it leaves as is.
 func (c *dkModCtx) connect() *pyDB {
-	c.ensureReady()
+	if class := c.ensureReady(); class != "" {
+		dkModRaise(class)
+	}
 	db, err := colConnectTrendsErr(c.e.TrendsPath)
 	dkModDB(err)
 	return db

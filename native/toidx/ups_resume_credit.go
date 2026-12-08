@@ -26,7 +26,8 @@ const (
 
 // upsResumeAlreadyCredited is _resume_lean_already_credited(sid_safe): a
 // resume_lean row of the target exists. A trends.db that does not exist yet
-// answers False; one _init_trends_db would still migrate hands off.
+// answers False, and so does an _init_trends_db that raises (its except
+// (sqlite3.Error, OSError)).
 func (e *ptQEnv) upsResumeAlreadyCredited(sidSafe string) (credited, haveDB bool) {
 	path, ok := e.trendsDB()
 	if !ok {
@@ -35,8 +36,8 @@ func (e *ptQEnv) upsResumeAlreadyCredited(sidSafe string) (credited, haveDB bool
 	if !ptQExists(path) {
 		return false, false
 	}
-	if !e.trendsReady() {
-		ptQFail("trends.db that _init_trends_db would still migrate")
+	if !e.trendsReadyOr("trends.db that _init_trends_db would still migrate", trendsSQLite|trendsOSError) {
+		return false, true
 	}
 	db, ok := pyConnectRO(path, 5*time.Second)
 	if !ok {

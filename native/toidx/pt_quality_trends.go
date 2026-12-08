@@ -231,7 +231,12 @@ func (e *ptQEnv) resolveSessionModel(sessionID string) string {
 // database or JSON error.
 func (e *ptQEnv) trendsSessionModel() string {
 	path, ok := e.trendsDB()
-	if !ok || !ptQExists(path) || !e.trendsReady() {
+	if !ok || !ptQExists(path) {
+		return ""
+	}
+	// except (sqlite3.Error, json.JSONDecodeError, OSError): pass
+	if !e.trendsReadyOr("_resolve_session_model would run _init_trends_db on an unmigrated trends.db",
+		trendsSQLite|trendsOSError) {
 		return ""
 	}
 	db, ok := pyConnectRO(path, 5*time.Second)
@@ -396,13 +401,14 @@ type ptQPlannedEvent struct {
 }
 
 // planCompressionEvent resolves everything _log_compression_event computes
-// before the INSERT (read-only).
+// before the INSERT (read-only). nil: _init_trends_db raises, which the
+// function's own `except Exception` swallows (no row).
 func (e *ptQEnv) planCompressionEvent(ev ptQCompressionEvent) *ptQPlannedEvent {
 	if !ptCompressionLogSure() {
 		ptQFail("credential redaction this port cannot judge")
 	}
-	if !e.trendsReady() {
-		ptQFail("trends.db that _init_trends_db would still migrate")
+	if !e.trendsReadyOr("trends.db that _init_trends_db would still migrate", trendsAnyErr) {
+		return nil
 	}
 	orig, comp := ptEstimateTokens(ev.originalText), ptEstimateTokens(ev.compressedText)
 	var ratio any = 0.0
@@ -441,6 +447,9 @@ func (e *ptQEnv) planCompressionEvent(ev ptQCompressionEvent) *ptQPlannedEvent {
 
 // runCompressionEvent is the INSERT (errors are swallowed, as in Python).
 func (e *ptQEnv) runCompressionEvent(p *ptQPlannedEvent) {
+	if p == nil {
+		return
+	}
 	path, ok := e.trendsDB()
 	if !ok {
 		return

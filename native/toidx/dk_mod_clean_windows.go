@@ -87,7 +87,9 @@ func (c *dkModCtx) observe(o dkModObs, reason string) bool {
 	if !o.ok {
 		return false
 	}
-	c.ensureReady()
+	if c.ensureReady() != "" {
+		return false // _init_trends_db raised: except Exception
+	}
 	db, err := colConnectTrendsErr(c.e.TrendsPath)
 	if err != nil {
 		return false

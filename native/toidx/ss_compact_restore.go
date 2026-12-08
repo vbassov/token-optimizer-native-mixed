@@ -532,12 +532,12 @@ type ssRestoreCredit struct {
 }
 
 // ssPlanRestoreCredit resolves what _log_savings_event computes before the
-// INSERT (read-only). A trends.db _init_trends_db would still migrate, a
-// model only the trends view resolves and a rate card the bundled prices do
-// not give hand off.
+// INSERT (read-only). nil: _init_trends_db raises, which the function's own
+// `except Exception: pass` swallows (no row). A model only the trends view
+// resolves and a rate card the bundled prices do not give hand off.
 func ssPlanRestoreCredit(e *ptQEnv, sid, trigger string) *ssRestoreCredit {
-	if !e.trendsReady() {
-		ptQFail("trends.db that _init_trends_db would still migrate")
+	if !e.trendsReadyOr("trends.db that _init_trends_db would still migrate", trendsAnyErr) {
+		return nil
 	}
 	model := e.resolveSessionModel(sid)
 	rate := e.priceCard(model, e.pricingTier()).in
@@ -558,6 +558,9 @@ func ssPlanRestoreCredit(e *ptQEnv, sid, trigger string) *ssRestoreCredit {
 
 // write is the INSERT (errors are swallowed, as in Python).
 func (cr *ssRestoreCredit) write(e *ptQEnv, est int64) {
+	if cr == nil {
+		return
+	}
 	path, ok := e.trendsDB()
 	if !ok {
 		return

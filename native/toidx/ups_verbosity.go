@@ -203,8 +203,8 @@ func (e *ptQEnv) upsSavingsRowFor(eventType string, tokens int64, sid, detail st
 	if !has {
 		rate = 15.0
 	}
-	if !e.trendsReady() {
-		ptQFail("trends.db that _init_trends_db would still migrate or create")
+	if !e.trendsReadyOr("trends.db that _init_trends_db would still migrate or create", trendsAnyErr) {
+		return nil // _log_savings_event's except Exception: no row
 	}
 	r := &upsSavingsRow{eventType: eventType, sid: sid, detail: detail, model: model, tokens: tokens,
 		cost: float64(tokens) * rate / 1e6}
@@ -262,8 +262,8 @@ func (e *ptQEnv) upsCalibrate(rawSID, filepath string, outputs func() ([]int64, 
 	if u := ptExtractSessionUUID(sid); u != "" {
 		uuid = u
 	}
-	if !e.trendsReady() {
-		ptQFail("trends.db that _init_trends_db would still migrate or create")
+	if !e.trendsReadyOr("trends.db that _init_trends_db would still migrate or create", trendsAnyErr) {
+		return nil // except Exception: return 0
 	}
 	path, ok := e.trendsDB()
 	if !ok {

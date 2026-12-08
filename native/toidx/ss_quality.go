@@ -286,8 +286,9 @@ func (e *ptQEnv) ssCheckpointRestoreCredited(sid string) bool {
 	if !ptQExists(path) {
 		return false
 	}
-	if !e.trendsReady() {
-		ptQFail("_checkpoint_restore_credited_recently would run _init_trends_db on an unmigrated trends.db")
+	if !e.trendsReadyOr("_checkpoint_restore_credited_recently would run _init_trends_db on an unmigrated trends.db",
+		trendsSQLite|trendsOSError) {
+		return false // except (sqlite3.Error, OSError): return False
 	}
 	db, ok := pyConnectRO(path, 5*time.Second)
 	if !ok {
