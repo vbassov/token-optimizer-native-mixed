@@ -42,7 +42,12 @@ Exit 75 means "run Python instead": nothing was printed and nothing written.
 | `toidx setup-smart-compact [--dry-run] [--status] [--uninstall]` | same | same; an unknown interpreter |
 | `toidx plugin-cleanup [--dry-run]` | `mc_cleanup_windows.go` | a plugin registry or settings of an unusual shape |
 | `toidx keepwarm-scheduler install\|uninstall\|status` | same | a tick stamp it cannot read |
-| `toidx inject-routing --uninstall`, `setup-coach-injection --uninstall` | same | every other form (writing the block needs the trends data) |
+| `toidx inject-routing --uninstall`, `setup-coach-injection --uninstall` | same | - |
+| `toidx inject-routing [--dry-run] [--file P]`, `inject-coach [--dry-run] [--file P]`, `setup-coach-injection [--file P]` | `av_inject_windows.go` | Cowork or remote; trends data it cannot judge; an instruction file that does not read as UTF-8 or does not write |
+| `toidx quick [--json]` | `av_quick_windows.go` | Cowork or remote; components, transcript checks, trends or recommendations it cannot judge; a measured count that is not an int |
+| `toidx apply-safe [--list] [--json] [--yes] [--only IDS] [--undo ID]` | `av_apply*_windows.go` | `--context-size`; Cowork or remote; argparse special forms (`-h`, unknown or positional arguments, a missing value or one starting with `-`, `=value` on a flag); the interactive prompt (items selected without `--yes` or `--json`); receipts, backups, components or plan inputs it cannot judge. Only before the first write |
+| `toidx next [--json] [--all]`, decline and restore | `av_next_windows.go` | `--context-size`; Cowork or remote; `--refresh-cache` (the worker stays Python); no known interpreter to start it; a cached report, timestamp or pid record it cannot judge |
+| `toidx pilot-report [--json]` | `av_pilot_windows.go` | `--context-size`; Cowork or remote; what the savings units refuse for the install window or the 7 days (the first window's upkeep writes may already have happened, as in Python); report values of an unusual type |
 | `toidx report` | `rp_snapshot_windows.go` | a non-zero `--context-size` (all `rp_` commands); Cowork or remote; what the SessionStart measurement refuses or prints to stdout |
 | `toidx snapshot <label>` | same | no label (Python prints the usage text); a valid label with a trailing newline; a snapshot directory it cannot create; same as `report` |
 | `toidx compare` | same | a snapshot file that is not a regular UTF-8 JSON object, or a timestamp that is not plain `isoformat()`; same as `report` |
@@ -85,8 +90,15 @@ payload and feed it again.
 that do not exist, so the "architectural decisions" and "external service" lines
 are never written.
 
+After the first write `apply-safe` does not hand off: what it cannot judge inside
+an item becomes that item's error (`RuntimeError`), outside one it prints
+`Token Optimizer: apply-safe failed (X).` and exits 1.
+
 ## Differences from Python
 
+- `apply-safe`: the OSError text in the `[!] Failed to ...` lines is rebuilt from
+  the Go error; a settings backup in UTF-16 or UTF-32 counts as a ValueError.
+- `next`: the microsecond digit of `as_of` can differ by one.
 - SessionStart starts `subagent-cache scan` and `recommendations refresh` as
   `toidx ... --python-fallback`: on a hand-off the job runs Python itself.
 - `recommendations refresh` writes its provisional record after measuring, not
@@ -117,10 +129,8 @@ are never written.
 
 ## Not ported
 
-Waits for the dashboard and savings units: `quick`, `next`, `apply-safe`,
-`pilot-report`, `dashboard`, `status-bar` (so the desktop mod cannot be cut over
-yet), `savings`, `coach`, and writing the routing and coach blocks (`inject-routing`,
-`inject-coach`, `setup-coach-injection` without `--uninstall`).
+Waits for the dashboard and savings units: `dashboard`, `status-bar` (so the
+desktop mod cannot be cut over yet), `savings` and `coach`.
 
 Independent of them, still to port:
 
