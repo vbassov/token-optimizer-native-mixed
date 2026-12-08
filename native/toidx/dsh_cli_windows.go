@@ -310,9 +310,11 @@ func dshGeneratePage(c *dbCtx, arm func()) (string, error) {
 	remote := ""
 	if !c.Quiet {
 		// hint_python() and _display_path(Path(__file__).resolve()); unsure before the write
-		remote = "python " + c.DisplayPath(ssMeasurePy(&ssCtx{plan: hookPlan{root: c.PluginRoot}})) + " dashboard --serve"
+		// Once measure.py is gone the hint names toidx, and measure.py is never resolved.
 		if rpScriptGone(c.PluginRoot, "measure.py") {
 			remote = c.DisplayPath(rpToidxPath(c.PluginRoot)) + " dashboard --serve"
+		} else {
+			remote = "python " + c.DisplayPath(ssMeasurePy(&ssCtx{plan: hookPlan{root: c.PluginRoot}})) + " dashboard --serve"
 		}
 		plan, _ := dbGet(built.Data, "plan")
 		lines := []string{"  Measuring current token overhead...", "  Collecting usage trends...",

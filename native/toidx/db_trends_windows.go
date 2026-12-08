@@ -32,6 +32,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 func init() {
@@ -428,17 +429,18 @@ var dbTrendsGitRun = func(dir, cutoff string) (stdout, stderr []byte, code int, 
 
 // dbTrendsGitLog is the subprocess.run(..., text=True, timeout=10) of _collect_git_commits:
 // stdout with universal newlines, ok=false where Python continues (OSError, TimeoutExpired, a
-// non-zero exit). Output Python would decode with the ANSI code page is handed off unless ASCII.
+// non-zero exit). The dashboard runs in Python's UTF-8 mode (utf8_io.reexec_in_utf8_mode), so
+// text=True decodes both streams as strict UTF-8, which is also git's default log encoding:
+// non-ASCII commit messages are read as they are. Bytes that are not UTF-8 raise
+// UnicodeDecodeError, which only generate_standalone_dashboard's `except Exception` catches.
 func dbTrendsGitLog(dir, cutoff string) (string, bool) {
 	stdout, stderr, code, err := dbTrendsGitRun(dir, cutoff)
 	if err != nil {
 		return "", false
 	}
 	for _, b := range [][]byte{stdout, stderr} {
-		for _, ch := range b {
-			if ch >= 0x80 {
-				ptQFail("db_trends_git_non_ascii_output")
-			}
+		if !utf8.Valid(b) {
+			dbTrendsThrow("UnicodeDecodeError")
 		}
 	}
 	if code != 0 {
@@ -451,17 +453,24 @@ func dbTrendsGitLog(dir, cutoff string) (string, bool) {
 // ---- shared value helpers ------------------------------------------------------------------------
 
 // dbTrendsPathStr is str(Path(name)) on Windows: separators made backslashes, repeated ones and
-// "." parts dropped, no trailing separator. UNC and device paths hand off.
+// "." parts dropped, no trailing separator. A UNC path \\server\share\... keeps its drive as
+// written and is always rooted (str(Path("//server/share")) is "\\server\share\"); a device
+// path (\\?\..., \\.\...) or a UNC path without a server or share hands off.
 func dbTrendsPathStr(name string) string {
 	s := strings.ReplaceAll(name, "/", `\`)
-	if strings.HasPrefix(s, `\\`) {
-		ptQFail("db_trends_unc_path")
-	}
 	drive := ""
-	if len(s) >= 2 && s[1] == ':' && (s[0]|0x20) >= 'a' && (s[0]|0x20) <= 'z' {
+	root := false
+	if strings.HasPrefix(s, `\\`) {
+		server, rest, ok1 := strings.Cut(s[2:], `\`)
+		share, tail, _ := strings.Cut(rest, `\`)
+		if !ok1 || server == "" || share == "" || server == "?" || server == "." {
+			ptQFail("db_trends_unc_path")
+		}
+		drive, s, root = `\\`+server+`\`+share, tail, true
+	} else if len(s) >= 2 && s[1] == ':' && (s[0]|0x20) >= 'a' && (s[0]|0x20) <= 'z' {
 		drive, s = s[:2], s[2:]
 	}
-	root := strings.HasPrefix(s, `\`)
+	root = root || strings.HasPrefix(s, `\`)
 	var parts []string
 	for _, p := range strings.Split(s, `\`) {
 		if p != "" && p != "." {

@@ -499,10 +499,9 @@ func dbCoachGenerate(c *dbCtx, comps, totals pyObj, cwRaw, trends any) pyObj {
 	dbCoachAppendAuditFindings(c, comps, trends, s)
 
 	// claude.ai cloud MCP servers.
-	if v, _ := c.Env.resolveFeatureEnv("ENABLE_CLAUDEAI_MCP_SERVERS"); ssStructLower(v) != "false" && pyGT(mcpServers, pyI(3)) {
-		if strings.ContainsRune(v, 0x130) {
-			ptQFail("db_coach_lower_dotted_capital_i")
-		}
+	// v.lower() != "false": a non-ASCII value never lowers to it (the only non-ASCII letter
+	// whose lowercase is ASCII is the Kelvin sign, "k"), so only an ASCII one is case-mapped.
+	if v, _ := c.Env.resolveFeatureEnv("ENABLE_CLAUDEAI_MCP_SERVERS"); (!ptQASCII(v) || strings.ToLower(v) != "false") && pyGT(mcpServers, pyI(3)) {
 		s.questions = append(s.questions, "Cloud-synced MCP servers from claude.ai may be adding overhead. "+
 			"Have you reviewed which servers are cloud-synced vs local?")
 	}

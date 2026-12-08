@@ -720,12 +720,10 @@ func dbPricingBreakdown(c *dbCtx, breakdown any, tier string, cc1h, cc5m any) fl
 // ---- generate_model_routing_block ----------------------------------------------------------------
 
 // dbPricingRoutingBlock mirrors pricing.generate_model_routing_block(trends) -> str for the
-// only runtime ("claude"). trends nil is None, which makes Python collect 30 days of
-// trends itself: the caller passes the trends unit's result instead (nil hands off).
+// only runtime ("claude"). Python collects 30 days of trends itself when given None; callers
+// pass that collected result (dbCoachRecollectTrends, the trends unit), so nil here is a
+// collection that found nothing: no "last 30 days" line, as in Python.
 func dbPricingRoutingBlock(trends any) string {
-	if trends == nil {
-		ptQFail("db_pricing_routing_block_collects_trends")
-	}
 	if line, ok := dbPricingRoutingMixLine(trends); ok {
 		return ssRoutingBody + "\n" + line
 	}
