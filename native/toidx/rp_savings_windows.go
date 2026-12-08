@@ -39,8 +39,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
-	"strings"
 	"unicode/utf8"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 // rpSvMaxDays: from here on `now - timedelta(days)` leaves Python's datetime range.
@@ -187,10 +189,8 @@ func rpSvCap(v any) string {
 	if s == "" {
 		return ""
 	}
-	if s[0] >= 0x80 {
-		ptQFail("savings upper() of a non-ASCII letter")
-	}
-	return strings.ToUpper(s[:1]) + s[1:]
+	_, n := utf8.DecodeRuneInString(s)
+	return cases.Upper(language.Und).String(s[:n]) + s[n:] // str.upper(): ß is SS
 }
 
 // rpSvMoney is savings._format_cents(cents).

@@ -59,27 +59,20 @@ func rpTry(fn func() int) (code int, ok bool) {
 }
 
 // rpGlobalArgs is the global --context-size N filter of cli.main. A value that
-// int() rejects prints the error and exits 1 (exit >= 0); a non-zero value
-// sets _cli_context_size, which detect_context_window and the compact window
-// read: that run is handed to Python (exit 75). Zero is falsy and ignored.
+// int() rejects prints the error and exits 1 (exit >= 0). The value itself is
+// kept by avGlobalArgs, which main runs first.
 func rpGlobalArgs(args []string) (filtered []string, exit int) {
-	var last string
 	for i := 0; i < len(args); {
 		if args[i] == "--context-size" && i+1 < len(args) {
-			n, ok := exPyInt(args[i+1])
-			if !ok {
+			if _, ok := exPyInt(args[i+1]); !ok {
 				_, _ = io.WriteString(ptTextStdout(os.Stdout), "[Error] Invalid --context-size value: "+args[i+1]+"\n")
 				return nil, 1
 			}
-			last = n.String()
 			i += 2
 			continue
 		}
 		filtered = append(filtered, args[i])
 		i++
-	}
-	if last != "" && last != "0" {
-		return nil, rpHandoff
 	}
 	return filtered, -1
 }

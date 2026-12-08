@@ -633,7 +633,11 @@ type detcRedactor struct {
 func (r *detcRedactor) redact(text string) string {
 	if !r.used {
 		if customRedactionInPlay() || !ptRedactStatusSure() {
-			ptQFail("deterministic_candidates: custom redaction state not reproduced")
+			msg, blocked := rdCustomProblem()
+			if !blocked {
+				msg = "the redaction status file cannot be written"
+			}
+			ptQFail("deterministic_candidates: " + msg)
 		}
 		r.used = true
 		r.firstAt = r.x.c.err.Len()

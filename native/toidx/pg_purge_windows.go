@@ -70,11 +70,9 @@ func pgHomeDisplay(p string) string {
 		ptQFail("Path.home() this port cannot resolve")
 	}
 	h, q := filepath.Clean(home), filepath.Clean(p)
-	if strings.HasSuffix(h, `\`) {
-		ptQFail("home at a drive root")
-	}
-	if len(q) > len(h) && q[len(h)] == '\\' && strings.EqualFold(q[:len(h)], h) {
-		return "~/" + q[len(h)+1:]
+	prefix := strings.TrimSuffix(h, `\`) + `\` // a drive root already ends with it
+	if len(q) > len(prefix) && strings.EqualFold(q[:len(prefix)], prefix) {
+		return "~/" + q[len(prefix):]
 	}
 	if strings.EqualFold(q, h) {
 		return "~/."
