@@ -9,8 +9,9 @@ runs at the same paths. Compared: exit code, stdout, and every file and SQLite r
 created, changed or deleted. Masked: clocks of this run, random ids, the home and plugin paths.
 Exit 75 (toidx handed off) is a failure.
 
-Two things are not compared by design: lock files (no data in them), and the doctor row that
-names the interpreter (Python) or the binary (toidx).
+Not compared by design: lock files (no data in them; of a lease file only that it exists),
+toidx's own parse cache under <data>/toidx, what PowerShell writes about itself under AppData
+when Python calls it, and the doctor row that names the interpreter (Python) or the binary (toidx).
 """
 import argparse
 import difflib
@@ -37,6 +38,8 @@ from dashboard_scenarios import _lib  # noqa: E402
 DAY = _lib.DAY
 TIMEOUT = 300
 HANDOFF = 75
+# Under the home: toidx's own caches and PowerShell's profile data. Neither is the command's output.
+SKIPPED = (".cache/", "snap/toidx/", "AppData/Local/Microsoft/")
 
 
 # ---- fixtures beyond the dashboard scenarios ----------------------------------------
@@ -177,8 +180,9 @@ UUID4 = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0
 
 
 class Masks:
-    """`window` holds the epoch seconds the two runs of one case took: only a clock
-    reading inside it is masked, so a date that comes from the fixture must match."""
+    """`window` holds the epoch seconds the two runs of one case took: only a clock reading
+    inside it, or a whole number of days before it (a report's window start), is masked.
+    The number of days stays visible, so a wrong window still differs."""
 
     def __init__(self, home, root, window):
         self.roots = (("home", home), ("plugin", root))
@@ -186,6 +190,13 @@ class Masks:
 
     def recent(self, epoch):
         return self.low <= epoch <= self.high
+
+    def clock(self, epoch):
+        """The mask for an epoch taken from this run's clock, else None."""
+        if self.recent(epoch):
+            return "<now>"
+        days = -int((epoch - self.low) // DAY)  # the fewest days that reach the window
+        return f"<now-{days}d>" if 0 < days <= 4000 and self.recent(epoch + days * DAY) else None
 
     def _iso(self, match):
         try:
@@ -195,7 +206,7 @@ class Masks:
         stamps = [when.timestamp()]  # a naive value is local time ...
         if when.tzinfo is None:
             stamps.append(when.replace(tzinfo=timezone.utc).timestamp())  # ... or naive UTC
-        return "<now>" if any(self.recent(s) for s in stamps) else match.group(0)
+        return next(filter(None, map(self.clock, stamps)), match.group(0))
 
     def _stamp(self, match):
         try:
@@ -212,7 +223,7 @@ class Masks:
                 value = value.replace(variant, f"<{name}{suffix}>")
         value = ISO.sub(self._iso, value)
         value = STAMP.sub(self._stamp, value)
-        value = EPOCH.sub(lambda m: "<now>" if self.recent(float(m.group(0))) else m.group(0), value)
+        value = EPOCH.sub(lambda m: self.clock(float(m.group(0))) or m.group(0), value)
         value = UUID4.sub("<uuid>", value)
         value = re.sub(r'("pid": )\d+', r"\g<1>0", value)
         value = re.sub(r'("(?:last_tick_age|elapsed_ms|elapsed_s|elapsed_seconds)": )[-+0-9.eE]+', r"\g<1>0", value)
@@ -221,8 +232,8 @@ class Masks:
     def value(self, item):
         if isinstance(item, str):
             return self.text(item)
-        if isinstance(item, (int, float)) and self.recent(item):
-            return "<now>"
+        if isinstance(item, (int, float)) and item > 1_000_000_000:
+            return self.clock(item) or item
         if isinstance(item, bytes):
             try:
                 return self.text(item.decode("utf-8"))
@@ -263,11 +274,17 @@ def state(home):
     out = {}
     for path in sorted(home.rglob("*")):
         rel = path.relative_to(home).as_posix()
-        if path.is_dir() or rel.startswith(".cache/") or "__pycache__" in rel:
+        if rel.startswith(SKIPPED) or "__pycache__" in rel or rel.endswith(("-wal", "-shm", "-journal", ".lock",
+                                                                            ".guard")):
             continue
-        if rel.endswith(("-wal", "-shm", "-journal", ".lock", ".guard")):
+        if path.is_symlink():  # the fixtures hold dangling ones, which cannot be read
+            out[rel] = f"link to {path.readlink()}"
+        elif path.is_dir():
             continue
-        out[rel] = dump_db(path) if rel.endswith(".db") else path.read_bytes()
+        elif rel.endswith((".lease", ".qlease")):
+            out[rel] = "<lease>"  # a pid, a nonce and deadlines
+        else:
+            out[rel] = dump_db(path) if rel.endswith(".db") else path.read_bytes()
     return out
 
 
@@ -281,9 +298,14 @@ def written(before, after):
 def lines(value):
     if value is None:
         return ["(deleted or not written)"]
+    if isinstance(value, str) and value.startswith("{") and "\n" not in value.rstrip():
+        try:  # a one-line JSON document: one line per field, so the difference is visible
+            value = json.loads(value)
+        except ValueError:
+            pass
     if isinstance(value, dict):
         return json.dumps(value, indent=1, default=repr).splitlines()
-    return str(value).splitlines(keepends=False)
+    return str(value).splitlines()
 
 
 def diff(label, python, toidx):
@@ -317,16 +339,13 @@ def run(argv, env, cwd):
 
 
 def restore(home, pristine):
-    for attempt in range(50):
-        try:
-            shutil.rmtree(home)
+    for _ in range(50):
+        # A file can vanish or stay open for a moment (FileNotFoundError does not mean the
+        # whole tree is gone): retry until the folder no longer exists.
+        shutil.rmtree(home, ignore_errors=True)
+        if not home.exists():
             break
-        except FileNotFoundError:
-            break
-        except OSError:
-            if attempt == 49:
-                raise
-            time.sleep(0.2)
+        time.sleep(0.2)
     hd.copy_home(pristine, home)
 
 
@@ -460,7 +479,7 @@ def main():
                 except Exception:  # noqa: BLE001
                     problems = [("harness", traceback.format_exc()[-2000:], "")]
                 print(f"{label}: {'DIFF' if problems else 'equal'}", flush=True)
-                for problem in problems[:6]:
+                for problem in problems[:12]:
                     diff(*problem)
                 failures += bool(problems)
     print(f"{total} cases, {failures} failures")
