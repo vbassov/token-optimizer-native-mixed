@@ -14,6 +14,7 @@ package main
 import (
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -42,8 +43,11 @@ func ptIntEnv(name string, def int64) int64 {
 	if !ok {
 		return def
 	}
-	n, good := pyParseIntStr(v)
-	if !good || n < 0 {
+	n, valid, sure := pyIntStr(v)
+	if valid && !sure && !strings.HasPrefix(pyStrip(v), "-") {
+		return math.MaxInt64 // beyond int64: Python keeps everything, not def
+	}
+	if !valid || n < 0 {
 		return def
 	}
 	return n

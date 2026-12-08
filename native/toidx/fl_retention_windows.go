@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -70,15 +71,24 @@ func flReclaimOrphans() {
 			return true
 		}
 		target := resolveLoose(path)
-		if act != "" && samePath(resolveLoose(act), target) {
-			return true
-		}
-		for _, r := range reg {
-			if samePath(resolveLoose(r), target) {
+		st, serr := os.Stat(path)
+		// Python's resolve() follows junctions and resolveLoose does not, so
+		// the directories themselves are compared too.
+		same := func(other string) bool {
+			if other == "" {
+				return false
+			}
+			if samePath(resolveLoose(other), target) {
 				return true
 			}
+			o, err := os.Stat(other)
+			return serr == nil && err == nil && os.SameFile(st, o)
 		}
-		return false
+		// The override counts even when only its junction target is under base.
+		if same(act) || same(os.Getenv("TOKEN_OPTIMIZER_PLUGIN_DATA")) {
+			return true
+		}
+		return slices.ContainsFunc(reg, same)
 	}
 	old := func(path string) bool {
 		latest, ok := flLatestTreeMtime(path)

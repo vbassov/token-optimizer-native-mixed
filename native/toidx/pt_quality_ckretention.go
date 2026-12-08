@@ -322,7 +322,7 @@ func (e *ptQEnv) cleanupQualityCache(dry bool) {
 	if err != nil {
 		return
 	}
-	cutoff := float64(e.now.UnixNano())/1e9 - float64(days*86400)
+	cutoff := float64(e.now.UnixNano())/1e9 - float64(days)*86400 // float first: the product can pass int64
 	for _, en := range entries {
 		low := strings.ToLower(en.Name())
 		if !strings.HasSuffix(low, ".json") {

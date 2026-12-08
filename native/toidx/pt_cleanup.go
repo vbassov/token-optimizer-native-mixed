@@ -275,7 +275,7 @@ func ptCleanupOldArchives(roots []string, skipSID string) {
 	maxFiles := ptIntEnv("TOKEN_OPTIMIZER_ARCHIVE_RETENTION_MAX_FILES", 1000)
 	maxBytes := ptIntEnv("TOKEN_OPTIMIZER_ARCHIVE_RETENTION_MAX_BYTES", 104_857_600)
 	now := ptNow()
-	cutoff := now - float64(maxAge*3600)
+	cutoff := now - float64(maxAge)*3600 // float first: the product can pass int64
 	var sessions []ptSessionUsage
 	for _, root := range roots {
 		st, err := os.Lstat(root)
