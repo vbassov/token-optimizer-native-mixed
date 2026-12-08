@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	avDetcCoachBudgetS     = 20.0 // _DETCAND_COACH_BUDGET_S
-	avDetcCoachMaxSessions = 150  // _DETCAND_COACH_MAX_SESSIONS
+	avDetcCoachBudgetS     = 8.0 // _DETCAND_COACH_BUDGET_S
+	avDetcCoachMaxSessions = 60  // _DETCAND_COACH_MAX_SESSIONS
 
 	avAdviceCoachDays        = 30
 	avAdviceCoachMaxSessions = 150

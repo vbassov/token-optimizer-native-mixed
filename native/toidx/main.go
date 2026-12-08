@@ -538,6 +538,12 @@ func main() {
 			os.Exit(runQuick(os.Args[2:]))
 		case "coach":
 			os.Exit(runCoach(os.Args[2:]))
+		case "apply-safe":
+			os.Exit(runApplySafe(os.Args[2:]))
+		case "next":
+			os.Exit(runNext(os.Args[2:]))
+		case "pilot-report":
+			os.Exit(runPilotReport(os.Args[2:]))
 		case "setup-coach-injection":
 			os.Exit(runSetupCoachInjection(os.Args[2:]))
 		case "pull-checkpoint": // the resume-checkpoint skill (mc_pull_windows.go)

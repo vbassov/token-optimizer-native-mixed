@@ -1,0 +1,1343 @@
+//go:build windows
+
+package main
+
+// av_apply_windows.go: `toidx apply-safe [--json] [--yes] [--token T] [--only IDS]
+// [--undo RECEIPT] [--list]` (apply_safe.main / apply / undo / _receipts /
+// _append_receipt / _archive_paths / _intent / _restore_settings_format, the
+// selected-items path of dashboard.plugin_cleanup, dashboard._manage_skill /
+// _manage_mcp with their printed lines, daemon._backup_settings_file).
+//
+// Output is buffered. Anything this port cannot judge before the first write
+// hands off (exit 75, nothing printed). From the first write on (the settings
+// backup, or the first mutation of an undo) nothing hands off: a case this
+// port cannot judge inside an item's try is that item's exception, and one
+// outside it is poc_commands' "failed (...)" line.
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"golang.org/x/sys/windows"
+)
+
+func runApplySafe(args []string) int { return avRun(args, avApplySafe) }
+
+type avApplyRun struct {
+	x     *avCtx
+	wrote bool // the first write happened: no hand-off from here on
+}
+
+// avPanicName is the exception class a panic stands for once a hand-off is
+// no longer possible.
+func avPanicName(p any) string {
+	switch e := p.(type) {
+	case avExc:
+		return e.name
+	case ssStructRaise:
+		return avExcClass(e.what)
+	}
+	return "RuntimeError"
+}
+
+func avApplySafe(x *avCtx, args []string) (code int) {
+	r := &avApplyRun{x: x}
+	defer func() {
+		if p := recover(); p != nil {
+			if !r.wrote {
+				panic(p) // avRun: hand off, nothing printed
+			}
+			x.c.Print("Token Optimizer: apply-safe failed (" + avPanicName(p) + ").")
+			code = 1
+		}
+	}()
+	return r.main(args)
+}
+
+// try runs fn as `try: ... except Exception as exc:`: the class name, "" when
+// fn returned. Before the first write a hand-off goes on up.
+func (r *avApplyRun) try(fn func()) (exc string) {
+	defer func() {
+		if p := recover(); p != nil {
+			switch e := p.(type) {
+			case avExc:
+				exc = e.name
+			case dbRunwayExc, dbSvStoryExc:
+				exc = "Exception"
+			case ssStructRaise:
+				exc = avExcClass(e.what)
+			default:
+				if !r.wrote {
+					panic(p)
+				}
+				exc = "RuntimeError"
+			}
+		}
+	}()
+	fn()
+	return ""
+}
+
+// ---- argparse ------------------------------------------------------------------------------
+
+type avApplyOpts struct {
+	json, yes, list bool
+	token, only     *string
+	undo            *string
+}
+
+// avApplyArgs is the parser for the forms callers use; ok=false for -h, errors
+// and anything else argparse would treat specially (Python prints those).
+func avApplyArgs(args []string) (o avApplyOpts, ok bool) {
+	names := []string{"json", "yes", "token", "only", "undo", "list", "help"}
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if !strings.HasPrefix(a, "--") || a == "--" {
+			return o, false
+		}
+		key, val, hasVal := strings.Cut(a[2:], "=")
+		var name string
+		for _, n := range names {
+			if key != "" && strings.HasPrefix(n, key) {
+				name = n
+			}
+		}
+		switch name {
+		case "json", "yes", "list":
+			if hasVal {
+				return o, false
+			}
+			switch name {
+			case "json":
+				o.json = true
+			case "yes":
+				o.yes = true
+			default:
+				o.list = true
+			}
+		case "token", "only", "undo":
+			if !hasVal {
+				if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+					return o, false
+				}
+				i++
+				val = args[i]
+			}
+			v := val
+			switch name {
+			case "token":
+				o.token = &v
+			case "only":
+				o.only = &v
+			default:
+				o.undo = &v
+			}
+		default:
+			return o, false
+		}
+	}
+	return o, true
+}
+
+// ---- main ----------------------------------------------------------------------------------
+
+func (r *avApplyRun) main(args []string) int {
+	c := r.x.c
+	o, ok := avApplyArgs(args)
+	if !ok {
+		ptQFail("apply-safe argument form handled by argparse")
+	}
+	if o.list {
+		c.Print(pyDumpsIndent(avItemsAny(avReceipts(r.x)), true))
+		return 0
+	}
+	if o.undo != nil && *o.undo != "" {
+		result := r.undo(*o.undo)
+		c.Print(pyDumpsIndent(result, true))
+		if ptQTruthy(ptQGet(result, "ok", nil)) {
+			return 0
+		}
+		return 1
+	}
+	plan := avBuildPlan(r.x)
+	items := avPlanItems(plan)
+	if o.only != nil && *o.only != "" {
+		requested := strings.Split(*o.only, ",")
+		available := map[string]bool{}
+		for _, it := range items {
+			if id, ok := ptQGet(it, "id", nil).(string); ok {
+				available[id] = true
+			}
+		}
+		seen := map[string]bool{}
+		bad := false
+		for _, id := range requested {
+			if seen[id] || !available[id] {
+				bad = true
+			}
+			seen[id] = true
+		}
+		if bad {
+			c.Print("One or more requested items are not in the current plan.")
+			return 1
+		}
+		var kept []pyObj
+		for _, it := range items {
+			if id, _ := ptQGet(it, "id", nil).(string); seen[id] {
+				kept = append(kept, it)
+			}
+		}
+		items = kept
+		plan = pyObjSet(plan, "items", avItemsAny(items))
+		plan = pyObjSet(plan, "total_net_usd_month", avTotalNet(items))
+		plan = pyObjSet(plan, "token", avPlanToken(items))
+	}
+	if o.json {
+		c.Print(pyDumpsIndent(plan, true))
+	} else {
+		for _, it := range items {
+			value := ptQGet(it, "net_usd_month", nil)
+			amount := "unpriced"
+			if value != nil {
+				amount = "$" + dbDetectFixed(avFloatOf(value), 2) + "/month"
+			}
+			c.Print(ptQStr(ptQGet(it, "id", nil)) + ": " + ptQStr(ptQGet(it, "label", nil)) + " (" + amount + ")")
+			if b := ptQGet(it, "basis", nil); ptQTruthy(b) {
+				c.Print("  " + ptQStr(b))
+			}
+		}
+		if a := ptQGet(plan, "advice", nil); ptQTruthy(a) {
+			c.Print(ptQStr(a))
+		}
+		c.Print("Plan token: " + ptQStr(ptQGet(plan, "token", nil)))
+	}
+	var selected []string
+	for _, it := range items {
+		if ptQTruthy(ptQGet(it, "default_selected", true)) {
+			selected = append(selected, ptQGet(it, "id", nil).(string))
+		}
+	}
+	if len(selected) == 0 || (o.json && !o.yes) {
+		return 0
+	}
+	if !o.yes {
+		// The interactive prompt (sys.stdin.isatty(), input()) stays Python's.
+		ptQFail("apply-safe without --yes asks on the terminal")
+	}
+	if o.token == nil || *o.token == "" {
+		c.Print("--yes requires --token from the displayed plan.")
+		return 2
+	}
+	result := r.apply(selected, *o.token)
+	c.Print(pyDumpsIndent(result, true))
+	if ptQTruthy(ptQGet(result, "ok", nil)) {
+		return 0
+	}
+	return 1
+}
+
+// ---- receipts ------------------------------------------------------------------------------
+
+func avReceiptsPath(x *avCtx) string { return filepath.Join(x.c.snap, "apply_safe_receipts.jsonl") }
+
+// avSplitLines is str.splitlines() of text already read in universal-newline mode.
+func avSplitLines(s string) []string {
+	var out []string
+	start := 0
+	rs := []rune(s)
+	for i := 0; i < len(rs); i++ {
+		switch rs[i] {
+		case '\n', '\r', '\v', '\f', 0x1c, 0x1d, 0x1e, 0x85, 0x2028, 0x2029:
+			out = append(out, string(rs[start:i]))
+			if rs[i] == '\r' && i+1 < len(rs) && rs[i+1] == '\n' {
+				i++
+			}
+			start = i + 1
+		}
+	}
+	if start < len(rs) {
+		out = append(out, string(rs[start:]))
+	}
+	return out
+}
+
+// avReceipts is apply_safe._receipts(facade).
+func avReceipts(x *avCtx) []pyObj {
+	data, err := os.ReadFile(avReceiptsPath(x))
+	if err != nil {
+		return nil
+	}
+	if !utf8.Valid(data) {
+		ptQFail("receipts that do not decode")
+	}
+	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
+	var rows []pyObj
+	for _, line := range avSplitLines(text) {
+		v, err := pyJSONLoads(line)
+		if err == errPyJSONUnsure {
+			ptQFail("receipt line this port does not judge")
+		}
+		if o, ok := v.(pyObj); err == nil && ok {
+			rows = append(rows, o)
+		}
+	}
+	return rows
+}
+
+// avAppendReceipt is apply_safe._append_receipt: one sort_keys line, binary mode, fsync.
+func (r *avApplyRun) appendReceipt(receipt pyObj) {
+	r.wrote = true
+	path := avReceiptsPath(r.x)
+	if os.MkdirAll(filepath.Dir(path), 0o777) != nil {
+		avRaise("OSError")
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		avRaise("OSError")
+	}
+	defer f.Close()
+	if _, err := f.WriteString(pyDumps(receipt, true, true) + "\n"); err != nil {
+		avRaise("OSError")
+	}
+	if f.Sync() != nil {
+		avRaise("OSError")
+	}
+}
+
+// receiptOK is `try: _append_receipt(...) except OSError:` (false when it raised).
+func (r *avApplyRun) receiptOK(receipt pyObj) bool {
+	ok := true
+	func() {
+		defer func() {
+			if p := recover(); p != nil {
+				if e, is := p.(avExc); is && e.name == "OSError" {
+					ok = false
+					return
+				}
+				panic(p)
+			}
+		}()
+		r.appendReceipt(receipt)
+	}()
+	return ok
+}
+
+// avUUIDHex is uuid.uuid4().hex.
+func avUUIDHex() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		ptQFail("no random source")
+	}
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return hex.EncodeToString(b[:])
+}
+
+func avNowISO() string { return dbISOFormat(time.Now(), time.Local) }
+
+// avArchivePaths is apply_safe._archive_paths(facade, name).
+func avArchivePaths(x *avCtx, name string) map[string]bool {
+	out := map[string]bool{}
+	parent := filepath.Join(x.c.env.claudeDir, "_backups")
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		p := filepath.Join(parent, e.Name())
+		if dmIsDir(p) && dmArchivePrefix(e.Name()) && dmLexists(filepath.Join(p, name)) {
+			out[filepath.Join(p, name)] = true
+		}
+	}
+	return out
+}
+
+func avSortedSet(s map[string]bool) []any {
+	keys := make([]string, 0, len(s))
+	for k := range s {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]any, len(keys))
+	for i, k := range keys {
+		out[i] = k
+	}
+	return out
+}
+
+// avItemName is ident.split(':', 1)[1] if ':' in ident else ''.
+func avItemName(ident string) string {
+	_, after, found := strings.Cut(ident, ":")
+	if !found {
+		return ""
+	}
+	return after
+}
+
+// intent is apply_safe._intent(facade, item).
+func (r *avApplyRun) intent(item pyObj) pyObj {
+	ident, _ := ptQGet(item, "id", nil).(string)
+	kind, _ := ptQGet(item, "kind", nil).(string)
+	row := pyObj{{"id", ident}, {"kind", kind}, {"ok", true}}
+	switch kind {
+	case "duplicate_skill", "unused_skill":
+		row = append(row, pyKV{"undo_action", "restore"}, pyKV{"archives_before", avSortedSet(avArchivePaths(r.x, avItemName(ident)))})
+	case "unused_mcp":
+		row = append(row, pyKV{"undo_action", "enable"})
+	case "cold_guard":
+		row = append(row, pyKV{"undo_action", "lane"}, pyKV{"lane_result", pyObj{{"before", avColdConfigured(r.x)}, {"after", "ask"}}})
+	case "keepwarm_auto":
+		row = append(row, pyKV{"undo_action", "lane"},
+			pyKV{"lane_result", pyObj{{"before", r.x.c.readConfigFlag("keepwarm_auto", false)}, {"after", true}}})
+	}
+	return row
+}
+
+// ---- validate / backup -----------------------------------------------------------------------
+
+// validateToken is apply_safe.validate_token(facade, selected_ids, token).
+func (r *avApplyRun) validateToken(selectedIDs []string, token string) bool {
+	seen := map[string]bool{}
+	for _, id := range selectedIDs {
+		if seen[id] {
+			return false
+		}
+		seen[id] = true
+	}
+	if len(selectedIDs) == 0 {
+		return false
+	}
+	var picked []pyObj
+	for _, it := range avPlanItems(avBuildPlan(r.x)) {
+		if id, _ := ptQGet(it, "id", nil).(string); seen[id] {
+			picked = append(picked, it)
+		}
+	}
+	return len(picked) == len(selectedIDs) && subtle.ConstantTimeCompare([]byte(token), []byte(avPlanToken(picked))) == 1
+}
+
+// backupSettings is daemon._backup_settings_file(SNAPSHOT_DIR / 'apply-safe-backups'):
+// "" is None. shutil.copy2 keeps the modification time.
+func (r *avApplyRun) backupSettings() string {
+	src := ssSettingsPath(r.x.c)
+	st, err := os.Stat(src)
+	if err != nil || !st.Mode().IsRegular() {
+		return ""
+	}
+	dir := filepath.Join(r.x.c.snap, "apply-safe-backups")
+	r.wrote = true
+	if os.MkdirAll(dir, 0o777) != nil {
+		return ""
+	}
+	dest := filepath.Join(dir, "settings.json")
+	for i := 1; ptQExists(dest); i++ {
+		dest = filepath.Join(dir, "settings.json-"+itoa64(int64(i)))
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return ""
+	}
+	if os.WriteFile(dest, data, 0o666) != nil {
+		return ""
+	}
+	_ = os.Chtimes(dest, st.ModTime(), st.ModTime())
+	if st.Mode().Perm()&0o200 == 0 {
+		_ = os.Chmod(dest, 0o444)
+	}
+	return dest
+}
+
+// ---- apply ---------------------------------------------------------------------------------
+
+var avChangedError = pyObj{{"ok", false}, {"error", "Your setup changed since the plan was shown. Run it again."}}
+
+// apply is apply_safe.apply(facade, plan, selected_ids, token).
+func (r *avApplyRun) apply(selectedIDs []string, token string) pyObj {
+	x := r.x
+	if !r.validateToken(selectedIDs, token) {
+		return avChangedError
+	}
+	byID := map[string]pyObj{}
+	for _, it := range avPlanItems(avBuildPlan(x)) {
+		if id, ok := ptQGet(it, "id", nil).(string); ok {
+			byID[id] = it
+		}
+	}
+	var selected []pyObj
+	for _, id := range selectedIDs {
+		it, ok := byID[id]
+		if !ok {
+			return avChangedError
+		}
+		selected = append(selected, it)
+	}
+	if subtle.ConstantTimeCompare([]byte(token), []byte(avPlanToken(selected))) != 1 {
+		return avChangedError
+	}
+	receiptID := avUUIDHex()
+	backup := r.backupSettings()
+	if backup == "" {
+		return pyObj{{"ok", false}, {"error", "Settings backup failed. Nothing was changed."}}
+	}
+	ids := make([]any, len(selectedIDs))
+	for i, id := range selectedIDs {
+		ids[i] = id
+	}
+	receipt := pyObj{{"receipt_id", receiptID}, {"ts", avNowISO()}, {"items", []any{}}, {"backup_path", backup}}
+	if !r.receiptOK(append(ssObjCopy(receipt), pyKV{"status", "pending"}, pyKV{"selected_ids", ids})) {
+		return pyObj{{"ok", false}, {"error", "Receipt could not be written. Nothing was changed."}}
+	}
+	trimsPath := filepath.Join(x.c.snap, ssStructTrimsFile)
+	prior := map[string]bool{}
+	for _, t := range ssStructLoadTrims(ssStructReadJSONL(trimsPath)) {
+		prior[t.idKey] = true
+	}
+	var duplicates []pyObj
+	beforeArchives := map[string]map[string]bool{}
+	for _, it := range selected {
+		if ptQGet(it, "kind", nil) == "duplicate_skill" {
+			duplicates = append(duplicates, it)
+			id := ptQGet(it, "id", nil).(string)
+			beforeArchives[id] = avArchivePaths(x, avItemName(id))
+		}
+	}
+	dupResults := map[string]bool{}
+	if len(duplicates) > 0 {
+		r.try(func() {
+			names := map[string]bool{}
+			for _, it := range duplicates {
+				r.appendReceipt(pyObj{{"receipt_id", receiptID}, {"status", "intent"}, {"item", r.intent(it)}})
+				names[avItemName(ptQGet(it, "id", nil).(string))] = true
+			}
+			for _, n := range r.cleanupDuplicates(names, token, selectedIDs) {
+				dupResults[n] = true
+			}
+		})
+	}
+	var rows []any
+	for _, item := range selected {
+		ident := ptQGet(item, "id", nil).(string)
+		kind, _ := ptQGet(item, "kind", nil).(string)
+		name := avItemName(ident)
+		row := pyObj{{"id", ident}, {"kind", kind}, {"undo_action", nil}, {"before", nil}, {"after", nil}, {"ok", false}}
+		skill := kind == "duplicate_skill" || kind == "unused_skill"
+		previous := map[string]bool{}
+		if skill {
+			previous = avArchivePaths(x, name)
+			if b, ok := beforeArchives[ident]; ok {
+				previous = b
+			}
+		}
+		set := func(kv ...pyKV) {
+			for _, p := range kv {
+				row = pyObjSet(row, p.k, p.v)
+			}
+		}
+		if exc := r.try(func() {
+			if kind != "duplicate_skill" && kind != "autocompact_window" {
+				r.appendReceipt(pyObj{{"receipt_id", receiptID}, {"status", "intent"}, {"item", r.intent(item)}})
+			}
+			switch kind {
+			case "duplicate_skill":
+				set(pyKV{"ok", dupResults[name]}, pyKV{"undo_action", "restore"}, pyKV{"before", name}, pyKV{"after", name})
+			case "unused_skill":
+				set(pyKV{"undo_action", "restore"}, pyKV{"before", name}, pyKV{"after", name})
+				set(pyKV{"ok", r.manageSkill("archive", name)})
+			case "unused_mcp":
+				ok := r.manageMCP("disable", name)
+				set(pyKV{"ok", ok}, pyKV{"undo_action", "enable"}, pyKV{"before", name}, pyKV{"after", name})
+				if ok {
+					set(pyKV{"applied", true})
+					tokens := avIntOf(ptQGet(item, "tokens_per_request", nil))
+					if tokens <= 0 {
+						avRaise("ValueError") // make_trim: a trim must shrink the item
+					}
+					ts := ssStructNowISO(time.Now())
+					trim := pyObj{
+						{"kind", "trim"}, {"schema", int64(1)}, {"component", "mcp_tools"}, {"item", name},
+						{"scope", "global"}, {"tokens_before", tokens}, {"tokens_after", int64(0)}, {"ts", ts},
+						{"source", "apply_safe"}, {"tier", "estimated"}, {"evidence", backup}, {"origin", "apply_safe"},
+						{"batch", ""}, {"note", ""}, {"id", ssStructTrimID("apply_safe", "global", "mcp_tools", name, ts)},
+					}
+					if !r.recordTrim(trimsPath, trim) {
+						avRaise("RuntimeError")
+					}
+					set(pyKV{"trim_id", ptQGet(trim, "id", nil)})
+				}
+			case "autocompact_window":
+				r.wrote = true
+				result := avCompactApply(x, item, func(setting pyObj) {
+					r.appendReceipt(pyObj{{"receipt_id", receiptID}, {"status", "intent"}, {"item", pyObj{
+						{"id", ident}, {"kind", kind}, {"ok", true}, {"undo_action", "restore_window"}, {"setting", setting}}}})
+				})
+				set(pyKV{"ok", ptQTruthy(ptQGet(result, "ok", nil))}, pyKV{"undo_action", "restore_window"},
+					pyKV{"before", ptQGet(result, "before", nil)}, pyKV{"after", ptQGet(result, "after", nil)},
+					pyKV{"setting", result}, pyKV{"main_model", ptQGet(item, "model", nil)},
+					pyKV{"previous_window", ptQGet(item, "current", nil)}, pyKV{"applied_at", avNowISO()})
+			case "cold_guard", "keepwarm_auto":
+				r.wrote = true
+				var result pyObj
+				if kind == "cold_guard" {
+					result = avColdApply(x)
+				} else {
+					result = avKwApply(x, item)
+				}
+				set(pyKV{"ok", ptQTruthy(ptQGet(result, "ok", nil))}, pyKV{"undo_action", "lane"},
+					pyKV{"before", ptQGet(result, "before", nil)}, pyKV{"after", ptQGet(result, "after", nil)},
+					pyKV{"lane_result", result})
+			}
+		}); exc != "" {
+			set(pyKV{"ok", false}, pyKV{"error", exc})
+		}
+		if skill {
+			added := map[string]bool{}
+			for p := range avArchivePaths(x, name) {
+				if !previous[p] {
+					added[p] = true
+				}
+			}
+			source := filepath.Join(x.c.env.claudeDir, "skills", name)
+			if len(added) == 1 && !dmLexists(source) {
+				var archive string
+				for p := range added {
+					archive = p
+				}
+				set(pyKV{"applied", true}, pyKV{"archive", archive})
+				n := 0
+				for _, t := range ssStructLoadTrims(ssStructReadJSONL(trimsPath)) {
+					if !prior[t.idKey] && ssStructObjVal(t.row, "component") == "skills" && ssStructObjVal(t.row, "item") == name {
+						n++
+					}
+				}
+				if n != 1 {
+					set(pyKV{"ok", false}, pyKV{"error", "structural-trim-not-verified"})
+				}
+			} else if ptQTruthy(ptQGet(row, "ok", nil)) {
+				set(pyKV{"ok", false}, pyKV{"error", "archive-not-verified"})
+			}
+		}
+		if !r.receiptOK(pyObj{{"receipt_id", receiptID}, {"status", "item"}, {"item", row}}) {
+			set(pyKV{"receipt_error", true})
+			rows = append(rows, row)
+			break
+		}
+		rows = append(rows, row)
+	}
+	if rows == nil {
+		rows = []any{}
+	}
+	receipt = pyObjSet(receipt, "items", rows)
+	data, err := os.ReadFile(ssSettingsPath(x.c))
+	if err != nil {
+		return pyObj{{"ok", false}, {"error", "Changes were made but the receipt could not be completed."}, {"receipt", receipt}}
+	}
+	sum := sha256.Sum256(data)
+	receipt = append(receipt, pyKV{"settings_after_sha256", hex.EncodeToString(sum[:])})
+	if !r.receiptOK(append(ssObjCopy(receipt), pyKV{"status", "complete"})) {
+		return pyObj{{"ok", false}, {"error", "Changes were made but the receipt could not be completed."}, {"receipt", receipt}}
+	}
+	all := len(rows) == len(selected)
+	for _, v := range rows {
+		if !ptQTruthy(ptQGet(v.(pyObj), "ok", nil)) {
+			all = false
+		}
+	}
+	return pyObj{{"ok", all}, {"receipt", receipt}}
+}
+
+// recordTrim is structural_ledger.record_trim(SNAPSHOT_DIR, trim).
+func (r *avApplyRun) recordTrim(path string, trim pyObj) bool {
+	id := ptQGet(trim, "id", nil)
+	for _, row := range ssStructReadJSONL(path) {
+		if ssStructGet(row, "kind") == "trim" && ssStructGet(row, "id") == id {
+			return false
+		}
+	}
+	if ssStructAppend(path, trim) != nil {
+		avRaise("OSError")
+	}
+	return true
+}
+
+// cleanupDuplicates is dashboard.plugin_cleanup(dry_run=False, quiet=True,
+// selected_items=names, plan_token=token, selected_ids=ids): the archived names.
+func (r *avApplyRun) cleanupDuplicates(names map[string]bool, token string, selectedIDs []string) []string {
+	x := r.x
+	want := map[string]bool{}
+	for _, id := range selectedIDs {
+		if strings.HasPrefix(id, "duplicate_skill:") {
+			want[avItemName(id)] = true
+		}
+	}
+	if !r.validateToken(selectedIDs, token) || len(want) != len(names) {
+		return nil
+	}
+	for n := range names {
+		if !want[n] {
+			return nil
+		}
+	}
+	c := x.c
+	registry := filepath.Join(c.env.claudeDir, "plugins", "installed_plugins.json")
+	mcInstallPaths(registry, func(string) bool { return true }) // the stale-cache read raises where Python's does
+	var enabled pyObj
+	haveEnabled := false
+	if ssIsRegular(ssSettingsPath(c)) {
+		f := ptQReadJSON(ssSettingsPath(c), false)
+		switch f.state {
+		case ptQFileBadUTF8:
+			avRaise("UnicodeDecodeError")
+		case ptQFileOK:
+			settings, isObj := f.v.(pyObj)
+			if !isObj {
+				avRaise("AttributeError")
+			}
+			if v := ptQGet(settings, "enabledPlugins", nil); v != nil {
+				o, isObj := v.(pyObj)
+				if !isObj {
+					avRaise("AttributeError")
+				}
+				enabled, haveEnabled = o, true
+			}
+		}
+	}
+	plugin := map[string]bool{}
+	for _, p := range mcInstallPaths(registry, func(key string) bool {
+		return !haveEnabled || ptQTruthy(ptQGet(enabled, key, false))
+	}) {
+		skills := filepath.Join(p, "skills")
+		if !ptQExists(p) || !isDirFollow(skills) {
+			continue
+		}
+		for _, item := range mcSubdirs(skills) {
+			if ptQExists(filepath.Join(item, "SKILL.md")) {
+				plugin[filepath.Base(item)] = true
+			}
+		}
+	}
+	skillsDir := filepath.Join(c.env.claudeDir, "skills")
+	var overlaps []string
+	if ptQExists(skillsDir) && len(plugin) > 0 {
+		for _, item := range mcSubdirs(skillsDir) {
+			name := filepath.Base(item)
+			if !ptQExists(filepath.Join(item, "SKILL.md")) || !plugin[name] {
+				continue
+			}
+			if dmIsLink(item) {
+				overlaps = append(overlaps, item)
+				continue
+			}
+			entries, err := os.ReadDir(item)
+			if err != nil {
+				avRaise("OSError")
+			}
+			extra := false
+			for _, e := range entries {
+				if e.Name() != "SKILL.md" && !strings.HasPrefix(e.Name(), ".") {
+					extra = true
+				}
+			}
+			if !extra {
+				overlaps = append(overlaps, item)
+			}
+		}
+	}
+	var done []string
+	archive := filepath.Join(c.env.claudeDir, "_backups", "skills-deduped-"+c.env.localNaive(time.Now()).Format("20060102"))
+	for _, item := range overlaps {
+		name := filepath.Base(item)
+		if !names[name] {
+			continue
+		}
+		r.wrote = true
+		if os.MkdirAll(archive, 0o777) != nil {
+			continue
+		}
+		dest := filepath.Join(archive, name)
+		if ptQExists(dest) {
+			continue
+		}
+		if mcArchiveSkill(item, dest) != nil {
+			continue
+		}
+		dmRecordSkillArchive(c, name, dest)
+		done = append(done, name)
+	}
+	return done
+}
+
+// ---- _manage_skill / _manage_mcp -------------------------------------------------------------
+
+// avOSErrorText is str(OSError) as far as this port renders it.
+func avOSErrorText(err error) string {
+	var errno windows.Errno
+	if pe, ok := err.(*os.PathError); ok {
+		if en, ok := pe.Err.(windows.Errno); ok {
+			errno = en
+			return "[WinError " + itoa64(int64(errno)) + "] " + strings.TrimSuffix(en.Error(), ".") + ": " + pyReprStr(pe.Path)
+		}
+	}
+	if le, ok := err.(*os.LinkError); ok {
+		if en, ok := le.Err.(windows.Errno); ok {
+			return "[WinError " + itoa64(int64(en)) + "] " + strings.TrimSuffix(en.Error(), ".") + ": " + pyReprStr(le.Old) + " -> " + pyReprStr(le.New)
+		}
+	}
+	return err.Error()
+}
+
+// manageSkill is dashboard._manage_skill(action, name) with its printed lines.
+func (r *avApplyRun) manageSkill(action, name string) bool {
+	c := r.x.c
+	release, ok := dmSkillLock(c)
+	if !ok {
+		return false
+	}
+	defer release()
+	r.wrote = true
+	if name == "" || strings.ContainsAny(name, "/\\\x00") || name == "." || name == ".." {
+		c.Print("  [!] Invalid skill name: " + name)
+		return false
+	}
+	if strings.ContainsRune(name, ':') {
+		ptQFail("skill name with a drive separator")
+	}
+	skills := filepath.Join(c.env.claudeDir, "skills")
+	backups := filepath.Join(c.env.claudeDir, "_backups")
+	if action == "archive" {
+		archiveName := "skills-archived-" + time.Now().Format("20060102")
+		archive := filepath.Join(backups, archiveName)
+		src, dst := filepath.Join(skills, name), filepath.Join(archive, name)
+		if !dmLexists(src) {
+			c.Print("  Skill '" + name + "' not found in " + skills)
+			return false
+		}
+		if dmLexists(dst) {
+			c.Print("  Skill '" + name + "' already archived. Remove it first.")
+			return false
+		}
+		err := os.MkdirAll(archive, 0o777)
+		if err == nil {
+			if dmIsLink(src) {
+				var target string
+				if target, err = os.Readlink(src); err == nil {
+					if err = os.MkdirAll(dst, 0o777); err == nil {
+						if err = os.WriteFile(filepath.Join(dst, dmSymlinkMarker), []byte(target), 0o666); err == nil {
+							err = os.Remove(src)
+						}
+					}
+				}
+			} else {
+				err = os.Rename(src, dst)
+				if err != nil && strings.Contains(err.Error(), "different disk drive") {
+					ptQFail("skill move across volumes")
+				}
+			}
+		}
+		if err != nil {
+			c.Print("  [!] Failed to archive '" + name + "': " + avOSErrorText(err))
+			return false
+		}
+		dmRecordSkillArchive(c, name, dst)
+		c.Print("  Archived: " + name + " -> " + archiveName + "/")
+		return true
+	}
+	// restore
+	if ptQExists(backups) {
+		dirs := dmSortedNames(backups)
+		for i := len(dirs) - 1; i >= 0; i-- {
+			ad := filepath.Join(backups, dirs[i])
+			if !dmIsDir(ad) || !dmArchivePrefix(dirs[i]) {
+				continue
+			}
+			src := filepath.Join(ad, name)
+			if !dmLexists(src) {
+				continue
+			}
+			dst := filepath.Join(skills, name)
+			if dmLexists(dst) {
+				c.Print("  Skill '" + name + "' already exists in skills/. Remove it first.")
+				return false
+			}
+			marker := filepath.Join(src, dmSymlinkMarker)
+			if dmIsDir(src) && ptQExists(marker) && !ptQExists(filepath.Join(src, "SKILL.md")) {
+				data, err := os.ReadFile(marker)
+				if err != nil {
+					c.Print("  [!] Failed to restore '" + name + "': " + avOSErrorText(err))
+					return false
+				}
+				if !utf8.Valid(data) {
+					avRaise("UnicodeDecodeError")
+				}
+				target := pyStrip(ssPyText(data))
+				if target == "" {
+					c.Print("  [!] Archived link target for '" + name + "' is empty; cannot restore.")
+					return false
+				}
+				if err := os.Symlink(target, dst); err != nil {
+					c.Print("  [!] Failed to restore '" + name + "': " + avOSErrorText(err))
+					return false
+				}
+				if err := os.RemoveAll(src); err != nil {
+					_ = os.Remove(dst)
+					c.Print("  [!] Failed to clear archive for '" + name + "': " + avOSErrorText(err))
+					return false
+				}
+			} else {
+				if err := os.Rename(src, dst); err != nil {
+					if strings.Contains(err.Error(), "different disk drive") {
+						ptQFail("skill move across volumes")
+					}
+					c.Print("  [!] Failed to restore '" + name + "': " + avOSErrorText(err))
+					return false
+				}
+			}
+			dmRecordSkillRestore(c, name)
+			c.Print("  Restored: " + name + " from " + dirs[i] + "/")
+			if left, err := os.ReadDir(ad); err == nil && len(left) == 0 {
+				_ = os.Remove(ad)
+			}
+			return true
+		}
+	}
+	c.Print("  Skill '" + name + "' not found in any archive directory.")
+	return false
+}
+
+// manageMCP is dashboard._manage_mcp(action, name) with its printed lines.
+func (r *avApplyRun) manageMCP(action, name string) bool {
+	c := r.x.c
+	settings, ok := ssSettingsReadForWrite(c)
+	if !ok || len(settings) == 0 {
+		c.Print("  settings.json not found, empty, or unreadable")
+		return false
+	}
+	active, disabled := dmServers(settings, "mcpServers"), dmServers(settings, dmDisabledMCPKey)
+	r.wrote = true
+	if action == "disable" {
+		config, has := pyObjGet(active, name)
+		if !has {
+			c.Print("  MCP server '" + name + "' not found in active servers.")
+			return false
+		}
+		active = ssObjDel(active, name)
+		disabled = pyObjSet(disabled, name, config)
+		settings = pyObjSet(settings, dmDisabledMCPKey, disabled)
+		settings = pyObjSet(settings, "mcpServers", active)
+		if ssWriteSettingsAtomic(c, settings) {
+			c.Print("  Disabled MCP server: " + name)
+			return true
+		}
+		c.Warn("  Could not disable MCP server '" + name + "'; settings.json was not changed.\n")
+		return false
+	}
+	config, has := pyObjGet(disabled, name)
+	if !has {
+		c.Print("  MCP server '" + name + "' not found in disabled servers.")
+		return false
+	}
+	disabled = ssObjDel(disabled, name)
+	active = pyObjSet(active, name, config)
+	settings = pyObjSet(settings, "mcpServers", active)
+	if len(disabled) > 0 {
+		settings = pyObjSet(settings, dmDisabledMCPKey, disabled)
+	} else {
+		settings = ssObjDel(settings, dmDisabledMCPKey)
+	}
+	if ssMisc2WriteSettingsRemoving(c, settings, dmDisabledMCPKey) {
+		c.Print("  Enabled MCP server: " + name)
+		return true
+	}
+	c.Warn("  Could not enable MCP server '" + name + "'; settings.json was not changed.\n")
+	return false
+}
+
+// ---- undo ----------------------------------------------------------------------------------
+
+// avJSONBytes is json.loads(raw bytes): the value, or the class of the raise.
+func avJSONBytes(data []byte) (any, string) {
+	s := string(data)
+	s = strings.TrimPrefix(s, string(rune(0xFEFF)))
+	if !utf8.ValidString(s) {
+		return nil, "UnicodeDecodeError"
+	}
+	v, err := pyJSONLoads(s)
+	if err != nil {
+		return nil, "ValueError" // JSONDecodeError (a judged-unsure document counts the same)
+	}
+	return v, ""
+}
+
+// restoreFormat is apply_safe._restore_settings_format(facade, backup).
+func (r *avApplyRun) restoreFormat(backup string) bool {
+	original, err := os.ReadFile(backup)
+	if err != nil {
+		avRaise("OSError")
+	}
+	originalData, exc := avJSONBytes(original)
+	if exc != "" {
+		avRaise(exc)
+	}
+	release, ok := avSettingsLock(r.x.c)
+	if !ok {
+		return false
+	}
+	defer release()
+	settings := ssSettingsPath(r.x.c)
+	path, ok := ptResolveExisting(settings)
+	if !ok {
+		avRaise("OSError")
+	}
+	current, err := os.ReadFile(path)
+	if err != nil {
+		avRaise("OSError")
+	}
+	currentData, exc := avJSONBytes(current)
+	if exc != "" {
+		avRaise(exc)
+	}
+	if !ssPyEqual(currentData, originalData) {
+		return true
+	}
+	r.wrote = true
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".apply-safe-*")
+	if err != nil {
+		avRaise("OSError")
+	}
+	name := tmp.Name()
+	defer func() {
+		if ptQExists(name) {
+			_ = os.Remove(name)
+		}
+	}()
+	_, werr := tmp.Write(original)
+	serr := tmp.Sync()
+	if cerr := tmp.Close(); werr != nil || serr != nil || cerr != nil {
+		avRaise("OSError")
+	}
+	again, ok := ptResolveExisting(settings)
+	if !ok {
+		avRaise("OSError") // resolve(strict=True): FileNotFoundError
+	}
+	if !strings.EqualFold(again, path) {
+		return false
+	}
+	if now, err := os.ReadFile(path); err != nil {
+		avRaise("OSError")
+	} else if string(now) != string(current) {
+		return false
+	}
+	if os.Rename(name, path) != nil {
+		avRaise("OSError")
+	}
+	return true
+}
+
+// avWithin is Path(p).resolve().relative_to(dir.resolve()) succeeding (Windows paths
+// compare case-insensitively).
+func avWithin(p, dir string) bool {
+	if len(p) < len(dir) || !strings.EqualFold(p[:len(dir)], dir) {
+		return false
+	}
+	return len(p) == len(dir) || p[len(dir)] == '\\' || strings.HasSuffix(dir, `\`)
+}
+
+// undo is apply_safe.undo(facade, receipt_id).
+func (r *avApplyRun) undo(receiptID string) pyObj {
+	x := r.x
+	rows := avReceipts(x)
+	strOf := func(o pyObj, k string) string { s, _ := ptQGet(o, k, nil).(string); return s }
+	listOf := func(o pyObj, k string, def any) []any {
+		v := ptQGet(o, k, def)
+		l, ok := v.([]any)
+		if !ok {
+			ptQFail("receipt list that is not a list")
+		}
+		return l
+	}
+	itemDict := func(v any) pyObj {
+		o, ok := v.(pyObj)
+		if !ok {
+			ptQFail("receipt item that is not a dict")
+		}
+		return o
+	}
+	itemID := func(o pyObj) string {
+		v, has := pyObjGet(o, "id")
+		s, ok := v.(string)
+		if !has || !ok {
+			ptQFail("receipt item without a str id")
+		}
+		return s
+	}
+	var previous []pyObj
+	for _, row := range rows {
+		if v, ok := ptQGet(row, "undo_of", nil).(string); ok && v == receiptID {
+			previous = append(previous, row)
+		}
+	}
+	for _, row := range previous {
+		if ptQTruthy(ptQGet(row, "ok", nil)) {
+			return pyObj{{"ok", false}, {"error", "This receipt was already undone."}}
+		}
+	}
+	restored := map[string]bool{}
+	for _, row := range previous {
+		for _, v := range listOf(row, "items", []any{}) {
+			it := itemDict(v)
+			if ptQTruthy(ptQGet(it, "ok", nil)) {
+				restored[itemID(it)] = true
+			}
+		}
+	}
+	var receipt pyObj
+	for i := len(rows) - 1; i >= 0; i-- {
+		if strOf(rows[i], "receipt_id") == receiptID && ptQGet(rows[i], "status", nil) == "complete" {
+			receipt = rows[i]
+			break
+		}
+	}
+	if receipt == nil {
+		var pending pyObj
+		for i := len(rows) - 1; i >= 0; i-- {
+			if strOf(rows[i], "receipt_id") == receiptID && ptQGet(rows[i], "status", nil) == "pending" {
+				pending = rows[i]
+				break
+			}
+		}
+		if pending == nil {
+			return pyObj{{"ok", false}, {"error", "Receipt not found."}}
+		}
+		byID := pyObj{}
+		for _, row := range rows {
+			st := ptQGet(row, "status", nil)
+			if strOf(row, "receipt_id") != receiptID || (st != "intent" && st != "item") {
+				continue
+			}
+			v := ptQGet(row, "item", nil)
+			if !ptQTruthy(v) {
+				continue
+			}
+			it := itemDict(v)
+			if id := ptQGet(it, "id", nil); ptQTruthy(id) {
+				s, ok := id.(string)
+				if !ok {
+					ptQFail("receipt item id that is not a str")
+				}
+				byID = pyObjSet(byID, s, ssObjCopy(it))
+			}
+		}
+		items := make([]any, 0, len(byID))
+		for _, kv := range byID {
+			it := kv.v.(pyObj)
+			if before, has := pyObjGet(it, "archives_before"); has {
+				id := itemID(it)
+				if !strings.Contains(id, ":") {
+					ptQFail("archived item id without a name")
+				}
+				list, ok := before.([]any)
+				if !ok {
+					ptQFail("archives_before that is not a list")
+				}
+				had := map[string]bool{}
+				for _, p := range list {
+					s, ok := p.(string)
+					if !ok {
+						ptQFail("archive path that is not a str")
+					}
+					had[s] = true
+				}
+				it = ssObjDel(it, "archives_before")
+				var added []string
+				for p := range avArchivePaths(x, avItemName(id)) {
+					if !had[p] {
+						added = append(added, p)
+					}
+				}
+				if len(added) == 1 {
+					it = pyObjSet(it, "archive", added[0])
+				} else {
+					it = pyObjSet(it, "ok", false)
+				}
+			}
+			items = append(items, it)
+		}
+		receipt = pyObjSet(ssObjCopy(pending), "items", items)
+	}
+	bp, has := pyObjGet(receipt, "backup_path")
+	backup, isStr := bp.(string)
+	if !has || !isStr {
+		ptQFail("receipt without a str backup_path")
+	}
+	unavailable := pyObj{{"ok", false}, {"error", "Settings backup is unavailable."}}
+	resolvedBackup := ssResolveLoose(backup)
+	backupsDir := ssResolveLoose(filepath.Join(x.c.snap, "apply-safe-backups"))
+	if !avWithin(resolvedBackup, backupsDir) {
+		return unavailable
+	}
+	raw, err := os.ReadFile(backup)
+	if err != nil || !utf8.Valid(raw) {
+		return unavailable
+	}
+	text := strings.ReplaceAll(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\r", "\n")
+	original, jerr := pyJSONLoads(text)
+	if jerr == errPyJSONUnsure {
+		ptQFail("backup JSON this port does not judge")
+	}
+	if jerr != nil {
+		return unavailable
+	}
+	var results []any
+	items := listOf(receipt, "items", nil)
+	for i := len(items) - 1; i >= 0; i-- {
+		it := itemDict(items[i])
+		if !(ptQTruthy(ptQGet(it, "ok", nil)) || ptQTruthy(ptQGet(it, "applied", nil))) || restored[itemID(it)] {
+			continue
+		}
+		ident := itemID(it)
+		action := ptQGet(it, "undo_action", nil)
+		name := avItemName(ident)
+		ok := false
+		if r.try(func() {
+			switch action {
+			case "restore":
+				parent := filepath.Join(x.c.env.claudeDir, "_backups")
+				entries, err := os.ReadDir(parent)
+				if err != nil {
+					avRaise("OSError")
+				}
+				var cands []string
+				for _, e := range entries {
+					p := filepath.Join(parent, e.Name())
+					if dmIsDir(p) && dmArchivePrefix(e.Name()) && ptQExists(filepath.Join(p, name)) {
+						cands = append(cands, filepath.Join(p, name))
+					}
+				}
+				// sorted(Path, reverse=True): same parent and leaf, so the archive
+				// directory decides, compared case-folded like PureWindowsPath.
+				dirKey := func(p string) string { return strings.ToLower(filepath.Base(filepath.Dir(p))) }
+				sort.SliceStable(cands, func(a, b int) bool { return dirKey(cands[a]) > dirKey(cands[b]) })
+				if len(cands) > 0 && ptQGet(it, "archive", nil) == cands[0] {
+					ok = r.manageSkill("restore", name)
+				}
+			case "enable":
+				current, valid := ssSettingsReadForWrite(x.c)
+				orig, isObj := original.(pyObj)
+				if !isObj {
+					avRaise("AttributeError")
+				}
+				servers := ptQGet(orig, "mcpServers", nil)
+				if !ptQTruthy(servers) {
+					servers = pyObj{}
+				}
+				so, isObj := servers.(pyObj)
+				if !isObj {
+					avRaise("AttributeError")
+				}
+				oldConfig := ptQGet(so, name, nil)
+				dis := ptQGet(current, dmDisabledMCPKey, nil)
+				if !ptQTruthy(dis) {
+					dis = pyObj{}
+				}
+				do, isObj := dis.(pyObj)
+				if !isObj {
+					avRaise("AttributeError")
+				}
+				if valid && oldConfig != nil && ssPyEqual(ptQGet(do, name, nil), oldConfig) {
+					act := ptQGet(current, "mcpServers", nil)
+					if !ptQTruthy(act) {
+						act = pyObj{}
+					}
+					ao, isObj := act.(pyObj)
+					if !isObj {
+						ptQFail("mcpServers that is not a dict")
+					}
+					if _, inActive := pyObjGet(ao, name); !inActive {
+						ok = r.manageMCP("enable", name)
+					}
+				}
+			case "restore_window":
+				setting := ptQGet(it, "setting", nil)
+				if !ptQTruthy(setting) {
+					setting = pyObj{}
+				}
+				so, isObj := setting.(pyObj)
+				if !isObj {
+					avRaise("AttributeError")
+				}
+				r.wrote = true
+				ok = avCompactUndo(x, so)
+			case "lane":
+				lane := ptQGet(it, "lane_result", nil)
+				if !ptQTruthy(lane) {
+					lane = pyObj{}
+				}
+				lo, isObj := lane.(pyObj)
+				if !isObj {
+					avRaise("AttributeError")
+				}
+				kind, _ := pyObjGet(it, "kind")
+				switch kind {
+				case "cold_guard":
+					r.wrote = true
+					ok = avColdUndo(x, lo)
+				case "keepwarm_auto":
+					r.wrote = true
+					ok = avKwUndo(x, lo)
+				default:
+					avRaise("ModuleNotFoundError")
+				}
+			}
+			if tid := ptQGet(it, "trim_id", nil); ok && ptQTruthy(tid) {
+				r.wrote = true
+				close := pyObj{{"kind", "close"}, {"trim_id", tid}, {"ts", ssStructNowISO(time.Now())}, {"reason", "apply-safe undo"}}
+				if ssStructAppend(filepath.Join(x.c.snap, ssStructTrimsFile), close) != nil {
+					avRaise("OSError")
+				}
+			}
+		}) != "" {
+			ok = false
+		}
+		results = append(results, pyObj{{"id", ident}, {"ok", ok}})
+	}
+	if results == nil {
+		results = []any{}
+	}
+	allOK := true
+	for _, v := range results {
+		if !ptQTruthy(ptQGet(v.(pyObj), "ok", nil)) {
+			allOK = false
+		}
+	}
+	var result pyObj
+	failed := ""
+	func() {
+		defer func() {
+			if p := recover(); p != nil {
+				e, is := p.(avExc)
+				if !is || !(e.name == "OSError" || e.name == "ValueError" || e.name == "UnicodeDecodeError" || e.name == "TypeError") {
+					panic(p)
+				}
+				failed = e.name
+			}
+		}()
+		formatOK := false
+		if allOK {
+			formatOK = r.restoreFormat(backup)
+		}
+		result = pyObj{{"receipt_id", avUUIDHex()}, {"undo_of", receiptID}, {"ts", avNowISO()},
+			{"items", results}, {"ok", allOK && formatOK}}
+		r.appendReceipt(result)
+	}()
+	if failed != "" {
+		return pyObj{{"ok", false}, {"error", "Undo could not be fully recorded."}, {"items", results}}
+	}
+	return result
+}

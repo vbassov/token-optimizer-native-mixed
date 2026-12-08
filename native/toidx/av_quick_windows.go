@@ -119,7 +119,6 @@ func avQuick(x *avCtx, args []string) int {
 	if window >= 500_000 {
 		coaching = avQuickCoaching
 	}
-	avAutoSnapshot(x, comps, totals, window)
 	grade := ptScoreToGrade(quality)
 
 	if containsStr(args, "--json") {
@@ -152,6 +151,8 @@ func avQuick(x *avCtx, args []string) int {
 			{"usage_recommendations", mcRecsBlock(x.sc)},
 		}
 		x.c.Print(pyDumpsIndent(result, true))
+		// Written last, so that a hand-off above leaves no snapshot behind.
+		avAutoSnapshot(x, comps, totals, window)
 		return 0
 	}
 
@@ -205,6 +206,7 @@ func avQuick(x *avCtx, args []string) int {
 	x.c.Print("\n  Full audit + fixes: /token-optimizer")
 	x.c.Print("  Health check: python3 $MEASURE_PY doctor")
 	x.c.Print("")
+	avAutoSnapshot(x, comps, totals, window)
 	return 0
 }
 
