@@ -12,7 +12,7 @@ package main
 // JSON; exit 0 when it is ok, else 1.
 //
 // Exit 75 (dmExitHandoff) before anything is printed or written where this
-// port cannot be sure to match Python: --selftest, invalid UTF-8 on stdin,
+// port cannot be sure to match Python: invalid UTF-8 on stdin,
 // JSON it cannot judge, a trends.db _init_trends_db would create or migrate,
 // and the value shapes named at the ptQFail calls. An auto warm-prepare runs
 // keepwarm_auto.decide (dk_kw_policy_windows.go). Python exceptions inside
@@ -78,7 +78,10 @@ type dkModCtx struct {
 }
 
 func runModAction(args []string) (code int) {
-	if containsStr(args, "--selftest") || containsStr(args, "--context-size") {
+	if containsStr(args, "--selftest") {
+		return ucModSelftest()
+	}
+	if containsStr(args, "--context-size") {
 		return dmExitHandoff
 	}
 	defer func() {

@@ -636,6 +636,8 @@ func main() {
 			os.Exit(runSkill(os.Args[2:]))
 		case "mcp":
 			os.Exit(runMCPCommand(os.Args[2:]))
+		case "security-report":
+			os.Exit(runSecurityReport(os.Args[2:]))
 		case "source-digest": // toidx source-digest <native/toidx dir>
 			if len(os.Args) == 3 {
 				if d, ok := sourceDigest(os.Args[2]); ok {
