@@ -70,7 +70,7 @@ func ssQualityForce(c *ssCtx) {
 
 	// measure._daemon_midsession_pulse() (its exceptions are swallowed; what
 	// the plan cannot judge hands off).
-	if pulse := e.planDaemonPulse(c.interp, c.plan.root); pulse != nil {
+	if pulse := e.ssPlanDaemonPulse(c.interp, c.plan.root); pulse != nil { // ss_pulse_windows.go
 		e.runDaemonPulse(pulse, remaining)
 	}
 	ssQSelfHeal(c)

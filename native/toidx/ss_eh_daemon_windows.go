@@ -38,13 +38,12 @@ func init() {
 
 // ssEHDaemonReviveFirst is _ensure_health_daemon_revive_first(): fire a
 // detached `toidx daemon-revive` child (stdio DEVNULL, the hook process's
-// environment and cwd) unless remote-lean or sandboxed.
+// environment and cwd) unless remote-lean or sandboxed. The child is this
+// binary, so no interpreter is needed: with none known it gets `--python ""`
+// and looks one up itself only if it has to hand off.
 func ssEHDaemonReviveFirst(c *ssCtx) {
 	if ssDmnRemoteLean(c) || ssDmnSandboxed(c) {
 		return // noop-remote / noop-sandbox
-	}
-	if c.interp == "" {
-		ptQFail("unknown interpreter for the daemon-revive spawn")
 	}
 	argv := dmReviveArgv(c.plan.root, c.interp)
 	var env []string

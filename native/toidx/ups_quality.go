@@ -57,7 +57,7 @@ type upsTick struct {
 // this call ("" = none): its fresh mtime throttles the tick.
 func (e *ptQEnv) upsPlanTick(in map[string]any, steerCache string) *upsTick {
 	t := &upsTick{e: e}
-	t.pulse = e.planDaemonPulse(ptInterp, ptPluginRoot)
+	t.pulse = e.ssPlanDaemonPulse(ptInterp, ptPluginRoot) // ss_pulse_windows.go
 	t.selfHeal = e.upsSelfHealNoop(ptPluginRoot)
 
 	sj, isStr := in["transcript_path"].(string)
