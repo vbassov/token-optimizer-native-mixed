@@ -49,6 +49,7 @@ func (r *ptRun) redactStatus() {
 // uses), checked before any native run that redacts.
 func ptRedactStatusSure() bool {
 	_, why := rdCustomLoad()
+	rdNoteFailedLoad(why)
 	return why == ""
 }
 

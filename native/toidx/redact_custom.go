@@ -26,7 +26,8 @@ package main
 //     writeRedactStatus, which also writes the probe cache when this process
 //     measured the verdicts [_cache_probe_verdicts].
 //
-// What still makes rdCustomLoad return a reason (callers hand off):
+// What still makes rdCustomLoad return a reason (callers hand off or withhold
+// the write):
 //
 //   - rdWhyCustomFailed: a failed load, Python's RedactionConfigError (a
 //     missing or unreadable explicit file, a stat error, a file over 1 MB,
@@ -34,7 +35,7 @@ package main
 //     Python withholds every redacted write then; the hand-off keeps that
 //     fail-closed (with no interpreter the hook does nothing at all);
 //   - rdWhyCustom: a state this port cannot reproduce exactly: a regex pyre
-//     refuses that Python may accept (\B, inline (?x)/(?a)/(?L), \N{...},
+//     refuses that Python may accept (inline (?a)/(?L), \N{...},
 //     empty-body repeats, case-insensitive backreferences, ... unless the
 //     ReDoS lint rejects the entry anyway), a label with a letter newer than
 //     CPython's tables, a JSON document or settings value this port does not
@@ -93,11 +94,12 @@ const rdBenignSample = "The quick brown fox jumps over the lazy dog while the se
 	"User alice@example.com ran 3 reports at 12:30 and logged off.\n" +
 	"warning: retry 2 of 5 in worker-7, elapsed 481 ms\n"
 
-// rdCustomState is a load that did not fail: where the status file goes, the
-// compiled patterns in Python's order, and what Python records about it.
+// rdCustomState is one load: where the status file goes, the compiled patterns
+// in Python's order, and what Python records about it.
 type rdCustomState struct {
 	dir        string // <claude home>/token-optimizer
-	source     string // str(path): the pattern file, whether or not it exists
+	source     string // str(path): the pattern file, whether or not it exists; "" = None
+	failure    string // state.failure of a failed load (then patterns is empty); "" = None
 	sha        string // sha256 of the file bytes read; "" = None
 	patterns   []rdPattern
 	duplicates int
@@ -144,8 +146,17 @@ func rdCustomProblem() (msg string, blocked bool) {
 	return "[Token Optimizer] " + what + "; nothing that needs redaction is written until it is fixed.", true
 }
 
+// fail is _fail: the load failed, for a reason Python records. The exception
+// text Python appends to a stat, read or parse failure is reduced to the class.
+func (st *rdCustomState) fail(msg string) (*rdCustomState, string) {
+	st.failure = msg
+	st.errors = append(st.errors, msg)
+	return st, rdWhyCustomFailed
+}
+
 // rdCustomLoad is _load_custom_patterns. why is "" when st is exact;
-// otherwise one of the rdWhy* names and the caller must not redact natively.
+// otherwise one of the rdWhy* names and the caller must not redact natively
+// (for rdWhyCustomFailed st holds the failure for the status file).
 // It writes nothing (the safety probe, when it has to run, runs in memory).
 func rdCustomLoad() (st *rdCustomState, why string) {
 	rdCustomDetail = ""
@@ -155,6 +166,12 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 	}
 	dir := filepath.Join(home, "token-optimizer")
 	path, explicit, why := rdCustomPath(home)
+	if why == rdWhyCustomFailed {
+		// path is the setting as written here. state.source is only the
+		// environment variable, not a value read from settings.json.
+		st = &rdCustomState{dir: dir, source: pyStrip(os.Getenv(rdCustomEnv))}
+		return st.fail(rdCustomEnv + " must be an absolute path (after ~ and env expansion), got " + pyReprStr(path))
+	}
 	if why != "" {
 		return nil, why
 	}
@@ -164,42 +181,40 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 	switch {
 	case err == nil && fi.Mode().IsRegular():
 	case explicit:
-		// is_file() False ("points to a path that is missing or not a regular
-		// file") or a stat error ("could not stat file"): both fail the load.
-		return nil, rdWhyCustomFailed
+		if err != nil && !os.IsNotExist(err) {
+			return st.fail("could not stat file (OSError)")
+		}
+		return st.fail(rdCustomEnv + " points to a path that is missing or not a regular file")
 	case err == nil || os.IsNotExist(err): // is_file() is False: nothing to load
 		return st, ""
 	default:
 		return nil, rdWhyCustom // is_file() may swallow this error or raise it
 	}
 	if fi.Size() > rdCustomMaxFile {
-		return nil, rdWhyCustomFailed // "file is larger than 1 MB; not loaded"
+		return st.fail("file is larger than 1 MB; not loaded")
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, rdWhyCustomFailed // "could not read file"
+		return st.fail("could not read file (OSError)")
 	}
 	sum := sha256.Sum256(raw)
 	st.sha = hex.EncodeToString(sum[:])
 	body := bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}) // decode("utf-8-sig")
 	if !utf8.Valid(body) {
-		return nil, rdWhyCustomFailed // UnicodeDecodeError: "could not parse file"
+		return st.fail("could not parse file (UnicodeDecodeError)")
 	}
 	data, err := pyJSONLoads(string(body))
 	if err != nil {
 		if errors.Is(err, errPyJSONUnsure) {
 			return nil, rdWhyCustom
 		}
-		return nil, rdWhyCustomFailed // JSONDecodeError: "could not parse file"
+		return st.fail("could not parse file (JSONDecodeError)")
 	}
-	top, ok := data.(pyObj)
-	if !ok {
-		return nil, rdWhyCustomFailed // 'top level must be an object with a "patterns" list'
-	}
+	top, _ := data.(pyObj)
 	pv, _ := pyObjGet(top, "patterns")
 	entries, ok := pv.([]any)
 	if !ok {
-		return nil, rdWhyCustomFailed
+		return st.fail(`top level must be an object with a "patterns" list`)
 	}
 	if len(entries) > rdCustomMaxPatterns {
 		st.errors = append(st.errors, fmt.Sprintf("%d patterns listed; only the first %d are used",
@@ -311,6 +326,9 @@ func rdCustomPath(home string) (path string, explicit bool, why string) {
 		return def, false, ""
 	}
 	p, why := rdExpandPath(raw)
+	if why == rdWhyCustomFailed {
+		return raw, true, why // the failure message quotes the setting
+	}
 	if why != "" {
 		return "", true, why
 	}
@@ -516,7 +534,7 @@ func rdCompileCustom(regex string, ic bool) (*regexp2.Regexp, int, error) {
 	if err := pyreCheckGroups(re, p); err != nil {
 		return nil, 0, err
 	}
-	return re, rdPyUnicodeFlag | p.flags&(reI|reM|reS), nil
+	return re, rdPyUnicodeFlag | p.flags&(reI|reM|reS|reX), nil
 }
 
 // rdCleanLabel is _clean_label.
@@ -847,19 +865,22 @@ func rdCustomReset() {
 // rdStatusMaxErrors is the errors[:20] cut of _persist_custom_status.
 const rdStatusMaxErrors = 20
 
-// rdStatusBody is json.dumps(payload, indent=2) of _persist_custom_status for
-// a load that did not fail (active, no failure).
+// rdStatusBody is json.dumps(payload, indent=2) of _persist_custom_status.
 func rdStatusBody(st *rdCustomState, now time.Time) string {
+	orNull := func(s string) string {
+		if s == "" {
+			return "null"
+		}
+		return rdPyJSONString(s)
+	}
 	var b strings.Builder
 	b.WriteString("{\n  \"source\": ")
-	b.WriteString(rdPyJSONString(st.source))
+	b.WriteString(orNull(st.source))
 	b.WriteString(",\n  \"sha256\": ")
-	if st.sha == "" {
-		b.WriteString("null")
-	} else {
-		b.WriteString(rdPyJSONString(st.sha))
-	}
-	b.WriteString(",\n  \"active\": true,\n  \"failure\": null,\n  \"patterns_loaded\": ")
+	b.WriteString(orNull(st.sha))
+	b.WriteString(",\n  \"active\": " + strconv.FormatBool(st.failure == ""))
+	b.WriteString(",\n  \"failure\": " + orNull(st.failure))
+	b.WriteString(",\n  \"patterns_loaded\": ")
 	b.WriteString(strconv.Itoa(len(st.patterns)))
 	b.WriteString(",\n  \"entries_rejected\": ")
 	b.WriteString(strconv.Itoa(st.rejected))
@@ -898,23 +919,36 @@ var rdWarnOut io.Writer = os.Stderr
 // [_cache_probe_verdicts, inside _load_custom_patterns], the status file
 // <claude home>/token-optimizer/redact-patterns-status.json
 // [_persist_custom_status], then one stderr line per state.errors entry.
-// It returns false, doing nothing, when rdCustomLoad gives a reason (the
-// caller hands off). Write errors are swallowed as in Python. The status file
-// is written in text mode (Path.write_text), so on Windows every "\n" becomes
-// "\r\n".
+// It returns false when rdCustomLoad gives a reason (the caller hands off or
+// withholds the write); a failed load is still recorded, once per process.
+// Write errors are swallowed as in Python. The status file is written in text
+// mode (Path.write_text), so on Windows every "\n" becomes "\r\n".
 func writeRedactStatus(now time.Time) bool {
 	st, why := rdCustomLoad()
-	if why != "" {
-		return false
+	switch why {
+	case "":
+		rdReportLoad(st, now)
+		return true
+	case rdWhyCustomFailed:
+		rdFailedOnce.Do(func() { rdReportLoad(st, now) })
 	}
+	return false
+}
+
+var rdFailedOnce sync.Once
+
+func rdReportLoad(st *rdCustomState, now time.Time) {
 	if st.probed != nil {
 		rdCacheProbeVerdicts(st.dir, st.sha, st.probed, now)
 	}
 	rdPersistStatus(st, now)
-	for _, e := range st.errors {
-		_, _ = io.WriteString(rdWarnOut, "[token-optimizer] custom redaction patterns ("+st.source+"): "+e+"\n")
+	source := st.source
+	if source == "" {
+		source = "None"
 	}
-	return true
+	for _, e := range st.errors {
+		_, _ = io.WriteString(rdWarnOut, "[token-optimizer] custom redaction patterns ("+source+"): "+e+"\n")
+	}
 }
 
 // rdPersistStatus is _persist_custom_status (best effort).

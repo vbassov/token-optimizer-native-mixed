@@ -700,12 +700,12 @@ func colExtractTopic(e *colEnv, text string) (string, bool) {
 // load (Python raises RedactionConfigError, and _extract_topic returns None)
 // or a custom setup this port cannot run exactly. Both give no topic, so no
 // text is ever stored that the user's patterns were not applied to; the
-// reason goes to stderr once (rdCustomProblem). Python's status file for a
-// failed load is not written here (redact_custom.go writes only loads that
-// did not fail).
+// reason goes to stderr once (rdCustomProblem), and a failed load is recorded
+// in the status file as Python does.
 func colRedact(e *colEnv, text string) (string, bool) {
 	if customRedactionInPlay() || !ptRedactStatusSure() {
 		colRedactProblemOnce.Do(func() {
+			writeRedactStatus(time.Now())
 			if msg, blocked := rdCustomProblem(); blocked {
 				e.warn(msg + "\n")
 			}

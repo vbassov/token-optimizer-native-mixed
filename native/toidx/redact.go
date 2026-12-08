@@ -716,7 +716,16 @@ const rdCustomEnv = "TOKEN_OPTIMIZER_REDACT_PATTERNS_FILE"
 // natively and reports false.
 func customRedactionInPlay() bool {
 	_, why := rdCustomLoad()
+	rdNoteFailedLoad(why)
 	return why == rdWhyCustom || why == rdWhyCustomFailed
+}
+
+// rdNoteFailedLoad records a failed load once measure.py is gone: until then
+// the hand-off lets Python write the status file.
+func rdNoteFailedLoad(why string) {
+	if why == rdWhyCustomFailed && rpScriptGone(ptPluginRoot, "measure.py") {
+		writeRedactStatus(time.Now())
+	}
 }
 
 // rdPathMayExist: something (even an unreadable entry) may be at p.
