@@ -2142,7 +2142,7 @@ tr.token-spike td:first-child {
 </head>
 <body>
 
-<!-- Data injection point: measure.py replaces 'null' with real JSON -->
+<!-- Data injection point: tokopt replaces 'null' with real JSON -->
 <script>
 window.__TOKEN_DATA__ = null;
 </script>
@@ -2390,20 +2390,20 @@ var TO_TIME = (function() {
   }
   return { time: time, date: date, dateTime: dateTime, fromCtime: fromCtime };
 })();
-// Hints are authored as `python3 measure.py <cmd>`; show the resolved, quoted
-// script path (health.cli, from measure.py) so they paste from any directory.
+// Hints are authored as `tokopt <cmd>`; show the resolved, quoted binary path
+// (health.cli) so they paste from any directory.
 function tcli(text) {
   var d = window.__TOKEN_DATA__;
   var cli = d && d.health && d.health.cli;
   if (!cli) return text;
   text = String(text);
-  // `VAR=x cmd` is Bash only: a Windows cli (python "..." ) takes --runtime instead.
+  // `VAR=x cmd` is Bash only: a Windows cli takes --runtime instead.
   if (d.health.cli_windows) {
-    text = text.replace(/TOKEN_OPTIMIZER_RUNTIME=(\w+) python3 measure\.py/g, function (m, rt) {
+    text = text.replace(/TOKEN_OPTIMIZER_RUNTIME=(\w+) tokopt(?= )/g, function (m, rt) {
       return cli + ' --runtime ' + rt;
     });
   }
-  return text.split('python3 measure.py').join(cli);
+  return text.replace(/\btokopt(?= )/g, function () { return cli; });
 }
 // Same, for strings that carry markup and go to innerHTML: the path is escaped.
 function tcliHtml(html) {
@@ -2412,11 +2412,11 @@ function tcliHtml(html) {
   if (!cli) return html;
   html = String(html);
   if (d.health.cli_windows) {
-    html = html.replace(/TOKEN_OPTIMIZER_RUNTIME=(\w+) python3 measure\.py/g, function (m, rt) {
+    html = html.replace(/TOKEN_OPTIMIZER_RUNTIME=(\w+) tokopt(?= )/g, function (m, rt) {
       return esc(String(cli)) + ' --runtime ' + rt;
     });
   }
-  return html.split('python3 measure.py').join(esc(String(cli)));
+  return html.replace(/\btokopt(?= )/g, function () { return esc(String(cli)); });
 }
 
 function redactPaths(s) {
@@ -2872,7 +2872,7 @@ var DB = (function() {
     if (navDate) navDate.textContent = ts.slice(0,10);
   }
 
-  // v5.4.18: v5 feature metadata mirrors V5_FEATURES in measure.py. Used as a
+  // v5.4.18: v5 feature metadata mirrors the binary's feature table. Used as a
   // client-side fallback so the Overview pitch card and Manage toggles render
   // even when the dashboard has no session data yet (fresh install, no SessionEnd
   // hook has fired). v5 state is pure config, independent of session metrics.
@@ -2944,7 +2944,7 @@ var DB = (function() {
 
   // Synthesize a v5_recommendation payload from defaults when the dashboard
   // has no real data (pre-SessionEnd). Mirrors _get_v5_savings_recommendation()
-  // in measure.py so the Overview card pitches the same numbers a real audit would.
+  // in the binary so the Overview card pitches the same numbers a real audit would.
   function synthesizeV5Recommendation() {
     var disabled = [], enabled = [], totalImpact = 0;
     Object.keys(V5_FEATURES_FALLBACK).forEach(function(name) {
@@ -2987,7 +2987,7 @@ var DB = (function() {
   }
 
   // Synthesize the v5_features shape the Manage tab consumes. Matches
-  // _get_v5_feature_status() in measure.py so toggles render correctly.
+  // _get_v5_feature_status() in the binary so toggles render correctly.
   function synthesizeV5FeatureStatus() {
     var status = {};
     Object.keys(V5_FEATURES_FALLBACK).forEach(function(name) {
@@ -3033,7 +3033,7 @@ var DB = (function() {
       var ctxSource = data.snapshot.context_source ? ' Context window source: ' + data.snapshot.context_source + '.' : '';
       viewSourceEl.textContent = (isUrl
         ? 'Viewing live dashboard. Updates on every session end.'
-        : tcli('Viewing a local file. For the bookmarkable URL run: python3 measure.py setup-daemon')) + ctxSource;
+        : tcli('Viewing a local file. For the bookmarkable URL run: tokopt setup-daemon')) + ctxSource;
     }
 
     // Hero card
@@ -3542,7 +3542,7 @@ var DB = (function() {
     if (typeof firstCallContextHtml === 'function') html += firstCallContextHtml((t || {}).first_call_context);
 
     if (!t) {
-      var collectNote = tcliHtml('Sessions are collected automatically via the SessionEnd hook. Run a few sessions first, or manually: <span class="update-cmd">python3 measure.py collect</span>');
+      var collectNote = tcliHtml('Sessions are collected automatically via the SessionEnd hook. Run a few sessions first, or manually: <span class="update-cmd">tokopt collect</span>');
       html += '<div class="empty-state">No trends data yet. ' + collectNote +
         ' <button class="date-nav-btn" onclick="window.__TOKEN_LOAD_HISTORY(\'all\', document.getElementById(\'history-load-message\'))">Load full history</button>' +
         '<span id="history-load-message" role="status"></span></div>';
@@ -3837,7 +3837,7 @@ var DB = (function() {
         names.forEach(function(name) {
           cmd += ' && mv "$HOME/.claude/skills/"' + shellQuote(name) + ' "$ARCHIVE_DIR/"';
         });
-        cmd += ' && echo "Archived ' + names.length + tcli(' skill(s). Regenerate dashboard: python3 measure.py dashboard --user"');
+        cmd += ' && echo "Archived ' + names.length + tcli(' skill(s). Regenerate dashboard: tokopt dashboard --user"');
 
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(cmd).then(function() {
@@ -4271,7 +4271,7 @@ var DB = (function() {
             : '';
           return '<div style="margin-top:var(--s-3);font-size:13px;color:' + col + ';">' +
             (stale ? '⚠ ' : '') + 'Window reading as of ' + esc(whenStr) + ' (' + ageStr + ').' + staleNote +
-            (window.location.protocol === 'file:' ? (window.__TOKEN_FILE_DAEMON_LIVE ? ' Open ' + DAEMON_URL + '/token-optimizer for live numbers.' : tcliHtml(' Run <code>python3 measure.py setup-daemon</code> to see live numbers.')) : ' <button id="to-regen-btn" onclick="window.__TOKEN_REGENERATE&&window.__TOKEN_REGENERATE()" ' +
+            (window.location.protocol === 'file:' ? (window.__TOKEN_FILE_DAEMON_LIVE ? ' Open ' + DAEMON_URL + '/token-optimizer for live numbers.' : tcliHtml(' Run <code>tokopt setup-daemon</code> to see live numbers.')) : ' <button id="to-regen-btn" onclick="window.__TOKEN_REGENERATE&&window.__TOKEN_REGENERATE()" ' +
             'style="margin-left:8px;padding:2px 10px;font:inherit;font-size:12px;cursor:pointer;' +
             'background:transparent;color:inherit;border:1px solid currentColor;border-radius:4px;">' +
             'Regenerate savings</button>') +
@@ -4939,7 +4939,7 @@ var DB = (function() {
           var demStr = twDemoted.map(function(c) { return esc(String(c[0])) + ':' + esc(String(c[1])); }).join(', ');
           ccHtml += '<div style="font-size:13px;color:var(--c-text-dim);margin-top:4px;">' +
             'Demoted &rarr; measure-only: <span style="font-family:var(--font-mono);">' + demStr + '</span>. ' +
-            tcliHtml('Re-promote: <span style="font-family:var(--font-mono);">python3 measure.py cohorts promote &lt;lang:band&gt;</span></div>');
+            tcliHtml('Re-promote: <span style="font-family:var(--font-mono);">tokopt cohorts promote &lt;lang:band&gt;</span></div>');
         }
         ccHtml += '</div>';
       }
@@ -5304,7 +5304,7 @@ var DB = (function() {
       '</div>';
 
     if (!c) {
-      html += tcliHtml('<div class="empty-state">No coaching data available. Run: python3 measure.py coach</div>');
+      html += tcliHtml('<div class="empty-state">No coaching data available. Run: tokopt coach</div>');
       el.innerHTML = html;
       return;
     }
@@ -5526,7 +5526,7 @@ var DB = (function() {
     var el = document.getElementById('view-hooks');
     if (!el) return;
     var h = data.hooks;
-    var refreshCmd = tcli('python3 measure.py dashboard --user');
+    var refreshCmd = tcli('tokopt dashboard --user');
 
     var html = '<div class="section-header">' +
       '<h1>Hooks</h1>' +
@@ -5755,7 +5755,7 @@ var DB = (function() {
       '<p id="manage-mode-desc">' +
         (window.__TOKEN_API_LIVE
           ? '<span style="color:var(--c-accent-cyan);font-weight:600;">Live mode</span> — toggles apply instantly to settings. <strong>Restart Claude</strong> to activate changes.'
-          : tcliHtml('Open in serve mode for live toggles: <code style="background:var(--c-bg);padding:2px 5px;border-radius:4px;">python3 measure.py dashboard --user --serve</code>')) +
+          : tcliHtml('Open in serve mode for live toggles: <code style="background:var(--c-bg);padding:2px 5px;border-radius:4px;">tokopt dashboard --user --serve</code>')) +
       '</p>' +
       '</div>';
 
@@ -5985,12 +5985,12 @@ var DB = (function() {
           // browser. Show a dashboard toast with the CLI command and a
           // copy button instead of a blocking alert().
           e.target.checked = !newState;
-          var cliCmd = tcli('python3 measure.py v5 ') + (newState ? 'enable' : 'disable') + ' ' + fname;
+          var cliCmd = tcli('tokopt v5 ') + (newState ? 'enable' : 'disable') + ' ' + fname;
           showCmdToast({
             title: 'Toggling v5 features needs a terminal',
             body: 'The read-only dashboard server can\u2019t write config. Run this in a terminal:',
             cmd: cliCmd,
-            hint: tcli('Or re-open the dashboard with full API: python3 measure.py dashboard --user --serve')
+            hint: tcli('Or re-open the dashboard with full API: tokopt dashboard --user --serve')
           });
           return;
         }
@@ -7116,7 +7116,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   var data = window.__TOKEN_DATA__;
   if (!data) {
-    document.body.innerHTML = '<div style="max-width:820px;margin:80px auto;padding:32px;border:1px solid var(--c-border);border-radius:14px;background:var(--c-surface);color:var(--c-text-main);font-family:system-ui,sans-serif;line-height:1.6;"><h1 style="margin-top:0;">Token Optimizer</h1><p><strong>You opened the dashboard template.</strong> This file intentionally contains no local metrics. Generate the runtime dashboard first, then open the generated file.</p><p style="margin-bottom:8px;color:var(--c-text-dim);">From the Token Optimizer checkout:</p><code style="display:block;white-space:normal;background:var(--c-elev-3);padding:12px;border-radius:8px;color:var(--c-text-main);">python3 skills/token-optimizer/scripts/measure.py dashboard --user</code><p style="margin:18px 0 8px;color:var(--c-text-dim);">Generated dashboard path:</p><code style="display:block;white-space:normal;background:var(--c-elev-3);padding:12px;border-radius:8px;color:var(--c-text-main);">~/.claude/_backups/token-optimizer/dashboard.html</code></div>';
+    document.body.innerHTML = '<div style="max-width:820px;margin:80px auto;padding:32px;border:1px solid var(--c-border);border-radius:14px;background:var(--c-surface);color:var(--c-text-main);font-family:system-ui,sans-serif;line-height:1.6;"><h1 style="margin-top:0;">Token Optimizer</h1><p><strong>You opened the dashboard template.</strong> This file intentionally contains no local metrics. Generate the runtime dashboard first, then open the generated file.</p><p style="margin-bottom:8px;color:var(--c-text-dim);">From the Token Optimizer checkout:</p><code style="display:block;white-space:normal;background:var(--c-elev-3);padding:12px;border-radius:8px;color:var(--c-text-main);">tokopt dashboard --user</code><p style="margin:18px 0 8px;color:var(--c-text-dim);">Generated dashboard path:</p><code style="display:block;white-space:normal;background:var(--c-elev-3);padding:12px;border-radius:8px;color:var(--c-text-main);">~/.claude/_backups/token-optimizer/dashboard.html</code></div>';
     return;
   }
   var runtimeLabel = data.runtime_label || 'Claude Code';

@@ -64,7 +64,8 @@ $ProjectSessions = @{
     new   = '44444444-4444-4444-8444-444444444444'
 }
 # Anything a person or the model reads.
-$TextPattern = '(?i)\bmeasure\.py\b|python-launcher|\bpython(?:3|w)?\b|\b[\w-]+\.py\b'
+# "python" as a program name, not the language in a list such as "python/typescript".
+$TextPattern = '(?i)\bmeasure\.py\b|python-launcher|(?<![\w/-])python(?:3|w)?(?:\.exe)?\b(?!/)|\b[\w-]+\.py\b'
 # Files the plugin writes: narrower, so a data value such as a file name does not count.
 $FilePattern = '(?i)\bmeasure\.py\b|python-launcher|\bfleet\.py\b|\bpull_checkpoint\.py\b|\bpythonw?3?(?:\.exe)?["'']?\s+["'']?[^\s"'']*\.py\b'
 $CallerPattern = '(?i)\bmeasure\.py\b|MEASURE_PY|python-launcher|\bfleet\.py\b|\bpull_checkpoint\.py\b|\bpython3?\s+["''$\w./\\{}-]*\.py\b'
@@ -551,6 +552,9 @@ function Get-HookCases($Sandbox, [object[]]$Lines) {
             @{ Writes = @('trends\.db$', 'dashboard\.html$'); Setup = { param($sandbox)
                     $file = Join-Path $sandbox.Transcripts "$($ProjectSessions.one).jsonl"
                     [IO.File]::AppendAllText($file, (New-Transcript $sandbox $ProjectSessions.one ([DateTime]::UtcNow.AddMinutes(-2)) 1 'claude-opus-4-5-20251101' $false), $Utf8)
+                    # The Stop case above started the flush's 2-minute throttle.
+                    $marker = Join-Path $sandbox.Snap '.last-session-end-refresh'
+                    if (Test-Path -LiteralPath $marker) { [IO.File]::SetLastWriteTimeUtc($marker, [DateTime]::UtcNow.AddMinutes(-5)) }
                 } })
     )
 
@@ -639,7 +643,8 @@ function Get-CommandCases($Sandbox) {
     New-Cmd 'setup-daemon --uninstall --dry-run' $either
 
     New-Cmd 'setup-smart-compact --status'
-    New-Cmd 'setup-smart-compact' @{ Writes = @('\\\.claude\\settings\.json$') }
+    # The plugin's hooks.json already provides it, so nothing is written.
+    New-Cmd 'setup-smart-compact' @{ Says = 'Smart Compaction (active via|managed by) plugin hooks\.json' }
     New-Cmd 'setup-smart-compact --uninstall'
     New-Cmd 'check-hook' $either
     New-Cmd 'setup-hook'
@@ -695,7 +700,7 @@ function Get-CommandCases($Sandbox) {
 
     New-Cmd 'keepwarm-consent-status'
     New-Cmd 'keepwarm-consent-asked'
-    New-Cmd 'keepwarm-enable'
+    New-Cmd 'keepwarm-enable' @{ Exit = @(1); Says = 'paused while we prove it is safe' }
     New-Cmd 'keepwarm-disable'
     New-Cmd 'keepwarm-backfill'
     New-Cmd 'keepwarm-forecast'
@@ -887,8 +892,9 @@ try {
         Initialize-Home $sandbox $version
 
         $lines = @(Get-HookLines $sandbox.Plugin)
-        $cases = @(Get-HookCases $sandbox $lines) + @(Get-MarkdownCases $sandbox) +
-        @(Get-CommandCases $sandbox) + @(Get-CallerCases $sandbox)
+        # Commands before slash commands: /apply-safe reads what `collect` writes.
+        $cases = @(Get-HookCases $sandbox $lines) + @(Get-CommandCases $sandbox) +
+        @(Get-MarkdownCases $sandbox) + @(Get-CallerCases $sandbox)
         foreach ($case in $cases | Where-Object { $_.Name -like $Only }) {
             try { $result = Invoke-Case $sandbox $case }
             catch {

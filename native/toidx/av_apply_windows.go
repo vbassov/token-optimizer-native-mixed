@@ -856,6 +856,7 @@ func (r *avApplyRun) manageSkill(action, name string) bool {
 	c := r.x.c
 	release, ok := dmSkillLock(c)
 	if !ok {
+		c.Print("  Another skill change is in progress; try again.")
 		return false
 	}
 	defer release()
@@ -985,7 +986,7 @@ func (r *avApplyRun) manageMCP(action, name string) bool {
 		disabled = pyObjSet(disabled, name, config)
 		settings = pyObjSet(settings, dmDisabledMCPKey, disabled)
 		settings = pyObjSet(settings, "mcpServers", active)
-		if ssWriteSettingsAtomic(c, settings) {
+		if ssWriteSettingsUser(c, settings) {
 			c.Print("  Disabled MCP server: " + name)
 			return true
 		}
@@ -1005,7 +1006,7 @@ func (r *avApplyRun) manageMCP(action, name string) bool {
 	} else {
 		settings = ssObjDel(settings, dmDisabledMCPKey)
 	}
-	if ssMisc2WriteSettingsRemoving(c, settings, dmDisabledMCPKey) {
+	if ssMisc2WriteRemovingAs(c, settings, dmDisabledMCPKey, true) {
 		c.Print("  Enabled MCP server: " + name)
 		return true
 	}
