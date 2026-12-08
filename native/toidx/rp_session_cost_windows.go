@@ -7,9 +7,10 @@ package main
 // _session_cost_entry, _session_cost_components, _print_session_cost_entry;
 // sessions._price_session_row for the rows it reads). Strictly read-only.
 //
-// Hand-offs: text with a character newer than Go's Unicode tables (NFKC /
-// casefold might differ), non-ASCII digits in a date word, a year before 1000, an --id or session id
-// with non-ASCII letters, a trends.db that no read-only mode opens or a query
+// Hand-offs: text with a character newer than Unicode 13.0 that NFKC or
+// casefold would touch (an older CPython leaves it as it is), a date word or
+// an --id / session id with such a character, a year before 1000, a
+// transcript name holding U+FFFD, a trends.db that no read-only mode opens or a query
 // error (Python prints SQLite's message), a collected_at that is not a plain
 // isoformat() timestamp, blob columns, and a text answer for a session with
 // no dated activity (Python raises IndexError there).
@@ -77,24 +78,36 @@ func rpSCNorm(s string) string {
 	if ascii {
 		return strings.ToLower(s)
 	}
-	if !utf8.ValidString(s) || pyUnicodeRisky(s) {
+	if !utf8.ValidString(s) {
 		ptQFail("session-cost text this port cannot normalize")
 	}
+	for _, r := range s {
+		if mtNewerThanPython(r) && !rpSCInert(r) {
+			ptQFail("session-cost text with a character newer than Unicode 13.0")
+		}
+	}
 	// unicodedata.normalize("NFKC", s).casefold(): x/text's NFKC and full
-	// case folding (CaseFolding.txt C+F, as str.casefold) on its Unicode
-	// tables; pyUnicodeRisky keeps characters newer than Go's tables out.
+	// case folding (CaseFolding.txt C+F, as str.casefold). For characters
+	// assigned by Unicode 13.0 every CPython agrees with x/text's newer
+	// tables (normalization and case-folding stability); a newer character
+	// is let through only when it is inert under both, as an unknown
+	// character is to an older CPython.
 	return cases.Fold().String(norm.NFKC.String(s))
 }
 
-// rpPyLowerASCII is str.lower() for ASCII text; anything else hands off.
-func rpPyLowerASCII(s string) string {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 {
-			ptQFail("str.lower() of non-ASCII text")
-		}
+// rpSCInert reports whether r passes NFKC and casefold untouched without
+// touching its neighbours: no decomposition, combining class 0, no
+// composition with either side, no case folding.
+func rpSCInert(r rune) bool {
+	p := norm.NFKC.PropertiesString(string(r))
+	if p.CCC() != 0 || len(p.Decomposition()) != 0 || !p.BoundaryBefore() || !p.BoundaryAfter() {
+		return false
 	}
-	return strings.ToLower(s)
+	return cases.Fold().String(string(r)) == string(r)
 }
+
+// rpPyLowerASCII is str.lower() (mtLower: exact, or a hand-off).
+func rpPyLowerASCII(s string) string { return mtLower(s) }
 
 // rpSCResolveDate is _session_cost_resolve_date(word): "" is None.
 func rpSCResolveDate(word string, today time.Time) string {
@@ -109,17 +122,30 @@ func rpSCResolveDate(word string, today time.Time) string {
 	if len(rs) != 10 || rs[4] != '-' || rs[7] != '-' {
 		return ""
 	}
+	// _SESSION_COST_DATE_RX (\d: any Nd digit), then strptime("%Y-%m-%d"):
+	// Y is \d\d\d\d, m is 1[0-2]|0[1-9] (ASCII only), d is 3[0-1]|[1-2]\d|0[1-9]
+	// (only the second digit after 1 or 2 may be non-ASCII); int() reads any
+	// Nd digit.
+	ascii := make([]byte, 10)
 	for i, r := range rs {
 		if i == 4 || i == 7 {
+			ascii[i] = '-'
 			continue
 		}
 		if !unicode.IsDigit(r) {
 			return ""
 		}
 		if r > '9' {
-			ptQFail("date word with non-ASCII digits")
+			if mtNewerThanPython(r) {
+				ptQFail("date word with a digit newer than Unicode 13.0")
+			}
+			if i == 5 || i == 6 || i == 8 || i == 9 && rs[8] != '1' && rs[8] != '2' {
+				return "" // strptime raises ValueError
+			}
 		}
+		ascii[i] = byte('0' + rpDigitValue(r))
 	}
+	w = string(ascii)
 	y, m, d := rpAtoi(w[:4]), rpAtoi(w[5:7]), rpAtoi(w[8:10])
 	if y < 1 || m < 1 || m > 12 || d < 1 {
 		return ""
@@ -132,6 +158,20 @@ func rpSCResolveDate(word string, today time.Time) string {
 		ptQFail("strftime of a year before 1000")
 	}
 	return w
+}
+
+// rpDigitValue is the decimal value of an Nd digit: Unicode encodes every
+// decimal digit set as a contiguous run from zero to nine (runs may abut, as
+// the mathematical digits do, always in whole sets of ten).
+func rpDigitValue(r rune) int {
+	if r <= '9' {
+		return int(r - '0')
+	}
+	start := r
+	for unicode.IsDigit(start - 1) {
+		start--
+	}
+	return int(r-start) % 10
 }
 
 func rpAtoi(s string) int {
@@ -988,6 +1028,37 @@ func rpSCQuery(c *dbCtx, argv []string) pyObj {
 		"here yet.")
 }
 
+// rpSCGlobMatch is pathlib's (CPython 3.12) re.compile(fnmatch.translate(
+// safe + "*.jsonl"), re.IGNORECASE).match(name) for a lowercase safe of hex
+// digits and '-': each literal letter matches its ASCII cases and any
+// character whose simple lowercase is it, plus sre's extra equivalence
+// s / U+017F (no non-ASCII character lowercases to a-f, j, l, n, o or s).
+func rpSCGlobMatch(name, safe string) bool {
+	rs := []rune(name)
+	const suffix = ".jsonl"
+	if len(rs) < len(safe)+len(suffix) {
+		return false
+	}
+	eq := func(r rune, p byte) bool {
+		if r < 0x80 {
+			return byte(unicode.ToLower(r)) == p
+		}
+		return p == 's' && r == 0x17F
+	}
+	for i := 0; i < len(safe); i++ {
+		if !eq(rs[i], safe[i]) {
+			return false
+		}
+	}
+	tail := rs[len(rs)-len(suffix):]
+	for i := 0; i < len(suffix); i++ {
+		if !eq(tail[i], suffix[i]) {
+			return false
+		}
+	}
+	return true
+}
+
 // rpSCUncollected is _session_cost_uncollected(id_prefix): CLAUDE_DIR/projects/*/{safe}*.jsonl,
 // directory order, case-insensitive, first three.
 func rpSCUncollected(c *dbCtx, id string) []string {
@@ -1023,15 +1094,11 @@ func rpSCUncollected(c *dbCtx, id string) []string {
 		}
 		for _, e := range rpReadDirRaw(dir) {
 			name := e.Name()
-			low := strings.ToLower(name)
-			if strings.HasPrefix(low, safe) && strings.HasSuffix(low, ".jsonl") && len(low) >= len(safe)+len(".jsonl") {
-				out = append(out, filepath.Join(dir, name))
-				continue
-			}
-			for i := 0; i < len(name); i++ {
-				if name[i] >= 0x80 {
-					ptQFail("non-ASCII transcript name under a case-insensitive glob")
+			if rpSCGlobMatch(name, safe) {
+				if strings.ContainsRune(name, utf8.RuneError) {
+					ptQFail("transcript name with U+FFFD (maybe a lone surrogate)")
 				}
+				out = append(out, filepath.Join(dir, name))
 			}
 		}
 	}
