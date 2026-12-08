@@ -21,6 +21,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"math/big"
 	"os"
@@ -227,8 +228,8 @@ func (e *ptQEnv) resolveFeatureEnv(name string) (string, bool) {
 	return e.settingsEnvValue(name)
 }
 
-// intEnv is _int_env(key, default). An invalid value prints a warning on
-// stderr in Python: hand off.
+// intEnv is _int_env(key, default): an invalid value warns on stderr and gives
+// the default. A value beyond int64 is clamped to ±2**53.
 func (e *ptQEnv) intEnv(key string, def int64) int64 {
 	raw, _ := e.env(key)
 	raw = pyStrip(raw)
@@ -236,10 +237,19 @@ func (e *ptQEnv) intEnv(key string, def int64) int64 {
 		return def
 	}
 	v, valid, sure := pyIntStr(raw)
-	if !sure || !valid {
-		ptQFail("_int_env warning or unusual int")
+	switch {
+	case valid && sure:
+		return v
+	case valid && strings.HasPrefix(raw, "-"):
+		return -pyExactInt
+	case valid:
+		return pyExactInt
+	case sure:
+		fmt.Fprintf(os.Stderr, "[Token Optimizer] Warning: invalid %s=%s, using default %d\n", key, pyReprStr(raw), def)
+		return def
 	}
-	return v
+	ptQFail("int() of non-ASCII text") // may be a number to Python: never guess a retention limit
+	return def
 }
 
 // ---- model ids -----------------------------------------------------------------------
@@ -491,11 +501,9 @@ func (e *ptQEnv) detectContextWindowUncached() (int64, string) {
 		model = ptQLower(model)
 	}
 	if model != "" {
-		if strings.Contains(model, "3-haiku") {
-			ptQFail("detect_context_window prints a retirement warning")
-		}
+		reason := "model: " + model + ptQRetiredNote(model)
 		w := ptClaudeModelWindow(model)
-		return w, "model: " + model + " (" + ptQWindowLabel(w) + ")"
+		return w, reason + " (" + ptQWindowLabel(w) + ")"
 	}
 	for _, name := range []string{"config.json", "settings.json"} {
 		f := ptQReadJSON(filepath.Join(e.claudeDir, name), false)
@@ -523,13 +531,21 @@ func (e *ptQEnv) detectContextWindowUncached() (int64, string) {
 		if ms == "" {
 			continue
 		}
-		if strings.Contains(ms, "3-haiku") {
-			ptQFail("detect_context_window prints a retirement warning")
-		}
+		reason := strings.TrimSuffix(name, ".json") + ": " + ms + ptQRetiredNote(ms)
 		w := ptClaudeModelWindow(ms)
-		return w, strings.TrimSuffix(name, ".json") + ": " + ms + " (" + ptQWindowLabel(w) + ")"
+		return w, reason + " (" + ptQWindowLabel(w) + ")"
 	}
 	return 1_000_000, "default (1M, Sonnet 5+/Opus 4.7+/Haiku 5.5 native. Override: TOKEN_OPTIMIZER_CONTEXT_SIZE)"
+}
+
+// ptQRetiredNote is detect_context_window's warning for a retired model: it
+// prints to stderr and returns what the reason gains.
+func ptQRetiredNote(model string) string {
+	if !strings.Contains(model, "3-haiku") {
+		return ""
+	}
+	fmt.Fprintf(os.Stderr, "[Token Optimizer] WARNING: %s was retired April 2026. Migrate to claude-haiku-5-5.\n", model)
+	return " [WARNING: Claude 3 Haiku retired April 2026. Migrate to claude-haiku-5-5]"
 }
 
 // configuredModelString is _configured_model_string().

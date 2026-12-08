@@ -10,6 +10,7 @@ package main
 // plan only reads whether they exist.
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -182,12 +183,13 @@ func (e *ptQEnv) advisoryBlockers(qd *ptQualityData, sid string) (noProgress, mi
 	return
 }
 
-// contextAdvisoryThreshold is _context_advisory_threshold() (a clamp prints a
-// warning on stderr: hand-off).
+// contextAdvisoryThreshold is _context_advisory_threshold().
 func (e *ptQEnv) contextAdvisoryThreshold() int64 {
 	raw := e.intEnv("TOKEN_OPTIMIZER_CONTEXT_ADVISORY_TOKENS", ptQAdvisoryDefaultTokens)
-	if raw < ptQAdvisoryMinTokens || raw > ptQAdvisoryMaxTokens {
-		ptQFail("advisory threshold clamped (Python warns on stderr)")
+	if clamped := max(int64(ptQAdvisoryMinTokens), min(raw, int64(ptQAdvisoryMaxTokens))); clamped != raw {
+		fmt.Fprintf(os.Stderr, "[Token Optimizer] Warning: TOKEN_OPTIMIZER_CONTEXT_ADVISORY_TOKENS=%d outside %d-%d, clamped to %d.\n",
+			raw, ptQAdvisoryMinTokens, ptQAdvisoryMaxTokens, clamped)
+		return clamped
 	}
 	return raw
 }

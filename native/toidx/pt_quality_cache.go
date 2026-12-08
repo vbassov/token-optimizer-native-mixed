@@ -402,11 +402,11 @@ func ptQPyObjDel(o pyObj, key string) pyObj {
 func (p *ptQCachePlan) lock(e *ptQEnv, remaining func() float64, stderr func(string)) *ptLease {
 	timeout := 0.15
 	if raw, set := e.env("TOKEN_OPTIMIZER_QUALITY_LOCK_TIMEOUT"); set && pyStrip(raw) != "" {
-		f, valid, sure := pyParseFloatStr(pyStrip(raw))
-		if !sure || !valid {
-			ptQFail("TOKEN_OPTIMIZER_QUALITY_LOCK_TIMEOUT that float() refuses (Python warns on stderr)")
+		if f, valid, sure := pyParseFloatStr(pyStrip(raw)); sure && valid {
+			timeout = f
+		} else {
+			stderr("[Token Optimizer] Warning: invalid TOKEN_OPTIMIZER_QUALITY_LOCK_TIMEOUT, using default 0.15\n")
 		}
-		timeout = f
 	}
 	l := newPtLease(p.leasePath, max(0, timeout), true)
 	l.deadline = ptLeaseDeadline(remaining)

@@ -484,10 +484,7 @@ func (e *ptQEnv) bestCheckpoint(sid string) *ptQCheckpoint {
 		safe = "unknown"
 	}
 	days := e.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS", 7)
-	if days > 700000 || days < -700000 {
-		ptQFail("retention window beyond timedelta")
-	}
-	cutoff := e.localNaive(e.now).Add(-time.Duration(days) * 24 * time.Hour)
+	cutoff := e.localNaive(e.now).AddDate(0, 0, -int(max(-700000, min(700000, days))))
 	for _, cp := range e.listCheckpoints() {
 		if ptQCheckpointSession(cp.filename) != safe || cp.created.Before(cutoff) {
 			continue

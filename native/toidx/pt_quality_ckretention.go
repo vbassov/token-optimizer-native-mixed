@@ -148,10 +148,8 @@ func (e *ptQEnv) checkpointsToPrune(cps []ptQCheckpoint) []ptQCheckpoint {
 	days := e.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS", 7)
 	totalMax := max(1, e.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_MAX", 400))
 	perSession := max(1, e.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_PER_SESSION", 5))
-	if days > 700000 || days < -700000 {
-		ptQFail("retention window beyond timedelta")
-	}
-	cutoff := now.Add(-time.Duration(days) * 24 * time.Hour)
+	// clamped to what a date can hold; AddDate, as a Duration stops near 292 years
+	cutoff := now.AddDate(0, 0, -int(max(-700000, min(700000, days))))
 
 	var prune, newest, extra []ptQCheckpoint
 	for _, cp := range cps {
@@ -354,14 +352,13 @@ func (e *ptQEnv) rotateCheckpointEvents(dry bool) {
 		return // OSError / UnicodeDecodeError: swallowed
 	}
 	limit := e.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_EVENT_MAX", 1000)
+	if limit <= 0 {
+		limit = 1000 // Python's lines[-limit:] is meaningless there
+	}
 	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
 	lines := pySplitlines(text)
 	if int64(len(lines)) <= limit {
 		return
-	}
-	if limit <= 0 {
-		// lines[-0:] keeps everything, lines[-(-n):] drops the head.
-		ptQFail("non-positive TOKEN_OPTIMIZER_CHECKPOINT_EVENT_MAX")
 	}
 	if dry {
 		return
@@ -390,9 +387,6 @@ func (e *ptQEnv) appendCheckpointEvent(dry bool, sessionID, trigger, checkpointP
 	switch strings.ToLower(raw) {
 	case "1", "true", "yes", "on":
 	default:
-		if !ptQASCII(raw) {
-			ptQFail("non-ASCII TOKEN_OPTIMIZER_CHECKPOINT_TELEMETRY")
-		}
 		return
 	}
 	ts := e.now
