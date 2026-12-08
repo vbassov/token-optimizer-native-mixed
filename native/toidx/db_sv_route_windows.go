@@ -14,7 +14,9 @@ package main
 //	  _earliest_session_day, install_evidence, window_coverage, _span,
 //	  _transformation_copy, transformation (no work-unit pool), _routing_window, routing   below
 //	_measure/install_baseline.get / compute, _measure/savings._get_baseline_state /
-//	  _winsorized_mean_session / _install_date                                          below
+//	  _winsorized_mean_session / _install_date / _baseline_shrink_is_material /
+//	  _baseline_priced_cost / _adopt_orphaned_baseline / _baseline_adoption_candidates /
+//	  _baseline_is_well_formed / _migrate_baseline, plugin_env.find_sibling_plugin_data_dirs  below
 //	_measure/savings._estimate_before_after_savings, _subagent_pool_savings (+ its memo,
 //	  sidecar read and _write_subagent_pool_sidecar), _short_session_pool_savings,
 //	  _session_weight_pool_savings (its "no pool" branches), _baseline_progress,
@@ -25,20 +27,24 @@ package main
 //	measure._ROUTING_CLASSES, _ROUTABLE_OPUS_FRACTION, _BASELINE_*, _AFTER_MIN_SESSIONS,
 //	  _SESSION_QUALITY_FILTER(_NEGATED), _SUBAGENT_POOL_*                    both files
 //
-// Writes, as Python does: baseline_state.json when the baseline freezes (install_baseline.get)
-// and subagent_pool.json (the subagent-pool sidecar).
+// Writes, as Python does: baseline_state.json when the baseline freezes (install_baseline.get,
+// after a one-time shutil.copy2 of an older version to baseline_state.v<version>.json),
+// baseline_state.candidate.json when the shrink guard rejects a recapture, and
+// subagent_pool.json (the subagent-pool sidecar). An adopted orphaned baseline
+// (_adopt_orphaned_baseline) is returned, not written.
 //
 // Hand-offs (ptQFail) beyond odd value types: a work-unit (session-weight) pool that would be
 // priced (a pinned anchor, a frozen window with rows, an anchor month: own_price_card /
-// like_for_like are not ported), an orphaned baseline that adoption could pick up, a baseline
-// recapture over an incumbent (shrink guard, version backup), and any raise that escapes the
-// merged view (Python would fall back to the bare savings summary).
+// like_for_like are not ported) and any raise that escapes the merged view (Python would fall
+// back to the bare savings summary).
 //
 // Entry points for the later savings units (story, runway): dbSvRouteRecipe(c, days, since)
 // (the memoized _routing_recipe) and dbSvRouteMerged(c, days, since) (model_routing with its
 // provenance, then before_after), both memoized per build.
 
 import (
+	"math"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -1219,58 +1225,272 @@ func dbSvRouteBaselineState(c *dbCtx) pyObj {
 		if usableOld {
 			return old
 		}
-		if oldV == nil && dbSvRouteAdoptionCandidates(c) {
-			ptQFail("db_sv_route_baseline_adoption") // _adopt_orphaned_baseline is not ported
+		if oldV == nil {
+			if adopted := dbSvRouteAdopt(c); adopted != nil && colCtdJSONEqInt(ptQGet(adopted, "activity_basis", nil), 1) {
+				return adopted
+			}
 		}
 		return state
 	}
-	if usableOld {
-		ptQFail("db_sv_route_baseline_recapture") // the shrink guard is not ported
+	// A shrinking baseline means the history thinned: the incumbent stays, the candidate is
+	// parked beside it (OSError: pass).
+	if usableOld && dbSvRouteShrinkMaterial(c, old, state) {
+		cand := append(append(pyObj{}, state...),
+			pyKV{"rejected_reason", "materially smaller than the existing baseline"},
+			pyKV{"rejected_at", dbSmallISO(dbSmallNaive(c))},
+			pyKV{"incumbent_cost_usd", pyRoundN(pyFl(dbSvRouteBaselineCost(c, old)), 4).f},
+			pyKV{"candidate_cost_usd", pyRoundN(pyFl(dbSvRouteBaselineCost(c, state)), 4).f})
+		_ = colTailWriteBaselineState(filepath.Join(c.SnapshotDir, "baseline_state.candidate.json"), cand)
+		return old
 	}
 	if isDict {
-		ptQFail("db_sv_route_baseline_backup") // shutil.copy2 of the older version is not ported
+		// The older version is kept once as baseline_state.v<version>.json (shutil.copy2); an
+		// OSError there skips the freeze and returns the state unstamped.
+		ver, _ := ptQNumOf(ptQGet(old, "version", nil)) // a known version: a number
+		backup := filepath.Join(c.SnapshotDir, "baseline_state.v"+ver.str()+".json")
+		if _, err := os.Stat(backup); err != nil {
+			if !os.IsNotExist(err) || mtCopy2(path, backup) != nil {
+				return state
+			}
+		}
 	}
 	state = append(state, pyKV{"captured_at", dbSmallISO(dbSmallNaive(c))}, pyKV{"source", "frozen_from_history"})
 	_ = colTailWriteBaselineState(path, state) // OSError: pass
 	return state
 }
 
-// dbSvRouteAdoptionCandidates reports whether _baseline_adoption_candidates() could find a
-// baseline file: a sibling plugin identity's data dir or the legacy backup dir.
-func dbSvRouteAdoptionCandidates(c *dbCtx) bool {
-	if pyStrip(c.Getenv("TOKEN_OPTIMIZER_BASELINE_ADOPT")) == "0" {
-		return false
-	}
-	if colIsFile(filepath.Join(c.RuntimeDir, "_backups", "token-optimizer", "baseline_state.json")) {
+// dbSvRouteShrinkMaterial is _baseline_shrink_is_material(incumbent, candidate).
+func dbSvRouteShrinkMaterial(c *dbCtx, incumbent, candidate pyObj) (material bool) {
+	costPct, readPct := 0.15, 0.25 // _BASELINE_SHRINK_COST_PCT, _BASELINE_SHRINK_CACHE_READ_PCT
+	incCost, candCost := dbSvRouteBaselineCost(c, incumbent), dbSvRouteBaselineCost(c, candidate)
+	if incCost > 0 && candCost < float64(incCost*(1-costPct)) {
 		return true
 	}
-	base := filepath.Join(c.ClaudeDir, "plugins", "data")
-	entries, err := colListDir(base)
-	if err != nil {
+	if dbSvRouteCatch(func() {
+		incCR := dbSvRouteFloat(ptQGet(dbSvRouteDict(ptQGet(incumbent, "typical_session", nil)), "cache_read", nil))
+		candCR := dbSvRouteFloat(ptQGet(dbSvRouteDict(ptQGet(candidate, "typical_session", nil)), "cache_read", nil))
+		material = incCR > 0 && candCR < float64(incCR*(1-readPct))
+	}, "type", "value") {
 		return false
 	}
-	for _, ent := range entries {
-		if !strings.HasPrefix(strings.ToLower(ent.Name()), "token-optimizer-") {
+	return material
+}
+
+// dbSvRouteBaselineCost is _baseline_priced_cost(data): one typical_session at the
+// baseline's own model shares (0.0 on a KeyError / TypeError / ValueError).
+func dbSvRouteBaselineCost(c *dbCtx, data pyObj) float64 {
+	tsV, has := dbGet(data, "typical_session")
+	if !has {
+		return 0
+	}
+	models := map[string]colCard{}
+	if td := dbPricingTierData(c, ""); td != nil {
+		models = td.models
+	}
+	sharesV := ptQGet(data, "model_shares", nil)
+	if !ptQTruthy(sharesV) {
+		return 0
+	}
+	shares, isDict := sharesV.(pyObj)
+	if !isDict {
+		ptQFail("db_sv_route_baseline_shares_type") // .items() of a non-dict: AttributeError
+	}
+	total := 0.0
+	for _, kv := range shares {
+		if !ptQTruthy(kv.v) {
 			continue
 		}
-		dir := filepath.Join(base, ent.Name())
-		if !colIsDir(dir) {
-			continue
+		share, st := pyFloatAny(kv.v)
+		if st != pyFloatOK {
+			return 0
 		}
-		if colIsFile(filepath.Join(dir, "data", "baseline_state.json")) {
-			return true
+		norm, ok := colNormalizeModelName(kv.k)
+		if !ok || norm == "" {
+			norm = "sonnet"
 		}
-		subs, err := colListDir(dir)
-		if err != nil {
-			continue
+		r := models[norm]
+		if len(r) == 0 {
+			r = models["sonnet"]
 		}
-		for _, s := range subs {
-			if strings.HasPrefix(strings.ToLower(s.Name()), "data.") && colIsFile(filepath.Join(dir, s.Name(), "baseline_state.json")) {
-				return true
+		rate := func(k string, def float64) float64 {
+			if v, has := r[k]; has {
+				return v
+			}
+			return def
+		}
+		ts, isDict := tsV.(pyObj)
+		if !isDict {
+			return 0 // ts["..."] of a non-dict: TypeError
+		}
+		var parts [4]float64
+		for i, k := range []string{"fresh_input", "output", "cache_read", "cache_write"} {
+			v, has := dbGet(ts, k)
+			if !has {
+				return 0
+			}
+			n, isNum := ptQNumOf(v)
+			if !isNum {
+				return 0
+			}
+			parts[i] = n.float()
+		}
+		sum := float64(parts[0] * rate("input", 3.0))
+		sum = float64(sum + float64(parts[1]*rate("output", 15.0)))
+		sum = float64(sum + float64(parts[2]*rate("cache_read", 0.3)))
+		sum = float64(sum + float64(parts[3]*rate("cache_write", 3.75)))
+		total = float64(total + float64(share*sum)/1_000_000)
+	}
+	return total
+}
+
+// dbSvRouteCand is one (path, data) of _baseline_adoption_candidates().
+type dbSvRouteCand struct {
+	path     string
+	data     pyObj
+	ts, cost float64
+}
+
+// dbSvRouteAdopt is _adopt_orphaned_baseline(): the candidate with the oldest captured_at
+// (ties: the larger priced cost), migrated and stamped; nil is None. Nothing is written.
+func dbSvRouteAdopt(c *dbCtx) pyObj {
+	cands := dbSvRouteAdoptionCandidates(c)
+	if len(cands) == 0 {
+		return nil
+	}
+	for i := range cands {
+		ts, has := colLREpoch(ptQGet(cands[i].data, "captured_at", nil))
+		if !has {
+			ts = math.Inf(1) // unknown capture time sorts last
+		}
+		cands[i].ts, cands[i].cost = ts, -dbSvRouteBaselineCost(c, cands[i].data)
+	}
+	sort.SliceStable(cands, func(i, j int) bool {
+		a, b := cands[i], cands[j]
+		if a.ts != b.ts {
+			return a.ts < b.ts
+		}
+		return a.cost < b.cost
+	})
+	best := cands[0]
+	d := append(pyObj{}, best.data...)
+	// _migrate_baseline: a well-formed candidate is version 3, 4 or 5.
+	if v := ptQGet(d, "version", nil); !colCtdJSONEqInt(v, dbSvRouteBaselineVersion) {
+		if _, has := dbGet(d, "structural_overhead_tokens"); !has {
+			d = append(d, pyKV{"structural_overhead_tokens", int64(0)})
+		}
+		d = pyObjSet(d, "version", int64(dbSvRouteBaselineVersion))
+		d = pyObjSet(d, "migrated_from_version", v)
+	}
+	d = pyObjSet(d, "adopted_from", best.path)
+	d = pyObjSet(d, "adopted_at", dbSmallISO(dbSmallNaive(c)))
+	return pyObjSet(d, "adoption_rule", "oldest_captured_at")
+}
+
+// dbSvRouteAdoptionCandidates is _baseline_adoption_candidates(): the well-formed baselines of
+// the sibling plugin identities (data and data.* dirs), then the legacy backup dir's.
+func dbSvRouteAdoptionCandidates(c *dbCtx) []dbSvRouteCand {
+	if pyStrip(c.Getenv("TOKEN_OPTIMIZER_BASELINE_ADOPT")) == "0" {
+		return nil
+	}
+	var out []dbSvRouteCand
+	consider := func(path, base string) {
+		st, err := os.Stat(path)
+		if err != nil || !st.Mode().IsRegular() || isSymlink(path) || st.Size() > 256*1024 { // _BASELINE_MAX_BYTES
+			return
+		}
+		if !isSafeSubdir(filepath.Dir(path), base) {
+			return
+		}
+		resolved, err := resolveStrict(path)
+		if err != nil || !isRelativeTo(resolved, resolveLoose(base)) {
+			return
+		}
+		v, ok := colTailReadJSON(path, "db_sv_route_adopt_json")
+		if !ok {
+			return
+		}
+		if d, ok := dbSvRouteWellFormed(v); ok {
+			out = append(out, dbSvRouteCand{path: path, data: d})
+		}
+	}
+	base := filepath.Join(c.ClaudeDir, "plugins", "data") // plugin_env._PLUGIN_DATA_BASE
+	for _, sib := range dbSvRouteSiblings(c, base) {
+		consider(filepath.Join(sib, "data", "baseline_state.json"), base)
+		for _, variant := range dbSvRouteGlobPrefix(sib, "data.") {
+			if isSymlink(variant) || !isDirFollow(variant) {
+				continue
+			}
+			consider(filepath.Join(variant, "baseline_state.json"), base)
+		}
+	}
+	legacy := filepath.Join(c.RuntimeDir, "_backups")
+	consider(filepath.Join(legacy, "token-optimizer", "baseline_state.json"), legacy)
+	return out
+}
+
+// dbSvRouteSiblings is sorted(plugin_env.find_sibling_plugin_data_dirs(active=_RESOLVED_PLUGIN_DATA)):
+// the safe token-optimizer-* identities other than the active one, in Windows path order.
+func dbSvRouteSiblings(c *dbCtx, base string) []string {
+	var all []string
+	if isDirFollow(base) {
+		for _, p := range dbSvRouteGlobPrefix(base, "token-optimizer-") {
+			if isSafeSubdir(p, base) {
+				all = append(all, p)
 			}
 		}
 	}
-	return false
+	active := ""
+	if c.PluginData != "" {
+		active = resolveLoose(c.PluginData)
+	}
+	var out []string
+	for _, p := range all {
+		if active != "" && samePath(resolveLoose(p), active) {
+			continue
+		}
+		out = append(out, p)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return strings.ToLower(out[i]) < strings.ToLower(out[j]) })
+	return out
+}
+
+// dbSvRouteGlobPrefix is dir.glob(prefix + "*") (case-insensitive on Windows), by name.
+func dbSvRouteGlobPrefix(dir, prefix string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if strings.HasPrefix(strings.ToLower(e.Name()), prefix) {
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
+	}
+	return out
+}
+
+// dbSvRouteWellFormed is _baseline_is_well_formed(data).
+func dbSvRouteWellFormed(v any) (pyObj, bool) {
+	d, isDict := v.(pyObj)
+	if !isDict {
+		return nil, false
+	}
+	ver := ptQGet(d, "version", nil)
+	if !colCtdJSONEqInt(ver, 3) && !colCtdJSONEqInt(ver, 4) && !colCtdJSONEqInt(ver, 5) {
+		return nil, false
+	}
+	ts, isDict := ptQGet(d, "typical_session", nil).(pyObj)
+	if !isDict {
+		return nil, false
+	}
+	for _, k := range []string{"fresh_input", "cache_write", "cache_read", "output"} {
+		n, isNum := ptQNumOf(ptQGet(ts, k, nil))
+		if !isNum || pyLT(n, pyI(0)) {
+			return nil, false
+		}
+	}
+	shares, isDict := ptQGet(d, "model_shares", nil).(pyObj)
+	return d, isDict && len(shares) > 0
 }
 
 var dbSvRouteISODayRe = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
