@@ -209,9 +209,19 @@ func TestRdCustomRejections(t *testing.T) {
 	if out, ok := redactCredentials("id caf\u00e9-123456 end", false); !ok || strings.Contains(out, "123456") {
 		t.Errorf("non-ASCII regex: %q %v", out, ok)
 	}
+	for name, c := range map[string]struct{ entry, text string }{
+		"inline (?x)":     {`"(?x) ABC- [0-9]{5} # a comment"`, "id ABC-12345 end"},
+		"\\B":             {`"\\BAB[0-9]{6}"`, "idAB123456 end"},
+		"(?x) two branch": {`"(?x) ZZ- [0-9]{6} | QQ- [0-9]{6}"`, "id QQ-123456 end"},
+	} {
+		rdSeedPatterns(t, claude, `{"patterns": [`+c.entry+`]}`, `{}`)
+		rdCustomReset()
+		if out, ok := redactCredentials(c.text, false); !ok || strings.Contains(out, "12345") {
+			t.Errorf("%s: %q %v", name, out, ok)
+		}
+	}
 	for name, entry := range map[string]string{
-		"inline (?x)":        `"(?x) ABC-[0-9]{5}"`,
-		"\\B":                `"\\BAB[0-9]{6}"`,
+		"inline (?a)":        `"(?a)ABC-[0-9]{5}"`,
 		"unpaired surrogate": `{"regex": "ABC-[0-9]{5}", "label": "a\ud800"}`,
 	} {
 		rdSeedPatterns(t, claude, `{"patterns": [`+entry+`]}`, `{}`)

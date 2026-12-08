@@ -10,8 +10,8 @@ package main
 //
 //   - \w is str.isalnum() or "_" (L*, N*, "_"), not .NET's L/Mn/Nd/Pc set;
 //     \d is Unicode Nd; \s is str.isspace() (it includes \x1c-\x1f, which
-//     .NET's \s does not). \b is built from that \w. \B is rejected: whether it
-//     matches the empty string changed in CPython 3.14.
+//     .NET's \s does not). \b is built from that \w; \B is its negation and,
+//     as in CPython 3.12, never matches in an empty subject.
 //   - \Z is .NET \z (.NET \Z also matches before a final newline). "$" without
 //     re.M is (?=\n?\z), with re.M (?=\n|\z); "^" is \A or (?<![^\n]);
 //     "." is [^\n] (or any character under re.S).
@@ -33,7 +33,7 @@ package main
 //     {1}) is rejected: CPython and .NET handle empty iterations differently.
 //     So are backreferences under re.I to a group that can hold letters
 //     (except the atomic-group idiom (?=(?P<g>...))(?P=g), which compares a
-//     group with itself), the inline (?x) / (?a) / (?L) flags, \N{...}, and
+//     group with itself), the inline (?a) / (?L) flags, \N{...}, and
 //     captures or backreferences inside a lookbehind.
 //
 // Match offsets (Match.Index / Length, Group.Index / Length) are rune (code
@@ -61,6 +61,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 	"golang.org/x/text/unicode/rangetable"
 )
 
@@ -449,15 +451,46 @@ func pyLower(s string) string {
 	return b.String()
 }
 
-// pyFinalSigma is CPython's handle_capital_sigma: the sigma at i is final when
+// pyTitle is str.title(): a character that follows a cased one is lowercased,
+// any other gets the full title mapping ("ß" gives "Ss").
+func pyTitle(s string) string {
+	rs := []rune(s)
+	caser := cases.Title(language.Und, cases.NoLower)
+	var b strings.Builder
+	b.Grow(len(s))
+	prevCased := false
+	for i, r := range rs {
+		switch {
+		case !prevCased:
+			t := caser.String(string(r))
+			if t == string(r) { // a combining mark such as U+0345 starts no word
+				t = string(unicode.ToTitle(r))
+			}
+			b.WriteString(t)
+		case r == 0x130:
+			b.WriteString(pyLower(string(r)))
+		case r == 0x3A3 && pyFinalSigma(rs, i):
+			b.WriteRune(0x3C2)
+		default:
+			b.WriteRune(unicode.ToLower(r))
+		}
+		prevCased = pyCased(r)
+	}
+	return b.String()
+}
+
+func pyCased(r rune) bool {
+	return unicode.In(r, unicode.Lu, unicode.Ll, unicode.Lt, unicode.Other_Uppercase, unicode.Other_Lowercase)
+}
+
+// pyFinalSigma is CPython's handle_capital_sigma:the sigma at i is final when
 // a cased character precedes it and none follows, case-ignorable characters
 // skipped on both sides.
 func pyFinalSigma(rs []rune, i int) bool {
 	casedAt := func(j, step int) bool {
 		for ; j >= 0 && j < len(rs); j += step {
 			if !pyCaseIgnorable(rs[j]) {
-				return unicode.In(rs[j], unicode.Lu, unicode.Ll, unicode.Lt,
-					unicode.Other_Uppercase, unicode.Other_Lowercase)
+				return pyCased(rs[j])
 			}
 		}
 		return false
@@ -485,6 +518,7 @@ const (
 	pkBos
 	pkEos
 	pkWordB
+	pkNonWordB
 	pkGroup  // capturing when group > 0
 	pkAtomic // (?>...)
 	pkLook
@@ -614,6 +648,10 @@ func (p *pyreParser) parseSub(verbose bool, flags int, top bool) (*pyreNode, err
 		if !p.match('|') {
 			break
 		}
+		// _parse_sub re-reads the global (?x) before each further top-level branch.
+		if top {
+			verbose = verbose || p.flags&reX != 0
+		}
 	}
 	if len(alts) == 1 {
 		return alts[0], nil
@@ -674,6 +712,10 @@ func (p *pyreParser) parseSeq(verbose bool, flags int, first bool) (*pyreNode, e
 			n = &pyreNode{kind: pkEol, multiline: fl&reM != 0}
 		case t.c == '(':
 			n, err = p.group(verbose, fl, first && len(seq.kids) == 0)
+			// A leading global (?x) makes the rest of the pattern verbose.
+			if n == nil && flags < 0 && p.flags&reX != 0 {
+				verbose = true
+			}
 		case t.c == '*' || t.c == '+' || t.c == '?' || t.c == '{':
 			err = p.repeat(t.c, seq, fl)
 		default:
@@ -766,7 +808,7 @@ func (p *pyreParser) repeat(c rune, seq *pyreNode, fl int) error {
 	}
 	last := seq.kids[len(seq.kids)-1]
 	switch last.kind {
-	case pkBol, pkEol, pkBos, pkEos, pkWordB:
+	case pkBol, pkEol, pkBos, pkEos, pkWordB, pkNonWordB:
 		return pyreErr("nothing to repeat")
 	case pkRepeat:
 		return pyreErr("multiple repeat")
@@ -853,7 +895,7 @@ func (p *pyreParser) escape(c rune, fl int) (*pyreNode, error) {
 	case 'b':
 		return &pyreNode{kind: pkWordB}, nil
 	case 'B':
-		return nil, pyreErr(`\B (its empty-string behaviour differs between CPython versions)`)
+		return &pyreNode{kind: pkNonWordB}, nil
 	case 'N':
 		return nil, pyreErr(`\N{...}`)
 	case 'x', 'u', 'U':
@@ -1228,9 +1270,6 @@ func (p *pyreParser) group(verbose bool, fl int, atStart bool) (*pyreNode, error
 			if global {
 				if !atStart {
 					return nil, pyreErr("global flags not at the start of the expression")
-				}
-				if a&reX != 0 {
-					return nil, pyreErr("inline (?x)")
 				}
 				p.flags |= a
 				return nil, nil
@@ -1631,6 +1670,9 @@ func (e *pyreEmitter) node(n *pyreNode) error {
 		b.WriteString(`\z`)
 	case pkWordB:
 		b.WriteString(pyreWordBound)
+	case pkNonWordB:
+		// CPython 3.12: neither \b nor \B matches in an empty subject.
+		b.WriteString(`(?!\A\z)(?!` + pyreWordBound + `)`)
 	case pkGroup, pkAtomic:
 		switch {
 		case n.kind == pkAtomic:

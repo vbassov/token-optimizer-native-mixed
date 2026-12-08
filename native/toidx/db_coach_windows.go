@@ -169,28 +169,12 @@ func dbCoachPct(a, b pyNum) pyNum {
 // dbCoachAvg is sum(values) / len(values) for a non-empty list.
 func dbCoachAvg(values []pyNum) pyNum { return pyDivN(pySumN(values...), pyI(int64(len(values)))) }
 
-// dbCoachTitle is str.title() for an ASCII string.
+// dbCoachTitle is str.title(). Letters newer than CPython's tables hand off.
 func dbCoachTitle(s string) string {
-	if !ptQASCII(s) {
-		ptQFail("db_coach_title_non_ascii")
+	if pyUnicodeRisky(s) {
+		ptQFail("db_coach_title_newer_unicode")
 	}
-	b := []byte(s)
-	prev := false
-	for i, ch := range b {
-		upper, lower := ch >= 'A' && ch <= 'Z', ch >= 'a' && ch <= 'z'
-		if !upper && !lower {
-			prev = false
-			continue
-		}
-		switch {
-		case prev && upper:
-			b[i] = ch + 32
-		case !prev && lower:
-			b[i] = ch - 32
-		}
-		prev = true
-	}
-	return string(b)
+	return pyTitle(s)
 }
 
 // dbCoachDominant is `max(usage, key=usage.get) if usage else "unknown"`.

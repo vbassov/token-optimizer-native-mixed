@@ -5,7 +5,10 @@ package main
 // db_sv_core_summary_windows.go: _get_savings_summary / _savings_summary_uncached,
 // _net_realized_savings and limit_units' netting rules (see db_sv_core_windows.go).
 
-import "strconv"
+import (
+	"strconv"
+	"strings"
+)
 
 // dbSvCoreSum is _savings_summary_uncached(days, since) for the savings-core unit and the
 // units after it.
@@ -383,14 +386,5 @@ func dbSvCoreApplyRoundTrip(summary pyObj) pyObj {
 
 // dbSvCoreTitle is feat.replace("_", " ").title() for the label of an unknown category.
 func dbSvCoreTitle(feat string) string {
-	if !ptQASCII(feat) {
-		ptQFail("db_sv_core_label_title_non_ascii")
-	}
-	b := []byte(feat)
-	for i := range b {
-		if b[i] == '_' {
-			b[i] = ' '
-		}
-	}
-	return dbCoachTitle(string(b))
+	return dbCoachTitle(strings.ReplaceAll(feat, "_", " "))
 }
