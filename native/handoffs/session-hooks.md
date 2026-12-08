@@ -31,6 +31,20 @@
 | Flush worker (incl. `toidx collect`) | 27 | 8 | 10 | 9 | 5 | 21 | 1 |
 | **Total** | **107** | **33** | **39** | **35** | **22** | **78** | **7** |
 
+Wave 1 (2026-12-08), "port" rows with PC likely or unlikely only:
+
+| area | port rows | closed | partly closed | left (Wave 2) |
+|---|---|---|---|---|
+| Front door | 1 (1 likely) | 0 | 0 | 1 |
+| SessionStart | 15 (7 likely) | 2 likely | 1 (tuning knobs) | 12 (5 likely: `ssReady`, daemon update, task flip, `dashboard.html`, self-heal) |
+| UserPromptSubmit | 9 (2 likely) | 2 likely + 2 | 0 | 5 |
+| Stop / SessionEnd | 7 (4 likely) | 2 likely | 0 | 5 (2 likely: 96 MiB tail, bare slash command) |
+| Flush worker | 11 (4 likely) | 1 likely | 0 | 10 (3 likely: dashboard step, collect fallback, checkpoint) |
+| **Total** | **43 (18 likely)** | **9 (7 likely)** | **1** | **33 (11 likely)** |
+
+The fl_retention_windows.go row is counted as left (TZ). Commits: 7292aa62,
+fede9548, 12c166c0, 2e10b3ab, ec967824.
+
 "Likely" assumes the target state: a normal Windows PC with no Python
 installed, where the default Store aliases `python.exe` / `python3.exe` exist
 in `%LOCALAPPDATA%\Microsoft\WindowsApps`.
@@ -54,7 +68,7 @@ in `%LOCALAPPDATA%\Microsoft\WindowsApps`.
 | native/toidx/ss_run.go:224-226; ss_daemon_windows.go:70 | Not a local host (remote/cloud environment variables, `ptLocalHost`, pt_env.go:42-64). | rare input | unlikely | port | M | ss_run.go, pt_env.go, ss_daemon_windows.go |
 | native/toidx/ss_run.go:228-236 | Claude home or snapshot dir cannot be resolved for sure. | broken data | unlikely | clear error | S | ss_run.go, pt_env.go |
 | native/toidx/ss_eh.go:96; ss_run.go:290 | `eh_unported` / `step_unported`: build guards. All steps are wired (ss_budget.go:28, ss_codemap.go:43-44, ss_compact.go:35-37, ss_eh.go:69, ss_quality.go:48, ss_routing.go:71) and all 27 ensure-health blocks plus `daemon_revive_first` are registered (ss_eh_daemon_windows.go:30-36, ss_eh_misc_windows.go:42-54, ss_eh_settings.go:17-24). | missing feature | never | clear error (keep as a guard) | S | ss_eh.go, ss_run.go |
-| native/toidx/ss_eh_daemon_windows.go:46-47 (spawn 49-56) | `daemon_revive_first` runs first on every non-sandboxed start and ptQFails when no interpreter is known; the revive passes `--python interp` (dm_cli_windows.go:136-141). With no Python, every native SessionStart hands off. | missing feature | likely | port | M | ss_eh_daemon_windows.go, dm_cli_windows.go |
+| native/toidx/ss_eh_daemon_windows.go:46-47 (spawn 49-56) | **closed 7292aa62** (`--python ""` when none is known). `daemon_revive_first` runs first on every non-sandboxed start and ptQFails when no interpreter is known; the revive passes `--python interp` (dm_cli_windows.go:136-141). With no Python, every native SessionStart hands off. | missing feature | likely | port | M | ss_eh_daemon_windows.go, dm_cli_windows.go |
 | native/toidx/ss_eh_daemon_windows.go:63-94 (ss_dmn2_windows.go:1106-1156) | `daemon_update` regenerates the Python `dashboard-server.py` through `ssDmn2Refresh`. | missing feature | likely | port | M | ss_eh_daemon_windows.go, ss_dmn2_windows.go |
 | native/toidx/ss_dmn2_windows.go:90 (96-105, 672; ss_daemon_windows.go:222-260) | `ssDmn2LaunchGoDaemon = false`: the Scheduled Task runs `pythonw dashboard-server.py` or the `.cmd` launcher, which searches for pythonw/pyw/python; 672 checks for a Store alias. | missing feature | likely | port (flip to `toidx serve`, CUTOVER-PLAN.md:70-77) | L | ss_dmn2_windows.go, ss_daemon_windows.go |
 | native/toidx/ss_dmn2_windows.go:670, 966, 1046, 1057, 1112 | `dashboard.html` does not exist yet (first run, or after a cleanup): ptQFail. | missing feature | likely | port (needs a native dashboard generator) | L | ss_dmn2_windows.go, new dashboard generator |
@@ -64,7 +78,7 @@ in `%LOCALAPPDATA%\Microsoft\WindowsApps`.
 | native/toidx/ss_hheal_fossil.go:53-60 | Hook heal writes a `<python> measure.py session-end-flush` command; ptQFail `hook_command_interp_unknown` when no interpreter. | missing feature | unlikely | port (write the toidx command) | M | ss_hheal_fossil.go |
 | native/toidx/ss_qbar.go:321-328, 208 | Quality-bar line for a script install with an unknown interpreter; glob magic characters in the Claude dir path. | rare input | unlikely | skip and log (decision 4) | S | ss_qbar.go |
 | native/toidx/ss_daemon_windows.go:352 (330-355) | `schtasks /Query /XML` output is not ASCII (non-ASCII user or domain name in the task XML). | rare input | unlikely | port (decode the output) | M | ss_daemon_windows.go |
-| native/toidx/ss_quality.go:73 (pt_quality_daemon_windows.go:119-120) | Quality step's daemon pulse ptQFails when no interpreter is known. | missing feature | likely | port | M | pt_quality_daemon_windows.go |
+| native/toidx/ss_quality.go:73 (pt_quality_daemon_windows.go:119-120) | **closed 7292aa62** (ss_pulse_windows.go; the shared check stays for PostToolUse/PreCompact, see Wave 2). Quality step's daemon pulse ptQFails when no interpreter is known. | missing feature | likely | port | M | pt_quality_daemon_windows.go |
 | native/toidx/ss_codemap.go:69-70, 50, 169 | Codemap plan gives up (flags, payload, cwd, snap_dir, index, index_after_warm, hint_text; a probe for a large tree with no code at its root when the hint is on, default off); 50 is POSIX only; 169 self path. | rare input | unlikely | skip and log | M | ss_codemap.go, ch_hint.go |
 | native/toidx/ss_plugin.go:28, 38; ss_daemon_windows.go:88, 98 | `measure.py` location cannot be resolved (`rpPluginScript` / `rpMeasureCLI` already cover a deleted `.py`; this fires only when the plugin root is unresolvable). | broken data | unlikely | clear error | S | ss_plugin.go, rp_pyfree.go |
 | native/toidx/ss_eh_daemon_windows.go:153-159 | keepwarm plist (macOS only). | missing feature | never | skip and log (delete) | S | ss_eh_daemon_windows.go |
@@ -72,7 +86,7 @@ in `%LOCALAPPDATA%\Microsoft\WindowsApps`.
 | native/toidx/ss_compact_restore.go:148, 236; ss_config.go:48; ss_daemon_windows.go:150; ss_dmn2_windows.go:320; ss_dmn2_gen.go:33; ss_hheal_fossil.go:29, 221; ss_hheal_restore.go:160; ss_quality.go:366; ss_plugin.go:99; ss_struct_measure_windows.go:1041; ss_misc2_subagent_windows.go:57; ss_compact_pointer.go:336; ss_compact_clear.go:170; ss_hheal.go:47, 55; ss_eh_misc_windows.go:480 | Text that is not UTF-8, or Unicode where Python's case/regex rules differ (lone surrogates, dotted capital I, risky @-imports, non-ASCII digits or versions). | rare input | unlikely | port | M | the files listed, pyre.go |
 | native/toidx/ss_settings_hooks.go:46; ss_struct_io_windows.go:422; ss_struct_measure_windows.go:56; ss_compact_pointer.go:105, 291; ss_compact.go:73; ss_budget.go:76 | UNC, MSIX-virtualised or otherwise unusual cwd / paths; checkpoint dir realpath. | rare input | unlikely | port | M | the files listed |
 | native/toidx/ss_misc2_sys_windows.go:143; ss_compact_pointer.go:125, 295 | Home directory cannot be resolved (no USERPROFILE). | rare input | never | clear error | S | ss_misc2_sys_windows.go, ss_compact_pointer.go |
-| native/toidx/ss_budget.go:106; ss_dmn2_windows.go:228; ss_quality.go:181, 187; ss_eh_settings.go:69, 78, 86; ss_compact_pointer.go:144 | A tuning environment variable is set (SLASH_COMMAND_TOOL_CHAR_BUDGET, DASHBOARD_TIMEOUT, float knobs, int flags, relevance knob). | rare input | unlikely | port (parse like Python) | S | the files listed |
+| native/toidx/ss_budget.go:106; ss_dmn2_windows.go:228; ss_quality.go:181, 187; ss_eh_settings.go:69, 78, 86; ss_compact_pointer.go:144 | **ss_compact_pointer.go:144 closed ec967824** (relevance knobs through mcPullKnobs). The other sites are not "a variable is set" checks but non-ASCII digits, ints past int64 or non-finite floats (and a daemon file): Wave 2. A tuning environment variable is set (SLASH_COMMAND_TOOL_CHAR_BUDGET, DASHBOARD_TIMEOUT, float knobs, int flags, relevance knob). | rare input | unlikely | port (parse like Python) | S | the files listed |
 | native/toidx/ss_compact_clear.go:134, 141, 144 | Session store busy past its timeout, or a session id the store would replace. | rare input | unlikely | skip and log | S | ss_compact_clear.go |
 | native/toidx/ss_hheal.go:626, 632 | Redaction unsure (custom patterns file in play). | rare input | unlikely | port | M | ss_hheal.go, redact_custom.go |
 | native/toidx/ss_hheal.go:264, 325, 412, 662, 666; ss_hset.go:137, 306, 395, 495, 499, 519, 523; ss_hset_ledger.go:127; ss_settings.go:50, 72, 115, 180, 186; ss_settings_heal.go:46, 66, 155, 314, 322, 334, 338, 353, 826; ss_settings_hooks.go:72, 183, 300, 455, 524, 580, 614, 632, 857 | `settings.json`, hook provenance ledger or shipped hook templates of an unexpected size/shape (gone `.py` templates are covered by rp_shipped_hooks.go). | broken data | unlikely | skip and log | M | the files listed |
@@ -88,21 +102,21 @@ in `%LOCALAPPDATA%\Microsoft\WindowsApps`.
 | file:line | trigger in plain words | type | can it happen on a normal Windows PC | proposed handling | size | Go files a fix would edit |
 |---|---|---|---|---|---|---|
 | native/toidx/ups_run.go:47-54 | Hook started with no stdin: spawnWait Python. | rare input | unlikely | skip and log | S | ups_run.go |
-| native/toidx/ups_run.go:61-62 | Prompt payload over 1 MB, or stdin not at EOF in time. | rare input | unlikely | port (raise the limit or stream) | S | ups_run.go |
+| native/toidx/ups_run.go:61-62 | **closed 2e10b3ab** (`{}` like Python; the "stdin" reason is gone). Prompt payload over 1 MB, or stdin not at EOF in time. | rare input | unlikely | port (raise the limit or stream) | S | ups_run.go |
 | native/toidx/ups_run.go:71 | Every UPS hand-off spawns Python; with no Python it is silently dropped (no context injected). Hit by every row below. | missing feature | likely | skip and log | S | ups_run.go, rg_handoff.go |
 | native/toidx/ups_run.go:155-158 | Panic inside the native path. | broken data | unlikely | skip and log | S | ups_run.go |
 | native/toidx/ups_run.go:165-168 | Payload not a JSON object. | broken data | unlikely | skip and log | S | ups_run.go |
 | native/toidx/ups_run.go:191-193 | Consent unsure (never: hook.go:346-348). | missing feature | never | skip and log (delete) | S | ups_run.go |
 | native/toidx/ups_run.go:195-197 | Not a local host. | rare input | unlikely | port | M | ups_run.go, pt_env.go |
 | native/toidx/ups_run.go:203-210 | Environment or snapshot dir unsure. | broken data | unlikely | clear error | S | ups_run.go, pt_env.go |
-| native/toidx/ups_quality.go:60 (pt_quality_daemon_windows.go:119-120) | Daemon pulse ptQFails when no interpreter is known; the probe stamp is not written before the hand-off, so with no Python every prompt hands off. | missing feature | likely | port | M | pt_quality_daemon_windows.go, ups_quality.go |
+| native/toidx/ups_quality.go:60 (pt_quality_daemon_windows.go:119-120) | **closed 7292aa62**. Daemon pulse ptQFails when no interpreter is known; the probe stamp is not written before the hand-off, so with no Python every prompt hands off. | missing feature | likely | port | M | pt_quality_daemon_windows.go, ups_quality.go |
 | native/toidx/pt_quality_daemon_windows.go:67, 100, 124 | Daemon pulse: measure.py path or snapshot dir unsure. | broken data | unlikely | clear error | S | pt_quality_daemon_windows.go |
-| native/toidx/ups_cold.go:66 (51-69, retention at 28) | Any cold-guard marker (`snap/cold-guard/<hex>.json`) older than 14 days: Python prunes it; native ptQFails. Without Python the marker never goes away, so every prompt hands off forever. Markers appear after a >300K-token session sat idle >1 h. | missing feature | likely | port (prune natively) | S | ups_cold.go |
+| native/toidx/ups_cold.go:66 (51-69, retention at 28) | **closed fede9548** (pruned under the markers lease, test ups_cold_prune_test.go). Any cold-guard marker (`snap/cold-guard/<hex>.json`) older than 14 days: Python prunes it; native ptQFails. Without Python the marker never goes away, so every prompt hands off forever. Markers appear after a >300K-token session sat idle >1 h. | missing feature | likely | port (prune natively) | S | ups_cold.go |
 | native/toidx/ups_quality.go:184, 187 (136-192) | Self-heal on a script install with settings.json hooks: glob magic in path, or unknown interpreter. Plugin installs return early. | missing feature | unlikely | skip and log (decision 4) | S | ups_quality.go, ss_plugin.go |
 | native/toidx/ups_quality.go:110 | Transcript written while the hook runs (only with `TOKEN_OPTIMIZER_VERBOSITY_STEER=1`). | rare input | unlikely | skip and log | S | ups_quality.go |
 | native/toidx/ups_quality.go:308, 312 | `trends.db` not migrated (`trendsReady` false). | broken data | unlikely | port | M | col_schema_ready.go |
 | native/toidx/ups_continuity.go:116, 125; ups_casefold.go:54, 72; ups_quality.go:266 | Prompt text whose case folding or regex classes differ in Python (`pyCaseRisky` / `pyUnicodeRisky`, pyre.go:366-410; Cyrillic is in the stable ranges); regex build. | rare input | unlikely | port | M | pyre.go, ups_continuity.go, ups_casefold.go |
-| native/toidx/ups_continuity.go:225 | Relevance threshold environment variable is set. | rare input | unlikely | port | S | ups_continuity.go |
+| native/toidx/ups_continuity.go:225 | **closed ec967824**. Relevance threshold environment variable is set. | rare input | unlikely | port | S | ups_continuity.go |
 | native/toidx/ups_hint.go:78 | Session store busy for more than 25 ms (read-only open). | rare input | unlikely | skip and log | S | ups_hint.go |
 | native/toidx/ups_resume_book.go:31-61 | `prices.json` or a pricing environment variable not as expected (decision 5: price refresh in Go). | broken data | unlikely | port | M | ups_resume_book.go, col_ctx_price.go |
 | native/toidx/ups_cold_warn.go:175 | Custom redaction patterns file in play. | rare input | unlikely | port | M | ups_cold_warn.go, redact_custom.go |
@@ -117,8 +131,8 @@ in `%LOCALAPPDATA%\Microsoft\WindowsApps`.
 
 | file:line | trigger in plain words | type | can it happen on a normal Windows PC | proposed handling | size | Go files a fix would edit |
 |---|---|---|---|---|---|---|
-| native/toidx/st_run.go:222-226 | `measure_path`: `measure.py` missing or no interpreter. With no Python, Stop and SessionEnd do nothing: no hook-status, no capture, no mark-ended, no flush. | missing feature | likely | port | M | st_run.go, fl_spawn_windows.go |
-| native/toidx/st_run.go:227 (st_spawn_windows.go:24-35, fl_spawn_windows.go:15-26) | The detached flush worker is started with `--python pythonw --measure measure.py`; `stDetachedPython` picks pythonw.exe. | missing feature | likely | port (drop both arguments) | S | st_run.go, st_spawn_windows.go, fl_spawn_windows.go |
+| native/toidx/st_run.go:222-226 | **closed 12c166c0**. `measure_path`: `measure.py` missing or no interpreter. With no Python, Stop and SessionEnd do nothing: no hook-status, no capture, no mark-ended, no flush. | missing feature | likely | port | M | st_run.go, fl_spawn_windows.go |
+| native/toidx/st_run.go:227 (st_spawn_windows.go:24-35, fl_spawn_windows.go:15-26) | **closed 12c166c0** (both arguments only when known; st_spawn_windows.go unchanged). The detached flush worker is started with `--python pythonw --measure measure.py`; `stDetachedPython` picks pythonw.exe. | missing feature | likely | port (drop both arguments) | S | st_run.go, st_spawn_windows.go, fl_spawn_windows.go |
 | native/toidx/st_run.go:114, 120-121 | No stdin; payload over the limit or not at EOF. | rare input | unlikely | skip and log | S | st_run.go |
 | native/toidx/st_run.go:134-137, 177-181, 197-201, 207-209, 251-253 | Payload not an object; event not a string; session_id; stop identity; hook-status JSON unsure. | broken data | unlikely | skip and log | S | st_run.go |
 | native/toidx/st_run.go:173-176 | Not a local host. | rare input | unlikely | port | M | st_run.go, pt_env.go |
@@ -140,7 +154,7 @@ in `%LOCALAPPDATA%\Microsoft\WindowsApps`.
 | file:line | trigger in plain words | type | can it happen on a normal Windows PC | proposed handling | size | Go files a fix would edit |
 |---|---|---|---|---|---|---|
 | native/toidx/fl_spawn_windows.go:15-26 | Falls back to the Python `session-end-flush-worker` argv when `os.Executable` fails or the marker env is set. | rare input | unlikely | clear error | S | fl_spawn_windows.go |
-| native/toidx/fl_main_windows.go:135-138 (flParseArgs 98-126, check at 121) | The worker refuses to start without non-empty `--python`, `--measure`, `--root`. | missing feature | likely | port | S | fl_main_windows.go, fl_spawn_windows.go |
+| native/toidx/fl_main_windows.go:135-138 (flParseArgs 98-126, check at 121) | **closed 12c166c0** (only `--root` is required; without an interpreter the Python worker and flush_worker_steps.py are skipped and logged). The worker refuses to start without non-empty `--python`, `--measure`, `--root`. | missing feature | likely | port | S | fl_main_windows.go, fl_spawn_windows.go |
 | native/toidx/fl_main_windows.go:131-134 | Respawn refused: runs the Python worker (172-182). | rare input | unlikely | skip and log | S | fl_main_windows.go |
 | native/toidx/fl_main_windows.go:140-143, 150-168 (172-182) | Blocker: not a local host, Claude home or snapshot dir unsure: the whole flush goes to `python measure.py session-end-flush-worker`. | rare input | unlikely | skip and log | S | fl_main_windows.go |
 | native/toidx/fl_main_windows.go:195-199; fl_lock_windows.go:65, 82 | Flush lock unsure (owner pid beyond DWORD, owner file stat error): Python worker. | broken data | unlikely | skip and log | S | fl_main_windows.go, fl_lock_windows.go |
@@ -152,7 +166,7 @@ in `%LOCALAPPDATA%\Microsoft\WindowsApps`.
 | native/toidx/fl_steps_windows.go:180-206 | Any checkpoint capture ptQFail queues the checkpoint to Python. Inherits the likely Stop rows (96 MiB transcript, bare slash command). | missing feature | likely | port | M | fl_steps_windows.go, pt_quality_*.go |
 | native/toidx/fl_steps_windows.go:231-234, 244-247 | Quality-cache or events retention unsure. | broken data | unlikely | skip and log | S | fl_steps_windows.go |
 | native/toidx/fl_steps_windows.go:259-266 (flArchivesSure 262, 285, 295, 312, 318, 321, 340, 350, 353, 358, 363, 370, 380) | Archive retention inputs unsure. | broken data | unlikely | skip and log | S | fl_steps_windows.go |
-| native/toidx/fl_retention_windows.go:172-179 | Trends retention (only when `TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS` is set) with the quality environment unsure. Orphan reclaim (22-125) is native and swallows errors. | rare input | unlikely | port | S | fl_retention_windows.go |
+| native/toidx/fl_retention_windows.go:172-179 | **Row partly wrong**: `flEnv` fails only for a non-local host or an unresolvable Claude home, which the worker's blocker already sends away, so "environment unsure" cannot fire here. Left: `TZ` (Wave 2) and non-ASCII digits; another session was editing this file. Trends retention (only when `TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS` is set) with the quality environment unsure. Orphan reclaim (22-125) is native and swallows errors. | rare input | unlikely | port | S | fl_retention_windows.go |
 | native/toidx/fl_status_windows.go:21-32 | Hook-status JSON unsure: Python `status` step. | broken data | unlikely | skip and log | S | fl_status_windows.go |
 | native/toidx/fl_py_windows.go:65-110 (87-88), 113-120 | Every queued step runs `python flush_worker_steps.py`; a failure is logged and the step becomes "error", so without Python the work is lost silently. | missing feature | likely | skip and log | S | fl_py_windows.go |
 | native/toidx/col_main.go:76-80, 108-112 | Collect environment cannot be built: exit 75. | broken data | unlikely | clear error | S | col_main.go |
@@ -235,6 +249,33 @@ hand-off logs with nothing common").
 | `ssQualitySelfHeal` | native/toidx/ss_plugin.go:225 | SessionStart, UPS | none found |
 | `flWorkerArgv`, `stDetachedPython` | native/toidx/fl_spawn_windows.go:15-26; st_spawn_windows.go:24-35 | Stop, flush | none found |
 | collect (`col_*.go`, `compute.go`) | native/toidx/col_main.go, col_run.go and others | flush | `toidx collect` command |
+
+## Wave 2 (port rows left by wave 1, with the shared files each must edit)
+
+Wave 1 (2026-12-08) closed the "port" rows it could close without editing a
+file another area uses or a cross-cutting case. The rest, by row:
+
+| row | why it waits | files it must edit |
+|---|---|---|
+| fd_front.go:126 interpreter lookup on every hook | the front door serves every hook; a lazy lookup changes the `interp` parameter of the tool-hook entries too | fd_front.go, fd_python.go, fd_python_windows.go, posttool.go, prr_hook.go, rg_handoff.go |
+| ss_run.go:305 `ssReady` | not to be flipped in this wave (CUTOVER-PLAN step 1 gate) | ss_run.go |
+| ss_run.go:224-226, ups_run.go:195-197, st_run.go:173-176 not a local host | cross-cutting (Cowork / remote hosts) | pt_env.go, ss_run.go, ups_run.go, st_run.go, ss_daemon_windows.go |
+| ss_eh_daemon_windows.go:63-94 `daemon_update`; ss_dmn2_windows.go:90 `ssDmn2LaunchGoDaemon` | daemon group (wiring.md D1-D5); the daemon session was editing both files (commit 4803a8fa moves the task once the flag is on) | ss_eh_daemon_windows.go, ss_dmn2_windows.go, ss_daemon_windows.go, dm_serve.go |
+| ss_dmn2_windows.go:670... missing `dashboard.html`; ss_eh_misc_dashboard_windows.go:130-154 self-heal; fl_steps_windows.go:151-154 flush dashboard step | need the native `toidx dashboard` (wiring.md J1, J2, J8); another session was editing fl_steps_windows.go for J8 | dsh_cli_windows.go, dm_child.go, db_*.go, ss_dmn2_windows.go, ss_eh_misc_dashboard_windows.go, fl_steps_windows.go |
+| ss_hheal_fossil.go:53-60 hook command | `ssHHealHookCommand` is also `setup-hook`'s (mc_hooksetup_windows.go:286); decision 4 / wiring.md S3 says stop writing the line rather than write a toidx form | ss_hheal_fossil.go, mc_hooksetup_windows.go |
+| ss_daemon_windows.go:352 non-ASCII `schtasks` XML | daemon group file, being edited by the daemon session | ss_daemon_windows.go |
+| `trendsReady` rows (SessionStart, ups_quality.go:308, 312) | collect schema | col_schema_ready.go |
+| non-UTF-8 / Unicode text rows (SessionStart list, ups_continuity.go:116, 125, ups_casefold.go) | Python's case and regex classes | pyre.go, then the files listed |
+| UNC / MSIX / realpath rows | Path.resolve() port; pt_resolve_windows.go was being edited by another session | pt_resolve_windows.go, then the files listed |
+| tuning knobs other than the relevance knobs: ss_budget.go:106, ss_quality.go:181, 187, ss_eh_settings.go:69-86 (non-ASCII digits, ints past int64, non-finite floats); ss_dmn2_windows.go:228 `DASHBOARD_TIMEOUT` | int()/float() of unusual text; daemon file | pyn.go, ss_dmn2_windows.go |
+| custom redaction rows (ss_hheal.go:626, 632; ups_cold_warn.go:175; pt_quality_capture.go:280-281; col_parse.go:453, 458) | cross-cutting | redact_custom.go and each caller |
+| `TZ` rows (pt_quality_capture.go:231; col_ctx.go:50, 127; col_counted_score.go:281; col_tail_util.go:140; the TZ part of fl_retention_windows.go:172-179) | cross-cutting | the files listed, pt_quality_ckretention.go (`localNaive`) |
+| ups_resume_book.go:31-61 prices | price table is collect's | col_ctx_price.go, ups_resume_book.go |
+| pt_quality_ckextract.go:94-95 transcript over 96 MiB (and fl_steps_windows.go:180-206, which inherits it) | the quality engine is shared with the PostToolUse tick. Python reads the tail through transcript_stream.tail_lines (the SQLite index: one `records()` pass, then the last 500 projected lines, filtered by length and json.loads); `colTSOpenIndexed` is that pass. The dry run and the real run of compactCapture must share one pass, or the index advances twice | pt_quality_ckextract.go (calls col_tstream_windows.go) |
+| pt_quality_ckdirection.go:109-112 bare built-in slash command (and fl_steps_windows.go:180-206) | shared quality engine; needs the installed-skill scan (`_resolve_installed_skill`) | pt_quality_ckdirection.go, ss_struct_measure_windows.go |
+| planDaemonPulse refusing an empty interpreter for PostToolUse / PreCompact (wiring.md D10) | wave 1 routes SessionStart and UPS around it (ss_pulse_windows.go); the shared check stays | pt_quality_daemon_windows.go, dm_cli_windows.go (`--python` flag) |
+| fl_steps_windows.go:67-75 Python collect fallback | proposed "clear error after cut-over": part of the shared hand-off rule; native collect has not run for real | fl_steps_windows.go, col_*.go |
+| col_agg.go:153, 157; col_ctx_price.go; col_parse.go projection; col_tstream_windows.go | `toidx collect` files | the col_*.go files listed |
 
 ## Not determined
 
