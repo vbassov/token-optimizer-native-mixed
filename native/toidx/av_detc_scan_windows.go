@@ -18,6 +18,7 @@ import (
 	"bufio"
 	"bytes"
 	"io"
+	"math"
 	"os"
 	"regexp"
 	"strings"
@@ -269,11 +270,22 @@ func detcTainted(v any) bool {
 	return false
 }
 
-// detcEachLine is _iter_lines(path, deadline) over transcript_stream._raw_lines
-// for a file of at most LARGE_BYTES: lines split on "\n", a line longer than
-// LINE_BYTES skipped, every 1024th line (from the first) checks the deadline.
-// It returns false when the budget ran out.
-func detcEachLine(r io.Reader, deadline float64, fn func(line []byte)) (inBudget bool, err error) {
+// detcOpen is open_transcript(path) and the longest line it yields: the file
+// itself with lines over LINE_BYTES skipped (_raw_lines), or past LARGE_BYTES
+// every record transcript-index.db holds after one pass.
+func detcOpen(path string, size int64) (io.ReadCloser, int, error) {
+	if size > largeBytes {
+		r, err := colTSOpenIndexed(path)
+		return r, math.MaxInt, err
+	}
+	f, err := os.Open(path)
+	return f, lineBytes, err
+}
+
+// detcEachLine is _iter_lines(path, deadline) over those lines: split on "\n",
+// a line longer than maxLine skipped, every 1024th line (from the first) checks
+// the deadline. It returns false when the budget ran out.
+func detcEachLine(r io.Reader, maxLine int, deadline float64, fn func(line []byte)) (inBudget bool, err error) {
 	br := bufio.NewReaderSize(r, 1<<20)
 	n := 0
 	for {
@@ -286,7 +298,7 @@ func detcEachLine(r io.Reader, deadline float64, fn func(line []byte)) (inBudget
 			}
 			line = big
 		}
-		if len(line) > 0 && len(line) <= lineBytes {
+		if len(line) > 0 && len(line) <= maxLine {
 			if n&1023 == 0 && detcMono() >= deadline {
 				return false, nil
 			}
@@ -313,10 +325,7 @@ func (s *detcScan) extract(path string, deadline float64) (*detcTrace, int) {
 	if err != nil {
 		return nil, detcExtractOSErr
 	}
-	if st.Size() > largeBytes {
-		ptQFail("deterministic_candidates_large_transcript") // read through transcript_stream's SQLite index
-	}
-	f, err := os.Open(path)
+	f, maxLine, err := detcOpen(path, st.Size())
 	if err != nil {
 		return nil, detcExtractOSErr
 	}
@@ -325,7 +334,7 @@ func (s *detcScan) extract(path string, deadline float64) (*detcTrace, int) {
 	turnByReq := map[string]int{}
 	callByID := map[string]*detcCall{}
 	local := map[string]bool{}
-	inBudget, rerr := detcEachLine(f, deadline, func(raw []byte) {
+	inBudget, rerr := detcEachLine(f, maxLine, deadline, func(raw []byte) {
 		if !bytes.Contains(raw, detcAssistantLit) && !bytes.Contains(raw, detcUserLit) {
 			return
 		}

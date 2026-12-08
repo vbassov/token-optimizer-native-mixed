@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/dlclark/regexp2"
 )
@@ -139,10 +140,46 @@ func detcLower(s string) string {
 
 // detcLowerOut is str.lower() for text that ends up in a key or example.
 func detcLowerOut(s string) string {
-	if strings.ContainsRune(s, 0x3A3) || pyUnicodeRisky(s) {
+	if pyUnicodeRisky(s) {
 		ptQFail("deterministic_candidates: str.lower() of case-risky text")
 	}
-	return detcLower(s)
+	if !strings.ContainsRune(s, 'Σ') {
+		return detcLower(s)
+	}
+	// CPython's final-sigma rule: ς after a cased letter with none following,
+	// case-ignorable characters skipped on both sides; σ otherwise.
+	rs := []rune(s)
+	casedAt := func(i, step int) bool {
+		for ; i >= 0 && i < len(rs); i += step {
+			if !detcCaseIgnorable(rs[i]) {
+				return unicode.In(rs[i], unicode.Lu, unicode.Ll, unicode.Lt,
+					unicode.Other_Uppercase, unicode.Other_Lowercase)
+			}
+		}
+		return false
+	}
+	var b strings.Builder
+	from := 0
+	for i, r := range rs {
+		if r != 'Σ' {
+			continue
+		}
+		b.WriteString(detcLower(string(rs[from:i])))
+		if casedAt(i-1, -1) && !casedAt(i+1, 1) {
+			b.WriteRune('ς')
+		} else {
+			b.WriteRune('σ')
+		}
+		from = i + 1
+	}
+	b.WriteString(detcLower(string(rs[from:])))
+	return b.String()
+}
+
+// detcCaseIgnorable is Unicode's Case_Ignorable property.
+func detcCaseIgnorable(r rune) bool {
+	return unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf, unicode.Lm, unicode.Sk) ||
+		strings.ContainsRune("'.:··՟״‘’․‧︓﹒﹕＇．：", r)
 }
 
 // detcLastSplit is re.split(pattern, s)[-1].
