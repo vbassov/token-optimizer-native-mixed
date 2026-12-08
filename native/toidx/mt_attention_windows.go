@@ -9,10 +9,12 @@ package main
 // _classify_zone, _score_attention; measure._CRITICAL_PATTERN,
 // _LOW_ZONE_START/_END and dashboard._hint).
 //
-// --apply keeps Python's file effects: a shutil.copy2 backup
-// <file>.<YYYYmmdd-HHMMSS>.bak, then the reordered text written in text mode
-// (CRLF on Windows) to a mkstemp(suffix=".tmp") file in the same directory and
-// os.replace'd over the original. A failed backup hands off (nothing written).
+// The file is read with errors="replace" (invalid bytes become U+FFFD, and
+// --apply writes them back as U+FFFD, as Python does). --apply keeps Python's
+// file effects: a shutil.copy2 backup <file>.<YYYYmmdd-HHMMSS>.bak, then the
+// reordered text written in text mode (CRLF on Windows) to a
+// mkstemp(suffix=".tmp") file in the same directory and os.replace'd over the
+// original. A failed backup hands off (nothing written).
 
 import (
 	"path/filepath"
@@ -371,7 +373,7 @@ func runAttentionOptimize(args []string) int {
 				content.WriteString("\n")
 			}
 		}
-		backup := fp + "." + e.localNaive(time.Now()).Format("20060102-150405") + ".bak"
+		backup := fp + "." + mtEnvLocalNaive(e, time.Now()).Format("20060102-150405") + ".bak"
 		// The first write: past it nothing hands off.
 		mtBackup(fp, backup)
 		tmp, err := mtTempCreate(mtPathParent(fp), ".tmp")
