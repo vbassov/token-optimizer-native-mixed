@@ -29,7 +29,7 @@ marked **DONE** or **PARTLY** below; their file:line is from before the fix. Not
 | D3 | ss_dmn2_windows.go:107-122 | task would name `<version folder>\native\bin\toidx.exe`; an old folder that still exists is never "dead", and a running exe locks it | **DONE**, chosen: rewrite the task on a version change (D2), no copy of the exe | M | ss_dmn2_windows.go |
 | D4 | ss_dmn2_windows.go:124-140, :710-722, :1126-1139; ss_dmn2_gen.go; ss_dmn2_template.go | install and update generate the Python server and the `.cmd` launcher | **PARTLY**: Go mode writes neither file. Left: delete the generator and the Python update path; keep removing both on uninstall | M | ss_dmn2_windows.go, ss_dmn2_gen.go, ss_dmn2_template.go, ss_daemon_windows.go |
 | D5 | ss_dmn2_windows.go:113-120; dm_serve.go:47-50, :107-174 | `serve` gets root and version through `--measure-py`, and takes `--python` | `--plugin-root`; ignore the old flags | M | dm_serve.go, ss_dmn2_windows.go |
-| D6 | dm_child.go:38-43 | no native `dashboard` child: regenerate and background refresh run `measure.py dashboard` | add `"dashboard": "dashboard"` | S | dm_child.go |
+| D6 | dm_child.go:38-43 | no native `dashboard` child: regenerate and background refresh run `measure.py dashboard` | **DONE** (wave 2): `"dashboard"` is in `dmNativeChildren`; the Python retry stays until commit C | S | dm_child.go |
 | D7 | dm_child.go:157-175, :263-400; dm_post.go:368; dm_regen.go:153 | exit 75 retry in Python, `measure.py` and interpreter search | delete; report the Go error | M | dm_child.go, dm_post.go, dm_regen.go |
 | D8 | dm_http.go:71 | `TOKEN_OPTIMIZER_DAEMON_FORCE_PYTHON` | delete | S | dm_http.go |
 | D9 | dm_cli_windows.go:76-103, :115 | `setup-daemon`, `daemon-status`, `daemon-revive` fall back to `measure.py` (`dmPythonCLI`) | print the reason, exit 1; delete `dmPythonCLI` after its other callers (J2, J4) | S | dm_cli_windows.go |
@@ -155,34 +155,95 @@ J2, J3, `TOKEN_OPTIMIZER_DAEMON_FORCE_PYTHON` (D8), and that the rollback does n
 
 **Answered:** "check that a plugin update rewrites the task": it does not (D2).
 
-## One release: order
+## The final switch change (plan only, nothing below is done)
 
-Everything lands on local `main`, nothing is pushed until step 4.
+Five commits on local `main`, in this order. Names are symbols, not line numbers: lines still move.
 
-1. **Edit, Python still on disk** (parallel groups below): C1, D1-D12, J, H1, S, X, T, M, K.
-2. **Remove the fallbacks** (after step 1): H2-H5, H7, then `dmPythonCLI`, then H6. `go build` + `go vet`.
-3. **Freeze fixtures** while Python still exists (C3). Tag `last-python`.
-4. **Delete Python** (list in CUTOVER-PLAN "Delete in step 4"), C2-C4, version bump above 5.13.86.
-5. **Rehearse before pushing:** copy the plugin, temporary `CLAUDE_CONFIG_DIR`, no Python on `PATH`,
-   run each hook and command. Never `keepwarm-tick` or `keepwarm-decide headless` (spends money).
-   The real task cannot be rehearsed; D2 needs its own tests with the scheduler stubbed.
-6. **Push once.** Wait for `native-release.yml` to commit the new lock, **then** update the plugin.
-   The first session only downloads `toidx.exe`; the next one moves the daemon.
-7. **Check:** `daemon-status` shows the new version, the task action is `toidx.exe serve`, the
-   dashboard opens, `~/.cache/token-optimizer/native-hook/` has no repeating reason.
+### Before the first commit
 
-## The final switch change (not done)
+1. Wave-2 rows are in, `go build` and `go vet` are clean, CI is green on `main`.
+2. Freeze the fixtures and tag `last-python` (C3). From commit B on, Go differs from Python on purpose.
+3. Decide port or drop for the commands with no `toidx` form: the list at the end of `commands.md`,
+   and `structural.py status|seed|attest|whatif|close`.
 
-It replaces steps 1-4 above for what is left, in this order:
+### Commit A: rename the binary `toidx` to `tokopt` (alone, so CI proves it with Python still there)
 
-1. **Freeze the fixtures and tag `last-python`** (C3). The switch changes behaviour on purpose, so the
-   live comparisons with Python stop matching after step 2.
-2. **Daemon:** `ssDmn2LaunchGoDaemon = true` (ss_dmn2_windows.go), delete the Python branch (D1).
-3. **SessionStart:** `ssReady = true` (H1). The task move (D2) runs only from the native SessionStart.
-4. **Dashboard:** add `"dashboard"` to `dmNativeChildren` (D6); J1 and J8 start `toidx dashboard`.
-5. **Callers:** S1-S5, S7, X4, T3, T4, then M1-M8 and K1-K5.
-6. **Remove the fallbacks and pins:** J2-J7, X1-X3, D4, D5, D7-D12, H2-H7, T2.
-7. **Delete Python**, C2, C4, version bump; push once, wait for the lock commit, **then** update.
+| File | Edit |
+|---|---|
+| hooks/hooks.json | all 16 commands: `native/bin/tokopt.exe`, `hooks/tokopt-launch.sh` (both uses) |
+| hooks/toidx-launch.sh, toidx-bootstrap.ps1 | `git mv` to `tokopt-*`. Inside: exe, `.digest`, `.old-*`, `.new`, verify names; asset `tokopt-windows-$arch.exe`; tag `^tokopt-[0-9a-f]{12}$`; `native\tokopt.lock.json`; cache folder `tokopt\bin` |
+| native/toidx.lock.json | delete; the release workflow writes `native/tokopt.lock.json` |
+| native-release.yml, native.yml | asset names, tag prefix, lock path, `dist/tokopt.exe`, artifact name, harness arguments |
+| fd_front.go | `fdKickBootstrap` script name |
+| rp_pyfree.go, ex_pointer.go | `rpToidxPath`, `exToidxPath`, the name check in `exIsToidxExpand` |
+| ss_dmn2_windows.go | `ssDmn2GoServeAction` path |
+| col_bf_drain.go | the "not the toidx binary" base-name check (missed, `upgrade-drain` refuses to run) |
+| pg_purge_windows.go | `plan.ours`: add `tokopt`, keep `toidx` |
+| mc_hooksetup_windows.go | `mcIsToidxCompact`: any `native/bin/(toidx or tokopt).exe compact-*` line, any version folder |
+| rp_shipped_hooks.go, shipped_hook_templates.py | add the `tokopt` hook lines, keep the old ones so copies in `settings.json` are still recognised |
+| av_handoff.go, av_next_windows.go, dsh_cli_windows.go, main.go, compute.go, procs_*.go, uc_doctor_windows.go | user-visible `toidx ...` text |
+| `*_test.go`, native/tests/, .gitignore, .betterleaksignore, native/README.md | follow the new name |
+
+Keep: the source folder `native/toidx`, the module path, Go identifiers, the `<snapshot>/toidx/` cache
+folder (renaming it only loses caches) and every `TOKEN_OPTIMIZER_*` variable.
+
+### Commit B: point everything at Go
+
+1. `ssDmn2LaunchGoDaemon = true`, delete the Python branch of `ssDmn2LaunchTarget` (D1).
+2. `ssReady = true` (H1). The task move (D2) runs only from the native SessionStart.
+3. Self-heal starts `tokopt dashboard` (J1). D6 and J8 are already done.
+4. `exPointerToidx` always names the binary (X2).
+5. Settings writers: S1-S4 and S7 (`ss_qbar.go`, `ss_hheal_fossil.go`, the `qbar_unknown_interpreter`
+   check in `ups_quality.go`, `mcCompactCommands` always the binary form), delete S5; X4; T3.
+6. Callers, M1-M8 and K1-K5, all through `native/bin/tokopt.exe`. For T4 replace the playbook's `mv`
+   plus `structural.py tick --force` with `"$X" api-manage skill/archive <name>`, which records the
+   trim itself. No new command is needed.
+
+### Commit C: remove the fallbacks and pins
+
+Callers first, so the compiler lists what is left:
+
+1. Daemon (D4, D7, D8): `pythonPlan`, `resolveMeasurePy`, `dmPythonEnv`, `dmFindPython`, the retry in
+   `runChild`, the `plan.python` checks in dm_regen.go and dm_post.go,
+   `TOKEN_OPTIMIZER_DAEMON_FORCE_PYTHON`. `serve` takes `--plugin-root` (D5; no installed task names
+   the old flags, so change both sides at once).
+2. Commands (D9, D10, J2-J5): `dmPythonCLI` and its callers, the Python branch of `dmReviveArgv`, the
+   lookup in `dmCLIContext`.
+3. Hooks (H2, H4, H5, H7, J6, J7, X1, X3) and the rest of D11, D12.
+4. Pins (H3), then `fd_python*.go` and the `interp` parameters (H6). Last text sweep (T2).
+
+### Commit D: delete Python
+
+The list in CUTOVER-PLAN "Delete in step 4", plus C2 and C4.
+
+Then rehearse before pushing: copy the plugin, temporary `CLAUDE_CONFIG_DIR`, no Python on `PATH`, run
+each hook and command. Never `keepwarm-tick` or `keepwarm-decide headless` (spends money).
+
+### Commit E: version bump, pushed separately
+
+1. Push A-D **with the old version number**.
+2. Wait until `native-release.yml` has committed `native/tokopt.lock.json`.
+3. Bump the version in plugin.json and marketplace.json, commit, push, update the plugin.
+
+The host updates only when the version changes, so no installed copy can get a tree whose lock names
+no `tokopt` release (it would download nothing until the next version).
+
+### How an installed copy gets the new name
+
+- Nothing is renamed in place. The update is a new version folder with an empty `native/bin`.
+- The first hook finds no `tokopt.exe`, so `tokopt-launch.sh` downloads it. Hooks do nothing until
+  it arrives.
+- The next SessionStart moves the `pythonw` task to `tokopt.exe serve` (D2).
+- Sessions still open on the old version keep their old `toidx.exe` while that folder exists. If the
+  host removes it, they find no `toidx-launch.sh` in the newest version and do nothing (exit 0)
+  until restarted.
+- Recovery commands already in transcripts name the old folder's `toidx.exe`. After that folder goes,
+  the same result is read with the new binary: the archive is shared.
+- If `setup-smart-compact` was ever run, run it once more: its lines point into one version folder.
+- Old downloads under the plugin data folder `toidx\bin\` are unused and can be deleted.
+
+Check afterwards: `daemon-status` shows the new version, the task action is `tokopt.exe serve`, the
+dashboard opens, `~/.cache/token-optimizer/native-hook/` has no repeating reason.
 
 ## Rollback
 
