@@ -30,9 +30,9 @@ package main
 // Writes, as Python does: counted_day_close, counted_corrections, overall_day_close,
 // overall_corrections and the token_optimizer_meta keys counted_held_since and
 // overall_close_evidence, in one transaction on a read-write connection (timeout 0.25 s);
-// any exception inside rolls the transaction back (refresh's `except Exception`). Not
-// ported: keepwarm_auto.on_savings_refresh and next_actions.on_savings_refresh (they only
-// write files outside the data model).
+// any exception inside rolls the transaction back (refresh's `except Exception`). The two
+// hooks after cold_guard (keepwarm_auto, next_actions) write files outside the data model:
+// dbGapRfWriters (db_gap_refresh_*_windows.go).
 //
 // Hand-offs (ptQFail) beyond odd value types: keep-warm ledger rows while the since-install
 // balance is closed (keepwarm_spend_summary's spend is not exposed by the port), a
@@ -95,6 +95,10 @@ func dbSvCloseBuild(c *dbCtx) (out pyObj, err error) {
 	if !dbSvCloseEq(pre, post) && since != nil {
 		since = dbSvStorySinceInstall(c, true)
 	}
+
+	// keepwarm_auto.on_savings_refresh, next_actions.on_savings_refresh: they read none of the
+	// keys the two refreshes above change, so the pre-refresh payload is their summary.
+	dbGapRfWriters(c, s)
 	return pyObj{
 		{"savings.since_install", since},
 		{"savings.counted_headline", counted},

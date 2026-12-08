@@ -6,7 +6,8 @@
 Live A/B, no golden fixtures (native/dashboard-contract.md, section 8). Each scenario in
 dashboard_scenarios/ seeds a home; Python builds in it, the home is restored from a copy and
 toidx builds at the same paths with the same pinned clock. The data models are compared per
-unit, strictly: key order, int vs float, float value.
+unit, strictly: key order, int vs float, float value. A scenario's "files" ({label: path under
+the home}) are compared byte for byte as each build left them (None: absent).
 
 Verdicts: equal, DIFF, FAIL (the Go unit handed off), pending (no Go unit yet: not an error
 unless --require-all, which also compares the page and sidecar bytes).
@@ -170,6 +171,12 @@ def check_page(name, exe, env, work, expected):
     return got != expected
 
 
+def written(home, files):
+    """The files a scenario names ({label: home-relative path}) as a build left them: text or None."""
+    return {label: (home / rel).read_bytes().decode("utf-8", "replace") if (home / rel).is_file() else None
+            for label, rel in files.items()}
+
+
 def copy_home(source, target):
     """copytree that keeps symlinks as symlinks, including a dangling directory one."""
     links = []
@@ -212,17 +219,27 @@ def run_scenario(name, module, exe, root, base, args):
     if proc.returncode or not (py_out / "data.json").exists():
         print(f"{name}: FAIL (Python build) {tail(proc)}")
         return 1
+    files = scenario.get("files", {})
+    py_files = written(home, files)
     restore()
     proc = run([exe, "dashboard-build", "--out", go_out], env, work)
     if proc.returncode:
         print(f"{name}: FAIL (toidx exit {proc.returncode}) {tail(proc)}")
         return 1
+    go_files = written(home, files)
     py, go, report = (json.loads(p.read_text(encoding="utf-8"))
                       for p in (py_out / "data.json", go_out / "data.json", go_out / "units.json"))
     for mask in scenario.get("masks", []):
         drop_masked(py, mask)
         drop_masked(go, mask)
     failures = compare(name, py, go, report, args.require_all)
+    if files:
+        out = []
+        differences(py_files, go_files, "files", out)
+        print(f"{name} files: {'DIFF' if out else 'equal'}")
+        for line in out:
+            print("    " + line)
+        failures += bool(out)
     if args.require_all:
         restore()
         result = json.loads((py_out / "result.json").read_text(encoding="utf-8"))
