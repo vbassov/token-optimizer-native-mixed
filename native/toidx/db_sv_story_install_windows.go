@@ -120,6 +120,9 @@ func dbSvStorySinceInstall(c *dbCtx, fresh bool) (out any) {
 func dbSvStorySinceInstallTry(c *dbCtx, d string, fresh bool) pyObj {
 	days := dbSvStoryInstallDays(c, d)
 	full := dbSvStoryInstallFull(c, days, d, fresh)
+	// The merged view also scans the window's cache rebuilds: since_install does
+	// not read the figure, but the scan leaves the window in cache_health.json.
+	dbSvCoreCacheDropSavings(c, days)
 	var effect any = pyObj{}
 	func() {
 		defer func() {

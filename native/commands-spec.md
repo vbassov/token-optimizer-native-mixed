@@ -119,8 +119,7 @@ an item becomes that item's error (`RuntimeError`), outside one it prints
 - `apply-safe`: the y/N question is asked only on a console (Python also asks on
   `NUL`, then fails on end of input).
 - `deterministic-candidates`: progress and other stderr text appear when the
-  command ends, not live; `cost_usd` sums turns in (session, turn) order; NUL does
-  not count as a terminal.
+  command ends, not live; NUL does not count as a terminal.
 - `coach` writes the candidates cache and the compact-advice cache before its last
   possible hand-off; Python then reads the same caches.
 - SessionStart starts `subagent-cache scan` and `recommendations refresh` as

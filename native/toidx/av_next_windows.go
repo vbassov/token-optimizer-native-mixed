@@ -607,13 +607,7 @@ func avNextRefresh(x *avCtx) int {
 		since := ptQGet(summary, "since_install", nil)
 		if !ptQTruthy(since) {
 			since = nil
-			avCatch(func() { since = dbSvStorySinceInstall(x.db, false) })
-			// Python's merged view over the install window also scans its cache
-			// rebuilds, which leaves that window in cache_health.json.
-			if d, _ := dbSvRouteInstallEvidence(x.db); d != "" {
-				avCatch(func() { dbSvCoreCacheDropSavings(x.db, dbSvStoryInstallDays(x.db, d)) })
-			}
-		}
+			avCatch(func() { since = dbSvStorySinceInstall(x.db, false) })		}
 		sinceObj, _ := since.(pyObj)
 		allIn := avDictOr(ptQGet(sinceObj, "all_in", nil))
 		if !ptQTruthy(ptQGet(allIn, "routing_pending", nil)) && !ptQTruthy(ptQGet(allIn, "remeasuring", nil)) {

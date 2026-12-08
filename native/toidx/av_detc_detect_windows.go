@@ -7,9 +7,7 @@ package main
 // and assembly (_turn_parts, _price_turns, _finish_example, analyse).
 //
 // Python keeps a candidate's turns in a set and sums their prices in set
-// iteration order; here they are summed in (session, turn) order. Token
-// totals are ints (exact either way); the dollar sum can differ only in the
-// last bits of a float, below the 4-decimal rounding of cost_usd.
+// iteration order, which detcSet reproduces (av_detc_set_windows.go).
 
 import (
 	"encoding/binary"
@@ -44,12 +42,12 @@ type detcCand struct {
 	kind, example string
 	times         int64
 	sessions      map[int]bool
-	turns         map[detcTurnRef]bool
+	turns         *detcSet
 	seqLen        int // extra["sequence_length"]; 0 = absent
 }
 
 func newDetcCand(kind, example string) *detcCand {
-	return &detcCand{kind: kind, example: example, sessions: map[int]bool{}, turns: map[detcTurnRef]bool{}}
+	return &detcCand{kind: kind, example: example, sessions: map[int]bool{}, turns: &detcSet{}}
 }
 
 // detcDistinctOK is _distinct_ok(calls).
@@ -233,7 +231,7 @@ func detcSequences(traces []*detcTrace, over func() bool) ([]*detcCand, bool) {
 				cand.times++
 				cand.sessions[si] = true
 				for _, c := range traces[si].calls[pos : pos+r.k] {
-					cand.turns[detcTurnRef{si, c.turn}] = true
+					cand.turns.add(detcTurnRef{si, c.turn})
 				}
 			}
 		}
@@ -263,7 +261,7 @@ func detcSubagents(traces []*detcTrace) []*detcCand {
 			}
 			cand.times++
 			cand.sessions[si] = true
-			cand.turns[detcTurnRef{si, c.turn}] = true
+			cand.turns.add(detcTurnRef{si, c.turn})
 		}
 	}
 	var out []*detcCand
@@ -334,14 +332,14 @@ func detcPolling(traces []*detcTrace) []*detcCand {
 					cand.times += int64(len(loopCalls))
 					cand.sessions[si] = true
 					for _, c := range loopCalls {
-						cand.turns[detcTurnRef{si, c.turn}] = true
+						cand.turns.add(detcTurnRef{si, c.turn})
 					}
 				case len(byLit) >= 2:
 					cand := group(gkey{key, "parameter_sweep"}, calls[0].shape)
 					cand.times += int64(len(calls))
 					cand.sessions[si] = true
 					for _, c := range calls {
-						cand.turns[detcTurnRef{si, c.turn}] = true
+						cand.turns.add(detcTurnRef{si, c.turn})
 					}
 				}
 			}
@@ -396,7 +394,7 @@ func detcCheckTurns(traces []*detcTrace) []*detcCand {
 			cand.times++
 			cand.sessions[si] = true
 			for _, t := range ut.turns {
-				cand.turns[detcTurnRef{si, t}] = true
+				cand.turns.add(detcTurnRef{si, t})
 			}
 		}
 	}
@@ -451,20 +449,10 @@ type detcStats struct {
 }
 
 // priceTurns is _price_turns(traces, turns, price, split).
-func (s *detcScan) priceTurns(traces []*detcTrace, turns map[detcTurnRef]bool) detcStats {
-	refs := make([]detcTurnRef, 0, len(turns))
-	for r := range turns {
-		refs = append(refs, r)
-	}
-	sort.Slice(refs, func(a, b int) bool {
-		if refs[a].si != refs[b].si {
-			return refs[a].si < refs[b].si
-		}
-		return refs[a].ti < refs[b].ti
-	})
+func (s *detcScan) priceTurns(traces []*detcTrace, turns *detcSet) detcStats {
 	var fresh, cr, cc, out, priced, unpriced int64
 	cost := 0.0
-	for _, r := range refs {
+	for _, r := range turns.refs() {
 		t := traces[r.si].turns[r.ti]
 		turnCost := 0.0
 		turnUnpriced := false
@@ -543,12 +531,10 @@ func (s *detcScan) analyse(traces []*detcTrace, totalDeadline float64) ([]any, p
 		sc = sc[:detcMaxCandidates]
 	}
 	out := []any{}
-	union := map[detcTurnRef]bool{}
+	union := &detcSet{}
 	for _, e := range sc {
 		c, st := e.c, e.st
-		for r := range c.turns {
-			union[r] = true
-		}
+		union.union(c.turns)
 		entry := pyObj{
 			{"kind", c.kind},
 			{"example", detcFinishExample(c.example, s.red)},
