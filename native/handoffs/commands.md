@@ -34,13 +34,13 @@ on a normal Windows PC.
 | fl_main_windows.go:121, :174; fl_py_windows.go:73 | The worker refuses to start without `--python` and `--measure`, and runs every fallback step through them | missing feature | likely | port | M | fl_main_windows.go, fl_spawn_windows.go, fl_py_windows.go |
 | fl_main_windows.go:229-230 | A user's `extensions/post_flush.py` exists | missing feature | unlikely | skip and log | S | fl_main_windows.go |
 | fl_main_windows.go:157-165 | Remote host, or Claude home / snapshot dir does not resolve: the whole worker is Python | missing feature | unlikely | skip and log | S | fl_main_windows.go |
-| fl_main_windows.go:197; fl_lock_windows.go:65, :82 | Lock owner file with a huge pid, or one that cannot be stat'ed | broken data | unlikely | port | S | fl_lock_windows.go |
+| fl_main_windows.go:197; fl_lock_windows.go:65, :82 | **done 82fc3ed6**. Lock owner file with a huge pid, or one that cannot be stat'ed | broken data | unlikely | port | S | fl_lock_windows.go |
 | fl_steps_windows.go:69 | The native collect child fails: collect is redone in Python | missing feature | unlikely | skip and log | S | fl_steps_windows.go |
 | fl_steps_windows.go:43, :97, :103 | Backfill marker cannot be stat'ed, or its attempt count does not parse | broken data | unlikely | skip and log | S | fl_steps_windows.go |
 | fl_steps_windows.go:205 | The final checkpoint cannot be planned natively (remote, custom redaction, unusual transcript) | rare input | unlikely | skip and log | S | fl_steps_windows.go |
 | fl_steps_windows.go:232, :245; fl_retention_windows.go:179 | Quality-cache cleanup, event rotation or trends pruning cannot be judged | broken data | unlikely | skip and log | S | fl_steps_windows.go, fl_retention_windows.go |
 | fl_steps_windows.go:262-380 | Archive cleanup meets a junction, an odd session or entry name, or an unreadable / odd manifest: whole step goes to Python | broken data | unlikely | skip and log (skip that entry) | M | fl_steps_windows.go |
-| fl_status_windows.go:28, :31 | `hook-status.json` holds JSON the port cannot judge | broken data | unlikely | port (overwrite) | S | fl_status_windows.go |
+| fl_status_windows.go:28, :31 | **done 82fc3ed6**. `hook-status.json` holds JSON the port cannot judge | broken data | unlikely | port (overwrite) | S | fl_status_windows.go |
 
 ## `expand`
 

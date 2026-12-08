@@ -31,7 +31,6 @@ common case (a healthy install, steady state) never reaches any of them.
 | `payload`, `consent`, `not_local`, `env`, `snap_dir` | whole `sessionstart_runner.py` | payload is not a JSON object; Cowork/cloud homes; unexpected environment or snapshot dir |
 | non-ASCII / unusual-type `source`, unusual-type `session_id` | runner + `_sub_compact_restore_new_session` | `source` or `session_id` has a type or spelling the port cannot judge |
 | `eh_unported_<key>`, `step_unported_<name>` | `run_ensure_health` block / runner step | a registered block or step is missing (build guard) |
-| `daemon_*_dashboard_missing`, `console_flash_dashboard_missing` | `_ensure_dashboard_file` / `generate_standalone_dashboard` | a daemon repair is due and `dashboard.html` does not exist (first run) |
 | `_checkpoint_restore_credited_recently would run _init_trends_db…`, `trends.db that _init_trends_db would still migrate`, `_model_mix_shares` on an unmigrated db | `_init_trends_db` | trends.db is not migrated yet. A Go port exists (`colInitTrendsDB`); wiring it in is open |
 | `no transcript_path…`, `transcript_path that is not a str` | `quality_cache` | the payload lacks a usable transcript path |
 | `shipped_templates_*`, `hook_command_interp_unknown`, `qbar_unknown_interpreter`, `unknown interpreter for …` | `SHIPPED_HOOK_CONTEXTS`, `HOOK_COMMAND` | the templates file is unreadable, or no interpreter is recorded |

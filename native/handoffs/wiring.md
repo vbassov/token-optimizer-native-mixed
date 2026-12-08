@@ -41,7 +41,7 @@ marked **DONE** or **PARTLY** below; their file:line is from before the fix. Not
 
 | ID | file:line | depends on Python | must change | size | files a fix edits |
 |---|---|---|---|---|---|
-| J1 | ss_eh_misc_dashboard_windows.go:127-145 | SessionStart self-heal spawns `<interp> measure.py dashboard` | spawn `toidx dashboard`, same flags and env | S | ss_eh_misc_dashboard_windows.go |
+| J1 (**DONE** d885955f) | ss_eh_misc_dashboard_windows.go:127-145 | SessionStart self-heal spawns `<interp> measure.py dashboard` | spawn `toidx dashboard`, same flags and env | S | ss_eh_misc_dashboard_windows.go |
 | J2 | dsh_cli_windows.go:62-115, :505-520 | `dashboard` hands the whole command to Python; one detached spawn falls back to `pythonw` | error line, exit 1 | M | dsh_cli_windows.go |
 | J3 | dsh_serve_windows.go:430-445, :503-529 | `dashboard --serve` regenerate and children retry in Python | answer 500 with the reason | S | dsh_serve_windows.go |
 | J4 | mc_selfjob_windows.go:17-53; main.go:568, :570; ss_eh_misc_subagent_windows.go:344, :380 | detached `subagent-cache` / `recommendations` jobs carry `--python-fallback` | drop the flag and `mcOrPython`; log the hand-off | S | mc_selfjob_windows.go, main.go |
