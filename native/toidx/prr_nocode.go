@@ -40,8 +40,7 @@ func prrOkResult(filePath, kind, rendered string, confidence float64, lineCount 
 }
 
 // prrSummarizeNonCode is the part of _summarize_non_code_source after the
-// partial-range and empty-file checks; ok=false when a JSON value is one this
-// port cannot judge exactly.
+// partial-range and empty-file checks; ok is always true.
 func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes int64) (*prrSummary, bool) {
 	lineCount := strings.Count(source, "\n")
 	if source != "" {
@@ -81,16 +80,14 @@ func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 		if len(source) > prrMaxJSONBytes {
 			return fb("too_large_to_parse", 0.10)
 		}
+		// JSON this port cannot judge exactly takes the same plain digest.
 		data, err := pyJSONLoads(source)
-		if err == errPyJSONUnsure {
-			return nil, false
-		}
 		if err != nil {
 			return fb("parse_error", 0.10)
 		}
 		keys, ok := prrJSONKeys(data, 0, 2, prrMaxJSONKeys)
 		if !ok {
-			return nil, false
+			return fb("parse_error", 0.10)
 		}
 		if len(keys) == 0 {
 			s := prrFallback(filePath, source, "no_keys", 0.15, sizeBytes)

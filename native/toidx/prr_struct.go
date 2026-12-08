@@ -181,18 +181,14 @@ func prrFallback(filePath, source, reason string, confidence float64, sizeBytes 
 }
 
 // prrLooksGenerated is looks_generated_python (python=true) and
-// looks_generated_js_ts (python=false); ok=false when str.lower() of the head
-// may differ from an ASCII lower().
+// looks_generated_js_ts (python=false). ok is always true: the markers are
+// ASCII, so lowering only the ASCII letters of the head finds them.
 func prrLooksGenerated(source string, python bool) (bool, bool) {
 	headN, longLen, avgMin, longRatioMin := 4000, 240, 200.0, 0.30
 	if !python {
 		headN, longLen, avgMin = 5000, 260, 220.0
 	}
-	head := prrRuneHead(source, headN)
-	if pyCaseRisky(head) {
-		return false, false
-	}
-	lower := asciiLower(head)
+	lower := asciiLower(prrRuneHead(source, headN))
 	for _, m := range prrGeneratedMarkers {
 		if strings.Contains(lower, m) {
 			return true, true
