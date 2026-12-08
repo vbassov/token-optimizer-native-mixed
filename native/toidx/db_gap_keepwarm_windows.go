@@ -15,7 +15,8 @@ package main
 func dbGapKeepwarmDetect(c *dbCtx, now float64) {
 	e := dbDetectColEnv(c)
 	dk := &dkModCtx{e: e, snap: c.SnapshotDir}
-	k := &mcKwt{x: &mcScEnv{e: e, dk: dk}, dk: dk, snap: c.SnapshotDir}
+	k := &mcKwt{x: &mcScEnv{e: e, dk: dk}, dk: dk, snap: c.SnapshotDir,
+		stamp: colCtdISO(dbSmallNaive(c).UnixMicro())}
 	records := k.loadRecords(dk.sidecarPath(), false)
 	var booked map[string]bool
 	var proved map[string][]any

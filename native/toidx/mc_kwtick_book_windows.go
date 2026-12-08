@@ -505,11 +505,15 @@ func (k *mcKwt) insertRealized(p mcKwtInsert, net float64, sid, pauseKey string)
 		return 0
 	}
 	defer db.close()
+	stamp := k.stamp
+	if stamp == "" {
+		stamp = ptPyNowISO(time.Now())
+	}
 	n, err := db.exec("INSERT OR IGNORE INTO savings_events "+
 		"(timestamp, event_type, tokens_saved, cost_saved_usd, "+
 		"session_id, session_uuid, detail, model, unjoinable, pause_key) "+
 		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		ptPyNowISO(time.Now()), "keepwarm_estimated", int64(0), net, sid, p.uuid,
+		stamp, "keepwarm_estimated", int64(0), net, sid, p.uuid,
 		"estimated avoided reload less ping spend", p.model, p.unjoin, pauseKey)
 	if err != nil || db.commit() != nil {
 		return 0

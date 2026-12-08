@@ -71,6 +71,9 @@ type mcKwt struct {
 	x    *mcScEnv
 	dk   *dkModCtx
 	snap string
+	// stamp is the savings row's timestamp when the caller has its own clock (the dashboard
+	// build, whose windows end at it); empty means now.
+	stamp string
 }
 
 // mcKwtSummary is scheduler_tick's summary dict.
