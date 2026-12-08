@@ -53,7 +53,7 @@ on a normal Windows PC.
 | ex_expand.go:146-214 | Snapshot dirs or Claude home do not resolve, or an archive directory does not list | broken data | unlikely | clear error | S | ex_expand.go |
 | ex_expand.go:303-413 | A manifest does not read or holds a line / field of an unusual type | broken data | unlikely | skip and log (that line) | S | ex_expand.go |
 | ex_expand.go:489-608 | The archive entry does not read, is not a JSON object, or has fields of the wrong type | broken data | unlikely | clear error | S | ex_expand.go |
-| ex_expand.go:554 | No plugin root to print the follow-up command | rare input | unlikely | port (use the binary path) | S | ex_expand.go |
+| **done d428826f** ex_expand.go:554 | No plugin root to print the follow-up command | rare input | unlikely | port (use the binary path) | S | ex_expand.go |
 | ex_search.go:52-98 | Search hit with a blob, non-text column or bad timestamp | broken data | unlikely | skip and log (that row) | S | ex_search.go |
 | ex_search.go:109-155 | Search: snapshot dir does not resolve, session store does not open or query, or a random fallback store is needed | broken data | unlikely | clear error | S | ex_search.go |
 | ex_window.go:65, :277 | `--lines` or a number written with non-ASCII digits | rare input | never | clear error | S | ex_window.go |
@@ -71,14 +71,14 @@ on a normal Windows PC.
 | rp_snapshot_windows.go:89-118 | The snapshot directory or file cannot be created or written | broken data | unlikely | clear error | S | rp_snapshot_windows.go |
 | rp_snapshot_windows.go:420-472 | `compare`: a snapshot file does not load, is not an object, or has an unusual timestamp or components | broken data | unlikely | clear error | S | rp_snapshot_windows.go |
 | rp_snapshot_windows.go:149, :224, :385-398, :573, :626 | `report` / `compare`: a measured value has an unexpected type | broken data | unlikely | skip and log | S | rp_snapshot_windows.go |
-| rp_snapshot_windows.go:645 | A savings credit is due but `trends.db` still needs a migration | rare input | unlikely | port (migrate first) | S | rp_snapshot_windows.go |
+| **left, wave 2** (needs col_schema_ready.go) rp_snapshot_windows.go:645 | A savings credit is due but `trends.db` still needs a migration | rare input | unlikely | port (migrate first) | S | rp_snapshot_windows.go |
 | rp_trends_windows.go:41, :67, :447; rp_savings_windows.go:56; rp_kwreplay_windows.go:332 | `--days` far outside the date range | rare input | never | clear error | S | rp_trends_windows.go, rp_savings_windows.go, rp_kwreplay_windows.go |
 | rp_trends_windows.go:94-342, :572-591 | `trends` / `compression-stats`: a row or aggregate of the wrong type, or the coverage query fails | broken data | unlikely | skip and log | S | rp_trends_windows.go |
 | rp_trends_windows.go:408 | The tripwire sidecar is not a regular file | broken data | never | skip and log | S | rp_trends_windows.go |
 | rp_savings_windows.go:121-191, :303, :409, :437, :508, :550; rp_savings_text_windows.go:38-590 | `savings`: a summary value, history file or label of an unexpected type or shape | broken data | unlikely | skip and log (that line) | M | rp_savings_windows.go, rp_savings_text_windows.go |
 | rp_autocompact_windows.go:132-547 | `savings` after an applied auto-compact window: odd receipt time, window applied absurdly long ago, or odd compaction boundary | broken data | unlikely | skip and log (skip the booking) | S | rp_autocompact_windows.go |
 | rp_fmt.go:56-437 | Shared formatter: a value or format spec it does not reproduce (non-number where a number prints, tabs or very new characters in wrapped text) | rare input | unlikely | skip and log (print as is) | M | rp_fmt.go |
-| rp_session_cost_windows.go:81, :93, :120, :1033 | `session-cost`: non-ASCII search text, digits or transcript names the port does not fold like Python | rare input | unlikely | port | S | rp_session_cost_windows.go |
+| **done 488a3f28** rp_session_cost_windows.go:81, :93, :120, :1033 | `session-cost`: non-ASCII search text, digits or transcript names the port does not fold like Python | rare input | unlikely | port | S | rp_session_cost_windows.go |
 | rp_session_cost_windows.go:132, :186, :203 | `session-cost`: blank `--id`, year before 1000, window beyond range | rare input | never | clear error | S | rp_session_cost_windows.go |
 | rp_session_cost_windows.go:300, :768, :815 | `session-cost`: `trends.db` does not open read-only or a query fails (also when no collect has run) | broken data | unlikely | clear error | S | rp_session_cost_windows.go |
 | rp_session_cost_windows.go:314, :407, :561, :573, :828 | A `session_log` column of the wrong type | broken data | unlikely | skip and log (that session) | S | rp_session_cost_windows.go |
@@ -97,8 +97,8 @@ on a normal Windows PC.
 | fa_adapter_windows.go:67, :78 | `scan`: a file name that is not valid UTF-16, or a projects directory that does not list | broken data | unlikely | skip and log | S | fa_adapter_windows.go |
 | fa_adapter_windows.go:200; fa_cmds_windows.go:26; fa_db_windows.go:103-133 | `fleet.db` does not open, query or write | broken data | unlikely | clear error | S | fa_cmds_windows.go, fa_db_windows.go |
 | fa_adapter_windows.go:253-260, :420 | `scan`: a usage count that is not a number or absurdly large, or a model name with a lone surrogate | broken data | unlikely | skip and log (that line) | S | fa_adapter_windows.go |
-| fa_adapter_windows.go:681, :690 | The fix hint needs the plugin root to point at `measure.py` or `toidx` | rare input | unlikely | port (use the binary path) | S | fa_adapter_windows.go |
-| fa_adapter_windows.go:695 | The fix hint tells the user to run `python measure.py` while the file exists | missing feature | likely | port (always name `toidx`) | S | fa_adapter_windows.go |
+| **done d428826f** fa_adapter_windows.go:681, :690 | The fix hint needs the plugin root to point at `measure.py` or `toidx` | rare input | unlikely | port (use the binary path) | S | fa_adapter_windows.go |
+| **no change needed** (names toidx once measure.py is gone) fa_adapter_windows.go:695 | The fix hint tells the user to run `python measure.py` while the file exists | missing feature | likely | port (always name `toidx`) | S | fa_adapter_windows.go |
 | fa_detect_windows.go:206-245, :388 | `audit`: hook entries in settings of an unusual shape | broken data | unlikely | skip and log (that entry) | S | fa_detect_windows.go |
 | fa_price_windows.go:84-172 | `pricing.json` or `prices.json` unreadable, no plugin root, or a rate that is not a finite number | broken data | unlikely | clear error | S | fa_price_windows.go |
 | fa_price_windows.go:285, :369 | Model id that is not UTF-8 or has characters newer than Go's tables | rare input | never | skip and log | S | fa_price_windows.go |
@@ -108,21 +108,21 @@ on a normal Windows PC.
 
 | file:line | trigger | type | PC | handling | size | Go files |
 |---|---|---|---|---|---|---|
-| mt_common_windows.go:54-105 | `jsonl-*`, `attention-*`, `memory-review`: text with characters newer than Go's Unicode tables, or `lower()` that differs | rare input | unlikely | port (drop the guard, use Go's result) | S | mt_common_windows.go |
+| **done d428826f** (characters newer than Unicode 13.0 still hand off) mt_common_windows.go:54-105 | `jsonl-*`, `attention-*`, `memory-review`: text with characters newer than Go's Unicode tables, or `lower()` that differs | rare input | unlikely | port (drop the guard, use Go's result) | S | mt_common_windows.go |
 | mt_common_windows.go:164-179 | A number outside int64 or of an unexpected type | rare input | never | clear error | S | mt_common_windows.go |
-| mt_common_windows.go:209-219, :267 | A path argument that is UNC (network share), device, odd drive or holds a `:` | rare input | unlikely | port (UNC), else clear error | M | mt_common_windows.go |
+| **done d428826f** (UNC; device paths still hand off) mt_common_windows.go:209-219, :267 | A path argument that is UNC (network share), device, odd drive or holds a `:` | rare input | unlikely | port (UNC), else clear error | M | mt_common_windows.go |
 | mt_common_windows.go:276, :294, :306 | A name ending in a dot, `~user`, or no `USERPROFILE` | rare input | never | clear error | S | mt_common_windows.go |
 | mt_common_windows.go:643 | The backup copy before a rewrite fails | broken data | unlikely | clear error | S | mt_common_windows.go |
-| mt_common_windows.go:714-721; mt_attention_windows.go:351 | The "to apply" hint cannot be built (no plugin root) | rare input | unlikely | port (use the binary path) | S | mt_common_windows.go |
+| **done d428826f** mt_common_windows.go:714-721; mt_attention_windows.go:351 | The "to apply" hint cannot be built (no plugin root) | rare input | unlikely | port (use the binary path) | S | mt_common_windows.go |
 | mt_jsonl_windows.go:103, :125 | `jsonl-*`: transcript read error other than missing / denied, or a line nested over 200 levels or with mixed surrogate characters | broken data | unlikely | skip and log (that line) | S | mt_jsonl_windows.go |
 | mt_jsonl_windows.go:181, :371, :598 | Record `type` not a string, or a lone surrogate that would be printed | broken data | unlikely | skip and log | S | mt_jsonl_windows.go |
 | mt_jsonl_windows.go:547 | `--threshold` that does not parse like Python | rare input | never | clear error | S | mt_jsonl_windows.go |
 | mt_crttz_windows.go:147 | `TZ` set to a value the port does not read like Windows (backup names, memory ages, fleet dashboard stamp) | rare input | unlikely | skip and log (use system local time) | S | mt_crttz_windows.go |
 | mt_memory_windows.go:103, :453 | Non-ASCII digits in a MEMORY.md date or `--stale-days` | rare input | never | clear error | S | mt_memory_windows.go |
-| mt_memory_windows.go:471-489 | `--project-dir` that is drive-relative or on a network share, or home / cwd does not resolve | rare input | unlikely | port | S | mt_memory_windows.go |
+| **done d428826f** mt_memory_windows.go:471-489 | `--project-dir` that is drive-relative or on a network share, or home / cwd does not resolve | rare input | unlikely | port | S | mt_memory_windows.go |
 | mt_memory_windows.go:521 | `memory-review`: the component measurement raises | broken data | unlikely | clear error | S | mt_memory_windows.go |
 | mt_gitctx_windows.go:31, :36 | `git-context`: a `git.exe` sits in the current or a Windows system directory (the port refuses to run it) | rare input | unlikely | clear error | S | mt_gitctx_windows.go |
-| mt_readcache_windows.go:29, :36 | `read-cache-*`: no plugin root or snapshot dir | rare input | unlikely | port (do not need the root) | S | mt_readcache_windows.go |
+| **done d428826f** mt_readcache_windows.go:29, :36 | `read-cache-*`: no plugin root or snapshot dir | rare input | unlikely | port (do not need the root) | S | mt_readcache_windows.go |
 | mt_readcache_windows.go:96, :100 | Session id with a trailing newline, or no random source | rare input | never | clear error | S | mt_readcache_windows.go |
 | mt_readcache_windows.go:191-205 | `read-cache-stats`: session store does not open or query, or holds odd values | broken data | unlikely | skip and log (that store / row) | S | mt_readcache_windows.go |
 
