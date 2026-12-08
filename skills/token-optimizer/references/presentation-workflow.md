@@ -39,7 +39,7 @@ What should we tackle first?
 ## Dashboard Generation
 
 ```bash
-"$PY" "$MEASURE_PY" dashboard --user --coord-path "$COORD_PATH"
+"$X" dashboard --user --coord-path "$COORD_PATH"
 ```
 
 Tell the user: "Dashboard opened in your browser. Browse findings by category, check the optimizations you want, click Copy Prompt and paste back here. Or just tell me directly what to tackle."
@@ -48,23 +48,23 @@ Tell the user: "Dashboard opened in your browser. Browse findings by category, c
 
 Check daemon status first:
 ```bash
-"$PY" "$MEASURE_PY" daemon-status 2>/dev/null || echo "DAEMON_NOT_RUNNING"
+"$X" daemon-status 2>/dev/null || echo "DAEMON_NOT_RUNNING"
 ```
 
 If DAEMON_RUNNING:
 ```
 Your persistent dashboard (auto-updated every session):
   URL:    http://localhost:24842/token-optimizer
-  File:   <read from `measure.py dashboard` output, line beginning `  Dashboard: `>
+  File:   <read from `tokopt dashboard` output, line beginning `  Dashboard: `>
 ```
 
 If DAEMON_NOT_RUNNING:
 ```
 Your persistent dashboard (auto-updated every session):
-  File:   <read from `measure.py dashboard` output, line beginning `  Dashboard: `>
+  File:   <read from `tokopt dashboard` output, line beginning `  Dashboard: `>
 ```
 Never hardcode the file path. It is install-dependent, so cite the path the command actually printed.
-On macOS only, suggest: "Want a bookmarkable URL? Run: `"$PY" "$MEASURE_PY" setup-daemon`"
+Suggest: "Want a bookmarkable URL? Run: `"$X" setup-daemon`"
 Do NOT mention `localhost:24842` if daemon is not running.
 
 For headless/remote: user can run `dashboard --serve` separately. Never use `--serve` from within the orchestrator (it blocks with `serve_forever`).

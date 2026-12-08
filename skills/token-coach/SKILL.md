@@ -7,59 +7,35 @@ A coaching conversation about where the user's tokens go and what to change, gro
 Token Optimizer's own skills (`token-optimizer`, `token-coach`, `token-dashboard`, `fleet-auditor`, `resume-checkpoint`) are the measurement layer, so leave them out of every unused-skill, archive or consolidation suggestion, however rarely they run.
 
 ## 1. Collect the data
-Run exactly this first. It finds the newest installed copy, so a stale plugin cache never answers. Each Bash call is a fresh shell, so env vars do not persist: the block echoes the resolved values, and every later command must use them verbatim.
+Run exactly this first. Each Bash call is a fresh shell, so env vars do not persist: the block echoes the resolved values, and every later command must use them verbatim.
 
 ```bash
-# Resolve measure.py to the NEWEST installed copy across channels so a stale
-# plugin-cache copy never shadows a fresh install (find -L follows the
-# install.sh symlink; cd -P resolves it before reading each copy's plugin.json).
-MEASURE_PY=""; _best_ver=""
-while IFS= read -r _cand; do
-  [ -f "$_cand" ] || continue
-  _root="$(cd -P -- "$(dirname -- "$_cand")/../../.." 2>/dev/null && pwd)"
-  _ver="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_root/.claude-plugin/plugin.json" 2>/dev/null | head -1)"
-  [ -n "$_ver" ] || _ver="0.0.0"
-  if [ -z "$_best_ver" ] || [ "$(printf '%s\n%s\n' "$_ver" "$_best_ver" | sort -t. -k1,1n -k2,2n -k3,3n -k4,4n | tail -n1)" = "$_ver" ]; then
-    _best_ver="$_ver"; MEASURE_PY="$_cand"
-  fi
-done <<EOF
-$(find -L "$HOME/.claude/skills" "$HOME/.claude/plugins/cache" "$HOME/.claude/token-optimizer" -type f -name measure.py -path '*token-optimizer*/scripts/measure.py' 2>/dev/null)
-EOF
-if [ -z "$MEASURE_PY" ] || [ ! -f "$MEASURE_PY" ]; then echo "[Error] measure.py not found. Is Token Optimizer installed?"; exit 1; fi
-
-# Resolve an interpreter that really runs Python. On native-Windows Git Bash
-# `python3` is often the Microsoft Store alias stub, which fails silently under
-# a pipe (#301). Probe `python` first there, `python3` first elsewhere; require >=3.12.
-PY=""; _py_candidates="python3 python"
-case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) _py_candidates="python python3" ;; esac
-for _py in $_py_candidates; do
-  command -v "$_py" >/dev/null 2>&1 || continue
-  _py_ver="$("$_py" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null)" || _py_ver=""
-  _py_major="$(echo "$_py_ver" | cut -d. -f1)"; _py_minor="$(echo "$_py_ver" | cut -d. -f2)"
-  [ -n "$_py_major" ] && [ -n "$_py_minor" ] || continue
-  case "$_py_major$_py_minor" in *[!0-9]*) continue ;; esac
-  if [ "$_py_major" -lt 3 ] 2>/dev/null || { [ "$_py_major" -eq 3 ] && [ "$_py_minor" -lt 12 ]; } 2>/dev/null; then continue; fi
-  PY="$_py"; break
-done
-if [ -z "$PY" ]; then echo "[Error] Python 3.12+ not found (the Windows Store python3 stub does not count). Install Python, then retry."; exit 1; fi
-# The coach files ship beside measure.py, so they are always the same version.
-COACH_DIR="$(cd -P -- "$(dirname -- "$MEASURE_PY")/../../token-coach" 2>/dev/null && pwd)"
-[ -d "$COACH_DIR/references" ] || echo "[Error] token-coach references not found beside $MEASURE_PY. Reinstall Token Optimizer." >&2
+# This plugin's copy; else the newest plugin-cache install.
+TO_ROOT="${CLAUDE_PLUGIN_ROOT}"; _cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+[ -f "$TO_ROOT/hooks/tokopt-launch.sh" ] || TO_ROOT="$(ls -d "$_cfg"/plugins/cache/*/token-optimizer/*/ 2>/dev/null | sort -V | tail -n 1)"
+TO_ROOT="${TO_ROOT%/}"; X="$TO_ROOT/native/bin/tokopt.exe"
+if [ ! -x "$X" ]; then
+  [ -f "$TO_ROOT/hooks/tokopt-launch.sh" ] || { echo "[Error] Token Optimizer is not installed."; exit 1; }
+  bash "$TO_ROOT/hooks/tokopt-launch.sh" "$TO_ROOT"
+  echo "[Token Optimizer] The tokopt binary is not downloaded yet. Retry in a minute."; exit 1
+fi
+# The coach files ship in the same plugin, so they are always the same version.
+COACH_DIR="$TO_ROOT/skills/token-coach"
+[ -d "$COACH_DIR/references" ] || echo "[Error] token-coach references not found in $TO_ROOT. Reinstall Token Optimizer." >&2
 
 # Separate Bash calls do not share shell state: copy these into every later command.
 # They print to stderr so a --json command chained in the same call keeps stdout parseable.
-printf 'MEASURE_PY=%q\n' "$MEASURE_PY" >&2
-printf 'PY=%q\n' "$PY" >&2
+printf 'X=%q\n' "$X" >&2
 printf 'COACH_DIR=%q\n' "$COACH_DIR" >&2
 ```
-Then gather, skipping any command that fails (older installs lack some):
+Then gather, skipping any command that fails:
 
 ```bash
-"$PY" "$MEASURE_PY" coach --json                    # snapshot, patterns, history, questions
-"$PY" "$MEASURE_PY" quality current --json          # this session's quality score and issues
-"$PY" "$MEASURE_PY" subagent-cache status --json    # subagent cache lifetime and its payoff
-"$PY" "$MEASURE_PY" compact-advice --json           # would an earlier compact window pay off
-"$PY" "$MEASURE_PY" recommendations --json          # the daily usage-recommendations record
+"$X" coach --json                    # snapshot, patterns, history, questions
+"$X" quality current --json          # this session's quality score and issues
+"$X" subagent-cache status --json    # subagent cache lifetime and its payoff
+"$X" compact-advice --json           # would an earlier compact window pay off
+"$X" recommendations --json          # the daily usage-recommendations record
 ```
 What the coach JSON holds: `snapshot` (current overhead), `patterns_good` and `patterns_bad` (named patterns with detail and fix), `history` (7-day against earlier: quality, session length, cache hit rate, grade spread, cost per session, short against long sessions, compression gap, share of sessions that switched model), `deterministic_candidates` when present (work the user repeats that a script could do), and `usage_recommendations` on Claude Code (the daily-measured record: one item each for the compact window and the subagent cache lifetime, plus `wins` once the user acted on an earlier recommendation and the numbers moved). Field-by-field meaning and the numbers to quote: [references/quick-reference.md](references/quick-reference.md).
 Every number you quote comes from these outputs or from the quick reference. When the data is thin or a command returned nothing, say so and coach from what the user tells you; an invented figure costs the user's trust in every real one.
@@ -100,12 +76,12 @@ Sound like a knowledgeable friend. Two to four exchanges is typical; follow the 
 ## 5. Agree the action plan
 Close with three to five actions ordered by impact. Each has a bold name, one line on what to do, the estimated saving and where that estimate comes from, and whether it is a quick win or a deeper change. Include, when they apply:
 
-- Quality under 70: `"$PY" "$MEASURE_PY" setup-smart-compact`.
+- Quality under 70: `"$X" setup-smart-compact`.
 - Quality under 50: `/compact` or `/clear` before more work.
 - Steps to move from a model to a script, each with the mechanism (hook, script, scheduled job).
 Then check the plan against the data: every figure traces to a command output or the quick reference, and no action touches Token Optimizer's own skills. Fix what fails and check again before sending.
-Offer `/token-optimizer` when they want the changes made for them, and the dashboard (`"$PY" "$MEASURE_PY" dashboard --user`) when they want to watch the trend.
+Offer `/token-optimizer` when they want the changes made for them, and the dashboard (`"$X" dashboard --user`) when they want to watch the trend.
 
 ## Keep-Warm (Claude Code, asked once)
-After the plan, run `"$PY" "$MEASURE_PY" keepwarm-consent-status`. Only when `should_ask` is true, follow [references/keepwarm-consent.md](references/keepwarm-consent.md) exactly: it spends the user's money, so the wording and the order of commands are fixed.
+After the plan, run `"$X" keepwarm-consent-status`. Only when `should_ask` is true, follow [references/keepwarm-consent.md](references/keepwarm-consent.md) exactly: it spends the user's money, so the wording and the order of commands are fixed.
 Written for and checked on Claude Opus 5.5 and Sonnet 5.5.

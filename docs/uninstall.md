@@ -11,32 +11,40 @@ to ALSO purge that data if you want a full wipe.
 **Plugin install** (the recommended path):
 
 ```
-/plugin uninstall token-optimizer@alexgreensh-token-optimizer
+/plugin uninstall token-optimizer@token-optimizer-native-mixed
 ```
 
 That removes the plugin and its hooks. To also drop the marketplace:
 
 ```
-/plugin marketplace remove alexgreensh-token-optimizer
+/plugin marketplace remove token-optimizer-native-mixed
 ```
 
 `/plugin uninstall` removes the plugin cache dir but does NOT clean the
 plugin's keys in `installed_plugins.json` or `known_marketplaces.json`
-(Claude Code ages orphaned entries out on its own schedule), and a manual
-`rm -rf` of the plugin tree can leave the `statusLine` command in
-`settings.json` pointing at a script whose plugin tree has been removed
-(the status line then goes silently blank). The `cleanup` command below
-reconciles both.
+(Claude Code ages orphaned entries out on its own schedule), and it can leave
+the `statusLine` command in `settings.json` pointing at a script whose plugin
+tree has been removed (the status line then goes silently blank). The `cleanup`
+command below reconciles both.
 
-### One-command cleanup (recommended after `/plugin uninstall`)
+### One-command cleanup (run it before `/plugin uninstall`)
 
-```bash
+The command is part of the plugin, so run it while the plugin is still
+installed. In PowerShell:
+
+```powershell
+$X = (Get-ChildItem "$HOME\.claude\plugins\cache\*\token-optimizer\*\native\bin\tokopt.exe" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
+```
+
+```powershell
 # 1. Preview. Changes nothing, and lists every data path that is retained.
-python3 ~/.claude/skills/token-optimizer/scripts/measure.py cleanup --dry-run
+& $X cleanup --dry-run
+```
 
+```powershell
 # 2. Apply. --confirm is required; a bare `cleanup` refuses and explains why,
 #    so a mistyped --dry-run can never perform a real run.
-python3 ~/.claude/skills/token-optimizer/scripts/measure.py cleanup --confirm
+& $X cleanup --confirm
 ```
 
 Add `--this-install-only` to either form when you deliberately run
@@ -47,12 +55,10 @@ sweep and the OS scheduler cleanup to the active identity).
 
 1. **Daemon**: stops and removes the dashboard daemon across ALL
    `token-optimizer-*` identities (not just the currently-resolved one),
-   and unregisters every identity's scheduler artifact (LaunchAgent /
-   systemd unit / scheduled task) by name. A sibling identity's
-   `dashboard-server.py` + `0600 daemon-token` (a live local HTTP daemon
-   plus its CSRF secret) would otherwise outlive the uninstall. Launcher
-   files another OS's daemon left in the same data dir (a HOME synced or
-   migrated between machines) are swept too.
+   and unregisters every identity's scheduled task by name. A sibling
+   identity's live local HTTP daemon and its `daemon-token` (the CSRF
+   secret) would otherwise outlive the uninstall. Files an older version's
+   daemon left in the same data dir are swept too.
 2. **Host config** (`settings.json`): backs up first, then removes ONLY
    Token Optimizer's own entries (`statusLine`, every Token Optimizer hook in
    every event, and the `compactInstructions` text `setup-smart-compact`
@@ -84,42 +90,46 @@ lists every retained path with its on-disk status. To also purge them
 
 ```bash
 rm -rf ~/.claude/plugins/data/token-optimizer-*   # all identities' session data
-rm -rf ~/.cache/token-optimizer                   # interpreter + bytecode cache
+rm -rf ~/.claude/token-optimizer                  # checkpoints, quality caches, config
+rm -rf ~/.claude/_backups/token-optimizer         # trends, dashboard, settings backups
+rm -rf ~/.cache/token-optimizer                   # cache
+rm -f  ~/.claude/.settings.lease                  # advisory settings lease file
 ```
 
-### Per-component uninstall (script install or granular control)
+### Per-component uninstall (granular control)
 
-`bash install.sh`, undo each opt-in component you enabled. Each
-`--uninstall` removes ONLY Token Optimizer's own entries and leaves your
-other hooks intact:
+Undo each opt-in component you enabled. Each `--uninstall` removes ONLY Token
+Optimizer's own entries and leaves your other hooks intact (`$X` as above):
 
-```bash
-python3 ~/.claude/skills/token-optimizer/scripts/measure.py setup-smart-compact --uninstall
-python3 ~/.claude/skills/token-optimizer/scripts/measure.py setup-quality-bar --uninstall
-python3 ~/.claude/skills/token-optimizer/scripts/measure.py setup-daemon --uninstall
-python3 ~/.claude/skills/token-optimizer/scripts/measure.py setup-coach-injection --uninstall
-python3 ~/.claude/skills/token-optimizer/scripts/measure.py setup-hook --uninstall
+```powershell
+& $X setup-smart-compact --uninstall
+```
+
+```powershell
+& $X setup-quality-bar --uninstall
+```
+
+```powershell
+& $X setup-daemon --uninstall
+```
+
+```powershell
+& $X setup-coach-injection --uninstall
+```
+
+```powershell
+& $X setup-hook --uninstall
 ```
 
 `setup-daemon --uninstall` is identity-sweeping by default (all
 `token-optimizer-*` identities). Add `--this-install-only` to clean only
-the resolved identity. Add `--dry-run` to preview.
-
-Then remove the skill tree and tracking data (optional, full wipe):
-
-```bash
-rm -rf ~/.claude/token-optimizer          # install dir: checkpoints, quality caches, config
-rm -rf ~/.claude/skills/token-optimizer   # the skill tree
-rm -rf ~/.claude/_backups/token-optimizer # session data, trends, dashboard, settings backups
-rm -rf ~/.cache/token-optimizer           # interpreter + bytecode cache
-rm -f  ~/.claude/.settings.lease          # advisory settings lease file
-```
+the resolved identity.
 
 ### Self-disabling status line
 
 If the plugin tree is **partially** removed (e.g. a manual `rm -rf` that
 leaves `statusline.js` on disk and referenced in `settings.json` but deletes
-its sibling `measure.py`), the status line self-disables: it exits quietly
+`hooks/hooks.json`), the status line self-disables: it exits quietly
 with no output and no stderr spew, so a dangling reference renders as a
 blank line instead of a broken-command state. The command string shape is
 not changed, so the existing uninstall matcher keeps working.
@@ -131,5 +141,5 @@ run it. Claude Code renders a `statusLine` whose command is missing as a
 blank status line with no error surfaced (visible only under
 `claude --debug`), which is the same end state, but it is the host's
 behavior, not ours. The `statusLine` key itself still lingers in your
-`settings.json` until it is removed — run `measure.py cleanup` (see below)
+`settings.json` until it is removed — run `cleanup` (see above)
 before uninstalling, or delete the key by hand afterwards.

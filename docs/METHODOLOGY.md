@@ -5,8 +5,9 @@ shows: the CLI report, the dashboard, the status bar, the README snapshot and th
 benchmark pages. If code and this document disagree, one of them is a bug. Change both
 in the same commit.
 
-Function names point to `skills/token-optimizer/scripts/measure.py`. The rules in
-section 1 are enforced by tests; a rule without a test is a wish.
+Function and test names are those of the original implementation; this fork's code is
+in `native/toidx`. The rules in section 1 are enforced by tests; a rule without a test
+is a wish.
 
 ---
 
@@ -424,7 +425,7 @@ A lower reading stays on hold for seven days. A completed pricing update can
 correct it immediately. A newly observed day with net costs records a debit
 correction when first booked. Each decrease records the previous value, the
 revised value and the reason. The headline shows the most recent correction
-for 14 days, and `measure.py counted-total` lists counted corrections for 90
+for 14 days, and counted corrections are kept for 90
 days. The subtotal and the all-in balance have separate correction histories.
 
 ### 11.2 Apply safe savings and compact-window advice (lane B)
@@ -455,7 +456,7 @@ stays out of the counted total. See `test_cold_guard.py`.
 ### 11.4 Automatic keep-warm (lane D)
 
 Open desktop sessions can use an in-session fork after you enable it with
-`measure.py keepwarm-decide set on` or approve it in the savings plan. This
+`tokopt keepwarm-decide set on` or approve it in the savings plan. This
 setting defaults off. Headless warm-ups default on for live terminal sessions
 and for desktop sessions using the headless fallback. The timer runs against
 the open session's paused transcript and forks without saving the fork.
@@ -498,7 +499,7 @@ full rewrite. Status, Savings and Limits reuse that net. The Limits view
 labels it in API-rate dollars because it has no measured quota conversion.
 ### 11.5 Next actions and the status-bar action (lane E)
 
-`measure.py next` uses the user's last 30 days and reports each action separately.
+`tokopt next` uses the user's last 30 days and reports each action separately.
 Each source already includes its own costs. Pools can overlap and none of the
 figures printed by `next` is part of a savings total.
 

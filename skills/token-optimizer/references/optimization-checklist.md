@@ -207,7 +207,7 @@ A typical audit workflow dispatches 5 agents to scan files, count items, analyze
 - **Without routing (all on the largest model)**: all five agents bill at that model's input and output rates.
 - **With routing (3 data-gathering agents on Haiku, 1 on Sonnet, 1 on Opus)**: the same tokens, but the three data-gathering agents bill at the cheapest rate.
 
-The routed mix costs a fraction of the all-largest-model run. Work out exact dollars from the current pricing page and the measured token counts (`measure.py trends` shows them), not from memory.
+The routed mix costs a fraction of the all-largest-model run. Work out exact dollars from the current pricing page and the measured token counts (`tokopt trends` shows them), not from memory.
 
 For subscription users (Max plan): model routing affects rate limits, not dollars. Lighter models consume fewer quota units, so routing keeps your session under rate limits longer and agents return results faster.
 
@@ -222,7 +222,7 @@ Routing saves **dollars** (API users), **rate limit quota** (subscription users)
 
 Signs of inefficient routing:
 - No model routing instructions in CLAUDE.md or MEMORY.md
-- `measure.py trends` shows >70% of tokens going to Opus/Sonnet
+- `tokopt trends` shows >70% of tokens going to Opus/Sonnet
 - Subagent types include data-gathering patterns (Explore, general-purpose for file reads) running on Opus, since Explore inherits the main model
 - The Settings & Advanced auditor checks this automatically (see agent-prompts.md)
 
@@ -351,7 +351,7 @@ These save more than config changes over a full day of usage.
 **Target**: Keep context lean, extend productive session length
 
 **Rules**:
-- [ ] Compact earlier than the default when sessions run long: on 1M models auto-compact fires at about 967K tokens, and on 200K models near the context limit. Set a lower window with `/autocompact <n>` (100K-1M, saved per model; `/autocompact auto` restores the tuned window) or the `autoCompactWindow` setting. `measure.py compact-advice` estimates from your own history whether an earlier window pays off
+- [ ] Compact earlier than the default when sessions run long: on 1M models auto-compact fires at about 967K tokens, and on 200K models near the context limit. Set a lower window with `/autocompact <n>` (100K-1M, saved per model; `/autocompact auto` restores the tuned window) or the `autoCompactWindow` setting. `tokopt compact-advice` estimates from your own history whether an earlier window pays off
 - [ ] Run `/compact` at natural breakpoints (after commit, after feature)
 - [ ] Run `/clear` between unrelated topics (cheaper than compact, no summary overhead)
 - [ ] Check `/context` periodically to know your fill level
@@ -454,8 +454,6 @@ See `examples/claude-md-optimized.md` for the pattern.
 ### 20. Hook-Based Optimizations
 **Target**: Pre/post-session token management
 
-See `examples/hooks-starter.json` for a ready-to-use template.
-
 **Key hooks**:
 - **PreCompact**: Guide compaction to preserve critical context
 - **PostToolUse**: Trigger auto-formatters, save output tokens
@@ -468,9 +466,9 @@ See `examples/hooks-starter.json` for a ready-to-use template.
 **What it does**: Captures structured session state before compaction fires, then restores the critical pieces after compaction completes. Decisions, error-fix sequences, agent state, and modified files survive the lossy compaction process.
 
 **Actions**:
-- [ ] Install Smart Compaction hooks: `"$PY" "$MEASURE_PY" setup-smart-compact --dry-run` (preview first)
-- [ ] Run `"$PY" "$MEASURE_PY" setup-smart-compact` to install
-- [ ] Generate project-specific Compact Instructions: `"$PY" "$MEASURE_PY" compact-instructions`
+- [ ] Install Smart Compaction hooks: `"$X" setup-smart-compact --dry-run` (preview first)
+- [ ] Run `"$X" setup-smart-compact` to install
+- [ ] Generate project-specific Compact Instructions: `"$X" compact-instructions`
 - [ ] Add the generated instructions to `.claude/settings.json` under `compactInstructions`
 
 **What the hooks do**:
@@ -490,7 +488,7 @@ See `examples/hooks-starter.json` for a ready-to-use template.
 **What it does**: Analyzes your session JSONL and scores how useful your context content is. A session at 60% with clean, relevant content performs differently from 60% stuffed with stale reads and duplicate injections.
 
 **Actions**:
-- [ ] Run `"$PY" "$MEASURE_PY" quality` on your current or recent session
+- [ ] Run `"$X" quality` on your current or recent session
 - [ ] Check your score: 85+ is excellent, 70-84 good, 50-69 degraded, <50 critical
 - [ ] Act on specific issues: stale reads, bloated results, duplicate reminders
 
@@ -512,19 +510,19 @@ See `examples/hooks-starter.json` for a ready-to-use template.
 
 ```bash
 # Measure current state
-"$PY" "$MEASURE_PY" report
+"$X" report
 
 # Save snapshot before optimizing
-"$PY" "$MEASURE_PY" snapshot before
+"$X" snapshot before
 
 # After optimization
-"$PY" "$MEASURE_PY" snapshot after
+"$X" snapshot after
 
 # Compare
-"$PY" "$MEASURE_PY" compare
+"$X" compare
 ```
 
-Also track with `/cost` at end of each session and `measure.py trends` for historical data. The SessionEnd hook auto-collects usage into a local SQLite database.
+Also track with `/cost` at end of each session and `tokopt trends` for historical data. The SessionEnd hook auto-collects usage into a local SQLite database.
 
 ---
 

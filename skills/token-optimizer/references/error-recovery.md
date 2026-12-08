@@ -7,13 +7,13 @@ This file covers the Claude Code audit phases (0-5).
 - **Agent timeout/failure**: Note the gap and continue. Do not retry. Synthesis handles missing files.
 - **No CLAUDE.md found**: Report 0 tokens, skip to skills audit.
 - **No skills directory**: Report 0 tokens, note as "fresh setup."
-- **measure.py not found**: Fall back to manual estimation (line count x 15 for prose, x 8 for YAML).
+- **tokopt binary not downloaded yet**: Retry in a minute. If it still is missing, fall back to manual estimation (line count x 15 for prose, x 8 for YAML).
 - **Coordination folder write failure**: Abort and report. Do not proceed without audit storage.
 - **Backup write failure**: Warn user and ask whether to proceed without backup.
 - **mktemp failure**: Print error and abort. Check write permission on the project folder.
 - **Synthesis agent failure**: Present raw audit files to user. Do not proceed to Phase 4 blindly.
-- **Verification agent failure**: Fall back to `measure.py snapshot after` + `measure.py compare`.
-- **Snapshot file corrupt**: Re-run `measure.py snapshot [label]` to regenerate.
+- **Verification agent failure**: Fall back to `"$X" snapshot after` + `"$X" compare`.
+- **Snapshot file corrupt**: Re-run `"$X" snapshot [label]` to regenerate.
 - **Stale snapshot warning**: If "before" snapshot is >24h old, warn. Consider re-taking.
 
 ## Restoring Backups

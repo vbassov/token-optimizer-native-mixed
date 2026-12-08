@@ -75,7 +75,7 @@ Token Optimizer's quality score uses a published long-context retrieval curve fo
 | 50-70% | 88 to 80 |
 | 70-100% | 80 to 76 |
 
-On a 1M window those bands span far more tokens than on 200K, so the same absolute token count costs less quality on a 1M window. For when to compact, run `measure.py compact-advice`, which answers from the user's own sessions instead of a fixed percentage.
+On a 1M window those bands span far more tokens than on 200K, so the same absolute token count costs less quality on a 1M window. For when to compact, run `tokopt compact-advice`, which answers from the user's own sessions instead of a fixed percentage.
 
 ## MCP Tool Costs (Real Examples)
 
@@ -144,4 +144,4 @@ Verified remedies (per profile, exactly what the provider offers):
 - Claude Code: resume inside the cache window or batch related work, so a long pause never strands the prefix. Token Optimizer can also keep it warm automatically (opt-in, API billing only): `keepwarm-enable` (records consent + installs the macOS scheduler; verify with `keepwarm-scheduler status` / `keepwarm-tick --dry-run`). It pings the cache before expiry at ~0.1x of the prefix (vs the 1.25-2x re-write), max 2 pings per pause unless promoted, with a tripwire that auto-disables if pings stop paying for themselves. Off by default; subscription auth stays off (pings would burn quota without saving dollars). To activate on a subscription/off-billing or platform-gap machine: set `ANTHROPIC_API_KEY` and run `keepwarm-enable` (on Linux/Windows, wire `keepwarm-tick` to your own cron/timer until the scheduler ships).
 - Anthropic API/SDK/agent harness: `cache_control {"type":"ephemeral","ttl":"1h"}` on stable prefixes.
 
-Surface: `measure.py cache-report [--days N] [--json]` — per-profile breakdown. OPPORTUNITY-tier (observed waste, potential recovery); never counts toward realized savings.
+Surface: `tokopt cache-report [--days N] [--json]` — per-profile breakdown. OPPORTUNITY-tier (observed waste, potential recovery); never counts toward realized savings.

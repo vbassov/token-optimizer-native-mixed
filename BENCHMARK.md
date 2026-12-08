@@ -136,31 +136,29 @@ Before trusting compression on real output, we validate it never removes what th
 
 The security, error and tee-on-failure groups are the load-bearing guardrails. Compression never costs you a credential, an error message, or the output of a failed command.
 
-Reproduce from the repository checkout: `python3 skills/token-optimizer/scripts/benchmark.py`
+These fixtures were run with the original's Python benchmark, which this fork does not ship.
 
 </details>
 
 ## Skeleton and quality methods
 
-Large code files can be served as a recoverable skeleton only after a cohort meets its history gates: edit-within-five-turns below 15%, at least 20 reads and at least five sessions. A live tripwire demotes an active cohort when its edit rate exceeds 15%. Markdown stays measure-only by policy. The requested file is served in full; related-file skeletons use an archived original and fail open when archiving fails. Current cohort statistics are available from `measure.py cohorts status --json`; they are not included in this savings total.
+Large code files can be served as a recoverable skeleton only after a cohort meets its history gates: edit-within-five-turns below 15%, at least 20 reads and at least five sessions. A live tripwire demotes an active cohort when its edit rate exceeds 15%. Markdown stays measure-only by policy. The requested file is served in full; related-file skeletons use an archived original and fail open when archiving fails. Current cohort statistics are available from `tokopt cohorts status --json`; they are not included in this savings total.
 
 Session quality uses context fill, stale reads, bloated results, decision density, agent efficiency and waste signals; compaction count is descriptive metadata and measured post-boundary recovery evidence is reported separately (score schema v2). Signals vary by platform. This snapshot does not supply a grade histogram or a new historical skeleton-corpus valuation, so neither is presented as a current result.
 
 ## Reproduce on your own data
 
+`tokopt` is `native\bin\tokopt.exe` in the installed plugin folder.
+
 ```bash
-# From the repository checkout: dashboard and action components
-python3 skills/token-optimizer/scripts/measure.py dashboard
-python3 skills/token-optimizer/scripts/measure.py savings
-python3 skills/token-optimizer/scripts/measure.py savings --json
+# Dashboard and action components
+tokopt dashboard
+tokopt savings
+tokopt savings --json
 
 # Compression events and cohort state
-python3 skills/token-optimizer/scripts/measure.py compression-stats --days 30 --json
-python3 skills/token-optimizer/scripts/measure.py cohorts status --json
-
-# Separate deterministic compression fixtures
-python3 skills/token-optimizer/scripts/benchmark.py
-python3 skills/token-optimizer/scripts/benchmark.py --json
+tokopt compression-stats --days 30 --json
+tokopt cohorts status --json
 ```
 
 The dashboard and CLI report your own window and coverage. Keep the evidence labels and unavailable-price notes when sharing the figures.

@@ -10,14 +10,16 @@ Fast health check. Show the user where they stand in under 10 lines.
 
 1. Run:
 ```bash
-# This plugin's copy; else the newest plugin-cache install, else ~/.claude/skills.
+# This plugin's copy; else the newest plugin-cache install.
 TO_ROOT="${CLAUDE_PLUGIN_ROOT}"; _cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-[ -f "$TO_ROOT/skills/token-optimizer/scripts/measure.py" ] || TO_ROOT="$(ls -d "$_cfg"/plugins/cache/*/token-optimizer/*/ 2>/dev/null | sort -V | tail -n 1)"
-[ -f "${TO_ROOT%/}/skills/token-optimizer/scripts/measure.py" ] || TO_ROOT="$(cd -P "$_cfg/skills/token-optimizer/../.." 2>/dev/null && pwd)"
-TO_ROOT="${TO_ROOT%/}"; MEASURE_PY="$TO_ROOT/skills/token-optimizer/scripts/measure.py"; TO_LAUNCHER="$TO_ROOT/hooks/python-launcher.sh"
-if [ ! -f "$MEASURE_PY" ]; then echo "[Error] measure.py not found. Is Token Optimizer installed?"; exit 1; fi
-# The launcher runs pythonw.exe on Windows, so no console window flashes.
-bash "$TO_LAUNCHER" "$MEASURE_PY" quick --json
+[ -f "$TO_ROOT/hooks/tokopt-launch.sh" ] || TO_ROOT="$(ls -d "$_cfg"/plugins/cache/*/token-optimizer/*/ 2>/dev/null | sort -V | tail -n 1)"
+TO_ROOT="${TO_ROOT%/}"; X="$TO_ROOT/native/bin/tokopt.exe"
+if [ ! -x "$X" ]; then
+  [ -f "$TO_ROOT/hooks/tokopt-launch.sh" ] || { echo "[Error] Token Optimizer is not installed."; exit 1; }
+  bash "$TO_ROOT/hooks/tokopt-launch.sh" "$TO_ROOT"
+  echo "[Token Optimizer] The tokopt binary is not downloaded yet. Retry in a minute."; exit 1
+fi
+"$X" quick --json
 ```
 
 2. Parse the JSON output and present concisely:

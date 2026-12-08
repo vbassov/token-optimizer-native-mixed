@@ -1,12 +1,14 @@
 # Privacy Policy
 
-**Token Optimizer** is a source-available developer tool that runs entirely on your local machine. It optimizes AI coding assistant context windows in Claude Code (including Claude Cowork, Claude Code cloud and Claude Desktop).
+**Token Optimizer** is a source-available developer tool that runs entirely on your local machine. It optimizes AI coding assistant context windows in Claude Code (CLI, VS Code and desktop app), on Windows.
+
+Commands written as `tokopt <command>` mean `native\bin\tokopt.exe` in the installed plugin folder.
 
 ## No External Data Transmission
 
 - **No telemetry**: No usage data, analytics, or metrics are sent anywhere.
 - **No runtime network calls**: Zero outbound network requests during normal operation. The only network activity at runtime is a loopback-only (127.0.0.1) dashboard server for local visualization. Install and update checks contact GitHub (`api.github.com`) to verify release integrity; no product data is sent.
-- **One native binary download** (this edition): the first time the plugin needs its native helper (`toidx`) after an install or update, it downloads that one file for your OS from this repository's GitHub releases (`github.com/vbassov/token-optimizer-native-mixed/releases`), in the background, and installs it only if its SHA-256 matches the hash committed in `native/toidx.lock.json`. Nothing about you or your sessions is sent; it is a plain file download. Set `TOKEN_OPTIMIZER_NATIVE_DOWNLOAD=0` to turn it off (the plugin then runs its Python paths, slower, same results).
+- **One native binary download** (this edition): the first time the plugin needs its binary (`tokopt`) after an install or update, it downloads that one file for your CPU from this repository's GitHub releases (`github.com/vbassov/token-optimizer-native-mixed/releases`), in the background, and installs it only if its SHA-256 matches the hash committed in `native/tokopt.lock.json`. Nothing about you or your sessions is sent; it is a plain file download. Set `TOKEN_OPTIMIZER_NATIVE_DOWNLOAD=0` to turn it off (without the binary the plugin does nothing).
 - **No third-party services**: No external APIs, tracking pixels, or data processors.
 - **No accounts required**: No sign-up, login, or registration.
 
@@ -24,7 +26,7 @@ These files are read locally and never transmitted.
 
 ## What Token Optimizer Stores
 
-Token Optimizer writes several local data stores. On macOS and Linux, all are stored with restrictive file permissions (`0o700` directories, `0o600` files). On Windows, Python cannot apply these POSIX modes (`os.chmod` only toggles the read-only flag), so the stores inherit the access rules of your user profile folder, which by default grants access only to your account, Administrators, and SYSTEM.
+Token Optimizer writes several local data stores. Windows has no POSIX file modes, so the stores inherit the access rules of your user profile folder, which by default grants access only to your account, Administrators, and SYSTEM.
 
 ### Session Metrics Database (trends.db)
 
@@ -72,7 +74,7 @@ JSON files with per-session quality score snapshots (6-signal metric).
 - **Checkpoint event log:** `~/.claude/token-optimizer/checkpoint-events.jsonl` (rotated at 1000 entries)
 - **Live fill cache:** `~/.claude/token-optimizer/live-fill.json`
 - **Dashboard:** `<plugin-data>/data/dashboard.html` (generated visualization)
-- **Daemon token:** `<plugin-data>/data/daemon-token` (32-byte random secret, 0600 permissions on macOS and Linux)
+- **Daemon token:** `<plugin-data>/data/daemon-token` (32-byte random secret)
 - **Daemon logs:** `<plugin-data>/data/logs/` (stdout/stderr from dashboard server)
 
 ## Credential Handling
@@ -96,23 +98,23 @@ You can add your own secret shapes (internal API keys, service tokens, record id
 }
 ```
 
-- Each entry is a Python regular expression, either as a plain string or as an object with `regex`, an optional `label` (shown in the placeholder, default `custom pattern`), and an optional `ignore_case`. JSON strings need doubled backslashes (`\\d` for `\d`).
+- Each entry is a regular expression in Python `re` syntax (`(?a)`, `(?L)` and `\N{...}` are not supported), either as a plain string or as an object with `regex`, an optional `label` (shown in the placeholder, default `custom pattern`), and an optional `ignore_case`. JSON strings need doubled backslashes (`\\d` for `\d`).
 - Text matched by a named group `keep` stays in place and only the rest of the match is replaced, the same way the built-in `?token=` pattern keeps the parameter name.
 - `TOKEN_OPTIMIZER_REDACT_PATTERNS_FILE` must be an absolute path after `~` and environment-variable expansion (surrounding quotes are stripped first). A relative value would resolve against whatever directory the hook launched in, so it is treated as a configuration error — see fail-closed behavior below.
 - Custom patterns are additive and run BEFORE the built-ins, so an org pattern can claim a composite secret (e.g. `MEDX-123456-<jwt>`) whole instead of leaving a readable prefix beside a built-in placeholder. Neither custom nor built-in patterns touch `[CREDENTIAL REDACTED: ...]` placeholders already in the text, so re-running redaction is idempotent. Custom patterns apply everywhere the built-in redaction applies; when scanning rather than rewriting, they are matched per line. They do not change which lines Bash compression keeps verbatim.
 - The file is read once per process. Invalid entries (bad regex, empty regex, a regex that matches empty text, wrong types, unsafe or over-broad shapes) are skipped with a warning on stderr; the rest still load. A missing file at the default location is ignored. Limits: 200 entries, 1,000 characters per regex, 1 MB per file.
-- **Fail closed:** if the configured file — or a file present at the default location — cannot be trusted (unreadable, invalid JSON, wrong shape, or a relative env path), custom redaction is considered broken rather than absent. Every write that redacts (archives, caches, checkpoints) is then skipped so content your own patterns were meant to cover never reaches disk unredacted, and a one-time warning is shown through the hook's normal output channel. Fix or remove the file to resume writes. Checkpoints are written by the PreCompact, Stop and SessionEnd hooks, so with a broken file they stop too; the first skipped checkpoint of each session says so in one `systemMessage` line naming the file, and later hooks in that session stay quiet. `measure.py doctor` shows the same status ("CUSTOM REDACTION INACTIVE").
+- **Fail closed:** if the configured file — or a file present at the default location — cannot be trusted (unreadable, invalid JSON, wrong shape, or a relative env path), custom redaction is considered broken rather than absent. Every write that redacts (archives, caches, checkpoints) is then skipped so content your own patterns were meant to cover never reaches disk unredacted, and a one-time warning is shown through the hook's normal output channel. Fix or remove the file to resume writes. Checkpoints are written by the PreCompact, Stop and SessionEnd hooks, so with a broken file they stop too; the first skipped checkpoint of each session says so in one `systemMessage` line naming the file, and later hooks in that session stay quiet. `tokopt doctor` shows the same status ("CUSTOM REDACTION INACTIVE").
 - Unsafe patterns are rejected before they can run: the loader statically rejects nested unbounded quantifiers and ambiguous repeated alternations (the classic "regex hangs forever" shapes), then runs each remaining pattern once against a battery of adversarial strings in a separate process with a hard time limit — a pattern that cannot finish in time is rejected. Verdicts are cached per file content, so this costs nothing on steady-state hook runs.
-- `measure.py security-report` shows whether custom redaction is active, how many patterns loaded, from which file, and any rejections; the same status is persisted under the runtime's `token-optimizer/` directory.
+- `tokopt security-report` shows whether custom redaction is active, how many patterns loaded, from which file, and any rejections; the same status is persisted under the runtime's `token-optimizer/` directory.
 - This is pattern-based redaction of known shapes. It is not a general PII or PHI scrubber, and it cannot catch values that have no recognizable shape.
 
 ## Consent
 
 On first activation, Token Optimizer shows a data notice describing what is stored locally and requires acknowledgment before data collection begins. Hooks exit early (no data collection, no blocking tool calls) until consent is granted.
 
-- Check consent status: `python3 measure.py consent --show`
-- Reset consent: `python3 measure.py consent --reset`
-- Grant consent: `python3 measure.py consent --grant`
+- Check consent status: `tokopt consent --show`
+- Reset consent: `tokopt consent --reset`
+- Grant consent: `tokopt consent --grant`
 
 Existing users who already saw the v5 welcome notice are automatically considered consented (backward compatible).
 
@@ -133,7 +135,7 @@ Token Optimizer keeps a secret-free backup of your `settings.json` (`~/.claude/t
 On Claude Code 2.1.243+, Token Optimizer measures whether `subagentPromptCacheTtl: "1h"` would pay on your own transcripts and recommends it -- it never sets the key for you. `subagent-cache enable` applies the recommendation (setting it once in the user `settings.json` so subagents keep their prompt cache for an hour instead of five minutes). This is the host platform's billing setting, not Token Optimizer data.
 
 - Never overrides a value you set yourself, an env override, or a managed/project/local settings file
-- Undone by `python3 measure.py subagent-cache disable` (final) or by `TOKEN_OPTIMIZER_SUBAGENT_CACHE_1H=0`
+- Undone by `tokopt subagent-cache disable` (final) or by `TOKEN_OPTIMIZER_SUBAGENT_CACHE_1H=0`
 - `TOKEN_OPTIMIZER_SUBAGENT_CACHE_1H=1` is the only automatic write -- an explicit opt-in that also keeps a 14-day tripwire which reverts the change if it costs more than it saves
 - The payoff check reads your own session transcripts locally, in a background process, and keeps one small verdict file and a marker in Token Optimizer's data directory; nothing leaves the machine
 
@@ -146,28 +148,14 @@ On Claude Code, a daily background measurement reads your own session transcript
 To delete all Token Optimizer data:
 
 ```
-python3 measure.py purge            # dry-run: shows what would be deleted
-python3 measure.py purge --confirm  # actually delete
+tokopt purge            # dry-run: shows what would be deleted
+tokopt purge --confirm  # actually delete
 ```
 
 Manual deletion: remove the following directories:
 - `~/.claude/token-optimizer/`
 - `~/.claude/plugins/data/token-optimizer-*/`
 - `~/.claude/_backups/token-optimizer/`
-
-## Claude Code Cloud Sessions
-
-The cloud setup script (`measure.py cloud-setup-script`) runs inside your cloud environment's VM, not on your machine. It makes one download, the `@alexgreensh/token-optimizer` package from registry.npmjs.org, and checks its sha512 before running anything in it. No product data is sent, then or later.
-
-- **Where data lives**: Token Optimizer itself goes to `~/.cache/token-optimizer-cloud/` in the VM, and its hooks are merged into the VM's `~/.claude/settings.json`. Session data (trends, archives, checkpoints) goes to the usual `~/.claude` paths in the VM.
-- **Nothing in your repository**: nothing is written to the working tree, including Python bytecode (redirected to the cache directory).
-- **Nothing persists**: all of it is deleted with the VM. Nothing is carried to the next session or to your machine.
-
-## Local Extensions
-
-Locally installed extensions (see `docs/local-extensions.md`) may run inside the session-end flush worker; Token Optimizer ships none by default.
-
-The same privacy guarantees apply to Claude Code, Claude Cowork, Claude Code cloud and Claude Desktop: local-only, zero network, credential-redacted storage.
 
 ## Source Available
 

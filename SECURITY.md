@@ -4,13 +4,13 @@ Token Optimizer is a local-first developer tool that optimizes AI coding assista
 
 ## Architecture Overview
 
-Token Optimizer is **100% local**. It runs as a set of Python hook scripts invoked by the host platform (Claude Code, including Claude Cowork, Claude Code cloud and Claude Desktop) during normal tool call lifecycle events.
+Token Optimizer is **100% local**. It is one Go binary, `tokopt`, invoked by Claude Code (CLI, VS Code, desktop app) on Windows during normal tool call lifecycle events. Commands written as `tokopt <command>` mean `native\bin\tokopt.exe` in the installed plugin folder.
 
-- **Zero network calls.** No telemetry, no analytics, no crash reporting, no phone-home.
-- **Zero runtime dependencies.** Pure Python stdlib. No pip packages, no node_modules, no native binaries.
+- **No data leaves the machine.** No telemetry, no analytics, no crash reporting, no phone-home. The one download is the binary itself, checked against the SHA-256 in `native/tokopt.lock.json`.
+- **Zero runtime dependencies.** One static binary. No packages, no node_modules.
 - **Single-user.** Designed for individual developer workstations, not multi-tenant servers.
 
-Data flow: `Host platform tool call -> Hook event -> Token Optimizer script -> Local file write (SQLite / JSON / markdown)`
+Data flow: `Host platform tool call -> Hook event -> tokopt -> Local file write (SQLite / JSON / markdown)`
 
 No data leaves the machine at any point in this flow.
 
@@ -39,7 +39,7 @@ No data leaves the machine at any point in this flow.
 
 ### What Token Optimizer Never Does
 
-- Transmit data over the network (no HTTP clients, no sockets, no DNS lookups)
+- Transmit your data over the network
 - Access browser data, SSH keys, Keychain, or credentials outside the host platform directory
 - Modify source code files or project content
 - Execute user code or eval any content from transcripts
@@ -50,16 +50,16 @@ No data leaves the machine at any point in this flow.
 
 ### File Permissions
 
-All directories created with mode `0o700` (owner read/write/execute only). All files created with mode `0o600` (owner read/write only). Enforced at creation time via `os.makedirs(mode=0o700)` and `os.open(..., 0o600)` on macOS and Linux. On Windows, Python cannot apply these POSIX modes (`os.chmod` only toggles the read-only flag), so the stores inherit the access rules of your user profile folder, which by default grants access only to your account, Administrators, and SYSTEM.
+Windows has no POSIX file modes, so the stores inherit the access rules of your user profile folder, which by default grants access only to your account, Administrators, and SYSTEM.
 
 ### Dashboard API Security
 
 The optional dashboard HTTP server:
 
 - Binds to `127.0.0.1` / `[::1]` only (loopback, never externally accessible)
-- Requires `X-TO-Token` header with a per-install 32-byte cryptographically random secret (`secrets.token_urlsafe(32)`) for all state-mutating POST endpoints
-- Token comparison uses `hmac.compare_digest()` (constant-time, prevents timing attacks)
-- Token file stored at `<plugin-data>/data/daemon-token` with `0600` permissions
+- Requires `X-TO-Token` header with a per-install 32-byte cryptographically random secret for all state-mutating POST endpoints
+- Token comparison is constant-time (prevents timing attacks)
+- Token file stored at `<plugin-data>/data/daemon-token`
 - Origin header must be a localhost prefix (DNS rebinding guard)
 - Host header must be a localhost form
 - POST body capped at 64KB
@@ -68,17 +68,15 @@ The optional dashboard HTTP server:
 
 ### Consent Gate
 
-First-run data collection requires acknowledgment. Hooks exit early (fail-open, no data collection) until the consent notice has been shown during initial session startup. Existing users who already saw the v5 welcome are automatically backfilled. Consent status can be checked and reset via `measure.py consent --show` / `--reset`.
+First-run data collection requires acknowledgment. Hooks exit early (fail-open, no data collection) until the consent notice has been shown during initial session startup. Existing users who already saw the v5 welcome are automatically backfilled. Consent status can be checked and reset via `tokopt consent --show` / `--reset`.
 
 ---
 
 ## Input Validation
 
-- **No `shell=True`** in any subprocess call across the entire codebase
-- **Shell metacharacters rejected:** Commands containing `;|&$(){}><\n\r\x00` are categorically excluded from processing
+- **No shell:** hook input is never passed to a shell
 - **Session IDs sanitized** to `[a-zA-Z0-9_-]` only with UUID fallback for invalid inputs
 - **Path traversal guards:** All plugin data directory paths are verified to resolve inside the runtime home. Symlinks are rejected.
-- **Environment variable whitelist:** Only a predefined set of safe env vars can be passed through command rewrites
 - **Marketplace name validation:** Must match `[A-Za-z0-9._-]+`
 
 ---
@@ -99,7 +97,7 @@ Bash compression output preserves credential-containing lines verbatim (not reda
 
 ## Encryption
 
-**At rest:** Token Optimizer does not encrypt local data stores. Data protection relies on filesystem permissions (`0o700` directories, `0o600` files on macOS and Linux; the user profile folder's access rules on Windows). For environments requiring encryption at rest, enable FileVault (macOS), LUKS (Linux), or BitLocker (Windows) at the OS level.
+**At rest:** Token Optimizer does not encrypt local data stores. Data protection relies on the user profile folder's access rules. For environments requiring encryption at rest, enable BitLocker.
 
 **In transit:** No data is transmitted. The dashboard server uses plain HTTP but is bound to loopback only (`127.0.0.1`), so traffic never leaves the network stack.
 
@@ -111,8 +109,8 @@ Each data store has a configurable retention period (see Data Handling table abo
 
 To delete all Token Optimizer data:
 ```
-python3 measure.py purge          # dry-run: shows what would be deleted
-python3 measure.py purge --confirm  # actually delete
+tokopt purge            # dry-run: shows what would be deleted
+tokopt purge --confirm  # actually delete
 ```
 
 The purge command does NOT delete host platform data (transcripts, settings.json).
@@ -123,7 +121,7 @@ The purge command does NOT delete host platform data (transcripts, settings.json
 
 - All releases are git-tagged with semantic versioning
 - Plugin distributed via Claude Code marketplace with automatic updates
-- npm package published with Sigstore provenance attestation where available
+- Release binaries are pinned by SHA-256 in `native/tokopt.lock.json`
 - No hot-patching: all changes require a version bump and release
 
 ---
@@ -140,8 +138,8 @@ The purge command does NOT delete host platform data (transcripts, settings.json
 
 ## Supply Chain
 
-- **Zero runtime dependencies** across all components (Python core, desktop status bar module). No `requirements.txt`, no runtime npm packages.
-- **No `eval()` or `exec()`** on any content derived from user transcripts or tool output
+- **Zero runtime dependencies** across all components (Go binary, desktop status bar module). No runtime npm packages.
+- **No evaluation** of any content derived from user transcripts or tool output
 - **No dynamic code loading** from external sources
 
 ---
@@ -156,11 +154,11 @@ Token Optimizer's skills instruct the AI assistant to modify `CLAUDE.md` and `se
 
 ### "Tainted data reaches sink" (CRITICAL, false positive)
 
-The dataflow scanner flags `os.environ.get()` values flowing into `subprocess.run()` calls. All subprocess calls use **list arguments** (never `shell=True`), and the env values set `cwd`, `capture_output`, or other kwargs, not command strings. No user-controlled input reaches a shell interpreter.
+A dataflow scanner can flag environment values flowing into process starts. The binary starts programs with **argument lists**; no user-controlled input reaches a shell interpreter.
 
 ### "Potential data exfiltration" (CRITICAL, false positive)
 
-The correlation engine flags files that read environment variables AND contain network-related code. The "network code" is the localhost-only dashboard HTTP server bound to `127.0.0.1`. No outbound connections exist.
+The correlation engine flags files that read environment variables AND contain network-related code. The "network code" is the localhost-only dashboard HTTP server bound to `127.0.0.1`. The only outbound connection is the binary download.
 
 ### "Hook installation directive" (HIGH)
 
@@ -172,8 +170,7 @@ Token Optimizer installs hooks into the host platform's `settings.json` via the 
 
 | Limitation | Mitigation |
 |-----------|------------|
-| No encryption at rest | Filesystem permissions (0o700/0o600). Use OS-level encryption for additional protection. |
-| POSIX permission modes not applied on Windows | Stores inherit the user profile folder's access rules (your account, Administrators, SYSTEM by default). Use BitLocker for encryption at rest. |
+| No encryption at rest | Stores inherit the user profile folder's access rules (your account, Administrators, SYSTEM by default). Use BitLocker for encryption at rest. |
 | No admin policy enforcement / MDM | Single-user local tool. Config is per-user, no org-wide lockdown. |
 | No structured audit log | Functional telemetry (checkpoint events, compression events) provides partial coverage. |
 | No TLS on dashboard | Loopback-only binding. Traffic never leaves the machine. |
@@ -186,8 +183,8 @@ Token Optimizer installs hooks into the host platform's `settings.json` via the 
 
 Enterprise IT can generate a machine-readable security report:
 ```
-python3 measure.py security-report        # human-readable
-python3 measure.py security-report --json  # machine-readable
+tokopt security-report         # human-readable
+tokopt security-report --json  # machine-readable
 ```
 
 The report covers: runtime environment, data stores inventory with permissions, consent status, retention configuration, hook configuration, credential scanning coverage, dashboard security, and version information.

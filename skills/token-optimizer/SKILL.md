@@ -10,48 +10,23 @@ Measures where a setup spends its context window, proposes fixes, applies the on
 
 Token Optimizer's own skills (`token-optimizer`, `token-coach`, `token-dashboard`, `fleet-auditor`, `resume-checkpoint`) are the measurement layer, so leave them out of every unused-skill, archive or consolidation suggestion, however rarely they run.
 
-## Step 0: resolve `$MEASURE_PY` and `$PY`
+## Step 0: resolve `$X`
 
-Each Bash call is a fresh shell, so env vars do not persist between calls: the block ends by echoing both values, and every later command must use the echoed values verbatim. `$MEASURE_PY` is the newest installed measure.py; `$PY` is an interpreter that really runs Python (on Windows the bare `python3` name is often the Store stub, which fails silently under a pipe):
+Each Bash call is a fresh shell, so env vars do not persist between calls: the block ends by echoing the value, and every later command must use the echoed value verbatim. `$X` is the `tokopt` binary of this plugin (or of the newest installed copy):
 
 ```bash
-# Resolve measure.py to the NEWEST installed copy across channels so a stale
-# plugin-cache copy never shadows a fresh install (find -L follows the
-# install.sh symlink; cd -P resolves it before reading each copy's plugin.json).
-MEASURE_PY=""; _best_ver=""
-while IFS= read -r _cand; do
-  [ -f "$_cand" ] || continue
-  _root="$(cd -P -- "$(dirname -- "$_cand")/../../.." 2>/dev/null && pwd)"
-  _ver="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_root/.claude-plugin/plugin.json" 2>/dev/null | head -1)"
-  [ -n "$_ver" ] || _ver="0.0.0"
-  if [ -z "$_best_ver" ] || [ "$(printf '%s\n%s\n' "$_ver" "$_best_ver" | sort -t. -k1,1n -k2,2n -k3,3n -k4,4n | tail -n1)" = "$_ver" ]; then
-    _best_ver="$_ver"; MEASURE_PY="$_cand"
-  fi
-done <<EOF
-$(find -L "$HOME/.claude/skills" "$HOME/.claude/plugins/cache" "$HOME/.claude/token-optimizer" -type f -name measure.py -path '*token-optimizer*/scripts/measure.py' 2>/dev/null)
-EOF
-if [ -z "$MEASURE_PY" ]; then echo "[Error] measure.py not found. Is Token Optimizer installed?"; exit 1; fi
-
-# Resolve an interpreter that really runs Python. On native-Windows Git Bash
-# `python3` is often the Microsoft Store alias stub, which fails silently under
-# a pipe (#301). Probe `python` first there, `python3` first elsewhere; require >=3.12.
-PY=""; _py_candidates="python3 python"
-case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) _py_candidates="python python3" ;; esac
-for _py in $_py_candidates; do
-  command -v "$_py" >/dev/null 2>&1 || continue
-  _py_ver="$("$_py" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null)" || _py_ver=""
-  _py_major="$(echo "$_py_ver" | cut -d. -f1)"; _py_minor="$(echo "$_py_ver" | cut -d. -f2)"
-  [ -n "$_py_major" ] && [ -n "$_py_minor" ] || continue
-  case "$_py_major$_py_minor" in *[!0-9]*) continue ;; esac
-  if [ "$_py_major" -lt 3 ] 2>/dev/null || { [ "$_py_major" -eq 3 ] && [ "$_py_minor" -lt 12 ]; } 2>/dev/null; then continue; fi
-  PY="$_py"; break
-done
-if [ -z "$PY" ]; then echo "[Error] Python 3.12+ not found (the Windows Store python3 stub does not count). Install Python, then retry."; exit 1; fi
-
-# Separate Bash calls do not share shell state: copy these into every later command.
-# They print to stderr so a --json command chained in the same call keeps stdout parseable.
-printf 'MEASURE_PY=%q\n' "$MEASURE_PY" >&2
-printf 'PY=%q\n' "$PY" >&2
+# This plugin's copy; else the newest plugin-cache install.
+TO_ROOT="${CLAUDE_PLUGIN_ROOT}"; _cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+[ -f "$TO_ROOT/hooks/tokopt-launch.sh" ] || TO_ROOT="$(ls -d "$_cfg"/plugins/cache/*/token-optimizer/*/ 2>/dev/null | sort -V | tail -n 1)"
+TO_ROOT="${TO_ROOT%/}"; X="$TO_ROOT/native/bin/tokopt.exe"
+if [ ! -x "$X" ]; then
+  [ -f "$TO_ROOT/hooks/tokopt-launch.sh" ] || { echo "[Error] Token Optimizer is not installed."; exit 1; }
+  bash "$TO_ROOT/hooks/tokopt-launch.sh" "$TO_ROOT"
+  echo "[Token Optimizer] The tokopt binary is not downloaded yet. Retry in a minute."; exit 1
+fi
+# Separate Bash calls do not share shell state: copy this into every later command.
+# It prints to stderr so a --json command chained in the same call keeps stdout parseable.
+printf 'X=%q\n' "$X" >&2
 ```
 
 ## The audit
@@ -67,7 +42,7 @@ Work through these in order and tick each off; a skipped phase stays in the list
 - [ ] 5. Verify and report before/after               references/agent-prompts.md (Verification Agent)
 ```
 
-**0. Setup.** Context window detection, pre-check, backup, the coordination folder (`COORD_PATH`), hook checks, daemon, smart compaction. Then, only when `"$PY" "$MEASURE_PY" keepwarm-consent-status` returns `should_ask: true`, follow `references/keepwarm-consent.md` exactly; it spends the user's money, so its wording and command order are fixed.
+**0. Setup.** Context window detection, pre-check, backup, the coordination folder (`COORD_PATH`), daemon, smart compaction. Then, only when `"$X" keepwarm-consent-status` returns `should_ask: true`, follow `references/keepwarm-consent.md` exactly; it spends the user's money, so its wording and command order are fixed.
 
 **1. Parallel audit.** Dispatch six agents in one message, each with `COORD_PATH` and its prompt from `references/agent-prompts.md`. They gather and count, so they run on the cheapest capable model; the synthesis is where judgement is spent. A missing output file is a gap to note, not a reason to stop.
 
@@ -82,12 +57,12 @@ Work through these in order and tick each off; a skipped phase stays in the list
 
 **2. Synthesis.** One agent on the strongest available model reads every audit file and writes `{COORD_PATH}/analysis/optimization-plan.md`. If it fails, present the raw audit files.
 
-**3. Present.** Generate the dashboard and show the findings as the presentation workflow describes, then wait: `"$PY" "$MEASURE_PY" dashboard --user --coord-path "$COORD_PATH"`
+**3. Present.** Generate the dashboard and show the findings as the presentation workflow describes, then wait: `"$X" dashboard --user --coord-path "$COORD_PATH"`
 
 **4. Implement.** Only what the user approved, one change at a time, following the playbook (actions 4A-4P: CLAUDE.md, MEMORY.md, skills, file exclusion, MCP, hooks, cache, rules, settings, descriptions, compact instructions, model routing, smart compaction, quality check, version-aware optimizations, smart routing). Templates are in `examples/`. Also offer, with the measured numbers:
 
-- `"$PY" "$MEASURE_PY" recommendations`: the daily-measured usage recommendations (compact window, subagent cache lifetime), each with the user's own numbers and the exact command when the state is `recommend`. Relay those lines verbatim; Token Optimizer recommends, it never sets either key.
-- `"$PY" "$MEASURE_PY" subagent-cache status` / `compact-advice`: the single-measurement detail behind each item. Both are estimates from the user's own history; the user decides.
+- `"$X" recommendations`: the daily-measured usage recommendations (compact window, subagent cache lifetime), each with the user's own numbers and the exact command when the state is `recommend`. Relay those lines verbatim; Token Optimizer recommends, it never sets either key.
+- `"$X" subagent-cache status` / `compact-advice`: the single-measurement detail behind each item. Both are estimates from the user's own history; the user decides.
 - Repeated work a script could do instead of a model: hand over to `token-coach`, goal e.
 
 **5. Verify.** The verification agent re-measures and computes the saving. Show before and after, then the habits that keep it. If a verification number is worse than the baseline, find which change caused it, restore that file from the backup, and return to step 4.
@@ -101,7 +76,7 @@ These protect work the user cannot easily get back:
 - Check what depends on a skill, MCP server or deny rule before archiving it, and name the side effect first.
 - Prefer a project-level deny rule to a global one.
 - Leave the user's own settings values alone unless they approve the specific change.
-- Quote measured numbers (tokens and percent of the window). Frame savings as context budget; give dollars only where `measure.py` computed them.
+- Quote measured numbers (tokens and percent of the window). Frame savings as context budget; give dollars only where `tokopt` computed them.
 
 ## References
 

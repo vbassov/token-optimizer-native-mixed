@@ -74,17 +74,12 @@ done
 ## 4C: Skill Archival
 
 ```bash
-# Create backup location
-mkdir -p ~/.claude/_backups/skills-archived-$(date +%Y%m%d)
-
-# Move identified skills
-mv ~/.claude/skills/[skill-name] ~/.claude/_backups/skills-archived-$(date +%Y%m%d)/
-
-# Capture the trim immediately after archiving
-python3 scripts/structural.py tick --force
+# Moves ~/.claude/skills/<skill-name> to ~/.claude/_backups/skills-archived-<date>/
+# and records the trim. Undo with: "$X" skill restore <skill-name>
+"$X" skill archive <skill-name>
 ```
 
-A subfolder such as `_archived/` inside `skills/` still loads as a namespace, so move archived skills outside `skills/` entirely.
+A subfolder such as `_archived/` inside `skills/` still loads as a namespace, so archived skills go outside `skills/` entirely.
 
 List what will be archived, ask for confirmation before moving.
 
@@ -178,19 +173,13 @@ Estimated savings: ~X tokens
 
 ## 4F: Hooks Configuration
 
-### SessionEnd (measure.py collect)
+### SessionEnd
 
-Handled in Phase 0 setup. If the user skipped it there, offer again here:
-
-```bash
-"$PY" "$MEASURE_PY" check-hook
-```
-
-If not installed, run `setup-hook --dry-run` to show the proposed change, then `setup-hook` after confirmation. The hook runs `measure.py collect --quiet` once per session close (~1 second, zero background processes).
+The plugin's own hooks collect usage when a session ends: nothing to install.
 
 ### PreCompact
 
-Guides what Claude preserves during context compaction (prevents loss of critical context). Offer `examples/hooks-starter.json` template for the PreCompact hook.
+Guides what Claude preserves during context compaction (prevents loss of critical context). The plugin already ships PreCompact hooks, so add one only for something project-specific.
 
 ### PostToolUse
 
@@ -328,7 +317,7 @@ Add or improve model routing instructions in CLAUDE.md.
    - opus: architecture decisions, novel debugging, cross-cutting synthesis
    ```
 3. If routing instructions exist, compare against actual model_mix usage:
-   - Run `"$PY" "$MEASURE_PY" trends --json --days 30` if trends DB exists
+   - Run `"$X" trends --json --days 30` if trends DB exists
    - Are subagents actually following the routing? (check model_mix percentages)
    - Is the instruction specific enough? ("default to haiku" vs detailed task-to-model table)
    - If >70% of tokens go to Opus despite routing instructions, the instructions may be too vague
@@ -351,8 +340,8 @@ Check the user's Claude Code version (`claude --version`) and apply version-spec
 
 **v2.1.86+: Read tool native deduplication**
 - Claude Code deduplicates unchanged re-reads natively (compact line-number format)
-- If Token Optimizer's `read_cache.py` PreToolUse hook is installed, it is redundant on v2.1.86+
-- Check: run `"$PY" "$MEASURE_PY" read-cache-stats --session current`. If "blocks: 0" for recent sessions, native dedup is handling it.
+- Token Optimizer's read-cache PreToolUse hook is redundant for that on v2.1.86+
+- Check: run `"$X" read-cache-stats --session current`. If "blocks: 0" for recent sessions, native dedup is handling it.
 - Action: Disable the read-cache hook (`TOKEN_OPTIMIZER_READ_CACHE=0` in settings.json env block) to eliminate hook process overhead
 
 **v2.1.86+: @ file mentions no longer JSON-escaped**
@@ -389,7 +378,7 @@ Check the user's Claude Code version (`claude --version`) and apply version-spec
 - [ ] CLAUDE.md cache structure checked (static first, volatile last)
 - [ ] Model routing instructions checked/added (4L)
 - [ ] Version-aware optimizations checked (4O)
-- [ ] Token monitoring tools recommended (measure.py trends + SessionEnd hook, /context, /cost)
+- [ ] Token monitoring tools recommended (`tokopt trends`, /context, /cost)
 
 ---
 
@@ -399,7 +388,7 @@ Check the user's Claude Code version (`claude --version`) and apply version-spec
 |-------|-----|
 | Make changes without user approval | Ask before implementing |
 | Delete files | Always archive to `~/.claude/_backups/` |
-| Claim "this might save tokens" | MEASURE IT (use scripts/measure.py) |
+| Claim "this might save tokens" | MEASURE IT (`"$X" report`) |
 | Skip verification step | Run Phase 5 after every change |
 | Use opus for simple file reading | Match model to task: haiku for counting, sonnet for judgment, opus for synthesis |
 | Present findings without next steps | Quantify everything (X tokens, Y%) |

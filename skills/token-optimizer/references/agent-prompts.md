@@ -374,7 +374,7 @@ Output file: {COORD_PATH}/audit/advanced.md
      Never recommend creating a `.claudeignore` file.
 
 4. Token monitoring:
-   - Check if SessionEnd hook is installed for `measure.py collect` (the skill's own analytics)
+   - Check that the token-optimizer plugin is enabled (its own hooks collect usage at session end)
    - Check for OTLP telemetry config
    - Check if /context command awareness exists in CLAUDE.md
 
@@ -446,11 +446,10 @@ Output file: {COORD_PATH}/audit/advanced.md
        - Grep for "haiku", "sonnet", "opus", "model" keywords
        - Does the user have ANY model routing guidance? (Yes/No)
        - If yes, is it specific (task-to-model table) or vague ("use appropriate models")?
-    b. If measure.py trends DB exists (~/.claude/_backups/token-optimizer/trends.db):
-       - Run: "$PY" "$MEASURE_PY" trends --json --days 30
-         (if either variable is unset in your shell, re-resolve them with the
-         SKILL.md Step 0b snippet first; `$PY` is the verified interpreter, never
-         the bare `python3` name)
+    b. If the Token Optimizer trends DB exists (~/.claude/_backups/token-optimizer/trends.db):
+       - Run: "$X" trends --json --days 30
+         (if `$X` is unset in your shell, resolve it with the SKILL.md Step 0
+         snippet first)
        - If the command fails (non-zero exit) or output is not valid JSON (e.g., prints
          "No session logs found"), treat as "no trends data" and skip to step (d)
        - The JSON output has raw token counts per full model ID (a full id such as a dated Haiku id mapped to a count, e.g. 50000).
@@ -487,7 +486,7 @@ Output file: {COORD_PATH}/audit/advanced.md
    **Project deny rules**: [count and patterns]
 
    ## Token Monitoring
-   **SessionEnd hook installed** (measure.py collect): [Yes / No]
+   **Token Optimizer plugin enabled** (collects at session end): [Yes / No]
    **Telemetry**: [Enabled / Not configured]
 
    ## Plan Mode

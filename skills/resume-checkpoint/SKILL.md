@@ -30,21 +30,20 @@ Do not call this on a fresh, unrelated task. It costs ~300 tokens per call. A no
 ## Invocation
 
 ```bash
-# Resolve pull_checkpoint.py. In a plugin install $CLAUDE_PLUGIN_ROOT points at
-# the plugin root; otherwise find the newest installed copy across channels so a
-# stale plugin-cache copy never shadows a fresh install.
-PULL_PY=""
-if [ -n "$CLAUDE_PLUGIN_ROOT" ] && [ -f "$CLAUDE_PLUGIN_ROOT/skills/resume-checkpoint/scripts/pull_checkpoint.py" ]; then
-  PULL_PY="$CLAUDE_PLUGIN_ROOT/skills/resume-checkpoint/scripts/pull_checkpoint.py"
-else
-  PULL_PY="$(find -L "$HOME/.claude/skills" "$HOME/.claude/plugins/cache" -type f -path '*resume-checkpoint/scripts/pull_checkpoint.py' 2>/dev/null | head -1)"
+# This plugin's copy; else the newest plugin-cache install.
+TO_ROOT="${CLAUDE_PLUGIN_ROOT}"; _cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+[ -f "$TO_ROOT/hooks/tokopt-launch.sh" ] || TO_ROOT="$(ls -d "$_cfg"/plugins/cache/*/token-optimizer/*/ 2>/dev/null | sort -V | tail -n 1)"
+TO_ROOT="${TO_ROOT%/}"; X="$TO_ROOT/native/bin/tokopt.exe"
+if [ ! -x "$X" ]; then
+  [ -f "$TO_ROOT/hooks/tokopt-launch.sh" ] || { echo "[Error] Token Optimizer is not installed."; exit 1; }
+  bash "$TO_ROOT/hooks/tokopt-launch.sh" "$TO_ROOT"
+  echo "[Token Optimizer] The tokopt binary is not downloaded yet. Retry in a minute."; exit 1
 fi
-if [ -z "$PULL_PY" ] || [ ! -f "$PULL_PY" ]; then echo "[Error] pull_checkpoint.py not found. Is Token Optimizer installed?"; exit 1; fi
 
 # $CLAUDE_SESSION_ID is the live session id the harness sets. Passing it is what
 # excludes THIS session's own checkpoints (own-session recovery is the
 # SessionStart/compact path's job, not the pull tool's).
-python3 "$PULL_PY" --prompt "<the user's opening/continuation prompt>" [--cwd "$PWD"] [--session-id "$CLAUDE_SESSION_ID"]
+"$X" pull-checkpoint --prompt "<the user's opening/continuation prompt>" [--cwd "$PWD"] [--session-id "$CLAUDE_SESSION_ID"]
 ```
 
 The `--prompt` is what the scorer ranks against. Pass the user's actual continuation text, not a paraphrase.

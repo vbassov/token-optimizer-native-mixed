@@ -15,32 +15,24 @@ Use when running many agents, spending $2-5/day on agents, suspecting idle heart
 
 ## Phase 0: Initialize
 
-1. **Resolve fleet.py path** (works for both skill and plugin installs):
+1. **Resolve `$X`, the `tokopt` binary**:
 ```bash
-# Resolve fleet.py to the NEWEST installed copy across channels so a stale
-# plugin-cache copy never shadows a fresh install. find -L follows the
-# install.sh symlink under ~/.claude/skills; cd -P resolves it before reading each
-# copy's plugin.json for its version. find (not bare globs) never errors under zsh.
-FLEET_PY=""; _best_ver=""
-while IFS= read -r _cand; do
-  [ -f "$_cand" ] || continue
-  _root="$(cd -P -- "$(dirname -- "$_cand")/../../.." 2>/dev/null && pwd)"
-  _ver="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_root/.claude-plugin/plugin.json" 2>/dev/null | head -1)"
-  [ -n "$_ver" ] || _ver="0.0.0"
-  if [ -z "$_best_ver" ] || [ "$(printf '%s\n%s\n' "$_ver" "$_best_ver" | sort -t. -k1,1n -k2,2n -k3,3n -k4,4n | tail -n1)" = "$_ver" ]; then
-    _best_ver="$_ver"; FLEET_PY="$_cand"
-  fi
-done <<EOF
-$(find -L "$HOME/.claude/skills" "$HOME/.claude/plugins/cache" "$HOME/.claude/token-optimizer" -type f -name fleet.py -path '*fleet-auditor*/scripts/fleet.py' 2>/dev/null)
-EOF
-if [ -z "$FLEET_PY" ]; then echo "[Error] fleet.py not found. Is Fleet Auditor installed?"; exit 1; fi
-echo "Using: $FLEET_PY" >&2
+# This plugin's copy; else the newest plugin-cache install.
+TO_ROOT="${CLAUDE_PLUGIN_ROOT}"; _cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+[ -f "$TO_ROOT/hooks/tokopt-launch.sh" ] || TO_ROOT="$(ls -d "$_cfg"/plugins/cache/*/token-optimizer/*/ 2>/dev/null | sort -V | tail -n 1)"
+TO_ROOT="${TO_ROOT%/}"; X="$TO_ROOT/native/bin/tokopt.exe"
+if [ ! -x "$X" ]; then
+  [ -f "$TO_ROOT/hooks/tokopt-launch.sh" ] || { echo "[Error] Token Optimizer is not installed."; exit 1; }
+  bash "$TO_ROOT/hooks/tokopt-launch.sh" "$TO_ROOT"
+  echo "[Token Optimizer] The tokopt binary is not downloaded yet. Retry in a minute."; exit 1
+fi
+printf 'X=%q\n' "$X" >&2
 ```
-Use `$FLEET_PY` for all subsequent fleet.py calls.
+Each Bash call is a fresh shell: copy the printed `X` value into every later command.
 
 2. **Detect systems**:
 ```bash
-python3 "$FLEET_PY" detect --json
+"$X" fleet detect --json
 ```
 Parse the JSON output. Report what was found.
 
@@ -52,7 +44,7 @@ If nothing detected, explain: "No Claude Code session data found. Fleet Auditor 
 
 Collect token usage data from detected systems:
 ```bash
-python3 "$FLEET_PY" scan --days 30
+"$X" fleet scan --days 30
 ```
 
 Report how many runs were collected per system. If this is the first scan, it may take a moment to parse all session files.
@@ -63,7 +55,7 @@ Report how many runs were collected per system. If this is the first scan, it ma
 
 Run waste pattern detection:
 ```bash
-python3 "$FLEET_PY" audit --json
+"$X" fleet audit --json
 ```
 
 Parse the JSON output. Present findings ordered by severity and monthly savings.
@@ -84,7 +76,7 @@ Use the layout in `references/report-template.md`: systems detected, waste patte
 
 If user wants visual analysis:
 ```bash
-python3 "$FLEET_PY" dashboard
+"$X" fleet dashboard
 ```
 
 This generates `~/.claude/_backups/token-optimizer/fleet-dashboard.html`.
@@ -113,7 +105,7 @@ Offer `/token-optimizer` for a full audit (`CLAUDE.md`, skills, MCP, hooks, etc.
 - **Empty scan results**: system detected but no session data in the window; suggest a larger `--days`
 - **Permission errors**: name the files that could not be read and continue with the rest
 - **Corrupted data**: skip bad files and report how many were skipped
-- **fleet.py not found**: check both the skill and plugin install paths
+- **Binary not downloaded yet**: wait a minute and run the Phase 0 block again
 
 ## Core Rules
 

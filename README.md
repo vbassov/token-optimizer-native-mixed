@@ -5,7 +5,6 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-e85329" alt="Claude Code plugin">
   <img src="https://img.shields.io/badge/native-Go-00ADD8?logo=go&logoColor=white" alt="Native Go">
-  <img src="https://img.shields.io/badge/python-3.12+-blue" alt="Python 3.12+">
   <img src="https://img.shields.io/badge/platform-Windows-lightgrey" alt="Platform">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue.svg" alt="License: PolyForm Noncommercial"></a>
 </p>
@@ -13,30 +12,23 @@
 # Token Optimizer, native edition
 
 A Claude Code-only edition of [Token Optimizer](https://github.com/alexgreensh/token-optimizer)
-by Alex Greenshpun, with the slow transcript scans rewritten in Go.
+by Alex Greenshpun, rewritten in Go.
 
 **Why.** On a large transcript history (3 GB, Windows) the original rebuilds its
 dashboard in about 5 minutes, and its background regen is killed at 300 s, so the
-dashboard never updates. Here the same dashboard takes about 36 s, with results
-identical to the original's (checked by equivalence tests, see
-[native/README.md](native/README.md)).
+dashboard never updates.
 
 **What changed.**
 
-- A small Go binary, `toidx` (released for Windows, amd64 and arm64; the fork supports Windows only),
-  reads each transcript once and keeps a compact projection per reader; only changed
-  transcripts are re-read.
-- The per-session parsers (`parse_session_turns`, `_parse_session_jsonl`) and the
-  connector/skill-listing scan run natively, with Python's exact semantics.
-- Large transcripts (over 96 MB) are not re-encoded on every read.
-- The process table on Windows comes from Win32 instead of three PowerShell starts.
-- Everything is fail-open: without the binary, or on anything it is unsure about,
-  the original Python code runs.
+- One Go binary, `tokopt` (released for Windows, amd64 and arm64; the fork supports
+  Windows only), runs every hook, command and the dashboard server. No Python is needed.
+- Hooks are fail-open: without the binary, or on anything it is unsure about, they
+  do nothing and your tool call runs as usual.
 - Only the Claude Code plugin is kept (CLI and desktop app, including the desktop
   status bar). Every other runtime's adapters and the original's release tooling
   are removed.
-- This fork is Claude Code only: Claude Code, Claude Cowork, Claude Code cloud and
-  Claude Desktop, with Claude models only.
+- Claude models only. Claude Cowork, Claude Code cloud and remote hosts are not
+  supported.
 
 Everything below the install section is the original project's feature guide.
 
@@ -95,7 +87,7 @@ It comes with the plugin, nothing extra to install. [Everything the bar does](#d
 
 ## Install
 
-In Claude Code (CLI or desktop app), on Windows, with Python 3.12+ on your PATH:
+In Claude Code (CLI or desktop app), on Windows, with Git Bash:
 
 ```
 /plugin marketplace add vbassov/token-optimizer-native-mixed
@@ -113,9 +105,23 @@ Then in Claude Code: `/token-optimizer`
 The native binary needs no setup. The first time the plugin needs it, it
 downloads the one for your OS and CPU from this repo's GitHub releases in the
 background and checks its SHA-256 against the hash committed in
-`native/toidx.lock.json`; until then (or with
-`TOKEN_OPTIMIZER_NATIVE_DOWNLOAD=0`) the Python paths run, with the same
-results. See [PRIVACY.md](PRIVACY.md) and [native/README.md](native/README.md).
+`native/tokopt.lock.json`; until then (or with
+`TOKEN_OPTIMIZER_NATIVE_DOWNLOAD=0`) the plugin does nothing.
+See [PRIVACY.md](PRIVACY.md) and [native/README.md](native/README.md).
+
+### Running `tokopt` yourself
+
+Slash commands and skills call it for you. The commands in this README written as
+`tokopt <command>` mean `native\bin\tokopt.exe` in the installed plugin folder.
+It is not on your PATH; in PowerShell:
+
+```powershell
+$X = (Get-ChildItem "$HOME\.claude\plugins\cache\*\token-optimizer\*\native\bin\tokopt.exe" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
+```
+
+```powershell
+& $X doctor
+```
 
 <details>
 <summary>Uninstall</summary>
@@ -193,17 +199,16 @@ These ten rows are the ones where Token Optimizer is the only 🟢 in the row: w
 | User-tunable configuration | 🟢 137 code-referenced `TOKEN_OPTIMIZER_*` names, explicitly split into user-facing and internal controls; additive allowlist; `.contextignore` | 🟢 Documented configuration | 🟢 `config.toml` and environment controls | 🟢 Filter TOML | 🟢 Documented configuration | N/A |
 | Cache-safe | 🟢 Never modifies existing context prefix | 🟡 Proxy mode rewrites in-flight | 🟢 Pre-shell only | 🟢 Pre-shell only | 🟡 MCP overhead | 🟢 |
 | Zero baseline context overhead | 🟢 External process, no context injection | 🔴 Injects instructions | 🟢 Shell-level only | 🟢 Shell-level only | 🔴 MCP server overhead | 🟢 Native |
-| Zero runtime dependencies | 🟢 Pure stdlib Python (optional native Go binary) | 🟡 Python + Rust + optional model | 🟢 Single Rust binary | 🟢 Single binary | 🟡 SQLite adapter required | 🟢 N/A |
+| Zero runtime dependencies | 🟢 Single Go binary | 🟡 Python + Rust + optional model | 🟢 Single Rust binary | 🟢 Single binary | 🟡 SQLite adapter required | 🟢 N/A |
 | Zero telemetry | 🟢 Nothing leaves the machine | 🟡 `HEADROOM_TELEMETRY` opt-in, off by default | 🟡 Opt-in | 🔴 Collects commands invoked, command arguments, exit codes, duration, CI attributes, IP | 🟡 Varies | 🟢 |
-| Multi-platform | 🔴 Claude Code only (CLI, VS Code, Desktop, cloud; Cowork experimental) | 🟢 Multiple agents | 🟢 15 integrations | 🟡 Several agents | 🟢 17 integrations | 🔴 Claude Code only |
+| Multi-platform | 🔴 Claude Code only (CLI, VS Code, Desktop), on Windows | 🟢 Multiple agents | 🟢 15 integrations | 🟡 Several agents | 🟢 17 integrations | 🔴 Claude Code only |
 | Per-task model and effort advice | 🟢 `route` sizes the task before you spend | — | — | — | — | — |
 | Keep-Warm (cache TTL refresh) | 🟡 Automatic pings paused; manual desktop refresh available | 🔴 | 🔴 | — | 🔴 | 🔴 |
 | End-to-end task-outcome benchmark | 🟡 Controlled A/B on 7 real tasks (output tokens) + measured real-session with/without savings; pass-rate study not yet run | — | — | 🟢 Vendor reports Terminal-Bench 2.0 with the same pass rate and ~12% lower cost | — | N/A |
-| Signed and checksum-verified install | 🟢 `CHECKSUMS.sha256` per release, verified at install, CI-enforced | — | — | 🔴 Installer verifies neither a checksum nor a signature | — | N/A |
+| Signed and checksum-verified install | 🟢 Binary SHA-256 checked against the hash committed in the repo | — | — | 🔴 Installer verifies neither a checksum nor a signature | — | N/A |
 
 </details>
-An em dash means the capability was not verified from first-party material in the 2026-07-26 source audit (Boost's first-party material re-verified 2026-08-26); it is not a claim that the capability is absent. This page scores command-output compression only; JFrog Boost's separately-shipped BoostGraph, a local code-map its agent queries on request, is a different capability and out of scope here. Boost's "pre-shell" and "shell-level" cells are sourced from its documented wrapper form (`boost <command>`); the mechanism `boost init` uses to wire an agent is not described in its first-party material. Token Optimizer's compression claims are tested against real sessions and a 90-fixture suite you can run yourself. **[Full benchmark methodology and results →](BENCHMARK.md)** Compaction timing now has a separate, session-grouped evaluator for advisory precision, future context need, and checkpoint/cold-resume coverage. **[Run the compaction timing evaluator →](docs/evals/README.md)**
-
+An em dash means the capability was not verified from first-party material in the 2026-07-26 source audit (Boost's first-party material re-verified 2026-08-26); it is not a claim that the capability is absent. This page scores command-output compression only; JFrog Boost's separately-shipped BoostGraph, a local code-map its agent queries on request, is a different capability and out of scope here. Boost's "pre-shell" and "shell-level" cells are sourced from its documented wrapper form (`boost <command>`); the mechanism `boost init` uses to wire an agent is not described in its first-party material. Token Optimizer's compression claims are tested against real sessions. **[Full benchmark methodology and results →](BENCHMARK.md)**
 <p align="center">
   <a href="https://alexgreensh.github.io/token-optimizer/reference/comparison/"><img src="https://img.shields.io/badge/Read%20the%20official%20full%20comparison-in%20our%20docs-0b7285?style=for-the-badge" alt="Read the official full comparison page in our documentation"></a>
 </p>
@@ -212,7 +217,7 @@ An em dash means the capability was not verified from first-party material in th
 
 ![Token Optimizer Dashboard](skills/token-optimizer/assets/dashboard-demo.gif)
 
-One HTML page, auto-regenerates after every session via the SessionEnd hook, no manual trigger needed. The bookmarkable URL `http://localhost:24842/token-optimizer` is opt-in: it only works after you run `python3 skills/token-optimizer/scripts/measure.py setup-daemon` to start the local server. Until then, open the file path that `measure.py dashboard --user` prints on the `  Dashboard: ` line.
+One HTML page, auto-regenerates after every session via the SessionEnd hook, no manual trigger needed. The bookmarkable URL `http://localhost:24842/token-optimizer` is opt-in: it only works after you run `tokopt setup-daemon` to start the local server. Until then, open the file path that `tokopt dashboard --user` prints on the `  Dashboard: ` line.
 
 Per-turn token breakdowns, cost across four pricing tiers, cache analysis with TTL mix and hit rate, quality scores overlaid on every session, subagent cost breakdown, savings tracker with metered and estimated tiers kept apart. Zero setup after install. [Full dashboard docs →](https://alexgreensh.github.io/token-optimizer/features/dashboard/)
 
@@ -259,7 +264,7 @@ Under the hood, **PreToolUse hooks** intercept every Read call before it enters 
 | Activity Mode | Adapts compaction to your session phase | Prevents decision loss |
 | Decision Extraction | Preserves decisions across compactions | Prevents decision drift |
 
-Toggle from the dashboard Manage tab, CLI (`measure.py v5 enable|disable <feature>`), or env vars. The `v5` verb is a legacy command name that controls current features.
+Toggle from the dashboard Manage tab, CLI (`tokopt v5 enable|disable <feature>`), or env vars. The `v5` verb is a legacy command name that controls current features.
 
 [Read how each feature works →](https://alexgreensh.github.io/token-optimizer/features/active-compression/)
 
@@ -286,7 +291,7 @@ As of v5.12, the target file is always served in full on the first read; savings
 
 This applies to **code only**. Markdown and other prose are **not** skeletoned on first read (as of v5.11.27): a headings-only outline drops load-bearing prose, so docs always come back complete. A runtime tripwire auto-demotes a code cohort back to measure-only if its live edit-rate climbs.
 
-Disable serving (keep measurement): `TOKEN_OPTIMIZER_FIRST_READ_ACTIVE=0`. Disable entirely: `TOKEN_OPTIMIZER_FIRST_READ_SHADOW=0`. Both are also visible and toggleable via `measure.py v5 status` and the dashboard Manage tab.
+Disable serving (keep measurement): `TOKEN_OPTIMIZER_FIRST_READ_ACTIVE=0`. Disable entirely: `TOKEN_OPTIMIZER_FIRST_READ_SHADOW=0`. Both are also visible and toggleable via `tokopt v5 status` and the dashboard Manage tab.
 
 ### Bash Output Compression
 
@@ -349,9 +354,9 @@ Disable: `TOKEN_OPTIMIZER_LOOP_DETECTION=0`
 
 ### UserPromptSubmit Hook
 
-Every prompt fires the `UserPromptSubmit` hook, which runs the per-turn work: prompt-continuity hint, verbosity steer, quality-cache warn tick, and (in remote/container/Cowork sessions) the once-per-session ensure-health, forced cache warm, and compact-restore pointer. These six subcommands share one `measure.py` import inside a single dispatcher (`hooks/userpromptsubmit_runner.py`), so one prompt spawns three processes, not eighteen. The dispatcher uses one shared deadline (18s, 2s margin under the 20s hooks.json timeout) with fair-share budgeting across subcommands, and buffers all stdout through a single emitter for controlled, host-consumable output.
+Every prompt fires the `UserPromptSubmit` hook, which runs the per-turn work in one `tokopt` process: prompt-continuity hint, verbosity steer and quality-cache warn tick.
 
-Disable the entire `UserPromptSubmit` path: `TOKEN_OPTIMIZER_HOOKS_USERPROMPTSUBMIT=0`. Checked before `measure.py` is imported, so the opt-out costs zero per prompt. The other hook events (PreToolUse, PostToolUse, SessionStart, Stop, etc.) are unaffected.
+Disable the entire `UserPromptSubmit` path: `TOKEN_OPTIMIZER_HOOKS_USERPROMPTSUBMIT=0`. The other hook events (PreToolUse, PostToolUse, SessionStart, Stop, etc.) are unaffected.
 
 ### Activity Mode Detection
 
@@ -366,7 +371,7 @@ Detects decision statements in real-time from tool outputs and stores them in th
 All compression features log to a local SQLite table. Nothing leaves your machine.
 
 ```bash
-python3 measure.py compression-stats --days 30
+tokopt compression-stats --days 30
 ```
 
 </details>
@@ -383,23 +388,23 @@ Everything Token Optimizer does is backed by two local SQLite databases. Nothing
 
 **Trends DB** (`~/.claude/token-optimizer/snapshots/trends.db`) holds 7 tables tracking session history, daily aggregates, skill/model/subagent usage, savings events, and compression events. Indexed by session UUID for O(log n) joins. This is what powers the dashboard, coach mode, and 30-day trend analysis.
 
-Every compression event, every saving, every quality measurement is a row you can query. The dashboard is a read-only view of this data. `measure.py compression-stats` is a SQL query. Your data is your data.
+Every compression event, every saving, every quality measurement is a row you can query. The dashboard is a read-only view of this data. `tokopt compression-stats` is a SQL query. Your data is your data.
 
 ## Progressive Disclosure
 
 Large tool results (>4KB) are archived to disk and replaced with a short preview plus a retrieval pointer. The full output survives compaction. When the model needs it, it pulls the original via `expand`, with no command re-run and no lost output.
 
-Recovery is not compressed a second time. The optimizer's own `measure.py expand <id>` command (including `--session <id>`) and known original-recovery tools pass through without a new archive, dedup replacement or re-fetch denial. Ordinary memory search and document retrieval keep their existing behavior.
+Recovery is not compressed a second time. The optimizer's own `tokopt expand <id>` command (including `--session <id>`) and known original-recovery tools pass through without a new archive, dedup replacement or re-fetch denial. Ordinary memory search and document retrieval keep their existing behavior.
 
 This isn't just storage. The system tracks how many results were archived vs re-expanded, so you can see the net tokens that stayed collapsed. Re-expansions are netted out of the savings total, so you only count what actually stayed compressed.
 
 ```bash
-python3 measure.py expand --list          # List archived tool results
-python3 measure.py expand <tool-use-id>   # Retrieve a specific result
-python3 measure.py expand --search <query>  # Search archived results by keyword/lineage
-python3 measure.py expand <id> --lines 50:120        # Just lines 50-120 of the archive
-python3 measure.py expand <id> --start 4000 --chars 2000  # A 2KB char window
-python3 measure.py expand <id> --match "ERROR" --context 3  # Literal-substring context windows
+tokopt expand --list          # List archived tool results
+tokopt expand <tool-use-id>   # Retrieve a specific result
+tokopt expand --search <query>  # Search archived results by keyword/lineage
+tokopt expand <id> --lines 50:120        # Just lines 50-120 of the archive
+tokopt expand <id> --start 4000 --chars 2000  # A 2KB char window
+tokopt expand <id> --match "ERROR" --context 3  # Literal-substring context windows
 ```
 
 `--match` is a literal substring (`grep -F` semantics), not a regex, and line
@@ -432,8 +437,8 @@ When you end a session, Token Optimizer checkpoints your state to SQLite: active
 - **Hint-follow estimate**: when a continuity hint surfaces file paths and the model subsequently reads one, Token Optimizer estimates an avoided exploratory search. The hint->read pair is observed; the avoided-search size is a fixed estimate, reported in the estimated tier, not the measured total.
 
 ```bash
-python3 measure.py resume-lean                    # list reopenable cold sessions
-python3 measure.py resume-lean <#|session_id> --print  # emit lean context block
+tokopt resume-lean                    # list reopenable cold sessions
+tokopt resume-lean <#|session_id> --print  # emit lean context block
 ```
 
 Compression savings only stick if your session survives compaction. Session continuity is what makes that happen.
@@ -466,7 +471,7 @@ Captures session state at multiple thresholds: 20%, 35%, 50%, 65%, 80% context f
 After compaction, Token Optimizer injects a digest of the session's largest tool outputs: file paths touched, errors detected, line counts. Generated heuristically in <30ms, no LLM call. The model re-orients without re-reading everything.
 
 ```bash
-python3 measure.py setup-smart-compact    # checkpoint + restore hooks
+tokopt setup-smart-compact    # checkpoint + restore hooks
 ```
 
 </details>
@@ -499,7 +504,7 @@ The status bar shifts color as quality degrades: green, yellow, orange, red. Whe
 ![Status Bar Degradation](skills/token-optimizer/assets/status-bar.svg)
 
 ```bash
-python3 measure.py setup-quality-bar      # one-time install
+tokopt setup-quality-bar      # one-time install
 ```
 
 [Read how scoring works →](https://alexgreensh.github.io/token-optimizer/features/quality-signals/)
@@ -526,7 +531,7 @@ python3 measure.py setup-quality-bar      # one-time install
 
 **Want it off for good?**
 ```bash
-python3 measure.py setup-quality-bar --uninstall
+tokopt setup-quality-bar --uninstall
 ```
 
 </details>
@@ -599,9 +604,9 @@ Every insight is grounded in your actual numbers. "Your short sessions score 68 
 The opt-in scheduler models cache refreshes for API-billed sessions. Automatic production pings are paused. The manual desktop button remains available separately.
 
 ```bash
-python3 measure.py keepwarm-enable          # opt in (API billing only)
-python3 measure.py keepwarm-report            # net savings, spend, tripwire state
-python3 measure.py keepwarm-disable           # opt out any time
+tokopt keepwarm-enable          # opt in (API billing only)
+tokopt keepwarm-report            # net savings, spend, tripwire state
+tokopt keepwarm-disable           # opt out any time
 ```
 
 Prefer a button? The [desktop status bar](#desktop-status-bar) has a manual **Keep warm** refresh. It is a separate one-click action, never automatic, and does not use the API-billed daemon above.
@@ -611,9 +616,9 @@ Prefer a button? The [desktop status bar](#desktop-status-bar) has a manual **Ke
 Claude Code only. Subagents get a 5-minute prompt cache even on a subscription, so a subagent returned to after five minutes rewrites its whole prefix. On Claude Code 2.1.243+, Token Optimizer measures whether `subagentPromptCacheTtl: "1h"` would pay on your own transcripts -- at least 200 subagent requests in the last 30 days and an estimated saving of at least 1.15x the 1-hour write premium -- and **recommends** it; it never sets the key for you. The recommendation carries your numbers and the exact command, in `status`, `doctor`, `quick`, `coach`, and the audit. Anyone whose subagents run once, or too rarely, gets a neutral verdict instead. The scan reads your transcripts in a background process, never inside session start. `enable` never overrides a value you set, never fights a `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` or `FORCE_PROMPT_CACHING_5M` override, and `disable` is final. Under the `=1` opt-in (the only automatic write), a 14-day tripwire (needs at least 200 subagent requests, else "not enough data") reverts a Token Optimizer set if your own transcripts show the 1h write premium costing more than the rewrites it avoids, counting reuse across spawns as well as within one agent.
 
 ```bash
-python3 measure.py subagent-cache status    # state, the verdict and why, the advice, estimated net
-python3 measure.py subagent-cache enable    # take the recommendation, whatever the estimate says
-python3 measure.py subagent-cache disable   # undo (only what Token Optimizer set; final)
+tokopt subagent-cache status    # state, the verdict and why, the advice, estimated net
+tokopt subagent-cache enable    # take the recommendation, whatever the estimate says
+tokopt subagent-cache disable   # undo (only what Token Optimizer set; final)
 TOKEN_OPTIMIZER_SUBAGENT_CACHE_1H=1           # opt in to the automatic write + tripwire
 TOKEN_OPTIMIZER_SUBAGENT_CACHE_1H=0           # never: opt out permanently
 ```
@@ -623,9 +628,9 @@ TOKEN_OPTIMIZER_SUBAGENT_CACHE_1H=0           # never: opt out permanently
 Claude Code only. Once a day, Token Optimizer re-measures the two settings your own history can answer -- the auto-compact window and the subagent cache lifetime -- against your last 30 days and writes one `usage_recommendations.json` record in its own data directory. The measurement runs as a detached background process (spawned at session start or when the dashboard collects its data), never inside a hook, and a partial run retries the next day. The record shows in `quick`, `doctor`, `status`, `coach`, the audit, and the dashboard's Coach view under "From your own usage". When you act on a recommendation and the measured numbers move, the record says so as a "since you changed it" win -- observational, never causal. Token Optimizer never writes either setting: every command it prints is one you run yourself.
 
 ```bash
-python3 measure.py recommendations            # the daily record: state, numbers, the exact command
-python3 measure.py recommendations --json     # machine-readable
-python3 measure.py recommendations refresh    # re-measure now (bounded; locks against a second run)
+tokopt recommendations            # the daily record: state, numbers, the exact command
+tokopt recommendations --json     # machine-readable
+tokopt recommendations refresh    # re-measure now (bounded; locks against a second run)
 ```
 
 ### Fleet Auditor
@@ -637,8 +642,8 @@ Scans across Claude Code and custom transcript setups to find idle burns, model 
 Generate model routing instructions from your actual usage data and inject them into CLAUDE.md. 48-hour staleness guard auto-removes stale advice.
 
 ```bash
-python3 measure.py inject-routing --dry-run   # Preview
-python3 measure.py inject-routing              # Inject
+tokopt inject-routing --dry-run   # Preview
+tokopt inject-routing              # Inject
 ```
 
 </details>
@@ -669,21 +674,21 @@ No analytics, no telemetry endpoint, no product data leaves your machine. Measur
 <details>
 <summary><b>⚠️ Can it hurt my session?</b></summary>
 
-No. All hooks are non-blocking with fail-open design. If a Token Optimizer script errors, your command runs normally.
+No. All hooks are non-blocking with fail-open design. If a Token Optimizer hook errors, your command runs normally.
 
 </details>
 
 <details>
 <summary><b>📦 Any runtime dependencies?</b></summary>
 
-No. Pure Python stdlib. The native Go binary is optional; without it the Python code runs.
+None to install. The plugin downloads one Go binary on first use. Its hooks and commands run from Git Bash, which Claude Code on Windows already uses.
 
 </details>
 
 <details>
-<summary><b>🔐 How does install.sh verify file integrity?</b></summary>
+<summary><b>🔐 How is the downloaded binary verified?</b></summary>
 
-Resolves the latest GitHub Release tag, checks out that tag, fetches CHECKSUMS.sha256 from the same release, and verifies every script file. Out-of-band verification means a compromised commit cannot swap both code and checksums simultaneously.
+Its SHA-256 must match the hash committed in `native/tokopt.lock.json`. A file that does not match is not installed.
 
 </details>
 

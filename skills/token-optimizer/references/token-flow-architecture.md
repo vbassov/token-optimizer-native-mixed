@@ -301,7 +301,7 @@ Token Optimizer's quality score follows a published long-context retrieval curve
 | 50-70% | 88 to 80 |
 | 70-100% | 80 to 76 |
 
-**Recommendation**: Compact manually at phase boundaries instead of waiting. Auto-compact on 1M models fires at about 967K tokens by default, well past where quality has dropped, so set a lower per-model window with `/autocompact <n>` (100K-1M, saved per model; `/autocompact auto` restores the tuned window) or the `autoCompactWindow` setting. `measure.py compact-advice` estimates from the user's own history whether an earlier window pays off.
+**Recommendation**: Compact manually at phase boundaries instead of waiting. Auto-compact on 1M models fires at about 967K tokens by default, well past where quality has dropped, so set a lower per-model window with `/autocompact <n>` (100K-1M, saved per model; `/autocompact auto` restores the tuned window) or the `autoCompactWindow` setting. `tokopt compact-advice` estimates from the user's own history whether an earlier window pays off.
 
 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` sets the percent of the compact window used when auto-compaction fires (lower compacts earlier; it cannot raise the threshold). Token Optimizer reports it and never changes it.
 
@@ -496,7 +496,7 @@ Rules files in `.claude/rules/*.md` support `paths:` frontmatter for directory-s
   general.md          # no paths = always loaded
 ```
 
-**Token impact**: Rules without `paths:` frontmatter load every message (same as CLAUDE.md). Rules with `paths:` load only when working in matching directories. Measure total rules content with `measure.py report`.
+**Token impact**: Rules without `paths:` frontmatter load every message (same as CLAUDE.md). Rules with `paths:` load only when working in matching directories. Measure total rules content with `tokopt report`.
 
 **Optimization**: Audit `.claude/rules/` for stale rules, duplicates, and rules that should have path scoping but don't.
 
@@ -528,7 +528,7 @@ CLAUDE.md supports `@path/to/file.md` imports that pull external file content in
 
 ### `disable-model-invocation: true` in Skill Frontmatter
 
-Skills inject `name` + `description` into always-on context every turn (progressive disclosure: the body loads only on invoke). Dropping a skill's description from that always-on context recovers its per-turn description cost — quantify it with the per-skill token cost `measure.py report` already computes, not a flat constant. Descriptions are also dropped after `/compact` and never re-injected, so the savings persist across compaction. Claude Code gives **two distinct levers** to do this, and they are NOT the same thing:
+Skills inject `name` + `description` into always-on context every turn (progressive disclosure: the body loads only on invoke). Dropping a skill's description from that always-on context recovers its per-turn description cost — quantify it with the per-skill token cost `"$X" report` already computes, not a flat constant. Descriptions are also dropped after `/compact` and never re-injected, so the savings persist across compaction. Claude Code gives **two distinct levers** to do this, and they are NOT the same thing:
 
 **1. `skillOverrides` in settings (the true "name-only" middle mode).** `.claude/settings.local.json` `skillOverrides` maps a skill name to one of four visibility states (the `/skills` menu writes it for you — highlight a skill, press `Space` to cycle, `Enter` to save). Per the official docs (code.claude.com/docs/en/skills.md, "Override skill visibility from settings"):
 
