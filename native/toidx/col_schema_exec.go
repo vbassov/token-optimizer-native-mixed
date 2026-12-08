@@ -21,7 +21,7 @@ import (
 )
 
 // colSessionWriteRe is upgrade_drain_control._SESSION_WRITE.
-var colSessionWriteRe = mustPy(`^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+["`+"`"+`\[]?session_log(?=[\s(\]`+"`"+`";]|$)`, reI)
+var colSessionWriteRe = lazyPy(`^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+["`+"`"+`\[]?session_log(?=[\s(\]`+"`"+`";]|$)`, reI)
 
 // colSessionWriteBudget is session_write's budget_seconds default.
 const colSessionWriteBudget = 300 * time.Millisecond
@@ -151,7 +151,7 @@ func colErrSessionDeferred() error {
 // colSchExecis SessionLogConnection.execute(sql, args): a session_log write
 // goes through session_write, anything else is a plain execute.
 func colSchExec(db *pyDB, sql string, args ...any) (int64, error) {
-	if pyMatch(colSessionWriteRe, sql) != nil {
+	if pyMatch(colSessionWriteRe(), sql) != nil {
 		if args == nil {
 			args = []any{}
 		}
@@ -169,7 +169,7 @@ func colSchExec(db *pyDB, sql string, args ...any) (int64, error) {
 
 // colExecMany is SessionLogConnection.executemany(sql, rows).
 func colExecMany(db *pyDB, sql string, rows [][]any) (int64, error) {
-	if pyMatch(colSessionWriteRe, sql) != nil {
+	if pyMatch(colSessionWriteRe(), sql) != nil {
 		if rows == nil {
 			rows = [][]any{}
 		}

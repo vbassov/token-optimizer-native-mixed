@@ -22,10 +22,10 @@ import (
 )
 
 var (
-	ptQQuestionRe        = mustPy(`\?|TODO|FIXME|HACK|XXX`, reI)
-	ptQTodoFixmeRe       = mustPy(`\bTODO\b|\bFIXME\b`, reI)
-	ptQSentenceBreakRe   = mustPy(`[.!?\n]`, 0)
-	ptQExtractDecisionRe = mustPy(`\b(chose|decided|because|instead of|went with|going with|switched to|`+
+	ptQQuestionRe        = lazyPy(`\?|TODO|FIXME|HACK|XXX`, reI)
+	ptQTodoFixmeRe       = lazyPy(`\bTODO\b|\bFIXME\b`, reI)
+	ptQSentenceBreakRe   = lazyPy(`[.!?\n]`, 0)
+	ptQExtractDecisionRe = lazyPy(`\b(chose|decided|because|instead of|went with|going with|switched to|`+
 		`prefer|better to|should use|will use|picking|opting for|let's use|`+
 		`using .+ over|settled on|sticking with)\b`, reI)
 )
@@ -246,7 +246,7 @@ func ptQFirstTaskUserMessage(path string) (text string, id any, found bool) {
 	}
 }
 
-func ptQSplitSentenceBreaks(s string) []string { return pySplit(ptQSentenceBreakRe, s) }
+func ptQSplitSentenceBreaks(s string) []string { return pySplit(ptQSentenceBreakRe(), s) }
 
 // ptQNeedStr is a value Python would pass to redact_credentials / slice as a
 // str: anything else crashes there, so it hands off.
@@ -334,7 +334,7 @@ func (e *ptQEnv) extractSessionState(path string) (state pyObj, ok bool) {
 					}
 				}
 			}
-			if pySearch(ptQQuestionRe, text) != nil {
+			if pySearch(ptQQuestionRe(), text) != nil {
 				snippet := pyStrip(pyHead(text, 200))
 				if snippet != "" && !hasStr(openQuestions, snippet) {
 					openQuestions = append(openQuestions, snippet)
@@ -358,9 +358,9 @@ func (e *ptQEnv) extractSessionState(path string) (state pyObj, ok bool) {
 					case "text":
 						txt := redact(ptQNeedStr(ptQGet(block, "text", ""), "assistant text"))
 						assistantText += txt + " "
-						if pySearch(ptQExtractDecisionRe, txt) != nil {
+						if pySearch(ptQExtractDecisionRe(), txt) != nil {
 							for _, sentence := range ptQSplitSentenceBreaks(txt) {
-								if pySearch(ptQExtractDecisionRe, sentence) != nil {
+								if pySearch(ptQExtractDecisionRe(), sentence) != nil {
 									snippet := pyHead(pyStrip(sentence), 200)
 									if snippet != "" && !hasStr(decisions, snippet) {
 										decisions = append(decisions, snippet)
@@ -369,10 +369,10 @@ func (e *ptQEnv) extractSessionState(path string) (state pyObj, ok bool) {
 								}
 							}
 						}
-						if pySearch(ptQQuestionRe, txt) != nil {
+						if pySearch(ptQQuestionRe(), txt) != nil {
 							for _, sentence := range ptQSplitSentenceBreaks(txt) {
 								s := pyStrip(sentence)
-								if s != "" && (strings.Contains(s, "?") || pySearch(ptQTodoFixmeRe, s) != nil) {
+								if s != "" && (strings.Contains(s, "?") || pySearch(ptQTodoFixmeRe(), s) != nil) {
 									if c := pyHead(s, 200); !hasStr(openQuestions, c) {
 										openQuestions = append(openQuestions, c)
 									}

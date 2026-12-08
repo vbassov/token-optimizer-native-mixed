@@ -244,7 +244,7 @@ func (c *dkModCtx) scanBoundaries(lines []string, sid string, compactID any, sta
 		}
 		stamp := c.e.keepwarmEpoch(ptQGet(row, "timestamp", nil))
 		rid, isS := ptQGet(row, "uuid", nil).(string)
-		if isS && dkModIDRe.MatchString(rid) && (!ptQTruthy(compactID) || dkModEq(rid, compactID)) &&
+		if isS && dkModIDRe().MatchString(rid) && (!ptQTruthy(compactID) || dkModEq(rid, compactID)) &&
 			stamp != nil && started-1 <= *stamp && *stamp <= finished+120 {
 			if colTSHasSurrogate(lastModel) {
 				ptQFail("a lone surrogate escape in the model before the boundary")

@@ -44,24 +44,24 @@ const (
 )
 
 var (
-	ptQDecisionRe = mustPy(`\b(chose|decided|because|instead of|went with|going with|switched to|`+
+	ptQDecisionRe = lazyPy(`\b(chose|decided|because|instead of|went with|going with|switched to|`+
 		`prefer|better to|should use|will use|picking|opting for|let's use|`+
 		`using .+ over|settled on|sticking with)\b`, reI)
-	ptQLoopNoticeRe    = mustPy(`\[Token Optimizer\] (?:Retry loop:|Loop:)`, 0)
-	ptQRestoreNoticeRe = mustPy(`\[Token Optimizer\] Post-compact recovery \(`, 0)
-	ptQCaptureNoticeRe = mustPy(`Captured .{0,70}checkpoint`, reI)
-	ptQExitCodeRe      = mustPy(`(?:Exit code|exited with (?:code|status)|Process exited with code)\s*:?\s*([1-9]\d*)`, reI)
-	ptQExpandRe        = mustPy(`(?:measure\.py|token.optimizer)[\s\S]{0,150}\bexpand\b|\bexpand\s+(?:toolu_|exec-|[a-f0-9]{12,})`, 0)
-	ptQTestRunnerRe    = mustPy(`(?:\bpytest\b|\bunittest\b|\b(?:npm|pnpm|yarn|bun|cargo|go)\s+(?:run\s+)?test\b|\bnode\s+[^\n]*--test\b)`, 0)
-	ptQToolFailureRe   = mustPy(`(`+
+	ptQLoopNoticeRe    = lazyPy(`\[Token Optimizer\] (?:Retry loop:|Loop:)`, 0)
+	ptQRestoreNoticeRe = lazyPy(`\[Token Optimizer\] Post-compact recovery \(`, 0)
+	ptQCaptureNoticeRe = lazyPy(`Captured .{0,70}checkpoint`, reI)
+	ptQExitCodeRe      = lazyPy(`(?:Exit code|exited with (?:code|status)|Process exited with code)\s*:?\s*([1-9]\d*)`, reI)
+	ptQExpandRe        = lazyPy(`(?:measure\.py|token.optimizer)[\s\S]{0,150}\bexpand\b|\bexpand\s+(?:toolu_|exec-|[a-f0-9]{12,})`, 0)
+	ptQTestRunnerRe    = lazyPy(`(?:\bpytest\b|\bunittest\b|\b(?:npm|pnpm|yarn|bun|cargo|go)\s+(?:run\s+)?test\b|\bnode\s+[^\n]*--test\b)`, 0)
+	ptQToolFailureRe   = lazyPy(`(`+
 		`\btraceback\b|\bexception\b|\bfailed\b|\bfailure\b|\bfatal:|\berror:|`+
 		`\bpermission denied\b|\bno such file or directory\b|\bcommand not found\b|`+
 		`\bexit (?:code|status) [2-9]\d*\b|\bexited with code [2-9]\d*\b|\breturned non-zero\b|`+
 		`\breturncode [2-9]\d*\b|\btimed out\b|\bsyntaxerror\b|\btypeerror\b|\bvalueerror\b|`+
 		`\bassertionerror\b|\bnpm err!|\btests? failed\b`+
 		`)`, reI)
-	ptQToolSuccessCountRe = mustPy(`\b(?:0 failed|0 failures|0 errors|no failures|no errors)\b`, reI)
-	ptQToolNonzeroFailRe  = mustPy(`\b[1-9]\d*\s+(?:failed|failures|errors)\b`, reI)
+	ptQToolSuccessCountRe = lazyPy(`\b(?:0 failed|0 failures|0 errors|no failures|no errors)\b`, reI)
+	ptQToolNonzeroFailRe  = lazyPy(`\b[1-9]\d*\s+(?:failed|failures|errors)\b`, reI)
 )
 
 var ptQHookTextKeys = []string{"text", "content", "stdout", "systemMessage",
@@ -433,10 +433,10 @@ func ptQToolResultLooksFailed(block pyObj, text string) bool {
 	if t == "" {
 		return false
 	}
-	if pySearch(ptQToolSuccessCountRe, t) != nil && pySearch(ptQToolNonzeroFailRe, t) == nil {
+	if pySearch(ptQToolSuccessCountRe(), t) != nil && pySearch(ptQToolNonzeroFailRe(), t) == nil {
 		return false
 	}
-	return pySearch(ptQToolFailureRe, pyHead(t, 2000)) != nil
+	return pySearch(ptQToolFailureRe(), pyHead(t, 2000)) != nil
 }
 
 // ptQHookPayloadText is _hook_payload_text(node, depth).
@@ -760,10 +760,10 @@ func (r *ptQRec) trackToolUse(block pyObj, idx int64, ts any, cwd string) {
 		return 0
 	}
 	call := &ptQCall{id: tid, line: idx, seg: r.seg, ts: ts, name: name, sig: sig, editVersion: editVersion,
-		testRunner: pySearch(ptQTestRunnerRe, cmd) != nil,
+		testRunner: pySearch(ptQTestRunnerRe(), cmd) != nil,
 		read:       b2i(isread), reread: b2i(reread), rereadUnchanged: b2i(unchanged), repeat: b2i(repeat),
 		repeatAfterError: b2i(repeat && prev != nil && prev.errorN != 0 && prev.editVersion == editVersion),
-		expand:           b2i(pySearch(ptQExpandRe, cmd) != nil)}
+		expand:           b2i(pySearch(ptQExpandRe(), cmd) != nil)}
 	r.pending.set(tid, call)
 	r.segIssued++
 	r.recentSigs = append(r.recentSigs, sig)
@@ -794,7 +794,7 @@ func (r *ptQRec) trackToolResult(block pyObj, text string, idx int64, ts any) {
 		call.errorN = 1
 	}
 	call.shellNonzero = 0
-	if pySearch(ptQExitCodeRe, pyHead(text, 4000)) != nil {
+	if pySearch(ptQExitCodeRe(), pyHead(text, 4000)) != nil {
 		call.shellNonzero = 1
 	}
 	r.completed = append(r.completed, call)
@@ -1481,10 +1481,10 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 		if !isSide && (recType == "attachment" || recType == "system" || recType == "progress") &&
 			strings.Contains(line, "[Token Optimizer]") {
 			if text := ptQHookPayloadText(record, 0); text != "" {
-				if pySearch(ptQLoopNoticeRe, text) != nil && rec.hookAdd([]any{"loop", rec.seg, idx}) {
+				if pySearch(ptQLoopNoticeRe(), text) != nil && rec.hookAdd([]any{"loop", rec.seg, idx}) {
 					rec.notices = append(rec.notices, ptQNotice{rec.seg, "loop", idx})
 				}
-				if pySearch(ptQRestoreNoticeRe, text) != nil {
+				if pySearch(ptQRestoreNoticeRe(), text) != nil {
 					if rec.hookAdd([]any{"restore", rec.seg}) {
 						rec.notices = append(rec.notices, ptQNotice{rec.seg, "restore", idx})
 					}
@@ -1493,7 +1493,7 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 						rec.open.restoreLine = idx
 					}
 				}
-				if rec.open != nil && rec.seg == rec.open.ordinal && pySearch(ptQCaptureNoticeRe, text) != nil {
+				if rec.open != nil && rec.seg == rec.open.ordinal && pySearch(ptQCaptureNoticeRe(), text) != nil {
 					rec.open.captureNotice = true
 				}
 			}
@@ -1552,7 +1552,7 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 						if ptQWordCount(txt) > 20 {
 							substantive = true
 						}
-						if pySearch(ptQDecisionRe, txt) != nil {
+						if pySearch(ptQDecisionRe(), txt) != nil {
 							qd.Decisions = append(qd.Decisions, ptQDecision{idx, pyStrip(pyHead(txt, 200))})
 						}
 					case "tool_use":

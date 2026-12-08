@@ -37,7 +37,7 @@ const (
 
 // POINTER_RX with Python's Unicode \d, \w, \s, \b spelled out for RE2
 // (`[^\n]*\bexpand` after a newline is "empty, or ending in a non-word char").
-var colTBPointerRX = regexp.MustCompile(`\[Full result archived \((?P<chars>` + colTBPointerChars + `) chars` +
+var colTBPointerRX = lazyRe(`\[Full result archived \((?P<chars>` + colTBPointerChars + `) chars` +
 	`(?: \((?P<kind>[a-z]+)\))?(?P<truncated>, truncated to 5MB)?\)` +
 	`(?:\.\]| — saved to disk, not lost\.\n(?:[^\n]*\n){0,3}?(?:[^\n]*[^` + colTBPyWordClass + `\n])?expand [` +
 	colTBPyWordClass + `\-]+(?:\]|\n\]))[` + colTBPyWS + `]*\z`)
@@ -619,7 +619,7 @@ func colTBScanLine(line string, toolUses map[string]colTBToolUse, out *colTBScan
 		if text == "" {
 			continue
 		}
-		if m := colTBPointerRX.FindStringSubmatch(text); m != nil {
+		if m := colTBPointerRX().FindStringSubmatch(text); m != nil {
 			out.pointerResults++
 			tid := colGet(bo, "tool_use_id")
 			use := toolUses[colTBKey(tid)]

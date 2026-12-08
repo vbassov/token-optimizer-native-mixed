@@ -483,7 +483,7 @@ func colCommandTaskText(e *colEnv, text string) string {
 		fields[name] = text[tagEnd : tagEnd+rel]
 		pos = tagEnd + rel + len(closeTag)
 	}
-	m := pyFullmatch(ptQSlashCommandRe, "<command-name>"+fields["name"]+"</command-name>")
+	m := pyFullmatch(ptQSlashCommandRe(), "<command-name>"+fields["name"]+"</command-name>")
 	if m == nil {
 		return ""
 	}

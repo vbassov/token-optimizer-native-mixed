@@ -21,14 +21,13 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 )
 
 // fdSafePython matches the lower-cased, slash-normalized Windows locations of
 // python-launcher.sh's _is_safe_prefix.
-var fdSafePython = regexp.MustCompile(`^[a-z]:/(` +
+var fdSafePython = lazyRe(`^[a-z]:/(` +
 	`program files/python[23][0-9]+/.+|` +
 	`program files \(x86\)/python[23][0-9]+/.+|` +
 	`python3[0-9]+/.+|` +
@@ -56,7 +55,7 @@ func fdSafeInterpreter(p string) bool {
 			return false
 		}
 	}
-	return fdSafePython.MatchString(key) || (len(key) > 2 && key[1] == ':' && fdIsWindowsApps(p))
+	return fdSafePython().MatchString(key) || (len(key) > 2 && key[1] == ':' && fdIsWindowsApps(p))
 }
 
 func fdRegularFile(p string) bool {

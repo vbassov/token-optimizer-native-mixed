@@ -52,6 +52,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -105,6 +106,17 @@ func mustPy(pattern string, flags int) *regexp2.Regexp {
 		panic(err)
 	}
 	return re
+}
+
+// lazyPy and lazyRe are mustPy and regexp.MustCompile deferred to first use.
+// One process serves one hook, so a package-level pattern that its path never
+// matches would be compiled for nothing on every run.
+func lazyPy(pattern string, flags int) func() *regexp2.Regexp {
+	return sync.OnceValue(func() *regexp2.Regexp { return mustPy(pattern, flags) })
+}
+
+func lazyRe(pattern string) func() *regexp.Regexp {
+	return sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(pattern) })
 }
 
 func pyreCheckGroups(re *regexp2.Regexp, p *pyreParser) error {

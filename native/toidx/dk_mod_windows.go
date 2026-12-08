@@ -28,7 +28,6 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -45,7 +44,7 @@ const (
 	dkModSource        = "claude-code-mod"
 )
 
-var dkModIDRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+var dkModIDRe = lazyRe(`^[A-Za-z0-9._-]{1,128}$`)
 
 // dkModUsageKeys is mod_action_booking._USAGE.
 var dkModUsageKeys = [4]string{"input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"}
@@ -413,7 +412,7 @@ func dkModStrIs(v any, s string) bool {
 // dkModID is isinstance(v, str) and _ID.fullmatch(v).
 func dkModID(v any) (string, bool) {
 	s, ok := v.(string)
-	return s, ok && dkModIDRe.MatchString(s)
+	return s, ok && dkModIDRe().MatchString(s)
 }
 
 // dkModOr is `a or b`.

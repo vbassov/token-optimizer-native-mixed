@@ -14,13 +14,13 @@ import (
 )
 
 var (
-	ptQConstraintRe = mustPy(`\b(?:must(?:n['’]t|\s+not)?|never|always|do(?:es)?\s+not|don['’]t|`+
+	ptQConstraintRe = lazyPy(`\b(?:must(?:n['’]t|\s+not)?|never|always|do(?:es)?\s+not|don['’]t|`+
 		`should(?:\s+not|n['’]t)?|cannot|can['’]t|won['’]t|shall|required|`+
 		`requirement|constraint|forbidden|avoid|only|no\s+more\s+than|`+
 		`at\s+most|exactly|without|cap|no|must\s+keep|do\s+not\s+dare)\b`, reI)
-	ptQAssumptionRe = mustPy(`\b(?:i\s+assume|assuming|presumably|probably|i\s+think|i\s+believe|`+
+	ptQAssumptionRe = lazyPy(`\b(?:i\s+assume|assuming|presumably|probably|i\s+think|i\s+believe|`+
 		`might|may\s+be|not\s+sure|unclear|appears\s+to|seems\s+to|guess)\b`, reI)
-	ptQVerifyRe = mustPy(`(?:^|[;&|])\s*(?:env\s+)?(?:[A-Za-z_]\w*=\S+\s+)*`+
+	ptQVerifyRe = lazyPy(`(?:^|[;&|])\s*(?:env\s+)?(?:[A-Za-z_]\w*=\S+\s+)*`+
 		`(?:[^\s;|&]*[/\\])?(?:`+
 		`python(?:\d+(?:\.\d+)*)?\s+-m\s+(?:pytest|unittest)|`+
 		`pytest|py\.test|ctest|rspec|jest|vitest|mypy|eslint|ruff\s+check|`+
@@ -29,13 +29,13 @@ var (
 		`cargo\s+(?:test|check|build|clippy)|go\s+(?:test|build|vet)|`+
 		`make\s+(?:test|check|build|lint|all)|mvn\s+(?:test|verify|package)|`+
 		`gradle\s+(?:test|check|build)|tsc)(?=\s|$)`, reI)
-	ptQCkFailRe = mustPy(`traceback \(most recent call last\)|\bcommand not found\b|`+
+	ptQCkFailRe = lazyPy(`traceback \(most recent call last\)|\bcommand not found\b|`+
 		`\bcannot find\b|\b[1-9]\d*\s+failed\b|\bFAILED\b|\berror:\s|`+
 		`\bexit(?:ed)?\s+(?:with\s+)?(?:code\s+)?[1-9]`, reI)
-	ptQCkPassRe = mustPy(`\b\d+\s+passed\b|\b0\s+failed\b|\btest result:\s*ok\b|`+
+	ptQCkPassRe = lazyPy(`\b\d+\s+passed\b|\b0\s+failed\b|\btest result:\s*ok\b|`+
 		`^\s*(?:all (?:checks|tests) passed|BUILD SUCCESS(?:FUL)?|Build succeeded)\b|`+
 		`^\s*PASS(?:\s|$)|^ok\s+\S+|^OK\s*$|^Found 0 errors\b`, reI|reM)
-	ptQSentenceSplitRe = mustPy(`(?<=[.!?])\s+|\n+`, 0)
+	ptQSentenceSplitRe = lazyPy(`(?<=[.!?])\s+|\n+`, 0)
 )
 
 // ptQPyLower is str.lower() (case-risky text hands off).
@@ -69,7 +69,7 @@ func ptQSrc(kind string, id any) pyObj {
 
 func ptQSentences(text string) []string {
 	var out []string
-	for _, s := range pySplit(ptQSentenceSplitRe, text) {
+	for _, s := range pySplit(ptQSentenceSplitRe(), text) {
 		if t := pyStrip(s); t != "" {
 			out = append(out, t)
 		}
@@ -91,8 +91,8 @@ func ptQCheckOutcome(isError bool, text string) (string, bool) {
 		return "failed", false
 	}
 	t := pyTail(text, 1500)
-	fail := len(pyFindAll(ptQCkFailRe, t))
-	pass := len(pyFindAll(ptQCkPassRe, t))
+	fail := len(pyFindAll(ptQCkFailRe(), t))
+	pass := len(pyFindAll(ptQCkPassRe(), t))
 	if fail > 0 && fail >= pass {
 		return "failed", false
 	}
@@ -189,7 +189,7 @@ outer:
 	for _, in := range cinputs {
 		for _, sent := range ptQSentences(in.text) {
 			sent = strings.Join(strings.FieldsFunc(sent, isPySpace), " ")
-			cue := pySearch(ptQConstraintRe, sent)
+			cue := pySearch(ptQConstraintRe(), sent)
 			if cue == nil {
 				continue
 			}
@@ -286,7 +286,7 @@ outer:
 	facts := []any{}
 	seenF := map[string]bool{}
 	for _, c := range checks {
-		if c.outcome != "completed" || !c.explicit || pySearch(ptQVerifyRe, c.target) == nil {
+		if c.outcome != "completed" || !c.explicit || pySearch(ptQVerifyRe(), c.target) == nil {
 			continue
 		}
 		label := c.target
@@ -332,7 +332,7 @@ outer:
 assume:
 	for _, a := range assistants {
 		for _, sent := range ptQSentences(a.text) {
-			if pySearch(ptQAssumptionRe, sent) == nil {
+			if pySearch(ptQAssumptionRe(), sent) == nil {
 				continue
 			}
 			clip := ptQClip(sent, 300)

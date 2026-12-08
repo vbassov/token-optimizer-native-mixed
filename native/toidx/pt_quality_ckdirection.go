@@ -24,10 +24,10 @@ const (
 )
 
 var (
-	ptQDirRuleRe = mustPy(`(?:\b(?:never|always|must|don['’]t|do not|only|cap)\b|^no\s+(?!no\b)\w+)`, reI)
-	ptQDirPingRe = mustPy(`^(?:ok(?:ay)?|yes|yep|no|nope|thanks|thank you|continue|proceed|go on|remove|`+
+	ptQDirRuleRe = lazyPy(`(?:\b(?:never|always|must|don['’]t|do not|only|cap)\b|^no\s+(?!no\b)\w+)`, reI)
+	ptQDirPingRe = lazyPy(`^(?:ok(?:ay)?|yes|yep|no|nope|thanks|thank you|continue|proceed|go on|remove|`+
 		`status(?:\s+(?:plz|please))?|/\S+)[.!?\s]*$`, reI)
-	ptQSlashCommandRe = mustPy(`<command-name>\s*/?\s*([A-Za-z0-9:_+.-]+)\s*</command-name>`, 0)
+	ptQSlashCommandRe = lazyPy(`<command-name>\s*/?\s*([A-Za-z0-9:_+.-]+)\s*</command-name>`, 0)
 
 	// measure._HARNESS_TASK_PREFIXES
 	ptQHarnessTaskPrefixes = []string{
@@ -96,7 +96,7 @@ func ptQCommandTaskText(text string) string {
 		fields[name] = text[tagEnd:end]
 		pos = end + len(closeTag)
 	}
-	m := pyFullmatch(ptQSlashCommandRe, "<command-name>"+fields["name"]+"</command-name>")
+	m := pyFullmatch(ptQSlashCommandRe(), "<command-name>"+fields["name"]+"</command-name>")
 	if m == nil {
 		return ""
 	}
@@ -326,13 +326,13 @@ func ptQDirectionScan(path string) (direction []any, constraints []any) {
 		}
 		text := pyStrip(ptQRedactIngest(raw))
 		ident := ptQGet(rec, "uuid", nil)
-		if len(recent) < 3 && pyFullmatch(ptQDirPingRe, text) == nil && ptQWordCount(text) >= 2 {
+		if len(recent) < 3 && pyFullmatch(ptQDirPingRe(), text) == nil && ptQWordCount(text) >= 2 {
 			recent = append(recent, pyObj{{"text", pyHead(text, 400)}, {"source", pyObj{{"kind", "user_message"}, {"id", ident}}}})
 		}
 		sents := ptQSentences(text)
 		for i := len(sents) - 1; i >= 0; i-- {
 			sentence := sents[i]
-			cue := pySearch(ptQDirRuleRe, sentence)
+			cue := pySearch(ptQDirRuleRe(), sentence)
 			if cue == nil || strings.HasSuffix(strings.TrimRightFunc(sentence, isPySpace), "?") {
 				continue
 			}

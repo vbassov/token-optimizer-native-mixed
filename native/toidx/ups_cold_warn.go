@@ -12,13 +12,12 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
 
-var upsColdModelRe = regexp.MustCompile(`^[A-Za-z0-9_.:@/-]{1,160}$`)
+var upsColdModelRe = lazyRe(`^[A-Za-z0-9_.:@/-]{1,160}$`)
 
 // upsColdMarkerPath is _marker_path(directory, session_id).
 func upsColdMarkerPath(dir, sid string) string {
@@ -160,7 +159,7 @@ func (e *ptQEnv) upsColdTexts(context int64, model any, idle float64, ttl string
 // upsPlanColdWarn plans the warn decision (read-only).
 func (e *ptQEnv) upsPlanColdWarn(dir, marker, sid, projectDir, gapKey string, modelRaw any, usage pyObj, context int64, idle float64, now time.Time) *upsColdWarn {
 	var model any // _model_id(model)
-	if s, isStr := modelRaw.(string); isStr && upsColdModelRe.MatchString(s) {
+	if s, isStr := modelRaw.(string); isStr && upsColdModelRe().MatchString(s) {
 		model = s
 	}
 	ttl := upsKeepwarmTTL(usage)

@@ -13,16 +13,15 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
 
 var (
-	dmFeatureName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
-	dmManageName  = regexp.MustCompile(`^[A-Za-z0-9_.@:/ -]{1,160}$`)
-	dmSessionStem = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{5,127}$`)
+	dmFeatureName = lazyRe(`^[a-zA-Z0-9_-]{1,64}$`)
+	dmManageName  = lazyRe(`^[A-Za-z0-9_.@:/ -]{1,160}$`)
+	dmSessionStem = lazyRe(`^[A-Za-z0-9][A-Za-z0-9_-]{5,127}$`)
 )
 
 const (
@@ -147,7 +146,7 @@ func (s *dmServer) postV5Toggle(w http.ResponseWriter, r *http.Request) {
 	if !isStr {
 		dmAbort() // re.match(pattern, non-str): TypeError
 	}
-	if !dmMatchDollar(dmFeatureName, name) {
+	if !dmMatchDollar(dmFeatureName(), name) {
 		s.jsonResponse(w, r, 400, pyObj{{"ok", false}, {"msg", "invalid feature name"}})
 		return
 	}
@@ -213,7 +212,7 @@ func (s *dmServer) postManage(w http.ResponseWriter, r *http.Request, clean stri
 	if !isStr {
 		dmAbort()
 	}
-	if !dmMatchDollar(dmManageName, name) {
+	if !dmMatchDollar(dmManageName(), name) {
 		s.jsonResponse(w, r, 400, pyObj{{"ok", false}, {"msg", "invalid name"}})
 		return
 	}
@@ -431,7 +430,7 @@ func (s *dmServer) postSessionTurns(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(name, ".jsonl") {
 		stem = name[:len(name)-len(".jsonl")]
 	}
-	if !dmMatchDollar(dmSessionStem, stem) {
+	if !dmMatchDollar(dmSessionStem(), stem) {
 		s.jsonResponse(w, r, 403, pyObj{{"error", "Forbidden: invalid session path"}})
 		return
 	}

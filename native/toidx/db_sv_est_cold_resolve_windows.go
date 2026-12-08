@@ -332,7 +332,7 @@ func dbSvEstColdHandover(usage pyObj, model any) pyObj {
 	hour, short := count("ephemeral_1h_input_tokens"), count("ephemeral_5m_input_tokens")
 	total := ptQSafeInt(ptQGet(usage, "cache_creation_input_tokens", nil))
 	var id any // _model_id(model)
-	if s, isStr := model.(string); isStr && upsColdModelRe.MatchString(s) {
+	if s, isStr := model.(string); isStr && upsColdModelRe().MatchString(s) {
 		id = s
 	}
 	return pyObj{

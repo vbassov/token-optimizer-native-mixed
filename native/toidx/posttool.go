@@ -43,7 +43,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -79,7 +78,7 @@ var postToolPins = []struct{ rel, blob string }{
 var postToolHandlerNames = []string{"Bash", "PowerShell", "Read", "Glob", "Grep", "Agent", "Edit", "Write", "mcp__"}
 
 // Session ids that are one plain file-name part on every platform.
-var safeSessionID = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$`)
+var safeSessionID = lazyRe(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$`)
 
 func postToolEligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == postToolRunnerRel && len(scriptArgs) == 0
@@ -334,7 +333,7 @@ func qualityTickIdle(sessionID string, now time.Time) bool {
 	if sessionID == "" {
 		return true
 	}
-	if !safeSessionID.MatchString(sessionID) {
+	if !safeSessionID().MatchString(sessionID) {
 		return false
 	}
 	dir := pyStrip(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR"))
