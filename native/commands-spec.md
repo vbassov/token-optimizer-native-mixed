@@ -5,7 +5,10 @@ The commands that skills, `commands/*.md` and the desktop mod run by hand
 TypeScript and the scheduled task still call Python until the cut-over. None of
 them has been executed yet, and no A/B harness covers them.
 
-Exit 75 means "run Python instead": nothing was printed and nothing written.
+Exit 75 means "run Python instead": nothing was printed and nothing written. One
+stderr line says why, `toidx <command>: cannot handle this (<reason>)` (not for
+the internal `hook`, `procs` and `compute` entry points). The global
+`--context-size N` of `measure.py` is honoured, so it no longer hands off.
 
 | Command | Code | Hands off when |
 |---|---|---|
@@ -45,9 +48,9 @@ Exit 75 means "run Python instead": nothing was printed and nothing written.
 | `toidx inject-routing --uninstall`, `setup-coach-injection --uninstall` | same | - |
 | `toidx inject-routing [--dry-run] [--file P]`, `inject-coach [--dry-run] [--file P]`, `setup-coach-injection [--file P]` | `av_inject_windows.go` | Cowork or remote; trends data it cannot judge; an instruction file that does not read as UTF-8 or does not write |
 | `toidx quick [--json]` | `av_quick_windows.go` | Cowork or remote; components, transcript checks, trends or recommendations it cannot judge; a measured count that is not an int |
-| `toidx apply-safe [--list] [--json] [--yes] [--only IDS] [--undo ID]` | `av_apply*_windows.go` | `--context-size`; Cowork or remote; argparse special forms (`-h`, unknown or positional arguments, a missing value or one starting with `-`, `=value` on a flag); the interactive prompt (items selected without `--yes` or `--json`); receipts, backups, components or plan inputs it cannot judge. Only before the first write |
-| `toidx next [--json] [--all]`, decline and restore | `av_next_windows.go` | `--context-size`; Cowork or remote; `--refresh-cache` (the worker stays Python); no known interpreter to start it; a cached report, timestamp or pid record it cannot judge |
-| `toidx pilot-report [--json]` | `av_pilot_windows.go` | `--context-size`; Cowork or remote; what the savings units refuse for the install window or the 7 days (the first window's upkeep writes may already have happened, as in Python); report values of an unusual type |
+| `toidx apply-safe [--list] [--json] [--yes] [--token T] [--only IDS] [--undo ID]` | `av_apply*_windows.go` | Cowork or remote; receipts, backups, components or plan inputs it cannot judge. Only before the first write |
+| `toidx next [--json] [--all] [--refresh-cache]`, decline and restore | `av_next_windows.go` | Cowork or remote; a cached report, timestamp or pid record it cannot judge. The `--refresh-cache` worker (started as this binary) exits 1 instead |
+| `toidx pilot-report [--json]` | `av_pilot_windows.go` | Cowork or remote; what the savings units refuse for the install window or the 7 days (the first window's upkeep writes may already have happened, as in Python); report values of an unusual type |
 | `toidx coach [--json] [--focus F]` | `av_coach_windows.go` | Cowork or remote; components, trends, compact advice or recommendations it cannot judge; same as `deterministic-candidates` (which it runs with an 8 s, 60-session budget) |
 | `toidx deterministic-candidates [--days N] [--json] [--budget S] [--max-sessions N] [--no-cache]` | `av_detc*_windows.go` | Cowork or remote; a transcript over 96 MB; text the redaction port refuses, or a custom redaction pattern state it cannot reproduce; a transcript line `json.loads` would read differently (very deep nesting, huge ints, some lone surrogates); a list or dict where Python takes `str()` or a hash; `lower()` of a name Go may fold differently; numbers or command-line values it does not judge; a cache file it cannot reproduce; a projects directory that does not read; pricing it refuses. The cache and redaction status are written last |
 | `toidx report` | `rp_snapshot_windows.go` | a non-zero `--context-size` (all `rp_` commands); Cowork or remote; what the SessionStart measurement refuses or prints to stdout |
@@ -101,7 +104,11 @@ an item becomes that item's error (`RuntimeError`), outside one it prints
 
 - `apply-safe`: the OSError text in the `[!] Failed to ...` lines is rebuilt from
   the Go error; a settings backup in UTF-16 or UTF-32 counts as a ValueError.
-- `next`: the microsecond digit of `as_of` can differ by one.
+- `next`: the microsecond digit of `as_of` can differ by one. The refresh worker
+  reads only the parts of the merged savings view the report and the counted
+  closes use.
+- `apply-safe`: the y/N question is asked only on a console (Python also asks on
+  `NUL`, then fails on end of input).
 - `deterministic-candidates`: progress and other stderr text appear when the
   command ends, not live; `cost_usd` sums turns in (session, turn) order; NUL does
   not count as a terminal.
