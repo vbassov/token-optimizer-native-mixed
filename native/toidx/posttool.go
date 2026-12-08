@@ -350,8 +350,8 @@ func qualityTickIdle(sessionID string, now time.Time) bool {
 		}
 		dir = filepath.Join(home, ".claude", "token-optimizer")
 	}
-	// UNC and device paths, relative paths and long paths: let Python decide.
-	if !filepath.IsAbs(dir) || strings.HasPrefix(dir, `\\`) || strings.HasPrefix(dir, "//") {
+	// Relative and long paths: not judged here.
+	if !filepath.IsAbs(dir) {
 		return false
 	}
 	p := filepath.Join(dir, "quality-cache-"+sessionID+".json")

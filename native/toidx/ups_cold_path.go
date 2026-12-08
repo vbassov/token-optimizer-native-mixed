@@ -37,8 +37,9 @@ func upsResolveNonStrict(abs string) (string, bool) {
 // upsConfineTranscript is _confine_transcript_path(path): the resolved path,
 // or ok=false for None (a symlink, or a path outside <claude dir>/projects).
 func (e *ptQEnv) upsConfineTranscript(p string) (string, bool) {
-	if strings.HasPrefix(p, "~") {
-		ptQFail("transcript path with ~ (expanduser)")
+	p, expanded := ptExpandUser(p)
+	if !expanded {
+		return "", false // expanduser() raises: None
 	}
 	abs, err := filepath.Abs(p)
 	if err != nil {
