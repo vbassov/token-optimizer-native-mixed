@@ -10,6 +10,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,16 +32,17 @@ import (
 func (c *flCtx) collect() bool {
 	done := filepath.Join(c.snap, ".initial-backfill-done")
 	attemptsPath := filepath.Join(c.snap, ".initial-backfill-attempts")
-	var deep bool
+	var deep, raised bool
 	var days, attempts, maxAttempts int64 = 90, 0, 0
 	if !flSure("collect-block", func() {
 		_, err := os.Stat(done)
 		switch {
 		case err == nil:
-		case os.IsNotExist(err):
+		case flExistsFalse(err):
 			deep = true
 		default:
-			ptQFail("backfill marker that cannot be stat'ed") // Path.exists() may raise
+			raised = true // Path.exists() raises: the block's `except Exception` skips it all
+			return
 		}
 		if deep {
 			e := flEnv()
@@ -54,6 +56,9 @@ func (c *flCtx) collect() bool {
 	}
 	if c.flush() {
 		return true
+	}
+	if raised {
+		return false
 	}
 	if deep {
 		// Counted BEFORE the heavy call, so a killed run still counts.
@@ -76,6 +81,24 @@ func (c *flCtx) collect() bool {
 	if ok && deep {
 		if os.MkdirAll(c.snap, 0o777) == nil {
 			_ = flTouch(done)
+		}
+	}
+	return false
+}
+
+// flExistsFalse: the stat error for which pathlib's Path.exists() returns
+// False (_ignore_error: ENOENT, or the Windows errors 21 not ready, 123
+// invalid name, 1921 cannot resolve); any other OSError (access denied, a
+// sharing violation) is raised.
+func flExistsFalse(err error) bool {
+	if os.IsNotExist(err) {
+		return true
+	}
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		switch errno {
+		case 21, 123, 1921:
+			return true
 		}
 	}
 	return false
@@ -147,10 +170,123 @@ func flNativeCollect(days int64) bool {
 // ---- 5. dashboard -----------------------------------------------------------------------
 
 // dashboard: generate_standalone_dashboard(quiet=True) unless the lean
-// profile, the hook back-off or a running self-heal says no; always Python.
+// profile, the hook back-off or a running self-heal says no. The lean profile
+// never reaches the native worker (blocker "not_local"). The rebuild is
+// `toidx dashboard --quiet` as a child under the worker's budget: it runs
+// as a hook (TOKEN_OPTIMIZER_HOOK=1) with TOKEN_OPTIMIZER_DASHBOARD_HOOK_BUDGET
+// = the seconds left, so when the budget ends its HookDeadline arms the
+// detached self-heal and exits, as the worker's deadline does in Python; this
+// process ends at the same moment (ptDeadline, checkBudget). Every failure is
+// swallowed, as the worker's `except Exception: pass` does.
 func (c *flCtx) dashboard() bool {
-	_, timedOut := c.pyNow("dashboard", nil, nil)
-	return timedOut
+	var skip bool
+	if !flSure("dashboard", func() {
+		version := ssDmnVersion(&ssCtx{plan: hookPlan{root: c.root}})
+		skip = flDashHookBackoffActive(c.snap, version, ptNow()) || flDashSelfhealInflight(c.snap)
+	}) {
+		_, timedOut := c.pyNow("dashboard", nil, nil)
+		return timedOut
+	}
+	if c.flush() {
+		return true
+	}
+	if skip {
+		return false
+	}
+	flNativeDashboard(c.end)
+	c.checkBudget()
+	return false
+}
+
+// flDashHookBackoffActive is lifecycle._dashboard_hook_backoff_active(): the
+// dashboard.hook.backoff marker names this version and the dashboard was
+// rewritten after it, less than an hour ago (5 s of clock skew allowed).
+func flDashHookBackoffActive(snap, version string, now float64) bool {
+	marker := filepath.Join(snap, "dashboard.hook.backoff")
+	mst, err := os.Stat(marker)
+	if err != nil {
+		return false
+	}
+	dst, err := os.Stat(filepath.Join(snap, "dashboard.html"))
+	if err != nil {
+		return false
+	}
+	markerMtime := float64(mst.ModTime().UnixNano()) / 1e9
+	dashMtime := float64(dst.ModTime().UnixNano()) / 1e9
+	age := now - dashMtime
+	if dashMtime < markerMtime || !(-5 <= age && age < 3600) {
+		return false
+	}
+	f, err := os.Open(marker)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		return false
+	}
+	buf := make([]byte, 64)
+	n, _ := f.Read(buf)
+	kept := make([]byte, 0, n)
+	for _, b := range buf[:n] { // .decode("ascii", errors="ignore")
+		if b < 0x80 {
+			kept = append(kept, b)
+		}
+	}
+	return string(kept) == version
+}
+
+// flDashSelfhealInflight is lifecycle._dashboard_selfheal_inflight(): a
+// detached rebuild holds dashboard.selfheal.build.lock (the snapshot dir is
+// created first, as _dashboard_selfheal_build_lock does).
+func flDashSelfhealInflight(snap string) bool {
+	if err := os.MkdirAll(snap, 0o777); err != nil {
+		stLogSpawnFailure(snap, "dashboard self-heal lock failed: "+err.Error())
+		return false
+	}
+	return ssDashInflight(&ssCtx{snap: snap})
+}
+
+// flNativeDashboard runs `toidx dashboard --quiet` (TOKEN_OPTIMIZER_TOIDX or
+// this binary) bounded by the budget that ends at end. A child that cannot
+// start or exits non-zero is logged and otherwise ignored.
+func flNativeDashboard(end time.Time) {
+	bin := os.Getenv("TOKEN_OPTIMIZER_TOIDX")
+	if bin != "" {
+		if st, err := os.Stat(bin); err != nil || !st.Mode().IsRegular() {
+			flLog("dashboard: TOKEN_OPTIMIZER_TOIDX is not a file")
+			return
+		}
+	} else {
+		exe, err := os.Executable()
+		if err != nil {
+			flLog("dashboard: " + err.Error())
+			return
+		}
+		bin = exe
+	}
+	cmd := exec.Command(bin, "dashboard", "--quiet")
+	cmd.Env = flDashboardEnv(flChildEnv(), end, time.Now())
+	cmd.WaitDelay = time.Second // a grandchild (the self-heal) must not hold the worker
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: ptQCreateNoWindow}
+	if err := cmd.Run(); err != nil {
+		flLog("dashboard: " + err.Error())
+	}
+}
+
+// flDashboardEnv is the worker's environment for the dashboard child: a hook
+// run (bounded, quiet) with the budget that is left, never the interactive or
+// self-heal mode, which generate_standalone_dashboard inside the worker never
+// takes either.
+func flDashboardEnv(env []string, end, now time.Time) []string {
+	env = unsetEnv(env, "TOKEN_OPTIMIZER_INTERACTIVE")
+	env = unsetEnv(env, "TOKEN_OPTIMIZER_DASHBOARD_SELFHEAL")
+	env = setEnv(env, "TOKEN_OPTIMIZER_HOOK", "1")
+	if !end.IsZero() {
+		left := max(end.Sub(now).Seconds(), 1)
+		env = setEnv(env, "TOKEN_OPTIMIZER_DASHBOARD_HOOK_BUDGET", strconv.FormatFloat(left, 'f', 3, 64))
+	}
+	return env
 }
 
 // ---- 6. checkpoint ----------------------------------------------------------------------
