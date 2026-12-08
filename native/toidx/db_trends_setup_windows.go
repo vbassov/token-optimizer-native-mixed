@@ -39,17 +39,34 @@ const (
 
 // dbTrendsSetupSteps is setup_step.collect(TRENDS_DB, SNAPSHOT_DIR, CLAUDE_DIR, card_resolver()).
 func dbTrendsSetupSteps(c *dbCtx) pyObj {
+	out, _ := dbTrendsSetupStepsCarried(c)
+	return out
+}
+
+// dbTrendsCarry is one (ts_epoch, calls, rate) of a measured step's "carried" list (rate None:
+// priced false).
+type dbTrendsCarry struct {
+	ts     float64
+	n      int64
+	rate   float64
+	priced bool
+}
+
+// dbTrendsSetupStepsCarried is collect(..., keep_carried=True) as summary plus, per entry of its
+// "steps" list, that step's "carried" list (the summary itself never holds it).
+func dbTrendsSetupStepsCarried(c *dbCtx) (pyObj, [][]dbTrendsCarry) {
 	if c.TrendsDB == "" || !ssStructIsFile(c.TrendsDB) {
-		return pyObj{{"available", false}, {"why", "no ledger"}}
+		return pyObj{{"available", false}, {"why", "no ledger"}}, nil
 	}
 	var out pyObj
-	if cls := dbTrendsTry(func() { out = dbTrendsSetupCollect(c) }); cls != "" {
+	var carried [][]dbTrendsCarry
+	if cls := dbTrendsTry(func() { out, carried = dbTrendsSetupCollect(c) }); cls != "" {
 		if dbTrendsIsA(cls, "sqlite3.Error", "OSError", "ValueError", "TypeError", "KeyError") {
-			return pyObj{{"available", false}, {"why", "ledger unreadable"}}
+			return pyObj{{"available", false}, {"why", "ledger unreadable"}}, nil
 		}
 		dbTrendsThrow(cls)
 	}
-	return out
+	return out, carried
 }
 
 // dbTrendsSession is one session of setup_step.collect's series.
@@ -61,7 +78,7 @@ type dbTrendsSession struct {
 	model     any
 }
 
-func dbTrendsSetupCollect(c *dbCtx) pyObj {
+func dbTrendsSetupCollect(c *dbCtx) (pyObj, [][]dbTrendsCarry) {
 	var trims []dbTrendsTrim
 	for _, t := range dbTrendsLoadTrims(ssStructReadJSONL(filepath.Join(c.SnapshotDir, "structural_trims.jsonl"))) {
 		if t.tokens > 0 {
@@ -77,7 +94,7 @@ func dbTrendsSetupCollect(c *dbCtx) pyObj {
 	}
 	if len(trims) == 0 {
 		return pyObj{{"available", true}, {"steps", []any{}}, {"measured_usd", 0.0}, {"measured_tokens", int64(0)},
-			{"measured_trims", int64(0)}, {"why", "no dated trims"}}
+			{"measured_trims", int64(0)}, {"why", "no dated trims"}}, nil
 	}
 	db, err := c.DB()
 	if err != nil {
@@ -106,7 +123,8 @@ func dbTrendsSetupCollect(c *dbCtx) pyObj {
 			firstUser: fu, apiCalls: dbTrendsRaw(r[1]), model: ssStructObjVal(obs, "model")})
 	}
 	cache.save()
-	return dbTrendsSetupSummarize(dbTrendsMeasureAll(c, sessions, trims))
+	steps, carried := dbTrendsMeasureAll(c, sessions, trims)
+	return dbTrendsSetupSummarize(steps), carried
 }
 
 // dbTrendsCacheReadRate is setup_step's rate_fn over card_resolver(): the model's exact card
@@ -168,9 +186,10 @@ type dbTrendsPrefixed struct {
 }
 
 // dbTrendsMeasureStep is setup_step.measure_step(sessions, trim_epoch, closed_epoch,
-// other_trim_epochs, rate_fn, 20, cap_tokens) without "carried" (summarize drops it).
+// other_trim_epochs, rate_fn, 20, cap_tokens), its "carried" list returned apart (summarize
+// drops it from the dict).
 func dbTrendsMeasureStep(c *dbCtx, sessions []dbTrendsSession, trimEpoch float64, closedEpoch *float64,
-	others []float64, capTokens int64) pyObj {
+	others []float64, capTokens int64) (pyObj, []dbTrendsCarry) {
 	base := pyObj{{"status", "cannot_measure"}, {"tier", "estimated"}, {"reason", ""}, {"window", int64(dbTrendsWindow)},
 		{"before_median", nil}, {"after_median", nil}, {"drop_tokens", int64(0)},
 		{"n_before", int64(0)}, {"n_after", int64(0)}, {"calls_since", int64(0)}, {"tokens_saved", int64(0)}, {"usd", 0.0},
@@ -215,15 +234,15 @@ func dbTrendsMeasureStep(c *dbCtx, sessions []dbTrendsSession, trimEpoch float64
 	base = pyObjSet(base, "n_before", int64(len(before)))
 	base = pyObjSet(base, "n_after", int64(len(after)))
 	if len(before) < dbTrendsWindow {
-		return with(pyKV{"reason", "fewer than 20 earlier sessions with a sizable first message"})
+		return with(pyKV{"reason", "fewer than 20 earlier sessions with a sizable first message"}), nil
 	}
 	if len(after) < dbTrendsWindow {
-		return with(pyKV{"status", "pending"}, pyKV{"reason", "fewer than 20 sessions since the trim"})
+		return with(pyKV{"status", "pending"}, pyKV{"reason", "fewer than 20 sessions since the trim"}), nil
 	}
 	lo, hi := before[0].s.tsEpoch, after[len(after)-1].s.tsEpoch
 	for _, t := range others {
 		if lo <= t && t <= hi && t != trimEpoch {
-			return with(pyKV{"status", "overlap"}, pyKV{"reason", "another dated trim falls inside the comparison span"})
+			return with(pyKV{"status", "overlap"}, pyKV{"reason", "another dated trim falls inside the comparison span"}), nil
 		}
 	}
 	bVals := make([]pyNum, len(before))
@@ -243,7 +262,7 @@ func dbTrendsMeasureStep(c *dbCtx, sessions []dbTrendsSession, trimEpoch float64
 	visible := pyGT(drop, pyI(0)) && pyGE(drop, pyMulN(pyFl(dbTrendsMinRelative), bMed)) &&
 		(se <= 0 || pyGE(drop, pyFl(float64(dbTrendsMinZ*se))))
 	if !visible {
-		return with(pyKV{"status", "no_step"}, pyKV{"reason", "no step visible in the first-call prefix"})
+		return with(pyKV{"status", "no_step"}, pyKV{"reason", "no step visible in the first-call prefix"}), nil
 	}
 	observed := pyRound0(drop)
 	dropTokens := observed
@@ -252,6 +271,7 @@ func dbTrendsMeasureStep(c *dbCtx, sessions []dbTrendsSession, trimEpoch float64
 	}
 	var calls, unpriced int64
 	usd := 0.0
+	var carried []dbTrendsCarry
 	for _, s := range afterAll {
 		if closedEpoch != nil && s.tsEpoch >= *closedEpoch {
 			continue
@@ -265,6 +285,7 @@ func dbTrendsMeasureStep(c *dbCtx, sessions []dbTrendsSession, trimEpoch float64
 		}
 		rate, priced := dbTrendsCacheReadRate(c, s.model)
 		calls = pyAddN(pyI(calls), pyI(n)).i
+		carried = append(carried, dbTrendsCarry{s.tsEpoch, n, rate, priced})
 		if !priced {
 			unpriced += n
 		} else {
@@ -274,12 +295,12 @@ func dbTrendsMeasureStep(c *dbCtx, sessions []dbTrendsSession, trimEpoch float64
 	return with(pyKV{"status", "measured"}, pyKV{"tier", "measured"}, pyKV{"reason", ""}, pyKV{"drop_tokens", dropTokens},
 		pyKV{"calls_since", calls}, pyKV{"tokens_saved", pyMulN(pyI(dropTokens), pyI(calls)).i},
 		pyKV{"usd", pyRoundN(pyFl(usd), 4).value()}, pyKV{"unpriced_calls", unpriced},
-		pyKV{"observed_drop_tokens", observed})
+		pyKV{"observed_drop_tokens", observed}), carried
 }
 
 // dbTrendsMeasureAll is setup_step.measure_all(sessions, trims, rate_fn): one step per dated
-// trim instant.
-func dbTrendsMeasureAll(c *dbCtx, sessions []dbTrendsSession, trims []dbTrendsTrim) []pyObj {
+// trim instant, with each step's carried calls.
+func dbTrendsMeasureAll(c *dbCtx, sessions []dbTrendsSession, trims []dbTrendsTrim) ([]pyObj, [][]dbTrendsCarry) {
 	seen := map[float64]bool{}
 	var epochs []float64
 	for _, t := range trims {
@@ -290,6 +311,7 @@ func dbTrendsMeasureAll(c *dbCtx, sessions []dbTrendsSession, trims []dbTrendsTr
 	}
 	sort.Float64s(epochs)
 	var out []pyObj
+	var carries [][]dbTrendsCarry
 	for _, epoch := range epochs {
 		var group []dbTrendsTrim
 		for _, t := range trims {
@@ -323,13 +345,14 @@ func dbTrendsMeasureAll(c *dbCtx, sessions []dbTrendsSession, trims []dbTrendsTr
 				others = append(others, e)
 			}
 		}
-		res := dbTrendsMeasureStep(c, sessions, epoch, closed, others, size.i)
+		res, carried := dbTrendsMeasureStep(c, sessions, epoch, closed, others, size.i)
 		res = pyObjSet(res, "trim_epoch", epoch)
 		res = pyObjSet(res, "trims", int64(len(group)))
 		res = pyObjSet(res, "estimated_tokens", size.i)
 		out = append(out, res)
+		carries = append(carries, carried)
 	}
-	return out
+	return out, carries
 }
 
 // dbTrendsSetupSummarize is setup_step.summarize(steps).

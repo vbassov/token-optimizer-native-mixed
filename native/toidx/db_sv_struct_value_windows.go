@@ -234,7 +234,7 @@ func dbSvStructCanonical(db *pyDB) *dbSvStructCanon {
 	rows, err := db.query("SELECT id, session_uuid, jsonl_path, project, daily_metrics_json, first_activity_day, date, " +
 		"api_calls, message_count, COALESCE(input_tokens,0) + COALESCE(output_tokens,0) FROM session_log")
 	if err != nil {
-		dbTrendsThrow("sqlite3.Error")
+		dbSvStructSQLThrow(err)
 	}
 	var all []*dbSvStructSession
 	for _, r := range rows {

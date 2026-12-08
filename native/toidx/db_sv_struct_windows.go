@@ -16,25 +16,46 @@ package main
 //	  skill_listing_budget                      dbSvStructCompute, dbSvStructListingBudget
 //	structural_ledger.load_trims(_from)        dbSvStructLoadTrims
 //	structural_archives.discover               dbTrendsDiscover (trends unit)
-//	setup_step.measured_epochs                 dbSvStructStepped over dbTrendsSetupSteps
+//	setup_step.measured_epochs                 dbSvStructStepped over dbTrendsSetupStepsCarried
+//	structural_report._step_value / _log_error dbSvStructStepValue, dbSvStructLogError
 //	setup_budget_monitor.measured_values / evaluate, setup_connector_ledger.measured_values
 //	                                            dbSvStructBudget, dbSvStructConnector
 //
-// The valuation and the listing check are in db_sv_struct_value_windows.go.
+// The valuation and the listing check are in db_sv_struct_value_windows.go, the budget and
+// connector observations and the first-call steps in db_sv_struct_setup_windows.go.
 //
-// Hand-offs (ptQFail) beyond odd value types: an exception inside compute (Python logs it
-// to structural-report.log and reports status "error"), a first-call step that measured a
-// trim (its "carried" calls are not ported), an observed skill-list budget drop and an
-// owner-confirmed connector action (both need setup_attachment_counter.measure).
+// Hand-offs (ptQFail) are left for odd value types only, and for an exception inside compute
+// or skill_listing_budget whose exact class (or, for compute's log line, message) is not
+// known: an OSError subclass, a failed read-only open, a guard on odd data.
 //
 // trends.db is read through c.DB() (read-only): Python's _open_db runs _init_trends_db,
 // a no-op on a database the collector already migrated.
 
 import (
+	"os"
 	"path/filepath"
-	"sort"
+	"strconv"
 	"strings"
 )
+
+// dbSvStructSteppedMemo is measured_epochs' _MEMO: one scan per build and trends.db state
+// (its mtime).
+func dbSvStructSteppedMemo(c *dbCtx) map[float64]*dbSvStructStep {
+	st, err := os.Stat(c.TrendsDB)
+	if err != nil {
+		return map[float64]*dbSvStructStep{} // stat OSError: {}, not memoized
+	}
+	key := "db_sv_struct.stepped:" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
+	if v, ok := c.memo[key]; ok {
+		return v.(map[float64]*dbSvStructStep)
+	}
+	m := dbSvStructStepped(c)
+	if c.memo == nil {
+		c.memo = map[string]any{}
+	}
+	c.memo[key] = m
+	return m
+}
 
 func init() {
 	dbRegister(dbUnit{
@@ -191,13 +212,86 @@ func dbSvStructZero() pyObj {
 	}
 }
 
-// dbSvStructCompute is structural_report.compute(days). Its `except Exception` logs
-// the failure to structural-report.log and reports status "error": handed off instead.
+// dbSvStructCompute is structural_report.compute(days). Its `except Exception` logs the
+// failure to structural-report.log (_log_error) and reports status "error"; an exception whose
+// exact class or message this port does not know (a guard on odd data) is handed off.
 func dbSvStructCompute(c *dbCtx, days int) (out pyObj) {
-	if cls := dbTrendsTry(func() { out = dbSvStructComputeBody(c, days) }); cls != "" {
+	exc := dbSvStructTry(func() { out = dbSvStructComputeBody(c, days) })
+	if exc == nil {
+		return out
+	}
+	if !exc.exact || !exc.hasMsg {
 		ptQFail("db_sv_struct_compute_raised")
 	}
-	return out
+	dbSvStructLogError(c, exc.class, exc.msg)
+	out = dbSvStructZero()
+	out = pyObjSet(out, "status", "error")
+	return pyObjSet(out, "message", exc.class)
+}
+
+// dbSvStructLogError is structural_report._log_error(f, exc): one line appended to
+// DAEMON_LOG_DIR/structural-report.log (text mode, capped at _APPEND_LOG_MAX_BYTES); any
+// failure is swallowed.
+func dbSvStructLogError(c *dbCtx, class, msg string) {
+	dir := filepath.Join(c.SnapshotDir, "logs")
+	if err := os.MkdirAll(dir, 0o777); err != nil {
+		return
+	}
+	p := filepath.Join(dir, "structural-report.log")
+	ssCapAppendLog(p, 1<<20)
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o666)
+	if err != nil {
+		return
+	}
+	line := c.Now().In(c.Loc).Format("2006-01-02T15:04:05") + " structural report failed: " + class + ": " +
+		pyHead(msg, 300) + "\n"
+	_, _ = f.WriteString(strings.ReplaceAll(line, "\n", "\r\n"))
+	_ = f.Close()
+}
+
+// dbSvStructSQLRaise is a sqlite3 exception with its exact class and message.
+type dbSvStructSQLRaise struct{ pe *pyDBError }
+
+// dbSvStructSQLThrow raises err as the sqlite3 exception it is.
+func dbSvStructSQLThrow(err error) {
+	if pe := colDBErr(err); pe != nil {
+		panic(dbSvStructSQLRaise{pe})
+	}
+	dbTrendsThrow("sqlite3.Error")
+}
+
+// dbSvStructExc is the exception an `except Exception as exc` of this unit caught: exact when
+// type(exc).__name__ is known, hasMsg when str(exc) is too.
+type dbSvStructExc struct {
+	class, msg    string
+	exact, hasMsg bool
+}
+
+// dbSvStructTry runs fn and returns the Python exception that escaped it (nil when none did).
+func dbSvStructTry(fn func()) (exc *dbSvStructExc) {
+	defer func() {
+		switch r := recover().(type) {
+		case nil:
+		case dbSvStructSQLRaise:
+			exc = &dbSvStructExc{class: r.pe.class, msg: r.pe.msg, exact: true, hasMsg: true}
+		case colDBError:
+			if pe := colDBErr(r.err); pe != nil {
+				exc = &dbSvStructExc{class: pe.class, msg: pe.msg, exact: true, hasMsg: true}
+			} else {
+				exc = &dbSvStructExc{class: "sqlite3.Error"}
+			}
+		case dbTrendsRaise:
+			// "OSError" may stand for one of its subclasses; "sqlite3.Error" for any sqlite3 class.
+			exc = &dbSvStructExc{class: r.class, exact: r.class != "sqlite3.Error" && r.class != "OSError"}
+		case ssStructRaise:
+			cls, _, _ := strings.Cut(r.what, ":")
+			exc = &dbSvStructExc{class: cls, exact: cls != "OSError"}
+		default:
+			panic(r)
+		}
+	}()
+	fn()
+	return nil
 }
 
 // dbSvStructLoadTrims is structural_ledger.load_trims_from(rows): each trim record with
@@ -302,22 +396,6 @@ func dbSvStructDiscover(c *dbCtx, trims []pyObj) []pyObj {
 	return out
 }
 
-// dbSvStructStepped is setup_step.measured_epochs(TRENDS_DB, SNAPSHOT_DIR, CLAUDE_DIR,
-// card_resolver()): every visible step hands off (its carried calls are not ported), so
-// what is left is the empty map.
-func dbSvStructStepped(c *dbCtx) {
-	if !ssStructExists(c.TrendsDB) {
-		return // stat OSError: {}
-	}
-	steps, _ := ssStructObjVal(dbTrendsSetupSteps(c), "steps").([]any)
-	for _, s := range steps {
-		st, ok := s.(pyObj)
-		if ok && ssStructObjVal(st, "status") == "measured" && ptQTruthy(ssStructObjVal(st, "estimated_tokens")) {
-			ptQFail("db_sv_struct_step_measured")
-		}
-	}
-}
-
 func dbSvStructComputeBody(c *dbCtx, days int) pyObj {
 	zero := dbSvStructZero()
 	trims := dbSvStructLoadTrims(ssStructReadJSONL(filepath.Join(c.SnapshotDir, ssStructTrimsFile)))
@@ -344,13 +422,22 @@ func dbSvStructComputeBody(c *dbCtx, days int) pyObj {
 		}
 		trims[i] = t
 	}
-	dbSvStructStepped(c)
+	// a visible first-call step proves the dated trim (W5, capped at its size)
+	stepped := dbSvStructSteppedMemo(c)
+	steps := make([]*dbSvStructStep, len(trims))
+	for i, t := range trims {
+		ts, isFloat := ssStructObjVal(t, "ts_epoch").(float64)
+		if st, in := stepped[ts]; isFloat && in && ssStructItem(t, "tier") == "estimated" {
+			trims[i] = pyObjSet(t, "tier", "measured")
+			steps[i] = st
+		}
+	}
 	start, end := dbSvStructWindow(c, days)
 	cards := dbSvStructNewCards(c)
 	_, nowEpoch := dbSvStructNow(c)
 	winStart, winEnd := dbSvStructMidnight(c, start), nowEpoch
-	budget := dbSvStructBudget(db, trims, winStart, winEnd)
-	connector := dbSvStructConnector(db, trims, winStart, winEnd)
+	budget := dbSvStructBudget(db, trims, winStart, winEnd, cards)
+	connector := dbSvStructConnector(db, trims, winStart, winEnd, cards)
 	budgetCalls, connCalls := dbSvStructNumOf(budget, "calls"), dbSvStructNumOf(connector, "calls")
 	if len(trims) == 0 && !budgetCalls.truthy() && !connCalls.truthy() {
 		return append(zero, pyKV{"budget_observed", budget}, pyKV{"connector_observed", connector})
@@ -362,8 +449,11 @@ func dbSvStructComputeBody(c *dbCtx, days int) pyObj {
 	cover := dbSvStructCoverage(db, start)
 
 	var rows []pyObj
-	for _, t := range trims {
+	for i, t := range trims {
 		r, p := real.trim(t), proj.trim(t)
+		if steps[i] != nil { // priced on main-thread calls since the trim, at each call's cache-read rate
+			r, p = dbSvStructStepValue(c, t, steps[i], r, p, start, end)
+		}
 		tokens := ssStructItem(t, "tokens")
 		est, has := pyObjGet(t, "tokens_estimated")
 		if !has {
@@ -376,7 +466,7 @@ func dbSvStructComputeBody(c *dbCtx, days int) pyObj {
 			}
 			return def
 		}
-		rows = append(rows, pyObj{
+		row := pyObj{
 			{"id", ssStructItem(t, "id")}, {"component", ssStructItem(t, "component")}, {"item", ssStructItem(t, "item")},
 			{"scope", ssStructItem(t, "scope")}, {"source", ssStructItem(t, "source")}, {"tier", ssStructItem(t, "tier")},
 			{"ts", ssStructItem(t, "ts")}, {"closed_at", ssStructObjVal(t, "closed_at")},
@@ -389,7 +479,11 @@ func dbSvStructComputeBody(c *dbCtx, days int) pyObj {
 			{"write_1h_usd", get(r, "write_1h_usd")}, {"write_5m_usd", get(r, "write_5m_usd")},
 			{"projected_30d_tokens", get(p, "read_tokens").(int64) + get(p, "write_tokens").(int64)},
 			{"projected_30d_usd", get(p, "usd")},
-		})
+		}
+		if steps[i] != nil {
+			row = append(row, pyKV{"step_measured", true}, pyKV{"step_share", steps[i].share})
+		}
+		rows = append(rows, row)
 	}
 	tier := func(k string) []pyObj {
 		var out []pyObj
@@ -415,10 +509,25 @@ func dbSvStructComputeBody(c *dbCtx, days int) pyObj {
 		return pyAddN(pyAddN(dbSvStructSum(meas, key), dbSvStructNumOf(budget, bkey)), dbSvStructNumOf(connector, ckey))
 	}
 	var baseline any
-	for _, r := range rows {
-		ts := dbSvStructStr(ssStructObjVal(r, "ts"), "trim_ts_not_str")
+	minTS := func(v any) {
+		ts := dbSvStructStr(v, "trim_ts_not_str")
 		if baseline == nil || ts < baseline.(string) {
 			baseline = ts
+		}
+	}
+	for _, r := range rows {
+		minTS(ssStructObjVal(r, "ts"))
+	}
+	for _, key := range [][2]string{{"candidates", "changed_at"}, {"actions", "changed_at"}} {
+		src := budget
+		if key[0] == "actions" {
+			src = connector
+		}
+		list, _ := ssStructObjVal(src, key[0]).([]any)
+		for _, cand := range list {
+			if o := cand.(pyObj); ptQTruthy(ssStructObjVal(o, "calls")) {
+				minTS(ssStructObjVal(o, key[1]))
+			}
 		}
 	}
 	projected := func(rs []pyObj) pyObj {
@@ -517,9 +626,9 @@ func dbSvStructOverlaps(trims []pyObj, match func(any) bool, start, end float64)
 	return false
 }
 
-// dbSvStructBudget is setup_budget_monitor.measured_values(conn, trims, ...) over the
-// window [start, end] (epochs).
-func dbSvStructBudget(db *pyDB, trims []pyObj, start, end float64) pyObj {
+// dbSvStructBudget is setup_budget_monitor.measured_values(conn, trims, estimate_tokens,
+// card_fn, ...) over the window [start, end] (epochs).
+func dbSvStructBudget(db *pyDB, trims []pyObj, start, end float64, cards *dbSvStructCards) pyObj {
 	zero := func(overlap bool) pyObj {
 		return pyObj{{"calls", int64(0)}, {"tokens_saved", int64(0)}, {"usd", 0.0}, {"read_usd", 0.0},
 			{"write_1h_usd", 0.0}, {"write_5m_usd", 0.0}, {"overlap_suppressed", overlap},
@@ -532,11 +641,23 @@ func dbSvStructBudget(db *pyDB, trims []pyObj, start, end float64) pyObj {
 	if dbSvStructOverlaps(trims, listing, start, end) {
 		return zero(true)
 	}
-	dbSvStructBudgetDrops(db)
-	// sum() over no candidates: int zeros
-	return pyObj{{"calls", int64(0)}, {"tokens_saved", int64(0)}, {"usd", int64(0)}, {"read_usd", int64(0)},
-		{"write_1h_usd", int64(0)}, {"write_5m_usd", int64(0)}, {"overlap_suppressed", false},
-		{"attribution_verified", false}, {"candidates", []any{}}}
+	candidates := dbSvStructBudgetEvaluate(db, cards, start, end)
+	var calls, tokens int64
+	var usd, read, w1h, w5m []pyNum // sum() over no candidates: int zeros
+	list := make([]any, len(candidates))
+	for i, cd := range candidates {
+		calls += cd.part.calls
+		tokens += cd.part.readTokens + cd.part.writeTokens
+		usd = append(usd, pyFl(cd.part.usd))
+		read = append(read, pyFl(cd.part.readUSD))
+		w1h = append(w1h, pyFl(cd.part.w1hUSD))
+		w5m = append(w5m, pyFl(cd.part.w5mUSD))
+		list[i] = cd.obj()
+	}
+	return pyObj{{"calls", calls}, {"tokens_saved", tokens}, {"usd", pySumN(usd...).value()},
+		{"read_usd", pySumN(read...).value()}, {"write_1h_usd", pySumN(w1h...).value()},
+		{"write_5m_usd", pySumN(w5m...).value()}, {"overlap_suppressed", false},
+		{"attribution_verified", false}, {"candidates", list}}
 }
 
 // dbSvStructBudgetEpoch is setup_budget_monitor._epoch(value): ok=false is None.
@@ -549,67 +670,9 @@ func dbSvStructBudgetEpoch(v any) (float64, bool) {
 	return e, has
 }
 
-// dbSvStructBudgetDrops walks evaluate()'s comparison chain; a lower budget after a
-// higher one would open a candidate measured on transcripts: handed off.
-func dbSvStructBudgetDrops(db *pyDB) {
-	rows, err := db.query("SELECT session_id,project,transcript_path,budget,observed_at FROM setup_budget_observations")
-	if err != nil {
-		return // sqlite3.Error: no candidates
-	}
-	type obs struct{ budget any }
-	var projects []string
-	times := map[string]map[float64][]obs{}
-	for _, r := range rows {
-		for _, v := range r {
-			if _, blob := v.([]byte); blob {
-				ptQFail("db_sv_struct_blob_value")
-			}
-		}
-		ts, ok := dbSvStructBudgetEpoch(r[4])
-		if !ok {
-			continue
-		}
-		pk := ssStructKey(r[1])
-		if _, has := times[pk]; !has {
-			projects = append(projects, pk)
-			times[pk] = map[float64][]obs{}
-		}
-		times[pk][ts] = append(times[pk][ts], obs{r[3]})
-	}
-	for _, pk := range projects {
-		var order []float64
-		for ts := range times[pk] {
-			order = append(order, ts)
-		}
-		sort.Float64s(order)
-		var prev any
-		havePrev := false
-		for _, ts := range order {
-			group := times[pk][ts]
-			distinct := map[string]bool{}
-			for _, o := range group {
-				switch o.budget.(type) {
-				case nil, int64:
-				default:
-					ptQFail("db_sv_struct_budget_type")
-				}
-				distinct[ssStructKey(o.budget)] = true
-			}
-			if len(distinct) != 1 {
-				havePrev = false
-				continue
-			}
-			b := group[0].budget
-			if havePrev && prev != nil && b != nil && b.(int64) < prev.(int64) {
-				ptQFail("db_sv_struct_budget_drop")
-			}
-			prev, havePrev = b, true
-		}
-	}
-}
-
-// dbSvStructConnector is setup_connector_ledger.measured_values(conn, trims, ...).
-func dbSvStructConnector(db *pyDB, trims []pyObj, start, end float64) pyObj {
+// dbSvStructConnector is setup_connector_ledger.measured_values(conn, trims, estimate_tokens,
+// card_fn, ...) over the window [start, end] (epochs).
+func dbSvStructConnector(db *pyDB, trims []pyObj, start, end float64, cards *dbSvStructCards) pyObj {
 	zero := func(overlap bool) pyObj {
 		return pyObj{{"calls", int64(0)}, {"tokens_saved", int64(0)}, {"usd", 0.0}, {"read_usd", 0.0},
 			{"write_1h_usd", 0.0}, {"write_5m_usd", 0.0}, {"overlap_suppressed", overlap},
@@ -626,10 +689,7 @@ func dbSvStructConnector(db *pyDB, trims []pyObj, start, end float64) pyObj {
 	if err != nil {
 		return zero(false)
 	}
-	if len(rows) > 0 {
-		ptQFail("db_sv_struct_connector_action")
-	}
-	return zero(false)
+	return dbSvStructConnectorActions(db, rows, cards, start, end)
 }
 
 // ---- skill_listing_budget --------------------------------------------------------------------
@@ -640,15 +700,14 @@ func dbSvStructListingBudget(c *dbCtx) pyObj {
 		return pyObj{{"available", false}, {"reason", "no usage data yet"}}
 	}
 	var out pyObj
-	cls := dbTrendsTry(func() { out = dbSvStructListingBudgetBody(c) })
-	switch cls {
-	case "":
+	exc := dbSvStructTry(func() { out = dbSvStructListingBudgetBody(c) })
+	if exc == nil {
 		return out
-	case "AttributeError", "TypeError", "ValueError", "KeyError", "UnicodeDecodeError":
-		return pyObj{{"available", false}, {"reason", cls}}
 	}
-	ptQFail("db_sv_struct_listing_budget_raised") // the exact class name is not known here
-	return nil
+	if !exc.exact {
+		ptQFail("db_sv_struct_listing_budget_raised") // the exact class name is not known here
+	}
+	return pyObj{{"available", false}, {"reason", exc.class}}
 }
 
 func dbSvStructListingBudgetBody(c *dbCtx) pyObj {
