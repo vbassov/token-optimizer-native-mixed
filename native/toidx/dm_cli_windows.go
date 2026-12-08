@@ -73,7 +73,8 @@ func dmCLIContext(root, python string) (*ssCtx, bool) {
 	if root == "" {
 		return nil, false
 	}
-	if python == "" {
+	// Only what measure.py would run, or what is written to start it, needs one.
+	if python == "" && !rpScriptGone(root, "measure.py") {
 		python = fdConsolePython()
 	}
 	ptPluginRoot = root

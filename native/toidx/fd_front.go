@@ -123,7 +123,10 @@ func fdRunHook(args []string) (code int) {
 		}
 		return 0
 	}
-	interp, _ := fdPython() // "" is fine: a hand-off then simply cannot run
+	interp := "" // "" is fine: a hand-off then simply cannot run
+	if !rpScriptGone(root, "measure.py") {
+		interp, _ = fdPython() // without Python's files there is nothing to look up
+	}
 	if os.Getenv("TOKEN_OPTIMIZER_NATIVE_HOOK") == "0" || os.Getenv("TOKEN_OPTIMIZER_NATIVE_INDEX") == "0" {
 		hookTrace("python")
 		if interp != "" {

@@ -33,10 +33,10 @@ import (
 
 // dmNativeChildren maps a child name to the toidx subcommand that replaces it
 // (same arguments, same stdout and exit code as `measure.py <child> ...`, or
-// dmExitHandoff with nothing printed). C2 (dashboard) adds its own when it
-// lands.
+// dmExitHandoff with nothing printed).
 var dmNativeChildren = map[string]string{
 	"collect":      "collect",      // C1, col_main.go
+	"dashboard":    "dashboard",    // C2, dsh_cli_windows.go
 	"v5":           "v5",           // dm_v5_windows.go
 	"api-manage":   "api-manage",   // dm_manage_windows.go
 	"conversation": "conversation", // dm_conversation_windows.go
