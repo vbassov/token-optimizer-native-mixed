@@ -21,13 +21,13 @@ the internal `hook`, `procs` and `compute` entry points). The global
 | `toidx checkpoint-trigger [--milestone M] [--quiet]` | same | same as `compact-restore` |
 | `toidx compact-instructions [--json] [--install] [--dry-run]` | same | same as `compact-restore` |
 | `toidx pull-checkpoint --prompt TEXT [--cwd D] [--session-id S]` (`pull_checkpoint.py`) | `mc_pull_windows.go` | a relevance knob with non-ASCII digits; a sidecar field that is not a list; a modified-file path that is a container |
-| `toidx jsonl-inspect`, `jsonl-trim`, `jsonl-dedup` | `mt_jsonl_windows.go` | input that is not UTF-8 or JSON it cannot judge; unusual path spellings; a failed backup |
-| `toidx attention-score`, `attention-optimize` | `mt_attention_windows.go` | same |
-| `toidx memory-review [--json] [--apply] [--stale-days N] [--project-dir P]` | `mt_memory_windows.go` | same; a `--project-dir` that does not resolve; components it cannot measure |
-| `toidx git-context [--json]` | `mt_gitctx_windows.go` | a `git.exe` in the current directory; git output that is not UTF-8 |
-| `toidx read-cache-clear`, `read-cache-stats` | `mt_readcache_windows.go` | a session id the store would sanitize; a session store it cannot query |
+| `toidx jsonl-inspect`, `jsonl-trim`, `jsonl-dedup` | `mt_jsonl_windows.go` | a transcript line nested over 200 levels, or a lone surrogate escape in a file that also holds a raw U+F0000-U+F07FF character; a record `type` that is truthy but not a str, or that holds a lone surrogate; a trim `tool_use_id` holding one; a `--threshold` with non-ASCII digits; a read error other than missing or denied; UNC or device paths, `~user`, a name ending in a dot; `lower()` or a regex on characters Go may treat differently; a failed backup (before the rewrite) |
+| `toidx attention-score`, `attention-optimize` | `mt_attention_windows.go` | the path, `lower()`, regex and backup cases of `jsonl-*`; a `TZ` value the C runtime reads in a way the port does not (backup name) |
+| `toidx memory-review [--json] [--apply] [--stale-days N] [--project-dir P]` | `mt_memory_windows.go` | same; Cowork or remote, no Claude home, snapshot directory or plugin root; a drive-relative or UNC `--project-dir`; a MEMORY.md date or `--stale-days` with non-ASCII digits; components it cannot measure |
+| `toidx git-context [--json]` | `mt_gitctx_windows.go` | a `git.exe` in the current directory or a Windows system directory (kept on purpose: the port will not run that file) |
+| `toidx read-cache-clear`, `read-cache-stats` | `mt_readcache_windows.go` | no plugin root, Cowork or remote, no snapshot directory; a session id that is valid plus a trailing newline; a session store it cannot open or query, or that holds a non-str `file_path` or a `ranges_seen` blob |
 | `toidx health-selfcheck` | `mt_selfcheck_windows.go` | no plugin root or snapshot directory |
-| `toidx fleet detect\|scan\|audit\|report\|dashboard` (`fleet.py`) | `fa_*_windows.go` | unusual session-log, config, pricing or `fleet.db` values; arguments `int()` would read differently; `TZ` set |
+| `toidx fleet detect\|scan\|audit\|report\|dashboard` (`fleet.py`) | `fa_*_windows.go` | scan: a session-log line nested over 200 levels, a lone surrogate in a model or next to a raw U+F0000-U+F07FF character, a usage count that is not a number or is beyond 2**53, a file name that is not valid UTF-16, a projects directory that does not list; audit: hook entries of an unusual shape; `pricing.json` that is not UTF-8 or holds rates that are not finite numbers; `fleet.db` values of an unusual type or a `date` that is not `YYYY-MM-DD`; a float where `format(n, ",")` is printed; arguments `int()` would read differently; a `TZ` value the C runtime reads in a way the port does not (dashboard) |
 | `toidx subagent-cache status\|enable\|disable\|scan [--since X] [--json]` | `mc_sc_*_windows.go` | Cowork or remote; a home, snapshot directory or plugin root that does not resolve; `int` or `float` values beyond what the port reads exactly; record items that are not a list |
 | `toidx recommendations [status\|refresh] [--json]` | `mc_recs_windows.go` | compact-advice or record values of an unusual type; `int()` of a float beyond int64 |
 | `toidx keepwarm-tick [--dry-run] [--quiet]` | `mc_kwtick*_windows.go` | Cowork or remote; a dry-run session or `rate-limits.json` it cannot judge; a surrogate in the tick records; its gate. A real tick hands off only before the log rotation, its first write |
@@ -133,6 +133,29 @@ an item becomes that item's error (`RuntimeError`), outside one it prints
   snapshot, session list), not the Python ones; report shape and exit code match.
 - `jsonl-trim`, `jsonl-dedup` and `attention-optimize` report a write error in
   Go's wording.
+- `jsonl-*`, `attention-*`, `memory-review`, `git-context`: where Python raises
+  (a record that is not an object, an int over 4300 digits, a text item that is
+  not a str, a lone surrogate that reaches a hash, a git that does not start)
+  they print `[Token Optimizer] error: ...` and exit 1; output already printed
+  by `jsonl-trim`'s table stays. Transcripts are streamed, so size does not
+  matter. Lone surrogate escapes are read through `json_surrogate.go` and come
+  back out as Python writes them.
+- `read-cache-clear` and `read-cache-stats` run as a child of `measure.py` in
+  Python, so a crash there prints one `[Token Optimizer] error:` line and still
+  exits 0. A session id outside `[A-Za-z0-9_-]` opens a new
+  `fallback-<12 hex>` store, as `SessionStore` does (a random name, so Go and
+  Python create different files). Both commands do nothing when
+  `read_cache.py` is missing from the plugin root, as `measure.py` does.
+- `fleet scan` and `fleet audit`: where `fleet.py` raises (a session-log line,
+  message or usage that is not an object, a timestamp that is not a str, NaN
+  or infinite counts, an int over 4300 digits, mixed `tool_use` name types,
+  naive and aware timestamps in one log, a `decision:block` hook, a
+  `settings.json` that is not UTF-8 or not an object) `fleet.db` is set up as
+  `_init_fleet_db` leaves it, then `[Token Optimizer] error: ...` and exit 1.
+- Backup names, MEMORY.md ages and the fleet dashboard stamp read `TZ` the way
+  the Windows C runtime does (a 3-letter name, an offset, US daylight rules for
+  any trailing text), so an IANA name such as `Europe/Paris` gives the same
+  time Python shows.
 - `health` and `kill-stale` read the process table directly, so the PowerShell
   fallback of the inventory and the "two queries disagree" case do not exist.
   `--include-orphans` is accepted and does nothing (Windows has no ORPHAN class).
