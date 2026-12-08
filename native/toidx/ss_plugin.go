@@ -20,13 +20,24 @@ import (
 	"strings"
 )
 
-// ssMeasurePy is str(Path(measure.__file__).resolve()).
+// ssMeasurePy is str(Path(measure.__file__).resolve()); once measure.py is
+// gone, the same place (rpPluginScript).
 func ssMeasurePy(c *ssCtx) string {
-	p, ok := ptResolveExisting(filepath.Join(c.plan.root, "skills", "token-optimizer", "scripts", "measure.py"))
+	p, _, ok := rpPluginScript(c.plan.root, "measure.py")
 	if !ok {
 		ptQFail("measure_py_resolve")
 	}
 	return p
+}
+
+// ssMeasureCLI is _measure_cli() on Windows, `python "<measure.py>"`; the
+// toidx binary once measure.py is gone (rpMeasureCLI).
+func ssMeasureCLI(c *ssCtx) string {
+	s, ok := rpMeasureCLI(c.plan.root)
+	if !ok {
+		ptQFail("measure_py_resolve")
+	}
+	return s
 }
 
 // ssMeasurePySlashed is the resolved measure.py with "\" turned into "/"

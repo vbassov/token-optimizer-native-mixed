@@ -236,11 +236,14 @@ func ssEHWinWelcome(c *ssCtx) {
 	if ptQTruthy(c.readConfigFlag("v52_windows_welcome_shown", false)) {
 		return
 	}
-	selfcheck := ssDmnMeasurePy(c)
+	selfcheck := "python3 \"" + ssDmnMeasurePy(c) + "\""
+	if rpScriptGone(c.plan.root, "measure.py") {
+		selfcheck = ptShellPath(rpToidxPath(c.plan.root))
+	}
 	c.Warn("  [Token Optimizer v5.2.0] Windows support is now live.\n" +
 		"  v5.1.0 hooks ran via POSIX shell and failed silently on Windows;\n" +
 		"  v5.2.0 uses a cross-platform wrapper so everything now works.\n" +
-		"  Verify with: python3 \"" + selfcheck + "\" health-selfcheck\n")
+		"  Verify with: " + selfcheck + " health-selfcheck\n")
 	c.writeConfigFlag("v52_windows_welcome_shown", true)
 }
 

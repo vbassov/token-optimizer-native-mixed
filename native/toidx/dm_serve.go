@@ -135,7 +135,9 @@ func dmDefaultMeasurePy() string {
 	if exe, err := os.Executable(); err == nil {
 		dir := filepath.Dir(exe)
 		for i := 0; i < 3; i++ {
-			if cand := filepath.Join(dir, rel); dmIsFile(cand) {
+			// Once measure.py is gone its place still names the plugin root
+			// and version (dmPluginVersion), while the scripts dir remains.
+			if cand := filepath.Join(dir, rel); dmIsFile(cand) || rpGone(cand) && dmIsDir(filepath.Dir(cand)) {
 				return cand
 			}
 			dir = filepath.Dir(dir)

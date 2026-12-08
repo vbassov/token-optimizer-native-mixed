@@ -47,8 +47,13 @@ func exToidxPath() string {
 }
 
 // exPointerToidx reports whether pointers name `toidx expand`, and the
-// toidx path to print.
+// toidx path to print. Once measure.py is gone the toidx form is the only
+// one (decision 3 of native/CUTOVER-PLAN.md).
 func exPointerToidx() (string, bool) {
+	if rpScriptGone(ptPluginRoot, "measure.py") {
+		p := exToidxPath()
+		return p, p != ""
+	}
 	switch strings.ToLower(pyStrip(os.Getenv("TOKEN_OPTIMIZER_EXPAND_POINTER"))) {
 	case "python":
 		return "", false

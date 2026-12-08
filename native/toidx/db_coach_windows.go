@@ -649,7 +649,7 @@ func dbCoachMeasureCLI(c *dbCtx) string {
 	}
 	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
 		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
-	return "python " + ptShellPath(ssMeasurePy(sc))
+	return ssMeasureCLI(sc)
 }
 
 func dbCoachAnyList(l []pyObj) []any {

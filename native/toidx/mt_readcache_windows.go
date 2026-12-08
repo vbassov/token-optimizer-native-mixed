@@ -20,15 +20,13 @@ import (
 	"strings"
 )
 
-// mtReadCacheSetup is the shared preamble: the plugin root (read_cache.py
-// must exist, else measure.py does nothing), a local host and the snapshot dir.
+// mtReadCacheSetup is the shared preamble: the plugin root, a local host and
+// the snapshot dir. measure.py does nothing when read_cache.py is missing;
+// this port runs either way (the Python file is deleted at cut-over).
 func mtReadCacheSetup() (snap string, present bool) {
 	ptPluginRoot = exFindPluginRoot()
 	if ptPluginRoot == "" {
 		ptQFail("plugin root not found")
-	}
-	if !ssStructExists(filepath.Join(ptPluginRoot, "skills", "token-optimizer", "scripts", "read_cache.py")) {
-		return "", false
 	}
 	if !ptLocalHost() {
 		ptQFail("not a local host (snapshot dir resolution)")

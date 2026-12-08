@@ -134,8 +134,7 @@ func (e *ptQEnv) upsPlanTick(in map[string]any, steerCache string) *upsTick {
 // phase runs the self-heal (upsRunSelfHeal; the quality-cache gate's version
 // of the self-heal differs, so selfHealIsNoop is not used).
 func (e *ptQEnv) upsSelfHealNoop(pluginRoot string) (run bool) {
-	measurePy := filepath.Join(pluginRoot, "skills", "token-optimizer", "scripts", "measure.py")
-	resolved, err := filepath.EvalSymlinks(measurePy)
+	resolved, err := rpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
 	if err != nil {
 		ptQFail("measure.py path that Path.resolve may spell differently")
 	}

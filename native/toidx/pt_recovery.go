@@ -231,6 +231,10 @@ func ptIsMeasureScript(p string) (same, sure bool) {
 	}
 	expected := filepath.Join(dir, "measure.py")
 	if _, err := os.Lstat(expected); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			// measure.py is gone (cut-over): an existing script is never it.
+			return false, true
+		}
 		return false, false
 	}
 	if real == expected {

@@ -672,21 +672,29 @@ func (e *faEnv) parseConfig() *faConfig {
 }
 
 // withMeasureCLI is _with_measure_cli(text): "python3 measure.py" becomes the
-// resolved sibling measure.py (python + shell_path) when it exists.
+// resolved sibling measure.py (python + shell_path) when it exists. Once
+// fleet.py is gone the skills directory is resolved instead, and once
+// measure.py is gone the toidx binary takes its place.
 func (e *faEnv) withMeasureCLI(text string) string {
 	if e.hint == nil {
 		if ptPluginRoot == "" {
 			ptQFail("plugin root unknown: fleet.py location unresolved")
 		}
-		fleetPy, ok := ptResolveExisting(filepath.Join(ptPluginRoot, "skills", "fleet-auditor", "scripts", "fleet.py"))
-		if !ok {
+		var skills string
+		fleetRaw := filepath.Join(ptPluginRoot, "skills", "fleet-auditor", "scripts", "fleet.py")
+		if fleetPy, ok := ptResolveExisting(fleetRaw); ok {
+			skills = filepath.Dir(filepath.Dir(filepath.Dir(fleetPy)))
+		} else if s, ok := ptResolveExisting(filepath.Join(ptPluginRoot, "skills")); ok && rpGone(fleetRaw) {
+			skills = s
+		} else {
 			ptQFail("fleet.py location unresolved")
 		}
-		skills := filepath.Dir(filepath.Dir(filepath.Dir(fleetPy)))
 		script := filepath.Join(skills, "token-optimizer", "scripts", "measure.py")
 		h := ""
 		if isFileFollow(script) {
 			h = "python " + ptShellPath(script)
+		} else if rpGone(script) {
+			h = ptShellPath(rpToidxPath(ptPluginRoot))
 		}
 		e.hint = &h
 	}

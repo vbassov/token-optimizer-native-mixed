@@ -80,18 +80,24 @@ func ssDmnThrottleS(c *ssCtx) float64 {
 	return float64(c.env.intEnv("TOKEN_OPTIMIZER_DAEMON_ENSURE_THROTTLE", ssDmnEnsureThrottle))
 }
 
-// ssDmnMeasurePy is str(MEASURE_PY_PATH) (Path(measure.__file__).resolve()).
+// ssDmnMeasurePy is str(MEASURE_PY_PATH) (Path(measure.__file__).resolve());
+// once measure.py is gone, the same place (rpPluginScript).
 func ssDmnMeasurePy(c *ssCtx) string {
-	p, ok := ptResolveExisting(filepath.Join(c.plan.root, "skills", "token-optimizer", "scripts", "measure.py"))
+	p, _, ok := rpPluginScript(c.plan.root, "measure.py")
 	if !ok {
 		ptQFail("measure.py path")
 	}
 	return p
 }
 
-// ssDmnMeasureCLI is _measure_cli() on Windows: `python "<measure.py>"`.
+// ssDmnMeasureCLI is _measure_cli() on Windows: `python "<measure.py>"`; the
+// toidx binary once measure.py is gone (rpMeasureCLI).
 func ssDmnMeasureCLI(c *ssCtx) string {
-	return "python " + ptShellPath(ssDmnMeasurePy(c))
+	s, ok := rpMeasureCLI(c.plan.root)
+	if !ok {
+		ptQFail("measure.py path")
+	}
+	return s
 }
 
 // ssDmnVersion is TOKEN_OPTIMIZER_VERSION (_read_plugin_version("0.0.0")):

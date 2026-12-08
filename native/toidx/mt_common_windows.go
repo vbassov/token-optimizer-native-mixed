@@ -18,7 +18,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -717,9 +716,9 @@ func mtMeasureHint(text string) string {
 	if ptPluginRoot == "" {
 		ptQFail("measure.py path unknown")
 	}
-	p, ok := ptResolveExisting(filepath.Join(ptPluginRoot, "skills", "token-optimizer", "scripts", "measure.py"))
+	cli, ok := rpMeasureCLI(ptPluginRoot) // the toidx binary once measure.py is gone
 	if !ok {
 		ptQFail("measure.py path unresolved")
 	}
-	return strings.ReplaceAll(text, "python3 measure.py", "python "+ptShellPath(p))
+	return strings.ReplaceAll(text, "python3 measure.py", cli)
 }

@@ -49,7 +49,7 @@ func dbHooksBuild(c *dbCtx) (pyObj, error) {
 	settings, _ := ssReadSettingsChecked(sc)
 	sessionEnd := dbHooksSessionEndInstalled(c, sc, settings)
 	detail := dbHooksSmartCompact(c, settings)
-	mp := ptShellPath(ssMeasurePy(sc))
+	cli := ssMeasureCLI(sc)
 	all, some := true, false
 	for _, kv := range detail {
 		b := kv.v.(bool)
@@ -61,8 +61,8 @@ func dbHooksBuild(c *dbCtx) (pyObj, error) {
 			{"installed", sessionEnd},
 			{"label", "Session Tracking"},
 			{"description", "Collects usage data after each session. Powers Trends and Health tabs."},
-			{"install_cmd", "python " + mp + " setup-hook"},
-			{"uninstall_cmd", "python " + mp + " setup-hook --uninstall"},
+			{"install_cmd", cli + " setup-hook"},
+			{"uninstall_cmd", cli + " setup-hook --uninstall"},
 		}},
 		{"smart_compact", pyObj{
 			{"installed", all},
@@ -70,8 +70,8 @@ func dbHooksBuild(c *dbCtx) (pyObj, error) {
 			{"detail", detail},
 			{"label", "Smart Compaction"},
 			{"description", "Captures session state before compaction, restores it after. Protects your working memory."},
-			{"install_cmd", "python " + mp + " setup-smart-compact"},
-			{"uninstall_cmd", "python " + mp + " setup-smart-compact --uninstall"},
+			{"install_cmd", cli + " setup-smart-compact"},
+			{"uninstall_cmd", cli + " setup-smart-compact --uninstall"},
 		}},
 	}}}, nil
 }

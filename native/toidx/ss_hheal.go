@@ -648,7 +648,8 @@ var ssHHealShipped struct {
 
 // ssHHealShippedContexts is shipped_hook_templates.SHIPPED_HOOK_CONTEXTS of
 // the running install (the module beside measure.py), parsed from its
-// literal tuples.
+// literal tuples; once the module is gone, from the copy in
+// rp_shipped_hooks.go.
 func ssHHealShippedContexts(c *ssCtx) []ssHHealCtx {
 	p := filepath.Join(filepath.Dir(ssMeasurePy(c)), "shipped_hook_templates.py")
 	ssHHealShipped.Lock()
@@ -656,11 +657,11 @@ func ssHHealShippedContexts(c *ssCtx) []ssHHealCtx {
 	if ssHHealShipped.path == p {
 		return ssHHealShipped.ctxs
 	}
-	b, err := os.ReadFile(p)
-	if err != nil || !utf8.Valid(b) {
+	src, ok := rpScriptSource(filepath.Dir(p), filepath.Base(p), rpShippedHookContextsSrc)
+	if !ok {
 		ptQFail("shipped_templates_unreadable")
 	}
-	ctxs, ok := ssHHealParseContexts(string(b), "SHIPPED_HOOK_CONTEXTS")
+	ctxs, ok := ssHHealParseContexts(src, "SHIPPED_HOOK_CONTEXTS")
 	if !ok {
 		ptQFail("shipped_templates_unparsed")
 	}

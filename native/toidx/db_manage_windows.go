@@ -50,7 +50,7 @@ func dbManageBuild(c *dbCtx) (pyObj, error) {
 
 // dbManageData is _collect_management_data(components=comps).
 func dbManageData(sc *ssCtx, comps pyObj) pyObj {
-	cmd := "python " + ptShellPath(ssMeasurePy(sc)) + " "
+	cmd := ssMeasureCLI(sc) + " "
 
 	activeSkills := []any{}
 	var names []string

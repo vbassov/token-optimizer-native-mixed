@@ -481,12 +481,10 @@ func planHook(runPy, scriptRel string, scriptArgs []string) hookPlan {
 	if err != nil {
 		return exit
 	}
-	candidate := filepath.Join(rootResolved, scriptRel)
-	if !isFileFollow(candidate) {
-		return exit
-	}
-	scriptPath, err := resolveStrict(candidate)
-	if err != nil || !isRelativeTo(scriptPath, rootResolved) {
+	// The script must be a file below the root; once the Python script is
+	// gone, one that toidx serves keeps its place (rp_pyfree.go).
+	scriptPath, ok := rpHookScriptPath(rootResolved, scriptRel, scriptArgs)
+	if !ok {
 		return exit
 	}
 

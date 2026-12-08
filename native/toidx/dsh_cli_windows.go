@@ -311,6 +311,9 @@ func dshGeneratePage(c *dbCtx, arm func()) (string, error) {
 	if !c.Quiet {
 		// hint_python() and _display_path(Path(__file__).resolve()); unsure before the write
 		remote = "python " + c.DisplayPath(ssMeasurePy(&ssCtx{plan: hookPlan{root: c.PluginRoot}})) + " dashboard --serve"
+		if rpScriptGone(c.PluginRoot, "measure.py") {
+			remote = c.DisplayPath(rpToidxPath(c.PluginRoot)) + " dashboard --serve"
+		}
 		plan, _ := dbGet(built.Data, "plan")
 		lines := []string{"  Measuring current token overhead...", "  Collecting usage trends...",
 			"  Checking session health...", "  Generating auto-recommendations..."}

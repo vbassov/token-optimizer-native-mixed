@@ -343,7 +343,10 @@ func mcRecsSubagentItem(x *mcScEnv, now float64, scan **mcScScan) pyObj {
 		}
 		line = s
 	}
-	mp := chShlexQuote(ssDmnMeasurePy(c))
+	cli := "python3 " + chShlexQuote(ssDmnMeasurePy(c))
+	if rpScriptGone(c.plan.root, "measure.py") {
+		cli = chShlexQuote(rpToidxPath(c.plan.root))
+	}
 	numbers := pyObj{{"setting", current}, {"recommended", nil}, {"measure", nil}}
 	if payoff != nil {
 		numbers = pyObjSet(numbers, "measure", ptQGet(payoff, "net_usd_est", nil))
@@ -375,7 +378,7 @@ func mcRecsSubagentItem(x *mcScEnv, now float64, scan **mcScScan) pyObj {
 	}
 	if action == "enable" {
 		return item("1h", pyKV{"state", "recommend"}, pyKV{"enough_data", true},
-			pyKV{"direction", "on"}, pyKV{"command", "python3 " + mp + " subagent-cache enable"},
+			pyKV{"direction", "on"}, pyKV{"command", cli + " subagent-cache enable"},
 			pyKV{"headline", head("; turn on:")}, pyKV{"reason", dReason})
 	}
 	if action == "disable" && ptQTruthy(ptQGet(recV, "manual", nil)) {
@@ -388,7 +391,7 @@ func mcRecsSubagentItem(x *mcScEnv, now float64, scan **mcScScan) pyObj {
 	}
 	if action == "disable" {
 		return item("off", pyKV{"state", "recommend"}, pyKV{"enough_data", true},
-			pyKV{"direction", "off"}, pyKV{"command", "python3 " + mp + " subagent-cache disable"},
+			pyKV{"direction", "off"}, pyKV{"command", cli + " subagent-cache disable"},
 			pyKV{"headline", head("; turn off:")}, pyKV{"reason", dReason})
 	}
 	recommended := "off"

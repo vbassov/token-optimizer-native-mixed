@@ -22,10 +22,8 @@ import (
 // selfHealIsNoop reports whether _quality_cache_self_heal does nothing;
 // it hands off (ptQFail) where setup_quality_bar would run.
 func (e *ptQEnv) selfHealIsNoop(pluginRoot string) {
-	measurePy := filepath.Join(pluginRoot, "skills", "token-optimizer", "scripts", "measure.py")
-	resolved, err := filepath.EvalSymlinks(measurePy)
+	resolved, err := rpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
 	if err != nil {
-		resolved = measurePy // Path.resolve(strict=False) keeps the unresolved tail
 		ptQFail("measure.py path that Path.resolve may spell differently")
 	}
 	if abs, err := filepath.Abs(resolved); err == nil {

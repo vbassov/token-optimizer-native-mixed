@@ -421,6 +421,13 @@ type dbTrendsObsCache struct {
 	commands func() map[string]bool
 }
 
+// dbTrendsObsCodeStamps are the modules _version() hashes, with the SHA-256
+// of the version this port mirrors (used once the file is gone).
+var dbTrendsObsCodeStamps = []struct{ name, sha256 string }{
+	{"first_call_context.py", "f829935b0fece4d57e58cd24d5f39419caad7b062fdaace56181e5183dde4adc"},
+	{"setup_step.py", "aa8d31989b865443954c76d9df2cd49f33818673d42a3d15d500014f3157a9a4"},
+}
+
 // dbTrendsObsVersion is setup_observation_cache._version(); nil when a source is unreadable.
 func dbTrendsObsVersion(c *dbCtx, commands func() map[string]bool) pyObj {
 	if c.PluginRoot == "" {
@@ -428,9 +435,16 @@ func dbTrendsObsVersion(c *dbCtx, commands func() map[string]bool) pyObj {
 	}
 	dir := filepath.Join(c.PluginRoot, "skills", "token-optimizer", "scripts", "_measure")
 	var stamps []any
-	for _, name := range []string{"first_call_context.py", "setup_step.py"} {
-		b, err := os.ReadFile(filepath.Join(dir, name))
+	for _, f := range dbTrendsObsCodeStamps {
+		p := filepath.Join(dir, f.name)
+		b, err := os.ReadFile(p)
 		if err != nil {
+			if rpGone(p) {
+				// Deleted at cut-over: the stamp of the copy this port mirrors,
+				// so the cache Python wrote stays valid.
+				stamps = append(stamps, f.sha256)
+				continue
+			}
 			return nil // OSError
 		}
 		sum := sha256.Sum256(b)

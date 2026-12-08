@@ -127,7 +127,7 @@ func dbPlanRecommendations(c *dbCtx, comps pyObj, trends any) string {
 	b := &dbPlanBuckets{}
 	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
 		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
-	cli := func() string { return "python " + ptShellPath(ssMeasurePy(sc)) }
+	cli := func() string { return ssMeasureCLI(sc) }
 
 	// Rule 1: MEMORY.md over 200 lines.
 	mem := dbPlanDictGet(comps, "memory_md")

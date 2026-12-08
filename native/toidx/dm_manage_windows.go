@@ -397,7 +397,7 @@ func dmManageData(c *ssCtx) pyObj {
 		ssStructRaiseNow("OSError: cwd")
 	}
 	comps := m.measure()
-	cmd := "python " + ptShellPath(ssDmnMeasurePy(c)) + " "
+	cmd := ssDmnMeasureCLI(c) + " "
 
 	activeSkills := []any{}
 	names, _ := dmGetOr(dmObj(comps, "skills"), "names", nil).([]any)

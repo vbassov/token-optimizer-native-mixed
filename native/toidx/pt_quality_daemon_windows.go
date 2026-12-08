@@ -119,7 +119,7 @@ func (e *ptQEnv) planDaemonPulse(interp, pluginRoot string) *ptQPulse {
 	if interp == "" {
 		ptQFail("unknown interpreter for the daemon-revive spawn")
 	}
-	measurePy, err := filepath.EvalSymlinks(filepath.Join(pluginRoot, "skills", "token-optimizer", "scripts", "measure.py"))
+	measurePy, err := rpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
 	if err != nil {
 		ptQFail("measure.py path")
 	}

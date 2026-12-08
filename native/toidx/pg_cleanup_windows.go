@@ -26,7 +26,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 // pgQualityShapes is owned_hooks.QUALITY_SHAPES.
@@ -59,12 +58,11 @@ func (o *pgCleanupOwner) starterSet() map[ssHHealCtx]bool {
 	if o.starter != nil {
 		return o.starter
 	}
-	p := filepath.Join(filepath.Dir(ssMeasurePy(o.c)), "shipped_starter_hooks.py")
-	b, err := os.ReadFile(p)
-	if err != nil || !utf8.Valid(b) {
+	src, ok := rpScriptSource(filepath.Dir(ssMeasurePy(o.c)), "shipped_starter_hooks.py", rpStarterHookContextsSrc)
+	if !ok {
 		ptQFail("shipped_starter_hooks unreadable")
 	}
-	ctxs, ok := ssHHealParseContexts(string(b), "STARTER_HOOK_CONTEXTS")
+	ctxs, ok := ssHHealParseContexts(src, "STARTER_HOOK_CONTEXTS")
 	if !ok {
 		ptQFail("shipped_starter_hooks unparsed")
 	}

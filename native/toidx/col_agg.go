@@ -9,7 +9,6 @@ package main
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -148,16 +147,16 @@ func colMigrateModelDaily(e *colEnv, db *pyDB) {
 
 // colMeasureHint is dashboard._hint(text) on Windows for a bare
 // `python3 measure.py <subcommand>` hint: the prefix becomes _measure_cli(),
-// `python "<resolved measure.py>"`.
+// `python "<resolved measure.py>"` (the toidx binary once measure.py is gone).
 func colMeasureHint(text string) string {
 	if ptPluginRoot == "" {
 		colFail("measure_cli_plugin_root") // _measure_cli resolves measure.__file__
 	}
-	p, ok := ptResolveExisting(filepath.Join(ptPluginRoot, "skills", "token-optimizer", "scripts", "measure.py"))
+	cli, ok := rpMeasureCLI(ptPluginRoot)
 	if !ok {
 		colFail("measure_cli_path")
 	}
-	return strings.ReplaceAll(text, "python3 measure.py", "python "+ptShellPath(p))
+	return strings.ReplaceAll(text, "python3 measure.py", cli)
 }
 
 // colMigrateStreamingDedup is _migrate_streaming_dedup(conn, quiet).
