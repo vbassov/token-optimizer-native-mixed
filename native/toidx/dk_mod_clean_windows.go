@@ -10,6 +10,7 @@ package main
 // no-ops).
 
 import (
+	"bytes"
 	"encoding/json"
 	"math"
 	"os"
@@ -155,20 +156,67 @@ func (c *dkModCtx) boundary(ev pyObj, sid string, compactID any, verified bool) 
 		dkModRaiseOS(err, false)
 	}
 	if !utf8.Valid(data) {
-		if verified {
-			ptQFail("transcript that is not UTF-8")
+		// The decoder raises on the chunk holding the first bad byte; the
+		// complete lines before it may be scanned first. Only one of them
+		// raising AttributeError (a truthy non-dict compactMetadata) makes the
+		// outcome depend on the chunk size; otherwise it is UnicodeDecodeError.
+		if verified && dkModScanRaises(func() { c.scanBoundaries(dkModCompleteLines(data), sid, compactID, started, finished) }) {
+			ptQFail("a transcript that is not UTF-8 after a line that raises AttributeError (depends on the decoder's chunk size)")
 		}
 		dkModRaise("UnicodeDecodeError")
 	}
+	found := c.scanBoundaries(dkModTextLines(string(data)), sid, compactID, started, finished)
+	if len(found) == 1 {
+		return &found[0]
+	}
+	return nil
+}
+
+// dkModCompleteLines is the text of every line terminated before the first
+// byte that is not UTF-8: the most Python's chunked decoder can have read
+// before it raises (which of them it did read depends on the chunk size).
+func dkModCompleteLines(data []byte) []string {
+	i := 0
+	for i < len(data) {
+		r, n := utf8.DecodeRune(data[i:])
+		if r == utf8.RuneError && n <= 1 {
+			break
+		}
+		i += n
+	}
+	cut := bytes.LastIndexAny(data[:i], "\r\n")
+	if cut < 0 {
+		return nil
+	}
+	return dkModTextLines(string(data[:cut+1]))
+}
+
+// dkModScanRaises reports whether fn raises a Python exception (dkModExc).
+func dkModScanRaises(fn func()) (raised bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			if _, ok := r.(dkModExc); !ok {
+				panic(r)
+			}
+			raised = true
+		}
+	}()
+	fn()
+	return false
+}
+
+// scanBoundaries is _boundary's line loop.
+func (c *dkModCtx) scanBoundaries(lines []string, sid string, compactID any, started, finished float64) []dkModBoundary {
 	var found []dkModBoundary
 	var lastModel any
-	for _, line := range dkModTextLines(string(data)) {
+	for _, line := range lines {
 		if !strings.Contains(line, "compact_boundary") && !strings.Contains(line, `"assistant"`) {
 			continue
 		}
-		v, jerr := pyJSONLoads(line)
+		// colTSLoads: a huge int is the ValueError the loop skips.
+		v, jerr := colTSLoads(line)
 		if jerr == errPyJSONUnsure {
-			ptQFail("transcript JSON this port cannot judge")
+			ptQFail("transcript JSON nested deeper than this port reads")
 		}
 		row, isD := v.(pyObj)
 		if jerr != nil || !isD || ptQTruthy(ptQGet(row, "isSidechain", nil)) {
@@ -198,13 +246,13 @@ func (c *dkModCtx) boundary(ev pyObj, sid string, compactID any, verified bool) 
 		rid, isS := ptQGet(row, "uuid", nil).(string)
 		if isS && dkModIDRe.MatchString(rid) && (!ptQTruthy(compactID) || dkModEq(rid, compactID)) &&
 			stamp != nil && started-1 <= *stamp && *stamp <= finished+120 {
+			if colTSHasSurrogate(lastModel) {
+				ptQFail("a lone surrogate escape in the model before the boundary")
+			}
 			found = append(found, dkModBoundary{rid: rid, stamp: *stamp, model: lastModel})
 		}
 	}
-	if len(found) == 1 {
-		return &found[0]
-	}
-	return nil
+	return found
 }
 
 // dkModBindValue is a JSON value as sqlite3 binds it (containers hand off:

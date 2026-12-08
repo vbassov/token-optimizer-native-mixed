@@ -28,12 +28,17 @@ import (
 	"unicode"
 )
 
+// The env-tunable relevance knobs at their defaults (variables: pull-checkpoint
+// reads the environment's values into them, mc_pull_windows.go).
+var (
+	ssRelevanceThreshold  = 0.25 // measure.CHECKPOINT_RELEVANCE_THRESHOLD
+	ssRelevanceIDFCap     = 3.0  // _RELEVANCE_IDF_CAP
+	ssRelevancePathTFW    = 0.5  // _RELEVANCE_PATH_TF_WEIGHT
+	ssRelevancePathTFCap  = 8    // _RELEVANCE_PATH_TF_CAP
+	ssRelevanceBonusFloor = 0.5  // _RELEVANCE_RESUME_BONUS_PRECISION_FLOOR
+)
+
 const (
-	ssRelevanceThreshold   = 0.25 // measure.CHECKPOINT_RELEVANCE_THRESHOLD
-	ssRelevanceIDFCap      = 3.0  // _RELEVANCE_IDF_CAP
-	ssRelevancePathTFW     = 0.5  // _RELEVANCE_PATH_TF_WEIGHT
-	ssRelevancePathTFCap   = 8    // _RELEVANCE_PATH_TF_CAP
-	ssRelevanceBonusFloor  = 0.5  // _RELEVANCE_RESUME_BONUS_PRECISION_FLOOR
 	ssRelevanceResumeBonus = 0.15 // _RELEVANCE_RESUME_INTENT_BONUS
 	ssRelevanceRecencyMin  = 180  // _RELEVANCE_RECENCY_WINDOW_MIN
 	ssRelevanceRecency     = 0.05 // _RELEVANCE_RECENCY_BONUS

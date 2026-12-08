@@ -20,7 +20,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 )
 
 const (
@@ -161,12 +160,11 @@ func (r *mcAdviceReader) line(line string) {
 		!strings.Contains(line, `"tool_result"`) {
 		return
 	}
-	if !utf8.ValidString(line) {
-		ptQFail("transcript line that is not UTF-8")
-	}
-	v, err := pyJSONLoads(line)
+	// open(errors="replace"), then json.loads with ValueError skipped.
+	line = cmDecodeUTF8Replace([]byte(line))
+	v, err := colTSLoads(line)
 	if err == errPyJSONUnsure {
-		ptQFail("transcript JSON this port cannot judge")
+		ptQFail("transcript JSON nested deeper than this port reads")
 	}
 	rec, isObj := v.(pyObj)
 	if err != nil || !isObj {
@@ -728,7 +726,12 @@ func mcAdviceText(rep mcAdviceReport, days int, line func(string)) {
 func runCompactAdvice(args []string) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
-			code = dmExitHandoff
+			if b, isBroken := r.(mcBroken); isBroken {
+				fmt.Fprintln(os.Stderr, "[Token Optimizer] error: "+b.why)
+				code = 1
+				return
+			}
+			code = avNoPort(mcPanicWhy(r))
 		}
 	}()
 	days := 30
@@ -737,16 +740,18 @@ func runCompactAdvice(args []string) (code int) {
 			continue
 		}
 		i++
-		if n, err := strconv.Atoi(pyStrip(args[i])); err == nil {
-			days = max(1, n)
-		} else if strings.Contains(args[i], "_") {
-			return dmExitHandoff
+		n, valid, sure := pyIntStr(args[i]) // int(): whitespace and "_" separators
+		if !sure {
+			return avNoPort("a --days value this port cannot parse like Python int()")
+		}
+		if valid {
+			days = int(max(1, n))
 		}
 	}
 	ptPluginRoot = exFindPluginRoot()
 	e, ok := newColEnvLive(time.Now())
 	if !ok {
-		return dmExitHandoff
+		return avNoPort(mcEnvWhy())
 	}
 	rep := mcCompactAdvice(e, days)
 	var out strings.Builder

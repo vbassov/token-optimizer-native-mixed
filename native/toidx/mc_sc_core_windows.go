@@ -55,23 +55,33 @@ func (x *mcScEnv) line(s string) { x.c.out.WriteString(s + "\n") }
 // Output is buffered and written only when fn returns.
 func mcScWith(args []string, fn func(x *mcScEnv, rest []string) int) (code int) {
 	if !ptLocalHost() {
-		return dmExitHandoff // Cowork / remote: _subagent_cache_claude_only() is False
+		return avNoPort("Cowork or remote host") // _subagent_cache_claude_only() is False
 	}
 	root, python, rest := dmCLIFlags(args)
 	c, ok := dmCLIContext(root, python)
 	if !ok {
-		return dmExitHandoff
+		return avNoPort("a Claude home, snapshot directory or plugin root that does not resolve")
 	}
 	e, ok := newColEnvLive(time.Now())
 	if !ok {
-		return dmExitHandoff
+		return avNoPort("a home directory that does not resolve")
 	}
 	e.Warn = func(s string) { c.Warn(s) }
 	e.Out = nil
 	x := &mcScEnv{c: c, e: e, dk: &dkModCtx{e: e, snap: e.SnapDir}}
 	defer func() {
 		if r := recover(); r != nil {
-			code = dmExitHandoff
+			switch v := r.(type) {
+			case mcScExc: // a traceback in Python
+				_, _ = io.WriteString(ptTextStdout(os.Stderr), c.err.String()+
+					"[Token Optimizer] error: subagent-cache status failed ("+v.class+" on a malformed marker or verdict value)\n")
+				code = 1
+			case mcBroken:
+				_, _ = io.WriteString(ptTextStdout(os.Stderr), c.err.String()+"[Token Optimizer] error: "+v.why+"\n")
+				code = 1
+			default:
+				code = avNoPort(mcPanicWhy(r))
+			}
 		}
 	}()
 	code = fn(x, rest)
@@ -121,12 +131,9 @@ func mcScResult(state string, changed bool, reason any) pyObj {
 	return pyObj{{"state", state}, {"changed", changed}, {"reason", reason}, {"notice", nil}}
 }
 
-// mcScRefusal is _settings_write_refusal_reason(). An OSError refusal is
-// worded from the Python exception: not reproduced.
+// mcScRefusal is _settings_write_refusal_reason(). An OSError refusal names
+// the Go error where Python names "<class>: <message>".
 func mcScRefusal() string {
-	if ssSettingsState.osError {
-		ptQFail("settings.json write refused by an OSError")
-	}
 	if r := ssSettingsState.lastRefusal; r != "" {
 		return r
 	}
@@ -188,7 +195,7 @@ func mcScVerdictFor(x *mcScEnv, now float64, since *float64) (string, pyObj) {
 func mcScHolder(x *mcScEnv) (path string, unreadable, found bool) {
 	c := x.c
 	if c.env.cwd == "" {
-		ptQFail("Path.cwd() raised") // escapes subagent_cache_enable: a traceback
+		mcFail("the current directory does not resolve") // escapes subagent_cache_enable: a traceback
 	}
 	base, _ := c.env.env("ProgramData")
 	if base == "" {
@@ -488,12 +495,12 @@ func mcScStatusDecision(state string, marker, judgeWith pyObj, forceOn bool, sou
 }
 
 // mcScJudgeStrict is _subagent_cache_judge_payoff(payoff) where its exception
-// escapes: the class is not known here, so it hands off.
+// escapes (a traceback in Python): a clear error here.
 func mcScJudgeStrict(payoff pyObj) (res pyObj) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(ssMiscAbort); ok {
-				ptQFail("judge_payoff that raises")
+				mcFail("judging the subagent cache payoff failed on a malformed verdict value")
 			}
 			panic(r)
 		}

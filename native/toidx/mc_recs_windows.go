@@ -57,7 +57,7 @@ func mcRecsStrict(fn func()) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(mcRecsRaise); ok {
-				ptQFail("recommendations helper that raises")
+				mcFail("a malformed recommendations record or history entry")
 			}
 			panic(r)
 		}
@@ -301,8 +301,10 @@ func mcRecsSubagentItem(x *mcScEnv, now float64, scan **mcScScan) pyObj {
 	var since *float64
 	if ssSCState(marker) == "set" && mcScIs1h(current) {
 		v, has := pyObjGet(marker, "set_ts")
-		if !has {
-			ptQFail("marker without set_ts") // KeyError: "builder failed: KeyError"
+		if !has { // marker["set_ts"]: KeyError, caught by _recs_refresh_locked
+			return pyObj{{"id", "unknown"}, {"state", "not_enough_data"}, {"headline", ""},
+				{"numbers", pyObj{}}, {"command", ""}, {"direction", ""}, {"enough_data", false},
+				{"reason", "builder failed: KeyError"}}
 		}
 		if f, st := pyFloatAny(v); st == pyFloatOK {
 			since = &f
@@ -427,14 +429,13 @@ func mcRecsSubagentItem(x *mcScEnv, now float64, scan **mcScScan) pyObj {
 // ---- history -------------------------------------------------------------------------
 
 // mcRecsParseHistory is the json.loads list of _recs_read_history over the
-// non-blank lines: nil (an empty history) when any line does not decode.
+// non-blank lines: an empty history when any line does not decode. A line
+// json.loads may read differently (deep nesting: RecursionError, a huge int:
+// ValueError) is never written by this tool and also reads as an empty history.
 func mcRecsParseHistory(lines []string) []any {
 	out := []any{}
 	for _, l := range lines {
 		v, err := pyJSONLoads(l)
-		if err == errPyJSONUnsure {
-			ptQFail("history line JSON this port cannot judge")
-		}
 		if err != nil {
 			return []any{}
 		}
@@ -784,7 +785,7 @@ func mcRecsRefresh(x *mcScEnv) pyObj {
 			return nil
 		}
 		if !utf8.Valid(data) {
-			ptQFail("refresh lock that is not UTF-8") // UnicodeDecodeError: a traceback
+			mcFail("the recommendations refresh lock file is not UTF-8") // UnicodeDecodeError: a traceback
 		}
 		if pyStrip(string(data)) != token {
 			return nil

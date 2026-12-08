@@ -7,7 +7,9 @@ package main
 // --uninstall". Writing the blocks is av_inject_windows.go.
 
 import (
+	"encoding/json"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -378,7 +380,7 @@ const (
 func runKeepwarmScheduler(args []string) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
-			code = dmExitHandoff
+			code = avNoPort(mcPanicWhy(r)) // status only reads; uninstall hands off before removing
 		}
 	}()
 	sub := ""
@@ -391,9 +393,12 @@ func runKeepwarmScheduler(args []string) (code int) {
 		return 1
 	}
 	e, ok := newColEnvLive(time.Now())
+	if !ok {
+		return avNoPort(mcEnvWhy())
+	}
 	home := pyHome()
-	if !ok || home == "" {
-		return dmExitHandoff
+	if home == "" {
+		return avNoPort("a home directory that does not resolve")
 	}
 	kw := &dkModCtx{e: e, snap: e.SnapDir}
 	plist := filepath.Join(home, "Library", "LaunchAgents", mcKwLabel+".plist")
@@ -420,7 +425,7 @@ func runKeepwarmScheduler(args []string) (code int) {
 	case "uninstall":
 		c, ok := dmCLIContext("", "")
 		if !ok {
-			return dmExitHandoff
+			return avNoPort("no plugin root or snapshot directory found")
 		}
 		if ssDmnSandboxed(c) {
 			say("[Token Optimizer] " + dmSchedulerRefusal)
@@ -441,9 +446,7 @@ func runKeepwarmScheduler(args []string) (code int) {
 		}
 		return 0
 	}
-	markerFile := ptQReadJSON(marker, false)
-	_, markerDict := markerFile.v.(pyObj)
-	hasMarker := markerFile.state == ptQFileOK && markerDict
+	hasMarker := mcKwReadDict(marker) != nil
 	hasPlist := ptQExists(plist)
 	reason := gate()
 	status := pyObj{{"installed", hasPlist && hasMarker}, {"plist_path", plist}, {"label", mcKwLabel},
@@ -457,28 +460,78 @@ func runKeepwarmScheduler(args []string) (code int) {
 	return 0
 }
 
-// mcKwStamp is _keepwarm_read_tick_stamp() (nil: None).
+// mcKwStamp is _keepwarm_read_tick_stamp() (nil: None): an OSError, text
+// that is not UTF-8 and JSON that raises ValueError (a huge int included)
+// are None; very deep JSON (RecursionError) hands off.
 func mcKwStamp(snap string) pyObj {
-	f := ptQReadJSON(filepath.Join(snap, ".keepwarm-tick-stamp.json"), false)
-	if f.state != ptQFileOK {
+	return mcKwReadDict(filepath.Join(snap, ".keepwarm-tick-stamp.json"))
+}
+
+// mcKwReadDict is json.loads(path.read_text(encoding="utf-8")) when it is a
+// dict, with (OSError, JSONDecodeError, ValueError) read as None (nil).
+func mcKwReadDict(path string) pyObj {
+	data, err := os.ReadFile(path)
+	if err != nil || !utf8.Valid(data) {
 		return nil
 	}
-	o, _ := f.v.(pyObj)
+	v, jerr := colTSLoads(dkModUniversal(string(data)))
+	if jerr == errPyJSONUnsure {
+		ptQFail(filepath.Base(path) + " nested deeper than this port reads")
+	}
+	o, isObj := v.(pyObj)
+	if jerr != nil || !isObj {
+		return nil
+	}
+	if o == nil {
+		o = pyObj{} // {} is a stamp (not None)
+	}
 	return o
 }
 
 // mcKwLastTickOK is _keepwarm_scheduler_last_tick_ok(): bool or nil.
 func mcKwLastTickOK(snap string) any {
 	if stamp := mcKwStamp(snap); stamp != nil {
+		// int(stamp.get("errors", 0) or 0) == 0; TypeError / ValueError: True
 		v := ptQGet(stamp, "errors", int64(0))
 		if !ptQTruthy(v) {
-			return true
+			return true // 0 or 0.0 or "" ... (int(0) == 0)
 		}
-		n, ok := ptQNumOf(v)
-		if !ok {
-			ptQFail("tick stamp errors that is not a number")
+		switch x := v.(type) {
+		case bool, int64:
+			return false // truthy: a non-zero int
+		case json.Number:
+			if pyNumberIsInt(x) {
+				return false // truthy: a non-zero int
+			}
+			f := pyFloatOf(x)
+			switch {
+			case math.IsNaN(f):
+				return true // ValueError
+			case math.IsInf(f, 0):
+				ptQFail("a tick stamp errors of infinity (int() raises OverflowError)")
+			}
+			return math.Abs(f) < 1
+		case float64:
+			switch {
+			case math.IsNaN(x):
+				return true
+			case math.IsInf(x, 0):
+				ptQFail("a tick stamp errors of infinity (int() raises OverflowError)")
+			}
+			return math.Abs(x) < 1
+		case string:
+			n, valid, sure := pyIntStr(x)
+			switch {
+			case !sure && !ptQASCII(pyStrip(x)):
+				ptQFail("a tick stamp errors str with non-ASCII characters (int() reads Unicode digits)")
+			case !valid:
+				return true // ValueError
+			case !sure:
+				return false // beyond int64: not 0
+			}
+			return n == 0
 		}
-		return int64(n.float()) == 0
+		return true // a list or dict: TypeError
 	}
 	data, err := os.ReadFile(filepath.Join(snap, "keepwarm-tick.log"))
 	if err != nil || len(data) == 0 {
@@ -503,9 +556,13 @@ func mcKwLastTickAge(snap string) any {
 	if ptQTruthy(v) {
 		f, state := pyFloatAny(v)
 		if state != pyFloatOK {
-			ptQFail("tick stamp ts that is not a number")
+			return nil // TypeError / ValueError: None
 		}
 		ts = f
 	}
-	return max(0.0, float64(time.Now().UnixNano())/1e9-ts)
+	age := float64(time.Now().UnixNano())/1e9 - ts
+	if math.IsNaN(age) {
+		return 0.0 // max(0.0, nan) keeps the first argument
+	}
+	return max(0.0, age)
 }

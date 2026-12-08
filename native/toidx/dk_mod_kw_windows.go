@@ -289,16 +289,20 @@ func dkModRows(data []byte, strict bool, what string) ([]pyObj, bool) {
 		if strict {
 			return nil, false // UnicodeDecodeError
 		}
-		ptQFail(what + " bytes that errors='replace' would rewrite")
+		data = []byte(cmDecodeUTF8Replace(data)) // errors='replace'
 	}
 	var rows []pyObj
 	for _, line := range dkModTextLines(string(data)) {
 		if pyStrip(line) == "" {
 			continue
 		}
-		v, err := pyJSONLoads(line)
+		// colTSLoads: a huge int is a ValueError (skipped, or raised when strict).
+		v, err := colTSLoads(line)
 		if err == errPyJSONUnsure {
-			ptQFail(what + " JSON this port cannot judge")
+			ptQFail(what + " JSON nested deeper than this port reads")
+		}
+		if err == nil && colTSHasSurrogate(v) {
+			ptQFail("a lone surrogate escape in the " + what)
 		}
 		o, isD := v.(pyObj)
 		if err != nil || !isD {
@@ -347,18 +351,18 @@ func (c *dkModCtx) loadArms() []pyObj {
 	if err != nil {
 		return nil
 	}
-	if !utf8.Valid(data) {
-		ptQFail("keep-warm sidecar bytes that errors='replace' would rewrite")
-	}
 	var out []pyObj
-	for _, line := range dkModTextLines(string(data)) {
+	for _, line := range dkModTextLines(cmDecodeUTF8Replace(data)) { // errors='replace'
 		s := pyStrip(line)
 		if s == "" {
 			continue
 		}
-		v, err := pyJSONLoads(s)
+		v, err := colTSLoads(s) // a huge int is the ValueError the loop skips
 		if err == errPyJSONUnsure {
-			ptQFail("keep-warm sidecar JSON this port cannot judge")
+			ptQFail("keep-warm sidecar JSON nested deeper than this port reads")
+		}
+		if err == nil && colTSHasSurrogate(v) {
+			ptQFail("a lone surrogate escape in the keep-warm sidecar")
 		}
 		if err == nil && dkModValidArm(v) {
 			out = append(out, v.(pyObj))
@@ -587,10 +591,8 @@ func (c *dkModCtx) lastUsage(path string) (pyObj, any, any, bool) {
 		tail = tail[len(tail)-dkModTailLines:]
 	}
 	for i := len(tail) - 1; i >= 0; i-- {
-		if !utf8.Valid(tail[i]) {
-			ptQFail("transcript line that errors='replace' would rewrite")
-		}
-		if u, m, ts, ok := dkModUsageOf(string(tail[i])); ok {
+		// line.decode('utf-8', errors='replace')
+		if u, m, ts, ok := dkModUsageOf(cmDecodeUTF8Replace(tail[i])); ok {
 			return u, m, ts, true
 		}
 	}
@@ -599,10 +601,9 @@ func (c *dkModCtx) lastUsage(path string) (pyObj, any, any, bool) {
 		if err != nil {
 			return nil, nil, nil, false
 		}
-		if !utf8.Valid(data) {
-			ptQFail("transcript bytes that errors='replace' would rewrite")
-		}
-		all := dkModTextLines(string(data))
+		// open(errors="replace"): the whole text decodes before the
+		// newline translation, as the incremental decoder does.
+		all := dkModTextLines(cmDecodeUTF8Replace(data))
 		for i := len(all) - 1; i >= 0; i-- {
 			if u, m, ts, ok := dkModUsageOf(all[i]); ok {
 				return u, m, ts, true
@@ -614,9 +615,10 @@ func (c *dkModCtx) lastUsage(path string) (pyObj, any, any, bool) {
 
 // dkModUsageOf is one step of _keepwarm_last_usage's loop.
 func dkModUsageOf(line string) (pyObj, any, any, bool) {
-	v, err := pyJSONLoads(line)
+	// colTSLoads: a huge int is the ValueError the loop skips.
+	v, err := colTSLoads(line)
 	if err == errPyJSONUnsure {
-		ptQFail("transcript JSON this port cannot judge")
+		ptQFail("transcript JSON nested deeper than this port reads")
 	}
 	rec, isD := v.(pyObj)
 	if err != nil || !isD {
@@ -634,8 +636,12 @@ func dkModUsageOf(line string) (pyObj, any, any, bool) {
 	if !isD || len(u) == 0 {
 		return nil, nil, nil, false
 	}
-	return u, dkModOr(ptQGet(msg, "model", nil), ptQGet(rec, "model", nil)),
-		dkModOr(ptQGet(rec, "timestamp", nil), ptQGet(rec, "ts", nil)), true
+	model := dkModOr(ptQGet(msg, "model", nil), ptQGet(rec, "model", nil))
+	ts := dkModOr(ptQGet(rec, "timestamp", nil), ptQGet(rec, "ts", nil))
+	if colTSHasSurrogate(u) || colTSHasSurrogate(model) || colTSHasSurrogate(ts) {
+		ptQFail("a lone surrogate escape in the transcript's last usage, model or time")
+	}
+	return u, model, ts, true
 }
 
 // dkModTTL is facade._keepwarm_ttl_kind(usage).

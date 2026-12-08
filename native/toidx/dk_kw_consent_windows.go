@@ -12,7 +12,7 @@ package main
 //	keepwarm-consent-asked   unasked -> asked; the state unless --quiet
 //
 // args are the words after the command. Exit 75 before anything is printed
-// or written for --context-size and the value shapes named at the ptQFail calls.
+// or written for the value shapes named at the ptQFail calls.
 
 import (
 	"io"
@@ -21,12 +21,9 @@ import (
 )
 
 func runKeepwarmConsent(cmd string, args []string) (code int) {
-	if containsStr(args, "--context-size") {
-		return dmExitHandoff
-	}
 	defer func() {
 		if r := recover(); r != nil {
-			code = dmExitHandoff // every hand-off panic, and anything unexpected
+			code = avNoPort(mcPanicWhy(r)) // every hand-off panic, and anything unexpected
 		}
 	}()
 	var out string
@@ -36,7 +33,7 @@ func runKeepwarmConsent(cmd string, args []string) (code int) {
 	case "keepwarm-disable", "keepwarm-consent-status", "keepwarm-consent-asked":
 		e, ok := newColEnvLive(time.Now())
 		if !ok {
-			return dmExitHandoff
+			return avNoPort(mcEnvWhy())
 		}
 		c := &dkModCtx{e: e, snap: e.SnapDir}
 		switch cmd {
@@ -58,7 +55,7 @@ func runKeepwarmConsent(cmd string, args []string) (code int) {
 			}
 		}
 	default:
-		return dmExitHandoff
+		return avNoPort("an unknown keep-warm consent command")
 	}
 	_, _ = io.WriteString(ptTextStdout(os.Stdout), out)
 	return code

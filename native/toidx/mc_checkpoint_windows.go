@@ -9,6 +9,7 @@ package main
 // the port cannot judge exits 75 with nothing printed.
 
 import (
+	"encoding/json"
 	"io"
 	"os"
 	"regexp"
@@ -17,18 +18,64 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 )
+
+// mcBroken is the panic value of mcFail: input Python itself would crash on
+// (a traceback). After the cut-over a clear message and exit 1 replace it.
+type mcBroken struct{ why string }
+
+// mcFail ends an mcRun command with "[Token Optimizer] error: why" on stderr
+// and exit 1, nothing on stdout.
+func mcFail(why string) { panic(mcBroken{why}) }
+
+// mcPanicWhy is the hand-off reason of a recovered panic.
+func mcPanicWhy(r any) string {
+	switch v := r.(type) {
+	case ptQUnsure:
+		return v.why
+	case colHandoff:
+		return v.why
+	case mcBroken:
+		return v.why
+	case mcScExc:
+		return "a Python " + v.class + " this port does not word"
+	case dkModExc:
+		return "a Python " + v.class + " this port does not word"
+	case ssStructRaise:
+		return "a Python exception (" + v.what + ") this port does not word"
+	case colDBError:
+		return "a trends.db error (" + v.err.Error() + ")"
+	case error:
+		return "an internal error (" + v.Error() + ")"
+	}
+	if avWhy != "" {
+		return avWhy
+	}
+	return "an internal error"
+}
+
+// mcEnvWhy names why ptQualityEnvLive refused this process.
+func mcEnvWhy() string {
+	if !ptLocalHost() {
+		return "Cowork or remote host"
+	}
+	return "a Claude home that does not resolve"
+}
 
 // mcRun runs fn with a live environment and flushes its output.
 func mcRun(fn func(e *ptQEnv, out *strings.Builder) int) (code int) {
 	var out strings.Builder
 	defer func() {
 		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
+			switch b := r.(type) {
+			case ptQUnsure:
+				code = avNoPort(b.why)
+			case mcBroken:
+				_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: "+b.why+"\n")
+				code = 1
+			default:
 				panic(r)
 			}
-			code = dmExitHandoff
 			return
 		}
 		if out.Len() > 0 {
@@ -38,7 +85,7 @@ func mcRun(fn func(e *ptQEnv, out *strings.Builder) int) (code int) {
 	ptPluginRoot = exFindPluginRoot()
 	e, ok := ptQualityEnvLive(time.Now())
 	if !ok {
-		return dmExitHandoff
+		return avNoPort(mcEnvWhy())
 	}
 	return fn(e, &out)
 }
@@ -72,28 +119,16 @@ func runCompactCaptureCmd(args []string) (code int) {
 	in := map[string]any{}
 	if st, err := os.Stdin.Stat(); err == nil && st.Mode()&os.ModeCharDevice == 0 {
 		raw := readHookInput(os.Stdin, pcMeasureStdinCap, hookStdinSilence, hookStdinTotal)
-		if v, ok := ptParsePayload(raw.buf); ok {
-			in = v
-		} else if len(strings.TrimSpace(string(raw.buf))) > 0 {
-			return dmExitHandoff
+		v, why := mcHookPayload(raw.buf)
+		if why != "" {
+			return avNoPort(why)
 		}
+		in = v
 	}
 	return mcRun(func(e *ptQEnv, out *strings.Builder) int {
-		if p, ok := pcCaptureText(in, "transcript_path"); ok && p == "" {
-			sid, ok := pcCaptureText(in, "session_id")
-			if !ok {
-				return dmExitHandoff
-			}
-			// compact_capture: identity before inference.
-			found, has := pfCurrentTranscript(e, sid)
-			if !has {
-				return dmExitHandoff // the "No transcript data available" stub
-			}
-			in["transcript_path"] = found
-		}
-		j := pcPlanCapture(in, trigger, time.Now())
+		j := mcPlanCapture(e, in, trigger)
 		if j == nil {
-			return dmExitHandoff
+			return avNoPort(ptHandOffReason("a hook payload this port cannot judge"))
 		}
 		path := mcCapture(j, mcCaptureBudget(args))
 		if path != "" && !containsStr(args, "--quiet") {
@@ -101,6 +136,104 @@ func runCompactCaptureCmd(args []string) (code int) {
 		}
 		return 0
 	})
+}
+
+// mcHookPayload is hook_io.read_stdin_hook_input's parse of raw: the bytes
+// decoded with errors="replace", invalid JSON read as {}, a JSON value that is
+// not an object read as {} after the stderr warning. why is set for a
+// document json.loads may read differently (deep nesting, lone surrogates).
+func mcHookPayload(raw []byte) (map[string]any, string) {
+	if v, ok := ptParsePayload(raw); ok {
+		return v, ""
+	}
+	v, err := pyJSONLoads(cmDecodeUTF8Replace(raw))
+	switch {
+	case err == errPyJSONUnsure:
+		return nil, "a hook payload json.loads may read differently"
+	case err != nil:
+		return map[string]any{}, ""
+	}
+	obj, isObj := v.(pyObj)
+	if !isObj {
+		_, _ = io.WriteString(os.Stderr, "[hook_io] stdin JSON is "+mcPyTypeName(v)+
+			", not a dict; treating as empty (hook will no-op)\n")
+		return map[string]any{}, ""
+	}
+	// Only the identity fields are read; containers keep their truth value.
+	in := map[string]any{}
+	for _, kv := range obj {
+		switch t := kv.v.(type) {
+		case pyObj:
+			if len(t) == 0 {
+				in[kv.k] = map[string]any{}
+			} else {
+				in[kv.k] = []any{t}
+			}
+		default:
+			in[kv.k] = t
+		}
+	}
+	return in, ""
+}
+
+// mcPyTypeName is type(v).__name__ for a json.loads value.
+func mcPyTypeName(v any) string {
+	switch t := v.(type) {
+	case nil:
+		return "NoneType"
+	case bool:
+		return "bool"
+	case string:
+		return "str"
+	case float64:
+		return "float"
+	case json.Number:
+		if strings.ContainsAny(string(t), ".eE") {
+			return "float"
+		}
+		return "int"
+	case []any:
+		return "list"
+	case pyObj:
+		return "dict"
+	}
+	return "object"
+}
+
+// mcPlanCapture is pcPlanCapture for cli.py's compact-capture: a transcript
+// path that does not exist yet resolves as Path.resolve() does and takes the
+// placeholder checkpoint; with no transcript path the session's own transcript
+// is inferred, and with none at all the placeholder is written too.
+func mcPlanCapture(e *ptQEnv, in map[string]any, trigger string) *pcCaptureJob {
+	transcript, ok1 := pcCaptureText(in, "transcript_path")
+	sid, ok2 := pcCaptureText(in, "session_id")
+	if !ok1 || !ok2 {
+		ptHandOff("a transcript_path or session_id that is not a str")
+		return nil
+	}
+	var once sync.Once
+	e.redactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
+	j := &pcCaptureJob{e: e}
+	if transcript == "" {
+		j.args = e.inferredCaptureArgs(sid, trigger)
+	} else {
+		file, inside := e.confineTranscriptPathOpt(transcript, true)
+		if !inside {
+			j.noticeGuard()
+			j.outside = true
+			return j
+		}
+		var cache pyObj
+		if ptQExists(file) {
+			cache = ptQReadQualityCache(e.cachePathFor(file))
+		}
+		j.args = ptQCaptureArgs{transcript: transcript, sessionID: sid, trigger: trigger, cache: cache,
+			parseCold: true, resolveMissing: true}
+	}
+	if e.compactCapture(j.args, true) == "" {
+		j.noticeGuard()
+	}
+	return j
 }
 
 // mcCapture is pcCaptureJob.run keeping the checkpoint path. Past the plan
@@ -164,41 +297,56 @@ type mcEvent struct {
 }
 
 // mcCheckpointEvents reads the telemetry log, dropping what Python drops.
+// Where Python would crash (bytes that are not UTF-8, a line that is JSON but
+// not an object, a timestamp without a UTC offset, which cannot be compared
+// with the aware cutoff) the line is skipped instead; a line json.loads may
+// read differently (deep nesting, huge numbers) is skipped too: the log is
+// written by this tool and never holds one.
 func mcCheckpointEvents(path string) []mcEvent {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil
 	}
-	if !utf8.Valid(raw) {
-		ptQFail("checkpoint event log that is not UTF-8")
-	}
 	var events []mcEvent
-	for _, line := range strings.Split(ssDmnUniversalNewlines(string(raw)), "\n") {
+	for _, line := range strings.Split(ssDmnUniversalNewlines(cmDecodeUTF8Replace(raw)), "\n") {
 		if line = pyStrip(line); line == "" {
 			continue
 		}
 		v, err := pyJSONLoads(line)
-		if err == errPyJSONUnsure {
-			ptQFail("checkpoint event this port cannot judge")
-		}
 		if err != nil {
 			continue
 		}
 		obj, isObj := v.(pyObj)
 		if !isObj {
-			ptQFail("checkpoint event that is not an object")
+			continue
 		}
 		s, isStr := ptQGet(obj, "timestamp", nil).(string)
 		if !isStr {
 			continue
 		}
-		ts, err := time.Parse(time.RFC3339Nano, strings.ReplaceAll(s, "Z", "+00:00"))
-		if err != nil {
-			ptQFail("checkpoint event timestamp in a form this port does not read")
+		ts, ok := mcParseAwareISO(strings.ReplaceAll(s, "Z", "+00:00"))
+		if !ok {
+			continue
 		}
 		events = append(events, mcEvent{ts, obj})
 	}
 	return events
+}
+
+// mcParseAwareISO is datetime.fromisoformat(s) for the aware spellings:
+// "YYYY-MM-DD(T| )HH:MM[:SS[.f]]+HH:MM[:SS]". ok=false for anything else
+// (a ValueError, or a naive value).
+func mcParseAwareISO(s string) (time.Time, bool) {
+	if len(s) > 10 && s[10] == ' ' {
+		s = s[:10] + "T" + s[11:]
+	}
+	for _, layout := range []string{"2006-01-02T15:04:05.999999999-07:00", "2006-01-02T15:04-07:00",
+		"2006-01-02T15:04:05.999999999-07:00:00", "2006-01-02T15:04-07:00:00"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
 }
 
 func runCheckpointStats(args []string) int {
@@ -234,7 +382,7 @@ func runCheckpointStats(args []string) int {
 			recent++
 			trigger, isStr := ptQGet(ev.obj, "trigger", "unknown").(string)
 			if !isStr {
-				ptQFail("checkpoint event trigger that is not a str")
+				mcFail("checkpoint event log entry whose trigger is not a string")
 			}
 			byTrigger[trigger]++
 			if ptQTruthy(ptQGet(ev.obj, "quality_unmeasured", nil)) {
@@ -319,6 +467,30 @@ type mcCandidate struct {
 
 var mcCheckpointSIDRe = regexp.MustCompile(`^([0-9a-fA-F-]{8,})-\d{8}-\d{6}-`)
 
+// mcCandidateRows is the session_log query of resume_lean_candidates; nil
+// (Python's rows = []) when the database does not open or the query fails.
+func mcCandidateRows(path string, days, limit int) [][]any {
+	db, ok := pyConnectRO(path, 5*time.Second)
+	if !ok {
+		return nil
+	}
+	defer db.close()
+	rows, err := db.query(
+		"SELECT session_uuid, date, project, topic, slug, "+
+			"       message_count, output_tokens, quality_grade, collected_at "+
+			"FROM session_log "+
+			"WHERE session_uuid IS NOT NULL AND session_uuid != '' "+
+			"  AND COALESCE(NULLIF(last_activity_day, ''), NULLIF(date, '')) "+
+			"      >= date('now', ?) "+
+			"ORDER BY COALESCE(NULLIF(last_activity_day, ''), NULLIF(date, '')) DESC, "+
+			"         COALESCE(collected_at, '') DESC, id DESC "+
+			"LIMIT ?", "-"+strconv.Itoa(days)+" days", int64(limit*3))
+	if err != nil {
+		return nil
+	}
+	return rows
+}
+
 // mcCandidates is resume_lean_candidates(limit=20, days=days).
 func mcCandidates(e *ptQEnv, days int) []mcCandidate {
 	const limit = 20
@@ -327,26 +499,11 @@ func mcCandidates(e *ptQEnv, days int) []mcCandidate {
 	if !ok {
 		ptQFail("snapshot dir this port cannot resolve")
 	}
-	if ptQExists(path) {
-		db, ok := pyConnectRO(path, 5*time.Second)
-		if !ok {
-			ptQFail("trends.db this port cannot open")
-		}
-		defer db.close()
-		var err error
-		rows, err = db.query(
-			"SELECT session_uuid, date, project, topic, slug, "+
-				"       message_count, output_tokens, quality_grade, collected_at "+
-				"FROM session_log "+
-				"WHERE session_uuid IS NOT NULL AND session_uuid != '' "+
-				"  AND COALESCE(NULLIF(last_activity_day, ''), NULLIF(date, '')) "+
-				"      >= date('now', ?) "+
-				"ORDER BY COALESCE(NULLIF(last_activity_day, ''), NULLIF(date, '')) DESC, "+
-				"         COALESCE(collected_at, '') DESC, id DESC "+
-				"LIMIT ?", "-"+strconv.Itoa(days)+" days", int64(limit*3))
-		if err != nil {
-			ptQFail("session_log query failed: Python migrates the schema first")
-		}
+	// _init_trends_db() first (an old schema is migrated); any failure there or
+	// in the query is Python's `except (sqlite3.Error, OSError, ValueError)`:
+	// no rows.
+	if ptQExists(path) && e.trendsReady() {
+		rows = mcCandidateRows(path, days, limit)
 	}
 	bySID := map[string][]ptQCheckpoint{}
 	for _, cp := range e.listCheckpoints() {

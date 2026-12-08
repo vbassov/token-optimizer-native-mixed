@@ -15,7 +15,8 @@ import (
 	"time"
 )
 
-// mcTranscripts is CLAUDE_DIR/projects/*/<match>; a listing error hands off.
+// mcTranscripts is CLAUDE_DIR/projects/*/<match>; a listing error fails as
+// Python's traceback does.
 func mcTranscripts(e *ptQEnv, visit func(dir string)) {
 	base := filepath.Join(e.claudeDir, "projects")
 	if !ptQExists(base) {
@@ -23,7 +24,7 @@ func mcTranscripts(e *ptQEnv, visit func(dir string)) {
 	}
 	dirs, err := os.ReadDir(base)
 	if err != nil {
-		ptQFail("projects directory that does not list")
+		mcFail("the projects directory does not list: " + err.Error()) // iterdir() raises
 	}
 	for _, d := range dirs {
 		dir := filepath.Join(base, d.Name())
@@ -62,7 +63,7 @@ func mcQualityTranscript(e *ptQEnv, sid string) string {
 			p := filepath.Join(dir, en.Name())
 			st, err := os.Stat(p)
 			if err != nil {
-				ptQFail("transcript that does not stat")
+				mcFail("a transcript does not stat: " + err.Error()) // max(key=stat) raises
 			}
 			if best == "" || st.ModTime().After(newest) {
 				best, newest = p, st.ModTime()
@@ -72,24 +73,25 @@ func mcQualityTranscript(e *ptQEnv, sid string) string {
 	return best
 }
 
-// mcKey is d[key]; a missing key (KeyError) hands off.
+// mcKey is d[key]; a missing key or a non-dict fails as Python's KeyError or
+// TypeError traceback does (a hand-edited quality cache).
 func mcKey(d any, key string) any {
 	o, ok := d.(pyObj)
 	if !ok {
-		ptQFail("quality result that is not a dict")
+		mcFail("a quality cache value that is not a dict (looking up " + key + ")")
 	}
 	v, ok := pyObjGet(o, key)
 	if !ok {
-		ptQFail("quality result without " + key)
+		mcFail("a quality cache entry without " + key)
 	}
 	return v
 }
 
-// mcCount is an int formatted with :3d.
+// mcCount is an int formatted with :3d (a float raises ValueError).
 func mcCount(d any, key string) int64 {
 	n := ptQMustNum(mcKey(d, key))
 	if n.isF {
-		ptQFail("count that is a float")
+		mcFail("a quality cache count that is a float (" + key + ")")
 	}
 	return n.i
 }

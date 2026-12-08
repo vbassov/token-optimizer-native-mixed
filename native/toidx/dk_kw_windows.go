@@ -10,9 +10,10 @@ package main
 // dk_kw_policy_windows.go). A Python exception that reaches poc_commands is
 // printed as "Token Optimizer: keepwarm-decide failed (<class>)." with exit 1.
 //
-// Exit 75 (dmExitHandoff) before anything is printed or written: `watch` (the
-// POSIX terminal watcher), --context-size, argparse input this port does not
-// parse exactly (abbreviations, unknown options, -h, missing or malformed
+// `watch SID FD` is the Windows form of the terminal watcher (kwWatch).
+//
+// Exit 75 (dmExitHandoff) before anything is printed or written: a `watch`
+// fd above 2, argparse input this port does not parse exactly (abbreviations, unknown options, -h, missing or malformed
 // values: argparse exits 2), invalid UTF-8 on the headless stdin, and the
 // value shapes named at the ptQFail calls.
 
@@ -24,6 +25,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 // dkKwValues is the argparse namespace of keepwarm_auto._parse_args.
@@ -112,9 +115,6 @@ func dkKwParseArgs(args []string) dkKwValues {
 }
 
 func runKeepwarmDecide(args []string) (code int) {
-	if containsStr(args, "--context-size") || (len(args) == 3 && args[0] == "watch") {
-		return dmExitHandoff
-	}
 	printed := false
 	defer func() {
 		if r := recover(); r != nil {
@@ -124,12 +124,12 @@ func runKeepwarmDecide(args []string) (code int) {
 				code = 1
 				return
 			}
-			code = dmExitHandoff // every hand-off panic, and anything unexpected
+			code = avNoPort(mcPanicWhy(r)) // every hand-off panic, and anything unexpected
 		}
 	}()
 	e, ok := newColEnvLive(time.Now())
 	if !ok {
-		return dmExitHandoff
+		return avNoPort(mcEnvWhy())
 	}
 	ptPluginRoot = exFindPluginRoot() // pricing/prices.json
 	c := &dkModCtx{e: e, snap: e.SnapDir}
@@ -160,6 +160,8 @@ func (c *dkModCtx) kwMain(args []string) (string, int) {
 			return pyDumps(h, true, false) + "\n", 0
 		}
 		return dkKwStatusText(h), 0
+	case len(args) == 3 && args[0] == "watch":
+		return "", c.kwWatch(args[1], args[2])
 	case len(args) > 0 && args[0] == "headless":
 		return c.kwHeadlessMain(args[1:]), 0
 	}
@@ -170,6 +172,66 @@ func (c *dkModCtx) kwMain(args []string) (string, int) {
 		return pyDumps(res, true, false) + "\n", 0
 	}
 	return ptQGet(res, "action", "").(string) + ": " + ptQGet(res, "reason", "").(string) + "\n", 0
+}
+
+// kwWatch is keepwarm_safety.watch_terminal(facade, sid, int(fdArg)) on
+// Windows, where it never sleeps: owner_alive() is always False there (no
+// ps), so _watch_delay returns None on its first call and the watcher
+// returns 0. The fd is checked by os.fstat and closed in `finally`; Python
+// holds 0-2 open, and any other fd it may hold is not known here.
+func (c *dkModCtx) kwWatch(sid, fdArg string) int {
+	n, valid, sure := pyIntStr(fdArg)
+	if !sure && !ptQASCII(pyStrip(fdArg)) {
+		ptQFail("a watch fd with non-ASCII characters (int() reads Unicode digits)")
+	}
+	if !valid {
+		dkModRaise("ValueError")
+	}
+	fdErr := "" // what os.fstat(fd) / os.close(fd) raise; "" for an open fd
+	switch {
+	case !sure || n > math.MaxInt32 || n < math.MinInt32:
+		fdErr = "OverflowError" // beyond a C int
+	case n < 0:
+		fdErr = "OSError" // EBADF
+	case n <= 2:
+		h, err := windows.GetStdHandle([]uint32{windows.STD_INPUT_HANDLE, windows.STD_OUTPUT_HANDLE,
+			windows.STD_ERROR_HANDLE}[n])
+		if err != nil || h == 0 || h == windows.InvalidHandle {
+			ptQFail("a watch fd whose standard handle is missing (the C runtime's fd state is not known)")
+		}
+	default:
+		ptQFail("a watch fd above 2 (whether Python holds it open is not known)")
+	}
+	if !dkKwValidArg(sid) {
+		if fdErr != "" {
+			dkModRaise(fdErr) // raised by os.close in `finally`
+		}
+		return 1
+	}
+	if fdErr != "" {
+		dkModRaise(fdErr) // os.fstat(fd)
+	}
+	var record pyObj
+	for _, arm := range (&mcKwt{dk: c, snap: c.snap}).latestTerminalArms() {
+		if arm.sid == sid {
+			record = arm.rec
+		}
+	}
+	disabled := c.kwHeadlessDisabled()
+	if (disabled != "" && disabled != "headless-busy") || record == nil {
+		return 0
+	}
+	sidV, has := pyObjGet(record, "session_id")
+	if !has {
+		dkModRaise("KeyError")
+	}
+	ts, has := pyObjGet(record, "ts")
+	if !has {
+		dkModRaise("KeyError")
+	}
+	s, _ := sidV.(string) // a valid record's session_id is a str
+	c.kwEndedSince(s, ts) // session_ended(): its value does not matter here
+	return 0              // owner_alive() is False: None, and os.name != 'posix'
 }
 
 // dkKwStatusText is the `status` text of keepwarm_auto.main.

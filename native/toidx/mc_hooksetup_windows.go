@@ -77,22 +77,42 @@ func mcRegularSettings(c *ssCtx) (any, bool) {
 	return f.v, true
 }
 
-// mcHookInstalled is _is_hook_installed(settings).
+// mcHookInstalled is _is_hook_installed(settings); a plugin hooks.json on
+// which Python raises hands off (the doctor's use).
 func mcHookInstalled(c *ssCtx, settings any) bool {
+	found, raise := mcHookInstalledRaise(c, settings)
+	if raise != "" {
+		ptQFail(raise)
+	}
+	return found
+}
+
+// mcHookInstalledCLI is mcHookInstalled for check-hook and setup-hook, where
+// Python's exception is a traceback: a clear error, exit 1.
+func mcHookInstalledCLI(c *ssCtx, settings any) bool {
+	found, raise := mcHookInstalledRaise(c, settings)
+	if raise != "" {
+		mcFail(raise)
+	}
+	return found
+}
+
+// mcHookInstalledRaise is _is_hook_installed(settings): raise names what
+// Python raises on (it stops at the first plugin hooks.json that has the hook).
+func mcHookInstalledRaise(c *ssCtx, settings any) (bool, string) {
 	for _, hook := range mcOwnSessionEnd(c, settings) {
 		if cmd, ok := ptQGet(hook, "command", "").(string); ok && mcSessionEndCommand(cmd) {
-			return true
+			return true, ""
 		}
 	}
 	cache := filepath.Join(c.env.claudeDir, "plugins", "cache")
 	if !ptQExists(cache) {
-		return false
+		return false, ""
 	}
-	found := false
 	for _, path := range ssQBarGlobPluginHooks(cache) {
 		f := ptQReadJSON(path, false)
 		if f.state == ptQFileBadUTF8 {
-			ptQFail("plugin hooks.json that does not decode")
+			return false, "a plugin hooks.json is not UTF-8: " + path // UnicodeDecodeError is not caught
 		}
 		if f.state != ptQFileOK {
 			continue
@@ -100,15 +120,19 @@ func mcHookInstalled(c *ssCtx, settings any) bool {
 		d, isObj := f.v.(pyObj)
 		hooks, isHooks := ptQGet(d, "hooks", pyObj{}).(pyObj)
 		if !isObj || !isHooks {
-			ptQFail("plugin hooks.json of an unusual shape")
+			return false, "a plugin hooks.json is not a JSON object with a \"hooks\" object: " + path // .get raises AttributeError
 		}
+		found := false
 		mcHookEntries(ptQGet(hooks, "SessionEnd", nil), func(_, hook pyObj) {
 			if cmd, ok := ptQGet(hook, "command", "").(string); ok && mcSessionEndCommand(cmd) {
 				found = true
 			}
 		})
+		if found {
+			return true, ""
+		}
 	}
-	return found
+	return false, ""
 }
 
 // mcHookCurrent is _is_hook_current(settings).
@@ -134,8 +158,11 @@ func mcNulRedirectRe(cmd string) bool { return pySearch(mcNulRe, cmd) != nil }
 
 func runCheckHook([]string) int {
 	return mcWithContext(func(c *ssCtx, _ *strings.Builder) int {
+		if ssIsRegular(ssSettingsPath(c)) && ptQReadJSON(ssSettingsPath(c), true).state == ptQFileBadUTF8 {
+			mcFail("settings.json is not UTF-8") // UnicodeDecodeError is not caught: a traceback
+		}
 		settings, _ := mcRegularSettings(c)
-		if mcHookInstalled(c, settings) {
+		if mcHookInstalledCLI(c, settings) {
 			return 0
 		}
 		return 1
@@ -182,10 +209,22 @@ func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 	path := ssSettingsPath(c)
 	settings := pyObj{}
 	if ptQExists(path) {
-		v, ok := mcRegularSettings(c)
-		o, isObj := v.(pyObj)
-		if !ok || !isObj {
-			ptQFail("settings.json this port cannot read") // Python prints the reason
+		if !ssIsRegular(path) {
+			line("[Error] Could not read " + path + ": it is not a regular file.")
+			return 1
+		}
+		f := ptQReadJSON(path, true)
+		switch f.state {
+		case ptQFileBadUTF8:
+			mcFail("settings.json is not UTF-8") // UnicodeDecodeError is not caught: a traceback
+		case ptQFileOK:
+		default:
+			// Python prints the JSONDecodeError / OSError text, not reproduced.
+			ptQFail("a settings.json that does not read or decode (Python prints the exception text)")
+		}
+		o, isObj := f.v.(pyObj)
+		if !isObj {
+			ptQFail("a settings.json that is not a JSON object")
 		}
 		settings = o
 	}
@@ -216,7 +255,7 @@ func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 		}
 		backup, ok := mcBackupSettings(c, "pre-hook-uninstall")
 		if !ok {
-			ptQFail("settings backup failed")
+			mcFail("could not back up settings.json") // mkdir / copy2 raise: a traceback
 		}
 		if !ssWriteSettingsUser(c, mine) {
 			c.Warn("[Error] settings.json write was refused; no SessionEnd hooks were removed.\n")
@@ -228,7 +267,7 @@ func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 		return 0
 	}
 
-	installed := mcHookInstalled(c, settings)
+	installed := mcHookInstalledCLI(c, settings)
 	current := mcHookCurrent(c, settings)
 	if ssIsRunningFromPluginCache(c) || ssIsPluginInstalled(c) {
 		if installed {
@@ -323,13 +362,13 @@ func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 	rec.source = "setup_hook"
 	backup, ok := mcBackupSettings(c, "pre-hook")
 	if !ok {
-		ptQFail("settings backup failed")
+		mcFail("could not back up settings.json") // mkdir / copy2 raise: a traceback
 	}
 	if !ssWriteSettingsUser(c, mine) {
 		c.Warn("[Error] settings.json write was refused; SessionEnd hook was not installed.\n")
 		return 0
 	}
-	ssQBarRecordWritten(c, rec)
+	mcPastWrite(func() { ssQBarRecordWritten(c, rec) })
 	action := "installed"
 	if upgrading {
 		action = "upgraded"
@@ -611,18 +650,24 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 	}
 	// Built before the write: past it nothing can be handed off.
 	instructions := mcInstructions(c)
+	if v := ptQGet(mine, "compactInstructions", ""); pyTruthy(v) {
+		if _, isStr := v.(string); !isStr {
+			// Python writes the hooks, then crashes on existing.rstrip().
+			mcFail("compactInstructions in settings.json is not a string; fix or remove it first")
+		}
+	}
 	if !ssWriteSettingsUser(c, mine) {
 		c.Warn("[Error] settings.json write was refused; smart compact hooks were not installed.\n")
 		return 0
 	}
-	ssQBarRecordWritten(c, rec)
+	mcPastWrite(func() { ssQBarRecordWritten(c, rec) })
 	line("[Token Optimizer] Smart Compaction installed.")
 	line("  Hooks added: " + strings.Join(installed, ", "))
 	if len(skipped) > 0 {
 		line("  Already had: " + strings.Join(skipped, ", "))
 	}
 	line("")
-	mcInstallInstructions(c, out, instructions, false)
+	mcInstallInstructions(c, out, mcReadInstallSettingsAfterWrite(c), instructions, false)
 	line("\n  What happens now:")
 	line("    Compact Instructions: Guides Claude on what to preserve during compaction")
 	line("    PreCompact hook:      Captures structured state before compaction")

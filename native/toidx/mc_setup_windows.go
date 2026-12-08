@@ -43,10 +43,19 @@ func mcSettingsForWrite(c *ssCtx) (pyObj, bool) {
 
 // ---- daemon-consent -----------------------------------------------------------
 
-func runDaemonConsent(args []string) int {
+func runDaemonConsent(args []string) (code int) {
+	defer func() {
+		if r := recover(); r != nil {
+			u, is := r.(ptQUnsure)
+			if !is {
+				panic(r)
+			}
+			code = avNoPort(u.why) // only --get reads JSON: nothing is written
+		}
+	}()
 	snap, ok := ptSnapshotDir()
 	if !ok {
-		return dmExitHandoff
+		return avNoPort("a snapshot directory that does not resolve")
 	}
 	out := ptTextStdout(os.Stdout)
 	line := func(s string) { _, _ = io.WriteString(out, s+"\n") }
@@ -59,8 +68,9 @@ func runDaemonConsent(args []string) int {
 				line(pyDumps(o, true, false))
 				return 0
 			}
-		case ptQFileBadUTF8:
-			return dmExitHandoff // not caught: Python tracebacks
+		case ptQFileBadUTF8: // not caught: Python tracebacks (UnicodeDecodeError)
+			_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: daemon-consent.json is not UTF-8\n")
+			return 1
 		}
 		line("{}")
 		return 0
@@ -331,7 +341,7 @@ func mcQualityBarInstall(c *ssCtx, line func(string), settings pyObj, cur ssQBar
 			return 0
 		}
 		if p.installedHook {
-			ssQBarRecordWritten(c, p.rec)
+			mcPastWrite(func() { ssQBarRecordWritten(c, p.rec) })
 		}
 		mcPastWrite(func() { _ = ssQBarClearDisabled(c) })
 		line("[Token Optimizer] Quality Bar installed.")

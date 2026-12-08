@@ -32,7 +32,8 @@ import (
 
 // loadRecords is load_keepwarm_records(path, strict=strict): the valid arm
 // records; a missing file is []; another OSError raises when strict, else [].
-// Bytes errors='replace' would rewrite hand off.
+// The file is read with errors='replace'; a huge int is the ValueError the
+// loop skips; a record with a lone surrogate escape hands off.
 func (k *mcKwt) loadRecords(path string, strict bool) []pyObj {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -44,18 +45,18 @@ func (k *mcKwt) loadRecords(path string, strict bool) []pyObj {
 		}
 		return nil
 	}
-	if !utf8.Valid(data) {
-		ptQFail("keep-warm records bytes that errors='replace' would rewrite")
-	}
 	var out []pyObj
-	for _, line := range dkModTextLines(string(data)) {
+	for _, line := range dkModTextLines(cmDecodeUTF8Replace(data)) {
 		s := pyStrip(line)
 		if s == "" {
 			continue
 		}
-		v, jerr := pyJSONLoads(s)
+		v, jerr := colTSLoads(s)
 		if jerr == errPyJSONUnsure {
-			ptQFail("keep-warm records JSON this port cannot judge")
+			ptQFail("keep-warm records JSON nested deeper than this port reads")
+		}
+		if jerr == nil && colTSHasSurrogate(v) {
+			ptQFail("a lone surrogate escape in the keep-warm records")
 		}
 		if jerr == nil && dkModValidArm(v) {
 			out = append(out, v.(pyObj))

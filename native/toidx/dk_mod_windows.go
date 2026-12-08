@@ -12,9 +12,10 @@ package main
 // JSON; exit 0 when it is ok, else 1.
 //
 // Exit 75 (dmExitHandoff) before anything is printed or written where this
-// port cannot be sure to match Python: invalid UTF-8 on stdin,
-// JSON it cannot judge, a trends.db _init_trends_db would create or migrate,
-// and the value shapes named at the ptQFail calls. An auto warm-prepare runs
+// port cannot be sure to match Python: bytes that are not UTF-8 or lone
+// surrogates inside an event string, very deep JSON, a trends.db the native
+// _init_trends_db cannot create or migrate, and the value shapes named at the
+// ptQFail calls. An auto warm-prepare runs
 // keepwarm_auto.decide (dk_kw_policy_windows.go). Python exceptions inside
 // record() are dkModExc panics, caught where Python's `except Exception` is.
 
@@ -81,21 +82,18 @@ func runModAction(args []string) (code int) {
 	if containsStr(args, "--selftest") {
 		return ucModSelftest()
 	}
-	if containsStr(args, "--context-size") {
-		return dmExitHandoff
-	}
 	defer func() {
 		if r := recover(); r != nil {
-			code = dmExitHandoff // every hand-off panic, and anything unexpected
+			code = avNoPort(mcPanicWhy(r)) // every hand-off panic, and anything unexpected
 		}
 	}()
 	raw, err := io.ReadAll(io.LimitReader(os.Stdin, dkModStdinLimit))
 	if err != nil {
-		return dmExitHandoff
+		return avNoPort("stdin that does not read (" + err.Error() + ")")
 	}
 	e, ok := newColEnvLive(time.Now())
 	if !ok {
-		return dmExitHandoff
+		return avNoPort(mcEnvWhy())
 	}
 	ptPluginRoot = exFindPluginRoot() // pricing/prices.json
 	c := &dkModCtx{e: e, snap: e.SnapDir}
@@ -104,30 +102,33 @@ func runModAction(args []string) (code int) {
 	var result pyObj
 	var diag pyObj // the diagnostic event's log line
 	tooLarge := len(raw) >= dkModStdinLimit
-	if !tooLarge && !utf8.Valid(raw) {
-		return dmExitHandoff // stdin decodes with surrogateescape: not reproduced
-	}
+	// Bytes that are not UTF-8 are one character each in Python (UTF-8 mode
+	// reads stdin with surrogateescape) and one U+FFFD each here, so the size
+	// check and a JSON syntax error come out the same. Only a document that
+	// parses keeps them, as lone surrogates inside a string: not reproduced.
+	notUTF8 := !tooLarge && !utf8.Valid(raw)
 	text := dkModUniversal(string(raw)) // text-mode stdin: universal newlines
 	if tooLarge || utf8.RuneCountInString(text) > dkModMaxChars {
 		result = dkModFail("invalid-receipt")
 	} else {
-		v, jerr := pyJSONLoads(text)
+		// colTSLoads: an int over 4300 digits is the ValueError main() catches.
+		v, jerr := colTSLoads(text)
 		switch {
+		case notUTF8 && jerr != errPyJSONDecode:
+			return avNoPort("stdin bytes that are not UTF-8 inside a JSON string (Python keeps them as surrogate escapes)")
 		case jerr == errPyJSONUnsure:
-			return dmExitHandoff
+			return avNoPort("event JSON nested deeper than this port reads")
+		case jerr == nil && colTSHasSurrogate(v):
+			return avNoPort("a lone surrogate escape in the event (kept as a surrogate in a Python str)")
 		case jerr != nil:
 			result = dkModFail("invalid-receipt")
 		default:
 			event = v
 			if o, isD := v.(pyObj); isD && dkModStrIs(ptQGet(o, "action", nil), "diagnostic") {
 				reason := ptQGet(o, "reason", "failed")
-				switch x := reason.(type) {
+				switch reason.(type) {
 				case []any, pyObj:
-					ptQFail("str() of a container reason")
-				case json.Number:
-					if pyNumberIsInt(x) && len(strings.TrimLeft(string(x), "-")) > 4300 {
-						ptQFail("str() of a very long int")
-					}
+					ptQFail("a diagnostic reason that is a list or dict (str() is its repr)")
 				}
 				diag = pyObj{{"action", "fork"}, {"reason", dkModHead(ptQStr(reason), 200)}}
 				result = pyObj{{"ok", true}}
@@ -258,13 +259,14 @@ func dkModFlags(o pyObj) pyObj {
 
 // ---- trends.db and pricing ------------------------------------------------------
 
-// ensureReady hands off where _init_trends_db() would create or migrate.
+// ensureReady is _init_trends_db(): a missing or older trends.db is created
+// or migrated natively; it hands off only when that cannot complete.
 func (c *dkModCtx) ensureReady() {
 	if c.ready {
 		return
 	}
 	if !c.e.trendsReady() {
-		ptQFail("trends.db that _init_trends_db would create or migrate")
+		ptQFail("a trends.db the native _init_trends_db cannot create or migrate")
 	}
 	c.ready = true
 }

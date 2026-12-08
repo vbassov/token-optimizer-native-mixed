@@ -19,6 +19,7 @@ import (
 	"io"
 	"io/fs"
 	"math"
+	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +29,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/sys/windows"
 )
@@ -454,9 +456,13 @@ func mcMillis(v any) (float64, bool) {
 	case float64:
 		f = x
 	case json.Number:
-		n, err := x.Float64()
+		n, err := strconv.ParseFloat(string(x), 64)
 		if err != nil {
-			ptQFail("session record number this port cannot read")
+			if !strings.ContainsAny(string(x), ".eE") {
+				return 0, false // float(int) raises OverflowError: None
+			}
+			// json.loads reads an out-of-range float literal as +-inf
+			// (ParseFloat returns that value with ErrRange).
 		}
 		f = n
 	default:
@@ -481,9 +487,14 @@ func mcActivity(claudeDir string, s *mcSession, now float64) (verified bool) {
 		s.reason = "unreadable"
 		return false
 	}
-	v, err := pyJSONLoads(ssDmnUniversalNewlines(string(raw)))
+	if !utf8.Valid(raw) {
+		s.reason = "unreadable" // read_text(encoding="utf-8") raises UnicodeDecodeError
+		return false
+	}
+	// colTSLoads: a lone surrogate stays a str, a huge int is a ValueError.
+	v, err := colTSLoads(ssDmnUniversalNewlines(string(raw)))
 	if err == errPyJSONUnsure {
-		ptQFail("session record this port cannot judge")
+		ptQFail("a session record nested deeper than this port reads")
 	}
 	record, isObj := v.(pyObj)
 	if err != nil || !isObj {
@@ -722,17 +733,17 @@ func mcVersionBelow(a, b []int) bool {
 // mcLastRestore is settings_backup.last_restore_line(facade, max_age_days=14).
 func mcLastRestore(c *ssCtx) string {
 	raw, err := os.ReadFile(filepath.Join(ssHealDir(c), "heal_log.jsonl"))
-	if err != nil {
-		return ""
+	if err != nil || !utf8.Valid(raw) {
+		return "" // every exception is swallowed (UnicodeDecodeError included)
 	}
 	lines := strings.Split(pyStrip(ssDmnUniversalNewlines(string(raw))), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		if pyStrip(lines[i]) == "" {
 			continue
 		}
-		v, err := pyJSONLoads(lines[i])
+		v, err := colTSLoads(lines[i])
 		if err == errPyJSONUnsure {
-			ptQFail("heal log line this port cannot judge")
+			return "" // RecursionError: also swallowed
 		}
 		entry, isObj := v.(pyObj)
 		if err != nil || !isObj {
@@ -835,10 +846,15 @@ func mcWithContext(fn func(c *ssCtx, out *strings.Builder) int) (code int) {
 	var out strings.Builder
 	defer func() {
 		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
+			switch b := r.(type) {
+			case ptQUnsure:
+				code = avNoPort(b.why)
+			case mcBroken:
+				_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: "+b.why+"\n")
+				code = 1
+			default:
 				panic(r)
 			}
-			code = dmExitHandoff
 			return
 		}
 		_, _ = io.WriteString(ptTextStdout(os.Stdout), out.String())
@@ -846,7 +862,13 @@ func mcWithContext(fn func(c *ssCtx, out *strings.Builder) int) (code int) {
 	root, python, _ := dmCLIFlags(nil)
 	c, ok := dmCLIContext(root, python)
 	if !ok {
-		return dmExitHandoff
+		if _, live := ptQualityEnvLive(time.Now()); !live {
+			return avNoPort(mcEnvWhy())
+		}
+		if _, sure := ptSnapshotDir(); !sure {
+			return avNoPort("a snapshot directory that does not resolve")
+		}
+		return avNoPort("no plugin root found")
 	}
 	return fn(c, &out)
 }
@@ -935,12 +957,26 @@ func mcTerminate(pid uint32) error {
 }
 
 func runKillStale(args []string) int {
-	hours := 12
+	hours, hrs := int64(12), "12"
 	for i, a := range args {
 		if a == "--hours" && i+1 < len(args) {
-			// Out of range gives the nearest int, as huge as Python's.
-			if n, err := strconv.Atoi(pyStrip(args[i+1])); err == nil || errors.Is(err, strconv.ErrRange) {
-				hours = n
+			n, valid, sure := pyIntStr(args[i+1]) // int(): whitespace, "_" separators
+			if !sure && !ptQASCII(pyStrip(args[i+1])) {
+				return avNoPort("an --hours value with non-ASCII characters (int() reads Unicode digits)")
+			}
+			if !valid {
+				continue
+			}
+			if sure {
+				hours, hrs = n, strconv.FormatInt(n, 10)
+				continue
+			}
+			// Beyond int64: Python keeps the exact int. Compare with the
+			// nearest int64 (as huge as Python's), print the exact digits.
+			b, _ := new(big.Int).SetString(strings.ReplaceAll(pyStrip(args[i+1]), "_", ""), 10)
+			hours, hrs = math.MaxInt64, b.String()
+			if b.Sign() < 0 {
+				hours = math.MinInt64
 			}
 		}
 	}
@@ -963,7 +999,7 @@ func runKillStale(args []string) int {
 	line := func(s string) { _, _ = io.WriteString(w, s+"\n") }
 
 	// Capped: an overflow would turn "never" into "every session is stale".
-	threshold := min(int64(hours), math.MaxInt64/3600) * 3600
+	threshold := min(hours, math.MaxInt64/3600) * 3600
 	past := func(s mcSession) bool {
 		if s.source != "none" {
 			return s.hasIdle && s.idle > threshold
@@ -986,7 +1022,6 @@ func runKillStale(args []string) int {
 			stale = append(stale, s)
 		}
 	}
-	hrs := strconv.Itoa(hours)
 	if protected > 0 {
 		line("\n  Skipping " + strconv.Itoa(protected) + " long-running session" + mcPlural(protected, "", "s") +
 			" hosted by the Claude desktop app, an IDE or the SDK, or whose identity could not be verified.")
