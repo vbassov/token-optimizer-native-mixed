@@ -13,7 +13,7 @@
       "name": "token-optimizer",
       "source": "./",
       "description": "Audit, fix, and monitor Claude Code context window usage. Native fork of alexgreensh/token-optimizer: the slow transcript scans run in Go, with identical results.",
-      "version": "5.13.76",
+      "version": "5.13.86",
       "author": {
         "name": "Alex Greenshpun (original), Bisho (native fork)",
         "url": "https://github.com/vbassov/token-optimizer-native-mixed"

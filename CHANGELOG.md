@@ -1,5 +1,10 @@
 # Changelog
 
+## [5.13.86] - 2026-12-08
+
+- **Security, network mode only** (`TOKEN_OPTIMIZER_DASHBOARD_HOST=0.0.0.0`): websites open in a browser on the same machine, rebound DNS names and local proxies could read the dashboard token, and `dashboard --serve` gave it to machines on the network. Both are closed.
+- The installed dashboard server rewrites and restarts itself for this version.
+
 ## Fork: upstream 5.13.82-5.13.85 ported - 2026-11-29
 
 - The daemon's automatic dashboard rebuild runs unbounded, like Regenerate, instead of dying at the 20 s hook budget on a large history.
