@@ -76,7 +76,7 @@ func ucCohorts(c *ssCtx, args []string) int {
 				names[i] = pair[0].(string) + ":" + pair[1].(string)
 			}
 			c.Print("\n  Demoted -> measure-only: " + strings.Join(names, ", "))
-			c.Print("  Re-promote: measure.py cohorts promote <lang:band>")
+			c.Print(mcCmdText(c.plan.root, "  Re-promote: measure.py cohorts promote <lang:band>"))
 		}
 		c.Print("")
 	}
@@ -150,7 +150,7 @@ func runPricingTier(args []string) int {
 			}
 			c.Print("    " + kv.k + strings.Repeat(" ", max(0, 20-len(kv.k))) + " " + kv.v.(string) + marker)
 		}
-		c.Print("\n  Set with: measure.py pricing-tier <tier-name>")
+		c.Print(mcCmdText(c.plan.root, "\n  Set with: measure.py pricing-tier <tier-name>"))
 		c.Print("")
 		return 0
 	})
@@ -216,7 +216,7 @@ func ucSetBaseline(c *ssCtx, args []string) {
 func runSkill(args []string) int {
 	return ucRun(func(c *ssCtx) int {
 		if len(args) < 2 {
-			c.Print("  Usage: measure.py skill archive|restore SKILL_NAME")
+			c.Print(mcCmdText(c.plan.root, "  Usage: measure.py skill archive|restore SKILL_NAME"))
 			return 0
 		}
 		action, name := args[0], args[1]
@@ -244,7 +244,7 @@ func runSkill(args []string) int {
 func runMCPCommand(args []string) int {
 	return ucRun(func(c *ssCtx) int {
 		if len(args) < 2 {
-			c.Print("  Usage: measure.py mcp disable|enable SERVER_NAME")
+			c.Print(mcCmdText(c.plan.root, "  Usage: measure.py mcp disable|enable SERVER_NAME"))
 			return 0
 		}
 		action, name := args[0], args[1]

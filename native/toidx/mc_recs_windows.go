@@ -895,7 +895,7 @@ func mcRecsCLI(x *mcScEnv, rest []string) int {
 	switch sub {
 	case "status", "refresh":
 	default:
-		x.line("usage: measure.py recommendations [status|refresh] [--json]")
+		x.line(mcCmdText(x.c.plan.root, "usage: measure.py recommendations [status|refresh] [--json]"))
 		return 2
 	}
 	if sub == "refresh" {

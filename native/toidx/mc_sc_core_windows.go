@@ -636,7 +636,7 @@ func mcScCLI(x *mcScEnv, rest []string) int {
 	switch sub {
 	case "status", "enable", "disable", "scan":
 	default:
-		x.line("usage: measure.py subagent-cache status|enable|disable [--json]")
+		x.line(mcCmdText(x.c.plan.root, "usage: measure.py subagent-cache status|enable|disable [--json]"))
 		return 2
 	}
 	switch sub {

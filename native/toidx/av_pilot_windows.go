@@ -27,7 +27,7 @@ func runPilotReport(args []string) int {
 		case "--json":
 			asJSON = true
 		case "-h", "--help":
-			return avPilotSay("Usage: python3 measure.py pilot-report [--json]\n"+
+			return avPilotSay(mcCmdText(exFindPluginRoot(), "Usage: python3 measure.py pilot-report [--json]\n")+
 				"  Weekly pilot report for Slack. --json prints the same data as JSON.\n", 0)
 		default:
 			return avPilotSay("[Error] Unknown pilot-report option: "+a+"\n", 2)

@@ -306,6 +306,12 @@ func mcPullList(sidecar pyObj, key string) []any {
 		return nil
 	}
 	list, ok := v.([]any)
+	if s, isStr := v.(string); isStr { // a str slices into characters
+		for _, r := range s {
+			list = append(list, string(r))
+		}
+		return list
+	}
 	if !ok {
 		ptQFail("sidecar field that is not a list")
 	}

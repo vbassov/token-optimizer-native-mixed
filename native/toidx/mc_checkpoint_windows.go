@@ -656,8 +656,8 @@ func runResumeLean(args []string) int {
 				out.WriteString("  " + n + ". [" + upsFmtAny(c.date) + "] " +
 					mcPadRight(pyHead(ptQStripANSI(topic), 60), 60) + " (" + cp + ", " + pyHead(c.sid, 8) + ")\n")
 			}
-			out.WriteString("  Reopen:  measure.py resume-lean <#|session_id> --print\n")
-			out.WriteString("  Seed a fresh session:  claude \"$(measure.py resume-lean <#> --print)\"\n")
+			out.WriteString(mcCmdText(exFindPluginRoot(), "  Reopen:  measure.py resume-lean <#|session_id> --print\n"+
+				"  Seed a fresh session:  claude \"$(measure.py resume-lean <#> --print)\"\n"))
 			return 0
 		}
 		sid := target

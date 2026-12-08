@@ -58,11 +58,7 @@ func (o *pgCleanupOwner) starterSet() map[ssHHealCtx]bool {
 	if o.starter != nil {
 		return o.starter
 	}
-	src, ok := rpScriptSource(filepath.Dir(ssMeasurePy(o.c)), "shipped_starter_hooks.py", rpStarterHookContextsSrc)
-	if !ok {
-		ptQFail("shipped_starter_hooks unreadable")
-	}
-	ctxs, ok := ssHHealParseContexts(src, "STARTER_HOOK_CONTEXTS")
+	ctxs, ok := pgStarterContexts(filepath.Dir(ssMeasurePy(o.c)))
 	if !ok {
 		ptQFail("shipped_starter_hooks unparsed")
 	}
@@ -71,6 +67,17 @@ func (o *pgCleanupOwner) starterSet() map[ssHHealCtx]bool {
 		o.starter[x] = true
 	}
 	return o.starter
+}
+
+// pgStarterContexts reads the install's own list, and the embedded copy when that
+// file cannot be read or parsed.
+func pgStarterContexts(scripts string) ([]ssHHealCtx, bool) {
+	if src, ok := rpScriptSource(scripts, "shipped_starter_hooks.py", rpStarterHookContextsSrc); ok {
+		if ctxs, ok := ssHHealParseContexts(src, "STARTER_HOOK_CONTEXTS"); ok {
+			return ctxs, true
+		}
+	}
+	return ssHHealParseContexts(rpStarterHookContextsSrc, "STARTER_HOOK_CONTEXTS")
 }
 
 // instantiated is hp.instantiate_contexts(SHIPPED_HOOK_CONTEXTS, roots, _resolve_hook_command).
@@ -322,7 +329,7 @@ func runCleanup(args []string) int {
 	}
 	if len(unknown) > 0 {
 		say("[Token Optimizer] Unknown flag(s): " + strings.Join(unknown, ", "))
-		say("  Usage: measure.py cleanup [--dry-run] [--confirm] [--this-install-only]")
+		say(mcCmdText(exFindPluginRoot(), "  Usage: measure.py cleanup [--dry-run] [--confirm] [--this-install-only]"))
 		say("  Nothing was changed.")
 		return 2
 	}
@@ -331,8 +338,8 @@ func runCleanup(args []string) int {
 	if !dry && !containsStr(args, "--confirm") {
 		say("[Token Optimizer] cleanup removes installed components (daemon, statusLine, hooks, manifest entries).")
 		say("  Session data, checkpoints, and trends are PRESERVED.")
-		say("  Preview first:  measure.py cleanup --dry-run")
-		say("  Then run:       measure.py cleanup --confirm")
+		say(mcCmdText(exFindPluginRoot(), "  Preview first:  measure.py cleanup --dry-run\n"+
+			"  Then run:       measure.py cleanup --confirm"))
 		say("  Nothing was changed.")
 		return 1
 	}
@@ -552,8 +559,8 @@ func pgCleanupSubagent(c *ssCtx) {
 	case unsure && ssSettingsState.osError:
 		c.Print("    Nothing to remove (write-refused)") // the refused write's state
 	case unsure:
-		c.Print("    WARNING: subagent cache undo could not be checked natively; nothing was changed. " +
-			"Check with: measure.py subagent-cache status")
+		c.Print(mcCmdText(c.plan.root, "    WARNING: subagent cache undo could not be checked natively; nothing was changed. "+
+			"Check with: measure.py subagent-cache status"))
 	case ptQTruthy(ptQGet(r, "changed", nil)):
 		c.Print("    Removed: subagentPromptCacheTtl (was set by Token Optimizer)")
 	case ptQStr(ptQGet(r, "state", nil)) == "platform-gap":

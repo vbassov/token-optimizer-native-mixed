@@ -183,11 +183,11 @@ func (r *avApplyRun) main(args []string) int {
 	c := r.x.c
 	o, help, problem := avApplyArgs(args)
 	if help {
-		c.Print(avApplyHelp)
+		c.Print(mcCmdText(c.plan.root, avApplyHelp))
 		return 0
 	}
 	if problem != "" {
-		c.Warn(avApplyUsage + "\nmeasure.py apply-safe: error: " + problem + "\n")
+		c.Warn(mcCmdText(c.plan.root, avApplyUsage+"\nmeasure.py apply-safe: error: ") + problem + "\n")
 		return 2
 	}
 	if o.list {
@@ -893,10 +893,7 @@ func (r *avApplyRun) manageSkill(action, name string) bool {
 					}
 				}
 			} else {
-				err = os.Rename(src, dst)
-				if err != nil && strings.Contains(err.Error(), "different disk drive") {
-					ptQFail("skill move across volumes")
-				}
+				err = avMove(src, dst)
 			}
 		}
 		if err != nil {
@@ -951,10 +948,7 @@ func (r *avApplyRun) manageSkill(action, name string) bool {
 			} else {
 				// shutil.move falls back to copytree, which makes a missing skills/.
 				_ = os.MkdirAll(skills, 0o777) // a failure surfaces in the rename
-				if err := os.Rename(src, dst); err != nil {
-					if strings.Contains(err.Error(), "different disk drive") {
-						ptQFail("skill move across volumes")
-					}
+				if err := avMove(src, dst); err != nil {
 					c.Print("  [!] Failed to restore '" + name + "': " + avOSErrorText(err))
 					return false
 				}

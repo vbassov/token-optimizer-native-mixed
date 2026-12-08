@@ -672,7 +672,7 @@ func avNext(x *avCtx, args []string) int {
 			}
 		}
 		if !known {
-			c.Print("Unknown action. Run measure.py next --all.")
+			c.Print(mcCmdText(c.plan.root, "Unknown action. Run measure.py next --all."))
 			return 2
 		}
 		path := filepath.Join(c.snap, "next_declined.json")
@@ -701,7 +701,7 @@ func avNext(x *avCtx, args []string) int {
 		case "--all":
 			showAll = true
 		default:
-			c.Print("Usage: measure.py next [--json] [--all]")
+			c.Print(mcCmdText(c.plan.root, "Usage: measure.py next [--json] [--all]"))
 			return 2
 		}
 	}
@@ -805,7 +805,7 @@ func avNextText(result pyObj, asOf any, preparing bool) []string {
 	for _, v := range hidden {
 		h := v.(pyObj)
 		if ssPyEq(ptQGet(h, "id", nil), "routing") && ptQGet(h, "why", nil) == "routing-off" {
-			out = append(out, "Hidden: model routing (you turned it off). Everything: measure.py next --all")
+			out = append(out, mcCmdText(ptPluginRoot, "Hidden: model routing (you turned it off). Everything: measure.py next --all"))
 			break
 		}
 	}

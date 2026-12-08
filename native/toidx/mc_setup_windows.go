@@ -116,7 +116,7 @@ func runDaemonConsent(args []string) (code int) {
 		line(record)
 		return 0
 	}
-	line("Usage: measure.py daemon-consent --get | --set yes|no|unset")
+	line(mcCmdText(exFindPluginRoot(), "Usage: measure.py daemon-consent --get | --set yes|no|unset"))
 	return 1
 }
 

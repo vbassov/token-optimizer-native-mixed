@@ -55,12 +55,17 @@ func avParseAware(s string) (time.Time, bool) {
 }
 
 // avUTCNaiveUS is `_utc_naive(datetime.fromisoformat(s.replace('Z', '+00:00')))` as
-// microseconds: ok=false is the ValueError the callers skip. A naive value or a
-// shape this port does not read hands off.
+// microseconds (a naive value is kept as it reads): ok=false is the ValueError the
+// callers skip. A shape this port does not read hands off.
 func avUTCNaiveUS(x *avCtx, s string) (int64, bool) {
 	s = strings.ReplaceAll(s, "Z", "+00:00")
 	if avISOAwareRe.MatchString(s) {
 		if t, ok := avParseAware(s); ok {
+			return t.UnixMicro(), true
+		}
+	}
+	if avISONaiveRe.MatchString(s) {
+		if t, err := time.Parse("2006-01-02T15:04:05.999999999", strings.Replace(s, " ", "T", 1)); err == nil {
 			return t.UnixMicro(), true
 		}
 	}
@@ -262,10 +267,7 @@ func avRecommendBody(x *avCtx, pctText string) pyObj {
 	if ptQGet(envO, avEnvPct, nil) != nil {
 		return pyObj{{"blocked", "env"}, {"text", pctText}}
 	}
-	if _, has := x.c.env.resolveFeatureEnv(avEnvWindow); has {
-		ptQFail("compact window set in settings.json env (Python reads os.environ only)")
-	}
-	current := x.c.env.resolveCompactWindow(&model).tokens
+	current := avSettingsOnlyWindow(model, settings)
 	if current <= avRecommendedWindow {
 		return nil
 	}
@@ -368,6 +370,28 @@ func avRecommendBody(x *avCtx, pctText string) pyObj {
 		{"own_cost_usd_month", own}, {"net_usd_month", net}, {"per_model", perModel}, {"text", avCompactText}}
 }
 
+// avSettingsOnlyWindow is effective_compact_window(model, env=os.environ,
+// settings=settings) as recommend calls it: for a 1M-context model, with neither
+// compact variable in the process environment, so the settings.json env block is
+// not read.
+func avSettingsOnlyWindow(model string, settings pyObj) int64 {
+	const modelWindow = 1_000_000
+	capped := func(n int64) int64 { return min(n, modelWindow) }
+	msAll, _ := pyObjGet(settings, "modelSettings")
+	msVal, _, found := ptModelSettingsWindow(&model, msAll)
+	if parsed := ptParseCompactWindowValue(msVal, found); parsed != nil {
+		return capped(ptClampCompactWindow(parsed))
+	}
+	if s, ok := msVal.(string); found && ok && s == "auto" {
+		return capped(ptQCompactWindow1MDefault)
+	}
+	topVal, hasTop := pyObjGet(settings, "autoCompactWindow")
+	if parsed := ptParseCompactWindowValue(topVal, hasTop); parsed != nil {
+		return capped(ptClampCompactWindow(parsed))
+	}
+	return capped(ptQCompactWindow1MDefault)
+}
+
 // avCompactPlanItem is autocompact_advice.plan_item(facade, advice) for advice that is not blocked.
 func avCompactPlanItem(advice pyObj) pyObj {
 	item := ssObjCopy(advice)
@@ -377,7 +401,7 @@ func avCompactPlanItem(advice pyObj) pyObj {
 	}
 	for _, kv := range []pyKV{{"id", "autocompact_window"}, {"kind", "autocompact_window"}, {"label", label},
 		{"tokens_per_request", int64(0)}, {"basis", ptQGet(advice, "text", nil)}, {"default_selected", true},
-		{"undo", "measure.py apply-safe --undo <receipt_id>"}} {
+		{"undo", mcCmdText(ptPluginRoot, "measure.py apply-safe --undo <receipt_id>")}} {
 		item = pyObjSet(item, kv.k, kv.v)
 	}
 	return item
@@ -540,7 +564,7 @@ func avColdPlanItem(x *avCtx) pyObj {
 		{"tokens_per_request", nil}, {"net_usd_month", nil}, {"own_cost_usd_month", 0.0},
 		{"basis", dbDetectComma(events) + " cold resumes cost $" + avCommaFixed(dollars, 2) +
 			" in your last 30 days; the saving depends on what you choose each time"},
-		{"undo", "measure.py cold-guard set warn"}, {"default_selected", true},
+		{"undo", mcCmdText(x.c.plan.root, "measure.py cold-guard set warn")}, {"default_selected", true},
 	}
 }
 
@@ -845,7 +869,7 @@ func avKeepwarmPlanItem(x *avCtx) (item pyObj) {
 			{"tokens_per_request", nil}, {"net_usd_month", net}, {"own_cost_usd_month", spend},
 			{"basis", "replay of your last 30 days: " + strconv.Itoa(credited) + " returns within the hour, " +
 				strconv.Itoa(pings) + " pings"},
-			{"undo", "measure.py keepwarm-decide set off"}, {"default_selected", true},
+			{"undo", mcCmdText(x.c.plan.root, "measure.py keepwarm-decide set off")}, {"default_selected", true},
 		}
 	}) != "" {
 		return nil

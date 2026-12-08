@@ -250,7 +250,7 @@ func dkKwStatusText(h pyObj) string {
 	b.WriteString("Automatic keep-warm is " + str(ptQGet(h, "state", nil)) + " in session and " + str(hs) + " headless.\n")
 	if dkModStrIs(ptQGet(h, "headless_reason", nil), "headless-proof") {
 		b.WriteString(dkKwHeadlessStop + "\n")
-		b.WriteString("Run measure.py keepwarm-decide reset-headless-proof to clear the installation stop.\n")
+		b.WriteString(mcCmdText(ptPluginRoot, "Run measure.py keepwarm-decide reset-headless-proof to clear the installation stop.\n"))
 	}
 	b.WriteString("Last 7 days: " + str(ptQGet(h, "pings_7d", nil)) + " pings, " + str(ptQGet(h, "proof_failed_7d", nil)) +
 		" failed proofs.\n")

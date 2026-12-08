@@ -45,7 +45,7 @@ func avInject(command string, args []string) int {
 		switch command {
 		case "setup-coach-injection":
 			x.c.Print("  Block will auto-remove after 48h if not refreshed.")
-			x.c.Print("  Uninstall: measure.py setup-coach-injection --uninstall")
+			x.c.Print(mcCmdText(x.c.plan.root, "  Uninstall: measure.py setup-coach-injection --uninstall"))
 		case "inject-routing":
 			ssRoutingRecordInjection(x.c.snap)
 		}

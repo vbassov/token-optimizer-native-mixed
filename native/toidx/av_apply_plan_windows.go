@@ -387,12 +387,16 @@ func avOldEnough(p string, now time.Time) bool {
 
 // avAlnumLower is the plan's `normalized` lambda (str.isalnum / str.lower).
 func avAlnumLower(s string) string {
+	if pyUnicodeRisky(s) {
+		ptQFail("MCP name with characters Python's Unicode tables read differently")
+	}
 	var b strings.Builder
 	for _, r := range s {
-		if r >= 0x80 {
-			ptQFail("non-ASCII MCP name")
-		}
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+		switch {
+		case !unicode.IsLetter(r) && !unicode.IsNumber(r):
+		case r == 'İ': // the one character str.lower() turns into two
+			b.WriteString("i̇")
+		default:
 			b.WriteRune(unicode.ToLower(r))
 		}
 	}
@@ -622,7 +626,7 @@ func avBuildPlan(x *avCtx) pyObj {
 				{"id", kind + ":" + row.name}, {"kind", kind}, {"label", label + row.name},
 				{"tokens_per_request", tokens}, {"net_usd_month", net}, {"own_cost_usd_month", 0.0},
 				{"basis", "0 uses in 30 days; " + itoa64(tokens) + " tokens on " + itoa64(act.totalRequests) + " requests"},
-				{"undo", "measure.py apply-safe --undo <receipt_id>"}, {"default_selected", true},
+				{"undo", mcCmdText(x.c.plan.root, "measure.py apply-safe --undo <receipt_id>")}, {"default_selected", true},
 			})
 		}
 	}

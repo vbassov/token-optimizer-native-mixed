@@ -188,7 +188,7 @@ func avQuick(x *avCtx, args []string) int {
 	}
 	if memLines > 200 {
 		x.c.Print("\n  MEMORY.md: " + dbPlanItoa(memLines) + " lines (" + dbPlanItoa(memLines-200) + " over 200-line visible limit)")
-		x.c.Print("    Run: python3 $MEASURE_PY memory-review  (structural breakdown + fix suggestions)")
+		x.c.Print(mcCmdText(x.c.plan.root, "    Run: python3 $MEASURE_PY memory-review  (structural breakdown + fix suggestions)"))
 	}
 	if coaching != nil {
 		x.c.Print("\n  COACHING INSIGHT")
@@ -204,7 +204,7 @@ func avQuick(x *avCtx, args []string) int {
 		}
 	}
 	x.c.Print("\n  Full audit + fixes: /token-optimizer")
-	x.c.Print("  Health check: python3 $MEASURE_PY doctor")
+	x.c.Print(mcCmdText(x.c.plan.root, "  Health check: python3 $MEASURE_PY doctor"))
 	x.c.Print("")
 	avAutoSnapshot(x, comps, totals, window)
 	return 0
