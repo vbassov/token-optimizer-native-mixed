@@ -144,8 +144,8 @@ an item becomes that item's error (`RuntimeError`), outside one it prints
   Python, so a crash there prints one `[Token Optimizer] error:` line and still
   exits 0. A session id outside `[A-Za-z0-9_-]` opens a new
   `fallback-<12 hex>` store, as `SessionStore` does (a random name, so Go and
-  Python create different files). Both commands do nothing when
-  `read_cache.py` is missing from the plugin root, as `measure.py` does.
+  Python create different files). `measure.py` does nothing when
+  `read_cache.py` is missing from the plugin root; toidx runs either way.
 - `fleet scan` and `fleet audit`: where `fleet.py` raises (a session-log line,
   message or usage that is not an object, a timestamp that is not a str, NaN
   or infinite counts, an int over 4300 digits, mixed `tool_use` name types,

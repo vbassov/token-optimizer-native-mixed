@@ -88,7 +88,7 @@ it when the version folder changes and must treat the old Python lines as its ow
 | `setup-quality-bar` (script installs) | `<py> measure.py quality-cache --quiet` | remove (decision 4) |
 | status line (`node statusline.js`) | no Python, but **blanks itself when `measure.py` is missing** (`statusline.js:40-50`) | test `hooks/hooks.json` instead; ship this first |
 | hint strings: ~110 lines in Go, `dashboard.html`, injected CLAUDE.md block | "run `measure.py ...`" | `toidx` path form |
-| archive pointers | already `toidx.exe expand` from the installed binary | make it the only form (decision 3) |
+| archive pointers | already `toidx.exe expand` from the installed binary; the only form once `measure.py` is gone (`ex_pointer.go`) | drop the Python form in step 4 (decision 3) |
 
 ## 6. Python started by Go itself
 
@@ -97,7 +97,7 @@ it when the version folder changes and must treat the old Python lines as its ow
 | Stop -> `flush-worker` | needs `--python`, `--measure`; falls back to `session-end-flush-worker` | drop both arguments and `pythonWorker` |
 | flush steps (`fl_py_windows.go`) | `flush_worker_steps.py`: dashboard always, the rest on doubt, `post_flush.py` | `toidx dashboard --quiet`; skip and log the rest; remove the `post_flush.py` call (decision 1) |
 | `daemon-revive`, `setup-daemon`, `subagent-cache`/`recommendations --python-fallback`, `upgrade-drain`, `expand` | run `measure.py <cmd>` when unsure | print the reason, exit 1 |
-| about 20 files resolve `measure.py`, `read_cache.py` or `fleet.py` | missing file = hand-off or disabled feature | find with `git grep -n '\.py"' native/toidx`; use the plugin root |
+| files that resolve, read or hash a plugin `.py` on the native success path | done (`rp_pyfree.go`): a missing file keeps its place, hints name toidx, the hook front door dispatches without the script, `shipped_*` data is in `rp_shipped_hooks.go` | still needing a `.py`: fallbacks, the rows above, areas 4 and 5 |
 | `interp == ""` guards (`st_run`, daemon pulse and revive, self-heal, settings writers) | path disabled with no Python installed | delete with `fd_python*.go` and the interpreter record |
 
 ## 7. Manifests, file lists, CI
