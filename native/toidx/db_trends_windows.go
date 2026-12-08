@@ -8,7 +8,7 @@ package main
 //	dashboard._collect_trends_data          dbTrendsCollectData
 //	dashboard._collect_trends_from_db       dbTrendsFromDB
 //	sessions._read_path_upkeep              dbTrendsUpkeep
-//	dashboard._collect_trends_from_jsonl    dbTrendsFromJSONL (see there: only its "no transcript" case)
+//	dashboard._collect_trends_from_jsonl    dbTrendsFromJSONL
 //	dashboard._collect_git_commits          dbTrendsGitCommits
 //	ttl_period.base_trends                  dbTrendsBase (the small-ttl unit's input)
 //	_query_trends_db and its helpers        db_trends_query_windows.go
@@ -213,18 +213,114 @@ func dbTrendsUpkeep(c *dbCtx, e *colEnv, db *pyDB, days int) {
 	_, _ = db.query("PRAGMA busy_timeout=5000")
 }
 
-// dbTrendsFromJSONL is _collect_trends_from_jsonl(days), the fallback when trends.db has nothing.
-// With no transcript at all its in-memory database is empty and the query returns None; with
-// transcripts it parses, dedupes and scores every one of them, which this port does not
-// reproduce: it hands off.
+// dbTrendsFromJSONL is _collect_trends_from_jsonl(days), the fallback when trends.db has nothing:
+// every transcript parsed into an in-memory session_log (one row per session, the most complete
+// copy of each, request usage netted across sessions through an in-memory ledger), then the
+// same _query_trends_db. Nothing is written to disk. A sqlite3.Error propagates (as in Python).
 func dbTrendsFromJSONL(c *dbCtx, days int) pyObj {
 	e := *dbDetectColEnv(c)
 	e.DB = nil
-	if len(colFindAllJSONL(&e)) > 0 {
-		ptQFail("db_trends_jsonl_fallback")
+	db, err := pyConnect(":memory:", 5*time.Second, false)
+	if err != nil {
+		colDBFail(err)
 	}
-	_ = days
-	return nil
+	defer db.close()
+	if err := db.script(colSchemaSQL); err != nil {
+		colDBFail(err)
+	}
+	if err := colEnsureActivitySchema(db); err != nil {
+		colDBFail(err)
+	}
+	type best struct {
+		rank   colRank
+		f      colFile
+		parsed pyObj
+	}
+	var order []string
+	bests := map[string]*best{}
+	for _, f := range colFindAllJSONL(&e) {
+		parsed := colParse(&e, f.Path)
+		if !colTruthy(parsed) {
+			continue
+		}
+		key := colCanonicalUUID(f.Path)
+		if key == "" {
+			key = f.Path
+		}
+		rank := colSessionRank(colGet(parsed, "message_count"), colGet(parsed, "total_input_tokens"), colGet(parsed, "total_output_tokens"))
+		prev, seen := bests[key]
+		if !seen {
+			order = append(order, key)
+		}
+		if !seen || rank.cmp(prev.rank) > 0 {
+			bests[key] = &best{rank, f, parsed}
+		}
+	}
+	ledger := map[string]*colShare{}
+	for _, key := range order {
+		b := bests[key]
+		path, original := b.f.Path, b.parsed
+		subs := colDepSessionSubagentFiles(&e, path)
+		parsed := original
+		var daily, calls pyObj
+		if merged := colSessionMergedRequests(&e, path, original, subs); merged != nil {
+			net, counted := colNetAndRecord(merged, ledger)
+			parsed = colParsedNetOfCounted(original, counted, nil)
+			daily = colClaimDailyUsage(net)
+			calls = colDailyCalls(parsed, net)
+		} else {
+			daily = colSessionDailyUsage(&e, path, original, subs, true, nil, nil)
+			calls = colDailyCalls(original, nil)
+		}
+		metrics := colSessionDailyMetrics(&e, parsed, subs)
+		parentDaily := colGet(parsed, "daily_usage")
+		bounds := colActivityBounds(daily, parentDaily, metrics)
+		var date, first, last any = "", nil, nil
+		if len(bounds) > 0 {
+			date, first, last = bounds[len(bounds)-1], bounds[0], bounds[len(bounds)-1]
+		}
+		score, grade := e.colScoreSessionQuality(parsed)
+		sidechain := int64(0)
+		if colTruthy(colGet(parsed, "is_sidechain")) {
+			sidechain = 1
+		}
+		values := []pyKV{
+			{"jsonl_path", path}, {"date", date},
+			{"first_activity_day", first},
+			{"last_activity_day", last},
+			{"project", b.f.Project},
+			{"duration_minutes", colGet(parsed, "duration_minutes")}, {"input_tokens", colGet(parsed, "total_input_tokens")},
+			{"output_tokens", colGet(parsed, "total_output_tokens")}, {"message_count", colGet(parsed, "message_count")},
+			{"api_calls", colGet(parsed, "api_calls")}, {"cache_hit_rate", colGet(parsed, "cache_hit_rate")},
+			{"cache_create_1h_tokens", colGetDef(parsed, "total_cache_create_1h", int64(0))},
+			{"cache_create_5m_tokens", colGetDef(parsed, "total_cache_create_5m", int64(0))},
+			{"avg_call_gap_seconds", colGet(parsed, "avg_call_gap_seconds")},
+			{"max_call_gap_seconds", colGet(parsed, "max_call_gap_seconds")},
+			{"p95_call_gap_seconds", colGet(parsed, "p95_call_gap_seconds")},
+			{"model_usage_json", colDumps(colOr(colGet(parsed, "model_usage"), pyObj{}))},
+			{"model_usage_breakdown_json", colDumps(colOr(colGet(parsed, "model_usage_breakdown"), pyObj{}))},
+			{"daily_usage_json", colDumps(daily)}, {"parent_daily_usage_json", colDumps(colOr(parentDaily, pyObj{}))},
+			{"daily_calls_json", colDumps(calls)}, {"daily_metrics_json", colDumps(metrics)},
+			{"skills_json", colDumps(colOr(colGet(parsed, "skills_used"), pyObj{}))},
+			{"subagents_json", colDumps(colOr(colGet(parsed, "subagents_used"), pyObj{}))},
+			{"tool_calls_json", colDumps(colOr(colGet(parsed, "tool_calls"), pyObj{}))},
+			{"slug", colGet(parsed, "slug")}, {"topic", colGet(parsed, "topic")},
+			{"quality_score", score},
+			{"quality_grade", grade},
+			{"is_sidechain", sidechain}, {"transcript_mtime", b.f.Mtime},
+		}
+		cols := make([]string, len(values))
+		args := make([]any, len(values))
+		for i, kv := range values {
+			cols[i], args[i] = kv.k, kv.v
+		}
+		if _, err := db.exec("INSERT INTO session_log ("+strings.Join(cols, ",")+") VALUES ("+
+			strings.TrimSuffix(strings.Repeat("?,", len(cols)), ",")+")", colBindAll(args)...); err != nil {
+			colDBFail(err)
+		}
+	}
+	colRebuildAggregateTables(db)
+	return dbTrendsQuery(c, db, days)
 }
 
 // ---- _collect_git_commits --------------------------------------------------------------------------
