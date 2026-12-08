@@ -22,7 +22,7 @@ Left out on purpose: the git-blob pin checks and the `TOKEN_OPTIMIZER_NATIVE_*` 
 | posttool.go:107-108; prr_hook.go:164-165; rg_guard.go:81-82; pf_run.go:86-87; pc_run.go:108-109 | stdin does not reach EOF in time (0.5 s silence, 5 s total) | rare input | unlikely | skip and log | S | posttool.go, prr_hook.go, rg_guard.go, pf_run.go, pc_run.go |
 | posttool.go:90-95; prr_hook.go:153-157; rg_guard.go:75-76; pf_run.go:79-80; pc_run.go:101-102 | the process has no stdin handle | rare input | never | skip and log | S | same five files |
 | prr_hook.go:166-167 | Read payload of 1,000,000 bytes or more | rare input | never | skip and log | S | prr_hook.go |
-| pf_run.go:88-89 | Agent/Task payload over 64 KiB (a very long subagent prompt) | missing feature | unlikely | port (parse the whole payload) | S | pf_run.go |
+| pf_run.go:88-89 | Agent/Task payload over 64 KiB (a very long subagent prompt) | missing feature | unlikely | port (parse the whole payload). **Closed** `4d767dc4`: over 64 KiB counts as `{}`, as in Python | S | pf_run.go |
 | pt_json.go:29-45 (callers: pt_run.go:408, prr_plan.go:628, rg_guard.go:151, pf_run.go:158, pc_run.go:125) | payload is not a JSON object, only whitespace, nested over 400 levels, or has an unpaired surrogate escape | broken data | unlikely | skip and log | S | pt_json.go |
 | rg_handoff.go:95-105 | any panic inside a native attempt (guard, compaction, and the non-tool hooks) | broken data | unlikely | skip and log | S | rg_handoff.go |
 | fd_front.go:150-151 | a hook command with no native handler (none of the commands in hooks.json today) | missing feature | never | clear error (log it) | S | fd_front.go |
@@ -35,7 +35,7 @@ Used by the sections below. "Also used by" lists areas outside this file's scope
 
 | file:line | trigger | type | on a normal PC | handling | size | Go files to edit |
 |---|---|---|---|---|---|---|
-| pyre.go:366-385 (`pyCaseRisky`); callers: pt_compress_git.go:722, pt_build_compress.go:569, pt_errgates.go:126-134, pt_intel.go:316-345, pt_mcp.go:113-145, pt_thrash.go:298, pt_cmdfilters.go:274-288, pt_compress_search.go:313, prr_bignoncode.go:897-1645 | text holds a character with three or more case forms: `µ` (as in "µs" timings), `å`, many Greek letters, `İ`. Compression, error gates, intel and failure detection give up. | rare input | **likely** | port (drop guard) | M | pyre.go and the listed callers |
+| pyre.go:366-385 (`pyCaseRisky`); callers: pt_compress_git.go:722, pt_build_compress.go:569, pt_errgates.go:126-134, pt_intel.go:316-345, pt_mcp.go:113-145, pt_thrash.go:298, pt_cmdfilters.go:274-288, pt_compress_search.go:313, prr_bignoncode.go:897-1645 | text holds a character with three or more case forms: `µ` (as in "µs" timings), `å`, many Greek letters, `İ`. Compression, error gates, intel and failure detection give up. | rare input | **likely** | port (drop guard). **Partly** `3a2d80e1`: tool-hook callers now refuse only `İ` and `Σ`; wave 2: checkpoint capture (`ckstate`), `prr_struct.go` | M | pyre.go and the listed callers |
 | pyre.go:393-444 (`pyUnicodeRisky`); redact.go:263-266; callers in pt_*, prr_* | text holds letters or digits outside the "stable" Unicode blocks (math alphanumerics, many Asian scripts), a code point Go does not know (new emoji), or invalid UTF-8 | rare input | unlikely | port (drop guard) | M | pyre.go, redact.go and callers |
 | redact.go:267-275 | the redaction engine fails to build or run | broken data | never | skip and log (never write unredacted text) | S | redact.go |
 | redact_custom.go:80-83; redact.go:718-721; pt_run.go:50-61, 207-208; pt_archive_big.go:226-228, 602; prr_plan.go:773-775; pc_capture.go:108-109 | the user has a custom redaction file that failed to load or uses a regex Go cannot run the same way | missing feature | unlikely | clear error (say which pattern; keep writes withheld) | M | redact_custom.go, redact.go |
@@ -43,7 +43,7 @@ Used by the sections below. "Also used by" lists areas outside this file's scope
 | pt_env.go:66-197 (`ptSnapshotDir`, `ptClaudeHome`, `ptPluginDataDir`); hook.go:208-300 | `CLAUDE_CONFIG_DIR` or `TOKEN_OPTIMIZER_SNAPSHOT_DIR` is relative, uses `~` or `..`, is UNC or a symlink; or `installed_plugins.json` is not readable JSON | rare input | unlikely | port (resolve these normally; skip and log a broken registry) | M | pt_env.go, hook.go |
 | pt_resolve_windows.go:70-98 (`ptResolveExisting`) | path is UNC (includes `\\wsl.localhost\...`), relative, has `.` or `..` parts, or does not exist | missing feature | unlikely | port | M | pt_resolve_windows.go |
 | pt_refresh.go:44-89 (`ptV5Flag`) | a feature flag in `config.json` has an unrecognized value, or the file is not readable JSON | broken data | unlikely | skip and log (use the default) | S | pt_refresh.go |
-| pt_refresh.go:117-135 (`ptTextRead`) | a file to be read is not UTF-8 (UTF-16, cp1252) or cannot be opened | rare input | unlikely | port (decode with replacement characters) | S | pt_refresh.go |
+| pt_refresh.go:117-135 (`ptTextRead`) | a file to be read is not UTF-8 (UTF-16, cp1252) or cannot be opened | rare input | unlikely | port (decode with replacement characters). **Closed** `d897ab4c` | S | pt_refresh.go |
 | pt_builtin.go:670-690 (`ptSavingsCostPerMtok`) | `TOKEN_OPTIMIZER_COST_PER_MTOK` is not a plain number, or the model env var is not ASCII | rare input | unlikely | skip and log (default price) | S | pt_builtin.go |
 | ex_pointer.go:83-88; pt_bash_compress.go:67-74 | no plugin root, or the scripts directory cannot be resolved, so no `expand` pointer can be printed | rare input | never | clear error | S | ex_pointer.go, pt_bash_compress.go |
 | pt_recovery.go:118-290; ex_pointer.go:95-115; pt_archive.go:50-53 | cannot tell whether a Bash command is an `expand` recovery command (non-ASCII or UNC path, `py*` name with non-ASCII) | rare input | unlikely | port (after cut-over only the `toidx expand` form is needed; delete the `measure.py` forms) | S | pt_recovery.go, ex_pointer.go |
@@ -57,23 +57,23 @@ Used by the sections below. "Also used by" lists areas outside this file's scope
 | prr_plan.go:617 (177-229) | read-cache `config.json` is not readable JSON | broken data | unlikely | skip and log | S | prr_plan.go |
 | prr_plan.go:624 (194-207) | `TOKEN_OPTIMIZER_READ_CACHE_MODE` is not ASCII | rare input | never | skip and log | S | prr_plan.go |
 | prr_plan.go:644 (211-255) | context-pressure check cannot be judged: non-ASCII session id or odd quality-cache JSON | broken data | never | skip and log | S | prr_plan.go |
-| prr_plan.go:681; prr_gone.go:24-52, 88 | the file path cannot be resolved: a missing file with a non-ASCII or unclean path, a UNC path, or a stat error other than "not found" | missing feature | unlikely | port | M | prr_plan.go, prr_gone.go |
+| prr_plan.go:681; prr_gone.go:24-52, 88 | the file path cannot be resolved: a missing file with a non-ASCII or unclean path, a UNC path, or a stat error other than "not found" | missing feature | unlikely | port. **Partly** `3906868b`: missing non-ASCII or unclean paths resolve; UNC and other stat errors left | M | prr_plan.go, prr_gone.go |
 | prr_plan.go:685, 755 | session id is not a plain scalar or file-name part | broken data | never | skip and log | S | prr_plan.go |
 | prr_plan.go:690 (133-157) | `offset` or `limit` is a non-number string or beyond int64 | broken data | never | skip and log | S | prr_plan.go |
 | prr_plan.go:694, 698 | the file suffix cannot be judged (for example a name ending in a dot) | rare input | never | port (drop guard) | S | prr_plan.go, prr_struct.go |
 | prr_plan.go:704 (278-345) | a `.contextignore` is not UTF-8 (UTF-16 from PowerShell redirection), or a pattern match cannot be judged | broken data | unlikely | skip and log | S | prr_plan.go |
 | prr_plan.go:751; prr_codemap.go:75-90 | pending code-map file is over 16 MiB, has a BOM or odd JSON | broken data | never | skip and log | S | prr_codemap.go |
 | prr_plan.go:786, 824, 955; prr_gone.go:98 | the session store cannot be read, or a row has an unexpected shape | broken data | unlikely | skip and log | S | prr_plan.go, prr_gone.go |
-| prr_plan.go:799; prr_compact.go:37, 77-100, 311-312 | over 64 MiB of new transcript to scan for compaction, or a damaged scan cursor | missing feature | unlikely | port (scan the tail; reset a damaged cursor) | S | prr_compact.go |
+| prr_plan.go:799; prr_compact.go:37, 77-100, 311-312 | over 64 MiB of new transcript to scan for compaction, or a damaged scan cursor | missing feature | unlikely | port (scan the tail; reset a damaged cursor). **Closed** `d897ab4c`: 64 MiB per call, the cursor resumes, as in Python | S | prr_compact.go |
 | prr_run.go:55-56 | the post-compaction reset write failed | broken data | unlikely | skip and log | S | prr_run.go |
 | prr_plan.go:811, 905, 917, 1223; prr_periphery.go:70 | a feature flag cannot be judged (see `ptV5Flag`) | broken data | unlikely | skip and log | S | pt_refresh.go |
-| prr_plan.go:881, 963, 1029, 1120; prr_shadow.go:83; prr_revive.go:136; prr_bignoncode.go:1729; prr_periphery.go:635 | the file being read is not UTF-8 or cannot be opened (delta, shadow, preview, periphery) | rare input | unlikely | port (decode with replacement characters) | S | pt_refresh.go, prr_periphery.go |
+| prr_plan.go:881, 963, 1029, 1120; prr_shadow.go:83; prr_revive.go:136; prr_bignoncode.go:1729; prr_periphery.go:635 | the file being read is not UTF-8 or cannot be opened (delta, shadow, preview, periphery) | rare input | unlikely | port (decode with replacement characters). **Closed** `d897ab4c` | S | pt_refresh.go, prr_periphery.go |
 | prr_plan.go:893, 971, 1037, 1047, 1073; prr_shadow.go:119-129; prr_revive.go:148-154; prr_periphery.go:203; prr_bignoncode.go:1735-1741 | content or path cannot be redacted natively (Unicode guard or custom patterns, see B) | rare input | unlikely | port (fixed by the B rows) | S | redact.go |
 | prr_struct.go:336-338; prr_plan.go:922, 1115; prr_periphery.go:345 | `TOKEN_OPTIMIZER_STRUCTURE_MAP_TREESITTER=1` and a language outside py/js/ts/md/json/yaml/toml | missing feature | unlikely | skip and log (**owner decision: this drops an opt-in feature**; porting it is L) | S | prr_struct.go |
 | prr_plan.go:1124; prr_shadow.go:90; prr_periphery.go:641; prr_struct.go:263-288; prr_nocode.go:84-95 | the structure summary cannot be built exactly (odd JSON values, generated-file test unsure) | rare input | unlikely | port (drop guard; plain fallback summary) | S | prr_struct.go, prr_nocode.go |
 | prr_plan.go:1258; prr_structbeta.go:27-40 | structure-map beta (opt-in) has no quality environment or cannot redact | missing feature | unlikely | skip and log | S | prr_structbeta.go |
 | prr_periphery.go:78, 86 (104-135); prr_revive.go:59-70 | first-read tripwire or revive sidecar cannot be read or parsed | broken data | never | skip and log | S | prr_periphery.go, prr_revive.go |
-| prr_periphery.go:300, 330, 340 | a periphery candidate is a reparse point, or two paths differ only by case | rare input | unlikely | port (drop guard) | S | prr_periphery.go |
+| prr_periphery.go:300, 330, 340 | a periphery candidate is a reparse point, or two paths differ only by case | rare input | unlikely | port (drop guard). **Closed** `d897ab4c` | S | prr_periphery.go |
 | prr_periphery.go:476, 483, 495, 514, 565, 572, 582 | an import path is non-ASCII or unusual, or the working directory cannot be resolved | rare input | unlikely | skip and log (no periphery for that import) | S | prr_periphery.go |
 | prr_savings.go:89-157, 296 | the session model cannot be looked up in `trends.db` (unreadable, locked, odd JSON or counts) | broken data | unlikely | skip and log (default model) | S | prr_savings.go |
 | prr_savings.go:306, 314; prr_hint.go:49-53 | the savings price cannot be computed | broken data | unlikely | skip and log | S | prr_savings.go, prr_hint.go |
@@ -81,7 +81,7 @@ Used by the sections below. "Also used by" lists areas outside this file's scope
 | prr_bignoncode.go:820 | big-file preview (opt-in): CSV with a NUL byte | broken data | unlikely | skip and log | S | prr_bignoncode.go |
 | prr_bignoncode.go:898, 954, 960, 1417, 1575, 1585, 1645, 1701 | big-file preview (opt-in): Unicode guard on names, keys or content | rare input | unlikely | port (drop guard) | S | prr_bignoncode.go |
 | prr_bignoncode.go:1579, 1612, 1713 | big-file preview: a pattern fails to compile, a builder is unsure, or the edit ledger cannot be read | broken data | unlikely | skip and log | S | prr_bignoncode.go |
-| prr_bignoncode.go:1707-1708 | big-file preview on the first read right after a compaction reset | missing feature | unlikely | port | S | prr_bignoncode.go |
+| prr_bignoncode.go:1707-1708 | big-file preview on the first read right after a compaction reset | missing feature | unlikely | port. **Closed** `3906868b` | S | prr_bignoncode.go |
 
 ## D. PreToolUse: MCP refetch guard
 
@@ -115,20 +115,20 @@ Used by the sections below. "Also used by" lists areas outside this file's scope
 | file:line | trigger | type | on a normal PC | handling | size | Go files to edit |
 |---|---|---|---|---|---|---|
 | pt_run.go:101, 119; pt_bash.go:273-277, 326-344, 366, 374 | payload fields have the wrong JSON type (including a boolean exit code) | broken data | never | skip and log | S | pt_run.go, pt_bash.go |
-| pt_run.go:113 | the PostToolUseFailure plan is unsure (failure detection, F2) | rare input | unlikely | port (fixed by the guard rows) | S | pt_run.go, pt_thrash.go |
+| pt_run.go:113 | the PostToolUseFailure plan is unsure (failure detection, F2) | rare input | unlikely | port (fixed by the guard rows). **Partly** `3a2d80e1`: case guard; Unicode guard left | S | pt_run.go, pt_thrash.go |
 | pt_run.go:144, 156, 167, 184 | coarse "bash / archive / intel / edit" codes: one of the rows below gave up | missing feature | see rows | see rows | S | pt_run.go |
 | pt_run.go:179, 202 | snapshot directory cannot be resolved (see B) | rare input | unlikely | port | S | pt_env.go |
 | pt_run.go:192-195 | the quality tick gives up (section H) | missing feature | see H | see H | see H | pt_quality_*.go |
 | pt_bash.go:287-288 | `TOKEN_OPTIMIZER_FAIL_STREAK_THRESHOLD` or `..._INLINE_SCRIPT_THRESHOLD` is not an integer | rare input | unlikely | skip and log (default) | S | pt_thrash.go |
 | pt_bash.go:300, 310, 343 | exit-code text uses non-ASCII or more than 18 digits | rare input | never | port (drop guard) | S | pt_bash.go |
 | pt_bash_gates.go:441-443 | the command holds non-ASCII letters outside the stable blocks, or non-ASCII digits | rare input | unlikely | port (drop guard) | S | pt_bash_gates.go |
-| pt_bash.go:417-452 (`bash_gate`, `bash_compress`); pt_bash_gates.go:465-508; pt_errgates.go:122-138; pt_compress_git.go:705-735; pt_readonly.go:473-475, 757 | stdout or stderr trips a Unicode or case guard (see B), so the gate or compressor gives up | rare input | **likely** | port (drop guard) | M | pt_compress_git.go, pt_errgates.go, pt_bash_gates.go, pt_readonly.go |
-| pt_detect.go:57-60; pt_cmdfilters.go:416-420; pt_mcp.go:111-117 | user command filters exist and the command trips the case guard while matching | rare input | unlikely | port (drop guard) | S | pt_mcp.go, pt_cmdfilters.go |
+| pt_bash.go:417-452 (`bash_gate`, `bash_compress`); pt_bash_gates.go:465-508; pt_errgates.go:122-138; pt_compress_git.go:705-735; pt_readonly.go:473-475, 757 | stdout or stderr trips a Unicode or case guard (see B), so the gate or compressor gives up | rare input | **likely** | port (drop guard). **Partly** `3a2d80e1`: case guard; Unicode guard goes with `redact.go` (wave 2) | M | pt_compress_git.go, pt_errgates.go, pt_bash_gates.go, pt_readonly.go |
+| pt_detect.go:57-60; pt_cmdfilters.go:416-420; pt_mcp.go:111-117 | user command filters exist and the command trips the case guard while matching | rare input | unlikely | port (drop guard). **Closed** `3a2d80e1` | S | pt_mcp.go, pt_cmdfilters.go |
 | pt_detect.go:117-118 | a pipe written inside a token (`\|&`) that the tokenizer will not split | rare input | unlikely | skip and log (no compression) | S | pt_detect.go |
 | pt_bash_compress.go:104-165; pt_pipe_compress.go:26-103; pt_build_compress.go:300-312, 458, 483, 566-623 | compression tail gives up: session id not usable, redaction guard, no `expand` pointer, custom redaction, or a pattern failed to compile | rare input | unlikely | port (drop guards); skip and log for bad ids | M | pt_bash_compress.go, pt_pipe_compress.go, pt_build_compress.go |
-| pt_cat.go:51-65, 95-97; pt_resolve_windows.go:20-43 | `cat` re-read check on a target starting with `~` or `\`, a UNC path or a drive-relative path | missing feature | **likely** (`cat ~/...`) | port (expand `~`; leave UNC alone) | S | pt_resolve_windows.go, pt_cat.go |
+| pt_cat.go:51-65, 95-97; pt_resolve_windows.go:20-43 | `cat` re-read check on a target starting with `~` or `\`, a UNC path or a drive-relative path | missing feature | **likely** (`cat ~/...`) | port (expand `~`; leave UNC alone). **Closed** `1e229a90` | S | pt_resolve_windows.go, pt_cat.go |
 | pt_cat.go:162, 183, 210-214, 229, 239, 256-273, 287-315 | `cat` re-read: odd field types, unusable session id, unreadable store or entry, compaction scan unsure, unresolvable path, redaction guard | broken data | unlikely | skip and log (no re-read dedup) | S | pt_cat.go |
-| pt_thrash.go:332-361 | failure-streak tracking: trailing newline in an id, Unicode guard on command or output, redaction refused | rare input | unlikely (**likely** for the case guard on failing output) | port (drop guard) | S | pt_thrash.go |
+| pt_thrash.go:332-361 | failure-streak tracking: trailing newline in an id, Unicode guard on command or output, redaction refused | rare input | unlikely (**likely** for the case guard on failing output) | port (drop guard). **Partly** `3a2d80e1`: case guard; the rest left | S | pt_thrash.go |
 | pt_bash.go:389-393; pt_holdout.go:258-313 | holdout measurement (opt-in share above 0) cannot plan the shadow compression | rare input | unlikely | skip and log | S | pt_holdout.go |
 | pt_bash.go:482-501; pt_large.go:217-286 | large-output replacement (opt-in) or shadow mode: unusable id, redaction guard, no pointer, pattern failure | rare input | unlikely | port (drop guard); skip and log for bad ids | S | pt_large.go |
 
@@ -140,17 +140,17 @@ Used by the sections below. "Also used by" lists areas outside this file's scope
 | pt_archive_big.go:223-224, 331, 341, 362 | ids, command or `file_path` have the wrong type or an unusable session id | broken data | never | skip and log | S | pt_archive_big.go |
 | pt_archive_big.go:232-247; pt_cleanup.go:24-40, 373-375 | archive or plugin-data folders cannot be resolved, or the session archive folder is a symlink or not a folder | broken data | unlikely | clear error | S | pt_archive_big.go, pt_cleanup.go |
 | pt_archive_big.go:266-288, 345-366 | the result, command or path cannot be redacted (Unicode guard) | rare input | unlikely | port (fixed by the B rows) | S | redact.go |
-| pt_archive_big.go:151-162, 353-354, 368-376 | preview cut or language name unsure: new or unstable characters at the cut point, non-ASCII tool name, file name ending in a dot | rare input | unlikely | port (drop guard) | S | pt_archive_big.go |
+| pt_archive_big.go:151-162, 353-354, 368-376 | preview cut or language name unsure: new or unstable characters at the cut point, non-ASCII tool name, file name ending in a dot | rare input | unlikely | port (drop guard). **Closed** `1d04243b` | S | pt_archive_big.go |
 | pt_archive_big.go:252-256; pt_mcp.go:483-499 | MCP pre-checks fail: case guard on the tool name, or the tripwire query fails | broken data | unlikely | skip and log | S | pt_mcp.go |
 | pt_mcp.go:343-428 | `trends.db` is locked (50 ms wait), unreadable or has unexpected column types | broken data | unlikely | skip and log (no demotion this call) | S | pt_mcp.go |
-| pt_mcp.go:179-188, 235-270, 518-568 | MCP replacement unsure: grapheme cut in the preview, JSON it cannot judge, no cost or pointer, transcript type, verify step | rare input | unlikely | port (drop guard) | M | pt_mcp.go |
+| pt_mcp.go:179-188, 235-270, 518-568 | MCP replacement unsure: grapheme cut in the preview, JSON it cannot judge, no cost or pointer, transcript type, verify step | rare input | unlikely | port (drop guard). **Partly** `1d04243b`: preview cut; broken-data parts left | M | pt_mcp.go |
 | pt_archive_big.go:292-320, 380-381; pt_builtin.go:937-975 | archive verification cannot run: `trends.db` unreadable, odd rows, or transcript JSON it cannot judge | broken data | unlikely | skip and log | S | pt_builtin.go |
 | pt_intel.go:254-279, 312-314 | session id, tool name, command or tool-use id has the wrong type | broken data | never | skip and log | S | pt_intel.go |
-| pt_intel.go:257-259, 287-345 | intel gives up on Unicode or case guards for the command or a long response (decisions, large-output index), or redaction refused | rare input | **likely** (case guard on 8 KiB+ output) | port (drop guard) | S | pt_intel.go |
+| pt_intel.go:257-259, 287-345 | intel gives up on Unicode or case guards for the command or a long response (decisions, large-output index), or redaction refused | rare input | **likely** (case guard on 8 KiB+ output) | port (drop guard). **Partly** `3a2d80e1`: case guard; Unicode and redaction left | S | pt_intel.go |
 | pt_invalidate.go:40-48, 60-67 | edit hook: `tool_input`, path or ids have the wrong type | broken data | never | skip and log | S | pt_invalidate.go |
-| pt_invalidate.go:50-52 | the edited file cannot be resolved: UNC or WSL path, or the file is already gone | missing feature | unlikely | port | S | pt_resolve_windows.go, pt_invalidate.go |
+| pt_invalidate.go:50-52 | the edited file cannot be resolved: UNC or WSL path, or the file is already gone | missing feature | unlikely | port. **Partly** `3906868b`: vanished files; UNC/WSL left | S | pt_resolve_windows.go, pt_invalidate.go |
 | pt_invalidate.go:71, 77-117; pt_invalidate_marker.go:60-109 | edit hook: redaction refused, session store unreadable, or a first-read marker is damaged | broken data | unlikely | skip and log (drop the damaged marker) | S | pt_invalidate.go, pt_invalidate_marker.go |
-| pt_invalidate.go:84-87; pt_refresh.go:152-170 | refreshing the read cache after an edit: the file is not UTF-8, redaction refused or flag unsure | rare input | unlikely | port (decode with replacement characters) | S | pt_refresh.go |
+| pt_invalidate.go:84-87; pt_refresh.go:152-170 | refreshing the read cache after an edit: the file is not UTF-8, redaction refused or flag unsure | rare input | unlikely | port (decode with replacement characters). **Closed** `d897ab4c` (redaction and flag parts have their own rows) | S | pt_refresh.go |
 
 ## G. Compaction hooks
 
@@ -162,8 +162,8 @@ Used by the sections below. "Also used by" lists areas outside this file's scope
 | pc_capture.go:73-75; pc_dynamic.go:152-154; pc_post.go:85-87 | no quality environment can be built (section H) | rare input | see H | see H | see H | pt_quality_*.go |
 | pc_clear.go:79; pc_dynamic.go:149 | snapshot directory cannot be resolved (see B) | rare input | unlikely | port | S | pt_env.go |
 | pc_dynamic.go:196, 220, 237, 259-317, 391-444 | session store holds values of the wrong type or JSON of an unexpected shape | broken data | never | skip and log that value | M | pc_dynamic.go |
-| pc_dynamic.go:355, 603 | lower-casing `İ` or `Σ`, or `float()` of an unusual string | rare input | unlikely | port (drop guard) | S | pc_dynamic.go |
-| pc_dynamic.go:363-368 | a path in the stored anchor is UNC or drive-relative | rare input | unlikely | port | S | pc_dynamic.go |
+| pc_dynamic.go:355, 603 | lower-casing `İ` or `Σ`, or `float()` of an unusual string | rare input | unlikely | port (drop guard). **Partly** `4d62a9de`: lower-casing; odd `float()` strings left | S | pc_dynamic.go |
+| pc_dynamic.go:363-368 | a path in the stored anchor is UNC or drive-relative | rare input | unlikely | port. **Closed** `4d62a9de` | S | pc_dynamic.go |
 | pc_dynamic.go:458; pc_post.go:297 | retention days out of range, or a numeric env var that is not a number | rare input | unlikely | skip and log (default) | S | pc_dynamic.go, pc_post.go |
 | pc_dynamic.go:697 | the home folder cannot be found | rare input | never | clear error | S | pc_dynamic.go |
 | pc_post.go:120, 153, 374 | quality cache cannot be stat'ed, holds a boolean fill value, or a transcript line starts with a BOM | broken data | unlikely | skip and log | S | pc_post.go |
@@ -204,7 +204,7 @@ The engine is shared by the PostToolUse quality tick, PreCompact, PostCompact, p
 | recovery.go:195-217 | read-only open of `trends.db` fails; includes a path with `?`, `#`, `%` or UNC | rare input | unlikely | port (escape the URI); skip and log db errors | S | recovery.go |
 | pt_env.go:15-178; hook.go:208-311 via tick.go:87-89, daemon_windows.go:98-100, capture.go:167-170, recovery.go:195-197, flags.go:26-35, fresh.go:187-189 | data directories cannot be resolved (see B) | rare input | unlikely | port | M | pt_env.go, hook.go, flags.go |
 | window.go:57-59; margin.go:44-46 | cloud or remote host markers | missing feature | never | clear error | S | window.go, margin.go |
-| margin.go:48-56; pt_quality.go:21-32 | throttle marker cannot be judged (odd transcript path, missing marker) | rare input | unlikely | port (missing marker = not due) | S | margin.go, pt_quality.go |
+| margin.go:48-56; pt_quality.go:21-32 | throttle marker cannot be judged (odd transcript path, missing marker) | rare input | unlikely | port (missing marker = not due). **Closed** `da8f5b1e` | S | margin.go, pt_quality.go |
 | pyn.go:59-669; parse.go:167-363, :855-863; window.go:316-993; and number checks in recovery, ckrender, capture, ckticks, messages, fresh, score, size | numeric exactness guards (overflow, NaN or inf, division by zero, odd strings) | rare input | never | skip and log that metric | S | pyn.go and the listed files |
 | ckrender.go:97-631; capture.go:399-414; ckticks.go:93-97, :195-202; recovery.go:277-280; ckdirection.go:262-273 | in-process checkpoint state has an unexpected shape | broken data | never | skip and log | S | ckrender.go, capture.go, ckticks.go, recovery.go, ckdirection.go |
 | pyn.go:311-314 via window.go:790-795, :878; parse.go:136-167 | `repr()` of a non-ASCII value for a settings note | rare input | unlikely | port | S | pyn.go, window.go |
@@ -238,6 +238,27 @@ The 9 "likely" rows are 5 distinct causes:
 3. A built-in slash command without arguments stops checkpoint capture.
 4. A transcript over 96 MiB stops checkpoint capture.
 5. `cat ~/...` stops the whole PostToolUse call.
+
+## Wave 1
+
+Of the 58 `port` rows marked likely or unlikely: **12 closed**, 9 partly closed, 37 left. Line numbers above predate wave 1. "Also used by another area" was judged per function, so a file with an unrelated shared helper was still edited.
+
+Left for wave 2, by the shared file that has to change:
+
+| shared file | rows it unblocks |
+|---|---|
+| `redact.go`, `pyre.go` | the Unicode guard (B, and the rest of the Bash, thrash, intel and big-preview rows), compression tail, large output |
+| `pt_env.go`, `hook.go` | snapshot and data directory resolution |
+| `pt_resolve_windows.go` (`ptResolveExisting`) | UNC and WSL paths |
+| `ex_pointer.go`, `pt_recovery.go` | recovery-command check (drop the `measure.py` forms) |
+| `pf_run.go` (`pfCurrentTranscript`, also UserPromptSubmit) | several or tied transcripts |
+| `prr_struct.go` (also codemap) | structure summary guard |
+| `pc_capture.go` | PreCompact capture of a missing transcript |
+| `pt_quality_daemon_windows.go` | daemon probe without Python (**likely**) |
+| `pt_quality_{ckdirection,ckextract,ckstate}.go` | slash command, 96 MiB transcript, case guard in capture (**all likely**) |
+| `pt_quality_{capture,ckrender,fresh,parse,recovery,selfheal,telemetry,trends,window}.go` | the other quality-engine rows |
+
+Cross-cutting, also wave 2: `TZ` set, custom redaction file, Cowork/remote hosts.
 
 ## Helpers other areas also depend on
 
