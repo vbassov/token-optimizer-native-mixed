@@ -607,7 +607,8 @@ func avNextRefresh(x *avCtx) int {
 		since := ptQGet(summary, "since_install", nil)
 		if !ptQTruthy(since) {
 			since = nil
-			avCatch(func() { since = dbSvStorySinceInstall(x.db, false) })		}
+			avCatch(func() { since = dbSvStorySinceInstall(x.db, false) })
+		}
 		sinceObj, _ := since.(pyObj)
 		allIn := avDictOr(ptQGet(sinceObj, "all_in", nil))
 		if !ptQTruthy(ptQGet(allIn, "routing_pending", nil)) && !ptQTruthy(ptQGet(allIn, "remeasuring", nil)) {
