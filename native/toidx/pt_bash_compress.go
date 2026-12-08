@@ -133,7 +133,8 @@ func ptCompressPlan(command, compressCommand, stdout, stderr string, exitCode *i
 		sid = "unknown"
 	}
 	if !ptSessionIDOK(sid) {
-		return nil, false // a random fallback archive dir
+		j.helped = false // no archive for a session id like this: leave the output alone
+		return j, true
 	}
 	j.sid = sid
 	j.key = ptSHA256Hex(sessionEnv + "|" + command + "|" + stdout)[:16]

@@ -242,7 +242,7 @@ func ptLargePlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 		sid = "unknown"
 	}
 	if !ptSessionIDOK(sid) {
-		return nil, false
+		return nil, true // no archive for a session id like this: leave the output alone
 	}
 	if _, ok := redactCredentials(stdout, false); !ok {
 		return nil, false

@@ -333,7 +333,7 @@ func ptThrashPlan(command, output, stderr string, exitCode *int64, exitNonZero b
 	}
 	if !ptSessionIDOK(sessionID) {
 		if strings.HasSuffix(sessionID, "\n") && ptSessionIDOK(strings.TrimSuffix(sessionID, "\n")) {
-			return nil, false // `$` accepts a trailing newline: an odd store name, not reproduced
+			return nil, true // `$` accepts a trailing newline: an odd store name, not tracked
 		}
 		return nil, true
 	}
@@ -343,7 +343,7 @@ func ptThrashPlan(command, output, stderr string, exitCode *int64, exitNonZero b
 	}
 	if !ptSessionIDOK(identity) {
 		if strings.HasSuffix(identity, "\n") {
-			return nil, false
+			return nil, true
 		}
 		return nil, true
 	}

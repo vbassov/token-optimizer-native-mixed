@@ -75,7 +75,7 @@ func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero boo
 		sid = "unknown"
 	}
 	if !ptSessionIDOK(sid) {
-		return nil, false
+		return j, true // no archive for a session id like this: leave the output alone
 	}
 	j.archive, j.sid = true, sid
 	j.key = ptSHA256Hex(sessionEnv + "|" + command + "|" + stdout)[:16]

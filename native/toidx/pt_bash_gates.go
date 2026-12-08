@@ -14,7 +14,6 @@ package main
 import (
 	"strings"
 	"sync"
-	"unicode"
 
 	"github.com/dlclark/regexp2"
 )
@@ -414,16 +413,6 @@ func ptIsDeliberateContentRead(re *ptGateRegexps, command string) bool {
 	return true
 }
 
-// ptCommandDigitsRisky: a non-ASCII character str.isdigit() may accept.
-func ptCommandDigitsRisky(s string) bool {
-	for _, r := range s {
-		if r >= 0x80 && (unicode.IsDigit(r) || unicode.IsNumber(r)) {
-			return true
-		}
-	}
-	return false
-}
-
 // ptBashGate decides the gate for stdout of 100+ characters: (gate, reason,
 // true) when one of the ported early gates ends the hook, ("", "", false)
 // when Python must decide (compression or an unported gate).
@@ -438,7 +427,7 @@ func ptBashGateFull(command, stdout, stderr string, exitCode *int64, exitNonZero
 		return "already_compressed", "marker", true
 	}
 	re := ptGateRegex()
-	if re == nil || pyUnicodeRisky(command) || ptCommandDigitsRisky(command) {
+	if re == nil || pyUnicodeRisky(command) {
 		ptHandOff("bash_unicode")
 		return "", "", false
 	}
