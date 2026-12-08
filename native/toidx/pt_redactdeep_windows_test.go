@@ -7,10 +7,16 @@ import (
 
 // A credential used as a dictionary key is redacted like any other string.
 func TestPtRedactDeepRedactsKeys(t *testing.T) {
-	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
-	t.Setenv(rdCustomEnv, "")
+	// Not CLAUDE_CONFIG_DIR: CI temp paths use 8.3 names, which redaction does
+	// not accept there.
+	rdIsolateHome(t)
 	rdCustomReset()
-	defer rdCustomReset()
+	t.Cleanup(rdCustomReset)
+	defer func() { // a hand-off panics and would stop the whole test binary
+		if r := recover(); r != nil {
+			t.Fatalf("redaction handed off: %v", r)
+		}
+	}()
 
 	key := "ghp_" + strings.Repeat("B", 36)
 	got, ok := ptQRedactDeep(pyObj{{key, "v"}}).(pyObj)
