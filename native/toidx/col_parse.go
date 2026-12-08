@@ -28,6 +28,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
 	"github.com/valyala/fastjson"
@@ -106,12 +107,17 @@ func colParseSessionWindow(e *colEnv, path, ws, we string) pyObj {
 			colBuildComputeCtx(e, h.Models)
 		default:
 			// The file changed under the projection (a live transcript): parse again.
-			if (h.Reason == "projection" || h.Reason == "stat") && changed < 2 {
-				changed++
+			if h.Reason == "projection" || h.Reason == "stat" {
 				if _, err := os.Stat(path); err != nil {
 					return nil
 				}
-				continue
+				if changed < 2 {
+					changed++
+					continue
+				}
+				// Still changing (another session keeps appending): Python just
+				// reads what is there. Project the bytes the stat saw instead.
+				return colParseSnapshot(e, path, job)
 			}
 			colFail("parse_fallback_" + colReasonSlug(h.Reason))
 		}
@@ -152,6 +158,210 @@ func colParseLarge(e *colEnv, path, ws, we string) pyObj {
 	proj := colProjectTemp(r, projectSession)
 	defer os.Remove(proj)
 	job := computeJob{kind: "session", src: colPathKey(path), reason: colSidechainPathReason(path), ws: ws, we: we}
+	return colParseProjected(e, job, proj)
+}
+
+// colParseSnapshot is _parse_session_jsonl(path) for a transcript that kept
+// changing while the engine projected it (a running session appends after
+// every turn). Python reads whatever is in the file at that moment, so the
+// first size bytes the stat saw are projected into a temporary file and
+// computeSession runs over that. Everything else comes from the real path, as
+// for the cached projection: job.src (the path key), the sidechain reason
+// (subagent detection) and the window. Nothing is cached: the result cache is
+// keyed by a size and mtime that no longer describe the file, and the
+// per-process memo stays keyed by real stats.
+func colParseSnapshot(e *colEnv, path string, job computeJob) pyObj {
+	st, err := os.Stat(path)
+	if err != nil || st.IsDir() {
+		return nil
+	}
+	if st.Size() > largeBytes {
+		return colParseLarge(e, path, job.ws, job.we)
+	}
+	proj, ok := colSnapshotProject(path, st.Size(), projectSession)
+	if !ok {
+		return nil // opening raises OSError: None
+	}
+	defer os.Remove(proj)
+	return colParseProjected(e, job, proj)
+}
+
+// colTurns is parse_session_turns(path) as a JSON value: dmTurns, except that
+// a transcript still changing after the third projection is read as a
+// snapshot (colTurnsSnapshot) instead of handing off, as Python reads what is
+// there. ok=false is a transcript the native compute cannot answer.
+func colTurns(e *colEnv, path string) (any, bool) {
+	if e.CacheRoot == "" {
+		return nil, false
+	}
+	colComputeCacheOnce.Do(func() { initComputeCache(e.CacheRoot) })
+	if st, err := os.Stat(path); err == nil && st.Size() > largeBytes {
+		return dmTurnsLarge(e, path)
+	}
+	job := computeJob{kind: "turns", src: colPathKey(path)}
+	var p fastjson.Parser
+	changed := 0
+	for rounds := 0; rounds < colModelRoundsMax+3; rounds++ {
+		line := computeOne(colBuildComputeCtx(e, nil), e.CacheRoot, job, &p)
+		head, body, _ := bytes.Cut(line, []byte{'\t'})
+		var h struct {
+			Status string   `json:"status"`
+			Reason string   `json:"reason"`
+			Models []string `json:"models"`
+		}
+		if json.Unmarshal(head, &h) != nil {
+			return nil, false
+		}
+		switch {
+		case h.Status == "ok":
+			v, err := pyJSONLoads(string(body))
+			return v, err == nil
+		case h.Status == "need_models":
+			colBuildComputeCtx(e, h.Models)
+		case h.Reason == "projection" || h.Reason == "stat":
+			if changed < 2 {
+				changed++ // a live transcript changed under the projection
+				continue
+			}
+			return colTurnsSnapshot(e, path, job)
+		default:
+			return nil, false
+		}
+	}
+	return nil, false
+}
+
+// colTurnsSnapshot is colParseSnapshot for the "turns" kind: the first size
+// bytes the stat saw, projected with projectTurns into a temporary file. A
+// file that cannot be stat'ed or opened has no turns (parse_session_turns
+// catches OSError and returns the empty list).
+func colTurnsSnapshot(e *colEnv, path string, job computeJob) (v any, ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			if _, is := r.(colHandoff); !is {
+				panic(r)
+			}
+			v, ok = nil, false
+		}
+	}()
+	st, err := os.Stat(path)
+	if err != nil || st.IsDir() {
+		return []any{}, true
+	}
+	if st.Size() > largeBytes {
+		return dmTurnsLarge(e, path)
+	}
+	proj, opened := colSnapshotProject(path, st.Size(), projectTurns)
+	if !opened {
+		return []any{}, true
+	}
+	defer os.Remove(proj)
+	var p fastjson.Parser
+	for rounds := 0; rounds < colModelRoundsMax; rounds++ {
+		line := colComputeProjFile(colBuildComputeCtx(e, nil), job, proj, &p)
+		head, body, _ := bytes.Cut(line, []byte{'\t'})
+		var h struct {
+			Status string   `json:"status"`
+			Models []string `json:"models"`
+		}
+		if json.Unmarshal(head, &h) != nil {
+			return nil, false
+		}
+		switch h.Status {
+		case "ok":
+			v, err := pyJSONLoads(string(body))
+			return v, err == nil
+		case "need_models":
+			colBuildComputeCtx(e, h.Models)
+		default:
+			return nil, false
+		}
+	}
+	return nil, false
+}
+
+// colSnapshotProject writes the projection (a binary-reader profile:
+// projectSession, projectTurns) of the first size bytes of path to a
+// temporary file, the way buildOne reads the real file: split on "\n" only,
+// a line over lineBytes (newline included) skipped. The last line may be cut
+// by a writer that is still appending: one without its newline that json.loads
+// surely rejects is dropped, as Python's parsers skip it. ok=false: path
+// cannot be opened. The caller removes the file; a hand-off leaves none.
+func colSnapshotProject(path string, size int64, project func([]byte) ([]byte, bool)) (name string, ok bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	tmp, err := os.CreateTemp("", "toidx-snapshot-*.jsonl")
+	if err != nil {
+		colFail("parse_snapshot_projection")
+	}
+	name = tmp.Name()
+	done := false
+	defer func() {
+		if !done {
+			tmp.Close()
+			os.Remove(name)
+		}
+	}()
+	w := bufio.NewWriterSize(tmp, 1<<20)
+	r := bufio.NewReaderSize(io.LimitReader(f, size), 4<<20)
+	var acc []byte
+	total := 0 // physical line length in bytes, newline included
+	for {
+		chunk, rerr := r.ReadSlice('\n')
+		total += len(chunk)
+		if total <= lineBytes {
+			acc = append(acc, chunk...)
+		}
+		if rerr == bufio.ErrBufferFull {
+			continue
+		}
+		if rerr != nil && rerr != io.EOF {
+			colFail("parse_snapshot_read")
+		}
+		if total > 0 && total <= lineBytes && !(rerr == io.EOF && colSnapshotCutLine(acc)) {
+			if out, keep := project(acc); keep {
+				w.Write(out)
+				w.WriteByte('\n')
+			}
+		}
+		acc, total = acc[:0], 0
+		if rerr == io.EOF {
+			break
+		}
+	}
+	if w.Flush() != nil || tmp.Close() != nil {
+		colFail("parse_snapshot_projection")
+	}
+	done = true
+	return name, true
+}
+
+// colSnapshotCutLine: the last line of a snapshot has no newline and is
+// surely not JSON once an incomplete trailing UTF-8 sequence (the cut) is set
+// aside: a record the writer had not finished.
+func colSnapshotCutLine(line []byte) bool {
+	if len(line) == 0 || line[len(line)-1] == '\n' {
+		return false
+	}
+	for i := 1; i <= utf8.UTFMax && i <= len(line); i++ {
+		if c := line[len(line)-i]; c < 0x80 {
+			break
+		} else if utf8.RuneStart(c) {
+			if !utf8.FullRune(line[len(line)-i:]) {
+				line = line[:len(line)-i]
+			}
+			break
+		}
+	}
+	return pySurelyNotJSON(line)
+}
+
+// colParseProjected runs computeSession over an uncached session projection
+// (the need_models rounds included) and applies the topic step from it.
+func colParseProjected(e *colEnv, job computeJob, proj string) pyObj {
 	var p fastjson.Parser
 	var body []byte
 	for runs := 1; body == nil; runs++ {

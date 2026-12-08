@@ -99,7 +99,7 @@ func dbTurnsBuild(c *dbCtx) (pyObj, error) {
 				if st.Size() > maxBytes {
 					continue
 				}
-				turns, ok := dmTurns(e, p)
+				turns, ok := colTurns(e, p)
 				if !ok {
 					ptQFail("db_turns_turns_unavailable") // Python parses the transcript itself
 				}

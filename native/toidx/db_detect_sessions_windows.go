@@ -3,7 +3,7 @@ package main
 // db_detect_sessions_windows.go: the session-detector block of audit.generate_coach_data
 // (audit.py:4250-4295): the 10 newest transcripts of the last 7 days, each parsed
 // (_parse_session_jsonl: col_parse.go) with its turns (parse_session_turns: the native "turns"
-// compute through dm_conversation_windows.go's dmTurns), run through dbDetectRunAll, then the best
+// compute through col_parse.go's colTurns), run through dbDetectRunAll, then the best
 // finding per name and triage. The noise gate, the overpowered enrichment and the patterns_bad
 // rows that follow (audit.py:4297-4342) are coach-core's.
 
@@ -67,7 +67,7 @@ func dbDetectRecentSessions(c *dbCtx, components any) (res dbDetectSessionsResul
 		}
 		parsed = pyObjSet(parsed, "jsonl_path", path)
 		parsed = pyObjSet(parsed, "claude_md_content", md)
-		turns, ok := dmTurns(e, path)
+		turns, ok := colTurns(e, path)
 		if !ok {
 			ptQFail("db_detect_turns_unavailable") // Python parses the transcript itself
 		}

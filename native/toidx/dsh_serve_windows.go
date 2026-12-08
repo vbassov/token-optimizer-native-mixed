@@ -609,7 +609,7 @@ func dshTurns(path string) (turns any, ok bool) {
 	if !live {
 		return nil, false
 	}
-	return dmTurns(e, path)
+	return colTurns(e, path)
 }
 
 // dshExpandUser is PurePath.expanduser on Windows (ntpath.expanduser of the

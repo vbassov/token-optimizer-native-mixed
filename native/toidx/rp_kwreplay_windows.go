@@ -13,7 +13,7 @@ package main
 // keepwarm_economics.GapHistory / return_probability / decision).
 //
 // Transcripts are listed by col_files.go (_find_all_jsonl_files) and parsed by
-// the native "turns" compute (parse_session_turns, through dmTurns).
+// the native "turns" compute (parse_session_turns, through colTurns).
 //
 // The three replay modes differ only in the history_stats they hand the policy
 // ("predictor_continue" and the predictor's features); keepwarm_policy_decision
@@ -349,7 +349,7 @@ func rpKWFiles(e *colEnv, days int64) (files []string) {
 
 // rpKWTurns is parse_session_turns(path) as dicts.
 func rpKWTurns(e *colEnv, path string) []pyObj {
-	raw, ok := dmTurns(e, path)
+	raw, ok := colTurns(e, path)
 	if !ok {
 		ptQFail("turns the native compute cannot answer")
 	}

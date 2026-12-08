@@ -10,7 +10,7 @@ package main
 //	_measure/ttl_file_memo.py _summarize, summary, split_in_window, events_in_window, _stamp
 //
 // Transcripts are listed by col_files.go (_find_all_jsonl_files) and parsed by the native
-// "turns" compute (parse_session_turns, through dmTurns); the explicit-TTL detector is
+// "turns" compute (parse_session_turns, through colTurns); the explicit-TTL detector is
 // db_pricing_ttl.go's. The runtime is always "claude", so every Claude model resolves to the
 // claude_code profile and only "unknown" models land in the no-cache bucket.
 
@@ -96,7 +96,7 @@ func dbCacheFileSummary(c *dbCtx, e *colEnv, path string) *dbCacheFacts {
 // tier_data, 300). A transcript the native compute cannot parse is handed off (Python parses it
 // itself, and its result is not known here).
 func dbCacheSummarize(c *dbCtx, e *colEnv, path string) *dbCacheFacts {
-	raw, ok := dmTurns(e, path)
+	raw, ok := colTurns(e, path)
 	if !ok {
 		ptQFail("db_cache_turns_unavailable")
 	}
