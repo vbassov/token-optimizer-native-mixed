@@ -72,18 +72,18 @@ func ptCatBaseDir(cwd string) (string, bool) {
 // path on Windows (a Git Bash shell root such as /tmp).
 func ptCatPathUnusable(p string) bool { return strings.HasPrefix(p, "/") }
 
-// ptResolveExisting is str(Path(p).resolve()) for an existing, absolute,
-// local path on Windows: ntpath.realpath takes GetFinalPathNameByHandleW
-// (normalized, DOS volume name) and drops the \\?\ prefix. UNC and device
-// paths, relative paths and missing files: ok=false.
+// ptResolveExisting is str(Path(p).resolve()) for an existing file or folder
+// on Windows: ntpath.realpath normalises the path (a relative one against the
+// cwd, "." and ".." collapsed), takes GetFinalPathNameByHandleW (normalized,
+// DOS volume name) and drops the \\?\ prefix, so \\?\UNC\server becomes
+// \\server (network and WSL shares). Device paths and missing files: ok=false.
 func ptResolveExisting(p string) (string, bool) {
-	if !filepath.IsAbs(p) || strings.HasPrefix(p, `\\`) || strings.HasPrefix(p, "//") {
+	if p == "" || strings.HasPrefix(p, `\\.\`) || strings.HasPrefix(p, `\\?\`) {
 		return "", false
 	}
-	for _, part := range pathParts(p) {
-		if part == ".." || part == "." {
-			return "", false
-		}
+	p, err := filepath.Abs(p)
+	if err != nil {
+		return "", false
 	}
 	name, err := windows.UTF16PtrFromString(p)
 	if err != nil {
@@ -110,7 +110,7 @@ func ptResolveExisting(p string) (string, bool) {
 	out := windows.UTF16ToString(buf)
 	switch {
 	case strings.HasPrefix(out, `\\?\UNC\`):
-		return "", false
+		return `\\` + out[len(`\\?\UNC\`):], true
 	case strings.HasPrefix(out, `\\?\`):
 		out = out[4:]
 	}

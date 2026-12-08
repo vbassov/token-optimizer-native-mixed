@@ -813,7 +813,7 @@ func prrPlanStore(job *prrJob, in map[string]any, mode, language string, saveCtx
 	now := ptNow()
 	st, err := os.Stat(filePath)
 	if err != nil {
-		return prrPlanGone(job, view, mode, language, saveCtx, filePath, offset, limit, toolUseID, err) // prr_gone.go
+		return prrPlanGone(job, view, mode, language, saveCtx, filePath, offset, limit, toolUseID) // prr_gone.go
 	}
 
 	if view.entry == nil {

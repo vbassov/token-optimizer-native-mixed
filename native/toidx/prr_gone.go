@@ -10,8 +10,6 @@ package main
 //     "file_deleted" is logged with the entry's tokens_est.
 
 import (
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,10 +17,10 @@ import (
 
 // prrResolveMissing is Path(raw).resolve() (non-strict) for a path whose tail does
 // not exist: the normalized path's longest existing prefix is resolved, the
-// missing rest is kept. UNC paths, and tails Windows would rewrite (a trailing
-// dot or space, a reserved device name), hand off as "path".
+// missing rest is kept. Tails Windows would rewrite (a trailing dot or space,
+// a reserved device name) hand off as "path".
 func prrResolveMissing(raw string) (string, bool) {
-	if !filepath.IsAbs(raw) || strings.HasPrefix(raw, `\\`) || strings.HasPrefix(raw, "//") {
+	if !filepath.IsAbs(raw) {
 		return "", false
 	}
 	raw = filepath.Clean(raw)
@@ -76,13 +74,8 @@ const (
 	prrOpVanished                    // an entry whose file is gone: the entry is deleted
 )
 
-// prrPlanGone plans a Read whose os.Stat failed with err.
-func prrPlanGone(job *prrJob, view *prrView, mode, language string, saveCtx bool, filePath string, offset, limit int64, toolUseID string, err error) *prrJob {
-	// Only "does not exist" is followed: a permission or path-length failure is
-	// the same OSError in Python, but Windows reports these differently.
-	if !errors.Is(err, fs.ErrNotExist) {
-		return prrNo("stat")
-	}
+// prrPlanGone plans a Read whose os.Stat failed: any OSError takes this path.
+func prrPlanGone(job *prrJob, view *prrView, mode, language string, saveCtx bool, filePath string, offset, limit int64, toolUseID string) *prrJob {
 	if view.entry == nil {
 		job.fun.state = prrBoolp(false)
 		job.exitName = "first_read"
