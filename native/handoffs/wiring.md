@@ -8,30 +8,33 @@ spawns. Test files are not listed: many assert the Python form and will need the
 
 **60 cases to change: 35 S, 21 M, 4 L** (X5 and X6 are listed but need nothing of their own).
 
+**Wave 1 (2026-12-08), Python still shipped:** closed D2, D3, S6, C1; partly closed D4, D11. Rows
+marked **DONE** or **PARTLY** below; their file:line is from before the fix. Nothing was switched: see
+"The final switch change".
+
 ## Three things that break the one-release switch if missed
 
-1. **Flipping `ssDmn2LaunchGoDaemon` does not move an installed daemon.** The update path rewrites
-   `dashboard-server.py` and restarts the existing task; the task action is rewritten only for a
-   missing path or a console interpreter (row D2).
+1. **Fixed (D2).** Flipping `ssDmn2LaunchGoDaemon` did not move an installed daemon; the update step
+   now re-registers the task in Go mode (`ssDmn2MoveTask`).
 2. **Deleting any `.py` with the pins still in place disables every native hook.** `pinsMatch` also
    requires `measure.py` to exist (`posttool.go:460`) (row H3).
-3. **`statusline.js` blanks itself without `measure.py`** (row S6).
+3. **Fixed (S6).** `statusline.js` blanked itself without `measure.py`.
 
 ## Daemon and scheduled task
 
 | ID | file:line | depends on Python | must change | size | files a fix edits |
 |---|---|---|---|---|---|
 | D1 | ss_dmn2_windows.go:90-105 | task starts `pythonw dashboard-server.py` or the `.cmd` | Go target only; drop the Python branch | S | ss_dmn2_windows.go |
-| D2 | ss_eh_daemon_windows.go:63-94; ss_dmn2_windows.go:782-796, :901-931, :1106-1156 | staleness = version marker inside the `.py`; restart keeps the old task action | compare the task action with the launch target and the served version; reinstall (`/End`, `/Create`, `/Run`) when either differs | M | ss_eh_daemon_windows.go, ss_dmn2_windows.go |
-| D3 | ss_dmn2_windows.go:107-122 | task would name `<version folder>\native\bin\toidx.exe`; an old folder that still exists is never "dead", and a running exe locks it | D2 covers rewriting; otherwise copy the exe to a stable plugin-data folder. Pick one | M | ss_dmn2_windows.go |
-| D4 | ss_dmn2_windows.go:124-140, :710-722, :1126-1139; ss_dmn2_gen.go; ss_dmn2_template.go | install and update generate the Python server and the `.cmd` launcher | stop writing them, delete the generator; keep removing both on uninstall | M | ss_dmn2_windows.go, ss_dmn2_gen.go, ss_dmn2_template.go, ss_daemon_windows.go |
+| D2 | ss_eh_daemon_windows.go:63-94; ss_dmn2_windows.go:782-796, :901-931, :1106-1156 | staleness = version marker inside the `.py`; restart keeps the old task action | **DONE** (4803a8fa), off until the switch: in Go mode the update step reinstalls when the task command is not this version's `toidx.exe` (forward only, a failed try waits a day) | M | ss_eh_daemon_windows.go, ss_dmn2_windows.go |
+| D3 | ss_dmn2_windows.go:107-122 | task would name `<version folder>\native\bin\toidx.exe`; an old folder that still exists is never "dead", and a running exe locks it | **DONE**, chosen: rewrite the task on a version change (D2), no copy of the exe | M | ss_dmn2_windows.go |
+| D4 | ss_dmn2_windows.go:124-140, :710-722, :1126-1139; ss_dmn2_gen.go; ss_dmn2_template.go | install and update generate the Python server and the `.cmd` launcher | **PARTLY**: Go mode writes neither file. Left: delete the generator and the Python update path; keep removing both on uninstall | M | ss_dmn2_windows.go, ss_dmn2_gen.go, ss_dmn2_template.go, ss_daemon_windows.go |
 | D5 | ss_dmn2_windows.go:113-120; dm_serve.go:47-50, :107-174 | `serve` gets root and version through `--measure-py`, and takes `--python` | `--plugin-root`; ignore the old flags | M | dm_serve.go, ss_dmn2_windows.go |
 | D6 | dm_child.go:38-43 | no native `dashboard` child: regenerate and background refresh run `measure.py dashboard` | add `"dashboard": "dashboard"` | S | dm_child.go |
 | D7 | dm_child.go:157-175, :263-400; dm_post.go:368; dm_regen.go:153 | exit 75 retry in Python, `measure.py` and interpreter search | delete; report the Go error | M | dm_child.go, dm_post.go, dm_regen.go |
 | D8 | dm_http.go:71 | `TOKEN_OPTIMIZER_DAEMON_FORCE_PYTHON` | delete | S | dm_http.go |
 | D9 | dm_cli_windows.go:76-103, :115 | `setup-daemon`, `daemon-status`, `daemon-revive` fall back to `measure.py` (`dmPythonCLI`) | print the reason, exit 1; delete `dmPythonCLI` after its other callers (J2, J4) | S | dm_cli_windows.go |
 | D10 | dm_cli_windows.go:136-141; ss_eh_daemon_windows.go:46-49; pt_quality_daemon_windows.go:119-129 | revive pulses refuse to run without an interpreter | drop the requirement and `--python` | S | dm_cli_windows.go, ss_eh_daemon_windows.go, pt_quality_daemon_windows.go |
-| D11 | ss_daemon_windows.go:207-256, :418; ss_dmn2_windows.go:673-679, :720-721, :794 | install refuses a Store Python and needs `pythonw` | delete the checks (keep recognising console actions so old tasks are replaced) | S | ss_daemon_windows.go, ss_dmn2_windows.go |
+| D11 | ss_daemon_windows.go:207-256, :418; ss_dmn2_windows.go:673-679, :720-721, :794 | install refuses a Store Python and needs `pythonw` | **PARTLY**: the Store-Python refusal is skipped in Go mode. Left: delete the checks (keep recognising console actions so old tasks are replaced) | S | ss_daemon_windows.go, ss_dmn2_windows.go |
 | D12 | ss_dmn2_windows.go:679, :768, :941, :947, :1031, :1035; ss_eh_daemon_windows.go:119 | notices say `measure.py ...` / `python -m measure ...` | name `toidx` | S | ss_dmn2_windows.go, ss_eh_daemon_windows.go |
 
 ## Dashboard, self-heal, flush worker, detached jobs
@@ -68,7 +71,7 @@ spawns. Test files are not listed: many assert the Python form and will need the
 | S3 | mc_hooksetup_windows.go:285-287; ss_hheal_fossil.go:23, :52-60, :64 | `setup-hook` and fossil heal write `measure.py session-end-flush` | stop writing; only remove old lines (decision 4) | M | mc_hooksetup_windows.go, ss_hheal_fossil.go |
 | S4 | ss_qbar.go:38, :321-329, :409-438 | quality bar writes `<py> measure.py quality-cache` (script installs) | remove that part, keep `statusLine` (decision 4) | S | ss_qbar.go |
 | S5 | ss_eh_misc_windows.go:407-430 | daily `install.sh` self-update of script installs (no `install.sh` in this repo) | delete (decision 4) | S | ss_eh_misc_windows.go |
-| S6 | scripts/statusline.js:40-50 | blank when `measure.py` is missing | test `hooks/hooks.json` instead | S | statusline.js, tests/test_statusline_next_action.js |
+| S6 | scripts/statusline.js:40-50 | blank when `measure.py` is missing | **DONE** (b5fcb07e): blank only when both `measure.py` and `hooks/hooks.json` are missing | S | statusline.js, tests/test_statusline_self_disable.py |
 | S7 | ss_qbar.go:500, :508; mc_setup_windows.go:18, :119, :174, :247, :338; mc_hooksetup_windows.go:520, :678 | opt-out and "run this" text says `measure.py` | name `toidx` | S | ss_qbar.go, mc_setup_windows.go, mc_hooksetup_windows.go |
 
 ## Codemap, expand, read cache
@@ -126,8 +129,8 @@ spawns. Test files are not listed: many assert the Python form and will need the
 
 | ID | file:line | depends on Python | must change | size | files a fix edits |
 |---|---|---|---|---|---|
-| C1 | .github/workflows/native-release.yml:33-44, :91 | release digest and `toidx.lock.json` written by Python | `toidx source-digest`, `jq`. Before `native_index.py` goes | M | native-release.yml |
-| C2 | .github/workflows/native.yml:67-75 | compares Go and Python digests | delete the step | S | native.yml |
+| C1 | .github/workflows/native-release.yml:33-44, :91 | release digest and `toidx.lock.json` written by Python | **DONE** (e036d0c6): `native/source-digest.sh` and `jq` | M | native-release.yml |
+| C2 | .github/workflows/native.yml:67-78 | compares Go, Python and shell digests | drop Python and `setup-python`; keep Go against shell | S | native.yml |
 | C3 | .github/workflows/native.yml:79-130 | 15 equivalence scripts and a bench, Python is the oracle | freeze fixtures once, then delete | L | native.yml, native/tests/ |
 | C4 | .github/workflows/tests.yml:21-89 | pytest; launcher safety job | delete; add "hooks exit 0 with no binary" | S | tests.yml |
 
@@ -167,6 +170,19 @@ Everything lands on local `main`, nothing is pushed until step 4.
    The first session only downloads `toidx.exe`; the next one moves the daemon.
 7. **Check:** `daemon-status` shows the new version, the task action is `toidx.exe serve`, the
    dashboard opens, `~/.cache/token-optimizer/native-hook/` has no repeating reason.
+
+## The final switch change (not done)
+
+It replaces steps 1-4 above for what is left, in this order:
+
+1. **Freeze the fixtures and tag `last-python`** (C3). The switch changes behaviour on purpose, so the
+   live comparisons with Python stop matching after step 2.
+2. **Daemon:** `ssDmn2LaunchGoDaemon = true` (ss_dmn2_windows.go), delete the Python branch (D1).
+3. **SessionStart:** `ssReady = true` (H1). The task move (D2) runs only from the native SessionStart.
+4. **Dashboard:** add `"dashboard"` to `dmNativeChildren` (D6); J1 and J8 start `toidx dashboard`.
+5. **Callers:** S1-S5, S7, X4, T3, T4, then M1-M8 and K1-K5.
+6. **Remove the fallbacks and pins:** J2-J7, X1-X3, D4, D5, D7-D12, H2-H7, T2.
+7. **Delete Python**, C2, C4, version bump; push once, wait for the lock commit, **then** update.
 
 ## Rollback
 
