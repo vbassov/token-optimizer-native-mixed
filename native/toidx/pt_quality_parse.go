@@ -647,27 +647,15 @@ func (r *ptQRec) versionOf(fp string) int64 {
 }
 
 // ptQNormFilePath is os.path.normpath(fp if isabs(fp) else join(cwd or "",
-// fp)) on Windows for the shapes this port follows: a drive-absolute path,
-// or a relative one without a drive or root under an absolute (or empty) cwd.
+// fp)) as ntpath does it: UNC, rooted and drive-relative shapes included.
 func ptQNormFilePath(fp, cwd string) string {
-	if strings.ContainsAny(fp, "\x00") || strings.HasPrefix(fp, `\\`) || strings.HasPrefix(fp, "//") {
-		ptQFail("unusual file path")
+	vol := filepath.VolumeName(fp)
+	rest := fp[len(vol):]
+	rooted := rest != "" && (rest[0] == '\\' || rest[0] == '/')
+	if rooted || cwd == "" || (vol != "" && !strings.EqualFold(vol, filepath.VolumeName(cwd))) {
+		return filepath.Clean(fp) // absolute, nothing to join, or another drive
 	}
-	driveAbs := len(fp) >= 3 && fp[1] == ':' && (fp[2] == '\\' || fp[2] == '/') && pyreIsASCIILetter(rune(fp[0]))
-	if driveAbs {
-		return filepath.Clean(fp)
-	}
-	if (len(fp) >= 2 && fp[1] == ':') || strings.HasPrefix(fp, `\`) || strings.HasPrefix(fp, "/") {
-		ptQFail("drive-relative or rooted file path")
-	}
-	if cwd == "" {
-		return filepath.Clean(fp)
-	}
-	if !(len(cwd) >= 3 && cwd[1] == ':' && (cwd[2] == '\\' || cwd[2] == '/') && pyreIsASCIILetter(rune(cwd[0]))) ||
-		strings.ContainsAny(cwd, "\x00") {
-		ptQFail("unusual cwd")
-	}
-	return filepath.Clean(cwd + `\` + fp)
+	return filepath.Clean(cwd + `\` + rest)
 }
 
 // trackToolUse is _rec_track_tool_use(rec, block, idx, ts, cwd).

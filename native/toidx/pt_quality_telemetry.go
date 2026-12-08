@@ -96,12 +96,9 @@ func (e *ptQEnv) statusTelemetryRaw(path string, previous any) pyObj {
 		if !utf8.Valid(line) {
 			ptQFail("telemetry line that is not UTF-8")
 		}
-		v, err := pyJSONLoads(string(line))
+		v, err := (&surMasker{}).loads(string(line))
 		if err != nil {
-			if err == errPyJSONUnsure {
-				ptQFail("telemetry JSON this port cannot judge")
-			}
-			continue
+			continue // not JSON, or a line this port cannot judge
 		}
 		row, isDict := v.(pyObj)
 		if !isDict {

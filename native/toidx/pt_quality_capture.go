@@ -97,8 +97,7 @@ func (e *ptQEnv) confineTranscriptPathOpt(p string, missingOK bool) (string, boo
 }
 
 // ptQRedactDeep is credential_patterns.redact_credentials_deep(value): every
-// string redacted once per call, containers rebuilt. A dict key that changes
-// under redaction hands off (Python rebuilds the dict with the new key).
+// string redacted once per call, dict keys included, containers rebuilt.
 func ptQRedactDeep(v any) any {
 	memo := map[string]string{}
 	red := func(s string) string {
@@ -115,12 +114,9 @@ func ptQRedactDeep(v any) any {
 		case string:
 			return red(t)
 		case pyObj:
-			out := make(pyObj, len(t))
-			for i, kv := range t {
-				if red(kv.k) != kv.k {
-					ptQFail("dict key changed by redaction")
-				}
-				out[i] = pyKV{kv.k, walk(kv.v)}
+			out := make(pyObj, 0, len(t))
+			for _, kv := range t { // two keys that redact alike merge, as in Python
+				out = pyObjSet(out, red(kv.k), walk(kv.v))
 			}
 			return out
 		case []any:

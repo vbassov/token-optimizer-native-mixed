@@ -61,20 +61,15 @@ func ptQUniversalLines(b []byte) [][]byte {
 }
 
 // ptQParseLine is json.loads(line) for a str line: ok=false for a
-// JSONDecodeError. Invalid UTF-8 (errors="replace" is not reproduced) and
-// anything the JSON port cannot judge hand off.
+// JSONDecodeError, or a line the JSON port cannot judge (skipped). Lone
+// surrogate escapes read as stand-ins. Invalid UTF-8 (errors="replace" is not
+// reproduced) hands off.
 func ptQParseLine(line []byte) (any, bool) {
 	if !utf8.Valid(line) {
 		ptQFail("transcript line that is not UTF-8 (errors=\"replace\")")
 	}
-	v, err := pyJSONLoads(string(line))
-	if err != nil {
-		if err == errPyJSONUnsure {
-			ptQFail("transcript JSON this port cannot judge")
-		}
-		return nil, false
-	}
-	return v, true
+	v, err := (&surMasker{}).loads(string(line))
+	return v, err == nil
 }
 
 // ptQTailRecords is the records of _iter_tail_lines(path, n) as

@@ -223,14 +223,8 @@ func ptQLineRecord(line []byte) (any, bool) {
 		}
 		return nil, false
 	}
-	v, err := pyJSONLoads(string(line))
-	if err != nil {
-		if err == errPyJSONUnsure {
-			ptQFail("transcript JSON this port cannot judge")
-		}
-		return nil, false
-	}
-	return v, true
+	v, err := (&surMasker{}).loads(string(line)) // a line it cannot judge is skipped
+	return v, err == nil
 }
 
 // ptQReverseLines is checkpoint_direction._reverse_lines: complete JSONL

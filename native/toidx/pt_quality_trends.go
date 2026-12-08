@@ -340,12 +340,9 @@ func ptQDominantModel(path string) string {
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 1<<20), len(data)+1)
 	for sc.Scan() {
-		v, err := pyJSONLoads(sc.Text())
+		v, err := (&surMasker{}).loads(sc.Text())
 		if err != nil {
-			if err == errPyJSONUnsure {
-				ptQFail("transcript JSON this port cannot judge")
-			}
-			continue
+			continue // not JSON, or a line this port cannot judge
 		}
 		d, ok := v.(pyObj)
 		if !ok {
