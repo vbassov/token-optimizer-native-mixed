@@ -48,7 +48,7 @@ const (
 // early and touches nothing).
 type ptQPulse struct {
 	snap          string
-	interp        string // sys.executable of the Python hook process
+	interp        string // Python for the reviver's own hand-off; may be empty
 	measurePy     string
 	reviveSeconds int64
 }
@@ -116,9 +116,7 @@ func (e *ptQEnv) planDaemonPulse(interp, pluginRoot string) *ptQPulse {
 			return nil // pulse-throttled
 		}
 	}
-	if interp == "" {
-		ptQFail("unknown interpreter for the daemon-revive spawn")
-	}
+	// An empty interp is fine: the reviver is this binary (dmReviveArgv).
 	measurePy, err := rpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
 	if err != nil {
 		ptQFail("measure.py path")
