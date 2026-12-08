@@ -132,7 +132,11 @@ func colApplyBundledPrices(e *colEnv, p colPrices) {
 	if ov, _ := e.getenv("TOKEN_OPTIMIZER_PRICES_FILE"); pyStrip(ov) != "" {
 		path = pyStrip(ov)
 		if strings.HasPrefix(path, "~") {
-			colFail("prices_file_override_expanduser")
+			p, ok := colPathExpandUser(e, path)
+			if !ok {
+				colFail("prices_file_override_expanduser") // RuntimeError, uncaught in Python
+			}
+			path = p
 		}
 	} else {
 		if ptPluginRoot == "" {
@@ -187,6 +191,72 @@ func colApplyBundledPrices(e *colEnv, p colPrices) {
 			tier.lc[k] = c
 		}
 	}
+}
+
+// colPathExpandUser is Path(p).expanduser() on Windows for p starting with
+// "~": ntpath.expanduser (Python 3.8+) of the first part, the rest kept.
+// ok=false where pathlib raises RuntimeError (no home directory can be
+// determined: no USERPROFILE or HOMEPATH, an unguessable "~user", a result
+// still starting with "~"), and for the rare home values whose ntpath.join or
+// split this does not follow (UNC homes, a HOMEDRIVE that is not "X:").
+func colPathExpandUser(e *colEnv, p string) (string, bool) {
+	isSep := func(c byte) bool { return c == '\\' || c == '/' }
+	i := 1
+	for i < len(p) && !isSep(p[i]) {
+		i++
+	}
+	home, ok := e.getenv("USERPROFILE")
+	if !ok {
+		hp, ok := e.getenv("HOMEPATH")
+		if !ok {
+			return "", false
+		}
+		drive, _ := e.getenv("HOMEDRIVE")
+		switch {
+		case len(hp) >= 2 && hp[1] == ':' || drive == "":
+			home = hp // ntpath.join keeps the second path's own drive
+		case len(drive) == 2 && drive[1] == ':' && !isSep(drive[0]):
+			home = drive + hp
+		default:
+			return "", false
+		}
+	}
+	if i != 1 { // ~user
+		target := p[1:i]
+		if cur, ok := e.getenv("USERNAME"); !ok || target != cur {
+			// Guess the profile directory next to the current user's.
+			if !ok || strings.ContainsRune(target, ':') || len(home) >= 2 && isSep(home[0]) && isSep(home[1]) {
+				return "", false
+			}
+			pre := ""
+			if len(home) >= 2 && home[1] == ':' {
+				pre = home[:2]
+			}
+			if len(pre) < len(home) && isSep(home[len(pre)]) {
+				pre = home[:len(pre)+1]
+			}
+			rest := home[len(pre):]
+			k := len(rest)
+			for k > 0 && !isSep(rest[k-1]) {
+				k--
+			}
+			if cur != rest[k:] {
+				return "", false
+			}
+			head := strings.TrimRight(rest[:k], `\/`)
+			if head == "" {
+				head = rest[:k]
+			}
+			if head != "" && !isSep(head[len(head)-1]) {
+				head += `\`
+			}
+			home = pre + head + target
+		}
+	}
+	if strings.HasPrefix(home, "~") {
+		return "", false
+	}
+	return home + p[i:], true
 }
 
 // colEqualsOne is `v == 1` for a decoded JSON value (True and 1.0 included).
@@ -248,9 +318,14 @@ func colCleanPriceCards(section any) map[string]colCard {
 // ---- model keys ------------------------------------------------------------------
 
 // colPyLower is str.lower() for the substring and regex tests of the model
-// helpers: only ASCII letters change. Exact for those tests except for U+0130
-// (lowers to two characters) and U+212A (lowers to ASCII "k"), which hand off.
+// helpers and the lean-receiver keys: pyLower (pyre.go), the full mapping
+// (U+0130 to "i" + U+0307, U+212A to ASCII "k", final sigma). Text that is
+// not valid UTF-8 keeps its bytes: only ASCII letters change there, and the
+// two characters that lower to ASCII still hand off.
 func colPyLower(s string) string {
+	if utf8.ValidString(s) {
+		return pyLower(s)
+	}
 	if strings.ContainsRune(s, 0x130) || strings.ContainsRune(s, 0x212A) {
 		colFail("model_id_special_lowercase")
 	}
