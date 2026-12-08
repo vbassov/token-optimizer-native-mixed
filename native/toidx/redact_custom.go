@@ -36,14 +36,14 @@ package main
 //   - rdWhyCustom: a state this port cannot reproduce exactly: a regex pyre
 //     refuses that Python may accept (\B, inline (?x)/(?a)/(?L), \N{...},
 //     empty-body repeats, case-insensitive backreferences, ... unless the
-//     ReDoS lint rejects the entry anyway), a non-ASCII regex, a label whose
-//     characters Python may classify differently (U+0130, version-dependent
-//     letters), a JSON document or settings value this port does not follow,
-//     an unusual path spelling, or an internal regex error.
+//     ReDoS lint rejects the entry anyway), a label with a letter newer than
+//     CPython's tables, a JSON document or settings value this port does not
+//     follow, an unusual path spelling, or an internal regex error.
+//
+// rdCustomProblem says which of these it was, for a clear error.
 //
 // A custom pattern is only accepted when pyCompile's translation is exact (see
-// pyre.go) and the regex is ASCII (the lint's \d and the quantifier syntax
-// then agree with Python's). Lookarounds, backreferences, named groups and the
+// pyre.go). Lookarounds, backreferences, named groups and the
 // `keep` group are translated by pyre; possessive quantifiers and atomic
 // groups are Python 3.11+ syntax pyre either translates exactly or refuses.
 
@@ -119,10 +119,36 @@ type rdCandidate struct {
 	labelUnsure bool // the label is one this port cannot place exactly (matters only if loaded)
 }
 
+// rdCustomDetail says which entry made the last rdCustomLoad refuse.
+var rdCustomDetail string
+
+// rdCustomProblem is the clear error for callers that must keep a write
+// withheld: blocked=true when the custom patterns cannot be applied.
+func rdCustomProblem() (msg string, blocked bool) {
+	_, why := rdCustomLoad()
+	if why == "" {
+		return "", false
+	}
+	what := "the custom redaction setup could not be read"
+	switch why {
+	case rdWhyCustomFailed:
+		what = "the custom redaction file failed to load"
+	case rdWhyCustom:
+		what = "the custom redaction file uses something this version cannot run"
+	case rdWhyHome:
+		what = "CLAUDE_CONFIG_DIR could not be resolved"
+	}
+	if rdCustomDetail != "" {
+		what += " (" + rdCustomDetail + ")"
+	}
+	return "[Token Optimizer] " + what + "; nothing that needs redaction is written until it is fixed.", true
+}
+
 // rdCustomLoad is _load_custom_patterns. why is "" when st is exact;
 // otherwise one of the rdWhy* names and the caller must not redact natively.
 // It writes nothing (the safety probe, when it has to run, runs in memory).
 func rdCustomLoad() (st *rdCustomState, why string) {
+	rdCustomDetail = ""
 	home, why := rdClaudeHome()
 	if why != "" {
 		return nil, why
@@ -133,6 +159,7 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 		return nil, why
 	}
 	st = &rdCustomState{dir: dir, source: path}
+	rdCustomDetail = path
 	fi, err := os.Stat(path)
 	switch {
 	case err == nil && fi.Mode().IsRegular():
@@ -194,6 +221,7 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 		r := rdCompileEntry(entry)
 		switch {
 		case r.unsure:
+			rdCustomDetail = where + " of " + path
 			return nil, rdWhyCustom
 		case r.reject != "":
 			st.reject(where + ": " + r.reject)
@@ -224,6 +252,7 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 			continue
 		}
 		if c.labelUnsure {
+			rdCustomDetail = "label of entry " + strconv.Itoa(c.index) + " of " + path
 			return nil, rdWhyCustom
 		}
 		st.patterns = append(st.patterns, c.pat)
@@ -388,14 +417,11 @@ func rdCompileEntry(entry any) rdEntry {
 	if utf8.RuneCountInString(src) > rdCustomMaxRegex {
 		return rej("regex longer than " + strconv.Itoa(rdCustomMaxRegex) + " characters")
 	}
-	for i := 0; i < len(src); i++ {
-		if src[i] >= 0x80 {
-			return rdEntry{unsure: true} // non-ASCII regexes are not followed
-		}
-	}
 	re, flags, err := rdCompileCustom(src, ic)
 	if err != nil {
-		if msg, invalid := rdPyreInvalid(err); invalid {
+		// For a non-ASCII source pyre's error does not prove Python's compile
+		// fails too (a Unicode group name): never drop the pattern on it.
+		if msg, invalid := rdPyreInvalid(err); invalid && ptQASCII(src) {
 			return rej("invalid regex (" + msg + ")")
 		}
 		// pyre refuses a construct Python may accept. Whatever Python's
@@ -611,7 +637,8 @@ const (
 // rdRedosLint is _redos_lint != None: true when the lint rejects src.
 func rdRedosLint(src string) bool { return rdRedosLintMsg(src) != "" }
 
-// rdRedosLintMsg is _redos_lint for an ASCII source: the error text, "" = None.
+// rdRedosLintMsg is _redos_lint: the error text, "" = None. src is walked byte
+// by byte; a branch's first character is the whole rune.
 func rdRedosLintMsg(src string) string {
 	stack := []*rdLintFrame{rdNewLintFrame()}
 	i, n := 0, len(src)
@@ -623,16 +650,16 @@ func rdRedosLintMsg(src string) string {
 			if i+1 >= n {
 				return ""
 			}
-			nxt := src[i+1]
-			if cur.awaiting && strings.IndexByte("AbBZGz", nxt) < 0 {
-				if strings.IndexByte("dDsSwW", nxt) >= 0 {
+			nxt, size := utf8.DecodeRuneInString(src[i+1:])
+			if cur.awaiting && !strings.ContainsRune("AbBZGz", nxt) {
+				if strings.ContainsRune("dDsSwW", nxt) {
 					cur.first = ""
 				} else {
 					cur.first = string(nxt)
 				}
 				cur.awaiting, cur.empty = false, false
 			}
-			i += 2
+			i += 1 + size
 			continue
 		case ch == '[':
 			j := i + 1
@@ -758,7 +785,8 @@ func rdRedosLintMsg(src string) string {
 		}
 		if cur.awaiting {
 			if strings.IndexByte("^$.", ch) < 0 {
-				cur.first = string(ch)
+				r, _ := utf8.DecodeRuneInString(src[i:])
+				cur.first = string(r)
 			} else {
 				cur.first = ""
 			}

@@ -204,8 +204,12 @@ func TestRdCustomRejections(t *testing.T) {
 			t.Errorf("%s: rejected=%d errors=%q patterns=%d", name, st.rejected, st.errors, len(st.patterns))
 		}
 	}
+	rdSeedPatterns(t, claude, `{"patterns": ["caf\u00e9-[0-9]{6}"]}`, `{}`)
+	rdCustomReset()
+	if out, ok := redactCredentials("id caf\u00e9-123456 end", false); !ok || strings.Contains(out, "123456") {
+		t.Errorf("non-ASCII regex: %q %v", out, ok)
+	}
 	for name, entry := range map[string]string{
-		"non-ASCII regex":    `"caf\u00e9-[0-9]{6}"`,
 		"inline (?x)":        `"(?x) ABC-[0-9]{5}"`,
 		"\\B":                `"\\BAB[0-9]{6}"`,
 		"unpaired surrogate": `{"regex": "ABC-[0-9]{5}", "label": "a\ud800"}`,
