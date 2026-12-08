@@ -73,8 +73,10 @@ jobs:
         run: |
           go_digest=$(./dist/toidx.exe source-digest .)
           py_digest=$(cd ../.. && python -c "import sys; sys.path.insert(0, 'skills/token-optimizer/scripts'); from _measure.native_index import source_digest; print(source_digest('.'))")
-          echo "go=$go_digest py=$py_digest"
+          sh_digest=$(bash ../source-digest.sh)  # what native-release.yml tags
+          echo "go=$go_digest py=$py_digest sh=$sh_digest"
           test "$go_digest" = "$py_digest"
+          test "$go_digest" = "$sh_digest"
 
   hooks:
     needs: build

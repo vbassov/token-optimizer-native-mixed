@@ -3,7 +3,7 @@ name: Native release
 # Publishes the toidx binaries the plugin downloads (native/README.md,
 # "Distribution"). Runs when the Go sources change on main, or by hand.
 #
-# 1. Hash the Go sources (native_index.source_digest); the release tag is
+# 1. Hash the Go sources (native/source-digest.sh); the release tag is
 #    toidx-<first 12 hex digits>, so the same sources never publish twice.
 # 2. Cross-compile the six binaries (CGO off, -trimpath) and record their
 #    SHA-256.
@@ -30,9 +30,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
       - uses: actions/setup-go@v7
         with:
           go-version-file: native/toidx/go.mod
@@ -41,7 +38,7 @@ jobs:
       - name: Source digest and tag
         id: meta
         run: |
-          digest=$(python -c "import sys; sys.path.insert(0, 'skills/token-optimizer/scripts'); from _measure.native_index import source_digest; print(source_digest('.'))")
+          digest=$(bash native/source-digest.sh)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "tag=toidx-${digest:0:12}" >> "$GITHUB_OUTPUT"
 
@@ -88,16 +85,10 @@ jobs:
       - name: Pin the release in native/toidx.lock.json
         if: steps.exists.outputs.released == 'false'
         run: |
-          python - <<'PY'
-          import json, pathlib
-          dist = pathlib.Path("native/toidx/dist")
-          assets = {}
-          for line in (dist / "SHA256SUMS").read_text().splitlines():
-              sha, name = line.split()
-              assets[name] = sha
-          lock = {"tag": "${{ steps.meta.outputs.tag }}", "source": "${{ steps.meta.outputs.digest }}", "assets": assets}
-          pathlib.Path("native/toidx.lock.json").write_text(json.dumps(lock, indent=2, sort_keys=True) + "\n")
-          PY
+          jq -S -R -n --arg tag "${{ steps.meta.outputs.tag }}" --arg source "${{ steps.meta.outputs.digest }}" \
+            '{tag: $tag, source: $source,
+              assets: ([inputs | split(" ") | map(select(. != "")) | {(.[1] | ltrimstr("*")): .[0]}] | add)}' \
+            native/toidx/dist/SHA256SUMS > native/toidx.lock.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add native/toidx.lock.json
