@@ -9,7 +9,7 @@ package main
 // manifest line under the session lease, a tool_outputs row through the
 // spool, and for large Agent/Task results an opportunity row in trends.db;
 // a due retention pass runs here too (cleanupIfDue). Results over 5 MB are
-// redacted past the cap, then cut (posttool-spec.md section 4).
+// redacted whole, then cut; a result that redacts to blank is not archived.
 
 import (
 	"errors"
@@ -25,16 +25,14 @@ import (
 )
 
 const (
-	ptArchivePreview  = 1500
-	ptIndexMaxBytes   = 256 * 1024
-	ptIndexMarker     = "\n[... index truncated ...]\n"
-	ptCleanupMarginS  = 5.0
-	ptAgentMinChars   = 8 * 1024
-	ptAgentHeadTail   = 2000
-	ptCodeCharsPerTok = 3.3
-	// archive_result._ARCHIVE_CAP_REDACT_OVERSHOOT
-	ptArchiveRedactOvershoot = 4096
-	ptArchiveKeyMaxLen       = 128
+	ptArchivePreview   = 1500
+	ptIndexMaxBytes    = 256 * 1024
+	ptIndexMarker      = "\n[... index truncated ...]\n"
+	ptCleanupMarginS   = 5.0
+	ptAgentMinChars    = 8 * 1024
+	ptAgentHeadTail    = 2000
+	ptCodeCharsPerTok  = 3.3
+	ptArchiveKeyMaxLen = 128
 )
 
 // ptIntEnv is archive_result._int_env.
@@ -169,6 +167,7 @@ type ptArchiveJob struct {
 	mcpCap         *ptCapEvent   // the mcp_cap savings row (pt_userconf.go)
 	capOnly        bool          // nothing is archived, only mcpCap is logged
 	truncated      bool          // cut at ptArchiveMaxSize
+	noArchive      bool          // the redacted result is blank: the host result stays
 }
 
 // ptArchiveBigPlan plans archive_result for text of 4096+ characters.
@@ -222,14 +221,6 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		mcp, argsHash = m, m.argsHash
 	}
 	if truncated {
-		// Redact past the cap before cutting at it: a secret straddling the
-		// cap would otherwise be a prefix no pattern recognises.
-		window, ok := rdRedactForCutStrict(text, ptArchiveMaxSize+ptArchiveRedactOvershoot, rdCutMargin, nil)
-		if !ok {
-			ptHandOff("archive_5mb_redact")
-			return nil, false
-		}
-		text = pyHead(window, ptArchiveMaxSize) + "\n\n[TRUNCATED at 5MB. Original size: " + strconv.Itoa(origChars) + " chars]"
 		charCount = ptArchiveMaxSize
 	}
 	tokenEst := int64(float64(charCount) / ptCodeCharsPerTok)
@@ -243,9 +234,19 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		}
 		meta = append(meta, pyKV{"tool_use_id_raw", r})
 	}
+	// Redacted WHOLE (stdin bounds it), so no secret can straddle the 5 MB cut
+	// made after it. With nothing left to recover, the host result stays: no
+	// archive, no replacement, no savings credit.
 	safe, ok := redactCredentials(text, false)
 	if !ok {
 		return nil, false
+	}
+	if pyStrip(safe) == "" {
+		return &ptArchiveJob{sid: sid, mcp: mcp, noArchive: true}, true
+	}
+	if truncated {
+		safe = pyHead(safe, ptArchiveMaxSize) + "\n\n[TRUNCATED at 5MB. Original size: " + strconv.Itoa(origChars) + " chars]"
+		text = safe
 	}
 	job := &ptArchiveJob{sid: sid, tool: tool, key: key, meta: meta, safeResponse: safe, charCount: charCount,
 		tokenEst: tokenEst, cleanupEvery: interval, roots: roots, mcp: mcp, truncated: truncated}
@@ -416,6 +417,9 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 		return ""
 	}
 	if err := os.Chmod(archiveDir, 0o700); err != nil {
+		return ""
+	}
+	if j.noArchive {
 		return ""
 	}
 	lock := newPtLease(filepath.Join(r.snap, "tool-archive", ".locks", j.sid+".lease"), 0.075, false)
