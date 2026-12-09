@@ -39,7 +39,7 @@ import (
 )
 
 const (
-	detcAlgoVersion        = 4 // ALGO_VERSION
+	detcAlgoVersion        = 6 // ALGO_VERSION; 4 and 5 were written while the cuts came before the redactor
 	detcBasis              = "measured on your transcripts"
 	detcUsedNotSavedNote   = "Moving a step to code removes those turns; the saving is at most this much."
 	detcProgressIntervalS  = 2.0   // PROGRESS_MIN_INTERVAL_S
