@@ -22,11 +22,12 @@ const (
 // prrNonCodeCap is MAX_REPLACEMENT_CHARS_NON_CODE.
 var prrNonCodeCap = map[string]int{"outline": 800, "key_tree": 800, "section_list": 600}
 
-// prrCut is rendered[:cap-3] + "..." for a rendering over the cap.
+// prrCut is cut_text(rendered, cap - 3, "...") for a rendering over the cap:
+// redacted before the cut.
 func prrCut(rendered, kind string) string {
 	cap := prrNonCodeCap[kind]
 	if pyStrLen(rendered) > cap {
-		return prrRuneHead(rendered, cap-3) + "..."
+		return rdCutText(rendered, cap-3, "...")
 	}
 	return rendered
 }
@@ -61,7 +62,7 @@ func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 				title := pyStrip(strings.TrimLeft(stripped, "#"))
 				level := len(stripped) - len(strings.TrimLeft(stripped, "#"))
 				if level >= 1 && level <= 4 && title != "" {
-					headings = append(headings, strings.Repeat("  ", level-1)+prrRuneHead(title, prrMaxMDHeadingChars))
+					headings = append(headings, strings.Repeat("  ", level-1)+rdCutText(title, prrMaxMDHeadingChars, ""))
 				}
 			}
 			if len(headings) >= prrMaxMDHeadings {

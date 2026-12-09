@@ -224,7 +224,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 	if truncated {
 		// Redact past the cap before cutting at it: a secret straddling the
 		// cap would otherwise be a prefix no pattern recognises.
-		window, ok := redactCredentials(pyHead(text, ptArchiveMaxSize+ptArchiveRedactOvershoot), false)
+		window, ok := rdRedactForCutStrict(text, ptArchiveMaxSize+ptArchiveRedactOvershoot, rdCutMargin, nil)
 		if !ok {
 			ptHandOff("archive_5mb_redact")
 			return nil, false

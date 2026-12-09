@@ -262,13 +262,19 @@ func upsScalarText(v any) string {
 	return ptQStr(v)
 }
 
-// upsSafeRecovered is _safe_recovered_scalar(value, limit).
+// upsSafeRecovered is _safe_recovered_scalar(value, limit); limit rdNoCut is
+// limit=None (no cut). Redacted BEFORE the cut and the whitespace collapse; no
+// redactor, no text (fail closed, one trace line).
 func upsSafeRecovered(value any, limit int) string {
 	raw := upsScalarText(value)
 	if pyUnicodeRisky(raw) {
 		ptQFail("_safe_recovered_scalar of text with unusual Unicode")
 	}
-	text := strings.Join(pyFields(raw), " ")
+	red, ok := rdRedactForCut(raw, limit, rdCutMargin, nil)
+	if !ok {
+		return ""
+	}
+	text := strings.Join(pyFields(red), " ")
 	var b strings.Builder
 	for _, r := range text {
 		if r < 0x20 || r == 0x7f {
@@ -289,5 +295,8 @@ func upsSafeRecovered(value any, limit int) string {
 		g3, _ := ptQGroup(m, 3)
 		return g1 + "[" + g2 + "]" + g3
 	}, 0)
+	if limit == rdNoCut {
+		return text
+	}
 	return pyHead(text, max(0, limit))
 }

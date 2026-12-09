@@ -115,8 +115,13 @@ func prrRuneHead(s string, n int) string {
 // prrEstimateFallbackTokens is token_estimate.estimate_tokens.
 func prrEstimateFallbackTokens(text string) int64 { return ptEstimateTokens(text) }
 
-// prrRenderDigest is structure_map._render_digest.
+// prrRenderDigest is structure_map._render_digest: a source holding a private
+// key is redacted whole first (its tail lines would show the key body), and
+// every cut is redacted before it is made.
 func prrRenderDigest(source, filePath string, lineCount int) string {
+	if strings.Contains(source, "PRIVATE KEY-----") {
+		source, _ = rdRedactForCut(source, rdNoCut, rdCutMargin, nil) // no redactor: no lines
+	}
 	lines := pySplitlines(source)
 	name := prrBaseName(filePath)
 	if name == "" {
@@ -140,20 +145,20 @@ func prrRenderDigest(source, filePath string, lineCount int) string {
 	if len(head) > 0 {
 		parts = append(parts, "head:")
 		for _, l := range head {
-			parts = append(parts, "  - "+prrRuneHead(l, 160))
+			parts = append(parts, "  - "+rdCutText(l, 160, ""))
 		}
 	}
 	if len(tail) > 0 {
 		parts = append(parts, "tail:")
 		for _, l := range tail {
-			parts = append(parts, "  - "+prrRuneHead(l, 160))
+			parts = append(parts, "  - "+rdCutText(l, 160, ""))
 		}
 	}
 	rendered := strings.Join(parts, "\n")
 	if pyStrLen(rendered) <= prrDigestCap {
 		return rendered
 	}
-	return prrRuneHead(rendered, prrDigestCap-1) + "…"
+	return rdCutText(rendered, max(0, prrDigestCap-1), "…")
 }
 
 // prrFingerprint is structure_map._fingerprint.

@@ -190,7 +190,7 @@ func smNormalizeJSSignature(raw, fallback string) string {
 	if pyStrLen(compact) <= 120 {
 		return compact
 	}
-	return prrRuneHead(compact, 119) + "…"
+	return rdCutText(compact, 119, "…") // path_privacy.cut_text: redacted before the cut
 }
 
 func smSplitNames(body string) []string {

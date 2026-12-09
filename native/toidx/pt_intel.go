@@ -172,7 +172,10 @@ func ptExtractSignals(re *ptIntelRegexps, text string) []string {
 	return signals
 }
 
-const ptIntelRedactMargin = 6000 // context_intel._REDACT_MARGIN
+const (
+	ptIntelRedactMargin    = 6000 // context_intel._REDACT_MARGIN
+	ptDecisionRedactWindow = 6000 // context_intel._DECISION_REDACT_WINDOW
+)
 
 // ptSummarize is _summarize_output.
 func ptSummarize(re *ptIntelRegexps, toolName, output string) string {
@@ -182,10 +185,11 @@ func ptSummarize(re *ptIntelRegexps, toolName, output string) string {
 	// Redact before extracting: the path pattern cuts long paths, and a cut key
 	// matches no pattern. The window runs past the 50,000-char sample for the
 	// same reason. No redactor: the counts only.
-	safe, ok := rdRedacted(pyHead(output, 50_000+ptIntelRedactMargin))
+	safe, ok := rdRedactForCut(output, 50_000+ptIntelRedactMargin, rdCutMargin, nil)
 	if !ok {
 		return strings.Join(parts, "\n")
 	}
+	safe = pyHead(safe, 50_000+ptIntelRedactMargin)
 	paths := ptExtractPaths(re, safe)
 	if len(paths) > 0 {
 		parts = append(parts, "Files: "+strings.Join(paths[:min(5, len(paths))], ", "))
@@ -340,7 +344,9 @@ func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, re
 	if pySearch(re.decision, sample) == nil {
 		return nil, false, true
 	}
-	red, ok := redactCredentials(pyHead(text, 6000), false)
+	// path_privacy.redact_for_cut(text, _DECISION_REDACT_WINDOW, strict=True):
+	// redacted before the width cuts below.
+	red, ok := rdRedactForCutStrict(text, ptDecisionRedactWindow, rdCutMargin, nil)
 	if !ok {
 		return nil, false, false
 	}

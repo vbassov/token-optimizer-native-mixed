@@ -227,13 +227,19 @@ func ssSplitSection(body, title string) (section, rest string, found bool) {
 	return section, strings.Join(restLines, "\n"), true
 }
 
-// ssNeutralize is _neutralize_recovered_body(text, limit).
+// ssNeutralize is _neutralize_recovered_body(text, limit); limit rdNoCut is
+// limit=None (no cut). The text is redacted BEFORE the cut (a cut secret
+// matches no pattern); no redactor, no text (fail closed, one trace line).
 func ssNeutralize(text string, limit int) string {
 	if text == "" {
 		return ""
 	}
 	if pyUnicodeRisky(text) {
 		ptQFail("recovered body with Unicode the defanging regexes may read differently")
+	}
+	text, ok := rdRedactForCut(text, limit, rdCutMargin, nil)
+	if !ok {
+		return ""
 	}
 	var b strings.Builder
 	for _, r := range text {
@@ -255,7 +261,7 @@ func ssNeutralize(text string, limit int) string {
 		g3, _ := ptQGroup(m, 3)
 		return g1 + "[" + g2 + "]" + g3
 	}, 0)
-	if pyStrLen(text) > limit {
+	if limit != rdNoCut && pyStrLen(text) > limit {
 		text = pyHead(text, limit) + "\n[... truncated]"
 	}
 	return text

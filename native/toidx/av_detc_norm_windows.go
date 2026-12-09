@@ -649,6 +649,17 @@ func (r *detcRedactor) redact(text string) string {
 	return out
 }
 
+// redactForCut is path_privacy.redact_for_cut(text, limit, margin,
+// redact=self.redact, strict=True): redacted before the caller's cut. A
+// failure raises (hands off), as redact itself does.
+func (r *detcRedactor) redactForCut(text string, limit, margin int) string {
+	out, ok := rdRedactForCutStrict(text, limit, margin, func(s string) (string, bool) { return r.redact(s), true })
+	if !ok {
+		ptQFail("deterministic_candidates: redaction this port cannot reproduce")
+	}
+	return out
+}
+
 type detcCmdHit struct {
 	key, shape string
 	chk        bool
@@ -667,7 +678,7 @@ func (k *detcKeys) command(raw string) detcCmdHit {
 		return hit
 	}
 	re := detcRe()
-	clean := k.red.redact(pyHead(raw, detcInlineReadChars))
+	clean := pyHead(k.red.redactForCut(raw, detcInlineReadChars, rdCutMargin), detcInlineReadChars)
 	var key, shape string
 	if head, body, ok := detcSplitInline(clean); ok {
 		norm := detcNormalise(head, 600)
@@ -687,7 +698,7 @@ func (k *detcKeys) command(raw string) detcCmdHit {
 
 // prompt is _KeyMaker.prompt(raw).
 func (k *detcKeys) prompt(raw string) string {
-	return detcNormalise(k.red.redact(pyHead(raw, 1500)), detcPromptKeyChars)
+	return detcNormalise(pyHead(k.red.redactForCut(raw, 1500, rdCutMargin), 1500), detcPromptKeyChars)
 }
 
 // generic is _KeyMaker.generic(name, inp).
@@ -708,7 +719,7 @@ func (k *detcKeys) generic(name string, inp pyObj) (string, string) {
 				parts = append(parts, key+"=false")
 			}
 		case string:
-			parts = append(parts, key+"="+detcNormalise(k.red.redact(pyHead(x, 300)), 60))
+			parts = append(parts, key+"="+detcNormalise(pyHead(k.red.redactForCut(x, 300, 600), 300), 60))
 		case nil:
 			parts = append(parts, key+"=<NoneType>")
 		case []any:

@@ -474,7 +474,9 @@ func smShortDocstring(doc string) string {
 	if pyStrLen(compact) <= smMaxDocstringChars {
 		return compact
 	}
-	return prrRuneHead(compact, smMaxDocstringChars-1) + "…"
+	// Redacted before the whitespace collapse and the cut; no redactor, no text.
+	safe, _ := rdRedactForCut(pyStrip(doc), smMaxDocstringChars, rdCutMargin, nil)
+	return pyHead(strings.Join(pyFields(safe), " "), smMaxDocstringChars-1) + "…"
 }
 
 type smRenderIn struct {
