@@ -36,7 +36,7 @@ Your history, savings ledger and archived results stay where they are.
 
 ### How to go back
 
-The git tag `last-python` is the last source with the Python code (5.13.86). No release binary was built from exactly that source, so you need Python 3 and Go 1.27 or newer. These steps have not been tried.
+The git tag `last-python` is the previous published release, 5.13.76. It needs Python 3 again; its binary downloads by itself. It does **not** contain the 5.13.86 security fix below, so do not use network mode (`TOKEN_OPTIMIZER_DASHBOARD_HOST=0.0.0.0`) with it. These steps have not been tried.
 
 1. If you installed the dashboard server, remove its task while 6.0.0 is still installed (`tokopt setup-daemon --uninstall`). The old version does not replace it.
 2. Uninstall **with `--keep-data`**. Without it, Claude Code deletes the plugin's data folder.
@@ -59,11 +59,9 @@ The git tag `last-python` is the last source with the Python code (5.13.86). No 
    claude plugin install token-optimizer@token-optimizer-native-mixed
    ```
 
-4. In the installed plugin folder, go to `native\toidx` and build the binary under its old name:
+4. Restart your Claude Code sessions. If you removed the dashboard server in step 1, set it up again from the old version.
 
-   ```powershell
-   go build -trimpath -ldflags="-s -w -H windowsgui" -o ../bin/toidx.exe .
-   ```
+The marketplace stays on the tag until you remove it and add `vbassov/token-optimizer-native-mixed` again without `#last-python`.
 
 ## [5.13.86] - 2026-12-08
 

@@ -82,8 +82,9 @@ repository. To bring in a change, read it (`git fetch upstream`, then the diff o
 `upstream/main`) and port it to the matching Go file. The comment at the top of
 a Go file usually names the Python function it replaces.
 
-The git tag `last-python` is the last source with the Python code, the reference
-for how a ported function behaved.
+For how a ported function behaved, read the Python code in the git history:
+commit `f5910a6e` is the last one before the cut-over. (The tag `last-python` is
+something else: the previous published release, kept as the way back.)
 
 ## Specs
 
