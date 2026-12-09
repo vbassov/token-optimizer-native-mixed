@@ -144,7 +144,7 @@ func dbGapLeanHistory(projects string, floor *float64) []dbGapLeanComp {
 			if floor != nil && colStatMtime(st) < *floor {
 				continue
 			}
-			found, ok := dbGapLeanScanCompactions(path)
+			found, ok := dbGapLeanScanCompactionsCached(path)
 			if !ok {
 				continue
 			}
@@ -158,6 +158,53 @@ func dbGapLeanHistory(projects string, floor *float64) []dbGapLeanComp {
 		return items[i].size < items[j].size
 	})
 	return items
+}
+
+// dbGapLeanScanCompactionsCached is dbGapLeanScanCompactions through the build's file
+// cache: the scan reads the whole transcript for a few compaction records. A scan that
+// raises is not stored, so it raises again next time.
+func dbGapLeanScanCompactionsCached(path string) ([]dbGapLeanComp, bool) {
+	fc := dbBuildFileCache
+	version, versioned := dbBinaryVersion()
+	size, mtime, statOK := dbFileStat(path)
+	if fc == nil || !versioned || !statOK {
+		return dbGapLeanScanCompactions(path)
+	}
+	key := colPathKey(path)
+	if data, hit := fc.lookup("gap-lean-compactions", version, key, size, mtime); hit {
+		var rows [][2]json.RawMessage
+		if json.Unmarshal(data, &rows) == nil {
+			out := make([]dbGapLeanComp, 0, len(rows))
+			good := true
+			for _, r := range rows {
+				var c dbGapLeanComp
+				if json.Unmarshal(r[0], &c.stamp) != nil || json.Unmarshal(r[1], &c.size) != nil {
+					good = false
+					break
+				}
+				out = append(out, c)
+			}
+			if good {
+				return out, true
+			}
+		}
+	}
+	out, ok := dbGapLeanScanCompactions(path)
+	if !ok {
+		return out, ok
+	}
+	if s2, m2, ok2 := dbFileStat(path); ok2 && s2 == size && m2 == mtime {
+		rows := make([][2]any, len(out))
+		exact := true // JSON would rewrite invalid UTF-8
+		for i, c := range out {
+			rows[i] = [2]any{c.stamp, c.size}
+			exact = exact && utf8.ValidString(c.stamp)
+		}
+		if data, err := json.Marshal(rows); err == nil && exact {
+			fc.store("gap-lean-compactions", version, key, size, mtime, data)
+		}
+	}
+	return out, ok
 }
 
 // dbGapLeanScanCompactions is compaction_survival.scan(path) (binary lines); ok=false is

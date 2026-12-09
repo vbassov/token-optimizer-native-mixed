@@ -93,13 +93,33 @@ func colCtdWalk(path string, sidechain bool) *colCtdData {
 	if d, ok := colCtdMemo[key]; ok {
 		return d
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return colCtdEmpty()
+	// In a dashboard build the result is kept across runs (db_filecache.go).
+	scan := "counted"
+	if sidechain {
+		scan = "counted-sidechain"
 	}
-	defer f.Close()
-	var p fastjson.Parser
-	raw := computeCounted(f, sidechain, &p)
+	fc := dbBuildFileCache
+	version, versioned := dbBinaryVersion()
+	size, mtime := st.Size(), st.ModTime().UnixNano()
+	var raw []byte
+	cached := false
+	if fc != nil && versioned {
+		raw, cached = fc.lookup(scan, version, colPathKey(path), size, mtime)
+	}
+	if !cached {
+		f, err := os.Open(path)
+		if err != nil {
+			return colCtdEmpty()
+		}
+		var p fastjson.Parser
+		raw = computeCounted(f, sidechain, &p)
+		f.Close()
+		if fc != nil && versioned {
+			if s2, m2, ok := dbFileStat(path); ok && s2 == size && m2 == mtime {
+				fc.store(scan, version, colPathKey(path), size, mtime, raw)
+			}
+		}
+	}
 	d := colCtdDecode(raw)
 	if len(colCtdMemo) >= 512 {
 		colCtdMemo = map[string]*colCtdData{}

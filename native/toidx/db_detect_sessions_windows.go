@@ -32,6 +32,9 @@ func dbDetectColEnv(c *dbCtx) *colEnv {
 		e := &colEnv{ptQEnv: &env, Home: c.Home, SnapDir: c.SnapshotDir, TrendsPath: c.TrendsDB,
 			Days: 90, Warn: c.Warn, t0: c.Now()}
 		e.CacheRoot = colCacheRoot(e)
+		if e.CacheRoot != "" {
+			colComputeCacheOnce.Do(func() { initComputeCache(e.CacheRoot) })
+		}
 		return e
 	}).(*colEnv)
 }

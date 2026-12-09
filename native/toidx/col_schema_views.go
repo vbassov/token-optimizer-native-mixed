@@ -27,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -470,6 +471,41 @@ func colWinPathStr(s string) string {
 // colSessionFingerprint is archive_void_evidence.session_fingerprint(parent):
 // "" is None (an OSError); ok=false is a ValueError Python raises.
 func colSessionFingerprint(parent string) (fp string, ok bool) {
+	now := time.Now()
+	colFingerprintMu.Lock()
+	if e, hit := colFingerprints[parent]; hit && now.Sub(e.at) < colFingerprintTTL {
+		colFingerprintMu.Unlock()
+		return e.fp, e.ok
+	}
+	colFingerprintMu.Unlock()
+	fp, ok = colSessionFingerprintCompute(parent)
+	colFingerprintMu.Lock()
+	if colFingerprints == nil || len(colFingerprints) > 4096 {
+		colFingerprints = map[string]colFingerprintEntry{}
+	}
+	colFingerprints[parent] = colFingerprintEntry{fp, ok, now}
+	colFingerprintMu.Unlock()
+	return fp, ok
+}
+
+// The fingerprint of a session is asked once per counted row through
+// archive_proof_current, and a session has many rows; each answer is a directory
+// listing plus a stat per file. It is reused for a moment: a query sees one
+// state of the files either way.
+const colFingerprintTTL = 2 * time.Second
+
+type colFingerprintEntry struct {
+	fp string
+	ok bool
+	at time.Time
+}
+
+var (
+	colFingerprintMu sync.Mutex
+	colFingerprints  map[string]colFingerprintEntry
+)
+
+func colSessionFingerprintCompute(parent string) (fp string, ok bool) {
 	ps := colWinPathStr(parent)
 	name := filepath.Base(ps)
 	if ps == "." || strings.HasSuffix(ps, `\`) || name == "" {

@@ -7,6 +7,9 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime/pprof"
 	"slices"
 	"strings"
 )
@@ -49,6 +52,16 @@ func (r *dbRegistry) buildOrder() []string {
 // assembles whatever succeeded.
 func dbBuild(c *dbCtx, only []string) (*dbBuilt, error) {
 	defer c.close()
+	if dbBuildFileCache == nil {
+		fc := dbOpenFileCache(filepath.Join(c.SnapshotDir, "toidx"))
+		dbBuildFileCache = fc
+		defer func() { dbBuildFileCache = nil; fc.close() }()
+	}
+	if p := os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_CPUPROFILE"); p != "" {
+		if f, err := os.Create(p); err == nil && pprof.StartCPUProfile(f) == nil {
+			defer func() { pprof.StopCPUProfile(); f.Close() }()
+		}
+	}
 	ids := only
 	if len(ids) == 0 {
 		ids = c.registry().buildOrder()

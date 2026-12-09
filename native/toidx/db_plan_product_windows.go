@@ -68,8 +68,11 @@ func dbPlanProductExtractAll(cacheRoot string, paths []string) []dbPlanProductX 
 		ok          bool
 	}
 	stats := make([]stat, len(paths))
-	fc := dbOpenFileCache(cacheRoot)
-	defer fc.close()
+	fc := dbBuildFileCache
+	if fc == nil {
+		fc = dbOpenFileCache(cacheRoot)
+		defer fc.close()
+	}
 	var todo []int
 	for i, p := range paths {
 		size, mtime, ok := dbFileStat(p)

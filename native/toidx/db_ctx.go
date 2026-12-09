@@ -34,6 +34,7 @@ type dbCtx struct {
 	reg      *dbRegistry
 	results  map[string]*dbResult
 	building map[string]bool
+	depth    int // nesting of run(), for TOKEN_OPTIMIZER_DASHBOARD_TIMING
 	memo     map[string]any
 	db       *pyDB
 }
@@ -151,6 +152,14 @@ func (c *dbCtx) run(id string) *dbResult {
 	}
 	c.building[id] = true
 	defer delete(c.building, id)
+	if os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_TIMING") == "1" {
+		start := time.Now()
+		c.depth++
+		defer func() {
+			c.depth--
+			fmt.Fprintf(os.Stderr, "timing %s%s %.2fs\n", strings.Repeat("  ", c.depth), id, time.Since(start).Seconds())
+		}()
+	}
 	r := &dbResult{}
 	func() {
 		defer func() {

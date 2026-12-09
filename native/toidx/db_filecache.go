@@ -12,12 +12,30 @@ package main
 // build, and the scan reads the transcript as if there were no cache.
 
 import (
+	"encoding/binary"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/ncruces/go-sqlite3"
 )
+
+// dbBuildFileCache is the cache of the dashboard build in progress (nil outside
+// one): dbBuild opens it once, and scans that have no dbCtx at hand (the
+// counted walk) use it through here. One SQLite file instead of a file per
+// entry: on Windows each file open costs about 2 ms.
+var dbBuildFileCache *dbFileCache
+
+// dbBinaryVersion is the entry version of scans that are not versioned by hand:
+// any other build of tokopt reads the file again. ok=false: the binary hash is
+// unknown (the compute cache is off), do not cache.
+func dbBinaryVersion() (int64, bool) {
+	if len(computeBinHash) < 8 {
+		return 0, false
+	}
+	return int64(binary.LittleEndian.Uint64(computeBinHash)), true
+}
 
 const (
 	dbFileCacheName = "dashboard-cache.db"
@@ -25,6 +43,7 @@ const (
 )
 
 type dbFileCache struct {
+	mu      sync.Mutex // one connection: calls from several goroutines take turns
 	c       *sqlite3.Conn
 	get     *sqlite3.Stmt
 	put     *sqlite3.Stmt
@@ -80,6 +99,11 @@ func (fc *dbFileCache) lookup(scan string, version int64, path string, size, mti
 	if fc == nil {
 		return nil, false
 	}
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	if fc.c == nil {
+		return nil, false
+	}
 	st := fc.get
 	defer func() { _ = st.Reset() }()
 	if st.BindText(1, scan) != nil || st.BindText(2, path) != nil || !st.Step() {
@@ -104,7 +128,12 @@ func (fc *dbFileCache) lookup(scan string, version int64, path string, size, mti
 
 // store keeps data as the entry of path for scan.
 func (fc *dbFileCache) store(scan string, version int64, path string, size, mtime int64, data []byte) {
-	if fc == nil || !fc.begin() {
+	if fc == nil {
+		return
+	}
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	if fc.c == nil || !fc.begin() {
 		return
 	}
 	st := fc.put
@@ -132,7 +161,12 @@ func (fc *dbFileCache) begin() bool {
 // close commits what the build stored, drops entries unused for 30 days and
 // closes the database.
 func (fc *dbFileCache) close() {
-	if fc == nil || fc.c == nil {
+	if fc == nil {
+		return
+	}
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	if fc.c == nil {
 		return
 	}
 	if fc.writing || fc.begin() {
