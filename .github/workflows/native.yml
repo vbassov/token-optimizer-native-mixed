@@ -94,41 +94,6 @@ jobs:
         continue-on-error: true  # remove once the to-do table is empty
         run: ./native/rehearsal.ps1 -Exe native/toidx/dist/tokopt.exe
 
-  # One-off: freeze what Python produces before it is deleted (removed in commit D).
-  record-fixtures:
-    runs-on: windows-latest
-    timeout-minutes: 45
-    steps:
-      - name: Exclude the workspace and temp dir from Defender
-        continue-on-error: true
-        shell: pwsh
-        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, $env:RUNNER_TOOL_CACHE
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      # First: it empties its output folder.
-      - name: redaction, destructive commands, keep-warm
-        shell: bash
-        run: python native/tests/record_fixtures.py "$RUNNER_TEMP/fixtures"
-      - name: hooks that overwrite, delete or archive
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          TOIDX_GOLDEN_BASE: ${{ runner.temp }}\g  # the default under the checkout is too long
-        run: |
-          rc=0
-          python native/tests/hook_equivalence.py --record "$RUNNER_TEMP/fixtures/posttool" || rc=1
-          python native/tests/hook_equivalence_session_start.py --record "$RUNNER_TEMP/fixtures/session-start" || rc=1
-          python native/tests/hook_equivalence_stop.py --record "$RUNNER_TEMP/fixtures/stop" || rc=1
-          python native/tests/hook_equivalence_compact.py --record "$RUNNER_TEMP/fixtures/compact" || rc=1
-          exit $rc
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: golden-fixtures
-          path: ${{ runner.temp }}/fixtures
-
   hooks:
     needs: build
     # Run even when `build` is red (its tests may fail for reasons unrelated to
@@ -141,20 +106,11 @@ jobs:
       matrix:
         include:
           # script: native/tests/<script>
-          - {hook: "PostToolUse (front door)", script: hook_equivalence.py, bench: true}
+          # Only the comparisons not yet green; the rest passed on 640d67b3.
           - {hook: "PreToolUse:Read", script: hook_equivalence_pre_read.py}
-          - {hook: "UserPromptSubmit", script: hook_equivalence_prompt.py}
-          - {hook: "refetch guard", script: hook_equivalence_guard.py}
-          - {hook: "SubagentStart code-map hint", script: hook_equivalence_codemap.py}
           - {hook: "Stop and SessionEnd", script: hook_equivalence_stop.py}
           - {hook: "SessionStart", script: hook_equivalence_session_start.py}
-          - {hook: "pre-fanout checkpoint", script: hook_equivalence_fanout.py}
-          - {hook: "compaction hooks", script: hook_equivalence_compact.py}
           - {hook: "dashboard daemon (tokopt serve)", script: hook_equivalence_daemon.py}
-          - {hook: "collect (trends.db)", script: hook_equivalence_collect.py}
-          - {hook: "expand (recovery command)", script: hook_equivalence_expand.py}
-          - {hook: "Dashboard build (data model)", script: hook_equivalence_dashboard.py}
-          - {hook: "commands: reports", script: command_equivalence_reports.py}
           - {hook: "commands: writes", script: command_equivalence_writes.py}
     name: hook (${{ matrix.hook }})
     defaults:
@@ -177,7 +133,3 @@ jobs:
       - name: ${{ matrix.hook }} matches run.py
         if: ${{ !cancelled() }}
         run: python native/tests/${{ matrix.script }} native/toidx/dist/tokopt.exe
-      - name: PostToolUse timing, run.py vs tokopt
-        if: ${{ !cancelled() && matrix.bench }}
-        continue-on-error: true  # informational; the table lands in the job summary
-        run: python native/tests/posttool_bench.py native/toidx/dist/tokopt.exe 12
