@@ -313,11 +313,7 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 			job.hasError = pySearch(re.errLine, pyHead(resp, 20_000)) != nil
 		}
 		if pyStrLen(resp) > 500 {
-			decisions, redacts, ok := ptExtractDecisions(re, resp)
-			if !ok {
-				return nil, false
-			}
-			job.decisions, job.redacts = decisions, redacts
+			job.decisions, job.redacts = ptExtractDecisions(re, resp)
 		}
 	}
 	tuidV := in["tool_use_id"]
@@ -335,24 +331,30 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 	return job, true
 }
 
-// ptExtractDecisions is _extract_decisions up to the enqueue.
-func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, redacts, ok bool) {
+// ptExtractDecisions is _extract_decisions up to the enqueue. A redaction
+// that fails (Python's `except Exception: return`), or a redacted sample this
+// port cannot split as Python does, skips the decisions alone: the activity
+// row and the intel summary still go. redacts: the redactor was reached (its
+// status file is written); after a failure only when that write is certain,
+// so a broken custom pattern file does not hand the whole run off.
+func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, redacts bool) {
 	if pyStrLen(text) < 50 {
-		return nil, false, true
+		return nil, false
 	}
 	sample := pyHead(text, 5000)
 	if pySearch(re.decision, sample) == nil {
-		return nil, false, true
+		return nil, false
 	}
 	// path_privacy.redact_for_cut(text, _DECISION_REDACT_WINDOW, strict=True):
-	// redacted before the width cuts below.
+	// redacted before the width cuts below. It reads up to ~18,000 characters
+	// (the whole text with custom patterns), past the plan's Unicode check.
 	red, ok := rdRedactForCutStrict(text, ptDecisionRedactWindow, rdCutMargin, nil)
 	if !ok {
-		return nil, false, false
+		return nil, ptRedactStatusSure()
 	}
 	sample = pyHead(red, 5000)
 	if pyUnicodeRisky(sample) {
-		return nil, false, false
+		return nil, true
 	}
 	var out []string
 	for _, s := range pySplit(re.sentence, sample) {
@@ -367,7 +369,7 @@ func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, re
 			break
 		}
 	}
-	return out, true, true
+	return out, true
 }
 
 // run performs the writes, in Python's order.

@@ -15,9 +15,6 @@ func TestPtCaseGuardLetsMicroSignThrough(t *testing.T) {
 	if hit, ok := ptLooksLikeFailure(ptThrashRegex(), "", "error: "+s, nil, false, false); !hit || !ok {
 		t.Fatalf("failure detection: %v %v", hit, ok)
 	}
-	if _, _, ok := ptExtractDecisions(ptIntelRegex(), s+" and a sentence long enough to be sampled"); !ok {
-		t.Fatal("decisions")
-	}
 	if hit, ok := ptFnmatch("mcp__µ__get", "mcp__*"); !hit || !ok {
 		t.Fatalf("fnmatch: %v %v", hit, ok)
 	}
