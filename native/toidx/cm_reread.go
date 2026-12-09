@@ -155,6 +155,7 @@ func cmTryOutline(filePath string, e *prrEntry, offset, limit, tokensEst int64, 
 	if !cmRereadOutlineEnabled() {
 		return nil
 	}
+	name = rdSafePath(name) // shown: redacted (the suffix test above used the raw name)
 	header := "[Token Optimizer] " + name + " is unchanged since your full Read earlier in this session " +
 		"(no compaction since), so its outline is shown instead of a second full copy. " +
 		"Read with offset/limit for exact lines, Edit it directly, or Read it again for the full file."

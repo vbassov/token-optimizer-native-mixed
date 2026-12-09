@@ -182,7 +182,7 @@ func prrPlanPeriphery(job *prrJob, filePath, language, band, content, toolUseID 
 	if block == "" {
 		return nil, true
 	}
-	text := "[Token Optimizer] Periphery skeletons for " + prrBaseName(filePath) +
+	text := "[Token Optimizer] Periphery skeletons for " + rdSafePath(prrBaseName(filePath)) +
 		" (one-hop relations: " + strconv.Itoa(len(related)) + "). The file you opened is served " +
 		"in full; these are bounded maps of related files." + "\n\n" + block
 	limit := prrMaxAddlContext

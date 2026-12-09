@@ -172,19 +172,28 @@ func ptExtractSignals(re *ptIntelRegexps, text string) []string {
 	return signals
 }
 
+const ptIntelRedactMargin = 6000 // context_intel._REDACT_MARGIN
+
 // ptSummarize is _summarize_output.
 func ptSummarize(re *ptIntelRegexps, toolName, output string) string {
 	tn := pyHead(pySub(re.safeTool, toolName, func(*regexp2.Match) string { return "" }, 0), 64)
 	lines := pySplitlines(output)
 	parts := []string{fmt.Sprintf("%s: %d lines, %d chars", tn, len(lines), pyStrLen(output))}
-	paths := ptExtractPaths(re, output)
+	// Redact before extracting: the path pattern cuts long paths, and a cut key
+	// matches no pattern. The window runs past the 50,000-char sample for the
+	// same reason. No redactor: the counts only.
+	safe, ok := rdRedacted(pyHead(output, 50_000+ptIntelRedactMargin))
+	if !ok {
+		return strings.Join(parts, "\n")
+	}
+	paths := ptExtractPaths(re, safe)
 	if len(paths) > 0 {
 		parts = append(parts, "Files: "+strings.Join(paths[:min(5, len(paths))], ", "))
 		if len(paths) > 5 {
 			parts = append(parts, fmt.Sprintf("  +%d more paths", len(paths)-5))
 		}
 	}
-	signals := ptExtractSignals(re, output)
+	signals := ptExtractSignals(re, safe)
 	for i, s := range signals {
 		if i >= 4 {
 			break
@@ -236,7 +245,7 @@ type ptIntelJob struct {
 	bucket        string
 	hasError      bool
 	decisions     []string
-	redacts       bool // _extract_decisions reached the redactor
+	redacts       bool // _extract_decisions or _summarize_output reached the redactor
 	toolUseID     string
 	summary       string // "" = no intel event considered
 	considerIntel bool
@@ -316,6 +325,7 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 		job.toolUseID = tuid
 		job.considerIntel = true
 		job.summary = ptSummarize(re, tool, resp)
+		job.redacts = true // _summarize_output redacts its sample
 		job.outputChars = pyStrLen(resp)
 	}
 	return job, true

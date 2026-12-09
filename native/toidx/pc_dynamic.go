@@ -687,7 +687,8 @@ func (j *pcDynamicJob) build(db *pyDB) {
 	high := j.rows(db, "SELECT tool_name, command_or_path, output_tokens_est FROM tool_outputs WHERE output_tokens_est >= ? ORDER BY output_tokens_est DESC LIMIT ?", int64(500), int64(5))
 	var intel []string
 	for _, r := range j.rows(db, "SELECT tool_name, summary, output_chars, timestamp FROM context_intel_events ORDER BY timestamp DESC LIMIT ?", int64(10)) {
-		intel = append(intel, pcText(r[1]))
+		// get_intel_events: path_privacy.shown_rows(rows, "summary"), the stored row untouched
+		intel = append(intel, rdSafePath(pcPyStr(r[1])))
 	}
 	if len(active) == 0 && len(intel) == 0 && len(high) == 0 {
 		j.text = pcStaticFallback
@@ -817,7 +818,11 @@ func (j *pcDynamicJob) build(db *pyDB) {
 				"instructions for your current task.")
 		}
 	}
-	text := strings.Join(parts, "\n")
+	// path_privacy.redacted(...) or _STATIC_COMPACT_FALLBACK
+	text, ok := rdRedacted(strings.Join(parts, "\n"))
+	if !ok || text == "" {
+		text = pcStaticFallback
+	}
 	if pyStrLen(text) > pcDynamicCap {
 		text = pyHead(text, pcDynamicCap-3) + "..."
 	}

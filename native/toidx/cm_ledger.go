@@ -381,6 +381,6 @@ func cmLogOutlineServed(snap, filePath string, fileTokens, outlineTokens int64, 
 		db.close()
 	}
 	if net > 0 {
-		cmBookSavings(snap, "codemap_outline", net, sessionID, prrBaseName(filePath)+":codemap_outline")
+		cmBookSavings(snap, "codemap_outline", net, sessionID, rdSafePath(prrBaseName(filePath))+":codemap_outline")
 	}
 }

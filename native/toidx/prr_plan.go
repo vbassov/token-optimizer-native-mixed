@@ -374,7 +374,7 @@ func prrBinaryFinding(filePath, ext string, size int64) (msg string, tokens int6
 	if ext == ".pdf" {
 		suggestion = "Extract text first (`pdftotext`), read specific pages (pages: param), or summarize externally."
 	}
-	msg = "[Token Optimizer] " + prrBaseName(filePath) + " is a " + ext + " file (" +
+	msg = "[Token Optimizer] " + rdSafePath(prrBaseName(filePath)) + " is a " + ext + " file (" +
 		strconv.FormatFloat(sizeMB, 'f', 1, 64) + "MB, ~" + prrThousands(est) + " estimated tokens). " + suggestion
 	return msg, est, true
 }
@@ -710,7 +710,7 @@ func prrPlan(data []byte) *prrJob {
 		if st, err := os.Stat(filePath); err == nil {
 			tokens = ptTokensFromBytes(st.Size())
 		}
-		name := prrBaseName(filePath)
+		name := rdSafePath(prrBaseName(filePath))
 		sv, ok := prrPlanSavings("contextignore_block", tokens, sid, name)
 		if !ok {
 			return nil
@@ -979,7 +979,7 @@ func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language stri
 			cacheAfter = true
 			// A redacted snapshot cannot safely describe a raw file change.
 			if safe == fc && !strings.Contains(oldContent, "[CREDENTIAL REDACTED:") {
-				name := prrBaseName(filePath)
+				name := rdSafePath(prrBaseName(filePath))
 				if d := prrComputeDelta(oldContent, safe, name); d != nil {
 					oldTokens, deltaTokens := ptEstimateTokens(fc), ptEstimateTokens(d.text)
 					// a diff no smaller than the file would cost more than a full re-read
@@ -1046,7 +1046,7 @@ func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language stri
 		if !ptCompressionLogSure() {
 			return prrNo("redact")
 		}
-		name := prrBaseName(filePath)
+		name := rdSafePath(prrBaseName(filePath))
 		debit := e.deltaDebit
 		e.deltaDebit = 0
 		sv, ok := prrPlanSavings("delta_read_reread", debit, job.sid, name+": full reread after delta")
@@ -1136,7 +1136,7 @@ func prrPlanRedundant(job *prrJob, e *prrEntry, mode, language string, saveCtx b
 		}
 	}
 	job.fun.structure(eligible, reason)
-	name := prrBaseName(filePath)
+	name := rdSafePath(prrBaseName(filePath)) // shown and logged redacted
 	readReason := "redundant_read_" + strconv.FormatInt(e.readCount, 10)
 	// codemap_reread.try_outline can serve an outline for a declined summary.
 	if !eligible {

@@ -725,10 +725,8 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) pyO
 	if hostDisagreement != nil {
 		hd = hostDisagreement
 	}
-	pathsOut := rereadPaths[:min(len(rereadPaths), 5)]
-	if pathsOut == nil {
-		pathsOut = []string{}
-	}
+	// path_privacy.shown_list(...): the counting keys stay raw, the shown paths are redacted
+	pathsOut := rdShownList(rereadPaths[:min(len(rereadPaths), 5)])
 	densityRatioOut := any(int64(0))
 	densityDetail := "No messages"
 	if windowMsgCount > 0 {

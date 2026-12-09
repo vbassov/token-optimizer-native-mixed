@@ -432,7 +432,7 @@ func bnLoads(s string) (any, error) {
 // ---- the builders ----------------------------------------------------------------
 
 type bnInput struct {
-	content, filePath, name, lname string // name: Path(file_path).name, lname: lowered
+	content, filePath, name, lname string // filePath: the builder's file_path (the safe name); name: Path(file_path).name, lname: lowered
 	lines                          []string
 }
 
@@ -1203,7 +1203,7 @@ func bnPreviewMinified(in *bnInput) (string, int, error) {
 				if ns > 15 {
 					more = " (+" + prrThousands(int64(ns-15)) + " more)"
 				}
-				out = append(out, "Sources in "+in.name+": "+strings.Join(strs, ", ")+more)
+				out = append(out, "Sources in "+rdSafePath(in.name)+": "+strings.Join(strs, ", ")+more)
 			}
 			return true, nil
 		}()
@@ -1574,13 +1574,16 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 		prrHandOff("big_noncode_regex")
 		return nil, errBNUnsure
 	}
-	name := prrBaseName(filePath)
-	lname, ok := bnLower(name)
+	// The builder is handed safe_path(Path(file_path).name) as its file_path,
+	// and reads Path(...).name of that; the header and the hint show safe_path.
+	name := rdSafePath(prrBaseName(filePath))
+	bname := prrBaseName(name)
+	lname, ok := bnLower(bname)
 	if !ok {
 		prrHandOff(bnHandOffUnicode)
 		return nil, errBNUnsure
 	}
-	in := &bnInput{content: content, filePath: filePath, name: name, lname: lname, lines: lines}
+	in := &bnInput{content: content, filePath: name, name: bname, lname: lname, lines: lines}
 	var body string
 	var next int
 	var err error
@@ -1616,8 +1619,9 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 	sizeKB := strconv.FormatFloat(float64(rawBytes)/1024.0, 'f', 1, 64)
 	header := "[Token Optimizer] Structured preview of " + name + " (" + sizeKB + " KB, " + prrThousands(int64(len(lines))) +
 		" lines, ~" + prrThousands(orig) + " tokens, kind=" + kind + ")."
-	hint := `For more lines: Read(file_path="` + filePath + `", offset=` + strconv.Itoa(next) + ", limit=200)\n" +
-		`To load the entire file as-is, call Read(file_path="` + filePath + `") again.`
+	shownPath := rdSafePath(filePath)
+	hint := `For more lines: Read(file_path="` + shownPath + `", offset=` + strconv.Itoa(next) + ", limit=200)\n" +
+		`To load the entire file as-is, call Read(file_path="` + shownPath + `") again.`
 	preview := header + "\n" + body + "\n\n" + hint
 	if missing := ptFindMissingCritical(ptVisRegex(), content, preview, false, false); len(missing) > 0 {
 		crit := make([]string, len(missing))
@@ -1743,7 +1747,7 @@ func prrPlanBig(job *prrJob, e *prrEntry, mode string, saveCtx bool, filePath st
 	if err != nil {
 		return false
 	}
-	name := prrBaseName(filePath)
+	name := rdSafePath(prrBaseName(filePath)) // the savings detail and the compression row
 	b := &prrBig{kind: kind, key: key, safeContent: safe, safePath: safePath, name: name, origChars: pyStrLen(content), size: size, res: res}
 	if res != nil {
 		net := max(0, res.origTokens-res.previewTokens)

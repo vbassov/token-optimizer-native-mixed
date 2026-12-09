@@ -47,7 +47,7 @@ func prrHintMatch(db *pyDB, filePath string, anyRow bool) (hit bool, keys []stri
 
 // prrPlanHint plans the savings row of a matched claim; false = hand off.
 func prrPlanHint(job *prrJob, view *prrView, filePath string) bool {
-	sv, ok := prrPlanSavings("hint_followed", prrHintFollowAvoidedTk, job.sid, "hint->read: "+prrBaseName(filePath))
+	sv, ok := prrPlanSavings("hint_followed", prrHintFollowAvoidedTk, job.sid, "hint->read: "+rdSafePath(prrBaseName(filePath)))
 	if !ok {
 		return false
 	}

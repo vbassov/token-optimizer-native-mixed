@@ -57,9 +57,9 @@ func prrSafeID(s string) string {
 }
 
 // prrLogDecision is read_cache._log_decision: extra holds the keyword
-// arguments (the line sorts every key).
+// arguments (the line sorts every key); the file is logged as safe_path(file).
 func prrLogDecision(snap, decision, filePath, reason, sessionID string, extra pyObj) {
-	entry := pyObj{{"ts", ptNow()}, {"decision", decision}, {"file", filePath}, {"reason", reason}, {"session", sessionID}}
+	entry := pyObj{{"ts", ptNow()}, {"decision", decision}, {"file", rdSafePath(filePath)}, {"reason", reason}, {"session", sessionID}}
 	for _, kv := range extra {
 		entry = pyObjSet(entry, kv.k, kv.v)
 	}
