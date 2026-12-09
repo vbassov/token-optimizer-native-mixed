@@ -382,10 +382,12 @@ func dbCoachCostlyPrompts(c *dbCtx, e *colEnv, path, tier string, topN int) []py
 	if err != nil || st.IsDir() {
 		return nil // open_transcript's stat / open raises OSError: caught
 	}
+	var f io.ReadCloser
 	if st.Size() > largeBytes {
-		ptQFail("db_coach_costly_prompts_large_transcript") // read through transcript_stream's SQLite index
+		f, err = colTSOpenIndexed(path) // open_transcript reads the transcript index
+	} else {
+		f, err = os.Open(path)
 	}
-	f, err := os.Open(path)
 	if err != nil {
 		return nil
 	}
