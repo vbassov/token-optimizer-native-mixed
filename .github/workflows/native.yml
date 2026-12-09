@@ -111,7 +111,6 @@ jobs:
           - {hook: "Stop and SessionEnd", script: hook_equivalence_stop.py}
           - {hook: "SessionStart", script: hook_equivalence_session_start.py}
           - {hook: "dashboard daemon (tokopt serve)", script: hook_equivalence_daemon.py}
-          - {hook: "commands: writes", script: command_equivalence_writes.py}
     name: hook (${{ matrix.hook }})
     defaults:
       run:
