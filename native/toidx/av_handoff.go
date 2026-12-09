@@ -33,6 +33,7 @@ func avExit(command string, code int) {
 		}
 		_, _ = fmt.Fprintf(os.Stderr, "tokopt %s: cannot handle this (%s)\n", command, strings.ReplaceAll(why, "\n", " "))
 	}
+	closeComputeCache()
 	os.Exit(code)
 }
 

@@ -59,18 +59,13 @@ func dbOpenFileCache(root string) *dbFileCache {
 	if root == "" || os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_CACHE") == "0" {
 		return nil
 	}
-	if os.MkdirAll(root, 0o700) != nil {
-		return nil
-	}
-	c, err := sqlite3.OpenFlags(filepath.Join(root, dbFileCacheName), sqlite3.OPEN_READWRITE|sqlite3.OPEN_CREATE)
-	if err != nil {
+	c := cacheDBOpen(filepath.Join(root, dbFileCacheName), 2*time.Second)
+	if c == nil {
 		return nil
 	}
 	fc := &dbFileCache{c: c, now: time.Now().Unix()}
-	ok := c.BusyTimeout(2*time.Second) == nil &&
-		c.Exec("PRAGMA journal_mode=WAL") == nil &&
-		c.Exec("PRAGMA synchronous=NORMAL") == nil &&
-		c.Exec(`CREATE TABLE IF NOT EXISTS entries (
+	var err error
+	ok := c.Exec(`CREATE TABLE IF NOT EXISTS entries (
 			scan TEXT NOT NULL, path TEXT NOT NULL, version INTEGER NOT NULL,
 			size INTEGER NOT NULL, mtime INTEGER NOT NULL, used INTEGER NOT NULL, data BLOB NOT NULL,
 			PRIMARY KEY (scan, path)) WITHOUT ROWID`) == nil

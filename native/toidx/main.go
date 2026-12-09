@@ -13,8 +13,9 @@
 //     decides for itself. Raw JSON values are copied byte for byte and never
 //     re-escaped, so a projected line is never longer than its source line.
 //
-//     Cache layout: <cache>/<profile>/v<N>/<sha1(profile NUL path)[:24]>.<size>.<mtime_ns>.jsonl
-//     A file with the exact name is complete (written to a temp file, renamed).
+//     Cache: the projections table of <cache>/compute-cache.db, one row per
+//     (profile, path) with the size and mtime_ns it was built from
+//     (compute_cache.go).
 //
 //  2. "toidx compute": native ports of parse_session_turns and
 //     _parse_session_jsonl over the projections (compute.go).
@@ -25,13 +26,10 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"crypto/sha1"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
 )
@@ -63,12 +61,6 @@ var profiles = map[string]profile{
 	"nudge":   {"nudge", false, projectNudge},
 	"session": {"session", true, projectSession},
 	"detect":  {"detect", false, projectDetect}, // detect.go
-}
-
-// cacheName must match native_index.py:_projection.
-func cacheName(prof, src string, size, mtime int64) string {
-	sum := sha1.Sum([]byte(prof + "\x00" + src))
-	return fmt.Sprintf("%s.%d.%d.jsonl", hex.EncodeToString(sum[:])[:24], size, mtime)
 }
 
 type raw = json.RawMessage
@@ -376,37 +368,9 @@ func projectSession(line []byte) ([]byte, bool) {
 
 // ---- driver -----------------------------------------------------------------
 
-func buildOne(p profile, src, dir string) (string, error) {
-	st, err := os.Stat(src)
-	if err != nil {
-		return "", err
-	}
-	size, mtime := st.Size(), st.ModTime().UnixNano()
-	name := cacheName(p.name, src, size, mtime)
-	dst := filepath.Join(dir, name)
-	if _, err := os.Stat(dst); err == nil {
-		return "fresh", nil
-	}
-	f, err := os.Open(src)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	tmp, err := os.CreateTemp(dir, ".toidx-*.tmp")
-	if err != nil {
-		return "", err
-	}
-	tmpName := tmp.Name()
-	published := false
-	defer func() {
-		if !published {
-			tmp.Close()
-			os.Remove(tmpName)
-		}
-	}()
-	w := bufio.NewWriterSize(tmp, 1<<20)
-	// Read exactly the bytes the stat described, so a concurrent append is
-	// never half-included.
+// projectReader is the p projection of the first size bytes of f.
+func projectReader(p profile, f io.Reader, size int64) ([]byte, error) {
+	w := bytes.NewBuffer(make([]byte, 0, min(size/2+4096, 16<<20)))
 	r := bufio.NewReaderSize(io.LimitReader(f, size), 4<<20)
 	var acc []byte
 	total := 0 // physical line length in bytes, newline included
@@ -420,7 +384,7 @@ func buildOne(p profile, src, dir string) (string, error) {
 			continue
 		}
 		if rerr != nil && rerr != io.EOF {
-			return "", rerr
+			return nil, rerr
 		}
 		if total > 0 && (!p.binaryReader || total <= lineBytes) {
 			if out, keep := p.project(acc); keep {
@@ -433,33 +397,7 @@ func buildOne(p profile, src, dir string) (string, error) {
 			break
 		}
 	}
-	if err := w.Flush(); err != nil {
-		return "", err
-	}
-	if err := tmp.Close(); err != nil {
-		return "", err
-	}
-	// Source changed while reading: do not publish a projection of it.
-	if st2, err := os.Stat(src); err != nil || st2.Size() != size || st2.ModTime().UnixNano() != mtime {
-		return "changed", nil
-	}
-	if err := os.Rename(tmpName, dst); err != nil {
-		if _, serr := os.Stat(dst); serr == nil {
-			return "fresh", nil // a concurrent run published the same projection
-		}
-		return "", err
-	}
-	published = true
-	// Drop projections of older versions of this file.
-	prefix := name[:24] + "."
-	if old, err := filepath.Glob(filepath.Join(dir, prefix+"*.jsonl")); err == nil {
-		for _, o := range old {
-			if filepath.Base(o) != name {
-				os.Remove(o)
-			}
-		}
-	}
-	return "ok", nil
+	return w.Bytes(), nil
 }
 
 func main() {
@@ -604,7 +542,9 @@ func main() {
 		case "dashboard-build": // generate_standalone_dashboard (db_cli.go)
 			done(runDashboardBuild(os.Args[2:]))
 		case "dashboard": // measure.py dashboard: build, open or serve (dsh_*_windows.go)
-			os.Exit(runDashboard(os.Args[2:]))
+			code := runDashboard(os.Args[2:])
+			closeComputeCache()
+			os.Exit(code)
 		case "report": // report commands (rp_*_windows.go)
 			done(runReport(os.Args[2:]))
 		case "snapshot":

@@ -9,11 +9,11 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -366,7 +366,7 @@ func header(j computeJob, status string, extra obj) []byte {
 	return append(o, extra...).encode()
 }
 
-func computeOne(ctx *computeCtx, cacheDir string, j computeJob, p *fastjson.Parser) (line []byte) {
+func computeOne(ctx *computeCtx, j computeJob, p *fastjson.Parser) (line []byte) {
 	profName := map[string]string{"turns": "turns", "session": "session", "product": "product"}[j.kind]
 	if profName == "" && j.kind != "counted" {
 		return header(j, "fallback", obj{{"reason", jsonStr("unknown kind")}})
@@ -387,20 +387,11 @@ func computeOne(ctx *computeCtx, cacheDir string, j computeJob, p *fastjson.Pars
 	if j.kind == "counted" {
 		return computeCountedJob(ctx, j, size, mtime, p)
 	}
-	dir := filepath.Join(cacheDir, profName, fmt.Sprintf("v%d", formatVersion))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return header(j, "fallback", obj{{"reason", jsonStr("cache dir")}})
-	}
-	status, err := buildOne(profiles[profName], j.src, dir)
-	if err != nil || status == "changed" {
+	data, changed, err := projectionOf(profiles[profName], j.src, size, mtime)
+	if err != nil || changed {
 		return header(j, "fallback", obj{{"reason", jsonStr("projection")}})
 	}
-	proj := filepath.Join(dir, cacheName(profName, j.src, size, mtime))
-	f, err := os.Open(proj)
-	if err != nil {
-		return header(j, "fallback", obj{{"reason", jsonStr("projection open")}})
-	}
-	defer f.Close()
+	f := bytes.NewReader(data)
 
 	js := &jobState{ctx: ctx, missing: map[string]bool{}}
 	var result []byte
@@ -472,14 +463,14 @@ func computeCountedJob(ctx *computeCtx, j computeJob, size, mtime int64, p *fast
 // is only valid until the next line (the parser reuses its memory): copy
 // anything kept (rawOrNullV). A line that is not a valid JSON object is a
 // verbatim copy of something uncertain: Python must handle the whole file.
-func projectionLines(f *os.File, p *fastjson.Parser, sm *surMasker) func(yield func(val) bool) {
+func projectionLines(f io.Reader, p *fastjson.Parser, sm *surMasker) func(yield func(val) bool) {
 	return projectionValues(projectionRawLines(f, p, sm))
 }
 
 // sessionProjectionLines is projectionLines for the "session" kind:
 // sessions._parse_session_jsonl skips a line json.loads rejects, so a line it
 // surely rejects (a truncated write, garbage) is skipped here too.
-func sessionProjectionLines(f *os.File, p *fastjson.Parser, sm *surMasker) func(yield func(val) bool) {
+func sessionProjectionLines(f io.Reader, p *fastjson.Parser, sm *surMasker) func(yield func(val) bool) {
 	return projectionValues(scanProjection(f, p, true, sm))
 }
 
@@ -494,13 +485,13 @@ func projectionValues(lines func(yield func([]byte, val) bool)) func(yield func(
 }
 
 // projectionRawLines is projectionLines that also yields the line bytes.
-func projectionRawLines(f *os.File, p *fastjson.Parser, sm *surMasker) func(yield func([]byte, val) bool) {
+func projectionRawLines(f io.Reader, p *fastjson.Parser, sm *surMasker) func(yield func([]byte, val) bool) {
 	return scanProjection(f, p, false, sm)
 }
 
 // scanProjection yields each line (lone surrogate escapes masked by sm) with
 // its decoded value.
-func scanProjection(f *os.File, p *fastjson.Parser, skipNotJSON bool, sm *surMasker) func(yield func([]byte, val) bool) {
+func scanProjection(f io.Reader, p *fastjson.Parser, skipNotJSON bool, sm *surMasker) func(yield func([]byte, val) bool) {
 	return func(yield func([]byte, val) bool) {
 		r := bufio.NewReaderSize(f, 1<<20)
 		for {

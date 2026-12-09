@@ -57,6 +57,10 @@ func dbBuild(c *dbCtx, only []string) (*dbBuilt, error) {
 		dbBuildFileCache = fc
 		defer func() { dbBuildFileCache = nil; fc.close() }()
 	}
+	// The build is never a hook: it can spend the seconds that deleting the
+	// old file-per-entry caches takes (in the background, resumed next time
+	// when the process ends first).
+	legacyCacheOnce.Do(func() { go removeLegacyCacheDirs(filepath.Join(c.SnapshotDir, "toidx")) })
 	if p := os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_CPUPROFILE"); p != "" {
 		if f, err := os.Create(p); err == nil && pprof.StartCPUProfile(f) == nil {
 			defer func() { pprof.StopCPUProfile(); f.Close() }()

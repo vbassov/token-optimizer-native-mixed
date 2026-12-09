@@ -85,7 +85,7 @@ func colParseSessionWindow(e *colEnv, path, ws, we string) pyObj {
 	for body == nil {
 		runs++
 		ctx := colBuildComputeCtx(e, nil)
-		line := computeOne(ctx, e.CacheRoot, job, &p)
+		line := computeOne(ctx, job, &p)
 		head, rest, _ := bytes.Cut(line, []byte{'\t'})
 		var h struct {
 			Status string   `json:"status"`
@@ -117,9 +117,6 @@ func colParseSessionWindow(e *colEnv, path, ws, we string) pyObj {
 				}
 				// Still changing (another session keeps appending): Python just
 				// reads what is there. Project the bytes the stat saw instead.
-				return colParseSnapshot(e, path, job)
-			}
-			if colCacheUnusable(h.Reason) {
 				return colParseSnapshot(e, path, job)
 			}
 			colFail("parse_fallback_" + colReasonSlug(h.Reason))
@@ -205,7 +202,7 @@ func colTurns(e *colEnv, path string) (any, bool) {
 	var p fastjson.Parser
 	changed := 0
 	for rounds := 0; rounds < colModelRoundsMax+3; rounds++ {
-		line := computeOne(colBuildComputeCtx(e, nil), e.CacheRoot, job, &p)
+		line := computeOne(colBuildComputeCtx(e, nil), job, &p)
 		head, body, _ := bytes.Cut(line, []byte{'\t'})
 		var h struct {
 			Status string   `json:"status"`
@@ -227,21 +224,11 @@ func colTurns(e *colEnv, path string) (any, bool) {
 				continue
 			}
 			return colTurnsSnapshot(e, path, job)
-		case colCacheUnusable(h.Reason):
-			return colTurnsSnapshot(e, path, job)
 		default:
 			return nil, false
 		}
 	}
 	return nil, false
-}
-
-// colCacheUnusable: computeOne gave up because the projection cache cannot be
-// used (its directory cannot be created, or the projection it just wrote
-// cannot be opened: a read-only cache, antivirus). Python parses the file
-// itself then, so the same bytes are projected into a temporary file instead.
-func colCacheUnusable(reason string) bool {
-	return reason == "cache dir" || reason == "projection open"
 }
 
 // colTurnsSnapshot is colParseSnapshot for the "turns" kind: the first size
@@ -295,7 +282,7 @@ func colTurnsSnapshot(e *colEnv, path string, job computeJob) (v any, ok bool) {
 
 // colSnapshotProject writes the projection (a binary-reader profile:
 // projectSession, projectTurns) of the first size bytes of path to a
-// temporary file, the way buildOne reads the real file: split on "\n" only,
+// temporary file, the way projectReader reads the real file: split on "\n" only,
 // a line over lineBytes (newline included) skipped. The last line may be cut
 // by a writer that is still appending: one without its newline that json.loads
 // surely rejects is dropped, as Python's parsers skip it. ok=false: path
@@ -547,8 +534,7 @@ func pyObjSetKey(o pyObj, k string, v any) pyObj {
 // colTopicFromProjection walks every user record of the session projection
 // the result was computed from (the file at size and mtime).
 func colTopicFromProjection(e *colEnv, key string, size, mtime int64) (string, bool) {
-	if f, ok := colCachedProjection(e, key, size, mtime); ok {
-		defer f.Close()
+	if f, ok := colCachedProjection(key, size, mtime); ok {
 		return colTopicFromReader(e, f)
 	}
 	// No cached projection of that file state: the transcript grew since (a
@@ -569,16 +555,12 @@ func colTopicFromProjection(e *colEnv, key string, size, mtime int64) (string, b
 
 // colCachedProjection opens the cached session projection of key at size and
 // mtime, building it when the file still has that state.
-func colCachedProjection(e *colEnv, key string, size, mtime int64) (*os.File, bool) {
-	dir := filepath.Join(e.CacheRoot, "session", fmt.Sprintf("v%d", formatVersion))
-	if os.MkdirAll(dir, 0o700) != nil {
+func colCachedProjection(key string, size, mtime int64) (io.Reader, bool) {
+	b, changed, err := projectionOf(profiles["session"], key, size, mtime)
+	if err != nil || changed {
 		return nil, false
 	}
-	if status, err := buildOne(profiles["session"], key, dir); err != nil || status == "changed" {
-		return nil, false
-	}
-	f, err := os.Open(filepath.Join(dir, cacheName("session", key, size, mtime)))
-	return f, err == nil
+	return bytes.NewReader(b), true
 }
 
 // colTopicFromReader is colTopicFromProjection over an open projection.
