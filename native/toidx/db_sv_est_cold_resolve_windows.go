@@ -69,11 +69,7 @@ func dbSvEstColdReadMarker(path string) (marker pyObj, missing, ok bool) {
 }
 
 // dbSvEstColdLease is cold_guard._marker_lock(facade, directory).
-func dbSvEstColdLease(dir string) *ptLease {
-	lease := newPtLease(filepath.Join(dir, ".markers.lease"), 0.025, true)
-	lease.reclaimReleased = true
-	return lease
-}
+func dbSvEstColdLease(dir string) *ptLease { return ptColdMarkersLease(dir) }
 
 // dbSvEstColdPrune is cold_guard._prune(facade, directory, now).
 func dbSvEstColdPrune(dir string, now float64) {

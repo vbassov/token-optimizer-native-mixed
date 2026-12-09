@@ -46,6 +46,17 @@ func upsPyOr(vals ...any) any {
 	return last
 }
 
+// ptColdMarkersLease is cold_guard._marker_lock(directory): the lock around
+// the cold-guard markers' prune, publish and resolve. Every user takes over a
+// released lease (reclaim_released), so its reuse window never holds anyone
+// back: a critical section only. The OS lock .markers.lease.lock comes first,
+// the lease file stays for 6.0.x binaries (legacy lease: drop after 6.1).
+func ptColdMarkersLease(dir string) *ptLease {
+	lease := newPtLeaseOS(filepath.Join(dir, ".markers.lease"), 0.025, true)
+	lease.reclaimReleased = true
+	return lease
+}
+
 // upsColdPrune is cold_guard._prune: up to 50 markers older than the
 // retention window are removed under the markers lease (a busy lease removes
 // none), each one only if it is still that old.
@@ -80,8 +91,7 @@ func upsColdPrune(dir string, now time.Time) {
 	if len(stale) == 0 {
 		return
 	}
-	lease := newPtLease(filepath.Join(dir, ".markers.lease"), 0.025, true)
-	lease.reclaimReleased = true
+	lease := ptColdMarkersLease(dir)
 	if !lease.acquire() {
 		return
 	}

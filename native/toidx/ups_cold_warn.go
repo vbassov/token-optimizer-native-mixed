@@ -181,8 +181,7 @@ func (e *ptQEnv) upsPlanColdWarn(dir, marker, sid, projectDir, gapKey string, mo
 // publish is _publish: the decision is rechecked while it is committed so
 // racing hooks tell only once. false = pass.
 func (w *upsColdWarn) publish() bool {
-	lease := newPtLease(filepath.Join(w.dir, ".markers.lease"), 0.025, true)
-	lease.reclaimReleased = true
+	lease := ptColdMarkersLease(w.dir)
 	if !lease.acquire() {
 		return false
 	}
