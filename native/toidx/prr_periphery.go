@@ -179,7 +179,8 @@ func prrPlanPeriphery(job *prrJob, filePath, language, band, content, toolUseID 
 	if !ok {
 		return nil, false
 	}
-	if block == "" {
+	block, ok = rdRedacted(block) // the outbound backstop; a refusal skips the block
+	if !ok || block == "" {
 		return nil, true
 	}
 	text := "[Token Optimizer] Periphery skeletons for " + rdSafePath(prrBaseName(filePath)) +
@@ -587,7 +588,10 @@ func prrJSSpecCandidates(spec, base string) ([]string, bool) {
 
 // prrPeripheryBlock is build_periphery_skeleton(related, shown_paths=shown):
 // periphery_exposure.build(paths, PERIPHERY_MAX_FILES, PERIPHERY_BUDGET_CHARS,
-// summarize_code_file, shown).
+// summarize_code_file, shown). The user did not open these files: each is
+// redacted whole before any line is picked (a short line, or a custom rule
+// spanning omitted lines, is still caught); a file that cannot be read or
+// redacted is skipped.
 func prrPeripheryBlock(related []string) (string, []string, bool) {
 	var parts, shown []string
 	total := 0
@@ -599,10 +603,10 @@ func prrPeripheryBlock(related []string) (string, []string, bool) {
 		if !ok {
 			return "", nil, false
 		}
-		if s.text == "" {
+		if s == nil || s.text == "" {
 			continue
 		}
-		chunk := "# periphery: " + prrBaseName(raw) + " (" + s.replacementType + ")\n" + s.text
+		chunk := "# periphery: " + rdSafePath(prrBaseName(raw)) + " (" + s.replacementType + ")\n" + s.text
 		n := pyStrLen(chunk)
 		if total+n > prrPeripheryBudget {
 			break
@@ -614,21 +618,86 @@ func prrPeripheryBlock(related []string) (string, []string, bool) {
 	return strings.Join(parts, "\n\n"), shown, true
 }
 
-// prrSummarizeFile is structure_map.summarize_code_file(path): the file read
-// with errors="replace" and universal newlines, its size as the UTF-8 length
-// of that text and its tokens estimated from it; an OSError gives the
-// "unreadable" digest. ok=false: hand off.
+// prrSummarizeFile is the body of build's loop for one path: the file read
+// with errors="replace" and universal newlines, redacted whole
+// (redact_for_cut(raw_text)), then summarize_code_file(path, content=safe):
+// its size as the UTF-8 length of that text and its tokens estimated from it.
+// When the redaction changed the text and broke the summary,
+// _raw_map_if_clean may keep the map of the raw source. nil with ok=true: the
+// file is skipped (unreadable, or no redactor). ok=false: hand off.
 func prrSummarizeFile(raw string) (*prrSummary, bool) {
 	b, err := os.ReadFile(filepath.Clean(raw))
 	if err != nil {
-		s := prrFallback(raw, "", "unreadable", 0.05, 0)
-		return s, true
+		return nil, true
 	}
-	src := strings.ReplaceAll(strings.ReplaceAll(cmDecodeUTF8Replace(b), "\r\n", "\n"), "\r", "\n")
-	s, ok := prrSummarize(raw, src, 0, 0, ptEstimateTokens(src), int64(len(src)))
+	rawText := strings.ReplaceAll(strings.ReplaceAll(cmDecodeUTF8Replace(b), "\r\n", "\n"), "\r", "\n")
+	safe, ok := rdRedactForCut(rawText, rdNoCut, rdCutMargin, nil)
+	if !ok {
+		return nil, true
+	}
+	s, ok := prrSummarizeText(raw, safe)
+	if !ok {
+		return nil, false
+	}
+	if safe != rawText && !s.eligible {
+		return prrRawMapIfClean(raw, rawText, safe, s)
+	}
+	return s, true
+}
+
+// prrSummarizeText is summarize_code_file(path, content=text).
+func prrSummarizeText(raw, text string) (*prrSummary, bool) {
+	s, ok := prrSummarize(raw, text, 0, 0, ptEstimateTokens(text), int64(len(text)))
 	if !ok {
 		prrHandOff("periphery_structure")
 		return nil, false
 	}
 	return s, true
+}
+
+// prrRawMapWindow is periphery_exposure._WINDOW.
+const prrRawMapWindow = 6
+
+// prrRawMapIfClean is periphery_exposure._raw_map_if_clean: a placeholder can
+// break the parse of redacted source. The map of the raw source is kept only
+// when it is a parsed map and holds no 6-character piece of any value the
+// redactor removed; otherwise the redacted digest (fallback) stands. Pieces
+// and windows count code points, as in Python.
+func prrRawMapIfClean(raw, rawText, safe string, fallback *prrSummary) (*prrSummary, bool) {
+	rawLines, safeLines := pySplitlines(rawText), pySplitlines(safe)
+	if len(rawLines) != len(safeLines) {
+		return fallback, true
+	}
+	var removed [][]rune
+	for i := range rawLines {
+		if rawLines[i] == safeLines[i] {
+			continue
+		}
+		a, b := []rune(rawLines[i]), []rune(safeLines[i])
+		n := min(len(a), len(b))
+		start := 0
+		for start < n && a[start] == b[start] {
+			start++
+		}
+		end := 0
+		for end < n-start && a[len(a)-1-end] == b[len(b)-1-end] {
+			end++
+		}
+		removed = append(removed, a[start:len(a)-end])
+	}
+	result, ok := prrSummarizeText(raw, rawText)
+	if !ok {
+		return nil, false
+	}
+	if !result.eligible {
+		return fallback, true
+	}
+	for _, piece := range removed {
+		for i := 0; i < max(1, len(piece)-prrRawMapWindow+1); i++ {
+			if strings.Contains(result.text, string(piece[i:min(i+prrRawMapWindow, len(piece))])) {
+				return fallback, true
+			}
+		}
+	}
+	return result, true
 }
