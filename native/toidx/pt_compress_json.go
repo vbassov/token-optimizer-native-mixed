@@ -34,8 +34,18 @@ type pyJSONParser struct {
 }
 
 // pyJSONLoads is json.loads(s): values are nil, bool, string, json.Number,
-// float64 (NaN/Infinity), []any and pyObj.
+// float64 (NaN/Infinity), []any and pyObj. Plain JSON goes through fastjson
+// (pyjson_fast.go); what only json.loads reads its own way goes through the
+// exact parser below.
 func pyJSONLoads(s string) (any, error) {
+	if v, ok := pyJSONLoadsFast(s); ok {
+		return v, nil
+	}
+	return pyJSONLoadsExact(s)
+}
+
+// pyJSONLoadsExact is json.loads(s) through the exact, slower parser.
+func pyJSONLoadsExact(s string) (any, error) {
 	p := &pyJSONParser{s: []rune(s)}
 	p.ws()
 	v, err := p.value()
