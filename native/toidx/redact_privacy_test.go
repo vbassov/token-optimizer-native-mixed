@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -62,5 +64,40 @@ func TestSafePathWithoutARedactorIsWithheld(t *testing.T) {
 	}
 	if got := rdSafePath(ppPaths[1]); got != rdPathWithheld {
 		t.Errorf("safe_path = %q, want %q", got, rdPathWithheld)
+	}
+}
+
+// Ported from upstream tests/test_path_privacy_read_hint.py (4263a8eb,
+// a62a5515): a hidden path is never offered as a Read argument, and a
+// visible one is one quoted string whatever it holds.
+func TestReadHintNeverOffersAHiddenPath(t *testing.T) {
+	rdIsolateHome(t)
+	for _, p := range []string{`C:\x\` + ppAWS + `\app.log`, `C:\x\` + ppGH + ".log"} {
+		hint := rdReadHint(p, 400)
+		ppClean(t, "read_hint", hint)
+		if strings.Contains(hint, "file_path=") || !strings.Contains(hint, "call Read on this file with offset=400, limit=200") {
+			t.Errorf("hidden path hint: %q", hint)
+		}
+	}
+	if got := rdShownPlace(`C:\x\` + ppGH + ".map"); got != "this file" {
+		t.Errorf("shown_place of a hidden name = %q", got)
+	}
+	if got := rdShownPlace(`C:\x\app.js.map`); got != "app.js.map" {
+		t.Errorf("shown_place = %q", got)
+	}
+	arg := regexp.MustCompile(`file_path=("(?:[^"\\]|\\.)*")`)
+	for _, name := range []string{`say "hi".txt`, `C:\Users\dev\notes.txt`, "two\nlines.txt", `back\"quote.txt`} {
+		hint := rdReadHint(name, 400)
+		args := arg.FindAllStringSubmatch(hint, -1)
+		if len(args) != 2 || !strings.Contains(hint, "offset=400, limit=200") || strings.Count(hint, "\n") != 1 {
+			t.Errorf("hint for %q: %q", name, hint)
+			continue
+		}
+		for _, a := range args {
+			var got string
+			if err := json.Unmarshal([]byte(a[1]), &got); err != nil || got != name {
+				t.Errorf("hint for %q quotes %s (%v)", name, a[1], err)
+			}
+		}
 	}
 }

@@ -431,8 +431,12 @@ func bnLoads(s string) (any, error) {
 
 // ---- the builders ----------------------------------------------------------------
 
+// bnInput is a builder's arguments. Kind checks use the real name (name,
+// lname: Path(file_path).name, lowered); only emitted text is redacted
+// (shownName: safe_path of the name, shownLName: lowered).
 type bnInput struct {
-	content, filePath, name, lname string // filePath: the builder's file_path (the safe name); name: Path(file_path).name, lname: lowered
+	content, filePath, name, lname string
+	shownName, shownLName          string
 	lines                          []string
 }
 
@@ -482,7 +486,7 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 					pkgNames = append(pkgNames, kv.k)
 				}
 			}
-			meta := []string{"format=" + name}
+			meta := []string{"format=" + in.shownLName}
 			if pyTruthyAny(rootName) {
 				s, err := bnStr(rootName)
 				if err != nil {
@@ -559,7 +563,7 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 		}
 		summary = append(summary, "Shape: format=pnpm-lock.yaml, packages="+prrThousands(int64(len(pkgNames))))
 	default:
-		summary = append(summary, "Shape: format="+name+", lines="+prrThousands(int64(len(in.lines))))
+		summary = append(summary, "Shape: format="+in.shownLName+", lines="+prrThousands(int64(len(in.lines))))
 	}
 	if len(pkgNames) > 0 {
 		sample := pkgNames
@@ -570,7 +574,7 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 		}
 		summary = append(summary, "Sample packages: "+strings.Join(sample, ", ")+more)
 	}
-	summary = append(summary, bnHeadTail(in.lines, 10, 6, 220, in.name, true, false)...)
+	summary = append(summary, bnHeadTail(in.lines, 10, 6, 220, in.shownName, true, false)...)
 	return strings.Join(summary, "\n"), 11, nil
 }
 
@@ -649,7 +653,7 @@ func bnPreviewLog(in *bnInput) (string, int, error) {
 	} else {
 		out = append(out, "Errors/warnings: 0 detected.")
 	}
-	out = append(out, bnHeadTail(in.lines, 8, 12, 220, in.name, false, true)...)
+	out = append(out, bnHeadTail(in.lines, 8, 12, 220, in.shownName, false, true)...)
 	return strings.Join(out, "\n"), 9, nil
 }
 
@@ -883,7 +887,7 @@ func bnPreviewCSV(in *bnInput) (string, int, error) {
 		}
 		out = append(out, "Columns: "+strings.Join(cols, ", ")+more)
 	}
-	out = append(out, bnHeadTail(in.lines, 8, 5, 220, in.name, false, false)...)
+	out = append(out, bnHeadTail(in.lines, 8, 5, 220, in.shownName, false, false)...)
 	return strings.Join(out, "\n"), 9, nil
 }
 
@@ -1001,7 +1005,7 @@ func bnPreviewJSONL(in *bnInput) (string, int, error) {
 			out = append(out, "  L"+strconv.Itoa(r.n)+": "+r.text)
 		}
 	}
-	out = append(out, bnHeadTail(in.lines, 5, 3, 240, in.name, false, true)...)
+	out = append(out, bnHeadTail(in.lines, 5, 3, 240, in.shownName, false, true)...)
 	return strings.Join(out, "\n"), 6, nil
 }
 
@@ -1203,7 +1207,7 @@ func bnPreviewMinified(in *bnInput) (string, int, error) {
 				if ns > 15 {
 					more = " (+" + prrThousands(int64(ns-15)) + " more)"
 				}
-				out = append(out, "Sources in "+rdSafePath(in.name)+": "+strings.Join(strs, ", ")+more)
+				out = append(out, "Sources in "+rdShownPlace(in.filePath)+": "+strings.Join(strs, ", ")+more)
 			}
 			return true, nil
 		}()
@@ -1539,9 +1543,9 @@ func bnPreviewGenerated(in *bnInput) (string, int, error) {
 			out = append(out, "Shape: SARIF file, lines="+prrThousands(int64(len(in.lines))))
 		}
 	default:
-		out = append(out, "Shape: generated file ("+name+"), lines="+prrThousands(int64(len(in.lines))))
+		out = append(out, "Shape: generated file ("+in.shownLName+"), lines="+prrThousands(int64(len(in.lines))))
 	}
-	out = append(out, bnHeadTail(in.lines, 8, 6, 220, in.name, false, false)...)
+	out = append(out, bnHeadTail(in.lines, 8, 6, 220, in.shownName, false, false)...)
 	return strings.Join(out, "\n"), 9, nil
 }
 
@@ -1574,16 +1578,21 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 		prrHandOff("big_noncode_regex")
 		return nil, errBNUnsure
 	}
-	// The builder is handed safe_path(Path(file_path).name) as its file_path,
-	// and reads Path(...).name of that; the header and the hint show safe_path.
-	name := rdSafePath(prrBaseName(filePath))
-	bname := prrBaseName(name)
+	// The builder is handed the real file_path: its kind checks read the real
+	// name, and only the text it emits is redacted (upstream 4263a8eb).
+	bname := prrBaseName(filePath)
+	name := rdSafePath(bname)
 	lname, ok := bnLower(bname)
 	if !ok {
 		prrHandOff(bnHandOffUnicode)
 		return nil, errBNUnsure
 	}
-	in := &bnInput{content: content, filePath: name, name: bname, lname: lname, lines: lines}
+	shownLName, ok := bnLower(name)
+	if !ok {
+		prrHandOff(bnHandOffUnicode)
+		return nil, errBNUnsure
+	}
+	in := &bnInput{content: content, filePath: filePath, name: bname, lname: lname, shownName: name, shownLName: shownLName, lines: lines}
 	var body string
 	var next int
 	var err error
@@ -1619,9 +1628,7 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 	sizeKB := strconv.FormatFloat(float64(rawBytes)/1024.0, 'f', 1, 64)
 	header := "[Token Optimizer] Structured preview of " + name + " (" + sizeKB + " KB, " + prrThousands(int64(len(lines))) +
 		" lines, ~" + prrThousands(orig) + " tokens, kind=" + kind + ")."
-	shownPath := rdSafePath(filePath)
-	hint := `For more lines: Read(file_path="` + shownPath + `", offset=` + strconv.Itoa(next) + ", limit=200)\n" +
-		`To load the entire file as-is, call Read(file_path="` + shownPath + `") again.`
+	hint := rdReadHint(filePath, next)
 	preview := header + "\n" + body + "\n\n" + hint
 	if missing := ptFindMissingCritical(ptVisRegex(), content, preview, false, false); len(missing) > 0 {
 		crit := make([]string, len(missing))

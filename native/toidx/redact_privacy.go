@@ -11,6 +11,8 @@ package main
 import (
 	"io"
 	"math"
+	"strconv"
+	"strings"
 	"sync"
 	"unicode/utf8"
 )
@@ -172,6 +174,36 @@ func rdCutText(text string, keep int, mark string) string {
 		return ""
 	}
 	return pyHead(safe, keep) + mark
+}
+
+// rdShownPlace is path_privacy.shown_place(path): a file name for "... in
+// <name>"; plain words when the name is hidden (emit_safety_gate needs a
+// place it can parse).
+func rdShownPlace(path string) string {
+	name := path
+	if i := strings.LastIndexAny(path, `\/`); i >= 0 {
+		name = path[i+1:]
+	}
+	if rdSafePath(name) == name {
+		return name
+	}
+	return "this file"
+}
+
+// rdReadHint is path_privacy.read_hint(path, offset): how to read the rest of
+// a file. A hidden path is never offered as a Read argument; a visible one is
+// a real JSON string literal (json.dumps(ensure_ascii=False)), so quotes,
+// backslashes and line breaks in a name stay one argument.
+func rdReadHint(path string, offset int) string {
+	shown := rdSafePath(path)
+	off := strconv.Itoa(offset)
+	if shown != path {
+		return "For more lines: call Read on this file with offset=" + off + ", limit=200\n" +
+			"To load the entire file as-is, call Read on this file again."
+	}
+	quoted := pyDumps(shown, false, false)
+	return "For more lines: Read(file_path=" + quoted + ", offset=" + off + ", limit=200)\n" +
+		"To load the entire file as-is, call Read(file_path=" + quoted + ") again."
 }
 
 // rdShownList is path_privacy.shown_list(paths).
