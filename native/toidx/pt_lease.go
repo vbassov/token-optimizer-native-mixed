@@ -4,7 +4,8 @@ package main
 // hard-link publish, reclaim of expired or released leases, release by
 // flipping "released":0 to 1 in place), as archive_result uses it: no
 // deadline, lease 10 s, reclaim grace 0.25 s. On a filesystem without hard
-// links the lease file is created directly and removed on release.
+// links the lease file is created directly and removed on release; an expired
+// one is reclaimed by moving it aside and checking it there (removeDirectIf).
 
 import (
 	"bytes"
@@ -101,7 +102,7 @@ func (l *ptLease) tryCreate() int {
 	if err := f.Close(); err != nil {
 		return -1
 	}
-	if err := os.Link(l.owner, l.path); err != nil {
+	if err := ptLeaseLink(l.owner, l.path); err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			return 0
 		}
@@ -165,13 +166,90 @@ func (l *ptLease) createDirect(meta []byte) int {
 }
 
 // releaseDirect is LeaseLock._release_direct: without hard links nobody can
-// reclaim a released marker, so the name is freed.
+// reclaim a released marker, so the name is freed. The lease is removed only
+// while it still holds this holder's nonce: it is moved aside and checked
+// again there, so a successor that took the name in between is never deleted.
+// A read that fails is retried once (on Windows an antivirus scan can hold a
+// just-written file for a moment); still unreadable, the lease stays and
+// expires.
 func (l *ptLease) releaseDirect() {
-	if owner := l.readOwner(); owner != nil && owner.nonce == l.nonce {
-		_ = ptRetrySharing(func() error { return os.Remove(l.path) })
+	defer func() {
+		l.acquired = false
+		l.direct = false
+	}()
+	ours := func(name string) bool {
+		raw, err := ptReadLeaseFile(name)
+		if err != nil {
+			return false
+		}
+		owner := ptParseLeaseOwner(raw)
+		return owner != nil && owner.nonce == l.nonce
 	}
-	l.acquired = false
-	l.direct = false
+	if ours(l.path) {
+		l.removeDirectIf(ours)
+	}
+}
+
+// ptLeaseLink is os.Link; tests replace it to stand for a filesystem without
+// hard links.
+var ptLeaseLink = os.Link
+
+// ptReadLeaseFile reads a lease file, retrying a sharing violation and then
+// any other failure once: a missing file is not retried.
+func ptReadLeaseFile(name string) ([]byte, error) {
+	var raw []byte
+	read := func() error {
+		var err error
+		raw, err = os.ReadFile(name)
+		return err
+	}
+	err := ptRetrySharing(read)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		time.Sleep(5 * time.Millisecond)
+		err = ptRetrySharing(read)
+	}
+	return raw, err
+}
+
+// staleName is a unique name beside the lease that only its maker uses.
+func (l *ptLease) staleName() string {
+	return filepath.Join(filepath.Dir(l.path), "."+filepath.Base(l.path)+".stale-"+ptTokenHex(8))
+}
+
+// removeDirectIf is the conditional delete of a lease without hard links: the
+// lease is renamed to a unique stale name (only one remover can win that), and
+// the file there is deleted only when validate accepts it. Otherwise a
+// successor took the name between the caller's judgment and the rename: its
+// file is put back only while the name is still free (an exclusive create of
+// the same bytes, never over a newer lease) and the lease counts as held. A
+// moved file that cannot be read or put back is left under its stale name,
+// never deleted.
+func (l *ptLease) removeDirectIf(validate func(name string) bool) bool {
+	victim := l.staleName()
+	if err := ptRetrySharing(func() error { return os.Rename(l.path, victim) }); err != nil {
+		return false
+	}
+	if validate(victim) {
+		_ = ptRetrySharing(func() error { return os.Remove(victim) })
+		return true
+	}
+	raw, err := ptReadLeaseFile(victim)
+	if err != nil {
+		return false
+	}
+	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return false // the name is taken again: the moved file stays aside
+	}
+	n, werr := f.Write(raw)
+	cerr := f.Close()
+	if werr != nil || cerr != nil || n != len(raw) {
+		// a partial copy would read as malformed: drop it, keep the original aside
+		_ = ptRetrySharing(func() error { return os.Remove(l.path) })
+		return false
+	}
+	_ = ptRetrySharing(func() error { return os.Remove(victim) })
+	return false
 }
 
 type ptLeaseOwner struct {
@@ -198,6 +276,11 @@ func (l *ptLease) readOwner() *ptLeaseOwner {
 	if err != nil {
 		return nil
 	}
+	return ptParseLeaseOwner(raw)
+}
+
+// ptParseLeaseOwner is the parse and checks of _read_owner (nil = invalid).
+func ptParseLeaseOwner(raw []byte) *ptLeaseOwner {
 	m, ok := ptParsePayload(raw)
 	if !ok || len(raw) == 0 {
 		return nil
@@ -244,11 +327,22 @@ func (l *ptLease) readOwner() *ptLeaseOwner {
 	return &ptLeaseOwner{nonce: nonce, pid: m["pid"], released: released, created: created, expires: expires, reuse: reuse}
 }
 
-// reclaimPath is _reclaim_path.
+// reclaimPath is _reclaim_path. Without hard links (where a direct lease
+// lives) the claim link cannot be made; the lease is then removed only through
+// removeDirectIf, which checks the moved file with validate.
 func (l *ptLease) reclaimPath(generation string, validate func(claim string) bool) bool {
+	return l.reclaimPathOr(generation, validate, validate)
+}
+
+// reclaimPathOr is reclaimPath with its own check for a lease without hard
+// links (validateDirect reads the file moved aside).
+func (l *ptLease) reclaimPathOr(generation string, validate, validateDirect func(name string) bool) bool {
 	sum := sha256.Sum256([]byte(generation))
 	claim := filepath.Join(filepath.Dir(l.path), "."+filepath.Base(l.path)+".reclaim-"+hex.EncodeToString(sum[:])[:32])
-	if err := os.Link(l.path, claim); err != nil {
+	if err := ptLeaseLink(l.path, claim); err != nil {
+		if ptNoHardLink(err) {
+			return l.removeDirectIf(validateDirect)
+		}
 		return false
 	}
 	defer ptRetrySharing(func() error { return os.Remove(claim) })
@@ -266,23 +360,33 @@ func (l *ptLease) reclaimPath(generation string, validate func(claim string) boo
 		ours = os.SameFile(vs, claimed)
 	}
 	if !ours {
-		_ = ptRetrySharing(func() error { return os.Link(victim, l.path) })
+		_ = ptRetrySharing(func() error { return ptLeaseLink(victim, l.path) })
 	}
 	_ = ptRetrySharing(func() error { return os.Remove(victim) })
 	return ours
 }
 
 // ptRetrySharing is _retry_sharing_violation (PermissionError retried 50x 5 ms).
+// Python's PermissionError on Windows includes ERROR_SHARING_VIOLATION (32)
+// and ERROR_LOCK_VIOLATION (33), which Go does not count as fs.ErrPermission.
 func ptRetrySharing(op func() error) error {
 	var err error
 	for i := 0; i < 50; i++ {
 		err = op()
-		if err == nil || !errors.Is(err, fs.ErrPermission) {
+		if err == nil || !ptPermissionError(err) {
 			return err
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 	return err
+}
+
+func ptPermissionError(err error) bool {
+	if errors.Is(err, fs.ErrPermission) {
+		return true
+	}
+	var en syscall.Errno
+	return runtime.GOOS == "windows" && errors.As(err, &en) && (en == 32 || en == 33)
 }
 
 func (l *ptLease) reclaimIfExpired() bool {
@@ -328,7 +432,7 @@ func (l *ptLease) reclaimIfExpired() bool {
 	} else if now <= owner.expires+0.25 {
 		return false
 	}
-	return l.reclaimPath("owner:"+owner.nonce, func(claim string) bool {
+	return l.reclaimPathOr("owner:"+owner.nonce, func(claim string) bool {
 		raw, err := os.ReadFile(claim)
 		if err != nil {
 			return false
@@ -339,6 +443,16 @@ func (l *ptLease) reclaimIfExpired() bool {
 		}
 		n, _ := m["nonce"].(string)
 		return n == owner.nonce
+	}, func(moved string) bool {
+		// A direct lease moved aside: still the one judged (same nonce, times
+		// and released state), else it is a successor's and must not go.
+		raw, err := ptReadLeaseFile(moved)
+		if err != nil {
+			return false
+		}
+		got := ptParseLeaseOwner(raw)
+		return got != nil && got.nonce == owner.nonce && got.created == owner.created &&
+			got.expires == owner.expires && got.reuse == owner.reuse && got.released == owner.released
 	})
 }
 
