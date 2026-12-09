@@ -47,7 +47,7 @@ func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 	if source != "" {
 		lineCount++
 	}
-	name := prrBaseName(filePath)
+	name := rdSafePath(prrBaseName(filePath)) // safe_path(Path(file_path).name) in each heading
 	fb := func(reason string, conf float64) (*prrSummary, bool) {
 		s := prrFallback(filePath, source, reason, conf, sizeBytes)
 		s.fileTokens = tokensEst

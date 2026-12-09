@@ -127,6 +127,7 @@ func prrRenderDigest(source, filePath string, lineCount int) string {
 	if name == "" {
 		name = filePath
 	}
+	name = rdSafePath(name) // safe_path(Path(file_path).name or file_path)
 	if len(lines) == 0 {
 		return "digest fallback for " + name + "\nlines: 0"
 	}

@@ -182,7 +182,7 @@ func smDigestLines(path string, lineCount int) []string {
 	if name == "" {
 		name = path
 	}
-	return []string{"digest fallback for " + name, "lines: " + strconv.Itoa(lineCount)}
+	return []string{"digest fallback for " + rdSafePath(name), "lines: " + strconv.Itoa(lineCount)}
 }
 
 // smShrinkOrder is the preference order of _shrink_or_fallback.
