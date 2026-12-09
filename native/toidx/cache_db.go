@@ -22,14 +22,9 @@ func cacheDBOpen(path string, busy time.Duration) *sqlite3.Conn {
 	if os.MkdirAll(filepath.Dir(path), 0o700) != nil {
 		return nil
 	}
-	c, err := sqlite3.OpenFlags(path, sqlite3.OPEN_READWRITE|sqlite3.OPEN_CREATE)
-	if err != nil {
-		return nil
-	}
 	// journal_size_limit: large blobs grow the WAL; a checkpoint cuts it back.
-	if c.BusyTimeout(busy) != nil || c.Exec("PRAGMA journal_mode=WAL") != nil ||
-		c.Exec("PRAGMA synchronous=NORMAL;PRAGMA journal_size_limit=67108864") != nil {
-		_ = c.Close()
+	c, err := sqlOpen(path, sqlOpenOpts{busy: busy, wal: true, syncNormal: true, sizeLimit: true})
+	if err != nil {
 		return nil
 	}
 	return c

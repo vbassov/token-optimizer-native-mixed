@@ -26,7 +26,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/ncruces/go-sqlite3"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 )
@@ -318,15 +317,10 @@ func rpSCOpen(dbPath string) (*pyDB, string) {
 		attempts = []attempt{{"snapshot", "?mode=ro&immutable=1"}}
 	}
 	for _, a := range attempts {
-		c, err := sqlite3.OpenFlags(cmFileURI(p, a.query), sqlite3.OPEN_READONLY|sqlite3.OPEN_URI)
+		db, err := pyConnectURI(cmFileURI(p, a.query), 1500*time.Millisecond)
 		if err != nil {
 			continue
 		}
-		if c.BusyTimeout(1500*time.Millisecond) != nil {
-			c.Close()
-			continue
-		}
-		db := &pyDB{c: c}
 		if _, err := db.exec("PRAGMA query_only=1"); err != nil {
 			db.close()
 			continue

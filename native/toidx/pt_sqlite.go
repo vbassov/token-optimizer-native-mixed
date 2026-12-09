@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/ncruces/go-sqlite3"
-	"github.com/ncruces/go-sqlite3/ext/fts5"
 )
 
 // pyDBError is a sqlite3 exception as Python would classify it.
@@ -90,19 +89,9 @@ type pyDB struct {
 // handler with the given timeout. withFTS registers the fts5 module (Python's
 // SQLite is built with FTS5 compiled in).
 func pyConnect(path string, timeout time.Duration, withFTS bool) (*pyDB, error) {
-	c, err := sqlite3.OpenFlags(path, sqlite3.OPEN_READWRITE|sqlite3.OPEN_CREATE)
+	c, err := sqlOpen(path, sqlOpenOpts{busy: timeout, fts: withFTS})
 	if err != nil {
 		return nil, pyErr(err)
-	}
-	if err := c.BusyTimeout(timeout); err != nil {
-		c.Close()
-		return nil, pyErr(err)
-	}
-	if withFTS {
-		if err := fts5.Register(c); err != nil {
-			c.Close()
-			return nil, pyErr(err)
-		}
 	}
 	return &pyDB{c: c}, nil
 }
@@ -113,15 +102,20 @@ func pyConnectRO(path string, timeout time.Duration) (*pyDB, bool) {
 	if !isFileFollow(path) {
 		return nil, false
 	}
-	c, err := sqlite3.OpenFlags(path, sqlite3.OPEN_READONLY)
+	c, err := sqlOpen(path, sqlOpenOpts{busy: timeout, readOnly: true})
 	if err != nil {
 		return nil, false
 	}
-	if err := c.BusyTimeout(timeout); err != nil {
-		c.Close()
-		return nil, false
-	}
 	return &pyDB{c: c}, true
+}
+
+// pyConnectURI opens a read-only file: URI (?mode=ro, &immutable=1).
+func pyConnectURI(uri string, timeout time.Duration) (*pyDB, error) {
+	c, err := sqlOpen(uri, sqlOpenOpts{busy: timeout, readOnly: true, uri: true})
+	if err != nil {
+		return nil, pyErr(err)
+	}
+	return &pyDB{c: c}, nil
 }
 
 func (d *pyDB) close() {

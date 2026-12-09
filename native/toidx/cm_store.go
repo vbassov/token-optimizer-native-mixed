@@ -847,17 +847,7 @@ func cmOpenReadOnly(root, dbPath string, writeErr error) (*cmIndex, error) {
 		return &cmError{msg: "query failed at open/sync (SQLite " + cmSQLiteName(cause) + "; data dir " + dataDir + ")", cause: cause}
 	}
 	abs := cmResolve(dbPath)
-	open := func(extra string) (*pyDB, error) {
-		c, err := sqlite3.OpenFlags(cmFileURI(abs, extra), sqlite3.OPEN_READONLY|sqlite3.OPEN_URI)
-		if err != nil {
-			return nil, pyErr(err)
-		}
-		if err := c.BusyTimeout(3 * time.Second); err != nil {
-			c.Close()
-			return nil, pyErr(err)
-		}
-		return &pyDB{c: c}, nil
-	}
+	open := func(extra string) (*pyDB, error) { return pyConnectURI(cmFileURI(abs, extra), 3*time.Second) }
 	immutable := false
 	db, err := open("?mode=ro")
 	if err == nil {
