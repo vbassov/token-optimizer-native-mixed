@@ -41,7 +41,10 @@ func dbGapRfKeepwarm(c *dbCtx) {
 	if os.MkdirAll(c.SnapshotDir, 0o777) != nil {
 		dbGapRfRaise("OSError")
 	}
-	lease := newPtLease(filepath.Join(c.SnapshotDir, ".keepwarm-history.lease"), 0, false)
+	// A critical section only (zero wait; the daily throttle is built_at):
+	// the OS lock first, the lease file for 6.0.x binaries (legacy lease:
+	// drop after 6.1). Not the keep-warm spend guard.
+	lease := newPtLeaseOS(filepath.Join(c.SnapshotDir, ".keepwarm-history.lease"), 0, false)
 	lease.reclaimReleased = true
 	if !lease.acquire() {
 		return
