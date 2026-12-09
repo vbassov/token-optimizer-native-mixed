@@ -157,9 +157,6 @@ func (e *faEnv) faInitDB() (*pyDB, error) {
 		db.close()
 		return nil, err
 	}
-	if _, err := db.query("PRAGMA journal_mode=WAL"); err != nil {
-		return fail(err)
-	}
 	if _, err := db.exec("PRAGMA busy_timeout=5000"); err != nil {
 		return fail(err)
 	}

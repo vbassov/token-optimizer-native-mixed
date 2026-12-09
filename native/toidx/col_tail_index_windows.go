@@ -58,9 +58,6 @@ func colTSIncomplete(path string) bool {
 		return true
 	}
 	defer db.close()
-	if _, err := db.exec("PRAGMA journal_mode=WAL"); err != nil {
-		return true
-	}
 	if db.script(`
         CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, identity TEXT,
           offset INTEGER, size INTEGER, mtime INTEGER, anchor TEXT, skipped INTEGER);

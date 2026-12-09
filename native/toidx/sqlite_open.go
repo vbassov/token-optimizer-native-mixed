@@ -6,7 +6,11 @@ package main
 // before the first statement. What differs per database is chosen by the
 // caller through sqlOpenOpts:
 //
-//   - wal: journal_mode=WAL, best effort (sqlTryWAL).
+//   - wal: journal_mode=WAL, best effort (sqlTryWAL). Every database tokopt
+//     writes runs in WAL: trends.db, transcript-index.db, the session stores,
+//     the code-map index, the fleet database (all through pyConnect) and the
+//     cache databases. Many short hook processes, the dashboard build and the
+//     daemon use them at once; in WAL readers never wait for a writer.
 //   - syncNormal: synchronous=NORMAL (a commit does not wait for the disk;
 //     in WAL a crash can lose the last commits but never corrupts the file).
 //     Only where it was already set: the cache databases, the session stores
@@ -17,6 +21,9 @@ package main
 // foreign_keys is never turned on: no schema declares a foreign key.
 
 import (
+	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/ncruces/go-sqlite3"
@@ -75,8 +82,38 @@ func sqlOpen(path string, o sqlOpenOpts) (*sqlite3.Conn, error) {
 	return c, nil
 }
 
-// sqlTryWAL switches the database to WAL. Any failure keeps the current mode:
-// the database works as before, only without WAL's concurrency.
+// sqlTryWAL switches the database to WAL when it is on a local drive. The mode
+// is stored in the file, so this converts an existing database once (the
+// switch needs a moment with no other connection reading or writing it; until
+// then the next opener tries again) and is a no-op afterwards. Any failure (a
+// lock held past the busy timeout, a file system without shared memory) keeps
+// the current mode: the database works as before, only without WAL's
+// concurrency.
 func sqlTryWAL(c *sqlite3.Conn, path string) {
+	if !sqlWALAllowed(path) {
+		return
+	}
 	_ = c.Exec("PRAGMA journal_mode=WAL")
 }
+
+// sqlWALAllowed: false for an in-memory database or a URI, and for a file on a
+// network drive, where WAL's shared memory does not work across machines. A
+// database already in WAL there stays in WAL (nothing switches it back).
+func sqlWALAllowed(path string) bool {
+	if path == "" || path == ":memory:" || strings.HasPrefix(path, "file:") {
+		return false
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return false
+	}
+	vol := filepath.VolumeName(abs)
+	if v, ok := sqlWALVolumes.Load(vol); ok {
+		return v.(bool)
+	}
+	ok := !sqlVolumeRemote(vol)
+	sqlWALVolumes.Store(vol, ok)
+	return ok
+}
+
+var sqlWALVolumes sync.Map // volume name -> WAL allowed

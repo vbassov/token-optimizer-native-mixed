@@ -65,7 +65,9 @@ func (e *ptQEnv) trendsCurrent() bool {
 		return false
 	}
 	defer db.close()
-	if row, err := db.queryRow("PRAGMA journal_mode"); err != nil || row == nil || row[0] != "wal" {
+	// Not in WAL: the init's connection switches it, except on a network drive
+	// (sqlWALAllowed), where the database stays in its mode and is current.
+	if row, err := db.queryRow("PRAGMA journal_mode"); err != nil || row == nil || (row[0] != "wal" && sqlWALAllowed(path)) {
 		return false
 	}
 	rows, err := db.query("SELECT type, name FROM sqlite_master")

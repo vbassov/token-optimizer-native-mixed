@@ -87,9 +87,11 @@ type pyDB struct {
 
 // pyConnect is sqlite3.connect(path, timeout=timeout): no URI parsing, busy
 // handler with the given timeout. withFTS registers the fts5 module (Python's
-// SQLite is built with FTS5 compiled in).
+// SQLite is built with FTS5 compiled in). A database file is switched to WAL
+// (best effort, local drives only: sqlTryWAL); every database opened here
+// is one tokopt writes.
 func pyConnect(path string, timeout time.Duration, withFTS bool) (*pyDB, error) {
-	c, err := sqlOpen(path, sqlOpenOpts{busy: timeout, fts: withFTS})
+	c, err := sqlOpen(path, sqlOpenOpts{busy: timeout, fts: withFTS, wal: true})
 	if err != nil {
 		return nil, pyErr(err)
 	}

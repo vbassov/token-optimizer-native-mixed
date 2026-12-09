@@ -215,7 +215,8 @@ const colLegacyCompressionEventsSQL = `
 const colPlatformPathSQL = `REPLACE(jsonl_path, '\', '/')`
 
 // colConnectTrends is trends._connect_trends_db(): sqlite3.connect (5 s busy
-// timeout) plus the standard pragmas; Python lets every error propagate.
+// timeout, WAL where the drive allows it: pyConnect) plus the standard
+// pragmas; Python lets every error propagate.
 func colConnectTrends(e *colEnv) *pyDB {
 	db, err := colConnectTrendsErr(e.TrendsPath)
 	if err != nil {
@@ -229,7 +230,7 @@ func colConnectTrendsErr(path string) (*pyDB, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range []string{"PRAGMA journal_mode=WAL", "PRAGMA busy_timeout=5000",
+	for _, p := range []string{"PRAGMA busy_timeout=5000",
 		"PRAGMA wal_autocheckpoint=100", "PRAGMA journal_size_limit=67108864"} {
 		if _, err := db.exec(p); err != nil {
 			db.close()

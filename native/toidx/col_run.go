@@ -121,7 +121,7 @@ func colTotalSessions(e *colEnv) int {
 		return 0
 	}
 	defer db.close()
-	for _, p := range []string{"PRAGMA journal_mode=WAL", "PRAGMA busy_timeout=5000",
+	for _, p := range []string{"PRAGMA busy_timeout=5000", // WAL: pyConnect
 		"PRAGMA wal_autocheckpoint=1000", "PRAGMA journal_size_limit=67108864"} {
 		if _, err := db.query(p); err != nil {
 			return 0

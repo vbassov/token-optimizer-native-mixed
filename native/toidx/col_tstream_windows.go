@@ -89,10 +89,6 @@ func colTSConnect() (*pyDB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.exec("PRAGMA journal_mode=WAL"); err != nil {
-		db.close()
-		return nil, err
-	}
 	if err := db.script(colTSSchema); err != nil {
 		db.close()
 		return nil, err

@@ -735,9 +735,6 @@ func ptLogSavingsEvent(snap, eventType string, tokens int64, sid, detail string,
 	if _, err := db.exec("PRAGMA busy_timeout=50"); err != nil {
 		return
 	}
-	if _, err := db.query("PRAGMA journal_mode=WAL"); err != nil {
-		return
-	}
 	if _, err := db.exec("PRAGMA synchronous=NORMAL"); err != nil {
 		return
 	}

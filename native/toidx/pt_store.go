@@ -254,9 +254,6 @@ func (s *ptStore) connect() (*pyDB, error) {
 
 func (s *ptStore) initConn() error {
 	db := s.db
-	if _, err := db.query("PRAGMA journal_mode=WAL"); err != nil {
-		return err
-	}
 	if _, err := db.query("PRAGMA busy_timeout=" + strconv.Itoa(s.busyMS)); err != nil {
 		return err
 	}

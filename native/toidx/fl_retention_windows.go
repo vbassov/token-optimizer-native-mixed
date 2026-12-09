@@ -203,7 +203,6 @@ func flPruneTrends(path, iso string) {
 		sql  string
 		args []any
 	}{
-		{"PRAGMA journal_mode=WAL", nil},
 		{"PRAGMA busy_timeout=5000", nil},
 		{"DELETE FROM session_log WHERE substr(collected_at,1,10) < ? AND collected_at IS NOT NULL", []any{iso[:10]}},
 		{"DELETE FROM savings_events WHERE timestamp < ?", []any{iso}},

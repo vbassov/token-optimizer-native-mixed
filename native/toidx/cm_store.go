@@ -223,9 +223,6 @@ func cmOpenOnce(root, dbPath string) (*cmIndex, error) {
 	if _, err := db.exec("PRAGMA busy_timeout=3000"); err != nil {
 		return fail(err)
 	}
-	if _, err := db.query("PRAGMA journal_mode=WAL"); err != nil {
-		return fail(err)
-	}
 	if _, err := db.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)"); err != nil {
 		return fail(err)
 	}

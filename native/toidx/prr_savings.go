@@ -357,9 +357,6 @@ func (s *prrSavings) write(snap string) bool {
 		return false
 	}
 	defer db.close()
-	if _, err := db.query("PRAGMA journal_mode=WAL"); err != nil {
-		return false
-	}
 	if _, err := db.exec("PRAGMA busy_timeout=5000"); err != nil {
 		return false
 	}
