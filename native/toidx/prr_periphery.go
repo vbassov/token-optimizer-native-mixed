@@ -213,9 +213,36 @@ func prrPlanPeriphery(job *prrJob, filePath, language, band, content, toolUseID 
 // run writes what _inject_periphery_skeletons writes after its checks.
 func (p *prrPeriphery) run(j *prrJob, db *pyDB, stdout io.Writer) {
 	_, _ = io.WriteString(stdout, p.stdoutJSON+"\n")
-	for _, key := range p.keys {
+	p.writeMarkers(db)
+	prrRecordExposures(j.snap, j.sid, p.toolUseID, p.shown, p.language, p.band)
+}
+
+// writeMarkers stores one active_fr marker per shown file, all in one
+// transaction: a key whose write fails is skipped, the others still land.
+// When the transaction cannot start (the store stays locked past its busy
+// timeout), SQLite rolls it back on an error, or the commit fails, each key
+// is tried on its own, as the per-key commits did before.
+func (p *prrPeriphery) writeMarkers(db *pyDB) {
+	put := func(key string) error {
 		value := pyDumps(pyObj{{"ts", ptNow()}, {"lang", p.language}, {"band", p.band}, {"resolved", int64(0)}}, true, false)
-		if _, err := db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", key, value); err != nil {
+		_, err := db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", key, value)
+		return err
+	}
+	if len(p.keys) > 1 && !db.inTransaction() && db.begin("BEGIN IMMEDIATE") == nil {
+		whole := true
+		for _, key := range p.keys {
+			if put(key) != nil && !db.inTransaction() {
+				whole = false
+				break
+			}
+		}
+		if whole && db.commit() == nil {
+			return
+		}
+		_ = db.rollback()
+	}
+	for _, key := range p.keys {
+		if put(key) != nil {
 			_ = db.rollback()
 			continue
 		}
@@ -223,7 +250,6 @@ func (p *prrPeriphery) run(j *prrJob, db *pyDB, stdout io.Writer) {
 			_ = db.rollback()
 		}
 	}
-	prrRecordExposures(j.snap, j.sid, p.toolUseID, p.shown, p.language, p.band)
 }
 
 // prrRecordExposures is periphery_exposure.record_exposures (arm "map"): one
