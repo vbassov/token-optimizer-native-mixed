@@ -4,6 +4,7 @@ go 1.27
 
 require (
 	github.com/dlclark/regexp2 v1.12.0
+	github.com/goccy/go-json v0.12.0
 	github.com/ncruces/go-sqlite3 v0.38.1
 	github.com/valyala/fastjson v1.6.10
 	golang.org/x/sys v0.50.0
@@ -11,7 +12,6 @@ require (
 )
 
 require (
-	github.com/goccy/go-json v0.12.0 // indirect
 	github.com/ncruces/go-sqlite3-wasm/v6 v6.7.35401 // indirect
 	github.com/ncruces/julianday v1.0.0 // indirect
 )
