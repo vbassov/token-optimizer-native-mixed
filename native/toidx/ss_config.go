@@ -19,8 +19,24 @@ func (c *ssCtx) readConfigFlag(key string, def any) any {
 	return c.env.readConfigFlag(key, def)
 }
 
+// ssHookProcess marks a `tokopt hook` run; every other process is a command.
+var ssHookProcess bool
+
+// ssConfigLease is the lock around a config.json write. A hook gives up after
+// 75 ms and keeps other hooks out for the reuse window. A command was asked for
+// by the user, so it waits and takes over a released lease: giving up would
+// drop the setting without a word.
+func ssConfigLease(path string) *ptLease {
+	if ssHookProcess {
+		return newPtLease(path, ssConfigLockTimeout, true)
+	}
+	l := newPtLease(path, 2.0, false)
+	l.reclaimReleased = true
+	return l
+}
+
 // writeConfigFlag is _write_config_flag(key, value): merge one flag into
-// config.json under the 75 ms config lease, via a temp file and os.replace
+// config.json under the config lease, via a temp file and os.replace
 // (text-mode newlines: CRLF on Windows). Non-fatal on I/O errors.
 func (c *ssCtx) writeConfigFlag(key string, value any) {
 	cfgPath := c.env.configPath()
@@ -28,7 +44,7 @@ func (c *ssCtx) writeConfigFlag(key string, value any) {
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return
 	}
-	l := newPtLease(filepath.Join(dir, ".config.lease"), ssConfigLockTimeout, true)
+	l := ssConfigLease(filepath.Join(dir, ".config.lease"))
 	if c.dl != nil {
 		l.deadline = ptLeaseDeadline(c.dl.remaining)
 	}

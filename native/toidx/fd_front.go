@@ -92,6 +92,7 @@ func fdRunHook(args []string) (code int) {
 	if !hookPlatformSupported() || len(args) < 3 || args[0] != "--root" {
 		return 0 // nothing to dispatch
 	}
+	ssHookProcess = true
 	root, scriptRel, scriptArgs := args[1], args[2], args[3:]
 	// The command line names the live plugin root (hooks.json looked for a
 	// sibling version when the host's CLAUDE_PLUGIN_ROOT is gone, or has no
