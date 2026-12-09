@@ -33,6 +33,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
+	"golang.org/x/text/cases"
 )
 
 const (
@@ -675,7 +676,7 @@ func prrSummarizeFile(raw string, budget *prrRelatedBudget) (*prrSummary, bool) 
 		return nil, false
 	}
 	if safe != rawText && !s.eligible {
-		return prrRawMapIfClean(raw, rawText, safe, s)
+		return prrRawMapIfClean(raw, rawText, safe, s, budget)
 	}
 	return s, true
 }
@@ -695,15 +696,36 @@ const prrRawMapWindow = 6
 
 // prrRawMapIfClean is periphery_exposure._raw_map_if_clean: a placeholder can
 // break the parse of redacted source. The map of the raw source is kept only
-// when it is a parsed map and holds no 6-character piece of any value the
-// redactor removed; otherwise the redacted digest (fallback) stands. Pieces
-// and windows count code points, as in Python.
-func prrRawMapIfClean(raw, rawText, safe string, fallback *prrSummary) (*prrSummary, bool) {
-	rawLines, safeLines := pySplitlines(rawText), pySplitlines(safe)
-	if len(rawLines) != len(safeLines) {
+// when it is a parsed map that holds, in any letter case, no 6-character piece
+// and no word of what the redactor changed on a line (two values on one line
+// make one span, names between them included), and the redactor finds nothing
+// to change in it; otherwise the redacted digest (fallback) stands. The check
+// of the map spends from the read's budget (nil: no budget). Pieces and
+// windows count code points, as in Python.
+func prrRawMapIfClean(raw, rawText, safe string, fallback *prrSummary, budget *prrRelatedBudget) (*prrSummary, bool) {
+	removed, ok := prrRemovedSpans(rawText, safe)
+	if !ok {
 		return fallback, true
 	}
-	var removed [][]rune
+	result, ok := prrSummarizeText(raw, rawText)
+	if !ok {
+		return nil, false
+	}
+	if !result.eligible || !prrRawMapShowsNone(removed, result.text, budget) {
+		return fallback, true
+	}
+	return result, true
+}
+
+// prrRemovedSpans is the span the redactor changed on each line of rawText
+// (the part between the common prefix and suffix with the line of safe).
+// ok=false: the line counts differ.
+func prrRemovedSpans(rawText, safe string) ([]string, bool) {
+	rawLines, safeLines := pySplitlines(rawText), pySplitlines(safe)
+	if len(rawLines) != len(safeLines) {
+		return nil, false
+	}
+	var removed []string
 	for i := range rawLines {
 		if rawLines[i] == safeLines[i] {
 			continue
@@ -718,21 +740,86 @@ func prrRawMapIfClean(raw, rawText, safe string, fallback *prrSummary) (*prrSumm
 		for end < n-start && a[len(a)-1-end] == b[len(b)-1-end] {
 			end++
 		}
-		removed = append(removed, a[start:len(a)-end])
+		removed = append(removed, string(a[start:len(a)-end]))
 	}
-	result, ok := prrSummarizeText(raw, rawText)
-	if !ok {
-		return nil, false
+	return removed, true
+}
+
+var (
+	// periphery_exposure._PLACEHOLDER
+	prrPlaceholderRe = lazyPy(`\[CREDENTIAL REDACTED: [^\]]{1,256}\]`, 0)
+	prrWordRe        = lazyPy(`\w{3,}`, 0)
+	prrPunctWordRe   = lazyPy("[^\\s'\"`,;()\\[\\]{}=:]{3,}", 0)
+)
+
+// prrRawMapShowsNone is the check of _raw_map_if_clean after the parse:
+// _nothing_to_hide(map, spend), then no word (\w{3,}, or a run of 3+
+// characters that are not space, quote or ,;()[]{}=:) and no 6-character
+// window of any casefolded removed span in the casefolded map. Text with
+// Unicode this port may fold or classify unlike CPython is refused: the
+// redacted digest is always safe to show.
+func prrRawMapShowsNone(removed []string, mapText string, budget *prrRelatedBudget) bool {
+	if !prrNothingToHide(mapText, budget) {
+		return false
 	}
-	if !result.eligible {
-		return fallback, true
+	if pyUnicodeRisky(mapText) {
+		return false
 	}
-	for _, piece := range removed {
-		for i := 0; i < max(1, len(piece)-prrRawMapWindow+1); i++ {
-			if strings.Contains(result.text, string(piece[i:min(i+prrRawMapWindow, len(piece))])) {
-				return fallback, true
+	text := cases.Fold().String(mapText)
+	for _, r := range removed {
+		if pyUnicodeRisky(r) {
+			return false
+		}
+		piece := cases.Fold().String(r)
+		words := append(ptMatchStrs(prrWordRe(), piece, 0), ptMatchStrs(prrPunctWordRe(), piece, 0)...)
+		for _, w := range words {
+			if strings.Contains(text, w) {
+				return false
+			}
+		}
+		rs := []rune(piece)
+		for i := 0; i < max(1, len(rs)-prrRawMapWindow+1); i++ {
+			if strings.Contains(text, string(rs[i:min(i+prrRawMapWindow, len(rs))])) {
+				return false
 			}
 		}
 	}
-	return result, true
+	return true
+}
+
+// prrNothingToHide is periphery_exposure._nothing_to_hide(text, spend): the
+// redactor changes nothing in text but the label of a placeholder already
+// there. A placeholder that itself changes holds a secret and does not pass,
+// nor does a text (with its placeholders) larger than what the budget has left.
+func prrNothingToHide(text string, budget *prrRelatedBudget) bool {
+	re := prrPlaceholderRe()
+	var held []string
+	seen := map[string]bool{}
+	size := int64(len(text))
+	for _, p := range ptMatchStrs(re, text, 0) {
+		if !seen[p] {
+			seen[p] = true
+			held = append(held, p)
+			size += int64(len(p))
+		}
+	}
+	if budget != nil && !budget.spend(size) {
+		return false
+	}
+	safe, ok := rdRedactForCut(text, rdNoCut, rdCutMargin, nil)
+	if !ok {
+		return false
+	}
+	for _, p := range held {
+		if s, ok := rdRedactForCut(p, rdNoCut, rdCutMargin, nil); !ok || s != p {
+			return false
+		}
+	}
+	if safe == text {
+		return true
+	}
+	blank := func(s string) string {
+		return pySub(re, s, func(*regexp2.Match) string { return "[]" }, 0)
+	}
+	return blank(safe) == blank(text)
 }

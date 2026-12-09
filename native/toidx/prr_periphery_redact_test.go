@@ -109,7 +109,7 @@ func TestPeripheryRawMapNeverShowsARedactedValue(t *testing.T) {
 	p := ppxWrite(t, dir, "big.py", raw)
 	safe := strings.Replace(raw, ppxToken, "[REDACTED]", 1)
 	fallback := &prrSummary{text: "fallback digest", replacementType: "digest"}
-	out, ok := prrRawMapIfClean(p, raw, safe, fallback)
+	out, ok := prrRawMapIfClean(p, raw, safe, fallback, nil)
 	if !ok {
 		t.Fatalf("hand-off: %q", prrWhy)
 	}
@@ -117,7 +117,7 @@ func TestPeripheryRawMapNeverShowsARedactedValue(t *testing.T) {
 		t.Errorf("the raw map shows the removed value: %q", out.text)
 	}
 	// Line counts that differ: the redacted digest stands.
-	if out, ok := prrRawMapIfClean(p, raw, safe+"\nextra", fallback); !ok || out != fallback {
+	if out, ok := prrRawMapIfClean(p, raw, safe+"\nextra", fallback, nil); !ok || out != fallback {
 		t.Errorf("different line counts: got %+v, want the fallback", out)
 	}
 	block, _, ok := prrPeripheryBlock([]string{p})
@@ -126,5 +126,58 @@ func TestPeripheryRawMapNeverShowsARedactedValue(t *testing.T) {
 	}
 	if strings.Contains(block, ppxToken[:10]) {
 		t.Errorf("the token reached the block: %q", block)
+	}
+}
+
+// Ported from upstream 0e17cf2a and 212a5090 (tests/test_periphery_raw_map_check.py):
+// a raw map is refused when it holds a removed value in any letter case or
+// punctuation, or one the redactor would still hide; an ordinary map is kept.
+func ppxShowsNone(t *testing.T, raw, safe, shown string) bool {
+	t.Helper()
+	removed, ok := prrRemovedSpans(raw, safe)
+	if !ok {
+		t.Fatalf("line counts differ: %q %q", raw, safe)
+	}
+	return prrRawMapShowsNone(removed, shown, nil)
+}
+
+func TestPeripheryRawMapCheck(t *testing.T) {
+	rdIsolateHome(t)
+	for _, shown := range []string{"def f(v=<a-b-c>)", "def f(v=`A-B-C`)", "def f(v=x.a-b-c.y)"} {
+		if ppxShowsNone(t, `k1="a-b-c", k2="secret123"`, `k1="[X]", k2="[Y]"`, shown) {
+			t.Errorf("a short punctuated value was kept: %q", shown)
+		}
+	}
+	if ppxShowsNone(t, `K = "SeCrEtVaLuE12"`, `K = "[X]"`, "def f(v='secretvalue12')") {
+		t.Error("a recased value was kept")
+	}
+	for _, shown := range []string{
+		"def f(v)\n[CREDENTIAL REDACTED: " + ppxToken + "]",
+		"def f(v)\n[CREDENTIAL REDACTED: JWT] " + ppxToken,
+		"def f(v)\nT = '" + ppxToken + "'",
+	} {
+		if ppxShowsNone(t, `Z = "zzqq"`, `Z = "[X]"`, shown) {
+			t.Errorf("a map with a secret was kept: %q", shown)
+		}
+	}
+	for _, shown := range []string{"def f(v): ...", "def handler_0(alpha, beta)", "MAX_TOKENS = 4096", "def f(*args, **kw)"} {
+		if !ppxShowsNone(t, `Z = "zzqq"`, `Z = "[X]"`, shown) {
+			t.Errorf("an ordinary map was refused: %q", shown)
+		}
+	}
+}
+
+// Ported from upstream ca3d8d7a: the check of a raw map spends from the read's
+// budget, and a map larger than what is left is refused with nothing spent.
+func TestPeripheryRawMapCheckSpendsTheBudget(t *testing.T) {
+	rdIsolateHome(t)
+	shown := "def handler_0(alpha, beta)"
+	budget := &prrRelatedBudget{left: int64(len(shown)) - 1}
+	if prrNothingToHide(shown, budget) || budget.left != int64(len(shown))-1 {
+		t.Fatalf("over the budget: left %d", budget.left)
+	}
+	budget.left = 100
+	if !prrNothingToHide(shown, budget) || budget.left != 100-int64(len(shown)) {
+		t.Fatalf("within the budget: left %d", budget.left)
 	}
 }
