@@ -141,7 +141,7 @@ func (p *ssRoutingPlan) planInject(c *ssCtx) {
 	if !has {
 		injected = ssRoutingToday()
 	}
-	block := ssRoutingOpen + "\n" + ssRoutingText(c.plan.root) + "\n<!-- updated" + injected + "T00:00 -->\n" + ssRoutingClose
+	block := ssRoutingOpen + "\n" + ssRoutingText(c.plan.root) + "\n<!-- updated " + injected + "T00:00 -->\n" + ssRoutingClose
 	p.planBlock(block)
 }
 

@@ -73,7 +73,7 @@ func runReport(args []string) int {
 func runSnapshot(args []string) int {
 	return rpMain(args, func(o *rpOut, args []string) int {
 		if len(args) < 1 {
-			o.out.WriteString(rpUsageText) // cli.main's final else
+			o.out.WriteString(mcCmdText(ptPluginRoot, rpUsageText)) // cli.main's final else
 			return 0
 		}
 		label := args[0]

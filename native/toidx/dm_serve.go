@@ -36,7 +36,7 @@ const (
 func runServe(args []string) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	snap := fs.String("snapshot-dir", "", "snapshot dir (default: resolved like measure.py)")
+	snap := fs.String("snapshot-dir", "", "snapshot dir (default: resolved from the environment)")
 	port := fs.Int("port", dmDefaultPort, "port")
 	dashboard := fs.String("dashboard", "", "dashboard.html path")
 	tokenPath := fs.String("token-path", "", "daemon-token path")

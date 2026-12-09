@@ -110,10 +110,10 @@ func runPullCheckpoint(args []string) int {
 	prompt, cwd, sid, help, errMsg := mcPullArgs(args)
 	switch {
 	case help:
-		_, _ = io.WriteString(ptTextStdout(os.Stdout), mcPullHelp)
+		_, _ = io.WriteString(ptTextStdout(os.Stdout), mcCmdText(exFindPluginRoot(), mcPullHelp))
 		return 0
 	case errMsg != "":
-		_, _ = io.WriteString(ptTextStdout(os.Stderr), mcPullUsage+"pull_checkpoint.py: error: "+errMsg+"\n")
+		_, _ = io.WriteString(ptTextStdout(os.Stderr), mcCmdText(exFindPluginRoot(), mcPullUsage+"pull_checkpoint.py: error: ")+errMsg+"\n")
 		return 2
 	}
 	return mcRun(func(e *ptQEnv, out *strings.Builder) int {
