@@ -6,14 +6,14 @@
     "email": "37049432+vbassov@users.noreply.github.com"
   },
   "metadata": {
-    "description": "Token Optimizer for Claude Code with native (Go) transcript scanning"
+    "description": "Token Optimizer for Claude Code, ported to Go (Windows only)"
   },
   "plugins": [
     {
       "name": "token-optimizer",
       "source": "./",
-      "description": "Audit, fix, and monitor Claude Code context window usage. Native fork of alexgreensh/token-optimizer: the slow transcript scans run in Go, with identical results.",
-      "version": "5.13.76",
+      "description": "Audit, fix, and monitor Claude Code context window usage. Windows-only Go port of alexgreensh/token-optimizer: one binary, no Python needed.",
+      "version": "6.0.0",
       "author": {
         "name": "Alex Greenshpun (original), Bisho (native fork)",
         "url": "https://github.com/vbassov/token-optimizer-native-mixed"
