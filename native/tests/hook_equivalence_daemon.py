@@ -504,14 +504,17 @@ def diff_records(a, b):
 
 def without_children(prof, toidx, base):
     """prof without the POSTs that start a child (and those that need such a job's id).
-    Repeated until stable: a request that was refused as "already running" starts a child
-    once the first one is gone."""
+    A regeneration job starts its child after the reply, so it is known by its status (202,
+    or 409 while one runs) instead of the call log. It also shares its in-flight flag with
+    the page refresh, whose child is a real, slow `dashboard` run on the Go side only.
+    Repeated until stable."""
     steps = prof["steps"]
     while steps:
         record = run_profile("python", toidx, dict(prof, steps=steps), base)
         kept, seen = [], 0
         for st, entry in zip(steps, record["steps"]):
             spawned, seen = len(entry["calls"]) > seen, len(entry["calls"])
+            spawned = spawned or entry["response"].get("status") in (202, 409)
             if not (spawned and st["method"] == "POST") and "{JOB}" not in (st["body"] or ""):
                 kept.append(st)
         if len(kept) == len(steps):

@@ -175,10 +175,17 @@ ENDS = re.compile(r"^snap/kw2-ends/kw2-ended-<id><id>\.[0-9a-f]{16}$")
 
 
 def status_text(path):
-    """hook-status.json reduced to the part the hook writes, the clock masked."""
-    data = json.loads(path.read_bytes().decode("utf-8").replace("\r\n", "\n"))
+    """hook-status.json reduced to the part the hook writes, the clock masked. A file that
+    is no JSON object (seeded broken, or left alone) is compared as it is."""
+    raw = path.read_bytes()
+    try:
+        data = json.loads(raw.decode("utf-8").replace("\r\n", "\n"))
+    except ValueError:
+        return repr(raw)
+    if not isinstance(data, dict):
+        return repr(raw)
     keep = {}
-    if isinstance(data, dict) and isinstance(data.get("stop_payload"), dict):
+    if isinstance(data.get("stop_payload"), dict):
         keep["stop_payload"] = {"at": "<iso>", "result": data["stop_payload"].get("result")}
     return json.dumps(keep, indent=2)
 
