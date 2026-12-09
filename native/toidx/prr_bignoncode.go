@@ -1782,7 +1782,7 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 	if pyMkdir(dir, 0o700) != nil || os.Chmod(dir, 0o700) != nil {
 		return false
 	}
-	lock := newPtLease(filepath.Join(snap, "tool-archive", ".locks", sid+".lease"), 0.075, false)
+	lock := ptArchiveSessionLease(filepath.Join(snap, "tool-archive"), sid, 0.075, false)
 	if !lock.acquire() {
 		return false
 	}

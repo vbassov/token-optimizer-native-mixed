@@ -73,6 +73,14 @@ func ptReadDirUnsorted(dir string) ([]fs.DirEntry, error) {
 	return d.ReadDir(-1)
 }
 
+// ptArchiveSessionLease is the per-session lock of tool-archive/<sid>, kept in
+// <root>/.locks (root is the tool-archive dir). It only guards writes and
+// removals of the session's archive: the OS lock <sid>.lease.lock comes
+// first, the lease file stays for 6.0.x binaries (legacy lease: drop after 6.1).
+func ptArchiveSessionLease(root, sid string, acquireTimeout float64, cohortThrottle bool) *ptLease {
+	return newPtLeaseOS(filepath.Join(root, ".locks", sid+".lease"), acquireTimeout, cohortThrottle)
+}
+
 func ptSweepLockCandidates(root string, now float64) {
 	locks := filepath.Join(root, ".locks")
 	entries, err := ptReadDirUnsorted(locks)
@@ -268,15 +276,14 @@ func ptCleanupOldArchives(roots []string, skipSID string) {
 			}
 			protected := name == skipSID || ptSessionActive(dir, now)
 			mtime := float64(dst.ModTime().UnixNano()) / 1e9
-			lease := filepath.Join(root, ".locks", name+".lease")
 			if protected {
-				l := newPtLease(lease, 0, true)
+				l := ptArchiveSessionLease(root, name, 0, true)
 				if l.acquire() {
 					ptPruneEntries(dir, &cutoff, 0, 0)
 					l.release()
 				}
 			} else if mtime < cutoff {
-				l := newPtLease(lease, 0, true)
+				l := ptArchiveSessionLease(root, name, 0, true)
 				if l.acquire() {
 					gone := false
 					if !ptSessionActive(dir, ptNow()) {
@@ -306,7 +313,7 @@ func ptCleanupOldArchives(roots []string, skipSID string) {
 		if !overFiles && !overBytes {
 			break
 		}
-		l := newPtLease(filepath.Join(s.root, ".locks", filepath.Base(s.dir)+".lease"), 0, true)
+		l := ptArchiveSessionLease(s.root, filepath.Base(s.dir), 0, true)
 		if !l.acquire() {
 			continue
 		}

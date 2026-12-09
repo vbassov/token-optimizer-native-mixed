@@ -6,6 +6,8 @@ package main
 // deadline, lease 10 s, reclaim grace 0.25 s. On a filesystem without hard
 // links the lease file is created directly and removed on release; an expired
 // one is reclaimed by moving it aside and checking it there (removeDirectIf).
+// A lease made by newPtLeaseOS takes the OS lock (pt_oslock_windows.go) on
+// <lease>.lock before the lease file, which it keeps only for 6.0.x binaries.
 
 import (
 	"bytes"
@@ -40,6 +42,22 @@ type ptLease struct {
 	// deadline=current_deadline() (the quality lease): expires_wall is then
 	// time.time() + remaining() and acquire waits at most remaining().
 	deadline func() float64
+	// osLock (newPtLeaseOS): the lease only guards a critical section. acquire
+	// takes the OS lock on path+".lock" first, then the lease file as before;
+	// release frees them in reverse order.
+	osLock bool
+	held   *ptOSLock
+}
+
+// newPtLeaseOS is newPtLease for a lease that only keeps other processes out
+// of a critical section (no reuse window): the OS lock <path>.lock is taken
+// first, within the same wait, and the lease file after it. The lease file
+// half is kept only so 6.0.x binaries, which know nothing else, still exclude
+// and are excluded (legacy lease: drop after 6.1).
+func newPtLeaseOS(path string, acquireTimeout float64, cohortThrottle bool) *ptLease {
+	l := newPtLease(path, acquireTimeout, cohortThrottle)
+	l.osLock = true
+	return l
 }
 
 // ptLeaseDeadline is current_deadline(): the runner deadline while it has
@@ -466,6 +484,29 @@ func (l *ptLease) acquire() bool {
 		wait = min(wait, l.deadline())
 	}
 	stop := time.Now().Add(time.Duration(wait * float64(time.Second)))
+	if l.osLock {
+		// OS lock first, then the lease: every new holder takes them in this
+		// order. Busy past the wait: given up before the lease file is touched.
+		// An unusable lock file (nil, not busy) leaves the lease alone in
+		// charge, which still excludes every holder as it did in 6.0.
+		lk, busy := ptOSLockTake(l.path+".lock", time.Until(stop))
+		if busy {
+			return false
+		}
+		l.held = lk
+	}
+	// legacy lease: drop after 6.1 (for an osLock lease; for the others the
+	// lease file is the whole lock).
+	if l.acquireLease(stop) {
+		return true
+	}
+	l.held.release()
+	l.held = nil
+	return false
+}
+
+// acquireLease is the lease-file half of acquire, waiting until stop.
+func (l *ptLease) acquireLease(stop time.Time) bool {
 	for {
 		switch l.tryCreate() {
 		case 1:
@@ -487,8 +528,13 @@ func (l *ptLease) acquire() bool {
 	}
 }
 
-// release is LeaseLock.release.
+// release is LeaseLock.release; an osLock lease frees its OS lock after the
+// lease file.
 func (l *ptLease) release() {
+	defer func() {
+		l.held.release()
+		l.held = nil
+	}()
 	if !l.acquired {
 		return
 	}

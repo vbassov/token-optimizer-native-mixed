@@ -422,7 +422,7 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 	if j.noArchive {
 		return ""
 	}
-	lock := newPtLease(filepath.Join(r.snap, "tool-archive", ".locks", j.sid+".lease"), 0.075, false)
+	lock := ptArchiveSessionLease(filepath.Join(r.snap, "tool-archive"), j.sid, 0.075, false)
 	if !lock.acquire() {
 		return ""
 	}
@@ -508,7 +508,10 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 
 // cleanupIfDue is _cleanup_archives_if_due.
 func (j *ptArchiveJob) cleanupIfDue(r *ptRun) {
-	lock := newPtLease(filepath.Join(r.snap, ".archive-cleanup.lease"), 0, true)
+	// A critical section only (zero wait, so no reuse window): the OS lock
+	// first, the lease file for 6.0.x binaries (legacy lease: drop after 6.1).
+	// The once-per-interval throttle is the .archive-cleanup.last stamp.
+	lock := newPtLeaseOS(filepath.Join(r.snap, ".archive-cleanup.lease"), 0, true)
 	if !lock.acquire() {
 		return
 	}
