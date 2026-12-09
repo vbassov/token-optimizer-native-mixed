@@ -19,16 +19,21 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/valyala/fastjson"
 )
 
 // ---- Python exceptions ----------------------------------------------------------------
@@ -787,8 +792,25 @@ type dbPlanConnector struct {
 // dbPlanScanAbort is an OSError / ValueError / TypeError escaping scan: from_facade's except.
 type dbPlanScanAbort struct{}
 
-// dbPlanProductFromFacade is transcript_product.from_facade(facade, days=30).
-func dbPlanProductFromFacade(c *dbCtx) (check dbPlanProductCheck) {
+// dbPlanProductFromFacade is transcript_product.from_facade(facade, days=30). The scan reads
+// every transcript of the last 30 days and both plan and coach ask for it, so one build runs
+// it once; each caller gets its own copy.
+func dbPlanProductFromFacade(c *dbCtx) dbPlanProductCheck {
+	const key = "transcript_product"
+	v, ok := c.memo[key].(dbPlanProductCheck)
+	if !ok {
+		v = dbPlanProductCompute(c)
+		if c.memo == nil {
+			c.memo = map[string]any{}
+		}
+		c.memo[key] = v
+	}
+	v.unused = slices.Clone(v.unused)
+	v.obj, _ = dbCopy(v.obj).(pyObj)
+	return v
+}
+
+func dbPlanProductCompute(c *dbCtx) (check dbPlanProductCheck) {
 	var budget any
 	if v := c.Getenv("SLASH_COMMAND_TOOL_CHAR_BUDGET"); v != "" {
 		budget = v
@@ -914,6 +936,8 @@ func dbPlanProductScan(c *dbCtx, paths []string, budget any, days int) dbPlanPro
 	used := map[string]bool{}
 	seenCalls := map[string]bool{}
 	incomplete := false
+	var p fastjson.Parser
+	var buf []byte
 	for _, path := range paths {
 		dir := filepath.Join(filepath.Dir(path), dbPlanStem(filepath.Base(path)), "subagents")
 		files := append([]string{path}, dbPlanGlob(dir, ".jsonl")...)
@@ -921,34 +945,34 @@ func dbPlanProductScan(c *dbCtx, paths []string, budget any, days int) dbPlanPro
 		haveListing := false
 		for i, source := range files {
 			main := i == 0
-			ok := dbPlanProductFile(source, func(rec pyObj) {
-				var a pyObj
-				if av := ptQGet(rec, "attachment", nil); ptQTruthy(av) {
-					d, isObj := av.(pyObj)
-					if !isObj {
+			var ok bool
+			buf, ok = dbPlanProductFile(source, &p, buf, func(rec val) {
+				var a val
+				if av := get(rec, "attachment"); truthy(av) {
+					if !isObj(av) {
 						return // the record is skipped
 					}
-					a = d
+					a = av
 				}
-				kind := ptQGet(a, "type", nil)
-				stamp, hasStamp := dbPlanStamp(ptQGet(rec, "timestamp", nil))
+				kind := get(a, "type")
+				stamp, hasStamp := dbPlanStamp(dbPlanAny(get(rec, "timestamp")))
 				recent := hasStamp && week <= stamp && stamp <= nowUS
-				if main && recent && !haveListing && dbEffectIsStr(kind, "skill_listing") && ptQTruthy(ptQGet(a, "isInitial", nil)) {
-					if content, ok := ptQGet(a, "content", nil).(string); ok {
-						listing = append(listing, dbPlanListing{int64(pyStrLen(content)), ptQGet(a, "skillCount", nil)})
+				if main && recent && !haveListing && strEq(kind, "skill_listing") && truthy(get(a, "isInitial")) {
+					if content := get(a, "content"); isStr(content) {
+						listing = append(listing, dbPlanListing{int64(pyStrLen(strVal(content))), dbPlanAny(get(a, "skillCount"))})
 						haveListing = true
 					}
 				}
-				deferred := dbEffectIsStr(kind, "deferred_tools_delta")
-				if main && recent && (deferred || dbEffectIsStr(kind, "mcp_instructions_delta")) {
-					rawNames := ptQGet(a, "addedNames", nil)
+				deferred := strEq(kind, "deferred_tools_delta")
+				if main && recent && (deferred || strEq(kind, "mcp_instructions_delta")) {
+					rawNames := dbPlanAny(get(a, "addedNames"))
 					valuesKey := "addedBlocks"
 					target := instructions
 					if deferred {
 						valuesKey, target = "addedLines", tools
 					}
-					rawValues := ptQGet(a, valuesKey, nil)
-					for _, n := range dbPlanIter(ptQGet(a, "removedNames", nil)) {
+					rawValues := dbPlanAny(get(a, valuesKey))
+					for _, n := range dbPlanIter(dbPlanAny(get(a, "removedNames"))) {
 						dbPlanPopName(target, n)
 					}
 					var names []any
@@ -983,30 +1007,19 @@ func dbPlanProductScan(c *dbCtx, paths []string, budget any, days int) dbPlanPro
 						incomplete = true
 					}
 				}
-				if !dbEffectIsStr(ptQGet(rec, "type", nil), "assistant") {
+				if !strEq(get(rec, "type"), "assistant") {
 					return
 				}
-				var content any = []any{}
-				if mv := ptQGet(rec, "message", nil); ptQTruthy(mv) {
-					m, isObj := mv.(pyObj)
-					if !isObj {
-						return // content = [] for a non-dict message
-					}
-					content = ptQGet(m, "content", nil)
-				} else {
-					content = nil // {}.get('content')
+				mv := get(rec, "message")
+				if !truthy(mv) || !isObj(mv) {
+					return // no content list for a missing or non-dict message
 				}
-				items, ok := content.([]any)
-				if !ok {
-					return
-				}
-				for _, it := range items {
-					item, ok := it.(pyObj)
-					if !ok || !dbEffectIsStr(ptQGet(item, "type", nil), "tool_use") {
+				for _, item := range items(get(mv, "content")) {
+					if !isObj(item) || !strEq(get(item, "type"), "tool_use") {
 						continue
 					}
-					server := dbPlanServer(ptQGet(item, "name", nil))
-					callID := ptQGet(item, "id", nil)
+					server := dbPlanServer(dbPlanAny(get(item, "name")))
+					callID := dbPlanAny(get(item, "id"))
 					if server == "" || !(!hasStamp || (cutoff <= stamp && stamp <= nowUS)) {
 						continue
 					}
@@ -1160,64 +1173,112 @@ func dbPlanBudget(v any) (int64, bool) {
 	return n, true
 }
 
-var dbPlanProductTags = []string{`"tool_use"`, `"skill_listing"`, `"deferred_tools_delta"`, `"mcp_instructions_delta"`}
+var dbPlanProductTags = [][]byte{[]byte(`"tool_use"`), []byte(`"skill_listing"`),
+	[]byte(`"deferred_tools_delta"`), []byte(`"mcp_instructions_delta"`)}
 
-// dbPlanProductFile reads one transcript in text mode (UTF-8, errors="replace") and hands
-// each tagged dict record to fn; ok=false is the OSError of open. A line that json.loads
-// rejects marks the scan incomplete.
-func dbPlanProductFile(path string, fn func(pyObj), incomplete *bool) bool {
+// dbPlanAny copies a small decoded value out of the parser (which reuses its memory) in the
+// shapes the scan's helpers take: nil, bool, string, json.Number, []any and pyObj.
+func dbPlanAny(v val) any {
+	switch jkind(v) {
+	case 0, 'n':
+		return nil
+	case 't':
+		return true
+	case 'f':
+		return false
+	case '"':
+		return strVal(v)
+	case '0':
+		return json.Number(v.MarshalTo(nil))
+	case '[':
+		arr := items(v)
+		out := make([]any, len(arr))
+		for i, it := range arr {
+			out[i] = dbPlanAny(it)
+		}
+		return out
+	}
+	o, _ := v.Object()
+	out := make(pyObj, 0, o.Len())
+	pos := map[string]int{}
+	o.Visit(func(k []byte, item *fastjson.Value) {
+		key := string(k)
+		if at, dup := pos[key]; dup {
+			out[at].v = dbPlanAny(item) // json.loads keeps the last value
+			return
+		}
+		pos[key] = len(out)
+		out = append(out, pyKV{key, dbPlanAny(item)})
+	})
+	return out
+}
+
+// dbPlanProductFile reads one transcript and hands each tagged dict record to fn. Only lines
+// holding one of the tags are decoded (UTF-8 with errors="replace", lone surrogate escapes
+// as their stand-ins). ok=false is an error opening or reading the file; a line that does
+// not parse marks the scan incomplete. buf is reused between files.
+func dbPlanProductFile(path string, p *fastjson.Parser, buf []byte, fn func(val), incomplete *bool) ([]byte, bool) {
 	f, err := os.Open(path)
 	if err != nil {
-		return false
+		return buf, false
 	}
 	defer f.Close()
 	if st, err := f.Stat(); err != nil || st.IsDir() {
-		return false
+		return buf, false
 	}
 	br := bufio.NewReaderSize(f, 1<<20)
+	var sm surMasker
 	for {
-		raw, rerr := br.ReadBytes('\n')
-		if rerr != nil && rerr != io.EOF {
-			return false // OSError while reading
-		}
-		if len(raw) == 0 {
-			break
-		}
-		body := raw
-		if n := len(body); n >= 2 && body[n-2] == '\r' && body[n-1] == '\n' {
-			body = body[:n-2]
-		}
-		for _, b := range body {
-			if b == '\r' {
-				ptQFail("db_plan_product_carriage_return") // universal newlines would split the line
-			}
-		}
-		line := cmDecodeUTF8Replace(body)
-		tagged := false
-		for _, t := range dbPlanProductTags {
-			if strings.Contains(line, t) {
-				tagged = true
+		buf = buf[:0]
+		var rerr error
+		for {
+			chunk, err := br.ReadSlice('\n')
+			buf = append(buf, chunk...)
+			if err != bufio.ErrBufferFull {
+				rerr = err
 				break
 			}
 		}
-		if tagged {
-			v, err := pyJSONLoads(line)
-			switch {
-			case err != nil && errors.Is(err, errPyJSONUnsure):
-				ptQFail("db_plan_product_json")
-			case err != nil:
+		if rerr != nil && rerr != io.EOF {
+			return buf, false // error while reading
+		}
+		if len(buf) == 0 {
+			break
+		}
+		body := buf
+		if n := len(body); n >= 2 && body[n-2] == '\r' && body[n-1] == '\n' {
+			body = body[:n-2]
+		}
+		if dbPlanTagged(body) {
+			if bytes.IndexByte(body, '\r') >= 0 {
+				ptQFail("db_plan_product_carriage_return") // universal newlines would split the line
+			}
+			if !utf8.Valid(body) {
+				body = []byte(cmDecodeUTF8Replace(body))
+			}
+			line, ok := sm.line(body)
+			if !ok {
+				*incomplete = true // stand-ins would be ambiguous in this file
+			} else if v, err := p.ParseBytes(line); err != nil {
 				*incomplete = true
-			default:
-				if rec, ok := v.(pyObj); ok {
-					fn(rec)
-				}
+			} else if isObj(v) {
+				fn(v)
 			}
 		}
 		if rerr == io.EOF {
 			break
 		}
 	}
-	return true
+	return buf, true
+}
+
+func dbPlanTagged(b []byte) bool {
+	for _, t := range dbPlanProductTags {
+		if bytes.Contains(b, t) {
+			return true
+		}
+	}
+	return false
 }
 
 // dbPlanListingMessage is transcript_product.listing_message(check).
