@@ -22,7 +22,7 @@ func TestPtTextReadReplacesInvalidUTF8(t *testing.T) {
 	if got, _, ok := ptTextRead(p); !ok || got != "a�b\n" {
 		t.Fatalf("got %q %v", got, ok)
 	}
-	if _, ok := prrSummarizeFile(p); !ok {
+	if _, ok := prrSummarizeFile(p, prrNewRelatedBudget()); !ok {
 		t.Fatal("periphery summary of a non-UTF-8 file")
 	}
 }

@@ -591,15 +591,16 @@ func prrJSSpecCandidates(spec, base string) ([]string, bool) {
 // summarize_code_file, shown). The user did not open these files: each is
 // redacted whole before any line is picked (a short line, or a custom rule
 // spanning omitted lines, is still caught); a file that cannot be read or
-// redacted is skipped.
+// redacted, or no longer fits the read's redaction budget, is skipped.
 func prrPeripheryBlock(related []string) (string, []string, bool) {
 	var parts, shown []string
 	total := 0
+	budget := prrNewRelatedBudget()
 	for _, raw := range related {
 		if len(parts) >= prrPeripheryMaxFiles || total >= prrPeripheryBudget {
 			break
 		}
-		s, ok := prrSummarizeFile(raw)
+		s, ok := prrSummarizeFile(raw, budget)
 		if !ok {
 			return "", nil, false
 		}
@@ -618,16 +619,50 @@ func prrPeripheryBlock(related []string) (string, []string, bool) {
 	return strings.Join(parts, "\n\n"), shown, true
 }
 
-// prrSummarizeFile is the body of build's loop for one path: the file read
-// with errors="replace" and universal newlines, redacted whole
-// (redact_for_cut(raw_text)), then summarize_code_file(path, content=safe):
-// its size as the UTF-8 length of that text and its tokens estimated from it.
-// When the redaction changed the text and broke the summary,
-// _raw_map_if_clean may keep the map of the raw source. nil with ok=true: the
-// file is skipped (unreadable, or no redactor). ok=false: hand off.
-func prrSummarizeFile(raw string) (*prrSummary, bool) {
-	b, err := os.ReadFile(filepath.Clean(raw))
+// prrMaxRelatedBytes is periphery_exposure.MAX_RELATED_BYTES: redacting takes
+// about a millisecond per KB and the Read hook waits for it, so this is what
+// ONE read may redact: all its related files and their maps together.
+const prrMaxRelatedBytes = 400 * 1024
+
+// prrRelatedBudget is build's `left`, shared by every related file of one read.
+type prrRelatedBudget struct{ left int64 }
+
+func prrNewRelatedBudget() *prrRelatedBudget {
+	return &prrRelatedBudget{left: prrMaxRelatedBytes}
+}
+
+// spend is build's spend(size): false, with nothing taken, when size does not
+// fit what is left.
+func (b *prrRelatedBudget) spend(size int64) bool {
+	if size > b.left {
+		return false
+	}
+	b.left -= size
+	return true
+}
+
+// prrSummarizeFile is the body of build's loop for one path: a file larger
+// than what the budget has left is skipped unread; otherwise at most left+1
+// bytes are read (it may have grown since), and a read that no longer fits is
+// skipped too. The bytes are decoded with errors="replace" and universal
+// newlines, redacted whole (redact_for_cut(raw_text)), then
+// summarize_code_file(path, content=safe): its size as the UTF-8 length of
+// that text and its tokens estimated from it. When the redaction changed the
+// text and broke the summary, _raw_map_if_clean may keep the map of the raw
+// source. nil with ok=true: the file is skipped (unreadable, over the budget,
+// or no redactor). ok=false: hand off.
+func prrSummarizeFile(raw string, budget *prrRelatedBudget) (*prrSummary, bool) {
+	f, err := os.Open(filepath.Clean(raw))
 	if err != nil {
+		return nil, true
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.Size() > budget.left {
+		return nil, true
+	}
+	b, err := io.ReadAll(io.LimitReader(f, budget.left+1))
+	if err != nil || !budget.spend(int64(len(b))) {
 		return nil, true
 	}
 	rawText := strings.ReplaceAll(strings.ReplaceAll(cmDecodeUTF8Replace(b), "\r\n", "\n"), "\r", "\n")

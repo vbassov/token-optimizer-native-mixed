@@ -68,6 +68,28 @@ func TestPeripheryUnreadableFileIsSkipped(t *testing.T) {
 	}
 }
 
+// Ported from upstream c9b946be and ca3d8d7a: all related files of one read
+// share one 400 KB redaction budget. A file that does not fit is skipped
+// unread, and spends nothing; a smaller one after it still gets in.
+func TestPeripheryRelatedFilesShareOneBudget(t *testing.T) {
+	rdIsolateHome(t)
+	dir := t.TempDir()
+	body := "x = 1\n"
+	big := ppxWrite(t, dir, "big.py", strings.Repeat(body, prrMaxRelatedBytes/len(body)+1))
+	small := ppxWrite(t, dir, "small.py", strings.Repeat(body, 100))
+	budget := prrNewRelatedBudget()
+	if s, ok := prrSummarizeFile(big, budget); !ok || s != nil || budget.left != prrMaxRelatedBytes {
+		t.Fatalf("over the limit: summary %v, ok %v, left %d; want skipped, nothing spent", s, ok, budget.left)
+	}
+	if _, ok := prrSummarizeFile(small, budget); !ok || budget.left != prrMaxRelatedBytes-int64(100*len(body)) {
+		t.Fatalf("small file: ok %v, left %d", ok, budget.left)
+	}
+	budget.left = int64(100*len(body)) - 1
+	if s, ok := prrSummarizeFile(small, budget); !ok || s != nil || budget.left != int64(100*len(body))-1 {
+		t.Fatalf("no longer fits: summary %v, ok %v, left %d; want skipped, nothing spent", s, ok, budget.left)
+	}
+}
+
 func TestPeripheryRawMapKeptWhenItHoldsNoRedactedValue(t *testing.T) {
 	rdIsolateHome(t)
 	p := ppxWrite(t, t.TempDir(), "big.py", `_BUCKET_KEYS = ("in", "out", "cr")`+"\n\n"+ppxFuncs())
