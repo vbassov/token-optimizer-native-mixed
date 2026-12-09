@@ -94,6 +94,39 @@ jobs:
         continue-on-error: true  # remove once the to-do table is empty
         run: ./native/rehearsal.ps1 -Exe native/toidx/dist/tokopt.exe
 
+  # One-off: freeze what Python produces before it is deleted (removed in commit D).
+  record-fixtures:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Exclude the workspace and temp dir from Defender
+        continue-on-error: true
+        shell: pwsh
+        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, $env:RUNNER_TOOL_CACHE
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      # First: it empties its output folder.
+      - name: redaction, destructive commands, keep-warm
+        shell: bash
+        run: python native/tests/record_fixtures.py "$RUNNER_TEMP/fixtures"
+      - name: hooks that overwrite, delete or archive
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          rc=0
+          python native/tests/hook_equivalence.py --record "$RUNNER_TEMP/fixtures/posttool" || rc=1
+          python native/tests/hook_equivalence_session_start.py --record "$RUNNER_TEMP/fixtures/session-start" || rc=1
+          python native/tests/hook_equivalence_stop.py --record "$RUNNER_TEMP/fixtures/stop" || rc=1
+          python native/tests/hook_equivalence_compact.py --record "$RUNNER_TEMP/fixtures/compact" || rc=1
+          exit $rc
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: golden-fixtures
+          path: ${{ runner.temp }}/fixtures
+
   hooks:
     needs: build
     # Run even when `build` is red (its tests may fail for reasons unrelated to
