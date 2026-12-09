@@ -107,7 +107,6 @@ jobs:
         include:
           # script: native/tests/<script>
           # Only the comparisons not yet green; the rest passed on 640d67b3.
-          - {hook: "PreToolUse:Read", script: hook_equivalence_pre_read.py}
           - {hook: "Stop and SessionEnd", script: hook_equivalence_stop.py}
           - {hook: "SessionStart", script: hook_equivalence_session_start.py}
           - {hook: "dashboard daemon (tokopt serve)", script: hook_equivalence_daemon.py}
