@@ -1,0 +1,267 @@
+//go:build windows
+
+package main
+
+// db_plan_product_windows.go: what transcript_product.scan reads from one
+// transcript, independent of the clock and of the other files, so it can be
+// cached per file (db_filecache.go) and read in parallel. dbPlanProductScan
+// applies the windows and the call dedupe when it merges the files.
+
+import (
+	"runtime"
+	"sync"
+
+	gojson "github.com/goccy/go-json"
+	"github.com/valyala/fastjson"
+)
+
+// dbPlanProductXVersion changes whenever what the extractor keeps changes.
+const dbPlanProductXVersion = 1
+
+// Record kinds, in the order the reader loop met them.
+const (
+	dbPlanXListing      = 'L' // an initial skill_listing with a timestamp
+	dbPlanXDeferred     = 'D' // a deferred_tools_delta with a timestamp
+	dbPlanXInstructions = 'I' // an mcp_instructions_delta with a timestamp
+	dbPlanXCall         = 'C' // a tool_use of an mcp__ server
+	dbPlanXBadLine      = 'B' // a tagged line that does not parse
+)
+
+// Fail codes: what Python raises once the record is inside its window.
+const (
+	dbPlanXAbort = 1 // a TypeError (from_facade's except: the scan is incomplete)
+	dbPlanXQFail = 2 // a value this port cannot judge
+)
+
+type dbPlanXSet struct {
+	Name string `json:"n"`
+	Len  int64  `json:"l"`
+}
+
+type dbPlanXRec struct {
+	Kind     byte         `json:"k"`
+	T        int64        `json:"t,omitempty"`
+	HasT     bool         `json:"h,omitempty"`
+	Size     int64        `json:"s,omitempty"`
+	Count    int64        `json:"c,omitempty"`
+	CountOK  bool         `json:"co,omitempty"`
+	Removed  []string     `json:"r,omitempty"`
+	Set      []dbPlanXSet `json:"set,omitempty"`
+	Mismatch bool         `json:"m,omitempty"` // names and values differ in length
+	Server   string       `json:"sv,omitempty"`
+	ID       string       `json:"id,omitempty"`
+	Fail     byte         `json:"f,omitempty"`
+}
+
+// dbPlanProductX is one transcript: OK=false when it could not be opened or read.
+type dbPlanProductX struct {
+	OK   bool         `json:"ok"`
+	Recs []dbPlanXRec `json:"recs,omitempty"`
+}
+
+// dbPlanProductExtractAll returns the extract of every path, in order: cached
+// entries where the file has not changed, the rest read by a few workers.
+func dbPlanProductExtractAll(cacheRoot string, paths []string) []dbPlanProductX {
+	out := make([]dbPlanProductX, len(paths))
+	type stat struct {
+		size, mtime int64
+		ok          bool
+	}
+	stats := make([]stat, len(paths))
+	fc := dbOpenFileCache(cacheRoot)
+	defer fc.close()
+	var todo []int
+	for i, p := range paths {
+		size, mtime, ok := dbFileStat(p)
+		stats[i] = stat{size, mtime, ok}
+		if ok {
+			if data, hit := fc.lookup("product", dbPlanProductXVersion, colPathKey(p), size, mtime); hit {
+				if gojson.Unmarshal(data, &out[i]) == nil && out[i].OK {
+					continue
+				}
+				out[i] = dbPlanProductX{}
+			}
+		}
+		todo = append(todo, i)
+	}
+
+	// A panic in a worker (ptQFail, a carriage return) is raised again here, the
+	// first one in path order, as the sequential loop would have raised it.
+	panics := make([]any, len(paths))
+	work := make(chan int)
+	var wg sync.WaitGroup
+	for range min(len(todo), dbScanWorkers()) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var p fastjson.Parser
+			var buf []byte
+			for i := range work {
+				func() {
+					defer func() {
+						if r := recover(); r != nil {
+							panics[i] = r
+						}
+					}()
+					out[i], buf = dbPlanProductExtract(paths[i], &p, buf)
+				}()
+			}
+		}()
+	}
+	for _, i := range todo {
+		work <- i
+	}
+	close(work)
+	wg.Wait()
+	for _, r := range panics {
+		if r != nil {
+			panic(r)
+		}
+	}
+
+	for _, i := range todo {
+		size, mtime, ok := dbFileStat(paths[i])
+		if !out[i].OK || !ok || !stats[i].ok || size != stats[i].size || mtime != stats[i].mtime {
+			continue // the file changed while it was read: not stored
+		}
+		if data, err := gojson.Marshal(&out[i]); err == nil {
+			fc.store("product", dbPlanProductXVersion, colPathKey(paths[i]), size, mtime, data)
+		}
+	}
+	return out
+}
+
+// dbScanWorkers is how many transcripts a dashboard scan reads at once.
+func dbScanWorkers() int { return max(1, min(4, runtime.GOMAXPROCS(0))) }
+
+// dbPlanProductExtract reads one transcript.
+func dbPlanProductExtract(path string, p *fastjson.Parser, buf []byte) (dbPlanProductX, []byte) {
+	var x dbPlanProductX
+	bad := false
+	buf, ok := dbPlanProductFile(path, p, buf, func(rec val) { dbPlanProductRecord(&x, rec) }, &bad)
+	if !ok {
+		return dbPlanProductX{}, buf
+	}
+	x.OK = true
+	if bad {
+		x.Recs = append(x.Recs, dbPlanXRec{Kind: dbPlanXBadLine})
+	}
+	return x, buf
+}
+
+// dbPlanProductRecord is the body of the reader loop for one record, minus what
+// depends on the clock or on the other files.
+func dbPlanProductRecord(x *dbPlanProductX, rec val) {
+	var a val
+	if av := get(rec, "attachment"); truthy(av) {
+		if !isObj(av) {
+			return // the record is skipped
+		}
+		a = av
+	}
+	kind := get(a, "type")
+	stamp, hasStamp := dbPlanStamp(dbPlanAny(get(rec, "timestamp")))
+	if hasStamp && strEq(kind, "skill_listing") && truthy(get(a, "isInitial")) {
+		if content := get(a, "content"); isStr(content) {
+			n, nok := dbPlanPyInt(dbPlanAny(get(a, "skillCount")))
+			x.Recs = append(x.Recs, dbPlanXRec{Kind: dbPlanXListing, T: stamp, HasT: true,
+				Size: int64(pyStrLen(strVal(content))), Count: n, CountOK: nok})
+		}
+	}
+	deferred := strEq(kind, "deferred_tools_delta")
+	if hasStamp && (deferred || strEq(kind, "mcp_instructions_delta")) {
+		r := dbPlanXRec{Kind: dbPlanXInstructions, T: stamp, HasT: true}
+		if deferred {
+			r.Kind = dbPlanXDeferred
+		}
+		dbPlanProductDelta(&r, a, deferred)
+		x.Recs = append(x.Recs, r)
+	}
+	if !strEq(get(rec, "type"), "assistant") {
+		return
+	}
+	mv := get(rec, "message")
+	if !truthy(mv) || !isObj(mv) {
+		return // no content list for a missing or non-dict message
+	}
+	for _, item := range items(get(mv, "content")) {
+		if !isObj(item) || !strEq(get(item, "type"), "tool_use") {
+			continue
+		}
+		server := dbPlanServer(dbPlanAny(get(item, "name")))
+		if server == "" {
+			continue
+		}
+		r := dbPlanXRec{Kind: dbPlanXCall, T: stamp, HasT: hasStamp, Server: server}
+		if callID := dbPlanAny(get(item, "id")); ptQTruthy(callID) {
+			switch id := callID.(type) {
+			case string:
+				r.ID = id
+			case []any, pyObj:
+				r.Fail = dbPlanXAbort
+			default:
+				r.Fail = dbPlanXQFail
+			}
+		}
+		x.Recs = append(x.Recs, r)
+	}
+}
+
+// dbPlanProductDelta fills a delta record with the removals and assignments the
+// loop makes on the session's tools or instructions; a TypeError on the way
+// becomes Fail (raised only if the record is inside its window).
+func dbPlanProductDelta(r *dbPlanXRec, a val, deferred bool) {
+	defer func() {
+		if p := recover(); p != nil {
+			if _, ok := p.(dbPlanScanAbort); !ok {
+				panic(p)
+			}
+			r.Fail, r.Removed, r.Set, r.Mismatch = dbPlanXAbort, nil, nil, false
+		}
+	}()
+	rawNames := dbPlanAny(get(a, "addedNames"))
+	valuesKey := "addedBlocks"
+	if deferred {
+		valuesKey = "addedLines"
+	}
+	rawValues := dbPlanAny(get(a, valuesKey))
+	for _, n := range dbPlanIter(dbPlanAny(get(a, "removedNames"))) {
+		switch s := n.(type) {
+		case string:
+			r.Removed = append(r.Removed, s)
+		case []any, pyObj:
+			panic(dbPlanScanAbort{}) // target.pop(<unhashable>)
+		}
+	}
+	var names []any
+	values := dbPlanIter(rawValues)
+	if !deferred {
+		names = dbPlanIter(rawNames) // len() of the names: only this branch takes it
+	}
+	switch {
+	case deferred:
+		for _, v := range values {
+			s, ok := v.(string)
+			if !ok {
+				continue
+			}
+			name := ""
+			if pyStrip(s) != "" {
+				name = firstToken(s)
+			}
+			if dbPlanServer(name) != "" {
+				r.Set = append(r.Set, dbPlanXSet{name, int64(pyStrLen(s))})
+			}
+		}
+	case len(names) == len(values):
+		for j := range names {
+			n, ok1 := names[j].(string)
+			v, ok2 := values[j].(string)
+			if ok1 && ok2 {
+				r.Set = append(r.Set, dbPlanXSet{n, int64(pyStrLen(v))})
+			}
+		}
+	default:
+		r.Mismatch = true
+	}
+}

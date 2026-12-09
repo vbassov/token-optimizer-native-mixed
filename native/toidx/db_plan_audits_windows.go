@@ -922,129 +922,91 @@ func dbPlanPopName(target map[string]int64, name any) {
 }
 
 type dbPlanListing struct {
-	size  int64
-	count any
+	size    int64
+	count   int64
+	countOK bool // count is int(skillCount)
 }
 
 // dbPlanProductScan is transcript_product.scan(paths, budget, days) through its reader loop.
+// Each transcript is reduced to what it holds (dbPlanProductX, cached per file and read in
+// parallel); the windows and the cross-file call dedupe apply when they are merged, in the
+// order the reader loop met the records.
 func dbPlanProductScan(c *dbCtx, paths []string, budget any, days int) dbPlanProductCheck {
 	nowUS := c.Now().UTC().UnixMicro()
 	cutoff := nowUS - int64(days)*86_400_000_000
 	week := nowUS - 7*86_400_000_000
+	inWeek := func(t int64) bool { return week <= t && t <= nowUS }
 	var listing []dbPlanListing
 	samples := map[string][][2]int64{}
 	used := map[string]bool{}
 	seenCalls := map[string]bool{}
 	incomplete := false
-	var p fastjson.Parser
-	var buf []byte
-	for _, path := range paths {
+	groups := make([][]string, len(paths))
+	var all []string
+	for i, path := range paths {
 		dir := filepath.Join(filepath.Dir(path), dbPlanStem(filepath.Base(path)), "subagents")
-		files := append([]string{path}, dbPlanGlob(dir, ".jsonl")...)
+		groups[i] = append([]string{path}, dbPlanGlob(dir, ".jsonl")...)
+		all = append(all, groups[i]...)
+	}
+	extracted := dbPlanProductExtractAll(filepath.Join(c.SnapshotDir, "toidx"), all)
+	next := 0
+	for _, files := range groups {
 		tools, instructions := map[string]int64{}, map[string]int64{}
 		haveListing := false
-		for i, source := range files {
+		for i := range files {
+			x := extracted[next]
+			next++
 			main := i == 0
-			var ok bool
-			buf, ok = dbPlanProductFile(source, &p, buf, func(rec val) {
-				var a val
-				if av := get(rec, "attachment"); truthy(av) {
-					if !isObj(av) {
-						return // the record is skipped
-					}
-					a = av
-				}
-				kind := get(a, "type")
-				stamp, hasStamp := dbPlanStamp(dbPlanAny(get(rec, "timestamp")))
-				recent := hasStamp && week <= stamp && stamp <= nowUS
-				if main && recent && !haveListing && strEq(kind, "skill_listing") && truthy(get(a, "isInitial")) {
-					if content := get(a, "content"); isStr(content) {
-						listing = append(listing, dbPlanListing{int64(pyStrLen(strVal(content))), dbPlanAny(get(a, "skillCount"))})
+			if !x.OK {
+				incomplete = true
+				continue
+			}
+			for _, r := range x.Recs {
+				switch r.Kind {
+				case dbPlanXListing:
+					if main && !haveListing && inWeek(r.T) {
+						listing = append(listing, dbPlanListing{r.Size, r.Count, r.CountOK})
 						haveListing = true
 					}
-				}
-				deferred := strEq(kind, "deferred_tools_delta")
-				if main && recent && (deferred || strEq(kind, "mcp_instructions_delta")) {
-					rawNames := dbPlanAny(get(a, "addedNames"))
-					valuesKey := "addedBlocks"
+				case dbPlanXDeferred, dbPlanXInstructions:
+					if !main || !inWeek(r.T) {
+						continue
+					}
+					if r.Fail == dbPlanXAbort {
+						panic(dbPlanScanAbort{})
+					}
 					target := instructions
-					if deferred {
-						valuesKey, target = "addedLines", tools
+					if r.Kind == dbPlanXDeferred {
+						target = tools
 					}
-					rawValues := dbPlanAny(get(a, valuesKey))
-					for _, n := range dbPlanIter(dbPlanAny(get(a, "removedNames"))) {
-						dbPlanPopName(target, n)
+					for _, n := range r.Removed {
+						delete(target, n)
 					}
-					var names []any
-					values := dbPlanIter(rawValues)
-					if !deferred {
-						names = dbPlanIter(rawNames) // len() of the names: only this branch takes it
+					for _, s := range r.Set {
+						target[s.Name] = s.Len
 					}
-					switch {
-					case deferred:
-						for _, v := range values {
-							s, ok := v.(string)
-							if !ok {
-								continue
-							}
-							name := ""
-							if pyStrip(s) != "" {
-								name = firstToken(s)
-							}
-							if dbPlanServer(name) != "" {
-								target[name] = int64(pyStrLen(s))
-							}
-						}
-					case len(names) == len(values):
-						for j := range names {
-							n, ok1 := names[j].(string)
-							v, ok2 := values[j].(string)
-							if ok1 && ok2 {
-								target[n] = int64(pyStrLen(v))
-							}
-						}
-					default:
+					if r.Mismatch {
 						incomplete = true
 					}
-				}
-				if !strEq(get(rec, "type"), "assistant") {
-					return
-				}
-				mv := get(rec, "message")
-				if !truthy(mv) || !isObj(mv) {
-					return // no content list for a missing or non-dict message
-				}
-				for _, item := range items(get(mv, "content")) {
-					if !isObj(item) || !strEq(get(item, "type"), "tool_use") {
+				case dbPlanXCall:
+					if r.HasT && !(cutoff <= r.T && r.T <= nowUS) {
 						continue
 					}
-					server := dbPlanServer(dbPlanAny(get(item, "name")))
-					callID := dbPlanAny(get(item, "id"))
-					if server == "" || !(!hasStamp || (cutoff <= stamp && stamp <= nowUS)) {
-						continue
+					switch r.Fail {
+					case dbPlanXAbort:
+						panic(dbPlanScanAbort{}) // unhashable
+					case dbPlanXQFail:
+						ptQFail("db_plan_product_call_id_type")
 					}
-					id := ""
-					if ptQTruthy(callID) {
-						s, isStr := callID.(string)
-						if !isStr {
-							switch callID.(type) {
-							case []any, pyObj:
-								panic(dbPlanScanAbort{}) // unhashable
-							}
-							ptQFail("db_plan_product_call_id_type")
-						}
-						id = s
+					if r.ID == "" || !seenCalls[r.ID] {
+						used[dbPlanNormalize(r.Server)] = true
 					}
-					if id == "" || !seenCalls[id] {
-						used[dbPlanNormalize(server)] = true
+					if r.ID != "" {
+						seenCalls[r.ID] = true
 					}
-					if id != "" {
-						seenCalls[id] = true
-					}
+				case dbPlanXBadLine:
+					incomplete = true
 				}
-			}, &incomplete)
-			if !ok {
-				incomplete = true
 			}
 		}
 		session := map[string]*[2]int64{}
@@ -1096,7 +1058,7 @@ func dbPlanProductScan(c *dbCtx, paths []string, budget any, days int) dbPlanPro
 			if d < 0 {
 				d = -d
 			}
-			if n, ok := dbPlanPyInt(l.count); ok && float64(d) <= float64(median)*.01 && n > 0 {
+			if n := l.count; l.countOK && float64(d) <= float64(median)*.01 && n > 0 {
 				counts = append(counts, n)
 			}
 		}
