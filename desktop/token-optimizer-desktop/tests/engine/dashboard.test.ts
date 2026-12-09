@@ -71,7 +71,7 @@ for (const size of ['full', 'slim'] as const) {
     expect(runs.length).toBe(1)
     const argv = runs[0]!.argv
     // The binary itself, then the command.
-    expect(argv).toEqual([EXE, 'dashboard', '--user'])
+    expect(argv).toEqual([EXE, 'dashboard', '--user', '--cached'])
     // No shell string: every argument is its own element and none is a command line.
     expect(argv.some(a => /^(sh|bash|cmd|cmd\.exe|powershell)(\.exe)?$/i.test(a) || a === '-c' || a === '/c')).toBe(false)
     expect(argv.filter(a => /\s/.test(a))).toEqual([])

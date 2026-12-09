@@ -27,6 +27,7 @@ import {
   busyTimeoutMs,
   canOpenDashboard,
   cleanUpOutcome,
+  dashboardNote,
   dashboardFailed,
   handoffFate,
   initialUi,
@@ -841,7 +842,8 @@ async function runDashboard($: EngineInterface, since: number): Promise<void> {
   if (!ui || ui.busy !== 'dashboard' || ui.busySince !== since) return
   const now = await $.clock.now()
   const failed = dashboardFailed(result)
-  await setUi($, u => (failed ? withNote(withBusy(u, null, now), DASHBOARD_FAILED, now) : withBusy(u, null, now)))
+  const note = failed ? DASHBOARD_FAILED : dashboardNote(result?.stdout ?? '')
+  await setUi($, u => (note !== null ? withNote(withBusy(u, null, now), note, now) : withBusy(u, null, now)))
 }
 
 /** Start fresh: first press arms, a second within 5 s runs it. */

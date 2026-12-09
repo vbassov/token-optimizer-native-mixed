@@ -47,6 +47,7 @@ type dshOpts struct {
 	force    bool
 	choice   any // nil: the persisted window; "all" or int64 from --days
 	explicit bool
+	cached   bool // open the saved page now and rebuild it in a detached child
 }
 
 // dshRun is one `dashboard` command and what a hand-off has to let go of first.
@@ -133,6 +134,7 @@ func dshParse(args []string) (o dshOpts, code int, why string) {
 	}
 	o.quiet = containsStr(args, "--quiet") || containsStr(args, "-q")
 	o.force = containsStr(args, "--force")
+	o.cached = containsStr(args, "--cached")
 	for i, a := range args {
 		if a != "--days" || i+1 >= len(args) {
 			continue
@@ -201,6 +203,9 @@ func (r *dshRun) standalone(o dshOpts) (int, string) {
 		dshNoteHookBounded(r.args, budget)
 	}
 	selfheal := os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_SELFHEAL") == "1"
+	if o.cached && !o.serve && !o.quiet && !selfheal {
+		return dshOpenCached(c, days), ""
+	}
 	if selfheal {
 		limit := dshSelfhealMaxSeconds() // may hand off: before the lock is taken
 		if !r.takeLock(c.SnapshotDir) {
@@ -507,6 +512,98 @@ func dshSpawnSelfheal(c *dbCtx, days int) {
 		return
 	}
 	ssDashReplacePid(marker, me, strconv.Itoa(pid))
+}
+
+// dshCachedMaxSeconds bounds the detached rebuild a click starts; a cold build of a long
+// history can outrun the self-heal's own 600 s ceiling, which would set a 24 h backoff.
+const dshCachedMaxSeconds = "1800"
+
+// dshOpenCached is `dashboard --cached`, the desktop button: it never makes the caller wait
+// for a build. A saved page opens at once and a detached child rebuilds it (reload to see
+// the new one); with no saved page the child builds and opens it when done.
+func dshOpenCached(c *dbCtx, days int) int {
+	st, err := os.Stat(c.DashboardPath)
+	saved := err == nil && st.Mode().IsRegular() && st.Size() >= dbMinValidBytes
+	started, running := dshSpawnRebuild(c, days, !saved)
+	if saved {
+		dshOpen(c.DashboardPath)
+		age := c.Now().Sub(st.ModTime()).Round(time.Minute)
+		msg := "  Opened the saved dashboard (built " + dshAge(age) + " ago)."
+		switch {
+		case started:
+			msg += " Refreshing it in the background: reload the page in a few minutes."
+		case running:
+			msg += " A refresh is already running: reload the page in a few minutes."
+		}
+		dshPrint(msg)
+		return 0
+	}
+	switch {
+	case started:
+		dshPrint("  Building the dashboard in the background. It opens in your browser when it is ready.")
+	case running:
+		dshPrint("  The dashboard is already being built. It opens in your browser when it is ready.")
+	default:
+		dshPrint("  [Error] Could not start the dashboard build.")
+		return 1
+	}
+	return 0
+}
+
+func dshAge(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return "less than a minute"
+	case d < time.Hour:
+		return strconv.Itoa(int(d/time.Minute)) + " min"
+	case d < 48*time.Hour:
+		return strconv.Itoa(int(d/time.Hour)) + " h"
+	}
+	return strconv.Itoa(int(d/(24*time.Hour))) + " days"
+}
+
+// dshSpawnRebuild starts the detached rebuild of a click. A person asked for it, so a
+// backoff left by a slow hook-started rebuild does not stop it. running: another rebuild
+// already holds the claim. open: the child opens the page when it is done.
+func dshSpawnRebuild(c *dbCtx, days int, open bool) (started, running bool) {
+	defer func() {
+		if recover() != nil {
+			started = false
+		}
+	}()
+	sc := &ssCtx{in: map[string]any{}, now: time.Now(), plan: hookPlan{root: c.PluginRoot},
+		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
+	exe, err := os.Executable()
+	if err != nil {
+		return false, false
+	}
+	_ = os.Remove(filepath.Join(c.SnapshotDir, ssDashBackoffName))
+	if !ssDashClaim(sc) {
+		return false, true
+	}
+	argv := []string{exe, "dashboard", "--days", strconv.Itoa(days), "--force"}
+	if open {
+		argv = append(argv, "--user")
+	} else {
+		argv = append(argv, "--quiet")
+	}
+	env := os.Environ()
+	env = setEnv(env, "TOKEN_OPTIMIZER_INTERACTIVE", "1")
+	env = setEnv(env, "TOKEN_OPTIMIZER_DASHBOARD_SELFHEAL", "1")
+	env = setEnv(env, "TOKEN_OPTIMIZER_SELFHEAL_MAX_SECONDS", dshCachedMaxSeconds)
+	env = unsetEnv(env, "TOKEN_OPTIMIZER_HOOK")
+	marker := filepath.Join(c.SnapshotDir, ssDashHealLock)
+	me := strconv.Itoa(os.Getpid())
+	pid, err := ssMiscSpawnFlags(argv, env, "", uint32(ptQDetachedProcess|ptQCreateNoWindow), nil)
+	if err != nil {
+		if data, rerr := os.ReadFile(marker); rerr == nil && pyStrip(string(data)) == me {
+			_ = os.Remove(marker)
+		}
+		stLogSpawnFailure(c.SnapshotDir, "dashboard rebuild spawn failed: OSError: "+err.Error())
+		return false, false
+	}
+	ssDashReplacePid(marker, me, strconv.Itoa(pid))
+	return true, false
 }
 
 // takeLock is _dashboard_selfheal_build_lock(): false when another rebuild

@@ -10,9 +10,12 @@ import {
   busyTimeoutMs,
   CAPTURE_TIMEOUT_MS,
   DASHBOARD_ARGS,
+  DASHBOARD_BUILDING,
   DASHBOARD_FAILED,
   DASHBOARD_OPENING,
+  DASHBOARD_REFRESHING,
   DASHBOARD_TIMEOUT_MS,
+  dashboardNote,
   FRESH_ARM_MS,
   HANDOFF_TTL_MS,
   NOTE_MS,
@@ -230,19 +233,22 @@ test('the dashboard link runs the dashboard command and nothing else, with its o
   // No --quiet: quiet regenerates without opening the browser.
   // --user: a person clicked, so tokopt must not apply the 20 s hook budget (the runner's stdin is
   // not a tty and it cannot pass env, so without the flag a heavy rebuild is cut off and nothing opens).
-  assert.deepEqual([...DASHBOARD_ARGS], ['dashboard', '--user'])
+  // --cached: the saved page opens at once and the rebuild runs detached, so a long history never
+  // outlasts the runner.
+  assert.deepEqual([...DASHBOARD_ARGS], ['dashboard', '--user', '--cached'])
   assert.ok(DASHBOARD_TIMEOUT_MS > 0)
   // Under the dashboard's own busy timeout, so the runner answers before the busy state gives up on its own.
   assert.ok(DASHBOARD_TIMEOUT_MS < busyTimeoutMs('dashboard'))
-  assert.equal(DASHBOARD_TIMEOUT_MS, 300_000)
+  assert.equal(DASHBOARD_TIMEOUT_MS, 100_000)
 })
 
-test('the dashboard timeout covers a heavy rebuild with margin', () => {
-  // Measured (with the former Python command): `dashboard --user` on a real, heavy history, cold (nothing cached): 80 s.
-  // (A synthetic 800-session / 1.1 GB history took 38 s, which undersized the first limit.)
-  // The timeout keeps at least 3x the real one for a slower disk.
-  const MEASURED_COLD_HEAVY_MS = 80_000
-  assert.ok(DASHBOARD_TIMEOUT_MS >= 3 * MEASURED_COLD_HEAVY_MS)
+test('the dashboard note says whether the saved page opened or a build is on its way', () => {
+  assert.equal(dashboardNote('  Opened the saved dashboard (built 3 h ago). Refreshing it in the background: reload the page in a few minutes.\n'), DASHBOARD_REFRESHING)
+  assert.equal(dashboardNote('  Opened the saved dashboard (built 3 h ago). A refresh is already running: reload the page in a few minutes.\n'), DASHBOARD_REFRESHING)
+  assert.equal(dashboardNote('  Building the dashboard in the background. It opens in your browser when it is ready.\n'), DASHBOARD_BUILDING)
+  assert.equal(dashboardNote('  The dashboard is already being built. It opens in your browser when it is ready.\n'), DASHBOARD_BUILDING)
+  assert.equal(dashboardNote('  Opened the saved dashboard (built 3 h ago).\n'), null)
+  assert.equal(dashboardNote(''), null)
 })
 
 test('the dashboard link says what it is doing in the band\'s own note words', () => {

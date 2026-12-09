@@ -22,21 +22,34 @@ export const HANDOFF_TTL_MS = 10 * 60_000
 export const RESUME_TIMEOUT_MS = 20_000
 
 /**
- * `tokopt dashboard` regenerates the page and opens it in the browser (whatever the OS
- * opener is), so it can take a while on a long history. Bounded, and under the dashboard's
- * busy timeout (see busyTimeoutMs) so the runner answers before the busy state gives up on its
- * own. Measured cold on a real, heavy history: 80 s (a synthetic 800-session / 1.1 GB one took
- * 38 s), so a slower disk needs room well past that.
+ * `tokopt dashboard --cached` opens the saved page (whatever the OS opener is) and leaves the
+ * rebuild to a detached child, so it answers in seconds however long the history is (a full
+ * rebuild of a 4 GB history took over 300 s). Bounded, and under the dashboard's busy timeout
+ * (see busyTimeoutMs) so the runner answers before the busy state gives up on its own.
  */
-export const DASHBOARD_TIMEOUT_MS = 300_000
+export const DASHBOARD_TIMEOUT_MS = 100_000
 /** How long past the runner's limit the dashboard's busy state waits before giving up on its own. */
 const DASHBOARD_BUSY_GRACE_MS = 30_000
 /**
  * The arguments of that command. Never `--quiet`: quiet regenerates without opening anything.
  * `--user` marks the run as a person's click: the runner cannot pass env and its stdin is not a tty,
  * so without it tokopt reads the run as a hook and cuts a heavy rebuild off at its 20 s hook budget.
+ * `--cached`: open the saved page now and rebuild it in the background (with no saved page, the
+ * background build opens it when done).
  */
-export const DASHBOARD_ARGS = ['dashboard', '--user'] as const
+export const DASHBOARD_ARGS = ['dashboard', '--user', '--cached'] as const
+/** The note after a saved page opened while a fresh one is built. */
+export const DASHBOARD_REFRESHING = 'Opened the saved dashboard. A fresh one is being built: reload the page in a few minutes.'
+/** The note when there was no saved page: the background build opens it. */
+export const DASHBOARD_BUILDING = 'Building the dashboard. It opens in your browser when it is ready.'
+
+/** The note a successful dashboard run leaves, from what tokopt printed; null for none. */
+export function dashboardNote(stdout: string): string | null {
+  const out = stdout ?? ''
+  if (out.includes('Opened the saved dashboard') && (out.includes('in the background') || out.includes('already running'))) return DASHBOARD_REFRESHING
+  if (out.includes('Building the dashboard') || out.includes('already being built')) return DASHBOARD_BUILDING
+  return null
+}
 /** The band's note line while the dashboard opens. */
 export const DASHBOARD_OPENING = 'Opening the dashboard.'
 /** The note after it failed, shown for NOTE_MS. */
