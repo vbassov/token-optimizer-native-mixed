@@ -529,8 +529,12 @@ function Get-HookCases($Sandbox, [object[]]$Lines) {
         @('PreToolUse', 'read_cache', 'same file again', (Payload 'PreToolUse' @{ tool_name = 'Read'; tool_use_id = 'toolu_rh_r2'; tool_input = @{ file_path = $mainGo } }), @{}),
         @('PreToolUse', 'refetch', 'mcp call', (Payload 'PreToolUse' @{ tool_name = 'mcp__srv__list'; tool_use_id = 'toolu_rh_m0'; tool_input = @{ q = 'parser' } }), @{}),
         @('PreToolUse', 'checkpoint-trigger', 'agent fan-out', (Payload 'PreToolUse' @{ tool_name = 'Agent'; tool_use_id = 'toolu_rh_a0'; tool_input = @{ description = 'search'; prompt = 'find compute' } }),
-            @{ Writes = @('\\checkpoints\\.+\.md$') }),
-        @('SubagentStart', 'codemap', 'explore agent', (Payload 'SubagentStart' @{ agent_type = 'Explore'; agent_id = 'agent-rh1' }),
+            @{ Writes = @('\\checkpoints\\.+\.md$'); Setup = { param($sandbox)
+                    # The prompt case above took a checkpoint, which starts a 90 s cooldown.
+                    $cache = Join-Path $sandbox.Config "token-optimizer\quality-cache-$($ProjectSessions.one).json"
+                    Remove-Item -LiteralPath $cache -Force -ErrorAction SilentlyContinue
+                } }),
+        @('SubagentStart', 'codemap', 'explore agent',(Payload 'SubagentStart' @{ agent_type = 'Explore'; agent_id = 'agent-rh1' }),
             @{ Env = @{ TOKEN_OPTIMIZER_CODEMAP_HINT = '1' } }),
         @('PostToolUse', 'posttooluse', 'large mcp result', (Tool 'mcp__srv__list' 'toolu_rh_mcp' @{ q = 'parser' } @(@{ type = 'text'; text = $bigMcp })),
             @{ Writes = @('\\tool-archive\\') }),
@@ -552,9 +556,12 @@ function Get-HookCases($Sandbox, [object[]]$Lines) {
             @{ Writes = @('trends\.db$', 'dashboard\.html$'); Setup = { param($sandbox)
                     $file = Join-Path $sandbox.Transcripts "$($ProjectSessions.one).jsonl"
                     [IO.File]::AppendAllText($file, (New-Transcript $sandbox $ProjectSessions.one ([DateTime]::UtcNow.AddMinutes(-2)) 1 'claude-opus-4-5-20251101' $false), $Utf8)
-                    # The Stop case above started the flush's 2-minute throttle.
-                    $marker = Join-Path $sandbox.Snap '.last-session-end-refresh'
-                    if (Test-Path -LiteralPath $marker) { [IO.File]::SetLastWriteTimeUtc($marker, [DateTime]::UtcNow.AddMinutes(-5)) }
+                    # The Stop case above started the flush's 2-minute throttle and wrote the
+                    # page, which a quiet build keeps while it is younger than 60 s.
+                    foreach ($name in '.last-session-end-refresh', 'dashboard.html') {
+                        $file = Join-Path $sandbox.Snap $name
+                        if (Test-Path -LiteralPath $file) { [IO.File]::SetLastWriteTimeUtc($file, [DateTime]::UtcNow.AddMinutes(-5)) }
+                    }
                 } })
     )
 

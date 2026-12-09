@@ -61,7 +61,8 @@ func runV5(args []string) (code int) {
 	if !ok {
 		return dmExitHandoff
 	}
-	c := &ssCtx{env: e, home: e.claudeDir}
+	// The root decides which program the printed command lines name (mcCmdText).
+	c := &ssCtx{env: e, home: e.claudeDir, plan: hookPlan{root: exFindPluginRoot()}}
 	defer func() {
 		if r := recover(); r != nil {
 			if _, is := r.(ptQUnsure); !is {
