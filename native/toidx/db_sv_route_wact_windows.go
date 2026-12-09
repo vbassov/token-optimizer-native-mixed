@@ -117,6 +117,18 @@ func dbSvRouteMergeBreakdown(into pyObj, extra any) pyObj {
 	return into
 }
 
+// dbSvRouteWindowEnd drops a window end a transcript cannot reach. One last written more
+// than 5 minutes before the end holds no record after it, so parsing it without the end
+// gives the same result, and that result is cached across runs (the end is "now", which
+// would make every run miss the cache).
+func dbSvRouteWindowEnd(path, we string, endUS int64) string {
+	st, err := os.Stat(path)
+	if err == nil && st.ModTime().UnixMicro() < endUS-300_000_000 {
+		return ""
+	}
+	return we
+}
+
 // dbSvRouteActivityPrice is weekly_activity.price(facade, conn, start, end, tier) (nil = None).
 func dbSvRouteActivityPrice(c *dbCtx, db *pyDB, w *dbSvRouteActWin) pyObj {
 	env := dbDetectColEnv(c)
@@ -180,7 +192,7 @@ func dbSvRouteActivityPrice(c *dbCtx, db *pyDB, w *dbSvRouteActWin) pyObj {
 		if dbSvRouteSettledBefore(append([]string{name}, children...), w.startUS) {
 			continue
 		}
-		parsed := colParseSessionWindow(env, name, ws, we)
+		parsed := colParseSessionWindow(env, name, ws, dbSvRouteWindowEnd(name, we, w.endUS))
 		if len(parsed) > 0 && ptQTruthy(colGet(parsed, "is_sidechain")) {
 			continue
 		}
@@ -199,7 +211,7 @@ func dbSvRouteActivityPrice(c *dbCtx, db *pyDB, w *dbSvRouteActWin) pyObj {
 		usage := dbSvRouteMergeUsage(pyObj{}, colGet(parsed, "model_usage"))
 		breakdown := dbSvRouteMergeBreakdown(pyObj{}, colGet(parsed, "model_usage_breakdown"))
 		for _, child := range children {
-			cp := colParseSessionWindow(env, child, ws, we)
+			cp := colParseSessionWindow(env, child, ws, dbSvRouteWindowEnd(child, we, w.endUS))
 			if len(cp) == 0 {
 				continue
 			}
