@@ -259,7 +259,7 @@ func ssRun(in map[string]any, plan hookPlan, now time.Time, stderr io.Writer) (t
 	isCompact, isReset := c.isCompactStart(), c.isContextReset()
 	rdCustomReset() // one process = one run in Python
 
-	c.dl = startPtDeadline(ssRunnerTotal, stderr)
+	c.dl = startPtDeadline(hookBudgetAfterStart(ssRunnerTotal), stderr)
 	defer c.dl.cancel()
 
 	if !allowed {

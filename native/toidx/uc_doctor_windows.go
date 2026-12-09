@@ -7,11 +7,13 @@ package main
 // "Python <version>" row has no meaning here and names the binary instead.
 
 import (
+	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -542,4 +544,76 @@ func (d *ucDoctor) healRows() {
 			}
 		}
 	})
+	ucOptional(d.qualitySilence)
+}
+
+// qualitySilence is quality_silence.rows (#377): why the status bar can show
+// "Quality --" for good, named in one row. Read-only except for one probe file
+// created and removed in the score folder; never scored. The hooks' Python
+// check has no counterpart (no Python; quality_silence skips it on Windows).
+func (d *ucDoctor) qualitySilence() {
+	const row = "Quality score"
+	e := d.x.c.env
+	settingsPath := filepath.Join(e.claudeDir, "settings.json")
+	var reasons []string
+	settings := e.readSettingsJSON()
+	if ptQGet(settings, "disableAllHooks", nil) == true {
+		reasons = append(reasons, "disableAllHooks is on in "+settingsPath)
+	}
+	plugins, _ := ptQGet(settings, "enabledPlugins", nil).(pyObj)
+	for _, kv := range plugins {
+		if kv.v == false && strings.HasPrefix(kv.k, "token-optimizer@") {
+			reasons = append(reasons, "the plugin is switched off in "+settingsPath)
+		}
+	}
+	folder := e.cacheDir
+	if why := ucProbeFolder(folder); why != "" {
+		reasons = append(reasons, "the score folder "+folder+" cannot be written ("+why+")")
+	}
+	if len(reasons) > 0 {
+		d.checks = append(d.checks, ucCheck{"WARN", row, `the bar shows "--" because ` + strings.Join(reasons, "; ")})
+		return
+	}
+	var newest time.Time
+	matches, _ := filepath.Glob(filepath.Join(folder, "quality-cache-*.json"))
+	for _, m := range matches {
+		if st, err := os.Stat(m); err == nil && st.ModTime().After(newest) {
+			newest = st.ModTime()
+		}
+	}
+	if newest.IsZero() {
+		d.checks = append(d.checks, ucCheck{"WARN", row, "no score has ever been written in " + folder +
+			". Send one prompt, then run doctor again"})
+		return
+	}
+	detail := "within the hour"
+	if hours := int(max(0, time.Since(newest).Hours())); hours > 0 {
+		detail = strconv.Itoa(hours) + "h ago"
+	}
+	d.checks = append(d.checks, ucCheck{"OK", row, "last written " + detail})
+}
+
+// ucProbeFolder is quality_silence._folder_reason: create the folder, then one
+// temp file in it, removed at once. "" when that worked, else the OS reason.
+func ucProbeFolder(folder string) string {
+	why := func(err error) string {
+		var en syscall.Errno
+		if errors.As(err, &en) {
+			return strings.TrimRight(en.Error(), ". \r\n")
+		}
+		return err.Error()
+	}
+	if err := os.MkdirAll(folder, 0o777); err != nil {
+		return why(err)
+	}
+	f, err := os.CreateTemp(folder, ".doctor-*")
+	if err != nil {
+		return why(err)
+	}
+	name := f.Name()
+	_ = f.Close()
+	if err := os.Remove(name); err != nil {
+		return why(err)
+	}
+	return ""
 }

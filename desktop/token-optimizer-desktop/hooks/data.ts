@@ -145,9 +145,11 @@ export async function claudeDir(io: DataIo, home: string): Promise<string> {
 /**
  * The freshest `quality-cache-<sid>.json` across Token Optimizer's storage
  * directories: each plugin install's data dir, then the legacy
- * `~/.claude/token-optimizer`. Newest modification time wins.
+ * `~/.claude/token-optimizer`. Newest modification time wins. The hooks name
+ * the file after the transcript, which need not be the session id: when no
+ * file carries the session id, the transcript's name is tried (#377).
  */
-export async function readQuality(io: DataIo, home: string, sid: string): Promise<Quality | null> {
+export async function readQuality(io: DataIo, home: string, sid: string, transcript?: string): Promise<Quality | null> {
   if (!home || !sid) {
     return null
   }
@@ -161,13 +163,20 @@ export async function readQuality(io: DataIo, home: string, sid: string): Promis
   dirs.push(`${claude}/token-optimizer`)
 
   let freshest: { path: string; mtimeMs: number } | null = null
+  const stem = (transcript ?? '').split(/[\\/]/).pop()!.replace(/\.jsonl$/, '')
+  const names = [sid]
+  if (/^[A-Za-z0-9_-]{6,128}$/.test(stem) && stem !== sid) names.push(stem)
 
-  for (const dir of dirs) {
-    const path = `${dir}/quality-cache-${sid}.json`
-    const stat = await attempt(() => io.stat(path), null)
+  for (const name of names) {
+    if (freshest) break
 
-    if (stat && stat.kind === 'file' && (!freshest || stat.mtimeMs > freshest.mtimeMs)) {
-      freshest = { path, mtimeMs: stat.mtimeMs }
+    for (const dir of dirs) {
+      const path = `${dir}/quality-cache-${name}.json`
+      const stat = await attempt(() => io.stat(path), null)
+
+      if (stat && stat.kind === 'file' && (!freshest || stat.mtimeMs > freshest.mtimeMs)) {
+        freshest = { path, mtimeMs: stat.mtimeMs }
+      }
     }
   }
 
@@ -342,7 +351,7 @@ export async function gather(
   const usage = { ...reported, fiveHour: keep(reported.fiveHour, base?.fiveHour), week: keep(reported.week, base?.week) }
   const sawLimits = Boolean(base?.sawLimits || reported.fiveHour || reported.week)
   const branch = await readBranch(io, cwd)
-  const quality = await readQuality(io, home, sid)
+  const quality = await readQuality(io, home, sid, options.transcript)
   const transcriptState = options.transcript ? transcriptClock(await attempt(() => io.read(options.transcript!), '')) : null
 
   let status: StatusBar | 'outdated' | 'nobinary' | null = null

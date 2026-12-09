@@ -3,7 +3,8 @@ package main
 // pt_lease.go: hook_runtime.LeaseLock (exclusive-create lease files with a
 // hard-link publish, reclaim of expired or released leases, release by
 // flipping "released":0 to 1 in place), as archive_result uses it: no
-// deadline, lease 10 s, reclaim grace 0.25 s.
+// deadline, lease 10 s, reclaim grace 0.25 s. On a filesystem without hard
+// links the lease file is created directly and removed on release.
 
 import (
 	"bytes"
@@ -17,6 +18,8 @@ import (
 	mrand "math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
+	"syscall"
 	"time"
 )
 
@@ -31,6 +34,7 @@ type ptLease struct {
 	owner           string
 	acquired        bool
 	written         []byte // the metadata tryCreate wrote to owner (nobody else writes it)
+	direct          bool   // the lease file itself was created (no hard links on its filesystem)
 	// deadline is the runner's HookDeadline.remaining when the caller passes
 	// deadline=current_deadline() (the quality lease): expires_wall is then
 	// time.time() + remaining() and acquire waits at most remaining().
@@ -101,12 +105,73 @@ func (l *ptLease) tryCreate() int {
 		if errors.Is(err, fs.ErrExist) {
 			return 0
 		}
-		return -1
+		if !ptNoHardLink(err) {
+			return -1
+		}
+		// exFAT, some network and WSL mounts have no hard links. Without this
+		// the lease failed there forever, silently (#377).
+		if r := l.createDirect(meta); r != 1 {
+			return r
+		}
+		l.direct = true
+		l.acquired = true
+		l.written = meta
+		return 1 // the candidate file is removed: only the lease itself was published
 	}
 	published = true
 	l.acquired = true
 	l.written = meta
 	return 1
+}
+
+// ptNoHardLink: os.Link failed because the filesystem has no hard links
+// (_NO_HARD_LINK_ERRNOS: EPERM, ENOTSUP, EOPNOTSUPP, ENOSYS, EINVAL). On
+// Windows CreateHardLinkW answers ERROR_INVALID_FUNCTION (1),
+// ERROR_NOT_SUPPORTED (50), ERROR_INVALID_PARAMETER (87) or
+// ERROR_CALL_NOT_IMPLEMENTED (120) there; Python maps those to EINVAL.
+// ERROR_ACCESS_DENIED (EACCES) is not one of them.
+func ptNoHardLink(err error) bool {
+	if errors.Is(err, errors.ErrUnsupported) {
+		return true
+	}
+	var en syscall.Errno
+	if !errors.As(err, &en) {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return en == 1 || en == 50 || en == 87 || en == 120
+	}
+	return en == syscall.EPERM || en == syscall.EINVAL || en == syscall.ENOSYS
+}
+
+// createDirect is LeaseLock._create_direct: an exclusive create of the lease
+// itself. A reader that meets the file half-written treats it as malformed and
+// leaves it alone for a grace. 1 created, 0 exists, -1 storage error.
+func (l *ptLease) createDirect(meta []byte) int {
+	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return 0
+		}
+		return -1
+	}
+	n, werr := f.Write(meta)
+	_ = f.Close() // Python checks only the write
+	if werr != nil || n != len(meta) {
+		_ = os.Remove(l.path)
+		return -1
+	}
+	return 1
+}
+
+// releaseDirect is LeaseLock._release_direct: without hard links nobody can
+// reclaim a released marker, so the name is freed.
+func (l *ptLease) releaseDirect() {
+	if owner := l.readOwner(); owner != nil && owner.nonce == l.nonce {
+		_ = ptRetrySharing(func() error { return os.Remove(l.path) })
+	}
+	l.acquired = false
+	l.direct = false
 }
 
 type ptLeaseOwner struct {
@@ -311,6 +376,10 @@ func (l *ptLease) acquire() bool {
 // release is LeaseLock.release.
 func (l *ptLease) release() {
 	if !l.acquired {
+		return
+	}
+	if l.direct {
+		l.releaseDirect()
 		return
 	}
 	defer func() {

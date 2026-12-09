@@ -259,6 +259,27 @@ var ptRunnerTotal = ptRunnerBudget
 // exit the test binary from inside a native run.
 var ptDeadlineExit = func() { os.Exit(0) }
 
+// hookStartedAt is when this `tokopt hook` process started dispatching (zero
+// outside a hook run): run.py's _STARTED_WALL, which it hands to the runner as
+// TOKEN_OPTIMIZER_HOOK_STARTED_WALL.
+var hookStartedAt time.Time
+
+// hookBudgetAfterStart is hook_runtime.budget_after_start(total): what is left
+// of total after the time since the hook started. The host counts its timeout
+// from the start, so the stdin read and the plan come out of the runner's
+// budget (#377). No stamp, or one in the future or over 120 s old: the full
+// budget.
+func hookBudgetAfterStart(total float64) float64 {
+	if hookStartedAt.IsZero() {
+		return total
+	}
+	spent := time.Since(hookStartedAt).Seconds()
+	if spent < 0 || spent > 120 {
+		return total
+	}
+	return max(1.0, total-spent)
+}
+
 func (d *ptDeadline) remaining() float64 {
 	return min(d.total, max(0, d.total-time.Since(d.start).Seconds()))
 }

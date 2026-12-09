@@ -263,7 +263,7 @@ func (p *upsPlanned) execute(stdout, stderr io.Writer) {
 	}
 	rdCustomReset() // one process = one run in Python
 	r := &ptRun{snap: p.snap, stdout: stdout, stderr: stderr}
-	dl := startPtDeadline(upsRunnerTotal, stderr)
+	dl := startPtDeadline(hookBudgetAfterStart(upsRunnerTotal), stderr)
 	r.dl = dl
 	defer dl.cancel()
 	var bufs []string
