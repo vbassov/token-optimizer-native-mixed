@@ -345,12 +345,27 @@ func ssDmn2WriteInstallFailedMarker(c *ssCtx, reason string) {
 
 // ssDmn2Lock is _daemon_install_lock(soft_fail=True): acquired=false when
 // another live owner holds it; err is an OSError the `with` would raise.
+//
+// A critical section only: the OS lock .setup-daemon.lock.lock is taken first
+// (no wait, like the directory) and freed last. An unusable lock file leaves
+// the directory alone in charge, as in 6.0.
 func ssDmn2Lock(c *ssCtx) (release func(), acquired bool, err error) {
 	lockDir := filepath.Join(c.snap, ssDmn2LockName)
 	pidFile := filepath.Join(lockDir, "pid")
 	if err := os.MkdirAll(c.snap, 0o777); err != nil {
 		return nil, false, err
 	}
+	osl, busy := ptOSLockTake(lockDir+".lock", 0)
+	if busy {
+		return nil, false, nil
+	}
+	held := false
+	defer func() {
+		if !held {
+			osl.release()
+		}
+	}()
+	// legacy lock directory: drop after 6.1 (6.0.x binaries know only it).
 	if err := os.Mkdir(lockDir, 0o777); err != nil {
 		if !errors.Is(err, os.ErrExist) {
 			return nil, false, err
@@ -366,11 +381,13 @@ func ssDmn2Lock(c *ssCtx) (release func(), acquired bool, err error) {
 		}
 	}
 	_ = os.WriteFile(pidFile, []byte(strconv.Itoa(ssDmn2Getpid())), 0o666)
+	held = true
 	return func() {
 		if _, err := os.Stat(pidFile); err == nil {
 			_ = ssDmn2Unlink(pidFile)
 		}
 		_ = ssDmn2Rmdir(lockDir)
+		osl.release()
 	}, true, nil
 }
 
