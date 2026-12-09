@@ -222,8 +222,9 @@ func (j *stJob) run(stdout, stderr io.Writer) {
 	if j.cwd != "" && len(j.argv) > 0 && !stSpawn(j.argv, j.env, j.cwd) {
 		stLogSpawnFailure(j.snap, "session-end flush spawn failed")
 	}
-	// _runner_budget(8) of the last subcommand: below 0.1 s only when nothing is left.
-	if j.quality != nil && dl.remaining() > 0 {
+	// _sub_quality_cache_force skips a budget below 0.1 s: here, less than 0.1 s
+	// of the deadline left (too little to parse a transcript and score it).
+	if j.quality != nil && dl.remaining() >= 0.1 {
 		j.quality.run(&ptRun{snap: j.snap, stdout: stdout, stderr: stderr, dl: dl})
 	}
 }
@@ -244,18 +245,18 @@ type stQualityBoot struct {
 
 // stPlanQualityBoot is _quality_cache_needs_bootstrap plus the marker check:
 // nil when the cache exists (one stat, no transcript parse), the transcript
-// is not a file, or the bootstrap already scored this session.
+// is not a file, or the bootstrap already scored this session. Like Python's
+// `except Exception: return False`, any failure here is nil: the bootstrap is
+// skipped and the rest of the Stop job (status, checkpoint, flush) still runs.
 func stPlanQualityBoot(transcript, sid string, now time.Time) (b *stQualityBoot) {
 	if transcript == "" {
 		return nil
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			u, is := r.(ptQUnsure)
-			if !is {
-				panic(r)
+			if u, is := r.(ptQUnsure); is {
+				rgRecordHandOff("stop", "skip_quality:"+ptQWhyCode(u.why), now)
 			}
-			rgRecordHandOff("stop", "skip_quality:"+ptQWhyCode(u.why), now)
 			b = nil
 		}
 	}()
