@@ -15,17 +15,18 @@ reference (`hooks/sessionstart_runner.py` and everything it calls).
    compact-restore --new-session-only (marks every start), codemap cleanup, codemap hint,
    routing-default.
 
-A step that meets something it cannot reproduce exactly calls `ptQFail("reason")`; the whole hook
-then goes to the Python runner with the stdin bytes already read, logged in
-`~/.cache/token-optimizer/native-hook/sessionstart-handoffs-<day>.log`. Nothing is printed before
-the end, and every earlier write is idempotent in Python, so a late hand-off is safe.
+A step that meets something it cannot reproduce exactly calls `ptQFail("reason")`. That step, or
+that one ensure-health block, is skipped: its stdout is dropped, the reason goes to
+`~/.cache/token-optimizer/native-hook/sessionstart-handoffs-<day>.log` (`skip_<name>:<why>`) and to
+`sessionstart_diagnostics.log`, and the rest of the run goes on. Only what fails before the first
+step (payload, consent, environment, an unusual `source`) skips the whole hook.
 
-## Hand-offs that remain (temporary fallbacks)
+## What can still be skipped
 
-Goal: zero Python. Every row below is a temporary fallback that a later slice should port. The
-common case (a healthy install, steady state) never reaches any of them.
+The common case (a healthy install, steady state) never reaches any of these rows. The second
+column names the Python function the port gave up on.
 
-| Reason code | Python function it falls into | Triggers when |
+| Reason code | Python function | Triggers when |
 |---|---|---|
 | `not_ready` | whole `sessionstart_runner.py` | `ssReady` is false and `TOKEN_OPTIMIZER_NATIVE_SESSIONSTART` is not `1` (production default until CI proves equivalence) |
 | `payload`, `consent`, `not_local`, `env`, `snap_dir` | whole `sessionstart_runner.py` | payload is not a JSON object; Cowork/cloud homes; unexpected environment or snapshot dir |

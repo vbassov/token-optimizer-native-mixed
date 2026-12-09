@@ -18,12 +18,13 @@ package main
 //
 // Design: the steps are Go functions wired into ssSteps (one file each,
 // ss_<step>.go); a step that meets something it cannot reproduce exactly
-// panics ptQFail("why"). That abandons the run, logged in
-// sessionstart-handoffs-<day>.log. Nothing is printed before the end, and what
-// earlier steps wrote is safe to repeat on the next start (markers are
-// overwritten, the heals are idempotent).
+// panics ptQFail("why"). That step (or ensure-health block) is skipped, its
+// stdout dropped, and the reason logged in sessionstart-handoffs-<day>.log and
+// the diagnostics log; the rest of the run goes on (isolate). Only what fails
+// before the first step abandons the run.
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -176,15 +177,41 @@ func (c *ssCtx) isContextReset() bool {
 }
 
 // ssStep is one subcommand: it prints to c.out and writes diagnostics to c.err.
-// A step it cannot reproduce exactly calls ptQFail (hand-off to Python).
+// A step it cannot reproduce exactly calls ptQFail (the step is skipped).
 type ssStep func(c *ssCtx)
+
+// isolate is _run_safely / a block's own try-except: a panic out of fn drops
+// what fn printed, logs why and lets the run go on. ssEHReturn is control flow
+// and passes through.
+func (c *ssCtx) isolate(name string, fn ssStep) {
+	printed := c.out.String()
+	defer func() {
+		r := recover()
+		if r == nil {
+			return
+		}
+		if _, ok := r.(ssEHReturn); ok {
+			panic(r)
+		}
+		why := fmt.Sprint(r)
+		if u, ok := r.(ptQUnsure); ok {
+			why = u.why
+		}
+		c.out.Reset()
+		c.out.WriteString(printed)
+		c.Warn("[Token Optimizer] skipped " + name + ": " + why + "\n")
+		rgRecordHandOff("sessionstart", "skip_"+ptQWhyCode(name)+":"+ptQWhyCode(why), c.now)
+		ptWhy = ""
+	}()
+	fn(c)
+}
 
 // capture is _capture(name, fn): run fn with its stdout and stderr captured,
 // then keep the stdout for the envelope and the stderr for the log.
 func (c *ssCtx) capture(name string, fn ssStep) {
 	c.out.Reset()
 	c.err.Reset()
-	fn(c)
+	c.isolate(name, fn)
 	if s := c.out.String(); s != "" {
 		c.wrapped = append(c.wrapped, s)
 	}
@@ -273,7 +300,7 @@ func ssEnabled() bool {
 	return ssReady || os.Getenv("TOKEN_OPTIMIZER_NATIVE_SESSIONSTART") == "1"
 }
 
-// ssRequire turns a step that is not ported yet into a hand-off.
+// ssRequire turns a step that is not ported yet into a skip.
 func ssRequire(name string, fn ssStep) ssStep {
 	if fn != nil {
 		return fn

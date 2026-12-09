@@ -88,11 +88,14 @@ func init() {
 	}
 }
 
-// ssEHRun runs one registered block; an unregistered one hands the hook off.
+// ssEHRun runs one registered block; one that fails or is not registered is
+// skipped on its own.
 func ssEHRun(c *ssCtx, key string) {
-	fn, ok := ssEHBlocks[key]
-	if !ok {
-		ptQFail("eh_unported_" + strings.ReplaceAll(key, "-", "_"))
-	}
-	fn(c)
+	c.isolate(key, func(c *ssCtx) {
+		fn, ok := ssEHBlocks[key]
+		if !ok {
+			ptQFail("eh_unported_" + strings.ReplaceAll(key, "-", "_"))
+		}
+		fn(c)
+	})
 }
