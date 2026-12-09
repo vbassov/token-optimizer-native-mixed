@@ -551,6 +551,10 @@ func main() {
 			done(runPilotReport(os.Args[2:]))
 		case "counted-total": // av_counted_windows.go
 			done(runCountedTotal(os.Args[2:]))
+		case "cold-guard": // av_lanes_cli_windows.go
+			done(runColdGuard(os.Args[2:]))
+		case "autocompact-advice": // av_lanes_cli_windows.go
+			done(runAutocompactAdvice(os.Args[2:]))
 		case "deterministic-candidates": // av_detc_*_windows.go
 			done(runDeterministicCandidates(os.Args[2:]))
 		case "setup-coach-injection":

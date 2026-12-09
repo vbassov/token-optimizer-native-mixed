@@ -56,6 +56,9 @@
 
 - `tokopt savings` -- Cumulative dollar savings report
 - `tokopt pilot-report [--json]` -- Weekly pilot report for Slack: capacity since install, all-in savings, routing state, setup trims, nudge follow-through
+- `tokopt counted-total [--json]` -- Counted savings since install, with the corrections of the last 90 days
+- `tokopt cold-guard status|pool [--json]` / `tokopt cold-guard set off|warn|ask` -- Cold-session guard: mode, choices and cost of cold resumes
+- `tokopt autocompact-advice [--json]` -- Recommended auto-compact window, if your history supports one
 - `tokopt expand [--list|<tool-use-id>|--search <query>]` -- Retrieve archived tool results, or search by keyword/lineage
 - `tokopt skill archive|restore <name>` -- Move a user skill to or from `~/.claude/_backups/`, recording the change
 - `tokopt setup-hook --uninstall` -- Remove a SessionEnd tracking hook that an older install wrote to `settings.json`
