@@ -1,5 +1,7 @@
 # Token Optimizer state machines
 
+> Python paths refer to files removed in 6.0.0; see git history.
+
 This is the single source of truth for every explicit and implicit state machine in
 Token Optimizer: the states, the invariants, and the transition tables. It lives next to
 `docs/METHODOLOGY.md` (which owns every savings number) and follows the same rule:

@@ -110,6 +110,6 @@
 
     <rect x="60" y="460" width="680" height="60" rx="8" fill="#181825" stroke="#89b4fa" stroke-width="1"/>
     <text x="400" y="486" fill="#89b4fa" font-family="'SF Mono','Fira Code','Cascadia Code','Consolas',monospace" font-size="14" font-weight="bold" text-anchor="middle">Smart Compaction checkpoints your decisions before auto-compact fires.</text>
-    <text x="400" y="508" fill="#a6adc8" font-family="'SF Mono','Fira Code','Cascadia Code','Consolas',monospace" font-size="13" text-anchor="middle">Token Optimizer tracks all of this. Run: python3 measure.py quick</text>
+    <text x="400" y="508" fill="#a6adc8" font-family="'SF Mono','Fira Code','Cascadia Code','Consolas',monospace" font-size="13" text-anchor="middle">Token Optimizer tracks all of this. Run: tokopt quick</text>
   </g>
 </svg>

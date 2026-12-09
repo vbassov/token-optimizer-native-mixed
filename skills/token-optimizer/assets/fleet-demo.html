@@ -540,7 +540,7 @@ h1, h2, h3, h4 { font-weight: 400; }
         <div class="waste-desc">14 sessions hit 500K+ tokens without compaction (session history bloat)</div>
         <div class="waste-rec">Compact earlier than the auto-compact line (about 967K tokens on 1M models unless you set /autocompact): run /compact when the conversation is long or changes topic. Set up Smart Compaction for automatic protection.</div>
         <div class="waste-fix"># Install Smart Compaction:
-python3 measure.py setup-smart-compact</div>
+tokopt setup-smart-compact</div>
       </div>
     </div>
 
@@ -638,11 +638,11 @@ python3 measure.py setup-smart-compact</div>
 
     <div class="section-title">Quick Commands</div>
     <div style="font-family: var(--font-mono); font-size: 12px; color: var(--c-text-dim); line-height: 2;">
-      <div>fleet.py detect</div>
-      <div>fleet.py scan --days 30</div>
-      <div>fleet.py audit --json</div>
-      <div>fleet.py report</div>
-      <div>fleet.py dashboard</div>
+      <div>tokopt fleet detect</div>
+      <div>tokopt fleet scan --days 30</div>
+      <div>tokopt fleet audit --json</div>
+      <div>tokopt fleet report</div>
+      <div>tokopt fleet dashboard</div>
     </div>
 
     <div class="version-footer">

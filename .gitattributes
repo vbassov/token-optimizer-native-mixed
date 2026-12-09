@@ -2,7 +2,6 @@
 # Without this, git's autocrlf converts install.sh to CRLF on clone, and
 # bash fails with "$'\r': command not found" on every line.
 *.sh text eol=lf
-*.py text eol=lf
 *.json text eol=lf
 *.jsonc text eol=lf
 *.md text eol=lf

@@ -1,6 +1,6 @@
+# Bytecode left in old checkouts from before Python was removed
 __pycache__/
 *.pyc
-*.pyo
 .env
 .env.*
 .DS_Store
@@ -8,14 +8,10 @@ __pycache__/
 *.pem
 *.p12
 *.crt
-*.egg-info/
 dist/
 build/
 node_modules/
-.venv/
-venv/
 snapshots/
-.pytest_cache/
 FIELD_NOTES.md
 compound-engineering.local.md
 private-review/
@@ -39,7 +35,6 @@ scratchpad/
 # token-optimizer-desktop mod: engine-generated API declarations (written at every load)
 desktop/token-optimizer-desktop/.claude-plugin/types/
 desktop/token-optimizer-desktop/node_modules/
-.regression-guards-tmp/
 
 # Session transcripts written by a hook probe in cloud sandboxes; never commit them
 tr-probe-out/
@@ -54,5 +49,5 @@ native/toidx/dist/
 # A plain `go build` in native/toidx
 native/toidx/toidx
 native/toidx/toidx.exe
-# Golden fixture record/replay base (native/tests/hook_equivalence.py, TestPostToolGolden)
+# Left by the removed golden record/replay runs
 native/toidx/testdata/.golden-run/

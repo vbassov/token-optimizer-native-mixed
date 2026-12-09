@@ -4,7 +4,7 @@
 // Row 1: model | effort | project | context bar used% | Quality grade(score)
 // Row 2: savings headline | warnings | duration | Agents | limits
 //
-// Install: python3 measure.py setup-quality-bar
+// Install: <plugin>/native/bin/tokopt.exe setup-quality-bar
 // The quality score is updated by a UserPromptSubmit hook every ~2 minutes.
 // Reads from the most recent per-session quality-cache-*.json for accuracy.
 // Effort level comes from the stdin payload (data.effort.level) when Claude
@@ -420,7 +420,7 @@ function _statusBarHeadlineDisplay(sessionId, cache) {
 // Host parse (Claude Code 2.1.296 Dd/FOo): scientific notation and thousand
 // separators first, then a decimal prefix. NaN or <= 0 is invalid and IGNORED
 // (the next source applies). Mirrors measure.py _host_parse_int; shared vectors
-// live in tests/fixtures/compact_window_env_vectors.json.
+// live in desktop/token-optimizer-desktop/tests/fixtures/compact_window_env_vectors.json.
 const _HOST_SCI = /^[+-]?(\d+(\.\d*)?|\.\d+)[eE][+-]?\d+$/;
 const _HOST_GROUPED = /^[+-]?\d{1,3}([_,\u00A0\u202F ])\d{3}(?:\1\d{3})*$/;
 function _hostParseInt(raw) {

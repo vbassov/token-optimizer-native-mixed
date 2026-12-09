@@ -4,13 +4,12 @@ name: Native
 # Windows, the only platform the fork supports. The shipped binaries come from
 # native-release.yml (native/README.md, "Distribution").
 #
-# Two stages, so a push is judged in minutes instead of one long serial job:
-#   build  gofmt, vet, go test, the binary, the source digest; uploads tokopt.exe.
-#   hooks  one parallel job per hook: a live comparison of the binary with the
-#          Python implementation it replaces. No stored fixtures; the harnesses
-#          can still record them (--record) before the Python code is removed.
-# Every step runs even when an earlier one failed (`!cancelled()`), so a job
-# reports every problem at once; jobs do not cancel each other (fail-fast off).
+#   build      gofmt, vet, go test, the binary, the source digest; uploads
+#              tokopt.exe.
+#   rehearsal  native/rehearsal.ps1: the plugin as installed, in a throwaway
+#              home, with every hook and command run through that binary.
+# Every step of `build` runs even when an earlier one failed (`!cancelled()`),
+# so a job reports every problem at once.
 on:
   push:
     branches: [main]
@@ -31,7 +30,7 @@ jobs:
         working-directory: native/toidx
         shell: bash
     steps:
-      # Defender scans every file the hooks write, which pushed run.py past its
+      # Defender scans every file the tests write, which slows them past their
       # time budgets on the hosted runner. Throwaway VM only; best effort.
       - name: Exclude the workspace and temp dir from Defender
         continue-on-error: true
@@ -54,7 +53,7 @@ jobs:
       - name: build
         if: ${{ !cancelled() }}
         # GUI subsystem, so the hook front door never opens a console window
-        # (pipes still work, as for pythonw.exe).
+        # (pipes still work).
         run: go build -trimpath -ldflags="-s -w -H windowsgui" -o dist/tokopt.exe .
       - name: smoke
         if: ${{ !cancelled() }}
@@ -64,22 +63,18 @@ jobs:
         with:
           name: tokopt-${{ runner.os }}
           path: native/toidx/dist/tokopt.exe
-      - uses: actions/setup-python@v7
-        if: ${{ !cancelled() }}
-        with:
-          python-version: '3.12'
-      - name: source digest matches native_index.source_digest
+      - name: source digest matches source-digest.sh
         if: ${{ !cancelled() }}
         run: |
           go_digest=$(./dist/tokopt.exe source-digest .)
-          py_digest=$(cd ../.. && python -c "import sys; sys.path.insert(0, 'skills/token-optimizer/scripts'); from _measure.native_index import source_digest; print(source_digest('.'))")
           sh_digest=$(bash ../source-digest.sh)  # what native-release.yml tags
-          echo "go=$go_digest py=$py_digest sh=$sh_digest"
-          test "$go_digest" = "$py_digest"
+          echo "go=$go_digest sh=$sh_digest"
           test "$go_digest" = "$sh_digest"
 
   rehearsal:
     needs: build
+    # Run even when `build` is red (its tests may fail for unrelated reasons),
+    # as long as it produced the binary.
     if: ${{ !cancelled() && needs.build.result != 'skipped' }}
     runs-on: windows-latest
     timeout-minutes: 30
@@ -91,43 +86,4 @@ jobs:
           path: native/toidx/dist
       - name: plugin without Python
         shell: pwsh
-        continue-on-error: true  # remove once the to-do table is empty
         run: ./native/rehearsal.ps1 -Exe native/toidx/dist/tokopt.exe
-
-  hooks:
-    needs: build
-    # Run even when `build` is red (its tests may fail for reasons unrelated to
-    # the harness), as long as it produced the binary.
-    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
-    runs-on: windows-latest
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # script: native/tests/<script>
-          # Only the comparisons not yet green; the rest passed on 640d67b3.
-          - {hook: "Stop and SessionEnd", script: hook_equivalence_stop.py}
-          - {hook: "SessionStart", script: hook_equivalence_session_start.py}
-          - {hook: "dashboard daemon (tokopt serve)", script: hook_equivalence_daemon.py}
-    name: hook (${{ matrix.hook }})
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Exclude the workspace and temp dir from Defender
-        continue-on-error: true
-        shell: pwsh
-        working-directory: ${{ runner.temp }}
-        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, $env:RUNNER_TOOL_CACHE
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      - uses: actions/download-artifact@v8
-        with:
-          name: tokopt-${{ runner.os }}
-          path: native/toidx/dist
-      - name: ${{ matrix.hook }} matches run.py
-        if: ${{ !cancelled() }}
-        run: python native/tests/${{ matrix.script }} native/toidx/dist/tokopt.exe

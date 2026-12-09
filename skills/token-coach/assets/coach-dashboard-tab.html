@@ -1,6 +1,6 @@
 <!-- Coach Dashboard Tab Fragment
      Integrated into token-optimizer dashboard.html as the "Coach" tab.
-     Data comes from generate_coach_data() in measure.py, injected as data.coach.
+     Data comes from the dashboard build (native/toidx/db_coach_windows.go), injected as data.coach.
 
      This file is a reference copy. The actual rendering lives in dashboard.html's
      renderCoach() function. Update both if modifying the coach tab layout.
@@ -15,7 +15,7 @@
 <!-- Rendering: renderCoach() in dashboard.html JavaScript section -->
 <!-- Called from init() after renderHealth() -->
 
-<!-- Data structure expected (from measure.py generate_coach_data()): -->
+<!-- Data structure expected (data.coach): -->
 <!--
 {
   "health_score": 0-100,

@@ -24,7 +24,7 @@
   <!-- ═══ Command ═══ -->
   <g opacity="1">
     <animate attributeName="opacity" values="0;1" dur="0.3s" begin="0.2s" fill="freeze"/>
-    <text x="28" y="64" fill="#89b4fa" font-family="'SF Mono','Fira Code','Cascadia Code','Consolas',monospace" font-size="15" font-weight="bold">&#x276F; python3 measure.py quality current</text>
+    <text x="28" y="64" fill="#89b4fa" font-family="'SF Mono','Fira Code','Cascadia Code','Consolas',monospace" font-size="15" font-weight="bold">&#x276F; tokopt quality current</text>
   </g>
 
   <!-- ═══ Header ═══ -->

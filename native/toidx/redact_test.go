@@ -45,7 +45,7 @@ func rdAbsent(t *testing.T, text string, command bool, secrets ...string) string
 }
 
 func TestRedactSharedVectors(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "tests", "fixtures", "redaction_vectors.json"))
+	data, err := os.ReadFile(filepath.Join("testdata", "redaction_vectors.json"))
 	if err != nil {
 		t.Fatalf("read fixture: %v", err)
 	}

@@ -1,5 +1,7 @@
 # Token Optimizer: how every savings number is measured
 
+> Python paths refer to files removed in 6.0.0; see git history.
+
 This is the single source of truth for every dollar and token figure Token Optimizer
 shows: the CLI report, the dashboard, the status bar, the README snapshot and the
 benchmark pages. If code and this document disagree, one of them is a bug. Change both

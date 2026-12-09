@@ -421,9 +421,9 @@ test('usage: an invalid env value (zero, negative, garbage) is ignored, not clam
   }
 })
 
-test('usage: env window parses like the host (shared vectors with Python and statusline.js)', () => {
+test('usage: env window parses like the host (shared vectors with statusline.js)', () => {
   const { vectors } = JSON.parse(readFileSync(
-    new URL('../../../../tests/fixtures/compact_window_env_vectors.json', import.meta.url), 'utf8')) as
+    new URL('../fixtures/compact_window_env_vectors.json', import.meta.url), 'utf8')) as
     { vectors: Array<{ raw: string; window: number | null }> }
   assert.ok(vectors.length > 20)
   const usage = { context: { window: 2_000_000, tokens: 50_000, percent: 2.5 } }

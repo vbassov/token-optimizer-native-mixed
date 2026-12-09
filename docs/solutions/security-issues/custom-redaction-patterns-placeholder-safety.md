@@ -9,6 +9,8 @@ verified: true
 
 # User-defined redaction patterns: placeholder and template safety
 
+> Python paths refer to files removed in 6.0.0; see git history.
+
 ## Problem
 
 `credential_patterns.redact_credentials` gained user-defined patterns loaded
