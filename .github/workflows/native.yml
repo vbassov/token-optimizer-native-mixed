@@ -114,6 +114,8 @@ jobs:
       - name: hooks that overwrite, delete or archive
         if: ${{ !cancelled() }}
         shell: bash
+        env:
+          TOIDX_GOLDEN_BASE: ${{ runner.temp }}\g  # the default under the checkout is too long
         run: |
           rc=0
           python native/tests/hook_equivalence.py --record "$RUNNER_TEMP/fixtures/posttool" || rc=1
