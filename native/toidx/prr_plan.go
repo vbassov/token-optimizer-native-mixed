@@ -940,6 +940,14 @@ func prrPlanFirst(job *prrJob, mode, language string, saveCtx bool, filePath str
 	return job
 }
 
+// prrOldRowClean is `_redact_for_storage(old_content) == old_content`: the
+// cached row is one the redactor leaves as it is. A legacy raw row (written
+// before rows were redacted) or one the redactor cannot check is not.
+func prrOldRowClean(oldContent string) bool {
+	safe, ok := redactCredentials(oldContent, false)
+	return ok && safe == oldContent
+}
+
 // prrPlanChanged is the metadata_or_range branch.
 func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language string, saveCtx bool, filePath string, offset, limit int64,
 	delta bool, st os.FileInfo, ranges [][2]int64, mtimeMatch, sizeMatch, postDelta bool, now float64) *prrJob {
@@ -977,8 +985,10 @@ func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language stri
 				job.cacheOp = prrCacheClear
 			}
 			cacheAfter = true
-			// A redacted snapshot cannot safely describe a raw file change.
-			if safe == fc && !strings.Contains(oldContent, "[CREDENTIAL REDACTED:") {
+			// A redacted snapshot cannot safely describe a raw file change, and a
+			// legacy raw row (one the redactor would still change, or cannot
+			// check) is never diffed: the host does the full read.
+			if safe == fc && !strings.Contains(oldContent, "[CREDENTIAL REDACTED:") && prrOldRowClean(oldContent) {
 				name := rdSafePath(prrBaseName(filePath))
 				if d := prrComputeDelta(oldContent, safe, name); d != nil {
 					oldTokens, deltaTokens := ptEstimateTokens(fc), ptEstimateTokens(d.text)
