@@ -127,11 +127,13 @@ func dmLexists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
 // dmSkillLock is _skill_mgmt_lock(). Every caller is a user's own action, so it
 // waits up to 2 s and takes over a released lease (like ssWriteSettingsUser):
-// `skill restore` right after `skill archive` must not be refused.
+// `skill restore` right after `skill archive` must not be refused. A critical
+// section only: the OS lock .skill-mgmt.lease.lock comes first, the lease file
+// stays for 6.0.x binaries (legacy lease: drop after 6.1).
 func dmSkillLock(c *ssCtx) (release func(), ok bool) {
 	dir := filepath.Join(c.env.claudeDir, "_backups")
 	_ = os.MkdirAll(dir, 0o777)
-	l := newPtLease(filepath.Join(dir, ".skill-mgmt.lease"), 2.0, false)
+	l := newPtLeaseOS(filepath.Join(dir, ".skill-mgmt.lease"), 2.0, false)
 	l.reclaimReleased = true
 	if !l.acquire() {
 		return nil, false
