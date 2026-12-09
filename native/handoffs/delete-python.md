@@ -157,7 +157,7 @@ The last command must print nothing.
 | `skills/token-optimizer/assets/fleet-demo.html:543,641-645` | `measure.py`, `fleet.py` in demo text |
 | `skills/token-optimizer/assets/dashboard.html:6799` | "Python"; same line in `native/toidx/dbassets/dashboard.html`, change both |
 | `statusline.js` | `:7` install hint names `measure.py`; other mentions are comments |
-| `docs/METHODOLOGY.md`, `docs/STATE-MACHINES.md`, `docs/solutions/security-issues/custom-redaction-patterns-placeholder-safety.md` | describe Python files: add "paths refer to tag `last-python`" at the top instead of rewriting |
+| `docs/METHODOLOGY.md`, `docs/STATE-MACHINES.md`, `docs/solutions/security-issues/custom-redaction-patterns-placeholder-safety.md` | describe Python files: add "Python paths refer to files removed in 6.0.0; see git history" at the top instead of rewriting (not tag `last-python`, which is the older published 5.13.76) |
 | `docs/STATE-MACHINES-REVIEW-LOG.md`, `CHANGELOG.md`, `native/*-spec.md`, `native/handoffs/` | history: leave |
 | `native/CUTOVER-PLAN.md`, `native/PYTHON-REMOVAL-INVENTORY.md` | finished plans: delete or leave |
 
