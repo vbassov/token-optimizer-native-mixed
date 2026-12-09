@@ -122,7 +122,7 @@ def main():
     work = base / "work"
     work.mkdir()
     runner = str(root / "hooks" / "run.py")
-    paths = {"python": [sys.executable, runner, eq.POSTTOOL], "toidx": [str(toidx), "hook", runner, eq.POSTTOOL]}
+    paths = {"python": [sys.executable, runner, eq.POSTTOOL], "toidx": eq.toidx_hook(toidx, root, eq.POSTTOOL)}
     counter = [0]
 
     def once(cmd, stdin):

@@ -355,6 +355,19 @@ def interpreter_row(stdout):
     return re.sub(r'"Python \d+\.\d+\.\d+",(\s+"detail": )">= 3\.12"', r'"tokopt",\1"native binary"', stdout)
 
 
+def intended(python, toidx):
+    """Masked stdout without the differences made on purpose: toidx names itself in its
+    hints and tells to install the plugin (there is no install.sh any more)."""
+    python = python.replace("not detected (run install.sh)", "not detected (install the plugin)")
+    return python, toidx.replace("<plugin:fwd>/native-bin/tokopt.exe", "<measure>")
+
+
+def to_millis(stdout):
+    """File times: Python rounds the float to a microsecond, Go cuts it from the filesystem
+    value, so the last digits may differ by one."""
+    return re.sub(r'("mtime": "[^"]*\.\d{3})\d{3}"', r'\1"', stdout)
+
+
 class Fixture:
     def __init__(self, name, base, root, exe):
         scenario = fixture(name)
@@ -427,7 +440,7 @@ def compare(command, results, masks):
     out = [p.stdout.decode("utf-8", "backslashreplace") for p in (py, go)]
     if command == "doctor":
         out[0] = interpreter_row(out[0])
-    a, b = (masks.text(text) for text in out)
+    a, b = intended(*(to_millis(masks.text(text)) for text in out))
     if a != b:
         problems.append(("stdout", a, b))
     a, b = (masks.value(files) for files in (py_files, go_files))

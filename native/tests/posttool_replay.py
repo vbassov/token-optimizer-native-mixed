@@ -147,7 +147,7 @@ def main():
         stdin = json.dumps(payload).encode("utf-8")
         res = []
         for cmd in ([sys.executable, str(root / "hooks" / "run.py"), eq.POSTTOOL],
-                    [str(toidx), "hook", str(root / "hooks" / "run.py"), eq.POSTTOOL]):
+                    eq.toidx_hook(toidx, root, eq.POSTTOOL)):
             home, env = fresh_env()
             if trace.exists():
                 trace.unlink()

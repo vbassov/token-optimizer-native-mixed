@@ -564,9 +564,10 @@ def compare(toidx):
         return data
 
     def both(stdins, setup, extra):
-        results, taken = [], "?"
-        for cmd in (run_cmd(root), [str(toidx), "hook", str(root / "hooks" / "run.py"), READ, "--quiet"]):
+        results, taken, before = [], "?", None
+        for cmd in (run_cmd(root), he.toidx_hook(toidx, root, READ, "--quiet")):
             home, env = env_for(setup, extra)
+            before = pre_state(home)
             codes, outs = [], []
             for stdin in stdins:
                 if trace.exists():
@@ -576,15 +577,15 @@ def compare(toidx):
                 outs.append(mask(stdout, home))
                 taken = trace.read_text().strip() if trace.exists() else "?"
             results.append((codes, outs, pre_state(home)))
-        return results[0], results[1], taken
+        return results[0], results[1], taken, before
 
     # warm the bytecode of the hook once
     both([read_payload(PRE["notes.txt"])], None, None)
     failures = 0
     for name, stdins, setup, expected, extra in pre_payloads():
         for _attempt in range(3):
-            a, b, taken = both(stdins, setup, extra)
-            same = a == b and taken == expected
+            a, b, taken, before = both(stdins, setup, extra)
+            same = taken == expected and (he.toidx_idle(b, before) if expected == "fast" else a == b)
             if same:
                 break
         failures += not same

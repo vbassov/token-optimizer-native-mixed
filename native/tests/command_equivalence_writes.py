@@ -251,6 +251,26 @@ def normalise(command, python, toidx):
     return python, toidx
 
 
+# The setup-* commands write the running program's own command into settings.json.
+SETUP = ("setup-hook", "setup-quality-bar", "setup-smart-compact")
+SCRIPT = "<plugin:fwd>/skills/token-optimizer/scripts/measure.py"
+PY_COMMAND = re.compile(r"[^\s\"';|]*python3?(?:\.exe)? " + re.escape(SCRIPT))
+HASH = re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
+
+
+def one_command(value, rel=""):
+    """Masked output or tree of a setup-* step with each side's own command as <measure>.
+    The provenance ledger hashes that command, so its hashes are masked too."""
+    if isinstance(value, dict):
+        return {k: one_command(v, k) for k, v in value.items()}
+    if not isinstance(value, str):
+        return value
+    value = PY_COMMAND.sub("<measure>", value)
+    value = value.replace("<plugin:fwd>/native-bin/tokopt.exe", "<measure>")
+    value = value.replace(f"[ -r {SCRIPT} ]", "[ -r <measure> ]")
+    return HASH.sub("<hash>", value) if rel.endswith("hook_provenance.json") else value
+
+
 def go_refuses(*texts, same_code=True):
     """toidx refuses what Python goes through with: its message, nothing changed."""
 
@@ -265,6 +285,28 @@ def go_refuses(*texts, same_code=True):
             touched = [r for r in rels if go.before.get(r) != go.after.get(r)]
             problems.append(("toidx changed files", "(none)", touched))
         if same_code and py.code != go.code:
+            problems.append(("exit code", py.code, go.code))
+        return problems
+
+    return check
+
+
+def no_cache_hook(text):
+    """setup-quality-bar with no cache hook yet: measure.py adds it with the status
+    line, toidx writes only the status line (script installs are not supported)."""
+
+    def check(py, go):
+        rel, config = ".claude/settings.json", "snap/config/config.json"
+        python, toidx = (json.loads(side.after[rel]) for side in (py, go))
+        python.pop("hooks", None)  # the cache hook is all these cases have there
+        problems = []
+        if python != toidx:
+            problems.append(("settings.json without the cache hook", python, toidx))
+        if py.after.get(config) != go.after.get(config):
+            problems.append((config, py.after.get(config), go.after.get(config)))
+        if text not in go.out:
+            problems.append((f"toidx should say {text!r}", py.out, go.out))
+        if py.code != go.code:
             problems.append(("exit code", py.code, go.code))
         return problems
 
@@ -342,8 +384,18 @@ def broken_settings(ctx):
     ctx.put(".claude/settings.json", '{"hooks": {,\n')
 
 
+def cache_hook_settings(ctx, **extra):
+    """foreign_settings that already hold the cache hook. toidx writes none, so with it
+    both sides have the same status line work left."""
+    command = "python3 C:/old/skills/token-optimizer/scripts/measure.py quality-cache"
+    group = {"hooks": [{"type": "command", "command": command}]}
+    hooks = dict(FOREIGN_HOOKS, UserPromptSubmit=[group])
+    foreign_settings(ctx, hooks=hooks, **extra)
+
+
 def custom_statusline(ctx):
-    foreign_settings(ctx, statusLine={"type": "command", "command": "my-status.cmd"})
+    status = {"type": "command", "command": "my-status.cmd"}
+    cache_hook_settings(ctx, statusLine=status)
 
 
 def user_instructions(ctx):
@@ -1144,37 +1196,66 @@ def inject_cases():
     ]  # fmt: skip
 
 
-def setup_cases():
-    out = []
-    for command in ("setup-hook", "setup-quality-bar", "setup-smart-compact"):
+def hook_cases(hook="setup-hook"):
+    """toidx installs no SessionEnd hook (script installs are not supported), so every
+    install must change nothing; uninstalling what measure.py installed still matches."""
+    refused = go_refuses("No hook written: script installs are not supported")
+    ours = (foreign_settings, installed([hook]))
+    return [
+        Case(hook, "dry run", steps([hook, "--dry-run"], check=refused),
+             seed=(foreign_settings,)),
+        Case(hook, "install twice", twice(hook, check=refused),
+             seed=(foreign_settings,)),
+        Case(hook, "uninstall dry run", steps([hook, "--uninstall", "--dry-run"]),
+             seed=ours),
+        Case(hook, "uninstall installed", twice(hook, "--uninstall"),
+             seed=(foreign_settings, ALL_SETUP)),
+        Case(hook, "no settings", steps([hook], [hook], check=refused)),
         # The spec hands setup-hook off on a settings.json it cannot read.
-        broken = "handoff-ok" if command == "setup-hook" else "same"
+        Case(hook, "unreadable settings", [Step([hook], expect="handoff-ok")],
+             seed=(broken_settings,)),
+        Case(hook, "unknown flag", steps([hook, "--bogus", "--dry-run"], check=refused),
+             seed=(foreign_settings,)),
+        Case(hook, "plugin install", steps([hook], [hook, "--uninstall"]),
+             seed=(plugin_manifest,)),
+        Case(hook, "old collect hook", twice(hook, check=refused),
+             seed=(collect_fossil,)),
+    ]  # fmt: skip
+
+
+def setup_cases():
+    out = hook_cases()
+    bar, compact = "setup-quality-bar", "setup-smart-compact"
+    for command, settings in ((bar, cache_hook_settings), (compact, foreign_settings)):
 
         def case(name, argvs, *seed, command=command):
             return Case(command, name, argvs, seed=seed)
 
+        if command == bar:
+            fresh = [
+                Step([bar], check=no_cache_hook("Components: status line")),
+                Step([bar], check=no_cache_hook("already fully installed")),
+            ]
+        else:
+            fresh = [Step([command]), Step([command])]
         out += [
-            case("dry run", steps([command, "--dry-run"]), foreign_settings),
-            case("install twice", twice(command), foreign_settings),
+            case("dry run", steps([command, "--dry-run"]), settings),
+            case("install twice", twice(command), settings),
             case("install and uninstall", [
                 Step([command], changes=True),
                 Step([command, "--uninstall", "--dry-run"]),
                 Step([command, "--uninstall"], changes=True),
                 Step([command, "--uninstall"]),
-            ], foreign_settings),
+            ], settings),
             case("uninstall installed", twice(command, "--uninstall"),
                  foreign_settings, ALL_SETUP),
-            case("no settings", [Step([command]), Step([command])]),
-            case("unreadable settings", [Step([command], expect=broken)],
-                 broken_settings),
-            case("unknown flag", steps([command, "--bogus", "--dry-run"]),
-                 foreign_settings),
+            case("no settings", fresh),
+            case("unreadable settings", [Step([command])], broken_settings),
+            case("unknown flag", steps([command, "--bogus", "--dry-run"]), settings),
             case("plugin install", steps([command], [command, "--uninstall"]),
                  plugin_manifest),
         ]  # fmt: skip
-    bar, compact, hook = "setup-quality-bar", "setup-smart-compact", "setup-hook"
     out += [
-        Case(hook, "old collect hook", twice(hook), seed=(collect_fossil,)),
         Case(bar, "status", steps([bar, "--status"]), seed=(foreign_settings,)),
         Case(bar, "status installed", steps([bar, "--status"]),
              seed=(foreign_settings, ALL_SETUP)),
@@ -1530,13 +1611,18 @@ def compare(case, step, py, go, masks):
                 f"{go.code}\n{go.err[-1500:]}",
             )
         )
+    setup = case.command in SETUP
     left, right = normalise(case.command, py.out, go.out)
     left, right = masks.text(left), masks.text(right)
+    if setup:
+        left, right = one_command(left), one_command(right)
     if left != right:
         problems.append(("stdout", left, right))
     if case.stderr and masks.text(py.err) != masks.text(go.err):
         problems.append(("stderr", masks.text(py.err), masks.text(go.err)))
     a, b = masked_tree(py.after, masks), masked_tree(go.after, masks)
+    if setup:
+        a, b = one_command(a), one_command(b)
     missing = object()
     for rel in sorted(set(a) | set(b)):
         one, two = a.get(rel, missing), b.get(rel, missing)

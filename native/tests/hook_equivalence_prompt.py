@@ -366,10 +366,11 @@ def prompt_checks(toidx, base, root, clean, out, trace):
         return norm_out(data)
 
     def both_seq(payloads, setup, extra, expected):
-        results, taken, cut = [], "?", []
+        results, taken, cut, before = [], "?", [], None
         for cmd in ([sys.executable, str(root / "hooks" / "run.py"), PROMPT],
-                    [str(toidx), "hook", str(root / "hooks" / "run.py"), PROMPT]):
+                    he.toidx_hook(toidx, root, PROMPT)):
             home, env = env_for(setup, extra)
+            before = masked_state(home, expected)
             codes, outs, errs = [], [], []
             for stdin in payloads:
                 if trace.exists():
@@ -380,7 +381,7 @@ def prompt_checks(toidx, base, root, clean, out, trace):
                 taken = trace.read_text().strip() if trace.exists() else "?"
             cut.append(any(he.timing_cut(e) for e in errs))
             results.append((codes, outs, masked_state(home, expected)))
-        return results[0], results[1], taken, cut
+        return results[0], results[1], taken, cut, before
 
     he.shared_work(base)
     slow = []
@@ -388,8 +389,8 @@ def prompt_checks(toidx, base, root, clean, out, trace):
         attempt = 0
         while True:
             attempt += 1
-            a, b, taken, cut = both_seq(stdins, setup, extra, expected)
-            same = a == b and taken == expected
+            a, b, taken, cut, before = both_seq(stdins, setup, extra, expected)
+            same = taken == expected and (he.toidx_idle(b, before) if expected == "fast" else a == b)
             if same or attempt >= (5 if any(cut) else 2):
                 break
         if not same and any(cut):

@@ -3,14 +3,17 @@
 The daemon is the scheduled task TokenOptimizerDashboard. Its Python form is the script
 daemon._generate_daemon_script() writes (dashboard-server.py); its Go form is `toidx serve`
 (native/toidx/dm_*.go, contract: native/daemon-spec.md). Both are started on test ports on a
-seeded snapshot dir whose measure.py is a stub that answers each child command from a table
-(and logs every call), so no real work runs. The same requests go to both and the normalised
-responses are compared.
+seeded snapshot dir; the Python one runs a stub measure.py that logs every child call. The
+same requests go to both and the normalised responses are compared.
+
+toidx runs its own binary for child commands, which a test cannot stub, so a POST that made
+the Python daemon start a child is left out (the Go unit tests, dm_serve_test.go, cover those
+with a fake child runner). What remains: hosts, origins, tokens, methods, headers, the page,
+body and name checks, and the crash-loop breaker.
 
     python native/tests/hook_equivalence_daemon.py path/to/toidx.exe
 
-Compare only: no golden fixtures (they are frozen once, at the cut-over). The Go in-process
-unit tests (dm_serve_test.go) cover the same behaviours with a fake child runner.
+Compare only: no golden fixtures (they are frozen once, at the cut-over).
 
 Normalisation:
 - headers lower-cased; Date, Server and Connection dropped; Content-Length dropped for an empty
@@ -307,9 +310,10 @@ def start_server(kind, toidx, work, seed, port):
         script.write_text(python_script(snap, measure, port), encoding="utf-8")
         argv = [sys.executable, str(script)]
     else:
-        env["TOKEN_OPTIMIZER_DAEMON_FORCE_PYTHON"] = "1"  # both servers run the stub children
-        argv = [str(toidx), "serve","--snapshot-dir", str(snap), "--port", str(port), "--measure-py", str(measure),
-                "--marketplace", "mkt", "--python", sys.executable, "--version", VERSION]
+        # The page refresh starts a real `dashboard` child: give it a home of its own.
+        env.update(USERPROFILE=str(work / "home"), HOME=str(work / "home"))
+        env.pop("CLAUDE_CONFIG_DIR", None)
+        argv = [str(toidx), "serve", "--snapshot-dir", str(snap), "--port", str(port), "--version", VERSION]
     proc = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             creationflags=NO_WINDOW)
     return proc, snap
@@ -493,16 +497,33 @@ def diff_records(a, b):
             out.append("step %r: expected status %d, python/go answered %r" % (sa["name"], sa["expect"], got))
         if sa["response"] != sb["response"]:
             out.append("step %r\n    python: %s\n    go:     %s" % (sa["name"], json.dumps(sa["response"], sort_keys=True), json.dumps(sb["response"], sort_keys=True)))
-        if sa["calls"] != sb["calls"]:
-            out.append("step %r calls: %r vs %r" % (sa["name"], sa["calls"], sb["calls"]))
     return out
 
 
 # ---- entry points -----------------------------------------------------------------------
 
+def without_children(prof, toidx, base):
+    """prof without the POSTs that start a child (and those that need such a job's id).
+    Repeated until stable: a request that was refused as "already running" starts a child
+    once the first one is gone."""
+    steps = prof["steps"]
+    while steps:
+        record = run_profile("python", toidx, dict(prof, steps=steps), base)
+        kept, seen = [], 0
+        for st, entry in zip(steps, record["steps"]):
+            spawned, seen = len(entry["calls"]) > seen, len(entry["calls"])
+            if not (spawned and st["method"] == "POST") and "{JOB}" not in (st["body"] or ""):
+                kept.append(st)
+        if len(kept) == len(steps):
+            break
+        steps = kept
+    return dict(prof, steps=[dict(st, settle=None) for st in steps])  # no call log to wait for
+
+
 def compare(toidx, base):
     failures = 0
-    for prof in profiles():
+    for full in profiles():
+        prof = without_children(full, toidx, base)
         py = run_profile("python", toidx, prof, base)
         go = run_profile("go", toidx, prof, base)
         problems = diff_records(py, go)

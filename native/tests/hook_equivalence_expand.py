@@ -10,6 +10,7 @@ Usage: python native/tests/hook_equivalence_expand.py <path to toidx.exe>
 
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -223,6 +224,15 @@ def rows_of(snap):
     return out
 
 
+POINTER = re.compile(rb"(?:python3? )?[A-Za-z]:[^\s\"']*?"
+                     rb"(?:skills/token-optimizer/scripts/measure\.py|dist/tokopt\.exe)(?= expand )")
+
+
+def same_pointer(data):
+    """Follow-up commands name the program that printed them: a difference made on purpose."""
+    return POINTER.sub(b"<expand>", data)
+
+
 def run_side(scenario, home, template, cmd):
     shutil.rmtree(home, ignore_errors=True)
     home.mkdir(parents=True)
@@ -275,7 +285,7 @@ def main():
             for (pc, po, pe), (gc, go_out, ge) in zip(py[0], go[0]):
                 if pc != gc:
                     diffs.append(f"exit code: python {pc}, toidx {gc}")
-                if po != go_out:
+                if same_pointer(po) != same_pointer(go_out):
                     diffs.append(f"stdout:\n  python {po[:600]!r}\n  toidx  {go_out[:600]!r}")
                 if pe != ge:
                     diffs.append(f"stderr:\n  python {pe[-600:]!r}\n  toidx  {ge[-600:]!r}")

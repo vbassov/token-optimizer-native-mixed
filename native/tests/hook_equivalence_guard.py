@@ -81,7 +81,7 @@ class Suite:
         return [sys.executable, str(root / "hooks" / "run.py"), self.script_rel, *self.script_args]
 
     def toidx_cmd(self, toidx, root):
-        return [str(toidx), "hook", str(root / "hooks" / "run.py"), self.script_rel, *self.script_args]
+        return he.toidx_hook(toidx, root, self.script_rel, *self.script_args)
 
 
 def clean_env():
@@ -294,6 +294,7 @@ def compare(suite, toidx):
     """Every scenario through run.py and through toidx: same exit codes, stdout and home state."""
     base = Path(tempfile.mkdtemp()).resolve()
     root = he.build_root(base)
+    he.share_pointer(root, toidx)
     out = base / "probe.json"
     trace = base / "trace.txt"
     clean = clean_env()
@@ -328,10 +329,11 @@ def compare(suite, toidx):
         return lines
 
     def both(stdins, setup, extra):
-        results, taken = [], "?"
+        results, taken, before = [], "?", None
         why[:] = []
         for cmd in (suite.cmd(root), suite.toidx_cmd(toidx, root)):
             home, env = env_for(setup, extra)
+            before = suite.state(home)
             codes, outs, errs = [], [], []
             for stdin in stdins:
                 if trace.exists():
@@ -343,15 +345,18 @@ def compare(suite, toidx):
                 suite.settle(home)
             results.append((codes, outs, suite.state(home), any(he.timing_cut(e) for e in errs)))
             why[:] = handoffs(home)  # the toidx run is the second: its home's log is what stays
-        return results[0], results[1], taken
+        return results[0], results[1], taken, before
 
     if suite.warm:
         both([suite.warm[0]], suite.warm[1], None)
     failures = 0
     for name, stdins, setup, expected, extra in suite.scenarios():
         for _attempt in range(3):
-            a, b, taken = both(stdins, setup, extra)
-            same = a[:3] == b[:3] and taken == expected
+            a, b, taken, before = both(stdins, setup, extra)
+            if expected == "fast":  # handed off: toidx alone, which must do nothing
+                same = taken == expected and he.toidx_idle(b[:3], before)
+            else:
+                same = a[:3] == b[:3] and taken == expected
             if same or a[3] or b[3]:
                 break
         failures += not same
