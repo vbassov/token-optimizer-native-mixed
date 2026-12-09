@@ -3,8 +3,8 @@ package main
 // st_run.go: Stop and SessionEnd (hooks/stop_runner.py, hooks.json:
 // `run.py hooks/stop_runner.py` on both events) in Go.
 //
-// The runner imports measure.py (the 0.7 s cold start this port removes) and,
-// writing nothing to stdout, does:
+// The runner imports measure.py (the 0.7 s cold start this port removes) and
+// does:
 //
 //	both     record which identity fields the host sent in
 //	         <claude home>/token-optimizer/hook-status.json ("stop_payload")
@@ -12,7 +12,9 @@ package main
 //	         transcript, then start the detached flush worker
 //	         `measure.py session-end-flush-worker --trigger stop --quiet --defer
 //	         --session-id S --transcript-path T` (natively: `toidx flush-worker`,
-//	         fl_spawn_windows.go)
+//	         fl_spawn_windows.go), then, when the session has no quality cache
+//	         yet, the first-turn quality bootstrap (stQualityBoot; its
+//	         systemMessage, if any, is the only stdout)
 //	SessionEnd  keepwarm_safety.mark_ended (kw2-ended-<sha256 sid> under the
 //	         snapshot dir, taken under the keep-warm state lock) and the same
 //	         worker with `--trigger end --defer`
@@ -66,7 +68,7 @@ func runStop(plan hookPlan, _ []string) int {
 	if !in.eof {
 		return rgSkip("stop", "stdin", now)
 	}
-	if stNativeTo(in.buf, plan, now, os.Stderr) {
+	if stNativeTo(in.buf, plan, now, ptTextStdout(os.Stdout), os.Stderr) {
 		hookTrace("stop-native")
 		return 0
 	}
@@ -74,7 +76,7 @@ func runStop(plan hookPlan, _ []string) int {
 }
 
 // stNativeTo runs one payload; false = skip (nothing was written).
-func stNativeTo(data []byte, plan hookPlan, now time.Time, stderr io.Writer) bool {
+func stNativeTo(data []byte, plan hookPlan, now time.Time, stdout, stderr io.Writer) bool {
 	in, ok := ptParsePayload(data)
 	if !ok {
 		ptHandOff("payload")
@@ -86,7 +88,7 @@ func stNativeTo(data []byte, plan hookPlan, now time.Time, stderr io.Writer) boo
 	}
 	func() {
 		defer func() { _ = recover() }() // past the plan nothing can be handed off any more
-		j.run(stderr)
+		j.run(stdout, stderr)
 	}()
 	return true
 }
@@ -96,9 +98,10 @@ type stJob struct {
 	end        bool
 	snap       string
 	statusPath string
-	statusText string // the new hook-status.json (LF newlines)
-	markSID    string // SessionEnd: the session to mark ended ("" = none)
-	capture    func() // Stop: the checkpoint (nil = nothing to capture)
+	statusText string         // the new hook-status.json (LF newlines)
+	markSID    string         // SessionEnd: the session to mark ended ("" = none)
+	capture    func()         // Stop: the checkpoint (nil = nothing to capture)
+	quality    *stQualityBoot // Stop: the first-turn quality bootstrap (nil = none due)
 	argv       []string
 	env        []string
 	cwd        string
@@ -156,6 +159,7 @@ func stPlanJob(in map[string]any, plan hookPlan, now time.Time) (*stJob, bool) {
 		if j.capture, ok = stPlanCapture(transcript, sid, now); !ok {
 			return nil, false
 		}
+		j.quality = stPlanQualityBoot(transcript, sid, now)
 		workerArgs = []string{"--trigger", "stop", "--quiet", "--defer"}
 		for _, kv := range [][2]string{{"--session-id", sid}, {"--transcript-path", transcript}} {
 			if v := kv[1]; v != "" && utf8.RuneCountInString(v) <= 4096 && !strings.ContainsRune(v, 0) {
@@ -201,7 +205,7 @@ func stPlanStatus(home string, in map[string]any, now time.Time) (string, string
 }
 
 // run is main() after the plan: Python's order, with the runner deadline.
-func (j *stJob) run(stderr io.Writer) {
+func (j *stJob) run(stdout, stderr io.Writer) {
 	rdCustomReset()
 	stWriteStatus(j.statusPath, j.statusText)
 	budget := stStopBudget
@@ -218,6 +222,86 @@ func (j *stJob) run(stderr io.Writer) {
 	if j.cwd != "" && len(j.argv) > 0 && !stSpawn(j.argv, j.env, j.cwd) {
 		stLogSpawnFailure(j.snap, "session-end flush spawn failed")
 	}
+	// _runner_budget(8) of the last subcommand: below 0.1 s only when nothing is left.
+	if j.quality != nil && dl.remaining() > 0 {
+		j.quality.run(&ptRun{snap: j.snap, stdout: stdout, stderr: stderr, dl: dl})
+	}
+}
+
+// stQualityBoot is stop_runner._sub_quality_cache_force (#377): on a fresh
+// session UserPromptSubmit fires before the host has written the transcript,
+// so nothing scores it and the bar stays on "--" until the second prompt. Stop
+// runs one forced quality-cache bootstrap (quality_cache(force=True,
+// quiet=True, warn=False)) when the session has no cache yet and its
+// transcript now exists, at most once per session (the quality-cache-force
+// marker, written only after a score).
+type stQualityBoot struct {
+	e         *ptQEnv
+	sj        string // the payload's transcript_path
+	cachePath string
+	marker    string // the once-per-session marker ("" = none)
+}
+
+// stPlanQualityBoot is _quality_cache_needs_bootstrap plus the marker check:
+// nil when the cache exists (one stat, no transcript parse), the transcript
+// is not a file, or the bootstrap already scored this session.
+func stPlanQualityBoot(transcript, sid string, now time.Time) (b *stQualityBoot) {
+	if transcript == "" {
+		return nil
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			u, is := r.(ptQUnsure)
+			if !is {
+				panic(r)
+			}
+			rgRecordHandOff("stop", "skip_quality:"+ptQWhyCode(u.why), now)
+			b = nil
+		}
+	}()
+	e, live := ptQualityEnvLive(now)
+	if !live {
+		return nil
+	}
+	cachePath := e.cachePathFor(transcript)
+	if ptQExists(cachePath) {
+		return nil
+	}
+	if st, err := os.Stat(transcript); err != nil || !st.Mode().IsRegular() {
+		return nil
+	}
+	marker, _ := e.onceMarker("quality-cache-force", sid)
+	if marker != "" && ptQExists(marker) {
+		return nil
+	}
+	return &stQualityBoot{e: e, sj: transcript, cachePath: cachePath, marker: marker}
+}
+
+// run plans the forced run against the state the capture left and runs it
+// (_run_safely: a failure never fails the hook). Its stdout follows the other
+// subcommands' (none), its diagnostics go to stderr.
+func (b *stQualityBoot) run(r *ptRun) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			if u, is := rec.(ptQUnsure); is {
+				rgRecordHandOff("stop", "skip_quality:"+ptQWhyCode(u.why), time.Now())
+			}
+		}
+	}()
+	b.e.now = time.Now() // quality_cache stamps its own time.time()
+	f := b.e.planForced(b.sj, b.cachePath)
+	var out strings.Builder
+	f.run(r, &out, r.stderr)
+	// `score is not None`: this run wrote the cache (its timestamp is in it).
+	if b.marker != "" && f.plan != nil && ptQExists(b.cachePath) {
+		got := ptQGet(ptQReadQualityCache(b.cachePath), "timestamp", nil)
+		if got != nil && got == ptQGet(f.plan.result, "timestamp", nil) {
+			if os.MkdirAll(filepath.Dir(b.marker), 0o777) == nil {
+				_ = os.WriteFile(b.marker, []byte(`{"ts": `+itoa64(time.Now().UnixMilli())+`}`), 0o666)
+			}
+		}
+	}
+	_, _ = io.WriteString(r.stdout, out.String())
 }
 
 // stSpawn starts the detached flush worker (tests replace it).
