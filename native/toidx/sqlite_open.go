@@ -11,10 +11,21 @@ package main
 //     the code-map index, the fleet database (all through sqlConnect) and the
 //     cache databases. Many short hook processes, the dashboard build and the
 //     daemon use them at once; in WAL readers never wait for a writer.
-//   - syncNormal: synchronous=NORMAL (a commit does not wait for the disk;
-//     in WAL a crash can lose the last commits but never corrupts the file).
-//     Only where it was already set: the cache databases, the session stores
-//     (ptStore) and the trends.db writers that set it themselves.
+//     A wal connection whose database is in WAL also gets synchronous=NORMAL:
+//     a commit no longer waits for an fsync of the WAL, which is what every
+//     hook paid with the default FULL. In WAL, NORMAL never corrupts the file;
+//     a power cut or OS crash (not a killed process) can lose the commits since
+//     the last checkpoint. Per database, that loss is acceptable:
+//     trends.db: hook rows (savings, bash coverage, archive events, budgets)
+//     are counters for the dashboard; collect re-derives the transcript-based
+//     tables, and its own writers and the busiest hook writers already ran
+//     NORMAL. transcript-index.db, the code-map index and the fleet database
+//     are rebuilt from transcripts. The session stores are per-session scratch
+//     state with a spool, and already ran NORMAL. A database that is not in
+//     WAL (a network drive) keeps FULL, where NORMAL could corrupt it on a
+//     power cut.
+//   - syncNormal: synchronous=NORMAL whatever the journal mode: the cache
+//     databases (disposable, rebuilt from scratch).
 //   - sizeLimit: journal_size_limit=64 MiB, for the cache databases whose
 //     blobs grow the WAL.
 //
@@ -66,10 +77,11 @@ func sqlOpen(path string, o sqlOpenOpts) (*sqlite3.Conn, error) {
 			return fail(err)
 		}
 	}
+	inWAL := false
 	if o.wal && !o.readOnly {
-		sqlTryWAL(c, path)
+		inWAL = sqlTryWAL(c, path)
 	}
-	if o.syncNormal {
+	if o.syncNormal || inWAL {
 		if err := c.Exec("PRAGMA synchronous=NORMAL"); err != nil {
 			return fail(err)
 		}
@@ -88,12 +100,18 @@ func sqlOpen(path string, o sqlOpenOpts) (*sqlite3.Conn, error) {
 // then the next opener tries again) and is a no-op afterwards. Any failure (a
 // lock held past the busy timeout, a file system without shared memory) keeps
 // the current mode: the database works as before, only without WAL's
-// concurrency.
-func sqlTryWAL(c *sqlite3.Conn, path string) {
-	if !sqlWALAllowed(path) {
-		return
+// concurrency. It reports whether the database is in WAL afterwards.
+func sqlTryWAL(c *sqlite3.Conn, path string) bool {
+	q := "PRAGMA journal_mode"
+	if sqlWALAllowed(path) {
+		q += "=WAL"
 	}
-	_ = c.Exec("PRAGMA journal_mode=WAL")
+	stmt, _, err := c.Prepare(q)
+	if err != nil {
+		return false
+	}
+	defer stmt.Close()
+	return stmt.Step() && strings.EqualFold(stmt.ColumnText(0), "wal")
 }
 
 // sqlWALAllowed: false for an in-memory database or a URI, and for a file on a
