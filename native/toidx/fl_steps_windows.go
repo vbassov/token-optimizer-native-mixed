@@ -153,16 +153,12 @@ const flDashRebuildStamp = "dashboard.flush-rebuild.stamp"
 // dashboard starts the detached dashboard rebuild (the self-heal child of
 // ssDashSpawnSelfheal: dashboard.selfheal.build.lock, the 600 s ceiling and
 // the 24 h backoff) when flDashRebuildDue says so. It never builds in this
-// process: a build takes longer than the whole flush budget. The hook back-off
-// still skips it. Every failure is swallowed.
+// process: a build takes longer than the whole flush budget. Every failure is
+// swallowed.
 func (c *flCtx) dashboard() {
 	var sc *ssCtx
 	var due bool
 	if !flSure("dashboard", func() {
-		version := ssDmnVersion(&ssCtx{plan: hookPlan{root: c.root}})
-		if flDashHookBackoffActive(c.snap, version, ptNow()) {
-			return
-		}
 		e := flEnv()
 		if e.trendsDB == nil {
 			return
@@ -219,44 +215,6 @@ func flLatest(a, b time.Time) time.Time {
 		return b
 	}
 	return a
-}
-
-// flDashHookBackoffActive is lifecycle._dashboard_hook_backoff_active(): the
-// dashboard.hook.backoff marker names this version and the dashboard was
-// rewritten after it, less than an hour ago (5 s of clock skew allowed).
-func flDashHookBackoffActive(snap, version string, now float64) bool {
-	marker := filepath.Join(snap, "dashboard.hook.backoff")
-	mst, err := os.Stat(marker)
-	if err != nil {
-		return false
-	}
-	dst, err := os.Stat(filepath.Join(snap, "dashboard.html"))
-	if err != nil {
-		return false
-	}
-	markerMtime := float64(mst.ModTime().UnixNano()) / 1e9
-	dashMtime := float64(dst.ModTime().UnixNano()) / 1e9
-	age := now - dashMtime
-	if dashMtime < markerMtime || !(-5 <= age && age < 3600) {
-		return false
-	}
-	f, err := os.Open(marker)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
-		return false
-	}
-	buf := make([]byte, 64)
-	n, _ := f.Read(buf)
-	kept := make([]byte, 0, n)
-	for _, b := range buf[:n] { // .decode("ascii", errors="ignore")
-		if b < 0x80 {
-			kept = append(kept, b)
-		}
-	}
-	return string(kept) == version
 }
 
 // ---- 6. checkpoint ----------------------------------------------------------------------
