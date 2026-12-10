@@ -43,7 +43,6 @@ import (
 const (
 	flBudget     = 20.0  // _run_session_end_flush_worker(budget_seconds=20)
 	flRefreshAge = 120.0 // _session_refresh_due(min_interval_seconds=120)
-	flLockMaxAge = 120.0 // _acquire_session_end_flush_lock(max_age_seconds=120)
 	flMarkerEnv  = "TOKEN_OPTIMIZER_FLUSH_WORKER"
 
 	flResultRan     = "ran"
@@ -150,7 +149,7 @@ func flChildEnv(extra ...string) []string {
 
 // run is _run_session_end_flush_worker(args) after the routing.
 func (c *flCtx) run() {
-	lock := flAcquireLock(c.snap, flLockMaxAge)
+	lock := flAcquireLock(c.snap)
 	if lock == nil {
 		c.status("stop_flush", flResultBusy)
 		return

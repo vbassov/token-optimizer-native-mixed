@@ -56,7 +56,7 @@ func TestFlushBudgetExitNamesRunningStep(t *testing.T) {
 		t.Fatalf("deadline exit ran %d times, want 1", exits)
 	}
 	// The lock was released: the next worker gets it.
-	lock := flAcquireLock(snap, flLockMaxAge)
+	lock := flAcquireLock(snap)
 	if lock == nil {
 		t.Fatal("flush lock still held")
 	}

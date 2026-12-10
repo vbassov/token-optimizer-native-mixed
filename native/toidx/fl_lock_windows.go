@@ -4,15 +4,19 @@ package main
 
 // fl_lock_windows.go: the flush singleton, _measure/session_flush_lock.py.
 //
-// acquire(facade, 120): the OS lock on byte 0 of
-// <snapshot>/.session-end-flush.guard (hook_provenance._acquire(path, 0):
-// msvcrt.locking(fd, LK_NBLCK, 1), held until release), then the marker
+// The OS lock on byte 0 of <snapshot>/.session-end-flush.guard (LockFileEx,
+// fail immediately, held until release) is the exclusion. The marker
 // directory <snapshot>/.session-end-flush.lock with an "owner" file
-// "<pid> <uuid4 hex>". An existing marker is taken over when its owner pid is
-// gone (lease_candidate_cleanup.owner_is_gone) or, without an owner file, when
-// it is older than 120 s. Every OSError / UnicodeError means "not acquired".
+// "<pid> <uuid4 hex>" is still written for readers of the old layout, but it
+// no longer decides anything: every flusher since the port takes the guard
+// before the marker (Python's did too), so a marker found while the guard is
+// held is debris of a run that died. It used to be taken over only when its
+// owner pid was gone, and Windows reuses pids: one long-lived process that got
+// the dead flusher's pid blocked every flush until it exited.
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -27,10 +31,9 @@ type flLock struct {
 	owner  string
 }
 
-// flAcquireLock returns the held lock, or nil where Python's acquire returns
-// None. An owner pid no Windows process can have (beyond a DWORD) is a corrupt
-// marker: it is taken over.
-func flAcquireLock(root string, maxAge float64) *flLock {
+// flAcquireLock returns the held lock, or nil when another flush holds the
+// guard or the marker cannot be (re)made.
+func flAcquireLock(root string) *flLock {
 	if os.MkdirAll(root, 0o777) != nil {
 		return nil
 	}
@@ -50,33 +53,9 @@ func flAcquireLock(root string, maxAge float64) *flLock {
 		if !os.IsExist(err) {
 			return nil // an OSError other than FileExistsError
 		}
-		ownerPath := filepath.Join(marker, "owner")
-		if _, serr := os.Stat(ownerPath); serr == nil {
-			raw, rerr := os.ReadFile(ownerPath)
-			if rerr != nil || !ptQASCII(string(raw)) {
-				return nil // OSError / UnicodeError
-			}
-			fields := flSplitASCII(string(raw))
-			if len(fields) != 2 || !flDigits(fields[0]) || len(fields[1]) != 32 || !flLowerHex(fields[1]) {
-				return nil
-			}
-			pid, perr := strconv.ParseInt(fields[0], 10, 64)
-			if perr == nil && pid <= 0xFFFFFFFF && !prrOwnerIsGone(pid) {
-				return nil
-			}
-			if ssDmn2Unlink(ownerPath) != nil {
-				return nil
-			}
-		} else if os.IsNotExist(serr) {
-			st, err := os.Stat(marker)
-			if err != nil {
-				return nil
-			}
-			if ptNow()-float64(st.ModTime().UnixNano())/1e9 <= maxAge {
-				return nil
-			}
-		} else {
-			return nil // an owner file that cannot be stat'ed: Path.exists() raises
+		// The guard is ours: whoever wrote this marker is no longer flushing.
+		if err := ssDmn2Unlink(filepath.Join(marker, "owner")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil
 		}
 		if ssDmn2Rmdir(marker) != nil {
 			return nil
@@ -137,36 +116,6 @@ func flUnlock(f *os.File) {
 	ol := new(windows.Overlapped)
 	_ = windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, ol)
 	_ = f.Close()
-}
-
-// flSplitASCII is str.split() for ASCII text (whitespace: \t \n \v \f \r,
-// space and \x1c-\x1f).
-func flSplitASCII(s string) []string {
-	return strings.FieldsFunc(s, func(r rune) bool {
-		return r == ' ' || (r >= '\t' && r <= '\r') || (r >= 0x1c && r <= 0x1f)
-	})
-}
-
-func flDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
-func flLowerHex(s string) bool {
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-			return false
-		}
-	}
-	return true
 }
 
 // flUniversalNewlines is what text-mode reading does to line ends.
