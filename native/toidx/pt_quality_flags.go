@@ -7,8 +7,11 @@ package main
 // runs on local hosts only, where it is always None.
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 )
 
 type ptQFeature struct{ envVar, configKey string }
@@ -30,7 +33,7 @@ func (e *ptQEnv) configPath() string {
 		}
 		return filepath.Join(p, "config", "config.json")
 	}
-	pd, ok := ptPluginDataDir()
+	pd, ok := ptPluginDataDirMemo()
 	if !ok {
 		ptQFail("plugin data dir this port cannot resolve")
 	}
@@ -38,6 +41,44 @@ func (e *ptQEnv) configPath() string {
 		return filepath.Join(pd, "config", "config.json")
 	}
 	return filepath.Join(e.claudeDir, "token-optimizer", "config.json")
+}
+
+// ptPluginDataDirMemo is ptPluginDataDir for callers that ask many times a
+// second (the dashboard prices every session and turn through pricingTier).
+// Resolving the directory costs a dozen file-system calls (symlink walks,
+// registry read). The answer is kept while the inputs it is computed from
+// (the environment) are unchanged, for at most ptPluginDataMemoTTL, so a
+// plugin update seen by a long-running process (dashboard server, daemon) is
+// still picked up.
+const ptPluginDataMemoTTL = 5 * time.Second
+
+var ptPluginDataMemo struct {
+	sync.Mutex
+	key  string
+	at   time.Time
+	dir  string
+	ok   bool
+	have bool
+}
+
+func ptPluginDataDirMemo() (string, bool) {
+	key := strings.Join([]string{
+		os.Getenv("TOKEN_OPTIMIZER_PLUGIN_DATA"), os.Getenv("CLAUDE_PLUGIN_DATA"),
+		os.Getenv("CLAUDE_CONFIG_DIR"), pyHome(), os.Getenv("USERNAME"),
+	}, "\x00")
+	m := &ptPluginDataMemo
+	m.Lock()
+	if m.have && m.key == key && time.Since(m.at) < ptPluginDataMemoTTL {
+		dir, ok := m.dir, m.ok
+		m.Unlock()
+		return dir, ok
+	}
+	m.Unlock()
+	dir, ok := ptPluginDataDir()
+	m.Lock()
+	m.key, m.at, m.dir, m.ok, m.have = key, time.Now(), dir, ok, true
+	m.Unlock()
+	return dir, ok
 }
 
 // readConfig is config_cache.read(CONFIG_PATH): the dict, or {}.

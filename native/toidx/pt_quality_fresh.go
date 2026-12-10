@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -27,7 +29,50 @@ type ptQRate struct{ in, cacheRead, cacheWrite float64 }
 
 // pricingTier is _load_pricing_tier(): config.json's pricing_tier when it
 // names a known tier, else "anthropic".
+//
+// The dashboard asks once per priced session and turn, so the answer is kept
+// per config file while its path, size and modification time are unchanged. A
+// file modified in the last two seconds is always read again (a same-size
+// rewrite within one timestamp tick would look unchanged), as is any file that
+// cannot be statted; so a change made while a long-running process lives is
+// seen at once.
 func (e *ptQEnv) pricingTier() string {
+	path := e.configPath()
+	st, err := os.Stat(path)
+	cacheable := err == nil && st.Mode().IsRegular() && time.Since(st.ModTime()) > 2*time.Second
+	var sig ptTierSig
+	if cacheable {
+		sig = ptTierSig{path: path, size: st.Size(), mtime: st.ModTime().UnixNano()}
+		ptTierCache.Lock()
+		hit := ptTierCache.have && ptTierCache.sig == sig
+		tier := ptTierCache.tier
+		ptTierCache.Unlock()
+		if hit {
+			return tier
+		}
+	}
+	tier := e.pricingTierFromConfig()
+	if cacheable {
+		ptTierCache.Lock()
+		ptTierCache.sig, ptTierCache.tier, ptTierCache.have = sig, tier, true
+		ptTierCache.Unlock()
+	}
+	return tier
+}
+
+type ptTierSig struct {
+	path        string
+	size, mtime int64
+}
+
+var ptTierCache struct {
+	sync.Mutex
+	sig  ptTierSig
+	tier string
+	have bool
+}
+
+func (e *ptQEnv) pricingTierFromConfig() string {
 	if v, ok := ptQGet(e.readConfig(), "pricing_tier", nil).(string); ok {
 		switch v {
 		case "anthropic", "vertex-global", "vertex-regional", "bedrock":
