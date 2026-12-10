@@ -47,7 +47,7 @@ func ptRenamePosix(src, dst string) error {
 	if err != nil {
 		return wrap(err)
 	}
-	from, err := windows.UTF16PtrFromString(src)
+	from, err := windows.UTF16PtrFromString(ptLongPath(src))
 	if err != nil {
 		return wrap(err)
 	}
@@ -89,9 +89,31 @@ func ptNTPath(path string) (string, error) {
 	return `\??\` + abs, nil
 }
 
+// ptLongPathMin is the length from which the os package switches a path to
+// its \\?\ form (MAX_PATH minus room for an 8.3 name, as CreateDirectory needs).
+const ptLongPathMin = 248
+
+// ptLongPath is what the os package does for its own CreateFile calls: a path
+// that may pass MAX_PATH gets the \\?\ (or \\?\UNC\) prefix, so the raw calls
+// here work wherever os.Open and os.Rename do, long-path aware process or not.
+func ptLongPath(path string) string {
+	if strings.HasPrefix(path, `\\?\`) || strings.HasPrefix(path, `\\.\`) ||
+		(len(path) < ptLongPathMin && filepath.IsAbs(path)) {
+		return path
+	}
+	abs, err := filepath.Abs(path) // cleaned: \\?\ takes no "." or ".."
+	if err != nil || len(abs) < ptLongPathMin {
+		return path
+	}
+	if strings.HasPrefix(abs, `\\`) {
+		return `\\?\UNC\` + abs[2:]
+	}
+	return `\\?\` + abs
+}
+
 // openFileShared is os.Open with FILE_SHARE_DELETE added.
 func openFileShared(path string) (*os.File, error) {
-	name, err := windows.UTF16PtrFromString(path)
+	name, err := windows.UTF16PtrFromString(ptLongPath(path))
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
 	}

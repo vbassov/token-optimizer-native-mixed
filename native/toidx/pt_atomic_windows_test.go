@@ -230,6 +230,30 @@ func TestReplaceFileIfRechecksBeforeRetry(t *testing.T) {
 	}
 }
 
+// Paths past MAX_PATH work as they do with os.Rename and os.Open.
+func TestWriteFileAtomicLongPath(t *testing.T) {
+	dir := t.TempDir()
+	for len(dir) < 300 {
+		dir = filepath.Join(dir, strings.Repeat("d", 40))
+	}
+	if err := os.MkdirAll(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, "hook-status.json")
+	for _, body := range []string{"first", "second"} { // create, then replace
+		if err := writeFileAtomic(p, []byte(body), 0o666); err != nil {
+			t.Fatalf("write %d-char path: %v", len(p), err)
+		}
+		got, err := readFileShared(p)
+		if err != nil || string(got) != body {
+			t.Fatalf("read back %q, %v", got, err)
+		}
+	}
+	if l := ptAtomicLeftovers(t, dir); len(l) != 0 {
+		t.Fatalf("temp files left: %v", l)
+	}
+}
+
 func TestAtomicTempName(t *testing.T) {
 	name := filepath.Base(ptAtomicTempName(`C:\x\hook-status.json`))
 	if !isAtomicTempName(name) {
