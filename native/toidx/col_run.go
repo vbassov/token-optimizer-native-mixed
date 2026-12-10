@@ -27,17 +27,8 @@ func init() { colSchemaParseSession = colParseSession }
 // colSwallow runs f the way `try: f() except Exception: pass` does for a
 // database error; hand-offs (colHandoff) and everything else propagate.
 func colSwallow(f func()) (swallowed bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(colDBError); ok {
-				swallowed = true
-				return
-			}
-			panic(r)
-		}
-	}()
-	f()
-	return false
+	_, swallowed = catchAs[colDBError](f)
+	return swallowed
 }
 
 // colCollectSessions is collect_sessions(days, quiet, rebuild); it returns the

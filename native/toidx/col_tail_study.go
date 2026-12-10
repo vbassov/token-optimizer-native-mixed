@@ -31,13 +31,7 @@ func colTailStudy(e *colEnv) {
 		deadline = e.monotonic() + e.budgets().CountedSeconds
 	}
 	tables := colCtdTables(e)
-	defer func() {
-		if r := recover(); r != nil {
-			if _, swallowed := r.(colStudyAbort); !swallowed {
-				panic(r)
-			}
-		}
-	}()
+	defer swallowAs[colStudyAbort]()
 	study := colVSStudy(e, e.DB, now-30*86400*1_000_000, now, tables, deadline,
 		filepath.Join(e.SnapDir, "verbosity-walk-cache"))
 	study = append(study, jsonKV{"version", int64(1)}, jsonKV{"computed_at_utc", colCtdISO(now)}, jsonKV{"days", int64(30)})

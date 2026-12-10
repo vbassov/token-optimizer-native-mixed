@@ -236,14 +236,13 @@ func colTurns(e *colEnv, path string) (any, bool) {
 // file that cannot be stat'ed or opened has no turns (parse_session_turns
 // catches OSError and returns the empty list).
 func colTurnsSnapshot(e *colEnv, path string, job computeJob) (v any, ok bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, is := r.(colHandoff); !is {
-				panic(r)
-			}
-			v, ok = nil, false
-		}
-	}()
+	if _, handed := catchAs[colHandoff](func() { v, ok = colTurnsSnapshotRaw(e, path, job) }); handed {
+		return nil, false
+	}
+	return v, ok
+}
+
+func colTurnsSnapshotRaw(e *colEnv, path string, job computeJob) (v any, ok bool) {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return []any{}, true

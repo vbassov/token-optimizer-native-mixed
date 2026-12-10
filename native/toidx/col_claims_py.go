@@ -156,28 +156,17 @@ func colMust(err error) {
 // colSW is upgrade_drain_control.session_write(conn, sql, params[, many]):
 // ok=false is None; err is a sqlite3.Error it raised.
 func colSW(db *sqlDB, sql string, args []any, many [][]any) (rows int64, ok bool, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			switch x := r.(type) {
-			case colDBError:
-				rows, ok, err = 0, false, x.err
-				return
-			case error:
-				if pe := colDBErr(x); pe != nil {
-					rows, ok, err = 0, false, pe
-					return
-				}
-			}
-			panic(r)
+	if err, caught := catchSQL(func() {
+		if args != nil {
+			args = colBindAll(args)
 		}
-	}()
-	if args != nil {
-		args = colBindAll(args)
+		for i := range many {
+			many[i] = colBindAll(many[i])
+		}
+		rows, ok = colDepSessionWrite(db, sql, args, many)
+	}); caught {
+		return 0, false, err
 	}
-	for i := range many {
-		many[i] = colBindAll(many[i])
-	}
-	rows, ok = colDepSessionWrite(db, sql, args, many)
 	return rows, ok, nil
 }
 

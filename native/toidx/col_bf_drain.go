@@ -102,19 +102,14 @@ func colUpgradeDrainMarkDone(db *sqlDB) {
 // when a drain child was started. The steady state (the key already stored)
 // reads token_optimizer_meta and writes nothing.
 func colUpgradeDrainAfterPass(e *colEnv, db *sqlDB, backlog bool) (started bool) {
-	defer func() { // except Exception: return False (a sqlite error)
-		if r := recover(); r != nil {
-			if _, ok := r.(colDBError); ok {
-				started = false
-				return
-			}
-			if err, ok := r.(error); ok && colDBErr(err) != nil {
-				started = false
-				return
-			}
-			panic(r)
-		}
-	}()
+	// except Exception: return False (a sqlite error)
+	if _, caught := catchSQL(func() { started = colUpgradeDrainAfterPassRaw(e, db, backlog) }); caught {
+		return false
+	}
+	return started
+}
+
+func colUpgradeDrainAfterPassRaw(e *colEnv, db *sqlDB, backlog bool) (started bool) {
 	key := colUpgradeDrainKey()
 	if v, ok := colUpgradeMetaGet(db, colBfDrainMeta).(string); ok && v == key {
 		return false
@@ -661,19 +656,13 @@ func colBfSnapshotTimestamp(text string) any {
 // second _init_trends_db connection, the session_activity view, MIN(date).
 // Any exception is None.
 func colBfEarliestSessionDay(e *colEnv) (d time.Time, ok bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, isDB := r.(colDBError); isDB {
-				d, ok = time.Time{}, false
-				return
-			}
-			if err, isErr := r.(error); isErr && colDBErr(err) != nil {
-				d, ok = time.Time{}, false
-				return
-			}
-			panic(r)
-		}
-	}()
+	if _, caught := catchSQL(func() { d, ok = colBfEarliestSessionDayRaw(e) }); caught {
+		return time.Time{}, false
+	}
+	return d, ok
+}
+
+func colBfEarliestSessionDayRaw(e *colEnv) (d time.Time, ok bool) {
 	db := colStepInit(e)
 	defer db.close()
 	if colEnsureActivityView(db) != nil {

@@ -177,21 +177,12 @@ func (u *colBfDailyUpdates) flush() error {
 
 // colBfSafeEvidence is `try: _session_activity_evidence(...) except Exception: None`
 // (a sqlite error inside counts as None; a hand-off still hands off).
-func colBfSafeEvidence(e *colEnv, path string, db *sqlDB, live map[int64]bool) (ev *colEvidence) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(colDBError); ok {
-				ev = nil
-				return
-			}
-			if err, ok := r.(error); ok && colDBErr(err) != nil {
-				ev = nil
-				return
-			}
-			panic(r)
-		}
-	}()
-	return colBfEvidence(e, path, db, live)
+func colBfSafeEvidence(e *colEnv, path string, db *sqlDB, live map[int64]bool) *colEvidence {
+	var ev *colEvidence
+	if _, caught := catchSQL(func() { ev = colBfEvidence(e, path, db, live) }); caught {
+		return nil
+	}
+	return ev
 }
 
 // colBackfillDailyUsage is _backfill_daily_usage(conn, days, budget_seconds):
