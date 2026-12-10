@@ -335,7 +335,6 @@ export function stub(on: On, patch: Partial<Omit<World, 'clock' | 'runs' | 'toas
   on('config.list', async () => {
     return { value: [{ key: 'theme', label: 'Theme', kind: 'choice', value: w.theme, provider: { plugin: 'engine', tier: 'core' } }] as never }
   })
-  on('fs.list', () => ({ value: [] }))
   on('fs.stat', (_, e) => {
     const file = w.files[e.path]
     if (!file) throw missing(e.path)
@@ -377,6 +376,12 @@ export function stub(on: On, patch: Partial<Omit<World, 'clock' | 'runs' | 'toas
           last_request_epoch: s.requestAgoS === null ? null : NOW_MS / 1000 - s.requestAgoS,
           cache_lifetime: s.cache_lifetime,
           last_checkpoint_epoch: NOW_MS / 1000 - 120,
+          // tokopt finds the session's quality cache; here, the freshest file named after it.
+          quality: (() => {
+            const name = `/quality-cache-${w.sessionId}.json`
+            const best = Object.entries(w.files).filter(([path]) => path.endsWith(name)).sort(([, a], [, b]) => b[0] - a[0])[0]
+            return best ? JSON.parse(best[1][1]) : null
+          })(),
         }),
       )
       if (w.statusDelayMs) await w.clock.sleep(w.statusDelayMs)

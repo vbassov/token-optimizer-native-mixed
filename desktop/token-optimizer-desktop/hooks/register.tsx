@@ -173,7 +173,6 @@ function dataIo($: EngineInterface): DataIo {
     envConfigDir: () => $.env.get('CLAUDE_CONFIG_DIR'),
     envAutoCompactWindow: () => $.env.get('CLAUDE_CODE_AUTO_COMPACT_WINDOW'),
     usage: () => $.session.usage(),
-    list: path => $.fs.list(path),
     stat: path => $.fs.stat(path),
     read: async path => {
       const text = await $.fs.read(path)

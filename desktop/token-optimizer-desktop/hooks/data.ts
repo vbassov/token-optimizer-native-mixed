@@ -13,13 +13,11 @@
 import type { TokenOptimizerDesktopSession } from '../types/index.d.ts'
 import type { Limit, Quality } from '../src/contracts.ts'
 import {
-  parseQualityCache,
   parseStatusBar,
   parseUsage,
   resolveTokenOptimizerRoot,
   smallerCompactWindow,
   tokenOptimizerRoot,
-  transcriptHash,
   type StatusBar,
   type TokenOptimizerRoot,
 } from '../src/parse.ts'
@@ -73,8 +71,6 @@ export type DataIo = {
   envUserProfile: () => Promise<string | undefined>
   /** `$.session.usage()` */
   usage: () => Promise<unknown>
-  /** `$.fs.list(path)` */
-  list: (path: string) => Promise<readonly { name: string }[]>
   /** `$.fs.stat(path)` */
   stat: (path: string) => Promise<{ kind: string; mtimeMs: number }>
   /** `$.fs.read(path)` */
@@ -119,58 +115,6 @@ export async function claudeDir(io: DataIo, home: string): Promise<string> {
   // Absolute only, as Token Optimizer requires: a relative one would point the band elsewhere.
   const absolute = dir.startsWith('/') || /^[A-Za-z]:[\\/]/.test(dir)
   return absolute ? dir : home ? `${home}/.claude` : ''
-}
-
-/**
- * The freshest `quality-cache-<sid>.json` across Token Optimizer's storage
- * directories: each plugin install's data dir, then the legacy
- * `~/.claude/token-optimizer`. Newest modification time wins. The hooks name
- * the file after the transcript, which need not be the session id: when no
- * file carries the session id, the transcript's name is tried (#377).
- */
-export async function readQuality(io: DataIo, home: string, sid: string, transcript?: string): Promise<Quality | null> {
-  if (!home || !sid) {
-    return null
-  }
-
-  const claude = await claudeDir(io, home)
-  const dataRoot = `${claude}/plugins/data`
-  const entries = await attempt(() => io.list(dataRoot), [])
-  const dirs = entries
-    .filter(entry => entry.name.includes('token-optimizer'))
-    .map(entry => `${dataRoot}/${entry.name}/token-optimizer`)
-  dirs.push(`${claude}/token-optimizer`)
-
-  let freshest: { path: string; mtimeMs: number } | null = null
-  const stem = (transcript ?? '').split(/[\\/]/).pop()!.replace(/\.jsonl$/, '')
-  const names = [sid]
-  if (/^[A-Za-z0-9_-]{6,128}$/.test(stem) && stem !== sid) names.push(stem)
-
-  for (const name of names) {
-    if (freshest) break
-
-    for (const dir of dirs) {
-      const path = `${dir}/quality-cache-${name}.json`
-      const stat = await attempt(() => io.stat(path), null)
-
-      if (stat && stat.kind === 'file' && (!freshest || stat.mtimeMs > freshest.mtimeMs)) {
-        freshest = { path, mtimeMs: stat.mtimeMs }
-      }
-    }
-  }
-
-  if (!freshest) {
-    return null
-  }
-
-  const { path } = freshest
-  const raw = await attempt(() => io.read(path), null)
-  const nowMs = await attempt(() => io.now(), Date.now())
-  // Found under the transcript's name, it must be this very transcript: two
-  // projects can hold transcripts of one name.
-  const ownName = path.endsWith(`/quality-cache-${sid}.json`)
-
-  return raw === null ? null : parseQualityCache(raw, nowMs / 1000, ownName ? undefined : transcriptHash(transcript ?? ''))
 }
 
 /**
@@ -273,7 +217,7 @@ export async function readStatusBar(
   // An install without the command prints its usage instead of JSON (or exits 2).
   // Usage text instead of JSON is an older install; empty output is just a failed read.
   if (!json) return (result.exitCode === 0 || result.exitCode === 2) && result.stdout.trim() !== '' ? 'outdated' : null
-  return result.exitCode === 0 ? parseStatusBar(json) : null
+  return result.exitCode === 0 ? parseStatusBar(json, (await attempt(() => io.now(), Date.now())) / 1000) : null
 }
 
 /** The current git branch; null outside a repository, on a detached HEAD, or without git. */
@@ -333,23 +277,27 @@ export async function gather(
   const usage = { ...reported, fiveHour: keep(reported.fiveHour, base?.fiveHour), week: keep(reported.week, base?.week) }
   const sawLimits = Boolean(base?.sawLimits || reported.fiveHour || reported.week)
   const branch = await readBranch(io, cwd)
-  const quality = await readQuality(io, home, sid, options.transcript)
-
   let status: StatusBar | 'outdated' | 'nobinary' | null = null
   let notFound = false
-  // The clock facts (latest request, cache-write TTL) of a refresh that does not read savings.
-  // The status command reads them from the transcript's tail, so the band never reads the
-  // whole transcript itself; everything else it answers is left to the savings refreshes.
+  // The quality cache and the clock facts (latest request, cache-write TTL) come from the
+  // status command on every refresh: it finds the session's cache and reads only the
+  // transcript's tail, so the band never looks either up itself. A refresh that does not
+  // read savings takes only those; everything else it answers is left to the savings refreshes.
+  // A failed or timed-out read keeps the last known quality, as it keeps the last savings.
+  let quality: Quality | null = base?.quality ?? null
   let transcriptState: { lastRequestEpoch: number | null; cacheLifetime: '1h' | '5m' | null } | null = null
 
-  if (options.savings && sid) {
-    const root = await findTokenOptimizerRoot(io, home)
-    notFound = root === null
-    status = root ? await readStatusBar(io, root, sid, options.transcript) : null
-  } else if (options.transcript && sid) {
-    const root = await attempt(() => findTokenOptimizerRoot(io, home), null)
-    const clock = root ? await readStatusBar(io, root, sid, options.transcript) : null
-    if (clock !== null && typeof clock === 'object') transcriptState = { lastRequestEpoch: clock.lastRequestEpoch, cacheLifetime: clock.cacheLifetime }
+  if (sid) {
+    const root = options.savings ? await findTokenOptimizerRoot(io, home) : await attempt(() => findTokenOptimizerRoot(io, home), null)
+    const answer = root ? await readStatusBar(io, root, sid, options.transcript) : null
+    const answered = answer !== null && typeof answer === 'object'
+    if (answered) quality = answer.quality
+    if (options.savings) {
+      notFound = root === null
+      status = answer
+    } else if (answered) {
+      transcriptState = { lastRequestEpoch: answer.lastRequestEpoch, cacheLifetime: answer.cacheLifetime }
+    }
   }
 
   const kept = {

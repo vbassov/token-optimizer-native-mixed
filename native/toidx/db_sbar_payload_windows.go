@@ -111,6 +111,11 @@ Fields:
   compactions            compact_boundary rows in the transcript, or null
   earlier_checkpoint     {epoch, about} for the earlier session's checkpoint
                          flagged as resumable for this one at start, or null
+  quality                this session's quality cache as the hooks wrote it:
+                         the freshest quality-cache-<id>.json across the
+                         storage dirs, else the one named after the transcript
+                         when its transcript_hash names this transcript; null
+                         when there is none
 
 Options:
   --session ID     required: the Claude Code session id
@@ -516,6 +521,48 @@ func dbSbarCachedCheckpointEpoch(c *dbCtx, sid string) any {
 	return val
 }
 
+// dbSbarQualityStemRe is the transcript file name a quality cache may be named after.
+var dbSbarQualityStemRe = lazyRe(`^[A-Za-z0-9_-]{6,128}$`)
+
+// dbSbarQuality is the session's quality cache, the one lookup the desktop band
+// uses (statusline.js keeps its own copy: a status line cannot wait on a
+// process). The freshest quality-cache-<sid>.json across the storage dirs wins;
+// when no dir has one, the cache named after the transcript counts, but only
+// when its transcript_hash names this very transcript: two projects can hold
+// transcripts of one name (#377). nil when there is none or it is not an object.
+func dbSbarQuality(c *dbCtx, sid, transcript string) any {
+	load := func(p string) pyObj {
+		v, ok := dbSBLoad(p)
+		if o, isObj := v.(pyObj); ok && isObj {
+			return o
+		}
+		return nil
+	}
+	if best := dbSbarFreshest(c, "quality-cache-"+sid+".json"); best != "" {
+		if o := load(best); o != nil {
+			return o
+		}
+		return nil
+	}
+	stem := transcript
+	if i := strings.LastIndexAny(stem, `\/`); i >= 0 {
+		stem = stem[i+1:]
+	}
+	stem = strings.TrimSuffix(stem, ".jsonl")
+	if stem == sid || !dbSbarQualityStemRe().MatchString(stem) {
+		return nil
+	}
+	best := dbSbarFreshest(c, "quality-cache-"+stem+".json")
+	if best == "" {
+		return nil
+	}
+	o := load(best)
+	if h, isStr := ptQGet(o, "transcript_hash", nil).(string); o == nil || !isStr || h != ptQTranscriptHash(transcript) {
+		return nil
+	}
+	return o
+}
+
 // dbSbarSuffix is PurePath.suffix of a final component.
 func dbSbarSuffix(name string) string {
 	if i := strings.LastIndexByte(name, '.'); 0 < i && i < len(name)-1 {
@@ -696,6 +743,7 @@ func dbSbarPayload(c *dbCtx, session string, transcript *string, sync bool) pyOb
 		{"last_checkpoint_epoch", nil},
 		{"earlier_checkpoint", nil},
 		{"compactions", nil},
+		{"quality", nil},
 	}
 	if sid == "unknown" || note != "" {
 		if note == "" {
@@ -747,6 +795,11 @@ func dbSbarPayload(c *dbCtx, session string, transcript *string, sync bool) pyOb
 	})
 	dbSbarTry(func() { out = pyObjSet(out, "last_checkpoint_epoch", dbSbarCheckpointEpoch(c, sid)) })
 	dbSbarTry(func() { out = pyObjSet(out, "earlier_checkpoint", dbSbarEarlierCheckpoint(c, sid)) })
+	raw := path
+	if transcript != nil && *transcript != "" {
+		raw = *transcript // hashed as the host spelled it, as the hooks stored it
+	}
+	dbSbarTry(func() { out = pyObjSet(out, "quality", dbSbarQuality(c, sid, raw)) })
 
 	// Every key below exists already, so a raise half-way leaves the updates made so far
 	// in out, as in Python.

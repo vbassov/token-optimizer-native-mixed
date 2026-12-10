@@ -746,6 +746,9 @@ process.stdin.on('end', () => {
     // `cacheDir` (the claude-home fallback) missed the per-session cache the hooks
     // wrote under plugins/data -> ContextQ/Eff showed "--" for every desktop
     // plugin user. Search every candidate dir and take the freshest matching file.
+    // The canonical lookup is tokopt's (dbSbarQuality, the `quality` field of
+    // `tokopt status-bar`, which the desktop band reads). This copy stays because
+    // the status line redraws often and cannot wait on a process; keep the two in step.
     let q = null;
     try {
       if (safeSessionId) {

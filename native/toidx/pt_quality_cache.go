@@ -218,8 +218,8 @@ func ptQPathName(p string) string {
 // ptQTranscriptHash names one exact transcript without storing its path, so a
 // reader that finds a cache under the transcript's file name can tell it from a
 // same-named transcript in another project. The status line (statusline.js
-// transcriptHash) and the desktop band (src/parse.ts transcriptHash) hash the
-// path the host hands them the same way: separators as "/", ASCII letters in
+// transcriptHash) and status-bar's lookup for the desktop band (dbSbarQuality)
+// hash the path the host hands them the same way: separators as "/", ASCII letters in
 // lower case (Windows paths compare without case), SHA-256, first 32 hex digits.
 func ptQTranscriptHash(p string) string {
 	b := []byte(p)

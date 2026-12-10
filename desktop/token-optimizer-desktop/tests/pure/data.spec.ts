@@ -12,7 +12,6 @@ import {
   STATUS_TIMEOUT_MS,
   gather,
   mergeStored,
-  readQuality,
   readStatusBar,
   BinaryMissingError,
   runMeasure,
@@ -20,8 +19,6 @@ import {
   type DataIo,
 } from '../../hooks/data.ts'
 import { NO_BINARY_REASON, prepareHandoff } from '../../src/actions.ts'
-import { transcriptHash } from '../../src/parse.ts'
-import { createHash } from 'node:crypto'
 
 const HOME = '/home/me'
 
@@ -92,13 +89,6 @@ function fakeIo(w: World): DataIo {
         { kind: 'seven_day', percentUsed: 20 },
       ],
     }),
-    list: async path => {
-      if (path !== `${HOME}/.claude/plugins/data`) {
-        return missing(path)
-      }
-
-      return w.dataDirs.map(name => ({ name }))
-    },
     stat: async path => {
       const file = w.files[path]
 
@@ -124,65 +114,58 @@ function fakeIo(w: World): DataIo {
         throw new Error('process.run: timed out')
       }
 
+      // The status command answers the session's quality cache (Go finds it; see
+      // TestDbSbarQualityLookup): here, the freshest file named after the session.
+      const answer = (o: object) => JSON.stringify({ ...o, quality: qualityOf(w) })
+
       if (w.status === 'noisy') {
         // A stray line printed before the JSON (a warning, say).
-        return { exitCode: 0, stdout: `warning: something chatty\n${STATUS}` }
+        return { exitCode: 0, stdout: `warning: something chatty\n${answer(JSON.parse(STATUS))}` }
       }
 
       if (w.status === 'loading') {
-        return { exitCode: 0, stdout: JSON.stringify({ savings: null, savings_state: 'loading', savings_reason: 'computing savings' }) }
+        return { exitCode: 0, stdout: answer({ savings: null, savings_state: 'loading', savings_reason: 'computing savings' }) }
       }
 
       if (w.status === 'removed') {
         // The status command checked the files: retention removed this session's checkpoint.
-        return { exitCode: 0, stdout: JSON.stringify({ ...JSON.parse(STATUS), last_checkpoint_epoch: null }) }
+        return { exitCode: 0, stdout: answer({ ...JSON.parse(STATUS), last_checkpoint_epoch: null }) }
       }
 
-      return { exitCode: 0, stdout: STATUS }
+      return { exitCode: 0, stdout: answer(JSON.parse(STATUS)) }
     },
   }
 }
 
-test('the newer quality cache wins across the two storage directories', async () => {
-  const w = world({ dataDirs: ['token-optimizer-alexgreensh-token-optimizer', 'unrelated-plugin'] })
+/** The freshest `quality-cache-<session>.json` in the fake disk, parsed; null when there is none. */
+function qualityOf(w: World): unknown {
+  const name = `/quality-cache-${w.sessionId}.json`
+  const best = Object.entries(w.files)
+    .filter(([path]) => path.endsWith(name))
+    .sort(([, a], [, b]) => b[0] - a[0])[0]
+  return best ? JSON.parse(best[1][1]) : null
+}
+
+test('the quality cache comes from the status command: the band does no lookup of its own', async () => {
+  const w = withTokenOptimizer(world())
   w.files[`${LEGACY_DIR}/quality-cache-sess-1.json`] = [2000, quality(40, 0)]
   w.files[`${DATA_DIR}/quality-cache-sess-1.json`] = [5000, quality(81, 3)]
   const io = fakeIo(w)
+  const looked: string[] = []
+  const watched: DataIo = { ...io, stat: async path => (looked.push(path), io.stat(path)), read: async path => (looked.push(path), io.read(path)) }
 
-  const q = await readQuality(io, HOME, 'sess-1')
-  assert.equal(q?.score, 81)
-  assert.equal(q?.compactions, 3)
+  const s = await gather(watched, null)
+  assert.equal(s.quality?.score, 81)
+  assert.equal(s.quality?.compactions, 3)
+  assert.ok(!looked.some(path => path.includes('quality-cache')))
 
-  w.files[`${LEGACY_DIR}/quality-cache-sess-1.json`] = [9000, quality(40, 0)]
-  assert.equal((await readQuality(io, HOME, 'sess-1'))?.score, 40)
-})
-
-test('a same-named transcript from another project is not used', async () => {
-  const w = world({ dataDirs: ['token-optimizer-alexgreensh-token-optimizer'] })
-  const mine = 'C:\\Users\\me\\.claude\\projects\\C--work-b\\abcdef-123.jsonl'
-  const other = 'C:\\Users\\me\\.claude\\projects\\C--work-a\\abcdef-123.jsonl'
-  const withHash = (path: string | null) =>
-    JSON.stringify({ ...JSON.parse(quality(66, 1)), ...(path === null ? {} : { transcript_hash: transcriptHash(path) }) })
-  const io = fakeIo(w)
-
-  w.files[`${DATA_DIR}/quality-cache-abcdef-123.json`] = [1, withHash(null)]
-  assert.equal(await readQuality(io, HOME, 'sess-1', mine), null)
-  w.files[`${DATA_DIR}/quality-cache-abcdef-123.json`] = [1, withHash(other)]
-  assert.equal(await readQuality(io, HOME, 'sess-1', mine), null)
-  // The writer may spell the same file with other separators or drive case.
-  w.files[`${DATA_DIR}/quality-cache-abcdef-123.json`] = [1, withHash('c:/users/ME/.claude/projects/C--work-b/abcdef-123.jsonl')]
-  assert.equal((await readQuality(io, HOME, 'sess-1', mine))?.score, 66)
-  // The session id's own file needs no hash.
-  w.files[`${DATA_DIR}/quality-cache-sess-1.json`] = [1, quality(55, 0)]
-  assert.equal((await readQuality(io, HOME, 'sess-1', mine))?.score, 55)
-})
-
-test('the transcript hash is SHA-256 of the folded path, as the hooks write it', () => {
-  for (const path of ['abc', 'C:\\Users\\Jörg\\.claude\\projects\\x\\😀.jsonl', 'x'.repeat(200)]) {
-    const folded = path.replace(/\\/g, '/').replace(/[A-Z]/g, c => c.toLowerCase())
-    assert.equal(transcriptHash(path), createHash('sha256').update(folded, 'utf8').digest('hex').slice(0, 32))
-  }
-  assert.equal(transcriptHash('abc'), 'ba7816bf8f01cfea414140de5dae2223')
+  // A failed read keeps the last known quality; an answer without one clears it.
+  w.status = 'timeout'
+  assert.equal((await gather(io, s)).quality?.score, 81)
+  w.status = 'ok'
+  delete w.files[`${LEGACY_DIR}/quality-cache-sess-1.json`]
+  delete w.files[`${DATA_DIR}/quality-cache-sess-1.json`]
+  assert.equal((await gather(io, s)).quality, null)
 })
 
 test('a clear re-keys: the new session starts with nothing of the old one', async () => {
@@ -235,10 +218,13 @@ test('a checkpoint the status command no longer finds is not shown from the qual
   assert.equal(s.checkpointEpoch, null)
   assert.equal(s.quality?.checkpointEpoch, null)
 
-  // Without a status answer the quality cache still fills in.
+  // Without a status answer the last known quality stays, and with it its checkpoint.
+  w.status = 'ok'
+  const first = await gather(fakeIo(w), null, { savings: true })
   w.status = 'timeout'
-  const offline = await gather(fakeIo(w), null, { savings: true })
-  assert.equal(offline.checkpointEpoch, NOW_MS / 1000 - 600)
+  const offline = await gather(fakeIo(w), first, { savings: true })
+  assert.equal(offline.quality?.score, 77)
+  assert.equal(offline.checkpointEpoch, NOW_MS / 1000 - 120)
 })
 
 test('a status command that times out keeps the last savings and does not throw', async () => {
@@ -336,15 +322,17 @@ test('exit 75 (a case the binary does not handle) keeps the last savings, with n
   assert.equal(next.savingsState, 'fresh')
 })
 
-test('a gather without the status command keeps savings and spawns nothing but git', async () => {
+test('a gather without savings keeps the savings it had, whatever the status command says', async () => {
   const w = withTokenOptimizer(world())
   const io = fakeIo(w)
   const first = await gather(io, null, { savings: true })
   w.runs = []
 
+  w.status = 'loading'
   const next = await gather(io, first)
   assert.deepEqual(next.savings, first.savings)
-  assert.ok(w.runs.every(run => run.argv[0] === 'git'))
+  assert.equal(next.savingsState, first.savingsState)
+  assert.equal(w.runs.filter(run => run.argv.includes('status-bar')).length, 1)
 })
 
 test('outside a git repository the branch is empty', async () => {
@@ -402,10 +390,10 @@ test('a refresh without savings takes only the clock facts from the status comma
   assert.equal(s.savings, null)
   assert.equal(s.savingsState, 'unavailable')
 
-  // No transcript known: no status run, as before.
+  // No transcript known: the status command looks it up by the session id.
   const bare = withTokenOptimizer(world())
   await gather(fakeIo(bare), null, {})
-  assert.ok(bare.runs.every(run => run.argv[0] === 'git'))
+  assert.deepEqual(bare.runs.find(run => run.argv.includes('status-bar'))?.argv, [EXE, 'status-bar', '--session', 'sess-1', '--json'])
 })
 
 test('a timed-out status command is run once', async () => {
