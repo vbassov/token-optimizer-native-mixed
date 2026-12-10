@@ -268,6 +268,10 @@ func avNextCachedPlan(x *avCtx, path string, now time.Time) (pyObj, any) {
 	if !has || !isObj {
 		return nil, nil
 	}
+	// A plan without its item list is an older record: its total cannot be split by overlap.
+	if _, isList := ptQGet(plan, "items", nil).([]any); !isList {
+		return nil, nil
+	}
 	return plan, avISOAware(stamp)
 }
 
@@ -280,6 +284,27 @@ type avNextReportT struct {
 	cands        []avNextCand
 	overlap      []any
 	hasPlanItems bool
+	items        []pyObj // the safe plan's items, for the itemized list
+}
+
+// avNextPlanItems is the plan's item list without the items a malformed kind
+// would break; the rest of the plan still shows.
+func avNextPlanItems(v any) []pyObj {
+	list, _ := v.([]any)
+	var items []pyObj
+	for _, e := range list {
+		it, ok := e.(pyObj)
+		if !ok {
+			continue
+		}
+		if kind := ptQGet(it, "kind", nil); kind != nil {
+			if _, isStr := kind.(string); !isStr {
+				continue
+			}
+		}
+		items = append(items, it)
+	}
+	return items
 }
 
 func avDictOr(v any) pyObj {
@@ -294,23 +319,14 @@ func avNextBuildReport(summary pyObj, asOf any, plan pyObj, poolV any) avNextRep
 	if plan == nil {
 		plan = pyObj{}
 	}
-	items, _ := ptQGet(plan, "items", nil).([]any)
+	items := avNextPlanItems(ptQGet(plan, "items", nil))
 	kinds := map[string]bool{}
-	for _, v := range items {
-		it, ok := v.(pyObj)
-		if !ok {
-			continue
-		}
-		kind := ptQGet(it, "kind", nil)
-		if !ptQTruthy(kind) {
+	for _, it := range items {
+		kind, _ := ptQGet(it, "kind", nil).(string)
+		if kind == "" {
 			kind = strings.SplitN(ptQStr(ptQGet(it, "id", "")), ":", 2)[0]
 		}
-		switch k := kind.(type) {
-		case string:
-			kinds[k] = true
-		case []any, pyObj:
-			ptQFail("plan item kind that is not hashable")
-		}
+		kinds[kind] = true
 	}
 	pool := avDictOr(poolV)
 	listing := pyObj{}
@@ -352,7 +368,7 @@ func avNextBuildReport(summary pyObj, asOf any, plan pyObj, poolV any) avNextRep
 	if kinds["unused_skill"] || kinds["duplicate_skill"] {
 		overlap = append(overlap, "skill_list")
 	}
-	return avNextReportT{asOf: asOf, cands: cands, overlap: overlap, hasPlanItems: count > 0}
+	return avNextReportT{asOf: asOf, cands: cands, overlap: overlap, hasPlanItems: count > 0, items: items}
 }
 
 // avNextFileReport reads a complete next_report.json the way _result indexes it;
@@ -375,6 +391,7 @@ func avNextFileReport(report pyObj) avNextReportT {
 		ptQFail("next report without the keys _result reads")
 	}
 	r.overlap, r.hasPlanItems, r.asOf = ol, ptQTruthy(hp), asOf
+	r.items = avNextPlanItems(ptQGet(report, "items", nil))
 	return r
 }
 
@@ -630,7 +647,7 @@ func avNextRefresh(x *avCtx) int {
 		cands = append(cands, []any{c.id, c.label, c.value, c.bound, c.basis, c.how})
 	}
 	if avNextWrite(filepath.Join(x.c.snap, avNextReport), pyObj{{"schema", int64(1)}, {"as_of", report.asOf}, {"candidates", cands},
-		{"overlap", append([]any{}, report.overlap...)}, {"has_plan_items", report.hasPlanItems}}) != nil {
+		{"overlap", append([]any{}, report.overlap...)}, {"has_plan_items", report.hasPlanItems}, {"items", avItemsAny(report.items)}}) != nil {
 		return 1
 	}
 	return 0
@@ -708,7 +725,9 @@ func avNext(x *avCtx, args []string) int {
 	// _foreground_result
 	file := avNextRead(filepath.Join(c.snap, avNextReport))
 	_, candList := ptQGet(file, "candidates", nil).([]any)
-	complete := avEqInt(ptQGet(file, "schema", nil), 1) && candList
+	// Reports stored before their item list was kept are rebuilt like a missing one.
+	_, itemList := ptQGet(file, "items", nil).([]any)
+	complete := avEqInt(ptQGet(file, "schema", nil), 1) && candList && itemList
 	var report avNextReportT
 	if complete {
 		report = avNextFileReport(file)
@@ -731,6 +750,16 @@ func avNext(x *avCtx, args []string) int {
 	}
 	result := avNextResult(x, report, showAll)
 	result = append(result, pyKV{"preparing", !complete})
+	hidden, _ := ptQGet(result, "hidden", nil).([]any)
+	var changes *avChanges
+	if avCatch(func() { ch := avChangeBuild(x, report, hidden, avPyTime()); changes = &ch }) != "" {
+		changes = nil
+	}
+	var changesJSON any
+	if changes != nil {
+		changesJSON = changes.json()
+	}
+	result = append(result, pyKV{"changes", changesJSON})
 	if ptQTruthy(report.asOf) {
 		result = append(result, pyKV{"cached", true})
 	}
@@ -741,7 +770,11 @@ func avNext(x *avCtx, args []string) int {
 	if asJSON {
 		lines = []string{pyDumpsIndent(result, true)}
 	} else {
-		lines = avNextText(result, report.asOf, !complete)
+		var listed []string
+		if changes != nil {
+			listed = changes.render()
+		}
+		lines = avNextText(result, report.asOf, !complete, listed)
 	}
 	avNextStartRefresh(x)
 	for _, l := range lines {
@@ -750,8 +783,9 @@ func avNext(x *avCtx, args []string) int {
 	return 0
 }
 
-// avNextText is the text branch of main.
-func avNextText(result pyObj, asOf any, preparing bool) []string {
+// avNextText is the text branch of main; listed is the rendered itemized list,
+// which replaces the action list when it has lines.
+func avNextText(result pyObj, asOf any, preparing bool, listed []string) []string {
 	var out []string
 	counted := ptQGet(result, "counted", nil)
 	display := pyObj{}
@@ -780,8 +814,10 @@ func avNextText(result pyObj, asOf any, preparing bool) []string {
 		out = append(out, "The full list is being prepared. Run /token-optimizer:next again shortly.")
 	}
 	actions, _ := ptQGet(result, "actions", nil).([]any)
-	if len(actions) == 0 && !preparing {
+	if len(actions) == 0 && len(listed) == 0 && !preparing {
 		out = append(out, "Nothing to do right now. You are set.")
+	} else if len(listed) > 0 {
+		out = append(out, listed...)
 	} else if len(actions) > 0 {
 		out = append(out, "Do next. Worth per month on your own last 30 days, after each action's own costs:")
 		for n, v := range actions {
