@@ -16,8 +16,7 @@ package main
 // Shared helpers, TZ set or not (pass os.LookupEnv("TZ") or e.env("TZ")):
 //   - mtLocalNaive / mtEnvLocalNaive: datetime.now();
 //   - mtWall: time.localtime(sec), as seconds read as UTC;
-//   - mtNaiveEpoch: datetime(...).timestamp() of a naive value;
-//   - mtTZTable: native_compute._tz_table().
+//   - mtNaiveEpoch: datetime(...).timestamp() of a naive value.
 
 import (
 	"syscall"
@@ -188,34 +187,6 @@ func mtNaiveEpoch(wall int64, tz string, set bool) int64 {
 		return u1
 	}
 	return max(u1, u2) // a wall time skipped by a DST change
-}
-
-// mtTZTable is colTZTable with the C runtime's offsets: [first second, UTC
-// offset] from 2015-01-01 UTC, stepping one day and bisecting each change, and
-// the end of the table.
-func mtTZTable(tz string, set bool, now time.Time) ([][2]int64, int64) {
-	offset := func(t int64) int64 { return mtWall(t, tz, set) - t }
-	start := time.Date(2015, 1, 1, 0, 0, 0, 0, time.UTC).Unix()
-	end := (now.Unix()/86400 + 401) * 86400
-	t, cur := start, offset(start)
-	table := [][2]int64{{start, cur}}
-	for ; t < end; t += 86400 {
-		o := offset(t + 86400)
-		if o == cur {
-			continue
-		}
-		lo, hi := t, t+86400
-		for hi-lo > 1 {
-			if mid := (lo + hi) / 2; offset(mid) == cur {
-				lo = mid
-			} else {
-				hi = mid
-			}
-		}
-		table = append(table, [2]int64{hi, o})
-		cur = o
-	}
-	return table, end
 }
 
 // mtLocalNaive is datetime.now() for the moment t: the local wall time as a

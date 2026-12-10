@@ -856,20 +856,6 @@ func colPyInt(v any) int64 {
 	return 0
 }
 
-// colStrictInt is a usage count Python adds without int(): an int, or a hand-off.
-func colStrictInt(v any) int64 {
-	switch x := v.(type) {
-	case int64, int:
-		return colPyInt(x)
-	case json.Number:
-		if pyNumberIsInt(x) {
-			return colPyInt(x)
-		}
-	}
-	colFail("usage_value_not_int")
-	return 0
-}
-
 // colNetRequestIsEmpty is _net_request_is_empty(u).
 func colNetRequestIsEmpty(u pyObj) bool {
 	if ptQTruthy(ptQGet(u, "n", int64(1))) {
@@ -904,126 +890,6 @@ func colGetOrAdd(d *pyObj, k string, mk func() any) any {
 
 // colPyObjRef is a pyObj that can grow in place inside another pyObj.
 type colPyObjRef struct{ o pyObj }
-
-// colRequestLocalDay is _request_local_day(ts) ("" = None).
-func colRequestLocalDay(ts any) string {
-	s, ok := ts.(string)
-	if !ok || s == "" {
-		return ""
-	}
-	t, ok := parseISO(s)
-	if !ok {
-		colFail("request_ts_shape") // fromisoformat accepts more shapes than parseISO
-	}
-	c := colTZDefault()
-	defer colRecoverFB()
-	return c.localDay(t)
-}
-
-// colAggregateRequestUsage is _aggregate_request_usage(requests):
-// (totals, request_days). totals["api_call_timestamps"] holds pyDT values
-// (feed them to colCallGapStats); request_days maps key -> day or nil.
-func colAggregateRequestUsage(requests pyObj) (agg pyObj, days pyObj) {
-	var tIn, tOut, tCR, tCC, tCC1h, tCC5m, calls int64
-	var stamps []any
-	modelUsage := pyObj{}
-	bd := map[string]pyObj{}
-	var bdKeys []string
-	du := map[string]*colPyObjRef{}
-	var duKeys []string
-	days = pyObj{}
-	for _, kv := range requests {
-		u, ok := kv.v.(pyObj)
-		if !ok {
-			colFail("request_usage_not_dict")
-		}
-		if colNetRequestIsEmpty(u) {
-			continue
-		}
-		inp, out := colStrictInt(ptQGet(u, "inp", nil)), colStrictInt(ptQGet(u, "out", nil))
-		cr, cc := colStrictInt(ptQGet(u, "cr", nil)), colStrictInt(ptQGet(u, "cc", nil))
-		cc1h, cc5m := colStrictInt(ptQGet(u, "cc_1h", nil)), colStrictInt(ptQGet(u, "cc_5m", nil))
-		tIn += inp
-		tOut += out
-		tCR += cr
-		tCC += cc
-		tCC1h += cc1h
-		tCC5m += cc5m
-		ts := ptQGet(u, "ts", nil)
-		if !ptQTruthy(ptQGet(u, "advisor", nil)) && ptQTruthy(ptQGet(u, "n", int64(1))) {
-			calls++
-			if s, isStr := ts.(string); isStr && s != "" {
-				if t, ok := parseISO(s); ok {
-					stamps = append(stamps, t)
-				} else {
-					colFail("request_ts_shape")
-				}
-			}
-		}
-		model, ok := ptQGet(u, "model", nil).(string)
-		if !ok {
-			colFail("request_model_not_str")
-		}
-		billable := inp + cc + out
-		found := false
-		for i := range modelUsage {
-			if modelUsage[i].k == model {
-				modelUsage[i].v = modelUsage[i].v.(int64) + billable
-				found = true
-				break
-			}
-		}
-		if !found {
-			modelUsage = append(modelUsage, pyKV{model, billable})
-		}
-		b, ok := bd[model]
-		if !ok {
-			b = colEmptyModelBuckets()
-			bd[model] = b
-			bdKeys = append(bdKeys, model)
-		}
-		colAddBuckets(b, inp, cr, cc, cc1h, cc5m, out)
-		var day any
-		if dv, has := pyObjGet(u, "day"); has {
-			day = dv
-		} else if d := colRequestLocalDay(ts); d != "" {
-			day = d
-		}
-		days = append(days, pyKV{kv.k, day})
-		if ptQTruthy(day) {
-			ds, isStr := day.(string)
-			if !isStr {
-				colFail("request_day_not_str")
-			}
-			ref, ok := du[ds]
-			if !ok {
-				ref = &colPyObjRef{}
-				du[ds] = ref
-				duKeys = append(duKeys, ds)
-			}
-			mb := colGetOrAdd(&ref.o, model, func() any { return colEmptyModelBuckets() }).(pyObj)
-			colAddBuckets(mb, inp, cr, cc, cc1h, cc5m, out)
-		}
-	}
-	breakdownObj := make(pyObj, len(bdKeys))
-	for i, k := range bdKeys {
-		breakdownObj[i] = pyKV{k, bd[k]}
-	}
-	dailyObj := make(pyObj, len(duKeys))
-	for i, k := range duKeys {
-		dailyObj[i] = pyKV{k, du[k].o}
-	}
-	if stamps == nil {
-		stamps = []any{}
-	}
-	agg = pyObj{
-		{"total_input", tIn}, {"total_output", tOut}, {"total_cache_read", tCR},
-		{"total_cache_create", tCC}, {"total_cache_create_1h", tCC1h}, {"total_cache_create_5m", tCC5m},
-		{"api_calls", calls}, {"api_call_timestamps", stamps},
-		{"model_usage", modelUsage}, {"model_usage_breakdown", breakdownObj}, {"daily_usage", dailyObj},
-	}
-	return agg, days
-}
 
 // colDailyUsageFromMerged is _daily_usage_from_merged(merged).
 func colDailyUsageFromMerged(merged pyObj) pyObj {
@@ -1067,42 +933,6 @@ func colDailyUsageFromMerged(merged pyObj) pyObj {
 		combined[i].v = refs[combined[i].k].o
 	}
 	return combined
-}
-
-// colCallGapStats is trends._compute_call_gap_stats(timestamps): avg, max,
-// p95 (nil = None; floats otherwise).
-func colCallGapStats(stamps []any) (avg, mx, p95 any) {
-	if len(stamps) < 2 {
-		return nil, nil, nil
-	}
-	ts := make([]pyDT, len(stamps))
-	for i, s := range stamps {
-		t, ok := s.(pyDT)
-		if !ok {
-			colFail("gap_stats_not_datetime")
-		}
-		ts[i] = t
-	}
-	var gaps []float64
-	for i := 1; i < len(ts); i++ {
-		if d := secondsBetween(ts[i], ts[i-1]); d >= 0 {
-			gaps = append(gaps, d)
-		}
-	}
-	if len(gaps) == 0 {
-		return nil, nil, nil
-	}
-	sorted := append([]float64(nil), gaps...)
-	sort.Float64s(sorted)
-	n := len(sorted)
-	idx := max(0, min(n-1, int(math.Ceil(float64(float64(n)*0.95)))-1))
-	m := gaps[0]
-	for _, g := range gaps[1:] {
-		if g > m {
-			m = g
-		}
-	}
-	return float64(pySum(gaps) / float64(len(gaps))), m, sorted[idx]
 }
 
 // colDeepCopy is copy.deepcopy for decoded values.

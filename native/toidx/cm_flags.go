@@ -37,10 +37,6 @@ func cmFlag(flag, env string, def bool) bool {
 
 func cmEnabled() bool { return cmFlag("v5_codemap", "TOKEN_OPTIMIZER_CODEMAP", true) }
 
-func cmHintEnabled() bool {
-	return cmEnabled() && cmFlag("v5_codemap_hint", "TOKEN_OPTIMIZER_CODEMAP_HINT", false)
-}
-
 func cmRereadOutlineEnabled() bool {
 	return cmEnabled() && cmFlag("v5_codemap_reread", "TOKEN_OPTIMIZER_CODEMAP_REREAD", true)
 }

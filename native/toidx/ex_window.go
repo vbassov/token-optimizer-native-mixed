@@ -243,9 +243,6 @@ func (t *exText) window(start, end int, hasPrev, hasNext bool) exWindow {
 	}
 }
 
-// exLineCount is archive_window.line_count.
-func exLineCount(s string) int { return exNewText(s).nLines() }
-
 // exCharWindow is archive_window.char_window.
 func (t *exText) charWindow(start, length int64) (exWindow, error) {
 	total := int64(len(t.runes))

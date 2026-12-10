@@ -27,7 +27,6 @@ const (
 	ptArchivePreview   = 1500
 	ptIndexMaxBytes    = 256 * 1024
 	ptIndexMarker      = "\n[... index truncated ...]\n"
-	ptCleanupMarginS   = 5.0
 	ptAgentMinChars    = 8 * 1024
 	ptAgentHeadTail    = 2000
 	ptCodeCharsPerTok  = 3.3

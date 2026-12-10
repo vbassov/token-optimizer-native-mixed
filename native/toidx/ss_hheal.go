@@ -3,12 +3,12 @@ package main
 // ss_hheal.go: the provenance core of the settings.json hook heals
 // (skills/token-optimizer/scripts/hook_provenance.py):
 //
-//	entry_context, iter_contexts, contexts_of, context_digest   ssHHealCtx / ssHHealEntryContext / ...
+//	entry_context, context_digest                               ssHHealCtx / ssHHealEntryContext / ...
 //	settings_key                                                ssHHealSettingsKey
 //	load_ledger, _valid, _empty, _read_regular                  ssHHealLoadLedger
 //	_update, _write_atomic, _merge_pending, _queue               ssHHealUpdate / ssHHealQueue
 //	_record_entries, _contexts_status, _record_failed            ssHHealRecordEntries / ...
-//	added_contexts, record_written, record_rewrites, _hook_slots ssHHealRecordWritten / ssHHealRecordRewrites
+//	record_rewrites, _hook_slots                                 ssHHealRecordRewrites
 //	echo_command                                                 ssHHealEchoCommand
 //	Provenance (from_facade, proof, verdict, verdict_entry, finish)  ssHHealProv
 //	shipped_hook_templates.SHIPPED_HOOK_CONTEXTS                 ssHHealShippedContexts (read from the
@@ -165,62 +165,6 @@ func ssHHealEntryContext(event string, group, hook any) (ssHHealCtx, bool) {
 		return ssHHealCtx{}, false
 	}
 	return x, true
-}
-
-// ssHHealIterContexts is iter_contexts(settings).
-func ssHHealIterContexts(settings any) []ssHHealCtx {
-	d, _ := settings.(pyObj)
-	hooks, _ := ptQGet(d, "hooks", nil).(pyObj)
-	var out []ssHHealCtx
-	for _, ev := range hooks {
-		groups, _ := ev.v.([]any)
-		for _, g := range groups {
-			grp, ok := g.(pyObj)
-			if !ok {
-				continue
-			}
-			entries, _ := ptQGet(grp, "hooks", nil).([]any)
-			for _, h := range entries {
-				if x, ok := ssHHealEntryContext(ev.k, grp, h); ok {
-					out = append(out, x)
-				}
-			}
-		}
-	}
-	return out
-}
-
-// ssHHealContextsOf is contexts_of(settings): the multiset.
-func ssHHealContextsOf(settings pyObj) map[ssHHealCtx]int {
-	out := map[ssHHealCtx]int{}
-	for _, x := range ssHHealIterContexts(settings) {
-		out[x]++
-	}
-	return out
-}
-
-// ssHHealAddedContexts is added_contexts(before, after, commands).
-func ssHHealAddedContexts(before map[ssHHealCtx]int, after pyObj, commands []string) []ssHHealCtx {
-	wanted := map[string]bool{}
-	for _, c := range commands {
-		wanted[c] = true
-	}
-	remaining := map[ssHHealCtx]int{}
-	for k, v := range before {
-		remaining[k] = v
-	}
-	var added []ssHHealCtx
-	for _, x := range ssHHealIterContexts(after) {
-		if !wanted[x.cmd] {
-			continue
-		}
-		if remaining[x] > 0 {
-			remaining[x]--
-			continue
-		}
-		added = append(added, x)
-	}
-	return added
 }
 
 // ssHHealSettingsKey is settings_key(path): resolved and normcased.
@@ -509,26 +453,6 @@ func ssHHealRecordFailed(c *ssCtx, source string, count int, status, settings st
 }
 
 func ssHHealLedgerPath(c *ssCtx) string { return filepath.Join(ssHealDir(c), "hook_provenance.json") }
-
-// ssHHealRecordWritten is record_written(facade, before, after, commands, source).
-func ssHHealRecordWritten(c *ssCtx, before map[ssHHealCtx]int, after pyObj, commands []string, source string) {
-	defer ssHHealRecoverAbort()
-	ledger := ssHHealLedgerPath(c)
-	ctxs := ssHHealAddedContexts(before, after, commands)
-	if len(ctxs) == 0 {
-		if ssLedgerHasPending(ledger) {
-			ssHHealUpdate(ledger, func(d pyObj) (pyObj, bool) { return d, false })
-		}
-		return
-	}
-	status := "failed"
-	if ssHealEnsureDir(c) != "" {
-		status = ssHHealContextsStatus(ledger, ssSettingsPath(c), ctxs, source)
-	}
-	if status != "ok" {
-		ssHHealRecordFailed(c, source, len(ctxs), status, ssSettingsPath(c))
-	}
-}
 
 type ssHHealSlot struct {
 	event  string

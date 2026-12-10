@@ -47,11 +47,6 @@ func ptQClip(s string, limit int) string {
 	return pyHead(strings.Join(strings.FieldsFunc(s, isPySpace), " "), limit)
 }
 
-// ptQClipAny is _clip(text, limit) for a JSON value: str(text or "").
-func ptQClipAny(v any, limit int) string {
-	return ptQClip(ptQPyStr(ptQOr(v, "")), limit)
-}
-
 func ptQNorm(s string) string {
 	return strings.Join(strings.FieldsFunc(ptQPyLower(s), isPySpace), " ")
 }

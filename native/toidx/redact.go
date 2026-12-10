@@ -33,7 +33,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -735,12 +734,6 @@ func rdNoteFailedLoad(why string) {
 }
 
 var rdProblemOnce sync.Once
-
-// rdPathMayExist: something (even an unreadable entry) may be at p.
-func rdPathMayExist(p string) bool {
-	_, err := os.Lstat(p)
-	return err == nil || !os.IsNotExist(err)
-}
 
 // rdPyISOUTC is datetime.now(timezone.utc).isoformat().
 func rdPyISOUTC(t time.Time) string {

@@ -15,7 +15,6 @@ package main
 // honest zero (ssMiscAbort); a value this port cannot judge hands off.
 
 import (
-	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -553,6 +552,3 @@ func mcScFloorDiv(a, b int64) int64 {
 	}
 	return q
 }
-
-// mcScIsFinite reports a float that int() accepts.
-func mcScIsFinite(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) }

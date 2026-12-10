@@ -3,7 +3,7 @@ package main
 // pt_emitgate.go: bash_compress slice 4b-1b, emit_safety_gate.gate_or_raw
 // (classify_output, the replay-v2 "is anything critical hidden / is the
 // hiding declared" check) for the Bash compression paths. Callers have
-// checked the texts with pyUnicodeRisky / pyCaseRisky.
+// checked the texts with pyUnicodeRisky.
 
 import (
 	"sort"

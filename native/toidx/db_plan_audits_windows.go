@@ -910,16 +910,6 @@ func dbPlanIter(v any) []any {
 	panic(dbPlanScanAbort{})
 }
 
-// dbPlanPopName is target.pop(name, None): only a str can be a key; an unhashable name raises.
-func dbPlanPopName(target map[string]int64, name any) {
-	switch n := name.(type) {
-	case string:
-		delete(target, n)
-	case []any, pyObj:
-		panic(dbPlanScanAbort{})
-	}
-}
-
 type dbPlanListing struct {
 	size    int64
 	count   int64

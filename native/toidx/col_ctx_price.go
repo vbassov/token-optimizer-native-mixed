@@ -460,34 +460,3 @@ func (p colPrices) card(model, tier string) *priceCard {
 	}
 	return c
 }
-
-// colGetModelCost is _get_model_cost(model, inp, out, cr, cc, tier,
-// cache_create_1h, cache_create_5m, per_request) on the cards of the current
-// collect (nil split pointers are Python's None).
-func colGetModelCost(e *colEnv, model string, inp, out, cr, cc int64, cc1h, cc5m *int64, perRequest bool) (cost float64) {
-	st := colCtxFor(e)
-	card := st.prices().card(model, st.tier)
-	split := cc1h != nil && cc5m != nil
-	b := buckets{inp: inp, out: out, cr: cr, cc: cc}
-	if split {
-		b.cc1h, b.cc5m = *cc1h, *cc5m
-	}
-	defer colRecoverFB()
-	return modelCost(card, b, perRequest, split)
-}
-
-// colIsPricedModel is _is_priced_model(model, tier=current tier).
-func colIsPricedModel(e *colEnv, model string) bool {
-	st := colCtxFor(e)
-	return st.prices().card(model, st.tier).Priced
-}
-
-// colRecoverFB turns a parser fallback panic (fb) outside computeOne into a hand-off.
-func colRecoverFB() {
-	if r := recover(); r != nil {
-		if fe, ok := r.(fallbackErr); ok {
-			colFail("pricing_" + colReasonSlug(fe.reason))
-		}
-		panic(r)
-	}
-}

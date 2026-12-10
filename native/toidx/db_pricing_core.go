@@ -189,12 +189,6 @@ func dbPricingExactCard(c *dbCtx, model, tier string, prompt *int64) map[string]
 	return upsExactCard(model, upsPriceTables{models: td.models, lc: td.lc}, prompt)
 }
 
-// dbPricingModelRatePerMtok mirrors pricing._model_rate_per_mtok(model) -> float: the
-// input rate in $/MTok (0.0 unpriced).
-func dbPricingModelRatePerMtok(c *dbCtx, model string) float64 {
-	return dbPricingModelCost(c, model, 1_000_000, 0, 0, 0, "", nil, nil, false)
-}
-
 // dbPricingModelOutputRatePerMtok mirrors pricing._model_output_rate_per_mtok(model) ->
 // float: the output rate in $/MTok (0.0 unpriced).
 func dbPricingModelOutputRatePerMtok(c *dbCtx, model string) float64 {
@@ -264,11 +258,9 @@ func dbPricingModelStatus(c *dbCtx, model string) string {
 	return "unpriced"
 }
 
-// dbPricingClassRateKeys is the key order of a dbPricingClassRates result.
-var dbPricingClassRateKeys = []string{"fresh_input", "output", "cache_read", "cache_create_5m", "cache_create_1h", "unsplit"}
-
 // dbPricingClassRates mirrors pricing._routing_class_rates(model) -> dict | None: $/MTok per
-// token class (keys dbPricingClassRateKeys, "unsplit" = fresh_input) from the id's own
+// token class (keys fresh_input, output, cache_read, cache_create_5m, cache_create_1h and
+// unsplit = fresh_input) from the id's own
 // generation card; nil when the id has no exact card or every rate is 0.
 func dbPricingClassRates(c *dbCtx, model string) map[string]float64 {
 	cached := c.Memo("db_pricing.class_rates:"+model, func() any { return dbPricingClassRatesUncached(c, model) }).(map[string]float64)

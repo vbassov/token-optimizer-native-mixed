@@ -117,20 +117,6 @@ func dbSvCoreSummaryCompute(c *dbCtx, days int64, since string) dbSvCoreSum {
 	return dbSvCoreSum{Out: dbSvCoreApplyRoundTrip(out), Popped: net.Popped, Cutoff: cutoff}
 }
 
-// dbSvCoreNudgeCheck hands off when nudge_followthrough.resolve has pending events to
-// settle: it would book nudge_followed rows (and their cost) before the summary reads them.
-func dbSvCoreNudgeCheck(db *pyDB) {
-	rows, err := db.query("SELECT transcript_path FROM nudge_events WHERE status='pending' AND savings_event_id IS NULL")
-	if err != nil {
-		return // no table yet: _schema creates it empty
-	}
-	for _, r := range rows {
-		if dbPricingSQLTruthy(r[0]) {
-			ptQFail("db_sv_core_nudge_followthrough_pending")
-		}
-	}
-}
-
 // dbSvCoreSavingsRows is the summary's savings_events aggregate (counted view, re-expand
 // split when the table has a detail column). A sqlite3 error is thrown.
 func dbSvCoreSavingsRows(db *pyDB, cutoff string) []dbSvCoreRow {

@@ -475,38 +475,6 @@ func dbPricingSessionTokenVector(row []any) [4]float64 {
 	return [4]float64{fi, cw, cr, out}
 }
 
-// dbPricingSessionOutputFraction mirrors pricing._session_output_fraction(days=30) -> float:
-// SUM(output) / SUM(fresh_input + output) of the window's non-sidechain sessions, in [0, 1].
-func dbPricingSessionOutputFraction(c *dbCtx, days int) float64 {
-	defer dbPricingGuard()
-	cutoff := dbPricingCutoff(c, days, "")
-	db, err := c.DB()
-	if err != nil {
-		return 0.0
-	}
-	if colEnsureActivityView(db) != nil {
-		return 0.0
-	}
-	rows, err := db.query("SELECT input_tokens, output_tokens, cache_create_5m_tokens, "+
-		"cache_create_1h_tokens, cache_hit_rate FROM session_activity "+
-		"WHERE input_tokens IS NOT NULL AND date >= ? "+
-		"AND COALESCE(is_sidechain, 0) = 0", cutoff)
-	if err != nil {
-		return 0.0
-	}
-	fresh, outT := 0.0, 0.0
-	for _, r := range rows {
-		v := dbPricingSessionTokenVector(r)
-		fresh = float64(fresh + v[0])
-		outT = float64(outT + v[3])
-	}
-	denom := float64(fresh + outT)
-	if denom <= 0 {
-		return 0.0
-	}
-	return pyMaxN(pyFl(0), pyMinN(pyFl(1.0), pyFl(float64(outT/denom)))).f
-}
-
 // ---- routing usage --------------------------------------------------------------------------------
 
 // dbPricingBucketInt mirrors pricing._bucket_int(value) -> int: max(0, int(value or 0)), 0 on

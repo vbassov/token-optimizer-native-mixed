@@ -265,35 +265,6 @@ func dbDetectWebsearchRouting(trends any) []pyObj {
 
 // ---- pdf_ingestion ----------------------------------------------------------------------------
 
-// dbDetectPDFIngestionInline mirrors detectors.pdf_ingestion.detect_pdf_ingestion_inline(file_path,
-// file_size_bytes, ext) -> dict | None (nil): the token-cost finding for an expensive binary read.
-// (The read_cache hook calls it; its hook port is prr_plan.go's prrBinaryFinding.)
-func dbDetectPDFIngestionInline(filePath string, size int64, ext string) pyObj {
-	docs := map[string]bool{".pdf": true, ".docx": true, ".xlsx": true, ".pptx": true}
-	media := map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".bmp": true, ".webp": true}
-	if !docs[ext] && !media[ext] || size < 1024 {
-		return nil
-	}
-	mb := float64(float64(size) / float64(1024*1024))
-	tpm := 1500.0
-	if docs[ext] {
-		tpm = 2500
-	}
-	est := pyTruncInt(float64(mb * tpm))
-	suggestion := "Consider extracting text content first, or describe what you need from this file."
-	if ext == ".pdf" {
-		suggestion = "Extract text first (`pdftotext`), read specific pages (pages: param), or summarize externally."
-	}
-	return pyObj{
-		{"name", "pdf_ingestion"},
-		{"confidence", 0.9},
-		{"evidence", ext + " file, " + dbDetectFixed(mb, 1) + "MB, ~" + dbDetectComma(est) + " estimated tokens"},
-		{"savings_tokens", est},
-		{"suggestion", suggestion},
-		{"occurrence_count", int64(1)},
-	}
-}
-
 // ---- value and text helpers ---------------------------------------------------------------------
 
 // dbDetectNumOf is a finding's number (a non-number hands off: Python's comparison would raise).

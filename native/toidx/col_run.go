@@ -15,7 +15,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -205,9 +204,4 @@ func colDispatchRun(logf func(string), f func()) (ok bool) {
 	}()
 	f()
 	return true
-}
-
-// colUsageLine is for tests.
-func colUsageLine(n, total int) string {
-	return fmt.Sprintf("[Token Optimizer] Collected %d new sessions. Total in DB: %d", n, total)
 }

@@ -22,7 +22,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
 
@@ -118,17 +117,6 @@ type ptQDispatch struct {
 type ptQDecision struct {
 	Index   int64
 	Snippet string
-}
-
-// ptComputeQualityScore is compute_quality_score(qd, session_id=sessionID)
-// in this process's environment ("" stands for None). ok=false: Python might
-// compute something else (or raise, or print to stderr); hand the tick off.
-func ptComputeQualityScore(qd *ptQualityData, sessionID string, now time.Time) (pyObj, bool) {
-	env, ok := ptQualityEnvLive(now)
-	if !ok {
-		return nil, false
-	}
-	return env.computeQualityScore(qd, sessionID)
 }
 
 // computeQualityScore recovers the port's hand-off panics as ok=false.

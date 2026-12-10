@@ -32,10 +32,7 @@ var (
 	ptQBelRe = lazyPy(`\x07`, 0)
 )
 
-const (
-	ptQWindowSourceMaxChars = 48
-	ptQOmitMarkerFmt        = "- … (%d lines omitted; full state in the .json sidecar)"
-)
+const ptQWindowSourceMaxChars = 48
 
 // ptQStripANSI is runtime._strip_ansi for a str.
 func ptQStripANSI(s string) string {

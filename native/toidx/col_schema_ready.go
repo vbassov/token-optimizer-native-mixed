@@ -78,15 +78,6 @@ func (e *ptQEnv) trendsReadyOr(why string, catches trendsRaise) bool {
 	return false
 }
 
-// colEnsureTrendsReady runs trends._init_trends_db() natively for a hook's
-// environment and closes the connection. True when it completed (the database
-// is now in the state Python's _init_trends_db leaves); false, never a panic,
-// on any hand-off, database error or other inability.
-func colEnsureTrendsReady(q *ptQEnv) bool {
-	ready, _, _ := colEnsureTrendsInit(q)
-	return ready
-}
-
 // colSchUncaught: the colFail reasons of the init path that are an exception
 // Python's _init_trends_db raises too (not "the port is unsure"), with its
 // class name ("" = an OSError subclass the port does not name).
@@ -111,8 +102,8 @@ func colSchRaised(err error) (trendsRaise, string) {
 	return trendsUnsure, ""
 }
 
-// colEnsureTrendsInit is colEnsureTrendsReady with the kind and class name of
-// the failure.
+// colEnsureTrendsInit runs trends._init_trends_db() natively for a hook and
+// reports the kind and class name of the failure.
 func colEnsureTrendsInit(q *ptQEnv) (ready bool, raised trendsRaise, class string) {
 	if q == nil || q.trendsDB == nil {
 		return false, trendsUnsure, ""

@@ -413,15 +413,8 @@ func ptIsDeliberateContentRead(re *ptGateRegexps, command string) bool {
 	return true
 }
 
-// ptBashGate decides the gate for stdout of 100+ characters: (gate, reason,
-// true) when one of the ported early gates ends the hook, ("", "", false)
-// when Python must decide (compression or an unported gate).
-func ptBashGate(command, stdout string) (gate, reason string, ok bool) {
-	return ptBashGateFull(command, stdout, "", nil, false)
-}
-
-// ptBashGateFull is ptBashGate with the stderr and exit status the read-only
-// branch's error gates read.
+// ptBashGateFull decides the gate for stdout of 100+ characters, with the
+// stderr and exit status the read-only branch's error gates read.
 func ptBashGateFull(command, stdout, stderr string, exitCode *int64, exitNonZero bool) (gate, reason string, ok bool) {
 	if strings.Contains(stdout, "[Full result archived") || strings.Contains(stdout, "[bash_compress]") {
 		return "already_compressed", "marker", true

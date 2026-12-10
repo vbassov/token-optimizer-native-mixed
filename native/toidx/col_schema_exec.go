@@ -214,17 +214,6 @@ func colTableColumns(db *pyDB, table string) (map[string]bool, error) {
 	return cols, nil
 }
 
-// colOriginInsertParts is trends._origin_insert_parts(conn, table) with
-// run_origin() passed in: the ", origin" column, its ", ?" mark and value, or
-// three empties when the column is missing (or table_info raised).
-func colOriginInsertParts(db *pyDB, table string, origin string) (cols, marks string, vals []any) {
-	have, err := colTableColumns(db, table)
-	if err != nil || !have["origin"] {
-		return "", "", nil
-	}
-	return ", origin", ", ?", []any{origin}
-}
-
 // colRunOrigin is runtime_env.run_origin(): remote_host() or "local".
 func colRunOrigin(e *colEnv) string {
 	get := func(k string) string { v, _ := e.getenv(k); return v }

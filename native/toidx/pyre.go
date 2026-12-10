@@ -23,7 +23,7 @@ package main
 //     under re.I are rejected. For a NON-ASCII cased pattern character the
 //     extra equivalences of CPython's case-fix table (which vary between
 //     CPython versions) are not added: callers using such patterns must hand
-//     off when pyCaseRisky(subject) is true.
+//     off when the subject holds a character those equivalences touch.
 //   - Every capture group gets its Python number (unnamed groups are written
 //     as explicit (?<N>...), named ones keep their name and land on the same
 //     number; pyCompile verifies this), so Match.GroupByNumber(n) and
@@ -359,34 +359,6 @@ func pyreGroup(m *regexp2.Match, n int) (s string, start, end int, ok bool) {
 
 // ---- Unicode risk checks ----------------------------------------------------------
 
-// pyCaseRisky reports whether s holds a character for which CPython's
-// case-insensitive matching against a NON-ASCII pattern character, or Python's
-// str.lower(), may differ from what this port assumes: U+0130 (lowercases to
-// two characters), U+0131, and every character in a case-folding orbit of
-// three or more (CPython's version-dependent case-fix table lives there).
-// Patterns whose cased characters are all ASCII are translated exactly for any
-// subject and do not need this check.
-func pyCaseRisky(s string) bool {
-	for _, r := range s {
-		if r >= 0x80 && pyreCaseRiskyRune(r) {
-			return true
-		}
-	}
-	return false
-}
-
-func pyreCaseRiskyRune(r rune) bool {
-	switch r {
-	case 0x130, 0x131, 0x390, 0x3B0, 0x1FD3, 0x1FE3, 0xFB05, 0xFB06:
-		return true
-	}
-	f1 := unicode.SimpleFold(r)
-	if f1 == r {
-		return false
-	}
-	return unicode.SimpleFold(f1) != r
-}
-
 // pyUnicodeRisky reports whether s is one Go may not classify the way CPython
 // 3.12 does: a letter or number assigned after Unicode 15.0 (\w to Go,
 // unassigned to Python), or invalid UTF-8.
@@ -426,7 +398,7 @@ func pyreVersionRiskyRune(r rune) bool {
 
 // pyLower is str.lower(): the full lowercase mapping, which is the simple one
 // except U+0130 (i + U+0307) and U+03A3 under CPython's final-sigma rule. Use
-// it in place of a pyCaseRisky guard in front of strings.ToLower.
+// it in place of strings.ToLower.
 func pyLower(s string) string {
 	if !strings.ContainsRune(s, 0x130) && !strings.ContainsRune(s, 0x3A3) {
 		return strings.ToLower(s)

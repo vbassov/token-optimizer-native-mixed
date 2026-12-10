@@ -134,22 +134,6 @@ func upsResumeRegexps() (*regexp2.Regexp, *regexp2.Regexp, *regexp2.Regexp) {
 	return upsResumeIntentRe, upsPTResumeRe, upsSessionIDRe2
 }
 
-// upsResumeRequested is `_resume_intent(text) or _extract_session_id_from_prompt(text)`.
-func upsResumeRequested(text string) bool {
-	intent, pt, sessionRe := upsResumeRegexps()
-	// The patterns' only non-ASCII letters (ú ã á) have plain two-way case
-	// pairs, so no case guard is needed.
-	if pyUnicodeRisky(text) {
-		ptQFail("prompt text the resume-cue regexes may read differently")
-	}
-	for _, cue := range []string{"继续", "이어서", "계속", "続ける"} {
-		if strings.Contains(text, cue) {
-			return true
-		}
-	}
-	return pySearch(intent, text) != nil || pySearch(pt, text) != nil || pySearch(sessionRe, text) != nil
-}
-
 // ---- the plan ---------------------------------------------------------------------
 
 type upsContJob struct {

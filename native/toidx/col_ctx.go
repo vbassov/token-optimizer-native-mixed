@@ -121,17 +121,6 @@ func colFloorDiv(a, b int64) int64 {
 	return q
 }
 
-// colTZDefault is a table for helpers called without a context
-// (_request_local_day in colAggregateRequestUsage).
-func colTZDefault() *computeCtx {
-	if colCtxCur != nil {
-		return colCtxCur.ctx
-	}
-	c := &computeCtx{V: 1}
-	c.TZ, c.TZMax = colTZTable(colTZWall(os.LookupEnv("TZ")), time.Now())
-	return c
-}
-
 // ---- installed skills -------------------------------------------------------------
 
 // colSkillScanDirs is runtime._skill_scan_dirs().

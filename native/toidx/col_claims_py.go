@@ -24,12 +24,6 @@ func colGetDef(o pyObj, k string, def any) any {
 	return def
 }
 
-// colObj is v as a dict; ok=false for any other type.
-func colObj(v any) (pyObj, bool) {
-	o, ok := v.(pyObj)
-	return o, ok
-}
-
 // colObjOrEmpty is `v or {}` for a value that must then be a dict (anything
 // else would raise AttributeError in Python: hand off).
 func colObjOrEmpty(v any) pyObj {

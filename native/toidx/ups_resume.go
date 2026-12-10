@@ -59,7 +59,9 @@ func (c upsCues) requested() bool { return c.intent || c.namedID != "" }
 // upsResumeCuesOf is `_resume_intent(text)` and `_extract_session_id_from_prompt(text)`.
 func upsResumeCuesOf(text string) upsCues {
 	intent, pt, sessionRe := upsResumeRegexps()
-	if pyUnicodeRisky(text) { // no case guard: see upsResumeRequested
+	// No case guard: the patterns' only non-ASCII letters (ú ã á) have plain
+	// two-way case pairs.
+	if pyUnicodeRisky(text) {
 		ptQFail("prompt text the resume-cue regexes may read differently")
 	}
 	var c upsCues

@@ -533,20 +533,6 @@ func ptContainsAny(s string, subs ...string) bool {
 	return false
 }
 
-// ptIsPackageInstaller: the commands command_compress_extra routes to
-// compress_package_install.
-func ptIsPackageInstaller(command string) bool {
-	toks, err := ptShlexSplit(command)
-	if err != nil {
-		return false
-	}
-	if ptExtraDetect(toks) == "pkg_install" {
-		return true
-	}
-	p := ptExtractPrimaryTokens(toks)
-	return len(p) >= 2 && ptLastSlash(p[0]) == "npm" && ptIn(p[1], "install", "ci")
-}
-
 type ptBuildJob struct {
 	archive     bool // archive_original runs (compression helped by 10%+)
 	sid, key    string

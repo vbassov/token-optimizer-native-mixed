@@ -401,26 +401,6 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 
 var ssSessionEndCmdRe = lazyPy(`\bmeasure\.py['"]?\s+(?:collect|session-end-flush)(?![\w-])`, 0)
 
-func ssAnyStringMatches(v any, re func(string) bool) bool {
-	switch x := v.(type) {
-	case string:
-		return re(x)
-	case []any:
-		for _, e := range x {
-			if ssAnyStringMatches(e, re) {
-				return true
-			}
-		}
-	case pyObj:
-		for _, kv := range x {
-			if ssAnyStringMatches(kv.v, re) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // ssFossilProbe is _reconcile_sessionend_fossils() and its SessionStart
 // notice (ss_hheal_fossil.go): it acts only on proven fossil work.
 func ssFossilProbe(c *ssCtx) { ssHHealReconcileFossils(c) }

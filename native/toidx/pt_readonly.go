@@ -542,13 +542,6 @@ func ptStageHasLegacyLimit(re *ptGateRegexps, tokens []string) bool {
 	return false
 }
 
-// ptClassifySafePipeline reports whether classify_safe_pipeline(command)
-// returns a value (ok=false: not sure).
-func ptClassifySafePipeline(re *ptGateRegexps, command string) (bool, bool) {
-	p, ok := ptClassifySafePipelinePattern(re, command)
-	return p != "", ok
-}
-
 // ptClassifySafePipelinePattern is classify_safe_pipeline(command)[1] ("" =
 // None; ok=false: not sure).
 func ptClassifySafePipelinePattern(re *ptGateRegexps, command string) (string, bool) {

@@ -84,7 +84,6 @@ func newPrrFunnel(sessionID, agentID, toolUseID, mode string) *prrFunnel {
 }
 
 func prrBoolp(b bool) *bool        { return &b }
-func prrStrp(s string) *string     { return &s }
 func (f *prrFunnel) exit(s string) { f.exitReason = &s }
 
 // structure is Funnel.structure(eligible, reason): a reason outside the

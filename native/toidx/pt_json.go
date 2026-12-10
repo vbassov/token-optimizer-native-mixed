@@ -159,18 +159,6 @@ func pySliceFrom(s string, n int) string {
 	return ""
 }
 
-// ptGet is d.get(key) (nil for None or missing; present tells them apart).
-func ptGet(d map[string]any, key string) (any, bool) {
-	v, ok := d[key]
-	return v, ok
-}
-
-// ptDict is v as a dict, when it is one.
-func ptDict(v any) (map[string]any, bool) {
-	m, ok := v.(map[string]any)
-	return m, ok
-}
-
 // pyNumberIsInt: a JSON number json.loads turns into an int.
 func pyNumberIsInt(n json.Number) bool {
 	return !strings.ContainsAny(string(n), ".eE")

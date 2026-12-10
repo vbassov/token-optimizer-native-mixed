@@ -21,10 +21,7 @@ import (
 const (
 	ptQFreshLeanBlockTokens  = 1000    // measure._FRESH_NUDGE_LEAN_BLOCK_TOKENS
 	ptQCheckpointRecoveryCap = 200_000 // measure._CHECKPOINT_RECOVERY_TOKEN_CAP
-	ptQPricesFileMax         = 2 * 1024 * 1024
 )
-
-var ptQPriceKeyRe = lazyPy(`^[a-z0-9][a-z0-9._-]{0,63}$`, 0)
 
 // ptQRate is the three rates the economics read (USD per million tokens).
 type ptQRate struct{ in, cacheRead, cacheWrite float64 }
@@ -122,43 +119,6 @@ func (e *ptQEnv) priceCard(model, tier string) (rate ptQRate) {
 		cw = v
 	}
 	return ptQRate{in: in, cacheRead: cr, cacheWrite: cw}
-}
-
-// ptQCleanCard is _clean_price_cards for one key plus the cache defaults of
-// _apply_bundled_prices; ok=false when Python would not keep the card.
-func ptQCleanCard(cards pyObj, key string) (map[string]float64, bool) {
-	raw, ok := ptQGet(cards, key, nil).(pyObj)
-	if !ok || pyMatch(ptQPriceKeyRe(), key) == nil {
-		return nil, false
-	}
-	out := map[string]float64{}
-	for _, f := range []string{"input", "output", "cache_read", "cache_write", "cache_write_1h"} {
-		v, has := pyObjGet(raw, f)
-		if !has || v == nil {
-			continue
-		}
-		if _, isBool := v.(bool); isBool {
-			return nil, false
-		}
-		x, st := pyFloatAny(v)
-		if _, isStr := v.(string); isStr || st != pyFloatOK || math.IsNaN(x) || math.IsInf(x, 0) || x < 0 || x > 1000 {
-			return nil, false
-		}
-		out[f] = x
-	}
-	if _, hasIn := out["input"]; !hasIn {
-		return nil, false
-	}
-	if _, hasOut := out["output"]; !hasOut {
-		return nil, false
-	}
-	if _, has := out["cache_read"]; !has {
-		out["cache_read"] = pyRoundN(pyFl(out["input"]*0.1), 6).float()
-	}
-	if _, has := out["cache_write"]; !has {
-		out["cache_write"] = pyRoundN(pyFl(out["input"]*1.25), 6).float()
-	}
-	return out, true
 }
 
 // freshSavingsEstimate is _fresh_session_savings_estimate(fill_pct, window).

@@ -23,7 +23,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -151,13 +150,6 @@ func mtLower(s string) string {
 		ptQFail("str.lower() of text that is not UTF-8")
 	}
 	return pyLower(s)
-}
-
-// mtCaseIgnorable is Unicode's Case_Ignorable property: Mn, Me, Cf, Lm, Sk
-// and the Word_Break MidLetter, MidNumLet and Single_Quote characters.
-func mtCaseIgnorable(r rune) bool {
-	return unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf, unicode.Lm, unicode.Sk) ||
-		strings.ContainsRune("'.:··՟״‘’․‧︓﹒﹕＇．：", r)
 }
 
 // mtPadL is format(s, ">w"): right-aligned in w code points.
@@ -458,37 +450,6 @@ func mtResolvePath(p, cwd string) (string, bool) {
 func mtExists(p string) bool { return ssStructExists(mtPathStr(p)) }
 
 // ---- text files -------------------------------------------------------------------------
-
-// mtLine is one line of a text-mode read: its text without the newline, and
-// whether a newline ended it.
-type mtLine struct {
-	text string
-	nl   bool
-}
-
-// mtSplitLines splits decoded text the way iterating a text-mode file does
-// (universal newlines: "\r\n", "\r" and "\n" each end a line).
-func mtSplitLines(s string) []mtLine {
-	var out []mtLine
-	start := 0
-	for i := 0; i < len(s); i++ {
-		switch s[i] {
-		case '\n':
-			out = append(out, mtLine{s[start:i], true})
-			start = i + 1
-		case '\r':
-			out = append(out, mtLine{s[start:i], true})
-			if i+1 < len(s) && s[i+1] == '\n' {
-				i++
-			}
-			start = i + 1
-		}
-	}
-	if start < len(s) {
-		out = append(out, mtLine{s[start:], false})
-	}
-	return out
-}
 
 // mtDecodeReplace is raw.decode("utf-8", errors="replace"): one U+FFFD per
 // maximal ill-formed subpart, as CPython replaces them.

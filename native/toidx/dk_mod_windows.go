@@ -806,21 +806,6 @@ func dkModFileID(path string) (*big.Int, *big.Int) {
 	return dev, ino
 }
 
-// dkModDiskName is the on-disk spelling of path's last component.
-func dkModDiskName(path string) string {
-	p16, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		ptQFail("path the Windows API cannot take")
-	}
-	var d windows.Win32finddata
-	h, err := windows.FindFirstFile(p16, &d)
-	if err != nil {
-		ptQFail("directory entry unavailable")
-	}
-	_ = windows.FindClose(h)
-	return windows.UTF16ToString(d.FileName[:])
-}
-
 // ---- datetime ------------------------------------------------------------------
 
 // dkModSplitStamp is fromtimestamp's (seconds, microseconds), half-even.

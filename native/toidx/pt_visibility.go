@@ -5,7 +5,7 @@ package main
 // compress_generic_exact, enforce_visibility_and_exact_hidden,
 // enforce_baseline_safe), preserved_reinject, bash_compress._unicode_safe_head
 // and archive_result.build_archive_pointer. Callers have checked the texts
-// with pyUnicodeRisky / pyCaseRisky (the patterns use Unicode \b, \w, \s and
+// with pyUnicodeRisky (the patterns use Unicode \b, \w, \s and
 // re.I on non-ASCII words).
 
 import (

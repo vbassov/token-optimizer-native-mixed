@@ -440,7 +440,9 @@ func ssPathTF(e *ptQEnv, path string) map[string]int {
 // ssResumeIntent is _resume_intent(text).
 func ssResumeIntent(text string) bool {
 	intent, pt, _ := upsResumeRegexps()
-	if pyUnicodeRisky(text) { // no case guard: see upsResumeRequested
+	// No case guard: the patterns' only non-ASCII letters (ú ã á) have plain
+	// two-way case pairs.
+	if pyUnicodeRisky(text) {
 		ptQFail("opening text the resume-cue regexes may read differently")
 	}
 	for _, cue := range []string{"继续", "이어서", "계속", "続ける"} {
