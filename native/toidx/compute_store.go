@@ -1,0 +1,524 @@
+package main
+
+// compute_store.go: compute-cache.db, the SQLite file behind the result cache
+// and the projections of compute_cache.go.
+//
+// One SQLite file instead of a file per entry: on Windows each file open
+// costs about 2 ms, as much as recomputing many results. It is its own file,
+// not dashboard-cache.db, because the dashboard build holds one write
+// transaction on that one for the whole build, and hooks store results here
+// while a build runs. Every store is its own short transaction; a writer waits
+// at most computeCacheBusy for another one, and any SQLite error is a miss
+// (lookup) or a skipped store.
+//
+// Layout 2 (user_version 2):
+//   - data is zstd-compressed (projections are JSON lines, 5-10x smaller);
+//   - each row names its kind, its version (scan version for results, format
+//     version for projections) and the transcript it came from, so rows of
+//     another version and rows of deleted transcripts can be dropped;
+//   - bytes is the row's stored size, for the size cap;
+//   - auto_vacuum=INCREMENTAL, so freed pages can be given back to the disk.
+//
+// The layout-1 file (uncompressed, keyed on the exe hash) is deleted and made
+// again on first open. Cleanup:
+//   - prune (any process, at most hourly): results unused for 3 days,
+//     projections unused for 30 days, rows of another version unused for an
+//     hour; bounded per run so the write lock stays short.
+//   - maintain (the dashboard build only, never a hook): rows whose transcript
+//     no longer exists (daily), least recently used rows past the size cap
+//     (TOKEN_OPTIMIZER_COMPUTE_CACHE_MB, default 512), then free pages back
+//     to the disk when they are a large share of the file.
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/klauspost/compress/zstd"
+	"github.com/ncruces/go-sqlite3"
+)
+
+const (
+	computeCacheTTL = 72 * time.Hour
+	projectionTTL   = 30 * 24 * time.Hour
+	// projectionCacheMax: a larger projection is rebuilt each time rather than
+	// held whole in SQLite (and copied whole out of it by every reader).
+	projectionCacheMax = 64 << 20
+	computeCacheName   = "compute-cache.db"
+	computeCacheBusy   = 250 * time.Millisecond // hooks must not wait longer for a write
+	computePruneEvery  = time.Hour
+	computePathsEvery  = 24 * time.Hour
+	computeStaleGrace  = time.Hour // another tokopt version may still be running
+	// computeSchema is the user_version of compute-cache.db.
+	computeSchema    = 2
+	computeSchemaOld = 1 // uncompressed, keyed on the exe hash: deleted
+	// computeCacheMaxDefault caps the file (TOKEN_OPTIMIZER_COMPUTE_CACHE_MB).
+	computeCacheMaxDefault = 512 << 20
+	// The file is shrunk when free pages are over both of these.
+	computeVacuumMinFree  = 16 << 20
+	computeVacuumMinShare = 0.2
+)
+
+// computeRow names an entry: its key and what the maintenance reads.
+type computeRow struct {
+	key, kind, path string
+	ver             int
+}
+
+var (
+	computeZOnce sync.Once
+	computeZEnc  *zstd.Encoder
+	computeZDec  *zstd.Decoder
+)
+
+// computeZ returns the shared zstd encoder and decoder (nil when they cannot
+// be made: nothing is stored, nothing is served).
+func computeZ() (*zstd.Encoder, *zstd.Decoder) {
+	computeZOnce.Do(func() {
+		enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedDefault))
+		if err != nil {
+			return
+		}
+		dec, err := zstd.NewReader(nil, zstd.WithDecoderConcurrency(0), zstd.WithDecoderMaxMemory(2*projectionCacheMax))
+		if err != nil {
+			return
+		}
+		computeZEnc, computeZDec = enc, dec
+	})
+	return computeZEnc, computeZDec
+}
+
+// computeStore is compute-cache.db: the results and projections tables. A
+// projection's key is "<profile>|v<format>|<path>" and its deps are empty.
+type computeStore struct {
+	mu   sync.Mutex // one connection: calls from several goroutines take turns
+	c    *sqlite3.Conn
+	tabs map[string]*computeTable
+}
+
+type computeTable struct {
+	get, put, touch *sqlite3.Stmt
+}
+
+var computeTables = []string{"results", "projections"}
+
+// computeOpenAttempts: the second open follows the deletion of a layout-1 file.
+const computeOpenAttempts = 2
+
+func openComputeStore(root string) *computeStore {
+	if root == "" {
+		return nil
+	}
+	path := filepath.Join(root, computeCacheName)
+	for range computeOpenAttempts {
+		c := cacheDBOpen(path, computeCacheBusy)
+		if c == nil {
+			return nil
+		}
+		s := &computeStore{c: c, tabs: map[string]*computeTable{}}
+		switch s.schema() {
+		case computeLayoutOK:
+			if !s.prepare() {
+				s.close()
+				return nil
+			}
+			s.prune(time.Now())
+			return s
+		case computeLayoutOld:
+			s.close()
+			if !computeRemoveFile(path) {
+				return nil // another process still has it open: no cache this time
+			}
+		default:
+			s.close()
+			return nil
+		}
+	}
+	return nil
+}
+
+// computeRemoveFile deletes the database with its WAL and shared-memory files,
+// the WAL first: a new database must never meet an old WAL. False when any of
+// them is still there (another process has it open).
+func computeRemoveFile(path string) bool {
+	for _, p := range []string{path + "-wal", path + "-shm", path} {
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			return false
+		}
+	}
+	return true
+}
+
+type computeLayout int
+
+const (
+	computeLayoutOK computeLayout = iota
+	computeLayoutOld
+	computeLayoutOther // unreadable, or a newer tokopt's layout: run without the cache
+)
+
+// schema creates the tables once (user_version tells they exist, so a hook
+// that opens the store does not take the write lock).
+func (s *computeStore) schema() computeLayout {
+	v, ok := cacheDBInt(s.c, "PRAGMA user_version")
+	switch {
+	case !ok:
+		return computeLayoutOther
+	case v == computeSchema:
+		return computeLayoutOK
+	case v == computeSchemaOld:
+		return computeLayoutOld
+	case v != 0:
+		return computeLayoutOther
+	}
+	// auto_vacuum can only be set before the first table exists; the switch to
+	// WAL already wrote the header, so a VACUUM (instant on an empty file) makes
+	// it take effect.
+	if s.c.Exec("PRAGMA auto_vacuum=INCREMENTAL") == nil {
+		_ = s.c.Exec("VACUUM")
+	}
+	const tab = ` (key TEXT PRIMARY KEY, kind TEXT NOT NULL, ver INTEGER NOT NULL, path TEXT NOT NULL,
+		size INTEGER NOT NULL, mtime INTEGER NOT NULL, used INTEGER NOT NULL, bytes INTEGER NOT NULL,
+		deps BLOB NOT NULL, data BLOB NOT NULL);`
+	ddl := "BEGIN IMMEDIATE;"
+	for _, t := range computeTables {
+		ddl += "CREATE TABLE IF NOT EXISTS " + t + tab +
+			"CREATE INDEX IF NOT EXISTS " + t + "_used ON " + t + "(used);"
+	}
+	ddl += "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL);" +
+		"PRAGMA user_version=" + itoa64(computeSchema) + ";COMMIT"
+	if err := s.c.Exec(ddl); err != nil {
+		_ = s.c.Exec("ROLLBACK")
+		return computeLayoutOther
+	}
+	return computeLayoutOK
+}
+
+func (s *computeStore) prepare() bool {
+	for _, t := range computeTables {
+		var tab computeTable
+		var err error
+		if tab.get, _, err = s.c.Prepare("SELECT size, mtime, used, deps, data FROM " + t + " WHERE key=?"); err == nil {
+			if tab.put, _, err = s.c.Prepare("INSERT OR REPLACE INTO " + t +
+				" (key, kind, ver, path, size, mtime, used, bytes, deps, data) VALUES (?,?,?,?,?,?,?,?,?,?)"); err == nil {
+				tab.touch, _, err = s.c.Prepare("UPDATE " + t + " SET used=? WHERE key=?")
+			}
+		}
+		s.tabs[t] = &tab
+		if err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// computeCurrentVersions is the SQL test that a row has its kind's current
+// version.
+func computeCurrentVersions(table string) string {
+	if table == "projections" {
+		return "ver = " + strconv.Itoa(formatVersion)
+	}
+	var parts []string
+	for _, k := range []string{"session", "turns", "product", "counted"} {
+		parts = append(parts, "(kind = '"+k+"' AND ver = "+itoa64(scanVersion(k))+")")
+	}
+	return "(" + strings.Join(parts, " OR ") + ")"
+}
+
+// prune drops results unused for computeCacheTTL, projections unused for
+// projectionTTL and rows of another version, at most once per
+// computePruneEvery across all processes.
+func (s *computeStore) prune(now time.Time) {
+	last, ok := cacheDBInt(s.c, "SELECT v FROM meta WHERE k='pruned'")
+	n := now.Unix()
+	if !ok || (last <= n && n-last < int64(computePruneEvery/time.Second)) {
+		return
+	}
+	if s.c.Exec("BEGIN IMMEDIATE") != nil {
+		return // another process writes: it or a later one prunes
+	}
+	// A bounded number of rows per prune: deleting a blob walks its pages while
+	// the write lock is held. What is left goes at the next prune.
+	stale := itoa64(n - int64(computeStaleGrace/time.Second))
+	sql := ""
+	for _, t := range computeTables {
+		ttl := computeCacheTTL
+		if t == "projections" {
+			ttl = projectionTTL
+		}
+		sql += "DELETE FROM " + t + " WHERE key IN (SELECT key FROM " + t + " WHERE used < " +
+			itoa64(n-int64(ttl/time.Second)) + " OR (used < " + stale + " AND NOT " + computeCurrentVersions(t) +
+			") LIMIT 500);"
+	}
+	err := s.c.Exec(sql + "INSERT OR REPLACE INTO meta VALUES ('pruned', " + itoa64(n) + ")")
+	if err != nil || s.c.Exec("COMMIT") != nil {
+		_ = s.c.Exec("ROLLBACK")
+	}
+}
+
+func (s *computeStore) close() {
+	if s == nil || s.c == nil {
+		return
+	}
+	for _, t := range s.tabs {
+		for _, st := range []*sqlite3.Stmt{t.get, t.put, t.touch} {
+			if st != nil {
+				_ = st.Close()
+			}
+		}
+	}
+	_ = s.c.Close()
+	s.c = nil
+}
+
+// lookup returns the deps and data of key in table t when they were made from
+// a file of this size and mtime.
+func (s *computeStore) lookup(t, key string, size, mtime int64) (deps, data []byte, ok bool) {
+	if s == nil {
+		return nil, nil, false
+	}
+	_, dec := computeZ()
+	if dec == nil {
+		return nil, nil, false
+	}
+	z, deps, ok := s.lookupRaw(t, key, size, mtime)
+	if !ok {
+		return nil, nil, false
+	}
+	// Decompressed outside the lock: other workers' lookups go on meanwhile.
+	data, err := dec.DecodeAll(z, make([]byte, 0, 4*len(z)))
+	if err != nil {
+		return nil, nil, false
+	}
+	return deps, data, true
+}
+
+func (s *computeStore) lookupRaw(t, key string, size, mtime int64) (z, deps []byte, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.c == nil {
+		return nil, nil, false
+	}
+	tab := s.tabs[t]
+	st := tab.get
+	defer func() { _ = st.Reset() }()
+	if st.BindText(1, key) != nil || !st.Step() || st.ColumnInt64(0) != size || st.ColumnInt64(1) != mtime {
+		return nil, nil, false
+	}
+	used := st.ColumnInt64(2)
+	deps = st.ColumnBlob(3, nil)
+	z = st.ColumnBlob(4, nil)
+	_ = st.Reset()
+	if now := time.Now().Unix(); now-used > 86400 {
+		// Keep entries in use from being pruned (once a day is enough).
+		if tab.touch.BindInt64(1, now) == nil && tab.touch.BindText(2, key) == nil {
+			_ = tab.touch.Exec()
+		}
+		_ = tab.touch.Reset()
+	}
+	return z, deps, true
+}
+
+// store keeps deps and data as the entry of row in table t (its own
+// transaction; skipped when another writer holds the database too long).
+func (s *computeStore) store(t string, row computeRow, size, mtime int64, deps, data []byte) {
+	if s == nil {
+		return
+	}
+	enc, _ := computeZ()
+	if enc == nil {
+		return
+	}
+	if deps == nil {
+		deps = []byte{} // nil binds NULL
+	}
+	// Compressed before the lock is taken.
+	z := enc.EncodeAll(data, make([]byte, 0, len(data)/4+64))
+	stored := int64(len(z) + len(deps) + len(row.key) + len(row.path) + 64)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.c == nil {
+		return
+	}
+	st := s.tabs[t].put
+	if st.BindText(1, row.key) == nil && st.BindText(2, row.kind) == nil && st.BindInt64(3, int64(row.ver)) == nil &&
+		st.BindText(4, row.path) == nil && st.BindInt64(5, size) == nil && st.BindInt64(6, mtime) == nil &&
+		st.BindInt64(7, time.Now().Unix()) == nil && st.BindInt64(8, stored) == nil &&
+		st.BindBlob(9, deps) == nil && st.BindBlob(10, z) == nil {
+		_ = st.Exec()
+	}
+	_ = st.Reset()
+}
+
+// ---- maintenance -------------------------------------------------------------------
+
+// computeCacheMaxBytes is the size cap of compute-cache.db.
+func computeCacheMaxBytes() int64 {
+	if v, err := strconv.ParseInt(strings.TrimSpace(os.Getenv("TOKEN_OPTIMIZER_COMPUTE_CACHE_MB")), 10, 64); err == nil && v > 0 {
+		return v << 20
+	}
+	return computeCacheMaxDefault
+}
+
+// computeCacheMaintain runs the maintenance of the store this process opened
+// (a dashboard build opens it while it detects sessions). Only the dashboard
+// build calls it: it can take a second or two, which a hook cannot spend.
+func computeCacheMaintain() {
+	if s := computeDB; s != nil {
+		s.maintain(time.Now(), computeCacheMaxBytes())
+	}
+}
+
+// computeMaintainStats is what one maintenance pass removed.
+type computeMaintainStats struct {
+	missing, evicted int
+	vacuumed         bool
+}
+
+// maintain drops rows of transcripts that no longer exist (at most once per
+// computePathsEvery), then the least recently used rows while the cache is
+// over maxBytes, then gives free pages back when they are a large share of
+// the file.
+func (s *computeStore) maintain(now time.Time, maxBytes int64) (st computeMaintainStats) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.c == nil {
+		return
+	}
+	n := now.Unix()
+	if last, ok := cacheDBInt(s.c, "SELECT v FROM meta WHERE k='paths'"); ok && (last > n || n-last >= int64(computePathsEvery/time.Second)) {
+		st.missing = s.dropMissing(n)
+	}
+	st.evicted = s.evict(maxBytes)
+	st.vacuumed = s.vacuum()
+	return st
+}
+
+// dropMissing deletes the rows whose transcript is gone (moved, renamed or
+// deleted: its rows can never be served again).
+func (s *computeStore) dropMissing(n int64) int {
+	var missing []string
+	stmt, _, err := s.c.Prepare("SELECT DISTINCT path FROM results UNION SELECT DISTINCT path FROM projections")
+	if err != nil {
+		return 0
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	complete := true
+	for stmt.Step() {
+		if time.Now().After(deadline) {
+			complete = false // the rest waits for the next pass
+			break
+		}
+		p := stmt.ColumnText(0)
+		if _, err := os.Stat(p); os.IsNotExist(err) {
+			missing = append(missing, p)
+		}
+	}
+	_ = stmt.Close()
+	if s.c.Exec("BEGIN IMMEDIATE") != nil {
+		return 0
+	}
+	ok := true
+	for _, t := range computeTables {
+		del, _, err := s.c.Prepare("DELETE FROM " + t + " WHERE path = ?")
+		if err != nil {
+			ok = false
+			break
+		}
+		for _, p := range missing {
+			if del.BindText(1, p) != nil || del.Exec() != nil {
+				ok = false
+			}
+			_ = del.Reset()
+		}
+		_ = del.Close()
+	}
+	if ok && complete {
+		ok = s.c.Exec("INSERT OR REPLACE INTO meta VALUES ('paths', "+itoa64(n)+")") == nil
+	}
+	if !ok || s.c.Exec("COMMIT") != nil {
+		_ = s.c.Exec("ROLLBACK")
+		return 0
+	}
+	return len(missing)
+}
+
+// evict deletes the least recently used rows (projections before results of
+// the same day: a result is small and saves a whole parse) until the stored
+// bytes are at 90% of maxBytes.
+func (s *computeStore) evict(maxBytes int64) int {
+	total, ok := cacheDBInt(s.c, "SELECT (SELECT COALESCE(SUM(bytes), 0) FROM results) + (SELECT COALESCE(SUM(bytes), 0) FROM projections)")
+	if !ok || total <= maxBytes {
+		return 0
+	}
+	target := total - maxBytes*9/10
+	type victim struct{ table, key string }
+	var victims []victim
+	stmt, _, err := s.c.Prepare("SELECT 'projections', key, bytes, used, 0 FROM projections UNION ALL " +
+		"SELECT 'results', key, bytes, used, 1 FROM results ORDER BY used, 5")
+	if err != nil {
+		return 0
+	}
+	freed := int64(0)
+	for freed < target && stmt.Step() {
+		victims = append(victims, victim{stmt.ColumnText(0), stmt.ColumnText(1)})
+		freed += stmt.ColumnInt64(2)
+	}
+	_ = stmt.Close()
+	if s.c.Exec("BEGIN IMMEDIATE") != nil {
+		return 0
+	}
+	dels := map[string]*sqlite3.Stmt{}
+	defer func() {
+		for _, d := range dels {
+			_ = d.Close()
+		}
+	}()
+	for _, t := range computeTables {
+		d, _, err := s.c.Prepare("DELETE FROM " + t + " WHERE key = ?")
+		if err != nil {
+			_ = s.c.Exec("ROLLBACK")
+			return 0
+		}
+		dels[t] = d
+	}
+	for _, v := range victims {
+		d := dels[v.table]
+		err := d.BindText(1, v.key)
+		if err == nil {
+			err = d.Exec()
+		}
+		_ = d.Reset()
+		if err != nil {
+			_ = s.c.Exec("ROLLBACK")
+			return 0
+		}
+	}
+	if s.c.Exec("COMMIT") != nil {
+		_ = s.c.Exec("ROLLBACK")
+		return 0
+	}
+	return len(victims)
+}
+
+// vacuum gives the free pages back to the disk when they are over
+// computeVacuumMinFree and computeVacuumMinShare of the file.
+func (s *computeStore) vacuum() bool {
+	free, ok1 := cacheDBInt(s.c, "PRAGMA freelist_count")
+	pages, ok2 := cacheDBInt(s.c, "PRAGMA page_count")
+	size, ok3 := cacheDBInt(s.c, "PRAGMA page_size")
+	if !ok1 || !ok2 || !ok3 || pages == 0 || free*size < computeVacuumMinFree ||
+		float64(free) < computeVacuumMinShare*float64(pages) {
+		return false
+	}
+	if s.c.Exec("PRAGMA incremental_vacuum") != nil {
+		return false
+	}
+	// The WAL now holds the moved pages; a checkpoint writes them back and
+	// truncates the file.
+	_ = s.c.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+	return true
+}

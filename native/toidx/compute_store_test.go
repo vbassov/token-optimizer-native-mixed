@@ -1,0 +1,207 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func computeTestStore(t *testing.T, root string) *computeStore {
+	t.Helper()
+	s := openComputeStore(root)
+	if s == nil {
+		t.Fatal("store did not open")
+	}
+	t.Cleanup(func() { s.close() })
+	return s
+}
+
+func computeTestInt(t *testing.T, s *computeStore, q string) int64 {
+	t.Helper()
+	v, ok := cacheDBInt(s.c, q)
+	if !ok {
+		t.Fatalf("%s: failed", q)
+	}
+	return v
+}
+
+// A layout-1 file (uncompressed, keyed on the exe hash) is deleted, with its
+// WAL, and made again empty in layout 2; a newer layout is left alone.
+func TestComputeStoreReplacesOldLayout(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, computeCacheName)
+	c := cacheDBOpen(path, computeCacheBusy)
+	if c == nil {
+		t.Fatal("open")
+	}
+	if err := c.Exec("CREATE TABLE results (key TEXT PRIMARY KEY, data BLOB); INSERT INTO results VALUES ('k', x'00');" +
+		"PRAGMA user_version=1"); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Close()
+	if err := os.WriteFile(path+"-wal", nil, 0o600); err != nil { // a leftover WAL goes first
+		t.Fatal(err)
+	}
+
+	s := computeTestStore(t, root)
+	if v := computeTestInt(t, s, "PRAGMA user_version"); v != computeSchema {
+		t.Fatalf("user_version %d", v)
+	}
+	if v := computeTestInt(t, s, "PRAGMA auto_vacuum"); v != 2 {
+		t.Fatalf("auto_vacuum %d, want 2 (incremental)", v)
+	}
+	if n := computeTestInt(t, s, "SELECT COUNT(*) FROM results"); n != 0 {
+		t.Fatalf("%d old rows kept", n)
+	}
+	s.close()
+
+	// A newer tokopt's layout: not opened, not deleted.
+	other := t.TempDir()
+	op := filepath.Join(other, computeCacheName)
+	c = cacheDBOpen(op, computeCacheBusy)
+	if err := c.Exec("CREATE TABLE x (a); PRAGMA user_version=3"); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Close()
+	if openComputeStore(other) != nil {
+		t.Fatal("a newer layout was opened")
+	}
+	if _, err := os.Stat(op); err != nil {
+		t.Fatalf("a newer layout was deleted: %v", err)
+	}
+}
+
+// What is stored comes back byte for byte, compressed on disk; a changed
+// size or mtime is a miss.
+func TestComputeStoreRoundTrip(t *testing.T) {
+	s := computeTestStore(t, t.TempDir())
+	data := []byte(strings.Repeat(`{"type":"assistant","message":{"usage":{"input_tokens":12}}}`+"\n", 2000))
+	deps := []byte(`{"m":[]}`)
+	s.store("results", computeRow{key: "k1", kind: "session", ver: 1, path: `c:\x.jsonl`}, 10, 20, deps, data)
+	gotDeps, got, ok := s.lookup("results", "k1", 10, 20)
+	if !ok || !bytes.Equal(got, data) || !bytes.Equal(gotDeps, deps) {
+		t.Fatalf("round trip: ok=%v, %d bytes back of %d", ok, len(got), len(data))
+	}
+	if stored := computeTestInt(t, s, "SELECT length(data) FROM results"); stored*5 > int64(len(data)) {
+		t.Fatalf("stored %d bytes for %d: not compressed", stored, len(data))
+	}
+	if _, _, ok := s.lookup("results", "k1", 11, 20); ok {
+		t.Fatal("served for another size")
+	}
+	s.store("projections", computeRow{key: "p", kind: "session", ver: formatVersion, path: `c:\x.jsonl`}, 1, 2, nil, []byte{})
+	if _, got, ok := s.lookup("projections", "p", 1, 2); !ok || len(got) != 0 {
+		t.Fatalf("empty projection: ok=%v len=%d", ok, len(got))
+	}
+}
+
+// Maintenance deletes rows of missing transcripts, then the least recently
+// used rows past the cap, never the rows in use; prune deletes rows of
+// another version once the grace hour is over.
+func TestComputeStoreMaintain(t *testing.T) {
+	dir := t.TempDir()
+	live := filepath.Join(dir, "live.jsonl")
+	if err := os.WriteFile(live, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gone := filepath.Join(dir, "gone.jsonl")
+	s := computeTestStore(t, t.TempDir())
+	blob := func(seed byte) []byte { // incompressible, so bytes ~ 64 KB
+		b := make([]byte, 64<<10)
+		x := uint32(seed) + 1
+		for i := range b {
+			x ^= x << 13
+			x ^= x >> 17
+			x ^= x << 5
+			b[i] = byte(x)
+		}
+		return b
+	}
+	now := time.Now()
+	for i := range 10 {
+		key := "r" + itoa64(int64(i))
+		s.store("projections", computeRow{key: key, kind: "session", ver: formatVersion, path: live}, 1, 1, nil, blob(byte(i)))
+		// r0 is the least recently used, r9 the most.
+		if err := s.c.Exec("UPDATE projections SET used=" + itoa64(now.Unix()-int64(100-i)) + " WHERE key='" + key + "'"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.store("results", computeRow{key: "g", kind: "session", ver: 1, path: gone}, 1, 1, nil, []byte("{}"))
+
+	st := s.maintain(now, 6*(64<<10)+(64<<10)/2)
+	if st.missing != 1 {
+		t.Fatalf("missing=%d, want 1", st.missing)
+	}
+	if _, _, ok := s.lookup("results", "g", 1, 1); ok {
+		t.Fatal("row of a deleted transcript kept")
+	}
+	left := map[string]bool{}
+	rows, _, _ := s.c.Prepare("SELECT key FROM projections")
+	for rows.Step() {
+		left[rows.ColumnText(0)] = true
+	}
+	_ = rows.Close()
+	if st.evicted == 0 || len(left) > 5 {
+		t.Fatalf("evicted %d, %d left: %v", st.evicted, len(left), left)
+	}
+	for i := 10 - len(left); i < 10; i++ {
+		if !left["r"+itoa64(int64(i))] {
+			t.Fatalf("a recently used row was evicted before an older one: %v", left)
+		}
+	}
+	// A second pass the same day does not stat the paths again.
+	if st := s.maintain(now, 1<<40); st.missing != 0 || st.evicted != 0 {
+		t.Fatalf("second pass: %+v", st)
+	}
+
+	// Rows of another version go once unused for the grace hour.
+	old := now.Unix() - 2*3600
+	s.store("results", computeRow{key: "v0", kind: "session", ver: 999, path: live}, 1, 1, nil, []byte("{}"))
+	s.store("results", computeRow{key: "v1", kind: "session", ver: scanVerSession, path: live}, 1, 1, nil, []byte("{}"))
+	s.store("results", computeRow{key: "v2", kind: "session", ver: 999, path: live}, 1, 1, nil, []byte("{}"))
+	if err := s.c.Exec("UPDATE results SET used=" + itoa64(old) + " WHERE key IN ('v0','v1');DELETE FROM meta WHERE k='pruned'"); err != nil {
+		t.Fatal(err)
+	}
+	s.prune(now)
+	for key, want := range map[string]bool{"v0": false, "v1": true, "v2": true} {
+		if _, _, ok := s.lookup("results", key, 1, 1); ok != want {
+			t.Fatalf("%s: kept=%v, want %v", key, ok, want)
+		}
+	}
+}
+
+// Free pages are given back to the disk once they are a large share of it.
+func TestComputeStoreVacuum(t *testing.T) {
+	root := t.TempDir()
+	s := computeTestStore(t, root)
+	b := make([]byte, 1<<20)
+	for i := range 40 {
+		x := uint32(i) + 7
+		for j := range b {
+			x ^= x << 13
+			x ^= x >> 17
+			x ^= x << 5
+			b[j] = byte(x)
+		}
+		s.store("projections", computeRow{key: "p" + itoa64(int64(i)), kind: "session", ver: formatVersion, path: "x"}, 1, 1, nil, b)
+	}
+	if err := s.c.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.Stat(filepath.Join(root, computeCacheName))
+	if err := s.c.Exec("DELETE FROM projections WHERE key != 'p0'"); err != nil {
+		t.Fatal(err)
+	}
+	if !s.vacuum() {
+		t.Fatal("no vacuum with most of the file free")
+	}
+	after, _ := os.Stat(filepath.Join(root, computeCacheName))
+	if after.Size()*4 > before.Size() {
+		t.Fatalf("file %d -> %d bytes", before.Size(), after.Size())
+	}
+	if _, got, ok := s.lookup("projections", "p0", 1, 1); !ok || len(got) != 1<<20 {
+		t.Fatal("the kept row was lost")
+	}
+}

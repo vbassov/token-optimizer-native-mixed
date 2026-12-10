@@ -2,20 +2,12 @@ package main
 
 // Result cache for "toidx compute". A dashboard regen sends every transcript
 // of its window each time, and a job's result depends only on the job line,
-// the scan's version (scan_versions.go) and the parts of the context file the job read. Each ok result
-// is a row of the results table of <cache>/compute-cache.db (key, size,
-// mtime_ns, last use, dependencies, result JSON), served again while the
-// source still has that size and mtime, the same rule as the projections
-// (the projections table, keyed by profile and path). One row per key: a
-// newer version of the transcript replaces the older one.
-//
-// One SQLite file instead of a file per entry: on Windows each file open
-// costs about 2 ms, as much as recomputing many results. It is its own file,
-// not dashboard-cache.db, because the dashboard build holds one write
-// transaction on that one for the whole build, and hooks store results here
-// while a build runs. Every store is its own short transaction; a writer waits
-// at most computeCacheBusy for another one, and any SQLite error is a miss
-// (lookup) or a skipped store.
+// the scan's version (scan_versions.go) and the parts of the context file the
+// job read. Each ok result is a row of the results table of
+// <cache>/compute-cache.db (compute_store.go), served again while the source
+// still has that size and mtime, the same rule as the projections (the
+// projections table, keyed by profile and path). One row per key: a newer
+// version of the transcript replaces the older one.
 //
 // key = sha256(scan version, kind base, job line), where the kind base is what a
 // kind reads from the context file as a whole: nothing for "counted" and
@@ -27,8 +19,7 @@ package main
 // cards it priced with (model -> card digest) and, for "session", the table
 // entries covering the seconds it converted; it is served only while the
 // current context gives the same cards and the same entries over that range.
-// Results that are not "ok" are never stored. Results unused for 3 days and
-// projections unused for 30 days are removed.
+// Results that are not "ok" are never stored.
 
 import (
 	"crypto/sha256"
@@ -40,24 +31,9 @@ import (
 	"sort"
 	"sync"
 	"time"
-
-	"github.com/ncruces/go-sqlite3"
 )
 
 var computeDB *computeStore // nil = cache off
-
-const (
-	computeCacheTTL = 72 * time.Hour
-	projectionTTL   = 30 * 24 * time.Hour
-	// projectionCacheMax: a larger projection is rebuilt each time rather than
-	// held whole in SQLite (and copied whole out of it by every reader).
-	projectionCacheMax = 64 << 20
-	computeCacheName   = "compute-cache.db"
-	computeCacheBusy   = 250 * time.Millisecond // hooks must not wait longer for a write
-	computePruneEvery  = time.Hour
-	// computeSchema is the user_version of compute-cache.db.
-	computeSchema = 1
-)
 
 // computeCacheFormat changes when the key or the entry layout does.
 const computeCacheFormat = "3"
@@ -76,99 +52,6 @@ func initComputeCache(cacheDir string) {
 	computeDB = openComputeStore(cacheDir)
 	if os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_TIMING") == "1" {
 		fmt.Fprintf(os.Stderr, "timing compute-cache-open %.1fms\n", float64(time.Since(start).Microseconds())/1000)
-	}
-}
-
-// ---- store -----------------------------------------------------------------------
-
-// computeStore is compute-cache.db: the results and projections tables, both
-// (key, size, mtime, used, deps, data). A projection's key is
-// "<profile>|<path>" and its deps are empty.
-type computeStore struct {
-	mu   sync.Mutex // one connection: calls from several goroutines take turns
-	c    *sqlite3.Conn
-	tabs map[string]*computeTable
-}
-
-type computeTable struct {
-	get, put, touch *sqlite3.Stmt
-}
-
-func openComputeStore(root string) *computeStore {
-	if root == "" {
-		return nil
-	}
-	c := cacheDBOpen(filepath.Join(root, computeCacheName), computeCacheBusy)
-	if c == nil {
-		return nil
-	}
-	s := &computeStore{c: c, tabs: map[string]*computeTable{}}
-	if !s.schema() {
-		s.close()
-		return nil
-	}
-	for _, t := range []string{"results", "projections"} {
-		var tab computeTable
-		var err error
-		if tab.get, _, err = c.Prepare("SELECT size, mtime, used, deps, data FROM " + t + " WHERE key=?"); err == nil {
-			if tab.put, _, err = c.Prepare("INSERT OR REPLACE INTO " + t + " VALUES (?,?,?,?,?,?)"); err == nil {
-				tab.touch, _, err = c.Prepare("UPDATE " + t + " SET used=? WHERE key=?")
-			}
-		}
-		s.tabs[t] = &tab
-		if err != nil {
-			s.close()
-			return nil
-		}
-	}
-	s.prune(time.Now())
-	return s
-}
-
-// schema creates the tables once (user_version tells they exist, so a hook
-// that opens the store does not take the write lock).
-func (s *computeStore) schema() bool {
-	if v, ok := cacheDBInt(s.c, "PRAGMA user_version"); !ok {
-		return false
-	} else if v == computeSchema {
-		return true
-	} else if v != 0 {
-		return false // a newer tokopt's layout: leave it alone, run without the cache
-	}
-	const tab = ` (key TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime INTEGER NOT NULL,
-		used INTEGER NOT NULL, deps BLOB NOT NULL, data BLOB NOT NULL);`
-	err := s.c.Exec("BEGIN IMMEDIATE;" +
-		"CREATE TABLE IF NOT EXISTS results" + tab +
-		"CREATE TABLE IF NOT EXISTS projections" + tab +
-		"CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL);" +
-		"PRAGMA user_version=" + itoa64(computeSchema) + ";COMMIT")
-	if err != nil {
-		_ = s.c.Exec("ROLLBACK")
-		return false
-	}
-	return true
-}
-
-// prune drops results unused for computeCacheTTL and projections unused for
-// projectionTTL, at most once per computePruneEvery across all processes.
-func (s *computeStore) prune(now time.Time) {
-	last, ok := cacheDBInt(s.c, "SELECT v FROM meta WHERE k='pruned'")
-	n := now.Unix()
-	if !ok || (last <= n && n-last < int64(computePruneEvery/time.Second)) {
-		return
-	}
-	if s.c.Exec("BEGIN IMMEDIATE") != nil {
-		return // another process writes: it or a later one prunes
-	}
-	// A bounded number of rows per prune: deleting a large blob walks its pages
-	// while the write lock is held. What is left goes at the next prune.
-	err := s.c.Exec("DELETE FROM results WHERE key IN (SELECT key FROM results WHERE used < " +
-		itoa64(n-int64(computeCacheTTL/time.Second)) + " LIMIT 500)" +
-		";DELETE FROM projections WHERE key IN (SELECT key FROM projections WHERE used < " +
-		itoa64(n-int64(projectionTTL/time.Second)) + " LIMIT 50)" +
-		";INSERT OR REPLACE INTO meta VALUES ('pruned', " + itoa64(n) + ")")
-	if err != nil || s.c.Exec("COMMIT") != nil {
-		_ = s.c.Exec("ROLLBACK")
 	}
 }
 
@@ -199,77 +82,6 @@ func closeComputeCache() {
 	}
 }
 
-func (s *computeStore) close() {
-	if s == nil || s.c == nil {
-		return
-	}
-	for _, t := range s.tabs {
-		for _, st := range []*sqlite3.Stmt{t.get, t.put, t.touch} {
-			if st != nil {
-				_ = st.Close()
-			}
-		}
-	}
-	_ = s.c.Close()
-	s.c = nil
-}
-
-// lookup returns the deps and data of key in table t when they were made from
-// a file of this size and mtime.
-func (s *computeStore) lookup(t, key string, size, mtime int64) (deps, data []byte, ok bool) {
-	if s == nil {
-		return nil, nil, false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.c == nil {
-		return nil, nil, false
-	}
-	tab := s.tabs[t]
-	st := tab.get
-	defer func() { _ = st.Reset() }()
-	if st.BindText(1, key) != nil || !st.Step() || st.ColumnInt64(0) != size || st.ColumnInt64(1) != mtime {
-		return nil, nil, false
-	}
-	used := st.ColumnInt64(2)
-	deps = st.ColumnBlob(3, nil)
-	data = st.ColumnBlob(4, []byte{})
-	_ = st.Reset()
-	if now := time.Now().Unix(); now-used > 86400 {
-		// Keep entries in use from being pruned (once a day is enough).
-		if tab.touch.BindInt64(1, now) == nil && tab.touch.BindText(2, key) == nil {
-			_ = tab.touch.Exec()
-		}
-		_ = tab.touch.Reset()
-	}
-	return deps, data, true
-}
-
-// store keeps deps and data as the entry of key in table t (its own
-// transaction; skipped when another writer holds the database too long).
-func (s *computeStore) store(t, key string, size, mtime int64, deps, data []byte) {
-	if s == nil {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.c == nil {
-		return
-	}
-	if deps == nil {
-		deps = []byte{} // nil binds NULL
-	}
-	if data == nil {
-		data = []byte{}
-	}
-	st := s.tabs[t].put
-	if st.BindText(1, key) == nil && st.BindInt64(2, size) == nil && st.BindInt64(3, mtime) == nil &&
-		st.BindInt64(4, time.Now().Unix()) == nil && st.BindBlob(5, deps) == nil && st.BindBlob(6, data) == nil {
-		_ = st.Exec()
-	}
-	_ = st.Reset()
-}
-
 // ---- projections -----------------------------------------------------------------
 
 // projectionOf returns the p projection of src as the file was at size and
@@ -297,7 +109,8 @@ func projectionOf(p profile, src string, size, mtime int64) (data []byte, change
 		return nil, true, nil
 	}
 	if len(data) <= projectionCacheMax {
-		computeDB.store("projections", key, size, mtime, []byte{}, data)
+		computeDB.store("projections", computeRow{key: key, kind: p.name, ver: formatVersion, path: src},
+			size, mtime, nil, data)
 	}
 	return data, false, nil
 }
@@ -339,6 +152,11 @@ func computeCacheKey(c *computeCtx, j computeJob) string {
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil))[:32]
+}
+
+// computeResultRow is the row a job's result is stored as.
+func computeResultRow(c *computeCtx, j computeJob) computeRow {
+	return computeRow{key: computeCacheKey(c, j), kind: j.kind, ver: int(scanVersion(j.kind)), path: j.src}
 }
 
 // ---- dependencies --------------------------------------------------------------
@@ -470,5 +288,5 @@ func storeResult(c *computeCtx, j computeJob, d *computeDeps, size, mtime int64,
 		return
 	}
 	// Replaces the result of an older version of the same transcript.
-	computeDB.store("results", computeCacheKey(c, j), size, mtime, deps, result)
+	computeDB.store("results", computeResultRow(c, j), size, mtime, deps, result)
 }

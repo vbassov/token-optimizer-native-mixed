@@ -12,6 +12,7 @@ import (
 	"runtime/pprof"
 	"slices"
 	"strings"
+	"time"
 )
 
 // errDbFallback marks a build Python has to do instead.
@@ -61,6 +62,15 @@ func dbBuild(c *dbCtx, only []string) (*dbBuilt, error) {
 	// old file-per-entry caches takes (in the background, resumed next time
 	// when the process ends first).
 	legacyCacheOnce.Do(func() { go removeLegacyCacheDirs(filepath.Join(c.SnapshotDir, "toidx")) })
+	// The compute cache's maintenance (size cap, rows of deleted transcripts,
+	// free pages) runs here, never in a hook.
+	defer func() {
+		start := time.Now()
+		computeCacheMaintain()
+		if os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_TIMING") == "1" {
+			fmt.Fprintf(os.Stderr, "timing compute-cache-maintain %.2fs\n", time.Since(start).Seconds())
+		}
+	}()
 	if p := os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_CPUPROFILE"); p != "" {
 		if f, err := os.Create(p); err == nil && pprof.StartCPUProfile(f) == nil {
 			defer func() { pprof.StopCPUProfile(); f.Close() }()
