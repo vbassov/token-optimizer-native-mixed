@@ -165,6 +165,113 @@ func TestStorePruneRefusesALinkedStoreFolder(t *testing.T) {
 	}
 }
 
+// spStaleWAL makes dir/<name>.db with the -wal a killed session leaves: the
+// files of a live WAL database with uncheckpointed rows, copied while it is
+// open. Both get mtime.
+func spStaleWAL(t *testing.T, dir, name string, mtime time.Time) {
+	t.Helper()
+	src := filepath.Join(t.TempDir(), "src.db")
+	c, err := sqlOpen(src, sqlOpenOpts{busy: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"PRAGMA journal_mode=WAL", "PRAGMA wal_autocheckpoint=0",
+		"CREATE TABLE t(x)", "INSERT INTO t VALUES (1), (2), (3)"} {
+		if err := c.Exec(q); err != nil {
+			c.Close()
+			t.Fatal(q, err)
+		}
+	}
+	dst := filepath.Join(dir, name+".db")
+	for _, suf := range []string{"", "-wal"} {
+		data, err := os.ReadFile(src + suf)
+		if err != nil {
+			c.Close()
+			t.Fatal(err)
+		}
+		spFile(t, dst+suf, data, mtime)
+	}
+	c.Close()
+	if st, err := os.Stat(dst + "-wal"); err != nil || st.Size() == 0 {
+		t.Fatalf("no WAL content copied: %v", err)
+	}
+}
+
+func spPrune(dir string) int {
+	now := time.Now()
+	return ptPruneOldStores(dir, "", now, now.Add(-48*time.Hour), now.Add(time.Minute))
+}
+
+func TestStorePruneFoldsAStaleWAL(t *testing.T) {
+	dir := t.TempDir()
+	old := time.Now().Add(-72 * time.Hour)
+	spStaleWAL(t, dir, "stale", old)
+	spSpool(t, dir, "stale", time.Now().Add(-40*24*time.Hour), old)
+
+	if n := spPrune(dir); n != 1 {
+		t.Fatalf("deleted %d stores, want 1", n)
+	}
+	for _, p := range []string{"stale.db", "stale.db-wal", "stale.db-shm", "stale.spool"} {
+		if spExists(filepath.Join(dir, p)) {
+			t.Errorf("%s was kept", p)
+		}
+	}
+}
+
+func TestStorePruneKeepsAFreshWAL(t *testing.T) {
+	dir := t.TempDir()
+	old := time.Now().Add(-72 * time.Hour)
+	spStaleWAL(t, dir, "s", old)
+	now := time.Now()
+	if err := os.Chtimes(filepath.Join(dir, "s.db-wal"), now, now); err != nil {
+		t.Fatal(err)
+	}
+	if n := spPrune(dir); n != 0 {
+		t.Fatalf("deleted %d stores, want 0", n)
+	}
+	for _, p := range []string{"s.db", "s.db-wal"} {
+		if !spExists(filepath.Join(dir, p)) {
+			t.Errorf("%s was deleted", p)
+		}
+	}
+	if st, _ := os.Stat(filepath.Join(dir, "s.db")); !st.ModTime().Equal(old) {
+		t.Errorf("the store was touched: mtime %v", st.ModTime())
+	}
+}
+
+func TestStorePruneKeepsAStaleWALStoreThatIsOpen(t *testing.T) {
+	dir := t.TempDir()
+	spStaleWAL(t, dir, "s", time.Now().Add(-72*time.Hour))
+	h, err := os.Open(filepath.Join(dir, "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if n := spPrune(dir); n != 0 {
+		t.Fatalf("deleted %d stores, want 0", n)
+	}
+	for _, p := range []string{"s.db", "s.db-wal"} {
+		if !spExists(filepath.Join(dir, p)) {
+			t.Errorf("%s was deleted", p)
+		}
+	}
+}
+
+func TestStorePruneKeepsAStaleWALStoreWithAYoungPendingEvent(t *testing.T) {
+	dir := t.TempDir()
+	old := time.Now().Add(-72 * time.Hour)
+	spStaleWAL(t, dir, "s", old)
+	spSpool(t, dir, "s", time.Now().Add(-time.Hour), old)
+	if n := spPrune(dir); n != 0 {
+		t.Fatalf("deleted %d stores, want 0", n)
+	}
+	for _, p := range []string{"s.db", "s.db-wal", "s.spool"} {
+		if !spExists(filepath.Join(dir, p)) {
+			t.Errorf("%s was deleted", p)
+		}
+	}
+}
+
 func TestStoreRetentionHoursKnob(t *testing.T) {
 	for raw, want := range map[string]int64{"": 48, "1_0": 48, "abc": 48, "0": 1, "-5": 1, "72": 72, "99999": 720} {
 		t.Setenv("TOKEN_OPTIMIZER_CACHE_RETENTION_HOURS", raw)

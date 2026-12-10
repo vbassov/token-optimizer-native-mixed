@@ -366,7 +366,9 @@ func (c *flCtx) stores() {
 		if !c.end.IsZero() && c.end.Before(stop) {
 			stop = c.end
 		}
-		ptCleanupOldStores(c.snap, "", stop)
+		if n := ptCleanupOldStores(c.snap, "", stop); n > 0 {
+			flLog("stores: pruned " + strconv.Itoa(n) + " session stores")
+		}
 	})
 }
 

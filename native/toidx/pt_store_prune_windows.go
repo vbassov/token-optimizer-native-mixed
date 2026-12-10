@@ -15,10 +15,13 @@ package main
 //     open elsewhere means busy, and it is skipped;
 //   - a plain, writable, single-link file whose bytes start with the SQLite
 //     header (or that is empty), not modified since the cutoff;
-//   - no -wal or -journal next to it (uncommitted data, or a connection);
+//   - no -journal next to it (uncommitted data, or a connection);
 //   - its event queue <id>.spool, when present, is idle since the cutoff and
 //     holds no .pending event younger than MAX_RETENTION_HOURS (the next
-//     collect may still drain it into this store).
+//     collect may still drain it into this store);
+//   - no -wal next to it, or one a killed session left: not modified since the
+//     cutoff, with a WAL header, and the store claimable; SQLite folds it back
+//     (ptStoreFoldStaleWAL) and the store is then pruned like any other.
 // After the store goes, its -shm and its queue's plain files older than the
 // cutoff follow (a file queued since stays, with its folder). Queues left
 // without a store follow the same idle rule.
@@ -33,6 +36,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ncruces/go-sqlite3"
 	"golang.org/x/sys/windows"
 )
 
@@ -100,11 +104,14 @@ func ptPruneOldStores(dir, skipSID string, now, cutoff, stop time.Time) int {
 		if st, err := os.Lstat(base + ".db"); err != nil || !st.Mode().IsRegular() || !st.ModTime().Before(cutoff) {
 			continue
 		}
-		if !ptStoreSideMissing(base+".db-wal") || !ptStoreSideMissing(base+".db-journal") {
+		if !ptStoreSideMissing(base + ".db-journal") {
 			continue
 		}
 		spool := base + ".spool"
 		if !ptSpoolPrunable(spool, cutoff, hard) {
+			continue
+		}
+		if !ptStoreSideMissing(base+".db-wal") && !ptStoreFoldStaleWAL(base, cutoff) {
 			continue
 		}
 		if !ptStoreDelete(base+".db", cutoff) {
@@ -177,38 +184,49 @@ func ptSpoolPrunable(spool string, cutoff, hard time.Time) bool {
 	return true
 }
 
-// ptStoreDelete claims path with an exclusive open of the entry itself and
-// deletes it through that handle when every check passes.
-func ptStoreDelete(path string, cutoff time.Time) bool {
+// ptStoreClaim opens the entry path itself with no sharing (it fails while any
+// process has the database open; a link is never followed) and checks it: a
+// plain, writable, single-link file not modified since cutoff whose bytes
+// start with the SQLite header, or that is empty. nil when any check fails;
+// the caller closes the file.
+func ptStoreClaim(path string, cutoff time.Time) (*os.File, windows.Handle) {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
-		return false
+		return nil, 0
 	}
-	// No sharing: fails while any process has the database open.
 	h, err := windows.CreateFile(name, windows.DELETE|windows.GENERIC_READ, 0, nil,
 		windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if err != nil {
-		return false
+		return nil, 0
 	}
 	f := os.NewFile(uintptr(h), path)
-	defer f.Close()
 	var fi windows.ByHandleFileInformation
-	if windows.GetFileInformationByHandle(h, &fi) != nil {
-		return false
-	}
-	if fi.FileAttributes&(windows.FILE_ATTRIBUTE_DIRECTORY|windows.FILE_ATTRIBUTE_REPARSE_POINT|
-		windows.FILE_ATTRIBUTE_READONLY) != 0 || fi.NumberOfLinks != 1 {
-		return false
-	}
-	if !time.Unix(0, fi.LastWriteTime.Nanoseconds()).Before(cutoff) {
-		return false
-	}
-	if size := int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow); size > 0 {
-		head := make([]byte, 16)
-		if n, _ := f.ReadAt(head, 0); n != len(head) || !bytes.Equal(head, []byte("SQLite format 3\x00")) {
-			return false
+	ok := windows.GetFileInformationByHandle(h, &fi) == nil &&
+		fi.FileAttributes&(windows.FILE_ATTRIBUTE_DIRECTORY|windows.FILE_ATTRIBUTE_REPARSE_POINT|
+			windows.FILE_ATTRIBUTE_READONLY) == 0 && fi.NumberOfLinks == 1 &&
+		time.Unix(0, fi.LastWriteTime.Nanoseconds()).Before(cutoff)
+	if ok {
+		if size := int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow); size > 0 {
+			head := make([]byte, 16)
+			n, _ := f.ReadAt(head, 0)
+			ok = n == len(head) && bytes.Equal(head, []byte("SQLite format 3\x00"))
 		}
 	}
+	if !ok {
+		_ = f.Close()
+		return nil, 0
+	}
+	return f, h
+}
+
+// ptStoreDelete claims path (ptStoreClaim) and deletes it through that handle
+// when every check passes.
+func ptStoreDelete(path string, cutoff time.Time) bool {
+	f, h := ptStoreClaim(path, cutoff)
+	if f == nil {
+		return false
+	}
+	defer f.Close()
 	// Checked again while the claim holds: nothing can open the store now.
 	base := strings.TrimSuffix(path, ".db")
 	if !ptStoreSideMissing(base+".db-wal") || !ptStoreSideMissing(base+".db-journal") {
@@ -216,6 +234,64 @@ func ptStoreDelete(path string, cutoff time.Time) bool {
 	}
 	del := byte(1) // FILE_DISPOSITION_INFO{DeleteFile: TRUE}: gone when the handle closes
 	return windows.SetFileInformationByHandle(h, windows.FileDispositionInfo, &del, 1) == nil
+}
+
+// ptStoreFoldStaleWAL folds the -wal a killed session left next to an old
+// store back into it, so the store can be pruned. Only when the -wal is a
+// plain file with a WAL header, not modified since cutoff, and the store can
+// be claimed (no process has it open). SQLite then opens the store,
+// checkpoints with TRUNCATE and closes; as the last connection it deletes the
+// -wal. The store's mtime goes back to its last real write (the later of the
+// two old mtimes), so the normal checks see what they saw before. True when
+// the -wal is gone afterwards.
+func ptStoreFoldStaleWAL(base string, cutoff time.Time) bool {
+	dbPath, walPath := base+".db", base+".db-wal"
+	if !ptStoreSideMissing(base + ".db-journal") {
+		return false
+	}
+	wst, err := os.Lstat(walPath)
+	if err != nil || !wst.Mode().IsRegular() || !wst.ModTime().Before(cutoff) || !ptStoreWALHeader(walPath) {
+		return false
+	}
+	f, _ := ptStoreClaim(dbPath, cutoff)
+	if f == nil {
+		return false
+	}
+	dst, err := f.Stat()
+	_ = f.Close()
+	if err != nil {
+		return false
+	}
+	last := dst.ModTime()
+	if wst.ModTime().After(last) {
+		last = wst.ModTime()
+	}
+	// From here another process may open the store too: the checkpoint is a
+	// normal SQLite operation then, the -wal stays, and the delete claim fails.
+	c, err := sqlite3.OpenFlags(dbPath, sqlite3.OPEN_READWRITE)
+	if err != nil {
+		return false
+	}
+	ok := c.BusyTimeout(250*time.Millisecond) == nil && c.Exec("PRAGMA wal_checkpoint(TRUNCATE)") == nil
+	if c.Close() != nil || !ok || !ptStoreSideMissing(walPath) {
+		return false
+	}
+	_ = os.Chtimes(dbPath, last, last)
+	return true
+}
+
+// ptStoreWALHeader: the file starts with a SQLite WAL magic number.
+func ptStoreWALHeader(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	head := make([]byte, 32)
+	if n, _ := f.ReadAt(head, 0); n != len(head) {
+		return false
+	}
+	return bytes.Equal(head[:4], []byte{0x37, 0x7f, 0x06, 0x82}) || bytes.Equal(head[:4], []byte{0x37, 0x7f, 0x06, 0x83})
 }
 
 // ptStoreRemovePlain deletes path when it is a plain file (a link or a
