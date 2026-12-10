@@ -54,6 +54,7 @@ type colFile struct {
 	Path    string
 	Mtime   float64 // st_mtime
 	Project string
+	size    int64 // st_size: breaks mtime ties in the newest-first order
 }
 
 // colBudgets is one entry of measure._COLLECT_DRAIN_BUDGETS.

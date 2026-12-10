@@ -97,12 +97,25 @@ func colFindJSONLSince(e *colEnv, cutoff float64) []colFile {
 				continue
 			}
 			if m := colStatMtime(st); m >= cutoff {
-				out = append(out, colFile{Path: jf, Mtime: m, Project: pe.Name()})
+				out = append(out, colFile{Path: jf, Mtime: m, Project: pe.Name(), size: st.Size()})
 			}
 		}
 	}
-	// list.sort(reverse=True) is stable: ties keep their listing order.
-	sort.SliceStable(out, func(a, b int) bool { return out[a].Mtime > out[b].Mtime })
+	// Newest first. Copies of one session can share an mtime (a copy that kept
+	// it, or a coarse clock tick), and the first one collected bills their
+	// shared requests, so a tie never falls to listing order: the larger copy
+	// (a resumed one holds its parent's history) goes first, then the path
+	// (descending, as upstream's reverse sort).
+	sort.Slice(out, func(a, b int) bool {
+		x, y := out[a], out[b]
+		if x.Mtime != y.Mtime {
+			return x.Mtime > y.Mtime
+		}
+		if x.size != y.size {
+			return x.size > y.size
+		}
+		return x.Path > y.Path
+	})
 	return out
 }
 
