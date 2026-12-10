@@ -166,7 +166,7 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 		{"quality_cache_days", unlimited(c.env.intEnv("TOKEN_OPTIMIZER_QUALITY_CACHE_RETENTION_DAYS", 7), "unlimited")},
 		{"archive_hours", c.env.intEnv("TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", 24)},
 		{"trends_days", unlimited(c.env.intEnv("TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS", 0), "unlimited")},
-		{"session_store_hours", int64(48)},
+		{"session_store_hours", ptStoreRetentionHours()},
 		{"checkpoint_event_max", c.env.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_EVENT_MAX", 1000)},
 	}
 

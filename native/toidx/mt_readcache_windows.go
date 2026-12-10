@@ -17,8 +17,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 )
+
+// mtStorePruneBudget bounds cleanup_old_stores in `read-cache-clear`.
+const mtStorePruneBudget = 5 * time.Second
 
 // mtReadCacheSetup is the shared preamble: a local host and the snapshot
 // dir. measure.py does nothing when read_cache.py is missing; this port runs
@@ -165,9 +170,13 @@ func runReadCacheClear(args []string) int {
 					_ = mtUnlink(p)
 				}
 			}
-			// cleanup_old_stores() prunes nothing on Windows (no fcntl).
+			deleted := ptCleanupOldStores(snap, "", time.Now().Add(mtStorePruneBudget))
 			if !quiet {
-				_, _ = io.WriteString(stderr, "[Read Cache] Cleared all caches\n")
+				extra := ""
+				if deleted > 0 {
+					extra = ", pruned " + strconv.Itoa(deleted) + " old session stores"
+				}
+				_, _ = io.WriteString(stderr, "[Read Cache] Cleared all caches"+extra+"\n")
 			}
 		}
 		return 0

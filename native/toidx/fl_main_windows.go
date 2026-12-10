@@ -154,6 +154,7 @@ func (c *flCtx) run() {
 		c.checkpoint()
 		c.qualityCache()
 		c.archives()
+		c.stores()
 		c.orphans()
 		c.leftovers()
 		c.events()

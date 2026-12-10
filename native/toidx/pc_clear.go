@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 var pcClearSafeID = lazyRe(`[^a-zA-Z0-9_-]`)
@@ -86,7 +87,10 @@ func pcPlanClear(in map[string]any) (*pcClearJob, bool) {
 func (j *pcClearJob) run() {
 	cacheDir := filepath.Join(j.snap, "read-cache")
 	if j.sid == "all" {
-		pcClearAll(cacheDir)
+		if isDirFollow(cacheDir) {
+			pcClearAll(cacheDir)
+			ptCleanupOldStores(j.snap, "", time.Now().Add(pcStorePruneBudget))
+		}
 		return
 	}
 	if !j.clearFileReads() {
@@ -106,8 +110,11 @@ func (j *pcClearJob) run() {
 	_ = os.Remove(filepath.Join(decisions, safe+".jsonl"))
 }
 
-// pcClearAll is handle_clear("all"): every legacy cache and decisions log. Its
-// cleanup_old_stores deletes nothing on Windows (no fcntl).
+// pcStorePruneBudget bounds the session-store prune inside a hook.
+const pcStorePruneBudget = 500 * time.Millisecond
+
+// pcClearAll is handle_clear("all"): every legacy cache and decisions log
+// (the caller then runs cleanup_old_stores, pt_store_prune_windows.go).
 func pcClearAll(cacheDir string) {
 	for _, pat := range [][2]string{{cacheDir, ".json"}, {cacheDir, ".tmp"}, {filepath.Join(cacheDir, "decisions"), ".jsonl"}} {
 		entries, err := os.ReadDir(pat[0])

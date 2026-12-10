@@ -1,0 +1,139 @@
+//go:build windows
+
+package main
+
+// Delete safety of the session-store prune (pt_store_prune_windows.go).
+// Everything lives under t.TempDir(); the real data folder is never resolved.
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+var spSQLite = append([]byte("SQLite format 3\x00"), make([]byte, 100)...)
+
+func spFile(t *testing.T, path string, body []byte, mtime time.Time) {
+	t.Helper()
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// spSpool makes dir/<name>.spool holding one .pending event of the given age.
+func spSpool(t *testing.T, dir, name string, pending, mtime time.Time) {
+	t.Helper()
+	spool := filepath.Join(dir, name+".spool")
+	if err := os.Mkdir(spool, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	spFile(t, filepath.Join(spool, "e1.pending"), []byte("{}"), pending)
+	if err := os.Chtimes(spool, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func spExists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
+func TestStorePruneDeletesOnlyOldIdleStoresOfThePlugin(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "session-store")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	old, recent, ancient := now.Add(-72*time.Hour), now.Add(-time.Hour), now.Add(-40*24*time.Hour)
+	at := func(name string) string { return filepath.Join(dir, name) }
+
+	// Pruned: old, idle, ours.
+	spFile(t, at("gone.db"), spSQLite, old)
+	spFile(t, at("gone.db-shm"), []byte("shm"), old)
+	spSpool(t, dir, "gone", ancient, old)
+	spFile(t, at("empty.db"), nil, old)
+	spSpool(t, dir, "orphan", ancient, old) // a queue without a store
+
+	// Kept.
+	spFile(t, at("fresh.db"), spSQLite, recent)
+	spFile(t, at("wal.db"), spSQLite, old)
+	spFile(t, at("wal.db-wal"), []byte("wal"), old)
+	spFile(t, at("live.db"), spSQLite, old) // the caller's session
+	spFile(t, at("notdb.db"), []byte("not a database at all"), old)
+	spFile(t, at("bad name.db"), spSQLite, old)
+	spFile(t, at("queued.db"), spSQLite, old)
+	spSpool(t, dir, "queued", recent, old) // an event the next collect may drain
+	spFile(t, at("busy.db"), spSQLite, old)
+	busy, err := os.Open(at("busy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { busy.Close() })
+	spFile(t, at("readonly.db"), spSQLite, old)
+	if err := os.Chmod(at("readonly.db"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(at("readonly.db"), 0o600) })
+	outside := filepath.Join(root, "outside.db")
+	spFile(t, outside, spSQLite, old)
+	if err := os.Link(outside, at("linked.db")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(outside, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	n := ptPruneOldStores(dir, "live", now, now.Add(-48*time.Hour), now.Add(time.Minute))
+
+	if n != 2 {
+		t.Errorf("deleted %d stores, want 2 (gone, empty)", n)
+	}
+	for _, p := range []string{"gone.db", "gone.db-shm", "gone.spool", "empty.db", "orphan.spool"} {
+		if spExists(at(p)) {
+			t.Errorf("%s was kept", p)
+		}
+	}
+	for _, p := range []string{"fresh.db", "wal.db", "wal.db-wal", "live.db", "notdb.db", "bad name.db",
+		"queued.db", "queued.spool", "busy.db", "readonly.db", "linked.db"} {
+		if !spExists(at(p)) {
+			t.Errorf("%s was deleted", p)
+		}
+	}
+	if !spExists(outside) {
+		t.Error("the file behind a hard link was deleted")
+	}
+}
+
+func TestStorePruneRefusesALinkedStoreFolder(t *testing.T) {
+	root := resolveLoose(t.TempDir()) // CI temp paths use 8.3 names
+	target := filepath.Join(root, "elsewhere")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-72 * time.Hour)
+	spFile(t, filepath.Join(target, "gone.db"), spSQLite, old)
+	link := filepath.Join(root, "session-store")
+	pgTestJunction(t, link, target)
+
+	now := time.Now()
+	if n := ptPruneOldStores(link, "", now, now.Add(-48*time.Hour), now.Add(time.Minute)); n != 0 {
+		t.Errorf("deleted %d stores through a junction", n)
+	}
+	if !spExists(filepath.Join(target, "gone.db")) {
+		t.Error("a store behind a junction was deleted")
+	}
+}
+
+func TestStoreRetentionHoursKnob(t *testing.T) {
+	for raw, want := range map[string]int64{"": 48, "1_0": 48, "abc": 48, "0": 1, "-5": 1, "72": 72, "99999": 720} {
+		t.Setenv("TOKEN_OPTIMIZER_CACHE_RETENTION_HOURS", raw)
+		if got := ptStoreRetentionHours(); got != want {
+			t.Errorf("%q: %d hours, want %d", raw, got, want)
+		}
+	}
+}

@@ -349,6 +349,22 @@ func (c *flCtx) archives() {
 	flSwallow(func() { ptCleanupOldArchives(roots, "") })
 }
 
+// flStorePruneBudget bounds the session-store prune of one flush.
+const flStorePruneBudget = 2 * time.Second
+
+// stores is session_store.cleanup_old_stores() (pt_store_prune_windows.go).
+// Python runs it only from `read_cache --clear` for every session, and on
+// Windows prunes nothing; the flush runs it so stores really age out.
+func (c *flCtx) stores() {
+	flSwallow(func() {
+		stop := time.Now().Add(flStorePruneBudget)
+		if !c.end.IsZero() && c.end.Before(stop) {
+			stop = c.end
+		}
+		ptCleanupOldStores(c.snap, "", stop)
+	})
+}
+
 // flArchivesSure fails (ptQFail) where ptCleanupOldArchives could delete
 // something cleanup_old_archives keeps: a non-ASCII knob (int() reads other
 // digits), a session directory that is a junction or another reparse point
