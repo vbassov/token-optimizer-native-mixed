@@ -199,9 +199,13 @@ func (r *dbCountedTotals) obj() pyObj {
 	complete := !(oneshotUnpriced != 0 || rereadUnpriced != 0 || missingEvidence)
 	rereadComplete := !(rereadUnpriced != 0 || missingEvidence)
 	floorNote := ""
-	if r.cov[ctdFloorEvents] != 0 {
-		floorNote = dbDetectComma(r.cov[ctdFloorEvents]) + " initial removals (" + dbDetectComma(r.cov[ctdFloorTokens]) +
-			" tokens) are priced at the input rate, a minimum: their billed token class is not on record."
+	if n := r.cov[ctdFloorEvents]; n != 0 {
+		verb, pron := "are", "their"
+		if n == 1 {
+			verb, pron = "is", "its"
+		}
+		floorNote = dbCountN(n, "initial removal", "initial removals") + " (" + dbCountN(r.cov[ctdFloorTokens], "token", "tokens") +
+			") " + verb + " priced at the input rate, a minimum: " + pron + " billed token class is not on record."
 	}
 	o = append(o,
 		pyKV{"events", r.events},
@@ -242,6 +246,14 @@ func (r *dbCountedTotals) obj() pyObj {
 	return o
 }
 
+// dbCountN is a count with its noun: "1 event", "1,200 events".
+func dbCountN(n int64, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return dbDetectComma(n) + " " + many
+}
+
 // pricingNote mirrors _counted_pricing_note(out, reread_only).
 func (r *dbCountedTotals) pricingNote(rereadOnly bool) string {
 	var parts []string
@@ -262,13 +274,16 @@ func (r *dbCountedTotals) pricingNote(rereadOnly bool) string {
 		}
 	}
 	if r.legacy != 0 {
-		parts = append(parts, dbDetectComma(r.legacy)+" historical events have unverifiable prices")
+		parts = append(parts, dbCountN(r.legacy, "historical event has", "historical events have")+" unverifiable prices")
 	}
 	if r.unmeasured != 0 {
-		parts = append(parts, fmt.Sprintf("%s removal events lack usable transcript evidence "+
-			"(%s known removed tokens, %s re-expanded tokens); "+
-			"their repeat-read counts are unavailable",
-			dbDetectComma(r.unmeasured), dbDetectComma(r.unmeasCred), dbDetectComma(r.unmeasDebt)))
+		counts := "their repeat-read counts are"
+		if r.unmeasured == 1 {
+			counts = "its repeat-read count is"
+		}
+		parts = append(parts, fmt.Sprintf("%s usable transcript evidence "+
+			"(%s known removed tokens, %s re-expanded tokens); %s unavailable",
+			dbCountN(r.unmeasured, "removal event lacks", "removal events lack"), dbDetectComma(r.unmeasCred), dbDetectComma(r.unmeasDebt), counts))
 	}
 	text := ""
 	if len(parts) > 0 {

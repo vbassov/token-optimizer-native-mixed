@@ -899,8 +899,10 @@ func dbSvCloseHeadline(c *dbCtx, overall bool) any {
 	return dbSvCloseHeadlineOf(c, balance, overall)
 }
 
-// dbSvCloseCorrectionOf is counted_closes._correction(date_applied, before, after, reason).
-func dbSvCloseCorrectionOf(stamp, before, after, reason any) any {
+// dbSvCloseCorrectionOf is counted_closes._correction(date_applied, before, after, reason, day).
+// day is the one day corrected; nil when there are several or none, and then the reason
+// claims no day ("for this day" is dropped).
+func dbSvCloseCorrectionOf(stamp, before, after, reason, day any) any {
 	if !dbPricingSQLTruthy(stamp) {
 		return nil
 	}
@@ -913,14 +915,22 @@ func dbSvCloseCorrectionOf(stamp, before, after, reason any) any {
 	if !okA || !okB {
 		ptQFail("db_sv_story_close_correction_type")
 	}
-	return pyObj{{"date", pyHead(s, 10)}, {"delta_usd", pyRoundN(pySubN(a, b), 6).value()}, {"reason", reason}}
+	named := ""
+	if d, ok := day.(string); ok {
+		if t, err := time.Parse("2006-01-02", d); err == nil {
+			named = " for " + t.Format("Jan") + " " + strconv.Itoa(t.Day()) + ", " + strconv.Itoa(t.Year())
+		}
+	}
+	text, _ := reason.(string)
+	text = strings.ReplaceAll(text, " for this day", named)
+	return pyObj{{"date", pyHead(s, 10)}, {"delta_usd", pyRoundN(pySubN(a, b), 6).value()}, {"reason", text}}
 }
 
 // dbSvCloseCorrections mirrors counted_closes.corrections(conn, today): the
 // counted corrections of the last 90 days, newest first; empty on an SQL error.
 func dbSvCloseCorrections(db *pyDB, today string) []any {
 	out := []any{}
-	rows, err := db.query(`SELECT applied_at, from_usd, to_usd, reason_text FROM counted_corrections
+	rows, err := db.query(`SELECT applied_at, from_usd, to_usd, reason_text, day FROM counted_corrections
             WHERE substr(applied_at, 1, 10) BETWEEN date(?, '-90 days') AND ?
             ORDER BY applied_at DESC, id DESC`, today, today)
 	if err != nil {
@@ -930,7 +940,7 @@ func dbSvCloseCorrections(db *pyDB, today string) []any {
 		return out
 	}
 	for _, r := range rows {
-		out = append(out, dbSvCloseCorrectionOf(r[0], r[1], r[2], r[3]))
+		out = append(out, dbSvCloseCorrectionOf(r[0], r[1], r[2], r[3], r[4]))
 	}
 	return out
 }
@@ -947,9 +957,9 @@ func dbSvCloseTotal(db *pyDB, ok bool) pyObj {
                 FROM counted_day_close
             )
             SELECT usd, tokens, since, (SELECT value FROM token_optimizer_meta WHERE key = ?),
-                   applied_at, from_usd, to_usd, reason_text
+                   applied_at, from_usd, to_usd, reason_text, day
             FROM totals LEFT JOIN (
-                SELECT applied_at, from_usd, to_usd, reason_text
+                SELECT applied_at, from_usd, to_usd, reason_text, day
                 FROM counted_corrections ORDER BY applied_at DESC, id DESC LIMIT 1
             ) ON 1 = 1`, dbSvCloseHeldKey)
 	if err != nil {
@@ -978,7 +988,7 @@ func dbSvCloseTotal(db *pyDB, ok bool) pyObj {
 		tokens = r[1]
 	}
 	return pyObj{{"usd", usd}, {"tokens", tokens}, {"since", r[2]}, {"held_days", held},
-		{"last_correction", dbSvCloseCorrectionOf(r[4], r[5], r[6], r[7])}}
+		{"last_correction", dbSvCloseCorrectionOf(r[4], r[5], r[6], r[7], r[8])}}
 }
 
 // dbSvCloseCatch runs fn; caught=true when it raised dbSvCloseAbort.
@@ -1018,7 +1028,7 @@ func dbSvCloseTotalOverall(db *pyDB) pyObj {
 		held = 1
 	}
 	return pyObj{{"usd", r[0]}, {"tokens", int64(0)}, {"since", r[1]}, {"held_days", held},
-		{"last_correction", dbSvCloseCorrectionOf(r[5], r[6], r[7], r[8])},
+		{"last_correction", dbSvCloseCorrectionOf(r[5], r[6], r[7], r[8], nil)},
 		{"estimated_usd", r[3]}, {"last_30d_usd", r[4]}}
 }
 

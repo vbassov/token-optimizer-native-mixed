@@ -12,6 +12,22 @@ import (
 	"strings"
 )
 
+// rpN is a count with its noun: "1 event", "1,200 events". many defaults to one + "s".
+func rpN(v any, one string, many ...string) string {
+	n := int64(0)
+	if ptQTruthy(v) {
+		n = rpSvInt(v)
+	}
+	word := one + "s"
+	if len(many) > 0 {
+		word = many[0]
+	}
+	if n == 1 {
+		word = one
+	}
+	return rpF(n, ",") + " " + word
+}
+
 // rpSvText renders savings_report's text; trip is _headline_tripwire's message ("" is None).
 func rpSvText(c *dbCtx, s pyObj, days int64, trip string) string {
 	var b strings.Builder
@@ -77,11 +93,11 @@ func rpSvText(c *dbCtx, s pyObj, days int64, trip string) string {
 	} else {
 		P("Since-install savings are still being counted.")
 	}
-	P("\n  Last " + rpStr(days) + " days (" + start + " to " + end + ")")
+	P("\n  Last " + rpN(days, "day") + " (" + start + " to " + end + ")")
 	P("  " + strings.Repeat("=", 58))
 	P(rpSvCLIHeadline(rpIdx(s, "token_headline"), days, g(s, "session_effect")))
 	if kw := g(s, "keepwarm_estimated"); ptQTruthy(kw) && ptQTruthy(rpGet(kw, "events", nil)) {
-		P("  Keep-warm net, last " + rpStr(days) + " days: " + rpSvSignedUSD(rpIdx(kw, "cost_saved_usd")) + " estimated at API rates.")
+		P("  Keep-warm net, last " + rpN(days, "day") + ": " + rpSvSignedUSD(rpIdx(kw, "cost_saved_usd")) + " estimated at API rates.")
 	}
 
 	rpSvTransformation(P, rpDict(g(s, "before_after")), days)
@@ -166,7 +182,7 @@ func rpSvText(c *dbCtx, s pyObj, days int64, trip string) string {
 		P("  Initial removals above are priced at the input rate, a minimum.")
 		if rpSvCentsAt(cents, "class_premium") != 0 {
 			P("  The next call billed new context at a cache-write rate for " +
-				rpF(rpSvInt(ptQGet(oneshot, "class_events", int64(0))), ",") + " removals; that premium is its own line below.")
+				rpN(ptQGet(oneshot, "class_events", int64(0)), "removal") + "; that premium is its own line below.")
 		}
 	}
 	if trip != "" {
@@ -183,8 +199,8 @@ func rpSvText(c *dbCtx, s pyObj, days int64, trip string) string {
 		P("  Total so far (" + rpStr(tracked) + " day" + rpPlural(tracked) + " tracked): $" + money(rpSvCentsAt(cents, "logged")) + " (measured)")
 	}
 	if cp := rpSvCentsAt(cents, "class_premium"); cp != 0 {
-		P("  + write-class premium: ~$" + money(cp) + per + " (" + rpF(ptQGet(act, "class_premium_events", int64(0)), ",") +
-			" removals whose next call wrote to the cache, priced at that write rate) [measured]")
+		P("  + write-class premium: ~$" + money(cp) + per + " (" + rpN(ptQGet(act, "class_premium_events", int64(0)), "removal") +
+			" whose next call wrote to the cache, priced at that write rate) [measured]")
 	}
 
 	// Model routing is an assumption, shown on its own line and kept out of ALL IN.
@@ -284,30 +300,30 @@ func rpSvText(c *dbCtx, s pyObj, days int64, trip string) string {
 	unc := rpDict(g(s, "uncaptured_runtime"))
 	if rpFloat(ptQGet(unc, "cost_saved_usd", 0.0)) > 0 {
 		P("  + est. uncaptured runtime: ~$" + money(rpSvCentsAt(estCents, "uncaptured_runtime")) + per +
-			" (sub-agent compression, " + rpF(ptQGet(unc, "subagent_dispatches", int64(0)), ",") + " dispatches) [estimated]")
+			" (sub-agent compression, " + rpN(ptQGet(unc, "subagent_dispatches", int64(0)), "dispatch", "dispatches") + ") [estimated]")
 	}
 	beh := rpDict(g(s, "behavioral_estimate"))
 	if rpFloat(ptQGet(beh, "cost_saved_usd", 0.0)) > 0 {
 		P("  + est. behavioral (loops prevented): ~$" + money(rpSvCentsAt(estCents, "behavioral_estimate")) + per +
-			" (" + rpStr(ptQGet(beh, "loop_events", int64(0))) + " loops caught, repeated ~" +
+			" (" + rpN(ptQGet(beh, "loop_events", int64(0)), "loop") + " caught, repeated ~" +
 			rpStr(ptQGet(beh, "prevented_iterations", int64(0))) + "x before catch; avoided continuation estimated at one more span) [estimated]")
 	}
 	cre := rpDict(g(s, "checkpoint_restore_estimated"))
 	if rpFloat(ptQGet(cre, "cost_saved_usd", 0.0)) > 0 {
 		P("  + est. checkpoint restores: ~$" + money(rpSvCentsAt(estCents, "checkpoint_restore_estimated")) + per +
-			" (" + rpStr(ptQGet(cre, "events", int64(0))) + " restores, inferred working-set re-reads) [estimated]")
+			" (" + rpN(ptQGet(cre, "events", int64(0)), "restore") + ", inferred working-set re-reads) [estimated]")
 	}
 	ce := rpDict(g(s, "contamination_exit"))
 	if rpFloat(ptQGet(ce, "cost_saved_usd", 0.0)) > 0 {
 		P("  + est. avoided rework (heeded nudges): ~$" + money(rpSvCentsAt(estCents, "contamination_exit")) + per +
-			" (" + rpStr(ptQGet(ce, "heeded_sessions", int64(0))) + " heeded vs " + rpStr(ptQGet(ce, "ignored_sessions", int64(0))) +
+			" (" + rpF(ptQGet(ce, "heeded_sessions", int64(0)), ",") + " heeded vs " + rpF(ptQGet(ce, "ignored_sessions", int64(0)), ",") +
 			" ignored, ~" + rpF(ptQGet(ce, "delta_tokens_per_session", int64(0)), ",") + " tok/session less rework, confidence: " +
 			rpStr(ptQGet(ce, "confidence", "?")) + ") [estimated]")
 	}
 	hr := rpDict(g(s, "handover_rerun"))
 	if rpFloat(ptQGet(hr, "cost_saved_usd", 0.0)) > 0 {
 		P("  + est. avoided rework (continuity handover): ~$" + money(rpSvCentsAt(estCents, "handover_rerun")) + per +
-			" (" + rpStr(ptQGet(hr, "restored_sessions", int64(0))) + " restored vs " + rpStr(ptQGet(hr, "baseline_sessions", int64(0))) +
+			" (" + rpF(ptQGet(hr, "restored_sessions", int64(0)), ",") + " restored vs " + rpF(ptQGet(hr, "baseline_sessions", int64(0)), ",") +
 			" baseline, confidence: " + rpStr(ptQGet(hr, "confidence", "?")) + ") [estimated]")
 	}
 	avoidedSource, ok := rpIdx(act, "avoided_search_source").(string)
@@ -316,9 +332,9 @@ func rpSvText(c *dbCtx, s pyObj, days int64, trip string) string {
 	}
 	avoided := rpDict(g(s, avoidedSource))
 	if f64(rpIdx(rpSvObj(rpIdx(act, "estimates_usd")), avoidedSource)) > 0 {
-		detail, label := rpStr(ptQGet(avoided, "served_sessions", int64(0)))+" served sessions", "retrieval"
+		detail, label := rpN(ptQGet(avoided, "served_sessions", int64(0)), "served session"), "retrieval"
 		if avoidedSource == "hint_followed" {
-			detail, label = rpStr(ptQGet(avoided, "events", int64(0)))+" hints used", "hints"
+			detail, label = rpN(ptQGet(avoided, "events", int64(0)), "hint used", "hints used"), "hints"
 		}
 		P("  + est. avoided search (" + label + "): ~$" + money(rpSvCentsAt(estCents, avoidedSource)) + per + " (" + detail + ") [estimated]")
 	}
@@ -336,11 +352,11 @@ func rpSvText(c *dbCtx, s pyObj, days int64, trip string) string {
 		if amount < 0 {
 			sign, abs = "-", -amount
 		}
-		P("  + est. " + dbSvEstColdLabel + ": " + sign + "$" + money(abs) + per + " (" + rpF(rpIdx(cold, "events"), ",") +
-			" fresh starts, net of handover writes) [estimated]")
+		P("  + est. " + dbSvEstColdLabel + ": " + sign + "$" + money(abs) + per + " (" + rpN(rpIdx(cold, "events"), "fresh start") +
+			", net of handover writes) [estimated]")
 	}
 	if ptQTruthy(g(cold, "unpriced_events")) {
-		P("  i  " + dbSvEstColdLabel + ": " + rpF(rpIdx(cold, "unpriced_events"), ",") + " fresh starts without complete cache-write pricing")
+		P("  i  " + dbSvEstColdLabel + ": " + rpN(rpIdx(cold, "unpriced_events"), "fresh start") + " without complete cache-write pricing")
 	}
 	// autocompact_advice.print_savings_line(summary, cents, period, money)
 	if ptQTruthy(g(rpDict(g(s, "autocompact_window_estimated")), "events")) {
@@ -371,8 +387,8 @@ func rpSvText(c *dbCtx, s pyObj, days int64, trip string) string {
 	}
 	pd := rpDict(g(s, "progressive_disclosure"))
 	if rpInt(ptQGet(pd, "archived", int64(0))) > 0 {
-		P("  i  progressive disclosure: " + rpStr(ptQGet(pd, "archived", int64(0))) + " tool results archived, " +
-			rpStr(ptQGet(pd, "reexpanded", int64(0))) + " re-expanded, " + rpF(ptQGet(pd, "net_collapsed_tokens", int64(0)), ",") +
+		P("  i  progressive disclosure: " + rpN(ptQGet(pd, "archived", int64(0)), "tool result") + " archived, " +
+			rpF(ptQGet(pd, "reexpanded", int64(0)), ",") + " re-expanded, " + rpF(ptQGet(pd, "net_collapsed_tokens", int64(0)), ",") +
 			" tokens stayed collapsed")
 	}
 
@@ -402,7 +418,7 @@ func rpSvTransformation(P func(string), ba pyObj, days int64) {
 	if rpFloat(ptQGet(ba, "monthly_savings_usd", 0.0)) > 0 {
 		wpV := g(ba, "session_weight_pool")
 		P("")
-		P("  YOUR TRANSFORMATION: ~$" + rpF(rpIdx(ba, "monthly_savings_usd"), ",.0f") + " over " + rpStr(days) + " days")
+		P("  YOUR TRANSFORMATION: ~$" + rpF(rpIdx(ba, "monthly_savings_usd"), ",.0f") + " over " + rpN(days, "day"))
 		if ptQTruthy(g(ba, "savings_capped")) {
 			if note := rpOr(g(ba, "savings_cap_note"), ""); ptQTruthy(note) {
 				wrap(note, 72, "    ")
@@ -544,16 +560,20 @@ func rpSvOpportunity(P func(string), s, routing pyObj, mo func(float64) float64,
 	next := 0
 	item := func() string { t := rpSvMoney(itemCents[next]); next++; return t }
 	if potCost > 0 {
-		P("    ~$" + item() + per + " structural: prune " + rpStr(ptQGet(potential, "unused_skills", int64(0))) + " unused skills (~" +
+		P("    ~$" + item() + per + " structural: prune " + rpN(ptQGet(potential, "unused_skills", int64(0)), "unused skill") + " (~" +
 			rpF(ptQGet(potential, "recoverable_tokens", int64(0)), ",") + " tokens), compounds every session.")
 	}
 	if owCost > 0 {
-		P("    ~$" + item() + per + " output: " + rpStr(ptQGet(ow, "avoidable_writes", int64(0))) + " of " +
-			rpStr(ptQGet(ow, "writes", int64(0))) + " full-file Writes could be targeted Edits.")
+		edits := "targeted Edits"
+		if n, isNum := ptQNumOf(ptQGet(ow, "avoidable_writes", nil)); isNum && n.float() == 1 {
+			edits = "a targeted Edit"
+		}
+		P("    ~$" + item() + per + " output: " + rpF(ptQGet(ow, "avoidable_writes", int64(0)), ",") + " of " +
+			rpN(ptQGet(ow, "writes", int64(0)), "full-file Write") + " could be " + edits + ".")
 	}
 	if reclCost > 0 {
-		P("    ~$" + item() + per + " reclaimable: " + rpF(ptQGet(recl, "tokens", int64(0)), ",") + " tokens of stale re-reads across " +
-			rpStr(ptQGet(recl, "sessions", int64(0))) + " sessions — avoid re-reading or use .contextignore.")
+		P("    ~$" + item() + per + " reclaimable: " + rpN(ptQGet(recl, "tokens", int64(0)), "token") + " of stale re-reads across " +
+			rpN(ptQGet(recl, "sessions", int64(0)), "session") + " — avoid re-reading or use .contextignore.")
 	}
 	if len(items) > 1 {
 		P("    = ~$" + rpSvMoney(itemsTotal) + per + " from the items above (API-rate equivalent)")
@@ -580,8 +600,8 @@ func rpSvOpportunity(P func(string), s, routing pyObj, mo func(float64) float64,
 			tok = pyTruncInt(moTok.f)
 		}
 		P("")
-		P("    Cache drops (an opportunity, not a measurement): " + rpStr(ptQGet(cacheDrop, "drop_sessions", int64(0))) +
-			" sessions idled past " + cacheName + " and re-wrote ~" + rpF(tok, ",") + " tokens" + per + " of prefix" + dollars +
+		P("    Cache drops (an opportunity, not a measurement): " + rpN(ptQGet(cacheDrop, "drop_sessions", int64(0)), "session") +
+			" idled past " + cacheName + " and re-wrote ~" + rpF(tok, ",") + " tokens" + per + " of prefix" + dollars +
 			". Resume within " + resume + ", or batch related work before stepping away.")
 	}
 	if routingPotential > 0 {
