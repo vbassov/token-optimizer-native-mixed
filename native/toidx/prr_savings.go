@@ -327,8 +327,13 @@ func prrPlanSavings(eventType string, tokens int64, sessionID, detail string) (*
 	return s, true
 }
 
+// prrSavingsBusy is the busy wait of the savings write. It was 5 s; a row
+// that finds trends.db locked longer is queued (trends_spool.go), so the Read
+// hook no longer waits out a collect.
+const prrSavingsBusy = 250 * time.Millisecond
+
 // write is the body of _log_savings_event after the planning; true when the
-// row was read back.
+// row was read back, or queued for collect when trends.db was locked.
 func (s *prrSavings) write(snap string) bool {
 	if s == nil {
 		return false
@@ -336,40 +341,19 @@ func (s *prrSavings) write(snap string) bool {
 	if err := pyMkdir(snap, 0o777); err != nil {
 		return false
 	}
-	db, err := pyConnect(filepath.Join(snap, "trends.db"), 5*time.Second, false)
+	row := &trendsRow{Table: "savings_events",
+		Cols: []string{"timestamp", "event_type", "tokens_saved", "cost_saved_usd", "session_id", "session_uuid",
+			"detail", "model", "unjoinable", "origin"},
+		Vals: []any{ptPyNowISO(time.Now()), s.eventType, s.tokens, s.cost, s.sessionID, s.uuid,
+			s.detail, s.model, s.unjoinable, ptRunOrigin()}}
+	db, err := pyConnect(filepath.Join(snap, "trends.db"), prrSavingsBusy, false)
 	if err != nil {
-		return false
+		return trendsSpoolOnBusy(snap, err, row)
 	}
 	defer db.close()
-	if _, err := db.exec("PRAGMA busy_timeout=5000"); err != nil {
-		return false
+	if err := trendsWriteRows(db, row); err != nil {
+		return trendsSpoolOnBusy(snap, err, row)
 	}
-	cols, err := trendsEnsureTable(db, "savings_events")
-	if cols == nil {
-		return false
-	}
-	verified := err == nil
-	now := ptPyNowISO(time.Now())
-	var err2 error
-	if verified {
-		_, err2 = db.exec("INSERT INTO savings_events "+
-			"(timestamp, event_type, tokens_saved, cost_saved_usd, session_id, session_uuid, detail, model, unjoinable, origin) "+
-			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-			now, s.eventType, s.tokens, s.cost, s.sessionID, s.uuid, s.detail, s.model, s.unjoinable, ptRunOrigin())
-	} else {
-		_, err2 = db.exec("INSERT INTO savings_events "+
-			"(timestamp, event_type, tokens_saved, cost_saved_usd, session_id, session_uuid, detail, model, unjoinable) "+
-			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-			now, s.eventType, s.tokens, s.cost, s.sessionID, s.uuid, s.detail, s.model, s.unjoinable)
-	}
-	if err2 != nil {
-		_ = db.rollback()
-		return false
-	}
-	if err := db.commit(); err != nil {
-		_ = db.rollback()
-		return false
-	}
-	row, err := db.queryRow("SELECT 1 FROM savings_events WHERE rowid = last_insert_rowid()")
-	return err == nil && row != nil
+	got, err := db.queryRow("SELECT 1 FROM savings_events WHERE rowid = last_insert_rowid()")
+	return err == nil && got != nil
 }

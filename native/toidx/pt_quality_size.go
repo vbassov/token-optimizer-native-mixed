@@ -113,24 +113,24 @@ func (e *ptQEnv) recordNudges(sid string, rows []ptQNudgeRow) {
 	if !ok {
 		return
 	}
-	db, err := pyConnect(path, 5*time.Second, false)
+	var trows []*trendsRow
+	for _, r := range rows {
+		trows = append(trows, &trendsRow{Table: "nudge_events", Unique: []string{"session_uuid", "kind", "ts"},
+			Cols: []string{"session_uuid", "kind", "ts", "context_tokens", "model", "transcript_path"},
+			Vals: []any{sid, r.kind, ptQUTCISO(time.Now()), r.tokens, r.model, r.path}})
+	}
+	snap := filepath.Dir(path)
+	// The busy wait was 5 s; rows that find trends.db locked longer are queued
+	// for collect (trends_spool.go).
+	db, err := pyConnect(path, 250*time.Millisecond, false)
 	if err != nil {
+		trendsSpoolOnBusy(snap, err, trows...)
 		return
 	}
 	defer db.close()
-	if _, err := trendsEnsureTable(db, "nudge_events"); err != nil {
-		return
+	if err := trendsWriteRows(db, trows...); err != nil {
+		trendsSpoolOnBusy(snap, err, trows...)
 	}
-	for _, r := range rows {
-		stamp := ptQUTCISO(time.Now())
-		if _, err := db.exec("INSERT INTO nudge_events(session_uuid,kind,ts,context_tokens,model,transcript_path) "+
-			"SELECT ?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM nudge_events WHERE session_uuid=? AND kind=? AND ts=?)",
-			sid, r.kind, stamp, r.tokens, r.model, r.path, sid, r.kind, stamp); err != nil {
-			_ = db.rollback()
-			return
-		}
-	}
-	_ = db.commit()
 }
 
 // onceMarker is continuity._once_per_session_marker(tag, sid) (ok=false: None).

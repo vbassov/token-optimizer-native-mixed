@@ -1,0 +1,452 @@
+package main
+
+// trends_spool.go: the durable fallback for hook writes to trends.db (audit
+// D1). A hook whose write finds trends.db locked past its busy wait (collect
+// holds the write lock while it commits a transcript) queues the row as
+// <snap>/trends-spool/<id>.pending instead of dropping it. collect replays
+// the queue into trends.db (trendsSpoolDrain), exactly once: in one
+// transaction a receipt keyed by the file's id is inserted (INSERT OR IGNORE)
+// and the row is written only when the receipt is new; the file is removed
+// after the commit, the receipt once the file is gone. A crash between the
+// commit and the removal leaves a receipt that makes the next drain skip the
+// row and remove the file.
+//
+// The queue is the same pattern as the session-store spool (pt_store.go):
+// a uuid-named file written as <id>.<pid>.writing and renamed to <id>.pending.
+// It is not that spool: those events go into the per-session store, these
+// into trends.db tables, through trendsTables only.
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	trendsSpoolDirName = "trends-spool"
+	// trendsSpoolMax caps the queue: past it a row is dropped, as every row
+	// was before the spool (a trends.db that stays locked or broken must not
+	// fill the disk).
+	trendsSpoolMax = 5000
+	// trendsSpoolDrainBudget bounds one drain inside collect.
+	trendsSpoolDrainBudget = 500 * time.Millisecond
+	// trendsSpoolBatch rows share one drain transaction (each one short).
+	trendsSpoolBatch = 64
+)
+
+// trendsRow is one row a hook writes to a table of trendsTables.
+type trendsRow struct {
+	Table string
+	Cols  []string
+	Vals  []any // nil, string, int64 or float64
+	// Unique: write the row only when no row has the same values in these
+	// columns (nudge_followthrough's NOT EXISTS). OrIgnore: INSERT OR IGNORE,
+	// the table's key decides.
+	Unique   []string
+	OrIgnore bool
+}
+
+// trendsSpoolRec is a .pending file.
+type trendsSpoolRec struct {
+	ID       string           `json:"id"`
+	Table    string           `json:"table"`
+	Cols     []string         `json:"cols"`
+	Vals     []trendsSpoolVal `json:"vals"`
+	Unique   []string         `json:"unique,omitempty"`
+	OrIgnore bool             `json:"or_ignore,omitempty"`
+}
+
+// trendsSpoolVal keeps a value's SQLite type: "n" NULL, "i" integer, "f" real,
+// "s" text (JSON numbers alone would turn 3.0 into 3).
+type trendsSpoolVal struct {
+	T string `json:"t"`
+	V string `json:"v,omitempty"`
+}
+
+func trendsSpoolDir(snap string) string { return filepath.Join(snap, trendsSpoolDirName) }
+
+// trendsIdent: a table or column name that may be spliced into SQL.
+func trendsIdent(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c == '_' || i > 0 && c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// valid says whether r names a known table with plain column names and one
+// value per column.
+func (r *trendsRow) valid() bool {
+	if _, ok := trendsTables[r.Table]; !ok || len(r.Cols) == 0 || len(r.Cols) != len(r.Vals) {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, c := range r.Cols {
+		if !trendsIdent(c) || seen[c] {
+			return false
+		}
+		seen[c] = true
+	}
+	for _, c := range r.Unique {
+		if !seen[c] {
+			return false
+		}
+	}
+	return true
+}
+
+// trendsInsertRow inserts r (no commit). cols, when not nil, is the table's
+// columns: a column the table lacks is left out (a fail-open writer on a table
+// whose ALTER failed). The caller has ensured the table.
+func trendsInsertRow(db *pyDB, r *trendsRow, cols map[string]bool) error {
+	if !r.valid() {
+		return errTrendsUnknownTable
+	}
+	var names, marks []string
+	var args []any
+	for i, c := range r.Cols {
+		if cols != nil && !cols[c] {
+			continue
+		}
+		names = append(names, c)
+		marks = append(marks, "?")
+		args = append(args, r.Vals[i])
+	}
+	verb := "INSERT INTO "
+	if r.OrIgnore {
+		verb = "INSERT OR IGNORE INTO "
+	}
+	sql := verb + r.Table + " (" + strings.Join(names, ", ") + ") "
+	if len(r.Unique) == 0 {
+		sql += "VALUES (" + strings.Join(marks, ", ") + ")"
+	} else {
+		var conds []string
+		for _, u := range r.Unique {
+			for i, c := range r.Cols {
+				if c == u {
+					conds = append(conds, u+" IS ?")
+					args = append(args, r.Vals[i])
+				}
+			}
+		}
+		sql += "SELECT " + strings.Join(marks, ", ") + " WHERE NOT EXISTS (SELECT 1 FROM " + r.Table +
+			" WHERE " + strings.Join(conds, " AND ") + ")"
+	}
+	_, err := db.exec(sql, args...)
+	return err
+}
+
+// trendsWriteRows ensures each table and inserts rows in one transaction,
+// then commits. On an error the transaction is rolled back and the error
+// returned: isLockedOrBusy(err) means "queue them" (trendsSpoolOnBusy).
+func trendsWriteRows(db *pyDB, rows ...*trendsRow) error {
+	colsOf := map[string]map[string]bool{}
+	for _, r := range rows {
+		if _, done := colsOf[r.Table]; done {
+			continue
+		}
+		cols, err := trendsEnsureTable(db, r.Table)
+		if trendsEnsureFatal(cols, err) {
+			return err
+		}
+		colsOf[r.Table] = cols
+	}
+	for _, r := range rows {
+		if err := trendsInsertRow(db, r, colsOf[r.Table]); err != nil {
+			_ = db.rollback()
+			return err
+		}
+	}
+	if err := db.commit(); err != nil {
+		_ = db.rollback()
+		return err
+	}
+	return nil
+}
+
+// trendsEnsureFatal says whether a trendsEnsureTable result stops a write: a
+// locked database (queue the row) or a table that could not be created or
+// read (drop it). A late column that could not be added for another reason
+// is not: the row is written with the columns that exist.
+func trendsEnsureFatal(cols map[string]bool, err error) bool {
+	return err != nil && (isLockedOrBusy(err) || cols == nil)
+}
+
+// trendsSpoolOnBusy queues rows when err says trends.db was locked; any other
+// error drops them, as before. True when they were queued.
+func trendsSpoolOnBusy(snap string, err error, rows ...*trendsRow) bool {
+	if err == nil || !isLockedOrBusy(err) {
+		return false
+	}
+	ok := true
+	for _, r := range rows {
+		ok = trendsSpool(snap, r) && ok
+	}
+	return ok
+}
+
+// trendsSpool writes r to the queue; false when it could not (the row is
+// then lost, as it was before the spool).
+func trendsSpool(snap string, r *trendsRow) bool {
+	if !r.valid() {
+		return false
+	}
+	rec := trendsSpoolRec{ID: ptUUID4Hex(), Table: r.Table, Cols: r.Cols, Unique: r.Unique, OrIgnore: r.OrIgnore}
+	for _, v := range r.Vals {
+		sv, ok := trendsSpoolEncode(v)
+		if !ok {
+			return false
+		}
+		rec.Vals = append(rec.Vals, sv)
+	}
+	payload, err := json.Marshal(rec)
+	if err != nil {
+		return false
+	}
+	dir := trendsSpoolDir(snap)
+	if pyMkdir(dir, 0o700) != nil {
+		return false
+	}
+	if ptSpoolPending(dir) >= trendsSpoolMax {
+		return false
+	}
+	tmp := filepath.Join(dir, rec.ID+"."+strconv.Itoa(os.Getpid())+".writing")
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return false
+	}
+	_, err = f.Write(payload)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, filepath.Join(dir, rec.ID+".pending"))
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+		return false
+	}
+	return true
+}
+
+func trendsSpoolEncode(v any) (trendsSpoolVal, bool) {
+	switch x := v.(type) {
+	case nil:
+		return trendsSpoolVal{T: "n"}, true
+	case string:
+		return trendsSpoolVal{T: "s", V: x}, true
+	case int64:
+		return trendsSpoolVal{T: "i", V: strconv.FormatInt(x, 10)}, true
+	case int:
+		return trendsSpoolVal{T: "i", V: strconv.Itoa(x)}, true
+	case float64:
+		return trendsSpoolVal{T: "f", V: strconv.FormatFloat(x, 'g', -1, 64)}, true
+	case bool:
+		if x {
+			return trendsSpoolVal{T: "i", V: "1"}, true
+		}
+		return trendsSpoolVal{T: "i", V: "0"}, true
+	}
+	return trendsSpoolVal{}, false
+}
+
+func trendsSpoolDecode(v trendsSpoolVal) (any, bool) {
+	switch v.T {
+	case "n":
+		return nil, true
+	case "s":
+		return v.V, true
+	case "i":
+		n, err := strconv.ParseInt(v.V, 10, 64)
+		return n, err == nil
+	case "f":
+		f, err := strconv.ParseFloat(v.V, 64)
+		return f, err == nil
+	}
+	return nil, false
+}
+
+// trendsSpoolRead reads and checks one .pending file; ok=false for a file
+// that is not a valid record of its own name (it is then removed).
+func trendsSpoolRead(path string) (rec trendsSpoolRec, row *trendsRow, ok bool, err error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return rec, nil, false, err
+	}
+	if json.Unmarshal(data, &rec) != nil || rec.ID != strings.TrimSuffix(filepath.Base(path), ".pending") {
+		return rec, nil, false, nil
+	}
+	row = &trendsRow{Table: rec.Table, Cols: rec.Cols, Unique: rec.Unique, OrIgnore: rec.OrIgnore}
+	for _, v := range rec.Vals {
+		x, ok := trendsSpoolDecode(v)
+		if !ok {
+			return rec, nil, false, nil
+		}
+		row.Vals = append(row.Vals, x)
+	}
+	return rec, row, row.valid(), nil
+}
+
+// trendsSpoolDrain replays the queue into db (collect's connection, no
+// transaction open), within budget. It returns the number of rows written.
+// Errors end it quietly: what is left stays queued for the next collect.
+func trendsSpoolDrain(db *pyDB, snap string, budget time.Duration) int {
+	if db.inTransaction() {
+		return 0
+	}
+	dir := trendsSpoolDir(snap)
+	d, err := os.Open(dir)
+	if err != nil {
+		return 0
+	}
+	entries, _ := d.ReadDir(-1)
+	d.Close()
+	deadline := time.Now().Add(budget)
+	var paths []string
+	for _, en := range entries {
+		name := en.Name()
+		switch {
+		case strings.HasSuffix(name, ".pending") && en.Type().IsRegular():
+			paths = append(paths, filepath.Join(dir, name))
+		case strings.HasSuffix(name, ".writing"):
+			// A hook killed between create and rename: gone after an hour.
+			if info, err := en.Info(); err == nil && time.Since(info.ModTime()) > time.Hour {
+				_ = os.Remove(filepath.Join(dir, name))
+			}
+		}
+	}
+	if len(paths) == 0 {
+		trendsSpoolSweepReceipts(db, dir)
+		return 0
+	}
+	if _, err := db.exec("CREATE TABLE IF NOT EXISTS trends_spool_receipts (id TEXT PRIMARY KEY, applied_at TEXT)"); err != nil {
+		return 0
+	}
+	ensured := map[string]map[string]bool{}
+	written := 0
+	for start := 0; start < len(paths) && time.Now().Before(deadline); start += trendsSpoolBatch {
+		end := min(start+trendsSpoolBatch, len(paths))
+		n, done, ok := trendsSpoolApply(db, paths[start:end], ensured, deadline)
+		written += n
+		if !ok {
+			break
+		}
+		for _, p := range done {
+			_ = os.Remove(p) // a file that stays: its receipt keeps it from being written twice
+		}
+	}
+	trendsSpoolSweepReceipts(db, dir)
+	return written
+}
+
+// trendsSpoolApply writes one batch in one transaction. done lists the files
+// whose row is committed (or was before) and can go; ok=false stops the drain.
+func trendsSpoolApply(db *pyDB, paths []string, ensured map[string]map[string]bool, deadline time.Time) (written int, done []string, ok bool) {
+	now := ptPyNowISO(time.Now())
+	type item struct {
+		path string
+		id   string
+		row  *trendsRow
+	}
+	var items []item
+	for _, p := range paths {
+		rec, row, valid, err := trendsSpoolRead(p)
+		if err != nil {
+			continue // unreadable now (antivirus, a writer): next drain
+		}
+		if !valid {
+			_ = os.Remove(p) // not ours or damaged: nothing to replay
+			continue
+		}
+		if _, seen := ensured[row.Table]; !seen {
+			cols, err := trendsEnsureTable(db, row.Table)
+			if trendsEnsureFatal(cols, err) {
+				return written, done, false
+			}
+			ensured[row.Table] = cols
+		}
+		items = append(items, item{p, rec.ID, row})
+	}
+	if len(items) == 0 {
+		return written, done, true
+	}
+	if err := db.begin("BEGIN IMMEDIATE"); err != nil {
+		return written, done, false
+	}
+	n := 0
+	for _, it := range items {
+		if n > 0 && !time.Now().Before(deadline) {
+			break
+		}
+		// Under the write lock: a file another drain already applied and
+		// removed (its receipt may be swept by now) is not written again.
+		if !isFileFollow(it.path) {
+			continue
+		}
+		added, err := db.exec("INSERT OR IGNORE INTO trends_spool_receipts (id, applied_at) VALUES (?, ?)", it.id, now)
+		if err != nil {
+			_ = db.rollback()
+			return 0, nil, false
+		}
+		if added > 0 {
+			err := trendsInsertRow(db, it.row, ensured[it.row.Table])
+			switch {
+			case err == nil:
+				written++
+			case isLockedOrBusy(err):
+				_ = db.rollback()
+				return 0, nil, false
+			default:
+				// A row the table refuses (a constraint, say): only that
+				// statement is undone and its receipt stays, so it is
+				// dropped once instead of retried forever.
+			}
+		}
+		done = append(done, it.path)
+		n++
+	}
+	if err := db.commit(); err != nil {
+		_ = db.rollback()
+		return 0, nil, false
+	}
+	return written, done, true
+}
+
+// trendsSpoolSweepReceipts deletes the receipts whose file is gone: they are
+// only needed while a committed row's file still exists.
+func trendsSpoolSweepReceipts(db *pyDB, dir string) {
+	rows, err := db.query("SELECT id FROM trends_spool_receipts")
+	if err != nil || len(rows) == 0 {
+		return
+	}
+	var gone [][]any
+	for _, r := range rows {
+		id, ok := r[0].(string)
+		if !ok {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(dir, id+".pending")); errors.Is(err, fs.ErrNotExist) {
+			gone = append(gone, []any{id})
+		}
+	}
+	if len(gone) == 0 {
+		return
+	}
+	if _, err := colSchExecManyRaw(db, "DELETE FROM trends_spool_receipts WHERE id = ?", gone); err != nil {
+		_ = db.rollback()
+		return
+	}
+	if err := db.commit(); err != nil {
+		_ = db.rollback()
+	}
+}

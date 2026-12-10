@@ -53,6 +53,12 @@ func colCollectSessions(e *colEnv) int {
 			e.DB = nil
 		}
 	}()
+	if err := db.commit(); err != nil {
+		colDBFail(err)
+	}
+	// Hook rows queued while trends.db was locked go in first, so the counted
+	// ledger and the aggregates below see them.
+	trendsSpoolDrain(db, e.SnapDir, trendsSpoolDrainBudget)
 
 	// Capture the user's comparison baseline before historical rows refresh.
 	if !e.Rebuild {

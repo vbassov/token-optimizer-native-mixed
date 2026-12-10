@@ -603,9 +603,21 @@ func ptWriteCompressionEvent(snap string, ev ptCompressionEvent) {
 	if err := pyMkdir(snap, 0o700); err != nil {
 		return
 	}
+	b2i := func(b bool) int64 {
+		if b {
+			return 1
+		}
+		return 0
+	}
+	row := &trendsRow{Table: "compression_events",
+		Cols: []string{"timestamp", "session_id", "session_uuid", "feature", "command_pattern", "original_tokens",
+			"compressed_tokens", "compression_ratio", "quality_preserved", "verified", "detail", "model", "tier", "origin"},
+		Vals: []any{ptPyNowISO(time.Now()), session, uuid, feature, cmd, ev.originalTokens, ev.compressedTokens, ratio,
+			b2i(ev.qualityPreserved), b2i(ev.verified), detail, model, tier, ptRunOrigin()}}
 	dbPath := filepath.Join(snap, "trends.db")
 	db, err := pyConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
+		trendsSpoolOnBusy(snap, err, row)
 		return
 	}
 	defer db.close()
@@ -614,32 +626,9 @@ func ptWriteCompressionEvent(snap string, ev ptCompressionEvent) {
 			return
 		}
 	}
-	cols, _ := trendsEnsureTable(db, "compression_events")
-	if !cols["tier"] || !cols["session_uuid"] || !cols["model"] {
-		return
-	}
-	hasOrigin := cols["origin"]
-	b2i := func(b bool) int64 {
-		if b {
-			return 1
-		}
-		return 0
-	}
-	vals := []any{ptPyNowISO(time.Now()), session, uuid, feature, cmd, ev.originalTokens, ev.compressedTokens, ratio,
-		b2i(ev.qualityPreserved), b2i(ev.verified), detail, model, tier}
-	sql := "INSERT INTO compression_events " +
-		"(timestamp, session_id, session_uuid, feature, command_pattern, original_tokens, " +
-		"compressed_tokens, compression_ratio, quality_preserved, verified, detail, model, tier"
-	if hasOrigin {
-		sql += ", origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-		vals = append(vals, ptRunOrigin())
-	} else {
-		sql += ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-	}
-	if _, err := db.exec(sql, vals...); err != nil {
-		return
-	}
-	if err := db.commit(); err != nil {
+	// A locked trends.db queues the row for collect (trends_spool.go).
+	if err := trendsWriteRows(db, row); err != nil {
+		trendsSpoolOnBusy(snap, err, row)
 		return
 	}
 	for _, suf := range []string{"", "-wal", "-shm"} {

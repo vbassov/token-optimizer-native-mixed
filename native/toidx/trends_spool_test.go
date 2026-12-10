@@ -1,0 +1,178 @@
+package main
+
+// The hook-write spool (trends_spool.go): a hook that finds trends.db locked
+// queues its row instead of dropping it, and collect's drain writes each
+// queued row exactly once. Every database and spool is under t.TempDir().
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func spoolPending(t *testing.T, snap string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(trendsSpoolDir(snap))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".pending") {
+			out = append(out, e.Name())
+		}
+	}
+	return out
+}
+
+func spoolDB(t *testing.T, snap string) *pyDB {
+	t.Helper()
+	db, err := pyConnect(filepath.Join(snap, "trends.db"), 5*time.Second, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.close)
+	for table := range trendsTables {
+		if _, err := trendsEnsureTable(db, table); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return db
+}
+
+func TestHookWritesSpoolWhileLockedAndDrainOnce(t *testing.T) {
+	snap := t.TempDir()
+	db := spoolDB(t, snap)
+
+	// Another connection holds the write lock, as collect does while it commits.
+	holder, err := pyConnect(filepath.Join(snap, "trends.db"), time.Second, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.close()
+	if err := holder.begin("BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	ptWriteSavingsEvent(snap, "tool_archive", 3000, fxUUID1, "d", 1.0)
+	ptCoverageFull(snap, "gate", "reason", "pat", "some text", 5, fxUUID1)
+	s := &prrSavings{eventType: "read_dedup", sessionID: fxUUID1, uuid: fxUUID1, model: "sonnet", tokens: 700, cost: 0.0021}
+	if !s.write(snap) {
+		t.Error("the Read hook's savings write reported failure; a queued row counts as written")
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("three locked hook writes took %v; they must not wait out the lock", took)
+	}
+	nudge := &trendsRow{Table: "nudge_events", Unique: []string{"session_uuid", "kind", "ts"},
+		Cols: []string{"session_uuid", "kind", "ts", "context_tokens", "model", "transcript_path"},
+		Vals: []any{fxUUID1, "compact_tip", "2026-12-10T10:00:00Z", int64(310000), "opus", nil}}
+	budget := &trendsRow{Table: "setup_budget_observations", OrIgnore: true,
+		Cols: []string{"event_id", "session_id", "project", "transcript_path", "budget", "observed_at"},
+		Vals: []any{"e1", fxUUID1, "p", "t.jsonl", nil, "2026-12-10T10:00:00Z"}}
+	if !trendsSpool(snap, nudge) || !trendsSpool(snap, budget) {
+		t.Fatal("trendsSpool failed")
+	}
+	if got := spoolPending(t, snap); len(got) != 5 {
+		t.Fatalf("queued %d rows, want 5: %v", len(got), got)
+	}
+	if err := holder.rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	tables := []string{"savings_events", "bash_coverage", "nudge_events", "setup_budget_observations"}
+	want := map[string]int64{"savings_events": 2, "bash_coverage": 1, "nudge_events": 1, "setup_budget_observations": 1}
+	if n := trendsSpoolDrain(db, snap, time.Minute); n != 5 {
+		t.Errorf("first drain wrote %d rows, want 5", n)
+	}
+	fxWantCounts(t, "first drain", fxCounts(t, db, tables...), want)
+	if n := trendsSpoolDrain(db, snap, time.Minute); n != 0 {
+		t.Errorf("second drain wrote %d rows, want 0", n)
+	}
+	fxWantCounts(t, "second drain", fxCounts(t, db, tables...), want)
+	if got := spoolPending(t, snap); len(got) != 0 {
+		t.Errorf("%d files left in the queue", len(got))
+	}
+	if n := fxInt(t, db, "SELECT COUNT(*) FROM trends_spool_receipts"); n != 0 {
+		t.Errorf("%d receipts left after the files are gone", n)
+	}
+	// Values keep their SQLite types through the queue.
+	row, err := db.queryRow("SELECT tokens_saved, typeof(cost_saved_usd), session_uuid, origin FROM savings_events " +
+		"WHERE event_type = 'tool_archive'")
+	if err != nil || row == nil {
+		t.Fatalf("tool_archive row: %v", err)
+	}
+	if n, _ := pyColInt(row[0]); n != 3000 || row[1] != "real" || row[2] != nil || row[3] != "local" {
+		t.Errorf("tool_archive row = %v", row)
+	}
+	if v := fxScalar(t, db, "SELECT session_uuid FROM savings_events WHERE event_type = 'read_dedup'"); v != fxUUID1 {
+		t.Errorf("read_dedup session_uuid = %v", v)
+	}
+}
+
+// A drain killed after its commit and before it removed the file leaves the
+// receipt: the next drain removes the file without writing the row again.
+func TestSpoolDrainAfterACrashWritesNothingTwice(t *testing.T) {
+	snap := t.TempDir()
+	db := spoolDB(t, snap)
+	row := &trendsRow{Table: "bash_coverage", Cols: []string{"timestamp", "gate"}, Vals: []any{"2026-12-10T10:00:00", "g"}}
+	if !trendsSpool(snap, row) {
+		t.Fatal("trendsSpool failed")
+	}
+	names := spoolPending(t, snap)
+	if len(names) != 1 {
+		t.Fatalf("queue = %v", names)
+	}
+	id := strings.TrimSuffix(names[0], ".pending")
+	if _, err := db.exec("CREATE TABLE IF NOT EXISTS trends_spool_receipts (id TEXT PRIMARY KEY, applied_at TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.exec("INSERT INTO trends_spool_receipts (id) VALUES (?)", id); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.commit(); err != nil {
+		t.Fatal(err)
+	}
+	if n := trendsSpoolDrain(db, snap, time.Minute); n != 0 {
+		t.Errorf("drain wrote %d rows for an applied receipt", n)
+	}
+	if n := fxInt(t, db, "SELECT COUNT(*) FROM bash_coverage"); n != 0 {
+		t.Errorf("bash_coverage has %d rows, want 0", n)
+	}
+	if got := spoolPending(t, snap); len(got) != 0 {
+		t.Errorf("the applied file was kept: %v", got)
+	}
+}
+
+// A queued record is replayed only into the tables hooks write, with plain
+// column names: a damaged or foreign file is removed, not executed.
+func TestSpoolDrainRefusesForeignRecords(t *testing.T) {
+	snap := t.TempDir()
+	db := spoolDB(t, snap)
+	dir := trendsSpoolDir(snap)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bad := map[string]string{
+		"aa": `{"id":"aa","table":"session_log","cols":["date"],"vals":[{"t":"s","v":"x"}]}`,
+		"bb": `{"id":"bb","table":"bash_coverage","cols":["gate) VALUES ('x');--"],"vals":[{"t":"s","v":"x"}]}`,
+		"cc": `{"id":"zz","table":"bash_coverage","cols":["gate"],"vals":[{"t":"s","v":"x"}]}`,
+		"dd": `not json`,
+	}
+	for id, body := range bad {
+		if err := os.WriteFile(filepath.Join(dir, id+".pending"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := trendsSpoolDrain(db, snap, time.Minute); n != 0 {
+		t.Errorf("drain wrote %d foreign rows", n)
+	}
+	if got := spoolPending(t, snap); len(got) != 0 {
+		t.Errorf("foreign files kept: %v", got)
+	}
+	if n := fxInt(t, db, "SELECT COUNT(*) FROM bash_coverage"); n != 0 {
+		t.Errorf("bash_coverage has %d rows", n)
+	}
+}

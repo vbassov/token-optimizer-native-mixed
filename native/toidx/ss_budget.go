@@ -14,6 +14,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -119,22 +120,19 @@ func ssBudgetRecord(e *ptQEnv, dbPath string, sidAny any, project, transcript, o
 	sum := sha256.Sum256([]byte(identity))
 	eventID := hex.EncodeToString(sum[:])
 
+	row := &trendsRow{Table: "setup_budget_observations", OrIgnore: true,
+		Cols: []string{"event_id", "session_id", "project", "transcript_path", "budget", "observed_at"},
+		Vals: []any{eventID, sid, project, transcript, budget, observedAt}}
+	snap := filepath.Dir(dbPath)
 	db, err := pyConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
+		trendsSpoolOnBusy(snap, err, row)
 		return
 	}
 	defer db.close()
-	if _, err := trendsEnsureTable(db, "setup_budget_observations"); err != nil {
-		_ = db.rollback()
-		return
-	}
-	if _, err := db.exec("INSERT OR IGNORE INTO setup_budget_observations VALUES (?,?,?,?,?,?)",
-		eventID, sid, project, transcript, budget, observedAt); err != nil {
-		_ = db.rollback()
-		return
-	}
-	if err := db.commit(); err != nil {
-		_ = db.rollback()
+	// A locked trends.db queues the row for collect (trends_spool.go).
+	if err := trendsWriteRows(db, row); err != nil {
+		trendsSpoolOnBusy(snap, err, row)
 	}
 	// The read-back SELECT only shapes the return value, which nobody reads.
 }

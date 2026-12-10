@@ -183,9 +183,18 @@ func ptCoverageFull(snap, gate, reason, pattern, text string, removed int64, ses
 	if err := pyMkdir(snap, 0o700); err != nil {
 		return
 	}
+	var sess any
+	if ptIsUUID(sessionID) {
+		sess = sessionID
+	}
+	now := time.Now()
+	row := &trendsRow{Table: "bash_coverage",
+		Cols: []string{"timestamp", "session_uuid", "gate", "reason", "pattern", "tokens", "removed_tokens"},
+		Vals: []any{ptPyNowISO(now), sess, gate, reason, pat, ptTokensOf(text), max(0, removed)}}
 	dbPath := filepath.Join(snap, "trends.db")
 	db, err := pyConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
+		trendsSpoolOnBusy(snap, err, row)
 		return
 	}
 	defer db.close()
@@ -195,26 +204,17 @@ func ptCoverageFull(snap, gate, reason, pattern, text string, removed int64, ses
 	if _, err := db.exec("PRAGMA synchronous=NORMAL"); err != nil {
 		return
 	}
-	if _, err := trendsEnsureTable(db, "bash_coverage"); err != nil {
-		return
-	}
-	var sess any
-	if ptIsUUID(sessionID) {
-		sess = sessionID
-	}
-	now := time.Now()
-	if _, err := db.exec("INSERT INTO bash_coverage (timestamp, session_uuid, gate, reason, pattern, tokens, removed_tokens) "+
-		"VALUES (?, ?, ?, ?, ?, ?, ?)", ptPyNowISO(now), sess, gate, reason, pat, ptTokensOf(text), max(0, removed)); err != nil {
+	// A locked trends.db queues the row for collect (trends_spool.go).
+	if err := trendsWriteRows(db, row); err != nil {
+		trendsSpoolOnBusy(snap, err, row)
 		return
 	}
 	if rand.IntN(200) == 0 {
 		cutoff := ptPyNowISO(now.AddDate(0, 0, -120))
-		if _, err := db.exec("DELETE FROM bash_coverage WHERE timestamp < ?", cutoff); err != nil {
-			return
+		if _, err := db.exec("DELETE FROM bash_coverage WHERE timestamp < ?", cutoff); err == nil {
+			_ = db.commit()
 		}
-	}
-	if err := db.commit(); err != nil {
-		return
+		_ = db.rollback()
 	}
 	_ = os.Chmod(dbPath, 0o600)
 }

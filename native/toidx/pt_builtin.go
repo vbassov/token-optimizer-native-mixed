@@ -712,9 +712,13 @@ func ptWriteSavingsEvent(snap, eventType string, tokens int64, sid, detail strin
 	if pyMkdir(snap, 0o700) != nil || os.Chmod(snap, 0o700) != nil {
 		return
 	}
+	row := &trendsRow{Table: "savings_events",
+		Cols: []string{"timestamp", "event_type", "tokens_saved", "cost_saved_usd", "session_id", "detail", "origin"},
+		Vals: []any{ptPyNowISO(time.Now()), eventType, tokens, float64(tokens) * costPerMtok / 1_000_000, sid, detail, ptRunOrigin()}}
 	dbPath := filepath.Join(snap, "trends.db")
 	db, err := pyConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
+		trendsSpoolOnBusy(snap, err, row)
 		return
 	}
 	defer db.close()
@@ -730,21 +734,10 @@ func ptWriteSavingsEvent(snap, eventType string, tokens int64, sid, detail strin
 	if _, err := db.exec("PRAGMA synchronous=NORMAL"); err != nil {
 		return
 	}
-	cols, err := trendsEnsureTable(db, "savings_events")
-	if cols == nil {
-		return
-	}
-	cost := float64(tokens) * costPerMtok / 1_000_000
-	hasOrigin := cols["origin"]
-	now := ptPyNowISO(time.Now())
-	if hasOrigin {
-		_, err = db.exec("INSERT INTO savings_events (timestamp, event_type, tokens_saved, cost_saved_usd, session_id, detail, origin) "+
-			"VALUES (?, ?, ?, ?, ?, ?, ?)", now, eventType, tokens, cost, sid, detail, ptRunOrigin())
-	} else {
-		_, err = db.exec("INSERT INTO savings_events (timestamp, event_type, tokens_saved, cost_saved_usd, session_id, detail) "+
-			"VALUES (?, ?, ?, ?, ?, ?)", now, eventType, tokens, cost, sid, detail)
-	}
-	if err != nil || db.commit() != nil {
+	// A locked trends.db (collect committing) queues the row instead of
+	// dropping it; collect writes it in (trends_spool.go).
+	if err := trendsWriteRows(db, row); err != nil {
+		trendsSpoolOnBusy(snap, err, row)
 		return
 	}
 	for _, suf := range []string{"", "-wal", "-shm"} {
