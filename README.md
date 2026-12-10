@@ -98,12 +98,16 @@ Then in Claude Code: `/token-optimizer`
 
 > **Enable auto-update after installing.** Claude Code ships third-party marketplaces with auto-update off by default. `/plugin` → **Marketplaces** tab → select `token-optimizer-native-mixed` → **Enable auto-update**.
 >
+> **Desktop app users need one more step.** The desktop app has no `/plugin` dialog, and it starts Claude Code with `DISABLE_AUTOUPDATER=1`, which also turns off plugin auto-update. Toggle auto-update once from `claude` in a terminal, then add `"FORCE_AUTOUPDATE_PLUGINS": "1"` to the `env` block of `~/.claude/settings.json`. Updates then arrive within about 10 minutes of your first message in a session. To update right away instead: `claude plugin marketplace update token-optimizer-native-mixed`, then `claude plugin update token-optimizer@token-optimizer-native-mixed`.
+>
 > After install, run `/token-optimizer` once to set up hooks. From there, everything runs automatically: compression, checkpoints, quality scoring, dashboard updates.
 
 > **Coming from the original plugin?** Uninstall it first (`/plugin uninstall token-optimizer@alexgreensh-token-optimizer`) so the two do not run the same hooks twice. Its data lives in `~/.claude/plugins/data/token-optimizer-alexgreensh-token-optimizer`; copy that folder to `token-optimizer-token-optimizer-native-mixed` to keep your history and savings ledger.
 
 Updating from 5.x? Read the [6.0.0 notes](CHANGELOG.md#600---2026-12-08) first:
-Python is gone and some things were dropped.
+Python is gone and some things were dropped. 6.0.1 fixes the desktop **Full
+dashboard** link and rebuilds the dashboard in seconds instead of a minute or more
+on a large history.
 
 The native binary needs no setup. The first time the plugin needs it, it
 downloads the one for your CPU (amd64 or arm64) from this repo's GitHub releases in the
