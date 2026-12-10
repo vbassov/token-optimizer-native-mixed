@@ -663,7 +663,8 @@ func runJsonlTrim(args []string) int {
 }
 
 // mtTrimRewrite is the try block of jsonl_trim's apply: the second pass over a
-// fresh read of the file, os.replace, then the sidecar. A ptQFail or an
+// fresh read of the file, the sidecar, then os.replace (the sidecar first, so a
+// failure on either never leaves a rewritten transcript behind). A ptQFail or an
 // error Python raises here is an exception `except Exception` catches.
 func mtTrimRewrite(path string, tmp *mtTemp, trimLines map[int64]bool, threshold int64, sidecar string) (trimmed int64, err error) {
 	defer func() {
@@ -730,10 +731,22 @@ func mtTrimRewrite(path string, tmp *mtTemp, trimLines map[int64]bool, threshold
 	if rerr != nil {
 		return 0, rerr
 	}
-	if err := tmp.replace(path); err != nil {
-		return 0, err
+	// The sidecar goes first: a failed sidecar write leaves the transcript as it
+	// was, and a failed replace puts the sidecar back as it was.
+	prior, priorErr := os.ReadFile(sidecar)
+	restore := func() {
+		if priorErr == nil {
+			_ = os.WriteFile(sidecar, prior, 0o666)
+		} else {
+			_ = os.Remove(sidecar)
+		}
 	}
 	if err := os.WriteFile(sidecar, []byte(strings.ReplaceAll(strings.Join(entries, ""), "\n", mtLinesep)), 0o666); err != nil {
+		restore()
+		return 0, err
+	}
+	if err := tmp.replace(path); err != nil {
+		restore()
 		return 0, err
 	}
 	return trimmed, nil

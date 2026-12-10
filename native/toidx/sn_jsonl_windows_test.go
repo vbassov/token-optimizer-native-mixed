@@ -175,26 +175,70 @@ func TestSnJsonlTrim(t *testing.T) {
 	})
 }
 
-// BUG (inherited from the Python original): the sidecar path is the whole
-// transcript path with every ".jsonl" replaced, so a ".jsonl" in a folder name
-// points the sidecar into a folder that does not exist. The sidecar write then
-// fails AFTER the transcript was already replaced, and the command prints
-// "Original file is unchanged" although it is not. Run with SN_RUN_BUGS=1 to
-// see it fail.
+// The sidecar path is the whole transcript path with every ".jsonl" replaced,
+// so a ".jsonl" in a folder name points the sidecar into a folder that does not
+// exist. The sidecar is written before the transcript is replaced, so that
+// failure leaves the transcript untouched and "Original file is unchanged" is
+// true.
 func TestSnJsonlTrimSidecarFailureLeavesTranscriptUnchanged(t *testing.T) {
-	if os.Getenv("SN_RUN_BUGS") == "" {
-		t.Skip("BUG: jsonl-trim --apply replaces the transcript before it writes the sidecar; a '.jsonl' in a folder name makes the sidecar write fail and the message 'Original file is unchanged' is false")
-	}
 	_, claudeDir := snIsolate(t)
 	big := strings.Repeat("x", 5000)
 	p := filepath.Join(claudeDir, "projects", "p.jsonl.d", "sess-0001.jsonl")
 	snWrite(t, p, snToolResult("toolu_big", big)+"\n")
 	before, _ := snRead(t, p)
 	out, _ := snCapture(t, func() { runJsonlTrim([]string{p, "--apply"}) })
-	if strings.Contains(out, "Trim failed") {
-		if after, _ := snRead(t, p); after != before {
-			t.Errorf("the command says the original is unchanged, but it was rewritten:\n%s", out)
-		}
+	if !strings.Contains(out, "Trim failed") || !strings.Contains(out, "Original file is unchanged") {
+		t.Fatalf("expected the failure report, got:\n%s", out)
+	}
+	if after, _ := snRead(t, p); after != before {
+		t.Errorf("the command says the original is unchanged, but it was rewritten:\n%s", out)
+	}
+	baks := snGlob(t, p+".*.bak")
+	if len(baks) != 1 {
+		t.Fatalf("want 1 backup, got %v", baks)
+	}
+	if got, _ := snRead(t, baks[0]); got != before {
+		t.Error("backup is not a byte copy of the original")
+	}
+	if tmps := snGlob(t, filepath.Join(filepath.Dir(p), "tmp*.jsonl")); len(tmps) != 0 {
+		t.Errorf("leftover temp files: %v", tmps)
+	}
+}
+
+// A replace that fails (the transcript is held open without delete sharing)
+// leaves the transcript and the backup as they were, and no new sidecar.
+func TestSnJsonlTrimReplaceFailureLeavesTranscriptAndBackupIntact(t *testing.T) {
+	_, claudeDir := snIsolate(t)
+	big := strings.Repeat("x", 5000)
+	p := snTranscript(t, claudeDir, []string{snToolResult("toolu_big", big)})
+	before, _ := snRead(t, p)
+	held, err := os.Open(p) // Go opens without FILE_SHARE_DELETE: the rename over it is refused
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	out, _ := snCapture(t, func() { runJsonlTrim([]string{p, "--apply"}) })
+	if strings.Contains(out, "Trimmed ") {
+		t.Skip("the replace was not refused on this machine")
+	}
+	if !strings.Contains(out, "Trim failed") || !strings.Contains(out, "Original file is unchanged") {
+		t.Fatalf("expected the failure report, got:\n%s", out)
+	}
+	if after, _ := snRead(t, p); after != before {
+		t.Errorf("the transcript changed although the replace failed:\n%s", out)
+	}
+	baks := snGlob(t, p+".*.bak")
+	if len(baks) != 1 {
+		t.Fatalf("want 1 backup, got %v", baks)
+	}
+	if got, _ := snRead(t, baks[0]); got != before {
+		t.Error("backup is not a byte copy of the original")
+	}
+	if _, ok := snRead(t, strings.ReplaceAll(p, ".jsonl", ".trimmed.jsonl")); ok {
+		t.Error("a sidecar was left behind")
+	}
+	if tmps := snGlob(t, filepath.Join(filepath.Dir(p), "tmp*.jsonl")); len(tmps) != 0 {
+		t.Errorf("leftover temp files: %v", tmps)
 	}
 }
 
