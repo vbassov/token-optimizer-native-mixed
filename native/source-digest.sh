@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The digest of the Go sources, as `tokopt source-digest` computes it (hook.go,
 # sourceDigest): SHA-256 over every *.go, go.mod and go.sum of native/toidx,
-# sorted by name, then every file under dbassets/ (the //go:embed files),
-# sorted by path. Each file is its path, NUL, content, NUL; line ends are LF
+# sorted by name, then every file under dbassets/ that //go:embed embeds
+# (names starting with . or _ are skipped at any depth), minus OS and editor
+# junk (desktop.ini, Thumbs.db in any case, *~), sorted by path. Each file is its path, NUL, content, NUL; line ends are LF
 # (CRLF becomes LF), except .woff2 fonts, which are hashed as they are.
 # It lets a Linux job hash the sources without building a binary.
 # Only built-ins run per Go file (there are hundreds); every source ends with a
@@ -17,7 +18,8 @@ cd "$(dirname "$0")/toidx"
     printf '\0'
   done
   if [ -d dbassets ]; then
-    find dbassets -type f | LC_ALL=C sort | while IFS= read -r f; do
+    find dbassets -mindepth 1 \( -name '.*' -o -name '_*' \) -prune -o \
+      -type f ! -iname desktop.ini ! -iname thumbs.db ! -name '*~' -print | LC_ALL=C sort | while IFS= read -r f; do
       printf '%s\0' "$f"
       case "$f" in
         *.woff2) cat "$f" ;;

@@ -35,6 +35,24 @@ func digestTreeFiles() map[string]string {
 	}
 }
 
+// digestJunkFiles are files under dbassets/ that are not embedded or are junk.
+func digestJunkFiles() map[string]string {
+	return map[string]string{
+		"dbassets/desktop.ini":          "[.ShellClassInfo]\r\n",
+		"dbassets/fonts/Desktop.INI":    "x",
+		"dbassets/Thumbs.db":            "\x00\x01",
+		"dbassets/a/thumbs.DB":          "\x00",
+		"dbassets/dashboard.html~":      "backup\n",
+		"dbassets/a/b.js~":              "backup\n",
+		"dbassets/.DS_Store":            "\x00",
+		"dbassets/a/.hidden.js":         "x\n",
+		"dbassets/_draft.js":            "x\n",
+		"dbassets/.git/config":          "x\n",
+		"dbassets/_old/kept-out.js":     "x\n",
+		"dbassets/a/_tmp/deeper/one.js": "x\n",
+	}
+}
+
 // The embedded dashboard files are part of the release binary, so a change to
 // one of them must change the digest (and with it the release tag).
 func TestSourceDigestCoversDashboardAssets(t *testing.T) {
@@ -66,6 +84,14 @@ func TestSourceDigestCoversDashboardAssets(t *testing.T) {
 	if lf, _ := sourceDigest(dir); lf != withCRLF {
 		t.Fatal("CRLF in a text asset changed the digest")
 	}
+	// Files go:embed skips and OS or editor junk are not assets: they must not
+	// change the digest, or an installed copy would look stale.
+	for name := range digestJunkFiles() {
+		writeDigestTree(t, dir, map[string]string{name: "junk\n"})
+		if got, _ := sourceDigest(dir); got != withCRLF {
+			t.Fatalf("junk file %s changed the digest", name)
+		}
+	}
 	// The cached digest (the hook front door's) must agree and track assets.
 	if c, ok := cachedSourceDigest(dir); !ok || c != withCRLF {
 		t.Fatalf("cachedSourceDigest = %q, want %q", c, withCRLF)
@@ -96,6 +122,7 @@ func TestSourceDigestMatchesShellScript(t *testing.T) {
 	native := filepath.Join(root, "native")
 	dir := filepath.Join(native, "toidx")
 	writeDigestTree(t, dir, digestTreeFiles())
+	writeDigestTree(t, dir, digestJunkFiles())
 	data, err := os.ReadFile(script)
 	if err != nil {
 		t.Fatal(err)

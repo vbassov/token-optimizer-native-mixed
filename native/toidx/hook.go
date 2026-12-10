@@ -425,9 +425,12 @@ func planHook(root, scriptRel string, scriptArgs []string) hookPlan {
 
 // sourceDigestInputs lists the files a release binary is built from, as paths
 // relative to dir with "/" separators: *.go, go.mod and go.sum by name, then
-// every file under dbassets/ (the //go:embed dbassets files) by path. The same
-// set, order and rules live in native/source-digest.sh; native.yml fails when
-// the two disagree.
+// every file under dbassets/ that //go:embed dbassets embeds, by path. Like
+// go:embed it skips names starting with "." or "_" at any depth, and it also
+// skips OS and editor junk (sourceDigestJunk) that a scanner or Explorer may
+// drop into an installed copy: the binary never reads those, so they must not
+// make it look stale. The same set, order and rules live in
+// native/source-digest.sh; native.yml fails when the two disagree.
 func sourceDigestInputs(dir string) ([]string, bool) {
 	names, err := filepath.Glob(filepath.Join(dir, "*.go"))
 	if err != nil {
@@ -445,7 +448,13 @@ func sourceDigestInputs(dir string) ([]string, bool) {
 			if err != nil {
 				return err
 			}
-			if d.Type().IsRegular() {
+			if p != root && (strings.HasPrefix(d.Name(), ".") || strings.HasPrefix(d.Name(), "_")) {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if d.Type().IsRegular() && !sourceDigestJunk(d.Name()) {
 				rel, rerr := filepath.Rel(dir, p)
 				if rerr != nil {
 					return rerr
@@ -460,6 +469,12 @@ func sourceDigestInputs(dir string) ([]string, bool) {
 	}
 	sort.Strings(assets)
 	return append(names, assets...), true
+}
+
+// sourceDigestJunk reports an asset name that is OS or editor junk, never a
+// real asset: desktop.ini, Thumbs.db (any case) and backups ending in "~".
+func sourceDigestJunk(name string) bool {
+	return strings.EqualFold(name, "desktop.ini") || strings.EqualFold(name, "Thumbs.db") || strings.HasSuffix(name, "~")
 }
 
 // sourceDigest is native_index.source_digest(): SHA-256 over the files

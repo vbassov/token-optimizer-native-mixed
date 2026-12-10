@@ -51,7 +51,10 @@ The bootstrap (Windows PowerShell, started hidden) takes the release named in
 Nothing is installed unless its SHA-256 equals the committed one.
 
 The lock also holds a digest of the Go sources (`tokopt source-digest`:
-`native/toidx/*.go`, `go.mod`, `go.sum`, line endings normalized). The binary is
+`native/toidx/*.go`, `go.mod`, `go.sum`, and the files under `dbassets/` that
+`//go:embed` takes, that is without names starting with `.` or `_` and without
+`desktop.ini`, `Thumbs.db` and `*~` backups; line endings normalized except in
+`.woff2` fonts; `native/source-digest.sh` computes the same). The binary is
 installed with that digest as its marker and used only while it matches the
 sources the plugin ships, so a binary built from other code never runs, even in
 the minutes between a Go change and its release.
