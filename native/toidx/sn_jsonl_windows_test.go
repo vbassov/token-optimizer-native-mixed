@@ -1,0 +1,268 @@
+//go:build windows
+
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// snToolResult is a user record holding one tool_result block.
+func snToolResult(id, content string) string {
+	b, _ := json.Marshal(map[string]any{
+		"type": "user",
+		"message": map[string]any{"role": "user", "content": []any{
+			map[string]any{"type": "tool_result", "tool_use_id": id, "content": content},
+		}},
+	})
+	return string(b)
+}
+
+func snReminder(text string) string {
+	b, _ := json.Marshal(map[string]any{"type": "system", "message": "<system-reminder>" + text + "</system-reminder>"})
+	return string(b)
+}
+
+const snAssistantLine = `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hello"}]}}`
+
+// snTranscript writes lines (LF terminated) under <claude>/projects/p/s.jsonl.
+func snTranscript(t *testing.T, claudeDir string, lines []string) string {
+	t.Helper()
+	p := filepath.Join(claudeDir, "projects", "p", "sess-0001.jsonl")
+	snWrite(t, p, strings.Join(lines, "\n")+"\n")
+	return p
+}
+
+func TestSnJsonlTrim(t *testing.T) {
+	big := strings.Repeat("x", 5000)
+	small := "tiny"
+	lines := []string{
+		snAssistantLine,
+		snToolResult("toolu_big", big),
+		"this line is not json",
+		snToolResult("toolu_small", small),
+	}
+
+	t.Run("dry run changes nothing", func(t *testing.T) {
+		_, claudeDir := snIsolate(t)
+		p := snTranscript(t, claudeDir, lines)
+		before, _ := snRead(t, p)
+		var code int
+		out, _ := snCapture(t, func() { code = runJsonlTrim([]string{p}) })
+		if code != 0 {
+			t.Fatalf("exit %d, out %q", code, out)
+		}
+		if !strings.Contains(out, "(DRY RUN)") || !strings.Contains(out, "Trimmable tool results: 1") {
+			t.Errorf("unexpected output: %s", out)
+		}
+		after, _ := snRead(t, p)
+		if after != before {
+			t.Error("dry run rewrote the transcript")
+		}
+		if m := snGlob(t, p+".*.bak"); len(m) != 0 {
+			t.Errorf("dry run made a backup: %v", m)
+		}
+		if _, ok := snRead(t, strings.ReplaceAll(p, ".jsonl", ".trimmed.jsonl")); ok {
+			t.Error("dry run wrote a sidecar")
+		}
+	})
+
+	t.Run("apply keeps a backup and a sidecar and trims only big results", func(t *testing.T) {
+		_, claudeDir := snIsolate(t)
+		p := snTranscript(t, claudeDir, lines)
+		before, _ := snRead(t, p)
+		var code int
+		out, _ := snCapture(t, func() { code = runJsonlTrim([]string{p, "--apply"}) })
+		if code != 0 {
+			t.Fatalf("exit %d, out %q", code, out)
+		}
+		baks := snGlob(t, p+".*.bak")
+		if len(baks) != 1 {
+			t.Fatalf("want 1 backup, got %v", baks)
+		}
+		if got, _ := snRead(t, baks[0]); got != before {
+			t.Error("backup is not a byte copy of the original")
+		}
+		after, _ := snRead(t, p)
+		got := snLines(after)
+		if len(got) != len(lines) {
+			t.Fatalf("line count %d -> %d", len(lines), len(got))
+		}
+		for _, i := range []int{0, 2, 3} {
+			if got[i] != lines[i] {
+				t.Errorf("line %d changed: %q -> %q", i, lines[i], got[i])
+			}
+		}
+		var rec struct {
+			Message struct {
+				Content []struct {
+					ToolUseID string `json:"tool_use_id"`
+					Content   string `json:"content"`
+				} `json:"content"`
+			} `json:"message"`
+		}
+		if err := json.Unmarshal([]byte(got[1]), &rec); err != nil {
+			t.Fatalf("trimmed line is not JSON: %v", err)
+		}
+		if c := rec.Message.Content[0]; c.ToolUseID != "toolu_big" || !strings.HasPrefix(c.Content, "[trimmed - 5000 chars") {
+			t.Errorf("trimmed block: %+v", c)
+		}
+		side, ok := snRead(t, strings.ReplaceAll(p, ".jsonl", ".trimmed.jsonl"))
+		if !ok {
+			t.Fatal("no sidecar")
+		}
+		if !strings.Contains(side, big) || !strings.Contains(side, `"record_index": 1`) {
+			t.Errorf("sidecar does not hold the original content: %.200s", side)
+		}
+		if tmps := snGlob(t, filepath.Join(filepath.Dir(p), "tmp*.jsonl")); len(tmps) != 0 {
+			t.Errorf("leftover temp files: %v", tmps)
+		}
+	})
+
+	t.Run("threshold flag", func(t *testing.T) {
+		_, claudeDir := snIsolate(t)
+		p := snTranscript(t, claudeDir, lines)
+		var code int
+		out, _ := snCapture(t, func() { code = runJsonlTrim([]string{p, "--threshold", "2"}) })
+		if code != 0 || !strings.Contains(out, "Trimmable tool results: 2") {
+			t.Errorf("exit %d, out %s", code, out)
+		}
+		out, _ = snCapture(t, func() { code = runJsonlTrim([]string{p, "--threshold", "abc"}) })
+		if code != 1 || !strings.Contains(out, "Invalid --threshold value: abc") {
+			t.Errorf("bad threshold: exit %d, out %s", code, out)
+		}
+	})
+
+	t.Run("nothing over the threshold writes nothing even with apply", func(t *testing.T) {
+		_, claudeDir := snIsolate(t)
+		p := snTranscript(t, claudeDir, []string{snAssistantLine, snToolResult("a", small)})
+		before, _ := snRead(t, p)
+		out, _ := snCapture(t, func() { runJsonlTrim([]string{p, "--apply"}) })
+		if !strings.Contains(out, "Nothing to trim") {
+			t.Errorf("out: %s", out)
+		}
+		if after, _ := snRead(t, p); after != before {
+			t.Error("file changed")
+		}
+		if m := snGlob(t, p+".*.bak"); len(m) != 0 {
+			t.Errorf("backup without a change: %v", m)
+		}
+	})
+
+	t.Run("unknown session never creates files", func(t *testing.T) {
+		_, claudeDir := snIsolate(t)
+		var code int
+		out, _ := snCapture(t, func() { code = runJsonlTrim([]string{"no-such-session", "--apply"}) })
+		if code != 0 || !strings.Contains(out, "Session 'no-such-session' not found.") {
+			t.Errorf("exit %d, out %s", code, out)
+		}
+		if m := snGlob(t, filepath.Join(claudeDir, "projects", "*")); len(m) != 0 {
+			t.Errorf("created %v", m)
+		}
+	})
+
+	t.Run("session id resolves under projects", func(t *testing.T) {
+		_, claudeDir := snIsolate(t)
+		p := snTranscript(t, claudeDir, lines)
+		var code int
+		out, _ := snCapture(t, func() { code = runJsonlTrim([]string{"sess-0001"}) })
+		if code != 0 || !strings.Contains(out, "Trimmable tool results: 1") || !strings.Contains(out, p) {
+			t.Errorf("exit %d, out %s", code, out)
+		}
+	})
+}
+
+func TestSnJsonlDedup(t *testing.T) {
+	r1 := snReminder("first")
+	r2 := snReminder("second")
+	lines := []string{
+		r1, snAssistantLine, r1, r2, "not json at all", r1, r2,
+	}
+
+	t.Run("dry run changes nothing", func(t *testing.T) {
+		_, claudeDir := snIsolate(t)
+		p := snTranscript(t, claudeDir, lines)
+		before, _ := snRead(t, p)
+		out, _ := snCapture(t, func() { runJsonlDedup([]string{p}) })
+		if !strings.Contains(out, "Unique system reminders: 2") || !strings.Contains(out, "Duplicate injections: 3") {
+			t.Errorf("out: %s", out)
+		}
+		if after, _ := snRead(t, p); after != before {
+			t.Error("dry run rewrote the file")
+		}
+		if m := snGlob(t, p+".*.bak"); len(m) != 0 {
+			t.Errorf("backup on a dry run: %v", m)
+		}
+	})
+
+	t.Run("apply drops only later duplicates and keeps a backup", func(t *testing.T) {
+		_, claudeDir := snIsolate(t)
+		p := snTranscript(t, claudeDir, lines)
+		before, _ := snRead(t, p)
+		out, _ := snCapture(t, func() { runJsonlDedup([]string{p, "--apply"}) })
+		if !strings.Contains(out, "Removed 3 duplicate system reminders.") {
+			t.Errorf("out: %s", out)
+		}
+		baks := snGlob(t, p+".*.bak")
+		if len(baks) != 1 {
+			t.Fatalf("backups: %v", baks)
+		}
+		if got, _ := snRead(t, baks[0]); got != before {
+			t.Error("backup differs from the original")
+		}
+		after, _ := snRead(t, p)
+		want := []string{r1, snAssistantLine, r2, "not json at all"}
+		got := snLines(after)
+		if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("after dedup:\n%q\nwant\n%q", got, want)
+		}
+	})
+
+	t.Run("clean file with apply is left alone", func(t *testing.T) {
+		_, claudeDir := snIsolate(t)
+		p := snTranscript(t, claudeDir, []string{r1, snAssistantLine, r2})
+		before, _ := snRead(t, p)
+		out, _ := snCapture(t, func() { runJsonlDedup([]string{p, "--apply"}) })
+		if !strings.Contains(out, "File is clean.") {
+			t.Errorf("out: %s", out)
+		}
+		if after, _ := snRead(t, p); after != before {
+			t.Error("file changed")
+		}
+		if m := snGlob(t, p+".*.bak"); len(m) != 0 {
+			t.Errorf("backup without a change: %v", m)
+		}
+	})
+}
+
+func TestSnJsonlInspectIsReadOnly(t *testing.T) {
+	_, claudeDir := snIsolate(t)
+	p := snTranscript(t, claudeDir, []string{snAssistantLine, snToolResult("a", "abc"), snReminder("x"), snReminder("x")})
+	before, _ := snRead(t, p)
+	st0, _ := os.Stat(p)
+	var code int
+	out, _ := snCapture(t, func() { code = runJsonlInspect([]string{p, "--json"}) })
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	var got struct {
+		TotalRecords int64            `json:"total_records"`
+		Counts       map[string]int64 `json:"counts_by_type"`
+		Dups         int64            `json:"duplicate_system_reminders"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out)
+	}
+	if got.TotalRecords != 4 || got.Dups != 1 || got.Counts["tool_result"] != 1 || got.Counts["system_reminder"] != 2 {
+		t.Errorf("inspect: %+v", got)
+	}
+	if after, _ := snRead(t, p); after != before {
+		t.Error("inspect rewrote the file")
+	}
+	if st1, _ := os.Stat(p); !st1.ModTime().Equal(st0.ModTime()) {
+		t.Error("inspect touched the file")
+	}
+}
