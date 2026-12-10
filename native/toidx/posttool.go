@@ -66,7 +66,7 @@ func postToolEligible(scriptRel string, scriptArgs []string) bool {
 // runPostTool is the hook for hooks/posttooluse_runner.py.
 func runPostTool(plan hookPlan) int {
 	stdin := hookStdin()
-	if stdin == nil || os.Getenv("TOKEN_OPTIMIZER_NATIVE_POSTTOOL") == "0" {
+	if stdin == nil {
 		return 0
 	}
 	in := readHookInput(stdin, postToolAnswerCap, hookStdinSilence, hookStdinTotal)

@@ -56,9 +56,6 @@ func stEligible(scriptRel string, scriptArgs []string) bool {
 // runStop is the hook for stop_runner.py.
 func runStop(plan hookPlan, _ []string) int {
 	now := time.Now()
-	if rgSwitchOff("STOP") {
-		return rgSkip("stop", "switch_off", now)
-	}
 	in := rgNativeStdin(stStdinCap)
 	if in == nil {
 		return rgSkip("stop", "no_stdin", now)

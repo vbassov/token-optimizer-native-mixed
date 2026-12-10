@@ -83,8 +83,8 @@ func pcStdinCap(kind string) int {
 func runCompact(plan hookPlan, args []string) int {
 	now := time.Now()
 	kind := pcKindOfArgs(args)
-	if kind == "" || rgSwitchOff("COMPACT") {
-		return rgSkip("compact", kind+":switch_off", now)
+	if kind == "" {
+		return rgSkip("compact", "unknown_args", now)
 	}
 	in := rgNativeStdin(pcStdinCap(kind))
 	if in == nil {

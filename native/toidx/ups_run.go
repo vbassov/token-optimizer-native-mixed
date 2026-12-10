@@ -46,7 +46,7 @@ func upsEligible(scriptRel string, scriptArgs []string) bool {
 // runUserPrompt is the hook for hooks/userpromptsubmit_runner.py.
 func runUserPrompt(plan hookPlan) int {
 	stdin := hookStdin()
-	if stdin == nil || os.Getenv("TOKEN_OPTIMIZER_NATIVE_PROMPT") == "0" {
+	if stdin == nil {
 		return 0
 	}
 	in := readHookInput(stdin, upsPayloadCap, hookStdinSilence, hookStdinTotal)
@@ -183,10 +183,6 @@ func upsNativeTo(data []byte, now time.Time, stdout, stderr io.Writer) (done boo
 			done = false
 		}
 	}()
-	if os.Getenv("TOKEN_OPTIMIZER_NATIVE_PROMPT_FULL") == "0" {
-		upsHandOff("switch_off")
-		return false
-	}
 	in, ok := ptParsePayload(data)
 	if !ok {
 		upsHandOff("payload")

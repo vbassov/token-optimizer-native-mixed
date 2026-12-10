@@ -442,10 +442,6 @@ func ptNative(data []byte, now time.Time) bool {
 // text-mode newline translation); the golden fixture test calls it in-process.
 func ptNativeTo(data []byte, now time.Time, stdout, stderr io.Writer) bool {
 	ptWhy = ""
-	if os.Getenv("TOKEN_OPTIMIZER_NATIVE_POSTTOOL_FULL") == "0" {
-		ptHandOff("switch_off")
-		return false
-	}
 	in, ok := ptParsePayload(data)
 	if !ok {
 		ptHandOff("payload")

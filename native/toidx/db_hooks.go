@@ -116,6 +116,7 @@ func dbHooksIsRunner(cmd, event string) bool {
 		return false
 	}
 	dbHooksCheckCmd(cmd)
+	cmd = hookCmdLegacy(cmd)
 	res, err := dbHooksRunnerRe()
 	if err != nil {
 		ptQFail("db_hooks_runner_regex")
@@ -324,6 +325,7 @@ func dbHooksSmartCompact(c *dbCtx, settings any) pyObj {
 				if !isStr {
 					continue
 				}
+				cmd = hookCmdLegacy(cmd) // a hooks.json verb reads as its script
 				if dbHooksIsRunner(cmd, event) || mcIsToidxCompact(c.PluginRoot, cmd) || strings.Contains(cmd, "measure.py") && (strings.Contains(cmd, "compact-capture") ||
 					strings.Contains(cmd, "compact-restore") ||
 					(event == "SessionEnd" && (strings.Contains(cmd, "session-end-flush") || strings.Contains(cmd, "collect")))) {

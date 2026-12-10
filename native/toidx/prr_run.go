@@ -43,10 +43,6 @@ func prrNative(data []byte, now time.Time) bool {
 // before the text-mode newline translation); the golden test calls it in-process.
 func prrNativeTo(data []byte, now time.Time, stdout, stderr io.Writer) bool {
 	prrWhy = ""
-	if os.Getenv("TOKEN_OPTIMIZER_NATIVE_PREREAD_FULL") == "0" {
-		prrHandOff("switch_off")
-		return false
-	}
 	job := prrPlan(data)
 	if job == nil {
 		return false

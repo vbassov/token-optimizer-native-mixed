@@ -14,9 +14,11 @@ hook, command and the dashboard server. No Python is needed.
 ## Hooks
 
 Each command in `hooks/hooks.json` runs `native/bin/tokopt.exe hook --root
-<plugin root> <target> [args]` from Git Bash. The target keeps the name of the
-upstream script it replaces (for example `hooks/sessionstart_runner.py`); it is
-an identifier, not a file that runs.
+<plugin root> <target> [args]` from Git Bash. The target is a verb
+(`session-start`, `post-tool-use`, `measure`, ...); `hk_targets.go` maps it to
+the path of the upstream script it replaced, which stays the internal key. That
+path is still accepted as a target, so a hook line an older release copied
+into `settings.json` keeps working unchanged.
 
 Hooks are fail-open: they exit 0, and on input `tokopt` cannot handle they do
 nothing and log the reason under `~/.cache/token-optimizer/native-hook/`

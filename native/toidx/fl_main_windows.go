@@ -126,9 +126,6 @@ func runFlushWorker(argv []string) int {
 
 // blocker is why the whole worker is skipped ("" = it runs).
 func (c *flCtx) blocker() string {
-	if rgSwitchOff("FLUSH") {
-		return "switch_off"
-	}
 	if !ptLocalHost() {
 		return "not_local" // _remote_lean_profile and the cloud paths
 	}

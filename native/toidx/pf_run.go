@@ -47,9 +47,6 @@ func pfEligible(scriptRel string, scriptArgs []string) bool {
 // runFanout is the pre-fanout checkpoint hook.
 func runFanout(plan hookPlan, _ []string) int {
 	now := time.Now()
-	if rgSwitchOff("FANOUT") {
-		return rgSkip("fanout", "switch_off", now)
-	}
 	in := rgNativeStdin(pfStdinCap)
 	if in == nil {
 		return rgSkip("fanout", "no_stdin", now)

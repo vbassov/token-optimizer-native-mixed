@@ -155,8 +155,9 @@ func ssIsPluginInstalled(c *ssCtx) bool {
 	return ok
 }
 
-// ssQualityCacheMarkers is measure._QUALITY_CACHE_HOOK_MARKERS.
-var ssQualityCacheMarkers = [...]string{"quality-cache", "userpromptsubmit_runner.py"}
+// ssQualityCacheMarkers is measure._QUALITY_CACHE_HOOK_MARKERS, plus the
+// UserPromptSubmit verb hooks.json names now (hk_targets.go).
+var ssQualityCacheMarkers = [...]string{"quality-cache", "userpromptsubmit_runner.py", "user-prompt-submit"}
 
 var errSsNotIterable = errors.New("object is not iterable")
 

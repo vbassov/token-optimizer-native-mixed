@@ -92,7 +92,7 @@ func prrRecordHandOff(reason string, now time.Time) {
 // runPreRead is the Read hook.
 func runPreRead(plan hookPlan) int {
 	stdin := hookStdin()
-	if stdin == nil || os.Getenv("TOKEN_OPTIMIZER_NATIVE_PREREAD") == "0" {
+	if stdin == nil {
 		return 0
 	}
 	in := readHookInput(stdin, prrStdinCap+1, hookStdinSilence, hookStdinTotal)

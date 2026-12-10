@@ -8,11 +8,10 @@ package main
 import "os"
 
 // flWorkerArgv is `tokopt flush-worker` of this binary (fl_main_windows.go).
-// nil, nothing to start: the worker is switched off
-// (TOKEN_OPTIMIZER_NATIVE_FLUSH=0), this process already runs below a flush
-// worker (no respawn), or this binary's path is unknown.
+// nil, nothing to start: this process already runs below a flush worker (no
+// respawn), or this binary's path is unknown.
 func flWorkerArgv(root string, workerArgs []string) []string {
-	if rgSwitchOff("FLUSH") || os.Getenv(flMarkerEnv) != "" {
+	if os.Getenv(flMarkerEnv) != "" {
 		return nil
 	}
 	exe, err := os.Executable()

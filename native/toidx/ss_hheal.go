@@ -658,6 +658,12 @@ func ssHHealRenamed(ctxs []ssHHealCtx) []ssHHealCtx {
 			have[x] = true
 			ctxs = append(ctxs, x)
 		}
+		// The same line naming its target by verb (hk_targets.go), as hooks.json does now.
+		x.cmd = hookCmdVerb(x.cmd)
+		if !have[x] {
+			have[x] = true
+			ctxs = append(ctxs, x)
+		}
 	}
 	return ctxs
 }

@@ -20,6 +20,7 @@ var (
 
 // mcCompactionRunner is _is_compaction_runner(cmd, event).
 func mcCompactionRunner(cmd, event string) bool {
+	cmd = hookCmdLegacy(cmd)
 	switch event {
 	case "SessionStart":
 		return pySearch(mcStartRunnerRe(), cmd) != nil
@@ -333,6 +334,7 @@ func mcCompactStatus(c *ssCtx, settings pyObj) []bool {
 				if !ok {
 					continue
 				}
+				cmd = hookCmdLegacy(cmd) // a hooks.json verb reads as its script
 				if mcCompactionRunner(cmd, event) || mcIsToidxCompact(c.plan.root, cmd) || strings.Contains(cmd, "measure.py") &&
 					(strings.Contains(cmd, "compact-capture") || strings.Contains(cmd, "compact-restore") ||
 						event == "SessionEnd" && (strings.Contains(cmd, "session-end-flush") || strings.Contains(cmd, "collect"))) {

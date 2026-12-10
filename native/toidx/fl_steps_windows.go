@@ -108,9 +108,6 @@ func flReadAttempts(path string) int64 {
 // NUL, 1800 s timeout), true on exit 0 or a timeout. TOKEN_OPTIMIZER_TOIDX
 // picks the binary; otherwise it is this binary.
 func flNativeCollect(days int64) bool {
-	if os.Getenv("TOKEN_OPTIMIZER_NATIVE_COLLECT") == "0" || os.Getenv("TOKEN_OPTIMIZER_NATIVE_INDEX") == "0" {
-		return false
-	}
 	bin := os.Getenv("TOKEN_OPTIMIZER_TOIDX")
 	if bin != "" {
 		if st, err := os.Stat(bin); err != nil || !st.Mode().IsRegular() {

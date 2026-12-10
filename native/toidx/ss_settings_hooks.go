@@ -76,6 +76,9 @@ func ssHookCommandIdentity(cmd string) string {
 	if pyUnicodeRisky(cmd) {
 		ptQFail("hook_identity_unicode")
 	}
+	// A hooks.json verb has the identity of the script it replaced, so an old
+	// settings.json copy and the current line are still one hook.
+	cmd = hookCmdLegacy(cmd)
 	if strings.Contains(cmd, `D="$(ls -d `) {
 		cmd = pySub(ssResolverRe(), cmd, func(*regexp2.Match) string { return `D=""` }, 0)
 	}

@@ -51,9 +51,6 @@ func ssEligible(scriptRel string, scriptArgs []string) bool {
 // runSessionStart is the hook for hooks/sessionstart_runner.py.
 func runSessionStart(plan hookPlan, _ []string) int {
 	now := time.Now()
-	if rgSwitchOff("SESSIONSTART") {
-		return rgSkip("sessionstart", "switch_off", now)
-	}
 	in := rgNativeStdin(ssStdinCap)
 	if in == nil {
 		return rgSkip("sessionstart", "no_stdin", now)
@@ -315,10 +312,9 @@ func ssRun(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Wr
 	return c.answer, c.dl, true
 }
 
-// ssEnabled: the native run is on (ssReady). The equivalence harness and the
-// golden replay also set TOKEN_OPTIMIZER_NATIVE_SESSIONSTART=1.
+// ssEnabled: the native run is on (ssReady).
 func ssEnabled() bool {
-	return ssReady || os.Getenv("TOKEN_OPTIMIZER_NATIVE_SESSIONSTART") == "1"
+	return ssReady
 }
 
 // ssRequire turns a step that is not ported yet into a skip.

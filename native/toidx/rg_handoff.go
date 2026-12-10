@@ -43,11 +43,6 @@ func nativeHookFor(scriptRel string, scriptArgs []string) nativeHookRun {
 	return nil
 }
 
-// rgSwitchOff: TOKEN_OPTIMIZER_NATIVE_<name>=0 turns this hook off.
-func rgSwitchOff(name string) bool {
-	return os.Getenv("TOKEN_OPTIMIZER_NATIVE_"+name) == "0"
-}
-
 // rgRecordHandOff appends one "HH:MM:SS reason" line to the day file of kind.
 func rgRecordHandOff(kind, reason string, now time.Time) {
 	dir, ok := hookStateDir()

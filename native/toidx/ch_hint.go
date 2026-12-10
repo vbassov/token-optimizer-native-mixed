@@ -67,9 +67,6 @@ func chEligible(scriptRel string, scriptArgs []string) bool {
 // runCodemap is the hook for codemap_hint.py.
 func runCodemap(plan hookPlan, _ []string) int {
 	now := time.Now()
-	if rgSwitchOff("CODEMAP") {
-		return rgSkip("codemap", "switch_off", now)
-	}
 	in := rgNativeStdin(chStdinCap)
 	if in == nil {
 		return rgSkip("codemap", "no_stdin", now)

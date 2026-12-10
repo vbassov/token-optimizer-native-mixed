@@ -85,7 +85,8 @@ func fdRunHook(args []string) (code int) {
 	}
 	ssHookProcess = true
 	hookStartedAt = time.Now() // the runner budgets count from here (hookBudgetAfterStart)
-	root, scriptRel, scriptArgs := args[1], args[2], args[3:]
+	// hooks.json names its targets by verb; the handlers key on the script path (hk_targets.go).
+	root, scriptRel, scriptArgs := args[1], hookTargetKey(args[2]), args[3:]
 	// The command line names the live plugin root (hooks.json looked for a
 	// sibling version when the host's CLAUDE_PLUGIN_ROOT is gone, or has no
 	// binary yet).

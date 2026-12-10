@@ -53,9 +53,6 @@ func rgEligible(scriptRel string, scriptArgs []string) bool {
 // runGuard is the hook for refetch_guard.py.
 func runGuard(plan hookPlan, _ []string) int {
 	now := time.Now()
-	if rgSwitchOff("GUARD") {
-		return rgSkip("guard", "switch_off", now)
-	}
 	in := rgNativeStdin(rgStdinCap)
 	if in == nil {
 		return rgSkip("guard", "no_stdin", now)
