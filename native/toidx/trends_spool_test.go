@@ -146,6 +146,75 @@ func TestSpoolDrainAfterACrashWritesNothingTwice(t *testing.T) {
 	}
 }
 
+// An error that ends the whole drain transaction (SQLITE_FULL or IOERR may;
+// a RAISE(ROLLBACK) trigger stands in for them) loses no queued row: the
+// batch is abandoned with every file kept, and the next drain writes them.
+func TestSpoolDrainKeepsTheFilesWhenTheTransactionIsLost(t *testing.T) {
+	snap := t.TempDir()
+	db := spoolDB(t, snap)
+	if _, err := db.exec("CREATE TRIGGER spool_boom BEFORE INSERT ON bash_coverage WHEN NEW.gate = 'boom' " +
+		"BEGIN SELECT RAISE(ROLLBACK, 'database or disk is full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.commit(); err != nil {
+		t.Fatal(err)
+	}
+	for _, gate := range []string{"a", "boom", "b"} {
+		if !trendsSpool(snap, &trendsRow{Table: "bash_coverage", Cols: []string{"timestamp", "gate"},
+			Vals: []any{"2026-12-10T10:00:00", gate}}) {
+			t.Fatal("trendsSpool failed")
+		}
+	}
+	if n := trendsSpoolDrain(db, snap, time.Minute); n != 0 {
+		t.Errorf("drain reported %d rows written from a rolled-back transaction", n)
+	}
+	if got := spoolPending(t, snap); len(got) != 3 {
+		t.Errorf("%d of 3 queued files kept after the lost transaction", len(got))
+	}
+	if n := fxInt(t, db, "SELECT COUNT(*) FROM bash_coverage"); n != 0 {
+		t.Errorf("bash_coverage has %d rows after the rollback", n)
+	}
+
+	if _, err := db.exec("DROP TRIGGER spool_boom"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.commit(); err != nil {
+		t.Fatal(err)
+	}
+	if n := trendsSpoolDrain(db, snap, time.Minute); n != 3 {
+		t.Errorf("the next drain wrote %d rows, want 3", n)
+	}
+	if got := spoolPending(t, snap); len(got) != 0 {
+		t.Errorf("%d files left after the next drain", len(got))
+	}
+}
+
+// A row the table refuses (a constraint) is dropped once; the rest of the
+// batch is written.
+func TestSpoolDrainDropsARefusedRowOnce(t *testing.T) {
+	snap := t.TempDir()
+	db := spoolDB(t, snap)
+	if _, err := db.exec("CREATE TRIGGER spool_refuse BEFORE INSERT ON bash_coverage WHEN NEW.gate = 'bad' " +
+		"BEGIN SELECT RAISE(ABORT, 'refused'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.commit(); err != nil {
+		t.Fatal(err)
+	}
+	for _, gate := range []string{"a", "bad", "b"} {
+		if !trendsSpool(snap, &trendsRow{Table: "bash_coverage", Cols: []string{"timestamp", "gate"},
+			Vals: []any{"2026-12-10T10:00:00", gate}}) {
+			t.Fatal("trendsSpool failed")
+		}
+	}
+	if n := trendsSpoolDrain(db, snap, time.Minute); n != 2 {
+		t.Errorf("drain wrote %d rows, want 2", n)
+	}
+	if got := spoolPending(t, snap); len(got) != 0 {
+		t.Errorf("%d files left; the refused one must go too", len(got))
+	}
+}
+
 // A queued record is replayed only into the tables hooks write, with plain
 // column names: a damaged or foreign file is removed, not executed.
 func TestSpoolDrainRefusesForeignRecords(t *testing.T) {

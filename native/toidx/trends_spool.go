@@ -459,13 +459,25 @@ func trendsSpoolApply(db *pyDB, paths []string, ensured map[string]map[string]bo
 			switch {
 			case err == nil:
 				written++
-			case isLockedOrBusy(err):
+			case isLockedOrBusy(err) || !db.inTransaction():
+				// SQLITE_FULL, IOERR or NOMEM (or a RAISE(ROLLBACK)) may end
+				// the whole transaction: the receipts and rows before this one
+				// are gone with it. Nothing is committed, no file removed.
 				_ = db.rollback()
 				return 0, nil, false
+			case trendsRowRefused(err):
+				// A row the table refuses (a constraint): only that statement
+				// is undone and its receipt stays, so it is dropped once
+				// instead of retried forever.
 			default:
-				// A row the table refuses (a constraint, say): only that
-				// statement is undone and its receipt stays, so it is
-				// dropped once instead of retried forever.
+				// Any other failure keeps the file for the next drain; without
+				// its receipt that drain writes it.
+				if _, err := db.exec("DELETE FROM trends_spool_receipts WHERE id = ?", it.id); err != nil {
+					_ = db.rollback()
+					return 0, nil, false
+				}
+				n++
+				continue
 			}
 		}
 		done = append(done, it.path)
@@ -476,6 +488,16 @@ func trendsSpoolApply(db *pyDB, paths []string, ensured map[string]map[string]bo
 		return 0, nil, false
 	}
 	return written, done, true
+}
+
+// trendsRowRefused says the row itself was refused (an integrity error, or a
+// row trendsInsertRow will not write): retrying it can never succeed.
+func trendsRowRefused(err error) bool {
+	var pe *pyDBError
+	if errors.As(err, &pe) {
+		return pe.class == "IntegrityError"
+	}
+	return errors.Is(err, errTrendsUnknownTable)
 }
 
 // trendsSpoolSweepReceipts deletes the receipts whose file is gone: they are
