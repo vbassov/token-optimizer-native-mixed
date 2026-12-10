@@ -78,14 +78,19 @@ func ssNativeTo(data []byte, plan hookPlan, now time.Time, stdout, stderr io.Wri
 		return false
 	}
 	var answer *ptAnswer
+	var dl *ptDeadline
 	if !rgSafe(func() bool {
 		var done bool
-		answer, done = ssRun(in, plan, now, stdout, stderr)
+		answer, dl, done = ssRun(in, plan, now, stdout, stderr)
 		return done
 	}) {
 		return false
 	}
+	// The deadline stays armed through deliver and the bookings that follow
+	// it (as in pt_run.go and ups_run.go): a booking stuck on a busy trends.db
+	// is cut off by the deadline, which exits 0 inside the hooks.json timeout.
 	answer.deliver(stdout)
+	dl.cancel()
 	return true
 }
 
@@ -227,8 +232,15 @@ func (c *ssCtx) capture(name string, fn ssStep) {
 }
 
 // ssRun is main(): the answer to print (ok=false: skip). stdout is for the
-// deadline's late answer only; the caller delivers the answer on time.
-func ssRun(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Writer) (answer *ptAnswer, ok bool) {
+// deadline's late answer only; the caller delivers the answer on time and
+// then cancels dl, which ssRun leaves armed when ok.
+func ssRun(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Writer) (answer *ptAnswer, dl *ptDeadline, ok bool) {
+	defer func() {
+		if !ok && dl != nil {
+			dl.cancel() // a skip (or a panic) prints nothing: no late answer either
+			dl = nil
+		}
+	}()
 	defer func() {
 		ptHeld = nil
 		if r := recover(); r != nil {
@@ -242,26 +254,26 @@ func ssRun(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Wr
 	}()
 	if !ssEnabled() {
 		ptHandOff("not_ready")
-		return nil, false
+		return nil, nil, false
 	}
 	allowed, sure := checkConsent()
 	if !sure {
 		ptHandOff("consent")
-		return nil, false
+		return nil, nil, false
 	}
 	if !ptLocalHost() {
 		ptHandOff("not_local") // Cowork, cloud: other homes and paths
-		return nil, false
+		return nil, nil, false
 	}
 	e, live := ptQualityEnvLive(now)
 	if !live {
 		ptHandOff("env")
-		return nil, false
+		return nil, nil, false
 	}
 	snap, found := ptSnapshotDir()
 	if !found {
 		ptHandOff("snap_dir")
-		return nil, false
+		return nil, nil, false
 	}
 	c := &ssCtx{in: in, now: now, plan: plan, home: e.claudeDir, snap: snap, env: e, stderr: stderr}
 	isCompact, isReset := c.isCompactStart(), c.isContextReset()
@@ -269,13 +281,13 @@ func ssRun(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Wr
 
 	c.answer = newPtAnswer(ssEnvelope)
 	c.dl = startPtAnswerDeadline(hookBudgetAfterStart(ssRunnerTotal), stderr, c.answer, stdout)
-	defer c.dl.cancel()
+	dl = c.dl // cancelled by the caller after deliver, or by the defer above on a skip
 
 	if !allowed {
 		// Bootstrap only: ensure-health writes the consent flags.
 		c.budget(8, 1)
 		c.capture("ensure-health", ssRequire("ensure-health", ssStepEnsureHealth))
-		return c.answer, true
+		return c.answer, c.dl, true
 	}
 
 	pending := 3
@@ -300,7 +312,7 @@ func ssRun(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Wr
 	c.capture("codemap cleanup", ssRequire("codemap cleanup", ssStepCodemapCleanup))
 	c.capture("codemap hint", ssRequire("codemap hint", ssStepCodemapHint))
 	c.capture("routing-default", ssRequire("routing-default", ssStepRoutingDefault))
-	return c.answer, true
+	return c.answer, c.dl, true
 }
 
 // ssEnabled: the native run is on (ssReady). The equivalence harness and the
