@@ -1224,12 +1224,14 @@ func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *prrSummary, mode, l
 	offset, limit, tokens int64, name, readReason string) *prrJob {
 	// the structure-map beta telemetry logs one more row (prr_structbeta.go).
 	// The flag is tri-state: a set env var decides alone, and only "beta" enables.
+	// On by default in the fork (6.0.2): the substitution always runs, so its saving
+	// is real and should be counted.
 	var beta bool
 	if v, set := os.LookupEnv("TOKEN_OPTIMIZER_STRUCTURE_MAP"); set {
 		beta = strings.EqualFold(pyStrip(v), "beta")
 	} else {
 		var ok bool
-		if beta, ok = ptV5Flag("v5_structure_map_beta", "TOKEN_OPTIMIZER_STRUCTURE_MAP", false); !ok {
+		if beta, ok = ptV5Flag("v5_structure_map_beta", "TOKEN_OPTIMIZER_STRUCTURE_MAP", true); !ok {
 			return prrNo("structure_beta")
 		}
 	}

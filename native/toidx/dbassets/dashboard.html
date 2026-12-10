@@ -2913,7 +2913,7 @@ var DB = (function() {
       env_var: 'TOKEN_OPTIMIZER_READ_CACHE_DELTA'
     },
     structure_map_beta: {
-      default: false, recommended: true, impact_pct: 30, risk_level: 'low',
+      default: true, recommended: true, impact_pct: 30, risk_level: 'low',
       label: 'Structure Map Measurement',
       what: "Logs compression events when structure map fires, so you can track actual savings via compression-stats.",
       value: "Structure Map itself is always ON (soft-block mode). This flag enables local measurement logging so you can see the actual token savings per file. A 180K-token file re-read becomes 250 tokens.",
