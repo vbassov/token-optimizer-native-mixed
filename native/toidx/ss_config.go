@@ -37,19 +37,21 @@ func ssConfigLease(path string) *ptLease {
 
 // writeConfigFlag is _write_config_flag(key, value): merge one flag into
 // config.json under the config lease, via a temp file and os.replace
-// (text-mode newlines: CRLF on Windows). Non-fatal on I/O errors.
-func (c *ssCtx) writeConfigFlag(key string, value any) {
+// (text-mode newlines: CRLF on Windows). Non-fatal on I/O errors; the result
+// says whether the flag reached config.json, for the callers that must not
+// report a dropped write as done.
+func (c *ssCtx) writeConfigFlag(key string, value any) bool {
 	cfgPath := c.env.configPath()
 	dir := filepath.Dir(cfgPath)
 	if err := os.MkdirAll(dir, 0o777); err != nil {
-		return
+		return false
 	}
 	l := ssConfigLease(filepath.Join(dir, ".config.lease"))
 	if c.dl != nil {
 		l.deadline = ptLeaseDeadline(c.dl.remaining)
 	}
 	if !l.acquire() {
-		return
+		return false
 	}
 	defer l.release()
 	cfg := pyObj{}
@@ -66,15 +68,17 @@ func (c *ssCtx) writeConfigFlag(key string, value any) {
 	cfg = pyObjSet(cfg, key, value)
 	tmp, err := os.CreateTemp(dir, ".config-*.json")
 	if err != nil {
-		return
+		return false
 	}
 	name := tmp.Name()
 	_, werr := tmp.WriteString(strings.ReplaceAll(pyDumpsIndent(cfg, true), "\n", "\r\n") + "\r\n")
 	if cerr := tmp.Close(); werr != nil || cerr != nil {
 		_ = os.Remove(name)
-		return
+		return false
 	}
 	if err := os.Rename(name, cfgPath); err != nil {
 		_ = os.Remove(name)
+		return false
 	}
+	return true
 }

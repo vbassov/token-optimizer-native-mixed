@@ -62,7 +62,7 @@ The consent check runs in `tokopt hook` before any handler:
 2. If `enterprise_consent_shown` is true: proceed
 3. If absent but `v5_welcome_shown` is true: backfill consent atomically, proceed
 4. If neither flag is present, or the file is missing or unreadable: proceed (fail-open)
-5. Only an explicit opt-out (a flag present and false) skips data collection; the hook still exits 0
+5. Only an explicit opt-out (a flag present and false) skips data collection; the hook still exits 0. `consent --reset` writes that opt-out, and it holds until `consent --grant`: seeing the notice again does not grant it
 
 ### Data Isolation
 

@@ -113,7 +113,7 @@ You can add your own secret shapes (internal API keys, service tokens, record id
 On first activation, Token Optimizer shows a data notice describing what is stored locally and requires acknowledgment before data collection begins. Hooks exit early (no data collection, no blocking tool calls) until consent is granted.
 
 - Check consent status: `tokopt consent --show`
-- Reset consent: `tokopt consent --reset`
+- Reset consent: `tokopt consent --reset` (the notice appears again at the next session start; hooks stay off until you grant consent)
 - Grant consent: `tokopt consent --grant`
 
 Existing users who already saw the v5 welcome notice are automatically considered consented (backward compatible).

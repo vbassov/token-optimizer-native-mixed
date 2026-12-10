@@ -39,19 +39,30 @@ func runConsent(args []string) int {
 				word = "yes"
 			}
 			line("V5 welcome shown: " + word)
-			if !shown && v5 {
+			// The hook backfills consent only while the flag is absent; an
+			// explicit false (a reset) holds until --grant.
+			if c.readConfigFlag("enterprise_consent_shown", nil) == nil && v5 {
 				line("Note: v5 welcome was shown; consent will be backfilled on next hook invocation")
 			}
 		case "--reset":
-			// v5_welcome_shown is cleared too: the hook backfill reads it as
-			// implied consent, and clearing it re-shows the data notice.
-			c.writeConfigFlag("enterprise_consent_shown", false)
-			c.writeConfigFlag("v5_welcome_shown", false)
-			line("Consent reset. Data notice will appear on next session start.")
+			// Clearing v5_welcome_shown re-shows the notice; showing it is not
+			// consent (the hook gate and `v5 welcome` keep an explicit false).
+			if !c.writeConfigFlag("enterprise_consent_shown", false) || !c.writeConfigFlag("v5_welcome_shown", false) {
+				return consentWriteFailed("Consent was not reset")
+			}
+			line("Consent reset. Data notice will appear on next session start. Hooks stay off until you run '" +
+				mcCmdText(c.plan.root, "measure.py consent --grant") + "'.")
 		case "--grant":
-			c.writeConfigFlag("enterprise_consent_shown", true)
+			if !c.writeConfigFlag("enterprise_consent_shown", true) {
+				return consentWriteFailed("Consent was not granted")
+			}
 			line("Consent granted.")
 		}
 		return 0
 	})
+}
+
+func consentWriteFailed(what string) int {
+	_, _ = io.WriteString(ptTextStdout(os.Stderr), what+": config.json is busy or not writable. Run it again.\n")
+	return 1
 }

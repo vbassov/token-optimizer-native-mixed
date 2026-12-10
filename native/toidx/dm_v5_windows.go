@@ -88,7 +88,9 @@ func dmV5Run(c *ssCtx, args []string) int {
 		return dmV5Toggle(c, args)
 	case "welcome":
 		c.Print(strings.TrimSuffix(ssV5WelcomeText(c), "\n"))
-		c.writeConfigFlag("enterprise_consent_shown", true)
+		if c.readConfigFlag("enterprise_consent_shown", nil) != false { // a `consent --reset` holds until --grant
+			c.writeConfigFlag("enterprise_consent_shown", true)
+		}
 	case "info":
 		return dmV5Info(c, args)
 	default:
