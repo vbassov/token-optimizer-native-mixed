@@ -6,8 +6,11 @@
   "type": "module",
   "license": "PolyForm-Noncommercial-1.0.0",
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.pure.json",
+    "typecheck": "tsc --noEmit -p tsconfig.pure.json && tsc --noEmit -p tsconfig.hooks.json",
+    "typecheck:pure": "tsc --noEmit -p tsconfig.pure.json",
+    "typecheck:hooks": "tsc --noEmit -p tsconfig.hooks.json",
     "typecheck:engine": "node scripts/typecheck-engine.mjs",
+    "test:engine": "claude plugin test",
     "test": "node --experimental-strip-types --test tests/pure/*.spec.ts"
   },
   "devDependencies": {

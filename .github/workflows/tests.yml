@@ -42,5 +42,27 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/token-optimizer-desktop/package-lock.json
       - run: npm ci --ignore-scripts --prefix desktop/token-optimizer-desktop
+      # pure modules (src, tests/pure) and the hooks module (hooks/, src/*.tsx) against a stand-in for the engine's types
       - run: npm run typecheck --prefix desktop/token-optimizer-desktop
       - run: npm test --prefix desktop/token-optimizer-desktop
+
+  # The engine tests (tests/engine) import the claude CLI's own test kit, so they
+  # only run under `claude plugin test`. Pinned to a CLI the README names as
+  # verified: the newest builds changed what the band's buttons do under test
+  # (64 of 153 fail on 2.1.331). Advisory (continue-on-error) until this job has
+  # been seen green on a runner once; then drop that line and it gates.
+  desktop-mod-engine:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      CLAUDE_CLI_VERSION: '2.1.296'
+      DISABLE_AUTOUPDATER: '1'
+      CLAUDE_CONFIG_DIR: ${{ runner.temp }}/claude-config
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: npm install -g "@anthropic-ai/claude-code@${CLAUDE_CLI_VERSION}"
+      - run: claude --version
+      - run: npm run test:engine --prefix desktop/token-optimizer-desktop
