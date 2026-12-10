@@ -102,8 +102,10 @@ func (e *ptQEnv) listCheckpoints() []ptQCheckpoint {
 		return nil
 	}
 	names := make([]string, 0, len(entries))
+	plain := make(map[string]bool, len(entries))
 	for _, en := range entries {
 		names = append(names, en.Name())
+		plain[en.Name()] = en.Type().IsRegular()
 	}
 	sort.Slice(names, func(i, j int) bool { return strings.ToLower(names[i]) < strings.ToLower(names[j]) })
 	var out []ptQCheckpoint
@@ -111,13 +113,25 @@ func (e *ptQEnv) listCheckpoints() []ptQCheckpoint {
 		if !strings.HasSuffix(strings.ToLower(name), ".md") || len(name) < 3 || strings.HasPrefix(name, ".checkpoint-") {
 			continue
 		}
-		path := e.safeCheckpointFile(filepath.Join(dir, name))
-		if path == "" {
-			continue
-		}
-		st, err := os.Stat(path)
-		if err != nil {
-			continue
+		path := filepath.Join(dir, name)
+		var st os.FileInfo
+		if plain[name] {
+			// The listing already says it is a plain file, not a link: one
+			// stat instead of safeCheckpointFile's lstat + stat and the third.
+			s, err := os.Stat(path)
+			if err != nil || !s.Mode().IsRegular() {
+				continue
+			}
+			st = s
+		} else {
+			if path = e.safeCheckpointFile(path); path == "" {
+				continue
+			}
+			s, err := os.Stat(path)
+			if err != nil {
+				continue
+			}
+			st = s
 		}
 		trigger := "auto"
 		if m := pySearch(ptQCheckpointTrigRe(), name); m != nil {

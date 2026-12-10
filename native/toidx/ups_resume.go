@@ -137,7 +137,7 @@ func (e *ptQEnv) upsResumeBlockOf(text, sidSafe, cwd string, cps []ptQCheckpoint
 			if !strings.HasPrefix(upsLower(fn), cues.namedID) {
 				continue
 			}
-			if !upsInProject(e.readCheckpointSidecar(cp.path), cwd) {
+			if !upsInProject(e.readCheckpointSidecarSlim(cp.path), cwd) {
 				continue
 			}
 			cpSid := upsFilenameSession(fn)
@@ -163,7 +163,7 @@ func (e *ptQEnv) upsResumeBlockOf(text, sidSafe, cwd string, cps []ptQCheckpoint
 		if sidSafe != "" && sidSafe == ptQCheckpointSession(cp.filename) {
 			continue
 		}
-		sidecar := e.readCheckpointSidecar(cp.path)
+		sidecar := e.readCheckpointSidecarSlim(cp.path)
 		if !upsInProject(sidecar, cwd) {
 			continue
 		}

@@ -203,7 +203,7 @@ func ssPathOf(item any) any {
 // container cannot), so the others are left out. A field Python cannot
 // iterate raises inside the try: [].
 func ssWorkPaths(e *ptQEnv, path string) []string {
-	sc := e.readCheckpointSidecar(path)
+	sc := e.readCheckpointSidecarSlim(path)
 	mods, ok1 := ssIter(ptQGet(sc, "modified_files", nil))
 	reads, ok2 := ssIter(ptQGet(sc, "recent_reads", nil))
 	if !ok1 || !ok2 {
@@ -227,7 +227,7 @@ func ssWorkPaths(e *ptQEnv, path string) []string {
 // try/except returns "" are answered here, unusual path lists hand off, the
 // rest is upsDescriptor.
 func ssDescriptor(e *ptQEnv, path string) string {
-	sc := e.readCheckpointSidecar(path)
+	sc := e.readCheckpointSidecarSlim(path)
 	if g := ptQGet(sc, "git", nil); ptQTruthy(g) {
 		gObj, isObj := g.(pyObj)
 		if !isObj {
@@ -357,7 +357,7 @@ func (s *ssScorer) doc(path string) map[string]bool {
 }
 
 func ssDocTokens(e *ptQEnv, path string) map[string]bool {
-	sc := e.readCheckpointSidecar(path)
+	sc := e.readCheckpointSidecarSlim(path)
 	parts := []string{ssSanitizeSidecar(ptQGet(sc, "active_task", nil)), ssSanitizeSidecar(ptQGet(sc, "topic", nil)),
 		ssSanitizeSidecar(ptQGet(sc, "active_plan", nil))}
 	decs, ok := ssIter(ptQGet(sc, "decisions", nil))
@@ -405,7 +405,7 @@ func ssDocTokens(e *ptQEnv, path string) map[string]bool {
 
 // ssPathTF is _checkpoint_path_tf(path) ({} when Python's loop raises).
 func ssPathTF(e *ptQEnv, path string) map[string]int {
-	sc := e.readCheckpointSidecar(path)
+	sc := e.readCheckpointSidecarSlim(path)
 	tf := map[string]int{}
 	count := func(p any) {
 		seen := map[string]bool{}
@@ -563,7 +563,7 @@ func (s *ssScorer) score(text string, cp ptQCheckpoint, cwd string) float64 {
 			score += ssRelevanceRecency
 		}
 	}
-	if cwd != "" && upsInProject(s.e.readCheckpointSidecar(cp.path), cwd) {
+	if cwd != "" && upsInProject(s.e.readCheckpointSidecarSlim(cp.path), cwd) {
 		score += ssRelevanceCwdBonus
 	}
 	return math.Min(score, 1.0)

@@ -264,7 +264,7 @@ func (e *ptQEnv) upsPlanContinuity(in map[string]any) *upsContJob {
 			if sidSafe != "" && sidSafe == ptQCheckpointSession(cp.filename) {
 				continue
 			}
-			score, sidecar := e.upsTopicScore(text, cp, cwd)
+			score, sidecar := e.upsTopicScore(text, cp, cwd, teaserFloor)
 			if score >= teaserFloor {
 				if cwd != "" && !upsInProject(sidecar, cwd) {
 					continue
@@ -401,10 +401,26 @@ func (e *ptQEnv) upsExternalMemory() bool {
 
 // ---- scoring --------------------------------------------------------------------------
 
-// upsTopicScore is _checkpoint_topic_score(text, checkpoint, cwd).
-func (e *ptQEnv) upsTopicScore(text string, cp ptQCheckpoint, cwd string) (float64, pyObj) {
-	sidecar := e.readCheckpointSidecar(cp.path)
+// upsTopicScore is _checkpoint_topic_score(text, checkpoint, cwd). The caller
+// keeps a checkpoint only when the score reaches floor, and only then reads its
+// sidecar: when even the sidecar's cwd bonus could not lift the score to floor,
+// the sidecar is not read (nil) and the score is the same.
+func (e *ptQEnv) upsTopicScore(text string, cp ptQCheckpoint, cwd string, floor float64) (float64, pyObj) {
 	score := e.upsKeywordRelevance(text, cp.path)
+	recent := e.now.Sub(cp.mtime).Seconds()/60 < upsHintRecencyMinutes
+	if cwd != "" {
+		best := score + 0.12
+		if recent {
+			best += 0.08
+		}
+		if math.Min(best, 1.0) < floor {
+			if recent {
+				score += 0.08
+			}
+			return math.Min(score, 1.0), nil
+		}
+	}
+	sidecar := e.readCheckpointSidecarSlim(cp.path) // "quality" is read for the top candidate only (upsFullHint)
 	if cwd != "" && len(sidecar) > 0 {
 		var active []string
 		if v, has := pyObjGet(sidecar, "modified_files"); has {
@@ -439,7 +455,7 @@ func (e *ptQEnv) upsTopicScore(text string, cp ptQCheckpoint, cwd string) (float
 			}
 		}
 	}
-	if e.now.Sub(cp.mtime).Seconds()/60 < upsHintRecencyMinutes {
+	if recent {
 		score += 0.08
 	}
 	return math.Min(score, 1.0), sidecar
@@ -634,7 +650,7 @@ func (e *ptQEnv) upsFullHint(top *upsCand, ranked []*upsCand, text, cwd, sidSafe
 	var quality, activeTask any
 	var decisions, modified []any
 	if sidecar != nil {
-		quality = ptQGet(sidecar, "quality", nil)
+		quality = ptQGet(e.readCheckpointSidecar(path), "quality", nil) // the scorers' copy leaves it out
 		activeTask = ptQGet(sidecar, "active_task", nil)
 		if v, ok := ptQGet(sidecar, "decisions", []any{}).([]any); ok {
 			decisions = v
@@ -903,7 +919,7 @@ func upsManifestTail(path string, limit int) []pyObj {
 
 // upsDescriptor is _checkpoint_descriptor(path).
 func (e *ptQEnv) upsDescriptor(path string) string {
-	sc := e.readCheckpointSidecar(path)
+	sc := e.readCheckpointSidecarSlim(path)
 	paths := upsSidecarPaths(sc, true)
 	home, ok := ptHome()
 	if !ok {

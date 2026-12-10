@@ -83,6 +83,7 @@ var fdSpawn = stSpawnDetached
 // fdRunHook is `tokopt hook --root DIR script [args]`. It returns the process
 // exit code (always 0). script is the dispatch key hooks.json passes.
 func fdRunHook(args []string) (code int) {
+	defer fdStartProfile()()
 	defer func() {
 		if r := recover(); r != nil {
 			fdLogFailure("panic in hook front door")

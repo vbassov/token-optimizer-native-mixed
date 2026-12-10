@@ -146,7 +146,10 @@ func pfPlan(payload any, milestone string, now time.Time) (j *pfJob, ok bool) {
 		ptHandOff("capture_env")
 		return nil, false
 	}
-	file, found := pfCurrentTranscript(e, hookSID)
+	file, found := pfPayloadTranscript(e, in, hookSID)
+	if !found {
+		file, found = pfCurrentTranscript(e, hookSID)
+	}
 	if !found {
 		return nil, true // checkpoint_trigger returns None
 	}
@@ -291,6 +294,27 @@ func pfBudgetSeconds() (float64, bool) {
 		return 0, false
 	}
 	return float64(ms) / 1000, true
+}
+
+// pfPayloadTranscript is the hook payload's transcript_path when it is the
+// session's transcript as pfCurrentTranscript would find it by id: an existing
+// <projects>/<dir>/<session id>.jsonl. It spares listing every project folder
+// (audit E9: the hooks grew with the number of projects). Anything else is
+// found=false and the search runs as before.
+func pfPayloadTranscript(e *ptQEnv, in map[string]any, hookSID string) (string, bool) {
+	tp, isStr := in["transcript_path"].(string)
+	safe := ptSanitizeSessionID(hookSID)
+	if !isStr || tp == "" || hookSID == "" || safe == "unknown" || !filepath.IsAbs(tp) {
+		return "", false
+	}
+	if !strings.EqualFold(filepath.Base(tp), safe+".jsonl") ||
+		!samePath(filepath.Dir(filepath.Dir(tp)), filepath.Join(e.claudeDir, "projects")) {
+		return "", false
+	}
+	if st, err := os.Stat(tp); err != nil || !st.Mode().IsRegular() {
+		return "", false
+	}
+	return filepath.Join(e.claudeDir, "projects", filepath.Base(filepath.Dir(tp)), safe+".jsonl"), true
 }
 
 // pfCurrentTranscript is _current_jsonl_for_hook(session_id): the session's
