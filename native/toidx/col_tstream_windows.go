@@ -163,10 +163,13 @@ func colTSRecordsPass(key string) (db *sqlDB, indexed, source int64, err error) 
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	keep := false
+	// conn, not the named result: an error return sets db to nil before the
+	// deferred close runs, which leaked the connection (and the read
+	// transaction of a pass that found the index locked).
+	conn, keep := db, false
 	defer func() {
 		if !keep {
-			db.close() // an open transaction rolls back
+			conn.close() // an open transaction rolls back
 		}
 	}()
 	f, err := os.Open(key)
