@@ -167,7 +167,23 @@ type ptArchiveJob struct {
 	mcpCap         *ptCapEvent   // the mcp_cap savings row (pt_userconf.go)
 	capOnly        bool          // nothing is archived, only mcpCap is logged
 	truncated      bool          // cut at ptArchiveMaxSize
-	noArchive      bool          // the redacted result is blank: the host result stays
+	noArchive      bool          // the kept part holds nothing useful: the host result stays
+}
+
+// ptKeepsContent reports whether the part an archive keeps of safe (its first
+// ptArchiveMaxSize characters) holds something: not only padding, nor, when
+// the text is cut, only the label ptResponseText puts before a stream
+// (path_privacy.keeps_content, upstream e2bdd461).
+func ptKeepsContent(safe string) bool {
+	head := pyHead(safe, ptArchiveMaxSize)
+	kept := pyStrip(head)
+	if kept == "" {
+		return false
+	}
+	if len(head) == len(safe) { // not cut
+		return true
+	}
+	return kept != "stdout:" && kept != "stderr:" && kept != "error:"
 }
 
 // ptArchiveBigPlan plans archive_result for text of 4096+ characters.
@@ -235,13 +251,13 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		meta = append(meta, pyKV{"tool_use_id_raw", r})
 	}
 	// Redacted WHOLE (stdin bounds it), so no secret can straddle the 5 MB cut
-	// made after it. With nothing left to recover, the host result stays: no
-	// archive, no replacement, no savings credit.
+	// made after it. Nothing useful in the part kept: the host result stays,
+	// with no archive, no replacement and no savings credit.
 	safe, ok := redactCredentials(text, false)
 	if !ok {
 		return nil, false
 	}
-	if pyStrip(safe) == "" {
+	if !ptKeepsContent(safe) {
 		return &ptArchiveJob{sid: sid, mcp: mcp, noArchive: true}, true
 	}
 	if truncated {
