@@ -52,8 +52,45 @@ func ptQDigits(s string, i, n int) (int, bool) {
 // every other shape. A naive value is local time, converted as the C runtime
 // does it (TZ and DST gaps included).
 func (e *ptQEnv) isoEpoch(s string, allowZ bool) (float64, int) {
-	if len(s) < 19 || s[4] != '-' || s[7] != '-' || (s[10] != 'T' && s[10] != ' ') || s[13] != ':' || s[16] != ':' {
+	p, st := isoFixedParse(s, allowZ)
+	if st != ptQISOOK {
+		return 0, st
+	}
+	if p.aware {
+		return p.epoch()
+	}
+	if p.wall.Year() < 1971 || p.wall.Year() > 3000 {
+		return 0, ptQISOUnsure // the Windows C runtime raises there
+	}
+	tz, set := e.env("TZ")
+	// datetime.timestamp() of a naive value: (seconds - EPOCH) + us / 1e6.
+	return float64(float64(mtNaiveEpoch(p.wall.Unix(), tz, set)) + float64(p.frac)/1e6), ptQISOOK
+}
+
+// isoFixed is a parsed "YYYY-MM-DD[T ]HH:MM:SS[.f{1,6}][Z|+HH:MM|-HH:MM]".
+type isoFixed struct {
+	wall  time.Time // the wall time, read as UTC
+	frac  int       // microseconds
+	off   int       // UTC offset in seconds when aware
+	aware bool
+}
+
+// epoch is the aware value's timestamp(); ptQISOUnsure past float precision.
+func (p isoFixed) epoch() (float64, int) {
+	us := p.wall.Unix()*1_000_000 + int64(p.frac) - int64(p.off)*1_000_000
+	if us >= pyExactInt || us <= -pyExactInt {
 		return 0, ptQISOUnsure
+	}
+	return float64(us) / 1e6, ptQISOOK
+}
+
+// isoFixedParse is datetime.fromisoformat (CPython 3.11+) for the fixed shape
+// isoFixed describes (Z only when allowZ): ptQISOInvalid where Python
+// certainly raises ValueError, ptQISOUnsure for every other shape. aware is
+// set whenever the shape got that far, invalid dates included.
+func isoFixedParse(s string, allowZ bool) (isoFixed, int) {
+	if len(s) < 19 || s[4] != '-' || s[7] != '-' || (s[10] != 'T' && s[10] != ' ') || s[13] != ':' || s[16] != ':' {
+		return isoFixed{}, ptQISOUnsure
 	}
 	var f [6]int
 	for k, pos := range []int{0, 5, 8, 11, 14, 17} {
@@ -63,69 +100,57 @@ func (e *ptQEnv) isoEpoch(s string, allowZ bool) (float64, int) {
 		}
 		v, ok := ptQDigits(s, pos, n)
 		if !ok {
-			return 0, ptQISOUnsure
+			return isoFixed{}, ptQISOUnsure
 		}
 		f[k] = v
 	}
 	y, mo, d, h, mi, sec := f[0], f[1], f[2], f[3], f[4], f[5]
 	i := 19
-	frac := 0
+	var p isoFixed
 	if i < len(s) && s[i] == '.' {
 		n := 0
 		for i+1+n < len(s) && s[i+1+n] >= '0' && s[i+1+n] <= '9' {
 			n++
 		}
 		if n < 1 || n > 6 {
-			return 0, ptQISOUnsure
+			return isoFixed{}, ptQISOUnsure
 		}
-		frac, _ = ptQDigits(s, i+1, n)
+		p.frac, _ = ptQDigits(s, i+1, n)
 		for range 6 - n {
-			frac *= 10
+			p.frac *= 10
 		}
 		i += 1 + n
 	}
 	rest := s[i:]
-	aware, off := true, 0
+	p.aware = true
 	switch {
 	case rest == "":
-		aware = false
+		p.aware = false
 	case rest == "Z" && allowZ:
 	case len(rest) == 6 && (rest[0] == '+' || rest[0] == '-') && rest[3] == ':':
 		hh, ok1 := ptQDigits(rest, 1, 2)
 		mm, ok2 := ptQDigits(rest, 4, 2)
 		if !ok1 || !ok2 || hh > 23 || mm > 59 {
-			return 0, ptQISOUnsure
+			return isoFixed{aware: true}, ptQISOUnsure
 		}
-		off = hh*3600 + mm*60
+		p.off = hh*3600 + mm*60
 		if rest[0] == '-' {
-			off = -off
+			p.off = -p.off
 		}
 	default:
-		return 0, ptQISOUnsure
+		return isoFixed{}, ptQISOUnsure
 	}
 	if h > 23 || mi > 59 || sec > 59 {
-		return 0, ptQISOUnsure
+		return isoFixed{aware: p.aware}, ptQISOUnsure
 	}
 	if y < 1 || mo < 1 || mo > 12 || d < 1 || d > 31 {
-		return 0, ptQISOInvalid
+		return isoFixed{aware: p.aware}, ptQISOInvalid
 	}
-	wall := time.Date(y, time.Month(mo), d, h, mi, sec, 0, time.UTC)
-	if wall.Day() != d {
-		return 0, ptQISOInvalid // e.g. Feb 30: "day is out of range for month"
+	p.wall = time.Date(y, time.Month(mo), d, h, mi, sec, 0, time.UTC)
+	if p.wall.Day() != d {
+		return isoFixed{aware: p.aware}, ptQISOInvalid // e.g. Feb 30: "day is out of range for month"
 	}
-	if aware {
-		us := wall.Unix()*1_000_000 + int64(frac) - int64(off)*1_000_000
-		if us >= pyExactInt || us <= -pyExactInt {
-			return 0, ptQISOUnsure
-		}
-		return float64(us) / 1e6, ptQISOOK
-	}
-	if y < 1971 || y > 3000 {
-		return 0, ptQISOUnsure // the Windows C runtime raises there
-	}
-	tz, set := e.env("TZ")
-	// datetime.timestamp() of a naive value: (seconds - EPOCH) + us / 1e6.
-	return float64(float64(mtNaiveEpoch(wall.Unix(), tz, set)) + float64(frac)/1e6), ptQISOOK
+	return p, ptQISOOK
 }
 
 // ---- trends.db --------------------------------------------------------------------------

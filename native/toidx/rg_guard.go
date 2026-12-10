@@ -526,70 +526,17 @@ func rgISOEpoch(s string) (float64, int) {
 	if len(s) < 7 {
 		return 0, rgTSInvalid // the shortest accepted form is YYYYMMDD / YYYY-Www
 	}
-	if len(s) < 20 || s[4] != '-' || s[7] != '-' || (s[10] != 'T' && s[10] != ' ') || s[13] != ':' || s[16] != ':' {
-		return 0, rgUnsure
-	}
-	var f [6]int
-	for k, pos := range []int{0, 5, 8, 11, 14, 17} {
-		n := 2
-		if k == 0 {
-			n = 4
-		}
-		v, ok := ptQDigits(s, pos, n)
-		if !ok {
-			return 0, rgUnsure
-		}
-		f[k] = v
-	}
-	y, mo, d, h, mi, sec := f[0], f[1], f[2], f[3], f[4], f[5]
-	i := 19
-	frac := 0
-	if s[i] == '.' {
-		n := 0
-		for i+1+n < len(s) && s[i+1+n] >= '0' && s[i+1+n] <= '9' {
-			n++
-		}
-		if n < 1 || n > 6 {
-			return 0, rgUnsure
-		}
-		frac, _ = ptQDigits(s, i+1, n)
-		for range 6 - n {
-			frac *= 10
-		}
-		i += 1 + n
-	}
-	rest := s[i:]
-	off := 0
-	switch {
-	case rest == "Z":
-	case len(rest) == 6 && (rest[0] == '+' || rest[0] == '-') && rest[3] == ':':
-		hh, ok1 := ptQDigits(rest, 1, 2)
-		mm, ok2 := ptQDigits(rest, 4, 2)
-		if !ok1 || !ok2 || hh > 23 || mm > 59 {
-			return 0, rgUnsure
-		}
-		off = hh*3600 + mm*60
-		if rest[0] == '-' {
-			off = -off
-		}
-	default:
+	p, st := isoFixedParse(s, true)
+	if st == ptQISOUnsure || !p.aware {
 		return 0, rgUnsure // naive (local time), seconds in the offset, ...
 	}
-	if h > 23 || mi > 59 || sec > 59 {
-		return 0, rgUnsure
-	}
-	if y < 1 || mo < 1 || mo > 12 || d < 1 || d > 31 {
+	if st == ptQISOInvalid {
 		return 0, rgTSInvalid
 	}
-	wall := time.Date(y, time.Month(mo), d, h, mi, sec, 0, time.UTC)
-	if wall.Day() != d {
-		return 0, rgTSInvalid
+	if v, est := p.epoch(); est == ptQISOOK {
+		return v, rgTSOK
 	}
-	us := wall.Unix()*1_000_000 + int64(frac) - int64(off)*1_000_000
-	if us >= pyExactInt || us <= -pyExactInt {
-		return 0, rgUnsure
-	}
-	return float64(us) / 1e6, rgTSOK
+	return 0, rgUnsure
 }
 
 // rgEntryRenderable is _entry_is_renderable for a plain id; response is the

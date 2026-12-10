@@ -115,104 +115,19 @@ func colCtdDigits(s string, i, n int) (int, bool) {
 // (Z already means +00:00). A string Python surely rejects is None; any other
 // shape hands off.
 func colCtdParseISO(raw string) (int64, bool) {
-	s := strings.ReplaceAll(raw, "Z", "+00:00")
-	if s == "" || s[0] < '0' || s[0] > '9' {
-		return 0, false // fromisoformat needs a leading year digit
-	}
-	if len(s) < 10 || s[4] != '-' || s[7] != '-' {
-		colFail("counted_event_timestamp_format")
-	}
-	y, ok1 := colCtdDigits(s, 0, 4)
-	mo, ok2 := colCtdDigits(s, 5, 2)
-	d, ok3 := colCtdDigits(s, 8, 2)
-	if !ok1 || !ok2 || !ok3 {
-		colFail("counted_event_timestamp_format")
-	}
-	h, mi, sec, us := 0, 0, 0, 0
-	rest := ""
-	if len(s) > 10 {
-		if s[10] != 'T' && s[10] != ' ' {
-			colFail("counted_event_timestamp_format")
-		}
-		t := s[11:]
-		var okH, okM bool
-		h, okH = colCtdDigits(t, 0, 2)
-		if !okH || len(t) < 5 || t[2] != ':' {
-			colFail("counted_event_timestamp_format")
-		}
-		mi, okM = colCtdDigits(t, 3, 2)
-		if !okM {
-			colFail("counted_event_timestamp_format")
-		}
-		i := 5
-		if i < len(t) && t[i] == ':' {
-			v, ok := colCtdDigits(t, 6, 2)
-			if !ok {
-				colFail("counted_event_timestamp_format")
-			}
-			sec = v
-			i = 8
-			if i < len(t) && t[i] == '.' {
-				n := 0
-				for i+1+n < len(t) && t[i+1+n] >= '0' && t[i+1+n] <= '9' {
-					n++
-				}
-				if n == 0 {
-					colFail("counted_event_timestamp_format")
-				}
-				take := min(n, 6)
-				us, _ = colCtdDigits(t, i+1, take)
-				for k := take; k < 6; k++ {
-					us *= 10
-				}
-				i += 1 + n
-			}
-		}
-		rest = t[i:]
-	}
-	off := 0
-	aware := rest != ""
-	if aware {
-		if len(rest) != 6 && len(rest) != 9 || (rest[0] != '+' && rest[0] != '-') || rest[3] != ':' {
-			colFail("counted_event_timestamp_format")
-		}
-		hh, ok1 := colCtdDigits(rest, 1, 2)
-		mm, ok2 := colCtdDigits(rest, 4, 2)
-		ss := 0
-		ok3 := true
-		if len(rest) == 9 {
-			if rest[6] != ':' {
-				colFail("counted_event_timestamp_format")
-			}
-			ss, ok3 = colCtdDigits(rest, 7, 2)
-		}
-		if !ok1 || !ok2 || !ok3 || hh > 23 || mm > 59 || ss > 59 {
-			colFail("counted_event_timestamp_format")
-		}
-		off = hh*3600 + mm*60 + ss
-		if rest[0] == '-' {
-			off = -off
-		}
-	}
-	if h == 24 {
-		colFail("counted_event_timestamp_hour_24")
-	}
-	if y < 1 || mo < 1 || mo > 12 || d < 1 || h > 23 || mi > 59 || sec > 59 {
+	d, ok := colISOParse(strings.ReplaceAll(raw, "Z", "+00:00"), "counted_event_timestamp")
+	if !ok {
 		return 0, false // ValueError
 	}
-	wall := time.Date(y, time.Month(mo), d, h, mi, sec, 0, time.UTC)
-	if wall.Day() != d {
-		return 0, false // day is out of range for month
+	if d.aware {
+		return d.utcUS(), true
 	}
-	t := wall.Unix()
-	if aware {
-		return (t-int64(off))*1_000_000 + int64(us), true
-	}
-	utc, ok := colCtdLocalToUTC(t)
+	sec := colFloorDiv(d.wallUS, 1_000_000)
+	utc, ok := colCtdLocalToUTC(sec)
 	if !ok {
 		colFail("counted_event_timestamp_localtime_range")
 	}
-	return utc*1_000_000 + int64(us), true
+	return utc*1_000_000 + (d.wallUS - sec*1_000_000), true
 }
 
 // colCtdLocal is CPython's local(u) (_datetimemodule.c): the local wall time

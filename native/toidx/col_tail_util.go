@@ -25,40 +25,45 @@ func (d colTailDT) utcUS() int64 { return d.wallUS - d.off*1_000_000 }
 
 // colTailISO is datetime.fromisoformat(s): ok=false is the ValueError of a
 // string Python surely rejects; a shape this port does not reproduce hands off.
-func colTailISO(s string) (colTailDT, bool) {
+func colTailISO(s string) (colTailDT, bool) { return colISOParse(s, "tail_iso") }
+
+// colISOParse is colTailISO; a hand-off is reported as why+"_format" or
+// why+"_hour_24".
+func colISOParse(s, why string) (colTailDT, bool) {
 	if s == "" || s[0] < '0' || s[0] > '9' {
 		return colTailDT{}, false
 	}
+	bad := func() { colFail(why + "_format") }
 	if len(s) < 10 || s[4] != '-' || s[7] != '-' {
-		colFail("tail_iso_format")
+		bad()
 	}
 	y, ok1 := colCtdDigits(s, 0, 4)
 	mo, ok2 := colCtdDigits(s, 5, 2)
 	d, ok3 := colCtdDigits(s, 8, 2)
 	if !ok1 || !ok2 || !ok3 {
-		colFail("tail_iso_format")
+		bad()
 	}
 	h, mi, sec, us := 0, 0, 0, 0
 	rest := ""
 	if len(s) > 10 {
 		if s[10] != 'T' && s[10] != ' ' {
-			colFail("tail_iso_format")
+			bad()
 		}
 		t := s[11:]
 		var okH, okM bool
 		h, okH = colCtdDigits(t, 0, 2)
 		if !okH || len(t) < 5 || t[2] != ':' {
-			colFail("tail_iso_format")
+			bad()
 		}
 		mi, okM = colCtdDigits(t, 3, 2)
 		if !okM {
-			colFail("tail_iso_format")
+			bad()
 		}
 		i := 5
 		if i < len(t) && t[i] == ':' {
 			v, ok := colCtdDigits(t, 6, 2)
 			if !ok {
-				colFail("tail_iso_format")
+				bad()
 			}
 			sec = v
 			i = 8
@@ -68,7 +73,7 @@ func colTailISO(s string) (colTailDT, bool) {
 					n++
 				}
 				if n == 0 {
-					colFail("tail_iso_format")
+					bad()
 				}
 				take := min(n, 6)
 				us, _ = colCtdDigits(t, i+1, take)
@@ -87,7 +92,7 @@ func colTailISO(s string) (colTailDT, bool) {
 	}
 	if aware {
 		if len(rest) != 6 && len(rest) != 9 || (rest[0] != '+' && rest[0] != '-') || rest[3] != ':' {
-			colFail("tail_iso_format")
+			bad()
 		}
 		hh, ok1 := colCtdDigits(rest, 1, 2)
 		mm, ok2 := colCtdDigits(rest, 4, 2)
@@ -95,12 +100,12 @@ func colTailISO(s string) (colTailDT, bool) {
 		ok3 := true
 		if len(rest) == 9 {
 			if rest[6] != ':' {
-				colFail("tail_iso_format")
+				bad()
 			}
 			ss, ok3 = colCtdDigits(rest, 7, 2)
 		}
 		if !ok1 || !ok2 || !ok3 || hh > 23 || mm > 59 || ss > 59 {
-			colFail("tail_iso_format")
+			bad()
 		}
 		off = int64(hh*3600 + mm*60 + ss)
 		if rest[0] == '-' {
@@ -108,7 +113,7 @@ func colTailISO(s string) (colTailDT, bool) {
 		}
 	}
 	if h == 24 {
-		colFail("tail_iso_hour_24")
+		colFail(why + "_hour_24")
 	}
 	if y < 1 || mo < 1 || mo > 12 || d < 1 || h > 23 || mi > 59 || sec > 59 {
 		return colTailDT{}, false
