@@ -121,20 +121,6 @@ func itoa(n int) string {
 	return string(b[i:])
 }
 
-const ptCoverageSchema = `
-CREATE TABLE IF NOT EXISTS bash_coverage (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    timestamp TEXT NOT NULL,
-    session_uuid TEXT,
-    gate TEXT NOT NULL,
-    reason TEXT,
-    pattern TEXT,
-    tokens INTEGER DEFAULT 0,
-    removed_tokens INTEGER DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS idx_bash_coverage_ts ON bash_coverage(timestamp);
-`
-
 func ptIsUUID(s string) bool {
 	if len(s) != 36 {
 		return false
@@ -209,7 +195,7 @@ func ptCoverageFull(snap, gate, reason, pattern, text string, removed int64, ses
 	if _, err := db.exec("PRAGMA synchronous=NORMAL"); err != nil {
 		return
 	}
-	if err := db.script(ptCoverageSchema); err != nil {
+	if _, err := trendsEnsureTable(db, "bash_coverage"); err != nil {
 		return
 	}
 	var sess any

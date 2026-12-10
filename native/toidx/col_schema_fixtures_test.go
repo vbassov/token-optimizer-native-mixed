@@ -564,6 +564,30 @@ func TestTrendsFixture5xInit(t *testing.T) {
 	}
 }
 
+// A table a hook creates first has the columns collect gives it.
+func TestTrendsHookTablesMatchCollect(t *testing.T) {
+	want := fxCurrentColumns(t)
+	db, err := pyConnect(filepath.Join(t.TempDir(), "trends.db"), time.Second, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.close()
+	for table := range trendsTables {
+		if _, err := trendsEnsureTable(db, table); err != nil {
+			t.Fatalf("%s: %v", table, err)
+		}
+		if _, err := trendsEnsureTable(db, table); err != nil { // idempotent
+			t.Fatalf("%s again: %v", table, err)
+		}
+	}
+	got := fxColumns(t, db)
+	for _, table := range []string{"savings_events", "compression_events"} {
+		if strings.Join(got[table], ",") != strings.Join(want[table], ",") {
+			t.Errorf("%s: hook layout %v, collect layout %v", table, got[table], want[table])
+		}
+	}
+}
+
 // A current database: init twice more keeps every row and the schema text.
 func TestTrendsFixtureCurrentInit(t *testing.T) {
 	e := fxEnv(t)

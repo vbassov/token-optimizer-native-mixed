@@ -18,13 +18,6 @@ import (
 	"time"
 )
 
-// ssBudgetSchema is setup_budget_monitor._SCHEMA, byte for byte (sqlite_master
-// keeps the text).
-const ssBudgetSchema = "CREATE TABLE IF NOT EXISTS setup_budget_observations (\n" +
-	" event_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, project TEXT NOT NULL,\n" +
-	" transcript_path TEXT NOT NULL, budget INTEGER, observed_at TEXT NOT NULL\n" +
-	")"
-
 func init() { ssStepObserveBudget = ssObserveBudget }
 
 // ssObserveBudget is observe_hook(hook_input, TRENDS_DB) (its return value is
@@ -131,7 +124,7 @@ func ssBudgetRecord(e *ptQEnv, dbPath string, sidAny any, project, transcript, o
 		return
 	}
 	defer db.close()
-	if _, err := db.exec(ssBudgetSchema); err != nil {
+	if _, err := trendsEnsureTable(db, "setup_budget_observations"); err != nil {
 		_ = db.rollback()
 		return
 	}

@@ -125,7 +125,7 @@ func dbSvEstNudgeClass(err error) string {
 }
 
 func (n *dbSvEstNudge) run(conn *pyDB) {
-	_, err := conn.exec(`CREATE TABLE IF NOT EXISTS nudge_events (id INTEGER PRIMARY KEY, session_uuid TEXT NOT NULL, kind TEXT NOT NULL, ts TEXT NOT NULL, context_tokens INTEGER, model TEXT, transcript_path TEXT, status TEXT NOT NULL DEFAULT "pending", action_ts TEXT, savings_event_id INTEGER)`)
+	_, err := conn.exec(trendsNudgeEventsSQL)
 	dbSvEstNudgeCheck(err)
 	dbSvEstNudgeCheck(conn.commit())
 	n.revalidate(conn)

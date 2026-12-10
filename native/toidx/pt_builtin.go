@@ -699,18 +699,6 @@ func ptSavingsCostPerMtok() (float64, bool) {
 	return 3.0, true
 }
 
-const ptSavingsSchema = `
-CREATE TABLE IF NOT EXISTS savings_events (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    timestamp TEXT NOT NULL,
-    event_type TEXT NOT NULL,
-    tokens_saved INTEGER NOT NULL DEFAULT 0,
-    cost_saved_usd REAL NOT NULL DEFAULT 0.0,
-    session_id TEXT,
-    detail TEXT
-);
-`
-
 // ptLogSavingsEvent is archive_result._log_savings_event; inside a runner the
 // row waits for the answer it is booked for (ptBook).
 func ptLogSavingsEvent(snap, eventType string, tokens int64, sid, detail string, costPerMtok float64) {
@@ -742,25 +730,12 @@ func ptWriteSavingsEvent(snap, eventType string, tokens int64, sid, detail strin
 	if _, err := db.exec("PRAGMA synchronous=NORMAL"); err != nil {
 		return
 	}
-	if err := db.script(ptSavingsSchema); err != nil {
+	cols, err := trendsEnsureTable(db, "savings_events")
+	if cols == nil {
 		return
 	}
 	cost := float64(tokens) * costPerMtok / 1_000_000
-	hasOrigin := false
-	if rows, err := db.query("PRAGMA table_info(savings_events)"); err == nil {
-		cols := map[string]bool{}
-		for _, r := range rows {
-			if n, ok := r[1].(string); ok {
-				cols[n] = true
-			}
-		}
-		hasOrigin = true
-		if !cols["origin"] {
-			if _, err := db.exec("ALTER TABLE savings_events ADD COLUMN origin TEXT"); err != nil {
-				hasOrigin = false
-			}
-		}
-	}
+	hasOrigin := cols["origin"]
 	now := ptPyNowISO(time.Now())
 	if hasOrigin {
 		_, err = db.exec("INSERT INTO savings_events (timestamp, event_type, tokens_saved, cost_saved_usd, session_id, detail, origin) "+

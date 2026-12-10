@@ -24,8 +24,8 @@ func init() {
 	colStepInit = colInitTrendsDB
 }
 
-// colSchemaSQL is measure._SCHEMA, byte for byte (sqlite_master.sql keeps the
-// statement text).
+// colSchemaSQL is measure._SCHEMA (sqlite_master.sql keeps the statement
+// text). The tables hooks write come from trends_schema.go.
 const colSchemaSQL = `
 -- Counted-cumulative ledger: per-removal prevented-re-read records. One row per
 -- counted removal event (savings_events 'se:<id>', measured compression_events
@@ -155,36 +155,7 @@ CREATE TABLE IF NOT EXISTS subagent_daily (
     spawn_count INTEGER,
     PRIMARY KEY (date, agent_type)
 );
-
-CREATE TABLE IF NOT EXISTS savings_events (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    timestamp TEXT NOT NULL,
-    event_type TEXT NOT NULL,
-    tokens_saved INTEGER DEFAULT 0,
-    cost_saved_usd REAL DEFAULT 0.0,
-    session_id TEXT,
-    session_uuid TEXT,
-    detail TEXT,
-    model TEXT,
-    unjoinable INTEGER DEFAULT 0
-);
-
-CREATE TABLE IF NOT EXISTS compression_events (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    timestamp TEXT NOT NULL,
-    session_id TEXT,
-    session_uuid TEXT,
-    feature TEXT NOT NULL,
-    command_pattern TEXT,
-    original_tokens INTEGER DEFAULT 0,
-    compressed_tokens INTEGER DEFAULT 0,
-    compression_ratio REAL DEFAULT 0.0,
-    quality_preserved INTEGER DEFAULT 1,
-    verified INTEGER DEFAULT 0,
-    detail TEXT,
-    model TEXT,
-    tier TEXT
-);
+` + trendsSavingsEventsSQL + trendsCompressionEventsSQL + `
 CREATE INDEX IF NOT EXISTS idx_session_log_date ON session_log (date);
 CREATE INDEX IF NOT EXISTS idx_session_log_date_collected ON session_log (date DESC, collected_at DESC);
 CREATE INDEX IF NOT EXISTS idx_savings_events_ts ON savings_events (timestamp);
@@ -621,13 +592,8 @@ func colMigrateSavingsEvents(db *pyDB) error {
 	if err != nil {
 		return err
 	}
-	for _, c := range [][2]string{{"model", "TEXT"}, {"session_uuid", "TEXT"},
-		{"unjoinable", "INTEGER DEFAULT 0"}, {"pause_key", "TEXT"}} {
-		if !cols[c[0]] {
-			if _, err := db.exec("ALTER TABLE savings_events ADD COLUMN " + c[0] + " " + c[1]); err != nil {
-				return err
-			}
-		}
+	if err := trendsAddLateColumns(db, "savings_events", trendsTables["savings_events"].late, cols); err != nil {
+		return err
 	}
 	for _, s := range []string{
 		"CREATE INDEX IF NOT EXISTS idx_savings_events_uuid ON savings_events (session_uuid)",
@@ -685,12 +651,8 @@ func colMigrateCompressionEvents(db *pyDB) error {
 	if err != nil {
 		return err
 	}
-	for _, c := range []string{"session_uuid", "model", "tier"} {
-		if !cols[c] {
-			if _, err := db.exec("ALTER TABLE compression_events ADD COLUMN " + c + " TEXT"); err != nil {
-				return err
-			}
-		}
+	if err := trendsAddLateColumns(db, "compression_events", trendsTables["compression_events"].late, cols); err != nil {
+		return err
 	}
 	for _, s := range []string{
 		"CREATE INDEX IF NOT EXISTS idx_compression_events_uuid ON compression_events (session_uuid)",

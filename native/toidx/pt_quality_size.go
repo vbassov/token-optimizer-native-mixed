@@ -98,10 +98,6 @@ func (e *ptQEnv) nudgeDiag(class string) {
 	_ = f.Close()
 }
 
-const ptQNudgeSchema = `CREATE TABLE IF NOT EXISTS nudge_events (id INTEGER PRIMARY KEY, session_uuid TEXT NOT NULL, kind TEXT NOT NULL, ` +
-	`ts TEXT NOT NULL, context_tokens INTEGER, model TEXT, transcript_path TEXT, status TEXT NOT NULL DEFAULT "pending", ` +
-	`action_ts TEXT, savings_event_id INTEGER)`
-
 // recordNudges is nudge_followthrough.record for each row (errors swallowed).
 func (e *ptQEnv) recordNudges(sid string, rows []ptQNudgeRow) {
 	if len(rows) == 0 || sid == "" {
@@ -122,7 +118,7 @@ func (e *ptQEnv) recordNudges(sid string, rows []ptQNudgeRow) {
 		return
 	}
 	defer db.close()
-	if _, err := db.exec(ptQNudgeSchema); err != nil {
+	if _, err := trendsEnsureTable(db, "nudge_events"); err != nil {
 		return
 	}
 	for _, r := range rows {

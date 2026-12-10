@@ -327,21 +327,6 @@ func prrPlanSavings(eventType string, tokens int64, sessionID, detail string) (*
 	return s, true
 }
 
-const prrSavingsSchema = `
-CREATE TABLE IF NOT EXISTS savings_events (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    timestamp TEXT NOT NULL,
-    event_type TEXT NOT NULL,
-    tokens_saved INTEGER DEFAULT 0,
-    cost_saved_usd REAL DEFAULT 0.0,
-    session_id TEXT,
-    session_uuid TEXT,
-    detail TEXT,
-    model TEXT,
-    unjoinable INTEGER DEFAULT 0
-);
-`
-
 // write is the body of _log_savings_event after the planning; true when the
 // row was read back.
 func (s *prrSavings) write(snap string) bool {
@@ -359,27 +344,11 @@ func (s *prrSavings) write(snap string) bool {
 	if _, err := db.exec("PRAGMA busy_timeout=5000"); err != nil {
 		return false
 	}
-	if err := db.script(prrSavingsSchema); err != nil {
+	cols, err := trendsEnsureTable(db, "savings_events")
+	if cols == nil {
 		return false
 	}
-	verified := false
-	if rows, err := db.query("PRAGMA table_info(savings_events)"); err == nil {
-		cols := map[string]bool{}
-		for _, r := range rows {
-			if n, ok := r[1].(string); ok {
-				cols[n] = true
-			}
-		}
-		verified = true
-		for _, add := range [][2]string{{"model", "TEXT"}, {"session_uuid", "TEXT"}, {"unjoinable", "INTEGER DEFAULT 0"}, {"origin", "TEXT"}} {
-			if !cols[add[0]] {
-				if _, err := db.exec("ALTER TABLE savings_events ADD COLUMN " + add[0] + " " + add[1]); err != nil {
-					verified = false
-					break
-				}
-			}
-		}
-	}
+	verified := err == nil
 	now := ptPyNowISO(time.Now())
 	var err2 error
 	if verified {

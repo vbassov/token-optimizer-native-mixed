@@ -538,25 +538,6 @@ type ptCompressionEvent struct {
 	verified, qualityPreserved                       bool
 }
 
-const ptCompressionSchema = `
-CREATE TABLE IF NOT EXISTS compression_events (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    timestamp TEXT NOT NULL,
-    session_id TEXT,
-    session_uuid TEXT,
-    feature TEXT NOT NULL,
-    command_pattern TEXT,
-    original_tokens INTEGER DEFAULT 0,
-    compressed_tokens INTEGER DEFAULT 0,
-    compression_ratio REAL DEFAULT 0.0,
-    quality_preserved INTEGER DEFAULT 1,
-    verified INTEGER DEFAULT 0,
-    detail TEXT,
-    model TEXT,
-    tier TEXT
-);
-`
-
 // ptCompressionLogSure: the redactions inside log_compression_event are
 // certain (no custom patterns, status file path known).
 func ptCompressionLogSure() bool { return !customRedactionInPlay() && ptRedactStatusSure() }
@@ -633,30 +614,11 @@ func ptWriteCompressionEvent(snap string, ev ptCompressionEvent) {
 			return
 		}
 	}
-	if err := db.script(ptCompressionSchema); err != nil {
+	cols, _ := trendsEnsureTable(db, "compression_events")
+	if !cols["tier"] || !cols["session_uuid"] || !cols["model"] {
 		return
-	}
-	rows, err := db.query("PRAGMA table_info(compression_events)")
-	if err != nil {
-		return
-	}
-	cols := map[string]bool{}
-	for _, row := range rows {
-		if n, ok := row[1].(string); ok {
-			cols[n] = true
-		}
-	}
-	if !cols["tier"] {
-		if _, err := db.exec("ALTER TABLE compression_events ADD COLUMN tier TEXT"); err != nil {
-			return
-		}
 	}
 	hasOrigin := cols["origin"]
-	if !hasOrigin {
-		if _, err := db.exec("ALTER TABLE compression_events ADD COLUMN origin TEXT"); err == nil {
-			hasOrigin = true
-		}
-	}
 	b2i := func(b bool) int64 {
 		if b {
 			return 1
