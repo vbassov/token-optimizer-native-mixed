@@ -109,6 +109,42 @@ func TestStorePruneDeletesOnlyOldIdleStoresOfThePlugin(t *testing.T) {
 	}
 }
 
+// An event queued between ptSpoolPrunable's look and the removal (a resumed
+// session) stays, and so does its queue folder; the old files still go.
+func TestStorePruneKeepsAnEventQueuedDuringTheRemoval(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	cutoff := now.Add(-48 * time.Hour)
+	ancient := now.Add(-40 * 24 * time.Hour)
+	spSpool(t, dir, "s", ancient, ancient)
+	spool := filepath.Join(dir, "s.spool")
+	spFile(t, filepath.Join(spool, "new.pending"), []byte("{}"), now)
+	spFile(t, filepath.Join(spool, "new.123.writing"), []byte("{"), now)
+
+	ptStoreRemoveSpool(spool, cutoff)
+
+	if spExists(filepath.Join(spool, "e1.pending")) {
+		t.Error("the old event was kept")
+	}
+	for _, name := range []string{"new.pending", "new.123.writing"} {
+		if !spExists(filepath.Join(spool, name)) {
+			t.Errorf("%s, queued just now, was deleted", name)
+		}
+	}
+
+	// Once only old files are left, the folder goes too.
+	old := now.Add(-72 * time.Hour)
+	for _, name := range []string{"new.pending", "new.123.writing"} {
+		if err := os.Chtimes(filepath.Join(spool, name), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ptStoreRemoveSpool(spool, cutoff)
+	if spExists(spool) {
+		t.Error("an emptied queue folder was kept")
+	}
+}
+
 func TestStorePruneRefusesALinkedStoreFolder(t *testing.T) {
 	root := resolveLoose(t.TempDir()) // CI temp paths use 8.3 names
 	target := filepath.Join(root, "elsewhere")

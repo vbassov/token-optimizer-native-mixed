@@ -19,8 +19,9 @@ package main
 //   - its event queue <id>.spool, when present, is idle since the cutoff and
 //     holds no .pending event younger than MAX_RETENTION_HOURS (the next
 //     collect may still drain it into this store).
-// After the store goes, its -shm and its queue's plain files follow. Queues
-// left without a store follow the same idle rule.
+// After the store goes, its -shm and its queue's plain files older than the
+// cutoff follow (a file queued since stays, with its folder). Queues left
+// without a store follow the same idle rule.
 
 import (
 	"bytes"
@@ -111,7 +112,7 @@ func ptPruneOldStores(dir, skipSID string, now, cutoff, stop time.Time) int {
 		}
 		deleted++
 		ptStoreRemovePlain(base + ".db-shm")
-		ptStoreRemoveSpool(spool)
+		ptStoreRemoveSpool(spool, cutoff)
 	}
 	// Queues left without a store follow the same rule.
 	for _, e := range entries {
@@ -124,7 +125,7 @@ func ptPruneOldStores(dir, skipSID string, now, cutoff, stop time.Time) int {
 		}
 		base := filepath.Join(dir, stem)
 		if ptStoreSideMissing(base+".db") && ptSpoolPrunable(base+".spool", cutoff, hard) {
-			ptStoreRemoveSpool(base + ".spool")
+			ptStoreRemoveSpool(base+".spool", cutoff)
 		}
 	}
 	return deleted
@@ -225,9 +226,12 @@ func ptStoreRemovePlain(path string) {
 	}
 }
 
-// ptStoreRemoveSpool is _remove_spool(spool): the queue's plain files, then
-// the folder when it is empty. A link or junction is never entered.
-func ptStoreRemoveSpool(spool string) {
+// ptStoreRemoveSpool is _remove_spool(spool): the queue's plain files last
+// modified before cutoff, then the folder when it is empty. A file younger
+// than cutoff (an event a resumed session queued after ptSpoolPrunable looked,
+// or one still being written) stays, and so does the folder holding it. A
+// link or junction is never entered.
+func ptStoreRemoveSpool(spool string, cutoff time.Time) {
 	if !pgIsRealDir(spool) {
 		return
 	}
@@ -238,7 +242,10 @@ func ptStoreRemoveSpool(spool string) {
 	entries, _ := d.ReadDir(-1)
 	_ = d.Close()
 	for _, e := range entries {
-		ptStoreRemovePlain(filepath.Join(spool, e.Name()))
+		p := filepath.Join(spool, e.Name())
+		if st, err := os.Lstat(p); err == nil && st.Mode().IsRegular() && st.ModTime().Before(cutoff) {
+			_ = os.Remove(p)
+		}
 	}
 	_ = os.Remove(spool) // fails, and keeps it, while anything is left
 }
