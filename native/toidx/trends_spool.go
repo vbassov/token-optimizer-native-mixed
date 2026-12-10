@@ -3,7 +3,8 @@ package main
 // trends_spool.go: the durable fallback for hook writes to trends.db (audit
 // D1). A hook whose write finds trends.db locked past its busy wait (collect
 // holds the write lock while it commits a transcript) queues the row as
-// <snap>/trends-spool/<id>.pending instead of dropping it. collect replays
+// <snap>/trends-spool/<id>.pending (.pending2 for a guarded row) instead of
+// dropping it. collect replays
 // the queue into trends.db (trendsSpoolDrain), exactly once: in one
 // transaction a receipt keyed by the file's id is inserted (INSERT OR IGNORE)
 // and the row is written only when the receipt is new; the file is removed
@@ -37,7 +38,37 @@ const (
 	trendsSpoolDrainBudget = 500 * time.Millisecond
 	// trendsSpoolBatch rows share one drain transaction (each one short).
 	trendsSpoolBatch = 64
+	// A queued row is <id>.pending, or <id>.pending2 when it has a Guard: a
+	// tokopt from before guards reads only .pending files and would drop the
+	// unknown field and write the row unguarded (a second resume_lean credit
+	// while an update rolls out). It skips .pending2 files and leaves them in
+	// place for a newer drain.
+	trendsSpoolExt        = ".pending"
+	trendsSpoolGuardedExt = ".pending2"
 )
+
+// trendsSpoolID is the record id of a queued file's name; ok=false for a
+// name that is not a queued row.
+func trendsSpoolID(name string) (id string, ok bool) {
+	for _, ext := range []string{trendsSpoolExt, trendsSpoolGuardedExt} {
+		if id, ok := strings.CutSuffix(name, ext); ok && id != "" {
+			return id, true
+		}
+	}
+	return "", false
+}
+
+// trendsSpoolPending counts the queued files in dir.
+func trendsSpoolPending(dir string) int {
+	names, _ := os.ReadDir(dir)
+	n := 0
+	for _, en := range names {
+		if _, ok := trendsSpoolID(en.Name()); ok {
+			n++
+		}
+	}
+	return n
+}
 
 // trendsRow is one row a hook writes to a table of trendsTables.
 type trendsRow struct {
@@ -285,8 +316,12 @@ func trendsSpool(snap string, r *trendsRow) bool {
 	if pyMkdir(dir, 0o700) != nil {
 		return false
 	}
-	if ptSpoolPending(dir) >= trendsSpoolMax {
+	if trendsSpoolPending(dir) >= trendsSpoolMax {
 		return false
+	}
+	ext := trendsSpoolExt
+	if r.Guard != "" {
+		ext = trendsSpoolGuardedExt
 	}
 	tmp := filepath.Join(dir, rec.ID+"."+strconv.Itoa(os.Getpid())+".writing")
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -298,7 +333,7 @@ func trendsSpool(snap string, r *trendsRow) bool {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(tmp, filepath.Join(dir, rec.ID+".pending"))
+		err = os.Rename(tmp, filepath.Join(dir, rec.ID+ext))
 	}
 	if err != nil {
 		_ = os.Remove(tmp)
@@ -344,14 +379,15 @@ func trendsSpoolDecode(v trendsSpoolVal) (any, bool) {
 	return nil, false
 }
 
-// trendsSpoolRead reads and checks one .pending file; ok=false for a file
-// that is not a valid record of its own name (it is then removed).
+// trendsSpoolRead reads and checks one queued file; ok=false for a file that
+// is not a valid record of its own name (it is then removed).
 func trendsSpoolRead(path string) (rec trendsSpoolRec, row *trendsRow, ok bool, err error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return rec, nil, false, err
 	}
-	if json.Unmarshal(data, &rec) != nil || rec.ID != strings.TrimSuffix(filepath.Base(path), ".pending") {
+	id, named := trendsSpoolID(filepath.Base(path))
+	if json.Unmarshal(data, &rec) != nil || !named || rec.ID != id {
 		return rec, nil, false, nil
 	}
 	row = &trendsRow{Table: rec.Table, Cols: rec.Cols, Unique: rec.Unique, OrIgnore: rec.OrIgnore, Guard: rec.Guard}
@@ -390,7 +426,7 @@ func (x *trendsSpoolIndex) queued(session string) bool {
 	}
 	for _, en := range entries {
 		name := en.Name()
-		if !strings.HasSuffix(name, ".pending") || !en.Type().IsRegular() {
+		if _, ok := trendsSpoolID(name); !ok || !en.Type().IsRegular() {
 			continue
 		}
 		ids, seen := x.byName[name]
@@ -439,8 +475,9 @@ func trendsSpoolDrain(db *pyDB, snap string, budget time.Duration) int {
 	var paths []string
 	for _, en := range entries {
 		name := en.Name()
+		_, queued := trendsSpoolID(name)
 		switch {
-		case strings.HasSuffix(name, ".pending") && en.Type().IsRegular():
+		case queued && en.Type().IsRegular():
 			paths = append(paths, filepath.Join(dir, name))
 		case strings.HasSuffix(name, ".writing"):
 			// A hook killed between create and rename: gone after an hour.
@@ -581,7 +618,9 @@ func trendsSpoolSweepReceipts(db *pyDB, dir string) {
 		if !ok {
 			continue
 		}
-		if _, err := os.Lstat(filepath.Join(dir, id+".pending")); errors.Is(err, fs.ErrNotExist) {
+		_, err1 := os.Lstat(filepath.Join(dir, id+trendsSpoolExt))
+		_, err2 := os.Lstat(filepath.Join(dir, id+trendsSpoolGuardedExt))
+		if errors.Is(err1, fs.ErrNotExist) && errors.Is(err2, fs.ErrNotExist) {
 			gone = append(gone, []any{id})
 		}
 	}

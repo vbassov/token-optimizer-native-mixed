@@ -20,7 +20,7 @@ func spoolPending(t *testing.T, snap string) []string {
 	}
 	var out []string
 	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".pending") {
+		if _, ok := trendsSpoolID(e.Name()); ok {
 			out = append(out, e.Name())
 		}
 	}
@@ -257,10 +257,39 @@ func TestSpoolResumeLeanGuard(t *testing.T) {
 	if trendsSpool(snap, bad) {
 		t.Error("a row with an unknown guard was queued")
 	}
-	if got := spoolPending(t, snap); len(got) != 4 {
+	got := spoolPending(t, snap)
+	if len(got) != 4 {
 		t.Fatalf("queued %d rows, want 4", len(got))
 	}
+	// A drain from before guards reads only .pending names: a guarded row
+	// must never carry one, or it would be written unguarded.
+	for _, name := range got {
+		if strings.HasSuffix(name, ".pending") {
+			t.Errorf("guarded row queued as %s, readable by a drain that ignores the guard", name)
+		}
+	}
 	if err := holder.rollback(); err != nil {
+		t.Fatal(err)
+	}
+	// A receipt left by a crashed drain stays while its .pending2 file does.
+	gid, _ := trendsSpoolID(got[0])
+	if _, err := db.exec("CREATE TABLE IF NOT EXISTS trends_spool_receipts (id TEXT PRIMARY KEY, applied_at TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.exec("INSERT INTO trends_spool_receipts (id) VALUES (?)", gid); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.commit(); err != nil {
+		t.Fatal(err)
+	}
+	trendsSpoolSweepReceipts(db, trendsSpoolDir(snap))
+	if n := fxInt(t, db, "SELECT COUNT(*) FROM trends_spool_receipts WHERE id = '"+gid+"'"); n != 1 {
+		t.Error("the receipt of a queued .pending2 file was swept")
+	}
+	if _, err := db.exec("DELETE FROM trends_spool_receipts"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.commit(); err != nil {
 		t.Fatal(err)
 	}
 	trendsSpoolDrain(db, snap, time.Minute)
