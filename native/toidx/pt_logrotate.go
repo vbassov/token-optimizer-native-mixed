@@ -17,10 +17,9 @@ import "os"
 
 // Caps of the logs that rotate.
 const (
-	ptLogCapFunnel     = 8 << 20   // diagnostics/structure_funnel.jsonl: one line per Read hook call
-	ptLogCapPeriphery  = 4 << 20   // diagnostics/periphery_exposures.jsonl
-	ptLogCapDiagnostic = 1 << 20   // the other diagnostics jsonl files
-	ptLogCapRunner     = 256 << 10 // the hook runners' diagnostics logs
+	ptLogCapFunnel     = 8 << 20 // diagnostics/structure_funnel.jsonl: one line per Read hook call
+	ptLogCapPeriphery  = 4 << 20 // diagnostics/periphery_exposures.jsonl
+	ptLogCapDiagnostic = 1 << 20 // the other diagnostics jsonl files
 )
 
 // ptAppendLog appends data to the log at path (created with perm), rotating

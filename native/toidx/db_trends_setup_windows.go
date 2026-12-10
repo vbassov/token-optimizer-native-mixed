@@ -17,14 +17,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"math"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -635,16 +633,6 @@ func (oc *dbTrendsObsCache) save() {
 	}
 	oc.dirty = false
 	oc.pending = 0
-}
-
-// dbTrendsIsPermission is isinstance(err, PermissionError) for a Windows error: CPython maps
-// access denied, sharing and lock violations to EACCES.
-func dbTrendsIsPermission(err error) bool {
-	var errno syscall.Errno
-	if errors.As(err, &errno) && (errno == 5 || errno == 32 || errno == 33) {
-		return true
-	}
-	return os.IsPermission(err)
 }
 
 // ---- structural_archives.discover ------------------------------------------------------------
