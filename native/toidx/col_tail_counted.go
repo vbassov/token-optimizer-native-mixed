@@ -9,20 +9,25 @@ func init() {
 	colStepCountedTail = colTailCounted
 }
 
-func colTailCounted(e *colEnv) (counted int) {
-	counted = 1
-	defer func() {
-		r := recover()
-		if r == nil {
-			return
-		}
-		switch r.(type) {
+func colTailCounted(e *colEnv) int {
+	counted := 1
+	if _, raised := catchWhere(func() { colTailCountedRun(e, &counted) }, func(p any) bool {
+		switch p.(type) {
 		case colDBError, colTBExc:
-			counted = max(1, counted)
-			return
+			return true
 		}
-		panic(r)
-	}()
+		return false
+	}); raised {
+		return max(1, counted) // the pending count as far as it got, at least 1
+	}
+	return counted
+}
+
+// colTailCountedRun is the block's try body; *countedp is counted_pending as
+// it stands when an exception escapes.
+func colTailCountedRun(e *colEnv, countedp *int) {
+	counted := *countedp
+	defer func() { *countedp = counted }()
 	stats := colTranscriptCollectPass(e)
 	b := e.budgets()
 	if e.Drain == "full" {
@@ -46,5 +51,4 @@ func colTailCounted(e *colEnv) (counted int) {
 	if colTBBackfillPending(stats) {
 		counted++
 	}
-	return counted
 }

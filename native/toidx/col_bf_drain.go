@@ -506,16 +506,20 @@ func colRunUpgradeDrain(e *colEnv, days int) (n int, ran bool) {
 	e.Drain = "full"
 	defer func() { e.lookup, e.Drain = prevLookup, prevDrain }()
 	defer colUpgradeDrainReleaseLock(e)
-	defer func() {
-		if r := recover(); r != nil {
-			if x, ok := r.(colDBError); ok && isOperational(x.err) && isLockedOrBusy(x.err) {
-				colBfLogSpawnFailure(e.SnapDir, "upgrade drain deferred after SQLite contention")
-				n, ran = 0, true
-				return
-			}
-			panic(r)
+	if x, failed := catchAs[colDBError](func() { n, ran = colUpgradeDrainCollect(e, days) }); failed {
+		if !isOperational(x.err) || !isLockedOrBusy(x.err) {
+			panic(x)
 		}
-	}()
+		// except sqlite3.OperationalError (locked / busy): the drain waits for the next run
+		colBfLogSpawnFailure(e.SnapDir, "upgrade drain deferred after SQLite contention")
+		return 0, true
+	}
+	return n, ran
+}
+
+// colUpgradeDrainCollect is the drain's collect under the running lock
+// (ran=false: another drain holds it).
+func colUpgradeDrainCollect(e *colEnv, days int) (int, bool) {
 	held, release := colUpgradeDrainRunning(e)
 	if !held {
 		return 0, false

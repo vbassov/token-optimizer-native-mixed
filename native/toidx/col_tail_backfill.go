@@ -67,29 +67,25 @@ type colTBExc struct{ name string }
 func colTBRaise(name string) { panic(colTBExc{name}) }
 
 // colTBTry runs f as `try: f() except Exception as exc: name = type(exc).__name__`.
-func colTBTry(f func()) (name string) {
-	defer func() {
-		r := recover()
-		if r == nil {
-			return
+func colTBTry(f func()) string {
+	exc, _ := catchWhere(f, func(p any) bool {
+		switch p.(type) {
+		case colTBExc, colDBError, colCtdAbort:
+			return true
 		}
-		switch x := r.(type) {
-		case colTBExc:
-			name = x.name
-			return
-		case colDBError:
-			name = "OperationalError"
-			if pe := colDBErr(x.err); pe != nil {
-				name = pe.class
-			}
-			return
-		case colCtdAbort:
-			name = "Error"
-			return
+		return false
+	})
+	switch x := exc.(type) {
+	case colTBExc:
+		return x.name
+	case colDBError:
+		if pe := colDBErr(x.err); pe != nil {
+			return pe.class
 		}
-		panic(r)
-	}()
-	f()
+		return "OperationalError"
+	case colCtdAbort:
+		return "Error"
+	}
 	return ""
 }
 

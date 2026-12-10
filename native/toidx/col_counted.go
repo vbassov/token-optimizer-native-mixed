@@ -64,24 +64,18 @@ func colCtdRaise() { panic(colCtdAbort{}) }
 // colCtdGuard runs body as Python's try/except Exception: an abort or a
 // sqlite3.Error ends it quietly; a hand-off still hands off.
 func colCtdGuard(body func()) {
-	defer func() {
-		r := recover()
-		if r == nil {
-			return
-		}
-		switch x := r.(type) {
-		case colCtdAbort, colDBError:
-			return
-		case fallbackErr:
-			panic(colHandoff{"counted_" + colReasonSlug(x.reason)})
+	exc, _ := catchWhere(body, func(p any) bool {
+		switch x := p.(type) {
+		case colCtdAbort, colDBError, fallbackErr:
+			return true
 		case error:
-			if colDBErr(x) != nil {
-				return
-			}
+			return colDBErr(x) != nil
 		}
-		panic(r)
-	}()
-	body()
+		return false
+	})
+	if x, isFallback := exc.(fallbackErr); isFallback {
+		panic(colHandoff{"counted_" + colReasonSlug(x.reason)})
+	}
 }
 
 // colCtdExec is conn.execute(...) whose sqlite3.Error ends the pass.
