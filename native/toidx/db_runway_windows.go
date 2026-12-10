@@ -107,19 +107,15 @@ type dbRunwayExc struct{ what string }
 func dbRunwayRaise(what string) { panic(dbRunwayExc{what}) }
 
 // dbRunwayCatch runs fn as `try: ... except Exception:`; caught=true when it raised.
-func dbRunwayCatch(fn func()) (caught bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			switch r.(type) {
-			case dbRunwayExc, dbSvStoryExc:
-				caught = true
-				return
-			}
-			panic(r)
+func dbRunwayCatch(fn func()) bool {
+	_, caught := catchWhere(fn, func(p any) bool {
+		switch p.(type) {
+		case dbRunwayExc, dbSvStoryExc:
+			return true
 		}
-	}()
-	fn()
-	return false
+		return false
+	})
+	return caught
 }
 
 // ---- value helpers -------------------------------------------------------------------------
@@ -373,19 +369,17 @@ func dbRunwayWeeklySignal(c *dbCtx, resets any, now float64) bool {
 // activity_window=(start, end)); keyErr when a KeyError escaped it (caught by the caller). Any
 // other raise escaping the pool goes on to runway_snapshot's except Exception.
 func dbRunwayWeeklyPool(c *dbCtx, startISO string, startUS, endUS int64) (pool *dbSvRoutePool, keyErr bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if e, isRaise := r.(dbSvRouteRaise); isRaise {
-				if e.kind == "key" {
-					pool, keyErr = nil, true
-					return
-				}
-				dbRunwayRaise(e.kind)
-			}
-			panic(r)
-		}
-	}()
-	return dbSvRouteWeightPool(c, startISO, 7, &dbSvRouteActWin{startUS, endUS}), false
+	e, raised := catchAs[dbSvRouteRaise](func() {
+		pool = dbSvRouteWeightPool(c, startISO, 7, &dbSvRouteActWin{startUS, endUS})
+	})
+	switch {
+	case !raised:
+		return pool, false
+	case e.kind == "key":
+		return nil, true
+	}
+	dbRunwayRaise(e.kind)
+	return nil, false
 }
 
 // dbRunwayWeeklyCache is the 60-second weekly_full_value.json check; hit=false where Python

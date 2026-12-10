@@ -74,21 +74,24 @@ func dbSbarMust(err error) {
 }
 
 // dbSbarCatchSQL runs fn; the sqlite3.Error it raised, or nil.
-func dbSbarCatchSQL(fn func()) (pe *sqlError) {
-	defer func() {
-		switch r := recover().(type) {
-		case nil:
-		case dbSbarSQL:
-			pe = r.err
-		case colDBError:
-			if pe = colDBErr(r.err); pe == nil {
-				ptQFail("db_sbar_db_error_not_sqlite")
-			}
-		default:
-			panic(r)
+func dbSbarCatchSQL(fn func()) *sqlError {
+	exc, _ := catchWhere(fn, func(p any) bool {
+		switch p.(type) {
+		case dbSbarSQL, colDBError:
+			return true
 		}
-	}()
-	fn()
+		return false
+	})
+	switch r := exc.(type) {
+	case dbSbarSQL:
+		return r.err
+	case colDBError:
+		pe := colDBErr(r.err)
+		if pe == nil {
+			ptQFail("db_sbar_db_error_not_sqlite")
+		}
+		return pe
+	}
 	return nil
 }
 
@@ -559,21 +562,24 @@ func dbSbarCountedHeadline(c *dbCtx) (out any) {
 		return nil
 	}
 	defer db.close()
-	defer func() {
-		switch r := recover().(type) {
-		case nil:
-		case ptQUnsure, runtime.Error:
-			panic(r)
-		case error, dbSvStoryExc, colDBError:
-			out = nil
-		default:
-			panic(r)
+	if _, raised := catchWhere(func() {
+		if overall := dbSvCloseTotalOverall(db); overall != nil {
+			out = dbSvCloseHeadlineOf(c, overall, true)
+		} else {
+			out = dbSvCloseHeadlineOf(c, dbSvCloseTotal(db, true), false)
 		}
-	}()
-	if overall := dbSvCloseTotalOverall(db); overall != nil {
-		return dbSvCloseHeadlineOf(c, overall, true)
+	}, func(p any) bool {
+		switch p.(type) {
+		case runtime.Error: // a fault of the port goes on
+			return false
+		case error, dbSvStoryExc, colDBError:
+			return true
+		}
+		return false
+	}); raised {
+		return nil
 	}
-	return dbSvCloseHeadlineOf(c, dbSvCloseTotal(db, true), false)
+	return out
 }
 
 // dbSbarNextAction mirrors next_actions.status_action.

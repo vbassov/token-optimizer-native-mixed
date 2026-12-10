@@ -88,31 +88,17 @@ func dbSvRouteThrow(kind string) { panic(dbSvRouteRaise{kind}) }
 
 // dbSvRouteCatch runs fn; caught=true when it raised one of kinds ("*" is except Exception).
 // The sqlite errors of the reused core / collect helpers count as "sqlite".
-func dbSvRouteCatch(fn func(), kinds ...string) (caught bool) {
-	defer func() {
-		r := recover()
-		if r == nil {
-			return
-		}
-		kind := ""
-		switch x := r.(type) {
-		case dbSvRouteRaise:
+func dbSvRouteCatch(fn func(), kinds ...string) bool {
+	_, caught := catchWhere(fn, func(p any) bool {
+		kind := "sqlite"
+		if x, ok := p.(dbSvRouteRaise); ok {
 			kind = x.kind
-		case dbSvCoreRaise, colDBError:
-			kind = "sqlite"
-		default:
-			panic(r)
+		} else if !dbSvCoreSQL(p) {
+			return false
 		}
-		for _, k := range kinds {
-			if k == "*" || k == kind {
-				caught = true
-				return
-			}
-		}
-		panic(r)
-	}()
-	fn()
-	return false
+		return containsStr(kinds, "*") || containsStr(kinds, kind)
+	})
+	return caught
 }
 
 // ---- value helpers -------------------------------------------------------------------------

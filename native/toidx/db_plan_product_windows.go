@@ -215,14 +215,12 @@ func dbPlanProductRecord(x *dbPlanProductX, rec val) {
 // loop makes on the session's tools or instructions; a TypeError on the way
 // becomes Fail (raised only if the record is inside its window).
 func dbPlanProductDelta(r *dbPlanXRec, a val, deferred bool) {
-	defer func() {
-		if p := recover(); p != nil {
-			if _, ok := p.(dbPlanScanAbort); !ok {
-				panic(p)
-			}
-			r.Fail, r.Removed, r.Set, r.Mismatch = dbPlanXAbort, nil, nil, false
-		}
-	}()
+	if _, aborted := catchAs[dbPlanScanAbort](func() { dbPlanProductDeltaFill(r, a, deferred) }); aborted {
+		r.Fail, r.Removed, r.Set, r.Mismatch = dbPlanXAbort, nil, nil, false
+	}
+}
+
+func dbPlanProductDeltaFill(r *dbPlanXRec, a val, deferred bool) {
 	rawNames := dbPlanAny(get(a, "addedNames"))
 	valuesKey := "addedBlocks"
 	if deferred {

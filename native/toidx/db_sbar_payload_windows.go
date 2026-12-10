@@ -139,19 +139,14 @@ func dbSbarTry(fn func()) (raised bool) {
 // dbSbarInt is int(v): ok=false for TypeError/ValueError; OverflowError (never in an
 // except tuple here) is raised.
 func dbSbarInt(v any) (n int64, ok bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			x, isExc := r.(dkModExc)
-			if !isExc {
-				panic(r)
-			}
-			if x.class != "TypeError" && x.class != "ValueError" {
-				panic(dbSbarRaise{"int_" + x.class})
-			}
-			n, ok = 0, false
-		}
-	}()
-	return dkModIntOf(v), true
+	switch class := dkModTry(func() { n = dkModIntOf(v) }); class {
+	case "":
+		return n, true
+	case "TypeError", "ValueError":
+		return 0, false
+	default:
+		panic(dbSbarRaise{"int_" + class})
+	}
 }
 
 // dbSbarAny is v as a JSON value: a nil dict is None.
@@ -228,21 +223,14 @@ func dbSbarTranscriptState(c *dbCtx, path string) (any, any, any) {
 			lastTS = c.Env.keepwarmEpoch(ptQGet(rec, "timestamp", nil))
 		}
 		if lifetime == "" {
-			kind := func() (k string) {
-				defer func() {
-					if r := recover(); r != nil {
-						x, ok := r.(dkModExc)
-						if !ok {
-							panic(r)
-						}
-						if x.class != "TypeError" && x.class != "ValueError" && x.class != "OverflowError" {
-							panic(dbSbarRaise{"transcript_" + x.class})
-						}
-						k = "unknown" // one malformed row; the older rows still count
-					}
-				}()
-				return dkModTTL(u)
-			}()
+			var kind string
+			switch class := dkModTry(func() { kind = dkModTTL(u) }); class {
+			case "":
+			case "TypeError", "ValueError", "OverflowError":
+				kind = "unknown" // one malformed row; the older rows still count
+			default:
+				panic(dbSbarRaise{"transcript_" + class})
+			}
 			if kind != "unknown" {
 				lifetime = kind
 			}

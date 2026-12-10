@@ -60,24 +60,29 @@ func dbTrendsThrow(class string) { panic(dbTrendsRaise{class}) }
 
 // dbTrendsTry runs fn and returns the class of the Python exception that escaped it ("" when
 // none did). sqlite3 errors the collect helpers raise (colDBError) are "sqlite3.Error".
-func dbTrendsTry(fn func()) (class string) {
-	defer func() {
-		switch r := recover().(type) {
-		case nil:
-		case dbTrendsRaise:
-			class = r.class
-		case ssStructRaise:
-			class = r.what
-			if i := strings.IndexByte(class, ':'); i >= 0 {
-				class = class[:i]
-			}
-		case colDBError:
-			class = "sqlite3.Error"
-		default:
-			panic(r)
+func dbTrendsTry(fn func()) string {
+	exc, _ := catchWhere(fn, func(p any) bool {
+		switch p.(type) {
+		case dbTrendsRaise, ssStructRaise, colDBError:
+			return true
 		}
-	}()
-	fn()
+		return false
+	})
+	return dbTrendsClass(exc)
+}
+
+// dbTrendsClass is the Python class of panic payload p, "" when p is not an
+// exception the trends code catches.
+func dbTrendsClass(p any) string {
+	switch r := p.(type) {
+	case dbTrendsRaise:
+		return r.class
+	case ssStructRaise:
+		class, _, _ := strings.Cut(r.what, ":")
+		return class
+	case colDBError:
+		return "sqlite3.Error"
+	}
 	return ""
 }
 
@@ -175,18 +180,7 @@ func dbTrendsUpkeep(c *dbCtx, e *colEnv, db *sqlDB, days int) {
 	colBfWallNow = func() time.Time { return c.Now().In(c.Loc) }
 	defer func() { colBfWallNow = saved }()
 	e.DB = db
-	func() {
-		defer func() {
-			switch r := recover().(type) {
-			case nil:
-			case colDBError:
-				_ = db.rollback()
-			case colHandoff:
-				ptQFail("db_trends_upkeep_" + colReasonSlug(r.why))
-			default:
-				panic(r)
-			}
-		}()
+	exc, _ := catchWhere(func() {
 		if colDedupeSessionRows(db) > 0 {
 			colRebuildAggregateTables(db)
 		}
@@ -195,7 +189,19 @@ func dbTrendsUpkeep(c *dbCtx, e *colEnv, db *sqlDB, days int) {
 		}
 		colBackfillSessionMetrics(e, days, 50)
 		colBackfillDailyUsage(e, days, 3.0)
-	}()
+	}, func(p any) bool {
+		switch p.(type) {
+		case colDBError, colHandoff:
+			return true
+		}
+		return false
+	})
+	switch x := exc.(type) {
+	case colDBError: // except sqlite3.Error: the upkeep is skipped
+		_ = db.rollback()
+	case colHandoff:
+		ptQFail("db_trends_upkeep_" + colReasonSlug(x.why))
+	}
 	_, _ = db.query("PRAGMA busy_timeout=5000")
 }
 

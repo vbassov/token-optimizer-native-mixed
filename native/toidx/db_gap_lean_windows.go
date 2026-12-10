@@ -63,19 +63,30 @@ func dbGapLeanState(c *dbCtx) *dbGapLean {
 	}).(*dbGapLean)
 }
 
-func (g *dbGapLean) verified(cutoff string) (res any) {
-	defer func() {
-		if r := recover(); r != nil {
-			switch x := r.(type) {
-			case dbGapLeanRaise, dbSvCoreRaise, colDBError, colTBExc:
-				res = nil
-			case colHandoff:
-				ptQFail("db_gap_lean_" + colReasonSlug(x.why))
-			default:
-				panic(r)
-			}
+// dbGapLeanTry runs fn as verified_summary's `except Exception`: true when an
+// exception escaped it. A colFail of the reused collect code hands off.
+func dbGapLeanTry(fn func()) bool {
+	exc, raised := catchWhere(fn, func(p any) bool {
+		switch p.(type) {
+		case dbGapLeanRaise, dbSvCoreRaise, colDBError, colTBExc, colHandoff:
+			return true
 		}
-	}()
+		return false
+	})
+	if h, isHandoff := exc.(colHandoff); isHandoff {
+		ptQFail("db_gap_lean_" + colReasonSlug(h.why))
+	}
+	return raised
+}
+
+func (g *dbGapLean) verified(cutoff string) (res any) {
+	if dbGapLeanTry(func() { res = g.verifiedRun(cutoff) }) {
+		return nil
+	}
+	return res
+}
+
+func (g *dbGapLean) verifiedRun(cutoff string) any {
 	links := g.resolved()
 	db := dbSvCoreDB(g.c)
 	rows, err := db.query("SELECT id, timestamp, tokens_saved, cost_saved_usd, session_id, "+
@@ -277,18 +288,13 @@ func (g *dbGapLean) transcriptLookup(sid string) string {
 // resolved is lean_resume_receivers.resolved(conn) inside verified_summary's try: any
 // exception is {}.
 func (g *dbGapLean) resolved() (out map[int64]string) {
-	defer func() {
-		if r := recover(); r != nil {
-			switch x := r.(type) {
-			case dbGapLeanRaise, dbSvCoreRaise, colDBError, colTBExc:
-				out = map[int64]string{}
-			case colHandoff:
-				ptQFail("db_gap_lean_" + colReasonSlug(x.why))
-			default:
-				panic(r)
-			}
-		}
-	}()
+	if dbGapLeanTry(func() { out = g.resolvedRun() }) {
+		return map[int64]string{}
+	}
+	return out
+}
+
+func (g *dbGapLean) resolvedRun() map[int64]string {
 	db := dbSvCoreDB(g.c)
 	intOf := func(v any) int64 {
 		n, ok := v.(int64)
@@ -431,7 +437,7 @@ func (g *dbGapLean) resolved() (out map[int64]string) {
 		pending = append(pending, unsearched{start: sr.start, mtimeS: colStatMtime(st), exact: exact, older: old,
 			path: sr.path, sid: sr.sid, size: st.Size()})
 	}
-	out = map[int64]string{}
+	out := map[int64]string{}
 	read := map[string][]dbGapLeanDelivery{}
 	readOK := map[string]bool{}
 	budgetFiles, budgetBytes := int64(16), int64(256*1024*1024)

@@ -40,14 +40,13 @@ func dbGapRfWriters(c *dbCtx, summary jsonObj) {
 
 // dbGapRfHook runs fn as `try: hook(facade, summary) except Exception: pass`.
 func dbGapRfHook(fn func()) {
-	defer func() {
-		switch r := recover().(type) {
-		case nil, dbGapRfExc, avExc: // avExc: a Python exception raised by a reused apply-safe port
-		default:
-			panic(r)
+	_, _ = catchWhere(fn, func(p any) bool {
+		switch p.(type) {
+		case dbGapRfExc, avExc: // avExc: a Python exception raised by a reused apply-safe port
+			return true
 		}
-	}()
-	fn()
+		return false
+	})
 }
 
 // dbGapRfReplace writes text through a temp sibling and replaces path with it

@@ -112,17 +112,18 @@ func dbSvCoreThrow(what string) { panic(dbSvCoreRaise{what}) }
 
 // dbSvCoreTry runs fn; raised=true when a sqlite3 error (dbSvCoreRaise or the collect
 // helpers' colDBError) escaped it.
-func dbSvCoreTry(fn func()) (raised bool) {
-	defer func() {
-		switch r := recover().(type) {
-		case nil:
-		case dbSvCoreRaise, colDBError:
-			raised = true
-		default:
-			panic(r)
-		}
-	}()
-	fn()
+func dbSvCoreTry(fn func()) bool {
+	_, raised := catchWhere(fn, dbSvCoreSQL)
+	return raised
+}
+
+// dbSvCoreSQL reports whether panic payload p is a sqlite3 error of the core or
+// the collect helpers.
+func dbSvCoreSQL(p any) bool {
+	switch p.(type) {
+	case dbSvCoreRaise, colDBError:
+		return true
+	}
 	return false
 }
 

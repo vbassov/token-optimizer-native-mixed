@@ -270,29 +270,29 @@ type dbSvStructExc struct {
 }
 
 // dbSvStructTry runs fn and returns the Python exception that escaped it (nil when none did).
-func dbSvStructTry(fn func()) (exc *dbSvStructExc) {
-	defer func() {
-		switch r := recover().(type) {
-		case nil:
-		case dbSvStructSQLRaise:
-			exc = &dbSvStructExc{class: r.pe.class, msg: r.pe.msg, exact: true, hasMsg: true}
-		case colDBError:
-			if pe := colDBErr(r.err); pe != nil {
-				exc = &dbSvStructExc{class: pe.class, msg: pe.msg, exact: true, hasMsg: true}
-			} else {
-				exc = &dbSvStructExc{class: "sqlite3.Error"}
-			}
-		case dbTrendsRaise:
-			// "OSError" may stand for one of its subclasses; "sqlite3.Error" for any sqlite3 class.
-			exc = &dbSvStructExc{class: r.class, exact: r.class != "sqlite3.Error" && r.class != "OSError"}
-		case ssStructRaise:
-			cls, _, _ := strings.Cut(r.what, ":")
-			exc = &dbSvStructExc{class: cls, exact: cls != "OSError"}
-		default:
-			panic(r)
+func dbSvStructTry(fn func()) *dbSvStructExc {
+	p, _ := catchWhere(fn, func(p any) bool {
+		switch p.(type) {
+		case dbSvStructSQLRaise, colDBError, dbTrendsRaise, ssStructRaise:
+			return true
 		}
-	}()
-	fn()
+		return false
+	})
+	switch r := p.(type) {
+	case dbSvStructSQLRaise:
+		return &dbSvStructExc{class: r.pe.class, msg: r.pe.msg, exact: true, hasMsg: true}
+	case colDBError:
+		if pe := colDBErr(r.err); pe != nil {
+			return &dbSvStructExc{class: pe.class, msg: pe.msg, exact: true, hasMsg: true}
+		}
+		return &dbSvStructExc{class: "sqlite3.Error"}
+	case dbTrendsRaise:
+		// "OSError" may stand for one of its subclasses; "sqlite3.Error" for any sqlite3 class.
+		return &dbSvStructExc{class: r.class, exact: r.class != "sqlite3.Error" && r.class != "OSError"}
+	case ssStructRaise:
+		cls, _, _ := strings.Cut(r.what, ":")
+		return &dbSvStructExc{class: cls, exact: cls != "OSError"}
+	}
 	return nil
 }
 

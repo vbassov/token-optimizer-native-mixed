@@ -327,19 +327,13 @@ func dbSvCloseRefresh(c *dbCtx, since jsonObj, estimate, window any) {
 	defer db.close()
 	nowUS := c.Now().UnixMicro()
 	committed := false
-	func() {
-		defer func() {
-			if committed {
-				return
-			}
+	defer func() {
+		if !committed {
 			_ = db.rollback()
-			switch r := recover().(type) {
-			case nil, dbSvCloseAbort, colCtdAbort, dbSvStoryExc:
-			case colDBError:
-			default:
-				panic(r)
-			}
-		}()
+		}
+	}()
+	// except (sqlite3.Error, ValueError, ...): rolled back, the closes wait for the next refresh
+	_, _ = catchWhere(func() {
 		if err := db.begin("BEGIN"); err != nil {
 			dbSvCloseRaise()
 		}
@@ -352,7 +346,13 @@ func dbSvCloseRefresh(c *dbCtx, since jsonObj, estimate, window any) {
 			dbSvCloseRaise()
 		}
 		committed = true
-	}()
+	}, func(p any) bool {
+		switch p.(type) {
+		case dbSvCloseAbort, colCtdAbort, dbSvStoryExc, colDBError:
+			return true
+		}
+		return false
+	})
 }
 
 // dbSvCloseRemovalDay mirrors counted_closes._removal_day(row).

@@ -45,19 +45,15 @@ func dbSvEstKeepwarm(c *dbCtx, cutoff string) any {
 }
 
 // dbSvEstKWTry is headline_pool's `except Exception: return None`.
-func dbSvEstKWTry(fn func()) (raised bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			switch r.(type) {
-			case dbCacheRaise, dkModExc, dbSvCoreRaise, colDBError:
-				raised = true
-				return
-			}
-			panic(r)
+func dbSvEstKWTry(fn func()) bool {
+	_, raised := catchWhere(fn, func(p any) bool {
+		switch p.(type) {
+		case dbCacheRaise, dkModExc, dbSvCoreRaise, colDBError:
+			return true
 		}
-	}()
-	fn()
-	return false
+		return false
+	})
+	return raised
 }
 
 // dbSvEstKeepwarmVerified is keepwarm_economics.verified_summary(facade, days, now): pings,

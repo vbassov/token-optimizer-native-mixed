@@ -89,18 +89,10 @@ func dbEffectQuery(db *sqlDB, q string, args ...any) [][]any {
 // dbEffectAttach is the session_effect half of headline.attach: summary(days), or
 // {"available": False, "reason": type(err).__name__} for an exception.
 func dbEffectAttach(c *dbCtx, days int) (res jsonObj) {
-	defer func() {
-		r := recover()
-		if r == nil {
-			return
-		}
-		if x, ok := r.(dbEffectRaise); ok {
-			res = jsonObj{{"available", false}, {"reason", x.class}}
-			return
-		}
-		panic(r)
-	}()
-	return dbEffectSummary(c, days)
+	if x, raised := catchAs[dbEffectRaise](func() { res = dbEffectSummary(c, days) }); raised {
+		return jsonObj{{"available", false}, {"reason", x.class}}
+	}
+	return res
 }
 
 // ---- summary ----------------------------------------------------------------------------
@@ -126,17 +118,9 @@ func dbEffectSummary(c *dbCtx, days int) jsonObj {
 	e := *dbDetectColEnv(c)
 	e.DB = nil
 	var db *sqlDB
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				if x, ok := r.(colDBError); ok {
-					dbEffectDBFail(x.err)
-				}
-				panic(r)
-			}
-		}()
-		db = colInitTrendsDB(&e)
-	}()
+	if x, failed := catchAs[colDBError](func() { db = colInitTrendsDB(&e) }); failed {
+		dbEffectDBFail(x.err) // its sqlite3 class, or a hand-off
+	}
 	defer func() {
 		db.close()
 		e.DB = nil

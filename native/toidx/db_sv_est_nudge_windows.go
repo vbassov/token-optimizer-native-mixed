@@ -95,19 +95,10 @@ func dbSvEstNudgeResolve(c *dbCtx) {
 	}
 	defer conn.close()
 	n := &dbSvEstNudge{c: c, now: dbEpoch(c.Now())}
-	defer func() {
-		r := recover()
-		if r == nil {
-			return
-		}
-		a, ok := r.(dbSvEstNudgeAbort)
-		if !ok {
-			panic(r)
-		}
+	if a, aborted := catchAs[dbSvEstNudgeAbort](func() { n.run(conn) }); aborted {
 		_ = conn.rollback()
 		n.diag(a.class)
-	}()
-	n.run(conn)
+	}
 }
 
 // dbSvEstNudgeCheck raises a failed database call as its sqlite3 exception class.

@@ -808,22 +808,18 @@ func dbPlanProductCompute(c *dbCtx) (check dbPlanProductCheck) {
 			}
 		}
 	}
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(dbPlanScanAbort); ok {
-				check = dbPlanProductCheck{atCap: nil, incomplete: true, obj: jsonObj{
-					{"listing", jsonObj{{"at_cap", nil}}}, {"unused_connectors", []any{}}, {"incomplete", true}}}
-				return
-			}
-			panic(r)
+	if _, aborted := catchAs[dbPlanScanAbort](func() {
+		e := dbDetectColEnv(c)
+		var paths []string
+		for _, f := range colFindAllJSONLDays(e, 30) {
+			paths = append(paths, f.Path)
 		}
-	}()
-	e := dbDetectColEnv(c)
-	var paths []string
-	for _, f := range colFindAllJSONLDays(e, 30) {
-		paths = append(paths, f.Path)
+		check = dbPlanProductScan(c, paths, budget, 30)
+	}); aborted {
+		return dbPlanProductCheck{atCap: nil, incomplete: true, obj: jsonObj{
+			{"listing", jsonObj{{"at_cap", nil}}}, {"unused_connectors", []any{}}, {"incomplete", true}}}
 	}
-	return dbPlanProductScan(c, paths, budget, 30)
+	return check
 }
 
 // dbPlanServer is transcript_product._server(name) ("" = None).

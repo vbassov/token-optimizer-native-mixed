@@ -55,23 +55,21 @@ func (w dbRunwayCounted) pricing() jsonObj {
 // dbRunwayCountedWindow is _counted_window_summary(conn, start, end) for naive UTC
 // microseconds (startOK=false: the start is None, so .tzinfo raises AttributeError).
 func dbRunwayCountedWindow(c *dbCtx, db *sqlDB, startUS int64, startOK bool, endUS int64) (out dbRunwayCounted) {
-	defer func() {
-		r := recover()
-		if r == nil {
-			return
-		}
-		switch x := r.(type) {
+	if _, raised := catchWhere(func() { out = dbRunwayCountedRun(c, db, startUS, startOK, endUS) }, func(p any) bool {
+		switch x := p.(type) {
 		case colCtdAbort, colDBError, dbRunwayExc:
-			out = dbRunwayCounted{}
-			return
+			return true
 		case error:
-			if colDBErr(x) != nil {
-				out = dbRunwayCounted{}
-				return
-			}
+			return colDBErr(x) != nil
 		}
-		panic(r)
-	}()
+		return false
+	}); raised {
+		return dbRunwayCounted{} // the caller's except: an empty window
+	}
+	return out
+}
+
+func dbRunwayCountedRun(c *dbCtx, db *sqlDB, startUS int64, startOK bool, endUS int64) dbRunwayCounted {
 	exists, err := db.queryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='counted_reread'")
 	if err != nil {
 		if colDBErr(err) != nil {
