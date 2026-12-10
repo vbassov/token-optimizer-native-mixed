@@ -120,6 +120,28 @@ func TestAnswerThatIsNotWrittenBooksNothing(t *testing.T) {
 	}
 }
 
+// The late answer's bookings run on their own goroutine, beside the handler
+// that overran: a booking that panics there must not end the process (exit 2),
+// and the bookings after it still run.
+func TestAnswerLateBookingPanicIsContained(t *testing.T) {
+	defer func() { ptHeld = nil }()
+	l := &paLedger{}
+	a := newPtAnswer(paJoin)
+	a.start()
+	ptBook(func() { ptQFail("booking refused") })
+	ptBook(l.book("after-panic"))
+	a.finish("A")
+	// The overrunning handler keeps working on the main goroutine meanwhile.
+	a.start()
+	ptBook(l.book("cut-off"))
+	var out strings.Builder
+	a.late(&out)
+	a.finish("")
+	if out.String() != "A" || !strings.Contains(l.got(), "after-panic") {
+		t.Errorf("answer %q, bookings %q", out.String(), l.got())
+	}
+}
+
 func TestAnswerDropsTheBookingsOfAStepWhoseOutputWasThrownAway(t *testing.T) {
 	defer func() { ptHeld = nil }()
 	l := &paLedger{}

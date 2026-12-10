@@ -153,13 +153,27 @@ func (a *ptAnswer) late(w io.Writer) {
 	}) {
 		return // not written in time, or not at all: nothing is booked for it
 	}
+	// These bookings run on their own goroutine while the main goroutine may
+	// still be inside the handler that overran. Shared state checked: a.parts
+	// and a.after are only touched under the lock held here, a.pending and
+	// ptHeld only by the main goroutine; the bookings themselves open their own
+	// SQLite connections and reach process state only through sync guards
+	// (redaction's sync.Once and rdCustomMemo mutex, sqlWALVolumes sync.Map).
+	// A panic here is off every recover of the runner, so each booking
+	// recovers its own: the hook still exits 0.
 	after := a.after
 	ptWithin(time.Until(end), func() bool {
 		for _, f := range after {
-			f()
+			ptBookSafely(f)
 		}
 		return true
 	})
+}
+
+// ptBookSafely runs one booking off the main goroutine; a panic drops it.
+func ptBookSafely(f func()) {
+	defer func() { _ = recover() }()
+	f()
 }
 
 // ptWithin runs f on its own goroutine and waits at most d for it: false when
