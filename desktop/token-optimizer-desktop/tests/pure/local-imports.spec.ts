@@ -76,9 +76,13 @@ test('every named value imported from a local module is exported by it', () => {
 })
 
 test('a removed export is reported (known-bad)', () => {
+  // Keys go through resolve() so they match missingImports' platform-native
+  // lookup on Windows (C:\x\...) as well as on POSIX (/x/...).
+  const a = resolve('/x/hooks/a.tsx')
+  const b = resolve('/x/src/b.ts')
   const files = new Map([
-    ['/x/hooks/a.tsx', "import { GONE, KEPT, type T } from '../src/b.ts'\n"],
-    ['/x/src/b.ts', 'export const KEPT = 1\nexport type T = number\n'],
+    [a, "import { GONE, KEPT, type T } from '../src/b.ts'\n"],
+    [b, 'export const KEPT = 1\nexport type T = number\n'],
   ])
-  assert.deepEqual(missingImports(files), ["/x/hooks/a.tsx: 'GONE' is not exported by ../src/b.ts"])
+  assert.deepEqual(missingImports(files), [`${a}: 'GONE' is not exported by ../src/b.ts`])
 })
