@@ -11,7 +11,6 @@ package main
 import (
 	"path/filepath"
 	"time"
-	"unicode/utf8"
 )
 
 // status records key = {"at": now, "result": result}.
@@ -19,21 +18,13 @@ func (c *flCtx) status(key, result string) {
 	flWriteStatus(c.home, key, result, time.Now())
 }
 
-// flWriteStatus is _record_hook_status.
+// flWriteStatus is _record_hook_status, under the hook-status lock
+// (st_status.go) so a concurrent Stop hook's key is not lost.
 func flWriteStatus(home, key, result string, now time.Time) {
 	path := filepath.Join(home, "token-optimizer", "hook-status.json")
-	data := pyObj{}
-	if raw, err := readFileShared(path); err == nil && utf8.Valid(raw) {
-		v, err := pyJSONLoads(flUniversalNewlines(string(raw)))
-		switch {
-		case err == errPyJSONUnsure:
-			flLog("status " + key + ": hook-status.json cannot be read, starting over")
-		case err == nil:
-			if o, isObj := v.(pyObj); isObj {
-				data = o
-			}
-		}
-	}
-	data = pyObjSet(data, key, pyObj{{"at", rdPyISOUTC(now.Truncate(time.Second))}, {"result", result}})
-	stWriteStatus(path, pyDumpsIndent(data, true))
+	entry := pyObj{{"at", rdPyISOUTC(now.Truncate(time.Second))}, {"result", result}}
+	stStatusUpdate(path, key, entry, func() (pyObj, bool) {
+		flLog("status " + key + ": hook-status.json cannot be read, starting over")
+		return pyObj{}, true
+	})
 }
