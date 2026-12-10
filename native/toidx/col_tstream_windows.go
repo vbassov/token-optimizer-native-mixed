@@ -185,56 +185,30 @@ func colTSRecordsPass(key string) (db *pyDB, indexed, source int64, err error) {
 	identity := colTSVersion + ":" + dev + ":" + ino
 	size, mtime := st.Size(), st.ModTime().UnixNano()
 	if err := db.begin("BEGIN IMMEDIATE"); err != nil {
-		return nil, 0, 0, err
+		if !isLockedOrBusy(err) {
+			return nil, 0, 0, err
+		}
+		// Another writer holds the index: a pass of another process, or the
+		// daily prune's one-time VACUUM (many seconds). In WAL its last commit
+		// is still readable: serve the records indexed so far, as a pass that
+		// advanced nothing would, when they are still this file's. Its files
+		// row is unchanged, so needs_resume still says the file is incomplete.
+		if db.begin("BEGIN") != nil {
+			return nil, 0, 0, err
+		}
+		offset, _, _, restart, rerr := colTSResumePoint(db, f, key, identity, size, mtime)
+		if rerr != nil {
+			return nil, 0, 0, rerr
+		}
+		if restart {
+			return nil, 0, 0, err // stale rows: the busy error, as before
+		}
+		keep = true // the read transaction stays open: the cursor reads that snapshot
+		return db, offset, size, nil
 	}
-	row, err := db.queryRow("SELECT identity,offset,size,mtime,anchor,skipped FROM files WHERE path=?", key)
+	offset, skipped, identity, restart, err := colTSResumePoint(db, f, key, identity, size, mtime)
 	if err != nil {
 		return nil, 0, 0, err
-	}
-	restart := row == nil
-	if !restart {
-		stored, isStr := row[0].(string)
-		same := isStr && stored == identity
-		if isStr && !same {
-			// Another CPython stat path may spell the same file differently
-			// (colTSIdentities); keep its spelling so neither side restarts.
-			if ids, ok := colTSIdentities(key); ok {
-				for _, id := range ids {
-					if id == stored {
-						same, identity = true, stored
-						break
-					}
-				}
-			}
-		}
-		restart = !same
-	}
-	var offset, skipped int64
-	if !restart {
-		off, ok := row[1].(int64)
-		if !ok {
-			colFail("transcript_index_offset_type") // a float seeks with TypeError, None compares with TypeError
-		}
-		switch {
-		case off > size:
-			restart = true
-		case off < 0:
-			colFail("transcript_index_offset_negative") // read(-n) hashes the whole file
-		default:
-			anchor, err := colTSAnchor(f, off)
-			if err != nil {
-				return nil, 0, 0, err
-			}
-			stored, isStr := row[4].(string)
-			restart = !isStr || stored != anchor || (colCtdEqDB(row[2], size) && !colCtdEqDB(row[3], mtime))
-		}
-		if !restart {
-			sk, ok := row[5].(int64)
-			if !ok {
-				colFail("transcript_index_skipped_type")
-			}
-			offset, skipped = off, sk
-		}
 	}
 	if restart {
 		offset, skipped = 0, 0
@@ -354,6 +328,59 @@ func colTSRecordsPass(key string) (db *pyDB, indexed, source int64, err error) {
 	}
 	keep = true
 	return db, offset, size, nil
+}
+
+// colTSResumePoint reads key's files row (inside the caller's transaction)
+// and says where a pass resumes: restart when there is no row or it no longer
+// describes this file (another identity, a shorter file, another anchor, a
+// rewrite of the same size). identity comes back as the row spells it.
+func colTSResumePoint(db *pyDB, f *os.File, key, identity string, size, mtime int64) (offset, skipped int64, id string, restart bool, err error) {
+	row, err := db.queryRow("SELECT identity,offset,size,mtime,anchor,skipped FROM files WHERE path=?", key)
+	if err != nil {
+		return 0, 0, identity, false, err
+	}
+	if row == nil {
+		return 0, 0, identity, true, nil
+	}
+	stored, isStr := row[0].(string)
+	same := isStr && stored == identity
+	if isStr && !same {
+		// Another CPython stat path may spell the same file differently
+		// (colTSIdentities); keep its spelling so neither side restarts.
+		if ids, ok := colTSIdentities(key); ok {
+			for _, id := range ids {
+				if id == stored {
+					same, identity = true, stored
+					break
+				}
+			}
+		}
+	}
+	if !same {
+		return 0, 0, identity, true, nil
+	}
+	off, ok := row[1].(int64)
+	if !ok {
+		colFail("transcript_index_offset_type") // a float seeks with TypeError, None compares with TypeError
+	}
+	switch {
+	case off > size:
+		return 0, 0, identity, true, nil
+	case off < 0:
+		colFail("transcript_index_offset_negative") // read(-n) hashes the whole file
+	}
+	anchor, err := colTSAnchor(f, off)
+	if err != nil {
+		return 0, 0, identity, false, err
+	}
+	if stored, isStr := row[4].(string); !isStr || stored != anchor || (colCtdEqDB(row[2], size) && !colCtdEqDB(row[3], mtime)) {
+		return 0, 0, identity, true, nil
+	}
+	sk, ok := row[5].(int64)
+	if !ok {
+		colFail("transcript_index_skipped_type")
+	}
+	return off, sk, identity, false, nil
 }
 
 // colTSAnchor is _anchor(handle, offset): sha256 of the (up to) 4096 bytes before offset.

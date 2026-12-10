@@ -1,0 +1,95 @@
+package main
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// While another writer holds transcript-index.db (another pass, or the daily
+// prune's VACUUM), a read serves the records indexed so far instead of
+// failing, and the file still reads as incomplete; rows that no longer
+// describe the file are never served. Everything is under t.TempDir().
+func TestTranscriptIndexReadWhileLocked(t *testing.T) {
+	snap := t.TempDir()
+	t.Setenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR", snap)
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	line := func(i int) string {
+		return `{"type":"user","timestamp":"2026-12-10T10:00:0` + itoa64(int64(i%10)) + `Z","message":{"content":"m` +
+			itoa64(int64(i)) + `"}}` + "\n"
+	}
+	var body strings.Builder
+	for i := range 5 {
+		body.WriteString(line(i))
+	}
+	if err := os.WriteFile(path, []byte(body.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lines := func() (int, error) {
+		t.Helper()
+		r, err := colTSOpenIndexed(path)
+		if err != nil {
+			return 0, err
+		}
+		defer r.Close()
+		b, err := io.ReadAll(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bytes.Count(b, []byte("\n")), nil
+	}
+	if n, err := lines(); err != nil || n != 5 {
+		t.Fatalf("first pass: %d lines, %v", n, err)
+	}
+
+	// The transcript grows, then a writer takes the index.
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 5; i < 8; i++ {
+		_, _ = f.WriteString(line(i))
+	}
+	_ = f.Close()
+	holder, err := pyConnect(filepath.Join(snap, "transcript-index.db"), time.Second, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.close()
+	if err := holder.begin("BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := lines(); err != nil || n != 5 {
+		t.Errorf("locked index: %d lines, %v; want the 5 indexed so far", n, err)
+	}
+	if !colTSIncomplete(path) {
+		t.Error("a file read from a locked index reads as complete")
+	}
+
+	// Rewritten in place (same size, other bytes): the stored rows are stale.
+	data, _ := os.ReadFile(path)
+	if err := os.WriteFile(path, bytes.ReplaceAll(data, []byte(`"m`), []byte(`"x`)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(path, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := lines(); err == nil {
+		t.Errorf("locked index served %d stale lines of a rewritten file", n)
+	}
+
+	if err := holder.rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := lines(); err != nil || n != 8 {
+		t.Errorf("unlocked: %d lines, %v; want 8", n, err)
+	}
+	if colTSIncomplete(path) {
+		t.Error("fully indexed file reads as incomplete")
+	}
+}

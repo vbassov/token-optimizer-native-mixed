@@ -158,7 +158,9 @@ func flTSReclaim(db *pyDB, stop time.Time) {
 		_, _ = db.exec("PRAGMA wal_checkpoint(TRUNCATE)")
 		return
 	}
-	// VACUUM writes the used pages once (through the WAL).
+	// VACUUM writes the used pages once (through the WAL). It holds the write
+	// lock throughout; readers meanwhile serve what is already indexed
+	// (colTSRecordsPass falls back to a read when the lock is taken).
 	need := time.Duration(float64((pages-free)*pageSize) / flTSVacuumBytesPerS * float64(time.Second))
 	if time.Now().Add(need).After(stop) {
 		return // another day, with a fuller budget
