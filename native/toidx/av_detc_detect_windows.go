@@ -494,11 +494,11 @@ func (st detcStats) obj() jsonObj {
 
 // detcFinishExample is _finish_example(text, redact).
 func detcFinishExample(text string, red *detcRedactor) string {
-	out := pyStrip(reSub(detcRe().ws, red.redact(text), detcConst(" "), 0))
-	if pyStrLen(out) <= detcExampleCap {
+	out := stripSpace(reSub(detcRe().ws, red.redact(text), detcConst(" "), 0))
+	if runeLen(out) <= detcExampleCap {
 		return out
 	}
-	return pyHead(out, detcExampleCap-3) + "..."
+	return runeHead(out, detcExampleCap-3) + "..."
 }
 
 // analyse is analyse(traces, price, redact, deadline, split): the candidate

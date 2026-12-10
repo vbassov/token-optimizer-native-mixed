@@ -172,10 +172,10 @@ func smStripJS(source string) string {
 
 // smNormalizeJSSignature is _normalize_js_ts_signature; fallback "" means None.
 func smNormalizeJSSignature(raw, fallback string) string {
-	s := pyStrip(raw)
+	s := stripSpace(raw)
 	s = strings.TrimRight(s, "{")
 	s = strings.TrimRight(s, ";")
-	compact := strings.Join(pyFields(s), " ")
+	compact := strings.Join(splitSpace(s), " ")
 	if compact == "" {
 		if fallback != "" {
 			return fallback
@@ -187,7 +187,7 @@ func smNormalizeJSSignature(raw, fallback string) string {
 	} else if strings.HasPrefix(compact, "export {") {
 		compact = smCompressJSExportList(compact)
 	}
-	if pyStrLen(compact) <= 120 {
+	if runeLen(compact) <= 120 {
 		return compact
 	}
 	return rdCutText(compact, 119, "…") // path_privacy.cut_text: redacted before the cut
@@ -196,7 +196,7 @@ func smNormalizeJSSignature(raw, fallback string) string {
 func smSplitNames(body string) []string {
 	var names []string
 	for _, part := range strings.Split(body, ",") {
-		if p := pyStrip(part); p != "" {
+		if p := stripSpace(part); p != "" {
 			names = append(names, p)
 		}
 	}
@@ -270,7 +270,7 @@ func smMatchJSFunction(clean, raw string, lineno int) (smFnSum, bool) {
 		prefix, _ := smGroupByName(m, "prefix")
 		name, _ := smGroupByName(m, "name")
 		_, isAsync := smGroupByName(m, "async")
-		exported := pyStrip(prefix) != ""
+		exported := stripSpace(prefix) != ""
 		sig := smNormalizeJSSignature(raw, "function "+name+"(...)")
 		if exported && !strings.HasPrefix(sig, "export ") {
 			sig = "export " + sig
@@ -286,12 +286,12 @@ func smMatchJSFunction(clean, raw string, lineno int) (smFnSum, bool) {
 	name, _ := smGroupByName(m, "name")
 	typ, hasType := smGroupByName(m, "type")
 	_, isAsync := smGroupByName(m, "async")
-	exported := pyStrip(prefixG) != ""
+	exported := stripSpace(prefixG) != ""
 	prefix := kind + " " + name
 	if hasType && typ != "" {
-		t := strings.Join(pyFields(typ), " ")
+		t := strings.Join(splitSpace(typ), " ")
 		t = strings.TrimLeft(t, ":")
-		prefix += ": " + pyStrip(t)
+		prefix += ": " + stripSpace(t)
 	}
 	if strings.Contains(clean, "=>") {
 		prefix += " = (...) =>"
@@ -313,7 +313,7 @@ func smMatchJSSymbol(clean, raw string, lineno int) (smSymSum, bool) {
 		if m := reMatch(k.re, clean); m != nil {
 			prefix, _ := smGroupByName(m, "prefix")
 			name, _ := smGroupByName(m, "name")
-			exported := pyStrip(prefix) != ""
+			exported := stripSpace(prefix) != ""
 			sig := smNormalizeJSSignature(raw, k.kind+" "+name)
 			if exported && !strings.HasPrefix(sig, "export ") {
 				sig = "export " + sig
@@ -366,8 +366,8 @@ type smJSStructure struct {
 
 // smCollectJS is _collect_js_ts_structure.
 func smCollectJS(source string) smJSStructure {
-	rawLines := pySplitlines(source)
-	cleanLines := pySplitlines(smStripJS(source))
+	rawLines := splitLines(source)
+	cleanLines := splitLines(smStripJS(source))
 	re := smJS()
 	var imports []string
 	var classes []smClassSum
@@ -387,7 +387,7 @@ func smCollectJS(source string) smJSStructure {
 	for i := 0; i < n; i++ {
 		lineno := i + 1
 		rawLine, cleanLine := rawLines[i], cleanLines[i]
-		clean, raw := pyStrip(cleanLine), pyStrip(rawLine)
+		clean, raw := stripSpace(cleanLine), stripSpace(rawLine)
 		delta := strings.Count(cleanLine, "{") - strings.Count(cleanLine, "}")
 		if clean == "" {
 			depth = max(0, depth+delta)
@@ -631,7 +631,7 @@ func smSummarizeJS(source, path string, offset, limit, fileTokens, size int64) *
 	switch {
 	case offset != 0 || limit != 0:
 		return fb("partial_range_not_supported", 0.12, false)
-	case pyStrip(source) == "":
+	case stripSpace(source) == "":
 		return fb("empty_file", 0.05, false)
 	case fileTokens < smMinTokensForStructure:
 		return fb("below_min_tokens", 0.20, false)
@@ -656,11 +656,11 @@ func smSummarizeJS(source, path string, offset, limit, fileTokens, size int64) *
 	}
 	replType := smChooseJSType(fileTokens, lineCount, len(st.classes), len(st.functions), len(st.symbols), methods)
 	rendered := smRenderJSCandidate(language, replType, lineCount, st)
-	if pyStrLen(rendered) > smMaxReplacementChars[replType] {
+	if runeLen(rendered) > smMaxReplacementChars[replType] {
 		done := false
 		for _, t := range smShrinkOrder(replType) {
 			r := smRenderJSCandidate(language, t, lineCount, st)
-			if pyStrLen(r) <= smMaxReplacementChars[t] {
+			if runeLen(r) <= smMaxReplacementChars[t] {
 				rendered, replType, done = r, t, true
 				break
 			}
@@ -669,10 +669,10 @@ func smSummarizeJS(source, path string, offset, limit, fileTokens, size int64) *
 			rendered, replType = strings.Join(smDigestLines("memory", lineCount), "\n"), "digest"
 		}
 	}
-	if pyStrLen(rendered) > smMaxReplacementChars[replType] {
+	if runeLen(rendered) > smMaxReplacementChars[replType] {
 		return fb("structure_over_cap", 0.24, false)
 	}
-	conf := smScoreJSConfidence(replType, lineCount, fileTokens, len(st.classes), len(st.functions), len(st.symbols), methods, pyStrLen(rendered))
+	conf := smScoreJSConfidence(replType, lineCount, fileTokens, len(st.classes), len(st.functions), len(st.symbols), methods, runeLen(rendered))
 	eligible := replType != "digest"
 	reason := "ok"
 	if !eligible {

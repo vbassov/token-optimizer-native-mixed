@@ -196,10 +196,10 @@ func ptStructuredPreview(text string) string {
 	}
 	var headings []string
 	seen := map[string]bool{}
-	for _, line := range pySplitlines(string(rs[:min(131072, len(rs))])) {
-		line = pyStrip(line)
+	for _, line := range splitLines(string(rs[:min(131072, len(rs))])) {
+		line = stripSpace(line)
 		if reMatch(ptMCPHeadingRe, line) != nil {
-			h := pyHead(line, 120)
+			h := runeHead(line, 120)
 			headings = append(headings, h)
 			seen[h] = true
 		} else if m := reMatch(ptMCPKeyRe, line); m != nil {
@@ -210,13 +210,13 @@ func ptStructuredPreview(text string) string {
 			}
 		}
 	}
-	outline := pyHead(strings.Join(headings, "\n"), min(1000, limit/3))
+	outline := runeHead(strings.Join(headings, "\n"), min(1000, limit/3))
 	prefix := ""
 	if outline != "" {
 		prefix = "\n\n[Outline]\n" + outline
 	}
 	sep := "\n\n[... middle omitted ...]\n\n"
-	remaining := max(0, limit-pyStrLen(prefix)-pyStrLen(sep))
+	remaining := max(0, limit-runeLen(prefix)-runeLen(sep))
 	head := remaining * 2 / 3
 	tail := remaining - head
 	tailStart := len(rs) - tail
@@ -232,9 +232,9 @@ func ptStructuredPreview(text string) string {
 // ptDetectOutputType is archive_result._detect_output_type; ok=false when
 // json.loads' verdict is not certain here.
 func ptDetectOutputType(text string) (string, bool) {
-	st := pyStrip(text)
+	st := stripSpace(text)
 	if strings.HasPrefix(st, "{") || strings.HasPrefix(st, "[") {
-		_, err := jsonLoads(pyHead(st, 100_000))
+		_, err := jsonLoads(runeHead(st, 100_000))
 		if err == nil {
 			return "json", true
 		}
@@ -242,7 +242,7 @@ func ptDetectOutputType(text string) (string, bool) {
 			return "", false
 		}
 	}
-	lines := pySplitlines(pyHead(st, 16_384))
+	lines := splitLines(runeHead(st, 16_384))
 	lines = lines[:min(50, len(lines))]
 	if len(lines) > 5 {
 		paths := 0
@@ -255,7 +255,7 @@ func ptDetectOutputType(text string) (string, bool) {
 			return "paths", true
 		}
 		for _, ln := range lines {
-			if s := pyStrip(ln); s != "" && strings.Trim(s, "-=| +") == "" {
+			if s := stripSpace(ln); s != "" && strings.Trim(s, "-=| +") == "" {
 				return "table", true
 			}
 		}
@@ -397,7 +397,7 @@ func ptPlanTripwire(snap, tool string, now float64) (*ptTripwireDemotion, bool, 
 				return nil, false, false
 			}
 			calls, _ := c[0].(int64)
-			overhead += calls * int64(16+math.Ceil(float64(pyStrLen("python3 measure.py expand "+aid))/3.3))
+			overhead += calls * int64(16+math.Ceil(float64(runeLen("python3 measure.py expand "+aid))/3.3))
 		}
 		archived += saved
 	}
@@ -515,7 +515,7 @@ func (j *ptMCPJob) planReplace(snap string, in map[string]any, key, rawTUID, saf
 		suffix += ", truncated to 5MB"
 	}
 	j.replacement = fmt.Sprintf("%s\n\n[Full result archived (%s chars%s) — saved to disk, not lost.\n%s\n]", preview, ptThousands(charCount), suffix, instr)
-	rep := pyStrLen(j.replacement)
+	rep := runeLen(j.replacement)
 	j.tokensSaved = max(0, int64(float64(charCount)/ptCodeCharsPerTok)-int64(float64(rep)/ptCodeCharsPerTok))
 	j.detail = fmt.Sprintf("replaced %s (%s chars -> %s chars)", j.tool, ptThousands(charCount), ptThousands(rep))
 	if j.tokensSaved > 0 {
@@ -560,7 +560,7 @@ func (j *ptMCPJob) run(r *ptRun) string {
 	if j.exempt || j.replacement == "" {
 		return ""
 	}
-	rep := pyStrLen(j.replacement)
+	rep := runeLen(j.replacement)
 	ptLogSavingsEvent(r.snap, "tool_archive", j.tokensSaved, j.sid, j.detail, j.cost)
 	ptRunVerify(r.snap, j.sid, j.verdicts)
 	if j.tokensSaved > 0 {

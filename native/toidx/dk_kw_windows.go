@@ -180,7 +180,7 @@ func (c *dkModCtx) kwMain(args []string) (string, int) {
 // holds 0-2 open, and any other fd it may hold is not known here.
 func (c *dkModCtx) kwWatch(sid, fdArg string) int {
 	n, valid, sure := pyIntStr(fdArg)
-	if !sure && !ptQASCII(pyStrip(fdArg)) {
+	if !sure && !ptQASCII(stripSpace(fdArg)) {
 		ptQFail("a watch fd with non-ASCII characters (int() reads Unicode digits)")
 	}
 	if !valid {

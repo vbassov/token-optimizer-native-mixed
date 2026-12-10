@@ -107,7 +107,7 @@ type stJob struct {
 
 // stIsSessionEnd is _is_session_end: str(...).strip().lower() == "sessionend".
 func stIsSessionEnd(ev string) bool {
-	ev = pyStrip(ev)
+	ev = stripSpace(ev)
 	if !ptASCII(ev) {
 		return false // no non-ASCII character lower-cases into ASCII letters of "sessionend"
 	}

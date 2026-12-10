@@ -50,13 +50,13 @@ func mtParseSections(path string) []*mtSection {
 	rs := []rune(text)
 	ms := mtFindAll(mtRe(`^(#{1,2})\s+(.+)`, reM), text)
 	if len(ms) == 0 {
-		return []*mtSection{{title: mtPathName(path), content: text, chars: int64(len(rs)), lines: pySplitlines(text)}}
+		return []*mtSection{{title: mtPathName(path), content: text, chars: int64(len(rs)), lines: splitLines(text)}}
 	}
 	var out []*mtSection
 	if first := ms[0].Index; first > 0 {
 		pre := string(rs[:first])
-		if pyStrip(pre) != "" {
-			out = append(out, &mtSection{title: "(preamble)", content: pre, chars: int64(first), lines: pySplitlines(pre)})
+		if stripSpace(pre) != "" {
+			out = append(out, &mtSection{title: "(preamble)", content: pre, chars: int64(first), lines: splitLines(pre)})
 		}
 	}
 	for i, m := range ms {
@@ -66,10 +66,10 @@ func mtParseSections(path string) []*mtSection {
 		}
 		content := string(rs[m.Index:end])
 		out = append(out, &mtSection{
-			title:   pyStrip(m.GroupByNumber(2).String()),
+			title:   stripSpace(m.GroupByNumber(2).String()),
 			content: content,
 			chars:   int64(end - m.Index),
-			lines:   pySplitlines(content),
+			lines:   splitLines(content),
 		})
 	}
 	return out
@@ -83,8 +83,8 @@ func mtCriticalRules(lines []string) []string {
 		if !mtSearch(re, ln) {
 			continue
 		}
-		s := pyStrip(strings.TrimLeft(pyStrip(ln), "-*> "))
-		if s != "" && pyStrLen(s) > 5 {
+		s := stripSpace(strings.TrimLeft(stripSpace(ln), "-*> "))
+		if s != "" && runeLen(s) > 5 {
 			out = append(out, s)
 		}
 	}
@@ -136,7 +136,7 @@ func mtAnalyze(sections []*mtSection) int64 {
 		s.tokens = mtTokens(s.chars)
 		var nonBlank int64
 		for _, ln := range s.lines {
-			if pyStrip(ln) != "" {
+			if stripSpace(ln) != "" {
 				nonBlank++
 			}
 		}
@@ -251,7 +251,7 @@ func runAttentionScore(args []string) int {
 				flag = "  !!!"
 			}
 			line("    " + mcPadRight(mtPosStr(s.posStart, s.posEnd), 10) + " " + mcPadRight(s.zone, 6) + "  " +
-				mcPadRight(pyHead(s.title, 30), 32) + " " + mcPadRight(mtItoa(int64(len(s.rules))), 10) +
+				mcPadRight(runeHead(s.title, 30), 32) + " " + mcPadRight(mtItoa(int64(len(s.rules))), 10) +
 				mtPadL(flag, 5) + " " + mtPadL(mtItoa(s.tokens), 6))
 		}
 		if len(warned) > 0 {
@@ -262,8 +262,8 @@ func runAttentionScore(args []string) int {
 				line("  - \"" + s.title + "\" has " + mtItoa(n) + " critical rule" + mtPlural(n) + " in LOW zone (" +
 					mtPosStr(s.posStart, s.posEnd) + ")")
 				for _, r := range s.rules[:min(5, len(s.rules))] {
-					if pyStrLen(r) > 80 {
-						r = pyHead(r, 80) + "..."
+					if runeLen(r) > 80 {
+						r = runeHead(r, 80) + "..."
 					}
 					line("    -> " + r)
 				}

@@ -60,7 +60,7 @@ func runReport(args []string) int {
 		if len(baselines) > 0 {
 			o.P("\n  --- Recent Session Baselines (from JSONL logs) ---")
 			for _, b := range baselines {
-				dt := pyHead(rpStr(rpIdx(b, "date")), 16)
+				dt := runeHead(rpStr(rpIdx(b, "date")), 16)
 				o.P("    " + dt + "  " + rpF(rpIdx(b, "baseline_tokens"), ">7,") + " tokens")
 			}
 		}
@@ -140,7 +140,7 @@ func rpSnapshotSummary(o *rpOut, e *ptQEnv, snapshot jsonObj) {
 	c := rpIdx(snapshot, "components")
 	t := rpIdx(snapshot, "totals")
 	o.P("\n" + strings.Repeat("=", 55))
-	o.P("  Snapshot: " + rpStr(rpIdx(snapshot, "label")) + " (" + pyHead(rpStr(rpIdx(snapshot, "timestamp")), 16) + ")")
+	o.P("  Snapshot: " + rpStr(rpIdx(snapshot, "label")) + " (" + runeHead(rpStr(rpIdx(snapshot, "timestamp")), 16) + ")")
 	o.P(strings.Repeat("=", 55))
 
 	comps, ok := c.(jsonObj)
@@ -472,8 +472,8 @@ func runCompare(args []string) int {
 		}
 		o.P("\n" + strings.Repeat("=", 65))
 		o.P("  TOKEN OPTIMIZER - BEFORE vs AFTER")
-		o.P("  Before: " + pyHead(rpStrIdx(before, "timestamp"), 16))
-		o.P("  After:  " + pyHead(rpStrIdx(after, "timestamp"), 16))
+		o.P("  Before: " + runeHead(rpStrIdx(before, "timestamp"), 16))
+		o.P("  After:  " + runeHead(rpStrIdx(after, "timestamp"), 16))
 		o.P(strings.Repeat("=", 65))
 		o.P("\n  " + rpF("Component", "<25s") + " " + rpF("Before", ">8s") + " " + rpF("After", ">8s") + " " +
 			rpF("Saved", ">8s") + " " + rpF("%", ">6s"))

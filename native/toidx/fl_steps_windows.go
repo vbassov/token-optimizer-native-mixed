@@ -93,7 +93,7 @@ func flReadAttempts(path string) int64 {
 	if err != nil || !utf8.Valid(raw) {
 		return 0
 	}
-	s := pyStrip(flUniversalNewlines(string(raw)))
+	s := stripSpace(flUniversalNewlines(string(raw)))
 	if s == "" {
 		return 0
 	}
@@ -409,7 +409,7 @@ func flArchiveDirSure(dir string) {
 	if !utf8.Valid(raw) {
 		ptQFail("archive manifest that is not UTF-8")
 	}
-	for _, line := range pySplitlines(flUniversalNewlines(string(raw))) {
+	for _, line := range splitLines(flUniversalNewlines(string(raw))) {
 		pv, perr := jsonLoads(line)
 		if perr == errPyJSONUnsure {
 			ptQFail("archive manifest line this port cannot judge")

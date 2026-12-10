@@ -153,7 +153,7 @@ func ssCheckpointBody(e *ptQEnv, path, prefix, mergedBody string) string {
 	var kept []string
 	if len(lines) > 2 {
 		for _, ln := range lines[2:] {
-			if pyStrip(ln) != "" {
+			if stripSpace(ln) != "" {
 				kept = append(kept, ln)
 			}
 		}
@@ -178,7 +178,7 @@ func ssCheckpointBody(e *ptQEnv, path, prefix, mergedBody string) string {
 	if mergedBody != "" {
 		merged = ssNeutralize(mergedBody, 1500)
 	}
-	bodyOK, pinnedOK := pyStrip(body) != "", pyStrip(pinned) != ""
+	bodyOK, pinnedOK := stripSpace(body) != "", stripSpace(pinned) != ""
 	if !bodyOK && !pinnedOK {
 		return ""
 	}
@@ -194,7 +194,7 @@ func ssCheckpointBody(e *ptQEnv, path, prefix, mergedBody string) string {
 	if bodyOK {
 		b.WriteString(body + "\n")
 	}
-	if pyStrip(merged) != "" {
+	if stripSpace(merged) != "" {
 		b.WriteString("\n")
 		b.WriteString("[RECOVERED DATA - earlier checkpoint saves, verify before relying]\n")
 		b.WriteString(merged + "\n")
@@ -208,7 +208,7 @@ func ssSplitSection(body, title string) (section, rest string, found bool) {
 	lines := strings.Split(body, "\n")
 	start := -1
 	for i, ln := range lines {
-		if pyStrip(ln) == "## "+title {
+		if stripSpace(ln) == "## "+title {
 			start = i
 			break
 		}
@@ -262,8 +262,8 @@ func ssNeutralize(text string, limit int) string {
 		g3, _ := ptQGroup(m, 3)
 		return g1 + "[" + g2 + "]" + g3
 	}, 0)
-	if limit != rdNoCut && pyStrLen(text) > limit {
-		text = pyHead(text, limit) + "\n[... truncated]"
+	if limit != rdNoCut && runeLen(text) > limit {
+		text = runeHead(text, limit) + "\n[... truncated]"
 	}
 	return text
 }
@@ -272,7 +272,7 @@ func ssNeutralize(text string, limit int) string {
 
 // ssMergeNorm is _merge_norm(x): " ".join(str(x or "").lower().split())[:160].
 func ssMergeNorm(x any) string {
-	return pyHead(strings.Join(pyFields(upsLower(upsScalarText(x))), " "), 160)
+	return runeHead(strings.Join(splitSpace(upsLower(upsScalarText(x))), " "), 160)
 }
 
 // ssIterOrRaise is `for x in (v or [])` where Python would raise out of
@@ -332,7 +332,7 @@ func ssMergeEarlier(e *ptQEnv, primary ptQCheckpoint, older []ptQCheckpoint) str
 	seen := map[string]bool{}
 	counts := map[string]int{}
 	add := func(kind, stamp string, raw any) {
-		text := pyHead(strings.Join(pyFields(upsScalarText(raw)), " "), 300)
+		text := runeHead(strings.Join(splitSpace(upsScalarText(raw)), " "), 300)
 		n := ssMergeNorm(text)
 		if n == "" || seen[n] || primaryNorm[n] {
 			return
@@ -354,8 +354,8 @@ func ssMergeEarlier(e *ptQEnv, primary ptQCheckpoint, older []ptQCheckpoint) str
 			continue
 		}
 		stamp := "unknown-time"
-		if gen, isStr := ptQGet(side, "generated", nil).(string); isStr && pyStrip(gen) != "" {
-			stamp = pyHead(pyStrip(gen), 16)
+		if gen, isStr := ptQGet(side, "generated", nil).(string); isStr && stripSpace(gen) != "" {
+			stamp = runeHead(stripSpace(gen), 16)
 		} else if m := reSearch(ssStampRe(), cp.filename); m != nil {
 			stamp, _ = ptQGroup(m, 1)
 		}
@@ -467,16 +467,16 @@ func ssIntelDigest(db *sqlDB) string {
 		default:
 			summary = rdSafePath(pcPyStr(x))
 		}
-		lines := pySplitlines(summary)
+		lines := splitLines(summary)
 		if len(lines) == 0 {
 			return "" // IndexError, swallowed
 		}
-		line := "  - " + pyHead(lines[0], 120)
-		if used+pyStrLen(line) > 800 {
+		line := "  - " + runeHead(lines[0], 120)
+		if used+runeLen(line) > 800 {
 			break
 		}
 		parts = append(parts, line)
-		used += pyStrLen(line)
+		used += runeLen(line)
 	}
 	if len(parts) <= 2 {
 		return ""
@@ -555,7 +555,7 @@ func ssPlanRestoreCredit(e *ptQEnv, sid, trigger string) *ssRestoreCredit {
 		switch sid {
 		case "", "unknown", "test-123", "perf_test", "regtest", "demo":
 		default:
-			if pyStrLen(sid) <= 20 && !strings.Contains(sid, "-") {
+			if runeLen(sid) <= 20 && !strings.Contains(sid, "-") {
 				cr.unjoinable = 1
 			}
 		}

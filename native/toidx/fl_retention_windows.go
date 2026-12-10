@@ -20,7 +20,7 @@ import (
 // orphans: without TOKEN_OPTIMIZER_RECLAIM_ORPHANED_DATA Python deletes nothing
 // and only prints to stderr (NUL for this detached worker).
 func (c *flCtx) orphans() {
-	switch strings.ToLower(pyStrip(os.Getenv("TOKEN_OPTIMIZER_RECLAIM_ORPHANED_DATA"))) {
+	switch strings.ToLower(stripSpace(os.Getenv("TOKEN_OPTIMIZER_RECLAIM_ORPHANED_DATA"))) {
 	case "1", "true", "yes", "on":
 		flSwallow(flReclaimOrphans)
 	}
@@ -31,7 +31,7 @@ func (c *flCtx) orphans() {
 func flReclaimOrphans() {
 	days := int64(30)
 	if v, set := os.LookupEnv("TOKEN_OPTIMIZER_ORPHAN_RETENTION_DAYS"); set {
-		n, valid, sure := pyIntStr(pyStrip(v))
+		n, valid, sure := pyIntStr(stripSpace(v))
 		if !sure {
 			return
 		}
@@ -144,7 +144,7 @@ func flAnnounceReclaim(msg, active string) {
 		return
 	}
 	dir := filepath.Join(active, "data")
-	if pyMkdir(dir, 0o700) != nil {
+	if mkdirLeafMode(dir, 0o700) != nil {
 		return
 	}
 	_ = ptAppendLog(filepath.Join(dir, "orphan-reclamation.log"),
@@ -156,13 +156,13 @@ func flAnnounceReclaim(msg, active string) {
 func (c *flCtx) trends() {
 	const key = "TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS"
 	v, set := os.LookupEnv(key)
-	if !set || pyStrip(v) == "" {
+	if !set || stripSpace(v) == "" {
 		return
 	}
 	// _int_env: a value int() rejects warns (on the worker's NUL stderr) and
 	// is 0, so nothing is pruned. A value this port cannot read (non-ASCII
 	// digits, past int64) prunes nothing either: never delete on a guess.
-	if _, valid, sure := pyIntStr(pyStrip(v)); !valid || !sure {
+	if _, valid, sure := pyIntStr(stripSpace(v)); !valid || !sure {
 		return
 	}
 	var cutoff time.Time

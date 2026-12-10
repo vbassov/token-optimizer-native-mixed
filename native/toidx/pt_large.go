@@ -74,7 +74,7 @@ func ptLargeBinaryLike(text string) bool {
 	if strings.Contains(text, "\x00") {
 		return true
 	}
-	sample := ptLargeANSI().ReplaceAllString(pyHead(text, 4096), "")
+	sample := ptLargeANSI().ReplaceAllString(runeHead(text, 4096), "")
 	if sample == "" {
 		return false
 	}
@@ -87,13 +87,13 @@ func ptLargeBinaryLike(text string) bool {
 			bad++
 		}
 	}
-	n := float64(pyStrLen(sample))
+	n := float64(runeLen(sample))
 	return float64(ctrl)/n > 0.10 || float64(bad)/n > 0.15
 }
 
 // ptLargeExcluded is is_condition4_excluded.
 func ptLargeExcluded(re *ptLargeRegexps, command string) bool {
-	if pyStrip(command) == "" {
+	if stripSpace(command) == "" {
 		return true
 	}
 	if _, err := ptShlexSplit(command); err != nil {
@@ -118,19 +118,19 @@ func ptLargePreview(re *ptLargeRegexps, command, cleaned, key string) string {
 	if len(cleaned) < 16384 {
 		return ""
 	}
-	lines := pySplitlines(cleaned)
+	lines := splitLines(cleaned)
 	total := len(lines)
 	if total < 200 || reSearch(re.failure, cleaned) != nil {
 		return ""
 	}
 	shapes := make([]string, total)
 	for i, line := range lines {
-		s := pyStrip(line)
+		s := stripSpace(line)
 		s = reSub(re.timestamp, s, func(*regexp2.Match) string { return "<TS>" }, 0)
 		s = reSub(re.hexRun, s, func(*regexp2.Match) string { return "<HEX>" }, 0)
 		s = reSub(re.path, s, func(*regexp2.Match) string { return "<PATH>" }, 0)
 		s = reSub(re.numberRe, s, func(*regexp2.Match) string { return "<N>" }, 0)
-		shapes[i] = pyHead(s, 80)
+		shapes[i] = runeHead(s, 80)
 	}
 	type run struct{ from, to int }
 	var runs []run
@@ -155,8 +155,8 @@ func ptLargePreview(re *ptLargeRegexps, command, cleaned, key string) string {
 		for g := 1; g <= 3 && val == ""; g++ {
 			val, _, _, _ = pyreGroup(m, g)
 		}
-		val = pyStrip(strings.ReplaceAll(val, `\n`, ""))
-		if pyStrLen(val) >= 2 {
+		val = stripSpace(strings.ReplaceAll(val, `\n`, ""))
+		if runeLen(val) >= 2 {
 			markers[val] = true
 		}
 	}
@@ -164,7 +164,7 @@ func ptLargePreview(re *ptLargeRegexps, command, cleaned, key string) string {
 	for i := range kept {
 		kept[i] = i < 40 || i >= total-40
 		if !kept[i] {
-			s := pyStrip(lines[i])
+			s := stripSpace(lines[i])
 			kept[i] = s != "" && (markers[s] || reSearch(re.header, s) != nil)
 		}
 	}
@@ -230,7 +230,7 @@ func ptLargePlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	if !ok {
 		return nil, false
 	}
-	withPointer := ptBuildArchivePointer(preview, pyStrLen(stdout), expand)
+	withPointer := ptBuildArchivePointer(preview, runeLen(stdout), expand)
 	before := ptEstimateTokens(cleaned)
 	saved := before - ptEstimateTokens(withPointer)
 	if before <= 0 || saved < 500 || float64(saved)/float64(before) < 0.30 {
@@ -251,7 +251,7 @@ func ptLargePlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 		return nil, false
 	}
 	var zero int64
-	j := &ptBuildJob{archive: true, sid: sid, key: key, feature: "large_output_policy", logCommand: pyHead(red, 100),
+	j := &ptBuildJob{archive: true, sid: sid, key: key, feature: "large_output_policy", logCommand: runeHead(red, 100),
 		cleaned: cleaned, stdout: stdout}
 	j.candidate = ptGateOrNone(eg, stdout, withPointer, j.feature, "Bash", command, &zero, true)
 	if j.candidate != "" {
@@ -284,6 +284,6 @@ func ptShadowPlan(command, effective, stdout, stderr string, exitCode *int64, ex
 	if !ok || !ptCompressionLogSure() {
 		return nil, false
 	}
-	return &ptCompressionEvent{feature: "post_run_classify_shadow", sessionID: sessionEnv, commandPattern: pyHead(red, 100),
+	return &ptCompressionEvent{feature: "post_run_classify_shadow", sessionID: sessionEnv, commandPattern: runeHead(red, 100),
 		tier: "opportunity", detail: "shadow", qualityPreserved: true, originalTokens: orig, compressedTokens: comp}, true
 }

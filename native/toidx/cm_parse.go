@@ -238,7 +238,7 @@ var cmJSKeywords = map[string]bool{"if": true, "for": true, "while": true, "swit
 // cmParseJS is _parse_js_ts.
 func cmParseJS(source, path, root string, f *cmFacts) {
 	st := smCollectJS(source)
-	clean := pySplitlines(smStripJS(source))
+	clean := splitLines(smStripJS(source))
 	type start struct {
 		line int
 		qual string
@@ -291,9 +291,9 @@ func cmParseJS(source, path, root string, f *cmFacts) {
 	}
 	re := smJS()
 	seen := map[string]bool{}
-	raw := pySplitlines(source)
+	raw := splitLines(source)
 	for i := 0; i < len(raw) && i < len(clean); i++ {
-		if reMatch(re.imp, pyStrip(clean[i])) == nil {
+		if reMatch(re.imp, stripSpace(clean[i])) == nil {
 			continue
 		}
 		for _, rx := range []*regexp2.Regexp{re.fromSpec, re.sideEffectSpec} {

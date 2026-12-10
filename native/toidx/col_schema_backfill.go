@@ -201,7 +201,7 @@ func colClassifyJSONLIsSidechain(path string, maxLines int) (*bool, string) {
 		if parsed >= maxLines {
 			return false
 		}
-		line = pyStrip(line)
+		line = stripSpace(line)
 		if line == "" {
 			return true
 		}

@@ -65,7 +65,7 @@ func pgChildLines(p string) []string {
 
 // pgHomeDisplay is "~/" + str(p.relative_to(Path.home())), or str(p).
 func pgHomeDisplay(p string) string {
-	home := pyHome()
+	home := homeDir()
 	if home == "" || !filepath.IsAbs(home) {
 		ptQFail("Path.home() this port cannot resolve")
 	}
@@ -166,7 +166,7 @@ func pgReadConfirm(w io.Writer) (string, bool) {
 			got <- res{"", false}
 			return
 		}
-		got <- res{pyStrip(strings.ToValidUTF8(s, "�")), true}
+		got <- res{stripSpace(strings.ToValidUTF8(s, "�")), true}
 	}()
 	intr := make(chan os.Signal, 1)
 	signal.Notify(intr, os.Interrupt)

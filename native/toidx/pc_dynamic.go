@@ -426,7 +426,7 @@ func (j *pcDynamicJob) buildAnchor(intel []string) (decisions, errs []string) {
 	for _, summary := range intel {
 		for _, line := range strings.Split(summary, "\n") {
 			if strings.HasPrefix(line, "ERR:") {
-				if e := pyHead(line, 100); !pcHas(errs, e) {
+				if e := runeHead(line, 100); !pcHas(errs, e) {
 					errs = append(errs, e)
 				}
 			}
@@ -480,7 +480,7 @@ func (j *pcDynamicJob) sessionDecisions(existing []string, dedup bool) []string 
 // bestCheckpoint is _best_checkpoint_for_session(sid, within_retention=True).
 func (e *ptQEnv) bestCheckpoint(sid string) *ptQCheckpoint {
 	safe := sid
-	if pyStrLen(safe) < 6 {
+	if runeLen(safe) < 6 {
 		safe = "unknown"
 	}
 	days := e.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS", 7)
@@ -604,7 +604,7 @@ func pcMentions(fp, text string) bool {
 	if norm != "" && strings.Contains(text, norm) {
 		return true
 	}
-	return pyStrLen(base) >= 4 && pcFindWord(text, base)
+	return runeLen(base) >= 4 && pcFindWord(text, base)
 }
 
 // isProtected is _file_is_protected(fp, entry) for an entry with this read_count.
@@ -626,7 +626,7 @@ var pcFloatRe = lazyRe(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
 // pcPyFloat is float(s): valid=false where Python raises ValueError.
 func pcPyFloat(s string) (f float64, valid bool) {
 	// float() takes any Unicode decimal digit, and "_" only between digits.
-	rs := []rune(pyStrip(s))
+	rs := []rune(stripSpace(s))
 	plain := make([]rune, 0, len(rs))
 	for i, r := range rs {
 		switch {
@@ -707,7 +707,7 @@ func (j *pcDynamicJob) build(db *sqlDB) {
 	if len(decisions) > 0 {
 		parts = append(parts, "", "CRITICAL DECISIONS (preserve verbatim, never summarize away):")
 		for _, d := range decisions {
-			parts = append(parts, "  - "+pyHead(d, 120))
+			parts = append(parts, "  - "+runeHead(d, 120))
 		}
 	}
 	if len(errs) > 0 {
@@ -762,15 +762,15 @@ func (j *pcDynamicJob) build(db *sqlDB) {
 				break
 			}
 			first, _, _ := strings.Cut(s, "\n")
-			parts = append(parts, "  - "+pyHead(first, 100))
+			parts = append(parts, "  - "+runeHead(first, 100))
 		}
 	}
 	if len(high) > 0 {
 		parts = append(parts, "", "PRESERVE - High-value tool outputs:")
 		for _, h := range high {
 			cmd := pcPyStr(h[1])
-			if s, isStr := h[1].(string); isStr && s != "" && pyStrLen(s) > 60 {
-				cmd = pyHead(s, 57) + "..."
+			if s, isStr := h[1].(string); isStr && s != "" && runeLen(s) > 60 {
+				cmd = runeHead(s, 57) + "..."
 			}
 			parts = append(parts, "  - "+cmd+" ("+pcPyStr(h[2])+" tokens)")
 		}
@@ -823,8 +823,8 @@ func (j *pcDynamicJob) build(db *sqlDB) {
 	if !ok || text == "" {
 		text = pcStaticFallback
 	}
-	if pyStrLen(text) > pcDynamicCap {
-		text = pyHead(text, pcDynamicCap-3) + "..."
+	if runeLen(text) > pcDynamicCap {
+		text = runeHead(text, pcDynamicCap-3) + "..."
 	}
 	j.text = text
 }

@@ -176,7 +176,7 @@ func (e *ptQEnv) upsColdGuard(in map[string]any, now time.Time) *upsColdWarn {
 	prompt := upsPyOr(in["prompt"], in["current_prompt"], in["user_prompt"])
 	sid, sidIsStr := in["session_id"].(string)
 	text, isStr := prompt.(string)
-	if !isStr || pyStrip(text) == "" || strings.HasPrefix(pyLstrip(text), "/") {
+	if !isStr || stripSpace(text) == "" || strings.HasPrefix(stripSpaceLeft(text), "/") {
 		return nil
 	}
 	if _, has := in["agent_id"]; has {

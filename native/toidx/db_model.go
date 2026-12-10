@@ -68,8 +68,8 @@ func dbVersion(c *dbCtx) (string, error) {
 	f := ptQReadJSON(filepath.Join(c.PluginRoot, ".claude-plugin", "plugin.json"), false)
 	if f.state == ptQFileOK {
 		if v, ok := dbGet(f.v, "version"); ok {
-			if s, ok := v.(string); ok && pyStrip(s) != "" {
-				return pyStrip(s), nil
+			if s, ok := v.(string); ok && stripSpace(s) != "" {
+				return stripSpace(s), nil
 			}
 		}
 	}

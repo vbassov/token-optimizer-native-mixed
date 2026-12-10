@@ -239,7 +239,7 @@ func ssStructFirstUsage(path string) (int64, bool) {
 // ssStructUsageOf is one iteration of the get_session_baselines loop: found
 // when the record breaks the loop.
 func ssStructUsageOf(line string) (int64, bool) {
-	if pyStrip(line) == "" {
+	if stripSpace(line) == "" {
 		return 0, false // json.loads: JSONDecodeError
 	}
 	data, err := jsonLoads(line)

@@ -180,7 +180,7 @@ func ssPlanPublish(dir string) {
 
 // ssMarkerText is marker.read_text(encoding="utf-8").strip().
 func ssMarkerText(data []byte) string {
-	return pyStrip(strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n"))
+	return stripSpace(strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n"))
 }
 
 // run is handle_clear_compacted after the plan.
@@ -263,11 +263,11 @@ func ssMarkContextReset(c *ssCtx, sid string) {
 // stripe lock stayed busy for 2 s, an error where Python raises OSError.
 func ssPublishReset(marker string, now float64) (bool, error) {
 	dir := filepath.Dir(marker)
-	if err := pyMkdir(dir, 0o700); err != nil {
+	if err := mkdirLeafMode(dir, 0o700); err != nil {
 		return false, err
 	}
 	root := filepath.Join(filepath.Dir(filepath.Dir(dir)), "session-store")
-	if err := pyMkdir(root, 0o700); err != nil {
+	if err := mkdirLeafMode(root, 0o700); err != nil {
 		return false, err
 	}
 	sum := sha256.Sum256([]byte(marker))

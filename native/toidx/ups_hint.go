@@ -23,7 +23,7 @@ type upsServe struct {
 // upsNormalizeHintPath is normalize_hint_path(p) for an absolute, clean,
 // ASCII path: symlinks and case resolved as far as the path exists.
 func upsNormalizeHintPath(p string) string {
-	p = pyStrip(p)
+	p = stripSpace(p)
 	if p == "" {
 		return ""
 	}
@@ -59,7 +59,7 @@ func upsNormalizeHintPath(p string) string {
 func upsPlanServe(snap, sidSafe string, files []string) *upsServe {
 	var paths []string
 	for _, p := range files {
-		if pyStrip(p) == "" {
+		if stripSpace(p) == "" {
 			continue
 		}
 		paths = append(paths, upsNormalizeHintPath(p))

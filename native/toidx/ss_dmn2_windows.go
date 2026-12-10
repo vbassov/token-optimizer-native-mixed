@@ -212,7 +212,7 @@ func ssDmn2VerifyDaemonPort(c *ssCtx) bool {
 		if err != nil {
 			continue
 		}
-		return pyStrip(strings.ToValidUTF8(string(body), "�")) == ssDmn2Magic
+		return stripSpace(strings.ToValidUTF8(string(body), "�")) == ssDmn2Magic
 	}
 	return false
 }
@@ -273,7 +273,7 @@ func ssDmn2ReadStateFile(p string) string {
 	if !utf8.Valid(data) {
 		ptQFail("daemon state file that is not UTF-8") // UnicodeDecodeError escapes the helper
 	}
-	return pyStrip(ssDmnUniversalNewlines(string(data)))
+	return stripSpace(ssDmnUniversalNewlines(string(data)))
 }
 
 // ssDmn2EnsureToken is _get_or_create_daemon_token().
@@ -309,7 +309,7 @@ func ssDmn2EffectiveHost(c *ssCtx) string {
 	if !ok {
 		raw = c.env.envOr("TOKEN_OPTIMIZER_HOST")
 	}
-	if raw = pyStrip(raw); raw != "" {
+	if raw = stripSpace(raw); raw != "" {
 		switch raw {
 		case "127.0.0.1", "localhost", "0.0.0.0": // _DAEMON_HOST_ALLOWLIST
 			return raw
@@ -459,7 +459,7 @@ func ssDmn2TaskJobPaths() []string {
 		if m == nil {
 			continue
 		}
-		value := pyStrip(m[1])
+		value := stripSpace(m[1])
 		switch tag {
 		case "Command":
 			segs := ssDmn2SepRe().Split(strings.Trim(value, `"`), -1)
@@ -576,7 +576,7 @@ func ssDmn2SchedulerRefused(c *ssCtx) bool {
 	if ssDmnSandboxed(c) {
 		return true
 	}
-	if pyStrip(c.env.envOr("TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
+	if stripSpace(c.env.envOr("TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
 		return false
 	}
 	return ssDmn2JobPointsElsewhere(c) != ""
@@ -586,15 +586,15 @@ func ssDmn2SchedulerRefused(c *ssCtx) bool {
 
 // ssDmn2UserID is _compose_windows_user_id() ("" = None).
 func ssDmn2UserID(c *ssCtx) string {
-	user := pyStrip(c.env.envOr("USERNAME"))
+	user := stripSpace(c.env.envOr("USERNAME"))
 	if user == "" {
 		parts := strings.Split(c.env.envOr("USERPROFILE"), `\`)
-		user = pyStrip(parts[len(parts)-1])
+		user = stripSpace(parts[len(parts)-1])
 	}
 	if user == "" {
 		return ""
 	}
-	domain, computer := pyStrip(c.env.envOr("USERDOMAIN")), pyStrip(c.env.envOr("COMPUTERNAME"))
+	domain, computer := stripSpace(c.env.envOr("USERDOMAIN")), stripSpace(c.env.envOr("COMPUTERNAME"))
 	if domain != "" && strings.ToUpper(domain) != strings.ToUpper(computer) {
 		return domain + `\` + user
 	}
@@ -608,13 +608,13 @@ func ssDmn2PortOwner() string {
 		return ""
 	}
 	needle := ":" + strconv.Itoa(ssDmn2Port)
-	for _, line := range pySplitlines(out) {
+	for _, line := range splitLines(out) {
 		if strings.Contains(line, needle) && strings.Contains(strings.ToUpper(line), "LISTENING") {
 			pid := "?"
 			if parts := strings.Fields(line); len(parts) > 0 {
 				pid = parts[len(parts)-1]
 			}
-			return "pid=" + pid + " (netstat: " + pyStrip(line) + ")"
+			return "pid=" + pid + " (netstat: " + stripSpace(line) + ")"
 		}
 	}
 	return ""
@@ -694,7 +694,7 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 			reason = "schtasks-create-access-denied"
 		}
 		return fail(reason,
-			"[Error] schtasks /Create failed: "+pyStrip(create.stderr),
+			"[Error] schtasks /Create failed: "+stripSpace(create.stderr),
 			"  Common causes: locked-down enterprise policy blocking task",
 			"  creation, or schtasks.exe missing. Try manually with:",
 			`    schtasks /Create /XML "`+xmlPath+`" /TN `+ptQDaemonTaskName+` /F`)
@@ -816,7 +816,7 @@ func ssDmn2HealTaskAction(c *ssCtx, stopFirst, throttle bool) bool {
 var ssDmn2FloatRe = lazyRe(`^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$`)
 
 func ssDmn2FloatEnv(c *ssCtx, key string, def float64, defRepr string) float64 {
-	raw := pyStrip(c.env.envOr(key))
+	raw := stripSpace(c.env.envOr(key))
 	if raw == "" {
 		return def
 	}

@@ -42,7 +42,7 @@ const (
 // host does not show). Non-ASCII digits and underscores hand off.
 func (e *ptQEnv) upsFloatEnv(key string, def float64) float64 {
 	raw, _ := e.env(key)
-	raw = pyStrip(raw)
+	raw = stripSpace(raw)
 	if raw == "" {
 		return def
 	}
@@ -189,7 +189,7 @@ func (e *ptQEnv) upsPlanContinuity(in map[string]any) *upsContJob {
 		}
 	}
 
-	text := pyStrip(prompt)
+	text := stripSpace(prompt)
 	if text == "" {
 		return nil
 	}
@@ -198,7 +198,7 @@ func (e *ptQEnv) upsPlanContinuity(in map[string]any) *upsContJob {
 		if end < 0 {
 			text = ""
 		} else {
-			text = pyStrip(text[end+len("</system-reminder>"):])
+			text = stripSpace(text[end+len("</system-reminder>"):])
 		}
 	}
 	if text == "" {
@@ -365,7 +365,7 @@ func upsCheckpointSessionID(filename string) string {
 // upsExternalMemory is _external_memory_present().
 func (e *ptQEnv) upsExternalMemory() bool {
 	if raw, set := e.env("TO_EXTERNAL_MEMORY"); set {
-		switch strings.ToLower(pyStrip(raw)) {
+		switch strings.ToLower(stripSpace(raw)) {
 		case "0", "false", "no", "off":
 			return false
 		case "1", "true", "yes", "on":
@@ -373,8 +373,8 @@ func (e *ptQEnv) upsExternalMemory() bool {
 		}
 	}
 	marker := filepath.Join(e.claudeDir, "durable-memory.json")
-	if raw, set := e.env("TO_EXTERNAL_MEMORY_MARKER"); set && pyStrip(raw) != "" {
-		p, ok := ptPathOverride(pyStrip(raw))
+	if raw, set := e.env("TO_EXTERNAL_MEMORY_MARKER"); set && stripSpace(raw) != "" {
+		p, ok := ptPathOverride(stripSpace(raw))
 		if !ok {
 			ptQFail("TO_EXTERNAL_MEMORY_MARKER that pathlib may expand differently")
 		}
@@ -460,7 +460,7 @@ func (e *ptQEnv) upsKeywordRelevance(text, path string) float64 {
 			has = true
 		}
 	}
-	for _, w := range pyFields(lower) {
+	for _, w := range splitSpace(lower) {
 		if w == "continue" || w == "resume" {
 			has = true
 		}
@@ -597,7 +597,7 @@ var upsDriveRe = lazyRe(`^[A-Za-z]:/`)
 
 // upsIsAbsolute is _is_absolute_path(p).
 func upsIsAbsolute(p string) bool {
-	s := pyStrip(strings.ReplaceAll(p, `\`, "/"))
+	s := stripSpace(strings.ReplaceAll(p, `\`, "/"))
 	if s == "" {
 		return false
 	}
@@ -708,7 +708,7 @@ func (e *ptQEnv) upsFullHint(top *upsCand, ranked []*upsCand, text, cwd, sidSafe
 				continue
 			}
 			name := ptQPathName(p)
-			stem := pyStem(name)
+			stem := pathStem(name)
 			for w := range upsRecoverTokens(name) {
 				keep[w] = true
 			}
@@ -822,7 +822,7 @@ func (e *ptQEnv) upsFullHint(top *upsCand, ranked []*upsCand, text, cwd, sidSafe
 			if label == "" {
 				label = "session"
 			}
-			oSid := pyHead(ptSanitizeSessionID(c.sid), 8)
+			oSid := runeHead(ptSanitizeSessionID(c.sid), 8)
 			oTask := ""
 			if c.sidecar != nil && ptQTruthy(ptQGet(c.sidecar, "active_task", nil)) {
 				oTask = " — " + upsSafeRecovered(ptQGet(c.sidecar, "active_task", nil), 80)
@@ -930,7 +930,7 @@ func (e *ptQEnv) upsDescriptor(path string) string {
 			}
 		}
 		for _, k := range order {
-			if proj == "" || counts[k] > counts[proj] || (counts[k] == counts[proj] && pyStrLen(k) > pyStrLen(proj)) {
+			if proj == "" || counts[k] > counts[proj] || (counts[k] == counts[proj] && runeLen(k) > runeLen(proj)) {
 				proj = k
 			}
 		}
@@ -938,11 +938,11 @@ func (e *ptQEnv) upsDescriptor(path string) string {
 	branch, topic := "", ""
 	if sc != nil {
 		if g, isObj := ptQGet(sc, "git", nil).(jsonObj); isObj {
-			branch = pyStrip(upsScalarText(ptQGet(g, "branch", nil)))
+			branch = stripSpace(upsScalarText(ptQGet(g, "branch", nil)))
 		} else if ptQTruthy(ptQGet(sc, "git", nil)) {
 			ptQFail("git that is not a dict")
 		}
-		topic = pyStrip(upsScalarText(ptQGet(sc, "topic", nil)))
+		topic = stripSpace(upsScalarText(ptQGet(sc, "topic", nil)))
 	}
 	var bits []string
 	seen := map[string]bool{}
@@ -1014,7 +1014,7 @@ func (j *upsContJob) run(r *ptRun) string {
 		return "" // another prompt claimed it first
 	}
 	j.serve.run(r.snap)
-	hint := pyStrip(j.hint)
+	hint := stripSpace(j.hint)
 	if hint == "" {
 		return ""
 	}

@@ -49,7 +49,7 @@ func ssMisc2ProbeClaudeVersion(c *ssCtx) ([3]int64, bool) {
 			if !ok {
 				ssMiscAbortNow() // result.stdout is None: .strip() raises AttributeError
 			}
-			raw = pyStrip(out)
+			raw = stripSpace(out)
 		}
 	}
 	if !ptASCII(raw) {
@@ -141,7 +141,7 @@ func ssMisc2ForceOnEnable(c *ssCtx, now float64) bool {
 		return false
 	}
 	for _, k := range []string{"CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "FORCE_PROMPT_CACHING_5M"} {
-		if v, _ := c.env.env(k); pyStrip(v) != "" {
+		if v, _ := c.env.env(k); stripSpace(v) != "" {
 			return false // env-override
 		}
 	}

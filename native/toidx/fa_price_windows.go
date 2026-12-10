@@ -289,7 +289,7 @@ func faLower(s string) string {
 
 // faStripProviderPrefixes is shared._strip_provider_prefixes.
 func faStripProviderPrefixes(id string) string {
-	value := faLower(pyStrip(id))
+	value := faLower(stripSpace(id))
 	for {
 		slash := strings.Index(value, "/")
 		colon := strings.Index(value, ":")

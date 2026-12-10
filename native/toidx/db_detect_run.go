@@ -375,7 +375,7 @@ func dbDetectLower(s string) string {
 // dbDetectWordSet is set(text.lower().split()).
 func dbDetectWordSet(text string) map[string]bool {
 	out := map[string]bool{}
-	for _, w := range pyFields(dbDetectLower(text)) {
+	for _, w := range splitSpace(dbDetectLower(text)) {
 		out[w] = true
 	}
 	return out

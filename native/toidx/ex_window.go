@@ -64,7 +64,7 @@ func exPyInt(s string) (*big.Int, bool) {
 			ptQFail("int() of a non-ASCII str")
 		}
 	}
-	s = pyStrip(s)
+	s = stripSpace(s)
 	neg := false
 	if s != "" && (s[0] == '+' || s[0] == '-') {
 		neg = s[0] == '-'
@@ -157,7 +157,7 @@ func exSpecFromFlags(flags map[string]string) (*exReadSpec, error) {
 			return nil, exSpecError{"--" + f + " requires --match"}
 		}
 	}
-	if hasMatch && pyStrip(flags["match"]) == "" {
+	if hasMatch && stripSpace(flags["match"]) == "" {
 		return nil, exSpecError{"--match needs a non-empty pattern"}
 	}
 	if hasLines {
@@ -267,7 +267,7 @@ var exLineSpecRe = lazyRe(`^([0-9]+)(?:(?::([0-9]*))|(?:-([0-9]*)))?$`)
 
 // exLineWindow is archive_window.line_window.
 func (t *exText) lineWindow(spec string) (exWindow, error) {
-	s := pyStrip(spec)
+	s := stripSpace(spec)
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {
 			ptQFail("--lines with a non-ASCII character (\\d matches other digits)")

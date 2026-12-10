@@ -87,7 +87,7 @@ func dbTrendsText(v any) string {
 
 // dbTrendsEstimate is `lambda value: round(len(value) / 4)` (code points, half to even).
 func dbTrendsEstimate(s string) int64 {
-	n := int64(pyStrLen(s))
+	n := int64(runeLen(s))
 	q, r := n/4, n%4
 	if r > 2 || (r == 2 && q%2 == 1) {
 		q++
@@ -241,10 +241,10 @@ func dbTrendsObserve(commands func() map[string]bool, rows func(func(jsonObj) bo
 				total = pyAddN(total, pyI(n))
 			}
 			ts, isStr := ssStructObjVal(row, "timestamp").(string)
-			if total.i <= 0 || !isStr || pyStrLen(ts) < 7 {
+			if total.i <= 0 || !isStr || runeLen(ts) < 7 {
 				return nil
 			}
-			return &dbTrendsObservation{month: pyHead(ts, 7), total: total.i, components: parts}
+			return &dbTrendsObservation{month: runeHead(ts, 7), total: total.i, components: parts}
 		}
 		if kind == "user" && !firstUser && !ptQTruthy(ssStructObjVal(row, "isMeta")) {
 			mv, _ := jsonObjGet(row, "message")
@@ -515,7 +515,7 @@ func dbTrendsFirstCallContext(c *dbCtx) jsonObj {
 		for _, t := range dbTrendsLoadTrims(ssStructReadJSONL(filepath.Join(c.SnapshotDir, "structural_trims.jsonl"))) {
 			ts := ssStructObjVal(t.row, "ts")
 			if ptQTruthy(ts) && t.tokens > 0 {
-				dates[pyHead(ptQStr(ts), 10)] = true
+				dates[runeHead(ptQStr(ts), 10)] = true
 			}
 		}
 		sorted := make([]string, 0, len(dates))

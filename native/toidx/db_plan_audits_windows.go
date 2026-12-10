@@ -151,7 +151,7 @@ func dbPlanIsOwnToolSkill(name any) bool {
 	if !ptQTruthy(name) {
 		return false
 	}
-	n := ssStructLower(pyStrip(dbPlanStr(name)))
+	n := ssStructLower(stripSpace(dbPlanStr(name)))
 	base := n
 	if i := strings.LastIndex(base, ":"); i >= 0 {
 		base = base[i+1:]
@@ -242,7 +242,7 @@ func dbPlanAuditEffort(c *dbCtx, comps jsonObj) []dbPlanFinding {
 		effort = dbPlanResolveSettings(c, "effortLevel", nil)
 	}
 	if ptQTruthy(effort) {
-		low := ssStructLower(pyStrip(ptQEnvStr(effort))) // a repr never names a level
+		low := ssStructLower(stripSpace(ptQEnvStr(effort))) // a repr never names a level
 		if dbPlanHighEffort[low] {
 			out = append(out, dbPlanFinding{"quick",
 				"**Lower default `effortLevel` from \"" + low + "\" to \"medium\" or \"high\"**: " +
@@ -264,7 +264,7 @@ func dbPlanAuditEffort(c *dbCtx, comps jsonObj) []dbPlanFinding {
 		}
 	}
 	if env, ok := c.Env.resolveFeatureEnv("CLAUDE_CODE_EFFORT_LEVEL"); ok && env != "" {
-		low := ssStructLower(pyStrip(env))
+		low := ssStructLower(stripSpace(env))
 		if dbPlanHighEffort[low] {
 			out = append(out, dbPlanFinding{"quick",
 				"**Review `CLAUDE_CODE_EFFORT_LEVEL=" + low + "`**: " +
@@ -283,7 +283,7 @@ func dbPlanAuditEffort(c *dbCtx, comps jsonObj) []dbPlanFinding {
 		lvl := ""
 		switch e := ag.fm["effort"].(type) {
 		case string:
-			lvl = ssStructLower(pyStrip(e))
+			lvl = ssStructLower(stripSpace(e))
 		case nil:
 		default:
 			continue // str() of a list never names a level
@@ -333,7 +333,7 @@ func (a dbPlanAgent) label() string {
 	if raw == "" {
 		raw = a.stem
 	}
-	name := pyStrip(colStripANSI(raw))
+	name := stripSpace(colStripANSI(raw))
 	if p, ok := strings.CutPrefix(a.source, "plugin:"); ok {
 		return p + ":" + name
 	}
@@ -443,13 +443,13 @@ func dbPlanFrontmatter(text string) map[string]any {
 	if text == "" {
 		return data
 	}
-	lines := pySplitlines(strings.TrimLeft(text, string(rune(0xFEFF))))
-	if len(lines) == 0 || pyStrip(lines[0]) != "---" {
+	lines := splitLines(strings.TrimLeft(text, string(rune(0xFEFF))))
+	if len(lines) == 0 || stripSpace(lines[0]) != "---" {
 		return data
 	}
 	end := -1
 	for i := 1; i < len(lines); i++ {
-		if pyStrip(lines[i]) == "---" {
+		if stripSpace(lines[i]) == "---" {
 			end = i
 			break
 		}
@@ -460,13 +460,13 @@ func dbPlanFrontmatter(text string) map[string]any {
 	unquote := func(s string) string { return strings.Trim(strings.Trim(s, `"`), "'") }
 	current, hasCurrent := "", false
 	for _, raw := range lines[1:end] {
-		stripped := pyStrip(raw)
+		stripped := stripSpace(raw)
 		if stripped == "" || strings.HasPrefix(stripped, "#") {
 			continue
 		}
 		if (raw[0] == ' ' || raw[0] == '\t') && hasCurrent {
 			if strings.HasPrefix(stripped, "-") {
-				item := unquote(pyStrip(stripped[1:]))
+				item := unquote(stripSpace(stripped[1:]))
 				if item != "" {
 					switch ex := data[current].(type) {
 					case []string:
@@ -487,7 +487,7 @@ func dbPlanFrontmatter(text string) map[string]any {
 			hasCurrent = false
 			continue
 		}
-		key, val := pyStrip(raw[:i]), pyStrip(raw[i+1:])
+		key, val := stripSpace(raw[:i]), stripSpace(raw[i+1:])
 		if key == "" {
 			hasCurrent = false
 			continue
@@ -497,11 +497,11 @@ func dbPlanFrontmatter(text string) map[string]any {
 		case val == "":
 			data[key] = ""
 		case strings.HasPrefix(val, "[") && strings.HasSuffix(val, "]") && len(val) >= 2:
-			inner := pyStrip(val[1 : len(val)-1])
+			inner := stripSpace(val[1 : len(val)-1])
 			items := []string{}
 			if inner != "" {
 				for _, p := range strings.Split(inner, ",") {
-					if s := unquote(pyStrip(p)); s != "" {
+					if s := unquote(stripSpace(p)); s != "" {
 						items = append(items, s)
 					}
 				}
@@ -509,7 +509,7 @@ func dbPlanFrontmatter(text string) map[string]any {
 			data[key] = items
 		default:
 			if j := strings.Index(val, " #"); j >= 0 {
-				val = pyStrip(val[:j])
+				val = stripSpace(val[:j])
 			}
 			data[key] = unquote(val)
 		}
@@ -707,7 +707,7 @@ func dbPlanScanNested(cwd string, existing map[string]bool) []int64 {
 // dbPlanAuditOutputStyle is audit_output_style(facade, trends).
 func dbPlanAuditOutputStyle(c *dbCtx, trends any) []dbPlanFinding {
 	if raw, ok := dbPlanResolveSettings(c, "outputStyle", nil).(string); ok {
-		cleaned := ssStructLower(pyStrip(raw))
+		cleaned := ssStructLower(stripSpace(raw))
 		for _, tok := range []string{"concise", "terse", "brief", "minimal"} {
 			if cleaned != "" && strings.Contains(cleaned, tok) {
 				return nil

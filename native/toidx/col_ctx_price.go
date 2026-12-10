@@ -129,8 +129,8 @@ var colPriceKeyRe = lazyPy(`^[a-z0-9][a-z0-9._-]{0,63}$`, 0)
 // colApplyBundledPrices is _apply_bundled_prices() over p.
 func colApplyBundledPrices(e *colEnv, p colPrices) {
 	var path string
-	if ov, _ := e.getenv("TOKEN_OPTIMIZER_PRICES_FILE"); pyStrip(ov) != "" {
-		path = pyStrip(ov)
+	if ov, _ := e.getenv("TOKEN_OPTIMIZER_PRICES_FILE"); stripSpace(ov) != "" {
+		path = stripSpace(ov)
 		if strings.HasPrefix(path, "~") {
 			p, ok := colPathExpandUser(e, path)
 			if !ok {
@@ -144,7 +144,7 @@ func colApplyBundledPrices(e *colEnv, p colPrices) {
 		}
 		path = filepath.Join(ptPluginRoot, "skills", "token-optimizer", "pricing", "prices.json")
 	}
-	if v, _ := e.getenv("TOKEN_OPTIMIZER_BUNDLED_PRICES"); pyStrip(v) == "0" {
+	if v, _ := e.getenv("TOKEN_OPTIMIZER_BUNDLED_PRICES"); stripSpace(v) == "0" {
 		return
 	}
 	st, err := os.Stat(path)

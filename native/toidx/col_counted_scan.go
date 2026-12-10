@@ -240,7 +240,7 @@ func colCtdStoredCommand(cmd string) string {
 	if !ok {
 		colFail("counted_redact_command")
 	}
-	return pyHead(red, 100)
+	return runeHead(red, 100)
 }
 
 // ---- fnmatch / fixture_context ---------------------------------------------------------
@@ -809,7 +809,7 @@ func colCtdGroupEvents(e *colEnv, db *sqlDB, events []colCtdEvent, resolve bool)
 		for _, p := range agents {
 			par := colCtdParent(p)
 			if colIsFile(par) && colCtdAllowedPath(par) {
-				stem := pyStem(p)
+				stem := pathStem(p)
 				k := ""
 				if len(stem) > 6 {
 					k = stem[6:]
@@ -837,7 +837,7 @@ func colCtdGroupEvents(e *colEnv, db *sqlDB, events []colCtdEvent, resolve bool)
 		switch {
 		case len(hits) == 1:
 			direct[ev.key] = hits[0]
-			groups.add(pyStem(colCtdParent(hits[0])), ev)
+			groups.add(pathStem(colCtdParent(hits[0])), ev)
 		case !colTruthy(sid):
 			noid = append(noid, ev)
 		default:
@@ -914,7 +914,7 @@ func colCtdGroupEvents(e *colEnv, db *sqlDB, events []colCtdEvent, resolve bool)
 	for _, ev := range noid {
 		if p, ok := assigned[ev.key]; ok {
 			direct[ev.key] = p
-			groups.add(pyStem(colCtdParent(p)), ev)
+			groups.add(pathStem(colCtdParent(p)), ev)
 		} else {
 			groups.add(nil, ev)
 		}

@@ -571,7 +571,7 @@ func dbSvRouteWeightPoolTry(c *dbCtx, cutoff string, days int64, win *dbSvRouteA
 	}
 	firstDay := ""
 	if len(row) > 0 && dbPricingSQLTruthy(row[0]) {
-		firstDay = pyHead(dbPricingSQLStr(row[0]), 10)
+		firstDay = runeHead(dbPricingSQLStr(row[0]), 10)
 	}
 	thisMonth := dbSmallNaive(c).Format("2006-01")
 	anchorMonth := ""
@@ -580,7 +580,7 @@ func dbSvRouteWeightPoolTry(c *dbCtx, cutoff string, days int64, win *dbSvRouteA
 			if ym == thisMonth {
 				continue // the current month is still accruing
 			}
-			if firstDay != "" && ym == pyHead(firstDay, 7) && !strings.HasSuffix(firstDay, "-01") {
+			if firstDay != "" && ym == runeHead(firstDay, 7) && !strings.HasSuffix(firstDay, "-01") {
 				continue // a first month the ledger only partly covers
 			}
 			anchorMonth = ym
@@ -640,7 +640,7 @@ func dbSvRouteStartAfterBaseline(label, firstDay string) string {
 	} else if m := dbSvRouteSpanEndRe().FindStringSubmatch(label); m != nil {
 		end = m[1]
 	}
-	if end == "" || pyHead(firstDay, 10) > end {
+	if end == "" || runeHead(firstDay, 10) > end {
 		return ""
 	}
 	t, err := time.Parse("2006-01-02", end)

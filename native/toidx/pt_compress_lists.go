@@ -12,11 +12,11 @@ import (
 	"github.com/dlclark/regexp2"
 )
 
-func pyFields(s string) []string { return strings.FieldsFunc(s, isPySpace) }
+func splitSpace(s string) []string { return strings.FieldsFunc(s, isPySpace) }
 
-// pySplitWSMax is str.split(None, maxsplit): leading whitespace dropped,
+// splitSpaceMax is str.split(None, maxsplit): leading whitespace dropped,
 // the remainder after maxsplit splits kept with its trailing whitespace.
-func pySplitWSMax(s string, maxsplit int) []string {
+func splitSpaceMax(s string, maxsplit int) []string {
 	var out []string
 	rs := []rune(s)
 	i, n := 0, len(rs)
@@ -45,7 +45,7 @@ func pySplitWSMax(s string, maxsplit int) []string {
 
 // ptLsEntryName is bash_compress._ls_entry_name.
 func ptLsEntryName(line string) string {
-	toks := pyFields(line)
+	toks := splitSpace(line)
 	if len(toks) == 0 {
 		return line
 	}
@@ -60,21 +60,21 @@ func ptLsEntryName(line string) string {
 		}
 	}
 	if long {
-		parts := pySplitWSMax(line, 8)
+		parts := splitSpaceMax(line, 8)
 		name := parts[len(parts)-1]
 		name, _, _ = strings.Cut(name, " -> ")
-		return pyRstrip(name)
+		return stripSpaceRight(name)
 	}
-	return pyRstrip(line)
+	return stripSpaceRight(line)
 }
 
-func pyRstrip(s string) string {
+func stripSpaceRight(s string) string {
 	return strings.TrimRightFunc(s, isPySpace)
 }
 
 // ptCompressLs is bash_compress._compress_ls.
 func ptCompressLs(output string) string {
-	lines := pySplitlines(pyStrip(output))
+	lines := splitLines(stripSpace(output))
 	if len(lines) <= 50 {
 		return output
 	}
@@ -90,10 +90,10 @@ func ptCompressLs(output string) string {
 
 // ptCompressList is bash_compress._compress_list.
 func ptCompressList(output string) string {
-	lines := pySplitlines(output)
+	lines := splitLines(output)
 	nonEmpty := 0
 	for _, ln := range lines {
-		if pyStrip(ln) != "" {
+		if stripSpace(ln) != "" {
 			nonEmpty++
 		}
 	}
@@ -103,7 +103,7 @@ func ptCompressList(output string) string {
 	var header, data []string
 	seen := false
 	for _, line := range lines {
-		st := pyStrip(line)
+		st := stripSpace(line)
 		if st == "" {
 			continue
 		}
@@ -123,7 +123,7 @@ func ptCompressList(output string) string {
 	blob := strings.ToUpper(strings.Join(header, " "))
 	docker := strings.Contains(blob, "CONTAINER ID") && strings.Contains(blob, "NAMES")
 	nameOf := func(ln string) string {
-		toks := pyFields(ln)
+		toks := splitSpace(ln)
 		if len(toks) == 0 {
 			return ""
 		}
@@ -132,7 +132,7 @@ func ptCompressList(output string) string {
 			for _, g := range []string{"+--", "|--", "`--", `\--`, "├──", "└──", "│", "|__"} {
 				c = strings.ReplaceAll(c, g, " ")
 			}
-			if ct := pyFields(c); len(ct) > 0 {
+			if ct := splitSpace(c); len(ct) > 0 {
 				return ct[0]
 			}
 			return ""
@@ -170,14 +170,14 @@ func ptCompressProgress(output string) (string, bool) {
 	if ptDockerProgRe == nil || ptPullProgRe == nil {
 		return "", false
 	}
-	lines := pySplitlines(output)
+	lines := splitLines(output)
 	if len(lines) < 20 {
 		return output, true
 	}
 	var keep []string
 	dropped := 0
 	for _, raw := range lines {
-		st := pyStrip(raw)
+		st := stripSpace(raw)
 		if st == "" {
 			continue
 		}
@@ -218,14 +218,14 @@ func ptTreeLineDepth(line string) int {
 
 // ptCompressTree is bash_compress._compress_tree.
 func ptCompressTree(output string) string {
-	lines := pySplitlines(output)
+	lines := splitLines(output)
 	if len(lines) < 20 {
 		return output
 	}
 	var out []string
 	truncated := 0
 	for _, line := range lines {
-		if pyStrip(line) == "" || ptTreeLineDepth(line) <= 2 {
+		if stripSpace(line) == "" || ptTreeLineDepth(line) <= 2 {
 			out = append(out, line)
 		} else {
 			truncated++
@@ -240,7 +240,7 @@ func ptCompressTree(output string) string {
 
 // ptCompressLogs is bash_compress._compress_logs.
 func ptCompressLogs(output string) string {
-	lines := pySplitlines(output)
+	lines := splitLines(output)
 	if len(lines) < 20 {
 		return output
 	}
@@ -267,7 +267,7 @@ func ptCompressLogs(output string) string {
 
 // ptCompressSqlite3 is bash_compress._compress_sqlite3.
 func ptCompressSqlite3(output string) string {
-	lines := pySplitlines(pyStrip(output))
+	lines := splitLines(stripSpace(output))
 	if len(lines) < 30 {
 		return output
 	}
@@ -278,7 +278,7 @@ func ptCompressSqlite3(output string) string {
 
 // ptCompressDiskStats is bash_compress._compress_disk_stats.
 func ptCompressDiskStats(output string) string {
-	lines := pySplitlines(pyStrip(output))
+	lines := splitLines(stripSpace(output))
 	if len(lines) < 20 {
 		return output
 	}

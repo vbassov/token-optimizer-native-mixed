@@ -126,7 +126,7 @@ func ptFindHeredocs(re *ptThrashRegexps, command string) []ptHeredoc {
 func ptNormalizeCommand(re *ptThrashRegexps, command string) string {
 	hds := ptFindHeredocs(re, command)
 	if len(hds) == 0 {
-		return pyStrip(command)
+		return stripSpace(command)
 	}
 	rs := []rune(command)
 	var b strings.Builder
@@ -137,12 +137,12 @@ func ptNormalizeCommand(re *ptThrashRegexps, command string) string {
 		last = h.end
 	}
 	b.WriteString(string(rs[last:]))
-	return pyStrip(b.String())
+	return stripSpace(b.String())
 }
 
 // ptSanitizeLabel is _sanitize_label.
 func ptSanitizeLabel(command string) string {
-	l := pyHead(command, 60)
+	l := runeHead(command, 60)
 	l = strings.ReplaceAll(l, "`", "'")
 	l = strings.ReplaceAll(l, "\n", " ")
 	return strings.ReplaceAll(l, "\r", " ")
@@ -230,7 +230,7 @@ func ptShlexSplit(s string) ([]string, error) {
 func ptEndsWithTruncatingFilter(command string) bool {
 	trimmed := strings.TrimRightFunc(command, isPySpace)
 	parts := strings.Split(trimmed, "|")
-	last := pyStrip(parts[len(parts)-1])
+	last := stripSpace(parts[len(parts)-1])
 	toks, err := ptShlexSplit(last)
 	if err != nil || len(toks) == 0 {
 		return false
@@ -259,7 +259,7 @@ func ptEndsWithTruncatingFilter(command string) bool {
 
 // ptTextHasFailure is _text_has_failure (anchored=False).
 func ptTextHasFailure(re *ptThrashRegexps, text string) bool {
-	for _, line := range pySplitlines(text) {
+	for _, line := range splitLines(text) {
 		if reMatch(re.numericErr, line) != nil {
 			continue
 		}
@@ -362,12 +362,12 @@ func ptThrashPlan(command, output, stderr string, exitCode *int64, exitNonZero b
 	}
 	hasInline := false
 	if hds := ptFindHeredocs(re, command); len(hds) > 0 {
-		hasInline = pyStrLen(hds[0].body) >= ptInlineMinChars
+		hasInline = runeLen(hds[0].body) >= ptInlineMinChars
 	}
 	return &ptThrashJob{
 		storeID: identity, sessionID: sessionID,
 		cmdHash: ptSHA256Hex(normalized), outHash: ptSHA256Hex(output),
-		safeCommand: pyHead(safe, 500), isFail: isFail, hasInline: hasInline,
+		safeCommand: runeHead(safe, 500), isFail: isFail, hasInline: hasInline,
 		truncating: ptEndsWithTruncatingFilter(command),
 	}, true
 }
@@ -514,7 +514,7 @@ func (j *ptThrashJob) run(r *ptRun) (nudge string) {
                 nudged_streak, last_ts, fail_streak, fail_nudged_streak,
                 inline_run_count, inline_nudged_count)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            `, j.cmdHash, pyHead(j.safeCommand, 500), j.outHash, streak, nullable(nudgedOut), now,
+            `, j.cmdHash, runeHead(j.safeCommand, 500), j.outHash, streak, nullable(nudgedOut), now,
 			failStreak, nullable(failNudgedOut), inline, nullable(inlineNudgedOut)); err != nil {
 			return ""
 		}

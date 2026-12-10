@@ -215,7 +215,7 @@ func colStampUnsharedMessages(e *colEnv, db *sqlDB) int {
 			stamped, _ := sqlColInt(r[3])
 			day := ptQStr(r[4])
 			if !isStr || path == "" || !parsed || parser < colUsageParserVersion || stamped >= colMessagesVersion ||
-				(hasWindow && r[4] != nil && day != "" && pyHead(day, 10) <= windowEnd) {
+				(hasWindow && r[4] != nil && day != "" && runeHead(day, 10) <= windowEnd) {
 				continue
 			}
 			proven, read, err := colSharesNothing(db, colStableHash63(colUsageOwnerID(path)))

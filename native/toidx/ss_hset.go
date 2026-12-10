@@ -77,7 +77,7 @@ func ssHSetHookHealScript(c *ssCtx, now int64) {
 // ---- the double-registration guard ------------------------------------------------
 
 func ssHSetEnvOn(v string) bool {
-	switch ssPyLower(pyStrip(v)) {
+	switch ssPyLower(stripSpace(v)) {
 	case "1", "true", "yes", "on":
 		return true
 	}

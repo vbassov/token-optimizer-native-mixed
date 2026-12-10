@@ -53,7 +53,7 @@ func prrLogDecision(snap, decision, filePath, reason, sessionID string, extra js
 		entry = jsonObjSet(entry, kv.k, kv.v)
 	}
 	dir := filepath.Join(snap, "read-cache", "decisions")
-	if err := pyMkdir(dir, 0o700); err != nil {
+	if err := mkdirLeafMode(dir, 0o700); err != nil {
 		return
 	}
 	_ = prrAppendLine(filepath.Join(dir, prrSafeID(sessionID)+".jsonl"), jsonDumps(entry, true, true))
@@ -147,7 +147,7 @@ func (f *prrFunnel) finish(snap string) {
 		return
 	}
 	dir := filepath.Join(snap, "diagnostics")
-	if err := pyMkdir(dir, 0o700); err != nil {
+	if err := mkdirLeafMode(dir, 0o700); err != nil {
 		return
 	}
 	_ = prrAppendLineCapped(filepath.Join(dir, "structure_funnel.jsonl"), f.line(), ptLogCapFunnel)

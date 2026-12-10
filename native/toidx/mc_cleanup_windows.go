@@ -409,7 +409,7 @@ func runKeepwarmScheduler(args []string) (code int) {
 	if !ok {
 		return avNoPort(mcEnvWhy())
 	}
-	home := pyHome()
+	home := homeDir()
 	if home == "" {
 		return avNoPort("a home directory that does not resolve")
 	}
@@ -535,7 +535,7 @@ func mcKwLastTickOK(snap string) any {
 		case string:
 			n, valid, sure := pyIntStr(x)
 			switch {
-			case !sure && !ptQASCII(pyStrip(x)):
+			case !sure && !ptQASCII(stripSpace(x)):
 				ptQFail("a tick stamp errors str with non-ASCII characters (int() reads Unicode digits)")
 			case !valid:
 				return true // ValueError

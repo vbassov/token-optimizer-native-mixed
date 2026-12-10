@@ -276,17 +276,17 @@ func ptIsDestructive(command string) bool {
 	if err != nil {
 		return true
 	}
-	return ptTokensDestructive(pyFields(command)) || ptTokensDestructive(tokens)
+	return ptTokensDestructive(splitSpace(command)) || ptTokensDestructive(tokens)
 }
 
 // ptSafeAdd is _is_safe_add.
 func ptSafeAdd(command, handler string) bool {
-	stripped := pyStrip(command)
+	stripped := stripSpace(command)
 	if stripped == "" || !ptFilterHandlers[handler] || strings.ContainsAny(command, ";|&`$(){}><\n\r\x00") ||
 		strings.Trim(stripped, "*") == "" {
 		return false
 	}
-	tokens := pyFields(stripped)
+	tokens := splitSpace(stripped)
 	word, ok := ptEffectiveCmdToken(tokens)
 	if !ok {
 		return false
@@ -392,7 +392,7 @@ func ptLoadFilters() ptFilterSet {
 				warn("add entry '" + kv.k + "' failed safety gate; skipping")
 				continue
 			}
-			set.adds = append(set.adds, ptFilterAdd{pyStrip(command), handler})
+			set.adds = append(set.adds, ptFilterAdd{stripSpace(command), handler})
 		}
 	}
 	ev, _ := jsonObjGet(filters, "exclude")
@@ -400,8 +400,8 @@ func ptLoadFilters() ptFilterSet {
 		cv, _ := jsonObjGet(exclude, "commands")
 		list, _ := cv.([]any)
 		for _, item := range list {
-			if s, ok := item.(string); ok && pyStrip(s) != "" {
-				set.excludes = append(set.excludes, pyStrip(s))
+			if s, ok := item.(string); ok && stripSpace(s) != "" {
+				set.excludes = append(set.excludes, stripSpace(s))
 			} else {
 				warn("exclude entry is not a string; skipping")
 			}

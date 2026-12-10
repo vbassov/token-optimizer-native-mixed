@@ -1030,7 +1030,7 @@ func dbTrendsSnapshots(c *dbCtx) []any {
 		}
 		label, has := jsonObjGet(data, "label")
 		if !has {
-			label = pyStem(n)
+			label = pathStem(n)
 		}
 		ts, has := jsonObjGet(data, "timestamp")
 		if !has {

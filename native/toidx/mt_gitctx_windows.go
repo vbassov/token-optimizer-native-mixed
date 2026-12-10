@@ -75,7 +75,7 @@ func mtRunGit(exe string, args ...string) string {
 		// FileNotFoundError and TimeoutExpired are caught.
 		mcFail("cannot start " + exe + ": " + err.Error())
 	}
-	return pyStrip(ssDmnUniversalNewlines(mtDecodeReplace(stdout.Bytes())))
+	return stripSpace(ssDmnUniversalNewlines(mtDecodeReplace(stdout.Bytes())))
 }
 
 type mtCoChange struct {
@@ -93,20 +93,20 @@ func runGitContext(args []string) int {
 		status := mtRunGit(git, "status", "--porcelain")
 
 		modified := map[string]bool{}
-		for _, l := range pySplitlines(diff) {
+		for _, l := range splitLines(diff) {
 			modified[l] = true
 		}
-		for _, l := range pySplitlines(staged) {
+		for _, l := range splitLines(staged) {
 			modified[l] = true
 		}
-		for _, l := range pySplitlines(status) {
+		for _, l := range splitLines(status) {
 			if strings.HasPrefix(l, "??") {
 				r := []rune(l)
 				rest := ""
 				if len(r) > 3 {
 					rest = string(r[3:])
 				}
-				modified[pyStrip(rest)] = true
+				modified[stripSpace(rest)] = true
 			}
 		}
 		if len(modified) == 0 {
@@ -165,8 +165,8 @@ func runGitContext(args []string) int {
 		if log := mtRunGit(git, "log", "--oneline", "--name-only", "-50", "--pretty=format:"); log != "" {
 			for _, commit := range strings.Split(log, "\n\n") {
 				var files []string
-				for _, cf := range pySplitlines(commit) {
-					if s := pyStrip(cf); s != "" {
+				for _, cf := range splitLines(commit) {
+					if s := stripSpace(cf); s != "" {
 						files = append(files, s)
 					}
 				}
@@ -217,12 +217,12 @@ func runGitContext(args []string) int {
 				content = string(r[:5000])
 			}
 			var imports []string
-			for _, l := range pySplitlines(content) {
-				l = pyStrip(l)
+			for _, l := range splitLines(content) {
+				l = stripSpace(l)
 				if ext == ".py" {
 					switch {
 					case strings.HasPrefix(l, "from ") && strings.Contains(l, " import "):
-						mod := pyStrip(strings.Split(strings.Split(l, "from ")[1], " import")[0])
+						mod := stripSpace(strings.Split(strings.Split(l, "from ")[1], " import")[0])
 						if strings.HasPrefix(mod, ".") {
 							rel := strings.TrimLeft(mod, ".")
 							cand := mtJoin(mtPathParent(f), strings.ReplaceAll(rel, ".", "/")) + ".py"
@@ -232,7 +232,7 @@ func runGitContext(args []string) int {
 						}
 					case strings.HasPrefix(l, "import "):
 						mod := strings.Split(strings.Split(l, "import ")[1], " as")[0]
-						mod = pyStrip(strings.Split(mod, ",")[0])
+						mod = stripSpace(strings.Split(mod, ",")[0])
 						if strings.Contains(mod, ".") {
 							cand := strings.ReplaceAll(mod, ".", "/") + ".py"
 							if mtExists(cand) && !modified[cand] {

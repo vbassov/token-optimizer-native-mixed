@@ -272,7 +272,7 @@ func prrComputeDelta(oldContent, newContent, filename string) *prrDeltaResult {
 		}
 	}
 	text := filename + ": " + strconv.Itoa(added+removed) + " lines changed (+" + strconv.Itoa(added) + "/-" + strconv.Itoa(removed) + ")\n" + strings.Join(diff, "")
-	if pyStrLen(text) > prrMaxDeltaChars {
+	if runeLen(text) > prrMaxDeltaChars {
 		return nil
 	}
 	return &prrDeltaResult{text, added, removed}

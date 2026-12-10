@@ -125,7 +125,7 @@ func rpSortedByCountDesc(d jsonObj) jsonObj {
 }
 
 func rpDots(name string, width int) string {
-	return strings.Repeat(".", max(2, width-pyStrLen(name)))
+	return strings.Repeat(".", max(2, width-runeLen(name)))
 }
 
 func rpTrendsText(o *rpOut, t jsonObj, days int64) {
@@ -182,14 +182,14 @@ func rpTrendsText(o *rpOut, t jsonObj, days int64) {
 			if i < len(names)-1 {
 				add += ", "
 			}
-			if pyStrLen(line)+pyStrLen(add) > 72 {
+			if runeLen(line)+runeLen(add) > 72 {
 				o.P(strings.TrimRight(line, ", "))
 				line = "    " + add
 			} else {
 				line += add
 			}
 		}
-		if pyStrip(line) != "" {
+		if stripSpace(line) != "" {
 			o.P(strings.TrimRight(line, ", "))
 		}
 		o.P("    (" + rpStr(int64(len(names))) + " skills, ~" + rpF(int64(len(names))*100, ",") + " tokens overhead)")
@@ -229,7 +229,7 @@ func rpTrendsText(o *rpOut, t jsonObj, days int64) {
 				if !ok {
 					ptQFail("snapshot timestamp that is not a str")
 				}
-				ts = pyHead(str, 10)
+				ts = runeHead(str, 10)
 			}
 			o.P("  " + ts + ": " + rpF(rpIdx(s, "total"), ",") + " tokens (" + rpStr(rpIdx(s, "label")) + ")")
 		}
@@ -571,7 +571,7 @@ func runCacheReport(args []string) int {
 					if !ok {
 						ptQFail("provider label that is not a str")
 					}
-					o.P("    " + rpF(pyHead(label, 34), "34s") + " " + rpF(rpIdx(p, "cache_kind"), "18s") + " " +
+					o.P("    " + rpF(runeHead(label, 34), "34s") + " " + rpF(rpIdx(p, "cache_kind"), "18s") + " " +
 						rpF(rpIdx(p, "sessions"), "4d") + " " + rpF(rpIdx(p, "affected_sessions"), "4d") + "  " +
 						"$" + rpF(rpIdx(p, "wasted_cost_usd"), "8.2f") + "  " + rpStr(rpIdx(p, "confidence")))
 					o.P("        remedy: " + rpStr(rpIdx(p, "remedy")))
@@ -590,7 +590,7 @@ func runCacheReport(args []string) int {
 						if !ok {
 							ptQFail("session name that is not a str")
 						}
-						o.P("    " + rpF(pyHead(sess, 40), "40s") + " " + rpF(rpIdx(d, "gap_seconds"), ">8d") + " " +
+						o.P("    " + rpF(runeHead(sess, 40), "40s") + " " + rpF(rpIdx(d, "gap_seconds"), ">8d") + " " +
 							rpF(rpIdx(d, "rewritten_tokens"), ">14,") + " $" + rpF(rpIdx(d, "est_cost_usd"), ">8.2f"))
 					}
 				}

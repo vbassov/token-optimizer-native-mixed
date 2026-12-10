@@ -146,10 +146,10 @@ func upsPruneHandOffLogs(dir, prefix string, now time.Time) {
 // the raw markers, so it can hold where remote_host() is "" (a pinned local
 // host) and it always holds where it is "remote".
 func upsHarnessContext() bool {
-	if pyStrip(os.Getenv("CLAUDE_CODE_CONTAINER_ID")) != "" {
+	if stripSpace(os.Getenv("CLAUDE_CODE_CONTAINER_ID")) != "" {
 		return true
 	}
-	switch strings.ToLower(pyStrip(os.Getenv("CLAUDE_CODE_REMOTE"))) {
+	switch strings.ToLower(stripSpace(os.Getenv("CLAUDE_CODE_REMOTE"))) {
 	case "1", "true", "yes", "on":
 		return true
 	}
@@ -241,7 +241,7 @@ func upsPlan(in map[string]any, now time.Time) (plan *upsPlanned) {
 	p.cold = e.upsColdGuard(in, now)
 	p.cont = e.upsPlanContinuity(in)
 	steerCache := ""
-	if v, set := os.LookupEnv("TOKEN_OPTIMIZER_VERBOSITY_STEER"); set && pyStrip(v) == "1" {
+	if v, set := os.LookupEnv("TOKEN_OPTIMIZER_VERBOSITY_STEER"); set && stripSpace(v) == "1" {
 		p.steer = e.upsPlanVerbosity(in)
 		if p.steer != nil && p.steer.cacheJSON != "" {
 			steerCache = p.steer.cachePath

@@ -28,7 +28,7 @@ type cmOut struct {
 }
 
 func (o *cmOut) add(line string) bool {
-	n := pyStrLen(line)
+	n := runeLen(line)
 	if o.size+n+1 > cmMaxOutChars {
 		o.dropped++
 		return false
@@ -145,7 +145,7 @@ func cmShow(idx *cmIndex, symbol, within string, maxLines int, out *cmOut) ([]st
 		out.add(d.path + " is no longer readable.")
 		return nil, nil
 	}
-	src := pySplitlines(text)
+	src := splitLines(text)
 	end := max(d.line, d.end)
 	last := min(end, d.line+int64(maxLines)-1, int64(len(src)))
 	out.add(d.path + ":" + cmSpan(d.line, end) + "  " + d.kind + " " + d.qual + "  (lines " + cmI(d.line) + "-" + cmI(last) +
@@ -409,13 +409,13 @@ func cmParseArgs(argv []string) (*cmArgs, error) {
 			case "--in":
 				a.within = value
 			case "--max-lines":
-				n, ok := pyParseIntStr(pyStrip(value))
+				n, ok := pyParseIntStr(stripSpace(value))
 				if !ok {
 					return nil, errors.New("argument --max-lines: invalid int value: '" + value + "'")
 				}
 				a.maxLines = n
 			case "--budget":
-				f, err := strconv.ParseFloat(pyStrip(value), 64)
+				f, err := strconv.ParseFloat(stripSpace(value), 64)
 				if err != nil {
 					return nil, errors.New("argument --budget: invalid float value: '" + value + "'")
 				}
@@ -456,7 +456,7 @@ func cmRun(a *cmArgs) (int, string, error) {
 	}
 	switch a.command {
 	case "find", "show", "callers", "outline", "deps":
-		if pyStrip(a.arg) == "" {
+		if stripSpace(a.arg) == "" {
 			what := "symbol"
 			if a.command == "outline" || a.command == "deps" {
 				what = "file"
@@ -510,7 +510,7 @@ func cmRun(a *cmArgs) (int, string, error) {
 		maxLines = cmMaxShowLines
 	}
 	n := int(max(5, min(maxLines, 400)))
-	symbol := pyStrip(a.arg)
+	symbol := stripSpace(a.arg)
 	var covered []string
 	switch a.command {
 	case "find":
@@ -576,7 +576,7 @@ func cmWarmIndex(root, db string, now time.Time) {
 	if st, err := os.Stat(lock); err == nil && now.Sub(st.ModTime()).Seconds() < chLockFreshS {
 		return
 	}
-	if pyMkdir(filepath.Dir(lock), 0o777) != nil || os.WriteFile(lock, []byte(strconv.Itoa(os.Getpid())), 0o666) != nil {
+	if mkdirLeafMode(filepath.Dir(lock), 0o777) != nil || os.WriteFile(lock, []byte(strconv.Itoa(os.Getpid())), 0o666) != nil {
 		return
 	}
 	self, err := os.Executable()

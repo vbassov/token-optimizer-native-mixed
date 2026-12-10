@@ -93,7 +93,7 @@ func dbScanActivityDays(db *sqlDB, note func(string) bool) {
 			continue
 		}
 		s, ok := row[0].(string)
-		if !ok || !note(pyHead(s, 10)) {
+		if !ok || !note(runeHead(s, 10)) {
 			return
 		}
 	}

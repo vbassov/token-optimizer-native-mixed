@@ -171,7 +171,7 @@ func (e *ptQEnv) statusTelemetryRaw(path string, previous any) jsonObj {
 					desc = ""
 				}
 				pending = jsonObjSet(pending, id, jsonObj{{"model", ptQGet(inp, "model", "")},
-					{"description", pyHead(ptQPyStr(desc), 20)}, {"start_time", timestamp}, {"status", "running"}})
+					{"description", runeHead(ptQPyStr(desc), 20)}, {"start_time", timestamp}, {"status", "running"}})
 			}
 			if btype == "tool_result" {
 				switch id := ptQGet(block, "tool_use_id", nil).(type) {

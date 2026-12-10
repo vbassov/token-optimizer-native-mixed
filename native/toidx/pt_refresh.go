@@ -25,7 +25,7 @@ func ptFlagValue(v any) (val, decided, ok bool) {
 	case json.Number:
 		return pyFloatOf(x) != 0, true, true
 	case string:
-		switch strings.ToLower(pyStrip(x)) {
+		switch strings.ToLower(stripSpace(x)) {
 		case "1", "true", "yes", "on":
 			return true, true, true
 		case "0", "false", "no", "off", "":

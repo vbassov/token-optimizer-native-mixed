@@ -90,7 +90,7 @@ func fdRunHook(args []string) (code int) {
 	// The command line names the live plugin root (hooks.json looked for a
 	// sibling version when the host's CLAUDE_PLUGIN_ROOT is gone, or has no
 	// binary yet).
-	if cur := pyStrip(os.Getenv("CLAUDE_PLUGIN_ROOT")); cur != "" && !samePath(cur, root) {
+	if cur := stripSpace(os.Getenv("CLAUDE_PLUGIN_ROOT")); cur != "" && !samePath(cur, root) {
 		_ = os.Setenv("CLAUDE_PLUGIN_ROOT", root)
 	}
 	if !binaryMatchesSources() {

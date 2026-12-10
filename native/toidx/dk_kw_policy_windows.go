@@ -461,7 +461,7 @@ func (c *dkModCtx) kwTripReason(now float64, have bool, pings int64, net float64
 
 // kwLLMPingDisabled is _keepwarm_llm_ping_disabled(os.environ).
 func (c *dkModCtx) kwLLMPingDisabled() bool {
-	low := func(s string) string { return strings.ToLower(pyStrip(s)) }
+	low := func(s string) string { return strings.ToLower(stripSpace(s)) }
 	kw, ok := c.env("TOKEN_OPTIMIZER_KEEPWARM")
 	if !ok {
 		kw = "1"
@@ -494,7 +494,7 @@ func dkKwJSONSaysAPI(path string) string {
 		return ""
 	}
 	for _, k := range []string{"apiKeyHelper", "primaryApiKey"} {
-		if s, isS := ptQGet(cfg, k, nil).(string); isS && pyStrip(s) != "" {
+		if s, isS := ptQGet(cfg, k, nil).(string); isS && stripSpace(s) != "" {
 			return "api"
 		}
 	}
@@ -512,7 +512,7 @@ func dkKwJSONSaysAPI(path string) string {
 // kwBillingMode is keepwarm_billing_mode(): "api" or "subscription".
 func (c *dkModCtx) kwBillingMode() string {
 	for _, k := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"} {
-		if v, ok := c.env(k); ok && pyStrip(v) != "" {
+		if v, ok := c.env(k); ok && stripSpace(v) != "" {
 			return "api"
 		}
 	}
@@ -555,7 +555,7 @@ func (c *dkModCtx) kwPreferenceDisabled() string {
 	if !ok {
 		hl = "on"
 	}
-	if dkKwOff(strings.ToLower(pyStrip(hl))) || c.e.readConfigFlag("keepwarm_auto", nil) == false {
+	if dkKwOff(strings.ToLower(stripSpace(hl))) || c.e.readConfigFlag("keepwarm_auto", nil) == false {
 		return "settings-disabled"
 	}
 	if c.kwConsent() == "declined" {

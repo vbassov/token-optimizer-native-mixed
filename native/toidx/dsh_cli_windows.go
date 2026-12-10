@@ -395,7 +395,7 @@ func dshUnderHook() bool {
 // dshHookBudget is _dashboard_hook_budget_seconds().
 func dshHookBudget() float64 {
 	v := dshHookBudgetDefault
-	if raw := pyStrip(os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_HOOK_BUDGET")); raw != "" {
+	if raw := stripSpace(os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_HOOK_BUDGET")); raw != "" {
 		f, valid, sure := pyParseFloatStr(raw)
 		if !sure {
 			ptQFail("dsh_hook_budget_float")
@@ -505,7 +505,7 @@ func dshSpawnSelfheal(c *dbCtx, days int) {
 	me := strconv.Itoa(os.Getpid())
 	pid, err := ssMiscSpawnFlags(argv, env, "", uint32(ptQDetachedProcess|ptQCreateNoWindow), nil)
 	if err != nil {
-		if data, rerr := os.ReadFile(marker); rerr == nil && pyStrip(string(data)) == me {
+		if data, rerr := os.ReadFile(marker); rerr == nil && stripSpace(string(data)) == me {
 			_ = os.Remove(marker)
 		}
 		stLogSpawnFailure(c.SnapshotDir, "dashboard self-heal spawn failed: OSError: "+err.Error())
@@ -596,7 +596,7 @@ func dshSpawnRebuild(c *dbCtx, days int, open bool) (started, running bool) {
 	me := strconv.Itoa(os.Getpid())
 	pid, err := ssMiscSpawnFlags(argv, env, "", uint32(ptQDetachedProcess|ptQCreateNoWindow), nil)
 	if err != nil {
-		if data, rerr := os.ReadFile(marker); rerr == nil && pyStrip(string(data)) == me {
+		if data, rerr := os.ReadFile(marker); rerr == nil && stripSpace(string(data)) == me {
 			_ = os.Remove(marker)
 		}
 		stLogSpawnFailure(c.SnapshotDir, "dashboard rebuild spawn failed: OSError: "+err.Error())

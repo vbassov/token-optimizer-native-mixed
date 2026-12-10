@@ -166,7 +166,7 @@ func ssNewSessionPointer(c *ssCtx, sid string) string {
 		short := ""
 		if m := reMatch(ssPointerFilenameRe(), cp.filename); m != nil {
 			g, _ := ptQGroup(m, 1)
-			short = pyHead(g, 8)
+			short = runeHead(g, 8)
 		}
 		switch {
 		case short != "" && (sidSafe == "" || !strings.HasPrefix(sidSafe, short)):
@@ -375,7 +375,7 @@ func ssDocTokens(e *ptQEnv, path string) map[string]bool {
 	}
 	doc := strings.Join(kept, "\n")
 	tokens := map[string]bool{}
-	if pyStrip(doc) != "" {
+	if stripSpace(doc) != "" {
 		tokens = upsTopicTokens(doc, nil)
 	}
 	mods, ok := ssIter(ptQGet(sc, "modified_files", nil))
@@ -591,7 +591,7 @@ func ssWriteFlag(e *ptQEnv, sid, cpPath string, relevant bool) {
 	if p == "" {
 		return
 	}
-	if err := pyMkdir(e.cacheDir, 0o777); err != nil {
+	if err := mkdirLeafMode(e.cacheDir, 0o777); err != nil {
 		return
 	}
 	payload := jsonDumps(jsonObj{{"checkpoint", cpPath}, {"ts", int64(ptQEpoch(time.Now()) * 1000)}, {"relevant", relevant}}, true, false)

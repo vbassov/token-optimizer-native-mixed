@@ -307,10 +307,10 @@ func ptCompressSearchResults(re *ptSearchRegexps, vis *ptVisRegexps, output, com
 	if output == "" {
 		return output, true
 	}
-	if len(pySplitlines(pyStrip(output))) < 30 {
+	if len(splitLines(stripSpace(output))) < 30 {
 		return output, true
 	}
-	lines := pySplitlines(pyStrip(ptStripANSI(output)))
+	lines := splitLines(stripSpace(ptStripANSI(output)))
 	if len(lines) < 30 {
 		return output, true
 	}
@@ -340,19 +340,19 @@ func ptCompressSearchResults(re *ptSearchRegexps, vis *ptVisRegexps, output, com
 
 // ptLooksLikeStackTrace is bash_compress._looks_like_stack_trace.
 func ptLooksLikeStackTrace(re *ptSearchRegexps, text string) bool {
-	return len(pySplitlines(text)) >= 15 && reSearch(re.stackMarkers, text) != nil
+	return len(splitLines(text)) >= 15 && reSearch(re.stackMarkers, text) != nil
 }
 
 // ptCompressStackTrace is bash_compress._compress_stack_trace.
 func ptCompressStackTrace(re *ptSearchRegexps, output string) string {
-	lines := pySplitlines(output)
+	lines := splitLines(output)
 	if len(lines) < 15 {
 		return output
 	}
 	var exc, frames []string
 	in := false
 	for _, line := range lines {
-		st := pyStrip(line)
+		st := stripSpace(line)
 		if strings.HasPrefix(st, "Traceback") || strings.HasPrefix(st, "Exception in thread") {
 			in = true
 			exc = append(exc, line)
@@ -380,7 +380,7 @@ func ptCompressStackTrace(re *ptSearchRegexps, output string) string {
 		out = append(out, fmt.Sprintf("... (%d stack frames omitted)", omitted))
 	}
 	result := strings.Join(out, "\n")
-	if float64(pyStrLen(result)) >= float64(pyStrLen(output))*0.9 {
+	if float64(runeLen(result)) >= float64(runeLen(output))*0.9 {
 		return output
 	}
 	return result

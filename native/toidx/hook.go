@@ -41,8 +41,8 @@ type hookPlan struct {
 	root string   // fast: the resolved plugin root the target lives in
 }
 
-func pyStrip(s string) string {
-	s = pyLstrip(s)
+func stripSpace(s string) string {
+	s = stripSpaceLeft(s)
 	for len(s) > 0 {
 		r, n := utf8.DecodeLastRuneInString(s)
 		if !isPySpace(r) {
@@ -184,7 +184,7 @@ func loadJSONObject(p string, maxBytes int64) (map[string]any, bool) {
 // ("" when unset). ok=false when it is set but not plainly usable: Python then
 // expands ~ or warns and falls back, so this port defers to run.py.
 func claudeConfigDir() (dir string, ok bool) {
-	raw := pyStrip(os.Getenv("CLAUDE_CONFIG_DIR"))
+	raw := stripSpace(os.Getenv("CLAUDE_CONFIG_DIR"))
 	if raw == "" {
 		return "", true
 	}
@@ -333,8 +333,8 @@ func pathParts(p string) []string {
 	return strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' })
 }
 
-// pyStem is PurePath.stem.
-func pyStem(p string) string {
+// pathStem is PurePath.stem.
+func pathStem(p string) string {
 	base := filepath.Base(p)
 	if i := strings.LastIndex(base, "."); i > 0 && i < len(base)-1 {
 		return base[:i]
@@ -352,12 +352,12 @@ func planHook(root, scriptRel string, scriptArgs []string) hookPlan {
 		return exit // no hooks directory: nothing to dispatch
 	}
 	selfRoot := filepath.Dir(hooksDir)
-	prRaw := pyStrip(os.Getenv("CLAUDE_PLUGIN_ROOT"))
+	prRaw := stripSpace(os.Getenv("CLAUDE_PLUGIN_ROOT"))
 
 	if fdPluginDisabledByHost(prRaw) || fdCoworkStandDown(prRaw) {
 		return exit
 	}
-	if scriptRel == "hooks/userpromptsubmit_runner.py" && pyStrip(os.Getenv("TOKEN_OPTIMIZER_HOOKS_USERPROMPTSUBMIT")) == "0" {
+	if scriptRel == "hooks/userpromptsubmit_runner.py" && stripSpace(os.Getenv("TOKEN_OPTIMIZER_HOOKS_USERPROMPTSUBMIT")) == "0" {
 		return exit
 	}
 	if strings.ContainsRune(scriptRel, ':') {
@@ -405,7 +405,7 @@ func planHook(root, scriptRel string, scriptArgs []string) hookPlan {
 	}
 
 	env := os.Environ()
-	st := pyStem(scriptPath)
+	st := pathStem(scriptPath)
 	if st == "stop_runner" || (len(scriptArgs) > 0 && scriptArgs[0] == "session-end-flush") {
 		env = setEnv(env, "TOKEN_OPTIMIZER_HOOK_PARENT_PID", strconv.Itoa(os.Getppid()))
 		// run.py drops an inherited start stamp; it sets one only on POSIX.

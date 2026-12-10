@@ -56,7 +56,7 @@ func ptExpandTailOK(tokens []string) bool {
 
 // ptIsExpandCommand is recovery_output.is_expand_command(command).
 func ptIsExpandCommand(command string) (isExpand, sure bool) {
-	if pyStrLen(command) > 16_384 {
+	if runeLen(command) > 16_384 {
 		return false, true
 	}
 	return exIsToidxExpand(command) // ex_pointer.go

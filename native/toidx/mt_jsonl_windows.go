@@ -146,7 +146,7 @@ func mtNoGet(v any) string {
 func mtLen(v any) int64 {
 	switch x := v.(type) {
 	case string:
-		return int64(pyStrLen(x))
+		return int64(runeLen(x))
 	case []any:
 		return int64(len(x))
 	case jsonObj:
@@ -277,7 +277,7 @@ func mtRecordSize(rec jsonObj, t string, m *surMasker) int64 {
 	var total int64
 	switch t {
 	case "user":
-		total += int64(pyStrLen(mtUserText(rec, m)))
+		total += int64(runeLen(mtUserText(rec, m)))
 	case "assistant":
 		mv := ptQGet(rec, "message", jsonObj{})
 		msg, ok := mv.(jsonObj)
@@ -294,17 +294,17 @@ func mtRecordSize(rec jsonObj, t string, m *surMasker) int64 {
 				case mtIsStr(ptQGet(bo, "type", nil), "text"):
 					total += mtLen(ptQGet(bo, "text", ""))
 				case mtIsStr(ptQGet(bo, "type", nil), "tool_use"):
-					total += int64(pyStrLen(mtUnmaskDumped(jsonDumps(ptQGet(bo, "input", jsonObj{}), true, false), m)))
+					total += int64(runeLen(mtUnmaskDumped(jsonDumps(ptQGet(bo, "input", jsonObj{}), true, false), m)))
 				}
 			}
 		}
 	case "system":
-		total += int64(pyStrLen(mtPyStr(ptQGet(rec, "message", ""), m)))
+		total += int64(runeLen(mtPyStr(ptQGet(rec, "message", ""), m)))
 	}
 	if t != "user" {
 		for _, b := range mtMsgContent(rec) {
 			if bo, ok := b.(jsonObj); ok && mtIsStr(ptQGet(bo, "type", nil), "tool_result") {
-				total += int64(pyStrLen(mtToolResultText(bo, m)))
+				total += int64(runeLen(mtToolResultText(bo, m)))
 			}
 		}
 	}
@@ -514,7 +514,7 @@ func mtTrimBlocks(rec jsonObj, threshold int64, m *surMasker, fn func(content []
 		if !ok || !mtIsStr(ptQGet(bo, "type", nil), "tool_result") {
 			continue
 		}
-		if n := int64(pyStrLen(mtToolResultText(bo, m))); n > threshold {
+		if n := int64(runeLen(mtToolResultText(bo, m))); n > threshold {
 			fn(content, i, bo, n)
 		}
 	}
@@ -625,7 +625,7 @@ func runJsonlTrim(args []string) int {
 			if !ok {
 				mtTrimRowFail(out, t.id)
 			}
-			line("    " + mtPadL(mtComma(t.idx), 8) + "  " + mtPadL(pyHead(id, 20), 20) + "  " +
+			line("    " + mtPadL(mtComma(t.idx), 8) + "  " + mtPadL(runeHead(id, 20), 20) + "  " +
 				mtPadL(mtComma(t.chars), 10) + "  " + mtPadL(mtComma(t.tok), 8))
 		}
 		line("")
@@ -829,7 +829,7 @@ func runJsonlDedup(args []string) int {
 			}
 			h := mtHashText(content, m)
 			if _, dup := seen[h]; dup {
-				dups = append(dups, mtDup{int64(idx), h, int64(pyStrLen(content))})
+				dups = append(dups, mtDup{int64(idx), h, int64(runeLen(content))})
 			} else {
 				seen[h] = int64(idx)
 			}

@@ -396,8 +396,8 @@ func jsonDumpIndentTo(b *strings.Builder, v any, ea bool, level int) {
 	}
 }
 
-func pyHeadRunes(s string, n int) string {
-	if pyStrLen(s) <= n {
+func headRunes(s string, n int) string {
+	if runeLen(s) <= n {
 		return s
 	}
 	return string([]rune(s)[:n])
@@ -406,11 +406,11 @@ func pyHeadRunes(s string, n int) string {
 // ptCompressJSON is bash_compress._compress_json; ok=false when this port
 // is not sure.
 func ptCompressJSON(output string) (string, bool) {
-	stripped := pyStrip(output)
-	if pyStrLen(stripped) < 500 || !(strings.HasPrefix(stripped, "[") || strings.HasPrefix(stripped, "{")) {
+	stripped := stripSpace(output)
+	if runeLen(stripped) < 500 || !(strings.HasPrefix(stripped, "[") || strings.HasPrefix(stripped, "{")) {
 		return output, true
 	}
-	data, err := jsonLoads(pyHeadRunes(stripped, 500_000))
+	data, err := jsonLoads(headRunes(stripped, 500_000))
 	if err == errPyJSONUnsure {
 		return "", false
 	}
@@ -443,7 +443,7 @@ func ptCompressJSON(output string) (string, bool) {
 						s = jsonDumps(v, false, false)
 					}
 					s = strings.ReplaceAll(strings.ReplaceAll(s, "\n", " "), "\t", " ")
-					if pyStrLen(s) > 100 {
+					if runeLen(s) > 100 {
 						return string([]rune(s)[:100]) + "…"
 					}
 					return s
@@ -470,13 +470,13 @@ func ptCompressJSON(output string) (string, bool) {
 					lines = append(lines, "- "+strings.Join(cells, " | "))
 				}
 				result := strings.Join(lines, "\n")
-				if pyStrLen(result) <= 8192 && float64(pyStrLen(result)) < float64(pyStrLen(stripped))*(1.0-0.40) {
+				if runeLen(result) <= 8192 && float64(runeLen(result)) < float64(runeLen(stripped))*(1.0-0.40) {
 					return result, true
 				}
 			}
 		}
 		if len(x) > 20 {
-			first := pyHeadRunes(jsonDumpsIndent(x[0], false), 500)
+			first := headRunes(jsonDumpsIndent(x[0], false), 500)
 			return fmt.Sprintf("JSON array (%d items), first:\n%s\n... (%d more items)", len(x), first, len(x)-1), true
 		}
 		return output, true
@@ -486,7 +486,7 @@ func ptCompressJSON(output string) (string, bool) {
 			keys = append(keys, kv.k)
 		}
 		result := fmt.Sprintf("JSON object (%d keys): %s", len(x), strings.Join(keys, ", "))
-		if float64(pyStrLen(result)) < float64(pyStrLen(stripped))*0.9 {
+		if float64(runeLen(result)) < float64(runeLen(stripped))*0.9 {
 			return result, true
 		}
 	}
@@ -496,9 +496,9 @@ func ptCompressJSON(output string) (string, bool) {
 // ptCompressDockerOutput is bash_compress._compress_docker_output; ok=false
 // when this port is not sure.
 func ptCompressDockerOutput(output string) (string, bool) {
-	stripped := pyStrip(output)
+	stripped := stripSpace(output)
 	if strings.HasPrefix(stripped, "[") || strings.HasPrefix(stripped, "{") {
-		data, err := jsonLoads(pyHeadRunes(stripped, 200_000))
+		data, err := jsonLoads(headRunes(stripped, 200_000))
 		if err == errPyJSONUnsure {
 			return "", false
 		}
@@ -506,7 +506,7 @@ func ptCompressDockerOutput(output string) (string, bool) {
 			switch x := data.(type) {
 			case []any:
 				if len(x) > 0 {
-					first := pyHeadRunes(jsonDumpsIndent(x[0], true), 500)
+					first := headRunes(jsonDumpsIndent(x[0], true), 500)
 					return fmt.Sprintf("[%d items, first:\n%s\n...]", len(x), first), true
 				}
 			case jsonObj:

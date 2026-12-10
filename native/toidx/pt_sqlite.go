@@ -349,7 +349,7 @@ func sqlColInt(v any) (int64, bool) {
 // pyParseIntStr is int(s) for a str: surrounding whitespace, optional sign,
 // decimal digits with single underscores between them.
 func pyParseIntStr(s string) (int64, bool) {
-	s = pyStrip(s)
+	s = stripSpace(s)
 	if s == "" {
 		return 0, false
 	}

@@ -103,7 +103,7 @@ func dmTurnsTable(turns []any, tierLabel string) string {
 		model := ptQNormalizeModelName(name)
 		if model == "" {
 			s, _ := name.(string)
-			model = pyHead(s, 12)
+			model = runeHead(s, 12)
 		}
 		used, _ := jsonObjGet(t, "tools_used")
 		if list, _ := used.([]any); len(list) > 0 {

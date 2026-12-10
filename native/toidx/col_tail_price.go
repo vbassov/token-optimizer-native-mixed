@@ -71,7 +71,7 @@ func colLFLNum(v any) float64 {
 
 // colLFLModelKey is like_for_like.model_key(facade, model) ("" = None).
 func colLFLModelKey(model string) string {
-	if pyStrip(model) == "" {
+	if stripSpace(model) == "" {
 		return ""
 	}
 	key, ok := colNormalizeModelName(model)
@@ -81,7 +81,7 @@ func colLFLModelKey(model string) string {
 	if ok && key != "" {
 		return key
 	}
-	s := pyStrip(model)
+	s := stripSpace(model)
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {
 			colFail("like_for_like_model_key_lower") // str.lower() of non-ASCII

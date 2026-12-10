@@ -716,7 +716,7 @@ func colCtdStoreScore(db *sqlDB, key, source string, uuid, ts any, tokens int64,
 	colCtdExec(db, "INSERT OR REPLACE INTO counted_reread (event_key,source,session_uuid,event_ts,"+
 		"event_month,tokens,oneshot_usd,reread_tokens,reread_usd,turns_counted,"+
 		"transcript_mtime,computed_at,pricing_detail) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-		key, source, colBind(uuid), colBind(ts), pyHead(colCtdStrTS(ts), 7), tokens, colCtdRound6(score.oneshotUSD),
+		key, source, colBind(uuid), colBind(ts), runeHead(colCtdStrTS(ts), 7), tokens, colCtdRound6(score.oneshotUSD),
 		score.rereadTokens, colCtdRound6(score.rereadUSD), score.turnsCounted, mtime,
 		ptPyNowISO(time.Now()), colDumps(nd))
 	return true

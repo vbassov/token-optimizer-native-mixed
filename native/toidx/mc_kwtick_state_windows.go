@@ -47,7 +47,7 @@ func (k *mcKwt) loadRecords(path string, strict bool) []jsonObj {
 	}
 	var out []jsonObj
 	for _, line := range dkModTextLines(cmDecodeUTF8Replace(data)) {
-		s := pyStrip(line)
+		s := stripSpace(line)
 		if s == "" {
 			continue
 		}

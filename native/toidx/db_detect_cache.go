@@ -97,7 +97,7 @@ func dbDetectPrefixCutoff(n int, ratio float64) int {
 func dbDetectCharsAfter(lines []string, first int) int64 {
 	var n int64
 	for _, l := range lines[min(first, len(lines)):] {
-		n += int64(pyStrLen(l))
+		n += int64(runeLen(l))
 	}
 	return n / 4
 }
@@ -169,8 +169,8 @@ func dbDetectCacheInstability(c *dbCtx, session jsonObj) ([]any, string) {
 		ptQFail("db_detect_claude_md_not_str")
 	}
 	var lines []string
-	if md != "" && pyStrLen(md) >= 200 {
-		lines = pySplitlines(md)
+	if md != "" && runeLen(md) >= 200 {
+		lines = splitLines(md)
 	}
 	findings := []any{}
 	findings = append(findings, dbDetectScanPrefixLines(lines, "CLAUDE.md")...)
@@ -276,7 +276,7 @@ func dbDetectMCPServerSet(c *dbCtx, cwd string) []string {
 
 // dbDetectStateDir is cache_instability._state_dir().
 func dbDetectStateDir(c *dbCtx) string {
-	if ov := pyStrip(c.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
+	if ov := stripSpace(c.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
 		p, ok := ptPathOverride(ov)
 		if !ok {
 			ptQFail("db_detect_state_dir_override")
@@ -428,10 +428,10 @@ scan:
 			}
 			scanned++
 			text, ok := dbDetectSafeRead(p)
-			if !ok || pyStrLen(text) < 50 {
+			if !ok || runeLen(text) < 50 {
 				continue
 			}
-			lines := pySplitlines(text)
+			lines := splitLines(text)
 			cut := dbDetectPrefixCutoff(len(lines), 0.6)
 			if cut == 0 {
 				cut = 1

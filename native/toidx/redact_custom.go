@@ -168,7 +168,7 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 	if why == rdWhyCustomFailed {
 		// path is the setting as written here. state.source is only the
 		// environment variable, not a value read from settings.json.
-		st = &rdCustomState{dir: dir, source: pyStrip(os.Getenv(rdCustomEnv))}
+		st = &rdCustomState{dir: dir, source: stripSpace(os.Getenv(rdCustomEnv))}
 		return st.fail(rdCustomEnv + " must be an absolute path (after ~ and env expansion), got " + pyReprStr(path))
 	}
 	if why != "" {
@@ -304,7 +304,7 @@ func rdClaudeHome() (home, why string) {
 // not follow.
 func rdCustomPath(home string) (path string, explicit bool, why string) {
 	def := filepath.Join(home, "token-optimizer", rdPatternsFile)
-	raw := pyStrip(os.Getenv(rdCustomEnv))
+	raw := stripSpace(os.Getenv(rdCustomEnv))
 	if raw == "" {
 		v, sure := rdSettingsEnv(home, rdCustomEnv)
 		if !sure {
@@ -316,7 +316,7 @@ func rdCustomPath(home string) (path string, explicit bool, why string) {
 		return def, false, ""
 	}
 	if len(raw) >= 2 && raw[0] == raw[len(raw)-1] && (raw[0] == '"' || raw[0] == '\'') {
-		raw = pyStrip(raw[1 : len(raw)-1])
+		raw = stripSpace(raw[1 : len(raw)-1])
 	}
 	if raw == "" {
 		return def, false, ""
@@ -386,7 +386,7 @@ func rdSettingsEnv(home, name string) (val string, sure bool) {
 	if !isStr {
 		return "", false // str(value): not followed
 	}
-	return pyStrip(s), true
+	return stripSpace(s), true
 }
 
 // rdEntry is the outcome of _compile_custom_entry up to the duplicate check.
@@ -422,7 +422,7 @@ func rdCompileEntry(entry any) rdEntry {
 		return rej(`must be a string or an object with a "regex" key`)
 	}
 	src, isStr := regex.(string)
-	if !isStr || pyStrip(src) == "" {
+	if !isStr || stripSpace(src) == "" {
 		return rej("regex is missing or empty")
 	}
 	if utf8.RuneCountInString(src) > rdCustomMaxRegex {
@@ -543,8 +543,8 @@ func rdCleanLabel(v any) string {
 		}
 		b.WriteRune(r)
 	}
-	label := pyStrip(b.String())
-	label = pyStrip(pyHead(strings.Join(pyFields(label), " "), rdCustomMaxLabel))
+	label := stripSpace(b.String())
+	label = stripSpace(runeHead(strings.Join(splitSpace(label), " "), rdCustomMaxLabel))
 	if label == "" {
 		return rdCustomDefaultLabel
 	}

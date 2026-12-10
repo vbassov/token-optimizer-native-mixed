@@ -263,8 +263,8 @@ func detcPathPlaceholder(m *regexp2.Match) string {
 // detcBlankLiterals is _blank_literals(text, max_chars).
 func detcBlankLiterals(text string, maxChars int) string {
 	re := detcRe()
-	text = pyHead(text, maxChars*4)
-	text = pyStrip(reSub(re.ws, text, detcConst(" "), 0))
+	text = runeHead(text, maxChars*4)
+	text = stripSpace(reSub(re.ws, text, detcConst(" "), 0))
 	text = reSub(re.envSecret, text, func(m *regexp2.Match) string { return detcGroup(m, 1) + "=<secret>" }, 0)
 	text = detcScrubSecrets(text)
 	text = reSub(re.quoted, text, func(m *regexp2.Match) string {
@@ -282,12 +282,12 @@ func detcBlankLiterals(text string, maxChars int) string {
 	text = reSub(re.token, text, detcConst("<token>"), 0)
 	text = reSub(re.number, text, detcConst("<n>"), 0)
 	text = reSub(re.cdPrefix, text, detcConst(""), 0)
-	return pyHead(text, maxChars)
+	return runeHead(text, maxChars)
 }
 
 // detcNormalise is normalise_command(text, max_chars=maxChars) for a str.
 func detcNormalise(text string, maxChars int) string {
-	text = pyHead(text, maxChars*4)
+	text = runeHead(text, maxChars*4)
 	if m := reSearch(detcRe().heredoc, text); m != nil && m.Index > 0 {
 		text = runeSlice(text, 0, m.Index)
 	}
@@ -401,7 +401,7 @@ func detcSplitInline(text string) (head, body string, ok bool) {
 				if b := detcMatchAt(re.word, rs, pos); b != nil {
 					g, bs, be, _ := pyreGroup(b, 1)
 					bd := detcUnquote(g)
-					if pyStrip(bd) != "" {
+					if stripSpace(bd) != "" {
 						return string(rs[:bs]) + `""` + string(rs[be:]), bd, true
 					}
 				}
@@ -427,7 +427,7 @@ func detcSplitInline(text string) (head, body string, ok bool) {
 		}
 		g, bs, be, _ := pyreGroup(b, 1)
 		bd := detcUnquote(g)
-		if pyStrip(bd) == "" {
+		if stripSpace(bd) == "" {
 			return "", "", false
 		}
 		return string(rs[:bs]) + `""` + string(rs[be:]), bd, true
@@ -445,13 +445,13 @@ func detcSplitInline(text string) (head, body string, ok bool) {
 	tag := detcGroup(h, 3)
 	var lines []string
 	for _, line := range strings.Split(string(rs[nl+1:]), "\n") {
-		if pyStrip(line) == tag {
+		if stripSpace(line) == tag {
 			break
 		}
 		lines = append(lines, line)
 	}
 	bd := strings.Join(lines, "\n")
-	if pyStrip(bd) == "" {
+	if stripSpace(bd) == "" {
 		return "", "", false
 	}
 	return string(rs[:hend]), bd, true
@@ -465,11 +465,11 @@ func detcScriptFingerprint(body string) string {
 
 // detcScriptSnippet is inline_script_snippet(body).
 func detcScriptSnippet(body string) string {
-	flat := detcScrubSecrets(pyStrip(reSub(detcRe().ws, body, detcConst(" "), 0)))
-	if pyStrLen(flat) <= detcInlineSnippetChars {
+	flat := detcScrubSecrets(stripSpace(reSub(detcRe().ws, body, detcConst(" "), 0)))
+	if runeLen(flat) <= detcInlineSnippetChars {
 		return flat
 	}
-	return pyRstrip(pyHead(flat, detcInlineSnippetChars)) + "..."
+	return stripSpaceRight(runeHead(flat, detcInlineSnippetChars)) + "..."
 }
 
 // ---- Check-command classification ----------------------------------------------------
@@ -489,7 +489,7 @@ var detcTrivialSegments = map[string]bool{"true": true, "echo": true, ":": true,
 // detcIsCheckSegment is _is_check_segment(seg).
 func detcIsCheckSegment(seg string) bool {
 	re := detcRe()
-	seg = pyStrip(seg)
+	seg = stripSpace(seg)
 	for {
 		n := reSub(re.trailingRedirect, seg, detcConst(""), 0)
 		if n == seg {
@@ -534,7 +534,7 @@ func detcIsCheckSegment(seg string) bool {
 // detcIsCheckCommand is is_check_command(cmd).
 func detcIsCheckCommand(cmd string) bool {
 	re := detcRe()
-	norm := reSub(re.cdPrefix, pyStrip(reSub(re.ws, cmd, detcConst(" "), 0)), detcConst(""), 0)
+	norm := reSub(re.cdPrefix, stripSpace(reSub(re.ws, cmd, detcConst(" "), 0)), detcConst(""), 0)
 	if norm == "" {
 		return false
 	}
@@ -542,7 +542,7 @@ func detcIsCheckCommand(cmd string) bool {
 	for _, chunk := range reSplit(re.chunkSplit, norm) {
 		parts := reSplit(re.pipeSplit, chunk)
 		for i := range parts {
-			parts[i] = pyStrip(parts[i])
+			parts[i] = stripSpace(parts[i])
 		}
 		head, filters := parts[0], parts[1:]
 		if head == "" {
@@ -678,7 +678,7 @@ func (k *detcKeys) command(raw string) detcCmdHit {
 		return hit
 	}
 	re := detcRe()
-	clean := pyHead(k.red.redactForCut(raw, detcInlineReadChars, rdCutMargin), detcInlineReadChars)
+	clean := runeHead(k.red.redactForCut(raw, detcInlineReadChars, rdCutMargin), detcInlineReadChars)
 	var key, shape string
 	if head, body, ok := detcSplitInline(clean); ok {
 		norm := detcNormalise(head, 600)
@@ -688,7 +688,7 @@ func (k *detcKeys) command(raw string) detcCmdHit {
 		norm := detcNormalise(clean, 600)
 		key, shape = "B:"+norm, "Bash: "+norm
 	}
-	lit := reSub(re.cdPrefix, pyStrip(reSub(re.ws, clean, detcConst(" "), 0)), detcConst(""), 0)
+	lit := reSub(re.cdPrefix, stripSpace(reSub(re.ws, clean, detcConst(" "), 0)), detcConst(""), 0)
 	hit := detcCmdHit{key, shape, detcIsCheckCommand(clean), lit}
 	if len(k.memo) < detcCmdMemoMax {
 		k.memo[raw] = hit
@@ -698,7 +698,7 @@ func (k *detcKeys) command(raw string) detcCmdHit {
 
 // prompt is _KeyMaker.prompt(raw).
 func (k *detcKeys) prompt(raw string) string {
-	return detcNormalise(pyHead(k.red.redactForCut(raw, 1500, rdCutMargin), 1500), detcPromptKeyChars)
+	return detcNormalise(runeHead(k.red.redactForCut(raw, 1500, rdCutMargin), 1500), detcPromptKeyChars)
 }
 
 // generic is _KeyMaker.generic(name, inp).
@@ -719,7 +719,7 @@ func (k *detcKeys) generic(name string, inp jsonObj) (string, string) {
 				parts = append(parts, key+"=false")
 			}
 		case string:
-			parts = append(parts, key+"="+detcNormalise(pyHead(k.red.redactForCut(x, 300, 600), 300), 60))
+			parts = append(parts, key+"="+detcNormalise(runeHead(k.red.redactForCut(x, 300, 600), 300), 60))
 		case nil:
 			parts = append(parts, key+"=<NoneType>")
 		case []any:
@@ -730,7 +730,7 @@ func (k *detcKeys) generic(name string, inp jsonObj) (string, string) {
 			parts = append(parts, key+"=<n>")
 		}
 	}
-	body := pyHead(strings.Join(parts, ","), 160)
+	body := runeHead(strings.Join(parts, ","), 160)
 	return "O:" + name + "(" + body + ")", name + "(" + body + ")"
 }
 
@@ -746,7 +746,7 @@ func (k *detcKeys) build(name string, inp jsonObj) detcBuilt {
 	switch name {
 	case "Bash":
 		cmd, ok := get("command").(string)
-		if !ok || pyStrip(cmd) == "" {
+		if !ok || stripSpace(cmd) == "" {
 			return detcBuilt{key: "B:?", shape: "Bash: ?", kind: "bash", lit: "?"}
 		}
 		h := k.command(cmd)
@@ -758,14 +758,14 @@ func (k *detcKeys) build(name string, inp jsonObj) detcBuilt {
 		ext := detcExtOf(detcOr(get("file_path"), get("path"), get("notebook_path")))
 		return detcBuilt{key: "E:" + name + ":" + ext, shape: name + " *" + ext, kind: "edit"}
 	case "Grep":
-		pat := detcNormalise(k.red.redact(pyHead(detcStrOr(get("pattern")), 200)), 80)
+		pat := detcNormalise(k.red.redact(runeHead(detcStrOr(get("pattern")), 200)), 80)
 		scope := ""
 		if s, ok := detcOr(get("glob"), get("type"), "").(string); ok && s != "" {
 			scope = detcExtOf(s)
 		}
-		return detcBuilt{key: "G:" + pat + "|" + scope, shape: pyStrip(`Grep "` + pat + `" ` + scope), kind: "grep"}
+		return detcBuilt{key: "G:" + pat + "|" + scope, shape: stripSpace(`Grep "` + pat + `" ` + scope), kind: "grep"}
 	case "Glob":
-		pat := detcNormalise(k.red.redact(pyHead(detcStrOr(get("pattern")), 200)), 80)
+		pat := detcNormalise(k.red.redact(runeHead(detcStrOr(get("pattern")), 200)), 80)
 		return detcBuilt{key: "L:" + pat, shape: "Glob " + pat, kind: "glob"}
 	case "Agent", "Task":
 		prompt, ok := detcOr(get("prompt"), get("message"), get("task"), get("description"), "").(string)

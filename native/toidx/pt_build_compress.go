@@ -127,7 +127,7 @@ func ptGateOrNone(re *ptEmitRe, original, compressed, feature, tool, command str
 
 // ptCompressPackageInstall is command_compress_extra.compress_package_install ("" = None).
 func ptCompressPackageInstall(br *ptBuildRegexps, vis *ptVisRegexps, gre *ptGitRegexps, output string) string {
-	lines := pySplitlines(output)
+	lines := splitLines(output)
 	if len(lines) < 15 {
 		return ""
 	}
@@ -136,7 +136,7 @@ func ptCompressPackageInstall(br *ptBuildRegexps, vis *ptVisRegexps, gre *ptGitR
 	caveats := false
 	for i, ln := range lines {
 		idx := i + 1
-		st := pyStrip(ln)
+		st := stripSpace(ln)
 		if st == "" {
 			caveats = false
 			continue
@@ -173,7 +173,7 @@ func ptCompressPackageInstall(br *ptBuildRegexps, vis *ptVisRegexps, gre *ptGitR
 	}
 	result := fmt.Sprintf("[package install: %d download/progress lines collapsed (lines %d-%d)]", dropped, first, last) +
 		"\n" + strings.Join(kept, "\n")
-	if float64(pyStrLen(result)) < float64(pyStrLen(output))*0.85 {
+	if float64(runeLen(result)) < float64(runeLen(output))*0.85 {
 		return result
 	}
 	return ""
@@ -229,7 +229,7 @@ func ptCollapseNearIdenticalWarnings(br *ptBuildRegexps, lines []string) []strin
 		s := reSub(br.normalize, ln, lit("N:N"), 0)
 		s = reSub(br.bareNum, s, lit("N"), 0)
 		s = reSub(br.hex, s, lit("0xADDR"), 0)
-		return pyStrip(s)
+		return stripSpace(s)
 	}
 	var out []string
 	for i := 0; i < len(lines); {
@@ -302,7 +302,7 @@ func ptBuildCompress(command, output string) (string, bool) {
 	if output == "" {
 		return "", true
 	}
-	lines := pySplitlines(output)
+	lines := splitLines(output)
 	if len(lines) < 25 {
 		return "", true
 	}
@@ -311,9 +311,9 @@ func ptBuildCompress(command, output string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	if structured != "" && pyStrLen(structured) < pyStrLen(output) {
+	if structured != "" && runeLen(structured) < runeLen(output) {
 		have := map[string]bool{}
-		for _, l := range pySplitlines(structured) {
+		for _, l := range splitLines(structured) {
 			have[l] = true
 		}
 		var missing []string
@@ -325,7 +325,7 @@ func ptBuildCompress(command, output string) (string, bool) {
 		if len(missing) > 0 {
 			structured += "\n" + strings.Join(missing, "\n")
 		}
-		if pyStrLen(structured) < pyStrLen(output) {
+		if runeLen(structured) < runeLen(output) {
 			return structured, true
 		}
 	}
@@ -384,7 +384,7 @@ func ptBuildCompress(command, output string) (string, bool) {
 		if len(appended) > 0 {
 			result += "\n" + strings.Join(appended, "\n")
 		}
-		if result != output && pyStrLen(result) < pyStrLen(output) {
+		if result != output && runeLen(result) < runeLen(output) {
 			return ptGateOrNone(eg, output, identicalHeader(result), "build_output_compress", "Bash", command, nil, false), true
 		}
 		return "", true
@@ -421,12 +421,12 @@ func ptBuildCompress(command, output string) (string, bool) {
 		visible := map[string]bool{}
 		for _, p := range parts {
 			if p != "" {
-				visible[pyStrip(p)] = true
+				visible[stripSpace(p)] = true
 			}
 		}
 		var hidden []int
 		for i, raw := range lines {
-			if st := pyStrip(raw); st != "" && !visible[st] {
+			if st := stripSpace(raw); st != "" && !visible[st] {
 				hidden = append(hidden, i+1)
 			}
 		}
@@ -440,7 +440,7 @@ func ptBuildCompress(command, output string) (string, bool) {
 		parts = append([]string{fmt.Sprintf("[build output: %d progress lines collapsed (lines %d-%d)]", noise, nFirst, nLast)}, parts...)
 	}
 	compressed := identicalHeader(strings.Join(parts, "\n"))
-	if pyStrLen(compressed) >= pyStrLen(output) {
+	if runeLen(compressed) >= runeLen(output) {
 		return "", true
 	}
 	return ptGateOrNone(eg, output, compressed, "build_output_compress", "Bash", command, nil, false), true
@@ -460,7 +460,7 @@ func ptEchoBoundaryPreserved(command, raw, compressed string) (bool, bool) {
 	if boundary == "" {
 		return true, true
 	}
-	return ptIn(boundary, pySplitlines(raw)...) && ptIn(boundary, pySplitlines(compressed)...), true
+	return ptIn(boundary, splitLines(raw)...) && ptIn(boundary, splitLines(compressed)...), true
 }
 
 var (
@@ -482,13 +482,13 @@ func ptCompressBuildPattern(output string) (string, bool) {
 	if ptFoundNErrorsRe == nil || ptErrHeaderRe == nil {
 		return "", false
 	}
-	lines := pySplitlines(output)
+	lines := splitLines(output)
 	if len(lines) < 20 {
 		return output, true
 	}
 	var errs, sums []string
 	for _, raw := range lines {
-		st := pyStrip(raw)
+		st := stripSpace(raw)
 		if st == "" {
 			continue
 		}
@@ -587,8 +587,8 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	if _, ok := redactCredentials(stdout, false); !ok {
 		return nil, false
 	}
-	withPointer := ptBuildArchivePointer(compressed, pyStrLen(stdout), expand)
-	pointerOnly := ptBuildArchivePointer("", pyStrLen(stdout), expand)
+	withPointer := ptBuildArchivePointer(compressed, runeLen(stdout), expand)
+	pointerOnly := ptBuildArchivePointer("", runeLen(stdout), expand)
 	cand := ptEnforceBaselineSafe(vis, withPointer, stdout, true, pointerOnly, false, 2206)
 	feat := ptFeatureForCommand(command, cleaned)
 	if feat == "" {
@@ -603,7 +603,7 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	if !ok {
 		return nil, false
 	}
-	j.logCommand = pyHead(red, 100)
+	j.logCommand = runeHead(red, 100)
 	j.removedToks = max(0, ptTokensOf(stdout)-ptTokensOf(j.candidate))
 	if !ptCompressionLogSure() {
 		return nil, false

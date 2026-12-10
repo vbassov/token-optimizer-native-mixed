@@ -166,14 +166,14 @@ func rdCommonPrefix(a, b []rune) int {
 // else its first keep characters, redacted before the cut, plus mark; "" when
 // the redactor refuses.
 func rdCutText(text string, keep int, mark string) string {
-	if pyStrLen(text) <= keep {
+	if runeLen(text) <= keep {
 		return text
 	}
 	safe, ok := rdRedactForCut(text, keep, rdCutMargin, nil)
 	if !ok {
 		return ""
 	}
-	return pyHead(safe, keep) + mark
+	return runeHead(safe, keep) + mark
 }
 
 // rdShownPlace is path_privacy.shown_place(path): a file name for "... in

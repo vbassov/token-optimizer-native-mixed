@@ -313,7 +313,7 @@ func (x *cmIndex) store(rel string, mtimeNS, size int64, f *cmFacts) error {
 	var order []*grp
 	idx := map[[2]string]*grp{}
 	for _, r := range f.refs {
-		if pyStrLen(r.callee) < 2 {
+		if runeLen(r.callee) < 2 {
 			continue
 		}
 		k := [2]string{r.caller, r.callee}

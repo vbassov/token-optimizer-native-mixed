@@ -234,7 +234,7 @@ func fxEnv(t *testing.T) *colEnv {
 // statements and sets user_version.
 func fxBuild(t *testing.T, e *colEnv, ddl string, version int, seed ...string) {
 	t.Helper()
-	if err := pyMkdir(e.SnapDir, 0o777); err != nil {
+	if err := mkdirLeafMode(e.SnapDir, 0o777); err != nil {
 		t.Fatal(err)
 	}
 	db, err := sqlConnect(e.TrendsPath, 5*time.Second, false)

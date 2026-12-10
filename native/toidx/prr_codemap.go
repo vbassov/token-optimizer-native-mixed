@@ -168,7 +168,7 @@ func (n *prrCodemapNote) run(snap string) {
 		_ = os.Remove(n.pending)
 		return
 	}
-	if err := pyMkdir(snap, 0o777); err != nil {
+	if err := mkdirLeafMode(snap, 0o777); err != nil {
 		return
 	}
 	db, err := sqlConnect(filepath.Join(snap, "trends.db"), 3*time.Second, false)

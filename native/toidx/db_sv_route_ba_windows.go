@@ -125,7 +125,7 @@ func dbSvRouteOpusShares(share pyNum) jsonObj {
 // reads as unset: c.Getenv cannot tell them apart).
 func dbSvRouteFloorConsented(c *dbCtx) bool {
 	if env := c.Getenv("TOKEN_OPTIMIZER_PRETOOL_OPUS"); env != "" {
-		switch strings.ToLower(pyStrip(env)) {
+		switch strings.ToLower(stripSpace(env)) {
 		case "1", "true", "yes", "on":
 			return true
 		}
@@ -287,7 +287,7 @@ func dbSvRouteProgressTry(c *dbCtx) any {
 	minStable := dbSvRouteIntEnv(c, "TOKEN_OPTIMIZER_BASELINE_MIN_SESSIONS", 30)
 	return jsonObj{
 		{"ready", inWindow >= minStable && !now.Before(winEnd)},
-		{"first_date", pyHead(dbPricingSQLStr(rows[0][0]), 10)},
+		{"first_date", runeHead(dbPricingSQLStr(rows[0][0]), 10)},
 		{"sessions_in_window", inWindow},
 		{"sessions_needed", minStable},
 		{"early_window_days", windowDays},

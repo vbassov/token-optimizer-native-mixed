@@ -57,7 +57,7 @@ var ptLintBlocklist = []string{"CVE", "RFC", "ISO", "HTTP", "ISBN", "USD", "EUR"
 
 // ptCompressLint is bash_compress._compress_lint.
 func ptCompressLint(re *ptMiscRegexps, output string) string {
-	lines := pySplitlines(output)
+	lines := splitLines(output)
 	if len(lines) < 10 {
 		return output
 	}
@@ -67,7 +67,7 @@ func ptCompressLint(re *ptMiscRegexps, output string) string {
 	total := 0
 	files := map[string]bool{}
 	for _, line := range lines {
-		st := pyStrip(line)
+		st := stripSpace(line)
 		if st == "" {
 			continue
 		}
@@ -94,13 +94,13 @@ func ptCompressLint(re *ptMiscRegexps, output string) string {
 		counts[code]++
 		if fm := reMatch(re.lintFile, st); fm != nil {
 			g, _, _, _ := pyreGroup(fm, 1)
-			if head := pyStrip(g); head != "" && ptContainsAny(head, "/", `\`, ".") {
+			if head := stripSpace(g); head != "" && ptContainsAny(head, "/", `\`, ".") {
 				files[head] = true
 			}
 		}
 		if _, ok := samples[code]; !ok {
 			s := st
-			if pyStrLen(s) > 140 {
+			if runeLen(s) > 140 {
 				s = string([]rune(s)[:137]) + "..."
 			}
 			samples[code] = s
@@ -149,7 +149,7 @@ func ptCompressLint(re *ptMiscRegexps, output string) string {
 // ptCompressCSV is bash_compress._compress_csv; ok=false when a quote
 // character makes the csv module's parsing differ from a plain split.
 func ptCompressCSV(output string) (string, bool) {
-	lines := pySplitlines(pyStrip(output))
+	lines := splitLines(stripSpace(output))
 	if len(lines) < 20 {
 		return output, true
 	}
@@ -171,7 +171,7 @@ func ptCompressCSV(output string) (string, bool) {
 		}
 		fields := strings.Split(ln, delim)
 		for _, f := range fields {
-			if pyStrLen(f) > 131072 {
+			if runeLen(f) > 131072 {
 				return output, true // _csv.Error: field larger than field limit
 			}
 		}
@@ -191,7 +191,7 @@ func ptCompressCSV(output string) (string, bool) {
 		row = row[:min(40, len(row))]
 		cells := make([]string, len(row))
 		for i, c := range row {
-			if pyStrLen(c) > 80 {
+			if runeLen(c) > 80 {
 				c = string([]rune(c)[:80]) + "…"
 			}
 			cells[i] = c
@@ -200,7 +200,7 @@ func ptCompressCSV(output string) (string, bool) {
 	}
 	out = append(out, fmt.Sprintf("... (%d more rows, %d total)", len(data)-len(preview), len(data)))
 	result := strings.Join(out, "\n")
-	if pyStrLen(result) > 8192 {
+	if runeLen(result) > 8192 {
 		result = strings.Join([]string{out[0], out[1], out[len(out)-1]}, "\n")
 	}
 	return result, true
@@ -213,7 +213,7 @@ var ptK8sCollapse = map[string]bool{"Annotations:": true, "Labels:": true, "Envi
 
 // ptCompressKubectlDescribe is command_compress_extra.compress_kubectl_describe ("" = None).
 func ptCompressKubectlDescribe(re *ptMiscRegexps, vis *ptVisRegexps, gre *ptGitRegexps, output string) string {
-	lines := pySplitlines(output)
+	lines := splitLines(output)
 	if len(lines) < 25 {
 		return ""
 	}
@@ -225,12 +225,12 @@ func ptCompressKubectlDescribe(re *ptMiscRegexps, vis *ptVisRegexps, gre *ptGitR
 	n := len(lines)
 	for i := 0; i < n; {
 		ln := lines[i]
-		st := pyStrip(ln)
-		indent := pyStrLen(ln) - pyStrLen(strings.TrimLeft(ln, " "))
+		st := stripSpace(ln)
+		indent := runeLen(ln) - runeLen(strings.TrimLeft(ln, " "))
 		if indent == 0 && (st == "Events:" || st == "Conditions:") {
 			out = append(out, ln)
 			i++
-			for i < n && (pyStrip(lines[i]) == "" || strings.HasPrefix(lines[i], " ")) {
+			for i < n && (stripSpace(lines[i]) == "" || strings.HasPrefix(lines[i], " ")) {
 				out = append(out, lines[i])
 				i++
 			}
@@ -243,7 +243,7 @@ func ptCompressKubectlDescribe(re *ptMiscRegexps, vis *ptVisRegexps, gre *ptGitR
 		if ptK8sCollapse[key] && key != "Status:" {
 			block := []string{ln}
 			j := i + 1
-			for j < n && pyStrip(lines[j]) != "" && ptLeadingSpaces(lines[j]) > indent {
+			for j < n && stripSpace(lines[j]) != "" && ptLeadingSpaces(lines[j]) > indent {
 				block = append(block, lines[j])
 				j++
 			}
@@ -270,7 +270,7 @@ func ptCompressKubectlDescribe(re *ptMiscRegexps, vis *ptVisRegexps, gre *ptGitR
 		i++
 	}
 	result := strings.Join(out, "\n")
-	if float64(pyStrLen(result)) < float64(pyStrLen(output))*0.85 {
+	if float64(runeLen(result)) < float64(runeLen(output))*0.85 {
 		return result
 	}
 	return ""
@@ -278,7 +278,7 @@ func ptCompressKubectlDescribe(re *ptMiscRegexps, vis *ptVisRegexps, gre *ptGitR
 
 // ptCompressK8s is bash_compress._compress_k8s.
 func ptCompressK8s(re *ptMiscRegexps, vis *ptVisRegexps, gre *ptGitRegexps, output string) string {
-	lines := pySplitlines(pyStrip(output))
+	lines := splitLines(stripSpace(output))
 	if len(lines) < 20 {
 		return output
 	}
@@ -292,7 +292,7 @@ func ptCompressK8s(re *ptMiscRegexps, vis *ptVisRegexps, gre *ptGitRegexps, outp
 		rest := data[min(15, total):]
 		var names []string
 		for _, r := range rest {
-			if f := pyFields(r); len(f) > 0 {
+			if f := splitSpace(r); len(f) > 0 {
 				names = append(names, f[0])
 			}
 		}
@@ -310,7 +310,7 @@ func ptCompressK8s(re *ptMiscRegexps, vis *ptVisRegexps, gre *ptGitRegexps, outp
 
 // ptCompressCloudCLI is bash_compress._compress_cloud_cli.
 func ptCompressCloudCLI(re *ptMiscRegexps, output string) string {
-	lines := pySplitlines(pyStrip(output))
+	lines := splitLines(stripSpace(output))
 	if len(lines) < 25 {
 		return output
 	}

@@ -131,7 +131,7 @@ func (e *ptQEnv) trendsCurrent() bool {
 		if !ok {
 			return false
 		}
-		stem := pyStem(jp)
+		stem := pathStem(jp)
 		if stem == "" || stem == "unknown" {
 			continue
 		}
@@ -166,7 +166,7 @@ func (e *ptQEnv) trendsCurrent() bool {
 		case "unknown", "test-123", "perf_test", "regtest", "demo":
 			continue
 		}
-		if sid != "" && pyStrLen(sid) <= 20 && !strings.Contains(sid, "-") {
+		if sid != "" && runeLen(sid) <= 20 && !strings.Contains(sid, "-") {
 			if u, ok := r[1].(int64); !ok || u != 1 {
 				return false
 			}

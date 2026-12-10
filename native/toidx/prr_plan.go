@@ -292,8 +292,8 @@ func prrContextIgnored(filePath string) (hit, ok bool) {
 		if !bytesValidUTF8(data) {
 			return false // UnicodeDecodeError is not swallowed
 		}
-		for _, line := range pySplitlines(string(data)) {
-			line = pyStrip(line)
+		for _, line := range splitLines(string(data)) {
+			line = stripSpace(line)
 			if line != "" && !strings.HasPrefix(line, "#") {
 				patterns = append(patterns, line)
 			}
@@ -595,7 +595,7 @@ func (e *prrEntry) resetReplacement() {
 // ---- the plan --------------------------------------------------------------------
 
 func prrHookContextSaved() bool {
-	v := strings.ToLower(pyStrip(os.Getenv("CLAUDE_CODE_SAVE_HOOK_ADDITIONAL_CONTEXT")))
+	v := strings.ToLower(stripSpace(os.Getenv("CLAUDE_CODE_SAVE_HOOK_ADDITIONAL_CONTEXT")))
 	switch v {
 	case "", "0", "false", "no":
 		return false
@@ -1138,7 +1138,7 @@ func prrPlanRedundant(job *prrJob, e *prrEntry, mode, language string, saveCtx b
 			switch {
 			case summary.confidence < 0.75:
 				reason = "low_confidence"
-			case saveCtx && pyStrLen(summary.text) > prrStrictCap(summary):
+			case saveCtx && runeLen(summary.text) > prrStrictCap(summary):
 				reason = "hook_context_cap"
 			default:
 				eligible = true // _summarize_redundant_read says "ok"
@@ -1228,7 +1228,7 @@ func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *prrSummary, mode, l
 	// is real and should be counted.
 	var beta bool
 	if v, set := os.LookupEnv("TOKEN_OPTIMIZER_STRUCTURE_MAP"); set {
-		beta = strings.EqualFold(pyStrip(v), "beta")
+		beta = strings.EqualFold(stripSpace(v), "beta")
 	} else {
 		var ok bool
 		if beta, ok = ptV5Flag("v5_structure_map_beta", "TOKEN_OPTIMIZER_STRUCTURE_MAP", true); !ok {
@@ -1253,7 +1253,7 @@ func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *prrSummary, mode, l
 		if saveCtx {
 			limitChars = 1000
 		}
-		if pyStrLen(context) > limitChars {
+		if runeLen(context) > limitChars {
 			context, replTokens = "", 10
 		}
 	} else {

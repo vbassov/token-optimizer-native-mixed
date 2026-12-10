@@ -117,11 +117,11 @@ func ptDepth(b []byte) int {
 	return maxD
 }
 
-// pyStrLen is len() of a Python str.
-func pyStrLen(s string) int { return utf8.RuneCountInString(s) }
+// runeLen is len() of a Python str.
+func runeLen(s string) int { return utf8.RuneCountInString(s) }
 
-// pyHead is s[:n] in code points.
-func pyHead(s string, n int) string {
+// runeHead is s[:n] in code points.
+func runeHead(s string, n int) string {
 	if n <= 0 {
 		return ""
 	}
@@ -135,17 +135,17 @@ func pyHead(s string, n int) string {
 	return s
 }
 
-// pyTail is s[-n:] in code points (n > 0).
-func pyTail(s string, n int) string {
-	c := pyStrLen(s)
+// runeTail is s[-n:] in code points (n > 0).
+func runeTail(s string, n int) string {
+	c := runeLen(s)
 	if n >= c {
 		return s
 	}
-	return pySliceFrom(s, c-n)
+	return runeSliceFrom(s, c-n)
 }
 
-// pySliceFrom is s[n:].
-func pySliceFrom(s string, n int) string {
+// runeSliceFrom is s[n:].
+func runeSliceFrom(s string, n int) string {
 	if n <= 0 {
 		return s
 	}

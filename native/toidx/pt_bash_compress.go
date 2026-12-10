@@ -123,8 +123,8 @@ func ptCompressPlan(command, compressCommand, stdout, stderr string, exitCode *i
 	if _, ok := redactCredentials(stdout, false); !ok {
 		return nil, false
 	}
-	withPointer := ptBuildArchivePointer(compressed, pyStrLen(stdout), expand)
-	pointerOnly := ptBuildArchivePointer("", pyStrLen(stdout), expand)
+	withPointer := ptBuildArchivePointer(compressed, runeLen(stdout), expand)
+	pointerOnly := ptBuildArchivePointer("", runeLen(stdout), expand)
 	cand := ptEnforceBaselineSafe(vis, withPointer, stdout, true, pointerOnly, false, 2206)
 	if cand != stdout {
 		cand = ptGateOrRaw(eg, stdout, cand, feat, "Bash", command, exitCode, true)
@@ -137,7 +137,7 @@ func ptCompressPlan(command, compressCommand, stdout, stderr string, exitCode *i
 	if !ok {
 		return nil, false
 	}
-	j.logCommand = pyHead(red, 100)
+	j.logCommand = runeHead(red, 100)
 	j.removedToks = max(0, ptTokensOf(cleaned)-ptTokensOf(cand))
 	if !ptCompressionLogSure() {
 		return nil, false
@@ -156,7 +156,7 @@ func ptArchiveOriginal(snap, sid, key, content string) bool {
 	if st, err := os.Lstat(dir); err == nil && (st.Mode()&os.ModeSymlink != 0 || !st.IsDir()) {
 		return false
 	}
-	if pyMkdir(dir, 0o700) != nil || os.Chmod(dir, 0o700) != nil {
+	if mkdirLeafMode(dir, 0o700) != nil || os.Chmod(dir, 0o700) != nil {
 		return false
 	}
 	lock := ptArchiveSessionLease(filepath.Join(snap, "tool-archive"), sid, 0.075, false)
@@ -164,7 +164,7 @@ func ptArchiveOriginal(snap, sid, key, content string) bool {
 		return false
 	}
 	meta := jsonObj{{"tool_name", "Bash"}, {"tool_use_id", key}, {"args_hash", nil}, {"file_path", nil}, {"language", nil},
-		{"chars", pyStrLen(safe)}, {"original_chars", pyStrLen(content)}, {"tokens_est", int64(float64(pyStrLen(safe)) / ptCodeCharsPerTok)},
+		{"chars", runeLen(safe)}, {"original_chars", runeLen(content)}, {"tokens_est", int64(float64(runeLen(safe)) / ptCodeCharsPerTok)},
 		{"truncated", false}, {"timestamp", rdPyISOUTC(time.Now())}, {"archived_from", "compress_with_preservation"}}
 	written := func() bool {
 		defer lock.release()

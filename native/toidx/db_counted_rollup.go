@@ -296,7 +296,7 @@ func (r *dbCountedTotals) pricingNote(rereadOnly bool) string {
 	if r.refreshIncomplete != 0 {
 		text += " Stored evidence retained for " + dbDetectComma(r.refreshIncomplete) + " incomplete transcript refreshes."
 	}
-	return pyStrip(text)
+	return stripSpace(text)
 }
 
 // ---- session-mix pricing ----------------------------------------------------------------------

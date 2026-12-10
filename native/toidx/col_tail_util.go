@@ -281,7 +281,7 @@ func colTailObjSet(o jsonObj, k string, v any) jsonObj {
 // colTailIntEnv is measure._int_env(key, default).
 func colTailIntEnv(e *colEnv, key string, def int64) int64 {
 	raw, _ := e.getenv(key)
-	raw = pyStrip(raw)
+	raw = stripSpace(raw)
 	if raw == "" {
 		return def
 	}

@@ -110,7 +110,7 @@ func rpSvText(c *dbCtx, s jsonObj, days int64, trip string) string {
 		if ptQTruthy(trims) {
 			n = rpLen(trims)
 		}
-		P("  Setup trims: " + rpStr(int64(n)) + " recorded since " + pyHead(rpSvStrOrEmpty(g(st, "baseline_date")), 10) +
+		P("  Setup trims: " + rpStr(int64(n)) + " recorded since " + runeHead(rpSvStrOrEmpty(g(st, "baseline_date")), 10) +
 			" (" + rpF(ptQGet(st, "overhead_delta", int64(0)), ",") + " tokens per call still trimmed)")
 	} else {
 		P("  Setup trims: " + rpStr(rpOr(g(st, "message"), "no trims recorded yet")))

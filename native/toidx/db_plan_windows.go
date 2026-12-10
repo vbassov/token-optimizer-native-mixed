@@ -617,7 +617,7 @@ func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 
 // dbPlanRoutingElsewhere is lifecycle._model_routing_handled_elsewhere().
 func dbPlanRoutingElsewhere(c *dbCtx) bool {
-	switch ssStructLower(pyStrip(c.Getenv("TOKEN_OPTIMIZER_SKIP_MODEL_PIN_HINT"))) {
+	switch ssStructLower(stripSpace(c.Getenv("TOKEN_OPTIMIZER_SKIP_MODEL_PIN_HINT"))) {
 	case "1", "true", "yes":
 		return true
 	}

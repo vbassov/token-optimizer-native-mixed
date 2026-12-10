@@ -57,7 +57,7 @@ func removedNames(a val) []byte {
 
 // firstToken is `value.split(None, 1)[0]`, or "" when value.strip() is empty.
 func firstToken(s string) string {
-	s = pyLstrip(s)
+	s = stripSpaceLeft(s)
 	for i, c := range s {
 		if isPySpace(c) {
 			return s[:i]

@@ -44,7 +44,7 @@ func ptQPyLower(s string) string {
 
 // ptQClip is checkpoint_state._clip(text, limit) for a str.
 func ptQClip(s string, limit int) string {
-	return pyHead(strings.Join(strings.FieldsFunc(s, isPySpace), " "), limit)
+	return runeHead(strings.Join(strings.FieldsFunc(s, isPySpace), " "), limit)
 }
 
 func ptQNorm(s string) string {
@@ -61,7 +61,7 @@ func ptQSrc(kind string, id any) jsonObj {
 func ptQSentences(text string) []string {
 	var out []string
 	for _, s := range reSplit(ptQSentenceSplitRe(), text) {
-		if t := pyStrip(s); t != "" {
+		if t := stripSpace(s); t != "" {
 			out = append(out, t)
 		}
 	}
@@ -70,10 +70,10 @@ func ptQSentences(text string) []string {
 
 // ptQResultExcerpt is checkpoint_state.result_excerpt.
 func ptQResultExcerpt(text string) string {
-	if pyStrLen(text) <= 2000 {
+	if runeLen(text) <= 2000 {
 		return text
 	}
-	return pyHead(text, 500) + "\n…\n" + pyTail(text, 1500)
+	return runeHead(text, 500) + "\n…\n" + runeTail(text, 1500)
 }
 
 // ptQCheckOutcome is _check_outcome(is_error, exit_code=None, text).
@@ -81,7 +81,7 @@ func ptQCheckOutcome(isError bool, text string) (string, bool) {
 	if isError {
 		return "failed", false
 	}
-	t := pyTail(text, 1500)
+	t := runeTail(text, 1500)
 	fail := len(reFindAll(ptQCkFailRe(), t))
 	pass := len(reFindAll(ptQCkPassRe(), t))
 	if fail > 0 && fail >= pass {
@@ -119,7 +119,7 @@ func ptQBuildTaskState(userTexts, assistantTexts []ptQTextSrc, calls []ptQToolCa
 	todos []ptQTodo, changed []ptQChanged, objective jsonObj) jsonObj {
 	var users []ptQTextSrc
 	for _, u := range userTexts {
-		if t := pyStrip(u.text); t != "" {
+		if t := stripSpace(u.text); t != "" {
 			users = append(users, ptQTextSrc{t, u.sid})
 		}
 	}
@@ -139,7 +139,7 @@ func ptQBuildTaskState(userTexts, assistantTexts []ptQTextSrc, calls []ptQToolCa
 	var tds []todo
 	for _, t := range todos {
 		if c := ptQClip(t.content, 160); c != "" {
-			tds = append(tds, todo{c, ptQPyLower(pyStrip(ptQPyStr(ptQOr(t.status, ""))))})
+			tds = append(tds, todo{c, ptQPyLower(stripSpace(ptQPyStr(ptQOr(t.status, ""))))})
 		}
 	}
 
@@ -192,7 +192,7 @@ outer:
 			if start > 0 {
 				prefix = "… "
 			}
-			clip := ptQClip(prefix+pySliceFrom(sent, start), 300)
+			clip := ptQClip(prefix+runeSliceFrom(sent, start), 300)
 			key := ptQNorm(clip)
 			if seenC[key] {
 				continue

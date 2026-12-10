@@ -62,7 +62,7 @@ func ssSCEnvWord(c *ssCtx, key string) (string, bool) {
 	if !set {
 		return "", false
 	}
-	return ptQLower(pyStrip(raw)), true
+	return ptQLower(stripSpace(raw)), true
 }
 
 // ssSCEnable is subagent_cache_enable(automatic=True) followed by the
@@ -108,7 +108,7 @@ func ssSCEnable(c *ssCtx) {
 		return
 	}
 	for _, k := range []string{"CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "FORCE_PROMPT_CACHING_5M"} {
-		if v, _ := c.env.env(k); pyStrip(v) != "" {
+		if v, _ := c.env.env(k); stripSpace(v) != "" {
 			return // env-override
 		}
 	}

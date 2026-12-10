@@ -188,7 +188,7 @@ func (e *ptQEnv) readArchiveManifest(sid string) []jsonObj {
 	}
 	var entries []jsonObj
 	for _, line := range ptQUniversalLines(data) {
-		s := pyStrip(string(line))
+		s := stripSpace(string(line))
 		if s == "" {
 			continue
 		}
@@ -410,7 +410,7 @@ func (e *ptQEnv) compactCapture(a ptQCaptureArgs, dry bool) string {
 		activeTask = lastUser
 	}
 	if lastAssistant != "" {
-		continuation = pyHead(lastAssistant, 500)
+		continuation = runeHead(lastAssistant, 500)
 	}
 	var qsAny any
 	if qs != nil {

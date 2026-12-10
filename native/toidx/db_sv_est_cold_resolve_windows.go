@@ -285,7 +285,7 @@ func dbSvEstColdUserText(row jsonObj) (string, bool) {
 	}
 	switch content := ptQGet(msg, "content", nil).(type) {
 	case string:
-		head := pyLstrip(content)
+		head := stripSpaceLeft(content)
 		if strings.HasPrefix(head, "<command-name>") || strings.HasPrefix(head, "<local-command-stdout>") {
 			return "", false
 		}
@@ -379,7 +379,7 @@ func dbSvEstColdFresh(c *dbCtx, project, old string, block jsonObj) jsonObj {
 			if !isPrompt {
 				return true
 			}
-			digest := colBlake2bKeyed([]byte(pyStrip(prompt)), key, 32)
+			digest := colBlake2bKeyed([]byte(stripSpace(prompt)), key, 32)
 			if salt+":"+hex.EncodeToString(digest) != fingerprint {
 				return false
 			}

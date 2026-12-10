@@ -63,7 +63,7 @@ func ptQStemOf(p string) string {
 			ptQFail("path with . or .. parts")
 		}
 	}
-	return pyStem(p)
+	return pathStem(p)
 }
 
 func (e *ptQEnv) cachePathFor(transcript string) string {
@@ -72,7 +72,7 @@ func (e *ptQEnv) cachePathFor(transcript string) string {
 
 // throttleMarkerFor is _quality_cache_throttle_marker(cache_path=cache_path).
 func (e *ptQEnv) throttleMarkerFor(cachePath string) string {
-	identity := strings.TrimPrefix(pyStem(cachePath), "quality-cache-")
+	identity := strings.TrimPrefix(pathStem(cachePath), "quality-cache-")
 	if identity == "" {
 		return filepath.Join(e.cacheDir, ".quality-cache-throttle")
 	}
@@ -318,7 +318,7 @@ func (e *ptQEnv) planQualityCacheBodyOpts(sj, cachePath string, postCompact bool
 		bump := postCompact && !e.recentCompactBoundary(sj)
 		qd.Compactions = e.settledCompactions(qd.Compactions, prev, bump)
 	}
-	sessionID := strings.Replace(pyStem(cachePath), "quality-cache-", "", 1)
+	sessionID := strings.Replace(pathStem(cachePath), "quality-cache-", "", 1)
 	result := e.computeQualityScoreRaw(qd, sessionID)
 
 	set := func(k string, v any) { result = jsonObjSet(result, k, v) }
@@ -424,8 +424,8 @@ func ptQPyObjDel(o jsonObj, key string) jsonObj {
 // (the cache exists): the lease, or nil with Python's stderr breadcrumb.
 func (p *ptQCachePlan) lock(e *ptQEnv, remaining func() float64, stderr func(string)) *ptLease {
 	timeout := 0.15
-	if raw, set := e.env("TOKEN_OPTIMIZER_QUALITY_LOCK_TIMEOUT"); set && pyStrip(raw) != "" {
-		if f, valid, sure := pyParseFloatStr(pyStrip(raw)); sure && valid {
+	if raw, set := e.env("TOKEN_OPTIMIZER_QUALITY_LOCK_TIMEOUT"); set && stripSpace(raw) != "" {
+		if f, valid, sure := pyParseFloatStr(stripSpace(raw)); sure && valid {
 			timeout = f
 		} else {
 			stderr("[Token Optimizer] Warning: invalid TOKEN_OPTIMIZER_QUALITY_LOCK_TIMEOUT, using default 0.15\n")
@@ -436,9 +436,9 @@ func (p *ptQCachePlan) lock(e *ptQEnv, remaining func() float64, stderr func(str
 	if l.acquire() {
 		return l
 	}
-	stem := pyStem(p.cachePath)
-	if n := pyStrLen(stem); n > 8 {
-		stem = pySliceFrom(stem, n-8)
+	stem := pathStem(p.cachePath)
+	if n := runeLen(stem); n > 8 {
+		stem = runeSliceFrom(stem, n-8)
 	}
 	var b strings.Builder
 	for _, r := range stem {

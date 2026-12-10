@@ -1030,7 +1030,7 @@ func dbEffectScanLine(line []byte, out *dbEffectScanOut, seen, expandSeen map[st
 				break // shown to the user, not sent to the model
 			}
 			tokens := colTailTokensFromBytes(int64(len(text)))
-			lead := pyLstrip(text)
+			lead := stripSpaceLeft(text)
 			restore := false
 			for _, p := range dbEffectRestorePrefixes {
 				restore = restore || strings.HasPrefix(lead, p)
@@ -1095,7 +1095,7 @@ func dbEffectInjection(line []byte) (string, bool) {
 	}
 	var hits []string
 	for _, p := range parts {
-		if s, ok := p.(string); ok && strings.HasPrefix(pyLstrip(s), "[Token Optimizer") {
+		if s, ok := p.(string); ok && strings.HasPrefix(stripSpaceLeft(s), "[Token Optimizer") {
 			hits = append(hits, s)
 		}
 	}

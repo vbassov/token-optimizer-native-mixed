@@ -70,7 +70,7 @@ func ptFindPreservedLines(text string, isSearch bool) map[int]bool {
 	creds := ptCredentialPatterns()
 	errPats := ptThrashRegex().stderrPats
 	out := map[int]bool{}
-	for i, line := range pySplitlines(text) {
+	for i, line := range splitLines(text) {
 		hit := false
 		for _, p := range creds {
 			if reSearch(p, line) != nil {
@@ -108,7 +108,7 @@ func ptFindPreservedLines(text string, isSearch bool) map[int]bool {
 
 // ptFindDistinctiveLines is _find_distinctive_lines(text) with its defaults.
 func ptFindDistinctiveLines(text string) map[int]bool {
-	lines := pySplitlines(text)
+	lines := splitLines(text)
 	n := len(lines)
 	if n < 8 {
 		return map[int]bool{}

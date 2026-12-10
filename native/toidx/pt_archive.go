@@ -183,7 +183,7 @@ func ptArchivePlan(in map[string]any, now time.Time) (*ptArchiveJob, bool) {
 	}
 	var capEvent *ptCapEvent
 	if strings.Contains(tool, "__") {
-		ev, ok := ptPlanMCPCap(in, tool, pyStrLen(text))
+		ev, ok := ptPlanMCPCap(in, tool, runeLen(text))
 		if !ok {
 			ptHandOff("mcp_cap")
 			return nil, false
@@ -191,7 +191,7 @@ func ptArchivePlan(in map[string]any, now time.Time) (*ptArchiveJob, bool) {
 		capEvent = ev
 	}
 	var job *ptArchiveJob
-	if pyStrLen(text) >= ptArchiveThreshold {
+	if runeLen(text) >= ptArchiveThreshold {
 		j, ok := ptArchiveBigPlan(in, tool, text, now)
 		if !ok {
 			return nil, false

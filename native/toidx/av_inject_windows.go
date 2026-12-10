@@ -87,7 +87,7 @@ func avInjectBlock(path, section, content string, dry bool) (action, diff string
 	re := regexp.MustCompile(`(?s)` + regexp.QuoteMeta(open) + `.*?` + regexp.QuoteMeta(close))
 	if m := re.FindStringIndex(original); m != nil {
 		old := original[m[0]:m[1]]
-		if pyStrip(old) == pyStrip(block) {
+		if stripSpace(old) == stripSpace(block) {
 			return "unchanged", ""
 		}
 		fresh = original[:m[0]] + block + original[m[1]:]

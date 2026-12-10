@@ -367,7 +367,7 @@ func ptQASCII(s string) bool {
 // sure=false where this port cannot tell (non-ASCII digits or spaces left
 // after strip, a value outside int64).
 func pyIntStr(s string) (v int64, valid, sure bool) {
-	s = pyStrip(s)
+	s = stripSpace(s)
 	if !ptQASCII(s) {
 		return 0, false, false
 	}
@@ -395,7 +395,7 @@ var ptQFloatRe = lazyPy(`^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$
 // pyParseFloatStr is float(s) for a str (valid=false: ValueError; sure=false:
 // non-ASCII or underscores, which this port does not judge).
 func pyParseFloatStr(s string) (f float64, valid, sure bool) {
-	s = pyStrip(s)
+	s = stripSpace(s)
 	if !ptQASCII(s) || strings.Contains(s, "_") {
 		return 0, false, false
 	}

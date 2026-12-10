@@ -275,7 +275,7 @@ func (e *ptQEnv) firstTaskUserMessage(path string) (text string, id any, found b
 		if !isDict || ptQGet(rec, "type", nil) != "user" || ptQTruthy(ptQGet(rec, "isSidechain", nil)) {
 			continue
 		}
-		t := pyStrip(e.taskUserText(rec))
+		t := stripSpace(e.taskUserText(rec))
 		if t == "" {
 			continue
 		}
@@ -349,8 +349,8 @@ func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 
 		if recType == "user" {
 			text := redact(e.taskUserText(record))
-			if pyStrip(text) != "" {
-				lastUser = pyStrip(text)
+			if stripSpace(text) != "" {
+				lastUser = stripSpace(text)
 				userTexts = append(userTexts, ptQTextSrc{lastUser, ptQGet(record, "uuid", nil)})
 				if len(userTexts) > 80 {
 					userTexts = userTexts[1:]
@@ -376,7 +376,7 @@ func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 				}
 			}
 			if reSearch(ptQQuestionRe(), text) != nil {
-				snippet := pyStrip(pyHead(text, 200))
+				snippet := stripSpace(runeHead(text, 200))
 				if snippet != "" && !hasStr(openQuestions, snippet) {
 					openQuestions = append(openQuestions, snippet)
 				}
@@ -402,7 +402,7 @@ func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 						if reSearch(ptQExtractDecisionRe(), txt) != nil {
 							for _, sentence := range ptQSplitSentenceBreaks(txt) {
 								if reSearch(ptQExtractDecisionRe(), sentence) != nil {
-									snippet := pyHead(pyStrip(sentence), 200)
+									snippet := runeHead(stripSpace(sentence), 200)
 									if snippet != "" && !hasStr(decisions, snippet) {
 										decisions = append(decisions, snippet)
 									}
@@ -412,9 +412,9 @@ func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 						}
 						if reSearch(ptQQuestionRe(), txt) != nil {
 							for _, sentence := range ptQSplitSentenceBreaks(txt) {
-								s := pyStrip(sentence)
+								s := stripSpace(sentence)
 								if s != "" && (strings.Contains(s, "?") || reSearch(ptQTodoFixmeRe(), s) != nil) {
-									if c := pyHead(s, 200); !hasStr(openQuestions, c) {
+									if c := runeHead(s, 200); !hasStr(openQuestions, c) {
 										openQuestions = append(openQuestions, c)
 									}
 									break
@@ -428,7 +428,7 @@ func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 							toolCalls = append(toolCalls, ptQToolCall{
 								id:     ptQStr(tuid),
 								name:   ptQStr(ptQOr(toolName, "")),
-								target: pyHead(redact(ptQToolCallTarget(inp)), 200),
+								target: runeHead(redact(ptQToolCallTarget(inp)), 200),
 							})
 							if len(toolCalls) > 200 {
 								toolCalls = toolCalls[1:]
@@ -485,7 +485,7 @@ func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 							} else {
 								agentType = "unknown"
 							}
-							desc := pyHead(redact(ptQNeedStr(ptQGet(in, "description", ""), "agent description")), 100)
+							desc := runeHead(redact(ptQNeedStr(ptQGet(in, "description", ""), "agent description")), 100)
 							agentState = append(agentState, []any{agentType, desc})
 						}
 						if toolName == "TodoWrite" {
@@ -497,7 +497,7 @@ func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 									if !isTD {
 										continue
 									}
-									c := pyHead(redact(ptQNeedStr(ptQGet(td, "content", ""), "todo content")), 120)
+									c := runeHead(redact(ptQNeedStr(ptQGet(td, "content", ""), "todo content")), 120)
 									st := ptQGet(td, "status", "")
 									todos = append(todos, []any{c, st})
 									todoList = append(todoList, ptQTodo{c, st})
@@ -508,8 +508,8 @@ func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 				}
 			}
 
-			if pyStrip(assistantText) != "" {
-				lastAssistant = pyStrip(assistantText)
+			if stripSpace(assistantText) != "" {
+				lastAssistant = stripSpace(assistantText)
 				assistTexts = append(assistTexts, ptQTextSrc{lastAssistant, ptQGet(record, "uuid", nil)})
 				if len(assistTexts) > 60 {
 					assistTexts = assistTexts[1:]
@@ -518,11 +518,11 @@ func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 
 			lower := ptQPyLower(assistantText)
 			if strings.Contains(lower, "error") || strings.Contains(lower, "failed") {
-				recentErrors = append(recentErrors, pyStrip(pyHead(assistantText, 300)))
+				recentErrors = append(recentErrors, stripSpace(runeHead(assistantText, 300)))
 			} else if len(recentErrors) > 0 {
 				if strings.Contains(lower, "fix") || strings.Contains(lower, "instead") || strings.Contains(lower, "switched") {
-					errorContext = append(errorContext, []any{pyHead(recentErrors[len(recentErrors)-1], 200),
-						pyStrip(pyHead(assistantText, 200))})
+					errorContext = append(errorContext, []any{runeHead(recentErrors[len(recentErrors)-1], 200),
+						stripSpace(runeHead(assistantText, 200))})
 					recentErrors = nil
 				}
 			}
@@ -565,7 +565,7 @@ func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 		{"error_context", tail(errorContext, 5)},
 		{"todos", todos},
 		{"active_plan", activePlan},
-		{"current_step", jsonObj{{"last_user", pyHead(lastUser, 4000)}, {"last_assistant", pyHead(lastAssistant, 500)}}},
+		{"current_step", jsonObj{{"last_user", runeHead(lastUser, 4000)}, {"last_assistant", runeHead(lastAssistant, 500)}}},
 		{"task_state", taskState},
 	}, true
 }

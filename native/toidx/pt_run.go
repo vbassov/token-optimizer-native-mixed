@@ -73,7 +73,7 @@ type ptHandler struct {
 
 // ptEntryBudgetFor is _entry_budget(...) for one subcommand.
 func ptEntryBudgetFor(fallback float64) float64 {
-	ov := pyStrip(os.Getenv("TOKEN_OPTIMIZER_HOOK_BUDGET_MS"))
+	ov := stripSpace(os.Getenv("TOKEN_OPTIMIZER_HOOK_BUDGET_MS"))
 	if ov == "" {
 		return fallback
 	}
@@ -375,7 +375,7 @@ func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 func ptEmit(w, stderr io.Writer, parts []string) {
 	var texts []string
 	for _, p := range parts {
-		if pyStrip(p) != "" {
+		if stripSpace(p) != "" {
 			texts = append(texts, p)
 		}
 	}
@@ -389,7 +389,7 @@ func ptEmit(w, stderr io.Writer, parts []string) {
 	var payloads []payload
 	var plain []string
 	for _, text := range texts {
-		stripped := pyStrip(text)
+		stripped := stripSpace(text)
 		if strings.HasPrefix(stripped, "{") || strings.HasPrefix(stripped, "[") {
 			v, err := jsonLoads(stripped)
 			if obj, isObj := v.(jsonObj); err == nil && isObj {

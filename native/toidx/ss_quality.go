@@ -173,7 +173,7 @@ func (e *ptQEnv) ssPlanQualityForce(sj string) *ssQForce {
 // value that is not a plain finite number keeps the default.
 func (e *ptQEnv) ssQFloatEnv(key string, def float64) float64 {
 	raw, _ := e.env(key)
-	raw = pyStrip(raw)
+	raw = stripSpace(raw)
 	if raw == "" {
 		return def
 	}
@@ -321,9 +321,9 @@ func (t *ssQForce) lock(remaining func() float64, warn func(string)) *ptLease {
 
 // ssQStemTail is re.sub(r'[^0-9A-Za-z-]', ”, Path(cache_path).stem[-8:]).
 func ssQStemTail(cachePath string) string {
-	stem := pyStem(cachePath)
-	if n := pyStrLen(stem); n > 8 {
-		stem = pySliceFrom(stem, n-8)
+	stem := pathStem(cachePath)
+	if n := runeLen(stem); n > 8 {
+		stem = runeSliceFrom(stem, n-8)
 	}
 	var b strings.Builder
 	for _, r := range stem {

@@ -264,8 +264,8 @@ func pyStrOr(m map[string]json.RawMessage, key string) (string, bool) {
 	return "", false
 }
 
-// pyHome is Path.home() as far as this port follows it.
-func pyHome() string {
+// homeDir is Path.home() as far as this port follows it.
+func homeDir() string {
 	return os.Getenv("USERPROFILE")
 }
 
@@ -278,15 +278,15 @@ func qualityTickIdle(sessionID string, now time.Time) bool {
 	if !safeSessionID().MatchString(sessionID) {
 		return false
 	}
-	dir := pyStrip(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR"))
+	dir := stripSpace(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR"))
 	if dir == "" {
-		dir = pyStrip(os.Getenv("CLAUDE_PLUGIN_DATA"))
+		dir = stripSpace(os.Getenv("CLAUDE_PLUGIN_DATA"))
 	}
 	if dir == "" {
-		dir = pyStrip(os.Getenv("TOKEN_OPTIMIZER_PLUGIN_DATA"))
+		dir = stripSpace(os.Getenv("TOKEN_OPTIMIZER_PLUGIN_DATA"))
 	}
 	if dir == "" {
-		home := pyHome()
+		home := homeDir()
 		if home == "" {
 			return false
 		}

@@ -293,7 +293,7 @@ func dkModRows(data []byte, strict bool, what string) ([]jsonObj, bool) {
 	}
 	var rows []jsonObj
 	for _, line := range dkModTextLines(string(data)) {
-		if pyStrip(line) == "" {
+		if stripSpace(line) == "" {
 			continue
 		}
 		// colTSLoads: a huge int is a ValueError (skipped, or raised when strict).
@@ -353,7 +353,7 @@ func (c *dkModCtx) loadArms() []jsonObj {
 	}
 	var out []jsonObj
 	for _, line := range dkModTextLines(cmDecodeUTF8Replace(data)) { // errors='replace'
-		s := pyStrip(line)
+		s := stripSpace(line)
 		if s == "" {
 			continue
 		}

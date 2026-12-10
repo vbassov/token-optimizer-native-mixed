@@ -200,7 +200,7 @@ func dmPersistHost(c *ssCtx, persist bool) string {
 	if !ok {
 		raw = c.env.envOr("TOKEN_OPTIMIZER_HOST")
 	}
-	switch raw = pyStrip(raw); raw {
+	switch raw = stripSpace(raw); raw {
 	case "127.0.0.1", "localhost", "0.0.0.0":
 		if !persist {
 			break

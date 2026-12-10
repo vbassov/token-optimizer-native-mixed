@@ -36,7 +36,7 @@ func ssSanitize(obj jsonObj) (jsonObj, bool) {
 	}
 	if hso, isObj := ptQGet(obj, "hookSpecificOutput", nil).(jsonObj); isObj {
 		clean := jsonObj{{"hookEventName", ssEvent}}
-		if ctx, isStr := ptQGet(hso, "additionalContext", nil).(string); isStr && pyStrip(ctx) != "" {
+		if ctx, isStr := ptQGet(hso, "additionalContext", nil).(string); isStr && stripSpace(ctx) != "" {
 			clean = jsonObjSet(clean, "additionalContext", ctx)
 		}
 		out = jsonObjSet(out, "hookSpecificOutput", clean)
@@ -47,7 +47,7 @@ func ssSanitize(obj jsonObj) (jsonObj, bool) {
 // ssCollapse is _collapse_hook_stdout(text, "SessionStart"): ok=false for None
 // (nothing to print).
 func ssCollapse(text string) (jsonObj, bool) {
-	text = pyStrip(text)
+	text = stripSpace(text)
 	if text == "" {
 		return nil, false
 	}
@@ -64,13 +64,13 @@ func ssCollapse(text string) (jsonObj, bool) {
 	var plain, systemMessages, contexts []string
 	carried := jsonObj{}
 	flush := func() {
-		if t := pyStrip(strings.Join(plain, "\n")); t != "" {
+		if t := stripSpace(strings.Join(plain, "\n")); t != "" {
 			contexts = append(contexts, t)
 		}
 		plain = nil
 	}
-	for _, line := range pySplitlines(text) {
-		stripped := pyStrip(line)
+	for _, line := range splitLines(text) {
+		stripped := stripSpace(line)
 		if stripped == "" {
 			continue
 		}
@@ -89,12 +89,12 @@ func ssCollapse(text string) (jsonObj, bool) {
 			continue
 		}
 		flush()
-		if msg, isStr := ptQGet(obj, "systemMessage", nil).(string); isStr && pyStrip(msg) != "" {
-			systemMessages = append(systemMessages, pyStrip(msg))
+		if msg, isStr := ptQGet(obj, "systemMessage", nil).(string); isStr && stripSpace(msg) != "" {
+			systemMessages = append(systemMessages, stripSpace(msg))
 		}
 		if hso, isObj := ptQGet(obj, "hookSpecificOutput", nil).(jsonObj); isObj {
-			if ctx, isStr := ptQGet(hso, "additionalContext", nil).(string); isStr && pyStrip(ctx) != "" {
-				contexts = append(contexts, pyStrip(ctx))
+			if ctx, isStr := ptQGet(hso, "additionalContext", nil).(string); isStr && stripSpace(ctx) != "" {
+				contexts = append(contexts, stripSpace(ctx))
 			}
 		}
 		for _, key := range []string{"continue", "stopReason", "suppressOutput"} {
@@ -143,12 +143,12 @@ func ssCollapse(text string) (jsonObj, bool) {
 func ssEnvelope(parts []string) string {
 	var keep []string
 	for _, b := range parts {
-		if b != "" && pyStrip(b) != "" {
+		if b != "" && stripSpace(b) != "" {
 			keep = append(keep, b)
 		}
 	}
 	combined := strings.Join(keep, "\n")
-	if pyStrip(combined) == "" {
+	if stripSpace(combined) == "" {
 		return ""
 	}
 	payload, ok := ssCollapse(combined)

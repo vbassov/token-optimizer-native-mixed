@@ -149,7 +149,7 @@ func ssStructReadStrictHead(p string, n int) (string, bool) {
 	}
 	s, bad := ssStructDecode(data)
 	if bad < 0 {
-		return pyHead(ssStructNewlines(s), n), true
+		return runeHead(ssStructNewlines(s), n), true
 	}
 	if bad < 8192 || len(data) <= 8192 {
 		return "", false
@@ -163,7 +163,7 @@ func ssStructReadStrictHead(p string, n int) (string, bool) {
 	head, _ := ssStructDecode(data[:cut])
 	head = ssStructNewlines(head)
 	if utf8.RuneCountInString(head) > n {
-		return pyHead(head, n), true
+		return runeHead(head, n), true
 	}
 	ptQFail("strict read past an invalid UTF-8 chunk")
 	return "", false
@@ -512,8 +512,8 @@ func ssStructReadJSONL(path string) []any {
 		ssStructRaiseNow("UnicodeDecodeError")
 	}
 	var rows []any
-	for _, line := range pySplitlinesUniversal(string(data)) {
-		line = pyStrip(line)
+	for _, line := range splitLinesUniversal(string(data)) {
+		line = stripSpace(line)
 		if line == "" {
 			continue
 		}

@@ -115,7 +115,7 @@ func ptVisRegex() *ptVisRegexps {
 	return ptVisRe
 }
 
-func ptBlank(s string) bool { return pyStrip(s) == "" }
+func ptBlank(s string) bool { return stripSpace(s) == "" }
 
 // ptIsStrictCriticalLine is visibility_rule.is_strict_critical_line.
 func ptIsStrictCriticalLine(re *ptVisRegexps, line string) bool {
@@ -195,9 +195,9 @@ func ptFormatLineRanges(nums []int) string {
 
 func ptLineSet(text string) map[string]bool {
 	set := map[string]bool{}
-	for _, l := range pySplitlines(text) {
+	for _, l := range splitLines(text) {
 		set[l] = true
-		set[pyStrip(l)] = true
+		set[stripSpace(l)] = true
 	}
 	return set
 }
@@ -215,8 +215,8 @@ func ptFindMissingCritical(re *ptVisRegexps, raw, compressed string, isSearch, s
 	hasStrict := reSearch(re.fastStrict, raw) != nil
 	set := ptLineSet(compressed)
 	var missing []ptNumLine
-	for i, line := range pySplitlines(raw) {
-		st := pyStrip(line)
+	for i, line := range splitLines(raw) {
+		st := stripSpace(line)
 		if st == "" {
 			continue
 		}
@@ -239,7 +239,7 @@ func ptFindMissingCritical(re *ptVisRegexps, raw, compressed string, isSearch, s
 
 // ptCompressGenericExact is compress_generic_exact(text, head_n, tail_n).
 func ptCompressGenericExact(re *ptVisRegexps, text string, headN, tailN int) string {
-	lines := pySplitlines(text)
+	lines := splitLines(text)
 	type item struct {
 		rendered   string
 		start, end int
@@ -310,7 +310,7 @@ func ptHiddenNos(rawLines []string, shown string) []int {
 	set := ptLineSet(shown)
 	var hidden []int
 	for i, ln := range rawLines {
-		st := pyStrip(ln)
+		st := stripSpace(ln)
 		if st != "" && !set[ln] && !set[st] {
 			hidden = append(hidden, i+1)
 		}
@@ -340,7 +340,7 @@ func ptEnforceVisibility(re *ptVisRegexps, raw, compressed string, isSearch, ski
 	if skipHidden {
 		return result
 	}
-	hidden := ptHiddenNos(pySplitlines(raw), result)
+	hidden := ptHiddenNos(splitLines(raw), result)
 	if len(hidden) == 0 {
 		return result
 	}
@@ -423,7 +423,7 @@ func ptBuildArchivePointer(preview string, originalChars int, expandCmd string) 
 // build_archive_pointer("", len(raw), key) ("" when there is no key).
 func ptEnforceBaselineSafe(re *ptVisRegexps, text, raw string, haveKey bool, pointer string, isSearch bool, stub int) string {
 	const threshold = 30_000 // bash_compress passes CC_PERSISTED_OUTPUT_STUB_CHARS (2206) as stub
-	rawLen, textLen := pyStrLen(raw), pyStrLen(text)
+	rawLen, textLen := runeLen(raw), runeLen(text)
 	capChars := stub
 	if rawLen <= threshold {
 		capChars = rawLen
@@ -434,7 +434,7 @@ func ptEnforceBaselineSafe(re *ptVisRegexps, text, raw string, haveKey bool, poi
 	if rawLen <= threshold {
 		return raw
 	}
-	rawLines := pySplitlines(raw)
+	rawLines := splitLines(raw)
 	var crit []string
 	for _, ln := range rawLines {
 		if ptBlank(ln) {
@@ -456,29 +456,29 @@ func ptEnforceBaselineSafe(re *ptVisRegexps, text, raw string, haveKey bool, poi
 		}
 		return ptUnicodeSafeHead(text, capChars)
 	}
-	if pointer == "" || pyStrLen(pointer) >= capChars {
+	if pointer == "" || runeLen(pointer) >= capChars {
 		return raw
 	}
 	body := text
 	if i := strings.Index(body, "\n\n[Full result archived ("); i >= 0 {
 		body = body[:i]
 	}
-	budget := capChars - pyStrLen(pointer)
+	budget := capChars - runeLen(pointer)
 	if !strings.Contains(body, "\n") && len(crit) == 0 {
 		return ptUnicodeSafeHead(body, budget) + pointer
 	}
 	critBlock := strings.Join(crit, "\n")
 	headBudget := budget - 96
 	if critBlock != "" {
-		headBudget -= pyStrLen(critBlock) + 1
+		headBudget -= runeLen(critBlock) + 1
 	}
 	if headBudget < 80 {
 		return raw
 	}
 	var kept []string
 	used := 0
-	for _, ln := range pySplitlines(body) {
-		add := pyStrLen(ln)
+	for _, ln := range splitLines(body) {
+		add := runeLen(ln)
 		if len(kept) > 0 {
 			add++
 		}
@@ -495,7 +495,7 @@ func ptEnforceBaselineSafe(re *ptVisRegexps, text, raw string, haveKey bool, poi
 	if len(crit) > 0 {
 		var missing []string
 		for _, ln := range crit {
-			if !strings.Contains(preview, ln) && !strings.Contains(preview, pyStrip(ln)) {
+			if !strings.Contains(preview, ln) && !strings.Contains(preview, stripSpace(ln)) {
 				missing = append(missing, ln)
 			}
 		}
@@ -513,7 +513,7 @@ func ptEnforceBaselineSafe(re *ptVisRegexps, text, raw string, haveKey bool, poi
 		preview += fmt.Sprintf("... %d lines omitted (%s) ...", len(hidden), ptFormatLineRange(hidden))
 	}
 	cand := preview + pointer
-	if pyStrLen(cand) > capChars {
+	if runeLen(cand) > capChars {
 		return raw
 	}
 	return cand
@@ -523,7 +523,7 @@ func ptEnforceBaselineSafe(re *ptVisRegexps, text, raw string, haveKey bool, poi
 // bash_compress._ERROR_STDERR_PATTERNS + _FOREIGN_ERROR_PATTERNS.
 func ptFindPriorityLines(re *ptVisRegexps, text string, errPats []*regexp2.Regexp, isSearch bool) map[int]bool {
 	out := map[int]bool{}
-	for i, line := range pySplitlines(text) {
+	for i, line := range splitLines(text) {
 		if isSearch && ptIsSearchMatchLine(line) {
 			continue
 		}
@@ -552,10 +552,10 @@ func ptSortedKeys(m map[int]bool) []int {
 
 // ptReinject is preserved_reinject.reinject.
 func ptReinject(compressed, cleaned string, preserved, priority map[int]bool, summarizer bool) string {
-	capN := max(1, min(20, len(pySplitlines(compressed))/5))
-	orig := pySplitlines(cleaned)
+	capN := max(1, min(20, len(splitLines(compressed))/5))
+	orig := splitLines(cleaned)
 	present := map[string]bool{}
-	for _, l := range pySplitlines(compressed) {
+	for _, l := range splitLines(compressed) {
 		present[l] = true
 	}
 	order := ptSortedKeys(priority)
@@ -577,7 +577,7 @@ func ptReinject(compressed, cleaned string, preserved, priority map[int]bool, su
 			continue
 		}
 		if !priority[idx] {
-			if summarizer && strings.Contains(compressed, pyStrip(line)) {
+			if summarizer && strings.Contains(compressed, stripSpace(line)) {
 				continue
 			}
 			if injected >= capN {

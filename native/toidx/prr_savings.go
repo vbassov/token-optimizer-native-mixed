@@ -195,8 +195,8 @@ func prrCostPerMtok(model string) (float64, bool) {
 	default:
 		return 0, false
 	}
-	if pyStrip(os.Getenv("TOKEN_OPTIMIZER_PRICES_FILE")) != "" || os.Getenv("TOKEN_OPTIMIZER_PRICING_AS_OF") != "" ||
-		pyStrip(os.Getenv("TOKEN_OPTIMIZER_BUNDLED_PRICES")) == "0" {
+	if stripSpace(os.Getenv("TOKEN_OPTIMIZER_PRICES_FILE")) != "" || os.Getenv("TOKEN_OPTIMIZER_PRICING_AS_OF") != "" ||
+		stripSpace(os.Getenv("TOKEN_OPTIMIZER_BUNDLED_PRICES")) == "0" {
 		return 0, false
 	}
 	// A configured pricing tier (config.json of the user or the plugin data).
@@ -321,7 +321,7 @@ func prrPlanSavings(eventType string, tokens int64, sessionID, detail string) (*
 	case sessionID == "" || sessionID == "unknown" || sessionID == "test-123" || sessionID == "perf_test" || sessionID == "regtest" || sessionID == "demo":
 	case ptIsUUID(sessionID):
 		s.uuid = sessionID
-	case pyStrLen(sessionID) <= 20 && !strings.Contains(sessionID, "-"):
+	case runeLen(sessionID) <= 20 && !strings.Contains(sessionID, "-"):
 		s.unjoinable = 1
 	}
 	return s, true
@@ -338,7 +338,7 @@ func (s *prrSavings) write(snap string) bool {
 	if s == nil {
 		return false
 	}
-	if err := pyMkdir(snap, 0o777); err != nil {
+	if err := mkdirLeafMode(snap, 0o777); err != nil {
 		return false
 	}
 	row := ptSavingsRow(s.eventType, s.tokens, s.cost, s.sessionID, s.uuid, s.detail, s.model, s.unjoinable,

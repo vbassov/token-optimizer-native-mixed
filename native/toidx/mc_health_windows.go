@@ -251,7 +251,7 @@ func mcAncestryState(pid uint32, names map[uint32]mcName, electron map[uint32]bo
 
 // mcClassify is _classify_windows_claude_process.
 func mcClassify(image string, pid uint32, d *mcDetail, electron map[uint32]bool, names map[uint32]mcName) string {
-	image = strings.ToLower(pyStrip(image))
+	image = strings.ToLower(stripSpace(image))
 	if image != "claude" && image != "claude.exe" {
 		return "helper"
 	}
@@ -312,7 +312,7 @@ func mcClassify(image string, pid uint32, d *mcDetail, electron map[uint32]bool,
 func mcProcessNames(list []proc) map[uint32]mcName {
 	names := map[uint32]mcName{}
 	for _, p := range list {
-		names[p.pid] = mcName{p.ppid, strings.ToLower(pyStrip(p.name))}
+		names[p.pid] = mcName{p.ppid, strings.ToLower(stripSpace(p.name))}
 	}
 	return names
 }
@@ -329,8 +329,8 @@ var mcCreationRe = lazyRe(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?)(Z|[+
 func mcCreationFallback(pid uint32) (string, int64, bool) {
 	id := strconv.FormatUint(uint64(pid), 10)
 	if out, ok := mcHidden(10*time.Second, "wmic", "process", "where", "ProcessId="+id, "get", "CreationDate", "/format:list"); ok {
-		for _, line := range pySplitlines(out) {
-			v, found := strings.CutPrefix(pyStrip(line), "CreationDate=")
+		for _, line := range splitLines(out) {
+			v, found := strings.CutPrefix(stripSpace(line), "CreationDate=")
 			if !found || len(v) < 14 {
 				continue
 			}
@@ -354,7 +354,7 @@ func mcCreationFallback(pid uint32) (string, int64, bool) {
 	if !ok {
 		return "", 0, false
 	}
-	m := mcCreationRe().FindStringSubmatch(pyStrip(out))
+	m := mcCreationRe().FindStringSubmatch(stripSpace(out))
 	if m == nil {
 		return "", 0, false
 	}
@@ -389,7 +389,7 @@ func mcSessions(creationFallback bool) []mcSession {
 		claude = append(claude, p)
 		d := &mcDetail{ppid: p.ppid}
 		if h, ok := openLimited(p.pid); ok {
-			d.path, d.cmdline = pyStrip(imagePath(h)), pyStrip(commandLine(h))
+			d.path, d.cmdline = stripSpace(imagePath(h)), stripSpace(commandLine(h))
 			start[p.pid] = startTimeUTC(h)
 			_ = syscall.CloseHandle(h)
 		}
@@ -582,7 +582,7 @@ func mcInstalledVersion(c *ssCtx) string {
 	bin, err := exec.LookPath("claude")
 	if err != nil {
 		bin = "claude"
-		home := pyHome()
+		home := homeDir()
 		for _, p := range []string{
 			filepath.Join(home, ".local", "bin", "claude"),
 			filepath.Join(home, ".claude", "local", "claude"),
@@ -599,7 +599,7 @@ func mcInstalledVersion(c *ssCtx) string {
 	if !ok {
 		return ""
 	}
-	if f := pyFields(out); len(f) > 0 {
+	if f := splitSpace(out); len(f) > 0 {
 		return f[0]
 	}
 	return ""
@@ -630,7 +630,7 @@ func mcAutomatedTasksOK() ([]string, bool) {
 		name := strings.ToLower(row[0])
 		for _, tok := range []string{"claude", "token-optimizer", "tokenoptimizer", "anthropic"} {
 			if strings.Contains(name, tok) {
-				found = append(found, pyStrip(row[0]))
+				found = append(found, stripSpace(row[0]))
 				break
 			}
 		}
@@ -710,7 +710,7 @@ func mcCollectHealth(c *ssCtx) mcHealth {
 		parts = parts[:min(3, len(parts))]
 		var v []int
 		for _, p := range parts {
-			n, err := strconv.Atoi(pyStrip(p))
+			n, err := strconv.Atoi(stripSpace(p))
 			if err != nil {
 				break
 			}
@@ -741,9 +741,9 @@ func mcLastRestore(c *ssCtx) string {
 	if err != nil || !utf8.Valid(raw) {
 		return "" // every exception is swallowed (UnicodeDecodeError included)
 	}
-	lines := strings.Split(pyStrip(ssDmnUniversalNewlines(string(raw))), "\n")
+	lines := strings.Split(stripSpace(ssDmnUniversalNewlines(string(raw))), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
-		if pyStrip(lines[i]) == "" {
+		if stripSpace(lines[i]) == "" {
 			continue
 		}
 		v, err := colTSLoads(lines[i])
@@ -965,7 +965,7 @@ func runKillStale(args []string) int {
 	for i, a := range args {
 		if a == "--hours" && i+1 < len(args) {
 			n, valid, sure := pyIntStr(args[i+1]) // int(): whitespace, "_" separators
-			if !sure && !ptQASCII(pyStrip(args[i+1])) {
+			if !sure && !ptQASCII(stripSpace(args[i+1])) {
 				return avNoPort("an --hours value with non-ASCII characters (int() reads Unicode digits)")
 			}
 			if !valid {
@@ -977,7 +977,7 @@ func runKillStale(args []string) int {
 			}
 			// Beyond int64: Python keeps the exact int. Compare with the
 			// nearest int64 (as huge as Python's), print the exact digits.
-			b, _ := new(big.Int).SetString(strings.ReplaceAll(pyStrip(args[i+1]), "_", ""), 10)
+			b, _ := new(big.Int).SetString(strings.ReplaceAll(stripSpace(args[i+1]), "_", ""), 10)
 			hours, hrs = math.MaxInt64, b.String()
 			if b.Sign() < 0 {
 				hours = math.MinInt64

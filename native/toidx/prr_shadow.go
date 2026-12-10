@@ -36,7 +36,7 @@ func prrStrictCap(s *prrSummary) int {
 	case "digest":
 		return 500
 	}
-	return pyStrLen(s.text)
+	return runeLen(s.text)
 }
 
 // prrSizeBand is _first_read_size_band.
@@ -141,7 +141,7 @@ func prrPlanShadow(job *prrJob, content *string, filePath, language string, size
 	id := "fr_shadow_" + prrHexSHA(job.sid + "|" + filePath)[:16]
 	hash := prrHexSHA(prrRuneHead(result.text, 10000))[:16]
 	index, idxTrunc := ptBoundIndex(safeSkel)
-	sh.toolOutput = []any{id, "Read", "read", cutPath, hash, int64(pyStrLen(result.text)), skel, prrRuneHead(safeSkel, 1500),
+	sh.toolOutput = []any{id, "Read", "read", cutPath, hash, int64(runeLen(result.text)), skel, prrRuneHead(safeSkel, 1500),
 		float64(0), cutPath, language, "first_read_skeleton", index, nil, idxTrunc}
 	job.shadow = sh
 	job.toolUseID = toolUseID
@@ -168,7 +168,7 @@ func prrRecordControl(snap, sessionID, toolUseID, path, language, band string) {
 		`,"language":` + str(language) + `,"band":` + str(band) +
 		`,"timestamp":` + pyRepr(ptNow()) + `,"arm":"no_map","read_confirmed":false}`
 	dir := filepath.Join(snap, "diagnostics")
-	if err := pyMkdir(dir, 0o700); err != nil {
+	if err := mkdirLeafMode(dir, 0o700); err != nil {
 		return
 	}
 	_ = prrAppendLineCapped(filepath.Join(dir, "periphery_exposures.jsonl"), row, ptLogCapPeriphery)

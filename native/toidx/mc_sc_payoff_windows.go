@@ -456,7 +456,7 @@ func mcScIsWalkDir(dir string, ent os.DirEntry) bool {
 // mcScAgentType is sessions._extract_agent_type(path): "Auto-Compaction",
 // the .meta.json agentType, or "unknown". A decode error escapes (ssMiscAbort).
 func mcScAgentType(path string) string {
-	stem := pyStem(path)
+	stem := pathStem(path)
 	if strings.Contains(stem, "acompact") {
 		return "Auto-Compaction"
 	}

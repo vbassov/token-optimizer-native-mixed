@@ -132,7 +132,7 @@ func runReadCacheClear(args []string) int {
 				}
 			}
 			decisions := filepath.Join(cacheDir, "decisions")
-			if err := pyMkdir(decisions, 0o700); err != nil {
+			if err := mkdirLeafMode(decisions, 0o700); err != nil {
 				_, _ = io.WriteString(stderr, "[read_cache] "+mtErrText(err)+"\n")
 				return 0
 			}
@@ -222,7 +222,7 @@ func runReadCacheStats(args []string) int {
 		decisions, reasons, replacements := jsonObj{}, jsonObj{}, jsonObj{}
 		var eligible, repeats, avoided int64
 		decDir := filepath.Join(snap, "read-cache", "decisions")
-		if err := pyMkdir(decDir, 0o700); err != nil {
+		if err := mkdirLeafMode(decDir, 0o700); err != nil {
 			mcFail("cannot create " + decDir + ": " + mtErrText(err)) // _decisions_log_path raises
 		}
 		m := &surMasker{}
@@ -233,7 +233,7 @@ func runReadCacheStats(args []string) int {
 					// `except OSError` does not catch.
 					mcFail("'utf-8' codec can't decode the decisions log " + lp)
 				}
-				for _, l := range pySplitlines(ssDmnUniversalNewlines(string(raw))) {
+				for _, l := range splitLines(ssDmnUniversalNewlines(string(raw))) {
 					v, ok := mtLoads(m, l)
 					if !ok {
 						continue

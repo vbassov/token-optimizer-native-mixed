@@ -14,7 +14,7 @@ import (
 
 // ptHome is runtime_env._safe_home() when Path.home() works.
 func ptHome() (string, bool) {
-	h := pyHome()
+	h := homeDir()
 	if h == "" || !filepath.IsAbs(h) {
 		return "", false
 	}
@@ -31,7 +31,7 @@ func ptExpandUser(p string) (string, bool) {
 	if i < 0 {
 		i = len(p)
 	}
-	home := pyHome()
+	home := homeDir()
 	if home == "" {
 		return "", false
 	}
@@ -71,7 +71,7 @@ func ptResolveLoose(p string) string {
 // resolved directory when the value is an absolute, existing, non-symlink
 // directory, else "" (unset or rejected: ~/.claude is used).
 func ptConfigDir() string {
-	raw := pyStrip(os.Getenv("CLAUDE_CONFIG_DIR"))
+	raw := stripSpace(os.Getenv("CLAUDE_CONFIG_DIR"))
 	if raw == "" {
 		return ""
 	}
@@ -112,20 +112,20 @@ func ptLocalHost() bool {
 // ptRemoteHost is runtime_env.remote_host(): "cloud", "cowork", "remote" or
 // "" (a local machine), in the order runtime_env documents.
 func ptRemoteHost() string {
-	switch pinned := strings.ToLower(pyStrip(os.Getenv("TOKEN_OPTIMIZER_REMOTE_HOST"))); pinned {
+	switch pinned := strings.ToLower(stripSpace(os.Getenv("TOKEN_OPTIMIZER_REMOTE_HOST"))); pinned {
 	case "cloud", "cowork":
 		return pinned
 	case "local", "none", "off":
 		return ""
 	}
-	envType := strings.ToLower(pyStrip(os.Getenv("CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE")))
+	envType := strings.ToLower(stripSpace(os.Getenv("CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE")))
 	if strings.HasPrefix(envType, "cloud") {
 		return "cloud"
 	}
 	if strings.Contains(envType, "cowork") {
 		return "cowork"
 	}
-	if pyStrip(os.Getenv("TOKEN_OPTIMIZER_CLOUD_KIT_VERSION")) != "" || pyStrip(os.Getenv("CLAUDE_CODE_REMOTE_SESSION_ID")) != "" {
+	if stripSpace(os.Getenv("TOKEN_OPTIMIZER_CLOUD_KIT_VERSION")) != "" || stripSpace(os.Getenv("CLAUDE_CODE_REMOTE_SESSION_ID")) != "" {
 		return "cloud"
 	}
 	for _, k := range []string{"CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA"} {
@@ -133,10 +133,10 @@ func ptRemoteHost() string {
 			return "cowork"
 		}
 	}
-	if pyStrip(os.Getenv("CLAUDE_CODE_CONTAINER_ID")) != "" {
+	if stripSpace(os.Getenv("CLAUDE_CODE_CONTAINER_ID")) != "" {
 		return "cowork"
 	}
-	switch strings.ToLower(pyStrip(os.Getenv("CLAUDE_CODE_REMOTE"))) {
+	switch strings.ToLower(stripSpace(os.Getenv("CLAUDE_CODE_REMOTE"))) {
 	case "1", "true", "yes", "on":
 		return "remote"
 	}
@@ -257,7 +257,7 @@ func ptPluginDataDir() (string, bool) {
 
 // ptSnapshotDir is plugin_env.resolve_snapshot_dir().
 func ptSnapshotDir() (string, bool) {
-	if ov := pyStrip(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
+	if ov := stripSpace(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
 		return ptPathOverride(ov)
 	}
 	pd, ok := ptPluginDataDir()

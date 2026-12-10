@@ -140,7 +140,7 @@ func colTBColumns(db *sqlDB, table string) map[string]bool {
 
 // colTBCommitDrainSession is upgrade_drain_control.commit_drain_session(conn).
 func colTBCommitDrainSession(e *colEnv, db *sqlDB) {
-	if v, _ := e.getenv("TOKEN_OPTIMIZER_UPGRADE_DRAIN"); pyStrip(v) == "1" {
+	if v, _ := e.getenv("TOKEN_OPTIMIZER_UPGRADE_DRAIN"); stripSpace(v) == "1" {
 		colTBCommit(db)
 	}
 }

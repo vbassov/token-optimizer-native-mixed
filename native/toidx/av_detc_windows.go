@@ -292,7 +292,7 @@ func detcSummaryLine(r jsonObj) string {
 		"the turns that ran them used " + dbCoachComma(dbCoachNum(ptQGet(tot, "total_tokens", int64(0)), "total_tokens")) +
 		" tokens (~$" + dbCoachFixed(dbCoachNum(ptQGet(tot, "cost_usd", int64(0)), "cost_usd"), 2) + " API-equivalent) (" +
 		window + "; " + detcBasis + "). Top: " + ptQStr(dbCoachMust(top, "kind")) + " x" +
-		ptQStr(dbCoachMust(top, "times_seen")) + ": " + pyHead(example, 80) + suffix
+		ptQStr(dbCoachMust(top, "times_seen")) + ": " + runeHead(example, 80) + suffix
 }
 
 // detcRuntimeSupportTable is runtime_support_table() (RUNTIME_SUPPORT holds
@@ -320,7 +320,7 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 				panic(r)
 			}
 			base = jsonObjSet(base, "status", "error")
-			base = jsonObjSet(base, "error", exc.name+": "+pyHead(exc.msg, 120))
+			base = jsonObjSet(base, "error", exc.name+": "+runeHead(exc.msg, 120))
 			base = jsonObjSet(base, "partial", true)
 			base = jsonObjSet(base, "sessions_scanned", int64(0))
 			base = jsonObjSet(base, "summary", detcErrorSummary)

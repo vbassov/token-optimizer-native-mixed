@@ -461,12 +461,12 @@ func prrMarkContextReset(snap, sid string) {
 	fail := func(why string) {
 		fmt.Fprintln(os.Stderr, "[Session Store] Context reset marker not updated: "+why)
 	}
-	if err := pyMkdir(filepath.Dir(marker), 0o700); err != nil {
+	if err := mkdirLeafMode(filepath.Dir(marker), 0o700); err != nil {
 		fail(err.Error())
 		return
 	}
 	root := filepath.Join(snap, "session-store")
-	if err := pyMkdir(root, 0o700); err != nil {
+	if err := mkdirLeafMode(root, 0o700); err != nil {
 		fail(err.Error())
 		return
 	}
@@ -480,7 +480,7 @@ func prrMarkContextReset(snap, sid string) {
 	prrCleanResetTmp(filepath.Dir(marker))
 	now := ptNow()
 	if raw, err := os.ReadFile(marker); err == nil && bytesValidUTF8(raw) {
-		if prev, err := strconv.ParseFloat(pyStrip(string(raw)), 64); err == nil && !math.IsNaN(prev) && !math.IsInf(prev, 0) {
+		if prev, err := strconv.ParseFloat(stripSpace(string(raw)), 64); err == nil && !math.IsNaN(prev) && !math.IsInf(prev, 0) {
 			now = max(now, prev)
 		}
 	}

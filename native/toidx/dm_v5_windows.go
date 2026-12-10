@@ -33,7 +33,7 @@ func dmV5Interpret(v any, tv string) (bool, bool) {
 	if tv != "" {
 		switch x := v.(type) {
 		case string:
-			return strings.ToLower(pyStrip(x)) == tv, true
+			return strings.ToLower(stripSpace(x)) == tv, true
 		case []any, jsonObj:
 			return false, true
 		}

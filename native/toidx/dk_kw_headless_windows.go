@@ -520,7 +520,7 @@ func (c *dkModCtx) kwExtractCwd(tpV any) string {
 	// ill-formed subpart, as CPython replaces them.
 	lines := dkModTextLines(mtDecodeReplace(data))
 	for i := len(lines) - 1; i >= 0; i-- {
-		line := pyStrip(lines[i])
+		line := stripSpace(lines[i])
 		if line == "" {
 			continue
 		}
@@ -533,7 +533,7 @@ func (c *dkModCtx) kwExtractCwd(tpV any) string {
 			continue
 		}
 		cwd, isS := ptQGet(rec, "cwd", nil).(string)
-		if !isS || pyStrip(cwd) == "" {
+		if !isS || stripSpace(cwd) == "" {
 			continue
 		}
 		for _, part := range strings.FieldsFunc(cwd, func(r rune) bool { return r == '\\' || r == '/' }) {

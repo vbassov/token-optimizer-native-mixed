@@ -373,15 +373,15 @@ func dbTrendsGitCommits(c *dbCtx, days int) jsonObj {
 	result := jsonObj{}
 	for _, r := range repos {
 		stdout, ok := dbTrendsGitLog(r.path, cutoff)
-		if !ok || pyStrip(stdout) == "" {
+		if !ok || stripSpace(stdout) == "" {
 			continue
 		}
-		for _, line := range strings.Split(pyStrip(stdout), "\n") {
+		for _, line := range strings.Split(stripSpace(stdout), "\n") {
 			datePart, msg, found := strings.Cut(line, "|")
 			if !found {
 				continue
 			}
-			date := pyHead(pyStrip(datePart), 10)
+			date := runeHead(stripSpace(datePart), 10)
 			entries, _ := jsonObjGet(result, date)
 			list, _ := entries.([]any)
 			var entry jsonObj
@@ -396,7 +396,7 @@ func dbTrendsGitCommits(c *dbCtx, days int) jsonObj {
 				entry = jsonObj{{"repo", r.name}, {"commits", []any{}}}
 			}
 			commits, _ := ssStructObjVal(entry, "commits").([]any)
-			entry = jsonObjSet(entry, "commits", append(commits, pyStrip(msg)))
+			entry = jsonObjSet(entry, "commits", append(commits, stripSpace(msg)))
 			if idx >= 0 {
 				list[idx] = entry
 			} else {

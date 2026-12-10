@@ -110,9 +110,9 @@ func ptQSafeNoteText(text any, extra string, limit int) string {
 	}
 	out := strings.Join(strings.FieldsFunc(b.String(), isPySpace), " ")
 	if limit >= 0 {
-		out = pyHead(out, limit)
+		out = runeHead(out, limit)
 	}
-	return pyStrip(out)
+	return stripSpace(out)
 }
 
 // ptQFormatReducedWindowNote is _format_reduced_window_note.
@@ -179,7 +179,7 @@ func ptQFormatWindowNote(cached jsonObj) string {
 	if !isStr {
 		ptQFail("model_context_window_source that is not a str")
 	}
-	srcStr = pyStrip(strings.SplitN(strings.SplitN(srcStr, ".", 2)[0], "(", 2)[0])
+	srcStr = stripSpace(strings.SplitN(strings.SplitN(srcStr, ".", 2)[0], "(", 2)[0])
 	source := ptQSafeNoteText(srcStr, "", ptQWindowSourceMaxChars)
 	if source != "" {
 		return " (" + size + " window, source: " + source + ")"
@@ -237,10 +237,10 @@ func ptQCapSectionLines(lines []string, maxChars int) ([]string, int) {
 		return append([]string(nil), lines...), 0
 	}
 	kept := []string{lines[0]}
-	used := pyStrLen(lines[0])
+	used := runeLen(lines[0])
 	omitted := 0
 	for _, ln := range lines[1:] {
-		add := pyStrLen(ln) + 1
+		add := runeLen(ln) + 1
 		if used+add > maxChars {
 			omitted++
 			continue
@@ -267,7 +267,7 @@ func ptQRenderCheckpointSections(sections []ptQSection, budget int64) string {
 	for _, s := range sections {
 		var lines []string
 		for _, l := range s.lines {
-			if pyStrip(l) != "" {
+			if stripSpace(l) != "" {
 				lines = append(lines, l)
 			}
 		}
@@ -285,14 +285,14 @@ func ptQRenderCheckpointSections(sections []ptQSection, budget int64) string {
 		}
 		items = append(items, &ptQRenderItem{s.title, tier, cut, kept, omitted})
 	}
-	markerLen := pyStrLen("- … (000 lines omitted; full state in the .json sidecar)") + 1
+	markerLen := runeLen("- … (000 lines omitted; full state in the .json sidecar)") + 1
 	size := func(it *ptQRenderItem) int {
 		if len(it.lines) == 0 {
 			return 0
 		}
 		n := 0
 		for _, l := range it.lines {
-			n += pyStrLen(l) + 1
+			n += runeLen(l) + 1
 		}
 		if it.dropped > 0 {
 			n += markerLen
@@ -427,7 +427,7 @@ func ptQCheckpointSections(state jsonObj, qualitySummary jsonObj, archiveEntries
 		add("Current direction", lines, "hard", 0, 0)
 	}
 	if obj, ok := ptQOr(ptQGet(tsTask, "objective", nil), jsonObj{}).(jsonObj); ok && ptQTruthy(ptQGet(obj, "text", nil)) {
-		add("Session began", []string{"## Session began", "Session began with: " + pyHead(ptQStr(ptQGet(obj, "text", nil)), 200)}, "optional", 0, 999)
+		add("Session began", []string{"## Session began", "Session began with: " + runeHead(ptQStr(ptQGet(obj, "text", nil)), 200)}, "optional", 0, 999)
 	}
 	conLines := append([]string{"## User Constraints"}, ptQDictItemsText(ptQGet(tsTask, "user_constraints", nil))...)
 	if len(conLines) > 1 {
@@ -616,7 +616,7 @@ func ptQCheckpointSections(state jsonObj, qualitySummary jsonObj, archiveEntries
 			if !ok || len(pair) != 2 {
 				ptQFail("error_context entry that is not a pair")
 			}
-			lines = append(lines, "- Error: "+pyHead(ptQNeedStr(pair[0], "error"), 150), "  Fix: "+pyHead(ptQNeedStr(pair[1], "fix"), 150))
+			lines = append(lines, "- Error: "+runeHead(ptQNeedStr(pair[0], "error"), 150), "  Fix: "+runeHead(ptQNeedStr(pair[1], "fix"), 150))
 		}
 		add("Error Context", lines, "optional", 0, 60)
 	}

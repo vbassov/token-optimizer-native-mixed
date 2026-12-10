@@ -63,17 +63,17 @@ func ptGitRegex() *ptGitRegexps {
 
 // ptCompressGitStatus is _compress_git_status.
 func ptCompressGitStatus(output string) string {
-	lines := pySplitlines(pyStrip(output))
+	lines := splitLines(stripSpace(output))
 	branch, ahead := "?", ""
 	var staged, unstaged, untracked, unmerged []string
 	section := ""
 	for _, line := range lines {
 		switch {
 		case strings.HasPrefix(line, "On branch "):
-			branch = pyStrip(strings.ReplaceAll(line, "On branch ", ""))
+			branch = stripSpace(strings.ReplaceAll(line, "On branch ", ""))
 		case strings.Contains(line, "ahead") || strings.Contains(line, "behind"):
-			ahead = strings.TrimRight(strings.TrimLeft(pyStrip(line), "("), ")")
-		case ptIn(pyStrip(line), "nothing to commit, working tree clean", "nothing to commit (working directory clean)",
+			ahead = strings.TrimRight(strings.TrimLeft(stripSpace(line), "("), ")")
+		case ptIn(stripSpace(line), "nothing to commit, working tree clean", "nothing to commit (working directory clean)",
 			"nothing to commit, working directory clean"):
 			if ahead != "" {
 				return fmt.Sprintf("branch: %s, clean (%s)", branch, ahead)
@@ -88,11 +88,11 @@ func ptCompressGitStatus(output string) string {
 		case strings.Contains(line, "Unmerged paths:"):
 			section = "unmerged"
 		case (strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "        ")) && section != "":
-			fname := pyStrip(line)
+			fname := stripSpace(line)
 			for _, p := range []string{"new file:", "modified:", "deleted:", "renamed:", "copied:", "both modified:",
 				"both added:", "both deleted:", "added by us:", "added by them:", "deleted by us:", "deleted by them:"} {
 				if strings.HasPrefix(fname, p) {
-					fname = pyStrip(fname[len(p):])
+					fname = stripSpace(fname[len(p):])
 					break
 				}
 			}
@@ -160,7 +160,7 @@ func ptSmallInt(s string, lo, hi, maxDigits int) (int, bool) {
 // "%a %b %d %H:%M:%S %Y") in the C locale, raw.strip() on any failure.
 func ptGitLogDate(re *ptGitRegexps, raw string) string {
 	parts := strings.FieldsFunc(raw, isPySpace)
-	fail := pyStrip(raw)
+	fail := stripSpace(raw)
 	if len(parts) < 5 {
 		return fail
 	}
@@ -199,7 +199,7 @@ func ptGitLogDate(re *ptGitRegexps, raw string) string {
 	if tz != "" {
 		out += " " + tz
 	}
-	return pyStrip(out)
+	return stripSpace(out)
 }
 
 func ptDaysIn(year, mon int) int {
@@ -271,7 +271,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 		if strings.HasPrefix(line, "    ") {
 			cur.msg = append(cur.msg, line[4:])
 		} else {
-			cur.msg = append(cur.msg, pyStrip(line))
+			cur.msg = append(cur.msg, stripSpace(line))
 		}
 	}
 	if len(commits) != len(inputHashes) {
@@ -307,7 +307,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 		if !ok {
 			authorRaw = "?"
 		}
-		author := pyStrip(reSub(re.emailTail, authorRaw, func(*regexp2.Match) string { return "" }, 0))
+		author := stripSpace(reSub(re.emailTail, authorRaw, func(*regexp2.Match) string { return "" }, 0))
 		if author == "" {
 			author = "?"
 		}
@@ -322,7 +322,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 		}
 		var subj []string
 		for len(msg) > 0 && !ptBlank(msg[0]) {
-			subj = append(subj, pyStrip(msg[0]))
+			subj = append(subj, stripSpace(msg[0]))
 			msg = msg[1:]
 		}
 		subject := strings.Join(subj, " ")
@@ -333,7 +333,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 		for _, m := range msg {
 			if !ptBlank(m) {
 				rest = append(rest, m)
-				if reMatch(re.trailer, pyStrip(m)) != nil {
+				if reMatch(re.trailer, stripSpace(m)) != nil {
 					trailers = append(trailers, m)
 				}
 			}
@@ -351,9 +351,9 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 		}
 		var coauth []string
 		for _, t := range trailers {
-			if strings.HasPrefix(pyLower(pyStrip(t)), "co-authored-by") {
+			if strings.HasPrefix(pyLower(stripSpace(t)), "co-authored-by") {
 				_, after, _ := strings.Cut(t, ":")
-				coauth = append(coauth, pyStrip(reSub(re.emailTail, after, func(*regexp2.Match) string { return "" }, 0)))
+				coauth = append(coauth, stripSpace(reSub(re.emailTail, after, func(*regexp2.Match) string { return "" }, 0)))
 			}
 		}
 		if len(coauth) > 0 {
@@ -378,10 +378,10 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 			return output
 		}
 	}
-	rawLines := pySplitlines(output)
+	rawLines := splitLines(output)
 	omitted := 0
 	for _, ln := range rawLines {
-		if st := pyStrip(ln); st != "" && !strings.Contains(bodyText, st) {
+		if st := stripSpace(ln); st != "" && !strings.Contains(bodyText, st) {
 			omitted++
 		}
 	}
@@ -417,7 +417,7 @@ func ptSplitStatDirBase(p string) (string, string) {
 
 // ptCompressGitDiffStat is command_compress_extra.compress_git_diff_stat ("" = None).
 func ptCompressGitDiffStat(vis *ptVisRegexps, re *ptGitRegexps, output string) string {
-	lines := pySplitlines(output)
+	lines := splitLines(output)
 	if len(lines) < 25 {
 		return ""
 	}
@@ -451,7 +451,7 @@ func ptCompressGitDiffStat(vis *ptVisRegexps, re *ptGitRegexps, output string) s
 				cnt, _ = strconv.Atoi(g)
 			}
 			bin, _, _, _ := pyreGroup(m, 3)
-			entries = append(entries, entry{pyStrip(p), bin, cnt})
+			entries = append(entries, entry{stripSpace(p), bin, cnt})
 		} else if len(entries) == 0 {
 			pre = append(pre, ptNumLine{lno, ln})
 		} else if !ptBlank(ln) {
@@ -518,7 +518,7 @@ func ptCompressGitDiffStat(vis *ptVisRegexps, re *ptGitRegexps, output string) s
 	}
 	out = append(out, lines[summary:]...)
 	result := strings.Join(out, "\n")
-	if float64(pyStrLen(result)) < float64(pyStrLen(output))*0.75 {
+	if float64(runeLen(result)) < float64(runeLen(output))*0.75 {
 		return result
 	}
 	return ""
@@ -538,7 +538,7 @@ func ptCompressGitDiff(vis *ptVisRegexps, re *ptGitRegexps, output string) strin
 	if stat := ptCompressGitDiffStat(vis, re, output); stat != "" {
 		return stat
 	}
-	lines := pySplitlines(pyStrip(output))
+	lines := splitLines(stripSpace(output))
 	if len(lines) <= 50 {
 		return output
 	}
@@ -571,7 +571,7 @@ func ptCompressGitDiff(vis *ptVisRegexps, re *ptGitRegexps, output string) strin
 // ptCompressGitLs is command_compress_extra.compress_git_ls ("" = None).
 func ptCompressGitLs(re *ptGitRegexps, output, command string) string {
 	var lines []string
-	for _, ln := range pySplitlines(output) {
+	for _, ln := range splitLines(output) {
 		if !ptBlank(ln) {
 			lines = append(lines, ln)
 		}
@@ -619,7 +619,7 @@ func ptCompressGitLs(re *ptGitRegexps, output, command string) string {
 		out = append(out, d+" "+strings.Join(groups[d], " "))
 	}
 	result := strings.Join(out, "\n")
-	if float64(pyStrLen(result)) < float64(pyStrLen(output))*0.75 {
+	if float64(runeLen(result)) < float64(runeLen(output))*0.75 {
 		return result
 	}
 	return ""
@@ -669,7 +669,7 @@ func ptFeatureForCommand(command, output string) string {
 			if stat {
 				patch := false
 				if output != "" {
-					ls := pySplitlines(output)
+					ls := splitLines(output)
 					for _, ln := range ls[:min(40, len(ls))] {
 						if strings.HasPrefix(ln, "diff --git ") {
 							patch = true
@@ -715,7 +715,7 @@ func ptCompressBash(command, raw string, exitCode *int64, exitNonZero bool, stde
 	if ptLooksLikeFailureBC(exitCode, exitNonZero, stderr) {
 		return raw, true
 	}
-	if raw == "" || pyStrLen(raw) < 100 {
+	if raw == "" || runeLen(raw) < 100 {
 		return raw, true
 	}
 	cleaned := ptStripANSI(raw)
@@ -748,7 +748,7 @@ func ptCompressBash(command, raw string, exitCode *int64, exitNonZero bool, stde
 	var compressed string
 	switch pattern {
 	case "":
-		if pyStrLen(cleaned) < 2000 {
+		if runeLen(cleaned) < 2000 {
 			return cleaned, true
 		}
 		compressed = ptCompressGenericExact(vis, cleaned, 20, 20)
@@ -852,7 +852,7 @@ func ptCompressBash(command, raw string, exitCode *int64, exitNonZero bool, stde
 		if !ok {
 			return "", false
 		}
-		if boundary != "" && !(ptIn(boundary, pySplitlines(cleaned)...) && ptIn(boundary, pySplitlines(compressed)...)) {
+		if boundary != "" && !(ptIn(boundary, splitLines(cleaned)...) && ptIn(boundary, splitLines(compressed)...)) {
 			return raw, true
 		}
 	}

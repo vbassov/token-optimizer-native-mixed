@@ -364,7 +364,7 @@ func computeSession(j *jobState, lines func(func(val) bool), job computeJob) []b
 		}
 
 		if recUser {
-			lead := pyLstrip(leadingUserText(rec))
+			lead := stripSpaceLeft(leadingUserText(rec))
 			if strings.HasPrefix(lead, "<command-name>") && strings.Contains(lead, "<command-args>") {
 				for _, m := range slashCommandRE().FindAllStringSubmatch(lead, -1) {
 					if sk, ok := j.ctx.resolveSkill(m[1]); ok {

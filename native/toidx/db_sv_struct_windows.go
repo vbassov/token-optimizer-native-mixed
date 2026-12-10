@@ -246,7 +246,7 @@ func dbSvStructLogError(c *dbCtx, class, msg string) {
 		return
 	}
 	line := c.Now().In(c.Loc).Format("2006-01-02T15:04:05") + " structural report failed: " + class + ": " +
-		pyHead(msg, 300) + "\n"
+		runeHead(msg, 300) + "\n"
 	_, _ = f.WriteString(strings.ReplaceAll(line, "\n", "\r\n"))
 	_ = f.Close()
 }

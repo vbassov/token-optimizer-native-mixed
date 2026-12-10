@@ -232,7 +232,7 @@ func (e *ptQEnv) resolveFeatureEnv(name string) (string, bool) {
 // the default. A value beyond int64 is clamped to ±2**53.
 func (e *ptQEnv) intEnv(key string, def int64) int64 {
 	raw, _ := e.env(key)
-	raw = pyStrip(raw)
+	raw = stripSpace(raw)
 	if raw == "" {
 		return def
 	}
@@ -291,7 +291,7 @@ func ptQLastSlashPart(s string) string {
 
 // ptStripProviderPrefixes is pricing._strip_provider_prefixes.
 func ptStripProviderPrefixes(model string) string {
-	value := ptQLower(pyStrip(model))
+	value := ptQLower(stripSpace(model))
 	for {
 		// _DOTTED_PROVIDER_PREFIX_RE: a chain of "<token>." with known tokens.
 		// A token holds no dot, so each step has exactly one candidate.
@@ -336,8 +336,8 @@ func ptClaudeModelWindow(modelStr string) int64 {
 		return 200_000
 	}
 	oneM := strings.Contains(m, "[1m]") || strings.Contains(m, "1000k")
-	m = pyStrip(strings.ReplaceAll(m, "[1m]", ""))
-	m = pyStrip(ptQDropDateSuffix(m))
+	m = stripSpace(strings.ReplaceAll(m, "[1m]", ""))
+	m = stripSpace(ptQDropDateSuffix(m))
 	match := reMatch(ptQModelIDRe(), m)
 	if match == nil {
 		if reSearch(ptQLegacyIDRe(), m) != nil || reSearch(ptQOldClaudeRe(), m) != nil || strings.Contains(m, "instant") {
@@ -407,7 +407,7 @@ func (e *ptQEnv) contextWindowForModelStr(model *string) *int64 {
 		return &w
 	}
 	raw, _ := e.env("TOKEN_OPTIMIZER_CONTEXT_SIZE")
-	if raw = pyStrip(raw); raw != "" {
+	if raw = stripSpace(raw); raw != "" {
 		v, valid, sure := pyIntStr(raw)
 		if !sure {
 			ptQFail("TOKEN_OPTIMIZER_CONTEXT_SIZE int() not judged")
@@ -424,7 +424,7 @@ func (e *ptQEnv) contextWindowForModelStr(model *string) *int64 {
 	}
 	m := ""
 	if model != nil {
-		m = pyStrip(ptQLower(*model))
+		m = stripSpace(ptQLower(*model))
 	}
 	if m == "" {
 		return nil
@@ -468,8 +468,8 @@ func ptQWindowLabel(w int64) string {
 func (e *ptQEnv) detectContextWindowUncached() (int64, string) {
 	disable, _ := e.resolveFeatureEnv("CLAUDE_CODE_DISABLE_1M_CONTEXT")
 	ctxRaw, _ := e.resolveFeatureEnv("TOKEN_OPTIMIZER_CONTEXT_SIZE")
-	ctxRaw = pyStrip(ctxRaw)
-	d := pyStrip(disable)
+	ctxRaw = stripSpace(ctxRaw)
+	d := stripSpace(disable)
 	if ptQASCII(d) {
 		switch strings.ToLower(d) {
 		case "1", "true", "yes", "on":
@@ -552,7 +552,7 @@ func ptQRetiredNote(model string) string {
 func (e *ptQEnv) configuredModelString() string {
 	for _, name := range []string{"CLAUDE_MODEL", "ANTHROPIC_MODEL"} {
 		v, _ := e.env(name)
-		if v = ptQLower(pyStrip(v)); v != "" {
+		if v = ptQLower(stripSpace(v)); v != "" {
 			return v
 		}
 	}
@@ -571,8 +571,8 @@ func (e *ptQEnv) configuredModelString() string {
 		} else if v, _ := jsonObjGet(cfg, "primaryModel"); ptQTruthy(v) {
 			m = v
 		}
-		if s, isStr := m.(string); isStr && pyStrip(s) != "" {
-			return ptQLower(pyStrip(s))
+		if s, isStr := m.(string); isStr && stripSpace(s) != "" {
+			return ptQLower(stripSpace(s))
 		}
 	}
 	return ""
@@ -588,7 +588,7 @@ func ptPlain46Family(model *string) string {
 	if m == "" || strings.Contains(m, "[1m]") || strings.Contains(m, "1000k") {
 		return ""
 	}
-	m = pyStrip(ptQDropDateSuffix(m))
+	m = stripSpace(ptQDropDateSuffix(m))
 	match := reMatch(ptQModelIDRe(), m)
 	if match == nil {
 		return ""
@@ -609,7 +609,7 @@ func (e *ptQEnv) promotePlain46Window(model *string, window int64, contextTokens
 	if family == "" || window >= 1_000_000 {
 		return window, "", false
 	}
-	withSuffix := pyStrip(*model) + "[1m]"
+	withSuffix := stripSpace(*model) + "[1m]"
 	pp := e.contextWindowForModelStr(&withSuffix)
 	if pp == nil {
 		ptQFail("unreachable: no window for a non-empty model")
@@ -620,7 +620,7 @@ func (e *ptQEnv) promotePlain46Window(model *string, window int64, contextTokens
 	}
 	configured := e.configuredModelString()
 	if strings.Contains(configured, "[1m]") {
-		c := reMatch(ptQModelIDRe(), ptQDropDateSuffix(pyStrip(strings.ReplaceAll(configured, "[1m]", ""))))
+		c := reMatch(ptQModelIDRe(), ptQDropDateSuffix(stripSpace(strings.ReplaceAll(configured, "[1m]", ""))))
 		if c != nil {
 			g1, _ := ptQGroup(c, 1)
 			g2, ok2 := ptQGroup(c, 2)
@@ -660,8 +660,8 @@ func ptQBigOfFloat(f float64) *big.Int {
 
 // ptHostParseInt is _host_parse_int(raw) for a str (nil: None).
 func ptHostParseInt(raw string) *big.Int {
-	text := pyStrip(raw)
-	if pyStrLen(text) <= 32 {
+	text := stripSpace(raw)
+	if runeLen(text) <= 32 {
 		if reMatch(ptQHostSciRe(), text) != nil {
 			f, err := strconv.ParseFloat(text, 64)
 			if err != nil {
@@ -749,12 +749,12 @@ func ptClampCompactWindow(t *big.Int) int64 {
 
 // ptCanonicalCompactModelID is _canonical_compact_model_id for a str.
 func ptCanonicalCompactModelID(model string) string {
-	m := ptQLower(pyStrip(model))
+	m := ptQLower(stripSpace(model))
 	if m == "" {
 		return ""
 	}
 	m = ptStripProviderPrefixes(ptQLastSlashPart(m))
-	m = pyStrip(strings.ReplaceAll(m, "[1m]", ""))
+	m = stripSpace(strings.ReplaceAll(m, "[1m]", ""))
 	m = ptQDropDateSuffix(m)
 	if m != "" && !strings.HasPrefix(m, "claude-") {
 		m = "claude-" + m
@@ -768,7 +768,7 @@ func ptModelSettingsWindow(model *string, modelSettings any) (any, string, bool)
 	if !isObj || model == nil || *model == "" {
 		return nil, "", false
 	}
-	raw := ptQLower(pyStrip(*model))
+	raw := ptQLower(stripSpace(*model))
 	canon := ptCanonicalCompactModelID(*model)
 	family := ""
 	if fm := reMatch(ptQModelIDRe(), canon); fm != nil {
@@ -784,7 +784,7 @@ func ptModelSettingsWindow(model *string, modelSettings any) (any, string, bool)
 			if !has {
 				continue
 			}
-			keyL := ptQLower(pyStrip(kv.k))
+			keyL := ptQLower(stripSpace(kv.k))
 			var hit bool
 			if matchFamily {
 				hit = family != "" && keyL == family
@@ -862,7 +862,7 @@ func (e *ptQEnv) resolveCompactWindow(model *string) ptQCompactWindow {
 		tokens = ptClampCompactWindow(parsed)
 		source = "env CLAUDE_CODE_AUTO_COMPACT_WINDOW=" + rawEnv
 		ts := strconv.FormatInt(tokens, 10)
-		if pyStrip(rawEnv) != ts {
+		if stripSpace(rawEnv) != ts {
 			if parsed.Cmp(big.NewInt(tokens)) == 0 {
 				source += " (read as " + parsed.String() + ")"
 			} else {
@@ -908,7 +908,7 @@ func (e *ptQEnv) resolveCompactWindow(model *string) ptQCompactWindow {
 	}
 
 	if hasPct {
-		if m := reMatch(ptQHostFloatPrefixRe(), pyStrip(rawPct)); m != nil {
+		if m := reMatch(ptQHostFloatPrefixRe(), stripSpace(rawPct)); m != nil {
 			pct, err := strconv.ParseFloat(m.String(), 64)
 			if err != nil {
 				if ne, ok := err.(*strconv.NumError); !ok || ne.Err != strconv.ErrRange {

@@ -857,7 +857,7 @@ func dbSvRouteCreditBaseline(c *dbCtx) (any, any, bool) {
 	boundary, _ := dbSvRouteInstallEvidence(c)
 	if boundary == "" {
 		if ts := ptQGet(snap, "timestamp", nil); ptQTruthy(ts) {
-			boundary = pyHead(ptQStr(ts), 10)
+			boundary = runeHead(ptQStr(ts), 10)
 		}
 	}
 	if boundary == "" {
@@ -1403,7 +1403,7 @@ func dbSvRouteAdopt(c *dbCtx) jsonObj {
 // dbSvRouteAdoptionCandidates is _baseline_adoption_candidates(): the well-formed baselines of
 // the sibling plugin identities (data and data.* dirs), then the legacy backup dir's.
 func dbSvRouteAdoptionCandidates(c *dbCtx) []dbSvRouteCand {
-	if pyStrip(c.Getenv("TOKEN_OPTIMIZER_BASELINE_ADOPT")) == "0" {
+	if stripSpace(c.Getenv("TOKEN_OPTIMIZER_BASELINE_ADOPT")) == "0" {
 		return nil
 	}
 	var out []dbSvRouteCand
@@ -1514,7 +1514,7 @@ func dbSvRouteFromISO(v any) time.Time {
 	if v == nil {
 		dbSvRouteThrow("value") // "None"
 	}
-	s := pyHead(dbPricingSQLStr(v), 10)
+	s := runeHead(dbPricingSQLStr(v), 10)
 	if !dbSvRouteISODayRe().MatchString(s) {
 		ptQFail("db_sv_route_iso_day_shape") // fromisoformat's other shapes are not reproduced
 	}

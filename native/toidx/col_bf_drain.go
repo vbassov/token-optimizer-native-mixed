@@ -189,7 +189,7 @@ func colBfPyInt(s string) (int64, bool) {
 	if n, ok := pyParseIntStr(s); ok {
 		return n, true
 	}
-	t := pyStrip(s)
+	t := stripSpace(s)
 	if !colBfIntLiteral().MatchString(t) {
 		return 0, false
 	}
@@ -201,7 +201,7 @@ func colBfPyInt(s string) (int64, bool) {
 
 // colBfPyFloat is float(s) for a str (decimal literals, inf/infinity/nan).
 func colBfPyFloat(s string) (float64, bool) {
-	t := pyStrip(s)
+	t := stripSpace(s)
 	unsigned := t
 	if strings.HasPrefix(t, "+") || strings.HasPrefix(t, "-") {
 		unsigned = t[1:]
@@ -428,7 +428,7 @@ func colSpawnUpgradeDrain(e *colEnv) bool {
 	// "full") never reaches this call, since colUpgradeDrainEnd only marks done
 	// there. Refuse anyway when the flag is set in this process or this env.
 	v1, _ := e.getenv("TOKEN_OPTIMIZER_UPGRADE_DRAIN")
-	if pyStrip(v1) == "1" || pyStrip(os.Getenv("TOKEN_OPTIMIZER_UPGRADE_DRAIN")) == "1" {
+	if stripSpace(v1) == "1" || stripSpace(os.Getenv("TOKEN_OPTIMIZER_UPGRADE_DRAIN")) == "1" {
 		argv, err = nil, colBfExc{"OSError", "already inside an upgrade drain"}
 	}
 	if err == nil {
@@ -554,7 +554,7 @@ func colBfDay(v any) (time.Time, bool) {
 	if !ok {
 		return time.Time{}, false
 	}
-	m := colBfDayRe().FindStringSubmatch(pyHead(s, 10))
+	m := colBfDayRe().FindStringSubmatch(runeHead(s, 10))
 	if m == nil {
 		return time.Time{}, false
 	}

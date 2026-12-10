@@ -37,7 +37,7 @@ func dbTurnsBuild(c *dbCtx) (jsonObj, error) {
 	daily, _ := jsonObjGet(td, "daily")
 
 	budgetDefault := int64(40)
-	if pyStrip(c.Getenv("TOKEN_OPTIMIZER_TURN_PRELOAD_MAX")) == "" && ptQTruthy(daily) {
+	if stripSpace(c.Getenv("TOKEN_OPTIMIZER_TURN_PRELOAD_MAX")) == "" && ptQTruthy(daily) {
 		if dbTurnsDaemonRunning() {
 			budgetDefault = 0
 		}
@@ -114,7 +114,7 @@ func dbTurnsBuild(c *dbCtx) (jsonObj, error) {
 
 // dbTurnsIntEnv is quality_archive._int_env(key, default).
 func dbTurnsIntEnv(c *dbCtx, key string, def int64) int64 {
-	raw := pyStrip(c.Getenv(key))
+	raw := stripSpace(c.Getenv(key))
 	if raw == "" {
 		return def
 	}

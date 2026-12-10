@@ -96,7 +96,7 @@ func dbManageData(sc *ssCtx, comps jsonObj) jsonObj {
 		case jsonObj:
 			tools = len(t)
 		case string:
-			tools = pyStrLen(t)
+			tools = runeLen(t)
 		default:
 			ssStructRaiseNow("TypeError: len")
 		}

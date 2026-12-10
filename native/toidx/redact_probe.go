@@ -165,7 +165,7 @@ func rdCachedProbeVerdicts(dir, hash string) (map[int]any, bool) {
 // optional sign, single underscores between digits, surrounding whitespace).
 // Values past any candidate index are clamped: they can never match one.
 func rdPyIntKey(k string) (int, bool) {
-	s := pyStrip(k)
+	s := stripSpace(k)
 	neg := false
 	if s != "" && (s[0] == '+' || s[0] == '-') {
 		neg, s = s[0] == '-', s[1:]

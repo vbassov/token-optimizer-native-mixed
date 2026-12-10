@@ -46,7 +46,7 @@ func mcStrOf(v any) string {
 // mcEnvelope is _emit_hook_stdout_envelope(text, event): ssEnvelope with the
 // firing event as hookEventName ("" = nothing to print).
 func mcEnvelope(text, event string) string {
-	if pyStrip(text) == "" {
+	if stripSpace(text) == "" {
 		return ""
 	}
 	payload, ok := ssCollapse(text)
@@ -235,9 +235,9 @@ var mcInstrBullets = []string{
 // mcSplitInstructions is _split_compact_instructions: (user part, ours present).
 func mcSplitInstructions(text string) (string, bool) {
 	if before, _, found := strings.Cut(text, mcInstrMarker); found {
-		return pyRstrip(before), true
+		return stripSpaceRight(before), true
 	}
-	lines := strings.Split(pyStrip(text), "\n")
+	lines := strings.Split(stripSpace(text), "\n")
 	if len(lines) < 2 || lines[0] != mcInstrHead || lines[len(lines)-1] != mcInstrTail {
 		return text, false
 	}
@@ -434,7 +434,7 @@ func mcInstallInstructions(c *ssCtx, out *strings.Builder, st mcInstallSettings,
 			line("\n  Appended:\n  " + text + "\n")
 			return
 		}
-		value = pyRstrip(existing) + mcInstrMarker + text
+		value = stripSpaceRight(existing) + mcInstrMarker + text
 	case dry:
 		line("\n  [Dry run] Would install compact instructions to " + path)
 		line("\n  Instructions:\n  " + text + "\n")

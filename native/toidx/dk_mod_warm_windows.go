@@ -311,7 +311,7 @@ func (c *dkModCtx) warmBook(ev jsonObj, sid, ident string, when float64) jsonObj
 		return dkModFail("invalid-usage")
 	}
 	c.ensureReady() // _init_trends_db() below must find nothing to do
-	if err := pyMkdir(c.snap, 0o777); err != nil {
+	if err := mkdirLeafMode(c.snap, 0o777); err != nil {
 		dkModRaiseOS(err, false)
 	}
 	w := c.writerLock()

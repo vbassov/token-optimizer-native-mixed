@@ -54,14 +54,14 @@ type ptQPulse struct {
 
 // homeRedirected is runtime._compute_home_redirected().
 func (e *ptQEnv) homeRedirected() bool {
-	if pyStrip(e.envOr("TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
+	if stripSpace(e.envOr("TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
 		return false
 	}
 	real, err := windows.KnownFolderPath(windows.FOLDERID_Profile, 0)
 	if err != nil || real == "" {
 		return false
 	}
-	home := pyHome()
+	home := homeDir()
 	if home == "" {
 		ptQFail("Path.home() without USERPROFILE")
 	}
@@ -91,7 +91,7 @@ func (e *ptQEnv) homeRedirected() bool {
 // write (noop-sandbox / -tombstoned / -disabled / -install-failed /
 // pulse-throttled).
 func (e *ptQEnv) planDaemonPulse(pluginRoot string) *ptQPulse {
-	if pyStrip(e.envOr("TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || e.homeRedirected() {
+	if stripSpace(e.envOr("TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || e.homeRedirected() {
 		return nil // noop-sandbox (frozen at measure import)
 	}
 	snap, ok := ptSnapshotDir()
@@ -179,7 +179,7 @@ func ptQVerifyDaemonPort() bool {
 	if err != nil {
 		return false
 	}
-	return pyStrip(strings.ToValidUTF8(string(body), "�")) == ptQDaemonMagic
+	return stripSpace(strings.ToValidUTF8(string(body), "�")) == ptQDaemonMagic
 }
 
 // ptQServiceInstalled is _daemon_service_installed("Windows").

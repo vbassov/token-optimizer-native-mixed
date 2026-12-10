@@ -308,7 +308,7 @@ func dbPricingClassRatesUncached(c *dbCtx, model string) map[string]float64 {
 // savings row's model column (nil, a non-str or a blank str is not unpriced).
 func dbPricingStoredModelIsUnpriced(c *dbCtx, model any) bool {
 	s, ok := model.(string)
-	if !ok || pyStrip(s) == "" {
+	if !ok || stripSpace(s) == "" {
 		return false
 	}
 	if dbPricingRoutingCardExact(c, s) {

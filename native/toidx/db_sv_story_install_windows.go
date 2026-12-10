@@ -479,7 +479,7 @@ func dbSvStoryStrongest(c *dbCtx, db *sqlDB, expected float64, start string, opu
 		}
 		for _, dkv := range days {
 			models, isModels := dkv.v.(jsonObj)
-			if pyStrLen(dkv.k) != 10 || (start != "" && dkv.k < start) || !isModels {
+			if runeLen(dkv.k) != 10 || (start != "" && dkv.k < start) || !isModels {
 				continue
 			}
 			for _, mkv := range models {
@@ -500,7 +500,7 @@ func dbSvStoryStrongest(c *dbCtx, db *sqlDB, expected float64, start string, opu
 					n, _ := ptQGet(tokens, k, int64(0)).(int64)
 					terms = append(terms, pyMulN(pyI(n), delta))
 				}
-				month := pyHead(dkv.k, 7)
+				month := runeHead(dkv.k, 7)
 				if _, seen := months[month]; !seen {
 					order = append(order, month)
 				}

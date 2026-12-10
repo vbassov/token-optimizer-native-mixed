@@ -191,7 +191,7 @@ func prrPlanPeriphery(job *prrJob, filePath, language, band, content, toolUseID 
 	if prrHookContextSaved() {
 		limit = prrStrictAddlContext
 	}
-	if pyStrLen(text) > limit {
+	if runeLen(text) > limit {
 		return nil, true // never withhold the target: the periphery block is dropped
 	}
 	if !prrNeedRedaction(job) { // _emit_pretool_response loads the custom redaction state
@@ -285,7 +285,7 @@ func prrRecordExposures(snap, sessionID, toolUseID string, shown []string, langu
 		return
 	}
 	dir := filepath.Join(snap, "diagnostics")
-	if err := pyMkdir(dir, 0o700); err != nil {
+	if err := mkdirLeafMode(dir, 0o700); err != nil {
 		return
 	}
 	_ = ptAppendLog(filepath.Join(dir, "periphery_exposures.jsonl"), []byte(b.String()), 0o600, ptLogCapPeriphery)
@@ -541,11 +541,11 @@ func prrPythonSearchRoots(filePath string) ([]string, bool) {
 // prrJSOneHop is _resolve_js_ts_one_hop(target, content).
 func prrJSOneHop(filePath, content string) ([]string, bool) {
 	re := smJS()
-	rawLines := pySplitlines(content)
-	cleanLines := pySplitlines(smStripJS(content))
+	rawLines := splitLines(content)
+	cleanLines := splitLines(smStripJS(content))
 	var specs []string
 	for i := 0; i < len(rawLines) && i < len(cleanLines); i++ {
-		cs := pyStrip(cleanLines[i])
+		cs := stripSpace(cleanLines[i])
 		if cs == "" || reMatch(re.imp, cs) == nil {
 			continue
 		}
@@ -630,7 +630,7 @@ func prrPeripheryBlock(related []string) (string, []string, bool) {
 			continue
 		}
 		chunk := "# periphery: " + rdSafePath(prrBaseName(raw)) + " (" + s.replacementType + ")\n" + s.text
-		n := pyStrLen(chunk)
+		n := runeLen(chunk)
 		if total+n > prrPeripheryBudget {
 			break
 		}
@@ -742,7 +742,7 @@ func prrRawMapIfClean(raw, rawText, safe string, fallback *prrSummary, budget *p
 // (the part between the common prefix and suffix with the line of safe).
 // ok=false: the line counts differ.
 func prrRemovedSpans(rawText, safe string) ([]string, bool) {
-	rawLines, safeLines := pySplitlines(rawText), pySplitlines(safe)
+	rawLines, safeLines := splitLines(rawText), splitLines(safe)
 	if len(rawLines) != len(safeLines) {
 		return nil, false
 	}

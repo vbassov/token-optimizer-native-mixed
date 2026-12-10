@@ -56,8 +56,8 @@ var ptFindSearchPreds = map[string]bool{"-name": true, "-iname": true, "-path": 
 	"-iwholename": true, "-regex": true, "-iregex": true}
 var ptFindGlobalOpts = map[string]bool{"-H": true, "-L": true, "-P": true, "-E": true, "-X": true, "-x": true, "-s": true, "-d": true}
 
-// pyShlexQuote is shlex.quote.
-func pyShlexQuote(re *ptFindRegexps, s string) string {
+// shlexQuote is shlex.quote.
+func shlexQuote(re *ptFindRegexps, s string) string {
 	if s == "" {
 		return "''"
 	}
@@ -69,7 +69,7 @@ func pyShlexQuote(re *ptFindRegexps, s string) string {
 
 func ptFindName(re *ptFindRegexps, name string) string {
 	if reSearch(re.needsQuote, name) != nil {
-		return pyShlexQuote(re, name)
+		return shlexQuote(re, name)
 	}
 	return name
 }
@@ -286,8 +286,8 @@ func ptCompressFind(re *ptFindRegexps, gre *ptGitRegexps, output, command string
 		return output, true
 	}
 	for _, p := range paths {
-		if pyStrLen(p) > 1024 || p != pyStrip(p) || strings.HasPrefix(p, "find:") || reSearch(re.ctrl, p) != nil ||
-			strings.Contains(p, "//") || (pyStrLen(p) > 1 && strings.HasSuffix(p, "/")) || reMatch(re.columns, p) != nil {
+		if runeLen(p) > 1024 || p != stripSpace(p) || strings.HasPrefix(p, "find:") || reSearch(re.ctrl, p) != nil ||
+			strings.Contains(p, "//") || (runeLen(p) > 1 && strings.HasSuffix(p, "/")) || reMatch(re.columns, p) != nil {
 			return output, true
 		}
 	}

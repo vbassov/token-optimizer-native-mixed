@@ -86,7 +86,7 @@ func TestRefetchCreditRebuildsThePreviewWithoutARecord(t *testing.T) {
 	if !ptMCPRegex() {
 		t.Fatal("regexes")
 	}
-	body := pyStrLen(ptStructuredPreview(response))
+	body := runeLen(ptStructuredPreview(response))
 	lo, hi := rcTok(body)-rcTok(len(rcDenial))-1, rcTok(body+300)-rcTok(len(rcDenial))
 	if got < lo || got > hi || got >= rcFull {
 		t.Errorf("credit = %d, want the preview (%d..%d), well under %d", got, lo, hi, rcFull)

@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS holdout_sessions (
 
 // ptHoldoutShare is share(): 0 (off) for anything unusable.
 func ptHoldoutShare() float64 {
-	raw := pyStrip(os.Getenv("TOKEN_OPTIMIZER_HOLDOUT"))
+	raw := stripSpace(os.Getenv("TOKEN_OPTIMIZER_HOLDOUT"))
 	if strings.ContainsAny(raw, "xX") {
 		return 0
 	}
@@ -51,7 +51,7 @@ func ptHoldoutArmOK(arm string) bool { return arm == "control" || arm == "treatm
 // storing the first assignment.
 func ptHoldoutIsControl(snap, sid string) bool {
 	share := ptHoldoutShare()
-	if share <= 0 || pyStrip(sid) == "" || sid == "unknown" {
+	if share <= 0 || stripSpace(sid) == "" || sid == "unknown" {
 		return false
 	}
 	sum := sha256.Sum256([]byte("holdout:" + sid))
@@ -73,7 +73,7 @@ func ptHoldoutIsControl(snap, sid string) bool {
 }
 
 func ptHoldoutStored(snap, sid, decided string, share float64) (string, bool) {
-	if pyMkdir(snap, 0o700) != nil {
+	if mkdirLeafMode(snap, 0o700) != nil {
 		return "", false
 	}
 	db, err := sqlConnect(filepath.Join(snap, "trends.db"), 50*time.Millisecond, false)
@@ -159,7 +159,7 @@ func ptHoldoutStripe(sid string) string {
 
 func ptHoldoutClaim(snap, sid, arm string, share float64) (ptHoldoutPick, bool) {
 	root := filepath.Join(snap, ".holdout-pending")
-	if pyMkdir(root, 0o700) != nil {
+	if mkdirLeafMode(root, 0o700) != nil {
 		return ptHoldoutPick{}, false
 	}
 	held, release := prrExclusive(filepath.Join(root, ptHoldoutStripe(sid)), 250*time.Millisecond)
@@ -253,7 +253,7 @@ func ptHoldoutSweep(snap string, db *sqlDB) {
 // a control session logs, nil when compression would not have acted. ok=false
 // when this port cannot judge the output.
 func ptHoldoutShadow(command, stdout string, isError bool, sessionEnv string) (*ptCompressionEvent, bool) {
-	if pyStrLen(stdout) < 100 || strings.Contains(stdout, "[Full result archived") || strings.Contains(stdout, "[bash_compress]") {
+	if runeLen(stdout) < 100 || strings.Contains(stdout, "[Full result archived") || strings.Contains(stdout, "[bash_compress]") {
 		return nil, true
 	}
 	if unsafe, sure := ptUnsafeCompoundOutput(command); !sure {
@@ -276,7 +276,7 @@ func ptHoldoutShadow(command, stdout string, isError bool, sessionEnv string) (*
 	var packed string
 	feature := "bash_compress_pipeline"
 	if !isRO {
-		if len(pySplitlines(cleaned)) < 25 {
+		if len(splitLines(cleaned)) < 25 {
 			return nil, true
 		}
 		if !ptBuildClassify(command) {
@@ -313,7 +313,7 @@ func ptHoldoutShadow(command, stdout string, isError bool, sessionEnv string) (*
 		return nil, false
 	}
 	tokens := ptTokensOf(stdout)
-	return &ptCompressionEvent{feature: feature, sessionID: sessionEnv, commandPattern: pyHead(red, 100), tier: "opportunity",
+	return &ptCompressionEvent{feature: feature, sessionID: sessionEnv, commandPattern: runeHead(red, 100), tier: "opportunity",
 		detail: "holdout_control", originalTokens: tokens, compressedTokens: max(0, tokens-max(0, before-after)),
 		qualityPreserved: true}, true
 }

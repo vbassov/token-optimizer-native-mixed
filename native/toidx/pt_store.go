@@ -205,9 +205,9 @@ func newPtStore(snap, sid string) *ptStore {
 	return &ptStore{sid: sid, storeDir: dir, dbPath: filepath.Join(dir, sid+".db"), busyMS: 50}
 }
 
-// pyMkdir is Path.mkdir(parents=True, exist_ok=True, mode=mode): parents get
+// mkdirLeafMode is Path.mkdir(parents=True, exist_ok=True, mode=mode): parents get
 // the default mode, the leaf gets mode (umask applies to both).
-func pyMkdir(dir string, mode os.FileMode) error {
+func mkdirLeafMode(dir string, mode os.FileMode) error {
 	if st, err := os.Stat(dir); err == nil {
 		if st.IsDir() {
 			return nil
@@ -229,7 +229,7 @@ func (s *ptStore) connect() (*sqlDB, error) {
 	if s.db != nil {
 		return s.db, nil
 	}
-	if err := pyMkdir(s.storeDir, 0o700); err != nil {
+	if err := mkdirLeafMode(s.storeDir, 0o700); err != nil {
 		return nil, &sqlError{class: "OSError", msg: err.Error(), err: err}
 	}
 	timeout := time.Duration(max(50, s.busyMS)) * time.Millisecond
@@ -452,7 +452,7 @@ func (s *ptStore) enqueue(data jsonObj) error {
 
 func (s *ptStore) enqueueInner(data jsonObj) error {
 	dir := filepath.Join(s.storeDir, s.sid+".spool")
-	if err := pyMkdir(dir, 0o700); err != nil {
+	if err := mkdirLeafMode(dir, 0o700); err != nil {
 		return err
 	}
 	id := ptUUID4Hex()

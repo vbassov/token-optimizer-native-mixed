@@ -221,7 +221,7 @@ func ssMiscLockRelease(lock, token string) {
 	if !ptASCII(string(data)) {
 		ssMiscAbortNow()
 	}
-	if pyStrip(strings.ReplaceAll(string(data), "\r\n", "\n")) == token {
+	if stripSpace(strings.ReplaceAll(string(data), "\r\n", "\n")) == token {
 		_ = os.Remove(lock)
 	}
 }
@@ -507,8 +507,8 @@ func ssStructuralLastEpoch(path string) (float64, bool, bool) {
 	}
 	var last any
 	have := false
-	for _, line := range pySplitlinesUniversal(string(data)) {
-		line = pyStrip(line)
+	for _, line := range splitLinesUniversal(string(data)) {
+		line = stripSpace(line)
 		if line == "" {
 			continue
 		}
@@ -590,9 +590,9 @@ func ssStructuralToEpoch(ts any) (float64, bool, bool) {
 	return f, true, true
 }
 
-// pySplitlinesUniversal is iterating a text-mode file: lines split at \n,
+// splitLinesUniversal is iterating a text-mode file: lines split at \n,
 // \r and \r\n (the terminators are dropped; strip() would drop them anyway).
-func pySplitlinesUniversal(s string) []string {
+func splitLinesUniversal(s string) []string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\r", "\n")
 	return strings.Split(s, "\n")

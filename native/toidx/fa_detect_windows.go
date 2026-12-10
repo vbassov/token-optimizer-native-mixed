@@ -257,7 +257,7 @@ func faBlockingHook(cfg *faConfig, system string) []*faFinding {
 						f.confidence = 0.6
 						f.description = kv.k + " hook calls external API on every invocation"
 						f.recommendation = "Consider caching API responses or moving to an async pattern."
-						f.evidence = jsonObj{{"hook_event", kv.k}, {"command_preview", pyHead(cmd, 80)}}
+						f.evidence = jsonObj{{"hook_event", kv.k}, {"command_preview", runeHead(cmd, 80)}}
 						out = append(out, f)
 						break
 					}
@@ -387,7 +387,7 @@ func faStaleCron(cfg *faConfig, system string) []*faFinding {
 			if !ok {
 				ptQFail("hook command that is not a str (.split() raises)")
 			}
-			for _, part := range pyFields(cmd) {
+			for _, part := range splitSpace(cmd) {
 				if !strings.HasPrefix(part, "/") || strings.HasPrefix(part, "/usr") || strings.HasPrefix(part, "/bin") {
 					continue
 				}

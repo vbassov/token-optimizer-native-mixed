@@ -374,7 +374,7 @@ func mcRecsSubagentItem(x *mcScEnv, now float64, scan **mcScScan) jsonObj {
 	}
 	head := func(sep string) string {
 		h, _, _ := strings.Cut(line, sep)
-		return pyRstrip(h)
+		return stripSpaceRight(h)
 	}
 	if action == "enable" {
 		return item("1h", jsonKV{"state", "recommend"}, jsonKV{"enough_data", true},
@@ -450,8 +450,8 @@ func mcRecsParseHistory(lines []string) []any {
 // mcRecsNonBlank is [l for l in text.splitlines() if l.strip()].
 func mcRecsNonBlank(text string) []string {
 	var out []string
-	for _, l := range pySplitlines(text) {
-		if pyStrip(l) != "" {
+	for _, l := range splitLines(text) {
+		if stripSpace(l) != "" {
 			out = append(out, l)
 		}
 	}
@@ -782,7 +782,7 @@ func mcRecsRefresh(x *mcScEnv) jsonObj {
 		if !utf8.Valid(data) {
 			mcFail("the recommendations refresh lock file is not UTF-8") // UnicodeDecodeError: a traceback
 		}
-		if pyStrip(string(data)) != token {
+		if stripSpace(string(data)) != token {
 			return nil
 		}
 	} else {

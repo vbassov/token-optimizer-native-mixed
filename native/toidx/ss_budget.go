@@ -106,7 +106,7 @@ func ssBudgetRecord(e *ptQEnv, dbPath string, sidAny any, project, transcript, o
 	if !isStr || sid == "" || project == "" || transcript == "" {
 		return
 	}
-	if pyStrLen(sid) > 256 || pyStrLen(project) > 2048 || pyStrLen(transcript) > 4096 {
+	if runeLen(sid) > 256 || runeLen(project) > 2048 || runeLen(transcript) > 4096 {
 		return
 	}
 	budget := ssBudgetValue(e)

@@ -74,7 +74,7 @@ func ptExtraRegex() *ptExtraRegexps {
 
 // ptCompressGhRunLog is compress_gh_run_log ("" = None).
 func ptCompressGhRunLog(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, output string) string {
-	lines := pySplitlines(output)
+	lines := splitLines(output)
 	if len(lines) < 25 {
 		return ""
 	}
@@ -139,7 +139,7 @@ func ptCompressGhRunLog(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps
 		return ""
 	}
 	result := strings.Join(out, "\n")
-	if float64(pyStrLen(result)) < float64(pyStrLen(output))*0.85 {
+	if float64(runeLen(result)) < float64(runeLen(output))*0.85 {
 		return result
 	}
 	return ""
@@ -148,8 +148,8 @@ func ptCompressGhRunLog(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps
 // ptCompressGhList is compress_gh_list ("" = None).
 func ptCompressGhList(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, output string) string {
 	var lines []string
-	for _, ln := range pySplitlines(output) {
-		if pyStrip(ln) != "" {
+	for _, ln := range splitLines(output) {
+		if stripSpace(ln) != "" {
 			lines = append(lines, ln)
 		}
 	}
@@ -181,10 +181,10 @@ func ptCompressGhList(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, 
 			if strings.Contains(r.ln, "\t") {
 				cols = strings.Split(r.ln, "\t")
 			} else {
-				cols = pyFields(r.ln)
+				cols = splitSpace(r.ln)
 			}
 			if len(cols) > 0 {
-				ids = append(ids, pyStrip(cols[0]))
+				ids = append(ids, stripSpace(cols[0]))
 			}
 		}
 		sample := strings.Join(ids[:min(20, len(ids))], ", ")
@@ -200,7 +200,7 @@ func ptCompressGhList(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, 
 		out = append(out, fmt.Sprintf("... plus %d more rows (%s of %d total): %s%s", len(others), loc, len(lines), sample, suffix))
 	}
 	result := strings.Join(out, "\n")
-	if float64(pyStrLen(result)) < float64(pyStrLen(output))*0.85 {
+	if float64(runeLen(result)) < float64(runeLen(output))*0.85 {
 		return result
 	}
 	return ""
@@ -208,7 +208,7 @@ func ptCompressGhList(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, 
 
 // ptCompressTerraformPlan is compress_terraform_plan ("" = None).
 func ptCompressTerraformPlan(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, output string) string {
-	lines := pySplitlines(output)
+	lines := splitLines(output)
 	if len(lines) < 20 || reSearch(re.tfDetect, output) == nil {
 		return ""
 	}
@@ -255,7 +255,7 @@ func ptCompressTerraformPlan(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRe
 			out = append(out, ln)
 			continue
 		}
-		st := pyStrip(ln)
+		st := stripSpace(ln)
 		if reMatch(re.tfSummary, st) != nil {
 			flush()
 			inRes = false
@@ -320,7 +320,7 @@ func ptCompressTerraformPlan(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRe
 		out = append([]string{fmt.Sprintf("[terraform plan: %d state-refresh/unchanged lines collapsed (lines %d-%d)]", noise, nFirst, nLast)}, out...)
 	}
 	result := strings.Join(out, "\n")
-	if float64(pyStrLen(result)) < float64(pyStrLen(output))*0.85 {
+	if float64(runeLen(result)) < float64(runeLen(output))*0.85 {
 		return result
 	}
 	return ""
@@ -328,7 +328,7 @@ func ptCompressTerraformPlan(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRe
 
 // ptCompressMypy is compress_mypy ("" = None).
 func ptCompressMypy(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, output string) string {
-	lines := pySplitlines(output)
+	lines := splitLines(output)
 	if len(lines) < 15 {
 		return ""
 	}
@@ -381,7 +381,7 @@ func ptCompressMypy(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, ou
 		return ""
 	}
 	result := strings.Join(out, "\n")
-	if float64(pyStrLen(result)) < float64(pyStrLen(output))*0.85 {
+	if float64(runeLen(result)) < float64(runeLen(output))*0.85 {
 		return result
 	}
 	return ""
@@ -398,8 +398,8 @@ func ptCompressNpmInstall(output string) (string, bool) {
 		return res, true
 	}
 	var kept []string
-	for _, ln := range pySplitlines(pyStrip(output)) {
-		if st := pyStrip(ln); st != "" && ptContainsAny(pyLower(ln), "added", "removed", "audited", "packages",
+	for _, ln := range splitLines(stripSpace(output)) {
+		if st := stripSpace(ln); st != "" && ptContainsAny(pyLower(ln), "added", "removed", "audited", "packages",
 			"vulnerabilit", "up to date", "successfully installed", "warn", "error", "fatal") {
 			kept = append(kept, st)
 		}

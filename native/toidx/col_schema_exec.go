@@ -222,26 +222,26 @@ func colRunOrigin(e *colEnv) string {
 		if !ok {
 			return false
 		}
-		switch strings.ToLower(pyStrip(v)) {
+		switch strings.ToLower(stripSpace(v)) {
 		case "1", "true", "yes", "on":
 			return true
 		}
 		return false
 	}
-	switch pinned := strings.ToLower(pyStrip(get("TOKEN_OPTIMIZER_REMOTE_HOST"))); pinned {
+	switch pinned := strings.ToLower(stripSpace(get("TOKEN_OPTIMIZER_REMOTE_HOST"))); pinned {
 	case "cloud", "cowork":
 		return pinned
 	case "local", "none", "off":
 		return "local"
 	}
-	envType := strings.ToLower(pyStrip(get("CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE")))
+	envType := strings.ToLower(stripSpace(get("CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE")))
 	if strings.HasPrefix(envType, "cloud") {
 		return "cloud"
 	}
 	if strings.Contains(envType, "cowork") {
 		return "cowork"
 	}
-	if pyStrip(get("TOKEN_OPTIMIZER_CLOUD_KIT_VERSION")) != "" || pyStrip(get("CLAUDE_CODE_REMOTE_SESSION_ID")) != "" {
+	if stripSpace(get("TOKEN_OPTIMIZER_CLOUD_KIT_VERSION")) != "" || stripSpace(get("CLAUDE_CODE_REMOTE_SESSION_ID")) != "" {
 		return "cloud"
 	}
 	for _, k := range []string{"CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA"} {
@@ -249,7 +249,7 @@ func colRunOrigin(e *colEnv) string {
 			return "cowork"
 		}
 	}
-	if pyStrip(get("CLAUDE_CODE_CONTAINER_ID")) != "" {
+	if stripSpace(get("CLAUDE_CODE_CONTAINER_ID")) != "" {
 		return "cowork"
 	}
 	if truthy("CLAUDE_CODE_REMOTE") {

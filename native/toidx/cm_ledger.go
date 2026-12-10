@@ -28,7 +28,7 @@ type cmCovered struct {
 // cmSessionIDFromEnv is session_id_from_env().
 func cmSessionIDFromEnv() string {
 	for _, k := range []string{"CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"} {
-		if v := pyStrip(os.Getenv(k)); v != "" {
+		if v := stripSpace(os.Getenv(k)); v != "" {
 			return prrRuneHead(v, 80)
 		}
 	}
@@ -37,7 +37,7 @@ func cmSessionIDFromEnv() string {
 
 // cmLedger is codemap_ledger._connect(): trends.db with the ledger tables.
 func cmLedger(snap string) (*sqlDB, error) {
-	if err := pyMkdir(snap, 0o777); err != nil {
+	if err := mkdirLeafMode(snap, 0o777); err != nil {
 		return nil, err
 	}
 	db, err := sqlConnect(filepath.Join(snap, "trends.db"), 3*time.Second, false)
@@ -170,7 +170,7 @@ func cmDumpsCompact(b *strings.Builder, v any) {
 // cmWritePending is _write_pending(data); OSError is swallowed.
 func cmWritePending(snap string, data jsonObj) {
 	p := cmPendingPath(snap)
-	if pyMkdir(filepath.Dir(p), 0o777) != nil {
+	if mkdirLeafMode(filepath.Dir(p), 0o777) != nil {
 		return
 	}
 	var b strings.Builder

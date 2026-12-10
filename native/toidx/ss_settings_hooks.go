@@ -102,7 +102,7 @@ func ssHookCommandIdentity(cmd string) string {
 				after = string(rs[cut+1:])
 			}
 			var clean []string
-			for _, t := range pyFields(after) {
+			for _, t := range splitSpace(after) {
 				if !ssCosmeticFlag[t] && !ssShellNoise[t] && !strings.HasPrefix(t, "2>") {
 					clean = append(clean, t)
 				}
@@ -151,7 +151,7 @@ func ssHookCommandIdentity(cmd string) string {
 			}
 			if t == "echo" && next != "" {
 				first := ""
-				if f := pyFields(next); len(f) > 0 {
+				if f := splitSpace(next); len(f) > 0 {
 					first = f[0]
 				}
 				return "echo:" + ssRuneHead(first, 20)

@@ -124,7 +124,7 @@ func detcHumanUserText(rec jsonObj) bool {
 	}
 	switch c := content.(type) {
 	case string:
-		return pyStrip(c) != ""
+		return stripSpace(c) != ""
 	case []any:
 		hasText := false
 		for _, b := range c {
@@ -134,11 +134,11 @@ func detcHumanUserText(rec jsonObj) bool {
 				if t == "tool_result" {
 					return false
 				}
-				if t == "text" && pyStrip(detcStrOr(ptQGet(x, "text", nil))) != "" {
+				if t == "text" && stripSpace(detcStrOr(ptQGet(x, "text", nil))) != "" {
 					hasText = true
 				}
 			case string:
-				if pyStrip(x) != "" {
+				if stripSpace(x) != "" {
 					hasText = true
 				}
 			}
@@ -339,7 +339,7 @@ func (s *detcScan) extract(path string, deadline float64) (*detcTrace, int) {
 		}
 		line := cmDecodeUTF8Replace(raw)
 		if len(line) > detcBigLineChars && utf8.RuneCountInString(line) > detcBigLineChars &&
-			strings.Contains(pyHead(line, 2000), `"type":"user"`) && strings.Contains(line, `"tool_result"`) {
+			strings.Contains(runeHead(line, 2000), `"type":"user"`) && strings.Contains(line, `"tool_result"`) {
 			ids := detcToolUseIDRe().FindAllStringSubmatch(line, -1)
 			if len(ids) == 1 {
 				if call := callByID[ids[0][1]]; call != nil {
@@ -439,7 +439,7 @@ func (s *detcScan) assistant(tr *detcTrace, rec jsonObj, masked bool, turnByReq 
 	}
 	switch content := ptQGet(msg, "content", nil).(type) {
 	case string:
-		turn.reply += int64(pyStrLen(content))
+		turn.reply += int64(runeLen(content))
 	case []any:
 		for _, b := range content {
 			block, ok := b.(jsonObj)
@@ -448,7 +448,7 @@ func (s *detcScan) assistant(tr *detcTrace, rec jsonObj, masked bool, turnByReq 
 			}
 			switch ptQGet(block, "type", nil) {
 			case "text":
-				turn.reply += int64(pyStrLen(detcStrOr(ptQGet(block, "text", nil))))
+				turn.reply += int64(runeLen(detcStrOr(ptQGet(block, "text", nil))))
 			case "tool_use":
 				name, isStr := ptQGet(block, "name", nil).(string)
 				if !isStr || detcBookkeeping[name] {

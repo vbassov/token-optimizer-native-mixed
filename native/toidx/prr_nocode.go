@@ -26,7 +26,7 @@ var prrNonCodeCap = map[string]int{"outline": 800, "key_tree": 800, "section_lis
 // redacted before the cut.
 func prrCut(rendered, kind string) string {
 	cap := prrNonCodeCap[kind]
-	if pyStrLen(rendered) > cap {
+	if runeLen(rendered) > cap {
 		return rdCutText(rendered, cap-3, "...")
 	}
 	return rendered
@@ -56,10 +56,10 @@ func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 	switch suffix {
 	case ".md":
 		var headings []string
-		for _, line := range pySplitlines(source) {
-			stripped := pyStrip(line)
+		for _, line := range splitLines(source) {
+			stripped := stripSpace(line)
 			if strings.HasPrefix(stripped, "#") {
-				title := pyStrip(strings.TrimLeft(stripped, "#"))
+				title := stripSpace(strings.TrimLeft(stripped, "#"))
 				level := len(stripped) - len(strings.TrimLeft(stripped, "#"))
 				if level >= 1 && level <= 4 && title != "" {
 					headings = append(headings, strings.Repeat("  ", level-1)+rdCutText(title, prrMaxMDHeadingChars, ""))
@@ -98,11 +98,11 @@ func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 		rendered := "JSON structure for " + name + ":\n" + strings.Join(keys, "\n")
 		return prrOkResult(filePath, "key_tree", prrCut(rendered, "key_tree"), 0.92, lineCount, tokensEst, sizeBytes), true
 	case ".yaml", ".yml":
-		lines := pySplitlines(source)
+		lines := splitLines(source)
 		indentUnit := 2
 		for _, ln := range lines {
 			if strings.HasPrefix(ln, " ") {
-				if spaces := pyStrLen(ln) - pyStrLen(pyLstrip(ln)); spaces > 0 {
+				if spaces := runeLen(ln) - runeLen(stripSpaceLeft(ln)); spaces > 0 {
 					indentUnit = spaces
 					break
 				}
@@ -111,13 +111,13 @@ func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 		var keys []string
 		for _, line := range lines {
 			stripped := prrPyRstrip(line)
-			if stripped == "" || strings.HasPrefix(pyLstrip(stripped), "#") {
+			if stripped == "" || strings.HasPrefix(stripSpaceLeft(stripped), "#") {
 				continue
 			}
-			indent := pyStrLen(line) - pyStrLen(pyLstrip(line))
+			indent := runeLen(line) - runeLen(stripSpaceLeft(line))
 			depth := indent / max(indentUnit, 1)
 			if depth <= 2 && strings.Contains(stripped, ":") {
-				keyPart := strings.TrimLeft(pyStrip(strings.SplitN(stripped, ":", 2)[0]), "- ")
+				keyPart := strings.TrimLeft(stripSpace(strings.SplitN(stripped, ":", 2)[0]), "- ")
 				if keyPart != "" && !strings.HasPrefix(keyPart, "#") {
 					keys = append(keys, strings.Repeat("  ", depth)+keyPart)
 				}
@@ -133,13 +133,13 @@ func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 		return prrOkResult(filePath, "key_tree", prrCut(rendered, "key_tree"), 0.85, lineCount, tokensEst, sizeBytes), true
 	case ".toml":
 		var sections, topKeys []string
-		for _, line := range pySplitlines(source) {
-			stripped := pyStrip(line)
+		for _, line := range splitLines(source) {
+			stripped := stripSpace(line)
 			switch {
 			case strings.HasPrefix(stripped, "[") && strings.HasSuffix(stripped, "]"):
 				sections = append(sections, stripped)
 			case strings.Contains(stripped, "=") && !strings.HasPrefix(stripped, "#"):
-				key := pyStrip(strings.SplitN(stripped, "=", 2)[0])
+				key := stripSpace(strings.SplitN(stripped, "=", 2)[0])
 				if key != "" && len(topKeys) < 15 {
 					topKeys = append(topKeys, key)
 				}
@@ -178,7 +178,7 @@ func prrJSONHint(v any) (string, bool) {
 	case []any:
 		return "array(" + strconv.Itoa(len(x)) + ")", true
 	case string:
-		if n := pyStrLen(x); n > 40 {
+		if n := runeLen(x); n > 40 {
 			return "string(" + strconv.Itoa(n) + "ch)", true
 		}
 		return `"` + x + `"`, true

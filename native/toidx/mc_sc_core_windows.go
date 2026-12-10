@@ -261,7 +261,7 @@ func mcScEnable(x *mcScEnv, now float64) jsonObj {
 		// an explicit enable falls through to the normal set path
 	}
 	for _, k := range []string{"CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "FORCE_PROMPT_CACHING_5M"} {
-		if v, _ := c.env.env(k); pyStrip(v) != "" {
+		if v, _ := c.env.env(k); stripSpace(v) != "" {
 			return mcScResult("env-override", false, k+" is set")
 		}
 	}

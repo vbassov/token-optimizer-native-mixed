@@ -64,7 +64,7 @@ func ptParseExit(s string) *int64 {
 
 // ptDedupStoreID is bash_compress_hook._dedup_store_id.
 func ptDedupStoreID(sessionID, agentID string) string {
-	if pyStrip(agentID) == "" || agentID == ptMainAgentSentinel {
+	if stripSpace(agentID) == "" || agentID == ptMainAgentSentinel {
 		return sessionID
 	}
 	return sessionID + "-agent-" + ptSHA256Hex(agentID)[:16]
@@ -146,11 +146,11 @@ func ptTokensOf(text string) int64 {
 	if text == "" {
 		return 0
 	}
-	n := pyStrLen(text)
+	n := runeLen(text)
 	if n <= 16384 || ptASCII(text) {
 		return ptEstimateTokens(text)
 	}
-	return int64(float64(ptEstimateTokens(pyHead(text, 16384))*int64(n)) / 16384)
+	return int64(float64(ptEstimateTokens(runeHead(text, 16384))*int64(n)) / 16384)
 }
 
 // ptCoverage is coverage_funnel.record(gate, reason, "", tokens_of(text), 0,
@@ -180,7 +180,7 @@ func ptCoverageFull(snap, gate, reason, pattern, text string, removed int64, ses
 	if len(pat) > 40 {
 		pat = pat[:40]
 	}
-	if err := pyMkdir(snap, 0o700); err != nil {
+	if err := mkdirLeafMode(snap, 0o700); err != nil {
 		return
 	}
 	var sess any
@@ -282,7 +282,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 	exitNonZero := false
 	switch r := resp.(type) {
 	case string:
-		if pyUnicodeRisky(pyHead(r, 64)) {
+		if pyUnicodeRisky(runeHead(r, 64)) {
 			return nil, false
 		}
 		m := reMatch(ptExitRe, r)
@@ -296,7 +296,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 				return nil, false
 			}
 			exitCode, exitNonZero = ptParseExit(digits), nz
-			stdout = pySliceFrom(r, m.Index+m.Length)
+			stdout = runeSliceFrom(r, m.Index+m.Length)
 		} else {
 			stdout = r
 		}
@@ -365,7 +365,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 		sessionEnv = sid
 	}
 	agentCtx := agent
-	if pyStrip(agent) == "" {
+	if stripSpace(agent) == "" {
 		agentCtx = ptMainAgentSentinel
 	}
 	// Whether the session is in the control arm is only known at run time (it
@@ -380,13 +380,13 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 		}
 		control = ev
 	}
-	noUpdated := pyStrip(os.Getenv("TOKEN_OPTIMIZER_NO_UPDATED_TOOL_OUTPUT")) != ""
+	noUpdated := stripSpace(os.Getenv("TOKEN_OPTIMIZER_NO_UPDATED_TOOL_OUTPUT")) != ""
 	covGate, covReason := "error_or_short", "short"
 	var comp *ptCompressJob
 	var build *ptBuildJob
 	var pipe *ptPipeJob
 	var cat *ptCatJob
-	if pyStrLen(stdout) >= 100 && !noUpdated {
+	if runeLen(stdout) >= 100 && !noUpdated {
 		gate, reason, ok := ptBashGateFull(command, stdout, stderr, exitCode, exitNonZero)
 		if !ok && gate == "cat" {
 			cj, isCat, ok2 := ptCatPlan(in, command, stdout, stderr, exitCode, exitNonZero, sessionEnv, ptDedupStoreID(sessionEnv, agentCtx))
@@ -457,7 +457,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 // ptBashExtras plans the opt-in steps taken once no compressor acted
 // (pt_large.go), on the paths bash_compress_hook takes them.
 func ptBashExtras(j *ptBashJob, command string, exitCode *int64, exitNonZero bool) bool {
-	if j.noUpdated || pyStrLen(j.stdout) < 100 {
+	if j.noUpdated || runeLen(j.stdout) < 100 {
 		return true
 	}
 	// The not-read-only branch, as opposed to the gates that end before it.
@@ -465,8 +465,8 @@ func ptBashExtras(j *ptBashJob, command string, exitCode *int64, exitNonZero boo
 		!ptIn(j.covReason, "explicit_limit", "deliberate_read", "cat_file_read", "mixed_output")
 	eligible := notReadOnly || j.covReason == "mixed_output" || (j.covGate == "error_or_short" && j.covReason != "short") ||
 		(j.comp != nil && !j.comp.helped)
-	if eligible && pyStrip(os.Getenv("TOKEN_OPTIMIZER_LARGE_OUTPUT")) == "1" &&
-		!(exitCode != nil && exitNonZero) && pyStrip(j.stderr) == "" {
+	if eligible && stripSpace(os.Getenv("TOKEN_OPTIMIZER_LARGE_OUTPUT")) == "1" &&
+		!(exitCode != nil && exitNonZero) && stripSpace(j.stderr) == "" {
 		large, ok := ptLargePlan(command, j.stdout, j.covSID)
 		if !ok {
 			return false
@@ -596,7 +596,7 @@ func ptPlanFailure(in map[string]any) *ptPlanned {
 	if !exact {
 		return nil
 	}
-	if pyUnicodeRisky(pyHead(msg, 64)) {
+	if pyUnicodeRisky(runeHead(msg, 64)) {
 		return nil
 	}
 	m := reMatch(ptFailRe, msg)

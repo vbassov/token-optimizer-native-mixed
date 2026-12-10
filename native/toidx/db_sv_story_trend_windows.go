@@ -38,7 +38,7 @@ func dbSvStoryLFLNum(v any) float64 {
 
 // dbSvStoryModelKey is like_for_like.model_key(facade, model) ("" = None).
 func dbSvStoryModelKey(model string) string {
-	stripped := pyStrip(model)
+	stripped := stripSpace(model)
 	if stripped == "" {
 		return ""
 	}
@@ -142,7 +142,7 @@ func dbSvStoryMessages(v any) (int64, bool) {
 		if x == "" {
 			return 0, true
 		}
-		n, err := strconv.ParseInt(pyStrip(x), 10, 64)
+		n, err := strconv.ParseInt(stripSpace(x), 10, 64)
 		if err != nil {
 			if strings.ContainsAny(x, "_+") {
 				ptQFail("db_sv_story_messages_str")
@@ -224,7 +224,7 @@ func dbSvStoryCostTrend(c *dbCtx) []any {
 		if !ok || coverage < 0.80 || math.IsNaN(usd) || math.IsInf(usd, 0) {
 			continue
 		}
-		month := pyHead(dayStr, 7)
+		month := runeHead(dayStr, 7)
 		if _, seen := msgs[month]; !seen {
 			months = append(months, month)
 			msgs[month] = 0

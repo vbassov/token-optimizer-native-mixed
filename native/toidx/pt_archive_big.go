@@ -40,7 +40,7 @@ func ptIntEnv(name string, def int64) int64 {
 		return def
 	}
 	n, valid, sure := pyIntStr(v)
-	if valid && !sure && !strings.HasPrefix(pyStrip(v), "-") {
+	if valid && !sure && !strings.HasPrefix(stripSpace(v), "-") {
 		return math.MaxInt64 // beyond int64: Python keeps everything, not def
 	}
 	if !valid || n < 0 {
@@ -51,7 +51,7 @@ func ptIntEnv(name string, def int64) int64 {
 
 // ptSafeArchiveKey is _safe_archive_key.
 func ptSafeArchiveKey(id string) string {
-	if pyStrLen(id) <= ptArchiveKeyMaxLen && id != "" {
+	if runeLen(id) <= ptArchiveKeyMaxLen && id != "" {
 		ok := true
 		for i := 0; i < len(id); i++ {
 			c := id[i]
@@ -170,8 +170,8 @@ type ptArchiveJob struct {
 // the text is cut, only the label ptResponseText puts before a stream
 // (path_privacy.keeps_content, upstream e2bdd461).
 func ptKeepsContent(safe string) bool {
-	head := pyHead(safe, ptArchiveMaxSize)
-	kept := pyStrip(head)
+	head := runeHead(safe, ptArchiveMaxSize)
+	kept := stripSpace(head)
 	if kept == "" {
 		return false
 	}
@@ -216,7 +216,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		return nil, false
 	}
 	key := ptSafeArchiveKey(tuid)
-	origChars := pyStrLen(text)
+	origChars := runeLen(text)
 	charCount, truncated := origChars, origChars > ptArchiveMaxSize
 	var mcp *ptMCPJob
 	var argsHash any
@@ -256,7 +256,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		return &ptArchiveJob{sid: sid, mcp: mcp, noArchive: true}, true
 	}
 	if truncated {
-		safe = pyHead(safe, ptArchiveMaxSize) + "\n\n[TRUNCATED at 5MB. Original size: " + strconv.Itoa(origChars) + " chars]"
+		safe = runeHead(safe, ptArchiveMaxSize) + "\n\n[TRUNCATED at 5MB. Original size: " + strconv.Itoa(origChars) + " chars]"
 		text = safe
 	}
 	job := &ptArchiveJob{sid: sid, tool: tool, key: key, meta: meta, safeResponse: safe, charCount: charCount,
@@ -266,14 +266,14 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 	}
 	if tool == "Agent" || tool == "Task" {
 		if origChars >= ptAgentMinChars {
-			head := pyHead(text, ptAgentHeadTail)
-			stored := pyStrLen(text)
+			head := runeHead(text, ptAgentHeadTail)
+			stored := runeLen(text)
 			tail := ""
 			if stored > ptAgentHeadTail {
-				tail = pyTail(text, ptAgentHeadTail)
+				tail = runeTail(text, ptAgentHeadTail)
 			}
 			orig := int64(float64(stored) / ptCodeCharsPerTok)
-			would := int64(float64(pyStrLen(head+tail)) / ptCodeCharsPerTok)
+			would := int64(float64(runeLen(head+tail)) / ptCodeCharsPerTok)
 			if orig > 0 && would < orig {
 				job.agentOrig, job.agentWould = orig, would
 				if !ptCompressionLogSure() {
@@ -323,8 +323,8 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 	} else {
 		job.toolType = pyLower(tool)
 	}
-	job.commandOrPath = pyHead(safeCop, 500)
-	job.outputHash = ptSHA256Hex(pyHead(safe, 10000))[:16]
+	job.commandOrPath = runeHead(safeCop, 500)
+	job.outputHash = ptSHA256Hex(runeHead(safe, 10000))[:16]
 	if fv := ti["file_path"]; pyTruthy(fv) {
 		s, _ := fv.(string) // a non-str was refused above (cop) unless a command won
 		if _, isStr := fv.(string); !isStr {
@@ -338,7 +338,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		if !ok {
 			return nil, false
 		}
-		job.sourceFile, job.language = pyHead(red, 500), lang
+		job.sourceFile, job.language = runeHead(red, 500), lang
 	}
 	job.preview = ptPreviewSlice(safe)
 	job.insertRow = true
@@ -419,7 +419,7 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 	if st, err := os.Lstat(archiveDir); err == nil && (st.Mode()&os.ModeSymlink != 0 || !st.IsDir()) {
 		return ""
 	}
-	if err := pyMkdir(archiveDir, 0o700); err != nil {
+	if err := mkdirLeafMode(archiveDir, 0o700); err != nil {
 		return ""
 	}
 	if err := os.Chmod(archiveDir, 0o700); err != nil {
@@ -511,7 +511,7 @@ func (j *ptArchiveJob) cleanupIfDue(r *ptRun) {
 		ptNow()-float64(st.ModTime().UnixNano())/1e9 < float64(j.cleanupEvery) {
 		return
 	}
-	if err := pyMkdir(filepath.Dir(marker), 0o700); err != nil {
+	if err := mkdirLeafMode(filepath.Dir(marker), 0o700); err != nil {
 		return
 	}
 	if err := ptTouch(marker); err != nil {
@@ -586,11 +586,11 @@ func ptWriteCompressionEvent(snap string, ev ptCompressionEvent) {
 			uuid = s
 		}
 	}
-	model := pyStrip(os.Getenv("TOKEN_OPTIMIZER_SESSION_MODEL"))
+	model := stripSpace(os.Getenv("TOKEN_OPTIMIZER_SESSION_MODEL"))
 	if model == "" {
 		model = "unknown"
 	}
-	if err := pyMkdir(snap, 0o700); err != nil {
+	if err := mkdirLeafMode(snap, 0o700); err != nil {
 		return
 	}
 	b2i := func(b bool) int64 {

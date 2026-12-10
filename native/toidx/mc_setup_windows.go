@@ -83,7 +83,7 @@ func runDaemonConsent(args []string) (code int) {
 			line("[Error] --set requires yes|no|unset")
 			return 1
 		}
-		value := ptQLower(pyStrip(args[i+1]))
+		value := ptQLower(stripSpace(args[i+1]))
 		var consent bool
 		switch value {
 		case "yes", "y", "true", "1":
@@ -269,7 +269,7 @@ const mcQualityBarSnippet = "You already have a custom status line configured.\n
 
 // mcRuntimeBase is how the snippet names the runtime directory.
 func mcRuntimeBase(c *ssCtx) string {
-	if home := pyHome(); home != "" {
+	if home := homeDir(); home != "" {
 		rel, err := filepath.Rel(home, c.env.claudeDir)
 		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 			return "os.homedir(), '" + filepath.ToSlash(rel) + "'"

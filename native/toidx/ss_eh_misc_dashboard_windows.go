@@ -97,7 +97,7 @@ func ssParseSemver(v any) ([3]int64, bool) {
 	default:
 		ptQFail("_parse_semver of an unexpected type")
 	}
-	core := strings.TrimLeft(pyStrip(s), "vV")
+	core := strings.TrimLeft(stripSpace(s), "vV")
 	core, _, _ = strings.Cut(core, "+")
 	core, _, _ = strings.Cut(core, "-")
 	parts := append(strings.Split(core, "."), "0", "0", "0")[:3]
@@ -144,7 +144,7 @@ func ssDashSpawnSelfheal(c *ssCtx) bool {
 	me := strconv.Itoa(os.Getpid())
 	pid, err := ssMiscSpawnFlags(argv, env, "", uint32(ptQDetachedProcess|ptQCreateNoWindow), nil)
 	if err != nil {
-		if data, rerr := os.ReadFile(marker); rerr == nil && pyStrip(string(data)) == me {
+		if data, rerr := os.ReadFile(marker); rerr == nil && stripSpace(string(data)) == me {
 			_ = os.Remove(marker)
 		}
 		stLogSpawnFailure(c.snap, "dashboard self-heal spawn failed: OSError: "+err.Error())
@@ -321,7 +321,7 @@ func ssDashReplacePid(marker, expected, child string) {
 			kept = append(kept, b)
 		}
 	}
-	if pyStrip(string(kept)) != expected {
+	if stripSpace(string(kept)) != expected {
 		return
 	}
 	if _, err := f.WriteAt([]byte(child), 0); err != nil {

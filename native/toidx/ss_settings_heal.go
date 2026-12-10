@@ -112,7 +112,7 @@ func ssHealLog(c *ssCtx, action string, fields jsonObj) {
 			ssHealAbortNow() // UnicodeDecodeError is not caught there
 		}
 		if err == nil {
-			lines := strings.Split(pyStrip(text), "\n")
+			lines := strings.Split(stripSpace(text), "\n")
 			if len(lines) > 1000 {
 				ssHealWriteSecure(logPath, strings.Join(lines[len(lines)-500:], "\n")+"\n")
 			}
@@ -170,9 +170,9 @@ func ssHealReadRestoredKeys(c *ssCtx) map[string]bool {
 	if err != nil {
 		return nil
 	}
-	lines := strings.Split(pyStrip(text), "\n")
+	lines := strings.Split(stripSpace(text), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
-		if pyStrip(lines[i]) == "" {
+		if stripSpace(lines[i]) == "" {
 			continue
 		}
 		v, ok := ssJSONLoads(lines[i])
@@ -351,7 +351,7 @@ func ssScanForCredentials(text string) bool {
 		}
 		return false
 	}
-	for _, line := range pySplitlines(text) {
+	for _, line := range splitLines(text) {
 		rs := []rune(line)
 		ms, err := pyreFindAllRunes(e.placeholder, rs)
 		if err != nil {
@@ -818,7 +818,7 @@ func ssHasUserKeys(d jsonObj) bool {
 // ssHealDisabled is settings_backup.heal_disabled.
 func ssHealDisabled(c *ssCtx) bool {
 	v, _ := c.env.env("TOKEN_OPTIMIZER_SETTINGS_HEAL")
-	switch ssPyLower(pyStrip(v)) {
+	switch ssPyLower(stripSpace(v)) {
 	case "0", "false", "off", "no":
 		return true
 	}

@@ -102,7 +102,7 @@ func ucPromote(c *ssCtx, cohorts []string) (cleared int64) {
 			c.Warn("  [warn] ignoring malformed cohort arg '" + arg + "' (expected lang:band, e.g. python:64-256KB)\n")
 			continue
 		}
-		cohort := [2]string{pyStrip(lang), pyStrip(band)}
+		cohort := [2]string{stripSpace(lang), stripSpace(band)}
 		for i := range demoted {
 			if demoted[i] != cohort {
 				continue

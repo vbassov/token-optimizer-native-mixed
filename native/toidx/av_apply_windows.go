@@ -932,7 +932,7 @@ func (r *avApplyRun) manageSkill(action, name string) bool {
 				if !utf8.Valid(data) {
 					avRaise("UnicodeDecodeError")
 				}
-				target := pyStrip(ssPyText(data))
+				target := stripSpace(ssPyText(data))
 				if target == "" {
 					c.Print("  [!] Archived link target for '" + name + "' is empty; cannot restore.")
 					return false

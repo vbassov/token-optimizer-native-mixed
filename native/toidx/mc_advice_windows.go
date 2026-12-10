@@ -62,10 +62,10 @@ type mcAdviceBound struct {
 // mcAdviceNormPath is _advice_norm_path ("" for None).
 func mcAdviceNormPath(v any) string {
 	p, ok := v.(string)
-	if !ok || pyStrip(p) == "" {
+	if !ok || stripSpace(p) == "" {
 		return ""
 	}
-	s := strings.ReplaceAll(pyStrip(p), `\`, "/")
+	s := strings.ReplaceAll(stripSpace(p), `\`, "/")
 	double := strings.HasPrefix(s, "//") && !strings.HasPrefix(s, "///")
 	s = path.Clean(s)
 	if double { // posixpath.normpath keeps exactly two leading slashes
@@ -98,7 +98,7 @@ func mcAdviceTargets(name, input any) []string {
 		cands = []any{ptQGet(inp, "path", nil)}
 	case "Bash":
 		if cmd, isStr := ptQGet(inp, "command", nil).(string); isStr {
-			for _, tok := range strings.FieldsFunc(pyHead(cmd, 4000), mcAdviceDelimiter) {
+			for _, tok := range strings.FieldsFunc(runeHead(cmd, 4000), mcAdviceDelimiter) {
 				if strings.ContainsAny(tok, `/\`) {
 					cands = append(cands, tok)
 				}
@@ -347,8 +347,8 @@ func mcAdviceReplay(s *mcAdviceSession, window, postCompact int64) (extra, avoid
 // mcAdviceBands is _advice_quality_by_fill_band ({} where Python raises).
 func mcAdviceBands(e *colEnv) jsonObj {
 	dirs := []string{e.cacheDir, filepath.Join(e.claudeDir, "token-optimizer")}
-	if pd, ok := e.env("CLAUDE_PLUGIN_DATA"); ok && pyStrip(pd) != "" {
-		dirs = append(dirs, filepath.Join(pyStrip(pd), "token-optimizer"))
+	if pd, ok := e.env("CLAUDE_PLUGIN_DATA"); ok && stripSpace(pd) != "" {
+		dirs = append(dirs, filepath.Join(stripSpace(pd), "token-optimizer"))
 	}
 	data := filepath.Join(e.claudeDir, "plugins", "data")
 	if entries, err := os.ReadDir(data); err == nil {

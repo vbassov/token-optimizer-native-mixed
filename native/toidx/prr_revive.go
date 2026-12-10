@@ -160,14 +160,14 @@ func prrPlanRevive(job *prrJob, result *prrSummary, filePath, language, band, co
 		prrHandOff("first_read_revive_expand")
 		return false
 	}
-	r := &prrRevive{key: key, safeContent: safe, safePath: safePath, language: language, band: band, origChars: pyStrLen(fc),
+	r := &prrRevive{key: key, safeContent: safe, safePath: safePath, language: language, band: band, origChars: runeLen(fc),
 		mtimeNS: e.mtimeNS, size: e.sizeBytes, origTokens: orig, toolUseID: toolUseID, parentSID: job.parentSID}
-	context := "[Token Optimizer] First-read code outline.\n" + ptBuildArchivePointer(result.text, pyStrLen(fc), expand)
+	context := "[Token Optimizer] First-read code outline.\n" + ptBuildArchivePointer(result.text, runeLen(fc), expand)
 	limit := prrMaxAddlContext
 	if prrHookContextSaved() {
 		limit = prrStrictAddlContext
 	}
-	if pyStrLen(context) <= limit {
+	if runeLen(context) <= limit {
 		r.replTokens = ptEstimateTokens(prrReviveReason) + ptEstimateTokens(context)
 		r.serve = r.replTokens > 0 && r.replTokens < orig
 	}
@@ -208,7 +208,7 @@ func (r *prrRevive) run(j *prrJob, stdout io.Writer) bool {
 		`,"language":` + str(r.language) + `,"band":` + str(r.band) +
 		`,"timestamp":` + pyRepr(ptNow()) + `,"arm":"legacy_skeleton","read_confirmed":false`
 	dir := filepath.Join(j.snap, "diagnostics")
-	if err := pyMkdir(dir, 0o700); err != nil {
+	if err := mkdirLeafMode(dir, 0o700); err != nil {
 		return true
 	}
 	if err := prrAppendLineCapped(filepath.Join(dir, "periphery_exposures.jsonl"), row+"}", ptLogCapPeriphery); err != nil {

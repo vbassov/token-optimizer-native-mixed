@@ -65,8 +65,8 @@ func ptIntelRegex() *ptIntelRegexps {
 	return ptIntelRe
 }
 
-// pySplitlines is str.splitlines().
-func pySplitlines(s string) []string {
+// splitLines is str.splitlines().
+func splitLines(s string) []string {
 	var out []string
 	start := 0
 	rs := []rune(s)
@@ -109,7 +109,7 @@ var ptSensitiveSegments = []string{"/.ssh/", "/.aws/", "/.gnupg/", "/etc/", "/ru
 func ptExtractPaths(re *ptIntelRegexps, text string) []string {
 	seen := map[string]bool{}
 	var paths []string
-	for _, m := range ptMatchStrs(re.path, pyHead(text, 50_000), 1) {
+	for _, m := range ptMatchStrs(re.path, runeHead(text, 50_000), 1) {
 		if seen[m] || strings.HasPrefix(m, "/dev/") || strings.HasPrefix(m, "/proc/") {
 			continue
 		}
@@ -148,7 +148,7 @@ func ptSanitizeSignal(re *ptIntelRegexps, line, prefix string) string {
 func ptExtractSignals(re *ptIntelRegexps, text string) []string {
 	var signals []string
 	seen := map[string]bool{}
-	head := pyHead(text, 50_000)
+	head := runeHead(text, 50_000)
 	for _, e := range ptMatchStrs(re.errLine, head, 0) {
 		s := ptSanitizeSignal(re, e, "ERR")
 		if !seen[s] {
@@ -179,9 +179,9 @@ const (
 
 // ptSummarize is _summarize_output.
 func ptSummarize(re *ptIntelRegexps, toolName, output string) string {
-	tn := pyHead(reSub(re.safeTool, toolName, func(*regexp2.Match) string { return "" }, 0), 64)
-	lines := pySplitlines(output)
-	parts := []string{fmt.Sprintf("%s: %d lines, %d chars", tn, len(lines), pyStrLen(output))}
+	tn := runeHead(reSub(re.safeTool, toolName, func(*regexp2.Match) string { return "" }, 0), 64)
+	lines := splitLines(output)
+	parts := []string{fmt.Sprintf("%s: %d lines, %d chars", tn, len(lines), runeLen(output))}
 	// Redact before extracting: the path pattern cuts long paths, and a cut key
 	// matches no pattern. The window runs past the 50,000-char sample for the
 	// same reason. No redactor: the counts only.
@@ -189,7 +189,7 @@ func ptSummarize(re *ptIntelRegexps, toolName, output string) string {
 	if !ok {
 		return strings.Join(parts, "\n")
 	}
-	safe = pyHead(safe, 50_000+ptIntelRedactMargin)
+	safe = runeHead(safe, 50_000+ptIntelRedactMargin)
 	paths := ptExtractPaths(re, safe)
 	if len(paths) > 0 {
 		parts = append(parts, "Files: "+strings.Join(paths[:min(5, len(paths))], ", "))
@@ -207,7 +207,7 @@ func ptSummarize(re *ptIntelRegexps, toolName, output string) string {
 	if len(lines) > 20 && len(signals) == 0 {
 		parts = append(parts, fmt.Sprintf("Output: %d lines, no errors detected", len(lines)))
 	}
-	return pyHead(strings.Join(parts, "\n"), 600)
+	return runeHead(strings.Join(parts, "\n"), 600)
 }
 
 // ptClassifyTool is activity_tracker.classify_tool.
@@ -279,7 +279,7 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 		}
 		tool = s
 	}
-	job := &ptIntelJob{sid: sid, tool: pyHead(tool, 64), fullTool: tool}
+	job := &ptIntelJob{sid: sid, tool: runeHead(tool, 64), fullTool: tool}
 	command := ""
 	if tool == "Bash" || tool == "PowerShell" {
 		if ti, ok := in["tool_input"].(map[string]any); ok {
@@ -306,18 +306,18 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 		resp, respIsStr = "", true // .get("tool_response", "")
 	}
 	if respIsStr {
-		if pyUnicodeRisky(pyHead(resp, 50_000)) || pyUnicodeRisky(pyHead(resp, 6000)) {
+		if pyUnicodeRisky(runeHead(resp, 50_000)) || pyUnicodeRisky(runeHead(resp, 6000)) {
 			return nil, false
 		}
-		if pyStrLen(resp) >= 10 {
-			job.hasError = reSearch(re.errLine, pyHead(resp, 20_000)) != nil
+		if runeLen(resp) >= 10 {
+			job.hasError = reSearch(re.errLine, runeHead(resp, 20_000)) != nil
 		}
-		if pyStrLen(resp) > 500 {
+		if runeLen(resp) > 500 {
 			job.decisions, job.redacts = ptExtractDecisions(re, resp)
 		}
 	}
 	tuidV := in["tool_use_id"]
-	if pyTruthy(tuidV) && respIsStr && pyStrLen(resp) >= 8192 {
+	if pyTruthy(tuidV) && respIsStr && runeLen(resp) >= 8192 {
 		tuid, ok := tuidV.(string)
 		if !ok {
 			return nil, false
@@ -326,7 +326,7 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 		job.considerIntel = true
 		job.summary = ptSummarize(re, tool, resp)
 		job.redacts = true // _summarize_output redacts its sample
-		job.outputChars = pyStrLen(resp)
+		job.outputChars = runeLen(resp)
 	}
 	return job, true
 }
@@ -338,10 +338,10 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 // status file is written); after a failure only when that write is certain,
 // so a broken custom pattern file does not hand the whole run off.
 func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, redacts bool) {
-	if pyStrLen(text) < 50 {
+	if runeLen(text) < 50 {
 		return nil, false
 	}
-	sample := pyHead(text, 5000)
+	sample := runeHead(text, 5000)
 	if reSearch(re.decision, sample) == nil {
 		return nil, false
 	}
@@ -352,18 +352,18 @@ func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, re
 	if !ok {
 		return nil, ptRedactStatusSure()
 	}
-	sample = pyHead(red, 5000)
+	sample = runeHead(red, 5000)
 	if pyUnicodeRisky(sample) {
 		return nil, true
 	}
 	var out []string
 	for _, s := range reSplit(re.sentence, sample) {
-		st := pyStrip(s)
-		if n := pyStrLen(st); n < 20 || n > 200 {
+		st := stripSpace(s)
+		if n := runeLen(st); n < 20 || n > 200 {
 			continue
 		}
 		if reSearch(re.decision, st) != nil {
-			out = append(out, pyHead(pyStrip(st), 150))
+			out = append(out, runeHead(stripSpace(st), 150))
 		}
 		if len(out) >= 3 {
 			break

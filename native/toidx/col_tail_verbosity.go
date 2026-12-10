@@ -87,7 +87,7 @@ func colVSIsUserPrompt(entry jsonObj) bool {
 	}
 	switch c := content.(type) {
 	case string:
-		text := pyLstrip(c)
+		text := stripSpaceLeft(c)
 		return text != "" && !strings.HasPrefix(text, "<command-") && !strings.HasPrefix(text, "<local-command")
 	case []any:
 		hasText, hasResult := false, false

@@ -137,7 +137,7 @@ func exRows(query, sid string) [][]any {
 func exSearch(o *exOptions) *exResult {
 	r := &exResult{}
 	query := *o.searchQuery
-	if pyStrip(query) == "" {
+	if stripSpace(query) == "" {
 		return r.fail(true, "Usage: expand --search <query> [--session <session_id>]")
 	}
 	sid := ""
@@ -166,14 +166,14 @@ func exSearch(o *exOptions) *exResult {
 		// index_truncated, snippet
 		cmd, src := exColText(row[2]), exColText(row[3])
 		lang, origin := exColText(row[4]), exColText(row[5])
-		snippet := pyHead(strings.ReplaceAll(exColText(row[11]), "\n", " "), 120)
+		snippet := runeHead(strings.ReplaceAll(exColText(row[11]), "\n", " "), 120)
 		captured := exCaptured(row[8])
 		if captured == "" {
 			captured = "?"
 		}
 		digest := "?"
 		if exColTruthy(row[6]) {
-			digest = pyHead(exCol(row[6]), 16)
+			digest = runeHead(exCol(row[6]), 16)
 		}
 		chars := "?"
 		if row[7] != nil {
@@ -190,10 +190,10 @@ func exSearch(o *exOptions) *exResult {
 		r.print("    tool: " + exCol(row[1]) + "  origin: " + origin + "  lang: " + lang)
 		r.print("    captured: " + captured + "  hash: " + digest + "  chars: " + chars + "  stored_truncated: " + truncated)
 		if cmd != "" {
-			r.print("    cmd/path: " + pyHead(cmd, 120))
+			r.print("    cmd/path: " + runeHead(cmd, 120))
 		}
 		if src != "" {
-			r.print("    source: " + pyHead(src, 120))
+			r.print("    source: " + runeHead(src, 120))
 		}
 		if snippet != "" {
 			r.print("    snippet: " + snippet)

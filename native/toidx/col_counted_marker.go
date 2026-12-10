@@ -216,7 +216,7 @@ func colCtdMarkerPass(e *colEnv, db *sqlDB, maxFiles int, deadline float64, st *
 // colCtdMarkerFile is the body of the marker backfill's per-file loop.
 func colCtdMarkerFile(db *sqlDB, sp string, oldBySession map[string][]colCtdRow, stored map[string]colCtdRow,
 	eraEpoch float64, tables upsPriceTables, st *colCtdMarkStats) {
-	sid := pyStem(sp)
+	sid := pathStem(sp)
 	oldRows := oldBySession[sid]
 	markAll := func(proof *colCtdProof) {
 		for _, old := range oldRows {

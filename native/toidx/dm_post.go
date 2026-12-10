@@ -186,7 +186,7 @@ func (s *dmServer) postV5Toggle(w http.ResponseWriter, r *http.Request) {
 		s.jsonResponse(w, r, 200, jsonObj{{"ok", true}, {"msg", state + ": " + name}, {"v5_features", feats}})
 		return
 	}
-	s.jsonResponse(w, r, 500, jsonObj{{"ok", false}, {"msg", pyStrip(res.Stderr)}})
+	s.jsonResponse(w, r, 500, jsonObj{{"ok", false}, {"msg", stripSpace(res.Stderr)}})
 }
 
 // ---- api/skill/*, api/mcp/* ----------------------------------------------------
@@ -242,7 +242,7 @@ func (s *dmServer) postManage(w http.ResponseWriter, r *http.Request, clean stri
 		if msg == "" {
 			msg = "manage failed"
 		}
-		msg = pyStrip(msg)
+		msg = stripSpace(msg)
 		if rs := []rune(msg); len(rs) > 200 {
 			msg = string(rs[:200])
 		}

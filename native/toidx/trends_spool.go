@@ -313,7 +313,7 @@ func trendsSpool(snap string, r *trendsRow) bool {
 		return false
 	}
 	dir := trendsSpoolDir(snap)
-	if pyMkdir(dir, 0o700) != nil {
+	if mkdirLeafMode(dir, 0o700) != nil {
 		return false
 	}
 	if trendsSpoolPending(dir) >= trendsSpoolMax {

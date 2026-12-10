@@ -347,11 +347,11 @@ func bnSortedSet(m map[string]bool) []string {
 // ---- shared formatting ---------------------------------------------------------
 
 func bnClip(line string, maxLen int) string {
-	n := pyStrLen(line)
+	n := runeLen(line)
 	if n <= maxLen {
 		return line
 	}
-	return pyHead(line, maxLen-18) + "... (" + prrThousands(int64(n)) + " chars)"
+	return runeHead(line, maxLen-18) + "... (" + prrThousands(int64(n)) + " chars)"
 }
 
 // bnIsErrorLine is _is_error_line.
@@ -516,7 +516,7 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 	case name == "cargo.lock" || name == "uv.lock" || name == "poetry.lock":
 		inPkg := false
 		for _, ln := range in.lines {
-			if pyStrip(ln) == "[[package]]" {
+			if stripSpace(ln) == "[[package]]" {
 				inPkg = true
 			} else if inPkg {
 				if m := reMatch(bnRegex().cargoName, ln); m != nil {
@@ -530,7 +530,7 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 	case name == "go.sum":
 		mods := map[string]bool{}
 		for _, ln := range in.lines {
-			if pyStrip(ln) != "" {
+			if stripSpace(ln) != "" {
 				mods[strings.FieldsFunc(ln, isPySpace)[0]] = true
 			}
 		}
@@ -557,7 +557,7 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 					break
 				}
 				if strings.HasPrefix(ln, "  ") && !strings.HasPrefix(ln, "   ") && strings.HasSuffix(prrPyRstrip(ln), ":") {
-					pkgNames = append(pkgNames, strings.Trim(strings.TrimRight(pyStrip(ln), ":"), `'"`))
+					pkgNames = append(pkgNames, strings.Trim(strings.TrimRight(stripSpace(ln), ":"), `'"`))
 				}
 			}
 		}
@@ -850,8 +850,8 @@ func bnPreviewCSV(in *bnInput) (string, int, error) {
 					if i >= len(sample) {
 						break
 					}
-					if sample[i] == "" && pyStrip(val) != "" {
-						sample[i] = pyHead(pyStrip(val), 40)
+					if sample[i] == "" && stripSpace(val) != "" {
+						sample[i] = runeHead(stripSpace(val), 40)
 					}
 				}
 			}
@@ -912,7 +912,7 @@ func bnPreviewJSONL(in *bnInput) (string, int, error) {
 	keyTypes := map[string]map[string]bool{}
 	for i, ln := range in.lines {
 		idx := i + 1
-		s := pyStrip(ln)
+		s := stripSpace(ln)
 		if s == "" {
 			continue
 		}
@@ -1109,8 +1109,8 @@ func bnPreviewJSONData(in *bnInput) (string, int, error) {
 		if len(in.lines) > 3 {
 			out = append(out, bnHeadTail(in.lines, 10, 6, 220, "", false, false)...)
 		} else {
-			out = append(out, "Head chars: "+pyHead(in.content, 300))
-			out = append(out, "Tail chars: "+pyTail(in.content, 200))
+			out = append(out, "Head chars: "+runeHead(in.content, 300))
+			out = append(out, "Tail chars: "+runeTail(in.content, 200))
 		}
 	default:
 		out = append(out, "Shape: JSON "+bnTypeLabel(data)+", lines="+prrThousands(int64(len(in.lines))))
@@ -1125,7 +1125,7 @@ func bnPyLen(v any) (int, error) {
 	case []any:
 		return len(x), nil
 	case string:
-		return pyStrLen(x), nil
+		return runeLen(x), nil
 	case jsonObj:
 		return len(x), nil
 	}
@@ -1136,7 +1136,7 @@ func bnPreviewMinified(in *bnInput) (string, int, error) {
 	name := in.lname
 	maxLen := 0
 	for _, ln := range in.lines {
-		maxLen = max(maxLen, pyStrLen(ln))
+		maxLen = max(maxLen, runeLen(ln))
 	}
 	var out []string
 	if strings.HasSuffix(name, ".map") {
@@ -1225,13 +1225,13 @@ func bnPreviewMinified(in *bnInput) (string, int, error) {
 		extra = ", css_blocks~=" + prrThousands(int64(strings.Count(in.content, "{")))
 	}
 	out = append(out, "Shape: "+kind+", lines="+prrThousands(int64(len(in.lines)))+", max_line_chars="+prrThousands(int64(maxLen))+extra)
-	head, err := bnRepr(pyHead(in.content, 300))
+	head, err := bnRepr(runeHead(in.content, 300))
 	if err != nil {
 		return "", 0, err
 	}
 	out = append(out, "Head (first 300 chars): "+head)
-	if n := pyStrLen(in.content); n > 500 {
-		tail, err := bnRepr(pyTail(in.content, 200))
+	if n := runeLen(in.content); n > 500 {
+		tail, err := bnRepr(runeTail(in.content, 200))
 		if err != nil {
 			return "", 0, err
 		}
@@ -1442,7 +1442,7 @@ func bnPreviewSARIF(in *bnInput, out *[]string) error {
 		if !isStr {
 			return errBNExc // .strip() of a non-str
 		}
-		msg := pyStrip(text)
+		msg := stripSpace(text)
 		loc := ""
 		locsV, err := bnGet(r, "locations", nil)
 		if err != nil {
@@ -1566,7 +1566,7 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 	if kind == "json_data" && rawBytes < bnJSONMinBytes {
 		return nil, nil
 	}
-	lines := pySplitlines(content)
+	lines := splitLines(content)
 	if kind != "minified" && kind != "json_data" && len(lines) < bnMinLines {
 		return nil, nil
 	}
@@ -1643,8 +1643,8 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 		prrHandOff("big_noncode_expand")
 		return nil, errBNUnsure
 	}
-	preview = ptBuildArchivePointer(preview, pyStrLen(content), expand)
-	if pyStrLen(preview) > maxChars {
+	preview = ptBuildArchivePointer(preview, runeLen(content), expand)
+	if runeLen(preview) > maxChars {
 		return nil, nil
 	}
 	if pyUnicodeRisky(preview) {
@@ -1755,7 +1755,7 @@ func prrPlanBig(job *prrJob, e *prrEntry, mode string, saveCtx bool, filePath st
 		return false
 	}
 	name := rdSafePath(prrBaseName(filePath)) // the savings detail and the compression row
-	b := &prrBig{kind: kind, key: key, safeContent: safe, safePath: safePath, name: name, origChars: pyStrLen(content), size: size, res: res}
+	b := &prrBig{kind: kind, key: key, safeContent: safe, safePath: safePath, name: name, origChars: runeLen(content), size: size, res: res}
 	if res != nil {
 		net := max(0, res.origTokens-res.previewTokens)
 		sv, ok := prrPlanSavings(bnFeature, net, job.sid, name+":"+kind+":archive="+key)
@@ -1779,7 +1779,7 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 	if st, err := os.Lstat(dir); err == nil && (st.Mode()&os.ModeSymlink != 0 || !st.IsDir()) {
 		return false
 	}
-	if pyMkdir(dir, 0o700) != nil || os.Chmod(dir, 0o700) != nil {
+	if mkdirLeafMode(dir, 0o700) != nil || os.Chmod(dir, 0o700) != nil {
 		return false
 	}
 	lock := ptArchiveSessionLease(filepath.Join(snap, "tool-archive"), sid, 0.075, false)
@@ -1787,7 +1787,7 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 		return false
 	}
 	meta := jsonObj{{"tool_name", "Read"}, {"tool_use_id", key}, {"args_hash", nil}, {"file_path", safePath}, {"language", language},
-		{"chars", pyStrLen(safe)}, {"original_chars", origChars}, {"tokens_est", int64(float64(pyStrLen(safe)) / ptCodeCharsPerTok)},
+		{"chars", runeLen(safe)}, {"original_chars", origChars}, {"tokens_est", int64(float64(runeLen(safe)) / ptCodeCharsPerTok)},
 		{"truncated", false}, {"timestamp", rdPyISOUTC(time.Now())}, {"archived_from", "compress_with_preservation"}}
 	written := func() bool {
 		defer lock.release()

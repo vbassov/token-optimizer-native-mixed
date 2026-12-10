@@ -154,7 +154,7 @@ func mtLower(s string) string {
 
 // mtPadL is format(s, ">w"): right-aligned in w code points.
 func mtPadL(s string, w int) string {
-	if n := w - pyStrLen(s); n > 0 {
+	if n := w - runeLen(s); n > 0 {
 		return strings.Repeat(" ", n) + s
 	}
 	return s
@@ -363,7 +363,7 @@ func mtStem(name string) string {
 
 // mtHome is str(Path.home()).
 func mtHome() string {
-	h := pyHome()
+	h := homeDir()
 	if h == "" {
 		ptQFail("Path.home() without USERPROFILE")
 	}

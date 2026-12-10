@@ -89,7 +89,7 @@ func (e *ptQEnv) commandTaskText(text string) string {
 	fields := map[string]string{}
 	pos := 0
 	for pos < len(text) {
-		if pyStrip(text[pos:]) == "" {
+		if stripSpace(text[pos:]) == "" {
 			break
 		}
 		name, tagEnd, ok := ptQCommandTag(text, pos)
@@ -117,7 +117,7 @@ func (e *ptQEnv) commandTaskText(text string) string {
 	if lower == "compact" || lower == "clear" {
 		return ""
 	}
-	args := pyStrip(fields["args"])
+	args := stripSpace(fields["args"])
 	if args == "" && ptQLocalSlashCommands[lower] && !e.installedSkill(name) {
 		return ""
 	}
@@ -161,13 +161,13 @@ func (e *ptQEnv) taskUserText(rec jsonObj) string {
 		if !ok {
 			continue
 		}
-		text := pyStrip(part)
+		text := stripSpace(part)
 		for strings.HasPrefix(text, "<system-reminder>") {
 			end := strings.Index(text, "</system-reminder>")
 			if end < 0 {
 				text = ""
 			} else {
-				text = pyStrip(text[end+len("</system-reminder>"):])
+				text = stripSpace(text[end+len("</system-reminder>"):])
 			}
 		}
 		if text == "" {
@@ -272,7 +272,7 @@ func ptQMergeConstraints(recent, cached any) []any {
 			// list(dict) is its keys: never a dict item.
 			return make([]any, len(x))
 		case string:
-			return make([]any, pyStrLen(x))
+			return make([]any, runeLen(x))
 		}
 		ptQFail("list() of a non-list constraints value")
 		return nil
@@ -325,13 +325,13 @@ func (e *ptQEnv) directionScan(path string) (direction []any, constraints []any)
 			return true
 		}
 		raw := e.taskUserText(rec)
-		if pyStrip(raw) == "" {
+		if stripSpace(raw) == "" {
 			return true
 		}
-		text := pyStrip(ptQRedactIngest(raw))
+		text := stripSpace(ptQRedactIngest(raw))
 		ident := ptQGet(rec, "uuid", nil)
 		if len(recent) < 3 && reFullmatch(ptQDirPingRe(), text) == nil && ptQWordCount(text) >= 2 {
-			recent = append(recent, jsonObj{{"text", pyHead(text, 400)}, {"source", jsonObj{{"kind", "user_message"}, {"id", ident}}}})
+			recent = append(recent, jsonObj{{"text", runeHead(text, 400)}, {"source", jsonObj{{"kind", "user_message"}, {"id", ident}}}})
 		}
 		sents := ptQSentences(text)
 		for i := len(sents) - 1; i >= 0; i-- {
@@ -348,7 +348,7 @@ func (e *ptQEnv) directionScan(path string) (direction []any, constraints []any)
 			if start != 0 {
 				prefix = "… "
 			}
-			excerpt := ptQClip(prefix+pySliceFrom(sentence, start), 300)
+			excerpt := ptQClip(prefix+runeSliceFrom(sentence, start), 300)
 			key := ptQNorm(excerpt)
 			if !seen[key] && len(cons) < 8 {
 				seen[key] = true

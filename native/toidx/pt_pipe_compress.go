@@ -35,19 +35,19 @@ func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero boo
 		return j, true
 	}
 	// compress_pipe
-	if stdout == "" || pyStrLen(stdout) < 100 || len(pySplitlines(stdout)) < 15 {
+	if stdout == "" || runeLen(stdout) < 100 || len(splitLines(stdout)) < 15 {
 		return j, true
 	}
-	if ptLooksLikeFailureBC(exitCode, exitNonZero, stderr) || pyStrip(stderr) != "" {
+	if ptLooksLikeFailureBC(exitCode, exitNonZero, stderr) || stripSpace(stderr) != "" {
 		return j, true
 	}
 	cleaned := ptStripANSI(stdout)
-	if pyStrLen(cleaned) < 100 || len(pySplitlines(cleaned)) < 15 {
+	if runeLen(cleaned) < 100 || len(splitLines(cleaned)) < 15 {
 		return j, true
 	}
 	quoted := make([]string, len(cls.producer))
 	for i, t := range cls.producer {
-		quoted[i] = pyShlexQuote(fre, t)
+		quoted[i] = shlexQuote(fre, t)
 	}
 	zero := int64(0)
 	rc := exitCode
@@ -86,8 +86,8 @@ func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero boo
 	if _, ok := redactCredentials(stdout, false); !ok {
 		return nil, false
 	}
-	wrapped := ptEnforceBaselineSafe(vis, ptBuildArchivePointer(comp, pyStrLen(stdout), expand), stdout, true,
-		ptBuildArchivePointer("", pyStrLen(stdout), expand), false, 2206)
+	wrapped := ptEnforceBaselineSafe(vis, ptBuildArchivePointer(comp, runeLen(stdout), expand), stdout, true,
+		ptBuildArchivePointer("", runeLen(stdout), expand), false, 2206)
 	j.candidate = ptGateOrNone(eg, stdout, wrapped, "pipe_compress", "Bash", command, exitCode, true)
 	if j.candidate == "" {
 		return j, true
@@ -97,7 +97,7 @@ func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero boo
 	if !ok {
 		return nil, false
 	}
-	j.logCommand = pyHead(red, 100)
+	j.logCommand = runeHead(red, 100)
 	j.removedToks = max(0, ptTokensOf(cleaned)-ptTokensOf(j.candidate))
 	if !ptCompressionLogSure() {
 		return nil, false

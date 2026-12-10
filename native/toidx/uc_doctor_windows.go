@@ -236,10 +236,10 @@ func ucToolSearch(settings jsonObj) (ok bool, detail string, has bool) {
 	env, _ := ptQGet(settings, "env", nil).(jsonObj)
 	effective := func(key string) string {
 		if v, set := os.LookupEnv(key); set {
-			return pyStrip(v)
+			return stripSpace(v)
 		}
 		s, _ := ptQGet(env, key, "").(string)
-		return pyStrip(s)
+		return stripSpace(s)
 	}
 	base, mode := effective("ANTHROPIC_BASE_URL"), effective("ENABLE_TOOL_SEARCH")
 	switch strings.ToLower(effective("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS")) {
@@ -389,7 +389,7 @@ func ucAutocompact(settings jsonObj) ucCheck {
 		"auto-compaction runs when this percentage of the compact window is " +
 		"already USED, so a lower value compacts EARLIER; it cannot raise " +
 		"the threshold. Kept as-is; Token Optimizer never edits it."
-	pct, ok := pyParseIntStr(pyStrip(value))
+	pct, ok := pyParseIntStr(stripSpace(value))
 	if !ok {
 		return ucCheck{"!!", "Env override", detail + " (value is not an integer 1-100)"}
 	}
@@ -499,8 +499,8 @@ func (d *ucDoctor) healRows() {
 			return
 		}
 		var restores []jsonObj
-		for _, line := range strings.Split(pyStrip(ssDmnUniversalNewlines(string(raw))), "\n") {
-			if pyStrip(line) == "" {
+		for _, line := range strings.Split(stripSpace(ssDmnUniversalNewlines(string(raw))), "\n") {
+			if stripSpace(line) == "" {
 				continue
 			}
 			v, err := jsonLoads(line)

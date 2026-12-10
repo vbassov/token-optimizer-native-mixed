@@ -296,7 +296,7 @@ func (e *ptQEnv) upsPlanResumeBook(sidSafe, receiver string, saved int64, model,
 		switch sidSafe {
 		case "", "unknown", "test-123", "perf_test", "regtest", "demo":
 		default:
-			if pyStrLen(sidSafe) <= 20 && !strings.Contains(sidSafe, "-") {
+			if runeLen(sidSafe) <= 20 && !strings.Contains(sidSafe, "-") {
 				b.unjoinable = 1
 			}
 		}

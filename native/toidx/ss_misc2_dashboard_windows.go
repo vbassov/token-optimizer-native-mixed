@@ -121,7 +121,7 @@ func ssMisc2DashScan(db *sqlDB, see func(time.Time)) {
 			if v == "" {
 				continue
 			}
-			d, ok := ssMisc2FromISO(pyHead(v, 10))
+			d, ok := ssMisc2FromISO(runeHead(v, 10))
 			if !ok {
 				stop() // ValueError leaves the with block
 			}

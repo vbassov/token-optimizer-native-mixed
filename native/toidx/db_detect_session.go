@@ -322,7 +322,7 @@ func dbDetectOutputWaste(session jsonObj) ([]any, string) {
 	// Signal 3
 	var msgs []string
 	for _, t := range turns {
-		if pyStrLen(t.assistant) > 200 {
+		if runeLen(t.assistant) > 200 {
 			msgs = append(msgs, t.assistant)
 		}
 	}
@@ -338,7 +338,7 @@ func dbDetectOutputWaste(session jsonObj) ([]any, string) {
 		for j := i + 1; j < min(i+5, len(msgs)); j++ {
 			if dbDetectJaccard(sets[i], sets[j]) > 0.6 {
 				pairs++
-				rWaste += int64(pyStrLen(msgs[j]) / 4)
+				rWaste += int64(runeLen(msgs[j]) / 4)
 			}
 		}
 	}

@@ -143,7 +143,7 @@ func colSubagentGlob(subDir string) []string {
 
 // colFindSubagentJSONL is _find_subagent_jsonl_files(path).
 func colFindSubagentJSONL(path string) []string {
-	return colSubagentGlob(filepath.Join(filepath.Dir(path), pyStem(path), "subagents"))
+	return colSubagentGlob(filepath.Join(filepath.Dir(path), pathStem(path), "subagents"))
 }
 
 // colCanonicalSessionUUID is _canonical_session_uuid(path) ("" = None).
@@ -151,7 +151,7 @@ func colCanonicalSessionUUID(path string) string {
 	if path == "" {
 		return ""
 	}
-	return ptExtractSessionUUID(pyStem(path))
+	return ptExtractSessionUUID(pathStem(path))
 }
 
 // colSessionDirIdx is measure._SESSION_DIR_INDEX (one entry, 60 s).
@@ -213,7 +213,7 @@ func colSessionCopyFiles(e *colEnv, path string) []string {
 	}
 	var copies []string
 	parent, name := filepath.Dir(path), filepath.Base(path)
-	for _, sib := range colSessionDirIndex(e, pd)[pyStem(path)] {
+	for _, sib := range colSessionDirIndex(e, pd)[pathStem(path)] {
 		cp := filepath.Join(sib, name)
 		if !colSamePath(sib, parent) && colIsFile(cp) {
 			copies = append(copies, cp)
@@ -233,7 +233,7 @@ func colSessionSubagentFiles(e *colEnv, path string) []string {
 	if !ok {
 		return files
 	}
-	stem, parent := pyStem(path), filepath.Dir(path)
+	stem, parent := pathStem(path), filepath.Dir(path)
 	for _, sib := range colSessionDirIndex(e, pd)[stem] {
 		if colSamePath(sib, parent) {
 			continue

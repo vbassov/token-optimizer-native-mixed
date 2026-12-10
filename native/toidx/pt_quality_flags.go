@@ -26,7 +26,7 @@ var ptQFeatures = map[string]ptQFeature{
 
 // configPath is measure.CONFIG_PATH.
 func (e *ptQEnv) configPath() string {
-	if ov := pyStrip(e.envOr("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
+	if ov := stripSpace(e.envOr("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
 		p, ok := ptPathOverride(ov)
 		if !ok {
 			ptQFail("snapshot override pathlib may resolve differently")
@@ -64,7 +64,7 @@ var ptPluginDataMemo struct {
 func ptPluginDataDirMemo() (string, bool) {
 	key := strings.Join([]string{
 		os.Getenv("TOKEN_OPTIMIZER_PLUGIN_DATA"), os.Getenv("CLAUDE_PLUGIN_DATA"),
-		os.Getenv("CLAUDE_CONFIG_DIR"), pyHome(), os.Getenv("USERNAME"),
+		os.Getenv("CLAUDE_CONFIG_DIR"), homeDir(), os.Getenv("USERNAME"),
 	}, "\x00")
 	m := &ptPluginDataMemo
 	m.Lock()
@@ -122,7 +122,7 @@ func ptQInterpretFlag(v any) (bool, bool) {
 	if !ok {
 		ptQFail("flag value of an unexpected type")
 	}
-	switch strings.ToLower(pyStrip(s)) {
+	switch strings.ToLower(stripSpace(s)) {
 	case "1", "true", "yes", "on":
 		return true, true
 	case "0", "false", "no", "off", "":

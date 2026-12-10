@@ -48,7 +48,7 @@ func ptSettingsEnvValue(name string) string {
 	}
 	switch s := nv.(type) {
 	case string:
-		return pyStrip(s)
+		return stripSpace(s)
 	case jsonObj, []any:
 		return ""
 	}
@@ -57,7 +57,7 @@ func ptSettingsEnvValue(name string) string {
 
 // ptKnob is the stripped environment value, else the settings.json one.
 func ptKnob(name string) string {
-	if v := pyStrip(os.Getenv(name)); v != "" {
+	if v := stripSpace(os.Getenv(name)); v != "" {
 		return v
 	}
 	return ptSettingsEnvValue(name)
@@ -67,7 +67,7 @@ func ptKnob(name string) string {
 func ptKnobList(raw string) []string {
 	var out []string
 	for _, p := range strings.Split(raw, ",") {
-		if p = pyStrip(p); p != "" {
+		if p = stripSpace(p); p != "" {
 			out = append(out, p)
 		}
 	}
@@ -98,7 +98,7 @@ func ptLiveStateUserPatterns() []string {
 // ptMCPCapTokens is archive_result._resolve_mcp_cap_tokens (0 = no cap).
 func ptMCPCapTokens() int64 {
 	const name = "MAX_MCP_OUTPUT_TOKENS"
-	if n, ok := pyParseIntStr(pyStrip(os.Getenv(name))); ok && n > 0 {
+	if n, ok := pyParseIntStr(stripSpace(os.Getenv(name))); ok && n > 0 {
 		return n
 	}
 	if n, ok := pyParseIntStr(ptSettingsEnvValue(name)); ok && n > 0 {

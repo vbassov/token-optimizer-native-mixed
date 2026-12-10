@@ -69,7 +69,7 @@ func ucModSelftestRun() error {
 		if err != nil {
 			return fmt.Errorf("%s failed: %w", action, err)
 		}
-		reply, err := jsonLoads(pyStrip(stdout.String()))
+		reply, err := jsonLoads(stripSpace(stdout.String()))
 		obj, _ := reply.(jsonObj)
 		if err != nil || !ptQTruthy(ptQGet(obj, "ok", nil)) {
 			return errors.New(action + " failed")
@@ -80,7 +80,7 @@ func ucModSelftestRun() error {
 		return err
 	}
 	var statuses []string
-	for _, row := range pySplitlines(string(raw)) {
+	for _, row := range splitLines(string(raw)) {
 		v, err := jsonLoads(row)
 		if err != nil {
 			return err

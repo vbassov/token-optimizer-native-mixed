@@ -42,7 +42,7 @@ var dbPricingBillableClasses = []string{"fresh_input", "cache_create_5m", "cache
 // (since "" = None).
 func dbPricingCutoff(c *dbCtx, days int, since string) string {
 	if since != "" {
-		return pyHead(since, 10)
+		return runeHead(since, 10)
 	}
 	return dbDate(c.Now(), c.Loc).AddDate(0, 0, -days).Format("2006-01-02")
 }
@@ -429,7 +429,7 @@ func dbPricingPretoolBaselineMix(c *dbCtx) (jsonObj, bool) {
 // _float_env("TOKEN_OPTIMIZER_BASELINE_OPUS_SHARE", 0.0) (its import-time stderr warning
 // for an invalid value is not repeated).
 func dbPricingBaselineOpusShare(c *dbCtx) float64 {
-	raw := pyStrip(c.Getenv("TOKEN_OPTIMIZER_BASELINE_OPUS_SHARE"))
+	raw := stripSpace(c.Getenv("TOKEN_OPTIMIZER_BASELINE_OPUS_SHARE"))
 	if raw == "" {
 		return 0.0
 	}
@@ -676,7 +676,7 @@ func dbPricingRoutingPendingSessions(c *dbCtx, days int, since, until string) in
 	for _, r := range rows {
 		path, _ := dbPricingSQLText(r[0], "jsonl_path")
 		if until != "" && dbPricingSQLTruthy(r[4]) {
-			if fd := dbPricingSQLStr(r[4]); pyHead(fd, 10) >= until {
+			if fd := dbPricingSQLStr(r[4]); runeHead(fd, 10) >= until {
 				continue
 			}
 		}
@@ -698,7 +698,7 @@ func dbPricingRoutingPendingSessions(c *dbCtx, days int, since, until string) in
 		}
 		lastDay := ""
 		if dbPricingSQLTruthy(r[3]) {
-			lastDay = pyHead(dbPricingSQLStr(r[3]), 10)
+			lastDay = runeHead(dbPricingSQLStr(r[3]), 10)
 		}
 		if lastDay == "" && dbPricingSQLTruthy(r[1]) {
 			if days := colActivityDays(dbPricingSafeJSONDict(r[1])); len(days) > 0 {

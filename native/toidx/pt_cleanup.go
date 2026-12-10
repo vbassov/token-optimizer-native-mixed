@@ -16,7 +16,7 @@ import (
 
 // ptSnapshotCandidates is plugin_env.snapshot_dir_candidates().
 func ptSnapshotCandidates() ([]string, bool) {
-	if ov := pyStrip(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
+	if ov := stripSpace(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
 		p, ok := ptPathOverride(ov)
 		return []string{p}, ok
 	}
@@ -206,7 +206,7 @@ func ptPruneEntries(dir string, cutoff *float64, filesNeeded, bytesNeeded int64)
 		return
 	}
 	var lines []string
-	for _, line := range pySplitlines(strings.ReplaceAll(string(raw), "\r\n", "\n")) {
+	for _, line := range splitLines(strings.ReplaceAll(string(raw), "\r\n", "\n")) {
 		var rec map[string]any
 		if json.Unmarshal([]byte(line), &rec) != nil || rec == nil {
 			continue

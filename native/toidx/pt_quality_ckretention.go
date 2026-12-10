@@ -242,13 +242,13 @@ func (e *ptQEnv) checkpointRestorable(path string) bool {
 	var kept []string
 	if len(lines) > 2 {
 		for _, ln := range lines[2:] {
-			if pyStrip(ln) != "" {
+			if stripSpace(ln) != "" {
 				kept = append(kept, ln)
 			}
 		}
 	}
 	body := strings.Join(kept, "\n")
-	if strings.Contains(body, "## ") && pyStrLen(pyStrip(body)) > 20 {
+	if strings.Contains(body, "## ") && runeLen(stripSpace(body)) > 20 {
 		return true
 	}
 	return len(e.readCheckpointSidecar(cp)) > 0
@@ -482,7 +482,7 @@ func (e *ptQEnv) rotateCheckpointEvents(dry bool) {
 		return // OSError / UnicodeDecodeError: swallowed
 	}
 	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
-	lines := pySplitlines(text)
+	lines := splitLines(text)
 	if int64(len(lines)) <= limit {
 		return
 	}

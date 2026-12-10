@@ -361,7 +361,7 @@ func dbSvCloseRemovalDay(row colCtdRow) string {
 	switch x := row["event_ts"].(type) {
 	case nil:
 	case string:
-		head = pyHead(x, 10)
+		head = runeHead(x, 10)
 	default:
 		if dbPricingSQLTruthy(x) {
 			ptQFail("db_sv_story_close_event_ts_type") // str() of a number
@@ -926,7 +926,7 @@ func dbSvCloseCorrectionOf(stamp, before, after, reason, day any) any {
 	}
 	text, _ := reason.(string)
 	text = strings.ReplaceAll(text, " for this day", named)
-	return jsonObj{{"date", pyHead(s, 10)}, {"delta_usd", pyRoundN(pySubN(a, b), 6).value()}, {"reason", text}}
+	return jsonObj{{"date", runeHead(s, 10)}, {"delta_usd", pyRoundN(pySubN(a, b), 6).value()}, {"reason", text}}
 }
 
 // dbSvCloseCorrections mirrors counted_closes.corrections(conn, today): the

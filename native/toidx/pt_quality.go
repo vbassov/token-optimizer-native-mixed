@@ -27,7 +27,7 @@ func ptPathStem(p string) string {
 	if p == "." || p == filepath.VolumeName(p) {
 		return ""
 	}
-	return pyStem(p)
+	return pathStem(p)
 }
 
 // ptQualityMarkerName is quality_cache_gate._throttle_marker's file name.
@@ -43,7 +43,7 @@ func ptQualityMarkerName(in map[string]any) (string, bool) {
 			}
 		}
 		identity = b.String()
-		if pyStrLen(identity) < 6 {
+		if runeLen(identity) < 6 {
 			identity = "unknown"
 		}
 	}

@@ -138,7 +138,7 @@ func mcPullKnobs(e *ptQEnv) {
 	}
 	floatEnv := func(key string, def float64, defText string) float64 {
 		raw, _ := e.env(key)
-		if raw = pyStrip(raw); raw == "" {
+		if raw = stripSpace(raw); raw == "" {
 			return def
 		}
 		v, valid, sure := pyParseFloatStr(raw)
@@ -156,18 +156,18 @@ func mcPullKnobs(e *ptQEnv) {
 	ssRelevanceIDFCap = clamp(floatEnv("TOKEN_OPTIMIZER_RELEVANCE_IDF_CAP", 3.0, "3.0"), 1.0, 100.0)
 	ssRelevancePathTFW = clamp(floatEnv("TOKEN_OPTIMIZER_RELEVANCE_PATH_TF_WEIGHT", 0.5, "0.5"), 0.0, 2.0)
 	capV := 8.0
-	if raw, _ := e.env("TOKEN_OPTIMIZER_RELEVANCE_PATH_TF_CAP"); pyStrip(raw) != "" {
+	if raw, _ := e.env("TOKEN_OPTIMIZER_RELEVANCE_PATH_TF_CAP"); stripSpace(raw) != "" {
 		n, valid, sure := pyIntStr(raw)
 		switch {
 		case !sure && valid:
 			capV = 50 // beyond int64: _clamp keeps the bound
-			if strings.HasPrefix(pyStrip(raw), "-") {
+			if strings.HasPrefix(stripSpace(raw), "-") {
 				capV = 1
 			}
 		case !sure:
 			ptQFail("a relevance knob int() may read differently")
 		case !valid:
-			warn("TOKEN_OPTIMIZER_RELEVANCE_PATH_TF_CAP", pyStrip(raw), "8")
+			warn("TOKEN_OPTIMIZER_RELEVANCE_PATH_TF_CAP", stripSpace(raw), "8")
 		default:
 			capV = float64(n)
 		}
@@ -287,7 +287,7 @@ func mcPullBody(e *ptQEnv, path string) string {
 	var kept []string
 	if len(lines) > 2 {
 		for _, ln := range lines[2:] {
-			if pyStrip(ln) != "" {
+			if stripSpace(ln) != "" {
 				kept = append(kept, ln)
 			}
 		}

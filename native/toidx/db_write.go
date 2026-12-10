@@ -73,13 +73,13 @@ func dbParseSemver(v any) ([]int, bool) {
 	if !isStr {
 		return nil, false // str(None), str(5) ...: only a string names a version
 	}
-	core := strings.TrimLeft(pyStrip(s), "vV")
+	core := strings.TrimLeft(stripSpace(s), "vV")
 	core, _, _ = strings.Cut(core, "+")
 	core, _, _ = strings.Cut(core, "-")
 	parts := append(strings.Split(core, "."), "0", "0", "0")[:3]
 	out := make([]int, 3)
 	for i, p := range parts {
-		n, err := strconv.Atoi(pyStrip(p))
+		n, err := strconv.Atoi(stripSpace(p))
 		if err != nil {
 			return nil, false
 		}

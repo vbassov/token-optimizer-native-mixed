@@ -54,7 +54,7 @@ func pcSessionOf(in map[string]any) (string, bool) {
 	if !exact {
 		return "", false
 	}
-	return pyStrip(s), true
+	return stripSpace(s), true
 }
 
 func pcPlanClear(in map[string]any) (*pcClearJob, bool) {
@@ -104,7 +104,7 @@ func (j *pcClearJob) run() {
 		return
 	}
 	decisions := filepath.Join(cacheDir, "decisions")
-	if err := pyMkdir(decisions, 0o700); err != nil {
+	if err := mkdirLeafMode(decisions, 0o700); err != nil {
 		return
 	}
 	_ = os.Remove(filepath.Join(decisions, safe+".jsonl"))

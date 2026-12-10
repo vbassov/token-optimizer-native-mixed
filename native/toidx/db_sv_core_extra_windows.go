@@ -50,7 +50,7 @@ func dbSvCoreOutputWaste(c *dbCtx, days int64) jsonObj {
 
 // dbSvCoreFloatEnv is quality_archive._float_env(key, default) (measure import time).
 func dbSvCoreFloatEnv(c *dbCtx, key string, def float64, defRepr string) float64 {
-	raw := pyStrip(c.Getenv(key))
+	raw := stripSpace(c.Getenv(key))
 	if raw == "" {
 		return def
 	}
@@ -339,7 +339,7 @@ func dbSvCoreProgressive(c *dbCtx, days int64) jsonObj {
 	firsts := map[string]bool{}
 	for _, r := range reRows {
 		d, ok := dbSvCoreDetail(r[0])
-		if ok && pyStrip(d) != "" {
+		if ok && stripSpace(d) != "" {
 			firsts[strings.SplitN(d, " ", 2)[0]] = true
 		}
 	}

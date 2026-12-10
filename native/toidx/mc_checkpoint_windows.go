@@ -261,7 +261,7 @@ func mcCapture(j *pcCaptureJob, budget float64) (path string) {
 // ---- list-checkpoints --------------------------------------------------------
 
 func mcPadRight(s string, width int) string {
-	if n := width - pyStrLen(s); n > 0 {
+	if n := width - runeLen(s); n > 0 {
 		return s + strings.Repeat(" ", n)
 	}
 	return s
@@ -310,7 +310,7 @@ func mcCheckpointEvents(path string) []mcEvent {
 	}
 	var events []mcEvent
 	for _, line := range strings.Split(ssDmnUniversalNewlines(cmDecodeUTF8Replace(raw)), "\n") {
-		if line = pyStrip(line); line == "" {
+		if line = stripSpace(line); line == "" {
 			continue
 		}
 		v, err := jsonLoads(line)
@@ -355,7 +355,7 @@ func runCheckpointStats(args []string) int {
 	asJSON := containsStr(args, "--json")
 	for i := 0; i < len(args); i++ {
 		if args[i] == "--days" && i+1 < len(args) {
-			if n, err := strconv.Atoi(pyStrip(args[i+1])); err == nil {
+			if n, err := strconv.Atoi(stripSpace(args[i+1])); err == nil {
 				days = max(1, min(365, n))
 			}
 			i++
@@ -558,15 +558,15 @@ func mcCandidates(e *ptQEnv, days int) []mcCandidate {
 		if !ptQTruthy(topic) {
 			topic = r[4]
 		}
-		t := pyStrip(text(topic))
+		t := stripSpace(text(topic))
 		if (t == "" || t == "-") && cp != nil {
 			v := ptQGet(e.readCheckpointSidecar(cp.path), "active_task", nil)
 			t = ""
 			if ptQTruthy(v) {
-				t = pyStrip(upsPyStr(v))
+				t = stripSpace(upsPyStr(v))
 			}
 		}
-		t = pyHead(strings.Join(pyFields(t), " "), 90)
+		t = runeHead(strings.Join(splitSpace(t), " "), 90)
 		c := mcCandidate{sid: sid, topic: t, date: or(r[1], ""), hasCP: cp != nil}
 		var cpPath, age any
 		if cp != nil {
@@ -611,7 +611,7 @@ func runResumeLean(args []string) int {
 			target, hasTarget = a, true
 		}
 		if a == "--days" && i+1 < len(args) {
-			if n, err := strconv.Atoi(pyStrip(args[i+1])); err == nil {
+			if n, err := strconv.Atoi(stripSpace(args[i+1])); err == nil {
 				days = n
 			}
 		}
@@ -659,7 +659,7 @@ func runResumeLean(args []string) int {
 					n = " " + n
 				}
 				out.WriteString("  " + n + ". [" + upsFmtAny(c.date) + "] " +
-					mcPadRight(pyHead(ptQStripANSI(topic), 60), 60) + " (" + cp + ", " + pyHead(c.sid, 8) + ")\n")
+					mcPadRight(runeHead(ptQStripANSI(topic), 60), 60) + " (" + cp + ", " + runeHead(c.sid, 8) + ")\n")
 			}
 			out.WriteString(mcCmdText(exFindPluginRoot(), "  Reopen:  measure.py resume-lean <#|session_id> --print\n"+
 				"  Seed a fresh session:  claude \"$(measure.py resume-lean <#> --print)\"\n"))
@@ -679,7 +679,7 @@ func runResumeLean(args []string) int {
 		if block == "" {
 			short := "?"
 			if sid != "" {
-				short = pyHead(sid, 8)
+				short = runeHead(sid, 8)
 			}
 			return fail("session not found", "[Token Optimizer] resume-lean: no checkpoint or session_log data for "+short+".")
 		}

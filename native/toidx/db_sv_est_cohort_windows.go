@@ -425,7 +425,7 @@ func dbSvEstMonthWaste(rows [][]any) []dbSvEstSession {
 		if !ok {
 			continue
 		}
-		s := dbSvEstSession{stem: stem, month: pyHead(ptQStr(r[2]), 7), waste: n}
+		s := dbSvEstSession{stem: stem, month: runeHead(ptQStr(r[2]), 7), waste: n}
 		if i, seen := at[stem]; seen {
 			out[i] = s
 			continue

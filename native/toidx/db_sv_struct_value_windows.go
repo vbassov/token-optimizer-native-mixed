@@ -324,8 +324,8 @@ func dbSvStructSessionStart(c *dbCtx, metrics, firstDay any) (float64, bool) {
 	default:
 		ptQFail("db_sv_struct_first_day_not_str")
 	}
-	if pyStrLen(s) > 10 {
-		s = pyHead(s, 10)
+	if runeLen(s) > 10 {
+		s = runeHead(s, 10)
 	}
 	if !dbSvStructDayRe().MatchString(s) {
 		ptQFail("db_sv_struct_first_day_format") // strptime ValueError or a lax match
@@ -767,7 +767,7 @@ func dbSvStructFirstListingChars(path string) (int64, bool) {
 				}
 				switch content := ssStructObjVal(ad, "content").(type) {
 				case string:
-					return int64(pyStrLen(content)), true
+					return int64(runeLen(content)), true
 				case []any:
 					return int64(len(content)), true
 				case jsonObj:

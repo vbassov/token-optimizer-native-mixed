@@ -396,7 +396,7 @@ func rpSCWordHits(words []string, r rpSCRow) int {
 	tokens := rpPyWordTokens(hay)
 	hits := 0
 	for _, w := range words {
-		if pyStrLen(w) <= 3 && tokens[w] || pyStrLen(w) > 3 && strings.Contains(hay, w) {
+		if runeLen(w) <= 3 && tokens[w] || runeLen(w) > 3 && strings.Contains(hay, w) {
 			hits++
 		}
 	}

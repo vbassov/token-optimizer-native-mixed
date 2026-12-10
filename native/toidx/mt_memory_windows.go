@@ -71,7 +71,7 @@ func mtMRParse(path string) (entries []*mtMREntry, links []mtMRLink, total int64
 			if cur != nil {
 				entries = append(entries, cur)
 			}
-			heading := pyStrip(stripped[3:])
+			heading := stripSpace(stripped[3:])
 			cur = &mtMREntry{heading: heading, lineStart: int64(i)}
 			if ds := mtFindAll(dateRe, heading); len(ds) > 0 {
 				cur.date = ds[len(ds)-1].GroupByNumber(1).String()
@@ -124,7 +124,7 @@ func mtMRRules(lines []string) []string {
 		if !mtSearch(re, l) {
 			continue
 		}
-		n := mtLower(pyStrip(l))
+		n := mtLower(stripSpace(l))
 		for _, p := range []string{"- ", "* ", "> "} {
 			if strings.HasPrefix(n, p) {
 				n = n[len(p):]
@@ -190,12 +190,12 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 				found = true
 				break
 			}
-			if pyStrip(l.text) != "" {
+			if stripSpace(l.text) != "" {
 				n++
 			}
 		}
 		if n > 3 {
-			detail := "Entry '" + pyHead(en.heading, 60) + "' has " + mtItoa(n) + " lines of inline content"
+			detail := "Entry '" + runeHead(en.heading, 60) + "' has " + mtItoa(n) + " lines of inline content"
 			if !found && en.links == 0 {
 				detail += " (no topic file link)"
 			}
@@ -216,7 +216,7 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 				keyword = true
 				all = append(all, mtFinding(
 					jsonKV{"category", "stale_keyword"}, jsonKV{"severity", "low"},
-					jsonKV{"detail", "Entry '" + pyHead(en.heading, 60) + "' contains staleness marker"},
+					jsonKV{"detail", "Entry '" + runeHead(en.heading, 60) + "' contains staleness marker"},
 					jsonKV{"line", en.lineStart}, jsonKV{"entry_idx", int64(idx)},
 					jsonKV{"fix", "Remove resolved/superseded entry or move to archive"},
 					jsonKV{"savings", int64(len(en.raw)) * 15}))
@@ -230,7 +230,7 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 		if ok && age > staleDays && !keyword {
 			all = append(all, mtFinding(
 				jsonKV{"category", "stale_date"}, jsonKV{"severity", "low"},
-				jsonKV{"detail", "Entry '" + pyHead(en.heading, 60) + "' is " + mtItoa(age) + " days old (threshold: " + mtItoa(staleDays) + ")"},
+				jsonKV{"detail", "Entry '" + runeHead(en.heading, 60) + "' is " + mtItoa(age) + " days old (threshold: " + mtItoa(staleDays) + ")"},
 				jsonKV{"line", en.lineStart}, jsonKV{"entry_idx", int64(idx)},
 				jsonKV{"fix", "Review if still relevant. Remove or update if stale."},
 				jsonKV{"savings", int64(0)}))
@@ -251,7 +251,7 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 				locs[r] = l
 				order = append(order, r)
 			}
-			l.headings = append(l.headings, pyHead(en.heading, 60))
+			l.headings = append(l.headings, runeHead(en.heading, 60))
 		}
 	}
 	for _, r := range order {
@@ -267,7 +267,7 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 	if len(claudeMDs) > 0 {
 		claudeRules := map[string]bool{}
 		for _, c := range claudeMDs {
-			for _, r := range mtMRRules(pySplitlines(c)) {
+			for _, r := range mtMRRules(splitLines(c)) {
 				claudeRules[r] = true
 			}
 		}
@@ -293,7 +293,7 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 		if mtMatch(taskRe, "## "+en.heading) {
 			all = append(all, mtFinding(
 				jsonKV{"category", "task_leakage"}, jsonKV{"severity", "low"},
-				jsonKV{"detail", "Task-tracking section '" + pyHead(en.heading, 60) + "' should be in a task tracker"},
+				jsonKV{"detail", "Task-tracking section '" + runeHead(en.heading, 60) + "' should be in a task tracker"},
 				jsonKV{"line", en.lineStart}, jsonKV{"entry_idx", int64(idx)},
 				jsonKV{"fix", "Move to project PLANS.md or task tracker. Memory is for durable facts, not ephemeral tasks."},
 				jsonKV{"savings", int64(len(en.raw)) * 15}))
@@ -308,7 +308,7 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 		if boxes >= 2 {
 			all = append(all, mtFinding(
 				jsonKV{"category", "task_leakage"}, jsonKV{"severity", "low"},
-				jsonKV{"detail", "Entry '" + pyHead(en.heading, 60) + "' contains " + mtItoa(boxes) + " task checkboxes"},
+				jsonKV{"detail", "Entry '" + runeHead(en.heading, 60) + "' contains " + mtItoa(boxes) + " task checkboxes"},
 				jsonKV{"line", en.lineStart}, jsonKV{"entry_idx", int64(idx)},
 				jsonKV{"fix", "Move task list to project PLANS.md or task tracker"},
 				jsonKV{"savings", boxes * 15}))
@@ -332,7 +332,7 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 		if len(hidden) > 0 {
 			var heads []string
 			for _, en := range hidden[:min(5, len(hidden))] {
-				heads = append(heads, pyHead(en.heading, 50))
+				heads = append(heads, runeHead(en.heading, 50))
 			}
 			detail := mtItoa(int64(len(hidden))) + " entries below line 200 (invisible to Claude): " + strings.Join(heads, ", ")
 			if more := len(hidden) - 5; more > 0 {
@@ -568,15 +568,15 @@ func runMemoryReview(args []string) int {
 		for _, en := range entries {
 			for _, l := range en.raw {
 				if mtSearch(ruleRe, l.text) {
-					inventory = append(inventory, jsonObj{{"text", pyStrip(l.text)}, {"source", "MEMORY.md"},
-						{"entry", pyHead(en.heading, 80)}, {"line", l.no + 1}})
+					inventory = append(inventory, jsonObj{{"text", stripSpace(l.text)}, {"source", "MEMORY.md"},
+						{"entry", runeHead(en.heading, 80)}, {"line", l.no + 1}})
 				}
 			}
 		}
 		for _, content := range claudeMDs {
-			for i, l := range pySplitlines(content) {
+			for i, l := range splitLines(content) {
 				if mtSearch(ruleRe, l) {
-					inventory = append(inventory, jsonObj{{"text", pyStrip(l)}, {"source", "CLAUDE.md"},
+					inventory = append(inventory, jsonObj{{"text", stripSpace(l)}, {"source", "CLAUDE.md"},
 						{"entry", ""}, {"line", int64(i + 1)}})
 				}
 			}

@@ -94,7 +94,7 @@ func pcPlanPost(in map[string]any, now time.Time) *pcPost {
 		ptHandOff("event")
 		return nil
 	}
-	if pyStrip(ev) == "SessionStart" {
+	if stripSpace(ev) == "SessionStart" {
 		ptHandOff("session_start") // _run_hook_emitting_json
 		return nil
 	}
@@ -295,8 +295,8 @@ func (t *pcPost) lock(remaining func() float64, stderr io.Writer) *ptLease {
 	if t.bootstrap {
 		name, timeout = "TOKEN_OPTIMIZER_QUALITY_BOOTSTRAP_LOCK_TIMEOUT", 2.0
 	}
-	if raw, set := e.env(name); set && pyStrip(raw) != "" {
-		f, valid, sure := pyParseFloatStr(pyStrip(raw))
+	if raw, set := e.env(name); set && stripSpace(raw) != "" {
+		f, valid, sure := pyParseFloatStr(stripSpace(raw))
 		if !sure || !valid {
 			ptQFail(name + " that float() refuses (Python warns on stderr)")
 		}
@@ -308,9 +308,9 @@ func (t *pcPost) lock(remaining func() float64, stderr io.Writer) *ptLease {
 	if l.acquire() {
 		return l
 	}
-	stem := pyStem(p.cachePath)
-	if n := pyStrLen(stem); n > 8 {
-		stem = pySliceFrom(stem, n-8)
+	stem := pathStem(p.cachePath)
+	if n := runeLen(stem); n > 8 {
+		stem = runeSliceFrom(stem, n-8)
 	}
 	var b strings.Builder
 	for _, r := range stem {

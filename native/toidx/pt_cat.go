@@ -186,10 +186,10 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	if sessionEnv == "" || storeID == "" {
 		return j, true, true
 	}
-	if (exitCode != nil && exitNonZero) || pyStrip(stderr) != "" {
+	if (exitCode != nil && exitNonZero) || stripSpace(stderr) != "" {
 		return j, true, true
 	}
-	if stdout == "" || strings.Contains(stdout, "\x00") || pyStrLen(stdout) < 500 || len(pySplitlines(stdout)) < 15 {
+	if stdout == "" || strings.Contains(stdout, "\x00") || runeLen(stdout) < 500 || len(splitLines(stdout)) < 15 {
 		return j, true, true
 	}
 	fp, found, ok := ptParseUnrangedCat(command, cwd)
@@ -278,7 +278,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 			nil, now, "", "", int64(0), "", 0.0, tuid, int64(0)}
 		return j, true, true
 	}
-	lines := len(pySplitlines(stdout))
+	lines := len(splitLines(stdout))
 	note := fmt.Sprintf("[Token Optimizer: %s (%d lines, lines 1-%d, %d bytes) is unchanged since your earlier full read in this session.]",
 		filepath.Base(fp), lines, lines, st.Size())
 	// archive_and_wrap(command, stdout, note, session_id=sid)
@@ -299,8 +299,8 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	if _, ok := redactCredentials(stdout, false); !ok {
 		return nil, false, false
 	}
-	wrapped := ptEnforceBaselineSafe(vis, ptBuildArchivePointer(note, pyStrLen(stdout), expand), stdout, true,
-		ptBuildArchivePointer("", pyStrLen(stdout), expand), false, 2206)
+	wrapped := ptEnforceBaselineSafe(vis, ptBuildArchivePointer(note, runeLen(stdout), expand), stdout, true,
+		ptBuildArchivePointer("", runeLen(stdout), expand), false, 2206)
 	j.candidate = ptGateOrNone(eg, stdout, wrapped, "bash_reread_unchanged", "Bash", command, exitCode, true)
 	if j.candidate == "" {
 		return j, true, true
@@ -309,7 +309,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	if !ok {
 		return nil, false, false
 	}
-	j.logCommand = pyHead(red, 100)
+	j.logCommand = runeHead(red, 100)
 	j.removedToks = max(0, ptTokensOf(stdout)-ptTokensOf(j.candidate))
 	if !ptCompressionLogSure() {
 		return nil, false, false

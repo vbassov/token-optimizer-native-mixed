@@ -76,7 +76,7 @@ func cmBuildOutline(filePath string, maxChars int) (out string) {
 	for _, r := range rows {
 		s := strings.Repeat("  ", strings.Count(r.qual, ".")) + cmSpan(r.line, r.end) + "  " + r.sig
 		full = append(full, s)
-		size += pyStrLen(s) + 1
+		size += runeLen(s) + 1
 	}
 	if size <= maxChars {
 		return strings.Join(full, "\n")
@@ -107,7 +107,7 @@ func cmBuildOutline(filePath string, maxChars int) (out string) {
 	var kept []string
 	size = 0
 	for _, text := range compact {
-		n := pyStrLen(text)
+		n := runeLen(text)
 		if size+n+1 > maxChars {
 			if n > 120 && size+125 <= maxChars {
 				kept = append(kept, prrRuneHead(text, 110)+" ...]")
@@ -159,13 +159,13 @@ func cmTryOutline(filePath string, e *prrEntry, offset, limit, tokensEst int64, 
 	header := "[Token Optimizer] " + name + " is unchanged since your full Read earlier in this session " +
 		"(no compaction since), so its outline is shown instead of a second full copy. " +
 		"Read with offset/limit for exact lines, Edit it directly, or Read it again for the full file."
-	body := cmBuildOutline(filePath, max(200, maxContextChars-pyStrLen(header)-40))
+	body := cmBuildOutline(filePath, max(200, maxContextChars-runeLen(header)-40))
 	if body == "" {
 		return nil
 	}
 	context := header + "\n" + body
 	tokens := ptEstimateTokens(context)
-	if float64(tokens) > float64(tokensEst)*cmMaxOutlineRatio || pyStrLen(context) > maxContextChars {
+	if float64(tokens) > float64(tokensEst)*cmMaxOutlineRatio || runeLen(context) > maxContextChars {
 		return nil
 	}
 	e.fingerprint, e.replType = marker, cmServedType

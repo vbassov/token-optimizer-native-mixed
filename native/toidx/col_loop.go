@@ -281,9 +281,9 @@ func (e *colEnv) colDetectRuntime() string {
 	if !colRuntimeChecked {
 		colRuntimeChecked = true
 		v, _ := e.getenv("TOKEN_OPTIMIZER_RUNTIME")
-		o := ptQLower(pyStrip(v))
+		o := ptQLower(stripSpace(v))
 		if o != "" && o != "claude" {
-			e.warn("[Token Optimizer] ignoring TOKEN_OPTIMIZER_RUNTIME=" + pyReprStr(pyHead(o, 40)) +
+			e.warn("[Token Optimizer] ignoring TOKEN_OPTIMIZER_RUNTIME=" + pyReprStr(runeHead(o, 40)) +
 				": accepted values are claude; this build supports Claude Code only.\n")
 		}
 	}

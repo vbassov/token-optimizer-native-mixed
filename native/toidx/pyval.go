@@ -263,7 +263,7 @@ func isPySpace(c rune) bool {
 	return false
 }
 
-func pyLstrip(s string) string {
+func stripSpaceLeft(s string) string {
 	for i, c := range s {
 		if !isPySpace(c) {
 			return s[i:]

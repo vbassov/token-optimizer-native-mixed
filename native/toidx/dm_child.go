@@ -128,7 +128,7 @@ func dmChildArgv(child string, args ...string) []string {
 func (s *dmServer) runChild(env []string, timeout time.Duration, child string, args ...string) dmExecResult {
 	res := s.exec.Run(dmChildArgv(child, args...), env, timeout)
 	if res.Code == dmExitHandoff {
-		s.logRegen("child " + child + " does not handle this: " + pyStrip(res.Stderr))
+		s.logRegen("child " + child + " does not handle this: " + stripSpace(res.Stderr))
 	}
 	return res
 }

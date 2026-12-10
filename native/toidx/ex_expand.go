@@ -203,7 +203,7 @@ func exCrossRuntimeRoots(exclude []string) []string {
 
 // exMayCrossRuntimes is _expand_may_cross_runtimes.
 func exMayCrossRuntimes() bool {
-	return pyStrip(os.Getenv("TOKEN_OPTIMIZER_RUNTIME")) == "" && pyStrip(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")) == ""
+	return stripSpace(os.Getenv("TOKEN_OPTIMIZER_RUNTIME")) == "" && stripSpace(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")) == ""
 }
 
 // exIterDir is sorted-by-OS-order iterdir(): NTFS lists names in upper-case
@@ -304,7 +304,7 @@ func exManifest(path string) []jsonObj {
 	}
 	var out []jsonObj
 	for _, line := range exUniversalLines(string(data)) {
-		line = pyStrip(line)
+		line = stripSpace(line)
 		if line == "" {
 			continue
 		}
@@ -394,7 +394,7 @@ func exList(r *exResult, o *exOptions) *exResult {
 			}
 			if strings.Contains(ts, "T") {
 				parts := strings.Split(ts, "T")
-				ts = parts[0] + " " + pyHead(parts[1], 8)
+				ts = parts[0] + " " + runeHead(parts[1], 8)
 			}
 			name := "?"
 			if v, ok := jsonObjGet(e, "tool_name"); ok {
@@ -612,7 +612,7 @@ func exHeader(data jsonObj, id, sdName, response string, totalLines int) string 
 			ptQFail("archive source field that is not a str")
 		}
 		seen[kl[1]] = true
-		src = append(src, kl[1]+"="+pyHead(s, 80))
+		src = append(src, kl[1]+"="+runeHead(s, 80))
 	}
 	if len(src) > 0 {
 		bits = append(bits, "src="+strings.Join(src, ","))

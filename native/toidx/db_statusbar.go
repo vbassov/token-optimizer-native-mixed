@@ -41,11 +41,11 @@ func dbSBPendingGlob(dir string) []string { return dbSBList(dir, "global-pending
 
 // dbSBKey is _status_bar_key: a file-name-safe key for a session id.
 func dbSBKey(sid string) string {
-	if pyStrLen(sid) <= 100 {
+	if runeLen(sid) <= 100 {
 		return sid
 	}
 	sum := sha256.Sum256([]byte(sid))
-	return pyHead(sid, 64) + "-" + hex.EncodeToString(sum[:])[:16]
+	return runeHead(sid, 64) + "-" + hex.EncodeToString(sum[:])[:16]
 }
 
 // dbSBRetryDelay is retry_delay(failures), in seconds.
@@ -204,7 +204,7 @@ func dbSBFreshStamp(c *dbCtx, prior jsonObj) float64 {
 	previous, ok := dbSBStamp(prior)
 	if v, present := dbGet(prior, "computed_at"); !ok && present {
 		if s, isStr := v.(string); isStr {
-			f, err := strconv.ParseFloat(pyStrip(s), 64)
+			f, err := strconv.ParseFloat(stripSpace(s), 64)
 			previous, ok = f, err == nil
 		}
 	}

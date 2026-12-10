@@ -19,7 +19,7 @@ var prrDeadlineExit = func() { os.Exit(0) }
 // TOKEN_OPTIMIZER_HOOK_BUDGET_MS override (a non-positive one means no deadline,
 // an unparseable one the default).
 func prrBudget() float64 {
-	ov := pyStrip(os.Getenv("TOKEN_OPTIMIZER_HOOK_BUDGET_MS"))
+	ov := stripSpace(os.Getenv("TOKEN_OPTIMIZER_HOOK_BUDGET_MS"))
 	if ov == "" {
 		return prrBudgetS
 	}

@@ -52,7 +52,7 @@ var ptStoreRetentionRe = lazyRe(`^[+-]?[0-9]{1,18}$`)
 // TOKEN_OPTIMIZER_CACHE_RETENTION_HOURS clamped to 1..720, 48 when it is not
 // a whole number of ASCII digits.
 func ptStoreRetentionHours() int64 {
-	raw := pyStrip(os.Getenv("TOKEN_OPTIMIZER_CACHE_RETENTION_HOURS"))
+	raw := stripSpace(os.Getenv("TOKEN_OPTIMIZER_CACHE_RETENTION_HOURS"))
 	if !ptStoreRetentionRe().MatchString(raw) {
 		return ptStoreRetentionDefault
 	}

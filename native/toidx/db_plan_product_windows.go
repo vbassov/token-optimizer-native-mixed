@@ -169,7 +169,7 @@ func dbPlanProductRecord(x *dbPlanProductX, rec val) {
 		if content := get(a, "content"); isStr(content) {
 			n, nok := dbPlanPyInt(dbPlanAny(get(a, "skillCount")))
 			x.Recs = append(x.Recs, dbPlanXRec{Kind: dbPlanXListing, T: stamp, HasT: true,
-				Size: int64(pyStrLen(strVal(content))), Count: n, CountOK: nok})
+				Size: int64(runeLen(strVal(content))), Count: n, CountOK: nok})
 		}
 	}
 	deferred := strEq(kind, "deferred_tools_delta")
@@ -250,11 +250,11 @@ func dbPlanProductDelta(r *dbPlanXRec, a val, deferred bool) {
 				continue
 			}
 			name := ""
-			if pyStrip(s) != "" {
+			if stripSpace(s) != "" {
 				name = firstToken(s)
 			}
 			if dbPlanServer(name) != "" {
-				r.Set = append(r.Set, dbPlanXSet{name, int64(pyStrLen(s))})
+				r.Set = append(r.Set, dbPlanXSet{name, int64(runeLen(s))})
 			}
 		}
 	case len(names) == len(values):
@@ -262,7 +262,7 @@ func dbPlanProductDelta(r *dbPlanXRec, a val, deferred bool) {
 			n, ok1 := names[j].(string)
 			v, ok2 := values[j].(string)
 			if ok1 && ok2 {
-				r.Set = append(r.Set, dbPlanXSet{n, int64(pyStrLen(v))})
+				r.Set = append(r.Set, dbPlanXSet{n, int64(runeLen(v))})
 			}
 		}
 	default:

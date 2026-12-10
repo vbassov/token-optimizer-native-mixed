@@ -91,7 +91,7 @@ func (e *ptQEnv) upsConciseStyleActive() bool {
 	if !isStr {
 		return false
 	}
-	cleaned := ssStructLower(pyStrip(s))
+	cleaned := ssStructLower(stripSpace(s))
 	if cleaned == "" {
 		return false
 	}
@@ -135,8 +135,8 @@ func upsRequestOutputs(path string) (before, outs []int64, ok bool) {
 	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
 	slot := map[string]int{}
 	var seen int64
-	for _, line := range pySplitlines(text) {
-		line = pyStrip(line)
+	for _, line := range splitLines(text) {
+		line = stripSpace(line)
 		if line == "" {
 			continue
 		}
@@ -214,7 +214,7 @@ func (e *ptQEnv) upsSavingsRowFor(eventType string, tokens int64, sid, detail st
 		switch sid {
 		case "", "unknown", "test-123", "perf_test", "regtest", "demo":
 		default:
-			if pyStrLen(sid) <= 20 && !strings.Contains(sid, "-") {
+			if runeLen(sid) <= 20 && !strings.Contains(sid, "-") {
 				r.unjoinable = 1
 			}
 		}
@@ -251,7 +251,7 @@ func (e *ptQEnv) upsCalibrate(rawSID, filepath string, outputs func() ([]int64, 
 	if !ptQExists(filepath) {
 		return nil
 	}
-	sid := pyStrip(rawSID)
+	sid := stripSpace(rawSID)
 	if sid == "" {
 		return nil
 	}
@@ -417,7 +417,7 @@ func (e *ptQEnv) upsPlanVerbosity(in map[string]any) *upsVerbosity {
 	}
 
 	// Session identity guard.
-	rawSID := pyStrip(sessionID)
+	rawSID := stripSpace(sessionID)
 	wantSID := ""
 	if rawSID != "" {
 		wantSID = ptSanitizeSessionID(rawSID)
@@ -426,7 +426,7 @@ func (e *ptQEnv) upsPlanVerbosity(in map[string]any) *upsVerbosity {
 		wantSID = ""
 	}
 	if wantSID != "" {
-		haveSID := ptSanitizeSessionID(strings.Replace(pyStem(v.cachePath), "quality-cache-", "", 1))
+		haveSID := ptSanitizeSessionID(strings.Replace(pathStem(v.cachePath), "quality-cache-", "", 1))
 		if haveSID == "" || haveSID == "unknown" || haveSID != wantSID {
 			shown := haveSID
 			if shown == "" {

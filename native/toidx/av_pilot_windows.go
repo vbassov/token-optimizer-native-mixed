@@ -463,8 +463,8 @@ func avPilotRouting(snap string) jsonObj {
 		if !utf8.Valid(data) {
 			return off // UnicodeDecodeError: collect's except
 		}
-		if failure := pyStrip(ssPyText(data)); failure != "" {
-			return append(off, jsonKV{"failure", pyHead(failure, 200)})
+		if failure := stripSpace(ssPyText(data)); failure != "" {
+			return append(off, jsonKV{"failure", runeHead(failure, 200)})
 		}
 	}
 	injected, has := ssReadMarker(snap, "routing_injected_at")

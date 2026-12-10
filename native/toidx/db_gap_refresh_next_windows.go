@@ -89,7 +89,7 @@ func dbGapRfNext(c *dbCtx, summary jsonObj) {
 		history = jsonObjSet(history, id, record)
 		if age < 7 {
 			short := "+$" + avCommaFixed(amount, 0) + "/mo ready: /token-optimizer:next"
-			output = jsonObj{{"id", id}, {"short", pyHead(short, 40)}, {"net_usd_month", amount},
+			output = jsonObj{{"id", id}, {"short", runeHead(short, 40)}, {"net_usd_month", amount},
 				{"first_seen", ptQGet(record.(jsonObj), "first_seen", nil)}, {"computed_at", stamp}}
 		}
 	}

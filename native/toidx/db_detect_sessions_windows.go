@@ -126,12 +126,12 @@ func dbDetectClaudeMDContent(c *dbCtx, components any) string {
 				continue
 			}
 			if data, err := os.ReadFile(p); err == nil {
-				content = pyHead(dbDetectText(data), 50_000)
+				content = runeHead(dbDetectText(data), 50_000)
 			}
 			if content != "" {
 				break
 			}
 		}
 	}
-	return pyHead(content, 50_000)
+	return runeHead(content, 50_000)
 }

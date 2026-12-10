@@ -148,7 +148,7 @@ func ptGrepPassthrough(ti map[string]any) bool {
 }
 
 func (b *ptBuiltinRegexps) isErrorOrWarning(vis *ptVisRegexps, line string) bool {
-	st := pyStrip(line)
+	st := stripSpace(line)
 	if st == "" {
 		return false
 	}
@@ -159,11 +159,11 @@ func (b *ptBuiltinRegexps) isErrorOrWarning(vis *ptVisRegexps, line string) bool
 }
 
 func (b *ptBuiltinRegexps) trimMatch(vis *ptVisRegexps, body string) string {
-	n := pyStrLen(body)
+	n := runeLen(body)
 	if n <= 160 || b.isErrorOrWarning(vis, body) {
 		return body
 	}
-	return fmt.Sprintf("%s... [trimmed, +%d chars]", pyHead(body, 160), n-160)
+	return fmt.Sprintf("%s... [trimmed, +%d chars]", runeHead(body, 160), n-160)
 }
 
 func ptPassesSavings(orig, rep int, minRatio float64) bool {
@@ -198,10 +198,10 @@ func ptIsDigitStr(s string) (bool, bool) {
 
 // ptCompressGrepContent is compress_grep_content ("" = None; ok=false: not sure).
 func ptCompressGrepContent(b *ptBuiltinRegexps, vis *ptVisRegexps, text string, numFiles int, numMatches *int) (string, bool) {
-	if pyStrLen(text) < 4096 || numFiles <= 1 {
+	if runeLen(text) < 4096 || numFiles <= 1 {
 		return "", true
 	}
-	lines := pySplitlines(text)
+	lines := splitLines(text)
 	if len(lines) < 15 {
 		return "", true
 	}
@@ -235,7 +235,7 @@ func ptCompressGrepContent(b *ptBuiltinRegexps, vis *ptVisRegexps, text string, 
 		if !sure {
 			return "", false
 		}
-		if pyStrip(f) == "" || dig {
+		if stripSpace(f) == "" || dig {
 			return "", true
 		}
 		if _, seen := files[f]; !seen {
@@ -269,7 +269,7 @@ func ptCompressGrepContent(b *ptBuiltinRegexps, vis *ptVisRegexps, text string, 
 		out = append(out, errs...)
 	}
 	result := strings.Join(out, "\n")
-	if !ptPassesSavings(pyStrLen(text), pyStrLen(result), 0.15) {
+	if !ptPassesSavings(runeLen(text), runeLen(result), 0.15) {
 		return "", true
 	}
 	return result, true
@@ -277,7 +277,7 @@ func ptCompressGrepContent(b *ptBuiltinRegexps, vis *ptVisRegexps, text string, 
 
 // ptSplitDirBase is _split_dir_base (ok=false = None).
 func ptSplitDirBase(path string) (string, string, bool) {
-	p := pyStrip(path)
+	p := stripSpace(path)
 	if p == "" {
 		return "", "", false
 	}
@@ -300,12 +300,12 @@ func ptSplitDirBase(path string) (string, string, bool) {
 
 // ptCompressGrepCount is compress_grep_count ("" = None; ok=false: not sure).
 func ptCompressGrepCount(b *ptBuiltinRegexps, text string) (string, bool) {
-	if pyStrLen(text) < 4096 {
+	if runeLen(text) < 4096 {
 		return "", true
 	}
 	var lines []string
-	for _, ln := range pySplitlines(text) {
-		if pyStrip(ln) != "" {
+	for _, ln := range splitLines(text) {
+		if stripSpace(ln) != "" {
 			lines = append(lines, ln)
 		}
 	}
@@ -370,7 +370,7 @@ func ptCompressGrepCount(b *ptBuiltinRegexps, text string) (string, bool) {
 		out = append(out, errs...)
 	}
 	result := strings.Join(out, "\n")
-	if !ptPassesSavings(pyStrLen(text), pyStrLen(result), 0.25) {
+	if !ptPassesSavings(runeLen(text), runeLen(result), 0.25) {
 		return "", true
 	}
 	return result, true
@@ -383,7 +383,7 @@ func ptCompressGlobPaths(paths []string, totalMatches *int, truncated bool, labe
 	}
 	raw := 0
 	for _, p := range paths {
-		raw += pyStrLen(p) + 1
+		raw += runeLen(p) + 1
 	}
 	if raw < 4096 {
 		return nil
@@ -419,7 +419,7 @@ func ptCompressGlobPaths(paths []string, totalMatches *int, truncated bool, labe
 	}
 	rep := 0
 	for _, ln := range out {
-		rep += pyStrLen(ln) + 1
+		rep += runeLen(ln) + 1
 	}
 	if !ptPassesSavings(raw, rep, 0.25) {
 		return nil
@@ -476,13 +476,13 @@ func ptBuildBuiltinOutput(tool string, raw jsonObj, ti map[string]any, footer st
 		return append(out, jsonKV{k, v})
 	}
 	listResult := func(orig, safe, summary []string, feature, gateTool string) (jsonObj, int, int, bool, bool) {
-		newNames := append(append([]string(nil), summary...), pyStrip(footer))
+		newNames := append(append([]string(nil), summary...), stripSpace(footer))
 		origChars, repChars := 0, 0
 		for _, f := range orig {
-			origChars += pyStrLen(f) + 1
+			origChars += runeLen(f) + 1
 		}
 		for _, ln := range newNames {
-			repChars += pyStrLen(ln) + 1
+			repChars += runeLen(ln) + 1
 		}
 		if !ptPassesSavings(origChars, repChars, 0.25) {
 			return nil, 0, 0, false, true
@@ -519,7 +519,7 @@ func ptBuildBuiltinOutput(tool string, raw jsonObj, ti map[string]any, footer st
 			return nil, 0, 0, false, false
 		}
 		contentV, _ := jsonObjGet(raw, "content")
-		if content, isStr := contentV.(string); isStr && pyStrLen(content) >= 4096 {
+		if content, isStr := contentV.(string); isStr && runeLen(content) >= 4096 {
 			safeContent, ok := redact(content)
 			if !ok {
 				return nil, 0, 0, false, false
@@ -548,7 +548,7 @@ func ptBuildBuiltinOutput(tool string, raw jsonObj, ti map[string]any, footer st
 				return nil, 0, 0, false, true
 			}
 			newContent := comp + footer
-			origChars, repChars := pyStrLen(content), pyStrLen(newContent)
+			origChars, repChars := runeLen(content), runeLen(newContent)
 			if !ptPassesSavings(origChars, repChars, minRatio) {
 				return nil, 0, 0, false, true
 			}
@@ -628,7 +628,7 @@ func ptVersionSupported(in map[string]any) (bool, bool) {
 		return v[0] > 2 || v[0] == 2 && v[1] >= 1, true
 	}
 	for _, k := range []string{"CLAUDE_CODE_VERSION", "CLAUDE_VERSION"} {
-		raw := pyStrip(os.Getenv(k))
+		raw := stripSpace(os.Getenv(k))
 		if raw == "" {
 			continue
 		}
@@ -639,7 +639,7 @@ func ptVersionSupported(in map[string]any) (bool, bool) {
 			return cmp(m)
 		}
 	}
-	if ag := pyStrip(os.Getenv("AI_AGENT")); ag != "" {
+	if ag := stripSpace(os.Getenv("AI_AGENT")); ag != "" {
 		if !ptASCII(ag) {
 			return false, false
 		}
@@ -649,7 +649,7 @@ func ptVersionSupported(in map[string]any) (bool, bool) {
 	}
 	for _, k := range []string{"claude_code_version", "version"} {
 		raw, ok := in[k].(string)
-		if !ok || pyStrip(raw) == "" {
+		if !ok || stripSpace(raw) == "" {
 			continue
 		}
 		if !ptASCII(raw) {
@@ -709,7 +709,7 @@ func ptLogSavingsEvent(snap, eventType string, tokens int64, sid, detail string,
 }
 
 func ptWriteSavingsEvent(snap, eventType string, tokens int64, sid, detail string, costPerMtok float64) {
-	if pyMkdir(snap, 0o700) != nil || os.Chmod(snap, 0o700) != nil {
+	if mkdirLeafMode(snap, 0o700) != nil || os.Chmod(snap, 0o700) != nil {
 		return
 	}
 	row := &trendsRow{Table: "savings_events",
@@ -884,7 +884,7 @@ func ptTailResults(path string, wanted map[string]bool) (map[string][2]int, erro
 				if strings.Contains(s, "Full result archived") {
 					m = 1
 				}
-				found[id] = [2]int{pyStrLen(s), m}
+				found[id] = [2]int{runeLen(s), m}
 			}
 		}
 	}
@@ -1028,7 +1028,7 @@ type ptBuiltinJob struct {
 // ptPlanBuiltin plans maybe_emit_builtin_replacement; nil job with ok=true
 // means it returns before touching anything.
 func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid string, charCount int) (*ptBuiltinJob, bool) {
-	if v := strings.ToLower(pyStrip(os.Getenv("TOKEN_OPTIMIZER_NO_UPDATED_TOOL_OUTPUT"))); ptIn(v, "1", "true", "yes", "on") {
+	if v := strings.ToLower(stripSpace(os.Getenv("TOKEN_OPTIMIZER_NO_UPDATED_TOOL_OUTPUT"))); ptIn(v, "1", "true", "yes", "on") {
 		return nil, true
 	}
 	supported, ok := ptVersionSupported(in)

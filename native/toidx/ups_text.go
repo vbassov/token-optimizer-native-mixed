@@ -274,7 +274,7 @@ func upsSafeRecovered(value any, limit int) string {
 	if !ok {
 		return ""
 	}
-	text := strings.Join(pyFields(red), " ")
+	text := strings.Join(splitSpace(red), " ")
 	var b strings.Builder
 	for _, r := range text {
 		if r < 0x20 || r == 0x7f {
@@ -298,5 +298,5 @@ func upsSafeRecovered(value any, limit int) string {
 	if limit == rdNoCut {
 		return text
 	}
-	return pyHead(text, max(0, limit))
+	return runeHead(text, max(0, limit))
 }

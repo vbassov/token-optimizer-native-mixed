@@ -387,8 +387,8 @@ func ptIsDeliberateContentRead(re *ptGateRegexps, command string) bool {
 		return true
 	}
 	var segs []string
-	for _, s := range reSplit(re.chainSplit, pyStrip(command)) {
-		if t := pyStrip(s); t != "" {
+	for _, s := range reSplit(re.chainSplit, stripSpace(command)) {
+		if t := stripSpace(s); t != "" {
 			segs = append(segs, t)
 		}
 	}

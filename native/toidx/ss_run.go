@@ -150,7 +150,7 @@ func ssSourceWord(v any) string {
 		if s == "" {
 			return ""
 		}
-		s = pyStrip(s)
+		s = stripSpace(s)
 		if !ptASCII(s) {
 			ptQFail("non-ASCII source")
 		}

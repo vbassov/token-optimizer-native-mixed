@@ -48,7 +48,7 @@ var (
 	// ssDmnSandboxed is _daemon_snapshot_sandboxed(): the snapshot override
 	// or a redirected home (both frozen at measure import).
 	ssDmnSandboxed = func(c *ssCtx) bool {
-		return pyStrip(c.env.envOr("TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || c.env.homeRedirected()
+		return stripSpace(c.env.envOr("TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || c.env.homeRedirected()
 	}
 	ssDmnServiceInstalled = ptQServiceInstalled // _daemon_service_installed("Windows")
 	ssDmnVerifyPort       = ptQVerifyDaemonPort // _verify_daemon_port(timeout_seconds=1, retries=1, retry_sleep=0)
@@ -61,7 +61,7 @@ var (
 // remote_host() is "" or "remote" (ssRun skips a cloud / Cowork VM), where
 // is_claude_code_cloud() is False, so the answer is always False here.
 func ssDmnRemoteLean(c *ssCtx) bool {
-	switch strings.ToLower(pyStrip(c.env.envOr("TOKEN_OPTIMIZER_REMOTE_LEAN"))) {
+	switch strings.ToLower(stripSpace(c.env.envOr("TOKEN_OPTIMIZER_REMOTE_LEAN"))) {
 	case "0", "false", "no", "off":
 		return false
 	}
@@ -120,8 +120,8 @@ func ssDmnVersion(c *ssCtx) string {
 		ptQFail("plugin.json is not an object") // .get raises AttributeError at measure import
 	}
 	if v, has := jsonObjGet(obj, "version"); has {
-		if s, isStr := v.(string); isStr && pyStrip(s) != "" {
-			return pyStrip(s)
+		if s, isStr := v.(string); isStr && stripSpace(s) != "" {
+			return stripSpace(s)
 		}
 	}
 	return ssDmnDefaultVersion
@@ -148,8 +148,8 @@ func ssDmnInstallFailedReason(c *ssCtx) (string, bool) {
 	if !utf8.Valid(data) {
 		ptQFail("install-failed marker that is not UTF-8") // errors="replace" not reproduced
 	}
-	text := pyStrip(ssDmnUniversalNewlines(string(data)))
-	lines := pySplitlines(text)
+	text := stripSpace(ssDmnUniversalNewlines(string(data)))
+	lines := splitLines(text)
 	if len(lines) == 0 {
 		return "", false
 	}
@@ -281,7 +281,7 @@ func ssDmnTaskAction() (command string, has bool, enabled int) {
 	if m == nil {
 		return "", false, -1
 	}
-	command, enabled = pyStrip(m[1]), -1
+	command, enabled = stripSpace(m[1]), -1
 	if s := ssDmnSettingsRe().FindStringSubmatch(raw); s != nil {
 		if en := ssDmnEnabledRe().FindStringSubmatch(s[1]); en != nil {
 			enabled = 0
@@ -303,7 +303,7 @@ func ssDmnXMLUnescape(s string) string {
 
 // ssDmnCleanCommand is unescape(command).strip().strip('"').strip().
 func ssDmnCleanCommand(command string) string {
-	return pyStrip(strings.Trim(pyStrip(ssDmnXMLUnescape(command)), `"`))
+	return stripSpace(strings.Trim(stripSpace(ssDmnXMLUnescape(command)), `"`))
 }
 
 // ssDmnIsConsoleFlasher is _windows_action_is_console_flasher(command).
@@ -315,7 +315,7 @@ func ssDmnIsConsoleFlasher(command string) bool {
 	if i := strings.LastIndex(name, `\`); i >= 0 {
 		name = name[i+1:]
 	}
-	name = strings.ToLower(strings.Trim(pyStrip(name), `"`))
+	name = strings.ToLower(strings.Trim(stripSpace(name), `"`))
 	if strings.HasSuffix(name, ".cmd") || strings.HasSuffix(name, ".bat") {
 		return name == ssDmnLauncherName
 	}

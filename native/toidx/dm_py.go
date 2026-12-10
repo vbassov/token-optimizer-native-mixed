@@ -17,7 +17,7 @@ import (
 // ASCII digits with single underscores between digits. Values beyond int64
 // saturate (callers only compare against small bounds).
 func dmPyInt(s string) (int64, bool) {
-	s = pyStrip(s)
+	s = stripSpace(s)
 	if s == "" {
 		return 0, false
 	}

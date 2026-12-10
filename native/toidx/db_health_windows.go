@@ -259,7 +259,7 @@ func dbHealthInstalledVersion(c *dbCtx) (string, bool) {
 			ptQFail("db_health_version_output_not_ascii") // text=True decodes with the ANSI code page
 		}
 	}
-	f := pyFields(out)
+	f := splitSpace(out)
 	if len(f) == 0 {
 		return "", false
 	}
@@ -297,7 +297,7 @@ func dbHealthSessions(c *dbCtx) []dbHealthSession {
 		claude = append(claude, p)
 		d := &mcDetail{ppid: p.ppid}
 		if h, ok := openLimited(p.pid); ok {
-			d.path, d.cmdline = pyStrip(imagePath(h)), pyStrip(commandLine(h))
+			d.path, d.cmdline = stripSpace(imagePath(h)), stripSpace(commandLine(h))
 			start[p.pid] = startTimeUTC(h)
 			_ = syscall.CloseHandle(h)
 		}
@@ -357,8 +357,8 @@ var dbHealthPSCreationRe = lazyRe(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\
 func dbHealthCreation(c *dbCtx, pid uint32) (string, int64, bool) {
 	id := strconv.FormatUint(uint64(pid), 10)
 	if out, ok := mcHidden(10*time.Second, "wmic", "process", "where", "ProcessId="+id, "get", "CreationDate", "/format:list"); ok {
-		for _, line := range pySplitlines(out) {
-			v, found := strings.CutPrefix(pyStrip(line), "CreationDate=")
+		for _, line := range splitLines(out) {
+			v, found := strings.CutPrefix(stripSpace(line), "CreationDate=")
 			if !found {
 				continue
 			}
@@ -369,10 +369,10 @@ func dbHealthCreation(c *dbCtx, pid uint32) (string, int64, bool) {
 	}
 	out, ok := mcHidden(10*time.Second, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
 		"(Get-CimInstance Win32_Process -Filter 'ProcessId="+id+"').CreationDate | ForEach-Object { $_.ToString('o') }")
-	if !ok || pyStrip(out) == "" {
+	if !ok || stripSpace(out) == "" {
 		return "", 0, false
 	}
-	m := dbHealthPSCreationRe().FindStringSubmatch(pyStrip(out))
+	m := dbHealthPSCreationRe().FindStringSubmatch(stripSpace(out))
 	if m == nil {
 		return "", 0, false
 	}

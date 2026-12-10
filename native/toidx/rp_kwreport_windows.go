@@ -167,7 +167,7 @@ func rpKWTripwireHealth(rows []jsonObj) jsonObj {
 
 // rpKWSchedulerStatus is keepwarm_scheduler_status() on Windows (the launchd branch).
 func rpKWSchedulerStatus(kw *dkModCtx) jsonObj {
-	home := pyHome()
+	home := homeDir()
 	if home == "" {
 		ptQFail("home directory unknown")
 	}
@@ -390,7 +390,7 @@ func runKeepwarmReport(args []string) int {
 				if !isStr {
 					ptQFail("top session id that is not a str")
 				}
-				o.P("    " + rpF(pyHead(sid, 24), "<24") + "  realized $" + rpF(rpIdx(t, "realized_usd"), ".2f") +
+				o.P("    " + rpF(runeHead(sid, 24), "<24") + "  realized $" + rpF(rpIdx(t, "realized_usd"), ".2f") +
 					"  spend $" + rpF(rpIdx(t, "spend_usd"), ".2f") + "  (" + rpStr(rpIdx(t, "pings")) + " pings)")
 			}
 		}

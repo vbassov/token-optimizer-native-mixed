@@ -141,7 +141,7 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 	var pid any
 	running := false
 	if raw, err := os.ReadFile(filepath.Join(logDir, "daemon.pid")); err == nil {
-		if n, ok := pyParseIntStr(pyStrip(string(raw))); ok {
+		if n, ok := pyParseIntStr(stripSpace(string(raw))); ok {
 			pid, running = n, n > 0 && ssDmn2WinPidRunning(n)
 		}
 	}

@@ -83,7 +83,7 @@ func ptIsSearchMatchLine(line string) bool {
 		return false
 	}
 	g, _, _, _ := pyreGroup(m, 1)
-	fname := pyStrip(g)
+	fname := stripSpace(g)
 	if fname == "" || (strings.Trim(fname, "0123456789") == "") {
 		return false
 	}
@@ -95,10 +95,10 @@ func ptIsSearchMatchLine(line string) bool {
 
 // ptStdoutHasErrorPatterns is bash_compress_hook._stdout_has_error_patterns.
 func ptStdoutHasErrorPatterns(stdout string, isSearch bool) bool {
-	if stdout == "" || pyStrLen(stdout) < 500 {
+	if stdout == "" || runeLen(stdout) < 500 {
 		return false
 	}
-	lines := pySplitlines(stdout)
+	lines := splitLines(stdout)
 	threshold := float64(len(lines)) * 0.10
 	n := 0
 	for _, l := range lines {

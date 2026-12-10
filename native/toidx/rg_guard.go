@@ -129,7 +129,7 @@ type rgDecision struct {
 }
 
 func rgDebugOn() bool {
-	switch strings.ToLower(pyStrip(os.Getenv("TOKEN_OPTIMIZER_DEBUG"))) {
+	switch strings.ToLower(stripSpace(os.Getenv("TOKEN_OPTIMIZER_DEBUG"))) {
 	case "", "0", "false", "no":
 		return false
 	}
@@ -184,7 +184,7 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		return allow, true
 	}
 	sid, isStr := sidv.(string)
-	if !isStr || pyStrip(sid) == "" {
+	if !isStr || stripSpace(sid) == "" {
 		return allow, true // `.strip()` of a non-str raises inside the try: allowed
 	}
 	if !rgIDRe().MatchString(sid) {
@@ -375,7 +375,7 @@ func rgReadManifestTail(path string, size int64) ([]any, int) {
 	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
 	var lines []string
 	for _, ln := range strings.Split(text, "\n") {
-		ln = pyStrip(ln)
+		ln = stripSpace(ln)
 		if ln != "" {
 			lines = append(lines, ln)
 		}
@@ -424,7 +424,7 @@ func rgContextResetAt(archiveDir string) (float64, bool) {
 	if !utf8.Valid(raw) {
 		return 0, true // UnicodeDecodeError is a ValueError
 	}
-	s := pyStrip(string(raw))
+	s := stripSpace(string(raw))
 	for _, r := range s {
 		if r > 0x7e {
 			ptHandOff("reset_marker")
@@ -451,7 +451,7 @@ func rgContextResetAt(archiveDir string) (float64, bool) {
 
 // rgWindowSeconds is _guard_window_seconds.
 func rgWindowSeconds() (float64, bool) {
-	raw := pyStrip(os.Getenv("TOKEN_OPTIMIZER_REFETCH_GUARD_WINDOW_SECONDS"))
+	raw := stripSpace(os.Getenv("TOKEN_OPTIMIZER_REFETCH_GUARD_WINDOW_SECONDS"))
 	if raw == "" {
 		return rgDefaultWindow, true
 	}
@@ -677,7 +677,7 @@ func rgRefetchCredit(snap, sid, id, response string, full int64, denial string) 
 		}
 		kept = min(full, int64(float64(chars)/ptCodeCharsPerTok))
 	}
-	return max(0, kept-int64(float64(pyStrLen(denial))/ptCodeCharsPerTok))
+	return max(0, kept-int64(float64(runeLen(denial))/ptCodeCharsPerTok))
 }
 
 // rgVerifiedReplacement judges the session's pending replacements against the
@@ -711,7 +711,7 @@ func rgRebuiltPreviewChars(response, id string) int64 {
 	}
 	expand, _ := ptExpandCommand(id)
 	footer := "\n\n[Full result archived: saved to disk, not lost.\n" + expand + "\n]"
-	return int64(pyStrLen(ptStructuredPreview(response)) + pyStrLen(footer))
+	return int64(runeLen(ptStructuredPreview(response)) + runeLen(footer))
 }
 
 // rgTokens is int(entry.get("tokens_est") or 0).

@@ -632,7 +632,7 @@ func ptSplitStatements(command string) ([]string, bool) {
 	out = append(out, join())
 	var res []string
 	for _, s := range out {
-		if t := pyStrip(s); t != "" {
+		if t := stripSpace(s); t != "" {
 			res = append(res, t)
 		}
 	}

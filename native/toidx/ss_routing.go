@@ -116,7 +116,7 @@ func ssRoutingPlanFor(c *ssCtx) *ssRoutingPlan {
 
 // ssRoutingEnvDisabled is _env_disabled(os.environ).
 func ssRoutingEnvDisabled() bool {
-	switch strings.ToLower(pyStrip(os.Getenv(ssRoutingEnvFlag))) {
+	switch strings.ToLower(stripSpace(os.Getenv(ssRoutingEnvFlag))) {
 	case "0", "false", "no", "off":
 		return true
 	}
@@ -323,7 +323,7 @@ func ssRoutingTrimsRecorded(snap string) bool {
 	}
 	var rows []any
 	for _, line := range strings.Split(ssPyText(data), "\n") {
-		line = pyStrip(line)
+		line = stripSpace(line)
 		if line == "" {
 			continue
 		}
@@ -355,7 +355,7 @@ func ssReadMarker(snap, name string) (string, bool) {
 	if err != nil || !utf8.Valid(data) {
 		return "", false
 	}
-	s := pyStrip(ssPyText(data))
+	s := stripSpace(ssPyText(data))
 	return s, s != ""
 }
 

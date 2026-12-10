@@ -126,8 +126,8 @@ func dmPluginVersion(root string) string {
 	if !ok {
 		return "0.0.0"
 	}
-	if s, isStr := dmObjVal(v, "version").(string); isStr && pyStrip(s) != "" {
-		return pyStrip(s)
+	if s, isStr := dmObjVal(v, "version").(string); isStr && stripSpace(s) != "" {
+		return stripSpace(s)
 	}
 	return "0.0.0"
 }
@@ -144,12 +144,12 @@ func dmResolveHost(hostPath string) string {
 	if !ok {
 		raw = os.Getenv("TOKEN_OPTIMIZER_HOST")
 	}
-	raw = pyStrip(raw)
+	raw = stripSpace(raw)
 	if raw == "" {
 		data, err := os.ReadFile(hostPath)
 		switch {
 		case err == nil && dmUTF8Valid(data):
-			raw = pyStrip(dmUniversalNewlines(string(data)))
+			raw = stripSpace(dmUniversalNewlines(string(data)))
 		case err != nil && !os.IsNotExist(err):
 			fmt.Fprintf(os.Stderr, "[Token Optimizer] Warning: could not read dashboard host file %s: %v\n", hostPath, err)
 		}
@@ -167,7 +167,7 @@ func dmThrashCheck(cfg dmConfig, now func() time.Time) bool {
 	if _, err := os.Stat(tp); err == nil {
 		content := ""
 		if data, err := os.ReadFile(tp); err == nil {
-			content = pyStrip(dmUniversalNewlines(string(data)))
+			content = stripSpace(dmUniversalNewlines(string(data)))
 		}
 		if content == dmUninstallMark {
 			return false // a real uninstall: stay dead, never mint a token
@@ -192,7 +192,7 @@ func dmThrashCheck(cfg dmConfig, now func() time.Time) bool {
 	}
 	count := int64(0)
 	if data, err := os.ReadFile(tp); err == nil {
-		txt := pyStrip(dmUniversalNewlines(string(data)))
+		txt := stripSpace(dmUniversalNewlines(string(data)))
 		if txt == "" {
 			txt = "0"
 		}

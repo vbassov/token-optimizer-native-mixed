@@ -447,7 +447,7 @@ func (p *dbDetectPassResult) toolResult(rec jsonObj) {
 	content := ptQGet(rec, "content", "")
 	text, isStr := content.(string)
 	if !isStr {
-		text = pyHead(dbDetectRepr(content), 500)
+		text = runeHead(dbDetectRepr(content), 500)
 	}
 	hasError := dbDetectFoldContains(text, "error")
 	if p.alive(dbDetRetry) && (hasError || dbDetectFoldContains(text, "failed")) {
@@ -495,7 +495,7 @@ func (p *dbDetectPassResult) retryBlocks(msg jsonObj) {
 			continue
 		}
 		name := ptQGet(blk, "name", "")
-		inpKey := pyHead(dbDetectStr(ptQGet(blk, "input", jsonObj{})), 200)
+		inpKey := runeHead(dbDetectStr(ptQGet(blk, "input", jsonObj{})), 200)
 		key := dbDetectRetryKey{inp: inpKey}
 		switch x := name.(type) {
 		case string:
@@ -576,8 +576,8 @@ func (p *dbDetectPassResult) user(rec jsonObj) {
 func (p *dbDetectPassResult) looping(content any) {
 	switch c := content.(type) {
 	case string:
-		if pyStrLen(c) > 10 {
-			p.lpMsgs = append(p.lpMsgs, pyHead(c, 500))
+		if runeLen(c) > 10 {
+			p.lpMsgs = append(p.lpMsgs, runeHead(c, 500))
 		}
 	case []any:
 		for _, b := range c {
@@ -587,8 +587,8 @@ func (p *dbDetectPassResult) looping(content any) {
 			}
 			switch t := ptQGet(blk, "text", "").(type) {
 			case string:
-				if pyStrLen(t) > 10 {
-					p.lpMsgs = append(p.lpMsgs, pyHead(t, 500))
+				if runeLen(t) > 10 {
+					p.lpMsgs = append(p.lpMsgs, runeHead(t, 500))
 					return
 				}
 			case []any:
@@ -649,7 +649,7 @@ func (p *dbDetectPassResult) decomposition(content any) {
 		p.raise(dbDetDecomp, "AttributeError: text has no attribute 'split'")
 		return
 	}
-	if len(pyFields(s)) < 800 {
+	if len(splitSpace(s)) < 800 {
 		return
 	}
 	if pyUnicodeRisky(s) {

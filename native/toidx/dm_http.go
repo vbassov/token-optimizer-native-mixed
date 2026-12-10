@@ -153,7 +153,7 @@ var (
 // _is_localhost_host: localhost, 127.0.0.1 or [::1], with or without a port of
 // digits only. Any other name is refused (H-1, DNS rebinding).
 func dmIsLocalhostHost(host string) bool {
-	return dmLocalhostHostRe().MatchString(strings.ToLower(pyStrip(host)))
+	return dmLocalhostHostRe().MatchString(strings.ToLower(stripSpace(host)))
 }
 
 // _is_localhost_origin: http(s)://localhost|127.0.0.1|[::1], ending there or
@@ -219,7 +219,7 @@ func (s *dmServer) readToken() string {
 	if err != nil {
 		return ""
 	}
-	return pyStrip(dmDecodeText(data))
+	return stripSpace(dmDecodeText(data))
 }
 
 // dmDecodeText is open(..., "r", encoding="utf-8").read(): strict UTF-8,

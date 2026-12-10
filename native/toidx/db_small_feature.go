@@ -133,7 +133,7 @@ func dbSmallFeatureHealth(c *dbCtx) (out jsonObj) {
 		}
 		var expected *float64
 		if earlier != 0 && dbSmallSQLTruthy(firstEarlier) {
-			earlierActive := dbFHActiveDays(db, tables, pyHead(dbSmallSQLStr(firstEarlier), 10), recentStart)
+			earlierActive := dbFHActiveDays(db, tables, runeHead(dbSmallSQLStr(firstEarlier), 10), recentStart)
 			if earlierActive != 0 {
 				e := pyRoundN(pyMulN(pyDivN(pyI(earlier), pyI(int64(earlierActive))), pyI(recentActive)), 1).f
 				expected = &e
@@ -146,7 +146,7 @@ func dbSmallFeatureHealth(c *dbCtx) (out jsonObj) {
 		status := dbFHStatus(recent, expected, earlier, zeroZeroes, zeroEvents)
 		var lastEvent any
 		if dbSmallSQLTruthy(last) {
-			lastEvent = pyHead(dbSmallSQLStr(last), 10)
+			lastEvent = runeHead(dbSmallSQLStr(last), 10)
 		}
 		var exp any
 		if expected != nil {
@@ -381,7 +381,7 @@ func dbFHEpoch(v any) (float64, bool) {
 	default:
 		s = dbSmallSQLStr(v)
 	}
-	s = pyHead(s, 26)
+	s = runeHead(s, 26)
 	if s == "" || s[0] < '0' || s[0] > '9' {
 		return 0, false // fromisoformat needs a leading year
 	}

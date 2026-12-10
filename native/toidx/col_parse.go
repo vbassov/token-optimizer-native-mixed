@@ -647,17 +647,17 @@ func colExtractTopic(e *colEnv, text string) (string, bool) {
 	if text == "" {
 		return "", false
 	}
-	text = colStripANSI(pyStrip(text))
+	text = colStripANSI(stripSpace(text))
 	for _, p := range colTopicPrefixes {
 		if colHasPrefixFold(text, p) {
-			text = pyStrip(text[len(p):])
+			text = stripSpace(text[len(p):])
 			break
 		}
 	}
 	for _, line := range strings.Split(text, "\n") {
-		line = pyStrip(line)
+		line = stripSpace(line)
 		if strings.HasPrefix(line, "#") {
-			text = pyStrip(strings.TrimLeft(line, "# "))
+			text = stripSpace(strings.TrimLeft(line, "# "))
 			break
 		}
 		if line != "" {
@@ -669,8 +669,8 @@ func colExtractTopic(e *colEnv, text string) (string, bool) {
 	if !ok {
 		return "", false // redact_credentials raised: `except Exception: return None`
 	}
-	if pyStrLen(text) > 120 {
-		text = pyHead(text, 117) + "..."
+	if runeLen(text) > 120 {
+		text = runeHead(text, 117) + "..."
 	}
 	return text, text != ""
 }
@@ -707,7 +707,7 @@ func colCommandTaskText(e *colEnv, text string) string {
 	fields := map[string]string{}
 	pos := 0
 	for pos < len(text) {
-		if pyStrip(text[pos:]) == "" {
+		if stripSpace(text[pos:]) == "" {
 			break
 		}
 		name, tagEnd, ok := ptQCommandTag(text, pos)
@@ -734,7 +734,7 @@ func colCommandTaskText(e *colEnv, text string) string {
 	if lower == "compact" || lower == "clear" {
 		return ""
 	}
-	args := pyStrip(fields["args"])
+	args := stripSpace(fields["args"])
 	if args == "" && ptQLocalSlashCommands[lower] {
 		if _, installed := colBuildComputeCtx(e, nil).resolveSkill(name); !installed {
 			return ""
@@ -780,13 +780,13 @@ func colTaskUserText(e *colEnv, rec jsonObj) string {
 		if !ok {
 			continue
 		}
-		text := pyStrip(part)
+		text := stripSpace(part)
 		for strings.HasPrefix(text, "<system-reminder>") {
 			end := strings.Index(text, "</system-reminder>")
 			if end < 0 {
 				text = ""
 			} else {
-				text = pyStrip(text[end+len("</system-reminder>"):])
+				text = stripSpace(text[end+len("</system-reminder>"):])
 			}
 		}
 		if text == "" {

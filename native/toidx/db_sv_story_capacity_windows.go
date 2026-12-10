@@ -202,7 +202,7 @@ func dbSvCapClipped(ba jsonObj, days int64, now time.Time) bool {
 	if start == "" {
 		return false
 	}
-	t, err := time.ParseInLocation("2006-01-02", pyHead(start, 10), time.Local)
+	t, err := time.ParseInLocation("2006-01-02", runeHead(start, 10), time.Local)
 	if err != nil {
 		return true
 	}

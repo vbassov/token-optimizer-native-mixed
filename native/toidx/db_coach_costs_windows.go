@@ -63,7 +63,7 @@ func dbCoachAuditEffort(c *dbCtx, comps jsonObj) []dbCoachFinding {
 		effort = dbPlanResolveSettings(c, "effortLevel", nil)
 	}
 	if ptQTruthy(effort) {
-		low := ssStructLower(pyStrip(ptQEnvStr(effort)))
+		low := ssStructLower(stripSpace(ptQEnvStr(effort)))
 		if dbPlanHighEffort[low] {
 			out = append(out, dbCoachFinding{"medium",
 				"Default `effortLevel` is set to \"" + low + "\"",
@@ -77,7 +77,7 @@ func dbCoachAuditEffort(c *dbCtx, comps jsonObj) []dbCoachFinding {
 		}
 	}
 	if env, ok := c.Env.resolveFeatureEnv("CLAUDE_CODE_EFFORT_LEVEL"); ok && env != "" {
-		low := ssStructLower(pyStrip(env))
+		low := ssStructLower(stripSpace(env))
 		if dbPlanHighEffort[low] {
 			out = append(out, dbCoachFinding{"medium",
 				"`CLAUDE_CODE_EFFORT_LEVEL` env is set to \"" + low + "\"",
@@ -94,7 +94,7 @@ func dbCoachAuditEffort(c *dbCtx, comps jsonObj) []dbCoachFinding {
 		lvl := ""
 		switch e := ag.fm["effort"].(type) {
 		case string:
-			lvl = ssStructLower(pyStrip(e))
+			lvl = ssStructLower(stripSpace(e))
 		case nil:
 		default:
 			continue // str() of a list never names a level
@@ -204,7 +204,7 @@ func dbCoachAuditMonorepo(c *dbCtx, comps jsonObj) []dbCoachFinding {
 // dbCoachAuditOutputStyle is audit_output_style(facade, trends) (its coach fields).
 func dbCoachAuditOutputStyle(c *dbCtx, trends any) []dbCoachFinding {
 	if raw, ok := dbPlanResolveSettings(c, "outputStyle", nil).(string); ok {
-		cleaned := ssStructLower(pyStrip(raw))
+		cleaned := ssStructLower(stripSpace(raw))
 		for _, tok := range []string{"concise", "terse", "brief", "minimal"} {
 			if cleaned != "" && strings.Contains(cleaned, tok) {
 				return nil
@@ -402,7 +402,7 @@ func dbCoachCostlyPrompts(c *dbCtx, e *colEnv, path, tier string, topN int) []js
 			return
 		}
 		text := cmDecodeUTF8Replace(line)
-		if len(line) > maxLineChars && pyStrLen(text) > maxLineChars {
+		if len(line) > maxLineChars && runeLen(text) > maxLineChars {
 			return
 		}
 		v, jerr := jsonLoads(text)
@@ -437,8 +437,8 @@ func dbCoachCostlyPrompts(c *dbCtx, e *colEnv, path, tier string, topN int) []js
 					return
 				}
 			}
-			if t := colTaskUserText(e, rec); t != "" && pyStrLen(t) > 5 {
-				pending = jsonObj{{"text", pyHead(t, 300)}, {"timestamp", ptQGet(rec, "timestamp", nil)}}
+			if t := colTaskUserText(e, rec); t != "" && runeLen(t) > 5 {
+				pending = jsonObj{{"text", runeHead(t, 300)}, {"timestamp", ptQGet(rec, "timestamp", nil)}}
 			}
 		case typ == "assistant" && pending != nil:
 			msg, isObj := ptQGet(rec, "message", jsonObj{}).(jsonObj)

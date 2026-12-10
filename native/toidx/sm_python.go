@@ -470,13 +470,13 @@ func smShortDocstring(doc string) string {
 	if doc == "" {
 		return ""
 	}
-	compact := strings.Join(pyFields(pyStrip(doc)), " ")
-	if pyStrLen(compact) <= smMaxDocstringChars {
+	compact := strings.Join(splitSpace(stripSpace(doc)), " ")
+	if runeLen(compact) <= smMaxDocstringChars {
 		return compact
 	}
 	// Redacted before the whitespace collapse and the cut; no redactor, no text.
-	safe, _ := rdRedactForCut(pyStrip(doc), smMaxDocstringChars, rdCutMargin, nil)
-	return pyHead(strings.Join(pyFields(safe), " "), smMaxDocstringChars-1) + "…"
+	safe, _ := rdRedactForCut(stripSpace(doc), smMaxDocstringChars, rdCutMargin, nil)
+	return runeHead(strings.Join(splitSpace(safe), " "), smMaxDocstringChars-1) + "…"
 }
 
 type smRenderIn struct {
@@ -649,7 +649,7 @@ func smChoosePyType(fileTokens int64, lineCount, classes, functions, assigns, me
 func smShrinkOrFallback(in smRenderIn, preferred string) (string, string) {
 	for _, t := range smShrinkOrder(preferred) {
 		r := smRenderCandidate(t, in)
-		if pyStrLen(r) <= smMaxReplacementChars[t] {
+		if runeLen(r) <= smMaxReplacementChars[t] {
 			return r, t
 		}
 	}
@@ -863,7 +863,7 @@ func smSummarizePython(source, path string, offset, limit, fileTokens, size int6
 	switch {
 	case offset != 0 || limit != 0:
 		return fb("partial_range_not_supported", 0.12, false)
-	case pyStrip(source) == "":
+	case stripSpace(source) == "":
 		return fb("empty_file", 0.05, false)
 	case fileTokens < smMinTokensForStructure:
 		return fb("below_min_tokens", 0.18, false)
@@ -893,10 +893,10 @@ func smSummarizePython(source, path string, offset, limit, fileTokens, size int6
 	ranking := smPageRank(smExtractRefGraph(tree))
 	in := smRenderIn{path: path, lineCount: lineCount, docstring: doc, st: st, ranking: ranking}
 	rendered := smRenderCandidate(replType, in)
-	if pyStrLen(rendered) > smMaxReplacementChars[replType] {
+	if runeLen(rendered) > smMaxReplacementChars[replType] {
 		rendered, replType = smShrinkOrFallback(in, replType)
 	}
-	if pyStrLen(rendered) > smMaxReplacementChars[replType] {
+	if runeLen(rendered) > smMaxReplacementChars[replType] {
 		return smFallback(path, "python", source, "structure_over_cap", 0.22, true, false, fileTokens, size)
 	}
 	eligible := replType != "digest"
@@ -904,7 +904,7 @@ func smSummarizePython(source, path string, offset, limit, fileTokens, size int6
 	if !eligible {
 		reason = "fallback_digest"
 	}
-	conf := smScorePyConfidence(replType, lineCount, fileTokens, len(st.classes), len(st.functions), totalMethods, pyStrLen(rendered), true, false)
+	conf := smScorePyConfidence(replType, lineCount, fileTokens, len(st.classes), len(st.functions), totalMethods, runeLen(rendered), true, false)
 	return &smResult{
 		filePath: path, language: "python", replType: replType, text: rendered, tokens: ptEstimateTokens(rendered),
 		confidence: conf, fingerprint: prrFingerprint(path, replType, rendered, lineCount, size), eligible: eligible, reason: reason,

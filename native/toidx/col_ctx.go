@@ -191,11 +191,11 @@ func colScanSkills(e *colEnv) (ok bool, names []string, nameToDir map[string]str
 				continue
 			}
 			for _, line := range strings.Split(content[3:3+end], "\n") {
-				stripped := pyStrip(line)
+				stripped := stripSpace(line)
 				if !strings.HasPrefix(stripped, "name:") {
 					continue
 				}
-				fm := strings.Trim(strings.Trim(pyStrip(stripped[5:]), `"`), "'")
+				fm := strings.Trim(strings.Trim(stripSpace(stripped[5:]), `"`), "'")
 				if fm != "" && fm != it.Name() {
 					nameToDir[fm] = it.Name()
 				}
@@ -253,7 +253,7 @@ func colReadTextPrefix(p string, n int) (string, bool) {
 			return "", false
 		}
 	}
-	return pyHead(colUniversalNewlines(string(buf[:good])), n), true
+	return runeHead(colUniversalNewlines(string(buf[:good])), n), true
 }
 
 // colUniversalNewlines is text-mode newline translation ("\r\n", "\r" -> "\n").

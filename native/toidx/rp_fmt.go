@@ -112,7 +112,7 @@ func rpF(v any, spec string) string {
 			ptQFail("format of a str with a numeric spec")
 		}
 		if s.precGiven {
-			x = pyHead(x, s.prec)
+			x = runeHead(x, s.prec)
 		}
 		return rpPad(x, s, '<')
 	case bool:
@@ -397,7 +397,7 @@ func rpLen(v any) int {
 	case jsonObj:
 		return len(x)
 	case string:
-		return pyStrLen(x)
+		return runeLen(x)
 	}
 	ptQFail("len() of an unexpected type")
 	return 0
@@ -449,7 +449,7 @@ func rpWrap(text string, width int) []string {
 			chunks = append(chunks, c)
 		}
 	}
-	isWS := func(s string) bool { return pyStrip(s) == "" }
+	isWS := func(s string) bool { return stripSpace(s) == "" }
 	var lines []string
 	for len(chunks) > 0 {
 		var cur []string
@@ -458,7 +458,7 @@ func rpWrap(text string, width int) []string {
 			chunks = chunks[1:]
 		}
 		for len(chunks) > 0 {
-			l := pyStrLen(chunks[0])
+			l := runeLen(chunks[0])
 			if curLen+l > width {
 				break
 			}
@@ -466,14 +466,14 @@ func rpWrap(text string, width int) []string {
 			chunks = chunks[1:]
 			curLen += l
 		}
-		if len(chunks) > 0 && pyStrLen(chunks[0]) > width { // _handle_long_word
+		if len(chunks) > 0 && runeLen(chunks[0]) > width { // _handle_long_word
 			spaceLeft := width - curLen
 			if width < 1 {
 				spaceLeft = 1
 			}
 			chunk := chunks[0]
 			end := spaceLeft
-			if pyStrLen(chunk) > spaceLeft {
+			if runeLen(chunk) > spaceLeft {
 				head := []rune(chunk)[:spaceLeft]
 				if h := strings.LastIndex(string(head), "-"); h >= 0 {
 					hr := utf8.RuneCountInString(string(head)[:h])
@@ -482,8 +482,8 @@ func rpWrap(text string, width int) []string {
 					}
 				}
 			}
-			cur = append(cur, pyHead(chunk, end))
-			chunks[0] = pySliceFrom(chunk, end)
+			cur = append(cur, runeHead(chunk, end))
+			chunks[0] = runeSliceFrom(chunk, end)
 		}
 		if len(cur) > 0 && isWS(cur[len(cur)-1]) {
 			cur = cur[:len(cur)-1]

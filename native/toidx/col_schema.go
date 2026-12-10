@@ -493,7 +493,7 @@ func colBackfillSessionUUID(db *sqlDB) error {
 			if !ok {
 				colFail("schema_session_uuid_path_not_text") // Path(bytes) TypeError, uncaught
 			}
-			stem := pyStem(jp)
+			stem := pathStem(jp)
 			if stem != "" && stem != "unknown" {
 				canonical := ptExtractSessionUUID(stem)
 				if canonical == "" {
@@ -630,7 +630,7 @@ func colBackfillSavingsUUID(db *sqlDB) error {
 			case "unknown", "test-123", "perf_test", "regtest", "demo":
 				continue
 			}
-			if sid != "" && pyStrLen(sid) <= 20 && !strings.Contains(sid, "-") {
+			if sid != "" && runeLen(sid) <= 20 && !strings.Contains(sid, "-") {
 				unjoinable = append(unjoinable, []any{r[0]})
 			}
 		}

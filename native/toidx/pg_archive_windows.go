@@ -26,7 +26,7 @@ import (
 // stderr line _int_env prints for an invalid value.
 func pgArchiveRetentionHours() (hours int64, warn string) {
 	const key = "TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS"
-	raw := pyStrip(os.Getenv(key))
+	raw := stripSpace(os.Getenv(key))
 	if raw == "" {
 		return 24, ""
 	}
@@ -55,7 +55,7 @@ func pgManifestTotals(dir string) (count, chars int64) {
 		ptQFail("manifest.jsonl that is not UTF-8") // UnicodeDecodeError escapes in Python
 	}
 	for _, line := range strings.Split(ssPyText(data), "\n") {
-		line = pyStrip(line)
+		line = stripSpace(line)
 		if line == "" {
 			continue
 		}

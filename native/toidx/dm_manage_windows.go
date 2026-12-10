@@ -209,7 +209,7 @@ func dmRestoreSkill(c *ssCtx, name string) bool {
 			if err != nil || !utf8.Valid(data) {
 				return false
 			}
-			target := pyStrip(string(data))
+			target := stripSpace(string(data))
 			if target == "" || os.Symlink(target, dst) != nil {
 				return false
 			}
@@ -240,7 +240,7 @@ func dmRecordSkillArchive(c *ssCtx, name, dst string) {
 		if err != nil || !utf8.Valid(data) {
 			return
 		}
-		skillMD = filepath.Join(pyStrip(string(data)), "SKILL.md")
+		skillMD = filepath.Join(stripSpace(string(data)), "SKILL.md")
 	}
 	before := ssStructTokensFromFrontmatter(skillMD)
 	if before < 1 {
@@ -491,7 +491,7 @@ func dmArchivedSkills(c *ssCtx, cmd string) []any {
 				if !utf8.Valid(data) {
 					ssStructRaiseNow("UnicodeDecodeError")
 				}
-				desc = dmArchivedDesc(pyHead(ssDmnUniversalNewlines(string(data)), 2000))
+				desc = dmArchivedDesc(runeHead(ssDmnUniversalNewlines(string(data)), 2000))
 			}
 			out = append(out, jsonObj{
 				{"name", name}, {"archived_date", date}, {"archive_dir", dirs[i]},
@@ -512,8 +512,8 @@ func dmArchivedDesc(content string) string {
 		return ""
 	}
 	for _, line := range strings.Split(content[3:3+end], "\n") {
-		if s := pyStrip(line); strings.HasPrefix(s, "description:") {
-			return pyHead(pyStrip(s[12:]), 100)
+		if s := stripSpace(line); strings.HasPrefix(s, "description:") {
+			return runeHead(stripSpace(s[12:]), 100)
 		}
 	}
 	return ""
@@ -523,7 +523,7 @@ func dmArchivedDesc(content string) string {
 // (the macOS path, as Python reads it on every OS).
 func dmCloudMCPs(servers, disabled jsonObj) []any {
 	out := []any{}
-	data, err := os.ReadFile(filepath.Join(pyHome(), "Library", "Application Support", "Claude", "claude_desktop_config.json"))
+	data, err := os.ReadFile(filepath.Join(homeDir(), "Library", "Application Support", "Claude", "claude_desktop_config.json"))
 	if err != nil {
 		return out
 	}

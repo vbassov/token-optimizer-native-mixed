@@ -51,7 +51,7 @@ func newSSStructM(c *ssCtx) *ssStructM {
 	if c.env.cwd == "" {
 		return nil
 	}
-	home := pyHome()
+	home := homeDir()
 	if home == "" {
 		ptQFail("Path.home() without USERPROFILE")
 	}
@@ -250,7 +250,7 @@ func ssStructDescLength(p string) int64 {
 	if !ok {
 		return 0
 	}
-	s = pyHead(s, 8192)
+	s = runeHead(s, 8192)
 	fm, ok := ssStructFrontmatter(s)
 	if !ok {
 		return 0
@@ -262,7 +262,7 @@ func ssStructDescLength(p string) int64 {
 		inField := false
 		for _, line := range lines {
 			if strings.HasPrefix(line, target) {
-				value := pyStrip(line[len(target):])
+				value := stripSpace(line[len(target):])
 				switch value {
 				case "|", ">", "|+", "|-", ">+", ">-":
 					inField = true
@@ -281,13 +281,13 @@ func ssStructDescLength(p string) int64 {
 				break
 			} else if inField {
 				if line != "" && (line[0] == ' ' || line[0] == '\t') {
-					text += pyStrip(line) + " "
+					text += stripSpace(line) + " "
 				} else {
 					break
 				}
 			}
 		}
-		total += int64(utf8.RuneCountInString(pyStrip(text)))
+		total += int64(utf8.RuneCountInString(stripSpace(text)))
 	}
 	return total
 }
@@ -321,16 +321,16 @@ func ssStructSkillDetail(item, name string, fmTokens, descLen int64, nameToDir, 
 	if fm, ok := ssStructFrontmatter(content); ok {
 		lines := strings.Split(fm, "\n")
 		for _, line := range lines {
-			stripped := pyStrip(line)
+			stripped := stripSpace(line)
 			if strings.HasPrefix(stripped, "name:") {
-				fmName := strings.Trim(strings.Trim(pyStrip(stripped[5:]), `"`), `'`)
+				fmName := strings.Trim(strings.Trim(stripSpace(stripped[5:]), `"`), `'`)
 				if fmName != "" && fmName != name {
 					d = jsonObjSet(d, "skill_name", fmName)
 					*nameToDir = jsonObjSet(*nameToDir, fmName, name)
 					*dirToName = jsonObjSet(*dirToName, name, fmName)
 				}
 			} else if strings.HasPrefix(stripped, "description:") {
-				desc := pyStrip(strings.Trim(strings.Trim(pyStrip(stripped[12:]), "|"), ">"))
+				desc := stripSpace(strings.Trim(strings.Trim(stripSpace(stripped[12:]), "|"), ">"))
 				if desc == "" {
 					at := 0
 					for i, l := range lines {
@@ -342,22 +342,22 @@ func ssStructSkillDetail(item, name string, fmTokens, descLen int64, nameToDir, 
 					var parts []string
 					for _, dl := range lines[at+1:] {
 						if dl != "" && (dl[0] == ' ' || dl[0] == '\t') {
-							parts = append(parts, pyStrip(dl))
+							parts = append(parts, stripSpace(dl))
 						} else {
 							break
 						}
 					}
 					desc = strings.Join(parts, " ")
 				}
-				d = jsonObjSet(d, "description", pyHead(desc, 200))
+				d = jsonObjSet(d, "description", runeHead(desc, 200))
 			}
 		}
 	}
 	if _, has := jsonObjGet(d, "description"); !has {
 		for _, line := range strings.Split(content, "\n") {
-			stripped := pyStrip(line)
+			stripped := stripSpace(line)
 			if stripped != "" && !strings.HasPrefix(stripped, "#") && !strings.HasPrefix(stripped, "---") {
-				d = jsonObjSet(d, "description", pyHead(stripped, 200))
+				d = jsonObjSet(d, "description", runeHead(stripped, 200))
 				break
 			}
 		}
@@ -429,7 +429,7 @@ func (m *ssStructM) agents(comps *jsonObj) {
 			p := filepath.Join(adir, n)
 			if ssStructIsFile(p) && ssStructSuffix(n) == ".md" {
 				count++
-				names = append(names, pyStem(n))
+				names = append(names, pathStem(n))
 				tokens += ssStructTokensFromFrontmatter(p)
 			}
 		}
@@ -462,7 +462,7 @@ func (m *ssStructM) commands(comps *jsonObj) {
 		}
 		for _, n := range ssStructGlobMDNames(dir) {
 			count++
-			names = append(names, pyStem(n))
+			names = append(names, pathStem(n))
 			tokens += ssStructTokensFromFrontmatter(filepath.Join(dir, n))
 		}
 		kids, ok := ssStructListDir(dir)
@@ -476,7 +476,7 @@ func (m *ssStructM) commands(comps *jsonObj) {
 			}
 			for _, n := range ssStructGlobMDNames(sp) {
 				count++
-				names = append(names, sub+"/"+pyStem(n))
+				names = append(names, sub+"/"+pathStem(n))
 				tokens += ssStructTokensFromFrontmatter(filepath.Join(sp, n))
 			}
 		}
@@ -603,7 +603,7 @@ func (m *ssStructM) pluginComponents(comps *jsonObj) {
 				if ssStructExists(cd) {
 					for _, n := range ssStructGlobMDNames(cd) {
 						cmdCount++
-						cmdNames = append(cmdNames, pluginName+":"+pyStem(n))
+						cmdNames = append(cmdNames, pluginName+":"+pathStem(n))
 						cmdTokens += ssStructTokensFromFrontmatter(filepath.Join(cd, n))
 					}
 					kids, ok := ssStructListDir(cd)
@@ -617,7 +617,7 @@ func (m *ssStructM) pluginComponents(comps *jsonObj) {
 						}
 						for _, n := range ssStructGlobMDNames(sp) {
 							cmdCount++
-							cmdNames = append(cmdNames, pluginName+":"+sub+"/"+pyStem(n))
+							cmdNames = append(cmdNames, pluginName+":"+sub+"/"+pathStem(n))
 							cmdTokens += ssStructTokensFromFrontmatter(filepath.Join(sp, n))
 						}
 					}
@@ -777,7 +777,7 @@ func (m *ssStructM) settingsComponents(comps *jsonObj) {
 						}
 						for _, kw := range []string{"curl ", "anthropic", "openai", "gemini"} {
 							if strings.Contains(cmd, kw) {
-								warnings = append(warnings, ev.k+" hook calls external API ("+pyHead(cmd, 60)+")")
+								warnings = append(warnings, ev.k+" hook calls external API ("+runeHead(cmd, 60)+")")
 								break
 							}
 						}
@@ -942,7 +942,7 @@ func ssStructHasPaths(p string) bool {
 	if !ok {
 		return false
 	}
-	s = strings.TrimLeft(pyHead(s, 2048), string(rune(0xFEFF)))
+	s = strings.TrimLeft(runeHead(s, 2048), string(rune(0xFEFF)))
 	fm, ok := ssStructFrontmatter(s)
 	return ok && strings.Contains(fm, "paths:")
 }

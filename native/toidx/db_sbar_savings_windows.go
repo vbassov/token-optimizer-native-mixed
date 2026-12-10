@@ -616,7 +616,7 @@ func dbSbarNextAction(c *dbCtx) any {
 	if !dbSbarNextIDs[id] || !isStr {
 		return nil
 	}
-	return jsonObj{{"id", id}, {"short", pyHead(short, 40)}}
+	return jsonObj{{"id", id}, {"short", runeHead(short, 40)}}
 }
 
 // ---- status_bar_refresh.for_session's query --------------------------------------------------

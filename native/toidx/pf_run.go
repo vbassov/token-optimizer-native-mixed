@@ -279,7 +279,7 @@ func (j *pfJob) capture() string {
 // pfBudgetSeconds is hook_runtime.resolve_entry_budget for this entry:
 // TOKEN_OPTIMIZER_HOOK_BUDGET_MS replaces 2 s, and 0 or less turns it off.
 func pfBudgetSeconds() (float64, bool) {
-	raw := pyStrip(os.Getenv("TOKEN_OPTIMIZER_HOOK_BUDGET_MS"))
+	raw := stripSpace(os.Getenv("TOKEN_OPTIMIZER_HOOK_BUDGET_MS"))
 	if raw == "" {
 		return pfBudget, true
 	}

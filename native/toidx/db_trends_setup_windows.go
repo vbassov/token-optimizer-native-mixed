@@ -650,14 +650,14 @@ func dbTrendsListingText(path string) string {
 		return ""
 	}
 	text, _ := ssStructDecode(b)
-	lines := pySplitlines(strings.TrimLeft(text, string(rune(0xFEFF))))
-	if len(lines) == 0 || pyStrip(lines[0]) != "---" {
+	lines := splitLines(strings.TrimLeft(text, string(rune(0xFEFF))))
+	if len(lines) == 0 || stripSpace(lines[0]) != "---" {
 		return ""
 	}
 	var fields jsonObj
 	current := ""
 	for _, line := range lines[1:] {
-		if pyStrip(line) == "---" {
+		if stripSpace(line) == "---" {
 			break
 		}
 		if m := reMatch(dbTrendsListingField(), line); m != nil {
@@ -669,9 +669,9 @@ func dbTrendsListingText(path string) string {
 		if r := []rune(line); len(r) > 0 {
 			first = string(r[0])
 		}
-		if first != "" && pyStrip(first) == "" && current != "" {
+		if first != "" && stripSpace(first) == "" && current != "" {
 			cur, _ := jsonObjGet(fields, current)
-			fields = jsonObjSet(fields, current, cur.(string)+" "+pyStrip(line))
+			fields = jsonObjSet(fields, current, cur.(string)+" "+stripSpace(line))
 		} else {
 			current = ""
 		}
@@ -680,7 +680,7 @@ func dbTrendsListingText(path string) string {
 	desc, _ := jsonObjGet(fields, "description")
 	ns, _ := name.(string)
 	ds, _ := desc.(string)
-	return pyStrip(ns + " " + ds)
+	return stripSpace(ns + " " + ds)
 }
 
 // dbTrendsTrimKey is the (component, item, scope) key of a trim record.
@@ -756,7 +756,7 @@ func dbTrendsDiscover(claude string, existing []dbTrendsTrim) []dbTrendsTrim {
 		}
 		sort.SliceStable(candidates, func(i, j int) bool { return strings.ToLower(candidates[i]) < strings.ToLower(candidates[j]) })
 		for _, path := range candidates {
-			name := pyStem(path)
+			name := pathStem(path)
 			live := filepath.Join(claude, f.component, name+".md")
 			if f.component != "agents" {
 				name = filepath.Base(filepath.Dir(path))

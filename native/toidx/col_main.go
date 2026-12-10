@@ -34,7 +34,7 @@ func colHookPath(args []string, e *colEnv) bool {
 		return true
 	}
 	if v, ok := e.getenv("TOKEN_OPTIMIZER_HOOK"); ok {
-		switch strings.ToLower(pyStrip(v)) {
+		switch strings.ToLower(stripSpace(v)) {
 		case "1", "true", "yes", "on":
 			return true
 		}
@@ -47,7 +47,7 @@ func colHookPath(args []string, e *colEnv) bool {
 
 // colDrainMode is sessions._collect_drain_mode.
 func colDrainMode(args []string, e *colEnv) string {
-	if v, ok := e.getenv("TOKEN_OPTIMIZER_UPGRADE_DRAIN"); ok && pyStrip(v) == "1" {
+	if v, ok := e.getenv("TOKEN_OPTIMIZER_UPGRADE_DRAIN"); ok && stripSpace(v) == "1" {
 		return "full"
 	}
 	if colHookPath(args, e) {

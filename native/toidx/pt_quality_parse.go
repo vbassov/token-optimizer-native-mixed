@@ -186,7 +186,7 @@ func ptQGetStr(o jsonObj, key, def string) string {
 func ptQLen(v any) int64 {
 	switch x := v.(type) {
 	case string:
-		return int64(pyStrLen(x))
+		return int64(runeLen(x))
 	case []any:
 		return int64(len(x))
 	case jsonObj:
@@ -429,14 +429,14 @@ func ptQToolResultLooksFailed(block jsonObj, text string) bool {
 	if v, _ := jsonObjGet(block, "is_error"); v == true {
 		return true
 	}
-	t := pyStrip(text)
+	t := stripSpace(text)
 	if t == "" {
 		return false
 	}
 	if reSearch(ptQToolSuccessCountRe(), t) != nil && reSearch(ptQToolNonzeroFailRe(), t) == nil {
 		return false
 	}
-	return reSearch(ptQToolFailureRe(), pyHead(t, 2000)) != nil
+	return reSearch(ptQToolFailureRe(), runeHead(t, 2000)) != nil
 }
 
 // ptQHookPayloadText is _hook_payload_text(node, depth).
@@ -782,7 +782,7 @@ func (r *ptQRec) trackToolResult(block jsonObj, text string, idx int64, ts any) 
 		call.errorN = 1
 	}
 	call.shellNonzero = 0
-	if reSearch(ptQExitCodeRe(), pyHead(text, 4000)) != nil {
+	if reSearch(ptQExitCodeRe(), runeHead(text, 4000)) != nil {
 		call.shellNonzero = 1
 	}
 	r.completed = append(r.completed, call)
@@ -1495,16 +1495,16 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 				}
 				sum := sha256.Sum256([]byte(msg))
 				qd.SystemReminders = append(qd.SystemReminders,
-					ptQReminder{idx, hex.EncodeToString(sum[:])[:16], int64(pyStrLen(msg))})
+					ptQReminder{idx, hex.EncodeToString(sum[:])[:16], int64(runeLen(msg))})
 			}
 		}
 
 		if recType == "user" {
 			text := ptQExtractUserText(record)
 			if !isSide {
-				safePause = pyStrip(text) != "" && !ptQTruthy(ptQGet(record, "isMeta", nil))
+				safePause = stripSpace(text) != "" && !ptQTruthy(ptQGet(record, "isMeta", nil))
 			}
-			qd.Messages = append(qd.Messages, ptQMessage{idx, "user", int64(pyStrLen(text)), ptQWordCount(text) > 10})
+			qd.Messages = append(qd.Messages, ptQMessage{idx, "user", int64(runeLen(text)), ptQWordCount(text) > 10})
 		}
 
 		if recType == "assistant" {
@@ -1536,12 +1536,12 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 					switch ptQGet(block, "type", nil) {
 					case "text":
 						txt := ptQGetStr(block, "text", "")
-						textLen += int64(pyStrLen(txt))
+						textLen += int64(runeLen(txt))
 						if ptQWordCount(txt) > 20 {
 							substantive = true
 						}
 						if reSearch(ptQDecisionRe(), txt) != nil {
-							qd.Decisions = append(qd.Decisions, ptQDecision{idx, pyStrip(pyHead(txt, 200))})
+							qd.Decisions = append(qd.Decisions, ptQDecision{idx, stripSpace(runeHead(txt, 200))})
 						}
 					case "tool_use":
 						substantive = true
@@ -1610,7 +1610,7 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 						}
 						text := ptQToolResultText(block)
 						toolID := ptQGet(block, "tool_use_id", "")
-						size := int64(pyStrLen(text))
+						size := int64(runeLen(text))
 						qd.ToolResults = append(qd.ToolResults, ptQToolResult{idx, toolID, size})
 						if !isSide {
 							rec.trackToolResult(block, text, idx, ts)

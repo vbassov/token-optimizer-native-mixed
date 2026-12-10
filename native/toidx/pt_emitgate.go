@@ -110,9 +110,9 @@ func ptIsSearchContext(re *ptEmitRe, feature, tool, command, comp string) bool {
 		return true
 	}
 	if tool == "Bash" && command != "" {
-		s := pyStrip(command)
+		s := stripSpace(command)
 		if m := reMatch(re.cdPrefix, s); m != nil {
-			s = pySliceFrom(s, m.Index+m.Length)
+			s = runeSliceFrom(s, m.Index+m.Length)
 		}
 		words := strings.FieldsFunc(s, isPySpace)
 		if len(words) > 0 && (ptSearchCmds[words[0]] || (words[0] == "git" && len(words) > 1 && ptIn(words[1], "grep", "ls-files"))) {
@@ -129,14 +129,14 @@ type ptCompIndex struct {
 
 func ptBuildCompIndex(re *ptEmitRe, comp string) *ptCompIndex {
 	ix := &ptCompIndex{lines: map[string]bool{}, prefix80: map[string]bool{}, tokens: map[string]bool{}, lineno: map[string][]string{}}
-	for _, raw := range pySplitlines(comp) {
-		s := pyStrip(raw)
+	for _, raw := range splitLines(comp) {
+		s := stripSpace(raw)
 		if s == "" {
 			continue
 		}
 		ix.lines[s] = true
-		if pyStrLen(s) > 80 {
-			ix.prefix80[pyHead(s, 80)] = true
+		if runeLen(s) > 80 {
+			ix.prefix80[runeHead(s, 80)] = true
 		}
 		for _, m := range reFindAll(re.token, s) {
 			tok := m.String()
@@ -175,13 +175,13 @@ func ptLineVisible(re *ptEmitRe, line string, ix *ptCompIndex, isSearch bool, fe
 	if ix.lines[line] {
 		return true
 	}
-	if pyStrLen(line) > 80 && ix.prefix80[pyHead(line, 80)] {
+	if runeLen(line) > 80 && ix.prefix80[runeHead(line, 80)] {
 		return true
 	}
 	if reMatch(re.searchMatchLine, line) != nil {
 		parts := strings.SplitN(line, ":", 3)
 		if len(parts) == 3 {
-			fname, lno, body := parts[0], parts[1], pyStrip(parts[2])
+			fname, lno, body := parts[0], parts[1], stripSpace(parts[2])
 			base := fname
 			if i := strings.LastIndex(fname, "/"); i >= 0 {
 				base = fname[i+1:]
@@ -190,7 +190,7 @@ func ptLineVisible(re *ptEmitRe, line string, ix *ptCompIndex, isSearch bool, fe
 				if body == "" {
 					return true
 				}
-				key := pyLower(pyHead(body, 40))
+				key := pyLower(runeHead(body, 40))
 				for _, cnd := range cands {
 					if strings.Contains(cnd, key) {
 						return true
@@ -208,7 +208,7 @@ func ptLineVisible(re *ptEmitRe, line string, ix *ptCompIndex, isSearch bool, fe
 	}
 	if feature == "cmd_git_diff_stat" && strings.Contains(line, "|") {
 		left, right, _ := strings.Cut(line, "|")
-		fname := pyStrip(left)
+		fname := stripSpace(left)
 		if i := strings.LastIndex(fname, "/"); i >= 0 {
 			fname = fname[i+1:]
 		}
@@ -357,7 +357,7 @@ func ptClassifyOutput(re *ptEmitRe, original, compressed, feature, tool, command
 	compLow := pyLower(comp)
 	ix := ptBuildCompIndex(re, comp)
 	isSearch := ptIsSearchContext(re, feature, tool, command, comp)
-	isGhList := feature == "cmd_gh_list" || (tool == "Bash" && strings.HasPrefix(pyStrip(command), "gh "))
+	isGhList := feature == "cmd_gh_list" || (tool == "Bash" && strings.HasPrefix(stripSpace(command), "gh "))
 	hasANSI := strings.Contains(original, "\x1b")
 	hasSearchStrict := true
 	if isSearch {
@@ -365,13 +365,13 @@ func ptClassifyOutput(re *ptEmitRe, original, compressed, feature, tool, command
 	}
 	crit := map[string]bool{}
 	hidden := 0
-	origLines := pySplitlines(original)
+	origLines := splitLines(original)
 	for _, raw := range origLines {
 		line := raw
 		if hasANSI {
 			line = ptAnsiEG().ReplaceAllString(line, "")
 		}
-		line = pyStrip(line)
+		line = stripSpace(line)
 		if line == "" || ptLineVisible(re, line, ix, isSearch, feature) {
 			continue
 		}
@@ -380,15 +380,15 @@ func ptClassifyOutput(re *ptEmitRe, original, compressed, feature, tool, command
 		if len(rs) == 0 {
 			continue
 		}
-		if strings.Contains(comp, line) || (pyStrLen(line) > 80 && strings.Contains(comp, pyHead(line, 80))) {
+		if strings.Contains(comp, line) || (runeLen(line) > 80 && strings.Contains(comp, runeHead(line, 80))) {
 			continue
 		}
 		core := line
 		if i := strings.Index(line, ": "); i >= 0 {
 			core = line[i+2:]
 		}
-		core = pyStrip(pyHead(core, 60))
-		if !(core != "" && pyStrLen(core) >= 12 && strings.Contains(compLow, pyLower(core))) {
+		core = stripSpace(runeHead(core, 60))
+		if !(core != "" && runeLen(core) >= 12 && strings.Contains(compLow, pyLower(core))) {
 			for _, r := range rs {
 				crit[r] = true
 			}
@@ -411,7 +411,7 @@ func ptClassifyOutput(re *ptEmitRe, original, compressed, feature, tool, command
 	if hidden == 0 {
 		return true, nil
 	}
-	hiddenRaw := max(hidden, len(origLines)-len(pySplitlines(comp)))
+	hiddenRaw := max(hidden, len(origLines)-len(splitLines(comp)))
 	decl := ptCheckDeclaration(re, comp, hidden, hiddenRaw, requireExpand)
 	return len(decl) == 0, decl
 }

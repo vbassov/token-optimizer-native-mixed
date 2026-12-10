@@ -145,7 +145,7 @@ func dbCacheKeepwarmAuto(c *dbCtx) jsonObj {
 // ---- flags and environment ----------------------------------------------------------------
 
 func dbCacheOffWord(s string) bool {
-	switch strings.ToLower(pyStrip(s)) {
+	switch strings.ToLower(stripSpace(s)) {
 	case "0", "false", "no", "off":
 		return true
 	}
@@ -158,7 +158,7 @@ func dbCacheLLMPingDisabled(c *dbCtx) bool {
 	if dbCacheOffWord(c.Getenv("TOKEN_OPTIMIZER_KEEPWARM")) {
 		return true
 	}
-	switch strings.ToLower(pyStrip(c.Getenv("TOKEN_OPTIMIZER_KEEPWARM_DISABLE"))) {
+	switch strings.ToLower(stripSpace(c.Getenv("TOKEN_OPTIMIZER_KEEPWARM_DISABLE"))) {
 	case "1", "true", "yes", "on":
 		return true
 	}
@@ -248,7 +248,7 @@ func dbCacheLatchReason(c *dbCtx) string {
 	if len(text) > 128 {
 		text = text[:128]
 	}
-	state := pyFields(string(text))
+	state := splitSpace(string(text))
 	if len(state) > 0 && state[0] == "pending" {
 		fi, err := os.Stat(path)
 		switch {
@@ -288,7 +288,7 @@ func dbCacheLedgerRows(c *dbCtx) []jsonObj {
 	}
 	var rows []jsonObj
 	for _, line := range strings.SplitAfter(text, "\n") {
-		if pyStrip(line) == "" {
+		if stripSpace(line) == "" {
 			continue
 		}
 		v, err := jsonLoads(line)

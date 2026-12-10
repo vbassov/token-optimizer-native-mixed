@@ -81,7 +81,7 @@ func fdExpandUser(raw string) (string, bool) {
 // raised reports expanduser()'s RuntimeError: claude_home() rejects the value,
 // run.py's own readers let the error out.
 func fdClaudeConfigDir() (dir string, raised bool) {
-	raw := pyStrip(os.Getenv("CLAUDE_CONFIG_DIR"))
+	raw := stripSpace(os.Getenv("CLAUDE_CONFIG_DIR"))
 	if raw == "" {
 		return "", false
 	}
@@ -163,7 +163,7 @@ func fdPluginDisabledByHost(pluginRoot string) bool {
 		if !isStr {
 			return "", false // .strip() on a non-str raises
 		}
-		return pyStrip(s), true
+		return stripSpace(s), true
 	}
 	// The size caps are checked for both files before either is parsed.
 	for _, p := range []string{pj, mj} {
@@ -204,11 +204,11 @@ func fdPluginDisabledByHost(pluginRoot string) bool {
 // fdCoworkStandDown is run.py's _cowork_copy_should_stand_down: the Cowork
 // build on a desktop host that already has the standard plugin.
 func fdCoworkStandDown(pluginRoot string) bool {
-	switch strings.ToLower(pyStrip(os.Getenv("CLAUDE_CODE_REMOTE"))) {
+	switch strings.ToLower(stripSpace(os.Getenv("CLAUDE_CODE_REMOTE"))) {
 	case "1", "true", "yes", "on":
 		return false
 	}
-	if pyStrip(os.Getenv("CLAUDE_CODE_CONTAINER_ID")) != "" || pluginRoot == "" {
+	if stripSpace(os.Getenv("CLAUDE_CODE_CONTAINER_ID")) != "" || pluginRoot == "" {
 		return false
 	}
 	pj := filepath.Join(pluginRoot, ".claude-plugin", "plugin.json")
@@ -228,7 +228,7 @@ func fdCoworkStandDown(pluginRoot string) bool {
 	}
 	nv, _ := jsonObjGet(po, "name")
 	name, isStr := nv.(string)
-	if !isStr || pyStrip(name) != "token-optimizer-cowork" {
+	if !isStr || stripSpace(name) != "token-optimizer-cowork" {
 		return false
 	}
 	settingsPath, raised := fdSettingsPath()
@@ -308,7 +308,7 @@ func fdPyRepr(s string) string {
 // TOKEN_OPTIMIZER_RUNTIME other than "" or "claude" is reported once on stderr
 // and ignored (the child always gets "claude").
 func fdRuntimeWarn() {
-	override := strings.ToLower(pyStrip(os.Getenv("TOKEN_OPTIMIZER_RUNTIME")))
+	override := strings.ToLower(stripSpace(os.Getenv("TOKEN_OPTIMIZER_RUNTIME")))
 	if override == "" || override == "claude" {
 		return
 	}

@@ -731,7 +731,7 @@ func (n *dbSvEstNudge) classify(rows []jsonObj, emitted any, newRows []jsonObj) 
 			}
 			message, hasMsg := dbSvEstNudgeMessage(row)
 			if typ == "user" && hasMsg {
-				if s, isStr := ptQGet(message, "content", nil).(string); isStr && pyStrip(s) == "/clear" {
+				if s, isStr := ptQGet(message, "content", nil).(string); isStr && stripSpace(s) == "/clear" {
 					action, haveAction = ptQGet(row, "timestamp", nil), true
 					continue
 				}

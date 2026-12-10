@@ -421,7 +421,7 @@ func dbSbarCompactions(c *dbCtx, path, sid string) any {
 // dbSbarQualityDirs mirrors _status_bar_quality_cache_dirs().
 func dbSbarQualityDirs(c *dbCtx) []string {
 	dirs := []string{c.Env.cacheDir, ssStructNtJoin(c.RuntimeDir, "token-optimizer")}
-	if pd := pyStrip(c.Getenv("CLAUDE_PLUGIN_DATA")); pd != "" {
+	if pd := stripSpace(c.Getenv("CLAUDE_PLUGIN_DATA")); pd != "" {
 		dirs = append(dirs, ssStructNtJoin(ssStructPathlib(pd), "token-optimizer"))
 	}
 	data := ssStructNtJoin(c.RuntimeDir, "plugins", "data")
