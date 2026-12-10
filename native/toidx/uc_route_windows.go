@@ -108,7 +108,7 @@ func ucRoute(task string) pyObj {
 	effort := ucEfforts[rank]
 	return pyObj{
 		{"significance", sig}, {"confidence", conf}, {"category", cat}, {"tier", tier},
-		{"model", model}, {"effort", effort}, {"effort_kind", "native"}, {"effort_knob", "thinking budget"},
+		{"model", model}, {"effort", effort}, {"effort_kind", "native"}, {"effort_knob", "effort level"},
 		{"floor", pyObj{{"min_tier", minTier}, {"min_effort", minEffort}}},
 		{"why", sig + " task (" + conf + " confidence, " + cat + ") -> " + tier + " model at " + effort + " effort"},
 	}
