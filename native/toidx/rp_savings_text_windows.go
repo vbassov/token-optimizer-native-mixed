@@ -29,7 +29,7 @@ func rpN(v any, one string, many ...string) string {
 }
 
 // rpSvText renders savings_report's text; trip is _headline_tripwire's message ("" is None).
-func rpSvText(c *dbCtx, s pyObj, days int64, trip string) string {
+func rpSvText(c *dbCtx, s jsonObj, days int64, trip string) string {
 	var b strings.Builder
 	P := func(line string) { b.WriteString(line + "\n") }
 	g := rpSvG
@@ -74,9 +74,9 @@ func rpSvText(c *dbCtx, s pyObj, days int64, trip string) string {
 	}
 
 	// Every dollar line below is a whole-cent share of the same total.
-	estMo := pyObj{}
+	estMo := jsonObj{}
 	for _, kv := range rpSvObj(rpIdx(act, "estimates_usd")) {
-		estMo = append(estMo, pyKV{kv.k, mo(f64(kv.v))})
+		estMo = append(estMo, jsonKV{kv.k, mo(f64(kv.v))})
 	}
 	clamped, ok := rpIdx(act, "total_clamped").(bool)
 	if !ok {
@@ -121,20 +121,20 @@ func rpSvText(c *dbCtx, s pyObj, days int64, trip string) string {
 	P("  " + rpF("Category", "<28s") + " " + rpF("Events", ">8s") + " " + rpF("Tokens Saved", ">14s") + " " + rpF("Cost Saved", ">11s"))
 	P(sep)
 
-	byCat := rpSvObj(ptQGet(s, "by_category", pyObj{}))
+	byCat := rpSvObj(ptQGet(s, "by_category", jsonObj{}))
 	if len(rpSvLabelOrder) != len(dbSvCoreLabels) {
 		ptQFail("savings_label_order_drift")
 	}
 	type tableRow struct {
 		label string
-		data  pyObj
+		data  jsonObj
 	}
 	var rows []tableRow
 	for _, k := range rpSvLabelOrder {
 		if rpSvRelocated[k] {
 			continue
 		}
-		rows = append(rows, tableRow{dbSvCoreLabel(k), rpSvObj(ptQGet(byCat, k, pyObj{}))})
+		rows = append(rows, tableRow{dbSvCoreLabel(k), rpSvObj(ptQGet(byCat, k, jsonObj{}))})
 	}
 	for _, kv := range byCat {
 		if _, known := dbSvCoreLabels[kv.k]; !known {
@@ -342,7 +342,7 @@ func rpSvText(c *dbCtx, s pyObj, days int64, trip string) string {
 	cold := rpDict(g(s, "cold_guard_estimated"))
 	if ptQTruthy(g(cold, "events")) {
 		amount := int64(0)
-		if v, has := pyObjGet(estCents, "cold_guard_estimated"); has {
+		if v, has := jsonObjGet(estCents, "cold_guard_estimated"); has {
 			amount, ok = v.(int64)
 			if !ok {
 				ptQFail("savings cold-guard cents that are not an int")
@@ -361,7 +361,7 @@ func rpSvText(c *dbCtx, s pyObj, days int64, trip string) string {
 	// autocompact_advice.print_savings_line(summary, cents, period, money)
 	if ptQTruthy(g(rpDict(g(s, "autocompact_window_estimated")), "events")) {
 		amount := int64(0)
-		if v, has := pyObjGet(estCents, "autocompact_window_estimated"); has {
+		if v, has := jsonObjGet(estCents, "autocompact_window_estimated"); has {
 			amount, ok = v.(int64)
 			if !ok {
 				ptQFail("savings auto-compact cents that are not an int")
@@ -373,7 +373,7 @@ func rpSvText(c *dbCtx, s pyObj, days int64, trip string) string {
 	if routingPending != 0 {
 		P("  i  ALL IN leaves out model routing; the assumption stays separate.")
 	}
-	if v, has := pyObjGet(act, "reread_pricing_complete"); has && v == false {
+	if v, has := jsonObjGet(act, "reread_pricing_complete"); has && v == false {
 		P("  i  ALL IN is a priced subtotal; unpriced repeat-read credits and debits are not included.")
 	}
 	if clamped {
@@ -408,7 +408,7 @@ func rpSvText(c *dbCtx, s pyObj, days int64, trip string) string {
 }
 
 // rpSvTransformation is the YOUR TRANSFORMATION block of savings_report.
-func rpSvTransformation(P func(string), ba pyObj, days int64) {
+func rpSvTransformation(P func(string), ba jsonObj, days int64) {
 	g := rpSvG
 	wrap := func(v any, width int, indent string) {
 		for _, line := range rpSvWrapStr(v, width) {
@@ -559,7 +559,7 @@ func rpSvTransformation(P func(string), ba pyObj, days int64) {
 
 // rpSvOtherUnits is pilot_report.print_other_units(ba): the same comparison under every
 // other unit, printed wherever the headline unit is.
-func rpSvOtherUnits(P func(string), ba pyObj) {
+func rpSvOtherUnits(P func(string), ba jsonObj) {
 	wp := rpDict(rpSvG(ba, "session_weight_pool"))
 	for _, x := range rpList(rpSvG(wp, "other_units")) {
 		other := rpDict(x)
@@ -578,7 +578,7 @@ func rpSvOtherUnits(P func(string), ba pyObj) {
 }
 
 // rpSvOpportunity is the COULD SAVE block of savings_report.
-func rpSvOpportunity(P func(string), s, routing pyObj, mo func(float64) float64, moN func(pyNum) pyNum, per string) {
+func rpSvOpportunity(P func(string), s, routing jsonObj, mo func(float64) float64, moN func(pyNum) pyNum, per string) {
 	g := rpSvG
 	potential := rpDict(g(s, "structural_potential"))
 	potCost := rpFloat(ptQGet(potential, "cost_saved_usd", 0.0))

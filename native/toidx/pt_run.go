@@ -384,15 +384,15 @@ func ptEmit(w, stderr io.Writer, parts []string) {
 	}
 	type payload struct {
 		text string
-		obj  pyObj
+		obj  jsonObj
 	}
 	var payloads []payload
 	var plain []string
 	for _, text := range texts {
 		stripped := pyStrip(text)
 		if strings.HasPrefix(stripped, "{") || strings.HasPrefix(stripped, "[") {
-			v, err := pyJSONLoads(stripped)
-			if obj, isObj := v.(pyObj); err == nil && isObj {
+			v, err := jsonLoads(stripped)
+			if obj, isObj := v.(jsonObj); err == nil && isObj {
 				payloads = append(payloads, payload{text, obj})
 				continue
 			}
@@ -409,23 +409,23 @@ func ptEmit(w, stderr io.Writer, parts []string) {
 		_, _ = io.WriteString(w, payloads[0].text)
 		return
 	}
-	merged := pyObj{}
-	hookSpecific := pyObj{}
+	merged := jsonObj{}
+	hookSpecific := jsonObj{}
 	for _, pl := range payloads {
 		for _, kv := range pl.obj {
-			if hs, isObj := kv.v.(pyObj); kv.k == "hookSpecificOutput" && isObj {
+			if hs, isObj := kv.v.(jsonObj); kv.k == "hookSpecificOutput" && isObj {
 				for _, h := range hs {
-					hookSpecific = pyObjSet(hookSpecific, h.k, h.v)
+					hookSpecific = jsonObjSet(hookSpecific, h.k, h.v)
 				}
 			} else {
-				merged = pyObjSet(merged, kv.k, kv.v)
+				merged = jsonObjSet(merged, kv.k, kv.v)
 			}
 		}
 	}
 	if len(hookSpecific) > 0 {
-		merged = pyObjSet(merged, "hookSpecificOutput", hookSpecific)
+		merged = jsonObjSet(merged, "hookSpecificOutput", hookSpecific)
 	}
-	_, _ = io.WriteString(w, pyDumps(merged, true, false))
+	_, _ = io.WriteString(w, jsonDumps(merged, true, false))
 	for _, t := range plain {
 		_, _ = io.WriteString(stderr, t)
 	}

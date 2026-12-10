@@ -119,7 +119,7 @@ func avCoachBlock(x *avCtx) string {
 	trends := dbCoachRecollectTrends(x.db)
 	lines := []string{"## Session Coaching (by Token Optimizer)"}
 	if ptQTruthy(trends) {
-		t, ok := trends.(pyObj)
+		t, ok := trends.(jsonObj)
 		if !ok {
 			ptQFail("trends that are not a dict")
 		}
@@ -134,12 +134,12 @@ func avCoachBlock(x *avCtx) string {
 			var rates []pyNum
 			daily := dbCoachList(v, "daily")
 			for _, dv := range daily[:min(7, len(daily))] {
-				day, ok := dv.(pyObj)
+				day, ok := dv.(jsonObj)
 				if !ok {
 					ptQFail("trends day that is not a dict")
 				}
 				for _, sv := range dbCoachList(ptQGet(day, "session_details", []any{}), "session_details") {
-					s, ok := sv.(pyObj)
+					s, ok := sv.(jsonObj)
 					if !ok {
 						ptQFail("session detail that is not a dict")
 					}

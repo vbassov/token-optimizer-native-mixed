@@ -83,9 +83,9 @@ func (e *faEnv) loadPricing() *faPricing {
 		case ptQFileBadUTF8:
 			ptQFail("pricing.json that is not UTF-8 (UnicodeDecodeError is not caught)")
 		case ptQFileOK:
-			if obj, ok := f.v.(pyObj); ok {
+			if obj, ok := f.v.(jsonObj); ok {
 				for _, kv := range obj {
-					rates, ok := kv.v.(pyObj)
+					rates, ok := kv.v.(jsonObj)
 					if !ok {
 						continue
 					}
@@ -126,10 +126,10 @@ func faUserRate(v any) float64 {
 }
 
 // applyOverride is one `for model, rates in user_pricing.items()` step.
-func (p *faPricing) applyOverride(rawKey string, rates pyObj) {
+func (p *faPricing) applyOverride(rawKey string, rates jsonObj) {
 	user := faCard{}
 	for _, f := range faRateFields {
-		if v, ok := pyObjGet(rates, f); ok {
+		if v, ok := jsonObjGet(rates, f); ok {
 			user[f] = faUserRate(v)
 		}
 	}
@@ -167,20 +167,20 @@ func faBundledCards(path, section string) map[string]faCard {
 	if err != nil || !utf8.Valid(raw) {
 		return out // OSError, or a UnicodeDecodeError (a ValueError): {}
 	}
-	doc, err := pyJSONLoads(ssDmnUniversalNewlines(string(raw)))
+	doc, err := jsonLoads(ssDmnUniversalNewlines(string(raw)))
 	if err == errPyJSONUnsure {
 		ptQFail("prices.json this port cannot judge")
 	}
-	root, ok := doc.(pyObj)
+	root, ok := doc.(jsonObj)
 	if err != nil || !ok || !colEqualsOne(ptQGet(root, "schema", nil)) {
 		return out
 	}
-	cards, ok := ptQGet(root, section, nil).(pyObj)
+	cards, ok := ptQGet(root, section, nil).(jsonObj)
 	if !ok {
 		return out
 	}
 	for _, kv := range cards {
-		card, ok := kv.v.(pyObj)
+		card, ok := kv.v.(jsonObj)
 		if !ok || pyMatch(colPriceKeyRe(), kv.k) == nil {
 			continue
 		}
@@ -446,8 +446,8 @@ func (p *faPricing) pricingKey(id string) string {
 
 // faUnpriced is unpriced_summary(runs): model -> session count, in the order
 // the models first appear.
-func (e *faEnv) unpricedSummary(runs []*faRun) pyObj {
-	out := pyObj{}
+func (e *faEnv) unpricedSummary(runs []*faRun) jsonObj {
+	out := jsonObj{}
 	for _, r := range runs {
 		if r.model == "" {
 			continue

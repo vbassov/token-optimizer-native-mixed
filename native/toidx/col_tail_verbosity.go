@@ -76,11 +76,11 @@ type colVSWalk struct {
 func colVSDT(raw any) (int64, bool) { return colFVStrptime(raw) }
 
 // colVSIsUserPrompt is _is_user_prompt(entry).
-func colVSIsUserPrompt(entry pyObj) bool {
+func colVSIsUserPrompt(entry jsonObj) bool {
 	if colTruthy(colGet(entry, "isSidechain")) || colTruthy(colGet(entry, "isMeta")) {
 		return false
 	}
-	msg, _ := colGet(entry, "message").(pyObj)
+	msg, _ := colGet(entry, "message").(jsonObj)
 	var content any
 	if msg != nil {
 		content = colGet(msg, "content")
@@ -92,12 +92,12 @@ func colVSIsUserPrompt(entry pyObj) bool {
 	case []any:
 		hasText, hasResult := false, false
 		for _, b := range c {
-			bo, ok := b.(pyObj)
+			bo, ok := b.(jsonObj)
 			if !ok {
 				continue
 			}
 			switch t := colGet(bo, "type").(type) {
-			case pyObj, []any:
+			case jsonObj, []any:
 				colVSAbort() // an unhashable "type": TypeError
 			case string:
 				hasText = hasText || t == "text"
@@ -110,7 +110,7 @@ func colVSIsUserPrompt(entry pyObj) bool {
 }
 
 // colVSRequestKey is sessions._usage_request_key(record, msg) for a dict msg.
-func colVSRequestKey(rec, msg pyObj) (string, bool) {
+func colVSRequestKey(rec, msg jsonObj) (string, bool) {
 	if v := colGet(rec, "requestId"); colTruthy(v) {
 		return ptQStr(v), true
 	}
@@ -176,7 +176,7 @@ func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seen
 		}
 		return
 	}
-	entry, ok := v.(pyObj)
+	entry, ok := v.(jsonObj)
 	if !ok {
 		return
 	}
@@ -196,11 +196,11 @@ func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seen
 	if !colCtdJSONEqStr(kind, "assistant") {
 		return
 	}
-	msg, ok := colGet(entry, "message").(pyObj)
+	msg, ok := colGet(entry, "message").(jsonObj)
 	if !ok {
 		return
 	}
-	usage, ok := colGet(msg, "usage").(pyObj)
+	usage, ok := colGet(msg, "usage").(jsonObj)
 	if !ok {
 		return
 	}
@@ -334,9 +334,9 @@ func colVSSaveCache(cacheDir, target string, identity []string, w *colVSWalk) {
 	}
 	ident := make([]any, len(identity))
 	for i, s := range identity {
-		ident[i] = pyRaw(s)
+		ident[i] = jsonRaw(s)
 	}
-	text := pyDumps(pyObj{{"version", int64(1)}, {"identity", ident}, {"walk", pyObj{{"outputs", outputs},
+	text := jsonDumps(jsonObj{{"version", int64(1)}, {"identity", ident}, {"walk", jsonObj{{"outputs", outputs},
 		{"turns", turns}, {"compacts", compacts}, {"prompts", prompts}, {"lines", lines}}}}, true, false)
 	_ = writeStringAtomic(target, text, 0o600)
 }
@@ -348,8 +348,8 @@ func colVSLoadCache(target string, identity []string) (*colVSWalk, bool) {
 	if err != nil || !utf8.Valid(raw) {
 		return nil, false
 	}
-	v, err := pyJSONLoads(string(raw))
-	saved, ok := v.(pyObj)
+	v, err := jsonLoads(string(raw))
+	saved, ok := v.(jsonObj)
 	if err != nil || !ok || !colCtdJSONEqInt(colGet(saved, "version"), 1) {
 		return nil, false
 	}
@@ -363,7 +363,7 @@ func colVSLoadCache(target string, identity []string) (*colVSWalk, bool) {
 			return nil, false
 		}
 	}
-	wo, ok := colGet(saved, "walk").(pyObj)
+	wo, ok := colGet(saved, "walk").(jsonObj)
 	if !ok {
 		return nil, false
 	}
@@ -694,7 +694,7 @@ func (r *colMT) below(n int) int {
 
 // colVSInterval is cluster_interval(groups, values) with resamples=1000, seed=7
 // (values: nil entries are None).
-func colVSInterval(groups []string, values []*pyNum) pyObj {
+func colVSInterval(groups []string, values []*pyNum) jsonObj {
 	var order []string
 	by := map[string][]pyNum{}
 	for i := 0; i < len(groups) && i < len(values); i++ {
@@ -711,7 +711,7 @@ func colVSInterval(groups []string, values []*pyNum) pyObj {
 		flat = append(flat, by[g]...)
 	}
 	if len(flat) == 0 {
-		return pyObj{{"events", int64(0)}, {"sessions", int64(0)}, {"mean", nil}, {"ci95", nil}}
+		return jsonObj{{"events", int64(0)}, {"sessions", int64(0)}, {"mean", nil}, {"ci95", nil}}
 	}
 	keys := append([]string(nil), order...)
 	sort.Strings(keys)
@@ -726,7 +726,7 @@ func colVSInterval(groups []string, values []*pyNum) pyObj {
 	}
 	sort.Float64s(means)
 	lo, hi := 0.025, 0.975
-	return pyObj{{"events", int64(len(flat))}, {"sessions", int64(len(keys))},
+	return jsonObj{{"events", int64(len(flat))}, {"sessions", int64(len(keys))},
 		{"mean", pyDivN(pySumN(flat...), pyI(int64(len(flat)))).float()},
 		{"ci95", []any{means[int(lo*float64(colVSResamples))], means[int(hi*float64(colVSResamples))-1]}}}
 }
@@ -880,7 +880,7 @@ type colVSMeta struct {
 
 // colVSStudy is verbosity_study(conn, start, end, tier_data, path_for, deadline,
 // cache_dir=cache_dir) (deadline < 0: None).
-func colVSStudy(e *colEnv, db *pyDB, startUS, endUS int64, tables upsPriceTables, deadline float64, cacheDir string) pyObj {
+func colVSStudy(e *colEnv, db *pyDB, startUS, endUS int64, tables upsPriceTables, deadline float64, cacheDir string) jsonObj {
 	check := func() {
 		if deadline >= 0 && e.monotonic() > deadline {
 			colVSAbort() // StudyDeadline
@@ -1152,21 +1152,21 @@ func colVSStudy(e *colEnv, db *pyDB, startUS, endUS int64, tables upsPriceTables
 		}
 	}
 	r6 := func(x float64) float64 { return pyRoundN(pyFl(x), 6).float() }
-	return pyObj{
+	return jsonObj{
 		{"window_utc", []any{colCtdISO(startUS), colCtdISO(endUS)}},
-		{"status", pyObj{{"events", nEvents}, {"verified", verified}, {"verified_line_unit", verifiedLine},
+		{"status", jsonObj{{"events", nEvents}, {"verified", verified}, {"verified_line_unit", verifiedLine},
 			{"no_source", noSource}, {"no_transcript", noTranscript}, {"not_reproducible", notRepro}}},
 		{"treated", int64(len(treated))},
 		{"control_sessions", controlSessions},
 		{"control_boundaries", int64(len(controls))},
 		{"matched", matched},
-		{"output_tokens", pyObj{{"booked", tokBooked}, {"signed", tokSigned}, {"net", pyRound0(pyFl(tokNet))}}},
-		{"output_usd", pyObj{{"booked", r6(usdBooked)}, {"signed", r6(usdSigned)}, {"net", r6(usdNet)}}},
-		{"reread_tokens", pyObj{{"signed", pyRound0(rrSigned[0])}, {"net", pyRound0(rrNet[0])}}},
-		{"reread_usd", pyObj{{"signed", r6(rrSigned[1].float())}, {"net", r6(rrNet[1].float())}}},
-		{"reread_unpriced_tokens", pyObj{{"signed", pyRound0(rrSigned[2])}, {"net", pyRound0(rrNet[2])}}},
+		{"output_tokens", jsonObj{{"booked", tokBooked}, {"signed", tokSigned}, {"net", pyRound0(pyFl(tokNet))}}},
+		{"output_usd", jsonObj{{"booked", r6(usdBooked)}, {"signed", r6(usdSigned)}, {"net", r6(usdNet)}}},
+		{"reread_tokens", jsonObj{{"signed", pyRound0(rrSigned[0])}, {"net", pyRound0(rrNet[0])}}},
+		{"reread_usd", jsonObj{{"signed", r6(rrSigned[1].float())}, {"net", r6(rrNet[1].float())}}},
+		{"reread_unpriced_tokens", jsonObj{{"signed", pyRound0(rrSigned[2])}, {"net", pyRound0(rrNet[2])}}},
 		{"replies_without_parent_call", unmapped},
-		{"per_event", pyObj{
+		{"per_event", jsonObj{
 			{"booked", colVSInterval(groups, bookedVals)},
 			{"signed", colVSInterval(groups, signedVals)},
 			{"control", colVSInterval(groups, controlVals)},
@@ -1200,7 +1200,7 @@ func colVSIndentTo(b *strings.Builder, v any, level int) {
 		}
 		pad(level)
 		b.WriteByte(']')
-	case pyObj:
+	case jsonObj:
 		if len(x) == 0 {
 			b.WriteString("{}")
 			return
@@ -1211,13 +1211,13 @@ func colVSIndentTo(b *strings.Builder, v any, level int) {
 				b.WriteByte(',')
 			}
 			pad(level + 1)
-			pyDumpStr(b, kv.k, true)
+			jsonDumpStr(b, kv.k, true)
 			b.WriteString(": ")
 			colVSIndentTo(b, kv.v, level+1)
 		}
 		pad(level)
 		b.WriteByte('}')
 	default:
-		pyDumpTo(b, v, true, false)
+		jsonDumpTo(b, v, true, false)
 	}
 }

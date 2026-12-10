@@ -27,14 +27,14 @@ func init() {
 	dbRegister(dbUnit{ID: "session-turns", Keys: []string{"session_turns"}, Deps: []string{"trends"}, Build: dbTurnsBuild})
 }
 
-func dbTurnsBuild(c *dbCtx) (pyObj, error) {
+func dbTurnsBuild(c *dbCtx) (jsonObj, error) {
 	r, err := c.Result("trends")
 	if err != nil {
 		return nil, err
 	}
 	trends, _ := dbGet(r, "trends")
-	td, _ := trends.(pyObj) // (trends or {})
-	daily, _ := pyObjGet(td, "daily")
+	td, _ := trends.(jsonObj) // (trends or {})
+	daily, _ := jsonObjGet(td, "daily")
 
 	budgetDefault := int64(40)
 	if pyStrip(c.Getenv("TOKEN_OPTIMIZER_TURN_PRELOAD_MAX")) == "" && ptQTruthy(daily) {
@@ -45,7 +45,7 @@ func dbTurnsBuild(c *dbCtx) (pyObj, error) {
 	budget := dbTurnsIntEnv(c, "TOKEN_OPTIMIZER_TURN_PRELOAD_MAX", budgetDefault)
 	maxBytes := dbTurnsIntEnv(c, "TOKEN_OPTIMIZER_TURN_PRELOAD_MAX_BYTES", 8_000_000)
 
-	out := pyObj{}
+	out := jsonObj{}
 	// try: ... except Exception: pass -- whatever raises ends the loop, keeping what was loaded.
 	dbTrendsTry(func() {
 		days, ok := daily.([]any)
@@ -60,7 +60,7 @@ func dbTurnsBuild(c *dbCtx) (pyObj, error) {
 			if int64(len(out)) >= budget {
 				break
 			}
-			details, has := pyObjGet(dbTrendsDict(day), "session_details")
+			details, has := jsonObjGet(dbTrendsDict(day), "session_details")
 			list, ok := details.([]any)
 			if has && !ok {
 				ptQFail("db_turns_details_not_list")
@@ -79,7 +79,7 @@ func dbTurnsBuild(c *dbCtx) (pyObj, error) {
 				if !ok {
 					ptQFail("db_turns_session_key_not_str")
 				}
-				if _, seen := pyObjGet(out, ks); seen {
+				if _, seen := jsonObjGet(out, ks); seen {
 					continue
 				}
 				p, ok := path.(string)
@@ -104,12 +104,12 @@ func dbTurnsBuild(c *dbCtx) (pyObj, error) {
 					ptQFail("db_turns_turns_unavailable") // Python parses the transcript itself
 				}
 				if ptQTruthy(turns) {
-					out = pyObjSet(out, ks, turns)
+					out = jsonObjSet(out, ks, turns)
 				}
 			}
 		}
 	})
-	return pyObj{{"session_turns", out}}, nil
+	return jsonObj{{"session_turns", out}}, nil
 }
 
 // dbTurnsIntEnv is quality_archive._int_env(key, default).

@@ -139,7 +139,7 @@ func (j *ptInvalidateJob) run(r *ptRun) {
 		}
 		epoch = &n
 	}
-	_ = s.enqueue(pyObj{{"kind", "file_edit"}, {"fingerprint", ptSHA256Hex(j.filePath)}})
+	_ = s.enqueue(jsonObj{{"kind", "file_edit"}, {"fingerprint", ptSHA256Hex(j.filePath)}})
 	// _resolve_first_read_shadow_on_edit: two redactions of the path, then the
 	// shadow and the active marker (pt_invalidate_marker.go).
 	r.redactStatus()

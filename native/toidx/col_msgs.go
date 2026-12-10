@@ -61,15 +61,15 @@ func colReplayedReplies(before, after *colReqs) map[string]int64 {
 
 // colNetReplayedMessages is session_activity.net_replayed_messages: a copy of
 // per-day metrics without the replies a copy replayed.
-func colNetReplayedMessages(metrics pyObj, before, after *colReqs) pyObj {
+func colNetReplayedMessages(metrics jsonObj, before, after *colReqs) jsonObj {
 	replayed := colReplayedReplies(before, after)
 	if len(replayed) == 0 {
 		return metrics
 	}
-	out := make(pyObj, len(metrics))
+	out := make(jsonObj, len(metrics))
 	for i, kv := range metrics {
 		out[i] = kv
-		row, isDict := kv.v.(pyObj)
+		row, isDict := kv.v.(jsonObj)
 		n, hit := replayed[kv.k]
 		if !hit || !isDict {
 			continue
@@ -78,7 +78,7 @@ func colNetReplayedMessages(metrics pyObj, before, after *colReqs) pyObj {
 		if v := colGet(row, "message_count"); colTruthy(v) {
 			have = colPyInt(v)
 		}
-		out[i].v = pyObjSet(colCopyObj(row), "message_count", max(0, have-n))
+		out[i].v = jsonObjSet(colCopyObj(row), "message_count", max(0, have-n))
 	}
 	return out
 }
@@ -112,9 +112,9 @@ func colBilledDays(reqs *colReqs) map[string]bool {
 // start, end): the messages on billed days inside [start, end], net of copies.
 // An undated count is kept only when every billed request falls on one day;
 // ok=false is a multiday one (missing, never the whole session).
-func colWindowMessages(parsed pyObj, before, after *colReqs, start, end string) (int64, bool) {
+func colWindowMessages(parsed jsonObj, before, after *colReqs, start, end string) (int64, bool) {
 	billed := colBilledDays(after)
-	daily, isDict := colGet(parsed, "daily_metrics").(pyObj)
+	daily, isDict := colGet(parsed, "daily_metrics").(jsonObj)
 	if !isDict || len(daily) == 0 {
 		for d := range colBilledDays(colReqsOf(colGet(parsed, "request_usage"))) {
 			billed[d] = true
@@ -132,7 +132,7 @@ func colWindowMessages(parsed pyObj, before, after *colReqs, start, end string) 
 		if !billed[kv.k] || kv.k < start || kv.k > end {
 			continue
 		}
-		if row, ok := kv.v.(pyObj); ok {
+		if row, ok := kv.v.(jsonObj); ok {
 			if v := colGet(row, "message_count"); colTruthy(v) {
 				sum += colPyInt(v)
 			}

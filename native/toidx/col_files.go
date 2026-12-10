@@ -325,20 +325,20 @@ func colEachRawLine(r io.Reader, yield func(line []byte)) error {
 }
 
 // colCountKey is d[k] = d.get(k, 0) + 1 on an ordered dict.
-func colCountKey(o pyObj, k string) pyObj {
+func colCountKey(o jsonObj, k string) jsonObj {
 	for i := range o {
 		if o[i].k == k {
 			o[i].v = o[i].v.(int64) + 1
 			return o
 		}
 	}
-	return append(o, pyKV{k, int64(1)})
+	return append(o, jsonKV{k, int64(1)})
 }
 
 // colExtractSkillsAndAgentsFromSubagent is
 // _extract_skills_and_agents_from_subagent(path): {skill: n}, {agent type: n}.
-func colExtractSkillsAndAgentsFromSubagent(e *colEnv, path string) (skills, agents pyObj) {
-	skills, agents = pyObj{}, pyObj{}
+func colExtractSkillsAndAgentsFromSubagent(e *colEnv, path string) (skills, agents jsonObj) {
+	skills, agents = jsonObj{}, jsonObj{}
 	st, err := os.Stat(path)
 	if err != nil {
 		return // open_transcript's stat raises OSError: caught
@@ -372,11 +372,11 @@ func colExtractSkillsAndAgentsFromSubagent(e *colEnv, path string) (skills, agen
 		if err == errPyJSONUnsure {
 			colFail("subagent_json_unsure")
 		}
-		rec, ok := v.(pyObj)
+		rec, ok := v.(jsonObj)
 		if err != nil || !ok || ptQGet(rec, "type", nil) != "assistant" {
 			return
 		}
-		msg, ok := ptQGet(rec, "message", pyObj{}).(pyObj)
+		msg, ok := ptQGet(rec, "message", jsonObj{}).(jsonObj)
 		if !ok {
 			return
 		}
@@ -385,14 +385,14 @@ func colExtractSkillsAndAgentsFromSubagent(e *colEnv, path string) (skills, agen
 			return
 		}
 		for _, b := range content {
-			block, ok := b.(pyObj)
+			block, ok := b.(jsonObj)
 			if !ok || ptQGet(block, "type", nil) != "tool_use" {
 				continue
 			}
 			name := ptQGet(block, "name", "")
-			inp, ok := ptQGet(block, "input", pyObj{}).(pyObj)
+			inp, ok := ptQGet(block, "input", jsonObj{}).(jsonObj)
 			if !ok {
-				inp = pyObj{}
+				inp = jsonObj{}
 			}
 			switch {
 			case name == "Skill":

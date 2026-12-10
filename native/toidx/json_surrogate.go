@@ -75,7 +75,7 @@ func hasSurMaskValue(v any) bool {
 	switch x := v.(type) {
 	case string:
 		return hasSurMask(x)
-	case pyObj:
+	case jsonObj:
 		for _, kv := range x {
 			if hasSurMask(kv.k) || hasSurMaskValue(kv.v) {
 				return true
@@ -234,14 +234,14 @@ func (m *surMasker) line(b []byte) ([]byte, bool) {
 	return b, !(m.raw && m.masked)
 }
 
-// loads is pyJSONLoads(s) reading lone surrogates as stand-ins. It is
-// errPyJSONUnsure where pyJSONLoads still is, or where stand-ins would be
+// loads is jsonLoads(s) reading lone surrogates as stand-ins. It is
+// errPyJSONUnsure where jsonLoads still is, or where stand-ins would be
 // ambiguous in this file.
 func (m *surMasker) loads(s string) (any, error) {
 	if !m.raw && (hasSurMask(s) || hasEscapedSurMaskStr(s)) {
 		m.raw = true
 	}
-	v, err := pyJSONLoads(s)
+	v, err := jsonLoads(s)
 	if err == errPyJSONUnsure && strings.Contains(s, `\u`) {
 		if b := []byte(s); hasLoneSurrogateEscape(b) {
 			mb, ok := maskLoneSurrogates(b)
@@ -249,7 +249,7 @@ func (m *surMasker) loads(s string) (any, error) {
 				return nil, errPyJSONUnsure
 			}
 			m.masked = true
-			v, err = pyJSONLoads(string(mb))
+			v, err = jsonLoads(string(mb))
 		}
 	}
 	if m.raw && m.masked {

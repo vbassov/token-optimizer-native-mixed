@@ -128,13 +128,13 @@ func (e *ptQEnv) commandTaskText(text string) string {
 }
 
 // taskUserText is quality_archive._task_user_text(record).
-func (e *ptQEnv) taskUserText(rec pyObj) string {
+func (e *ptQEnv) taskUserText(rec jsonObj) string {
 	if ptQTruthy(ptQGet(rec, "isMeta", nil)) || ptQTruthy(ptQGet(rec, "isCompactSummary", nil)) {
 		return ""
 	}
-	message := ptQGet(rec, "message", pyObj{})
+	message := ptQGet(rec, "message", jsonObj{})
 	content := message
-	if m, ok := message.(pyObj); ok {
+	if m, ok := message.(jsonObj); ok {
 		content = ptQGet(m, "content", nil)
 	}
 	var parts []any
@@ -146,7 +146,7 @@ func (e *ptQEnv) taskUserText(rec pyObj) string {
 			switch blk := b.(type) {
 			case string:
 				parts = append(parts, blk)
-			case pyObj:
+			case jsonObj:
 				if ptQGet(blk, "type", nil) == "text" {
 					parts = append(parts, ptQGet(blk, "text", ""))
 				}
@@ -268,7 +268,7 @@ func ptQMergeConstraints(recent, cached any) []any {
 		switch x := v.(type) {
 		case []any:
 			return x
-		case pyObj:
+		case jsonObj:
 			// list(dict) is its keys: never a dict item.
 			return make([]any, len(x))
 		case string:
@@ -281,7 +281,7 @@ func ptQMergeConstraints(recent, cached any) []any {
 	var result []any
 	seen := map[string]bool{}
 	for i := len(items) - 1; i >= 0; i-- {
-		item, ok := items[i].(pyObj)
+		item, ok := items[i].(jsonObj)
 		if !ok {
 			continue
 		}
@@ -320,7 +320,7 @@ func (e *ptQEnv) directionScan(path string) (direction []any, constraints []any)
 		if !ok {
 			return true
 		}
-		rec, isDict := v.(pyObj)
+		rec, isDict := v.(jsonObj)
 		if !isDict || ptQGet(rec, "type", nil) != "user" || ptQTruthy(ptQGet(rec, "isSidechain", nil)) {
 			return true
 		}
@@ -331,7 +331,7 @@ func (e *ptQEnv) directionScan(path string) (direction []any, constraints []any)
 		text := pyStrip(ptQRedactIngest(raw))
 		ident := ptQGet(rec, "uuid", nil)
 		if len(recent) < 3 && pyFullmatch(ptQDirPingRe(), text) == nil && ptQWordCount(text) >= 2 {
-			recent = append(recent, pyObj{{"text", pyHead(text, 400)}, {"source", pyObj{{"kind", "user_message"}, {"id", ident}}}})
+			recent = append(recent, jsonObj{{"text", pyHead(text, 400)}, {"source", jsonObj{{"kind", "user_message"}, {"id", ident}}}})
 		}
 		sents := ptQSentences(text)
 		for i := len(sents) - 1; i >= 0; i-- {
@@ -352,7 +352,7 @@ func (e *ptQEnv) directionScan(path string) (direction []any, constraints []any)
 			key := ptQNorm(excerpt)
 			if !seen[key] && len(cons) < 8 {
 				seen[key] = true
-				cons = append(cons, pyObj{{"text", excerpt}, {"source", pyObj{{"kind", "user_message"}, {"id", ident}}}})
+				cons = append(cons, jsonObj{{"text", excerpt}, {"source", jsonObj{{"kind", "user_message"}, {"id", ident}}}})
 			}
 		}
 		return !(len(recent) == 3 && len(cons) == 8)
@@ -370,13 +370,13 @@ func (e *ptQEnv) directionScan(path string) (direction []any, constraints []any)
 // ptQPreviousTaskState is checkpoint_direction.previous_state(directory, sid):
 // the task_state of the newest bounded sidecar of this session, or an empty
 // dict.
-func ptQPreviousTaskState(dir, sessionID string) pyObj {
+func ptQPreviousTaskState(dir, sessionID string) jsonObj {
 	if sessionID == "" || sessionID == "unknown" {
-		return pyObj{}
+		return jsonObj{}
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return pyObj{}
+		return jsonObj{}
 	}
 	type cand struct {
 		path  string
@@ -394,7 +394,7 @@ func ptQPreviousTaskState(dir, sessionID string) pyObj {
 		}
 		info, err := os.Stat(filepath.Join(dir, name))
 		if err != nil {
-			return pyObj{}
+			return jsonObj{}
 		}
 		paths = append(paths, cand{filepath.Join(dir, name), info.ModTime().UnixNano(), info.IsDir()})
 	}
@@ -402,34 +402,34 @@ func ptQPreviousTaskState(dir, sessionID string) pyObj {
 	for _, c := range paths {
 		info, err := os.Stat(c.path)
 		if err != nil {
-			return pyObj{}
+			return jsonObj{}
 		}
 		if info.Size() > 512*1024 {
 			continue
 		}
 		if c.isDir {
-			return pyObj{} // read_text: IsADirectoryError
+			return jsonObj{} // read_text: IsADirectoryError
 		}
 		data, err := os.ReadFile(c.path)
 		if err != nil || !utf8.Valid(data) {
-			return pyObj{}
+			return jsonObj{}
 		}
-		v, jerr := pyJSONLoads(string(data))
+		v, jerr := jsonLoads(string(data))
 		if jerr != nil {
 			if jerr == errPyJSONUnsure {
 				ptQFail("sidecar JSON this port cannot judge")
 			}
-			return pyObj{}
+			return jsonObj{}
 		}
-		d, isDict := v.(pyObj)
+		d, isDict := v.(jsonObj)
 		if !isDict {
-			return pyObj{} // AttributeError on .get
+			return jsonObj{} // AttributeError on .get
 		}
 		if sid, ok := ptQGet(d, "session_id", nil).(string); ok && sid == sessionID {
-			if ts, ok := ptQGet(d, "task_state", nil).(pyObj); ok {
+			if ts, ok := ptQGet(d, "task_state", nil).(jsonObj); ok {
 				return ts
 			}
 		}
 	}
-	return pyObj{}
+	return jsonObj{}
 }

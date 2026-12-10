@@ -28,7 +28,7 @@ type dbCoachFinding struct{ severity, title, detail, fix string }
 
 // dbCoachAppendAuditFindings is append_coach_findings(components, trends, True, ...): an
 // audit that raises adds nothing.
-func dbCoachAppendAuditFindings(c *dbCtx, comps pyObj, trends any, s *dbCoachState) {
+func dbCoachAppendAuditFindings(c *dbCtx, comps jsonObj, trends any, s *dbCoachState) {
 	for _, fn := range []func() []dbCoachFinding{
 		func() []dbCoachFinding { return dbCoachAuditEffort(c, comps) },
 		func() []dbCoachFinding { return dbCoachAuditMonorepo(c, comps) },
@@ -49,11 +49,11 @@ func dbCoachAppendAuditFindings(c *dbCtx, comps pyObj, trends any, s *dbCoachSta
 }
 
 // dbCoachAuditEffort is audit_claude_effort(components, facade) (its coach fields).
-func dbCoachAuditEffort(c *dbCtx, comps pyObj) []dbCoachFinding {
+func dbCoachAuditEffort(c *dbCtx, comps jsonObj) []dbCoachFinding {
 	var out []dbCoachFinding
 	var effort any
-	if sl, _ := pyObjGet(comps, "settings_local"); ptQTruthy(sl) {
-		d, ok := sl.(pyObj)
+	if sl, _ := jsonObjGet(comps, "settings_local"); ptQTruthy(sl) {
+		d, ok := sl.(jsonObj)
 		if !ok {
 			dbPlanThrow("AttributeError")
 		}
@@ -118,7 +118,7 @@ func dbCoachAuditEffort(c *dbCtx, comps pyObj) []dbCoachFinding {
 }
 
 // dbCoachAuditMonorepo is audit_monorepo_claude_md(components, facade) (its coach fields).
-func dbCoachAuditMonorepo(c *dbCtx, comps pyObj) []dbCoachFinding {
+func dbCoachAuditMonorepo(c *dbCtx, comps jsonObj) []dbCoachFinding {
 	type file struct {
 		path   string
 		tokens int64
@@ -131,7 +131,7 @@ func dbCoachAuditMonorepo(c *dbCtx, comps pyObj) []dbCoachFinding {
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		info, ok := ptQGet(comps, k, nil).(pyObj)
+		info, ok := ptQGet(comps, k, nil).(jsonObj)
 		if !strings.HasPrefix(k, "claude_md") || !ok || !ptQTruthy(ptQGet(info, "exists", nil)) {
 			continue
 		}
@@ -224,13 +224,13 @@ func dbCoachAuditOutputStyle(c *dbCtx, trends any) []dbCoachFinding {
 // ---- recent sessions' cost (audit.py:4641-4698) ---------------------------------------------
 
 type dbCoachCostResult struct {
-	subagent pyObj   // result["subagent_costs"], nil when Python leaves it out
-	prompts  []pyObj // all_costly_prompts, sorted
+	subagent jsonObj   // result["subagent_costs"], nil when Python leaves it out
+	prompts  []jsonObj // all_costly_prompts, sorted
 }
 
 // dbCoachSessionCost is the parsed session's dominant-model cost (the same formula for the
 // session and for each subagent transcript).
-func dbCoachSessionCost(c *dbCtx, parsed pyObj, tier string) (dom string, totalIn, totalOut pyNum, cost float64) {
+func dbCoachSessionCost(c *dbCtx, parsed jsonObj, tier string) (dom string, totalIn, totalOut pyNum, cost float64) {
 	dom = dbCoachDominant(dbCoachMust(parsed, "model_usage"))
 	totalIn = dbCoachNum(dbCoachMust(parsed, "total_input_tokens"), "total_input_tokens")
 	hit := dbCoachNum(ptQGet(parsed, "cache_hit_rate", int64(0)), "cache_hit_rate")
@@ -242,7 +242,7 @@ func dbCoachSessionCost(c *dbCtx, parsed pyObj, tier string) (dom string, totalI
 }
 
 // dbCoachParsedUsable is `parsed and parsed.get("total_input_tokens", 0) != 0`.
-func dbCoachParsedUsable(parsed pyObj) bool {
+func dbCoachParsedUsable(parsed jsonObj) bool {
 	if len(parsed) == 0 {
 		return false
 	}
@@ -258,7 +258,7 @@ func dbCoachCosts(c *dbCtx, s *dbCoachState) dbCoachCostResult {
 		files = files[:5]
 	}
 	tier := dbPricingTier(c)
-	var allSub, allPrompts []pyObj
+	var allSub, allPrompts []jsonObj
 	totalSession, totalSub := pyI(0), pyI(0)
 	for _, f := range files {
 		parsed := colParseSession(e, f.Path)
@@ -283,7 +283,7 @@ func dbCoachCosts(c *dbCtx, s *dbCoachState) dbCoachCostResult {
 	combined := pyAddN(totalSession, totalSub)
 	if pyGT(combined, pyI(0)) && pyGT(totalSub, pyI(0)) {
 		pct := pyRoundN(pyMulN(pyDivN(totalSub, combined), pyI(100)), 1)
-		out.subagent = pyObj{
+		out.subagent = jsonObj{
 			{"total_usd", pyRoundN(totalSub, 2).value()},
 			{"pct_of_spend", pct.value()},
 			{"top_subagents", dbCoachAnyList(allSub[:min(5, len(allSub))])},
@@ -300,7 +300,7 @@ func dbCoachCosts(c *dbCtx, s *dbCoachState) dbCoachCostResult {
 }
 
 // dbCoachSortByCost is list.sort(key=cost_usd, reverse=True) (stable).
-func dbCoachSortByCost(l []pyObj) {
+func dbCoachSortByCost(l []jsonObj) {
 	keys := make([]pyNum, len(l))
 	for i, r := range l {
 		keys[i] = dbCoachNum(ptQGet(r, "cost_usd", int64(0)), "cost_usd")
@@ -313,7 +313,7 @@ func dbCoachSortByCost(l []pyObj) {
 		idx[i] = i
 	}
 	sort.SliceStable(idx, func(a, b int) bool { return pyGT(keys[idx[a]], keys[idx[b]]) })
-	sorted := make([]pyObj, len(l))
+	sorted := make([]jsonObj, len(l))
 	for i, j := range idx {
 		sorted[i] = l[j]
 	}
@@ -322,11 +322,11 @@ func dbCoachSortByCost(l []pyObj) {
 
 // dbCoachSubagentCosts is sessions._analyze_subagent_costs(path, tier): per agent type, the
 // tokens, cost and dominant model of the session's subagent transcripts.
-func dbCoachSubagentCosts(c *dbCtx, e *colEnv, path, tier string) []pyObj {
+func dbCoachSubagentCosts(c *dbCtx, e *colEnv, path, tier string) []jsonObj {
 	type entry struct {
 		tokens pyNum
 		cost   float64
-		models pyObj // normalized model -> count
+		models jsonObj // normalized model -> count
 		count  int64
 	}
 	var order []string
@@ -344,7 +344,7 @@ func dbCoachSubagentCosts(c *dbCtx, e *colEnv, path, tier string) []pyObj {
 		}
 		en, seen := byType[agent]
 		if !seen {
-			en = &entry{tokens: pyI(0), models: pyObj{}}
+			en = &entry{tokens: pyI(0), models: jsonObj{}}
 			byType[agent] = en
 			order = append(order, agent)
 		}
@@ -353,14 +353,14 @@ func dbCoachSubagentCosts(c *dbCtx, e *colEnv, path, tier string) []pyObj {
 		en.count++
 		en.models = colCountKey(en.models, norm)
 	}
-	out := make([]pyObj, 0, len(order))
+	out := make([]jsonObj, 0, len(order))
 	for _, agent := range order {
 		en := byType[agent]
 		label := agent
 		if en.count > 1 {
 			label = agent + " (" + strconv.FormatInt(en.count, 10) + "x)"
 		}
-		out = append(out, pyObj{
+		out = append(out, jsonObj{
 			{"name", label},
 			{"tokens", en.tokens.value()},
 			{"cost_usd", pyRoundN(pyFl(en.cost), 4).value()},
@@ -377,7 +377,7 @@ func dbCoachSubagentCosts(c *dbCtx, e *colEnv, path, tier string) []pyObj {
 // dbCoachCostlyPrompts is sessions._extract_costly_prompts(path, tier=tier, top_n=topN): each
 // real user prompt with the usage and cost of the assistant record that answers it, costliest
 // first. An OSError while reading keeps what was read.
-func dbCoachCostlyPrompts(c *dbCtx, e *colEnv, path, tier string, topN int) []pyObj {
+func dbCoachCostlyPrompts(c *dbCtx, e *colEnv, path, tier string, topN int) []jsonObj {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return nil // open_transcript's stat / open raises OSError: caught
@@ -392,8 +392,8 @@ func dbCoachCostlyPrompts(c *dbCtx, e *colEnv, path, tier string, topN int) []py
 		return nil
 	}
 	defer f.Close()
-	var prompts []pyObj
-	var pending pyObj
+	var prompts []jsonObj
+	var pending jsonObj
 	_ = colEachRawLine(f, func(line []byte) {
 		// Only "user" and "assistant" records change anything; without a \u escape both words
 		// can only be spelled literally.
@@ -405,28 +405,28 @@ func dbCoachCostlyPrompts(c *dbCtx, e *colEnv, path, tier string, topN int) []py
 		if len(line) > maxLineChars && pyStrLen(text) > maxLineChars {
 			return
 		}
-		v, jerr := pyJSONLoads(text)
+		v, jerr := jsonLoads(text)
 		if jerr == errPyJSONUnsure {
 			ptQFail("db_coach_costly_prompts_json")
 		}
-		rec, ok := v.(pyObj)
+		rec, ok := v.(jsonObj)
 		if jerr != nil || !ok {
 			return
 		}
 		switch typ, _ := ptQGet(rec, "type", nil).(string); {
 		case typ == "user":
-			msg := ptQGet(rec, "message", pyObj{})
+			msg := ptQGet(rec, "message", jsonObj{})
 			if ptQTruthy(ptQGet(rec, "isSidechain", false)) {
 				return
 			}
 			content := msg
-			if m, isObj := msg.(pyObj); isObj {
+			if m, isObj := msg.(jsonObj); isObj {
 				content = ptQGet(m, "content", nil)
 			}
 			if items, isList := content.([]any); isList {
 				n, allResults := 0, true
 				for _, it := range items {
-					if d, isObj := it.(pyObj); isObj {
+					if d, isObj := it.(jsonObj); isObj {
 						n++
 						if t, _ := ptQGet(d, "type", nil).(string); t != "tool_result" {
 							allResults = false
@@ -438,14 +438,14 @@ func dbCoachCostlyPrompts(c *dbCtx, e *colEnv, path, tier string, topN int) []py
 				}
 			}
 			if t := colTaskUserText(e, rec); t != "" && pyStrLen(t) > 5 {
-				pending = pyObj{{"text", pyHead(t, 300)}, {"timestamp", ptQGet(rec, "timestamp", nil)}}
+				pending = jsonObj{{"text", pyHead(t, 300)}, {"timestamp", ptQGet(rec, "timestamp", nil)}}
 			}
 		case typ == "assistant" && pending != nil:
-			msg, isObj := ptQGet(rec, "message", pyObj{}).(pyObj)
+			msg, isObj := ptQGet(rec, "message", jsonObj{}).(jsonObj)
 			if !isObj {
-				msg = pyObj{}
+				msg = jsonObj{}
 			}
-			if usage, isObj := ptQGet(msg, "usage", pyObj{}).(pyObj); isObj && len(usage) > 0 {
+			if usage, isObj := ptQGet(msg, "usage", jsonObj{}).(jsonObj); isObj && len(usage) > 0 {
 				inp := ptQSafeInt(ptQGet(usage, "input_tokens", int64(0)))
 				out := ptQSafeInt(ptQGet(usage, "output_tokens", int64(0)))
 				cr := ptQSafeInt(ptQGet(usage, "cache_read_input_tokens", int64(0)))
@@ -460,13 +460,13 @@ func dbCoachCostlyPrompts(c *dbCtx, e *colEnv, path, tier string, topN int) []py
 					norm = n
 				}
 				pending = append(pending,
-					pyKV{"tokens_in", pyAddN(pyAddN(pyI(inp), pyI(cr)), pyI(cc)).i},
-					pyKV{"tokens_out", out},
-					pyKV{"fresh_input", inp},
-					pyKV{"cache_read", cr},
-					pyKV{"cache_create", cc},
-					pyKV{"cost_usd", pyRoundN(pyFl(cost), 4).value()},
-					pyKV{"model", norm})
+					jsonKV{"tokens_in", pyAddN(pyAddN(pyI(inp), pyI(cr)), pyI(cc)).i},
+					jsonKV{"tokens_out", out},
+					jsonKV{"fresh_input", inp},
+					jsonKV{"cache_read", cr},
+					jsonKV{"cache_create", cc},
+					jsonKV{"cost_usd", pyRoundN(pyFl(cost), 4).value()},
+					jsonKV{"model", norm})
 				prompts = append(prompts, pending)
 			}
 			pending = nil
@@ -483,13 +483,13 @@ func dbCoachCostlyPrompts(c *dbCtx, e *colEnv, path, tier string, topN int) []py
 type dbCoachBuckets [6]int64
 
 func dbCoachUsageBuckets(u any) dbCoachBuckets {
-	usage, ok := u.(pyObj)
+	usage, ok := u.(jsonObj)
 	if !ok {
 		return dbCoachBuckets{}
 	}
-	nested, ok := ptQGet(usage, "cache_creation", pyObj{}).(pyObj)
+	nested, ok := ptQGet(usage, "cache_creation", jsonObj{}).(jsonObj)
 	if !ok {
-		nested = pyObj{}
+		nested = jsonObj{}
 	}
 	or := func(a, b any) any {
 		if ptQTruthy(a) {
@@ -517,7 +517,7 @@ type dbCoachPart struct {
 }
 
 // dbCoachBilledParts is runtime._billed_usage_parts(usage, model, tier).
-func dbCoachBilledParts(c *dbCtx, usage pyObj, model, tier string) []dbCoachPart {
+func dbCoachBilledParts(c *dbCtx, usage jsonObj, model, tier string) []dbCoachPart {
 	agg := dbCoachUsageBuckets(usage)
 	iters, ok := ptQGet(usage, "iterations", nil).([]any)
 	if !ok {
@@ -531,7 +531,7 @@ func dbCoachBilledParts(c *dbCtx, usage pyObj, model, tier string) []dbCoachPart
 		}
 	}
 	for _, it := range iters {
-		d, ok := it.(pyObj)
+		d, ok := it.(jsonObj)
 		if !ok {
 			continue
 		}
@@ -582,7 +582,7 @@ func dbCoachPriceParts(c *dbCtx, parts []dbCoachPart, tier string) float64 {
 
 // dbCoachUsageRecommendations is `_recs_ensure_fresh(); _recs_block()` (a local Claude host:
 // the block is never None). The refresh it may start is the native one (mcSelfJob).
-func dbCoachUsageRecommendations(c *dbCtx) pyObj {
+func dbCoachUsageRecommendations(c *dbCtx) jsonObj {
 	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
 		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env, stderr: io.Discard}
 	ssEHRecsFresh(sc)

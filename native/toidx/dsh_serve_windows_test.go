@@ -143,7 +143,7 @@ func TestDshSessionTurnsRefusesAJunctionOutOfProjects(t *testing.T) {
 	pgTestJunction(t, filepath.Join(projects, "link"), outside)
 
 	s := &dshServer{claudeDir: claude, tokenPath: token, port: 8080}
-	body := pyDumps(pyObj{{"jsonl_path", filepath.Join(projects, "link", "secret.jsonl")}}, true, false)
+	body := jsonDumps(jsonObj{{"jsonl_path", filepath.Join(projects, "link", "secret.jsonl")}}, true, false)
 	r := httptest.NewRequest(http.MethodPost, "/api/session-turns", strings.NewReader(body))
 	r.RemoteAddr, r.Host = "127.0.0.1:50000", "localhost:8080"
 	r.Header.Set("Origin", "http://localhost:8080")

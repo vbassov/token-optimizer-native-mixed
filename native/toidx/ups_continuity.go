@@ -147,7 +147,7 @@ type upsContJob struct {
 type upsCand struct {
 	composite, score float64
 	cp               ptQCheckpoint
-	sidecar          pyObj
+	sidecar          jsonObj
 	sid              string
 	density          int
 }
@@ -389,7 +389,7 @@ func (e *ptQEnv) upsExternalMemory() bool {
 // keeps a checkpoint only when the score reaches floor, and only then reads its
 // sidecar: when even the sidecar's cwd bonus could not lift the score to floor,
 // the sidecar is not read (nil) and the score is the same.
-func (e *ptQEnv) upsTopicScore(text string, cp ptQCheckpoint, cwd string, floor float64) (float64, pyObj) {
+func (e *ptQEnv) upsTopicScore(text string, cp ptQCheckpoint, cwd string, floor float64) (float64, jsonObj) {
 	score := e.upsKeywordRelevance(text, cp.path)
 	recent := e.now.Sub(cp.mtime).Seconds()/60 < upsHintRecencyMinutes
 	if cwd != "" {
@@ -407,18 +407,18 @@ func (e *ptQEnv) upsTopicScore(text string, cp ptQCheckpoint, cwd string, floor 
 	sidecar := e.readCheckpointSidecarSlim(cp.path) // "quality" is read for the top candidate only (upsFullHint)
 	if cwd != "" && len(sidecar) > 0 {
 		var active []string
-		if v, has := pyObjGet(sidecar, "modified_files"); has {
+		if v, has := jsonObjGet(sidecar, "modified_files"); has {
 			list, isList := v.([]any)
 			if !isList {
 				ptQFail("modified_files that is not a list")
 			}
 			for _, item := range list {
-				if o, isObj := item.(pyObj); isObj {
+				if o, isObj := item.(jsonObj); isObj {
 					active = append(active, upsScalarText(ptQGet(o, "path", nil)))
 				}
 			}
 		}
-		if v, has := pyObjGet(sidecar, "recent_reads"); has {
+		if v, has := jsonObjGet(sidecar, "recent_reads"); has {
 			list, isList := v.([]any)
 			if !isList {
 				ptQFail("recent_reads that is not a list")
@@ -550,12 +550,12 @@ func upsPathUnder(p string, roots []string) bool {
 }
 
 // upsSidecarPaths is the modified_files paths then the recent_reads of a sidecar.
-func upsSidecarPaths(sidecar pyObj, strictList bool) []string {
+func upsSidecarPaths(sidecar jsonObj, strictList bool) []string {
 	var paths []string
 	if mod, isList := ptQGet(sidecar, "modified_files", nil).([]any); isList {
 		for _, item := range mod {
 			var p any = item
-			if o, isObj := item.(pyObj); isObj {
+			if o, isObj := item.(jsonObj); isObj {
 				p = ptQGet(o, "path", nil)
 			}
 			if ptQTruthy(p) {
@@ -574,7 +574,7 @@ func upsSidecarPaths(sidecar pyObj, strictList bool) []string {
 }
 
 // upsInProject is _checkpoint_in_project(sidecar, cwd).
-func upsInProject(sidecar pyObj, cwd string) bool {
+func upsInProject(sidecar jsonObj, cwd string) bool {
 	if cwd == "" || sidecar == nil {
 		return false
 	}
@@ -647,7 +647,7 @@ func (e *ptQEnv) upsFullHint(top *upsCand, ranked []*upsCand, text, cwd, sidSafe
 			ptQFail("modified_files that is not a list")
 		}
 	}
-	var archives []pyObj
+	var archives []jsonObj
 	if sidecar != nil {
 		if sid := ptQGet(sidecar, "session_id", nil); ptQTruthy(sid) {
 			s, isStr := sid.(string)
@@ -672,19 +672,19 @@ func (e *ptQEnv) upsFullHint(top *upsCand, ranked []*upsCand, text, cwd, sidSafe
 		lines = append(lines, "- Prior active task: "+upsRepr(upsSafeRecovered(activeTask, 180)))
 	}
 	if ptQTruthy(quality) {
-		q, isObj := quality.(pyObj)
+		q, isObj := quality.(jsonObj)
 		if !isObj {
 			ptQFail("quality that is not a dict")
 		}
 		var fill any
-		var cfd any = pyObj{}
-		if bd := ptQGet(q, "breakdown", pyObj{}); true {
-			bdo, isObj := bd.(pyObj)
+		var cfd any = jsonObj{}
+		if bd := ptQGet(q, "breakdown", jsonObj{}); true {
+			bdo, isObj := bd.(jsonObj)
 			if !isObj {
 				ptQFail("breakdown that is not a dict")
 			}
-			c := ptQGet(bdo, "context_fill_degradation", pyObj{})
-			co, isObj := c.(pyObj)
+			c := ptQGet(bdo, "context_fill_degradation", jsonObj{})
+			co, isObj := c.(jsonObj)
 			if !isObj {
 				ptQFail("context_fill_degradation that is not a dict")
 			}
@@ -756,7 +756,7 @@ func (e *ptQEnv) upsFullHint(top *upsCand, ranked []*upsCand, text, cwd, sidSafe
 	if len(modified) > 0 {
 		var keptPaths []string
 		for _, item := range modified {
-			o, isObj := item.(pyObj)
+			o, isObj := item.(jsonObj)
 			if !isObj {
 				continue
 			}
@@ -865,7 +865,7 @@ func upsFmtAny(v any) string {
 
 // upsManifestTail is _manifest_tail(path, limit): the last entries of the
 // archive manifest that are JSON objects.
-func upsManifestTail(path string, limit int) []pyObj {
+func upsManifestTail(path string, limit int) []jsonObj {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil
@@ -879,19 +879,19 @@ func upsManifestTail(path string, limit int) []pyObj {
 		ptQFail("manifest that is not UTF-8")
 	}
 	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
-	var entries []pyObj
+	var entries []jsonObj
 	for _, line := range strings.SplitAfter(text, "\n") {
 		if line == "" {
 			continue
 		}
-		v, err := pyJSONLoads(line)
+		v, err := jsonLoads(line)
 		if err == errPyJSONUnsure {
 			ptQFail("manifest JSON this port cannot judge")
 		}
 		if err != nil {
 			continue
 		}
-		if o, isObj := v.(pyObj); isObj {
+		if o, isObj := v.(jsonObj); isObj {
 			entries = append(entries, o)
 			if len(entries) > limit {
 				entries = entries[1:]
@@ -937,7 +937,7 @@ func (e *ptQEnv) upsDescriptor(path string) string {
 	}
 	branch, topic := "", ""
 	if sc != nil {
-		if g, isObj := ptQGet(sc, "git", nil).(pyObj); isObj {
+		if g, isObj := ptQGet(sc, "git", nil).(jsonObj); isObj {
 			branch = pyStrip(upsScalarText(ptQGet(g, "branch", nil)))
 		} else if ptQTruthy(ptQGet(sc, "git", nil)) {
 			ptQFail("git that is not a dict")
@@ -1018,11 +1018,11 @@ func (j *upsContJob) run(r *ptRun) string {
 	if hint == "" {
 		return ""
 	}
-	payload := pyObj{
+	payload := jsonObj{
 		{"continue", true},
-		{"hookSpecificOutput", pyObj{{"hookEventName", "UserPromptSubmit"}, {"additionalContext", hint}}},
+		{"hookSpecificOutput", jsonObj{{"hookEventName", "UserPromptSubmit"}, {"additionalContext", hint}}},
 	}
-	return pyDumps(payload, true, false) + "\n"
+	return jsonDumps(payload, true, false) + "\n"
 }
 
 // upsClaimMarker is the O_EXCL half of continuity._ran_once_this_session:

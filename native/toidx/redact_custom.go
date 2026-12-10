@@ -202,15 +202,15 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 	if !utf8.Valid(body) {
 		return st.fail("could not parse file (UnicodeDecodeError)")
 	}
-	data, err := pyJSONLoads(string(body))
+	data, err := jsonLoads(string(body))
 	if err != nil {
 		if errors.Is(err, errPyJSONUnsure) {
 			return nil, rdWhyCustom
 		}
 		return st.fail("could not parse file (JSONDecodeError)")
 	}
-	top, _ := data.(pyObj)
-	pv, _ := pyObjGet(top, "patterns")
+	top, _ := data.(jsonObj)
+	pv, _ := jsonObjGet(top, "patterns")
 	entries, ok := pv.([]any)
 	if !ok {
 		return st.fail(`top level must be an object with a "patterns" list`)
@@ -365,20 +365,20 @@ func rdSettingsEnv(home, name string) (val string, sure bool) {
 	if !utf8.Valid(data) {
 		return "", true // UnicodeDecodeError, swallowed
 	}
-	v, err := pyJSONLoads(string(data))
+	v, err := jsonLoads(string(data))
 	if err != nil {
 		return "", !errors.Is(err, errPyJSONUnsure)
 	}
-	obj, ok := v.(pyObj)
+	obj, ok := v.(jsonObj)
 	if !ok {
 		return "", true
 	}
-	ev, _ := pyObjGet(obj, "env")
-	env, ok := ev.(pyObj)
+	ev, _ := jsonObjGet(obj, "env")
+	env, ok := ev.(jsonObj)
 	if !ok {
 		return "", true
 	}
-	nv, present := pyObjGet(env, name)
+	nv, present := jsonObjGet(env, name)
 	if !present || !pyTruthyAny(nv) {
 		return "", true
 	}
@@ -407,11 +407,11 @@ func rdCompileEntry(entry any) rdEntry {
 	switch e := entry.(type) {
 	case string:
 		regex = e
-	case pyObj:
-		regex, _ = pyObjGet(e, "regex")
-		lv, _ := pyObjGet(e, "label")
+	case jsonObj:
+		regex, _ = jsonObjGet(e, "regex")
+		lv, _ := jsonObjGet(e, "label")
 		label = rdCleanLabel(lv)
-		if iv, present := pyObjGet(e, "ignore_case"); present {
+		if iv, present := jsonObjGet(e, "ignore_case"); present {
 			b, isBool := iv.(bool)
 			if !isBool {
 				return rej("ignore_case must be true or false")
@@ -949,7 +949,7 @@ func rdPopWarning() string {
 // file is told to the user once, and then the notice is the hook's only output.
 func rdHandOffNotice(out io.Writer) {
 	if msg := rdPopWarning(); msg != "" {
-		_, _ = io.WriteString(out, pyDumps(pyObj{{"systemMessage", msg}}, true, false)+"\n")
+		_, _ = io.WriteString(out, jsonDumps(jsonObj{{"systemMessage", msg}}, true, false)+"\n")
 	}
 }
 

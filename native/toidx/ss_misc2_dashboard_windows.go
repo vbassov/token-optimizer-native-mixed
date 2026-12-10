@@ -187,7 +187,7 @@ func ssMisc2DashDailyMap(raw any, see func(time.Time)) {
 	if text == "" {
 		text = "{}"
 	}
-	val, err := pyJSONLoads(text)
+	val, err := jsonLoads(text)
 	if err == errPyJSONUnsure {
 		ptQFail("daily usage JSON this port cannot judge")
 	}
@@ -196,7 +196,7 @@ func ssMisc2DashDailyMap(raw any, see func(time.Time)) {
 	}
 	var keys []any
 	switch x := val.(type) {
-	case pyObj:
+	case jsonObj:
 		for _, kv := range x {
 			keys = append(keys, kv.k)
 		}

@@ -33,7 +33,7 @@ func dbGapRfRaise(name string) { panic(dbGapRfExc{name}) }
 
 // dbGapRfWriters runs keepwarm_auto's and next_actions' on_savings_refresh in that order, with
 // the summary as it stands after cold_guard's refresh.
-func dbGapRfWriters(c *dbCtx, summary pyObj) {
+func dbGapRfWriters(c *dbCtx, summary jsonObj) {
 	dbGapRfHook(func() { dbGapRfKeepwarm(c) })
 	dbGapRfHook(func() { dbGapRfNext(c, summary) })
 }

@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// The fast path of pyJSONLoads must give exactly what the exact parser gives, or
-// step aside. pyJSONLoads also reads the redaction config, so a silent difference
+// The fast path of jsonLoads must give exactly what the exact parser gives, or
+// step aside. jsonLoads also reads the redaction config, so a silent difference
 // could change what gets hidden.
 func TestPyJSONLoadsFastMatchesExact(t *testing.T) {
 	cases := []string{
@@ -30,8 +30,8 @@ func TestPyJSONLoadsFastMatchesExact(t *testing.T) {
 		strings.Repeat("[", 201) + strings.Repeat("]", 201),
 	}
 	for _, s := range cases {
-		want, werr := pyJSONLoadsExact(s)
-		got, ok := pyJSONLoadsFast(s)
+		want, werr := jsonLoadsExact(s)
+		got, ok := jsonLoadsFast(s)
 		if !ok {
 			continue // the exact parser decides
 		}
@@ -45,7 +45,7 @@ func TestPyJSONLoadsFastMatchesExact(t *testing.T) {
 	}
 	// The common transcript shapes must actually take the fast path.
 	for _, s := range cases[:12] {
-		if _, ok := pyJSONLoadsFast(s); !ok {
+		if _, ok := jsonLoadsFast(s); !ok {
 			t.Errorf("%q: plain JSON did not take the fast path", s)
 		}
 	}

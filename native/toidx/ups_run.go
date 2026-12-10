@@ -73,8 +73,8 @@ func upsReadPayload(in *hookInput) []byte {
 		return in.buf
 	}
 	if len(in.buf) > upsPayloadCap {
-		v, err := pyJSONLoads(strings.ToValidUTF8(string(in.buf[:upsPayloadCap]), "�"))
-		if _, isObj := v.(pyObj); err == errPyJSONUnsure || err == nil && isObj {
+		v, err := jsonLoads(strings.ToValidUTF8(string(in.buf[:upsPayloadCap]), "�"))
+		if _, isObj := v.(jsonObj); err == errPyJSONUnsure || err == nil && isObj {
 			return in.buf[:upsPayloadCap] // the payload parser decides (or hands off)
 		}
 	}

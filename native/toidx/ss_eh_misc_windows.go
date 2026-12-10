@@ -258,7 +258,7 @@ func ssEHAutoupdateNudge(c *ssCtx) {
 	alreadyShown := c.readConfigFlag("autoupdate_nudge_shown", false)
 	qbDisabled := c.readConfigFlag("quality_bar_disabled", false)
 	if !c.lean && ssIsRunningFromPluginCache(c) && !ptQTruthy(alreadyShown) && !ptQTruthy(qbDisabled) {
-		c.Print(pyDumps(pyObj{{"systemMessage",
+		c.Print(jsonDumps(jsonObj{{"systemMessage",
 			"  [Token Optimizer] First-run tip: enable auto-update for this marketplace\n" +
 				"  so you get bug fixes automatically. In Claude Code:\n\n" +
 				"      /plugin  ->  Marketplaces  ->  alexgreensh-token-optimizer\n" +
@@ -512,7 +512,7 @@ func ssStructuralLastEpoch(path string) (float64, bool, bool) {
 		if line == "" {
 			continue
 		}
-		v, err := pyJSONLoads(line)
+		v, err := jsonLoads(line)
 		if err == errPyJSONUnsure {
 			ptQFail("structural history line this port cannot judge")
 		}
@@ -524,11 +524,11 @@ func ssStructuralLastEpoch(path string) (float64, bool, bool) {
 	if !have {
 		return 0, false, true
 	}
-	row, isObj := last.(pyObj)
+	row, isObj := last.(jsonObj)
 	if !isObj {
 		return 0, false, false // rows[-1].get: AttributeError
 	}
-	ts, _ := pyObjGet(row, "ts")
+	ts, _ := jsonObjGet(row, "ts")
 	return ssStructuralToEpoch(ts)
 }
 
@@ -539,7 +539,7 @@ func ssStructuralToEpoch(ts any) (float64, bool, bool) {
 	switch x := ts.(type) {
 	case nil:
 		return 0, false, true
-	case []any, pyObj:
+	case []any, jsonObj:
 		return 0, false, true // str(container) is no ISO date: ValueError -> None
 	case string:
 		s := strings.ReplaceAll(x, "Z", "+00:00")

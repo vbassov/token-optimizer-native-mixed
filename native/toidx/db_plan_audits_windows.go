@@ -66,7 +66,7 @@ func dbPlanResolveSettings(c *dbCtx, key string, def any) any {
 		if loaded == nil {
 			continue
 		}
-		if v, has := pyObjGet(loaded, key); has {
+		if v, has := jsonObjGet(loaded, key); has {
 			return v
 		}
 	}
@@ -76,7 +76,7 @@ func dbPlanResolveSettings(c *dbCtx, key string, def any) any {
 // dbPlanStr is str(v) / an f-string field for a JSON scalar.
 func dbPlanStr(v any) string {
 	switch v.(type) {
-	case []any, pyObj, map[string]any, []string:
+	case []any, jsonObj, map[string]any, []string:
 		ptQFail("db_plan_str_of_container") // repr() of a list or dict
 	}
 	return ptQStr(v)
@@ -89,7 +89,7 @@ func dbPlanLoadJSON(p string) (any, bool) {
 	if err != nil || !utf8.Valid(data) {
 		return nil, false
 	}
-	v, err := pyJSONLoads(string(data))
+	v, err := jsonLoads(string(data))
 	if err != nil {
 		if errors.Is(err, errPyJSONUnsure) {
 			ptQFail("db_plan_json")
@@ -209,7 +209,7 @@ type dbPlanFinding struct{ bucket, md string }
 
 // dbPlanAppendClaudeRecommendations is subscription_audits.append_claude_recommendations: an
 // audit that raises adds nothing.
-func dbPlanAppendClaudeRecommendations(c *dbCtx, comps pyObj, trends any, b *dbPlanBuckets) {
+func dbPlanAppendClaudeRecommendations(c *dbCtx, comps jsonObj, trends any, b *dbPlanBuckets) {
 	for _, fn := range []func() []dbPlanFinding{
 		func() []dbPlanFinding { return dbPlanAuditEffort(c, comps) },
 		func() []dbPlanFinding { return dbPlanAuditMonorepo(c, comps) },
@@ -228,11 +228,11 @@ func dbPlanAppendClaudeRecommendations(c *dbCtx, comps pyObj, trends any, b *dbP
 var dbPlanHighEffort = map[string]bool{"xhigh": true, "max": true}
 
 // dbPlanAuditEffort is audit_claude_effort(components, facade).
-func dbPlanAuditEffort(c *dbCtx, comps pyObj) []dbPlanFinding {
+func dbPlanAuditEffort(c *dbCtx, comps jsonObj) []dbPlanFinding {
 	var out []dbPlanFinding
 	var effort any
-	if sl, _ := pyObjGet(comps, "settings_local"); ptQTruthy(sl) {
-		d, ok := sl.(pyObj)
+	if sl, _ := jsonObjGet(comps, "settings_local"); ptQTruthy(sl) {
+		d, ok := sl.(jsonObj)
 		if !ok {
 			dbPlanThrow("AttributeError")
 		}
@@ -352,7 +352,7 @@ func dbPlanScanAgents(c *dbCtx) []dbPlanAgent {
 			if !ok {
 				return
 			}
-			reg, ok := regV.(pyObj)
+			reg, ok := regV.(jsonObj)
 			if !ok {
 				return // .get on a non-dict
 			}
@@ -362,13 +362,13 @@ func dbPlanScanAgents(c *dbCtx) []dbPlanAgent {
 			settings := filepath.Join(claude, "settings.json")
 			if ssStructIsFile(settings) {
 				if sv, ok := dbPlanLoadJSON(settings); ok {
-					if sd, ok := sv.(pyObj); ok {
+					if sd, ok := sv.(jsonObj); ok {
 						enabled = ptQGet(sd, "enabledPlugins", nil)
 						hasEnabled = enabled != nil
 					}
 				}
 			}
-			pl, ok := plugins.(pyObj)
+			pl, ok := plugins.(jsonObj)
 			if !ok {
 				return
 			}
@@ -378,7 +378,7 @@ func dbPlanScanAgents(c *dbCtx) []dbPlanAgent {
 					continue
 				}
 				if hasEnabled {
-					ed, ok := enabled.(pyObj)
+					ed, ok := enabled.(jsonObj)
 					if !ok {
 						return // .get on a non-dict: AttributeError
 					}
@@ -392,7 +392,7 @@ func dbPlanScanAgents(c *dbCtx) []dbPlanAgent {
 				}
 				for _, inst := range installs {
 					raw := ""
-					if d, ok := inst.(pyObj); ok {
+					if d, ok := inst.(jsonObj); ok {
 						if v := ptQGet(d, "installPath", nil); ptQTruthy(v) {
 							s, isStr := v.(string)
 							if !isStr {
@@ -548,7 +548,7 @@ func dbPlanDomainHits(text string) []string {
 }
 
 // dbPlanAuditMonorepo is audit_monorepo_claude_md(components, facade).
-func dbPlanAuditMonorepo(c *dbCtx, comps pyObj) []dbPlanFinding {
+func dbPlanAuditMonorepo(c *dbCtx, comps jsonObj) []dbPlanFinding {
 	type file struct {
 		path   string
 		tokens int64
@@ -561,7 +561,7 @@ func dbPlanAuditMonorepo(c *dbCtx, comps pyObj) []dbPlanFinding {
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		info, ok := ptQGet(comps, k, nil).(pyObj)
+		info, ok := ptQGet(comps, k, nil).(jsonObj)
 		if !strings.HasPrefix(k, "claude_md") || !ok || !ptQTruthy(ptQGet(info, "exists", nil)) {
 			continue
 		}
@@ -746,11 +746,11 @@ func dbPlanPyInt(v any) (int64, bool) {
 
 // dbPlanVerbosityNudges is count_recent_verbosity_nudges(facade, trends, days=30).
 func dbPlanVerbosityNudges(c *dbCtx, trends any) int64 {
-	if t, ok := trends.(pyObj); ok {
+	if t, ok := trends.(jsonObj); ok {
 		if n, ok := dbPlanPyInt(ptQGet(t, "verbosity_steer_count", nil)); ok {
 			return max(0, n)
 		}
-		if nudges, ok := ptQGet(t, "nudges", nil).(pyObj); ok {
+		if nudges, ok := ptQGet(t, "nudges", nil).(jsonObj); ok {
 			if n, ok := dbPlanPyInt(ptQGet(nudges, "verbosity_steer", nil)); ok {
 				return max(0, n)
 			}
@@ -780,7 +780,7 @@ type dbPlanProductCheck struct {
 	basis      string
 	incomplete bool
 	unused     []dbPlanConnector
-	obj        pyObj // the whole dict, as `quick --json` prints it
+	obj        jsonObj // the whole dict, as `quick --json` prints it
 }
 
 type dbPlanConnector struct {
@@ -805,7 +805,7 @@ func dbPlanProductFromFacade(c *dbCtx) dbPlanProductCheck {
 		c.memo[key] = v
 	}
 	v.unused = slices.Clone(v.unused)
-	v.obj, _ = dbCopy(v.obj).(pyObj)
+	v.obj, _ = dbCopy(v.obj).(jsonObj)
 	return v
 }
 
@@ -815,11 +815,11 @@ func dbPlanProductCompute(c *dbCtx) (check dbPlanProductCheck) {
 		budget = v
 	} else {
 		if sv, ok := dbPlanLoadJSON(filepath.Join(c.ClaudeDir, "settings.json")); ok {
-			if sd, ok := sv.(pyObj); ok {
+			if sd, ok := sv.(jsonObj); ok {
 				envV := ptQGet(sd, "env", nil)
 				if !ptQTruthy(envV) {
 					budget = nil
-				} else if ed, ok := envV.(pyObj); ok {
+				} else if ed, ok := envV.(jsonObj); ok {
 					budget = ptQGet(ed, "SLASH_COMMAND_TOOL_CHAR_BUDGET", nil)
 				}
 			}
@@ -828,8 +828,8 @@ func dbPlanProductCompute(c *dbCtx) (check dbPlanProductCheck) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(dbPlanScanAbort); ok {
-				check = dbPlanProductCheck{atCap: nil, incomplete: true, obj: pyObj{
-					{"listing", pyObj{{"at_cap", nil}}}, {"unused_connectors", []any{}}, {"incomplete", true}}}
+				check = dbPlanProductCheck{atCap: nil, incomplete: true, obj: jsonObj{
+					{"listing", jsonObj{{"at_cap", nil}}}, {"unused_connectors", []any{}}, {"incomplete", true}}}
 				return
 			}
 			panic(r)
@@ -900,7 +900,7 @@ func dbPlanIter(v any) []any {
 			out = append(out, string(r))
 		}
 		return out
-	case pyObj:
+	case jsonObj:
 		out := make([]any, len(x))
 		for i, kv := range x {
 			out[i] = kv.k
@@ -1078,7 +1078,7 @@ func dbPlanProductScan(c *dbCtx, paths []string, budget any, days int) dbPlanPro
 			}
 			t, in := dbPlanMedian(tool), dbPlanMedian(instr)
 			out.unused = append(out.unused, dbPlanConnector{s, t, in, pyFloorDiv(t+in, 4)})
-			connectors = append(connectors, pyObj{{"server", s}, {"tool_chars", t}, {"instruction_chars", in},
+			connectors = append(connectors, jsonObj{{"server", s}, {"tool_chars", t}, {"instruction_chars", in},
 				{"estimated_tokens_per_call", pyFloorDiv(t+in, 4)}, {"sessions", int64(len(rows))}})
 		}
 	}
@@ -1089,7 +1089,7 @@ func dbPlanProductScan(c *dbCtx, paths []string, budget any, days int) dbPlanPro
 	if hasBudget {
 		budgetChars = b
 	}
-	out.obj = pyObj{{"listing", pyObj{{"median_chars", medianChars}, {"samples", int64(len(listing))},
+	out.obj = jsonObj{{"listing", jsonObj{{"median_chars", medianChars}, {"samples", int64(len(listing))},
 		{"budget_chars", budgetChars}, {"at_cap", out.atCap}, {"basis", out.basis}}},
 		{"unused_connectors", connectors}, {"incomplete", incomplete}}
 	return out
@@ -1142,7 +1142,7 @@ var dbPlanTagUnder = func() []int {
 }()
 
 // dbPlanAny copies a small decoded value out of the parser (which reuses its memory) in the
-// shapes the scan's helpers take: nil, bool, string, json.Number, []any and pyObj.
+// shapes the scan's helpers take: nil, bool, string, json.Number, []any and jsonObj.
 func dbPlanAny(v val) any {
 	switch jkind(v) {
 	case 0, 'n':
@@ -1164,7 +1164,7 @@ func dbPlanAny(v val) any {
 		return out
 	}
 	o, _ := v.Object()
-	out := make(pyObj, 0, o.Len())
+	out := make(jsonObj, 0, o.Len())
 	pos := map[string]int{}
 	o.Visit(func(k []byte, item *fastjson.Value) {
 		key := string(k)
@@ -1173,7 +1173,7 @@ func dbPlanAny(v val) any {
 			return
 		}
 		pos[key] = len(out)
-		out = append(out, pyKV{key, dbPlanAny(item)})
+		out = append(out, jsonKV{key, dbPlanAny(item)})
 	})
 	return out
 }
@@ -1293,11 +1293,11 @@ func dbPlanConnectorMessage(p dbPlanProductCheck) string {
 
 // dbPlanSkillRecommendations is transcript_product.skill_recommendations(facade, components,
 // trends, 'counting Skill calls and slash commands').
-func dbPlanSkillRecommendations(comps pyObj, trends any) []string {
+func dbPlanSkillRecommendations(comps jsonObj, trends any) []string {
 	var names []string
-	t := pyObj{}
+	t := jsonObj{}
 	if ptQTruthy(trends) {
-		d, ok := trends.(pyObj)
+		d, ok := trends.(jsonObj)
 		if !ok {
 			ptQFail("db_plan_trends_not_dict")
 		}

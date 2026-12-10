@@ -97,7 +97,7 @@ type pfJob struct {
 	e           *ptQEnv
 	args        ptQCaptureArgs
 	cachePath   string
-	result      pyObj // the quality cache as read
+	result      jsonObj // the quality cache as read
 	captured    []string
 	history     []any
 	fill, score any // the values _record_checkpoint_metadata rounds
@@ -123,7 +123,7 @@ func pfPlan(payload any, milestone string, now time.Time) (j *pfJob, ok bool) {
 	switch p := payload.(type) {
 	case []byte:
 		in, parsed = ptParsePayload(p)
-	case pyObj:
+	case jsonObj:
 		in = map[string]any{}
 		for _, kv := range p {
 			in[kv.k] = kv.v
@@ -173,7 +173,7 @@ func pfPlan(payload any, milestone string, now time.Time) (j *pfJob, ok bool) {
 	}
 	onDisk := result
 	if len(result) == 0 { // no cache: checkpoint_trigger starts from {"score": None, "fill_pct": None}
-		result = pyObj{{"score", nil}, {"fill_pct", nil}}
+		result = jsonObj{{"score", nil}, {"fill_pct", nil}}
 	}
 	captured := make([]string, 0, len(capList)+1)
 	for _, c := range capList {
@@ -220,7 +220,7 @@ func pfSessionID(in map[string]any) (string, bool) {
 }
 
 // pfModelFill is _model_window_fill(result).
-func pfModelFill(result pyObj) any {
+func pfModelFill(result jsonObj) any {
 	if ptQTruthy(ptQGet(result, "compact_window_reduced", nil)) {
 		if v := ptQGet(result, "model_fill_pct", nil); v != nil {
 			if _, num := ptQNumOf(v); num {
@@ -248,7 +248,7 @@ func (j *pfJob) capture() string {
 	if cp == "" {
 		return ""
 	}
-	result := ptQDeepCopy(j.result).(pyObj)
+	result := ptQDeepCopy(j.result).(jsonObj)
 	names := append(slices.Clone(j.captured), j.milestone)
 	slices.Sort(names)
 	names = slices.Compact(names)
@@ -256,21 +256,21 @@ func (j *pfJob) capture() string {
 	for i, n := range names {
 		list[i] = n
 	}
-	result = pyObjSet(result, "milestones_captured", list)
-	hist := append(slices.Clone(j.history), pyObj{{"trigger", j.trigger()}, {"timestamp", ptQUTCISO(time.Now())}})
+	result = jsonObjSet(result, "milestones_captured", list)
+	hist := append(slices.Clone(j.history), jsonObj{{"trigger", j.trigger()}, {"timestamp", ptQUTCISO(time.Now())}})
 	if len(hist) > 10 {
 		hist = hist[len(hist)-10:]
 	}
-	result = pyObjSet(result, "milestone_history", hist)
+	result = jsonObjSet(result, "milestone_history", hist)
 	// _record_checkpoint_metadata
-	result = pyObjSet(result, "last_checkpoint_epoch", time.Now().Unix())
-	result = pyObjSet(result, "last_checkpoint_trigger", j.trigger())
-	result = pyObjSet(result, "last_checkpoint_path", cp)
+	result = jsonObjSet(result, "last_checkpoint_epoch", time.Now().Unix())
+	result = jsonObjSet(result, "last_checkpoint_trigger", j.trigger())
+	result = jsonObjSet(result, "last_checkpoint_path", cp)
 	if j.fill != nil {
-		result = pyObjSet(result, "last_checkpoint_fill_pct", pyRoundN(ptQMustNum(j.fill), 1).value())
+		result = jsonObjSet(result, "last_checkpoint_fill_pct", pyRoundN(ptQMustNum(j.fill), 1).value())
 	}
 	if j.score != nil {
-		result = pyObjSet(result, "last_checkpoint_quality_score", pyRoundN(ptQMustNum(j.score), 1).value())
+		result = jsonObjSet(result, "last_checkpoint_quality_score", pyRoundN(ptQMustNum(j.score), 1).value())
 	}
 	ptQWriteQualityCache(e.cacheDir, j.cachePath, e.throttleMarkerFor(j.cachePath), result)
 	return cp

@@ -81,7 +81,7 @@ func ssEHDaemonEnsure(c *ssCtx) {
 		if !ok || reason == "" { // `_mk_reason or 'reason unknown'`
 			reason = "reason unknown"
 		}
-		c.Print(pyDumps(pyObj{{"systemMessage",
+		c.Print(jsonDumps(jsonObj{{"systemMessage",
 			"  [Token Optimizer] Dashboard daemon self-heal disabled: " +
 				"install failed permanently (" + reason + "). " +
 				"Retry: " + ssDmnMeasureCLI(c) + " setup-daemon"}}, true, false))

@@ -104,5 +104,5 @@ func (v *upsServe) run(snap string) {
 	for i, p := range v.paths {
 		list[i] = p
 	}
-	_ = s.enqueue(pyObj{{"kind", "hint_serves"}, {"paths", list}, {"timestamp", ptNow()}, {"reset_epoch", v.epoch}})
+	_ = s.enqueue(jsonObj{{"kind", "hint_serves"}, {"paths", list}, {"timestamp", ptNow()}, {"reset_epoch", v.epoch}})
 }

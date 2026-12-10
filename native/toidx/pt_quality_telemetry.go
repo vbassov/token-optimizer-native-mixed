@@ -19,7 +19,7 @@ import (
 const ptQTelemetryLine = 16 * 1024 * 1024
 
 // statusTelemetry is status_telemetry(path, previous); ok=false hands off.
-func (e *ptQEnv) statusTelemetry(path string, previous any) (res pyObj, ok bool) {
+func (e *ptQEnv) statusTelemetry(path string, previous any) (res jsonObj, ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, is := r.(ptQUnsure); !is {
@@ -31,33 +31,33 @@ func (e *ptQEnv) statusTelemetry(path string, previous any) (res pyObj, ok bool)
 	return e.statusTelemetryRaw(path, previous), true
 }
 
-func (e *ptQEnv) statusTelemetryRaw(path string, previous any) pyObj {
-	state := pyObj{{"offset", int64(0)}, {"total_input", int64(0)}, {"cache_read", int64(0)},
-		{"started", nil}, {"_pending", pyObj{}}, {"_completed", []any{}}}
+func (e *ptQEnv) statusTelemetryRaw(path string, previous any) jsonObj {
+	state := jsonObj{{"offset", int64(0)}, {"total_input", int64(0)}, {"cache_read", int64(0)},
+		{"started", nil}, {"_pending", jsonObj{}}, {"_completed", []any{}}}
 	t, ok := ptQReadTranscript(path)
 	if !ok {
-		state = append(state, pyKV{"agents", []any{}}, pyKV{"read_from", int64(0)})
+		state = append(state, jsonKV{"agents", []any{}}, jsonKV{"read_from", int64(0)})
 		return state
 	}
-	if prev, isDict := previous.(pyObj); isDict {
+	if prev, isDict := previous.(jsonObj); isDict {
 		if valid := t.telemetryPreviousValid(prev); valid {
-			pending, ok1 := ptQMust(prev, "_pending").(pyObj)
+			pending, ok1 := ptQMust(prev, "_pending").(jsonObj)
 			completed, ok2 := ptQMust(prev, "_completed").([]any)
 			if !ok1 || !ok2 {
 				ptQFail("previous telemetry of an unexpected shape")
 			}
-			state = append(pyObj(nil), prev...)
-			state = pyObjSet(state, "_pending", append(pyObj(nil), pending...))
-			state = pyObjSet(state, "_completed", append([]any(nil), completed...))
+			state = append(jsonObj(nil), prev...)
+			state = jsonObjSet(state, "_pending", append(jsonObj(nil), pending...))
+			state = jsonObjSet(state, "_completed", append([]any(nil), completed...))
 		}
 	}
 	offset := ptQInt64(ptQMust(state, "offset"))
-	state = pyObjSet(state, "read_from", offset)
+	state = jsonObjSet(state, "read_from", offset)
 	if offset < 0 || offset > int64(len(t.data)) {
 		ptQFail("telemetry offset outside the file")
 	}
 
-	pending := ptQMust(state, "_pending").(pyObj)
+	pending := ptQMust(state, "_pending").(jsonObj)
 	var completed []string
 	seen := map[string]bool{}
 	for _, c := range ptQMust(state, "_completed").([]any) {
@@ -100,7 +100,7 @@ func (e *ptQEnv) statusTelemetryRaw(path string, previous any) pyObj {
 		if err != nil {
 			continue // not JSON, or a line this port cannot judge
 		}
-		row, isDict := v.(pyObj)
+		row, isDict := v.(jsonObj)
 		if !isDict {
 			continue
 		}
@@ -120,13 +120,13 @@ func (e *ptQEnv) statusTelemetryRaw(path string, previous any) pyObj {
 				}
 			}
 		}
-		message, _ := ptQGet(row, "message", nil).(pyObj)
+		message, _ := ptQGet(row, "message", nil).(jsonObj)
 		if message == nil {
-			message = pyObj{}
+			message = jsonObj{}
 		}
 		rowType := ptQGet(row, "type", nil)
 		if rowType == "assistant" {
-			if usage, ok := ptQGet(message, "usage", nil).(pyObj); ok {
+			if usage, ok := ptQGet(message, "usage", nil).(jsonObj); ok {
 				n := func(key string) pyNum {
 					val := ptQGet(usage, key, int64(0))
 					num, isNum := ptQNumOf(val)
@@ -148,16 +148,16 @@ func (e *ptQEnv) statusTelemetryRaw(path string, previous any) pyObj {
 		content, _ := ptQGet(message, "content", []any{}).([]any)
 	blocks:
 		for _, bv := range content {
-			block, ok := bv.(pyObj)
+			block, ok := bv.(jsonObj)
 			if !ok {
 				continue
 			}
 			btype := ptQGet(block, "type", nil)
 			name := ptQGet(block, "name", nil)
 			if rowType == "assistant" && btype == "tool_use" && (name == "Task" || name == "Agent") {
-				inp, _ := ptQGet(block, "input", nil).(pyObj)
+				inp, _ := ptQGet(block, "input", nil).(jsonObj)
 				if inp == nil {
-					inp = pyObj{}
+					inp = jsonObj{}
 				}
 				id, isStr := ptQGet(block, "id", "").(string)
 				if !isStr {
@@ -170,15 +170,15 @@ func (e *ptQEnv) statusTelemetryRaw(path string, previous any) pyObj {
 				if !ptQTruthy(desc) {
 					desc = ""
 				}
-				pending = pyObjSet(pending, id, pyObj{{"model", ptQGet(inp, "model", "")},
+				pending = jsonObjSet(pending, id, jsonObj{{"model", ptQGet(inp, "model", "")},
 					{"description", pyHead(ptQPyStr(desc), 20)}, {"start_time", timestamp}, {"status", "running"}})
 			}
 			if btype == "tool_result" {
 				switch id := ptQGet(block, "tool_use_id", nil).(type) {
-				case []any, pyObj:
+				case []any, jsonObj:
 					break blocks // TypeError (unhashable): the rest of the row is skipped
 				case string:
-					if _, ok := pyObjGet(pending, id); ok && !seen[id] {
+					if _, ok := jsonObjGet(pending, id); ok && !seen[id] {
 						seen[id] = true
 						completed = append(completed, id)
 					}
@@ -203,28 +203,28 @@ func (e *ptQEnv) statusTelemetryRaw(path string, previous any) pyObj {
 	if agents == nil {
 		agents = []any{}
 	}
-	state = pyObjSet(state, "total_input", totalInput.value())
-	state = pyObjSet(state, "cache_read", cacheRead.value())
-	state = pyObjSet(state, "started", started)
-	state = pyObjSet(state, "_pending", pending)
-	state = pyObjSet(state, "_completed", compl)
-	state = pyObjSet(state, "agents", agents)
-	state = pyObjSet(state, "offset", pos)
-	state = pyObjSet(state, "device", json.Number(t.dev.String()))
-	state = pyObjSet(state, "inode", json.Number(t.ino.String()))
-	return pyObjSet(state, "anchor", t.anchor(pos))
+	state = jsonObjSet(state, "total_input", totalInput.value())
+	state = jsonObjSet(state, "cache_read", cacheRead.value())
+	state = jsonObjSet(state, "started", started)
+	state = jsonObjSet(state, "_pending", pending)
+	state = jsonObjSet(state, "_completed", compl)
+	state = jsonObjSet(state, "agents", agents)
+	state = jsonObjSet(state, "offset", pos)
+	state = jsonObjSet(state, "device", json.Number(t.dev.String()))
+	state = jsonObjSet(state, "inode", json.Number(t.ino.String()))
+	return jsonObjSet(state, "anchor", t.anchor(pos))
 }
 
 // telemetryPreviousValid is status_telemetry's check of `previous` (a
 // KeyError/TypeError/ValueError means "not valid").
-func (t *ptQTranscript) telemetryPreviousValid(prev pyObj) bool {
-	offV, ok := pyObjGet(prev, "offset")
+func (t *ptQTranscript) telemetryPreviousValid(prev jsonObj) bool {
+	offV, ok := jsonObjGet(prev, "offset")
 	if !ok {
 		return false
 	}
 	var offset int64
 	switch x := offV.(type) {
-	case nil, []any, pyObj:
+	case nil, []any, jsonObj:
 		return false // TypeError
 	case json.Number:
 		if !pyNumberIsInt(x) {
@@ -237,7 +237,7 @@ func (t *ptQTranscript) telemetryPreviousValid(prev pyObj) bool {
 	if offset < 0 || offset > t.size {
 		return false
 	}
-	devV, ok := pyObjGet(prev, "device")
+	devV, ok := jsonObjGet(prev, "device")
 	if !ok {
 		return false
 	}
@@ -248,7 +248,7 @@ func (t *ptQTranscript) telemetryPreviousValid(prev pyObj) bool {
 		}
 		return false
 	}
-	inoV, ok := pyObjGet(prev, "inode")
+	inoV, ok := jsonObjGet(prev, "inode")
 	if !ok {
 		return false
 	}
@@ -259,7 +259,7 @@ func (t *ptQTranscript) telemetryPreviousValid(prev pyObj) bool {
 		}
 		return false
 	}
-	a, ok := pyObjGet(prev, "anchor")
+	a, ok := jsonObjGet(prev, "anchor")
 	if !ok {
 		return false
 	}

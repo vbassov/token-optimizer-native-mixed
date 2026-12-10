@@ -33,17 +33,17 @@ type dbRunwayCounted struct {
 }
 
 // pricing is runway_snapshot's _overage_pricing entry for this window.
-func (w dbRunwayCounted) pricing() pyObj {
+func (w dbRunwayCounted) pricing() jsonObj {
 	if !w.available {
-		return pyObj{
+		return jsonObj{
 			{"reread_pricing_complete", true}, {"reread_unpriced_tokens", int64(0)},
 			{"reread_pricing_note", ""}, {"unmeasured_events", int64(0)},
 			{"unmeasured_removed_tokens", int64(0)},
 		}
 	}
 	o := w.totals.obj()
-	pick := func(k string) any { v, _ := pyObjGet(o, k); return v }
-	return pyObj{
+	pick := func(k string) any { v, _ := jsonObjGet(o, k); return v }
+	return jsonObj{
 		{"reread_pricing_complete", pick("reread_pricing_complete")},
 		{"reread_unpriced_tokens", pick("reread_unpriced_tokens")},
 		{"reread_pricing_note", pick("reread_pricing_note")},
@@ -228,7 +228,7 @@ func dbRunwayProvenPath(e *colEnv, db *pyDB, row []any, proofs map[string]*colCt
 		return "", false
 	}
 	parent, hasParent := colCtdSessionPath(e, db, row[0])
-	detail, isDict := v.(pyObj)
+	detail, isDict := v.(jsonObj)
 	if !isDict {
 		dbRunwayRaise("attribute") // detail.get: AttributeError leaves window_events
 	}
@@ -251,7 +251,7 @@ func dbRunwayProvenPath(e *colEnv, db *pyDB, row []any, proofs map[string]*colCt
 		}
 		path = filepath.Join(colCtdWithoutSuffix(parent), "subagents", name)
 	}
-	sizeV, has := pyObjGet(detail, "file_size")
+	sizeV, has := jsonObjGet(detail, "file_size")
 	if !has {
 		return "", false // KeyError
 	}

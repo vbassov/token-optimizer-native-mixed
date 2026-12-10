@@ -219,7 +219,7 @@ func runReadCacheStats(args []string) int {
 			tokens += mtPyInt(e.tokens)
 		}
 
-		decisions, reasons, replacements := pyObj{}, pyObj{}, pyObj{}
+		decisions, reasons, replacements := jsonObj{}, jsonObj{}, jsonObj{}
 		var eligible, repeats, avoided int64
 		decDir := filepath.Join(snap, "read-cache", "decisions")
 		if err := pyMkdir(decDir, 0o700); err != nil {
@@ -238,7 +238,7 @@ func runReadCacheStats(args []string) int {
 					if !ok {
 						continue
 					}
-					ev, ok := v.(pyObj)
+					ev, ok := v.(jsonObj)
 					if !ok {
 						mcFail(mtNoGet(v))
 					}
@@ -268,13 +268,13 @@ func runReadCacheStats(args []string) int {
 				}
 			}
 		}
-		out = mtUnmaskDumped(pyDumpsIndent(pyObj{
+		out = mtUnmaskDumped(jsonDumpsIndent(jsonObj{
 			{"session_id", sid},
 			{"cached_files", int64(len(files))},
 			{"total_reads", reads},
 			{"total_tokens_cached", tokens},
 			{"decisions", decisions},
-			{"structure", pyObj{
+			{"structure", jsonObj{
 				{"eligible_events", eligible},
 				{"repeat_replacement_events", repeats},
 				{"actual_tokens_avoided", avoided},

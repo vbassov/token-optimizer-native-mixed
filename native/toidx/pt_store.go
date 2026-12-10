@@ -440,7 +440,7 @@ func ptNow() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 
 // enqueue is session_store_spool.enqueue(store, data): data is the record
 // without "id" (key order as Python builds it).
-func (s *ptStore) enqueue(data pyObj) error {
+func (s *ptStore) enqueue(data jsonObj) error {
 	err := s.enqueueInner(data)
 	var pe *fs.PathError
 	var le *os.LinkError
@@ -450,7 +450,7 @@ func (s *ptStore) enqueue(data pyObj) error {
 	return err
 }
 
-func (s *ptStore) enqueueInner(data pyObj) error {
+func (s *ptStore) enqueueInner(data jsonObj) error {
 	dir := filepath.Join(s.storeDir, s.sid+".spool")
 	if err := pyMkdir(dir, 0o700); err != nil {
 		return err
@@ -458,8 +458,8 @@ func (s *ptStore) enqueueInner(data pyObj) error {
 	id := ptUUID4Hex()
 	tmp := filepath.Join(dir, id+"."+strconv.Itoa(os.Getpid())+".writing")
 	pending := filepath.Join(dir, id+".pending")
-	rec := append(append(pyObj(nil), data...), pyKV{"id", id})
-	payload := pyDumps(rec, false, false)
+	rec := append(append(jsonObj(nil), data...), jsonKV{"id", id})
+	payload := jsonDumps(rec, false, false)
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
@@ -874,7 +874,7 @@ func (s *ptStore) applyKind(db *pyDB, kind string, data map[string]any) error {
 				existing = append(existing, ds)
 			}
 		}
-		_, err = db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES ('session_decisions', ?)", pyDumps(existing, false, false))
+		_, err = db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES ('session_decisions', ?)", jsonDumps(existing, false, false))
 		return err
 	}
 	return errPyTypeValue // ValueError("unknown spool record")

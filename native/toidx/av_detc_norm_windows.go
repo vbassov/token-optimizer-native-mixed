@@ -702,7 +702,7 @@ func (k *detcKeys) prompt(raw string) string {
 }
 
 // generic is _KeyMaker.generic(name, inp).
-func (k *detcKeys) generic(name string, inp pyObj) (string, string) {
+func (k *detcKeys) generic(name string, inp jsonObj) (string, string) {
 	keys := make([]string, 0, len(inp))
 	for _, kv := range inp {
 		keys = append(keys, kv.k)
@@ -710,7 +710,7 @@ func (k *detcKeys) generic(name string, inp pyObj) (string, string) {
 	sort.Strings(keys) // UTF-8 byte order is code point order
 	parts := make([]string, 0, len(keys))
 	for _, key := range keys {
-		v, _ := pyObjGet(inp, key)
+		v, _ := jsonObjGet(inp, key)
 		switch x := v.(type) {
 		case bool:
 			if x {
@@ -724,7 +724,7 @@ func (k *detcKeys) generic(name string, inp pyObj) (string, string) {
 			parts = append(parts, key+"=<NoneType>")
 		case []any:
 			parts = append(parts, key+"=<list>")
-		case pyObj:
+		case jsonObj:
 			parts = append(parts, key+"=<dict>")
 		default: // int / float (json.Number, float64)
 			parts = append(parts, key+"=<n>")
@@ -741,7 +741,7 @@ type detcBuilt struct {
 }
 
 // build is _KeyMaker.build(name, inp).
-func (k *detcKeys) build(name string, inp pyObj) detcBuilt {
+func (k *detcKeys) build(name string, inp jsonObj) detcBuilt {
 	get := func(key string) any { return ptQGet(inp, key, nil) }
 	switch name {
 	case "Bash":

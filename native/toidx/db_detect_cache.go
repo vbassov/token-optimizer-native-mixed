@@ -163,7 +163,7 @@ func dbDetectScanPrefixLines(lines []string, label string) []any {
 
 // dbDetectCacheInstability mirrors detectors.cache_instability.detect_cache_instability(session_data)
 // -> list[dict] (signals 1-3 over session_data["claude_md_content"], then 4 and 5 for the cwd).
-func dbDetectCacheInstability(c *dbCtx, session pyObj) ([]any, string) {
+func dbDetectCacheInstability(c *dbCtx, session jsonObj) ([]any, string) {
 	md, ok := ptQGet(session, "claude_md_content", "").(string)
 	if !ok {
 		ptQFail("db_detect_claude_md_not_str")
@@ -238,7 +238,7 @@ func dbDetectSafeRead(path string) (string, bool) {
 
 // dbDetectLoadJSONText is json.loads(text) with JSONDecodeError / ValueError as ok=false.
 func dbDetectLoadJSONText(text string) (any, bool) {
-	v, err := pyJSONLoads(text)
+	v, err := jsonLoads(text)
 	if err == errPyJSONUnsure {
 		ptQFail("db_detect_json_unsure")
 	}
@@ -255,16 +255,16 @@ func dbDetectMCPServerSet(c *dbCtx, cwd string) []string {
 			continue
 		}
 		v, ok := dbDetectLoadJSONText(text)
-		d, isDict := v.(pyObj)
+		d, isDict := v.(jsonObj)
 		if !ok || !isDict {
 			continue
 		}
-		servers, ok := ptQGet(d, "mcpServers", nil).(pyObj)
+		servers, ok := ptQGet(d, "mcpServers", nil).(jsonObj)
 		if !ok {
 			continue
 		}
 		for _, kv := range servers {
-			if _, isDict := kv.v.(pyObj); isDict && !seen[kv.k] {
+			if _, isDict := kv.v.(jsonObj); isDict && !seen[kv.k] {
 				seen[kv.k] = true
 				names = append(names, kv.k)
 			}
@@ -290,12 +290,12 @@ func dbDetectStateDir(c *dbCtx) string {
 }
 
 // dbDetectSaveState is _save_mcp_state(state_path, state): mkstemp + os.replace, fail-open.
-func dbDetectSaveState(path string, state pyObj) {
+func dbDetectSaveState(path string, state jsonObj) {
 	dir := filepath.Dir(path)
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
-	_ = writeStringAtomic(path, pyDumps(state, true, false), 0o600)
+	_ = writeStringAtomic(path, jsonDumps(state, true, false), 0o600)
 }
 
 // dbDetectScanMCP is _scan_mcp_servers(cwd) (signal 4) for the resolved key: it diffs the MCP
@@ -303,16 +303,16 @@ func dbDetectSaveState(path string, state pyObj) {
 func dbDetectScanMCP(c *dbCtx, cwd, key string) []any {
 	current := dbDetectMCPServerSet(c, cwd)
 	statePath := filepath.Join(dbDetectStateDir(c), dbDetectMCPStateName)
-	state := pyObj{}
+	state := jsonObj{}
 	if text, ok := dbDetectSafeRead(statePath); ok {
 		if v, ok := dbDetectLoadJSONText(text); ok {
-			if d, isDict := v.(pyObj); isDict {
+			if d, isDict := v.(jsonObj); isDict {
 				state = d
 			}
 		}
 	}
 	var prev map[string]bool
-	if entry, ok := ptQGet(state, key, nil).(pyObj); ok {
+	if entry, ok := ptQGet(state, key, nil).(jsonObj); ok {
 		if ps, ok := ptQGet(entry, "servers", nil).([]any); ok {
 			prev = map[string]bool{}
 			for _, s := range ps {
@@ -328,7 +328,7 @@ func dbDetectScanMCP(c *dbCtx, cwd, key string) []any {
 	for i, s := range current {
 		sortedCur[i] = s
 	}
-	state = pyObjSet(state, key, pyObj{{"servers", sortedCur}, {"ts", dbEpoch(c.Now())}})
+	state = jsonObjSet(state, key, jsonObj{{"servers", sortedCur}, {"ts", dbEpoch(c.Now())}})
 	dbDetectSaveState(statePath, state)
 	if prev == nil {
 		return []any{}

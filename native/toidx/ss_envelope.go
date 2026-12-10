@@ -16,53 +16,53 @@ import (
 const ssEvent = "SessionStart"
 
 // ssSanitize is _sanitize_hook_output_payload(obj, event): ok=false for None.
-func ssSanitize(obj pyObj) (pyObj, bool) {
-	out := pyObj{}
+func ssSanitize(obj jsonObj) (jsonObj, bool) {
+	out := jsonObj{}
 	for _, key := range []string{"continue", "stopReason", "suppressOutput", "systemMessage"} {
-		v, has := pyObjGet(obj, key)
+		v, has := jsonObjGet(obj, key)
 		if !has {
 			continue
 		}
 		switch key {
 		case "continue", "suppressOutput":
 			if b, isBool := v.(bool); isBool {
-				out = pyObjSet(out, key, b)
+				out = jsonObjSet(out, key, b)
 			}
 		default:
 			if s, isStr := v.(string); isStr {
-				out = pyObjSet(out, key, s)
+				out = jsonObjSet(out, key, s)
 			}
 		}
 	}
-	if hso, isObj := ptQGet(obj, "hookSpecificOutput", nil).(pyObj); isObj {
-		clean := pyObj{{"hookEventName", ssEvent}}
+	if hso, isObj := ptQGet(obj, "hookSpecificOutput", nil).(jsonObj); isObj {
+		clean := jsonObj{{"hookEventName", ssEvent}}
 		if ctx, isStr := ptQGet(hso, "additionalContext", nil).(string); isStr && pyStrip(ctx) != "" {
-			clean = pyObjSet(clean, "additionalContext", ctx)
+			clean = jsonObjSet(clean, "additionalContext", ctx)
 		}
-		out = pyObjSet(out, "hookSpecificOutput", clean)
+		out = jsonObjSet(out, "hookSpecificOutput", clean)
 	}
 	return out, len(out) > 0
 }
 
 // ssCollapse is _collapse_hook_stdout(text, "SessionStart"): ok=false for None
 // (nothing to print).
-func ssCollapse(text string) (pyObj, bool) {
+func ssCollapse(text string) (jsonObj, bool) {
 	text = pyStrip(text)
 	if text == "" {
 		return nil, false
 	}
-	whole, err := pyJSONLoads(text)
+	whole, err := jsonLoads(text)
 	if err == errPyJSONUnsure {
 		ptQFail("hook stdout JSON this port cannot judge")
 	}
 	if err == nil {
-		if obj, isObj := whole.(pyObj); isObj {
+		if obj, isObj := whole.(jsonObj); isObj {
 			return ssSanitize(obj)
 		}
 	}
 
 	var plain, systemMessages, contexts []string
-	carried := pyObj{}
+	carried := jsonObj{}
 	flush := func() {
 		if t := pyStrip(strings.Join(plain, "\n")); t != "" {
 			contexts = append(contexts, t)
@@ -74,13 +74,13 @@ func ssCollapse(text string) (pyObj, bool) {
 		if stripped == "" {
 			continue
 		}
-		var obj pyObj
+		var obj jsonObj
 		if stripped[0] == '{' || stripped[0] == '[' {
-			v, err := pyJSONLoads(stripped)
+			v, err := jsonLoads(stripped)
 			if err == errPyJSONUnsure {
 				ptQFail("hook stdout JSON this port cannot judge")
 			}
-			if o, isObj := v.(pyObj); err == nil && isObj {
+			if o, isObj := v.(jsonObj); err == nil && isObj {
 				obj = o
 			}
 		}
@@ -92,27 +92,27 @@ func ssCollapse(text string) (pyObj, bool) {
 		if msg, isStr := ptQGet(obj, "systemMessage", nil).(string); isStr && pyStrip(msg) != "" {
 			systemMessages = append(systemMessages, pyStrip(msg))
 		}
-		if hso, isObj := ptQGet(obj, "hookSpecificOutput", nil).(pyObj); isObj {
+		if hso, isObj := ptQGet(obj, "hookSpecificOutput", nil).(jsonObj); isObj {
 			if ctx, isStr := ptQGet(hso, "additionalContext", nil).(string); isStr && pyStrip(ctx) != "" {
 				contexts = append(contexts, pyStrip(ctx))
 			}
 		}
 		for _, key := range []string{"continue", "stopReason", "suppressOutput"} {
-			v, has := pyObjGet(obj, key)
+			v, has := jsonObjGet(obj, key)
 			if !has {
 				continue
 			}
-			if _, done := pyObjGet(carried, key); done {
+			if _, done := jsonObjGet(carried, key); done {
 				continue
 			}
 			switch key {
 			case "continue", "suppressOutput":
 				if b, isBool := v.(bool); isBool {
-					carried = append(carried, pyKV{key, b})
+					carried = append(carried, jsonKV{key, b})
 				}
 			default:
 				if s, isStr := v.(string); isStr {
-					carried = append(carried, pyKV{key, s})
+					carried = append(carried, jsonKV{key, s})
 				}
 			}
 		}
@@ -121,10 +121,10 @@ func ssCollapse(text string) (pyObj, bool) {
 
 	payload := carried
 	if len(systemMessages) > 0 {
-		payload = append(payload, pyKV{"systemMessage", strings.Join(systemMessages, "\n\n")})
+		payload = append(payload, jsonKV{"systemMessage", strings.Join(systemMessages, "\n\n")})
 	}
 	if len(contexts) > 0 {
-		payload = append(payload, pyKV{"hookSpecificOutput", pyObj{
+		payload = append(payload, jsonKV{"hookSpecificOutput", jsonObj{
 			{"hookEventName", ssEvent},
 			{"additionalContext", strings.Join(contexts, "\n\n")},
 		}})
@@ -132,8 +132,8 @@ func ssCollapse(text string) (pyObj, bool) {
 	if len(payload) == 0 {
 		return nil, false
 	}
-	if _, has := pyObjGet(payload, "continue"); !has {
-		payload = append(payload, pyKV{"continue", true})
+	if _, has := jsonObjGet(payload, "continue"); !has {
+		payload = append(payload, jsonKV{"continue", true})
 	}
 	return payload, true
 }
@@ -155,5 +155,5 @@ func ssEnvelope(parts []string) string {
 	if !ok {
 		return ""
 	}
-	return pyDumps(payload, true, false) + "\n"
+	return jsonDumps(payload, true, false) + "\n"
 }

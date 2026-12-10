@@ -96,7 +96,7 @@ type stJob struct {
 	snap       string
 	statusPath string
 	statusText string         // the new hook-status.json (LF newlines) as planned
-	statusEnt  pyObj          // its "stop_payload" entry, merged again under the lock
+	statusEnt  jsonObj        // its "stop_payload" entry, merged again under the lock
 	markSID    string         // SessionEnd: the session to mark ended ("" = none)
 	capture    func()         // Stop: the checkpoint (nil = nothing to capture)
 	quality    *stQualityBoot // Stop: the first-turn quality bootstrap (nil = none due)
@@ -175,7 +175,7 @@ func stPlanJob(in map[string]any, plan hookPlan, now time.Time) (*stJob, bool) {
 
 // stPlanStatus is _record_hook_status("stop_payload", ...): the new content of
 // hook-status.json and its entry. ok=false hands off.
-func stPlanStatus(home string, in map[string]any, now time.Time) (string, string, pyObj, bool) {
+func stPlanStatus(home string, in map[string]any, now time.Time) (string, string, jsonObj, bool) {
 	path := filepath.Join(home, "token-optimizer", "hook-status.json")
 	has := func(key string) string {
 		if s, ok := in[key].(string); ok && s != "" {
@@ -189,9 +189,9 @@ func stPlanStatus(home string, in map[string]any, now time.Time) (string, string
 		ptHandOff("status_json")
 		return "", "", nil, false
 	}
-	entry := pyObj{{"at", rdPyISOUTC(now.Truncate(time.Second))}, {"result", result}}
-	data = pyObjSet(data, "stop_payload", entry)
-	return path, pyDumpsIndent(data, true), entry, true
+	entry := jsonObj{{"at", rdPyISOUTC(now.Truncate(time.Second))}, {"result", result}}
+	data = jsonObjSet(data, "stop_payload", entry)
+	return path, jsonDumpsIndent(data, true), entry, true
 }
 
 // run is main() after the plan: Python's order, with the runner deadline.
@@ -199,7 +199,7 @@ func (j *stJob) run(stdout, stderr io.Writer) {
 	rdCustomReset()
 	// Merged again under the lock so a concurrent writer's key survives; a file
 	// that turned unjudgeable since the plan gets the planned content.
-	stStatusUpdate(j.statusPath, "stop_payload", j.statusEnt, func() (pyObj, bool) {
+	stStatusUpdate(j.statusPath, "stop_payload", j.statusEnt, func() (jsonObj, bool) {
 		stWriteStatus(j.statusPath, j.statusText)
 		return nil, false
 	})

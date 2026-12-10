@@ -64,7 +64,7 @@ func init() {
 	})
 }
 
-func dbSvRouteBuild(c *dbCtx) (out pyObj, err error) {
+func dbSvRouteBuild(c *dbCtx) (out jsonObj, err error) {
 	defer dbSvRouteGuard()
 	// The merged view fails as a whole: without its other parts there is nothing to add to.
 	for _, dep := range []string{"savings-core", "savings-estimators"} {
@@ -73,7 +73,7 @@ func dbSvRouteBuild(c *dbCtx) (out pyObj, err error) {
 		}
 	}
 	for _, kv := range dbSvRouteMerged(c, c.savDays(), "") {
-		out = append(out, pyKV{"savings." + kv.k, kv.v})
+		out = append(out, jsonKV{"savings." + kv.k, kv.v})
 	}
 	return out, nil
 }
@@ -181,11 +181,11 @@ func dbSvRouteInt(v any) int64 {
 }
 
 // dbSvRouteDict is `v or {}` for a value Python then calls .get on (AttributeError otherwise).
-func dbSvRouteDict(v any) pyObj {
+func dbSvRouteDict(v any) jsonObj {
 	if !ptQTruthy(v) {
-		return pyObj{}
+		return jsonObj{}
 	}
-	d, ok := v.(pyObj)
+	d, ok := v.(jsonObj)
 	if !ok {
 		dbSvRouteThrow("attribute")
 	}
@@ -199,7 +199,7 @@ type dbSvRouteShare struct {
 }
 
 // dbSvRouteShares is [(m, s) for m, s in shares.items() if s and s > 0].
-func dbSvRouteShares(shares pyObj) []dbSvRouteShare {
+func dbSvRouteShares(shares jsonObj) []dbSvRouteShare {
 	var out []dbSvRouteShare
 	for _, kv := range shares {
 		if !ptQTruthy(kv.v) {
@@ -229,24 +229,24 @@ var dbSvRouteRoutingClasses = []string{"fresh_input", "cache_create_5m", "cache_
 
 // dbSvRouteMerged is model_routing and before_after of _get_merged_savings(days, since),
 // memoized per build.
-func dbSvRouteMerged(c *dbCtx, days int64, since string) pyObj {
+func dbSvRouteMerged(c *dbCtx, days int64, since string) jsonObj {
 	defer dbSvRouteGuard()
 	key := "db_sv_route.merged:" + strconv.FormatInt(days, 10) + ":" + since
-	return c.Memo(key, func() any { return dbSvRouteMergedCompute(c, days, since) }).(pyObj)
+	return c.Memo(key, func() any { return dbSvRouteMergedCompute(c, days, since) }).(jsonObj)
 }
 
-func dbSvRouteMergedCompute(c *dbCtx, days int64, since string) pyObj {
+func dbSvRouteMergedCompute(c *dbCtx, days int64, since string) jsonObj {
 	est := dbSvEstMerged(c, days, since)
-	part := func(k string) any { v, _ := pyObjGet(est, k); return v }
+	part := func(k string) any { v, _ := jsonObjGet(est, k); return v }
 	or := func(v any) any {
 		if ptQTruthy(v) {
 			return v
 		}
-		return pyObj{}
+		return jsonObj{}
 	}
 	routing := dbSvRouteRecipe(c, days, since)
-	routing = append(routing, pyKV{"baseline_provenance", dbSvRouteProvenance(c, routing)})
-	pools := pyObj{
+	routing = append(routing, jsonKV{"baseline_provenance", dbSvRouteProvenance(c, routing)})
+	pools := jsonObj{
 		{"uncaptured_runtime", part("uncaptured_runtime")},
 		{"behavioral_loops", part("behavioral_estimate")},
 		{"hint_followed", or(part("hint_followed"))},
@@ -256,29 +256,29 @@ func dbSvRouteMergedCompute(c *dbCtx, days int64, since string) pyObj {
 		{"checkpoint_restore", or(part("checkpoint_restore_estimated"))},
 	}
 	ba := dbSvRouteBeforeAfter(c, days, since, pools, routing)
-	return pyObj{{"model_routing", routing}, {"before_after", ba}}
+	return jsonObj{{"model_routing", routing}, {"before_after", ba}}
 }
 
 // ---- routing_savings.unrestricted ----------------------------------------------------------
 
 // dbSvRouteRecipe is _routing_recipe(days, since) (memoized; "" since is None).
-func dbSvRouteRecipe(c *dbCtx, days int64, since string) pyObj {
+func dbSvRouteRecipe(c *dbCtx, days int64, since string) jsonObj {
 	defer dbSvRouteGuard()
 	key := "db_sv_route.recipe:" + strconv.FormatInt(days, 10) + ":" + since
-	return c.Memo(key, func() any { return dbSvRouteUnrestricted(c, days, since) }).(pyObj)
+	return c.Memo(key, func() any { return dbSvRouteUnrestricted(c, days, since) }).(jsonObj)
 }
 
-func dbSvRouteRoutingZero() pyObj {
-	return pyObj{
+func dbSvRouteRoutingZero() jsonObj {
+	return jsonObj{
 		{"realized_cost_usd", 0.0}, {"potential_cost_usd", 0.0},
 		{"potential_tokens", int64(0)}, {"potential_tokens_monthly", int64(0)},
-		{"potential_billable_tokens", int64(0)}, {"potential_by_class", pyObj{}}, {"unsplit_tokens", int64(0)},
+		{"potential_billable_tokens", int64(0)}, {"potential_by_class", jsonObj{}}, {"unsplit_tokens", int64(0)},
 		{"potential_unsplit_excluded_tokens", int64(0)},
 		{"premium_models", []any{}}, {"premium_share", 0.0}, {"premium_cost_usd", 0.0},
 		{"unpriced_models", []any{}}, {"unpriced_tokens", int64(0)}, {"unpriced_share", 0.0},
 		{"free_models", []any{}}, {"free_tokens", int64(0)},
 		{"compared_share", 0.0},
-		{"baseline_rate_basis", pyObj{}}, {"baseline_reference_priced", []any{}},
+		{"baseline_rate_basis", jsonObj{}}, {"baseline_reference_priced", []any{}},
 		{"standardized_baseline_cost_usd", 0.0}, {"standardized_actual_cost_usd", 0.0},
 		{"actual_cost_usd", 0.0}, {"generation_price_delta_usd", 0.0},
 		{"baseline_opus_share", 0.0}, {"current_opus_share", 0.0},
@@ -292,9 +292,9 @@ func dbSvRouteRoutingZero() pyObj {
 
 // dbSvRouteUnrestricted is routing_savings.unrestricted(days, since): every raise inside its
 // try returns `zero` as far as it was built.
-func dbSvRouteUnrestricted(c *dbCtx, days int64, since string) pyObj {
+func dbSvRouteUnrestricted(c *dbCtx, days int64, since string) jsonObj {
 	zero := dbSvRouteRoutingZero()
-	var res pyObj
+	var res jsonObj
 	if dbSvRouteCatch(func() { res = dbSvRouteUnrestrictedTry(c, days, since, &zero) }, "*") {
 		return zero
 	}
@@ -350,11 +350,11 @@ func (o *dbSvRouteOrdered) sum() pyNum {
 	return pySumN(items...)
 }
 
-func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyObj) pyObj {
+func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *jsonObj) jsonObj {
 	current := dbPricingModelMixShares(c, int(days), since, "")
-	*zero = append(*zero, pyKV{"activity_coverage",
-		ptQGet(current, "activity_coverage", pyObj{{"complete", true}, {"undated_sessions", int64(0)}})})
-	curShares, _ := ptQGet(current, "shares", pyObj{}).(pyObj)
+	*zero = append(*zero, jsonKV{"activity_coverage",
+		ptQGet(current, "activity_coverage", jsonObj{{"complete", true}, {"undated_sessions", int64(0)}})})
+	curShares, _ := ptQGet(current, "shares", jsonObj{}).(jsonObj)
 	curTotal := dbPricingPyInt(ptQGet(current, "total_tokens", int64(0)))
 	if len(curShares) == 0 || curTotal <= 0 {
 		return *zero
@@ -363,17 +363,17 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyObj) p
 	if !ptQTruthy(baseAny) {
 		return *zero
 	}
-	baseShares, isDict := baseAny.(pyObj)
+	baseShares, isDict := baseAny.(jsonObj)
 	if !isDict {
 		dbSvRouteThrow("attribute") // .items() / .get on a non-dict
 	}
-	withZero := func() pyObj { return dbCopy(*zero).(pyObj) }
+	withZero := func() jsonObj { return dbCopy(*zero).(jsonObj) }
 
 	pending := dbPricingRoutingPendingSessions(c, int(days), since, "")
 	if pending != 0 {
-		out := pyObjSet(withZero(), "evidence", "pending")
-		out = pyObjSet(out, "pending_sessions", pending)
-		return pyObjSet(out, "baseline_source", baseSource)
+		out := jsonObjSet(withZero(), "evidence", "pending")
+		out = jsonObjSet(out, "pending_sessions", pending)
+		return jsonObjSet(out, "baseline_source", baseSource)
 	}
 
 	usage := dbPricingRoutingUsageByModel(c, int(days), since, "")
@@ -383,7 +383,7 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyObj) p
 	if fromRows {
 		for _, kv := range usage {
 			cm := &dbSvRouteClassMap{vals: map[string]pyNum{}}
-			for _, p := range kv.v.(pyObj) {
+			for _, p := range kv.v.(jsonObj) {
 				cm.keys = append(cm.keys, p.k)
 				cm.vals[p.k] = ptQMustNum(p.v)
 			}
@@ -492,13 +492,13 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyObj) p
 
 	unpricedTokens := dbSvRouteTrunc(unpricedBy.sum())
 	freeTokens := dbSvRouteTrunc(freeBy.sum())
-	coverageFields := func() pyObj {
+	coverageFields := func() jsonObj {
 		total := pyAddN(pyAddN(pyAddN(pyI(unpricedTokens), pyI(freeTokens)), pooled), unsplit)
 		share := any(0.0)
 		if pyGT(total, pyI(0)) {
 			share = pyRoundN(pyDivN(pyI(unpricedTokens), total), 4).value()
 		}
-		return pyObj{
+		return jsonObj{
 			{"unpriced_models", unpricedBy.report()}, {"unpriced_tokens", unpricedTokens},
 			{"unpriced_share", share},
 			{"free_models", freeBy.report()}, {"free_tokens", freeTokens},
@@ -510,7 +510,7 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyObj) p
 	if !pyGT(pooled, pyI(0)) {
 		out := withZero()
 		for _, kv := range coverageFields() {
-			out = pyObjSet(out, kv.k, kv.v)
+			out = jsonObjSet(out, kv.k, kv.v)
 		}
 		return out
 	}
@@ -543,7 +543,7 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyObj) p
 		}
 		return r
 	}
-	renormalized := func(shares pyObj) []dbSvRouteShare {
+	renormalized := func(shares jsonObj) []dbSvRouteShare {
 		var kept []dbSvRouteShare
 		for _, kv := range shares {
 			if !ptQTruthy(kv.v) {
@@ -606,7 +606,7 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyObj) p
 	}
 	var shareTerms []pyNum
 	for _, f := range premium {
-		v, ok := pyObjGet(curShares, f)
+		v, ok := jsonObjGet(curShares, f)
 		if !ok {
 			v = 0.0
 		}
@@ -716,13 +716,13 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyObj) p
 	opusShare := ptQMustNum(ptQGet(curShares, "opus", 0.0))
 
 	tokenClasses := []any{}
-	byClass := pyObj{}
+	byClass := jsonObj{}
 	for _, k := range dbSvRouteRoutingClasses {
 		if byTok[k].truthy() {
 			tokenClasses = append(tokenClasses, k)
 		}
 		if byTok[k].truthy() || byUSD[k].truthy() {
-			byClass = append(byClass, pyKV{k, pyObj{{"tokens", pyRound0(byTok[k])}, {"usd", pyRoundN(byUSD[k], 4).value()}}})
+			byClass = append(byClass, jsonKV{k, jsonObj{{"tokens", pyRound0(byTok[k])}, {"usd", pyRoundN(byUSD[k], 4).value()}}})
 		}
 	}
 	basisFams := map[string]bool{}
@@ -737,10 +737,10 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyObj) p
 		fams = append(fams, f)
 	}
 	sort.Strings(fams)
-	rateBasis := pyObj{}
+	rateBasis := jsonObj{}
 	for _, f := range fams {
 		if b, ok := famRateBasis[f]; ok {
-			rateBasis = append(rateBasis, pyKV{f, b})
+			rateBasis = append(rateBasis, jsonKV{f, b})
 		}
 	}
 	refPriced := make([]string, 0, len(basePriced))
@@ -756,7 +756,7 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyObj) p
 	for i, f := range premium {
 		premiumList[i] = f
 	}
-	baseOpus, has := pyObjGet(baseShares, "opus")
+	baseOpus, has := jsonObjGet(baseShares, "opus")
 	if !has {
 		baseOpus = 0.0
 	}
@@ -769,8 +769,8 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyObj) p
 	if pyGT(compared, pyI(0)) && len(basePriced) > 0 {
 		evidence = "estimated"
 	}
-	actZero, _ := pyObjGet(*zero, "activity_coverage")
-	out := pyObj{
+	actZero, _ := jsonObjGet(*zero, "activity_coverage")
+	out := jsonObj{
 		{"activity_coverage", dbCopy(actZero)},
 		{"realized_cost_usd", pyRoundN(realized, 4).value()},
 		{"potential_cost_usd", pyRoundN(potentialCost, 4).value()},
@@ -788,23 +788,23 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyObj) p
 	}
 	out = append(out, coverageFields()...)
 	out = append(out,
-		pyKV{"baseline_opus_share", pyRoundN(baseOpusN, 4).value()},
-		pyKV{"current_opus_share", pyRoundN(opusShare, 4).value()},
-		pyKV{"measured_baseline_opus_share", nil},
-		pyKV{"measured_baseline_realized_cost_usd", nil},
-		pyKV{"measured_baseline_source", nil},
-		pyKV{"measured_baseline_first_date", nil},
-		pyKV{"baseline_stated", baseStated},
-		pyKV{"routable_fraction", fraction},
-		pyKV{"realized_basis", "standardized_reference_card"},
-		pyKV{"baseline_rate_basis", rateBasis},
-		pyKV{"baseline_reference_priced", refList},
-		pyKV{"standardized_baseline_cost_usd", pyRoundN(stdBaseline, 4).value()},
-		pyKV{"standardized_actual_cost_usd", pyRoundN(stdActual, 4).value()},
-		pyKV{"actual_cost_usd", pyRoundN(actualCost, 4).value()},
-		pyKV{"generation_price_delta_usd", pyRoundN(pySubN(actualCost, stdActual), 4).value()},
-		pyKV{"compared_share", comparedShare},
-		pyKV{"evidence", evidence},
+		jsonKV{"baseline_opus_share", pyRoundN(baseOpusN, 4).value()},
+		jsonKV{"current_opus_share", pyRoundN(opusShare, 4).value()},
+		jsonKV{"measured_baseline_opus_share", nil},
+		jsonKV{"measured_baseline_realized_cost_usd", nil},
+		jsonKV{"measured_baseline_source", nil},
+		jsonKV{"measured_baseline_first_date", nil},
+		jsonKV{"baseline_stated", baseStated},
+		jsonKV{"routable_fraction", fraction},
+		jsonKV{"realized_basis", "standardized_reference_card"},
+		jsonKV{"baseline_rate_basis", rateBasis},
+		jsonKV{"baseline_reference_priced", refList},
+		jsonKV{"standardized_baseline_cost_usd", pyRoundN(stdBaseline, 4).value()},
+		jsonKV{"standardized_actual_cost_usd", pyRoundN(stdActual, 4).value()},
+		jsonKV{"actual_cost_usd", pyRoundN(actualCost, 4).value()},
+		jsonKV{"generation_price_delta_usd", pyRoundN(pySubN(actualCost, stdActual), 4).value()},
+		jsonKV{"compared_share", comparedShare},
+		jsonKV{"evidence", evidence},
 	)
 	return out
 }
@@ -825,13 +825,13 @@ func dbSvRouteTrunc(n pyNum) int64 {
 // dbSvRouteCreditBaseline is routing_credit.baseline(f) -> (shares, source, stated, early_mix)
 // without early_mix (unused here); shares nil and source "" are None.
 func dbSvRouteCreditBaseline(c *dbCtx) (any, any, bool) {
-	frozen := pyObj{}
+	frozen := jsonObj{}
 	if st := dbSvRouteBaselineState(c); st != nil {
 		frozen = st
 	}
 	shares := ptQGet(frozen, "model_shares", nil)
 	if !ptQTruthy(shares) {
-		shares = pyObj{}
+		shares = jsonObj{}
 	}
 	statedFrozen := colCtdJSONEqStr(ptQGet(frozen, "opus_share_source", nil), "pretool_baseline")
 	window := dbSvRouteDict(ptQGet(frozen, "window", nil))
@@ -839,7 +839,7 @@ func dbSvRouteCreditBaseline(c *dbCtx) (any, any, bool) {
 	if !ptQTruthy(coverage) && ptQTruthy(ptQGet(window, "start", nil)) && ptQTruthy(ptQGet(window, "end", nil)) {
 		date, source := dbSvRouteInstallEvidence(c)
 		cov := dbSvRouteWindowCoverage(ptQGet(window, "start", nil), ptQGet(window, "end", nil), date, source)
-		coverage, _ = pyObjGet(cov, "coverage")
+		coverage, _ = jsonObjGet(cov, "coverage")
 	}
 	if ptQTruthy(shares) && !statedFrozen && colCtdJSONEqStr(coverage, "pre_install") {
 		return shares, "frozen_baseline", false
@@ -881,14 +881,14 @@ func dbSvRouteCreditBaseline(c *dbCtx) (any, any, bool) {
 // ---- baseline_provenance -------------------------------------------------------------------
 
 // dbSvRouteReadJSON is baseline_provenance._read_json(path) or {}.
-func dbSvRouteReadJSON(path string) pyObj {
+func dbSvRouteReadJSON(path string) jsonObj {
 	v, ok := colTailReadJSON(path, "db_sv_route_read_json")
 	if !ok {
-		return pyObj{}
+		return jsonObj{}
 	}
-	d, isDict := v.(pyObj)
+	d, isDict := v.(jsonObj)
 	if !isDict {
-		return pyObj{}
+		return jsonObj{}
 	}
 	return d
 }
@@ -955,7 +955,7 @@ func dbSvRouteEarliestSessionDay(c *dbCtx) (d time.Time, ok bool) {
 }
 
 // dbSvRouteWindowCoverage is window_coverage(start, end, {"date": date, "source": source}).
-func dbSvRouteWindowCoverage(start, end any, date, source string) pyObj {
+func dbSvRouteWindowCoverage(start, end any, date, source string) jsonObj {
 	s, okS := dbSvRouteDay(start)
 	e, okE := dbSvRouteDay(end)
 	isoOr := func(t time.Time, ok bool) any {
@@ -964,14 +964,14 @@ func dbSvRouteWindowCoverage(start, end any, date, source string) pyObj {
 		}
 		return dbSvRouteISO(t)
 	}
-	out := pyObj{{"start", isoOr(s, okS)}, {"end", isoOr(e, okE)}, {"coverage", "unknown"},
+	out := jsonObj{{"start", isoOr(s, okS)}, {"end", isoOr(e, okE)}, {"coverage", "unknown"},
 		{"install_date", dbPricingNullable(date)}, {"install_source", dbPricingNullable(source)},
 		{"window_days", nil}, {"post_install_days", nil}}
 	if !okS || !okE || e.Before(s) {
 		return out
 	}
 	days := dbSvRouteDaysBetween(s, e) + 1
-	out = pyObjSet(out, "window_days", days)
+	out = jsonObjSet(out, "window_days", days)
 	d, okD := colBfDay(date)
 	if !okD || (source != "snapshot" && source != "first_event") {
 		return out
@@ -984,20 +984,20 @@ func dbSvRouteWindowCoverage(start, end any, date, source string) pyObj {
 		}
 		post = dbSvRouteDaysBetween(from, e) + 1
 	}
-	out = pyObjSet(out, "post_install_days", post)
+	out = jsonObjSet(out, "post_install_days", post)
 	switch {
 	case post <= max(1, pyTruncInt(float64(days)*0.10)):
-		out = pyObjSet(out, "coverage", "pre_install")
+		out = jsonObjSet(out, "coverage", "pre_install")
 	case !d.After(s):
-		out = pyObjSet(out, "coverage", "post_install")
+		out = jsonObjSet(out, "coverage", "post_install")
 	default:
-		out = pyObjSet(out, "coverage", "partial")
+		out = jsonObjSet(out, "coverage", "partial")
 	}
 	return out
 }
 
 // dbSvRouteSpan is _span(cov).
-func dbSvRouteSpan(cov pyObj) string {
+func dbSvRouteSpan(cov jsonObj) string {
 	s, e := ptQGet(cov, "start", nil), ptQGet(cov, "end", nil)
 	if ptQTruthy(s) && ptQTruthy(e) {
 		return ptQStr(s) + " to " + ptQStr(e)
@@ -1006,7 +1006,7 @@ func dbSvRouteSpan(cov pyObj) string {
 }
 
 // dbSvRouteTransformationCopy is _transformation_copy(cov) -> (lead, note).
-func dbSvRouteTransformationCopy(cov pyObj) (string, string) {
+func dbSvRouteTransformationCopy(cov jsonObj) (string, string) {
 	span := dbSvRouteSpan(cov)
 	where := ""
 	if span != "" {
@@ -1047,14 +1047,14 @@ func dbSvRoutePct(v any) string {
 
 // dbSvRouteTransformation is baseline_provenance.transformation(facade, baseline, weight_pool)
 // (nil for None; wp nil for no pool).
-func dbSvRouteTransformation(c *dbCtx, baseline pyObj, wp *dbSvRoutePool) (res any) {
+func dbSvRouteTransformation(c *dbCtx, baseline jsonObj, wp *dbSvRoutePool) (res any) {
 	if dbSvRouteCatch(func() { res = dbSvRouteTransformationTry(c, baseline, wp) }, "*") {
 		return nil
 	}
 	return res
 }
 
-func dbSvRouteTransformationTry(c *dbCtx, baseline pyObj, wp *dbSvRoutePool) any {
+func dbSvRouteTransformationTry(c *dbCtx, baseline jsonObj, wp *dbSvRoutePool) any {
 	window := dbSvRouteDict(ptQGet(baseline, "window", nil))
 	anchor, start, end := "frozen_session", ptQGet(window, "start", nil), ptQGet(window, "end", nil)
 	var pending any
@@ -1071,7 +1071,7 @@ func dbSvRouteTransformationTry(c *dbCtx, baseline pyObj, wp *dbSvRoutePool) any
 	date, source := dbSvRouteInstallEvidence(c)
 	cov := dbSvRouteWindowCoverage(start, end, date, source)
 	if colCtdJSONEqStr(ptQGet(window, "coverage", nil), "post_install") {
-		cov = pyObjSet(cov, "coverage", "post_install")
+		cov = jsonObjSet(cov, "coverage", "post_install")
 	}
 	stated := colCtdJSONEqStr(ptQGet(baseline, "opus_share_source", nil), "pretool_baseline")
 	share := 0.0
@@ -1085,9 +1085,9 @@ func dbSvRouteTransformationTry(c *dbCtx, baseline pyObj, wp *dbSvRoutePool) any
 	case ptQTruthy(ptQGet(baseline, "model_shares", nil)) || share > 0:
 		mixSource = "measured"
 	}
-	cov = append(cov, pyKV{"anchor", anchor}, pyKV{"pending_anchor", pending}, pyKV{"mix_source", mixSource})
+	cov = append(cov, jsonKV{"anchor", anchor}, jsonKV{"pending_anchor", pending}, jsonKV{"mix_source", mixSource})
 	lead, note := dbSvRouteTransformationCopy(cov)
-	cov = append(cov, pyKV{"lead", lead}, pyKV{"note", note})
+	cov = append(cov, jsonKV{"lead", lead}, jsonKV{"note", note})
 	if st, _ := ptQGet(cov, "coverage", nil).(string); st == "post_install" || st == "partial" {
 		span := dbSvRouteSpan(cov)
 		where := ""
@@ -1095,9 +1095,9 @@ func dbSvRouteTransformationTry(c *dbCtx, baseline pyObj, wp *dbSvRoutePool) any
 			where = " (" + span + ")"
 		}
 		cov = append(cov,
-			pyKV{"versus", "at your earliest month's cost per " + unit},
-			pyKV{"versus_label", "At your earliest month's cost per " + unit},
-			pyKV{"claim", "At the cost per " + unit + " of your earliest tracked month" + where +
+			jsonKV{"versus", "at your earliest month's cost per " + unit},
+			jsonKV{"versus_label", "At your earliest month's cost per " + unit},
+			jsonKV{"claim", "At the cost per " + unit + " of your earliest tracked month" + where +
 				", this period would cost you this much more."})
 	}
 	notes := map[string]string{
@@ -1105,7 +1105,7 @@ func dbSvRouteTransformationTry(c *dbCtx, baseline pyObj, wp *dbSvRoutePool) any
 		"measured":    "measured in your earliest tracked month",
 		"current_mix": "not measured, so your current mix is used on both sides",
 	}
-	return append(cov, pyKV{"mix_note", notes[mixSource]})
+	return append(cov, jsonKV{"mix_note", notes[mixSource]})
 }
 
 // dbSvRouteRoutingWindow is _routing_window(facade, source) (nil = None).
@@ -1130,14 +1130,14 @@ func dbSvRouteRoutingWindow(c *dbCtx, source string) (any, any) {
 }
 
 // dbSvRouteProvenance is baseline_provenance.routing(facade, result) (nil for None).
-func dbSvRouteProvenance(c *dbCtx, result pyObj) (res any) {
+func dbSvRouteProvenance(c *dbCtx, result jsonObj) (res any) {
 	if dbSvRouteCatch(func() { res = dbSvRouteProvenanceTry(c, result) }, "*") {
 		return nil
 	}
 	return res
 }
 
-func dbSvRouteProvenanceTry(c *dbCtx, result pyObj) any {
+func dbSvRouteProvenanceTry(c *dbCtx, result jsonObj) any {
 	src := ptQGet(result, "baseline_source", nil)
 	if !ptQTruthy(src) {
 		return nil
@@ -1160,19 +1160,19 @@ func dbSvRouteProvenanceTry(c *dbCtx, result pyObj) any {
 	}, "type", "value")
 	_ = share
 	if source == "pretool_baseline" || ptQTruthy(ptQGet(result, "baseline_stated", nil)) {
-		return pyObj{{"source", source}, {"kind", "stated"}, {"coverage", "stated"},
+		return jsonObj{{"source", source}, {"kind", "stated"}, {"coverage", "stated"},
 			{"lead", "At your stated " + pct + " Opus baseline."},
 			{"short", "assuming " + pct + " Opus before Token Optimizer"},
 			{"ledger", "Estimated routing, at your stated " + pct + " Opus baseline"}}
 	}
 	date, isrc := dbSvRouteInstallEvidence(c)
-	var cov pyObj
+	var cov jsonObj
 	if source == "snapshot" && isrc == "snapshot" {
 		start, end := dbSvRouteRoutingWindow(c, source)
 		cov = dbSvRouteWindowCoverage(start, end, "", "")
-		cov = pyObjSet(cov, "coverage", "pre_install")
-		cov = pyObjSet(cov, "install_date", date)
-		cov = pyObjSet(cov, "install_source", "snapshot")
+		cov = jsonObjSet(cov, "coverage", "pre_install")
+		cov = jsonObjSet(cov, "install_date", date)
+		cov = jsonObjSet(cov, "install_source", "snapshot")
 	} else {
 		start, end := dbSvRouteRoutingWindow(c, source)
 		cov = dbSvRouteWindowCoverage(start, end, date, isrc)
@@ -1199,8 +1199,8 @@ func dbSvRouteProvenanceTry(c *dbCtx, result pyObj) any {
 			"then."
 		short = "against your earliest measured mix, " + pct + " Opus" + when
 	}
-	return append(cov, pyKV{"source", source}, pyKV{"kind", "measured"}, pyKV{"lead", lead},
-		pyKV{"short", short}, pyKV{"ledger", "Estimated routing, " + short})
+	return append(cov, jsonKV{"source", source}, jsonKV{"kind", "measured"}, jsonKV{"lead", lead},
+		jsonKV{"short", short}, jsonKV{"ledger", "Estimated routing, " + short})
 }
 
 // ---- install_baseline ----------------------------------------------------------------------
@@ -1208,10 +1208,10 @@ func dbSvRouteProvenanceTry(c *dbCtx, result pyObj) any {
 const dbSvRouteBaselineVersion = 5 // measure._BASELINE_VERSION
 
 // dbSvRouteBaselineState is _get_baseline_state() = install_baseline.get(True) (nil = None).
-func dbSvRouteBaselineState(c *dbCtx) pyObj {
+func dbSvRouteBaselineState(c *dbCtx) jsonObj {
 	path := filepath.Join(c.SnapshotDir, "baseline_state.json")
 	oldV, read := colTailReadJSON(path, "db_sv_route_baseline_json")
-	old, isDict := oldV.(pyObj)
+	old, isDict := oldV.(jsonObj)
 	if read && isDict && colCtdJSONEqInt(ptQGet(old, "version", nil), dbSvRouteBaselineVersion) &&
 		colCtdJSONEqInt(ptQGet(old, "activity_basis", nil), 1) {
 		return old
@@ -1232,7 +1232,7 @@ func dbSvRouteBaselineState(c *dbCtx) pyObj {
 	state := dbSvRouteComputeBaseline(c)
 	elapsed := false
 	if state != nil {
-		w, _ := ptQGet(state, "window", nil).(pyObj)
+		w, _ := ptQGet(state, "window", nil).(jsonObj)
 		elapsed = ptQTruthy(ptQGet(w, "elapsed", nil))
 	}
 	if state == nil || !elapsed {
@@ -1249,11 +1249,11 @@ func dbSvRouteBaselineState(c *dbCtx) pyObj {
 	// A shrinking baseline means the history thinned: the incumbent stays, the candidate is
 	// parked beside it (OSError: pass).
 	if usableOld && dbSvRouteShrinkMaterial(c, old, state) {
-		cand := append(append(pyObj{}, state...),
-			pyKV{"rejected_reason", "materially smaller than the existing baseline"},
-			pyKV{"rejected_at", dbSmallISO(dbSmallNaive(c))},
-			pyKV{"incumbent_cost_usd", pyRoundN(pyFl(dbSvRouteBaselineCost(c, old)), 4).f},
-			pyKV{"candidate_cost_usd", pyRoundN(pyFl(dbSvRouteBaselineCost(c, state)), 4).f})
+		cand := append(append(jsonObj{}, state...),
+			jsonKV{"rejected_reason", "materially smaller than the existing baseline"},
+			jsonKV{"rejected_at", dbSmallISO(dbSmallNaive(c))},
+			jsonKV{"incumbent_cost_usd", pyRoundN(pyFl(dbSvRouteBaselineCost(c, old)), 4).f},
+			jsonKV{"candidate_cost_usd", pyRoundN(pyFl(dbSvRouteBaselineCost(c, state)), 4).f})
 		_ = colTailWriteBaselineState(filepath.Join(c.SnapshotDir, "baseline_state.candidate.json"), cand)
 		return old
 	}
@@ -1268,13 +1268,13 @@ func dbSvRouteBaselineState(c *dbCtx) pyObj {
 			}
 		}
 	}
-	state = append(state, pyKV{"captured_at", dbSmallISO(dbSmallNaive(c))}, pyKV{"source", "frozen_from_history"})
+	state = append(state, jsonKV{"captured_at", dbSmallISO(dbSmallNaive(c))}, jsonKV{"source", "frozen_from_history"})
 	_ = colTailWriteBaselineState(path, state) // OSError: pass
 	return state
 }
 
 // dbSvRouteShrinkMaterial is _baseline_shrink_is_material(incumbent, candidate).
-func dbSvRouteShrinkMaterial(c *dbCtx, incumbent, candidate pyObj) (material bool) {
+func dbSvRouteShrinkMaterial(c *dbCtx, incumbent, candidate jsonObj) (material bool) {
 	costPct, readPct := 0.15, 0.25 // _BASELINE_SHRINK_COST_PCT, _BASELINE_SHRINK_CACHE_READ_PCT
 	incCost, candCost := dbSvRouteBaselineCost(c, incumbent), dbSvRouteBaselineCost(c, candidate)
 	if incCost > 0 && candCost < float64(incCost*(1-costPct)) {
@@ -1292,7 +1292,7 @@ func dbSvRouteShrinkMaterial(c *dbCtx, incumbent, candidate pyObj) (material boo
 
 // dbSvRouteBaselineCost is _baseline_priced_cost(data): one typical_session at the
 // baseline's own model shares (0.0 on a KeyError / TypeError / ValueError).
-func dbSvRouteBaselineCost(c *dbCtx, data pyObj) float64 {
+func dbSvRouteBaselineCost(c *dbCtx, data jsonObj) float64 {
 	tsV, has := dbGet(data, "typical_session")
 	if !has {
 		return 0
@@ -1305,7 +1305,7 @@ func dbSvRouteBaselineCost(c *dbCtx, data pyObj) float64 {
 	if !ptQTruthy(sharesV) {
 		return 0
 	}
-	shares, isDict := sharesV.(pyObj)
+	shares, isDict := sharesV.(jsonObj)
 	if !isDict {
 		ptQFail("db_sv_route_baseline_shares_type") // .items() of a non-dict: AttributeError
 	}
@@ -1332,7 +1332,7 @@ func dbSvRouteBaselineCost(c *dbCtx, data pyObj) float64 {
 			}
 			return def
 		}
-		ts, isDict := tsV.(pyObj)
+		ts, isDict := tsV.(jsonObj)
 		if !isDict {
 			return 0 // ts["..."] of a non-dict: TypeError
 		}
@@ -1360,13 +1360,13 @@ func dbSvRouteBaselineCost(c *dbCtx, data pyObj) float64 {
 // dbSvRouteCand is one (path, data) of _baseline_adoption_candidates().
 type dbSvRouteCand struct {
 	path     string
-	data     pyObj
+	data     jsonObj
 	ts, cost float64
 }
 
 // dbSvRouteAdopt is _adopt_orphaned_baseline(): the candidate with the oldest captured_at
 // (ties: the larger priced cost), migrated and stamped; nil is None. Nothing is written.
-func dbSvRouteAdopt(c *dbCtx) pyObj {
+func dbSvRouteAdopt(c *dbCtx) jsonObj {
 	cands := dbSvRouteAdoptionCandidates(c)
 	if len(cands) == 0 {
 		return nil
@@ -1386,18 +1386,18 @@ func dbSvRouteAdopt(c *dbCtx) pyObj {
 		return a.cost < b.cost
 	})
 	best := cands[0]
-	d := append(pyObj{}, best.data...)
+	d := append(jsonObj{}, best.data...)
 	// _migrate_baseline: a well-formed candidate is version 3, 4 or 5.
 	if v := ptQGet(d, "version", nil); !colCtdJSONEqInt(v, dbSvRouteBaselineVersion) {
 		if _, has := dbGet(d, "structural_overhead_tokens"); !has {
-			d = append(d, pyKV{"structural_overhead_tokens", int64(0)})
+			d = append(d, jsonKV{"structural_overhead_tokens", int64(0)})
 		}
-		d = pyObjSet(d, "version", int64(dbSvRouteBaselineVersion))
-		d = pyObjSet(d, "migrated_from_version", v)
+		d = jsonObjSet(d, "version", int64(dbSvRouteBaselineVersion))
+		d = jsonObjSet(d, "migrated_from_version", v)
 	}
-	d = pyObjSet(d, "adopted_from", best.path)
-	d = pyObjSet(d, "adopted_at", dbSmallISO(dbSmallNaive(c)))
-	return pyObjSet(d, "adoption_rule", "oldest_captured_at")
+	d = jsonObjSet(d, "adopted_from", best.path)
+	d = jsonObjSet(d, "adopted_at", dbSmallISO(dbSmallNaive(c)))
+	return jsonObjSet(d, "adoption_rule", "oldest_captured_at")
 }
 
 // dbSvRouteAdoptionCandidates is _baseline_adoption_candidates(): the well-formed baselines of
@@ -1484,8 +1484,8 @@ func dbSvRouteGlobPrefix(dir, prefix string) []string {
 }
 
 // dbSvRouteWellFormed is _baseline_is_well_formed(data).
-func dbSvRouteWellFormed(v any) (pyObj, bool) {
-	d, isDict := v.(pyObj)
+func dbSvRouteWellFormed(v any) (jsonObj, bool) {
+	d, isDict := v.(jsonObj)
 	if !isDict {
 		return nil, false
 	}
@@ -1493,7 +1493,7 @@ func dbSvRouteWellFormed(v any) (pyObj, bool) {
 	if !colCtdJSONEqInt(ver, 3) && !colCtdJSONEqInt(ver, 4) && !colCtdJSONEqInt(ver, 5) {
 		return nil, false
 	}
-	ts, isDict := ptQGet(d, "typical_session", nil).(pyObj)
+	ts, isDict := ptQGet(d, "typical_session", nil).(jsonObj)
 	if !isDict {
 		return nil, false
 	}
@@ -1503,7 +1503,7 @@ func dbSvRouteWellFormed(v any) (pyObj, bool) {
 			return nil, false
 		}
 	}
-	shares, isDict := ptQGet(d, "model_shares", nil).(pyObj)
+	shares, isDict := ptQGet(d, "model_shares", nil).(jsonObj)
 	return d, isDict && len(shares) > 0
 }
 
@@ -1550,14 +1550,14 @@ func dbSvRouteKey(v any) string {
 }
 
 // dbSvRouteComputeBaseline is install_baseline.compute() (nil = None).
-func dbSvRouteComputeBaseline(c *dbCtx) (state pyObj) {
+func dbSvRouteComputeBaseline(c *dbCtx) (state jsonObj) {
 	if dbSvRouteCatch(func() { state = dbSvRouteComputeBaselineTry(c) }, "sqlite", "os", "value", "type", "overflow") {
 		return nil
 	}
 	return state
 }
 
-func dbSvRouteComputeBaselineTry(c *dbCtx) pyObj {
+func dbSvRouteComputeBaselineTry(c *dbCtx) jsonObj {
 	db := dbSvCoreDB(c)
 	if colEnsureActivityView(db) != nil {
 		dbSvRouteThrow("sqlite")
@@ -1687,10 +1687,10 @@ func dbSvRouteComputeBaselineTry(c *dbCtx) pyObj {
 		totals.add(family, tokens)
 	}
 	grand := totals.sum()
-	shares := pyObj{}
+	shares := jsonObj{}
 	if grand.truthy() {
 		for _, k := range totals.keys {
-			shares = append(shares, pyKV{k, pyDivN(totals.vals[k], grand).f})
+			shares = append(shares, jsonKV{k, pyDivN(totals.vals[k], grand).f})
 		}
 	} else if mix, ok := dbPricingPretoolBaselineMix(c); ok {
 		shares = mix
@@ -1705,23 +1705,23 @@ func dbSvRouteComputeBaselineTry(c *dbCtx) pyObj {
 	snap := dbSvRouteReadJSON(filepath.Join(c.SnapshotDir, "snapshot_before.json"))
 	overhead := dbSvRouteInt(ptQGet(dbSvRouteDict(ptQGet(snap, "totals", nil)), "estimated_total", int64(0)))
 	opus := 0.0
-	if v, ok := pyObjGet(shares, "opus"); ok {
+	if v, ok := jsonObjGet(shares, "opus"); ok {
 		opus = dbSvRouteNum(v).float()
 	}
-	modelShares := pyObj{}
+	modelShares := jsonObj{}
 	for _, kv := range shares {
 		if ptQTruthy(kv.v) {
-			modelShares = append(modelShares, pyKV{kv.k, pyRoundN(pyFl(dbSvRouteNum(kv.v).float()), 4).f})
+			modelShares = append(modelShares, jsonKV{kv.k, pyRoundN(pyFl(dbSvRouteNum(kv.v).float()), 4).f})
 		}
 	}
 	r1 := func(x float64) float64 { return pyRoundN(pyFl(x), 1).f }
-	return pyObj{
+	return jsonObj{
 		{"version", int64(dbSvRouteBaselineVersion)}, {"activity_basis", int64(1)},
-		{"typical_session", pyObj{{"fresh_input", r1(vec[0])}, {"cache_write", r1(vec[1])},
+		{"typical_session", jsonObj{{"fresh_input", r1(vec[0])}, {"cache_write", r1(vec[1])},
 			{"cache_read", r1(vec[2])}, {"output", r1(vec[3])}}},
 		{"opus_share", pyRoundN(pyFl(opus), 4).f}, {"opus_share_source", source2},
 		{"model_shares", modelShares},
-		{"window", pyObj{{"start", startS}, {"end", end.AddDate(0, 0, -1).Format("2006-01-02")},
+		{"window", jsonObj{{"start", startS}, {"end", end.AddDate(0, 0, -1).Format("2006-01-02")},
 			{"sessions_used", used}, {"sessions_total", used}, {"elapsed", !dbSmallNaive(c).Before(end)},
 			{"coverage", coverage}}},
 		{"method", "winsorized_mean"}, {"winsor_pct", winsor},

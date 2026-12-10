@@ -210,10 +210,10 @@ func colActivityDay(day string) bool {
 
 // colActivityDays is activity_days(usage) for a dict: its valid day keys
 // holding a dict, sorted.
-func colActivityDays(usage pyObj) []string {
+func colActivityDays(usage jsonObj) []string {
 	var days []string
 	for _, kv := range usage {
-		if _, isDict := kv.v.(pyObj); isDict && colActivityDay(kv.k) {
+		if _, isDict := kv.v.(jsonObj); isDict && colActivityDay(kv.k) {
 			days = append(days, kv.k)
 		}
 	}
@@ -260,7 +260,7 @@ func colRepairActivityDates(db *pyDB) (bool, error) {
 	var callUpdates [][]any
 	for _, r := range rows {
 		sid := r[0]
-		var maps []pyObj
+		var maps []jsonObj
 		fullyDated := true
 		for _, src := range r[1:4] {
 			text := "{}"
@@ -278,11 +278,11 @@ func colRepairActivityDates(db *pyDB) (bool, error) {
 				maps = append(maps, nil)
 				continue
 			}
-			parsed, perr := pyJSONLoads(text)
+			parsed, perr := jsonLoads(text)
 			if perr == errPyJSONUnsure {
 				colFail("schema_activity_json_unsure")
 			}
-			obj, isDict := parsed.(pyObj)
+			obj, isDict := parsed.(jsonObj)
 			if perr != nil || !isDict {
 				fullyDated = false
 				maps = append(maps, nil)
@@ -406,11 +406,11 @@ func colActivityBasisCurrent(path string) bool {
 		}
 	}
 	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
-	v, err := pyJSONLoads(text)
+	v, err := jsonLoads(text)
 	if err == errPyJSONUnsure {
 		colFail("schema_activity_archive_json_unsure")
 	}
-	obj, ok := v.(pyObj)
+	obj, ok := v.(jsonObj)
 	if err != nil || !ok {
 		return false
 	}

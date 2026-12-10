@@ -76,13 +76,13 @@ func pyTruthyAny(v any) bool {
 		return x != 0
 	case []any:
 		return len(x) > 0
-	case pyObj:
+	case jsonObj:
 		return len(x) > 0
 	}
 	return true
 }
 
-func pyObjGet(o pyObj, k string) (any, bool) {
+func jsonObjGet(o jsonObj, k string) (any, bool) {
 	for _, kv := range o {
 		if kv.k == k {
 			return kv.v, true
@@ -443,7 +443,7 @@ func ptBuiltinTotal(v any) (*int, bool) {
 
 // ptBuildBuiltinOutput is build_builtin_updated_output: (updated, origChars,
 // repChars, built, sure).
-func ptBuildBuiltinOutput(tool string, raw pyObj, ti map[string]any, footer string) (pyObj, int, int, bool, bool) {
+func ptBuildBuiltinOutput(tool string, raw jsonObj, ti map[string]any, footer string) (jsonObj, int, int, bool, bool) {
 	b, vis, eg := ptBuiltinRegex(), ptVisRegex(), ptEmitGateRegex()
 	if b == nil || vis == nil || eg == nil {
 		return nil, 0, 0, false, false
@@ -465,17 +465,17 @@ func ptBuildBuiltinOutput(tool string, raw pyObj, ti map[string]any, footer stri
 		}
 		return orig, safe, true
 	}
-	replace := func(k string, v any) pyObj {
-		out := append(pyObj(nil), raw...)
+	replace := func(k string, v any) jsonObj {
+		out := append(jsonObj(nil), raw...)
 		for i := range out {
 			if out[i].k == k {
 				out[i].v = v
 				return out
 			}
 		}
-		return append(out, pyKV{k, v})
+		return append(out, jsonKV{k, v})
 	}
-	listResult := func(orig, safe, summary []string, feature, gateTool string) (pyObj, int, int, bool, bool) {
+	listResult := func(orig, safe, summary []string, feature, gateTool string) (jsonObj, int, int, bool, bool) {
 		newNames := append(append([]string(nil), summary...), pyStrip(footer))
 		origChars, repChars := 0, 0
 		for _, f := range orig {
@@ -507,9 +507,9 @@ func ptBuildBuiltinOutput(tool string, raw pyObj, ti map[string]any, footer stri
 		if ptGrepPassthrough(ti) {
 			return nil, 0, 0, false, true
 		}
-		mode, _ := pyObjGet(raw, "mode")
-		filenames, _ := pyObjGet(raw, "filenames")
-		numFilesV, _ := pyObjGet(raw, "numFiles")
+		mode, _ := jsonObjGet(raw, "mode")
+		filenames, _ := jsonObjGet(raw, "filenames")
+		numFilesV, _ := jsonObjGet(raw, "numFiles")
 		fl, isList := filenames.([]any)
 		if !isList || !ptIsPyInt(numFilesV) {
 			return nil, 0, 0, false, true
@@ -518,7 +518,7 @@ func ptBuildBuiltinOutput(tool string, raw pyObj, ti map[string]any, footer stri
 		if !ok {
 			return nil, 0, 0, false, false
 		}
-		contentV, _ := pyObjGet(raw, "content")
+		contentV, _ := jsonObjGet(raw, "content")
 		if content, isStr := contentV.(string); isStr && pyStrLen(content) >= 4096 {
 			safeContent, ok := redact(content)
 			if !ok {
@@ -532,7 +532,7 @@ func ptBuildBuiltinOutput(tool string, raw pyObj, ti map[string]any, footer stri
 				minRatio = 0.25
 			} else {
 				var nm *int
-				if v, _ := pyObjGet(raw, "numMatches"); v != nil {
+				if v, _ := jsonObjGet(raw, "numMatches"); v != nil {
 					n, ok := ptPyIntOf(v)
 					if !ok {
 						return nil, 0, 0, false, false
@@ -564,7 +564,7 @@ func ptBuildBuiltinOutput(tool string, raw pyObj, ti map[string]any, footer stri
 		if !ok {
 			return nil, 0, 0, false, false
 		}
-		tf, _ := pyObjGet(raw, "totalFiles")
+		tf, _ := jsonObjGet(raw, "totalFiles")
 		var total *int
 		if pyTruthyAny(tf) {
 			t, ok := ptBuiltinTotal(tf)
@@ -581,10 +581,10 @@ func ptBuildBuiltinOutput(tool string, raw pyObj, ti map[string]any, footer stri
 		}
 		return listResult(orig, safe, summary, "builtin_grep", "Grep")
 	case "Glob":
-		filenames, _ := pyObjGet(raw, "filenames")
-		nf, _ := pyObjGet(raw, "numFiles")
-		tr, _ := pyObjGet(raw, "truncated")
-		dur, _ := pyObjGet(raw, "durationMs")
+		filenames, _ := jsonObjGet(raw, "filenames")
+		nf, _ := jsonObjGet(raw, "numFiles")
+		tr, _ := jsonObjGet(raw, "truncated")
+		dur, _ := jsonObjGet(raw, "durationMs")
 		fl, isList := filenames.([]any)
 		_, trBool := tr.(bool)
 		_, durNum := dur.(json.Number)
@@ -596,7 +596,7 @@ func ptBuildBuiltinOutput(tool string, raw pyObj, ti map[string]any, footer stri
 		if !ok {
 			return nil, 0, 0, false, false
 		}
-		tmV, _ := pyObjGet(raw, "totalMatches")
+		tmV, _ := jsonObjGet(raw, "totalMatches")
 		total, ok := ptBuiltinTotal(tmV)
 		if !ok {
 			return nil, 0, 0, false, false
@@ -818,56 +818,56 @@ func ptTailResults(path string, wanted map[string]bool) (map[string][2]int, erro
 			}
 			continue
 		}
-		rec, err := pyJSONLoads(string(line))
+		rec, err := jsonLoads(string(line))
 		if err == errPyJSONUnsure {
 			return nil, err
 		}
 		if err != nil {
 			continue
 		}
-		obj, isObj := rec.(pyObj)
+		obj, isObj := rec.(jsonObj)
 		if !isObj {
 			continue
 		}
-		msg, _ := pyObjGet(obj, "message")
+		msg, _ := jsonObjGet(obj, "message")
 		var content any
 		if pyTruthyAny(msg) {
-			mo, ok := msg.(pyObj)
+			mo, ok := msg.(jsonObj)
 			if !ok {
 				return nil, errPtVerifyAbort // AttributeError: .get on a non-dict
 			}
-			content, _ = pyObjGet(mo, "content")
+			content, _ = jsonObjGet(mo, "content")
 		}
 		blocks, _ := content.([]any)
 		for _, bv := range blocks {
-			blk, ok := bv.(pyObj)
+			blk, ok := bv.(jsonObj)
 			if !ok {
 				continue
 			}
-			if t, _ := pyObjGet(blk, "type"); t != "tool_result" {
+			if t, _ := jsonObjGet(blk, "type"); t != "tool_result" {
 				continue
 			}
-			idv, _ := pyObjGet(blk, "tool_use_id")
+			idv, _ := jsonObjGet(blk, "tool_use_id")
 			switch idv.(type) {
-			case []any, pyObj:
+			case []any, jsonObj:
 				return nil, errPtVerifyAbort // unhashable in a set lookup
 			}
 			id, isStr := idv.(string)
 			if !isStr || !wanted[id] {
 				continue
 			}
-			value, _ := pyObjGet(blk, "content")
+			value, _ := jsonObjGet(blk, "content")
 			if list, ok := value.([]any); ok {
 				var parts []string
 				for _, it := range list {
-					io, ok := it.(pyObj)
+					io, ok := it.(jsonObj)
 					if !ok {
 						continue
 					}
-					if t, _ := pyObjGet(io, "type"); t != "text" {
+					if t, _ := jsonObjGet(io, "type"); t != "text" {
 						continue
 					}
-					tv, present := pyObjGet(io, "text")
+					tv, present := jsonObjGet(io, "text")
 					if !present {
 						tv = ""
 					}
@@ -1012,7 +1012,7 @@ type ptBuiltinJob struct {
 	verdicts       []ptVerdict
 	rejected       bool
 	marker         string
-	updated        pyObj // nil: build_builtin_updated_output returned None
+	updated        jsonObj // nil: build_builtin_updated_output returned None
 	tokensSaved    int64
 	eventType      string
 	detail         string
@@ -1064,16 +1064,16 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 	if len(ptRawPayload) == 0 {
 		return nil, false
 	}
-	doc, err := pyJSONLoads(string(ptRawPayload))
+	doc, err := jsonLoads(string(ptRawPayload))
 	if err != nil {
 		return nil, false
 	}
-	top, ok := doc.(pyObj)
+	top, ok := doc.(jsonObj)
 	if !ok {
 		return nil, false
 	}
-	rv, _ := pyObjGet(top, "tool_response")
-	raw, isObj := rv.(pyObj)
+	rv, _ := jsonObjGet(top, "tool_response")
+	raw, isObj := rv.(jsonObj)
 	if !isObj {
 		return j, true // not a dict: build_builtin_updated_output returns None
 	}
@@ -1203,5 +1203,5 @@ func (j *ptBuiltinJob) run(r *ptRun) string {
 	if j.tokensSaved > 0 {
 		ptRunVerifyRecord(r.snap, j.sid, j.rawTUID, j.tool, j.origChars, j.repChars, j.transcript, j.detail)
 	}
-	return pyDumps(pyObj{{"hookSpecificOutput", pyObj{{"hookEventName", "PostToolUse"}, {"updatedToolOutput", j.updated}}}}, true, false) + "\n"
+	return jsonDumps(jsonObj{{"hookSpecificOutput", jsonObj{{"hookEventName", "PostToolUse"}, {"updatedToolOutput", j.updated}}}}, true, false) + "\n"
 }

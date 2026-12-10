@@ -336,7 +336,7 @@ func faColAny(v any) any {
 }
 
 // faSortedKeys is sorted(d) for a str-keyed dict.
-func faSortedKeys(o pyObj) []string {
+func faSortedKeys(o jsonObj) []string {
 	ks := make([]string, 0, len(o))
 	for _, kv := range o {
 		ks = append(ks, kv.k)
@@ -346,7 +346,7 @@ func faSortedKeys(o pyObj) []string {
 }
 
 // faSumCounts is sum(d.values()) of an int-valued dict.
-func faSumCounts(o pyObj) int64 {
+func faSumCounts(o jsonObj) int64 {
 	var n int64
 	for _, kv := range o {
 		n += kv.v.(int64)

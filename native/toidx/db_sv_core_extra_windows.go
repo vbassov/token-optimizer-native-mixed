@@ -16,16 +16,16 @@ import (
 // ---- _estimate_output_waste ----------------------------------------------------------------
 
 // dbSvCoreOutputWaste mirrors savings._estimate_output_waste(days).
-func dbSvCoreOutputWaste(c *dbCtx, days int64) pyObj {
-	zero := func() pyObj {
-		return pyObj{{"writes", int64(0)}, {"edits", int64(0)}, {"avoidable_writes", int64(0)},
+func dbSvCoreOutputWaste(c *dbCtx, days int64) jsonObj {
+	zero := func() jsonObj {
+		return jsonObj{{"writes", int64(0)}, {"edits", int64(0)}, {"avoidable_writes", int64(0)},
 			{"tokens_saved", int64(0)}, {"cost_saved_usd", 0.0}, {"evidence", "opportunity"}}
 	}
 	tools := dbSvCoreSumToolCalls(c, days)
 	writes := dbPricingPyInt(ptQGet(tools, "Write", int64(0)))
 	edits := dbPricingPyInt(ptQGet(tools, "Edit", int64(0)))
 	if writes <= 0 {
-		return pyObjSet(zero(), "edits", edits)
+		return jsonObjSet(zero(), "edits", edits)
 	}
 	product := float64(float64(writes) * dbSvCoreFloatEnv(c, "TOKEN_OPTIMIZER_AVOIDABLE_WRITE_FRACTION", 0.3, "0.3"))
 	if math.IsNaN(product) || math.IsInf(product, 0) {
@@ -33,12 +33,12 @@ func dbSvCoreOutputWaste(c *dbCtx, days int64) pyObj {
 	}
 	avoidable := pyTruncInt(product)
 	if avoidable <= 0 {
-		return pyObjSet(pyObjSet(zero(), "writes", writes), "edits", edits)
+		return jsonObjSet(jsonObjSet(zero(), "writes", writes), "edits", edits)
 	}
 	per := dbTurnsIntEnv(c, "TOKEN_OPTIMIZER_AVOIDABLE_WRITE_TOKENS", 1500)
 	tokens := pyMulN(pyI(avoidable), pyI(per))
 	rate := dbPricingModelOutputRatePerMtok(c, dbPricingResolveSessionModel(c, ""))
-	return pyObj{
+	return jsonObj{
 		{"writes", writes},
 		{"edits", edits},
 		{"avoidable_writes", avoidable},
@@ -67,8 +67,8 @@ func dbSvCoreFloatEnv(c *dbCtx, key string, def float64, defRepr string) float64
 
 // dbSvCoreSumToolCalls mirrors savings._sum_tool_calls(days): {tool: calls} over
 // session_activity.tool_calls_json since the cutoff date.
-func dbSvCoreSumToolCalls(c *dbCtx, days int64) pyObj {
-	out := pyObj{}
+func dbSvCoreSumToolCalls(c *dbCtx, days int64) jsonObj {
+	out := jsonObj{}
 	if !ssStructExists(c.TrendsDB) {
 		return out
 	}
@@ -94,9 +94,9 @@ func dbSvCoreSumToolCalls(c *dbCtx, days int64) pyObj {
 			if !ok {
 				continue // TypeError / ValueError
 			}
-			cur, _ := pyObjGet(out, kv.k)
+			cur, _ := jsonObjGet(out, kv.k)
 			have, _ := cur.(int64)
-			out = pyObjSet(out, kv.k, pyAddN(pyI(have), pyI(n)).i)
+			out = jsonObjSet(out, kv.k, pyAddN(pyI(have), pyI(n)).i)
 		}
 	}
 	return out
@@ -107,8 +107,8 @@ func dbSvCoreSumToolCalls(c *dbCtx, days int64) pyObj {
 // dbSvCoreCacheDropSavings mirrors savings._estimate_cache_drop_savings(days) on the cache
 // unit's _cache_ttl_waste_cached(days) result (config_cache.cache_scan_skipped() is False in
 // the dashboard build).
-func dbSvCoreCacheDropSavings(c *dbCtx, days int64) pyObj {
-	zero := pyObj{{"drop_sessions", int64(0)}, {"est_drops", int64(0)}, {"prefix_tokens", int64(0)},
+func dbSvCoreCacheDropSavings(c *dbCtx, days int64) jsonObj {
+	zero := jsonObj{{"drop_sessions", int64(0)}, {"est_drops", int64(0)}, {"prefix_tokens", int64(0)},
 		{"rebuilt_tokens", int64(0)}, {"ttl_seconds", nil}, {"cost_saved_usd", 0.0}, {"evidence", "opportunity"}}
 	health, ok := dbCacheDropCall(c, days)
 	if !ok {
@@ -116,9 +116,9 @@ func dbSvCoreCacheDropSavings(c *dbCtx, days int64) pyObj {
 	}
 	rb := ptQGet(health, "rebuild", nil)
 	if !ptQTruthy(rb) {
-		rb = pyObj{}
+		rb = jsonObj{}
 	}
-	rebuild, isObj := rb.(pyObj)
+	rebuild, isObj := rb.(jsonObj)
 	if !isObj {
 		return zero // .get on a non-dict: AttributeError
 	}
@@ -132,9 +132,9 @@ func dbSvCoreCacheDropSavings(c *dbCtx, days int64) pyObj {
 	}
 	cl := ptQGet(rebuild, "tokens_by_class", nil)
 	if !ptQTruthy(cl) {
-		cl = pyObj{}
+		cl = jsonObj{}
 	}
-	classes, isObj := cl.(pyObj)
+	classes, isObj := cl.(jsonObj)
 	if !isObj {
 		return zero
 	}
@@ -143,7 +143,7 @@ func dbSvCoreCacheDropSavings(c *dbCtx, days int64) pyObj {
 	if !ok1 || !ok2 {
 		return zero
 	}
-	byClass := pyObj{}
+	byClass := jsonObj{}
 	for _, name := range []string{"cache_write_1h", "cache_write_5m"} {
 		n, ok := dbPricingIntOrSkip(ptQGet(classes, name, int64(0)))
 		if !ok {
@@ -151,16 +151,16 @@ func dbSvCoreCacheDropSavings(c *dbCtx, days int64) pyObj {
 		}
 		if n > 0 {
 			usd := pyRoundN(pyDivN(pyMulN(pyFl(writeUSD), pyI(n)), pyI(tokens)), 4).f
-			byClass = append(byClass, pyKV{name, pyObj{{"tokens", n}, {"usd", usd}}})
+			byClass = append(byClass, jsonKV{name, jsonObj{{"tokens", n}, {"usd", usd}}})
 		}
 	}
-	byClass = append(byClass, pyKV{"cache_read_instead", pyObj{{"tokens", tokens}, {"usd", pyRoundN(pyFl(-readUSD), 4).f}}})
+	byClass = append(byClass, jsonKV{"cache_read_instead", jsonObj{{"tokens", tokens}, {"usd", pyRoundN(pyFl(-readUSD), 4).f}}})
 	sessions, ok1 := dbPricingIntOrSkip(ptQGet(rebuild, "sessions", int64(0)))
 	cost, ok2 := dbSvCoreFloatOrSkip(ptQGet(rebuild, "cost_usd", 0.0))
 	if !ok1 || !ok2 {
 		return zero
 	}
-	return pyObj{
+	return jsonObj{
 		{"drop_sessions", sessions},
 		{"est_drops", events},
 		{"prefix_tokens", pyRound0(pyDivN(pyI(tokens), pyI(events)))},
@@ -217,8 +217,8 @@ func dbSvCoreLargeTranscripts(c *dbCtx, days int64) int64 {
 // ---- _estimate_stale_reads_reclaimable -----------------------------------------------------
 
 // dbSvCoreStaleReads mirrors savings._estimate_stale_reads_reclaimable(days).
-func dbSvCoreStaleReads(c *dbCtx, days int64) pyObj {
-	zero := pyObj{{"tokens", int64(0)}, {"cost_usd", 0.0}, {"sessions", int64(0)}, {"evidence", "opportunity"}}
+func dbSvCoreStaleReads(c *dbCtx, days int64) jsonObj {
+	zero := jsonObj{{"tokens", int64(0)}, {"cost_usd", 0.0}, {"sessions", int64(0)}, {"evidence", "opportunity"}}
 	if !ssStructExists(c.TrendsDB) {
 		return zero
 	}
@@ -242,7 +242,7 @@ func dbSvCoreStaleReads(c *dbCtx, days int64) pyObj {
 		return zero
 	}
 	rate := dbSvCoreWindowInputRate(c, days)
-	return pyObj{
+	return jsonObj{
 		{"tokens", tokens},
 		{"cost_usd", pyRoundN(pyDivN(pyMulN(pyI(tokens), pyFl(rate)), pyI(1_000_000)), 4).f},
 		{"sessions", sessions},
@@ -255,7 +255,7 @@ func dbSvCoreStaleReads(c *dbCtx, days int64) pyObj {
 func dbSvCoreWindowInputRate(c *dbCtx, days int64) float64 {
 	defer dbSvCoreGuard()
 	models := dbPricingTierData(c, "").models
-	shares, _ := ptQGet(dbPricingModelMixShares(c, int(days), "", ""), "shares", nil).(pyObj)
+	shares, _ := ptQGet(dbPricingModelMixShares(c, int(days), "", ""), "shares", nil).(jsonObj)
 	weighted, priced := 0.0, 0.0
 	for _, kv := range shares {
 		key, ok := colClaudePriceKey(kv.k, models)
@@ -297,8 +297,8 @@ func dbSvCoreCompressionCostPerMtok(c *dbCtx) float64 {
 // ---- _progressive_disclosure_summary -------------------------------------------------------
 
 // dbSvCoreProgressive mirrors savings._progressive_disclosure_summary(days).
-func dbSvCoreProgressive(c *dbCtx, days int64) pyObj {
-	out := pyObj{{"archived", int64(0)}, {"reexpanded", int64(0)}, {"net_collapsed_tokens", int64(0)},
+func dbSvCoreProgressive(c *dbCtx, days int64) jsonObj {
+	out := jsonObj{{"archived", int64(0)}, {"reexpanded", int64(0)}, {"net_collapsed_tokens", int64(0)},
 		{"full_bash_fetches", int64(0)}, {"full_bash_tokens", int64(0)}}
 	if !ssStructExists(c.TrendsDB) {
 		return out
@@ -343,11 +343,11 @@ func dbSvCoreProgressive(c *dbCtx, days int64) pyObj {
 			firsts[strings.SplitN(d, " ", 2)[0]] = true
 		}
 	}
-	out = pyObjSet(out, "archived", archN)
-	out = pyObjSet(out, "reexpanded", int64(len(firsts)))
-	out = pyObjSet(out, "full_bash_fetches", fullN)
-	out = pyObjSet(out, "full_bash_tokens", fullTok)
-	return pyObjSet(out, "net_collapsed_tokens", max(0, pySubN(pyI(archTok), pyI(reTok)).i))
+	out = jsonObjSet(out, "archived", archN)
+	out = jsonObjSet(out, "reexpanded", int64(len(firsts)))
+	out = jsonObjSet(out, "full_bash_fetches", fullN)
+	out = jsonObjSet(out, "full_bash_tokens", fullTok)
+	return jsonObjSet(out, "net_collapsed_tokens", max(0, pySubN(pyI(archTok), pyI(reTok)).i))
 }
 
 // dbSvCoreDetail is a truthy str detail (ok=false for a falsy one); a truthy non-str would
@@ -464,12 +464,12 @@ func dbSvCoreVerifiedFull(c *dbCtx, session any, key string) (string, bool) {
 	if f.state != ptQFileOK {
 		return s, false // OSError / ValueError
 	}
-	item, isObj := f.v.(pyObj)
+	item, isObj := f.v.(jsonObj)
 	if !isObj {
 		ptQFail("db_sv_core_tool_archive_not_a_dict") // .get: AttributeError, not caught
 	}
-	name, _ := pyObjGet(item, "tool_name")
-	trunc, has := pyObjGet(item, "truncated")
+	name, _ := jsonObjGet(item, "tool_name")
+	trunc, has := jsonObjGet(item, "truncated")
 	b, isBool := trunc.(bool)
 	return s, name == "Bash" && has && isBool && !b
 }

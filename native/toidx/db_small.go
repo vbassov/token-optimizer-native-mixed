@@ -32,9 +32,9 @@ func init() {
 	})
 }
 
-func dbSmallBuild(c *dbCtx) (pyObj, error) {
+func dbSmallBuild(c *dbCtx) (jsonObj, error) {
 	tier := dbSmallPricingTier(c)
-	return pyObj{
+	return jsonObj{
 		{"archive_replacement_check", dbSmallArchiveCheck(c)},
 		{"feature_health", dbSmallFeatureHealth(c)},
 		{"coverage_funnel", dbSmallCoverage(c)},
@@ -143,8 +143,8 @@ func dbSmallSQLInt(v any) (int64, bool) {
 // ---- archive_replacement_check -------------------------------------------------------
 
 // dbSmallArchiveCheck is archive_health.replacement_check(facade).
-func dbSmallArchiveCheck(c *dbCtx) pyObj {
-	unknown := pyObj{{"status", "unknown"}, {"verified", int64(0)}, {"full", int64(0)}, {"full_streak", int64(0)}}
+func dbSmallArchiveCheck(c *dbCtx) jsonObj {
+	unknown := jsonObj{{"status", "unknown"}, {"verified", int64(0)}, {"full", int64(0)}, {"full_streak", int64(0)}}
 	db, err := c.DB()
 	if err != nil {
 		return unknown
@@ -182,10 +182,10 @@ func dbSmallArchiveCheck(c *dbCtx) pyObj {
 	if len(rows) > 0 {
 		last = dbSmallSQLJSON(rows[0][1])
 	}
-	out := pyObj{{"status", status}, {"verified", int64(len(rows))}, {"full", full}, {"full_streak", streak},
+	out := jsonObj{{"status", status}, {"verified", int64(len(rows))}, {"full", full}, {"full_streak", streak},
 		{"last_checked", last}}
 	if status == "warning" {
-		out = append(out, pyKV{"message", "The last " + strconv.FormatInt(streak, 10) +
+		out = append(out, jsonKV{"message", "The last " + strconv.FormatInt(streak, 10) +
 			" archived tool results stayed in full in the transcript: the host is not " +
 			"applying archive replacements, and those savings are not counted."})
 	}
@@ -203,10 +203,10 @@ var dbSmallGates = [][2]string{
 	{"error_or_short", "Error words, failed command, or under 100 chars"},
 }
 
-func dbSmallUnavailable(why string) pyObj { return pyObj{{"available", false}, {"why", why}} }
+func dbSmallUnavailable(why string) jsonObj { return jsonObj{{"available", false}, {"why", why}} }
 
 // dbSmallCoverage is coverage_report.collect(TRENDS_DB) (days 30).
-func dbSmallCoverage(c *dbCtx) pyObj {
+func dbSmallCoverage(c *dbCtx) jsonObj {
 	if !isFileFollow(c.TrendsDB) {
 		return dbSmallUnavailable("no ledger")
 	}
@@ -284,7 +284,7 @@ func dbSmallShare(t, total int64) float64 {
 }
 
 // dbSmallSummarize is coverage_report.summarize(rows, window_days).
-func dbSmallSummarize(rows [][]any, windowDays int64) pyObj {
+func dbSmallSummarize(rows [][]any, windowDays int64) jsonObj {
 	type acc struct{ results, tokens, removed int64 }
 	accs := map[string]*acc{}
 	for _, g := range dbSmallGates {
@@ -322,28 +322,28 @@ func dbSmallSummarize(rows [][]any, windowDays int64) pyObj {
 	gates := []any{}
 	for _, g := range dbSmallGates {
 		a := accs[g[0]]
-		gates = append(gates, pyObj{{"gate", g[0]}, {"label", g[1]}, {"results", a.results},
+		gates = append(gates, jsonObj{{"gate", g[0]}, {"label", g[1]}, {"results", a.results},
 			{"tokens", a.tokens}, {"removed_tokens", a.removed}, {"share", dbSmallShare(a.tokens, total)}})
 	}
 	var topReject any
 	if top := rejects.mostCommon(1); len(top) > 0 && total != 0 {
 		t := rejects.n[top[0]]
-		topReject = pyObj{{"reason", top[0]}, {"tokens", t}, {"share", pyDivN(pyI(t), pyI(total)).f}}
+		topReject = jsonObj{{"reason", top[0]}, {"tokens", t}, {"share", pyDivN(pyI(t), pyI(total)).f}}
 	}
 	rejectList := []any{}
 	for _, r := range rejects.mostCommon(8) {
-		rejectList = append(rejectList, pyObj{{"reason", r}, {"tokens", rejects.n[r]},
+		rejectList = append(rejectList, jsonObj{{"reason", r}, {"tokens", rejects.n[r]},
 			{"share", dbSmallShare(rejects.n[r], total)}})
 	}
 	shortList := []any{}
 	for _, r := range shorts.mostCommon(-1) {
-		shortList = append(shortList, pyObj{{"reason", r}, {"tokens", shorts.n[r]}})
+		shortList = append(shortList, jsonObj{{"reason", r}, {"tokens", shorts.n[r]}})
 	}
 	patternList := []any{}
 	for _, p := range patterns.mostCommon(8) {
-		patternList = append(patternList, pyObj{{"pattern", p}, {"removed_tokens", patterns.n[p]}})
+		patternList = append(patternList, jsonObj{{"pattern", p}, {"removed_tokens", patterns.n[p]}})
 	}
-	return pyObj{
+	return jsonObj{
 		{"available", true}, {"empty", results == 0}, {"window_days", windowDays},
 		{"results", results}, {"tokens", total},
 		{"gates", gates},

@@ -14,7 +14,7 @@ import (
 
 // ssHHealPlan is plan_removals' result.
 type ssHHealPlan struct {
-	newHooks pyObj
+	newHooks jsonObj
 	removed  int
 	kept     []ssHHealCtx
 	unproven []ssHHealUnprovenEntry
@@ -22,12 +22,12 @@ type ssHHealPlan struct {
 
 // ssHHealPlanRemovals is hook_heal.plan_removals(settings, prov); nil when
 // settings has no non-empty hooks map.
-func ssHHealPlanRemovals(settings pyObj, p *ssHHealProv) *ssHHealPlan {
-	hooks, isObj := ptQGet(settings, "hooks", nil).(pyObj)
+func ssHHealPlanRemovals(settings jsonObj, p *ssHHealProv) *ssHHealPlan {
+	hooks, isObj := ptQGet(settings, "hooks", nil).(jsonObj)
 	if !isObj || len(hooks) == 0 {
 		return nil
 	}
-	plan := &ssHHealPlan{newHooks: pyObj{}}
+	plan := &ssHHealPlan{newHooks: jsonObj{}}
 	for _, ev := range hooks {
 		groups, isList := ev.v.([]any)
 		if !isList {
@@ -36,7 +36,7 @@ func ssHHealPlanRemovals(settings pyObj, p *ssHHealProv) *ssHHealPlan {
 		}
 		var newGroups []any
 		for _, g := range groups {
-			grp, isObj := g.(pyObj)
+			grp, isObj := g.(jsonObj)
 			var entries []any
 			ok := false
 			if isObj {
@@ -48,7 +48,7 @@ func ssHHealPlanRemovals(settings pyObj, p *ssHHealProv) *ssHHealPlan {
 			}
 			var kept []any
 			for _, h := range entries {
-				hook, isHook := h.(pyObj)
+				hook, isHook := h.(jsonObj)
 				if !isHook {
 					kept = append(kept, h)
 					continue
@@ -67,23 +67,23 @@ func ssHHealPlanRemovals(settings pyObj, p *ssHHealProv) *ssHHealPlan {
 				kept = append(kept, hook)
 			}
 			if len(kept) > 0 {
-				newGroups = append(newGroups, pyObjSet(ssObjCopy(grp), "hooks", kept))
+				newGroups = append(newGroups, jsonObjSet(ssObjCopy(grp), "hooks", kept))
 			}
 		}
 		if len(newGroups) > 0 {
-			plan.newHooks = append(plan.newHooks, pyKV{ev.k, newGroups})
+			plan.newHooks = append(plan.newHooks, jsonKV{ev.k, newGroups})
 		}
 	}
 	return plan
 }
 
 // ssHHealReadSettingsAt is hook_heal._read_settings_at(dest) (nil = None).
-func ssHHealReadSettingsAt(dest string) pyObj {
+func ssHHealReadSettingsAt(dest string) jsonObj {
 	f := ptQReadJSON(dest, true)
 	if f.state != ptQFileOK {
 		return nil
 	}
-	d, _ := f.v.(pyObj)
+	d, _ := f.v.(jsonObj)
 	return d
 }
 
@@ -110,7 +110,7 @@ func ssHHealWriteBound(c *ssCtx, dest string, p *ssHHealProv) (int, *ssHHealPlan
 	if plan == nil || plan.removed == 0 || !ssHHealSameDest(c, dest) {
 		return 0, plan
 	}
-	ns := pyObjSet(ssObjCopy(fresh), "hooks", plan.newHooks)
+	ns := jsonObjSet(ssObjCopy(fresh), "hooks", plan.newHooks)
 	if !ssWriteSettingsLocked(c, ns, false, &identity) {
 		return 0, plan
 	}
@@ -165,7 +165,7 @@ func ssHHealFixMalformed(c *ssCtx) int {
 // ssHHealStaleRewrite is the rewrite half of _fix_stale_settings_paths
 // (Windows): text is json.dumps(settings), norm its "\\"->"/" form, current
 // the running root with forward slashes.
-func ssHHealStaleRewrite(c *ssCtx, settings pyObj, text, norm, current string) int {
+func ssHHealStaleRewrite(c *ssCtx, settings jsonObj, text, norm, current string) int {
 	stale := map[string]bool{}
 	for _, m := range pyFindAll(ssStaleRootRe(), norm) {
 		root, _, _, _ := pyreGroup(m, 1)
@@ -193,7 +193,7 @@ func ssHHealStaleRewrite(c *ssCtx, settings pyObj, text, norm, current string) i
 	if !ok {
 		return 0
 	}
-	ns, isObj := v.(pyObj)
+	ns, isObj := v.(jsonObj)
 	if !isObj {
 		return 0 // _write_settings_atomic on a non-dict raises: caught
 	}

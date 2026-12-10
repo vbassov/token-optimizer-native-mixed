@@ -230,27 +230,27 @@ func pyStrOrEmpty(d map[string]any, key string) (string, bool) {
 
 // ---- json.dumps --------------------------------------------------------------
 
-// pyDumps is json.dumps(v, ensure_ascii=ensureASCII, sort_keys=sortKeys)
+// jsonDumps is json.dumps(v, ensure_ascii=ensureASCII, sort_keys=sortKeys)
 // with the default separators. Map keys come out sorted when sortKeys, else
-// in Go's map order (callers that need insertion order use pyObj).
-func pyDumps(v any, ensureASCII, sortKeys bool) string {
+// in Go's map order (callers that need insertion order use jsonObj).
+func jsonDumps(v any, ensureASCII, sortKeys bool) string {
 	var b strings.Builder
-	pyDumpTo(&b, v, ensureASCII, sortKeys)
+	jsonDumpTo(&b, v, ensureASCII, sortKeys)
 	return b.String()
 }
 
-// pyObj is a dict with insertion order, for records the port builds itself.
-type pyObj []pyKV
+// jsonObj is a dict with insertion order, for records the port builds itself.
+type jsonObj []jsonKV
 
-type pyKV struct {
+type jsonKV struct {
 	k string
 	v any
 }
 
-// pyRaw is a pre-encoded JSON fragment.
-type pyRaw string
+// jsonRaw is a pre-encoded JSON fragment.
+type jsonRaw string
 
-func pyDumpTo(b *strings.Builder, v any, ea, sk bool) {
+func jsonDumpTo(b *strings.Builder, v any, ea, sk bool) {
 	switch x := v.(type) {
 	case nil:
 		b.WriteString("null")
@@ -261,20 +261,20 @@ func pyDumpTo(b *strings.Builder, v any, ea, sk bool) {
 			b.WriteString("false")
 		}
 	case string:
-		pyDumpStr(b, x, ea)
-	case pyRaw:
+		jsonDumpStr(b, x, ea)
+	case jsonRaw:
 		b.WriteString(string(x))
 	case int:
 		b.WriteString(strconv.Itoa(x))
 	case int64:
 		b.WriteString(strconv.FormatInt(x, 10))
 	case float64:
-		pyDumpFloat(b, x)
+		jsonDumpFloat(b, x)
 	case json.Number:
 		if pyNumberIsInt(x) {
 			b.WriteString(pyIntRepr(x))
 		} else {
-			pyDumpFloat(b, pyFloatOf(x))
+			jsonDumpFloat(b, pyFloatOf(x))
 		}
 	case []any:
 		b.WriteByte('[')
@@ -282,7 +282,7 @@ func pyDumpTo(b *strings.Builder, v any, ea, sk bool) {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			pyDumpTo(b, e, ea, sk)
+			jsonDumpTo(b, e, ea, sk)
 		}
 		b.WriteByte(']')
 	case []string:
@@ -291,7 +291,7 @@ func pyDumpTo(b *strings.Builder, v any, ea, sk bool) {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			pyDumpStr(b, e, ea)
+			jsonDumpStr(b, e, ea)
 		}
 		b.WriteByte(']')
 	case map[string]any:
@@ -307,15 +307,15 @@ func pyDumpTo(b *strings.Builder, v any, ea, sk bool) {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			pyDumpStr(b, k, ea)
+			jsonDumpStr(b, k, ea)
 			b.WriteString(": ")
-			pyDumpTo(b, x[k], ea, sk)
+			jsonDumpTo(b, x[k], ea, sk)
 		}
 		b.WriteByte('}')
-	case pyObj:
+	case jsonObj:
 		kvs := x
 		if sk {
-			kvs = append(pyObj(nil), x...)
+			kvs = append(jsonObj(nil), x...)
 			sort.SliceStable(kvs, func(i, j int) bool { return kvs[i].k < kvs[j].k })
 		}
 		b.WriteByte('{')
@@ -323,17 +323,17 @@ func pyDumpTo(b *strings.Builder, v any, ea, sk bool) {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			pyDumpStr(b, kv.k, ea)
+			jsonDumpStr(b, kv.k, ea)
 			b.WriteString(": ")
-			pyDumpTo(b, kv.v, ea, sk)
+			jsonDumpTo(b, kv.v, ea, sk)
 		}
 		b.WriteByte('}')
 	default:
-		panic("pyDumps: unsupported type")
+		panic("jsonDumps: unsupported type")
 	}
 }
 
-func pyDumpFloat(b *strings.Builder, f float64) {
+func jsonDumpFloat(b *strings.Builder, f float64) {
 	switch {
 	case math.IsInf(f, 1):
 		b.WriteString("Infinity")
@@ -348,8 +348,8 @@ func pyDumpFloat(b *strings.Builder, f float64) {
 
 const hexDigits = "0123456789abcdef"
 
-// pyDumpStr is json's string encoder (py_encode_basestring[_ascii]).
-func pyDumpStr(b *strings.Builder, s string, ea bool) {
+// jsonDumpStr is json's string encoder (py_encode_basestring[_ascii]).
+func jsonDumpStr(b *strings.Builder, s string, ea bool) {
 	b.WriteByte('"')
 	for _, r := range s {
 		switch r {
@@ -377,10 +377,10 @@ func pyDumpStr(b *strings.Builder, s string, ea bool) {
 				if r >= 0x10000 {
 					r -= 0x10000
 					hi, lo := 0xD800+(r>>10), 0xDC00+(r&0x3FF)
-					pyU4(b, hi)
-					pyU4(b, lo)
+					jsonEscapeU4(b, hi)
+					jsonEscapeU4(b, lo)
 				} else {
-					pyU4(b, r)
+					jsonEscapeU4(b, r)
 				}
 			default:
 				b.WriteRune(r)
@@ -390,7 +390,7 @@ func pyDumpStr(b *strings.Builder, s string, ea bool) {
 	b.WriteByte('"')
 }
 
-func pyU4(b *strings.Builder, r rune) {
+func jsonEscapeU4(b *strings.Builder, r rune) {
 	b.WriteString(`\u`)
 	b.WriteByte(hexDigits[(r>>12)&0xF])
 	b.WriteByte(hexDigits[(r>>8)&0xF])

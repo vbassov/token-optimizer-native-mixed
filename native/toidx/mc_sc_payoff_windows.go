@@ -32,8 +32,8 @@ const (
 )
 
 // mcScPayoffZero is _subagent_cache_payoff_zero(days).
-func mcScPayoffZero(days int64) pyObj {
-	return pyObj{
+func mcScPayoffZero(days int64) jsonObj {
+	return jsonObj{
 		{"window_days", days}, {"estimate", true},
 		{"subagent_requests", int64(0)},
 		{"subagent_5m_cache_writes", int64(0)}, {"write_tokens_5m", int64(0)},
@@ -68,7 +68,7 @@ type mcScGroupKey struct{ project, agent, model string }
 
 // mcScPayoff is subagent_cache_payoff(days, now, since_ts, time_budget,
 // max_files): budget < 0 is time_budget=None, maxFiles < 0 is max_files=None.
-func mcScPayoff(x *mcScEnv, days int64, now float64, since *float64, budget float64, maxFiles int) (res pyObj) {
+func mcScPayoff(x *mcScEnv, days int64, now float64, since *float64, budget float64, maxFiles int) (res jsonObj) {
 	zero := mcScPayoffZero(days)
 	defer func() {
 		if r := recover(); r != nil {
@@ -83,8 +83,8 @@ func mcScPayoff(x *mcScEnv, days int64, now float64, since *float64, budget floa
 		deadline = time.Now().Add(time.Duration(budget * float64(time.Second)))
 	}
 	outOfTime := func() bool { return !deadline.IsZero() && !time.Now().Before(deadline) }
-	partial := func(why string) pyObj {
-		return append(pyObjSet(zero, "partial", true), pyKV{"partial_reason", why})
+	partial := func(why string) jsonObj {
+		return append(jsonObjSet(zero, "partial", true), jsonKV{"partial_reason", why})
 	}
 
 	projectsBase := filepath.Join(x.e.claudeDir, "projects")
@@ -162,12 +162,12 @@ func mcScPayoff(x *mcScEnv, days int64, now float64, since *float64, budget floa
 		var reqs []mcScReq
 		ru := ptQGet(parsed, "request_usage", nil)
 		if ptQTruthy(ru) {
-			ruObj, isObj := ru.(pyObj)
+			ruObj, isObj := ru.(jsonObj)
 			if !isObj {
 				ssMiscAbortNow() // .values(): AttributeError
 			}
 			for _, kv := range ruObj {
-				u, isObj := kv.v.(pyObj)
+				u, isObj := kv.v.(jsonObj)
 				if !isObj {
 					ssMiscAbortNow() // u.get: AttributeError
 				}
@@ -344,7 +344,7 @@ func mcScPayoff(x *mcScEnv, days int64, now float64, since *float64, budget floa
 			"those are grouped by project+model)"
 	}
 	round6 := func(f float64) float64 { return pyRoundN(pyFl(f), 6).float() }
-	return pyObj{
+	return jsonObj{
 		{"window_days", days}, {"estimate", true},
 		{"subagent_requests", totalRequests},
 		{"subagent_5m_cache_writes", writes5m},
@@ -469,7 +469,7 @@ func mcScAgentType(path string) string {
 	default:
 		return "unknown" // missing, JSONDecodeError or OSError
 	}
-	o, isObj := f.v.(pyObj)
+	o, isObj := f.v.(jsonObj)
 	if !isObj {
 		ssMiscAbortNow() // meta.get: AttributeError
 	}
@@ -489,7 +489,7 @@ func mcScAgentType(path string) string {
 // mcScScan is a scan that ran: the verdict record still to be written and the
 // lock token to free.
 type mcScScan struct {
-	rec   pyObj
+	rec   jsonObj
 	lock  string
 	token string
 }
@@ -517,17 +517,17 @@ func mcScScanCompute(x *mcScEnv, now float64, since *float64, token string) (sca
 		sinceV = *since
 	}
 	payoff := mcScPayoff(x, 30, now, since, mcScScanBudget, mcScScanMaxFiles)
-	rec := pyObj{{"version", int64(1)}, {"ts", now}, {"complete", false},
+	rec := jsonObj{{"version", int64(1)}, {"ts", now}, {"complete", false},
 		{"since_ts", sinceV}, {"window_days", int64(30)}, {"payoff", nil}, {"reason", nil}}
 	if ptQTruthy(ptQGet(payoff, "partial", nil)) {
 		why := ptQGet(payoff, "partial_reason", nil)
 		if !ptQTruthy(why) {
 			why = "partial scan"
 		}
-		rec = pyObjSet(rec, "reason", why)
+		rec = jsonObjSet(rec, "reason", why)
 	} else {
-		rec = pyObjSet(rec, "complete", true)
-		rec = pyObjSet(rec, "payoff", payoff)
+		rec = jsonObjSet(rec, "complete", true)
+		rec = jsonObjSet(rec, "payoff", payoff)
 	}
 	return &mcScScan{rec: rec, lock: lock, token: token}
 }

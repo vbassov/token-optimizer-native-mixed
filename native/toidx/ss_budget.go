@@ -115,8 +115,8 @@ func ssBudgetRecord(e *ptQEnv, dbPath string, sidAny any, project, transcript, o
 		budgetJSON = itoa64(n)
 	}
 	// json.dumps([...], separators=(",", ":")), ensure_ascii on.
-	identity := "[" + pyDumps(sid, true, false) + "," + pyDumps(project, true, false) + "," +
-		pyDumps(transcript, true, false) + "," + budgetJSON + "," + pyDumps(observedAt, true, false) + "]"
+	identity := "[" + jsonDumps(sid, true, false) + "," + jsonDumps(project, true, false) + "," +
+		jsonDumps(transcript, true, false) + "," + budgetJSON + "," + jsonDumps(observedAt, true, false) + "]"
 	sum := sha256.Sum256([]byte(identity))
 	eventID := hex.EncodeToString(sum[:])
 

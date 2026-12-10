@@ -27,11 +27,11 @@ func upsColdMarkerPath(dir, sid string) string {
 
 // upsColdBlocks is _blocks(marker): the earlier holds with a numeric
 // told_at, then the marker itself when it is a hold.
-func upsColdBlocks(o pyObj) []pyObj {
-	var out []pyObj
+func upsColdBlocks(o jsonObj) []jsonObj {
+	var out []jsonObj
 	if prior, isList := ptQGet(o, "previous_blocks", []any{}).([]any); isList {
 		for _, b := range prior {
-			if bo, isObj := b.(pyObj); isObj {
+			if bo, isObj := b.(jsonObj); isObj {
 				if _, isNum := ptQGet(bo, "told_at", nil).(json.Number); isNum {
 					out = append(out, bo)
 				}
@@ -48,13 +48,13 @@ func upsColdBlocks(o pyObj) []pyObj {
 
 // upsColdHistory is _publish's history: every block still inside the
 // retention window, without its "previous_blocks" key.
-func upsColdHistory(o pyObj, now float64) []any {
+func upsColdHistory(o jsonObj, now float64) []any {
 	var out []any
 	for _, b := range upsColdBlocks(o) {
 		if now-pyFloatOf(ptQGet(b, "told_at", nil).(json.Number)) >= upsColdRetention {
 			continue
 		}
-		kept := pyObj{}
+		kept := jsonObj{}
 		for _, kv := range b {
 			if kv.k != "previous_blocks" {
 				kept = append(kept, kv)
@@ -77,8 +77,8 @@ type upsColdWarn struct {
 }
 
 // upsKeepwarmTTL is cache_policy._keepwarm_ttl_kind(usage) == "1h".
-func upsKeepwarmTTL(usage pyObj) string {
-	cc, _ := ptQGet(usage, "cache_creation", nil).(pyObj)
+func upsKeepwarmTTL(usage jsonObj) string {
+	cc, _ := ptQGet(usage, "cache_creation", nil).(jsonObj)
 	count := func(name string) int64 {
 		v := upsPyOr(ptQGet(cc, name, int64(0)), ptQGet(usage, name, int64(0)), int64(0))
 		switch x := v.(type) {
@@ -158,7 +158,7 @@ func (e *ptQEnv) upsColdTexts(context int64, model any, idle float64, ttl string
 }
 
 // upsPlanColdWarn plans the warn decision (read-only).
-func (e *ptQEnv) upsPlanColdWarn(dir, marker, sid, projectDir, gapKey string, modelRaw any, usage pyObj, context int64, idle float64, now time.Time) *upsColdWarn {
+func (e *ptQEnv) upsPlanColdWarn(dir, marker, sid, projectDir, gapKey string, modelRaw any, usage jsonObj, context int64, idle float64, now time.Time) *upsColdWarn {
 	var model any // _model_id(model)
 	if s, isStr := modelRaw.(string); isStr && upsColdModelRe().MatchString(s) {
 		model = s
@@ -167,9 +167,9 @@ func (e *ptQEnv) upsPlanColdWarn(dir, marker, sid, projectDir, gapKey string, mo
 	w := &upsColdWarn{e: e, dir: dir, marker: marker, gapKey: gapKey, told: float64(now.UnixNano()) / 1e9}
 	w.text = e.upsColdTexts(context, model, idle, ttl)
 	sum := sha256.Sum256([]byte(projectDir))
-	w.stateJSON = `{"gap_key":` + pyDumps(gapKey, true, false) + `,"told_at":` + pyFloatStr(w.told) +
-		`,"kind":"warn","context":` + strconv.FormatInt(context, 10) + `,"model":` + pyDumps(model, true, false) +
-		`,"ttl":"` + ttl + `","session_id":` + pyDumps(sid, true, false) + `,"project_id":"` + hex.EncodeToString(sum[:]) + `"}`
+	w.stateJSON = `{"gap_key":` + jsonDumps(gapKey, true, false) + `,"told_at":` + pyFloatStr(w.told) +
+		`,"kind":"warn","context":` + strconv.FormatInt(context, 10) + `,"model":` + jsonDumps(model, true, false) +
+		`,"ttl":"` + ttl + `","session_id":` + jsonDumps(sid, true, false) + `,"project_id":"` + hex.EncodeToString(sum[:]) + `"}`
 	// The event's texts go through credential_patterns: where redaction cannot
 	// run, the warning is still told and no event row is written.
 	if ptCompressionLogSure() {
@@ -191,7 +191,7 @@ func (w *upsColdWarn) publish() bool {
 	switch cur.state {
 	case ptQFileMissing:
 	case ptQFileOK:
-		o, isO := cur.v.(pyObj)
+		o, isO := cur.v.(jsonObj)
 		if !isO {
 			return false
 		}
@@ -229,5 +229,5 @@ func (w *upsColdWarn) run(r *ptRun) string {
 	if w.event != nil {
 		w.e.runCompressionEvent(w.event)
 	}
-	return pyDumps(pyObj{{"systemMessage", w.text}}, true, false) + "\n"
+	return jsonDumps(jsonObj{{"systemMessage", w.text}}, true, false) + "\n"
 }

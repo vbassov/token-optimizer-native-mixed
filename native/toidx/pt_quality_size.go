@@ -239,7 +239,7 @@ func (e *ptQEnv) advisoryShadow(sid string, tel *ptQAbsTokens, qd *ptQualityData
 		return
 	}
 	if f := ptQReadJSON(path, false); f.state == ptQFileOK {
-		d, isDict := f.v.(pyObj)
+		d, isDict := f.v.(jsonObj)
 		if !isDict {
 			return // .get on a non-dict: AttributeError, swallowed with the whole record
 		}
@@ -250,25 +250,25 @@ func (e *ptQEnv) advisoryShadow(sid string, tel *ptQAbsTokens, qd *ptQualityData
 	fx.markers = append(fx.markers, ptQMarkerOp{path: path, bucket: bucket})
 	np, mt, nc := e.advisoryBlockers(qd, sid)
 	blocked := np || mt || nc
-	thresholds := pyObj{}
+	thresholds := jsonObj{}
 	for _, t := range ptQAdvisoryShadowTokens {
-		thresholds = append(thresholds, pyKV{strconv.FormatInt(t, 10),
-			pyObj{{"eligible", tel.tokens >= t && !blocked}, {"below", tel.tokens < t}}})
+		thresholds = append(thresholds, jsonKV{strconv.FormatInt(t, 10),
+			jsonObj{{"eligible", tel.tokens >= t && !blocked}, {"below", tel.tokens < t}}})
 	}
-	blockers := pyObj{}
+	blockers := jsonObj{}
 	for _, b := range []struct {
 		name string
 		v    bool
 	}{{"mid_turn", mt}, {"no_checkpoint", nc}, {"no_progress", np}} {
 		if b.v {
-			blockers = append(blockers, pyKV{b.name, true})
+			blockers = append(blockers, jsonKV{b.name, true})
 		}
 	}
 	var window any
 	if tel.window != nil {
 		window = *tel.window
 	}
-	detail := pyDumps(pyObj{{"tokens", tel.tokens}, {"window", window}, {"source", tel.source},
+	detail := jsonDumps(jsonObj{{"tokens", tel.tokens}, {"window", window}, {"source", tel.source},
 		{"thresholds", thresholds}, {"blockers", blockers}}, true, true)
 	fx.events = append(fx.events, e.planCompressionEvent(ptQCompressionEvent{feature: "context_advisory_shadow",
 		tier: "estimated", sessionID: sid, detail: detail}))
@@ -276,7 +276,7 @@ func (e *ptQEnv) advisoryShadow(sid string, tel *ptQAbsTokens, qd *ptQualityData
 
 // contextSizeAdvisory is _maybe_context_size_advisory(result, cache_path, qd,
 // suppressed=remedy_fired) (the feature is enabled and result measured).
-func (e *ptQEnv) contextSizeAdvisory(result *pyObj, p *ptQCachePlan, tel *ptQAbsTokens, suppressed bool, fx *ptQTickEffects) string {
+func (e *ptQEnv) contextSizeAdvisory(result *jsonObj, p *ptQCachePlan, tel *ptQAbsTokens, suppressed bool, fx *ptQTickEffects) string {
 	if tel == nil {
 		return ""
 	}
@@ -294,10 +294,10 @@ func (e *ptQEnv) contextSizeAdvisory(result *pyObj, p *ptQCachePlan, tel *ptQAbs
 		return ""
 	}
 	if e.ranOnce("context-size-advisory", p.sessionID, &fx.markers) {
-		*result = pyObjSet(*result, "_context_advisory_fired", true)
+		*result = jsonObjSet(*result, "_context_advisory_fired", true)
 		return ""
 	}
-	*result = pyObjSet(*result, "_context_advisory_fired", true)
+	*result = jsonObjSet(*result, "_context_advisory_fired", true)
 	window := "None"
 	if tel.window != nil {
 		window = strconv.FormatInt(*tel.window, 10)
@@ -312,7 +312,7 @@ func (e *ptQEnv) contextSizeAdvisory(result *pyObj, p *ptQCachePlan, tel *ptQAbs
 // the result measured): the systemMessage, or "". The message needs the
 // bundled rate card and the session store (pt_quality_fresh.go), which hand
 // the tick off when they cannot be read the way Python reads them.
-func (e *ptQEnv) freshSessionNudge(result *pyObj, p *ptQCachePlan, tel *ptQAbsTokens, fx *ptQTickEffects) string {
+func (e *ptQEnv) freshSessionNudge(result *jsonObj, p *ptQCachePlan, tel *ptQAbsTokens, fx *ptQTickEffects) string {
 	score := ptQGet(*result, "score", nil)
 	if score == nil || ptQTruthy(ptQGet(*result, "_fresh_nudge_fired", nil)) || ptQGet(*result, "_nudge_previous_score", nil) == nil {
 		return ""
@@ -327,7 +327,7 @@ func (e *ptQEnv) freshSessionNudge(result *pyObj, p *ptQCachePlan, tel *ptQAbsTo
 		return ""
 	}
 	if e.ranOnce("fresh-nudge", p.sessionID, &fx.markers) {
-		*result = pyObjSet(*result, "_fresh_nudge_fired", true)
+		*result = jsonObjSet(*result, "_fresh_nudge_fired", true)
 		return ""
 	}
 	window := ptQGet(*result, "fill_denominator", nil)
@@ -336,19 +336,19 @@ func (e *ptQEnv) freshSessionNudge(result *pyObj, p *ptQCachePlan, tel *ptQAbsTo
 	}
 	fillPct := ptQGet(*result, "fill_pct", int64(0))
 	saved := e.freshSavingsEstimate(fillPct, window)
-	*result = pyObjSet(*result, "_fresh_nudge_fired", true)
+	*result = jsonObjSet(*result, "_fresh_nudge_fired", true)
 	fx.events = append(fx.events, e.planCompressionEvent(ptQCompressionEvent{feature: "fresh_session_nudge", sessionID: p.sessionID,
 		detail: "score=" + ptQStr(score) + " fill_pct=" + ptQStr(fillPct) + " est_saved=" + strconv.FormatInt(saved, 10)}))
 	return e.freshNudgeMessage(*result, score, saved, p.sessionID)
 }
 
 // compactNudge is _maybe_nudge(result, cache_path, qd): the message or "".
-func (e *ptQEnv) compactNudge(result *pyObj, p *ptQCachePlan, tel *ptQAbsTokens, fx *ptQTickEffects) string {
-	score, has := pyObjGet(*result, "score")
+func (e *ptQEnv) compactNudge(result *jsonObj, p *ptQCachePlan, tel *ptQAbsTokens, fx *ptQTickEffects) string {
+	score, has := jsonObjGet(*result, "score")
 	if !has || score == nil {
 		return ""
 	}
-	set := func(k string, v any) { *result = pyObjSet(*result, k, v) }
+	set := func(k string, v any) { *result = jsonObjSet(*result, k, v) }
 	prev := ptQGet(*result, "_nudge_previous_score", nil)
 	if prev == nil {
 		set("_nudge_previous_score", score)

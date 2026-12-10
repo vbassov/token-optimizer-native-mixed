@@ -210,23 +210,23 @@ func avLedgerActivity(x *avCtx, db *pyDB, now time.Time, days int) avActivity {
 			}
 			continue // json.loads(int / float): TypeError
 		}
-		dv, err := pyJSONLoads(s)
+		dv, err := jsonLoads(s)
 		if err == errPyJSONUnsure {
 			ptQFail("usage JSON this port does not judge")
 		}
-		daily, isObj := dv.(pyObj)
+		daily, isObj := dv.(jsonObj)
 		if err != nil || !isObj {
 			continue
 		}
-		calls := pyObj{}
+		calls := jsonObj{}
 		if ptQTruthy(r[1]) {
 			cs, ok := r[1].(string)
 			if !ok {
 				if _, blob := r[1].([]byte); blob {
 					ptQFail("calls JSON stored as a blob")
 				}
-			} else if cv, err := pyJSONLoads(cs); err == nil {
-				if o, ok := cv.(pyObj); ok {
+			} else if cv, err := jsonLoads(cs); err == nil {
+				if o, ok := cv.(jsonObj); ok {
 					calls = o
 				}
 			} else if err == errPyJSONUnsure {
@@ -241,19 +241,19 @@ func avLedgerActivity(x *avCtx, db *pyDB, now time.Time, days int) avActivity {
 		sort.SliceStable(keys, func(i, j int) bool { return daily[keys[i]].k < daily[keys[j]].k })
 		for _, ki := range keys {
 			day, modelsV := daily[ki].k, daily[ki].v
-			models, isObj := modelsV.(pyObj)
+			models, isObj := modelsV.(jsonObj)
 			if !(cutoff <= day && day <= today && isObj) {
 				continue
 			}
 			dayCalls := avIntOr0(ptQGet(calls, day, nil))
-			var items []pyKV
+			var items []jsonKV
 			for _, kv := range models {
-				if _, ok := kv.v.(pyObj); ok {
+				if _, ok := kv.v.(jsonObj); ok {
 					items = append(items, kv)
 				}
 			}
 			for _, kv := range items {
-				model, usage := kv.k, kv.v.(pyObj)
+				model, usage := kv.k, kv.v.(jsonObj)
 				dbRunwayLimitUnits(x.db, model, usage) // raises where Python's limit_units does
 				var n int64
 				switch req := ptQGet(usage, "requests", nil); {
@@ -317,7 +317,7 @@ func avPricePrefix(x *avCtx, act avActivity, tokens int64) (float64, bool) {
 // ---- _live_usage / _old_enough ----------------------------------------------------------------
 
 // avNamesWithCount adds the names of d whose count is truthy.
-func avNamesWithCount(d pyObj, into map[string]bool) {
+func avNamesWithCount(d jsonObj, into map[string]bool) {
 	for _, kv := range d {
 		if ptQTruthy(kv.v) {
 			into[kv.k] = true
@@ -339,7 +339,7 @@ func avLiveUsage(x *avCtx, cutoff string) (used, tools map[string]bool, ok bool)
 			if parsed == nil {
 				return nil, nil, false
 			}
-			daily, isObj := ptQGet(parsed, "daily_metrics", nil).(pyObj)
+			daily, isObj := ptQGet(parsed, "daily_metrics", nil).(jsonObj)
 			if !isObj {
 				return nil, nil, false
 			}
@@ -349,9 +349,9 @@ func avLiveUsage(x *avCtx, cutoff string) (used, tools map[string]bool, ok bool)
 			}{{"skills_used", used}, {"tool_calls", tools}} {
 				life := ptQGet(parsed, field.key, nil)
 				if !ptQTruthy(life) {
-					life = pyObj{}
+					life = jsonObj{}
 				}
-				d, isObj := life.(pyObj)
+				d, isObj := life.(jsonObj)
 				if !isObj {
 					return nil, nil, false
 				}
@@ -361,9 +361,9 @@ func avLiveUsage(x *avCtx, cutoff string) (used, tools map[string]bool, ok bool)
 				if kv.k < cutoff {
 					continue
 				}
-				m, isObj := kv.v.(pyObj)
-				sk, ok1 := ptQGet(m, "skills", nil).(pyObj)
-				tc, ok2 := ptQGet(m, "tool_calls", nil).(pyObj)
+				m, isObj := kv.v.(jsonObj)
+				sk, ok1 := ptQGet(m, "skills", nil).(jsonObj)
+				tc, ok2 := ptQGet(m, "tool_calls", nil).(jsonObj)
 				if !isObj || !ok1 || !ok2 {
 					return nil, nil, false
 				}
@@ -412,10 +412,10 @@ type avInvRow struct {
 }
 
 // avBuildPlan is apply_safe.build_plan(facade).
-func avBuildPlan(x *avCtx) pyObj {
+func avBuildPlan(x *avCtx) jsonObj {
 	now := time.Now()
 	comps := x.components()
-	var management pyObj
+	var management jsonObj
 	if ssStructCatch(func() { management = dmManageData(x.c) }) {
 		ptQFail("_collect_management_data raised")
 	}
@@ -441,11 +441,11 @@ func avBuildPlan(x *avCtx) pyObj {
 			toolsKnown = false // json.loads(None / int): TypeError
 			continue
 		}
-		v, err := pyJSONLoads(s)
+		v, err := jsonLoads(s)
 		if err == errPyJSONUnsure {
 			ptQFail("metrics JSON this port does not judge")
 		}
-		days, isObj := v.(pyObj)
+		days, isObj := v.(jsonObj)
 		if err != nil || !isObj {
 			toolsKnown = false
 			continue
@@ -456,8 +456,8 @@ func avBuildPlan(x *avCtx) pyObj {
 			if kv.k < cutoff {
 				continue
 			}
-			vals, isObj := kv.v.(pyObj)
-			tc, ok := ptQGet(vals, "tool_calls", nil).(pyObj)
+			vals, isObj := kv.v.(jsonObj)
+			tc, ok := ptQGet(vals, "tool_calls", nil).(jsonObj)
 			if !isObj || !ok {
 				bad = true
 				break
@@ -497,14 +497,14 @@ func avBuildPlan(x *avCtx) pyObj {
 		atCapFalse = true
 	}
 	listingEligible := !product.incomplete && atCapFalse
-	aliases, _ := ptQGet(skillInfo, "name_to_dir", nil).(pyObj)
+	aliases, _ := ptQGet(skillInfo, "name_to_dir", nil).(jsonObj)
 	usedDirs := map[string]bool{}
 	for name := range used {
 		for _, part := range append([]string{name}, strings.Split(name, ":")...) {
 			usedDirs[part] = true
 			if a, ok := ptQGet(aliases, part, nil).(string); ok {
 				usedDirs[a] = true
-			} else if _, has := pyObjGet(aliases, part); has {
+			} else if _, has := jsonObjGet(aliases, part); has {
 				ptQFail("skill alias that is not a str")
 			} else {
 				usedDirs[part] = true
@@ -534,7 +534,7 @@ func avBuildPlan(x *avCtx) pyObj {
 			if !dmIsDir(p) || !avOldEnough(p, now) || usedDirs[name] {
 				continue
 			}
-			d, _ := ptQGet(details, name, nil).(pyObj)
+			d, _ := ptQGet(details, name, nil).(jsonObj)
 			tokens := avIntOr0(ptQGet(d, "frontmatter_tokens", nil))
 			if tokens <= 0 {
 				continue
@@ -569,7 +569,7 @@ func avBuildPlan(x *avCtx) pyObj {
 		}
 		active, _ := ptQGet(dbCoachDict(management, "mcp_servers"), "active", []any{}).([]any)
 		for _, sv := range active {
-			server, _ := sv.(pyObj)
+			server, _ := sv.(jsonObj)
 			name, _ := ptQGet(server, "name", nil).(string)
 			called := false
 			if name != "" {
@@ -600,7 +600,7 @@ func avBuildPlan(x *avCtx) pyObj {
 		evidence[row.kind+"\x00"+row.name] = row.tokens
 	}
 
-	var items []pyObj
+	var items []jsonObj
 	if act.totalRequests > 0 {
 		for _, row := range inventory {
 			tokens := evidence[row.kind+"\x00"+row.name]
@@ -622,7 +622,7 @@ func avBuildPlan(x *avCtx) pyObj {
 			if kind == "unused_mcp" {
 				label = "Disable unused server "
 			}
-			items = append(items, pyObj{
+			items = append(items, jsonObj{
 				{"id", kind + ":" + row.name}, {"kind", kind}, {"label", label + row.name},
 				{"tokens_per_request", tokens}, {"net_usd_month", net}, {"own_cost_usd_month", 0.0},
 				{"basis", "0 uses in 30 days; " + itoa64(tokens) + " tokens on " + itoa64(act.totalRequests) + " requests"},
@@ -642,8 +642,8 @@ func avBuildPlan(x *avCtx) pyObj {
 	if advice != nil && !ptQTruthy(ptQGet(advice, "blocked", nil)) {
 		items = append(items, avCompactPlanItem(advice))
 	}
-	for _, planner := range []func(*avCtx) pyObj{avColdPlanItem, avKeepwarmPlanItem} {
-		var item pyObj
+	for _, planner := range []func(*avCtx) jsonObj{avColdPlanItem, avKeepwarmPlanItem} {
+		var item jsonObj
 		if avCatch(func() { item = planner(x) }) != "" || item == nil {
 			continue
 		}
@@ -652,16 +652,16 @@ func avBuildPlan(x *avCtx) pyObj {
 			items = append(items, item)
 		}
 	}
-	plan := pyObj{{"schema", int64(1)}, {"generated_at", dbISOFormat(now, time.Local)}, {"window_days", int64(30)},
+	plan := jsonObj{{"schema", int64(1)}, {"generated_at", dbISOFormat(now, time.Local)}, {"window_days", int64(30)},
 		{"items", avItemsAny(items)}}
 	if advice != nil && ptQTruthy(ptQGet(advice, "blocked", nil)) {
-		plan = append(plan, pyKV{"advice", ptQGet(advice, "text", nil)})
+		plan = append(plan, jsonKV{"advice", ptQGet(advice, "text", nil)})
 	}
-	plan = append(plan, pyKV{"total_net_usd_month", avTotalNet(items)}, pyKV{"token", avPlanToken(items)})
+	plan = append(plan, jsonKV{"total_net_usd_month", avTotalNet(items)}, jsonKV{"token", avPlanToken(items)})
 	return plan
 }
 
-func avItemsAny(items []pyObj) []any {
+func avItemsAny(items []jsonObj) []any {
 	out := make([]any, 0, len(items))
 	for _, it := range items {
 		out = append(out, it)
@@ -670,11 +670,11 @@ func avItemsAny(items []pyObj) []any {
 }
 
 // avPlanItems is plan['items'] as dicts.
-func avPlanItems(plan pyObj) []pyObj {
+func avPlanItems(plan jsonObj) []jsonObj {
 	list, _ := ptQGet(plan, "items", nil).([]any)
-	out := make([]pyObj, 0, len(list))
+	out := make([]jsonObj, 0, len(list))
 	for _, v := range list {
-		o, ok := v.(pyObj)
+		o, ok := v.(jsonObj)
 		if !ok {
 			ptQFail("plan item that is not a dict")
 		}
@@ -684,7 +684,7 @@ func avPlanItems(plan pyObj) []pyObj {
 }
 
 // avTotalNet is sum(float(i['net_usd_month']) for i in items if not None).
-func avTotalNet(items []pyObj) any {
+func avTotalNet(items []jsonObj) any {
 	var vals []pyNum
 	for _, it := range items {
 		if v := ptQGet(it, "net_usd_month", nil); v != nil {
@@ -697,8 +697,8 @@ func avTotalNet(items []pyObj) any {
 // avSortedJSON is v with every dict's keys sorted (json.dumps(sort_keys=True)).
 func avSortedJSON(v any) any {
 	switch x := v.(type) {
-	case pyObj:
-		out := make(pyObj, len(x))
+	case jsonObj:
+		out := make(jsonObj, len(x))
 		copy(out, x)
 		sort.SliceStable(out, func(i, j int) bool { return out[i].k < out[j].k })
 		for i := range out {
@@ -720,19 +720,19 @@ func avSortedJSON(v any) any {
 }
 
 // avPlanToken is apply_safe.plan_token(items).
-func avPlanToken(items []pyObj) string {
-	entries := make([]pyObj, 0, len(items))
+func avPlanToken(items []jsonObj) string {
+	entries := make([]jsonObj, 0, len(items))
 	for _, it := range items {
-		e := pyObj{}
+		e := jsonObj{}
 		for _, k := range []string{"id", "kind", "tokens_per_request", "model", "per_model", "current", "target"} {
-			e = append(e, pyKV{k, ptQGet(it, k, nil)})
+			e = append(e, jsonKV{k, ptQGet(it, k, nil)})
 		}
 		for _, k := range []string{"net_usd_month", "own_cost_usd_month"} {
 			var r any
 			if v := ptQGet(it, k, nil); v != nil {
 				r = pyRoundN(pyFl(avFloatOf(v)), 2).f
 			}
-			e = append(e, pyKV{k, r})
+			e = append(e, jsonKV{k, r})
 		}
 		entries = append(entries, e)
 	}

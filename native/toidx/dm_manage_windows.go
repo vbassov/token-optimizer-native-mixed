@@ -63,13 +63,13 @@ func runAPIManage(args []string) (code int) {
 	if !ok {
 		return dmExitHandoff
 	}
-	_, _ = io.WriteString(os.Stdout, pyDumps(res, true, false))
+	_, _ = io.WriteString(os.Stdout, jsonDumps(res, true, false))
 	return 0
 }
 
-func dmAPIManage(endpoint, name string) (pyObj, bool) {
-	reply := func(ok bool, msg string, manage any) pyObj {
-		return pyObj{{"ok", ok}, {"message", msg}, {"manage", manage}}
+func dmAPIManage(endpoint, name string) (jsonObj, bool) {
+	reply := func(ok bool, msg string, manage any) jsonObj {
+		return jsonObj{{"ok", ok}, {"message", msg}, {"manage", manage}}
 	}
 	if strings.ContainsRune(name, 0) || slices.Contains(strings.Split(strings.ReplaceAll(name, `\`, "/"), "/"), "..") {
 		return reply(false, "Rejected unsafe name: "+name, nil), true
@@ -247,7 +247,7 @@ func dmRecordSkillArchive(c *ssCtx, name, dst string) {
 		return
 	}
 	trim := ssStructMakeTrim("skills", name, "global", before, 0, ssStructNowISO(ssMiscNow()), "audit_action", dst)
-	trim = pyObjSet(trim, "origin", "skill_archive")
+	trim = jsonObjSet(trim, "origin", "skill_archive")
 	path := filepath.Join(c.snap, ssStructTrimsFile)
 	id := ssStructObjVal(trim, "id")
 	for _, r := range ssStructReadJSONL(path) {
@@ -264,7 +264,7 @@ func dmRecordSkillRestore(c *ssCtx, name string) {
 	ts := ssStructNowISO(ssMiscNow())
 	for _, t := range ssStructLoadTrims(ssStructReadJSONL(path)) {
 		if ssStructObjVal(t.row, "component") == "skills" && ssStructObjVal(t.row, "item") == name && !ptQTruthy(t.closedAt) {
-			_ = ssStructAppend(path, pyObj{{"kind", "close"}, {"trim_id", t.id}, {"ts", ts}, {"reason", "skill restored"}})
+			_ = ssStructAppend(path, jsonObj{{"kind", "close"}, {"trim_id", t.id}, {"ts", ts}, {"reason", "skill restored"}})
 		}
 	}
 }
@@ -272,19 +272,19 @@ func dmRecordSkillRestore(c *ssCtx, name string) {
 // ---- MCP servers ------------------------------------------------------------
 
 // dmServers is settings.get(key, {}) for a value the code then edits.
-func dmServers(settings pyObj, key string) pyObj {
-	v, has := pyObjGet(settings, key)
+func dmServers(settings jsonObj, key string) jsonObj {
+	v, has := jsonObjGet(settings, key)
 	if !has {
-		return pyObj{}
+		return jsonObj{}
 	}
-	o, ok := v.(pyObj)
+	o, ok := v.(jsonObj)
 	if !ok {
 		ptQFail("MCP server map that is not an object")
 	}
 	return o
 }
 
-func dmMCPSettings(c *ssCtx) (pyObj, bool) {
+func dmMCPSettings(c *ssCtx) (jsonObj, bool) {
 	settings, ok := ssSettingsReadForWrite(c)
 	return settings, ok && len(settings) > 0
 }
@@ -295,14 +295,14 @@ func dmDisableMCP(c *ssCtx, name string) bool {
 		return false
 	}
 	active, disabled := dmServers(settings, "mcpServers"), dmServers(settings, dmDisabledMCPKey)
-	config, has := pyObjGet(active, name)
+	config, has := jsonObjGet(active, name)
 	if !has {
 		return false
 	}
 	active = ssObjDel(active, name)
-	disabled = pyObjSet(disabled, name, config)
-	settings = pyObjSet(settings, dmDisabledMCPKey, disabled)
-	settings = pyObjSet(settings, "mcpServers", active)
+	disabled = jsonObjSet(disabled, name, config)
+	settings = jsonObjSet(settings, dmDisabledMCPKey, disabled)
+	settings = jsonObjSet(settings, "mcpServers", active)
 	return ssWriteSettingsUser(c, settings)
 }
 
@@ -312,15 +312,15 @@ func dmEnableMCP(c *ssCtx, name string) bool {
 		return false
 	}
 	active, disabled := dmServers(settings, "mcpServers"), dmServers(settings, dmDisabledMCPKey)
-	config, has := pyObjGet(disabled, name)
+	config, has := jsonObjGet(disabled, name)
 	if !has {
 		return false
 	}
 	disabled = ssObjDel(disabled, name)
-	active = pyObjSet(active, name, config)
-	settings = pyObjSet(settings, "mcpServers", active)
+	active = jsonObjSet(active, name, config)
+	settings = jsonObjSet(settings, "mcpServers", active)
 	if len(disabled) > 0 {
-		settings = pyObjSet(settings, dmDisabledMCPKey, disabled)
+		settings = jsonObjSet(settings, dmDisabledMCPKey, disabled)
 	} else {
 		settings = ssObjDel(settings, dmDisabledMCPKey)
 	}
@@ -356,13 +356,13 @@ func dmShlexQuote(s string) string {
 	return s
 }
 
-func dmObj(o pyObj, key string) pyObj {
-	v, _ := pyObjGet(o, key)
-	child, _ := v.(pyObj)
+func dmObj(o jsonObj, key string) jsonObj {
+	v, _ := jsonObjGet(o, key)
+	child, _ := v.(jsonObj)
 	return child
 }
 
-func dmSortedKeys(o pyObj) []string {
+func dmSortedKeys(o jsonObj) []string {
 	keys := make([]string, 0, len(o))
 	for _, kv := range o {
 		keys = append(keys, kv.k)
@@ -372,23 +372,23 @@ func dmSortedKeys(o pyObj) []string {
 }
 
 // dmServerCfg is one server entry; a non-object is Python's AttributeError.
-func dmServerCfg(servers pyObj, name string) pyObj {
-	v, _ := pyObjGet(servers, name)
-	o, ok := v.(pyObj)
+func dmServerCfg(servers jsonObj, name string) jsonObj {
+	v, _ := jsonObjGet(servers, name)
+	o, ok := v.(jsonObj)
 	if !ok {
 		ssStructRaiseNow("AttributeError: get")
 	}
 	return o
 }
 
-func dmGetOr(o pyObj, key string, def any) any {
-	if v, has := pyObjGet(o, key); has {
+func dmGetOr(o jsonObj, key string, def any) any {
+	if v, has := jsonObjGet(o, key); has {
 		return v
 	}
 	return def
 }
 
-func dmManageData(c *ssCtx) pyObj {
+func dmManageData(c *ssCtx) jsonObj {
 	m := newSSStructM(c)
 	if m == nil {
 		ssStructRaiseNow("OSError: cwd")
@@ -408,7 +408,7 @@ func dmManageData(c *ssCtx) pyObj {
 	detail := dmObj(comps, "skills_detail")
 	for _, n := range sorted {
 		d := dmObj(detail, n)
-		activeSkills = append(activeSkills, pyObj{
+		activeSkills = append(activeSkills, jsonObj{
 			{"name", n},
 			{"skill_name", dmGetOr(d, "skill_name", n)},
 			{"tokens", dmGetOr(d, "frontmatter_tokens", int64(100))},
@@ -418,7 +418,7 @@ func dmManageData(c *ssCtx) pyObj {
 	}
 
 	settingsV, _ := ssReadSettingsChecked(c)
-	settings, ok := settingsV.(pyObj)
+	settings, ok := settingsV.(jsonObj)
 	if !ok {
 		ssStructRaiseNow("AttributeError: get")
 	}
@@ -431,14 +431,14 @@ func dmManageData(c *ssCtx) pyObj {
 		switch t := dmGetOr(cfg, "tools", []any{}).(type) {
 		case []any:
 			tools = len(t)
-		case pyObj:
+		case jsonObj:
 			tools = len(t)
 		case string:
 			tools = utf8.RuneCountInString(t)
 		default:
 			ssStructRaiseNow("TypeError: len")
 		}
-		activeMCPs = append(activeMCPs, pyObj{
+		activeMCPs = append(activeMCPs, jsonObj{
 			{"name", n}, {"source", "local"}, {"tool_count", int64(tools)},
 			{"command", dmGetOr(cfg, "command", "")},
 			{"disable_cmd", cmd + "mcp disable " + dmShlexQuote(n)},
@@ -446,12 +446,12 @@ func dmManageData(c *ssCtx) pyObj {
 	}
 	disabledMCPs := []any{}
 	for _, n := range dmSortedKeys(disabled) {
-		disabledMCPs = append(disabledMCPs, pyObj{{"name", n}, {"source", "local"}, {"enable_cmd", cmd + "mcp enable " + dmShlexQuote(n)}})
+		disabledMCPs = append(disabledMCPs, jsonObj{{"name", n}, {"source", "local"}, {"enable_cmd", cmd + "mcp enable " + dmShlexQuote(n)}})
 	}
 
-	return pyObj{
-		{"skills", pyObj{{"active", activeSkills}, {"archived", dmArchivedSkills(c, cmd)}}},
-		{"mcp_servers", pyObj{{"active", activeMCPs}, {"disabled", disabledMCPs}, {"cloud", dmCloudMCPs(servers, disabled)}}},
+	return jsonObj{
+		{"skills", jsonObj{{"active", activeSkills}, {"archived", dmArchivedSkills(c, cmd)}}},
+		{"mcp_servers", jsonObj{{"active", activeMCPs}, {"disabled", disabledMCPs}, {"cloud", dmCloudMCPs(servers, disabled)}}},
 		{"v5_features", dmV5Status(c)},
 	}
 }
@@ -493,7 +493,7 @@ func dmArchivedSkills(c *ssCtx, cmd string) []any {
 				}
 				desc = dmArchivedDesc(pyHead(ssDmnUniversalNewlines(string(data)), 2000))
 			}
-			out = append(out, pyObj{
+			out = append(out, jsonObj{
 				{"name", name}, {"archived_date", date}, {"archive_dir", dirs[i]},
 				{"description", desc}, {"symlink", link},
 				{"restore_cmd", cmd + "skill restore " + dmShlexQuote(name)},
@@ -521,7 +521,7 @@ func dmArchivedDesc(content string) string {
 
 // dmCloudMCPs lists Claude Desktop's servers that settings.json does not have
 // (the macOS path, as Python reads it on every OS).
-func dmCloudMCPs(servers, disabled pyObj) []any {
+func dmCloudMCPs(servers, disabled jsonObj) []any {
 	out := []any{}
 	data, err := os.ReadFile(filepath.Join(pyHome(), "Library", "Application Support", "Claude", "claude_desktop_config.json"))
 	if err != nil {
@@ -530,11 +530,11 @@ func dmCloudMCPs(servers, disabled pyObj) []any {
 	if !utf8.Valid(data) {
 		ssStructRaiseNow("UnicodeDecodeError")
 	}
-	doc, err := pyJSONLoads(string(data))
+	doc, err := jsonLoads(string(data))
 	if err != nil {
 		return out
 	}
-	root, ok := doc.(pyObj)
+	root, ok := doc.(jsonObj)
 	if !ok {
 		ssStructRaiseNow("AttributeError: get")
 	}
@@ -544,7 +544,7 @@ func dmCloudMCPs(servers, disabled pyObj) []any {
 			continue
 		}
 		cfg := dmServerCfg(cloud, n)
-		out = append(out, pyObj{{"name", n}, {"source", "cloud"}, {"command", dmGetOr(cfg, "command", "")}})
+		out = append(out, jsonObj{{"name", n}, {"source", "cloud"}, {"command", dmGetOr(cfg, "command", "")}})
 	}
 	return out
 }
@@ -578,8 +578,8 @@ var dmV5Extra = map[string]dmV5More{
 }
 
 // dmV5Status is _get_v5_feature_status() (keep-warm is not listed on Windows).
-func dmV5Status(c *ssCtx) pyObj {
-	out := pyObj{}
+func dmV5Status(c *ssCtx) jsonObj {
+	out := jsonObj{}
 	for _, f := range ssV5Features {
 		more := dmV5Extra[f.name]
 		source, recommended := "default", f.recommended
@@ -588,7 +588,7 @@ func dmV5Status(c *ssCtx) pyObj {
 		} else if c.readConfigFlag(f.configKey, nil) != nil {
 			source = "config"
 		}
-		out = append(out, pyKV{f.name, pyObj{
+		out = append(out, jsonKV{f.name, jsonObj{
 			{"label", f.label}, {"what", f.what}, {"value", more.value}, {"impact_pct", more.impact},
 			{"how", more.how}, {"risk", f.risk}, {"risk_level", more.level}, {"recommended", recommended},
 			{"enabled", dmV5Enabled(c, f)}, {"source", source}, {"env_var", f.envVar}, {"config_key", f.configKey},

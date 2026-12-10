@@ -22,7 +22,7 @@ func runCountedTotal(args []string) int {
 			asJSON = true
 		}
 		db, ok := pyConnectRO(x.db.TrendsDB, 100*time.Millisecond)
-		overall, changes := pyObj{}, []any{}
+		overall, changes := jsonObj{}, []any{}
 		if ok {
 			defer db.close()
 		}
@@ -32,7 +32,7 @@ func runCountedTotal(args []string) int {
 			changes = dbSvCloseCorrections(db, x.db.Now().UTC().Format("2006-01-02"))
 		}
 		if asJSON {
-			x.c.Print(pyDumpsIndent(pyObjSet(data, "corrections", changes), true))
+			x.c.Print(jsonDumpsIndent(jsonObjSet(data, "corrections", changes), true))
 			return 0
 		}
 		money := func(v any) string {
@@ -42,7 +42,7 @@ func runCountedTotal(args []string) int {
 			}
 			return "$" + upsCommas(strconv.FormatFloat(n.float(), 'f', 2, 64))
 		}
-		display, _ := dbSvStoryGet(data, "display").(pyObj)
+		display, _ := dbSvStoryGet(data, "display").(jsonObj)
 		line, _ := dbSvStoryGet(display, "long").(string)
 		if line == "" {
 			since := "install"
@@ -59,7 +59,7 @@ func runCountedTotal(args []string) int {
 			x.c.Print("Last 30 days (moves as days roll off): " + money(v))
 		}
 		for _, change := range changes {
-			c, isObj := change.(pyObj)
+			c, isObj := change.(jsonObj)
 			if !isObj {
 				continue
 			}

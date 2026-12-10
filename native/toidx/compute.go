@@ -504,7 +504,7 @@ func scanProjection(f io.Reader, p *fastjson.Parser, skipNotJSON bool, sm *surMa
 				}
 				b = big
 			}
-			if len(b) > 0 && !(skipNotJSON && pySurelyNotJSON(b)) {
+			if len(b) > 0 && !(skipNotJSON && surelyNotJSON(b)) {
 				b = checkLine(sm, b)
 				v, perr := p.ParseBytes(b)
 				if perr != nil || v.Type() != fastjson.TypeObject {

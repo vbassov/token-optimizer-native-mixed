@@ -44,45 +44,45 @@ const ssStructOSWriteNL = "\r\n"
 // ---- itemize / hash ---------------------------------------------------------------------------
 
 // ssStructItemize is itemize(components, CLAUDE_DIR, estimate_tokens_from_frontmatter).
-func ssStructItemize(comps pyObj, claude string) pyObj {
-	out := pyObj{}
-	tok := func(info pyObj) int64 {
-		v, _ := pyObjGet(info, "tokens")
+func ssStructItemize(comps jsonObj, claude string) jsonObj {
+	out := jsonObj{}
+	tok := func(info jsonObj) int64 {
+		v, _ := jsonObjGet(info, "tokens")
 		n, _ := v.(int64)
 		return n
 	}
-	str := func(info pyObj, k string) string {
-		v, _ := pyObjGet(info, k)
+	str := func(info jsonObj, k string) string {
+		v, _ := jsonObjGet(info, k)
 		s, _ := v.(string)
 		return s
 	}
 	for _, kv := range comps {
-		info, ok := kv.v.(pyObj)
+		info, ok := kv.v.(jsonObj)
 		if !ok {
 			continue
 		}
 		exists := ptQTruthy(ssStructObjVal(info, "exists"))
 		switch {
 		case kv.k == "claude_md_global" && exists:
-			out = pyObjSet(out, kv.k, pyObj{{"scope", "global"}, {"items", pyObj{{"CLAUDE.md", tok(info)}}}})
+			out = jsonObjSet(out, kv.k, jsonObj{{"scope", "global"}, {"items", jsonObj{{"CLAUDE.md", tok(info)}}}})
 		case kv.k == "claude_md_home" && exists:
-			out = pyObjSet(out, kv.k, pyObj{{"scope", "tree:" + upsEncodeProjectDir(ssStructDirname(str(info, "path")))},
-				{"items", pyObj{{"CLAUDE.md", tok(info)}}}})
+			out = jsonObjSet(out, kv.k, jsonObj{{"scope", "tree:" + upsEncodeProjectDir(ssStructDirname(str(info, "path")))},
+				{"items", jsonObj{{"CLAUDE.md", tok(info)}}}})
 		case strings.HasPrefix(kv.k, "claude_md_project_") && exists:
 			p := str(info, "path")
 			d := ssStructDirname(p)
 			if strings.HasSuffix(kv.k, "_dotclaude") {
 				d = ssStructDirname(d)
 			}
-			out = pyObjSet(out, kv.k, pyObj{{"scope", "tree:" + upsEncodeProjectDir(d)},
-				{"items", pyObj{{ssStructBasename(p), tok(info)}}}})
+			out = jsonObjSet(out, kv.k, jsonObj{{"scope", "tree:" + upsEncodeProjectDir(d)},
+				{"items", jsonObj{{ssStructBasename(p), tok(info)}}}})
 		case kv.k == "memory_md" && exists && str(info, "path") != "":
 			proj := ssStructBasename(ssStructDirname(ssStructDirname(str(info, "path"))))
-			out = pyObjSet(out, kv.k, pyObj{{"scope", "project:" + proj}, {"items", pyObj{{"MEMORY.md", tok(info)}}}})
+			out = jsonObjSet(out, kv.k, jsonObj{{"scope", "project:" + proj}, {"items", jsonObj{{"MEMORY.md", tok(info)}}}})
 		}
 	}
 	names := func(comp string) []string {
-		info, _ := ssStructObjVal(comps, comp).(pyObj)
+		info, _ := ssStructObjVal(comps, comp).(jsonObj)
 		l, _ := ssStructObjVal(info, "names").([]any)
 		var outN []string
 		for _, x := range l {
@@ -90,16 +90,16 @@ func ssStructItemize(comps pyObj, claude string) pyObj {
 		}
 		return outN
 	}
-	detail, _ := ssStructObjVal(comps, "skills_detail").(pyObj)
-	skills := pyObj{}
+	detail, _ := ssStructObjVal(comps, "skills_detail").(jsonObj)
+	skills := jsonObj{}
 	for _, n := range names("skills") {
-		d, _ := ssStructObjVal(detail, n).(pyObj)
+		d, _ := ssStructObjVal(detail, n).(jsonObj)
 		ft, _ := ssStructObjVal(d, "frontmatter_tokens").(int64)
-		skills = pyObjSet(skills, n, ft)
+		skills = jsonObjSet(skills, n, ft)
 	}
-	out = pyObjSet(out, "skills", pyObj{{"scope", "global"}, {"items", skills}})
+	out = jsonObjSet(out, "skills", jsonObj{{"scope", "global"}, {"items", skills}})
 	for _, cs := range []string{"commands", "agents"} {
-		items := pyObj{}
+		items := jsonObj{}
 		base := ssStructNtJoin(claude, cs)
 		for _, n := range names(cs) {
 			p := ssStructNtJoin(base, n+".md")
@@ -107,24 +107,24 @@ func ssStructItemize(comps pyObj, claude string) pyObj {
 			if ssStructIsFile(p) {
 				t = ssStructTokensFromFrontmatter(p)
 			}
-			items = pyObjSet(items, n, t)
+			items = jsonObjSet(items, n, t)
 		}
-		out = pyObjSet(out, cs, pyObj{{"scope", "global"}, {"items", items}})
+		out = jsonObjSet(out, cs, jsonObj{{"scope", "global"}, {"items", items}})
 	}
-	rules, _ := ssStructObjVal(comps, "rules").(pyObj)
-	rItems := pyObj{}
+	rules, _ := ssStructObjVal(comps, "rules").(jsonObj)
+	rItems := jsonObj{}
 	files, _ := ssStructObjVal(rules, "files").([]any)
 	for _, f := range files {
-		fo := f.(pyObj)
+		fo := f.(jsonObj)
 		n, _ := ssStructObjVal(fo, "name").(string)
 		if n != "" {
-			rItems = pyObjSet(rItems, n, tok(fo))
+			rItems = jsonObjSet(rItems, n, tok(fo))
 		}
 	}
-	out = pyObjSet(out, "rules", pyObj{{"scope", "global"}, {"items", rItems}})
+	out = jsonObjSet(out, "rules", jsonObj{{"scope", "global"}, {"items", rItems}})
 	for _, comp := range []string{"plugin_skills", "plugin_commands", "mcp_tools"} {
-		info, _ := ssStructObjVal(comps, comp).(pyObj)
-		out = pyObjSet(out, comp, pyObj{{"scope", "global"}, {"items", pyObj{{"*", tok(info)}}}})
+		info, _ := ssStructObjVal(comps, comp).(jsonObj)
+		out = jsonObjSet(out, comp, jsonObj{{"scope", "global"}, {"items", jsonObj{{"*", tok(info)}}}})
 	}
 	return out
 }
@@ -135,8 +135,8 @@ func ssStructSHA1(s string) string {
 }
 
 // ssStructSnapshotHash is snapshot_hash(items_by_component).
-func ssStructSnapshotHash(snap pyObj) string {
-	return ssStructSHA1(pyDumps(snap, true, true))[:16]
+func ssStructSnapshotHash(snap jsonObj) string {
+	return ssStructSHA1(jsonDumps(snap, true, true))[:16]
 }
 
 // ssStructTrimID is trim_id(source, scope, component, item, ts) for str parts.
@@ -149,12 +149,12 @@ func ssStructTrimID(parts ...string) string {
 // ssStructAction is one append the tick makes (path, the record).
 type ssStructAction struct {
 	path   string
-	record pyObj
+	record jsonObj
 }
 
 type ssStructTickPlan struct {
 	ts       string
-	snapshot pyObj
+	snapshot jsonObj
 	stopped  bool // only the baseline capture runs (throttled)
 	actions  []ssStructAction
 }
@@ -180,7 +180,7 @@ func ssStructLatestView(rows []any) ssStructView {
 		if !ptQTruthy(cv) {
 			continue
 		}
-		cd, ok := cv.(pyObj)
+		cd, ok := cv.(jsonObj)
 		if !ok {
 			ssStructRaiseNow("AttributeError: items")
 		}
@@ -188,7 +188,7 @@ func ssStructLatestView(rows []any) ssStructView {
 			scope := ssStructGet(kv.v, "scope")
 			items := ssStructGet(kv.v, "items")
 			if !ptQTruthy(items) {
-				items = pyObj{}
+				items = jsonObj{}
 			}
 			view[ssStructViewKey(kv.k, ssStructKey(scope))] = items
 		}
@@ -200,7 +200,7 @@ func ssStructLatestView(rows []any) ssStructView {
 // compare unequal to 1 without raising).
 func ssStructSchemaKey(v any) string {
 	switch v.(type) {
-	case []any, pyObj:
+	case []any, jsonObj:
 		return "x"
 	}
 	return ssStructKey(v)
@@ -208,7 +208,7 @@ func ssStructSchemaKey(v any) string {
 
 // ssStructTrim is one load_trims entry.
 type ssStructTrim struct {
-	row      pyObj
+	row      jsonObj
 	idKey    string
 	id       any
 	closedAt any
@@ -263,7 +263,7 @@ func ssStructLoadTrims(rows []any) []ssStructTrim {
 		if b := ssStructGet(r, "batch"); ptQTruthy(b) && voided[ssStructKey(b)] {
 			continue
 		}
-		row := r.(pyObj)
+		row := r.(jsonObj)
 		if _, has, _ := ssStructuralToEpoch(ssStructObjVal(row, "ts")); !has {
 			continue
 		}
@@ -319,8 +319,8 @@ func ssStructEvidence(claude, comp, item, scope string) string {
 var ssStructTierBySource = map[string]string{"audit_action": "measured", "detected": "unattributed"}
 
 // ssStructMakeTrim is make_trim(..., origin="snapshot_diff").
-func ssStructMakeTrim(comp, item, scope string, before, after int64, ts, src, ev string) pyObj {
-	return pyObj{
+func ssStructMakeTrim(comp, item, scope string, before, after int64, ts, src, ev string) jsonObj {
+	return jsonObj{
 		{"kind", "trim"}, {"schema", int64(1)}, {"component", comp}, {"item", item}, {"scope", scope},
 		{"tokens_before", before}, {"tokens_after", after}, {"ts", ts}, {"source", src},
 		{"tier", ssStructTierBySource[src]}, {"evidence", ev}, {"origin", "snapshot_diff"},
@@ -329,22 +329,22 @@ func ssStructMakeTrim(comp, item, scope string, before, after int64, ts, src, ev
 }
 
 // ssStructDetect is detect_trims(prev_view, new_snapshot, ts, claude_dir, open_keys).
-func ssStructDetect(view ssStructView, snap pyObj, ts, claude string, open map[string]bool) []pyObj {
-	var out []pyObj
+func ssStructDetect(view ssStructView, snap jsonObj, ts, claude string, open map[string]bool) []jsonObj {
+	var out []jsonObj
 	for _, kv := range snap {
-		entry := kv.v.(pyObj)
+		entry := kv.v.(jsonObj)
 		scope := ssStructObjVal(entry, "scope").(string)
 		oldV, ok := view[ssStructViewKey(kv.k, ssStructKey(scope))]
 		if !ok {
 			continue
 		}
-		newItems := ssStructObjVal(entry, "items").(pyObj)
+		newItems := ssStructObjVal(entry, "items").(jsonObj)
 		// `UNITEMIZED in old_items or UNITEMIZED in new_items`: old_items is
 		// any truthy JSON value of the history line.
 		oldStar := false
 		switch x := oldV.(type) {
-		case pyObj:
-			_, oldStar = pyObjGet(x, "*")
+		case jsonObj:
+			_, oldStar = jsonObjGet(x, "*")
 		case string:
 			oldStar = strings.Contains(x, "*")
 		case []any:
@@ -360,22 +360,22 @@ func ssStructDetect(view ssStructView, snap pyObj, ts, claude string, open map[s
 		if oldStar {
 			continue
 		}
-		if _, has := pyObjGet(newItems, "*"); has {
+		if _, has := jsonObjGet(newItems, "*"); has {
 			continue
 		}
-		old, isDict := oldV.(pyObj)
+		old, isDict := oldV.(jsonObj)
 		if !isDict {
 			ssStructRaiseNow("AttributeError: items") // old_items.items()
 		}
 		var appeared []int64
 		for _, n := range newItems {
-			if _, has := pyObjGet(old, n.k); !has {
+			if _, has := jsonObjGet(old, n.k); !has {
 				appeared = append(appeared, n.v.(int64))
 			}
 		}
 		for _, it := range old {
 			var after int64
-			nv, inNew := pyObjGet(newItems, it.k)
+			nv, inNew := jsonObjGet(newItems, it.k)
 			if inNew {
 				after = nv.(int64)
 			}
@@ -413,7 +413,7 @@ func ssStructDetect(view ssStructView, snap pyObj, ts, claude string, open map[s
 
 // ssStructPlanTick plans tick(data_dir, snapshot, claude_dir) after the
 // baseline capture. A raise stops the plan where Python stops writing.
-func ssStructPlanTick(snapDir, claude string, snapshot pyObj, now time.Time) *ssStructTickPlan {
+func ssStructPlanTick(snapDir, claude string, snapshot jsonObj, now time.Time) *ssStructTickPlan {
 	p := &ssStructTickPlan{ts: ssStructNowISO(now), snapshot: snapshot}
 	histPath := filepath.Join(snapDir, ssStructHistoryFile)
 	trimsPath := filepath.Join(snapDir, ssStructTrimsFile)
@@ -443,9 +443,9 @@ func ssStructPlanTick(snapDir, claude string, snapshot pyObj, now time.Time) *ss
 		for _, t := range openT {
 			compV := ssStructItem(t.row, "component")
 			ck := ssStructKey(compV)
-			var entry pyObj
+			var entry jsonObj
 			if cs, ok := compV.(string); ok && strings.HasPrefix(ck, "s") {
-				entry, _ = ssStructObjVal(snapshot, cs).(pyObj)
+				entry, _ = ssStructObjVal(snapshot, cs).(jsonObj)
 			}
 			if len(entry) == 0 {
 				continue
@@ -454,19 +454,19 @@ func ssStructPlanTick(snapDir, claude string, snapshot pyObj, now time.Time) *ss
 			if s, ok := scopeV.(string); !ok || ssStructObjVal(entry, "scope") != s {
 				continue
 			}
-			items := ssStructObjVal(entry, "items").(pyObj)
+			items := ssStructObjVal(entry, "items").(jsonObj)
 			itemV := ssStructObjVal(t.row, "item")
 			ik := ssStructKey(itemV)
 			if itemV == "*" || !strings.HasPrefix(ik, "s") {
 				continue
 			}
-			cur, has := pyObjGet(items, itemV.(string))
+			cur, has := jsonObjGet(items, itemV.(string))
 			if !has {
 				continue
 			}
 			after := ssStructInt(ssStructItem(t.row, "tokens_after"))
 			if cur.(int64) >= after+max(int64(1), ssStructFloorDiv(t.tokens, 2)) {
-				p.actions = append(p.actions, ssStructAction{trimsPath, pyObj{{"kind", "close"}, {"trim_id", t.id},
+				p.actions = append(p.actions, ssStructAction{trimsPath, jsonObj{{"kind", "close"}, {"trim_id", t.id},
 					{"ts", p.ts}, {"reason", "item restored"}}})
 				closed[t.idKey] = true
 			}
@@ -500,7 +500,7 @@ func ssStructPlanTick(snapDir, claude string, snapshot pyObj, now time.Time) *ss
 			p.actions = append(p.actions, ssStructAction{trimsPath, t})
 		}
 		if len(histRows) == 0 || ssStructGet(histRows[len(histRows)-1], "hash") != h {
-			p.actions = append(p.actions, ssStructAction{histPath, pyObj{{"schema", int64(1)}, {"ts", p.ts},
+			p.actions = append(p.actions, ssStructAction{histPath, jsonObj{{"schema", int64(1)}, {"ts", p.ts},
 				{"hash", h}, {"components", snapshot}}})
 		}
 	})
@@ -511,7 +511,7 @@ func ssStructPlanTick(snapDir, claude string, snapshot pyObj, now time.Time) *ss
 
 // ssStructCaptureInstallBaseline is capture_install_baseline: the file is
 // written once (O_EXCL); false when it exists; an OSError raises.
-func ssStructCaptureInstallBaseline(dir string, snapshot pyObj, ts string) error {
+func ssStructCaptureInstallBaseline(dir string, snapshot jsonObj, ts string) error {
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return err
 	}
@@ -522,7 +522,7 @@ func ssStructCaptureInstallBaseline(dir string, snapshot pyObj, ts string) error
 		}
 		return err
 	}
-	body := pyDumps(pyObj{{"schema", int64(1)}, {"ts", ts}, {"components", snapshot}, {"immutable", true}}, true, false)
+	body := jsonDumps(jsonObj{{"schema", int64(1)}, {"ts", ts}, {"components", snapshot}, {"immutable", true}}, true, false)
 	_, err = f.WriteString(body)
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -532,7 +532,7 @@ func ssStructCaptureInstallBaseline(dir string, snapshot pyObj, ts string) error
 
 // ssStructAppend is _append(path, record): one sort_keys line through a
 // text-mode os.open descriptor.
-func ssStructAppend(path string, record pyObj) error {
+func ssStructAppend(path string, record jsonObj) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return err
 	}
@@ -540,7 +540,7 @@ func ssStructAppend(path string, record pyObj) error {
 	if err != nil {
 		return err
 	}
-	_, err = f.WriteString(pyDumps(record, true, true) + ssStructOSWriteNL)
+	_, err = f.WriteString(jsonDumps(record, true, true) + ssStructOSWriteNL)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -550,7 +550,7 @@ func ssStructAppend(path string, record pyObj) error {
 // ssStructTick is session_start_tick() once its throttle says a tick is due
 // (ssStructuralTickDue). It returns the measured components for the
 // pristine capture (raised=true: measure_components raised).
-func ssStructTick(c *ssCtx) (comps pyObj, raised bool) {
+func ssStructTick(c *ssCtx) (comps jsonObj, raised bool) {
 	m := newSSStructM(c)
 	if m == nil {
 		return nil, true

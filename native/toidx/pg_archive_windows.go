@@ -59,14 +59,14 @@ func pgManifestTotals(dir string) (count, chars int64) {
 		if line == "" {
 			continue
 		}
-		v, err := pyJSONLoads(line)
+		v, err := jsonLoads(line)
 		if err == errPyJSONUnsure {
 			ptQFail("manifest line this port cannot decode")
 		}
 		if err != nil {
 			continue // JSONDecodeError
 		}
-		entry, isObj := v.(pyObj)
+		entry, isObj := v.(jsonObj)
 		if !isObj {
 			ptQFail("manifest entry that is not a dict") // AttributeError escapes
 		}

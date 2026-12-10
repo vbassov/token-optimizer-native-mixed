@@ -92,7 +92,7 @@ func ssSCEnable(c *ssCtx) {
 		if !ok {
 			return // unknown-settings
 		}
-		val, has := pyObjGet(data, ssSCKey)
+		val, has := jsonObjGet(data, ssSCKey)
 		if s, isStr := val.(string); has && isStr && s == "1h" {
 			ssSCJudgeInPlace(c)
 			return
@@ -101,9 +101,9 @@ func ssSCEnable(c *ssCtx) {
 		if has && val != nil {
 			prev = val
 		}
-		marker = pyObjSet(marker, "state", "user-declined")
-		marker = pyObjSet(marker, "declined_ts", now)
-		marker = pyObjSet(marker, "declined_previous", prev)
+		marker = jsonObjSet(marker, "state", "user-declined")
+		marker = jsonObjSet(marker, "declined_ts", now)
+		marker = jsonObjSet(marker, "declined_previous", prev)
 		ssSCWriteMarker(c, marker)
 		return
 	}
@@ -119,8 +119,8 @@ func ssSCEnable(c *ssCtx) {
 	if !ok {
 		return
 	}
-	if val, has := pyObjGet(data, ssSCKey); has {
-		ssSCWriteMarker(c, pyObj{{"state", "user-set"}, {"ts", now}, {"set_by", "user"}})
+	if val, has := jsonObjGet(data, ssSCKey); has {
+		ssSCWriteMarker(c, jsonObj{{"state", "user-set"}, {"ts", now}, {"set_by", "user"}})
 		if s, isStr := val.(string); isStr && s == "1h" {
 			ssSCJudgeInPlace(c)
 		}
@@ -130,36 +130,36 @@ func ssSCEnable(c *ssCtx) {
 }
 
 // ssSCState is (marker or {}).get("state") as a str ("" for anything else).
-func ssSCState(marker pyObj) string {
-	v, _ := pyObjGet(marker, "state")
+func ssSCState(marker jsonObj) string {
+	v, _ := jsonObjGet(marker, "state")
 	s, _ := v.(string)
 	return s
 }
 
 // ssSCReadMarker is _subagent_cache_read_marker() (nil: None).
-func ssSCReadMarker(c *ssCtx) pyObj {
+func ssSCReadMarker(c *ssCtx) jsonObj {
 	f := ptQReadJSON(filepath.Join(c.snap, ssSCMarkerName), false)
 	if f.state != ptQFileOK {
 		return nil
 	}
-	o, _ := f.v.(pyObj)
+	o, _ := f.v.(jsonObj)
 	return o
 }
 
 // ssSCWriteMarker is _subagent_cache_write_marker(record): json.dump to a
 // mkstemp sibling, then os.replace. Never raises.
-func ssSCWriteMarker(c *ssCtx, rec pyObj) {
+func ssSCWriteMarker(c *ssCtx, rec jsonObj) {
 	ssMiscWriteJSONAtomic(filepath.Join(c.snap, ssSCMarkerName), rec, ".subagent_cache.")
 }
 
 // ssMiscWriteJSONAtomic is _subagent_cache_write_json_atomic(path, record, prefix)
 // (the mkstemp prefix is Python's; the temp name is writeFileAtomic's).
-func ssMiscWriteJSONAtomic(path string, rec pyObj, prefix string) {
+func ssMiscWriteJSONAtomic(path string, rec jsonObj, prefix string) {
 	_ = prefix
 	if os.MkdirAll(filepath.Dir(path), 0o777) != nil {
 		return
 	}
-	_ = writeStringAtomic(path, pyDumps(rec, true, false), 0o600)
+	_ = writeStringAtomic(path, jsonDumps(rec, true, false), 0o600)
 }
 
 // ssSCExternalHolder is `_subagent_cache_external_key_holder() is not None`:
@@ -183,8 +183,8 @@ func ssSCExternalHolder(c *ssCtx) bool {
 		case ptQFileMissing:
 			continue
 		case ptQFileOK:
-			if o, isObj := f.v.(pyObj); isObj {
-				if _, has := pyObjGet(o, ssSCKey); has {
+			if o, isObj := f.v.(jsonObj); isObj {
+				if _, has := jsonObjGet(o, ssSCKey); has {
 					return true
 				}
 			}
@@ -203,7 +203,7 @@ func ssSCJudgeInPlace(c *ssCtx) {
 	marker := ssSCReadMarker(c)
 	var since *float64
 	if ssSCState(marker) == "set" {
-		v, has := pyObjGet(marker, "set_ts")
+		v, has := jsonObjGet(marker, "set_ts")
 		if !has {
 			ssMiscAbortNow() // marker["set_ts"]: KeyError
 		}
@@ -215,46 +215,46 @@ func ssSCJudgeInPlace(c *ssCtx) {
 }
 
 // ssSCAutoGate is _subagent_cache_auto_gate(marker, now).
-func ssSCAutoGate(c *ssCtx, marker pyObj, now float64) {
+func ssSCAutoGate(c *ssCtx, marker jsonObj, now float64) {
 	state, rec := ssSCVerdictFor(c, now)
-	var decision pyObj
+	var decision jsonObj
 	if state == "fresh" {
-		complete, _ := pyObjGet(rec, "complete")
-		payoffV, _ := pyObjGet(rec, "payoff")
-		payoff, isObj := payoffV.(pyObj)
+		complete, _ := jsonObjGet(rec, "complete")
+		payoffV, _ := jsonObjGet(rec, "payoff")
+		payoff, isObj := payoffV.(jsonObj)
 		if ptQTruthy(complete) && isObj {
 			decision = ssSCJudge(payoff)
 		} else {
-			reason, _ := pyObjGet(rec, "reason")
+			reason, _ := jsonObjGet(rec, "reason")
 			r := "partial"
 			if ptQTruthy(reason) {
 				r = ptQStr(reason)
 			}
-			decision = pyObj{{"decision", "not-enough-data"},
+			decision = jsonObj{{"decision", "not-enough-data"},
 				{"reason", "not enough data: the last payoff scan did not finish (" + r + ")"}}
 		}
-		ts, _ := pyObjGet(rec, "ts")
-		decision = pyObjSet(decision, "verdict_ts", ts)
+		ts, _ := jsonObjGet(rec, "ts")
+		decision = jsonObjSet(decision, "verdict_ts", ts)
 	} else {
 		ssSCSpawnScan(c, now, nil)
-		decision = pyObj{{"decision", "pending"}, {"verdict_ts", nil},
+		decision = jsonObj{{"decision", "pending"}, {"verdict_ts", nil},
 			{"reason", "payoff scan runs in the background; it is judged at a later session start"}}
 	}
 	ssSCRecordDecision(c, marker, decision, now)
 }
 
 // ssSCVerdictFor is _subagent_cache_verdict_for(now, since_ts=None).
-func ssSCVerdictFor(c *ssCtx, now float64) (string, pyObj) {
+func ssSCVerdictFor(c *ssCtx, now float64) (string, jsonObj) {
 	f := ptQReadJSON(filepath.Join(c.snap, ssSCVerdictName), false)
 	if f.state != ptQFileOK {
 		return "missing", nil
 	}
-	rec, ok := f.v.(pyObj)
+	rec, ok := f.v.(jsonObj)
 	if !ok {
 		return "missing", nil
 	}
-	have, _ := pyObjGet(rec, "since_ts")
-	ts, _ := pyObjGet(rec, "ts")
+	have, _ := jsonObjGet(rec, "since_ts")
+	ts, _ := jsonObjGet(rec, "ts")
 	tf, st := pyFloatAny(ts)
 	if st != pyFloatOK {
 		return "missing", nil
@@ -270,55 +270,55 @@ func ssSCVerdictFor(c *ssCtx, now float64) (string, pyObj) {
 }
 
 // ssSCJudge is _subagent_cache_judge_payoff(payoff).
-func ssSCJudge(payoff pyObj) pyObj {
-	get := func(k string) any { v, _ := pyObjGet(payoff, k); return v }
+func ssSCJudge(payoff jsonObj) jsonObj {
+	get := func(k string) any { v, _ := jsonObjGet(payoff, k); return v }
 	n := ssPyIntOr(get("subagent_requests"), 0)
 	days := ssPyIntOr(get("window_days"), 30)
 	if n < ssSCMinRequests {
-		return pyObj{{"decision", "not-enough-data"}, {"reason", "not enough data: " + strconv.FormatInt(n, 10) +
+		return jsonObj{{"decision", "not-enough-data"}, {"reason", "not enough data: " + strconv.FormatInt(n, 10) +
 			" subagent requests in the last " + strconv.FormatInt(days, 10) + " days, need " + strconv.Itoa(ssSCMinRequests)}}
 	}
 	saved := ssPyFloatOr(get("savings_usd_est"))
 	premium := ssPyFloatOr(get("extra_write_cost_usd_est"))
 	if saved > 0 && saved >= ssSCMargin*premium {
 		tokens := ssPyIntOr(get("missed_read_tokens"), 0) + ssPyIntOr(get("realized_read_tokens"), 0)
-		return pyObj{{"decision", "recommend"}, {"tokens", tokens}, {"days", days},
+		return jsonObj{{"decision", "recommend"}, {"tokens", tokens}, {"days", days},
 			{"reason", "pays: saved $" + ssFmt2(saved) + " vs premium $" + ssFmt2(premium)}}
 	}
-	return pyObj{{"decision", "would-not-pay"},
+	return jsonObj{{"decision", "would-not-pay"},
 		{"reason", "would not pay: saved $" + ssFmt2(saved) + " vs premium $" + ssFmt2(premium)}}
 }
 
 // ssSCRecordDecision is _subagent_cache_record_decision(marker, decision, now).
-func ssSCRecordDecision(c *ssCtx, marker, decision pyObj, now float64) {
+func ssSCRecordDecision(c *ssCtx, marker, decision jsonObj, now float64) {
 	var priorV any
 	if marker != nil {
-		priorV, _ = pyObjGet(marker, "auto_decision")
+		priorV, _ = jsonObjGet(marker, "auto_decision")
 	}
-	prior := pyObj{}
+	prior := jsonObj{}
 	if ptQTruthy(priorV) {
-		o, isObj := priorV.(pyObj)
+		o, isObj := priorV.(jsonObj)
 		if !isObj {
 			ssMiscAbortNow() // prior.get: AttributeError
 		}
 		prior = o
 	}
-	pd, _ := pyObjGet(prior, "decision")
-	dd, _ := pyObjGet(decision, "decision")
+	pd, _ := jsonObjGet(prior, "decision")
+	dd, _ := jsonObjGet(decision, "decision")
 	if ssPyEq(pd, dd) {
-		pv, _ := pyObjGet(prior, "verdict_ts")
-		dv, _ := pyObjGet(decision, "verdict_ts")
+		pv, _ := jsonObjGet(prior, "verdict_ts")
+		dv, _ := jsonObjGet(decision, "verdict_ts")
 		if ssPyEq(pv, dv) {
-			pts, _ := pyObjGet(prior, "ts")
+			pts, _ := jsonObjGet(prior, "ts")
 			if f, st := pyFloatAny(pts); st == pyFloatOK && now-f < 86400 {
 				return
 			}
 		}
 	}
-	rec := append(pyObj{}, marker...)
-	ad := append(pyObj{}, decision...)
-	ad = pyObjSet(ad, "ts", now)
-	rec = pyObjSet(rec, "auto_decision", ad)
+	rec := append(jsonObj{}, marker...)
+	ad := append(jsonObj{}, decision...)
+	ad = jsonObjSet(ad, "ts", now)
+	rec = jsonObjSet(rec, "auto_decision", ad)
 	ssSCWriteMarker(c, rec)
 }
 
@@ -354,10 +354,10 @@ func ssEHRecsFresh(c *ssCtx) {
 		}
 		if rec := ssRecsReadRecord(c); rec != nil {
 			limit := float64(ssRecsRefreshS)
-			if p, _ := pyObjGet(rec, "provisional"); ptQTruthy(p) {
+			if p, _ := jsonObjGet(rec, "provisional"); ptQTruthy(p) {
 				limit = ssRecsLockStale
 			}
-			mts, _ := pyObjGet(rec, "measured_ts")
+			mts, _ := jsonObjGet(rec, "measured_ts")
 			var m any = int64(0)
 			if ptQTruthy(mts) {
 				m = mts
@@ -380,17 +380,17 @@ func ssEHRecsFresh(c *ssCtx) {
 }
 
 // ssRecsReadRecord is _recs_read_record() (nil: None).
-func ssRecsReadRecord(c *ssCtx) pyObj {
+func ssRecsReadRecord(c *ssCtx) jsonObj {
 	f := ptQReadJSON(filepath.Join(c.snap, ssRecsRecordName), false)
 	if f.state != ptQFileOK {
 		return nil
 	}
-	rec, ok := f.v.(pyObj)
+	rec, ok := f.v.(jsonObj)
 	if !ok {
 		return nil
 	}
-	schema, _ := pyObjGet(rec, "schema")
-	items, _ := pyObjGet(rec, "items")
+	schema, _ := jsonObjGet(rec, "schema")
+	items, _ := jsonObjGet(rec, "items")
 	if _, isList := items.([]any); !isList || !ssPyEq(schema, int64(1)) {
 		return nil
 	}
@@ -482,7 +482,7 @@ func ssPyEq(a, b any) bool {
 	}
 	isCont := func(v any) bool {
 		switch v.(type) {
-		case []any, pyObj, map[string]any:
+		case []any, jsonObj, map[string]any:
 			return true
 		}
 		return false

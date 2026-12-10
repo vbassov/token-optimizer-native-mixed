@@ -73,7 +73,7 @@ func dbDump(c *dbCtx, dir string) error {
 	}
 	var data, report string
 	if err := dbRecover(func() error {
-		data = pyDumps(built.Data, true, false)
+		data = jsonDumps(built.Data, true, false)
 		units, failed := map[string]any{}, map[string]any{}
 		for id, keys := range built.Units {
 			units[id] = keys
@@ -81,7 +81,7 @@ func dbDump(c *dbCtx, dir string) error {
 		for id, why := range built.Failed {
 			failed[id] = why
 		}
-		report = pyDumps(pyObj{{"units", units}, {"failed", failed}}, true, true)
+		report = jsonDumps(jsonObj{{"units", units}, {"failed", failed}}, true, true)
 		return nil
 	}); err != nil {
 		return err

@@ -38,7 +38,7 @@ func dbGapRfAvCtx(c *dbCtx) *avCtx {
 }
 
 // dbGapRfNext mirrors next_actions.on_savings_refresh(facade, summary).
-func dbGapRfNext(c *dbCtx, summary pyObj) {
+func dbGapRfNext(c *dbCtx, summary jsonObj) {
 	if !dbGapRfIs30(ptQGet(summary, "period_days", int64(30))) {
 		return
 	}
@@ -50,8 +50,8 @@ func dbGapRfNext(c *dbCtx, summary pyObj) {
 	plan, cachedAt := avNextCachedPlan(x, cachePath, now)
 	if cachedAt == nil { // plan is None
 		if avCatch(func() { plan = avBuildPlan(x) }) != "" || plan == nil {
-			plan = pyObj{} // _call returned None
-		} else if avNextWrite(cachePath, pyObj{{"computed_at", stamp}, {"plan", plan}}) != nil {
+			plan = jsonObj{} // _call returned None
+		} else if avNextWrite(cachePath, jsonObj{{"computed_at", stamp}, {"plan", plan}}) != nil {
 			dbGapRfRaise("OSError")
 		}
 	}
@@ -63,7 +63,7 @@ func dbGapRfNext(c *dbCtx, summary pyObj) {
 	found := false
 	actions, _ := ptQGet(result, "actions", nil).([]any)
 	for _, v := range actions {
-		a := v.(pyObj)
+		a := v.(jsonObj)
 		if net, isNum := ptQGet(a, "net_usd_month", nil).(float64); isNum && ptQGet(a, "bound", nil) == "firm" {
 			ident, amount, found = ptQGet(a, "id", nil), net, true
 			break
@@ -71,13 +71,13 @@ func dbGapRfNext(c *dbCtx, summary pyObj) {
 	}
 	historyPath := filepath.Join(dir, "next_action_history.json")
 	history := avNextRead(historyPath)
-	output := pyObj{}
+	output := jsonObj{}
 	if found && amount >= 5 {
 		id := ident.(string) // the candidate ids _report builds
-		fresh := pyObj{{"first_seen", stamp}, {"net_usd_month", amount}}
-		record, has := pyObjGet(history, id)
+		fresh := jsonObj{{"first_seen", stamp}, {"net_usd_month", amount}}
+		record, has := jsonObjGet(history, id)
 		if !has {
-			record = pyObj{} // history.get(ident, {})
+			record = jsonObj{} // history.get(ident, {})
 		}
 		age, old, ok := dbGapRfRecordAge(c, record, now)
 		if !ok {
@@ -86,11 +86,11 @@ func dbGapRfNext(c *dbCtx, summary pyObj) {
 		if amount >= 2*old || age >= 37 {
 			record, age = fresh, 0
 		}
-		history = pyObjSet(history, id, record)
+		history = jsonObjSet(history, id, record)
 		if age < 7 {
 			short := "+$" + avCommaFixed(amount, 0) + "/mo ready: /token-optimizer:next"
-			output = pyObj{{"id", id}, {"short", pyHead(short, 40)}, {"net_usd_month", amount},
-				{"first_seen", ptQGet(record.(pyObj), "first_seen", nil)}, {"computed_at", stamp}}
+			output = jsonObj{{"id", id}, {"short", pyHead(short, 40)}, {"net_usd_month", amount},
+				{"first_seen", ptQGet(record.(jsonObj), "first_seen", nil)}, {"computed_at", stamp}}
 		}
 	}
 	if avNextWrite(historyPath, history) != nil {
@@ -123,7 +123,7 @@ func dbGapRfPool(c *dbCtx) (pool any) {
 		if v := ptQGet(drops, "cost_saved_usd", nil); ptQTruthy(v) {
 			dollars = avFloatOf(v)
 		}
-		pool = pyObj{{"days", int64(30)}, {"events", avIntOr0(ptQGet(drops, "est_drops", nil))},
+		pool = jsonObj{{"days", int64(30)}, {"events", avIntOr0(ptQGet(drops, "est_drops", nil))},
 			{"cost_saved_usd", dollars}}
 	}) != "" {
 		return nil
@@ -135,11 +135,11 @@ func dbGapRfPool(c *dbCtx) (pool any) {
 // first_seen and float(record['net_usd_month']); ok=false where it raises KeyError,
 // ValueError or TypeError.
 func dbGapRfRecordAge(c *dbCtx, record any, now time.Time) (float64, float64, bool) {
-	rec, isDict := record.(pyObj)
+	rec, isDict := record.(jsonObj)
 	if !isDict {
 		return 0, 0, false // a list, str, number or None indexed by a str: TypeError
 	}
-	v, has := pyObjGet(rec, "first_seen")
+	v, has := jsonObjGet(rec, "first_seen")
 	if !has {
 		return 0, 0, false
 	}
@@ -152,7 +152,7 @@ func dbGapRfRecordAge(c *dbCtx, record any, now time.Time) (float64, float64, bo
 		ptQFail("db_gap_refresh_next_age_range")
 	}
 	age := float64(us) / 1e6 / 86400 // timedelta.total_seconds() / 86400
-	amount, has := pyObjGet(rec, "net_usd_month")
+	amount, has := jsonObjGet(rec, "net_usd_month")
 	if !has {
 		return 0, 0, false
 	}

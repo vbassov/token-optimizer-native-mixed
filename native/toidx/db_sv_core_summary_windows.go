@@ -19,9 +19,9 @@ type dbSvCoreSum struct {
 	// verbosity_steer_estimated, resume_lean_estimated, checkpoint_restore_estimated,
 	// verbosity_output_estimated): Python puts them between period_days and
 	// repriced_to_session_mix. On the except branch it is the zero summary.
-	Out pyObj
+	Out jsonObj
 	// Popped is _net_realized_savings' popped dict: name -> entry (nil for None), in pop order.
-	Popped pyObj
+	Popped jsonObj
 	Cutoff string
 	Failed bool // the except branch: every estimator key is None
 }
@@ -31,8 +31,8 @@ func dbSvCoreSavingsSummary(c *dbCtx, days int64, since string) dbSvCoreSum {
 	defer dbSvCoreGuard()
 	key := "db_sv_core.summary:" + strconv.FormatInt(days, 10) + ":" + since
 	s := c.Memo(key, func() any { return dbSvCoreSummaryCompute(c, days, since) }).(dbSvCoreSum)
-	s.Out = dbCopy(s.Out).(pyObj)
-	s.Popped = dbCopy(s.Popped).(pyObj)
+	s.Out = dbCopy(s.Out).(jsonObj)
+	s.Popped = dbCopy(s.Popped).(jsonObj)
 	return s
 }
 
@@ -60,9 +60,9 @@ func dbSvCoreSummaryCompute(c *dbCtx, days int64, since string) dbSvCoreSum {
 	if cutoff == "" {
 		cutoff = dbSvCoreCutoffISO(c, days)
 	}
-	zero := dbSvCoreSum{Cutoff: cutoff, Failed: true, Popped: pyObj{}, Out: pyObj{
+	zero := dbSvCoreSum{Cutoff: cutoff, Failed: true, Popped: jsonObj{}, Out: jsonObj{
 		{"total_tokens", int64(0)}, {"total_cost_usd", 0.0}, {"total_events", int64(0)},
-		{"by_category", pyObj{}}, {"daily_avg_usd", 0.0}, {"period_days", days},
+		{"by_category", jsonObj{}}, {"daily_avg_usd", 0.0}, {"period_days", days},
 		{"repriced_to_session_mix", false}, {"reprice_detail", nil},
 	}}
 	var rows []dbSvCoreRow
@@ -85,9 +85,9 @@ func dbSvCoreSummaryCompute(c *dbCtx, days int64, since string) dbSvCoreSum {
 	if days > 0 {
 		daily = pyDivN(pyFl(net.TotalCost), pyI(days))
 	}
-	labels := pyObj{}
+	labels := jsonObj{}
 	for _, kv := range net.ByCategory {
-		labels = append(labels, pyKV{kv.k, dbSvCoreLabel(kv.k)})
+		labels = append(labels, jsonKV{kv.k, dbSvCoreLabel(kv.k)})
 	}
 	unpriced := int64(0)
 	if rep.HasUnpriced {
@@ -97,7 +97,7 @@ func dbSvCoreSummaryCompute(c *dbCtx, days int64, since string) dbSvCoreSum {
 	for i, d := range deltas {
 		usd[i] = pyFl(d.USD)
 	}
-	out := pyObj{
+	out := jsonObj{
 		{"total_tokens", net.TotalTokens},
 		{"total_cost_usd", pyRoundN(pyFl(net.TotalCost), 4).f},
 		{"total_events", net.TotalEvents},
@@ -106,7 +106,7 @@ func dbSvCoreSummaryCompute(c *dbCtx, days int64, since string) dbSvCoreSum {
 		{"daily_avg_usd", pyRoundN(daily, 4).f},
 		{"period_days", days},
 		{"repriced_to_session_mix", net.Repriced},
-		{"reprice_detail", pyObj{
+		{"reprice_detail", jsonObj{
 			{"repriced_tokens", rep.Repriced},
 			{"unmeasured_tokens", rep.Unmeasured},
 			{"unpriced_tokens", unpriced},
@@ -177,22 +177,22 @@ func dbSvCoreSavingsRows(db *pyDB, cutoff string) []dbSvCoreRow {
 // dbSvCoreNet is the (by_category, total_tokens, total_cost, total_events, popped,
 // repriced_to_session_mix) tuple of _net_realized_savings.
 type dbSvCoreNet struct {
-	ByCategory  pyObj
+	ByCategory  jsonObj
 	TotalTokens int64
 	TotalCost   float64
 	TotalEvents int64
-	Popped      pyObj
+	Popped      jsonObj
 	Repriced    bool
 }
 
 // dbSvCoreNetRealized mirrors savings._net_realized_savings(rows, reprice_deltas); deltas are
 // the reprice dict's (event_type, usd) items in order (by_day off).
 func dbSvCoreNetRealized(rows []dbSvCoreRow, deltas []dbPricingRepriceDelta) dbSvCoreNet {
-	byCat := pyObj{}
+	byCat := jsonObj{}
 	tt, te := int64(0), int64(0)
 	tc := pyFl(0.0)
 	for _, r := range rows {
-		byCat = pyObjSet(byCat, r.EventType, pyObj{
+		byCat = jsonObjSet(byCat, r.EventType, jsonObj{
 			{"events", r.Events}, {"tokens_saved", r.Tokens}, {"cost_saved_usd", pyRoundN(r.Cost, 4).value()},
 		})
 		tt = pyAddN(pyI(tt), pyI(r.Tokens)).i
@@ -203,23 +203,23 @@ func dbSvCoreNetRealized(rows []dbSvCoreRow, deltas []dbPricingRepriceDelta) dbS
 
 	repriced := false
 	for _, d := range deltas {
-		v, ok := pyObjGet(byCat, d.EventType)
+		v, ok := jsonObjGet(byCat, d.EventType)
 		if !ok || !ptQTruthy(v) {
 			continue
 		}
 		cur := dbSvCoreFloatOr0(dbSvCoreDictGet(v, "cost_saved_usd", 0.0))
-		byCat = pyObjSet(byCat, d.EventType, pyObjSet(v.(pyObj), "cost_saved_usd", pyRoundN(pyFl(float64(cur+d.USD)), 4).f))
+		byCat = jsonObjSet(byCat, d.EventType, jsonObjSet(v.(jsonObj), "cost_saved_usd", pyRoundN(pyFl(float64(cur+d.USD)), 4).f))
 		total = float64(total + d.USD)
 		repriced = true
 	}
 
-	popped := pyObj{}
+	popped := jsonObj{}
 	for _, name := range dbSvCorePopNames {
-		v, ok := pyObjGet(byCat, name)
+		v, ok := jsonObjGet(byCat, name)
 		if ok {
 			byCat = dbSvCoreDel(byCat, name)
 		}
-		popped = append(popped, pyKV{name, v})
+		popped = append(popped, jsonKV{name, v})
 		if ok && ptQTruthy(v) {
 			tt = pySubN(pyI(tt), pyI(dbPricingPyInt(dbSvCoreDictGet(v, "tokens_saved", nil)))).i
 			total = float64(total - dbSvCoreFloatOr0(dbSvCoreDictGet(v, "cost_saved_usd", nil)))
@@ -228,14 +228,14 @@ func dbSvCoreNetRealized(rows []dbSvCoreRow, deltas []dbPricingRepriceDelta) dbS
 	}
 
 	// Bash archive expansions reverse Bash output savings, not MCP replacements.
-	if v, ok := pyObjGet(byCat, "bash_archive_reexpand"); ok && ptQTruthy(v) {
+	if v, ok := jsonObjGet(byCat, "bash_archive_reexpand"); ok && ptQTruthy(v) {
 		bt := dbPricingPyInt(dbSvCoreDictGet(v, "tokens_saved", nil))
 		bc := dbSvCoreFloatOr0(dbSvCoreDictGet(v, "cost_saved_usd", nil))
 		tt = pySubN(pyI(tt), pyMulN(pyI(2), pyI(bt))).i
 		total = float64(total - float64(2*bc))
 		te = pySubN(pyI(te), pyI(dbPricingPyInt(dbSvCoreDictGet(v, "events", nil)))).i
-		e := pyObjSet(v.(pyObj), "tokens_saved", pySubN(pyI(0), pyI(bt)).i)
-		byCat = pyObjSet(byCat, "bash_archive_reexpand", pyObjSet(e, "cost_saved_usd", -bc))
+		e := jsonObjSet(v.(jsonObj), "tokens_saved", pySubN(pyI(0), pyI(bt)).i)
+		byCat = jsonObjSet(byCat, "bash_archive_reexpand", jsonObjSet(e, "cost_saved_usd", -bc))
 	}
 
 	for _, p := range [][2]string{{"tool_archive_reexpand", "tool_archive"}, {"delta_read_reread", "delta_read"}} {
@@ -249,8 +249,8 @@ func dbSvCoreNetRealized(rows []dbSvCoreRow, deltas []dbPricingRepriceDelta) dbS
 }
 
 // dbSvCoreNetPositiveDebit mirrors limit_units.net_positive_debit(by_category, debit, credit).
-func dbSvCoreNetPositiveDebit(byCat *pyObj, debitKey, creditKey string) (int64, float64, int64) {
-	v, ok := pyObjGet(*byCat, debitKey)
+func dbSvCoreNetPositiveDebit(byCat *jsonObj, debitKey, creditKey string) (int64, float64, int64) {
+	v, ok := jsonObjGet(*byCat, debitKey)
 	if ok {
 		*byCat = dbSvCoreDel(*byCat, debitKey)
 	}
@@ -260,16 +260,16 @@ func dbSvCoreNetPositiveDebit(byCat *pyObj, debitKey, creditKey string) (int64, 
 	dTok := dbPricingPyInt(dbSvCoreDictGet(v, "tokens_saved", int64(0)))
 	dCost := dbSvCoreFloatOr0(dbSvCoreDictGet(v, "cost_saved_usd", 0.0))
 	dEvents := dbPricingPyInt(dbSvCoreDictGet(v, "events", int64(0)))
-	cv, has := pyObjGet(*byCat, creditKey)
+	cv, has := jsonObjGet(*byCat, creditKey)
 	if !has {
-		cv = pyObj{{"events", int64(0)}, {"tokens_saved", int64(0)}, {"cost_saved_usd", 0.0}}
-		*byCat = append(*byCat, pyKV{creditKey, cv})
+		cv = jsonObj{{"events", int64(0)}, {"tokens_saved", int64(0)}, {"cost_saved_usd", 0.0}}
+		*byCat = append(*byCat, jsonKV{creditKey, cv})
 	}
 	cTok := dbPricingPyInt(dbSvCoreDictGet(cv, "tokens_saved", int64(0)))
 	cCost := dbSvCoreFloatOr0(dbSvCoreDictGet(cv, "cost_saved_usd", 0.0))
-	credit := pyObjSet(cv.(pyObj), "tokens_saved", pySubN(pyI(cTok), pyI(dTok)).i)
-	credit = pyObjSet(credit, "cost_saved_usd", pyRoundN(pyFl(float64(cCost-dCost)), 4).f)
-	*byCat = pyObjSet(*byCat, creditKey, credit)
+	credit := jsonObjSet(cv.(jsonObj), "tokens_saved", pySubN(pyI(cTok), pyI(dTok)).i)
+	credit = jsonObjSet(credit, "cost_saved_usd", pyRoundN(pyFl(float64(cCost-dCost)), 4).f)
+	*byCat = jsonObjSet(*byCat, creditKey, credit)
 	return pyMulN(pyI(-2), pyI(dTok)).i, float64(-2 * dCost), pySubN(pyI(0), pyI(dEvents)).i
 }
 
@@ -282,12 +282,12 @@ type dbSvCoreRT struct {
 
 // dbSvCoreApplyRoundTrip mirrors limit_units.apply_round_trip_and_feature_net(summary,
 // counted=None, labels=_SAVINGS_CATEGORY_LABELS, conn=None) and returns the summary.
-func dbSvCoreApplyRoundTrip(summary pyObj) pyObj {
-	byCat, isObj := ptQGet(summary, "by_category", nil).(pyObj)
+func dbSvCoreApplyRoundTrip(summary jsonObj) jsonObj {
+	byCat, isObj := ptQGet(summary, "by_category", nil).(jsonObj)
 	if !isObj {
-		byCat = pyObj{}
+		byCat = jsonObj{}
 	}
-	rtV, hasRT := pyObjGet(byCat, "expand_round_trip")
+	rtV, hasRT := jsonObjGet(byCat, "expand_round_trip")
 	if hasRT {
 		byCat = dbSvCoreDel(byCat, "expand_round_trip")
 	}
@@ -305,11 +305,11 @@ func dbSvCoreApplyRoundTrip(summary pyObj) pyObj {
 		}
 		rtEv := dbPricingPyInt(dbSvCoreDictGet(rtV, "events", nil))
 		tt := dbPricingPyInt(ptQGet(summary, "total_tokens", nil))
-		summary = pyObjSet(summary, "total_tokens", pySubN(pyI(tt), pyMulN(pyI(2), pyI(rtTok))).i)
+		summary = jsonObjSet(summary, "total_tokens", pySubN(pyI(tt), pyMulN(pyI(2), pyI(rtTok))).i)
 		tc := dbSvCoreFloatOr0(ptQGet(summary, "total_cost_usd", nil))
-		summary = pyObjSet(summary, "total_cost_usd", pyRoundN(pyFl(float64(tc-float64(2*rtCost))), 4).f)
+		summary = jsonObjSet(summary, "total_cost_usd", pyRoundN(pyFl(float64(tc-float64(2*rtCost))), 4).f)
 		te := pySubN(pyI(dbPricingPyInt(ptQGet(summary, "total_events", nil))), pyI(rtEv))
-		summary = pyObjSet(summary, "total_events", pyMaxN(pyI(0), te).i)
+		summary = jsonObjSet(summary, "total_events", pyMaxN(pyI(0), te).i)
 	}
 
 	keys := make([]string, 0, len(byCat)+len(rtKeys))
@@ -317,17 +317,17 @@ func dbSvCoreApplyRoundTrip(summary pyObj) pyObj {
 		keys = append(keys, kv.k)
 	}
 	for _, k := range rtKeys {
-		if _, in := pyObjGet(byCat, k); !in {
+		if _, in := jsonObjGet(byCat, k); !in {
 			keys = append(keys, k)
 		}
 	}
-	featureNet := pyObj{}
+	featureNet := jsonObj{}
 	rr := 0.0 // repeat-read usd: counted=None
 	for _, feat := range keys {
-		ev, inCat := pyObjGet(byCat, feat)
-		entry := pyObj{}
+		ev, inCat := jsonObjGet(byCat, feat)
+		entry := jsonObj{}
 		if ptQTruthy(ev) {
-			e, isObj := ev.(pyObj)
+			e, isObj := ev.(jsonObj)
 			if !isObj {
 				ptQFail("db_sv_core_entry_not_a_dict")
 			}
@@ -337,15 +337,15 @@ func dbSvCoreApplyRoundTrip(summary pyObj) pyObj {
 		fwUSD := dbSvCoreFloatOr0(ptQGet(entry, "cost_saved_usd", nil))
 		rt := rtBy[feat]
 		if rt.tok != 0 && inCat {
-			entry = pyObjSet(entry, "tokens_saved", pySubN(pyI(fwTok), pyI(rt.tok)).i)
-			entry = pyObjSet(entry, "cost_saved_usd", pyRoundN(pyFl(float64(fwUSD-rt.usd)), 4).f)
-			byCat = pyObjSet(byCat, feat, entry)
+			entry = jsonObjSet(entry, "tokens_saved", pySubN(pyI(fwTok), pyI(rt.tok)).i)
+			entry = jsonObjSet(entry, "cost_saved_usd", pyRoundN(pyFl(float64(fwUSD-rt.usd)), 4).f)
+			byCat = jsonObjSet(byCat, feat, entry)
 		}
 		label, known := dbSvCoreLabels[feat]
 		if !known {
 			label = dbSvCoreTitle(feat)
 		}
-		featureNet = append(featureNet, pyKV{feat, pyObj{
+		featureNet = append(featureNet, jsonKV{feat, jsonObj{
 			{"label", label},
 			{"first_write_tokens", fwTok},
 			{"repeat_read_tokens", int64(0)},
@@ -357,17 +357,17 @@ func dbSvCoreApplyRoundTrip(summary pyObj) pyObj {
 			{"net_usd", pyRoundN(pyFl(float64(float64(fwUSD+rr)-rt.usd)), 4).f},
 		}})
 	}
-	summary = pyObjSet(summary, "by_category", byCat)
-	summary = pyObjSet(summary, "feature_net", featureNet)
-	summary = pyObjSet(summary, "round_trip_unknown", rtUnknown)
+	summary = jsonObjSet(summary, "by_category", byCat)
+	summary = jsonObjSet(summary, "feature_net", featureNet)
+	summary = jsonObjSet(summary, "round_trip_unknown", rtUnknown)
 	toks := make([]pyNum, 0, len(rtKeys))
 	usds := make([]pyNum, 0, len(rtKeys))
 	for _, k := range rtKeys {
 		toks = append(toks, pyI(rtBy[k].tok))
 		usds = append(usds, pyFl(rtBy[k].usd))
 	}
-	summary = pyObjSet(summary, "expand_round_trip_tokens", pySumN(toks...).value())
-	return pyObjSet(summary, "expand_round_trip_usd", pyRoundN(pySumN(usds...), 4).value())
+	summary = jsonObjSet(summary, "expand_round_trip_tokens", pySumN(toks...).value())
+	return jsonObjSet(summary, "expand_round_trip_usd", pyRoundN(pySumN(usds...), 4).value())
 }
 
 // dbSvCoreTitle is feat.replace("_", " ").title() for the label of an unknown category.

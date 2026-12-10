@@ -38,12 +38,12 @@ func (e *ptQEnv) selfHealIsNoop(pluginRoot string) {
 	case ptQFileOK:
 		// An AttributeError/TypeError here escapes _is_plugin_installed and
 		// the gate swallows it: the self-heal does nothing.
-		d, ok := reg.v.(pyObj)
+		d, ok := reg.v.(jsonObj)
 		if !ok {
 			return
 		}
-		switch p := ptQGet(d, "plugins", pyObj{}).(type) {
-		case pyObj:
+		switch p := ptQGet(d, "plugins", jsonObj{}).(type) {
+		case jsonObj:
 			for _, kv := range p {
 				if strings.Contains(ptQLower(kv.k), "token-optimizer") {
 					return
@@ -76,7 +76,7 @@ func (e *ptQEnv) selfHealIsNoop(pluginRoot string) {
 	}
 	cfg := ptQReadJSON(cfgPath, false)
 	if cfg.state == ptQFileOK {
-		d, ok := cfg.v.(pyObj)
+		d, ok := cfg.v.(jsonObj)
 		if !ok {
 			return // .get on a non-dict raises; the gate swallows it
 		}

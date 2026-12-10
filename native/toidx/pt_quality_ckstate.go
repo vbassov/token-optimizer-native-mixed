@@ -51,11 +51,11 @@ func ptQNorm(s string) string {
 	return strings.Join(strings.FieldsFunc(ptQPyLower(s), isPySpace), " ")
 }
 
-func ptQSrc(kind string, id any) pyObj {
+func ptQSrc(kind string, id any) jsonObj {
 	if id == nil {
-		return pyObj{{"kind", kind}, {"id", nil}}
+		return jsonObj{{"kind", kind}, {"id", nil}}
 	}
-	return pyObj{{"kind", kind}, {"id", ptQPyStr(id)}}
+	return jsonObj{{"kind", kind}, {"id", ptQPyStr(id)}}
 }
 
 func ptQSentences(text string) []string {
@@ -116,7 +116,7 @@ type ptQChanged struct{ path, op string }
 // ptQBuildTaskState is build_task_state(...) with archive_pointers=() (the
 // caller sets them afterwards).
 func ptQBuildTaskState(userTexts, assistantTexts []ptQTextSrc, calls []ptQToolCall, results []ptQToolResultObs,
-	todos []ptQTodo, changed []ptQChanged, objective pyObj) pyObj {
+	todos []ptQTodo, changed []ptQChanged, objective jsonObj) jsonObj {
 	var users []ptQTextSrc
 	for _, u := range userTexts {
 		if t := pyStrip(u.text); t != "" {
@@ -158,9 +158,9 @@ func ptQBuildTaskState(userTexts, assistantTexts []ptQTextSrc, calls []ptQToolCa
 			src = ptQSrc("user_message", nil)
 		}
 		objSource = src
-		objectiveObj = pyObj{{"text", ptQClip(objText, 1500)}, {"source", src}}
+		objectiveObj = jsonObj{{"text", ptQClip(objText, 1500)}, {"source", src}}
 	case len(users) > 0:
-		objectiveObj = pyObj{{"text", ptQClip(users[0].text, 1500)}, {"source", ptQSrc("user_message", users[0].sid)}}
+		objectiveObj = jsonObj{{"text", ptQClip(users[0].text, 1500)}, {"source", ptQSrc("user_message", users[0].sid)}}
 	}
 
 	type cinput struct {
@@ -198,7 +198,7 @@ outer:
 				continue
 			}
 			seenC[key] = true
-			constraints = append(constraints, pyObj{{"text", clip}, {"source", in.source}})
+			constraints = append(constraints, jsonObj{{"text", clip}, {"source", in.source}})
 			if len(constraints) >= 8 {
 				break outer
 			}
@@ -214,7 +214,7 @@ outer:
 		if st == "" {
 			st = "unknown"
 		}
-		requirements = append(requirements, pyObj{{"text", t.text}, {"status", st}, {"source", ptQSrc("todo_snapshot", nil)}})
+		requirements = append(requirements, jsonObj{{"text", t.text}, {"status", st}, {"source", ptQSrc("todo_snapshot", nil)}})
 	}
 
 	// results_by_id (exit_code is never set by the extractor: only the
@@ -270,7 +270,7 @@ outer:
 	}
 	checksOut := []any{}
 	for _, c := range checks {
-		checksOut = append(checksOut, pyObj{{"tool", c.tool}, {"target", c.target}, {"outcome", c.outcome},
+		checksOut = append(checksOut, jsonObj{{"tool", c.tool}, {"target", c.target}, {"outcome", c.outcome},
 			{"explicit_success", c.explicit}, {"source_id", c.id}, {"source", ptQSrc("tool_result", c.id)}})
 	}
 
@@ -290,7 +290,7 @@ outer:
 			continue
 		}
 		seenF[key] = true
-		facts = append(facts, pyObj{{"text", text}, {"source", ptQSrc("tool_result", c.id)}})
+		facts = append(facts, jsonObj{{"text", text}, {"source", ptQSrc("tool_result", c.id)}})
 		if len(facts) >= 8 {
 			break
 		}
@@ -312,7 +312,7 @@ outer:
 			continue
 		}
 		seenD[key] = true
-		dead = append(dead, pyObj{{"text", text}, {"tool", c.tool}, {"target", c.target}, {"source", ptQSrc("tool_result", c.id)}})
+		dead = append(dead, jsonObj{{"text", text}, {"tool", c.tool}, {"target", c.target}, {"source", ptQSrc("tool_result", c.id)}})
 		if len(dead) >= 8 {
 			break
 		}
@@ -332,7 +332,7 @@ assume:
 				continue
 			}
 			seenA[key] = true
-			assumptions = append(assumptions, pyObj{{"text", clip}, {"source", ptQSrc("assistant_message", a.sid)}})
+			assumptions = append(assumptions, jsonObj{{"text", clip}, {"source", ptQSrc("assistant_message", a.sid)}})
 			if len(assumptions) >= 8 {
 				break assume
 			}
@@ -352,7 +352,7 @@ assume:
 		if op == "" {
 			op = "modified"
 		}
-		changedOut = append(changedOut, pyObj{{"path", p}, {"op", op}, {"source", ptQSrc("tool_use", nil)}})
+		changedOut = append(changedOut, jsonObj{{"path", p}, {"op", op}, {"source", ptQSrc("tool_use", nil)}})
 	}
 
 	var next any
@@ -361,10 +361,10 @@ assume:
 		{"pending": true, "todo": true, "open": true},
 	} {
 		for _, r := range requirements {
-			ro := r.(pyObj)
+			ro := r.(jsonObj)
 			st, _ := ptQGet(ro, "status", "").(string)
 			if wanted[ptQPyLower(st)] {
-				next = pyObj{{"text", ptQClip(ptQGet(ro, "text", "").(string), 300)}, {"basis", "requirements"},
+				next = jsonObj{{"text", ptQClip(ptQGet(ro, "text", "").(string), 300)}, {"basis", "requirements"},
 					{"source", ptQGet(ro, "source", nil)}}
 				break
 			}
@@ -375,7 +375,7 @@ assume:
 	}
 	if next == nil && len(assistants) > 0 {
 		last := assistants[len(assistants)-1]
-		next = pyObj{{"text", ptQClip(last.text, 300)}, {"basis", "assistant_statement"},
+		next = jsonObj{{"text", ptQClip(last.text, 300)}, {"basis", "assistant_statement"},
 			{"source", ptQSrc("assistant_message", last.sid)}}
 	}
 
@@ -389,7 +389,7 @@ assume:
 			}
 		}
 		if all {
-			done = pyObj{{"text", "all " + itoa64(int64(len(tds))) + " tracked requirements marked completed"},
+			done = jsonObj{{"text", "all " + itoa64(int64(len(tds))) + " tracked requirements marked completed"},
 				{"basis", "todo_snapshot"}, {"source", ptQSrc("todo_snapshot", nil)}}
 		}
 	}
@@ -413,7 +413,7 @@ assume:
 	if len(assumptions) == 0 {
 		unknown = append(unknown, "assumptions")
 	}
-	return pyObj{{"version", int64(2)}, {"objective", objectiveObj}, {"user_constraints", constraints},
+	return jsonObj{{"version", int64(2)}, {"objective", objectiveObj}, {"user_constraints", constraints},
 		{"requirements", requirements}, {"verified_facts", facts}, {"assumptions", assumptions},
 		{"changed_files", changedOut}, {"checks", checksOut}, {"dead_ends", dead}, {"next_action", next},
 		{"done_condition", done}, {"archive_pointers", []any{}}, {"unknown_fields", unknown}}

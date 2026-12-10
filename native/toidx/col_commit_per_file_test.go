@@ -23,7 +23,7 @@ func TestCollectReleasesTheWriteLockBetweenTranscripts(t *testing.T) {
 
 	var hookErr error
 	hookRan := false
-	colDepParseSession = func(e *colEnv, path string) pyObj {
+	colDepParseSession = func(e *colEnv, path string) jsonObj {
 		// The first transcript parses to nothing; collect stamps its row (a
 		// write). While the second one is parsed, a hook writes a savings row
 		// with the 50 ms busy wait hooks use.

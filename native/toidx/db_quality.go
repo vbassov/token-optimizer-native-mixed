@@ -22,8 +22,8 @@ func init() {
 	dbRegister(dbUnit{ID: "quality", Keys: []string{"quality"}, Build: dbQualityBuild})
 }
 
-func dbQualityBuild(c *dbCtx) (pyObj, error) {
-	return pyObj{{"quality", dbQualityCollect(c)}}, nil
+func dbQualityBuild(c *dbCtx) (jsonObj, error) {
+	return jsonObj{{"quality", dbQualityCollect(c)}}, nil
 }
 
 // dbQualityCollect is _collect_quality_for_dashboard(): the result dict, or nil (None).
@@ -37,13 +37,13 @@ func dbQualityCollect(c *dbCtx) any {
 		return nil // ParseFailure ("unreadable", "too_large") is falsy
 	}
 	result := c.Env.computeQualityScoreRaw(qd, "")
-	result = pyObjSet(result, "total_messages", int64(len(qd.Messages)))
-	result = pyObjSet(result, "decisions_found", int64(len(qd.Decisions)))
+	result = jsonObjSet(result, "total_messages", int64(len(qd.Messages)))
+	result = jsonObjSet(result, "decisions_found", int64(len(qd.Decisions)))
 	// detect_runtime() is always "claude"; dbNewCtx refuses the remote hosts
 	// runtime_name_for_humans() would label differently.
-	result = pyObjSet(result, "runtime", "claude")
-	result = pyObjSet(result, "runtime_label", "Claude Code")
-	result = pyObjSet(result, "session_file", ptQPathName(path))
+	result = jsonObjSet(result, "runtime", "claude")
+	result = jsonObjSet(result, "runtime_label", "Claude Code")
+	result = jsonObjSet(result, "session_file", ptQPathName(path))
 	// quality_data.get("estimated") is never set by the parser.
 	return result
 }

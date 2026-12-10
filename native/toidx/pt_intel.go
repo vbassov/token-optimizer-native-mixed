@@ -383,12 +383,12 @@ func (j *ptIntelJob) run(r *ptRun) {
 	if j.hasError {
 		has = 1
 	}
-	_ = s.enqueue(pyObj{{"kind", "activity"}, {"tool_name", j.tool}, {"bucket", j.bucket}, {"has_error", has}, {"timestamp", ptNow()}})
+	_ = s.enqueue(jsonObj{{"kind", "activity"}, {"tool_name", j.tool}, {"bucket", j.bucket}, {"has_error", has}, {"timestamp", ptNow()}})
 	if j.redacts {
 		r.redactStatus()
 	}
 	if len(j.decisions) > 0 {
-		_ = s.enqueue(pyObj{{"kind", "decisions"}, {"decisions", j.decisions}})
+		_ = s.enqueue(jsonObj{{"kind", "decisions"}, {"decisions", j.decisions}})
 	}
 	if !j.considerIntel {
 		return
@@ -405,7 +405,7 @@ func (j *ptIntelJob) run(r *ptRun) {
 	if !allowed {
 		return
 	}
-	_ = s.enqueue(pyObj{{"kind", "intel"}, {"tool_name", j.fullTool}, {"tool_use_id", j.toolUseID},
+	_ = s.enqueue(jsonObj{{"kind", "intel"}, {"tool_name", j.fullTool}, {"tool_use_id", j.toolUseID},
 		{"summary", j.summary}, {"output_chars", j.outputChars}, {"timestamp", ptNow()}})
 }
 

@@ -7,7 +7,7 @@ package main
 // _human_user_text), lines read as transcript_stream._raw_lines does.
 //
 // Lone surrogate escapes: json.loads keeps "\udXXX" as a lone surrogate, which
-// a Go string cannot hold. A line pyJSONLoads refuses is parsed again with each
+// a Go string cannot hold. A line jsonLoads refuses is parsed again with each
 // lone surrogate mapped to its own private-use character (U+F0000 + offset).
 // Every use this reader makes of such a string is then exact (identity,
 // length, truthiness, strip), except where the text itself reaches a key,
@@ -53,7 +53,7 @@ type detcCall struct {
 type detcTurn struct {
 	fresh, cr, cc, cc1h, cc5m, out int64
 	model                          string
-	usage                          pyObj // kept only when it carries advisor iterations
+	usage                          jsonObj // kept only when it carries advisor iterations
 	reply                          int64
 	ut                             int
 }
@@ -100,13 +100,13 @@ const (
 )
 
 // detcHasAdvisorIterations is _has_advisor_iterations(usage).
-func detcHasAdvisorIterations(usage pyObj) bool {
+func detcHasAdvisorIterations(usage jsonObj) bool {
 	its, ok := ptQGet(usage, "iterations", nil).([]any)
 	if !ok {
 		return false
 	}
 	for _, it := range its {
-		if d, ok := it.(pyObj); ok && ptQGet(d, "type", nil) == "advisor_message" {
+		if d, ok := it.(jsonObj); ok && ptQGet(d, "type", nil) == "advisor_message" {
 			return true
 		}
 	}
@@ -114,12 +114,12 @@ func detcHasAdvisorIterations(usage pyObj) bool {
 }
 
 // detcHumanUserText is _human_user_text(rec).
-func detcHumanUserText(rec pyObj) bool {
+func detcHumanUserText(rec jsonObj) bool {
 	if ptQTruthy(ptQGet(rec, "isMeta", nil)) || ptQTruthy(ptQGet(rec, "isCompactSummary", nil)) {
 		return false
 	}
 	content := ptQGet(rec, "message", nil)
-	if m, ok := content.(pyObj); ok {
+	if m, ok := content.(jsonObj); ok {
 		content = ptQGet(m, "content", nil)
 	}
 	switch c := content.(type) {
@@ -129,7 +129,7 @@ func detcHumanUserText(rec pyObj) bool {
 		hasText := false
 		for _, b := range c {
 			switch x := b.(type) {
-			case pyObj:
+			case jsonObj:
 				t := ptQGet(x, "type", nil)
 				if t == "tool_result" {
 					return false
@@ -222,7 +222,7 @@ func detcMaskSurrogates(s string) (out string, changed, ok bool) {
 // JSONDecodeError / ValueError (the line is skipped); masked reports that lone
 // surrogates were replaced by their stand-ins.
 func detcLoads(text string) (v any, ok, masked bool) {
-	v, err := pyJSONLoads(text)
+	v, err := jsonLoads(text)
 	switch err {
 	case nil:
 		return v, true, false
@@ -234,7 +234,7 @@ func detcLoads(text string) (v any, ok, masked bool) {
 	if !okMask || !changed {
 		ptQFail("deterministic_candidates: transcript line json.loads cannot be reproduced")
 	}
-	v, err = pyJSONLoads(t2)
+	v, err = jsonLoads(t2)
 	switch err {
 	case nil:
 		return v, true, true
@@ -259,7 +259,7 @@ func detcTainted(v any) bool {
 				return true
 			}
 		}
-	case pyObj:
+	case jsonObj:
 		for _, kv := range x {
 			if detcTainted(kv.k) || detcTainted(kv.v) {
 				return true
@@ -355,7 +355,7 @@ func (s *detcScan) extract(path string, deadline float64) (*detcTrace, int) {
 		if !ok {
 			return
 		}
-		rec, ok := v.(pyObj)
+		rec, ok := v.(jsonObj)
 		if !ok || ptQGet(rec, "isSidechain", nil) == true {
 			return
 		}
@@ -382,9 +382,9 @@ func (s *detcScan) extract(path string, deadline float64) (*detcTrace, int) {
 }
 
 // assistant is extract_claude's rtype == "assistant" branch.
-func (s *detcScan) assistant(tr *detcTrace, rec pyObj, masked bool, turnByReq map[string]int,
+func (s *detcScan) assistant(tr *detcTrace, rec jsonObj, masked bool, turnByReq map[string]int,
 	callByID map[string]*detcCall, local map[string]bool) {
-	msg, ok := ptQGet(rec, "message", nil).(pyObj)
+	msg, ok := ptQGet(rec, "message", nil).(jsonObj)
 	if !ok {
 		return
 	}
@@ -407,10 +407,10 @@ func (s *detcScan) assistant(tr *detcTrace, rec pyObj, masked bool, turnByReq ma
 		}
 	}
 	turn := tr.turns[tidx]
-	if usage, ok := ptQGet(msg, "usage", nil).(pyObj); ok {
-		ccObj, ok := ptQGet(usage, "cache_creation", nil).(pyObj)
+	if usage, ok := ptQGet(msg, "usage", nil).(jsonObj); ok {
+		ccObj, ok := ptQGet(usage, "cache_creation", nil).(jsonObj)
 		if !ok {
-			ccObj = pyObj{}
+			ccObj = jsonObj{}
 		}
 		cc1 := ptQSafeInt(detcOr(ptQGet(ccObj, "ephemeral_1h_input_tokens", nil), ptQGet(usage, "ephemeral_1h_input_tokens", nil)))
 		cc5 := ptQSafeInt(detcOr(ptQGet(ccObj, "ephemeral_5m_input_tokens", nil), ptQGet(usage, "ephemeral_5m_input_tokens", nil)))
@@ -442,7 +442,7 @@ func (s *detcScan) assistant(tr *detcTrace, rec pyObj, masked bool, turnByReq ma
 		turn.reply += int64(pyStrLen(content))
 	case []any:
 		for _, b := range content {
-			block, ok := b.(pyObj)
+			block, ok := b.(jsonObj)
 			if !ok {
 				continue
 			}
@@ -463,9 +463,9 @@ func (s *detcScan) assistant(tr *detcTrace, rec pyObj, masked bool, turnByReq ma
 				if len(tr.calls) >= detcMaxCallsPerSession {
 					continue
 				}
-				inp, ok := ptQGet(block, "input", nil).(pyObj)
+				inp, ok := ptQGet(block, "input", nil).(jsonObj)
 				if !ok {
-					inp = pyObj{}
+					inp = jsonObj{}
 				}
 				if masked && (detcTainted(name) || detcTainted(inp)) {
 					ptQFail("deterministic_candidates: lone surrogate in a tool call")
@@ -484,11 +484,11 @@ func (s *detcScan) assistant(tr *detcTrace, rec pyObj, masked bool, turnByReq ma
 }
 
 // user is extract_claude's rtype == "user" branch.
-func (s *detcScan) user(tr *detcTrace, rec pyObj, callByID map[string]*detcCall) {
-	if m, ok := ptQGet(rec, "message", nil).(pyObj); ok {
+func (s *detcScan) user(tr *detcTrace, rec jsonObj, callByID map[string]*detcCall) {
+	if m, ok := ptQGet(rec, "message", nil).(jsonObj); ok {
 		if content, ok := ptQGet(m, "content", nil).([]any); ok {
 			for _, b := range content {
-				block, ok := b.(pyObj)
+				block, ok := b.(jsonObj)
 				if !ok || ptQGet(block, "type", nil) != "tool_result" {
 					continue
 				}
@@ -500,7 +500,7 @@ func (s *detcScan) user(tr *detcTrace, rec pyObj, callByID map[string]*detcCall)
 							call.ok = -1
 						}
 					}
-				case []any, pyObj:
+				case []any, jsonObj:
 					ptQFail("deterministic_candidates: unhashable tool_use_id") // TypeError -> status "error"
 				}
 			}

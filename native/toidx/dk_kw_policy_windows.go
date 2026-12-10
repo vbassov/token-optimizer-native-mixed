@@ -107,7 +107,7 @@ func dkKwKey(v any) string {
 			b.WriteString(wrap(dkKwKey(e)))
 		}
 		return b.String()
-	case []any, pyObj:
+	case []any, jsonObj:
 		dkModRaise("TypeError")
 	}
 	ptQFail("hash of an unexpected type")
@@ -169,8 +169,8 @@ func dkKwIsNum(v any) bool {
 }
 
 // dkKwGet is row[key] (KeyError when missing).
-func dkKwGet(o pyObj, key string) any {
-	v, has := pyObjGet(o, key)
+func dkKwGet(o jsonObj, key string) any {
+	v, has := jsonObjGet(o, key)
 	if !has {
 		dkModRaise("KeyError")
 	}
@@ -180,14 +180,14 @@ func dkKwGet(o pyObj, key string) any {
 // ---- caps and attempts --------------------------------------------------------------
 
 // dkKwCaps is _caps(pause, session, day).
-func dkKwCaps(pause, session, day int64) pyObj {
-	return pyObj{{"pause_left", max(0, dkKwMaxPause-pause)}, {"session_day_left", max(0, dkKwMaxSessionDay-session)},
+func dkKwCaps(pause, session, day int64) jsonObj {
+	return jsonObj{{"pause_left", max(0, dkKwMaxPause-pause)}, {"session_day_left", max(0, dkKwMaxSessionDay-session)},
 		{"day_left", max(0, dkKwMaxDay-day)}}
 }
 
 // dkKwAutoRows is _auto_rows(rows).
-func dkKwAutoRows(rows []pyObj) []pyObj {
-	var out []pyObj
+func dkKwAutoRows(rows []jsonObj) []jsonObj {
+	var out []jsonObj
 	for _, r := range rows {
 		src := ptQGet(r, "source", nil)
 		if (dkModStrIs(src, "claude-code-mod") || dkModStrIs(src, "keepwarm-headless")) &&
@@ -199,7 +199,7 @@ func dkKwAutoRows(rows []pyObj) []pyObj {
 }
 
 // dkKwAttemptID is _attempt_id(row).
-func dkKwAttemptID(r pyObj) any {
+func dkKwAttemptID(r jsonObj) any {
 	if v := ptQGet(r, "action_id", nil); ptQTruthy(v) {
 		return v
 	}
@@ -210,7 +210,7 @@ func dkKwAttemptID(r pyObj) any {
 }
 
 // dkKwCapCounts is _cap_counts(rows, session_id, pause_start, now).
-func dkKwCapCounts(rows []pyObj, sid any, pauseStart, now float64) pyObj {
+func dkKwCapCounts(rows []jsonObj, sid any, pauseStart, now float64) jsonObj {
 	cancelled := map[string]bool{}
 	for _, r := range rows {
 		if dkModStrIs(ptQGet(r, "status", nil), "cancelled") {
@@ -254,7 +254,7 @@ func dkKwCapCounts(rows []pyObj, sid any, pauseStart, now float64) pyObj {
 
 // dkKwFailed is len(_failed_attempts(rows, now, days, session_id)); anySid
 // is session_id None.
-func dkKwFailed(rows []pyObj, now float64, days int64, sid any, anySid bool) int {
+func dkKwFailed(rows []jsonObj, now float64, days int64, sid any, anySid bool) int {
 	seen := map[string]bool{}
 	for _, r := range dkKwAutoRows(rows) {
 		if ptQGet(r, "proof", nil) != false {
@@ -324,7 +324,7 @@ func (c *dkModCtx) kwPingCostEst(prefix, model any) float64 {
 
 // kwSpendSummary is keepwarm_spend_summary(days, now, rows): the ping count
 // and net_usd (the rest of the summary is not read here).
-func (c *dkModCtx) kwSpendSummary(rows []pyObj, days int64, now float64) (int64, float64) {
+func (c *dkModCtx) kwSpendSummary(rows []jsonObj, days int64, now float64) (int64, float64) {
 	cutoff := now - float64(float64(days)*86400.0)
 	outcomes := map[string][]float64{}
 	for _, r := range rows {
@@ -404,7 +404,7 @@ func (c *dkModCtx) kwVerifiedSummary(days int64, now float64) (int64, float64) {
 	for _, row := range res {
 		keys[dkKwKey(row[0])] = true
 	}
-	var rows []pyObj
+	var rows []jsonObj
 	for _, r := range c.loadLedgerRows() {
 		if !dkModStrIs(ptQGet(r, "status", nil), "realized") || keys[dkKwKey(ptQGet(r, "pause_key", nil))] {
 			rows = append(rows, r)
@@ -428,7 +428,7 @@ func (c *dkModCtx) kwTripwireMode() string {
 	if f.state != ptQFileOK {
 		return "off"
 	}
-	o, isD := f.v.(pyObj)
+	o, isD := f.v.(jsonObj)
 	if !isD {
 		return "off"
 	}
@@ -489,7 +489,7 @@ func dkKwJSONSaysAPI(path string) string {
 	if f.state != ptQFileOK {
 		return ""
 	}
-	cfg, isD := f.v.(pyObj)
+	cfg, isD := f.v.(jsonObj)
 	if !isD {
 		return ""
 	}
@@ -498,12 +498,12 @@ func dkKwJSONSaysAPI(path string) string {
 			return "api"
 		}
 	}
-	if custom, isD := ptQGet(cfg, "customApiKeyResponses", nil).(pyObj); isD {
+	if custom, isD := ptQGet(cfg, "customApiKeyResponses", nil).(jsonObj); isD {
 		if approved, isL := ptQGet(custom, "approved", nil).([]any); isL && len(approved) > 0 {
 			return "api"
 		}
 	}
-	if oauth, isD := ptQGet(cfg, "oauthAccount", nil).(pyObj); isD && len(oauth) > 0 {
+	if oauth, isD := ptQGet(cfg, "oauthAccount", nil).(jsonObj); isD && len(oauth) > 0 {
 		return "subscription"
 	}
 	return ""
@@ -652,14 +652,14 @@ func (c *dkModCtx) kwHeadlessDisabled() string {
 func (c *dkModCtx) kwReadHistory() any {
 	f := ptQReadJSON(filepath.Join(c.snap, "keepwarm_return_history.json"), false)
 	if f.state != ptQFileOK {
-		return pyObj{}
+		return jsonObj{}
 	}
 	return f.v
 }
 
 // dkKwDictGet is d.get(key, def) where d must be a dict (else AttributeError).
 func dkKwDictGet(d any, key string, def any) any {
-	o, isD := d.(pyObj)
+	o, isD := d.(jsonObj)
 	if !isD {
 		dkModRaise("AttributeError")
 	}
@@ -678,15 +678,15 @@ type dkKwIn struct {
 	five, week any
 	now        float64
 	headless   bool
-	rows       []pyObj
+	rows       []jsonObj
 	haveRows   bool // rows is not None
 }
 
 // kwDecide is keepwarm_auto.decide(facade, ...).
-func (c *dkModCtx) kwDecide(in dkKwIn) (out pyObj) {
-	out = pyObj{{"action", "stop"}, {"reason", "error"}, {"p_return", 0.0}, {"ping_cost_usd", 0.0},
+func (c *dkModCtx) kwDecide(in dkKwIn) (out jsonObj) {
+	out = jsonObj{{"action", "stop"}, {"reason", "error"}, {"p_return", 0.0}, {"ping_cost_usd", 0.0},
 		{"avoided_usd", 0.0}, {"caps", dkKwCaps(0, 0, 0)}}
-	stop := func(reason string) pyObj { return dkModSet(out, "reason", reason) }
+	stop := func(reason string) jsonObj { return dkModSet(out, "reason", reason) }
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(dkModExc); !ok {
@@ -764,7 +764,7 @@ func (c *dkModCtx) kwDecide(in dkKwIn) (out pyObj) {
 			bucket = b
 		}
 	}
-	counts := dkKwDictGet(dkKwDictGet(history, "buckets", pyObj{}), strconv.FormatInt(bucket, 10), pyObj{})
+	counts := dkKwDictGet(dkKwDictGet(history, "buckets", jsonObj{}), strconv.FormatInt(bucket, 10), jsonObj{})
 	atRisk, okA := dkModPyInt(dkKwDictGet(counts, "at_risk", nil))
 	returned, okR := dkModPyInt(dkKwDictGet(counts, "returned", nil))
 	if !okA || !okR || atRisk < 20 || returned < 0 || returned > atRisk {
@@ -797,8 +797,8 @@ func (c *dkModCtx) kwDecide(in dkKwIn) (out pyObj) {
 // ---- health ----------------------------------------------------------------------
 
 // kwHealth is keepwarm_auto.health_block(facade).
-func (c *dkModCtx) kwHealth() (cfg pyObj) {
-	cfg = pyObj{{"state", "off"}, {"reason", "off"}, {"pings_7d", int64(0)}, {"proof_failed_7d", int64(0)},
+func (c *dkModCtx) kwHealth() (cfg jsonObj) {
+	cfg = jsonObj{{"state", "off"}, {"reason", "off"}, {"pings_7d", int64(0)}, {"proof_failed_7d", int64(0)},
 		{"net_usd_7d", nil}, {"caps", dkKwCaps(0, 0, 0)}}
 	defer func() {
 		if r := recover(); r != nil {

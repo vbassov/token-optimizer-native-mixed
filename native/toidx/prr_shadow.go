@@ -58,7 +58,7 @@ func prrSizeBand(n int64) string {
 // prrShadow is what the shadow measurement writes.
 type prrShadow struct {
 	markerKey  string
-	marker     pyObj // the stored JSON, without its timestamp
+	marker     jsonObj // the stored JSON, without its timestamp
 	event      ptCompressionEvent
 	language   string
 	band       string
@@ -132,7 +132,7 @@ func prrPlanShadow(job *prrJob, content *string, filePath, language string, size
 	roundedRatio := pyRoundN(pyFl(ratio), 4).value()
 	sh := &prrShadow{
 		markerKey: "shadow_fr:" + safePath,
-		marker:    pyObj{{"lang", language}, {"band", band}, {"ratio", roundedRatio}, {"resolved", int64(0)}},
+		marker:    jsonObj{{"lang", language}, {"band", band}, {"ratio", roundedRatio}, {"resolved", int64(0)}},
 		event: ptCompressionEvent{feature: "first_read_skeleton", sessionID: job.sid, commandPattern: language, tier: "opportunity",
 			detail: "shadow size_bytes=" + strconv.FormatInt(size, 10), originalTokens: orig, compressedTokens: skel, qualityPreserved: true},
 		language: language, band: band,
@@ -156,11 +156,11 @@ func prrRecordControl(snap, sessionID, toolUseID, path, language, band string) {
 	compact := func(items ...string) string {
 		parts := make([]string, len(items))
 		for i, it := range items {
-			parts[i] = pyDumps(it, true, false)
+			parts[i] = jsonDumps(it, true, false)
 		}
 		return "[" + strings.Join(parts, ",") + "]"
 	}
-	str := func(s string) string { return pyDumps(s, true, false) }
+	str := func(s string) string { return jsonDumps(s, true, false) }
 	row := `{"exposure_id":` + str(prrHexSHA(compact(sessionID, toolUseID, path, "no_map"))) +
 		`,"session_id":` + str(prrHexSHA(sessionID)) +
 		`,"tool_use_id":` + str(prrHexSHA(toolUseID)) +
@@ -176,8 +176,8 @@ func prrRecordControl(snap, sessionID, toolUseID, path, language, band string) {
 
 // run writes the shadow measurement in Python's order.
 func (sh *prrShadow) run(j *prrJob, s *ptStore, db *pyDB) {
-	marker := append(pyObj{{"ts", ptNow()}}, sh.marker...)
-	if _, err := db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", sh.markerKey, pyDumps(marker, true, false)); err != nil {
+	marker := append(jsonObj{{"ts", ptNow()}}, sh.marker...)
+	if _, err := db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", sh.markerKey, jsonDumps(marker, true, false)); err != nil {
 		_ = db.rollback()
 		return
 	}
@@ -188,5 +188,5 @@ func (sh *prrShadow) run(j *prrJob, s *ptStore, db *pyDB) {
 	ptLogCompressionEvent(j.snap, sh.event)
 	prrRecordControl(j.snap, j.sid, j.toolUseID, j.filePath, sh.language, sh.band)
 	sh.toolOutput[8] = ptNow()
-	_ = s.enqueue(pyObj{{"kind", "tool_output"}, {"values", sh.toolOutput}})
+	_ = s.enqueue(jsonObj{{"kind", "tool_output"}, {"values", sh.toolOutput}})
 }

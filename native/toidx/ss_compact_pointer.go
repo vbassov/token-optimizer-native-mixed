@@ -192,7 +192,7 @@ func ssNewSessionPointer(c *ssCtx, sid string) string {
 
 // ssPathOf is `mf.get("path") if isinstance(mf, dict) else mf`.
 func ssPathOf(item any) any {
-	if o, isObj := item.(pyObj); isObj {
+	if o, isObj := item.(jsonObj); isObj {
 		return ptQGet(o, "path", nil)
 	}
 	return item
@@ -229,7 +229,7 @@ func ssWorkPaths(e *ptQEnv, path string) []string {
 func ssDescriptor(e *ptQEnv, path string) string {
 	sc := e.readCheckpointSidecarSlim(path)
 	if g := ptQGet(sc, "git", nil); ptQTruthy(g) {
-		gObj, isObj := g.(pyObj)
+		gObj, isObj := g.(jsonObj)
 		if !isObj {
 			return "" // (sc.get("git") or {}).get: AttributeError
 		}
@@ -594,7 +594,7 @@ func ssWriteFlag(e *ptQEnv, sid, cpPath string, relevant bool) {
 	if err := pyMkdir(e.cacheDir, 0o777); err != nil {
 		return
 	}
-	payload := pyDumps(pyObj{{"checkpoint", cpPath}, {"ts", int64(ptQEpoch(time.Now()) * 1000)}, {"relevant", relevant}}, true, false)
+	payload := jsonDumps(jsonObj{{"checkpoint", cpPath}, {"ts", int64(ptQEpoch(time.Now()) * 1000)}, {"relevant", relevant}}, true, false)
 	_ = writeStringAtomic(p, payload, 0o666)
 }
 

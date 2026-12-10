@@ -1,6 +1,6 @@
 package main
 
-// pyjson_fast.go: the fast path of pyJSONLoads. The exact parser
+// json_fast.go: the fast path of jsonLoads. The exact parser
 // (pt_compress_json.go) turns the whole text into []rune and walks it a rune at
 // a time, which dominated the dashboard's transcript scans. Here fastjson
 // parses the text and the result is converted to the same Go values.
@@ -27,25 +27,25 @@ import (
 	"github.com/valyala/fastjson"
 )
 
-var pyJSONFastParsers = sync.Pool{New: func() any { return new(fastjson.Parser) }}
+var jsonFastParsers = sync.Pool{New: func() any { return new(fastjson.Parser) }}
 
-// pyJSONLoadsFast is pyJSONLoads for text the fast path takes; ok=false means
+// jsonLoadsFast is jsonLoads for text the fast path takes; ok=false means
 // "ask the exact parser", never an error of its own.
-func pyJSONLoadsFast(s string) (any, bool) {
-	if s == "" || !pyJSONFastSafe(s) {
+func jsonLoadsFast(s string) (any, bool) {
+	if s == "" || !jsonFastSafe(s) {
 		return nil, false
 	}
-	p := pyJSONFastParsers.Get().(*fastjson.Parser)
-	defer pyJSONFastParsers.Put(p)
+	p := jsonFastParsers.Get().(*fastjson.Parser)
+	defer jsonFastParsers.Put(p)
 	v, err := p.Parse(s)
 	if err != nil {
 		return nil, false
 	}
-	return pyJSONFromFast(v, 0)
+	return jsonFromFast(v, 0)
 }
 
-// pyJSONFastSafe scans the text once for what the fast path leaves to the exact parser.
-func pyJSONFastSafe(s string) bool {
+// jsonFastSafe scans the text once for what the fast path leaves to the exact parser.
+func jsonFastSafe(s string) bool {
 	if !utf8.ValidString(s) {
 		return false
 	}
@@ -87,8 +87,8 @@ func pyJSONFastSafe(s string) bool {
 	return true
 }
 
-// pyJSONFromFast copies a fastjson value out of the parser as pyJSONLoads values.
-func pyJSONFromFast(v *fastjson.Value, depth int) (any, bool) {
+// jsonFromFast copies a fastjson value out of the parser as jsonLoads values.
+func jsonFromFast(v *fastjson.Value, depth int) (any, bool) {
 	switch v.Type() {
 	case fastjson.TypeNull:
 		return nil, true
@@ -101,7 +101,7 @@ func pyJSONFromFast(v *fastjson.Value, depth int) (any, bool) {
 		return string(b), err == nil
 	case fastjson.TypeNumber:
 		raw := string(v.MarshalTo(nil))
-		if !pyJSONStrictNumber(raw) {
+		if !jsonStrictNumber(raw) {
 			return nil, false
 		}
 		return json.Number(raw), true
@@ -112,7 +112,7 @@ func pyJSONFromFast(v *fastjson.Value, depth int) (any, bool) {
 		arr, _ := v.Array()
 		out := make([]any, len(arr))
 		for i, it := range arr {
-			x, ok := pyJSONFromFast(it, depth+1)
+			x, ok := jsonFromFast(it, depth+1)
 			if !ok {
 				return nil, false
 			}
@@ -124,14 +124,14 @@ func pyJSONFromFast(v *fastjson.Value, depth int) (any, bool) {
 			return nil, false
 		}
 		o, _ := v.Object()
-		out := make(pyObj, 0, o.Len())
+		out := make(jsonObj, 0, o.Len())
 		var pos map[string]int
 		ok := true
 		o.Visit(func(k []byte, item *fastjson.Value) {
 			if !ok {
 				return
 			}
-			x, good := pyJSONFromFast(item, depth+1)
+			x, good := jsonFromFast(item, depth+1)
 			if !good {
 				ok = false
 				return
@@ -145,16 +145,16 @@ func pyJSONFromFast(v *fastjson.Value, depth int) (any, bool) {
 				return
 			}
 			pos[key] = len(out)
-			out = append(out, pyKV{key, x})
+			out = append(out, jsonKV{key, x})
 		})
 		return out, ok
 	}
 	return nil, false
 }
 
-// pyJSONStrictNumber: s is -?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?, and an
+// jsonStrictNumber: s is -?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?, and an
 // integer has at most 4300 digits (int() refuses more).
-func pyJSONStrictNumber(s string) bool {
+func jsonStrictNumber(s string) bool {
 	i, n := 0, len(s)
 	if i < n && s[i] == '-' {
 		i++

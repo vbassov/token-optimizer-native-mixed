@@ -105,7 +105,7 @@ func dmReadBody(r *http.Request, length int64) []byte {
 // drops the connection.
 func dmJSONBody(r *http.Request, length int64) (body any, ok bool) {
 	if length == 0 {
-		return pyObj{}, true
+		return jsonObj{}, true
 	}
 	data := dmReadBody(r, length)
 	if !dmUTF8Valid(data) {
@@ -129,12 +129,12 @@ func (s *dmServer) postV5Toggle(w http.ResponseWriter, r *http.Request) {
 		dmAbort()
 	}
 	if length > 4096 {
-		s.jsonResponse(w, r, 413, pyObj{{"ok", false}, {"msg", "payload too large"}})
+		s.jsonResponse(w, r, 413, jsonObj{{"ok", false}, {"msg", "payload too large"}})
 		return
 	}
 	body, ok := dmJSONBody(r, length)
 	if !ok {
-		s.jsonResponse(w, r, 400, pyObj{{"ok", false}, {"msg", "invalid json"}})
+		s.jsonResponse(w, r, 400, jsonObj{{"ok", false}, {"msg", "invalid json"}})
 		return
 	}
 	if !dmIsObj(body) {
@@ -144,7 +144,7 @@ func (s *dmServer) postV5Toggle(w http.ResponseWriter, r *http.Request) {
 	enabledV, _ := dmObjGet(body, "enabled")
 	enabled := dmTruthy(enabledV)
 	if !dmTruthy(nameV) {
-		s.jsonResponse(w, r, 400, pyObj{{"ok", false}, {"msg", "invalid feature name"}})
+		s.jsonResponse(w, r, 400, jsonObj{{"ok", false}, {"msg", "invalid feature name"}})
 		return
 	}
 	name, isStr := nameV.(string)
@@ -152,7 +152,7 @@ func (s *dmServer) postV5Toggle(w http.ResponseWriter, r *http.Request) {
 		dmAbort() // re.match(pattern, non-str): TypeError
 	}
 	if !dmMatchDollar(dmFeatureName(), name) {
-		s.jsonResponse(w, r, 400, pyObj{{"ok", false}, {"msg", "invalid feature name"}})
+		s.jsonResponse(w, r, 400, jsonObj{{"ok", false}, {"msg", "invalid feature name"}})
 		return
 	}
 	action := "disable"
@@ -161,14 +161,14 @@ func (s *dmServer) postV5Toggle(w http.ResponseWriter, r *http.Request) {
 	}
 	res := s.runChild(nil, 10*time.Second, "v5", action, name, "--json")
 	if res.TimedOut || res.StartErr != nil {
-		s.jsonResponse(w, r, 500, pyObj{{"ok", false}, {"msg", "toggle backend unavailable: " + res.errText()}})
+		s.jsonResponse(w, r, 500, jsonObj{{"ok", false}, {"msg", "toggle backend unavailable: " + res.errText()}})
 		return
 	}
 	if res.Undecodable {
 		dmAbort()
 	}
 	if res.Code == 0 {
-		var feats any = pyObj{}
+		var feats any = jsonObj{}
 		if v, parsed, unsure := dmLoads(res.Stdout); unsure {
 			dmAbort()
 		} else if parsed {
@@ -183,10 +183,10 @@ func (s *dmServer) postV5Toggle(w http.ResponseWriter, r *http.Request) {
 		if enabled {
 			state = "ENABLED"
 		}
-		s.jsonResponse(w, r, 200, pyObj{{"ok", true}, {"msg", state + ": " + name}, {"v5_features", feats}})
+		s.jsonResponse(w, r, 200, jsonObj{{"ok", true}, {"msg", state + ": " + name}, {"v5_features", feats}})
 		return
 	}
-	s.jsonResponse(w, r, 500, pyObj{{"ok", false}, {"msg", pyStrip(res.Stderr)}})
+	s.jsonResponse(w, r, 500, jsonObj{{"ok", false}, {"msg", pyStrip(res.Stderr)}})
 }
 
 // ---- api/skill/*, api/mcp/* ----------------------------------------------------
@@ -197,12 +197,12 @@ func (s *dmServer) postManage(w http.ResponseWriter, r *http.Request, clean stri
 		dmAbort()
 	}
 	if length > 4096 {
-		s.jsonResponse(w, r, 413, pyObj{{"ok", false}, {"msg", "payload too large"}})
+		s.jsonResponse(w, r, 413, jsonObj{{"ok", false}, {"msg", "payload too large"}})
 		return
 	}
 	body, ok := dmJSONBody(r, length)
 	if !ok {
-		s.jsonResponse(w, r, 400, pyObj{{"ok", false}, {"msg", "invalid json"}})
+		s.jsonResponse(w, r, 400, jsonObj{{"ok", false}, {"msg", "invalid json"}})
 		return
 	}
 	if !dmIsObj(body) {
@@ -210,7 +210,7 @@ func (s *dmServer) postManage(w http.ResponseWriter, r *http.Request, clean stri
 	}
 	nameV, _ := dmObjGet(body, "name")
 	if !dmTruthy(nameV) {
-		s.jsonResponse(w, r, 400, pyObj{{"ok", false}, {"msg", "invalid name"}})
+		s.jsonResponse(w, r, 400, jsonObj{{"ok", false}, {"msg", "invalid name"}})
 		return
 	}
 	name, isStr := nameV.(string)
@@ -218,13 +218,13 @@ func (s *dmServer) postManage(w http.ResponseWriter, r *http.Request, clean stri
 		dmAbort()
 	}
 	if !dmMatchDollar(dmManageName(), name) {
-		s.jsonResponse(w, r, 400, pyObj{{"ok", false}, {"msg", "invalid name"}})
+		s.jsonResponse(w, r, 400, jsonObj{{"ok", false}, {"msg", "invalid name"}})
 		return
 	}
 	endpoint := clean[len("api/"):]
 	res := s.runChild(nil, 15*time.Second, "api-manage", endpoint, name)
 	if res.TimedOut || res.StartErr != nil {
-		s.jsonResponse(w, r, 500, pyObj{{"ok", false}, {"msg", "manage backend unavailable: " + res.errText()}})
+		s.jsonResponse(w, r, 500, jsonObj{{"ok", false}, {"msg", "manage backend unavailable: " + res.errText()}})
 		return
 	}
 	if res.Undecodable {
@@ -246,7 +246,7 @@ func (s *dmServer) postManage(w http.ResponseWriter, r *http.Request, clean stri
 		if rs := []rune(msg); len(rs) > 200 {
 			msg = string(rs[:200])
 		}
-		s.jsonResponse(w, r, 500, pyObj{{"ok", false}, {"msg", msg}})
+		s.jsonResponse(w, r, 500, jsonObj{{"ok", false}, {"msg", msg}})
 		return
 	}
 	if !dmIsObj(payload) {
@@ -264,7 +264,7 @@ func (s *dmServer) postManage(w http.ResponseWriter, r *http.Request, clean stri
 
 func (s *dmServer) postRegenerate(w http.ResponseWriter, r *http.Request, clean string) {
 	invalid := func() {
-		s.jsonResponse(w, r, 400, pyObj{{"ok", false}, {"msg", "Invalid request."}})
+		s.jsonResponse(w, r, 400, jsonObj{{"ok", false}, {"msg", "Invalid request."}})
 	}
 	length, ok := dmContentLength(r)
 	if !ok || length < 0 || length > 4096 {
@@ -305,7 +305,7 @@ func (s *dmServer) postRegenerate(w http.ResponseWriter, r *http.Request, clean 
 	}
 
 	if strings.HasSuffix(clean, "/status") {
-		var result pyObj
+		var result jsonObj
 		jobID, _ := dmObjGet(body, "job_id")
 		s.mu.Lock()
 		if s.job != nil {
@@ -317,27 +317,27 @@ func (s *dmServer) postRegenerate(w http.ResponseWriter, r *http.Request, clean 
 		if result != nil {
 			s.jsonResponse(w, r, 200, result)
 		} else {
-			s.jsonResponse(w, r, 404, pyObj{{"ok", false}, {"msg", "Regeneration job not found."}})
+			s.jsonResponse(w, r, 404, jsonObj{{"ok", false}, {"msg", "Regeneration job not found."}})
 		}
 		return
 	}
 	var raw [16]byte
 	if _, err := rand.Read(raw[:]); err != nil {
-		s.jsonResponse(w, r, 500, pyObj{{"ok", false}, {"msg", "Could not start the update. Please try again."}})
+		s.jsonResponse(w, r, 500, jsonObj{{"ok", false}, {"msg", "Could not start the update. Please try again."}})
 		return
 	}
 	jobID := hex.EncodeToString(raw[:])
 	s.mu.Lock()
 	if s.regenInflight {
 		s.mu.Unlock()
-		s.jsonResponse(w, r, 409, pyObj{{"ok", false}, {"msg", "A regeneration is already running."}})
+		s.jsonResponse(w, r, 409, jsonObj{{"ok", false}, {"msg", "A regeneration is already running."}})
 		return
 	}
 	s.regenInflight = true
 	s.job = &dmJob{id: jobID, state: "running", progress: "Collecting usage data."}
 	s.mu.Unlock()
 	go s.runRegen(daysArg)
-	s.jsonResponse(w, r, 202, pyObj{{"ok", true}, {"job_id", jobID}})
+	s.jsonResponse(w, r, 202, jsonObj{{"ok", true}, {"job_id", jobID}})
 }
 
 // runRegen is run_regen(): collect, then dashboard --force [--days N].
@@ -403,12 +403,12 @@ func (s *dmServer) postSessionTurns(w http.ResponseWriter, r *http.Request) {
 		dmAbort()
 	}
 	if length < 0 || length > 65536 {
-		s.jsonResponse(w, r, 413, pyObj{{"error", "Request body too large"}})
+		s.jsonResponse(w, r, 413, jsonObj{{"error", "Request body too large"}})
 		return
 	}
 	body, ok := dmJSONBody(r, length)
 	if !ok {
-		body = pyObj{}
+		body = jsonObj{}
 	}
 	rawPath := ""
 	var rawV any
@@ -416,12 +416,12 @@ func (s *dmServer) postSessionTurns(w http.ResponseWriter, r *http.Request) {
 		rawV, _ = dmObjGet(body, "jsonl_path")
 	}
 	if !dmTruthy(rawV) {
-		s.jsonResponse(w, r, 400, pyObj{{"error", "Missing 'jsonl_path' field"}})
+		s.jsonResponse(w, r, 400, jsonObj{{"error", "Missing 'jsonl_path' field"}})
 		return
 	}
 	rp, isStr := rawV.(string)
 	if !isStr {
-		s.jsonResponse(w, r, 400, pyObj{{"error", "Missing 'jsonl_path' field"}})
+		s.jsonResponse(w, r, 400, jsonObj{{"error", "Missing 'jsonl_path' field"}})
 		return
 	}
 	rawPath = rp
@@ -431,19 +431,19 @@ func (s *dmServer) postSessionTurns(w http.ResponseWriter, r *http.Request) {
 		stem = name[:len(name)-len(".jsonl")]
 	}
 	if !dmMatchDollar(dmSessionStem(), stem) {
-		s.jsonResponse(w, r, 403, pyObj{{"error", "Forbidden: invalid session path"}})
+		s.jsonResponse(w, r, 403, jsonObj{{"error", "Forbidden: invalid session path"}})
 		return
 	}
 	res := s.runChild(nil, 60*time.Second, "conversation", stem, "--json")
 	if res.TimedOut || res.StartErr != nil {
-		s.jsonResponse(w, r, 500, pyObj{{"error", "Failed to load per-turn breakdown"}})
+		s.jsonResponse(w, r, 500, jsonObj{{"error", "Failed to load per-turn breakdown"}})
 		return
 	}
 	if res.Undecodable {
 		dmAbort()
 	}
 	if res.Code != 0 {
-		s.jsonResponse(w, r, 404, pyObj{{"error", "Session log not found"}})
+		s.jsonResponse(w, r, 404, jsonObj{{"error", "Session log not found"}})
 		return
 	}
 	out := res.Stdout
@@ -470,8 +470,8 @@ func (s *dmServer) postSessionTurns(w http.ResponseWriter, r *http.Request) {
 	}
 	list, isList := turns.([]any)
 	if !found || !isList {
-		s.jsonResponse(w, r, 500, pyObj{{"error", "Failed to load per-turn breakdown"}})
+		s.jsonResponse(w, r, 500, jsonObj{{"error", "Failed to load per-turn breakdown"}})
 		return
 	}
-	s.jsonResponse(w, r, 200, pyObj{{"ok", true}, {"turns", list}})
+	s.jsonResponse(w, r, 200, jsonObj{{"ok", true}, {"turns", list}})
 }

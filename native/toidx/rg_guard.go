@@ -83,7 +83,7 @@ func rgNativeTo(data []byte, now time.Time, stdout io.Writer) bool {
 		"archived on disk (id " + d.id + ") — re-fetching would re-inflate context with data " +
 		"you already have. Do NOT call " + d.tool + " again. Read the saved result by running this " +
 		"in Bash:\n    " + d.expand
-	out := pyDumps(pyObj{{"hookSpecificOutput", pyObj{
+	out := jsonDumps(jsonObj{{"hookSpecificOutput", jsonObj{
 		{"hookEventName", "PreToolUse"},
 		{"permissionDecision", "deny"},
 		{"permissionDecisionReason", reason},
@@ -236,17 +236,17 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 	}
 	nowS := float64(now.UnixNano()) / 1e9
 	for i := len(entries) - 1; i >= 0; i-- {
-		entry, isObj := entries[i].(pyObj)
+		entry, isObj := entries[i].(jsonObj)
 		if !isObj {
 			return allow, true // entry.get(...) raises AttributeError: the lookup gives up
 		}
-		if et, _ := pyObjGet(entry, "tool_name"); et != tool {
+		if et, _ := jsonObjGet(entry, "tool_name"); et != tool {
 			continue
 		}
-		if eh, _ := pyObjGet(entry, "args_hash"); eh != fp {
+		if eh, _ := jsonObjGet(entry, "args_hash"); eh != fp {
 			continue
 		}
-		tsv, _ := pyObjGet(entry, "timestamp")
+		tsv, _ := jsonObjGet(entry, "timestamp")
 		within, tsStatus := rgWithinWindow(tsv, nowS, resetAt, window)
 		if tsStatus == rgUnsure {
 			ptHandOff("timestamp")
@@ -255,7 +255,7 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		if !within {
 			return allow, true // the newest match is too old: so is every older one
 		}
-		idv, _ := pyObjGet(entry, "tool_use_id")
+		idv, _ := jsonObjGet(entry, "tool_use_id")
 		if !rgTruthy(idv) {
 			continue
 		}
@@ -271,7 +271,7 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		if !renderable {
 			continue
 		}
-		tokensv, _ := pyObjGet(entry, "tokens_est")
+		tokensv, _ := jsonObjGet(entry, "tokens_est")
 		tokens, verdict := rgTokens(tokensv)
 		switch verdict {
 		case rgReadUnsure:
@@ -323,7 +323,7 @@ func rgHugeInt(b []byte) bool {
 	return false
 }
 
-// rgTruthy is bool(v) for a value pyJSONLoads built.
+// rgTruthy is bool(v) for a value jsonLoads built.
 func rgTruthy(v any) bool {
 	switch x := v.(type) {
 	case nil:
@@ -338,7 +338,7 @@ func rgTruthy(v any) bool {
 		return x != 0
 	case []any:
 		return len(x) > 0
-	case pyObj:
+	case jsonObj:
 		return len(x) > 0
 	}
 	return true
@@ -385,7 +385,7 @@ func rgReadManifestTail(path string, size int64) ([]any, int) {
 	}
 	out := make([]any, 0, len(lines))
 	for _, ln := range lines {
-		v, err := pyJSONLoads(ln)
+		v, err := jsonLoads(ln)
 		switch err {
 		case nil:
 			out = append(out, v)
@@ -638,7 +638,7 @@ func rgEntryRenderable(archiveDir, id string) (renderable bool, response string,
 		}
 		return false, "", true // UnicodeDecodeError
 	}
-	v, err := pyJSONLoads(string(raw))
+	v, err := jsonLoads(string(raw))
 	if err == errPyJSONUnsure {
 		ptHandOff("entry_json")
 		return false, "", false
@@ -646,11 +646,11 @@ func rgEntryRenderable(archiveDir, id string) (renderable bool, response string,
 	if err != nil {
 		return false, "", true
 	}
-	obj, isObj := v.(pyObj)
+	obj, isObj := v.(jsonObj)
 	if !isObj {
 		return false, "", true
 	}
-	resp, _ := pyObjGet(obj, "response")
+	resp, _ := jsonObjGet(obj, "response")
 	s, isStr := resp.(string)
 	if !isStr || s == "" {
 		return false, "", true

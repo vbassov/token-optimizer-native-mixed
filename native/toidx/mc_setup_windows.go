@@ -32,13 +32,13 @@ func mcPastWrite(step func()) {
 }
 
 // mcSettingsForWrite is _read_settings_for_write(allow_missing=True).
-func mcSettingsForWrite(c *ssCtx) (pyObj, bool) {
+func mcSettingsForWrite(c *ssCtx) (jsonObj, bool) {
 	path := ssSettingsPath(c)
 	if ptQExists(path) {
 		return ssSettingsReadForWrite(c)
 	}
-	ssSettingsState.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(path), base: pyObj{}}
-	return pyObj{}, true
+	ssSettingsState.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(path), base: jsonObj{}}
+	return jsonObj{}, true
 }
 
 // ---- daemon-consent -----------------------------------------------------------
@@ -64,8 +64,8 @@ func runDaemonConsent(args []string) (code int) {
 		f := ptQReadJSON(path, false)
 		switch f.state {
 		case ptQFileOK:
-			if o, isObj := f.v.(pyObj); isObj {
-				line(pyDumps(o, true, false))
+			if o, isObj := f.v.(jsonObj); isObj {
+				line(jsonDumps(o, true, false))
 				return 0
 			}
 		case ptQFileBadUTF8: // not caught: Python tracebacks (UnicodeDecodeError)
@@ -99,7 +99,7 @@ func runDaemonConsent(args []string) (code int) {
 			line("[Error] --set requires yes|no|unset, got " + pyReprStr(value))
 			return 1
 		}
-		record := pyDumps(pyObj{{"prompted", true}, {"consent", consent},
+		record := jsonDumps(jsonObj{{"prompted", true}, {"consent", consent},
 			{"ts", ptPyNowISO(time.Now())}, {"platform", "Windows"}}, true, false)
 		err := os.MkdirAll(snap, 0o777)
 		if err == nil {
@@ -131,10 +131,10 @@ func runSetupQualityBar(args []string) int {
 
 func mcQualityBar(c *ssCtx, out *strings.Builder, dry, uninstall, status bool) int {
 	line := func(s string) { out.WriteString(s + "\n") }
-	var settings pyObj
+	var settings jsonObj
 	if status { // _read_settings_json: anything unreadable is {}
 		v, _ := ssReadSettingsChecked(c)
-		settings, _ = v.(pyObj)
+		settings, _ = v.(jsonObj)
 	} else {
 		var ok bool
 		if settings, ok = mcSettingsForWrite(c); !ok {
@@ -179,31 +179,31 @@ func mcQualityBar(c *ssCtx, out *strings.Builder, dry, uninstall, status bool) i
 }
 
 // mcQualityBarRemove is the --uninstall branch.
-func mcQualityBarRemove(c *ssCtx, line func(string), settings pyObj, dry bool) {
-	hooks := pyObj{}
-	if v, has := pyObjGet(settings, "hooks"); has {
-		h, isObj := v.(pyObj)
+func mcQualityBarRemove(c *ssCtx, line func(string), settings jsonObj, dry bool) {
+	hooks := jsonObj{}
+	if v, has := jsonObjGet(settings, "hooks"); has {
+		h, isObj := v.(jsonObj)
 		if !isObj {
 			ptQFail("hooks that is not a dict")
 		}
 		hooks = ssObjCopy(h)
 	}
 	removed := 0
-	if v, has := pyObjGet(hooks, "UserPromptSubmit"); has {
+	if v, has := jsonObjGet(hooks, "UserPromptSubmit"); has {
 		groups, isList := v.([]any)
 		if !isList {
 			ptQFail("UserPromptSubmit that is not a list")
 		}
 		kept := []any{}
 		for _, g := range groups {
-			group, isObj := g.(pyObj)
+			group, isObj := g.(jsonObj)
 			list, isHooks := ptQGet(group, "hooks", []any{}).([]any)
 			if !isObj || !isHooks {
 				ptQFail("hook group of an unusual shape")
 			}
 			left := []any{}
 			for _, h := range list {
-				hook, isObj := h.(pyObj)
+				hook, isObj := h.(jsonObj)
 				cmd, isStr := ptQGet(hook, "command", "").(string)
 				if !isObj || !isStr {
 					ptQFail("hook entry of an unusual shape")
@@ -213,19 +213,19 @@ func mcQualityBarRemove(c *ssCtx, line func(string), settings pyObj, dry bool) {
 				}
 			}
 			if len(left) > 0 {
-				kept = append(kept, pyObjSet(ssObjCopy(group), "hooks", left))
+				kept = append(kept, jsonObjSet(ssObjCopy(group), "hooks", left))
 			} else {
 				removed++
 			}
 		}
 		if len(kept) > 0 {
-			hooks = pyObjSet(hooks, "UserPromptSubmit", kept)
+			hooks = jsonObjSet(hooks, "UserPromptSubmit", kept)
 		} else {
 			hooks = ssObjDel(hooks, "UserPromptSubmit")
 		}
 	}
 	mine := ssObjCopy(settings)
-	sl, isObj := ptQGet(settings, "statusLine", pyObj{}).(pyObj)
+	sl, isObj := ptQGet(settings, "statusLine", jsonObj{}).(jsonObj)
 	if !isObj {
 		ptQFail("statusLine that is not a dict")
 	}
@@ -239,7 +239,7 @@ func mcQualityBarRemove(c *ssCtx, line func(string), settings pyObj, dry bool) {
 		line("  Run without --dry-run to apply.\n")
 		return
 	}
-	mine = pyObjSet(mine, "hooks", hooks)
+	mine = jsonObjSet(mine, "hooks", hooks)
 	hint := mcHint(c, "  To re-enable later, run: python3 measure.py setup-quality-bar")
 	if !ssMisc2WriteRemovingAs(c, mine, "statusLine", true) {
 		c.Warn("[Error] settings.json write was refused; Quality Bar was not removed.\n")
@@ -275,10 +275,10 @@ func mcRuntimeBase(c *ssCtx) string {
 			return "os.homedir(), '" + filepath.ToSlash(rel) + "'"
 		}
 	}
-	return pyDumps(filepath.ToSlash(c.env.claudeDir), true, false)
+	return jsonDumps(filepath.ToSlash(c.env.claudeDir), true, false)
 }
 
-func mcQualityBarInstall(c *ssCtx, line func(string), settings pyObj, cur ssQBarState, dry bool) int {
+func mcQualityBarInstall(c *ssCtx, line func(string), settings jsonObj, cur ssQBarState, dry bool) int {
 	p, err := ssQBarPlanInstall(c, settings, cur, false)
 	if err != nil {
 		ptQFail("quality bar setup that raises")

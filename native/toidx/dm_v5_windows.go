@@ -34,7 +34,7 @@ func dmV5Interpret(v any, tv string) (bool, bool) {
 		switch x := v.(type) {
 		case string:
 			return strings.ToLower(pyStrip(x)) == tv, true
-		case []any, pyObj:
+		case []any, jsonObj:
 			return false, true
 		}
 	}
@@ -104,14 +104,14 @@ func dmV5Run(c *ssCtx, args []string) int {
 func dmV5PrintStatus(c *ssCtx, asJSON bool) {
 	status := dmV5Status(c)
 	if asJSON {
-		c.Print(pyDumpsIndent(status, true))
+		c.Print(jsonDumpsIndent(status, true))
 		return
 	}
 	c.Print("\n  Token Optimizer v5: Active Compression Features")
 	c.Print("  " + strings.Repeat("=", 60))
 	for _, kv := range status {
-		info := kv.v.(pyObj)
-		get := func(k string) any { v, _ := pyObjGet(info, k); return v }
+		info := kv.v.(jsonObj)
+		get := func(k string) any { v, _ := jsonObjGet(info, k); return v }
 		mark, rec, src := "[off]", " ", ""
 		if get("enabled") == true {
 			mark = "[ON] "
@@ -216,7 +216,7 @@ func dmV5Toggle(c *ssCtx, args []string) int {
 	}
 	if feat == nil { // keepwarm is paused: it cannot be set
 		if asJSON {
-			c.Print(pyDumps(pyObj{{"ok", false}}, true, false))
+			c.Print(jsonDumps(jsonObj{{"ok", false}}, true, false))
 		} else {
 			c.Print("[Error] Failed to update " + name)
 		}
@@ -225,11 +225,11 @@ func dmV5Toggle(c *ssCtx, args []string) int {
 	enabled := sub == "enable"
 	c.writeConfigFlag(feat.configKey, enabled)
 	if asJSON {
-		features := pyObj{}
+		features := jsonObj{}
 		for _, f := range ssV5Features {
-			features = append(features, pyKV{f.name, pyObj{{"enabled", dmV5Enabled(c, f)}}})
+			features = append(features, jsonKV{f.name, jsonObj{{"enabled", dmV5Enabled(c, f)}}})
 		}
-		c.Print(pyDumps(pyObj{{"ok", true}, {"v5_features", features}}, true, false))
+		c.Print(jsonDumps(jsonObj{{"ok", true}, {"v5_features", features}}, true, false))
 		return 0
 	}
 	state := "DISABLED"

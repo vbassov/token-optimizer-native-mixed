@@ -476,12 +476,12 @@ func colBfLogSpawnFailure(snap, msg string) {
 }
 
 // colBackfillPending is upgrade_drain_control.backfill_pending(stats).
-func colBackfillPending(stats pyObj) bool {
+func colBackfillPending(stats jsonObj) bool {
 	if colTruthy(colGet(stats, "pending")) {
 		return true
 	}
 	for _, kv := range stats {
-		if o, isDict := kv.v.(pyObj); isDict {
+		if o, isDict := kv.v.(jsonObj); isDict {
 			if colTruthy(colGet(o, "pending")) {
 				return true
 			}
@@ -607,15 +607,15 @@ func colBfHasHugeInt(text string) bool {
 }
 
 // colBfSnapshotTimestamp is (_read_json(snapshot_before.json) or {}).get("timestamp")
-// (nil when the file is not a JSON object). pyJSONLoads is unsure about a lone
+// (nil when the file is not a JSON object). jsonLoads is unsure about a lone
 // surrogate escape (Python decodes it), an int past str_digits_check_threshold
 // (Python raises ValueError: None) and deep nesting (RecursionError, swallowed
 // by install_evidence: None); the first is read with encoding/json, which
 // keeps every other character of a str the same.
 func colBfSnapshotTimestamp(text string) any {
-	v, err := pyJSONLoads(text)
+	v, err := jsonLoads(text)
 	if err == nil {
-		if o, ok := v.(pyObj); ok {
+		if o, ok := v.(jsonObj); ok {
 			return colGet(o, "timestamp")
 		}
 		return nil

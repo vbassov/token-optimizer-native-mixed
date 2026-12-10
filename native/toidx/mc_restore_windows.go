@@ -53,10 +53,10 @@ func mcEnvelope(text, event string) string {
 	if !ok {
 		return ""
 	}
-	if hso, isObj := ptQGet(payload, "hookSpecificOutput", nil).(pyObj); isObj && event != ssEvent {
-		payload = pyObjSet(payload, "hookSpecificOutput", pyObjSet(ssObjCopy(hso), "hookEventName", event))
+	if hso, isObj := ptQGet(payload, "hookSpecificOutput", nil).(jsonObj); isObj && event != ssEvent {
+		payload = jsonObjSet(payload, "hookSpecificOutput", jsonObjSet(ssObjCopy(hso), "hookEventName", event))
 	}
-	return pyDumps(payload, true, false) + "\n"
+	return jsonDumps(payload, true, false) + "\n"
 }
 
 // ---- compact-restore and continue-last ---------------------------------------
@@ -196,7 +196,7 @@ func runCheckpointTriggerCmd(args []string) (code int) {
 		return avNoPort("a payload session_id that is not a string")
 	}
 	ptPluginRoot = exFindPluginRoot()
-	j, ok := pfPlan(pyObj{{"session_id", sid}}, milestone, time.Now())
+	j, ok := pfPlan(jsonObj{{"session_id", sid}}, milestone, time.Now())
 	if !ok {
 		return avNoPort(ptHandOffReason("a checkpoint this port cannot plan"))
 	}
@@ -283,7 +283,7 @@ func mcRecentSubagents(c *ssCtx) bool {
 	if err != nil {
 		return false
 	}
-	complete, _ := pyObjGet(cov, "complete")
+	complete, _ := jsonObjGet(cov, "complete")
 	return complete != true
 }
 
@@ -295,12 +295,12 @@ func mcInstructions(c *ssCtx) string {
 	if m == nil {
 		mcFail("the current directory does not resolve")
 	}
-	var comps pyObj
+	var comps jsonObj
 	if ssStructCatch(func() { comps = m.measure() }) {
 		mcFail("measuring the setup failed")
 	}
 	parts := []string{mcInstrHead}
-	skills, _ := ptQGet(comps, "skills", nil).(pyObj)
+	skills, _ := ptQGet(comps, "skills", nil).(jsonObj)
 	many := false
 	switch n := ptQGet(skills, "count", nil).(type) {
 	case int:
@@ -335,7 +335,7 @@ func runCompactInstructions(args []string) int {
 		line := func(s string) { out.WriteString(s + "\n") }
 		switch {
 		case asJSON:
-			line(pyDumpsIndent(pyObj{
+			line(jsonDumpsIndent(jsonObj{
 				{"compact_instructions", text},
 				{"install_location", "Add to .claude/settings.json under 'compactInstructions' key, or append to project CLAUDE.md"},
 			}, true))
@@ -361,7 +361,7 @@ func runCompactInstructions(args []string) int {
 
 // mcInstallSettings is what the install branch read from settings.json.
 type mcInstallSettings struct {
-	settings pyObj
+	settings jsonObj
 	ok       bool
 	existing string // compactInstructions ("" also for a falsy non-str)
 }
@@ -375,8 +375,8 @@ func mcReadInstallSettings(c *ssCtx) mcInstallSettings {
 	if ptQExists(path) {
 		st.settings, st.ok = ssSettingsReadForWrite(c)
 	} else {
-		ssSettingsState.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(path), base: pyObj{}}
-		st.settings = pyObj{}
+		ssSettingsState.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(path), base: jsonObj{}}
+		st.settings = jsonObj{}
 	}
 	if !st.ok {
 		return st
@@ -441,7 +441,7 @@ func mcInstallInstructions(c *ssCtx, out *strings.Builder, st mcInstallSettings,
 		return
 	}
 	update := existing != "" && ours
-	if !ssWriteSettingsUser(c, pyObjSet(ssObjCopy(settings), "compactInstructions", value)) {
+	if !ssWriteSettingsUser(c, jsonObjSet(ssObjCopy(settings), "compactInstructions", value)) {
 		verb := "installed"
 		if update {
 			verb = "updated"

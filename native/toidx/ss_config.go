@@ -54,10 +54,10 @@ func (c *ssCtx) writeConfigFlag(key string, value any) bool {
 		return false
 	}
 	defer l.release()
-	cfg := pyObj{}
+	cfg := jsonObj{}
 	f := ptQReadJSON(cfgPath, false)
 	if f.state == ptQFileOK {
-		if o, ok := f.v.(pyObj); ok {
+		if o, ok := f.v.(jsonObj); ok {
 			cfg = o
 		}
 	} else if f.state == ptQFileBadUTF8 {
@@ -65,6 +65,6 @@ func (c *ssCtx) writeConfigFlag(key string, value any) bool {
 		// cannot reproduce (a caller that stamps after the write would stamp here and not in Python).
 		ptQFail("config_not_utf8")
 	}
-	cfg = pyObjSet(cfg, key, value)
-	return writeStringAtomic(cfgPath, strings.ReplaceAll(pyDumpsIndent(cfg, true), "\n", "\r\n")+"\r\n", 0o600) == nil
+	cfg = jsonObjSet(cfg, key, value)
+	return writeStringAtomic(cfgPath, strings.ReplaceAll(jsonDumpsIndent(cfg, true), "\n", "\r\n")+"\r\n", 0o600) == nil
 }

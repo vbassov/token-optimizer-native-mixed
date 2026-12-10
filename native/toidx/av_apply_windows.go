@@ -191,18 +191,18 @@ func (r *avApplyRun) main(args []string) int {
 		return 2
 	}
 	if o.list {
-		c.Print(pyDumpsIndent(avItemsAny(avReceipts(r.x)), true))
+		c.Print(jsonDumpsIndent(avItemsAny(avReceipts(r.x)), true))
 		return 0
 	}
 	if o.undo != nil && *o.undo != "" {
 		result := r.undo(*o.undo)
-		c.Print(pyDumpsIndent(result, true))
+		c.Print(jsonDumpsIndent(result, true))
 		if ptQTruthy(ptQGet(result, "ok", nil)) {
 			return 0
 		}
 		return 1
 	}
-	var plan pyObj
+	var plan jsonObj
 	if avCatch(func() { plan = avBuildPlan(r.x) }) != "" { // `except Exception` around build_plan
 		c.Print("Could not build a safe plan from the available history.")
 		return 1
@@ -228,19 +228,19 @@ func (r *avApplyRun) main(args []string) int {
 			c.Print("One or more requested items are not in the current plan.")
 			return 1
 		}
-		var kept []pyObj
+		var kept []jsonObj
 		for _, it := range items {
 			if id, _ := ptQGet(it, "id", nil).(string); seen[id] {
 				kept = append(kept, it)
 			}
 		}
 		items = kept
-		plan = pyObjSet(plan, "items", avItemsAny(items))
-		plan = pyObjSet(plan, "total_net_usd_month", avTotalNet(items))
-		plan = pyObjSet(plan, "token", avPlanToken(items))
+		plan = jsonObjSet(plan, "items", avItemsAny(items))
+		plan = jsonObjSet(plan, "total_net_usd_month", avTotalNet(items))
+		plan = jsonObjSet(plan, "token", avPlanToken(items))
 	}
 	if o.json {
-		c.Print(pyDumpsIndent(plan, true))
+		c.Print(jsonDumpsIndent(plan, true))
 	} else {
 		for _, it := range items {
 			value := ptQGet(it, "net_usd_month", nil)
@@ -281,7 +281,7 @@ func (r *avApplyRun) main(args []string) int {
 		if strings.ToLower(strings.TrimSpace(answer)) != "y" {
 			return 0
 		}
-		var chosen []pyObj
+		var chosen []jsonObj
 		for _, it := range items {
 			if slices.Contains(selected, ptQGet(it, "id", nil).(string)) {
 				chosen = append(chosen, it)
@@ -295,7 +295,7 @@ func (r *avApplyRun) main(args []string) int {
 		token = *o.token
 	}
 	result := r.apply(selected, token)
-	c.Print(pyDumpsIndent(result, true))
+	c.Print(jsonDumpsIndent(result, true))
 	if ptQTruthy(ptQGet(result, "ok", nil)) {
 		return 0
 	}
@@ -328,7 +328,7 @@ func avSplitLines(s string) []string {
 }
 
 // avReceipts is apply_safe._receipts(facade).
-func avReceipts(x *avCtx) []pyObj {
+func avReceipts(x *avCtx) []jsonObj {
 	data, err := os.ReadFile(avReceiptsPath(x))
 	if err != nil {
 		return nil
@@ -337,13 +337,13 @@ func avReceipts(x *avCtx) []pyObj {
 		ptQFail("receipts that do not decode")
 	}
 	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
-	var rows []pyObj
+	var rows []jsonObj
 	for _, line := range avSplitLines(text) {
-		v, err := pyJSONLoads(line)
+		v, err := jsonLoads(line)
 		if err == errPyJSONUnsure {
 			ptQFail("receipt line this port does not judge")
 		}
-		if o, ok := v.(pyObj); err == nil && ok {
+		if o, ok := v.(jsonObj); err == nil && ok {
 			rows = append(rows, o)
 		}
 	}
@@ -351,7 +351,7 @@ func avReceipts(x *avCtx) []pyObj {
 }
 
 // avAppendReceipt is apply_safe._append_receipt: one sort_keys line, binary mode, fsync.
-func (r *avApplyRun) appendReceipt(receipt pyObj) {
+func (r *avApplyRun) appendReceipt(receipt jsonObj) {
 	r.wrote = true
 	path := avReceiptsPath(r.x)
 	if os.MkdirAll(filepath.Dir(path), 0o777) != nil {
@@ -362,7 +362,7 @@ func (r *avApplyRun) appendReceipt(receipt pyObj) {
 		avRaise("OSError")
 	}
 	defer f.Close()
-	if _, err := f.WriteString(pyDumps(receipt, true, true) + "\n"); err != nil {
+	if _, err := f.WriteString(jsonDumps(receipt, true, true) + "\n"); err != nil {
 		avRaise("OSError")
 	}
 	if f.Sync() != nil {
@@ -371,7 +371,7 @@ func (r *avApplyRun) appendReceipt(receipt pyObj) {
 }
 
 // receiptOK is `try: _append_receipt(...) except OSError:` (false when it raised).
-func (r *avApplyRun) receiptOK(receipt pyObj) bool {
+func (r *avApplyRun) receiptOK(receipt jsonObj) bool {
 	ok := true
 	func() {
 		defer func() {
@@ -441,20 +441,20 @@ func avItemName(ident string) string {
 }
 
 // intent is apply_safe._intent(facade, item).
-func (r *avApplyRun) intent(item pyObj) pyObj {
+func (r *avApplyRun) intent(item jsonObj) jsonObj {
 	ident, _ := ptQGet(item, "id", nil).(string)
 	kind, _ := ptQGet(item, "kind", nil).(string)
-	row := pyObj{{"id", ident}, {"kind", kind}, {"ok", true}}
+	row := jsonObj{{"id", ident}, {"kind", kind}, {"ok", true}}
 	switch kind {
 	case "duplicate_skill", "unused_skill":
-		row = append(row, pyKV{"undo_action", "restore"}, pyKV{"archives_before", avSortedSet(avArchivePaths(r.x, avItemName(ident)))})
+		row = append(row, jsonKV{"undo_action", "restore"}, jsonKV{"archives_before", avSortedSet(avArchivePaths(r.x, avItemName(ident)))})
 	case "unused_mcp":
-		row = append(row, pyKV{"undo_action", "enable"})
+		row = append(row, jsonKV{"undo_action", "enable"})
 	case "cold_guard":
-		row = append(row, pyKV{"undo_action", "lane"}, pyKV{"lane_result", pyObj{{"before", avColdConfigured(r.x)}, {"after", "ask"}}})
+		row = append(row, jsonKV{"undo_action", "lane"}, jsonKV{"lane_result", jsonObj{{"before", avColdConfigured(r.x)}, {"after", "ask"}}})
 	case "keepwarm_auto":
-		row = append(row, pyKV{"undo_action", "lane"},
-			pyKV{"lane_result", pyObj{{"before", r.x.c.readConfigFlag("keepwarm_auto", false)}, {"after", true}}})
+		row = append(row, jsonKV{"undo_action", "lane"},
+			jsonKV{"lane_result", jsonObj{{"before", r.x.c.readConfigFlag("keepwarm_auto", false)}, {"after", true}}})
 	}
 	return row
 }
@@ -473,7 +473,7 @@ func (r *avApplyRun) validateToken(selectedIDs []string, token string) bool {
 	if len(selectedIDs) == 0 {
 		return false
 	}
-	var picked []pyObj
+	var picked []jsonObj
 	for _, it := range avPlanItems(avBuildPlan(r.x)) {
 		if id, _ := ptQGet(it, "id", nil).(string); seen[id] {
 			picked = append(picked, it)
@@ -515,21 +515,21 @@ func (r *avApplyRun) backupSettings() string {
 
 // ---- apply ---------------------------------------------------------------------------------
 
-var avChangedError = pyObj{{"ok", false}, {"error", "Your setup changed since the plan was shown. Run it again."}}
+var avChangedError = jsonObj{{"ok", false}, {"error", "Your setup changed since the plan was shown. Run it again."}}
 
 // apply is apply_safe.apply(facade, plan, selected_ids, token).
-func (r *avApplyRun) apply(selectedIDs []string, token string) pyObj {
+func (r *avApplyRun) apply(selectedIDs []string, token string) jsonObj {
 	x := r.x
 	if !r.validateToken(selectedIDs, token) {
 		return avChangedError
 	}
-	byID := map[string]pyObj{}
+	byID := map[string]jsonObj{}
 	for _, it := range avPlanItems(avBuildPlan(x)) {
 		if id, ok := ptQGet(it, "id", nil).(string); ok {
 			byID[id] = it
 		}
 	}
-	var selected []pyObj
+	var selected []jsonObj
 	for _, id := range selectedIDs {
 		it, ok := byID[id]
 		if !ok {
@@ -543,22 +543,22 @@ func (r *avApplyRun) apply(selectedIDs []string, token string) pyObj {
 	receiptID := avUUIDHex()
 	backup := r.backupSettings()
 	if backup == "" {
-		return pyObj{{"ok", false}, {"error", "Settings backup failed. Nothing was changed."}}
+		return jsonObj{{"ok", false}, {"error", "Settings backup failed. Nothing was changed."}}
 	}
 	ids := make([]any, len(selectedIDs))
 	for i, id := range selectedIDs {
 		ids[i] = id
 	}
-	receipt := pyObj{{"receipt_id", receiptID}, {"ts", avNowISO()}, {"items", []any{}}, {"backup_path", backup}}
-	if !r.receiptOK(append(ssObjCopy(receipt), pyKV{"status", "pending"}, pyKV{"selected_ids", ids})) {
-		return pyObj{{"ok", false}, {"error", "Receipt could not be written. Nothing was changed."}}
+	receipt := jsonObj{{"receipt_id", receiptID}, {"ts", avNowISO()}, {"items", []any{}}, {"backup_path", backup}}
+	if !r.receiptOK(append(ssObjCopy(receipt), jsonKV{"status", "pending"}, jsonKV{"selected_ids", ids})) {
+		return jsonObj{{"ok", false}, {"error", "Receipt could not be written. Nothing was changed."}}
 	}
 	trimsPath := filepath.Join(x.c.snap, ssStructTrimsFile)
 	prior := map[string]bool{}
 	for _, t := range ssStructLoadTrims(ssStructReadJSONL(trimsPath)) {
 		prior[t.idKey] = true
 	}
-	var duplicates []pyObj
+	var duplicates []jsonObj
 	beforeArchives := map[string]map[string]bool{}
 	for _, it := range selected {
 		if ptQGet(it, "kind", nil) == "duplicate_skill" {
@@ -572,7 +572,7 @@ func (r *avApplyRun) apply(selectedIDs []string, token string) pyObj {
 		r.try(func() {
 			names := map[string]bool{}
 			for _, it := range duplicates {
-				r.appendReceipt(pyObj{{"receipt_id", receiptID}, {"status", "intent"}, {"item", r.intent(it)}})
+				r.appendReceipt(jsonObj{{"receipt_id", receiptID}, {"status", "intent"}, {"item", r.intent(it)}})
 				names[avItemName(ptQGet(it, "id", nil).(string))] = true
 			}
 			for _, n := range r.cleanupDuplicates(names, token, selectedIDs) {
@@ -585,7 +585,7 @@ func (r *avApplyRun) apply(selectedIDs []string, token string) pyObj {
 		ident := ptQGet(item, "id", nil).(string)
 		kind, _ := ptQGet(item, "kind", nil).(string)
 		name := avItemName(ident)
-		row := pyObj{{"id", ident}, {"kind", kind}, {"undo_action", nil}, {"before", nil}, {"after", nil}, {"ok", false}}
+		row := jsonObj{{"id", ident}, {"kind", kind}, {"undo_action", nil}, {"before", nil}, {"after", nil}, {"ok", false}}
 		skill := kind == "duplicate_skill" || kind == "unused_skill"
 		previous := map[string]bool{}
 		if skill {
@@ -594,32 +594,32 @@ func (r *avApplyRun) apply(selectedIDs []string, token string) pyObj {
 				previous = b
 			}
 		}
-		set := func(kv ...pyKV) {
+		set := func(kv ...jsonKV) {
 			for _, p := range kv {
-				row = pyObjSet(row, p.k, p.v)
+				row = jsonObjSet(row, p.k, p.v)
 			}
 		}
 		if exc := r.try(func() {
 			if kind != "duplicate_skill" && kind != "autocompact_window" {
-				r.appendReceipt(pyObj{{"receipt_id", receiptID}, {"status", "intent"}, {"item", r.intent(item)}})
+				r.appendReceipt(jsonObj{{"receipt_id", receiptID}, {"status", "intent"}, {"item", r.intent(item)}})
 			}
 			switch kind {
 			case "duplicate_skill":
-				set(pyKV{"ok", dupResults[name]}, pyKV{"undo_action", "restore"}, pyKV{"before", name}, pyKV{"after", name})
+				set(jsonKV{"ok", dupResults[name]}, jsonKV{"undo_action", "restore"}, jsonKV{"before", name}, jsonKV{"after", name})
 			case "unused_skill":
-				set(pyKV{"undo_action", "restore"}, pyKV{"before", name}, pyKV{"after", name})
-				set(pyKV{"ok", r.manageSkill("archive", name)})
+				set(jsonKV{"undo_action", "restore"}, jsonKV{"before", name}, jsonKV{"after", name})
+				set(jsonKV{"ok", r.manageSkill("archive", name)})
 			case "unused_mcp":
 				ok := r.manageMCP("disable", name)
-				set(pyKV{"ok", ok}, pyKV{"undo_action", "enable"}, pyKV{"before", name}, pyKV{"after", name})
+				set(jsonKV{"ok", ok}, jsonKV{"undo_action", "enable"}, jsonKV{"before", name}, jsonKV{"after", name})
 				if ok {
-					set(pyKV{"applied", true})
+					set(jsonKV{"applied", true})
 					tokens := avIntOf(ptQGet(item, "tokens_per_request", nil))
 					if tokens <= 0 {
 						avRaise("ValueError") // make_trim: a trim must shrink the item
 					}
 					ts := ssStructNowISO(time.Now())
-					trim := pyObj{
+					trim := jsonObj{
 						{"kind", "trim"}, {"schema", int64(1)}, {"component", "mcp_tools"}, {"item", name},
 						{"scope", "global"}, {"tokens_before", tokens}, {"tokens_after", int64(0)}, {"ts", ts},
 						{"source", "apply_safe"}, {"tier", "estimated"}, {"evidence", backup}, {"origin", "apply_safe"},
@@ -628,32 +628,32 @@ func (r *avApplyRun) apply(selectedIDs []string, token string) pyObj {
 					if !r.recordTrim(trimsPath, trim) {
 						avRaise("RuntimeError")
 					}
-					set(pyKV{"trim_id", ptQGet(trim, "id", nil)})
+					set(jsonKV{"trim_id", ptQGet(trim, "id", nil)})
 				}
 			case "autocompact_window":
 				r.wrote = true
-				result := avCompactApply(x, item, func(setting pyObj) {
-					r.appendReceipt(pyObj{{"receipt_id", receiptID}, {"status", "intent"}, {"item", pyObj{
+				result := avCompactApply(x, item, func(setting jsonObj) {
+					r.appendReceipt(jsonObj{{"receipt_id", receiptID}, {"status", "intent"}, {"item", jsonObj{
 						{"id", ident}, {"kind", kind}, {"ok", true}, {"undo_action", "restore_window"}, {"setting", setting}}}})
 				})
-				set(pyKV{"ok", ptQTruthy(ptQGet(result, "ok", nil))}, pyKV{"undo_action", "restore_window"},
-					pyKV{"before", ptQGet(result, "before", nil)}, pyKV{"after", ptQGet(result, "after", nil)},
-					pyKV{"setting", result}, pyKV{"main_model", ptQGet(item, "model", nil)},
-					pyKV{"previous_window", ptQGet(item, "current", nil)}, pyKV{"applied_at", avNowISO()})
+				set(jsonKV{"ok", ptQTruthy(ptQGet(result, "ok", nil))}, jsonKV{"undo_action", "restore_window"},
+					jsonKV{"before", ptQGet(result, "before", nil)}, jsonKV{"after", ptQGet(result, "after", nil)},
+					jsonKV{"setting", result}, jsonKV{"main_model", ptQGet(item, "model", nil)},
+					jsonKV{"previous_window", ptQGet(item, "current", nil)}, jsonKV{"applied_at", avNowISO()})
 			case "cold_guard", "keepwarm_auto":
 				r.wrote = true
-				var result pyObj
+				var result jsonObj
 				if kind == "cold_guard" {
 					result = avColdApply(x)
 				} else {
 					result = avKwApply(x, item)
 				}
-				set(pyKV{"ok", ptQTruthy(ptQGet(result, "ok", nil))}, pyKV{"undo_action", "lane"},
-					pyKV{"before", ptQGet(result, "before", nil)}, pyKV{"after", ptQGet(result, "after", nil)},
-					pyKV{"lane_result", result})
+				set(jsonKV{"ok", ptQTruthy(ptQGet(result, "ok", nil))}, jsonKV{"undo_action", "lane"},
+					jsonKV{"before", ptQGet(result, "before", nil)}, jsonKV{"after", ptQGet(result, "after", nil)},
+					jsonKV{"lane_result", result})
 			}
 		}); exc != "" {
-			set(pyKV{"ok", false}, pyKV{"error", exc})
+			set(jsonKV{"ok", false}, jsonKV{"error", exc})
 		}
 		if skill {
 			added := map[string]bool{}
@@ -668,7 +668,7 @@ func (r *avApplyRun) apply(selectedIDs []string, token string) pyObj {
 				for p := range added {
 					archive = p
 				}
-				set(pyKV{"applied", true}, pyKV{"archive", archive})
+				set(jsonKV{"applied", true}, jsonKV{"archive", archive})
 				n := 0
 				for _, t := range ssStructLoadTrims(ssStructReadJSONL(trimsPath)) {
 					if !prior[t.idKey] && ssStructObjVal(t.row, "component") == "skills" && ssStructObjVal(t.row, "item") == name {
@@ -676,14 +676,14 @@ func (r *avApplyRun) apply(selectedIDs []string, token string) pyObj {
 					}
 				}
 				if n != 1 {
-					set(pyKV{"ok", false}, pyKV{"error", "structural-trim-not-verified"})
+					set(jsonKV{"ok", false}, jsonKV{"error", "structural-trim-not-verified"})
 				}
 			} else if ptQTruthy(ptQGet(row, "ok", nil)) {
-				set(pyKV{"ok", false}, pyKV{"error", "archive-not-verified"})
+				set(jsonKV{"ok", false}, jsonKV{"error", "archive-not-verified"})
 			}
 		}
-		if !r.receiptOK(pyObj{{"receipt_id", receiptID}, {"status", "item"}, {"item", row}}) {
-			set(pyKV{"receipt_error", true})
+		if !r.receiptOK(jsonObj{{"receipt_id", receiptID}, {"status", "item"}, {"item", row}}) {
+			set(jsonKV{"receipt_error", true})
 			rows = append(rows, row)
 			break
 		}
@@ -692,27 +692,27 @@ func (r *avApplyRun) apply(selectedIDs []string, token string) pyObj {
 	if rows == nil {
 		rows = []any{}
 	}
-	receipt = pyObjSet(receipt, "items", rows)
+	receipt = jsonObjSet(receipt, "items", rows)
 	data, err := os.ReadFile(ssSettingsPath(x.c))
 	if err != nil {
-		return pyObj{{"ok", false}, {"error", "Changes were made but the receipt could not be completed."}, {"receipt", receipt}}
+		return jsonObj{{"ok", false}, {"error", "Changes were made but the receipt could not be completed."}, {"receipt", receipt}}
 	}
 	sum := sha256.Sum256(data)
-	receipt = append(receipt, pyKV{"settings_after_sha256", hex.EncodeToString(sum[:])})
-	if !r.receiptOK(append(ssObjCopy(receipt), pyKV{"status", "complete"})) {
-		return pyObj{{"ok", false}, {"error", "Changes were made but the receipt could not be completed."}, {"receipt", receipt}}
+	receipt = append(receipt, jsonKV{"settings_after_sha256", hex.EncodeToString(sum[:])})
+	if !r.receiptOK(append(ssObjCopy(receipt), jsonKV{"status", "complete"})) {
+		return jsonObj{{"ok", false}, {"error", "Changes were made but the receipt could not be completed."}, {"receipt", receipt}}
 	}
 	all := len(rows) == len(selected)
 	for _, v := range rows {
-		if !ptQTruthy(ptQGet(v.(pyObj), "ok", nil)) {
+		if !ptQTruthy(ptQGet(v.(jsonObj), "ok", nil)) {
 			all = false
 		}
 	}
-	return pyObj{{"ok", all}, {"receipt", receipt}}
+	return jsonObj{{"ok", all}, {"receipt", receipt}}
 }
 
 // recordTrim is structural_ledger.record_trim(SNAPSHOT_DIR, trim).
-func (r *avApplyRun) recordTrim(path string, trim pyObj) bool {
+func (r *avApplyRun) recordTrim(path string, trim jsonObj) bool {
 	id := ptQGet(trim, "id", nil)
 	for _, row := range ssStructReadJSONL(path) {
 		if ssStructGet(row, "kind") == "trim" && ssStructGet(row, "id") == id {
@@ -746,7 +746,7 @@ func (r *avApplyRun) cleanupDuplicates(names map[string]bool, token string, sele
 	c := x.c
 	registry := filepath.Join(c.env.claudeDir, "plugins", "installed_plugins.json")
 	mcInstallPaths(registry, func(string) bool { return true }) // the stale-cache read raises where Python's does
-	var enabled pyObj
+	var enabled jsonObj
 	haveEnabled := false
 	if ssIsRegular(ssSettingsPath(c)) {
 		f := ptQReadJSON(ssSettingsPath(c), false)
@@ -754,12 +754,12 @@ func (r *avApplyRun) cleanupDuplicates(names map[string]bool, token string, sele
 		case ptQFileBadUTF8:
 			avRaise("UnicodeDecodeError")
 		case ptQFileOK:
-			settings, isObj := f.v.(pyObj)
+			settings, isObj := f.v.(jsonObj)
 			if !isObj {
 				avRaise("AttributeError")
 			}
 			if v := ptQGet(settings, "enabledPlugins", nil); v != nil {
-				o, isObj := v.(pyObj)
+				o, isObj := v.(jsonObj)
 				if !isObj {
 					avRaise("AttributeError")
 				}
@@ -977,15 +977,15 @@ func (r *avApplyRun) manageMCP(action, name string) bool {
 	active, disabled := dmServers(settings, "mcpServers"), dmServers(settings, dmDisabledMCPKey)
 	r.wrote = true
 	if action == "disable" {
-		config, has := pyObjGet(active, name)
+		config, has := jsonObjGet(active, name)
 		if !has {
 			c.Print("  MCP server '" + name + "' not found in active servers.")
 			return false
 		}
 		active = ssObjDel(active, name)
-		disabled = pyObjSet(disabled, name, config)
-		settings = pyObjSet(settings, dmDisabledMCPKey, disabled)
-		settings = pyObjSet(settings, "mcpServers", active)
+		disabled = jsonObjSet(disabled, name, config)
+		settings = jsonObjSet(settings, dmDisabledMCPKey, disabled)
+		settings = jsonObjSet(settings, "mcpServers", active)
 		if ssWriteSettingsUser(c, settings) {
 			c.Print("  Disabled MCP server: " + name)
 			return true
@@ -993,16 +993,16 @@ func (r *avApplyRun) manageMCP(action, name string) bool {
 		c.Warn("  Could not disable MCP server '" + name + "'; settings.json was not changed.\n")
 		return false
 	}
-	config, has := pyObjGet(disabled, name)
+	config, has := jsonObjGet(disabled, name)
 	if !has {
 		c.Print("  MCP server '" + name + "' not found in disabled servers.")
 		return false
 	}
 	disabled = ssObjDel(disabled, name)
-	active = pyObjSet(active, name, config)
-	settings = pyObjSet(settings, "mcpServers", active)
+	active = jsonObjSet(active, name, config)
+	settings = jsonObjSet(settings, "mcpServers", active)
 	if len(disabled) > 0 {
-		settings = pyObjSet(settings, dmDisabledMCPKey, disabled)
+		settings = jsonObjSet(settings, dmDisabledMCPKey, disabled)
 	} else {
 		settings = ssObjDel(settings, dmDisabledMCPKey)
 	}
@@ -1023,7 +1023,7 @@ func avJSONBytes(data []byte) (any, string) {
 	if !utf8.ValidString(s) {
 		return nil, "UnicodeDecodeError"
 	}
-	v, err := pyJSONLoads(s)
+	v, err := jsonLoads(s)
 	if err != nil {
 		return nil, "ValueError" // JSONDecodeError (a judged-unsure document counts the same)
 	}
@@ -1111,11 +1111,11 @@ func avWithin(p, dir string) bool {
 }
 
 // undo is apply_safe.undo(facade, receipt_id).
-func (r *avApplyRun) undo(receiptID string) pyObj {
+func (r *avApplyRun) undo(receiptID string) jsonObj {
 	x := r.x
 	rows := avReceipts(x)
-	strOf := func(o pyObj, k string) string { s, _ := ptQGet(o, k, nil).(string); return s }
-	listOf := func(o pyObj, k string, def any) []any {
+	strOf := func(o jsonObj, k string) string { s, _ := ptQGet(o, k, nil).(string); return s }
+	listOf := func(o jsonObj, k string, def any) []any {
 		v := ptQGet(o, k, def)
 		l, ok := v.([]any)
 		if !ok {
@@ -1123,22 +1123,22 @@ func (r *avApplyRun) undo(receiptID string) pyObj {
 		}
 		return l
 	}
-	itemDict := func(v any) pyObj {
-		o, ok := v.(pyObj)
+	itemDict := func(v any) jsonObj {
+		o, ok := v.(jsonObj)
 		if !ok {
 			ptQFail("receipt item that is not a dict")
 		}
 		return o
 	}
-	itemID := func(o pyObj) string {
-		v, has := pyObjGet(o, "id")
+	itemID := func(o jsonObj) string {
+		v, has := jsonObjGet(o, "id")
 		s, ok := v.(string)
 		if !has || !ok {
 			ptQFail("receipt item without a str id")
 		}
 		return s
 	}
-	var previous []pyObj
+	var previous []jsonObj
 	for _, row := range rows {
 		if v, ok := ptQGet(row, "undo_of", nil).(string); ok && v == receiptID {
 			previous = append(previous, row)
@@ -1146,7 +1146,7 @@ func (r *avApplyRun) undo(receiptID string) pyObj {
 	}
 	for _, row := range previous {
 		if ptQTruthy(ptQGet(row, "ok", nil)) {
-			return pyObj{{"ok", false}, {"error", "This receipt was already undone."}}
+			return jsonObj{{"ok", false}, {"error", "This receipt was already undone."}}
 		}
 	}
 	restored := map[string]bool{}
@@ -1158,7 +1158,7 @@ func (r *avApplyRun) undo(receiptID string) pyObj {
 			}
 		}
 	}
-	var receipt pyObj
+	var receipt jsonObj
 	for i := len(rows) - 1; i >= 0; i-- {
 		if strOf(rows[i], "receipt_id") == receiptID && ptQGet(rows[i], "status", nil) == "complete" {
 			receipt = rows[i]
@@ -1166,7 +1166,7 @@ func (r *avApplyRun) undo(receiptID string) pyObj {
 		}
 	}
 	if receipt == nil {
-		var pending pyObj
+		var pending jsonObj
 		for i := len(rows) - 1; i >= 0; i-- {
 			if strOf(rows[i], "receipt_id") == receiptID && ptQGet(rows[i], "status", nil) == "pending" {
 				pending = rows[i]
@@ -1174,9 +1174,9 @@ func (r *avApplyRun) undo(receiptID string) pyObj {
 			}
 		}
 		if pending == nil {
-			return pyObj{{"ok", false}, {"error", "Receipt not found."}}
+			return jsonObj{{"ok", false}, {"error", "Receipt not found."}}
 		}
-		byID := pyObj{}
+		byID := jsonObj{}
 		for _, row := range rows {
 			st := ptQGet(row, "status", nil)
 			if strOf(row, "receipt_id") != receiptID || (st != "intent" && st != "item") {
@@ -1192,13 +1192,13 @@ func (r *avApplyRun) undo(receiptID string) pyObj {
 				if !ok {
 					ptQFail("receipt item id that is not a str")
 				}
-				byID = pyObjSet(byID, s, ssObjCopy(it))
+				byID = jsonObjSet(byID, s, ssObjCopy(it))
 			}
 		}
 		items := make([]any, 0, len(byID))
 		for _, kv := range byID {
-			it := kv.v.(pyObj)
-			if before, has := pyObjGet(it, "archives_before"); has {
+			it := kv.v.(jsonObj)
+			if before, has := jsonObjGet(it, "archives_before"); has {
 				id := itemID(it)
 				if !strings.Contains(id, ":") {
 					ptQFail("archived item id without a name")
@@ -1223,21 +1223,21 @@ func (r *avApplyRun) undo(receiptID string) pyObj {
 					}
 				}
 				if len(added) == 1 {
-					it = pyObjSet(it, "archive", added[0])
+					it = jsonObjSet(it, "archive", added[0])
 				} else {
-					it = pyObjSet(it, "ok", false)
+					it = jsonObjSet(it, "ok", false)
 				}
 			}
 			items = append(items, it)
 		}
-		receipt = pyObjSet(ssObjCopy(pending), "items", items)
+		receipt = jsonObjSet(ssObjCopy(pending), "items", items)
 	}
-	bp, has := pyObjGet(receipt, "backup_path")
+	bp, has := jsonObjGet(receipt, "backup_path")
 	backup, isStr := bp.(string)
 	if !has || !isStr {
 		ptQFail("receipt without a str backup_path")
 	}
-	unavailable := pyObj{{"ok", false}, {"error", "Settings backup is unavailable."}}
+	unavailable := jsonObj{{"ok", false}, {"error", "Settings backup is unavailable."}}
 	resolvedBackup := ssResolveLoose(backup)
 	backupsDir := ssResolveLoose(filepath.Join(x.c.snap, "apply-safe-backups"))
 	if !avWithin(resolvedBackup, backupsDir) {
@@ -1248,7 +1248,7 @@ func (r *avApplyRun) undo(receiptID string) pyObj {
 		return unavailable
 	}
 	text := strings.ReplaceAll(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\r", "\n")
-	original, jerr := pyJSONLoads(text)
+	original, jerr := jsonLoads(text)
 	if jerr == errPyJSONUnsure {
 		ptQFail("backup JSON this port does not judge")
 	}
@@ -1290,46 +1290,46 @@ func (r *avApplyRun) undo(receiptID string) pyObj {
 				}
 			case "enable":
 				current, valid := ssSettingsReadForWrite(x.c)
-				orig, isObj := original.(pyObj)
+				orig, isObj := original.(jsonObj)
 				if !isObj {
 					avRaise("AttributeError")
 				}
 				servers := ptQGet(orig, "mcpServers", nil)
 				if !ptQTruthy(servers) {
-					servers = pyObj{}
+					servers = jsonObj{}
 				}
-				so, isObj := servers.(pyObj)
+				so, isObj := servers.(jsonObj)
 				if !isObj {
 					avRaise("AttributeError")
 				}
 				oldConfig := ptQGet(so, name, nil)
 				dis := ptQGet(current, dmDisabledMCPKey, nil)
 				if !ptQTruthy(dis) {
-					dis = pyObj{}
+					dis = jsonObj{}
 				}
-				do, isObj := dis.(pyObj)
+				do, isObj := dis.(jsonObj)
 				if !isObj {
 					avRaise("AttributeError")
 				}
 				if valid && oldConfig != nil && ssPyEqual(ptQGet(do, name, nil), oldConfig) {
 					act := ptQGet(current, "mcpServers", nil)
 					if !ptQTruthy(act) {
-						act = pyObj{}
+						act = jsonObj{}
 					}
-					ao, isObj := act.(pyObj)
+					ao, isObj := act.(jsonObj)
 					if !isObj {
 						ptQFail("mcpServers that is not a dict")
 					}
-					if _, inActive := pyObjGet(ao, name); !inActive {
+					if _, inActive := jsonObjGet(ao, name); !inActive {
 						ok = r.manageMCP("enable", name)
 					}
 				}
 			case "restore_window":
 				setting := ptQGet(it, "setting", nil)
 				if !ptQTruthy(setting) {
-					setting = pyObj{}
+					setting = jsonObj{}
 				}
-				so, isObj := setting.(pyObj)
+				so, isObj := setting.(jsonObj)
 				if !isObj {
 					avRaise("AttributeError")
 				}
@@ -1338,13 +1338,13 @@ func (r *avApplyRun) undo(receiptID string) pyObj {
 			case "lane":
 				lane := ptQGet(it, "lane_result", nil)
 				if !ptQTruthy(lane) {
-					lane = pyObj{}
+					lane = jsonObj{}
 				}
-				lo, isObj := lane.(pyObj)
+				lo, isObj := lane.(jsonObj)
 				if !isObj {
 					avRaise("AttributeError")
 				}
-				kind, _ := pyObjGet(it, "kind")
+				kind, _ := jsonObjGet(it, "kind")
 				switch kind {
 				case "cold_guard":
 					r.wrote = true
@@ -1358,7 +1358,7 @@ func (r *avApplyRun) undo(receiptID string) pyObj {
 			}
 			if tid := ptQGet(it, "trim_id", nil); ok && ptQTruthy(tid) {
 				r.wrote = true
-				close := pyObj{{"kind", "close"}, {"trim_id", tid}, {"ts", ssStructNowISO(time.Now())}, {"reason", "apply-safe undo"}}
+				close := jsonObj{{"kind", "close"}, {"trim_id", tid}, {"ts", ssStructNowISO(time.Now())}, {"reason", "apply-safe undo"}}
 				if ssStructAppend(filepath.Join(x.c.snap, ssStructTrimsFile), close) != nil {
 					avRaise("OSError")
 				}
@@ -1366,18 +1366,18 @@ func (r *avApplyRun) undo(receiptID string) pyObj {
 		}) != "" {
 			ok = false
 		}
-		results = append(results, pyObj{{"id", ident}, {"ok", ok}})
+		results = append(results, jsonObj{{"id", ident}, {"ok", ok}})
 	}
 	if results == nil {
 		results = []any{}
 	}
 	allOK := true
 	for _, v := range results {
-		if !ptQTruthy(ptQGet(v.(pyObj), "ok", nil)) {
+		if !ptQTruthy(ptQGet(v.(jsonObj), "ok", nil)) {
 			allOK = false
 		}
 	}
-	var result pyObj
+	var result jsonObj
 	failed := ""
 	func() {
 		defer func() {
@@ -1393,12 +1393,12 @@ func (r *avApplyRun) undo(receiptID string) pyObj {
 		if allOK {
 			formatOK = r.restoreFormat(backup)
 		}
-		result = pyObj{{"receipt_id", avUUIDHex()}, {"undo_of", receiptID}, {"ts", avNowISO()},
+		result = jsonObj{{"receipt_id", avUUIDHex()}, {"undo_of", receiptID}, {"ts", avNowISO()},
 			{"items", results}, {"ok", allOK && formatOK}}
 		r.appendReceipt(result)
 	}()
 	if failed != "" {
-		return pyObj{{"ok", false}, {"error", "Undo could not be fully recorded."}, {"items", results}}
+		return jsonObj{{"ok", false}, {"error", "Undo could not be fully recorded."}, {"items", results}}
 	}
 	return result
 }

@@ -63,7 +63,7 @@ func runSavingsCmd(args []string) int {
 		rpSvAutocompactRefresh(c)
 		s := rpSvSummary(c, days)
 		if asJSON {
-			o.P(pyDumpsIndent(s, true))
+			o.P(jsonDumpsIndent(s, true))
 			return 0
 		}
 		rpSvTextRun(o, c, s, days)
@@ -72,9 +72,9 @@ func runSavingsCmd(args []string) int {
 }
 
 // rpSvSummary is the summary savings_report builds before it prints, in its key order.
-func rpSvSummary(c *dbCtx, days int64) pyObj {
+func rpSvSummary(c *dbCtx, days int64) jsonObj {
 	parts := map[string]any{}
-	add := func(o pyObj) {
+	add := func(o jsonObj) {
 		for _, kv := range o {
 			parts[kv.k] = kv.v
 		}
@@ -91,34 +91,34 @@ func rpSvSummary(c *dbCtx, days int64) pyObj {
 	}
 	add(dbSvEstMerged(c, days, ""))
 	add(dbSvRouteMerged(c, days, ""))
-	var s pyObj
+	var s jsonObj
 	for _, k := range dbSavingsKeys {
 		if v, ok := parts[k]; ok {
-			s = append(s, pyKV{k, v})
+			s = append(s, jsonKV{k, v})
 		}
 	}
 	if len(s) != 44 || len(parts) != 44 { // the keys of _merged_savings_uncached
 		ptQFail("savings_merged_keys")
 	}
 	// cold_guard.on_savings_refresh: the held prompts resolved, the estimate taken again.
-	s = pyObjSet(s, "cold_guard_estimated", dbSvEstColdRefresh(c))
+	s = jsonObjSet(s, "cold_guard_estimated", dbSvEstColdRefresh(c))
 	// _counted_cumulative_summary(days) (its except branch is inside dbCountedSummary).
 	counted := dbCountedSummary(c, days, true)
-	s = append(s, pyKV{"counted_period", counted}, pyKV{"reread_avoided", counted})
+	s = append(s, jsonKV{"counted_period", counted}, jsonKV{"reread_avoided", counted})
 	// _headline.attach(summary, days)
-	s = append(s, pyKV{"token_headline", dbSvStoryTokenHeadline(s)})
-	s = append(s, pyKV{"session_effect", dbEffectAttach(c, int(days))})
+	s = append(s, jsonKV{"token_headline", dbSvStoryTokenHeadline(s)})
+	s = append(s, jsonKV{"session_effect", dbEffectAttach(c, int(days))})
 	s = dbCountedApplyOneshotPricing(s, counted)
-	s = append(s, pyKV{"action_savings", dbSvStoryAction(s, counted)})
-	s = append(s, pyKV{"counted_headline", dbSvCloseHeadline(c, false)})
-	return append(s, pyKV{"overall_headline", dbSvCloseHeadline(c, true)})
+	s = append(s, jsonKV{"action_savings", dbSvStoryAction(s, counted)})
+	s = append(s, jsonKV{"counted_headline", dbSvCloseHeadline(c, false)})
+	return append(s, jsonKV{"overall_headline", dbSvCloseHeadline(c, true)})
 }
 
 // ---- value helpers ---------------------------------------------------------------------------
 
 // rpSvObj is a value Python calls .get on (AttributeError otherwise).
-func rpSvObj(v any) pyObj {
-	o, ok := v.(pyObj)
+func rpSvObj(v any) jsonObj {
+	o, ok := v.(jsonObj)
 	if !ok {
 		ptQFail("savings .get on a value that is not a dict")
 	}
@@ -126,8 +126,8 @@ func rpSvObj(v any) pyObj {
 }
 
 // rpSvG is d.get(k) (None when absent).
-func rpSvG(d pyObj, k string) any {
-	v, _ := pyObjGet(d, k)
+func rpSvG(d jsonObj, k string) any {
+	v, _ := jsonObjGet(d, k)
 	return v
 }
 
@@ -218,7 +218,7 @@ func rpSvSignedUSD(v any) string {
 
 // rpSvCrosscheck is savings._crosscheck_verdict(pool) on a payload: the same agreement
 // rule as dbSvRoutePool.verdict (no covered second unit is no verdict).
-func rpSvCrosscheck(pool pyObj) bool {
+func rpSvCrosscheck(pool jsonObj) bool {
 	cross := rpDict(rpSvG(pool, "crosscheck"))
 	if len(cross) == 0 {
 		return false
@@ -288,7 +288,7 @@ func rpSvAllocate(amounts []any, total any, hasTotal bool) ([]int64, int64) {
 }
 
 // rpSvCentsAt is d[k] of a whole-cent dict built by dbSvStoryDisplay.
-func rpSvCentsAt(d pyObj, k string) int64 {
+func rpSvCentsAt(d jsonObj, k string) int64 {
 	n, ok := rpIdx(d, k).(int64)
 	if !ok {
 		ptQFail("savings cents that are not an int")
@@ -334,7 +334,7 @@ func rpSvPct(x any) string {
 
 // rpSvEffectLines is session_effect.cli_lines(effect).
 func rpSvEffectLines(effect any) []string {
-	e, ok := effect.(pyObj)
+	e, ok := effect.(jsonObj)
 	if !ok || !ptQTruthy(rpSvG(e, "available")) {
 		return nil
 	}
@@ -350,7 +350,7 @@ func rpSvEffectLines(effect any) []string {
 	places := rpDict(rpSvG(ps, "by_place"))
 	type row struct {
 		label string
-		v     pyObj
+		v     jsonObj
 	}
 	var rows []row
 	for _, p := range [][2]string{{"local", "this computer"}, {"cloud", "cloud"}} {
@@ -379,7 +379,7 @@ func rpSvCLIHeadline(hv any, days int64, effect any) string {
 	if ptQTruthy(rpIdx(h, "reread_available")) {
 		cached = "~" + rpF(rpIdx(h, "reread_tokens"), ",") + " re-reads avoided"
 	}
-	ctx, has := pyObjGet(h, "context_removed_tokens")
+	ctx, has := jsonObjGet(h, "context_removed_tokens")
 	if !has {
 		ctx = rpIdx(h, "removed_tokens")
 	}
@@ -410,49 +410,49 @@ func rpSvCLIHeadline(hv any, days int64, effect any) string {
 // the write) and the message it returns once the write succeeded ("" is None).
 type rpSvTrip struct {
 	path string
-	hist pyObj
+	hist jsonObj
 	msg  string
 }
 
 // rpSvTripPlan is _headline_tripwire(measured_usd, events, days) up to the write.
 func rpSvTripPlan(c *dbCtx, measured float64, events int64, days int64) *rpSvTrip {
 	path := filepath.Join(c.SnapshotDir, "headline_history.json")
-	hist := pyObj{}
+	hist := jsonObj{}
 	if _, err := os.Stat(path); err == nil {
 		raw, err := os.ReadFile(path)
 		if err != nil || !utf8.Valid(raw) {
 			return nil
 		}
-		v, jerr := pyJSONLoads(string(raw))
+		v, jerr := jsonLoads(string(raw))
 		if jerr == errPyJSONUnsure {
 			ptQFail("savings_headline_history_json")
 		}
 		if jerr != nil {
 			return nil
 		}
-		if o, isObj := v.(pyObj); isObj {
+		if o, isObj := v.(jsonObj); isObj {
 			hist = o
 		}
 	}
 	key := "d" + strconv.FormatInt(days, 10)
-	var rows []pyObj
-	if cur, has := pyObjGet(hist, key); has {
+	var rows []jsonObj
+	if cur, has := jsonObjGet(hist, key); has {
 		switch x := cur.(type) {
 		case []any:
 			for _, r := range x {
-				if o, isObj := r.(pyObj); isObj {
+				if o, isObj := r.(jsonObj); isObj {
 					rows = append(rows, o)
 				}
 			}
-		case string, pyObj:
+		case string, jsonObj:
 			// iterating a str or a dict yields no dict rows
 		default:
 			return nil // TypeError: not iterable
 		}
 	}
 	today := dbSmallNaive(c).Format("2006-01-02")
-	isToday := func(r pyObj) bool { d, isStr := rpSvG(r, "date").(string); return isStr && d == today }
-	var prior pyObj
+	isToday := func(r jsonObj) bool { d, isStr := rpSvG(r, "date").(string); return isStr && d == today }
+	var prior jsonObj
 	for i := len(rows) - 1; i >= 0; i-- {
 		if !isToday(rows[i]) {
 			prior = rows[i]
@@ -465,16 +465,16 @@ func rpSvTripPlan(c *dbCtx, measured float64, events int64, days int64) *rpSvTri
 			kept = append(kept, r)
 		}
 	}
-	kept = append(kept, pyObj{{"date", today}, {"usd", pyRoundN(pyFl(measured), 2).f}, {"events", events}})
+	kept = append(kept, jsonObj{{"date", today}, {"usd", pyRoundN(pyFl(measured), 2).f}, {"events", events}})
 	if len(kept) > 14 {
 		kept = kept[len(kept)-14:]
 	}
-	hist = pyObjSet(hist, key, kept)
+	hist = jsonObjSet(hist, key, kept)
 	return &rpSvTrip{path: path, hist: hist, msg: rpSvTripMessage(prior, measured, events)}
 }
 
 // rpSvTripMessage is the comparison after the write ("" for None, also where it raises).
-func rpSvTripMessage(prior pyObj, measured float64, events int64) string {
+func rpSvTripMessage(prior jsonObj, measured float64, events int64) string {
 	if len(prior) == 0 {
 		return ""
 	}
@@ -520,7 +520,7 @@ func rpSvTripMessage(prior pyObj, measured float64, events int64) string {
 	if !(pyI(events).float() >= 0.9*pyI(n).float()) {
 		return ""
 	}
-	date, has := pyObjGet(prior, "date")
+	date, has := jsonObjGet(prior, "date")
 	if !has {
 		return "" // KeyError
 	}
@@ -531,7 +531,7 @@ func rpSvTripMessage(prior pyObj, measured float64, events int64) string {
 // rpSvTextRun renders the text, writes headline_history.json (the tripwire's write) and
 // prints. A failed write makes the tripwire return None: the text is rendered again
 // without its message.
-func rpSvTextRun(o *rpOut, c *dbCtx, s pyObj, days int64) {
+func rpSvTextRun(o *rpOut, c *dbCtx, s jsonObj, days int64) {
 	action := rpSvObj(rpIdx(s, "action_savings"))
 	totalCost := rpNum(ptQGet(s, "total_cost_usd", 0.0))
 	measured := pyAddN(totalCost, rpNum(rpIdx(action, "reread_usd"))).float()

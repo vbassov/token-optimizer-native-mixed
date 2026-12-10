@@ -163,17 +163,17 @@ func (o *pgCleanupOwner) owns(event string, group, hook any) bool {
 // The SessionEnd pass Python runs after the hooks sweep
 // (_remove_token_optimizer_session_end_hooks) owns a subset of what the sweep
 // owns, so it never finds anything left and is not repeated here.
-func pgRemoveOurEntries(o *pgCleanupOwner, v any) (pyObj, []string) {
-	d, isObj := ssDeepCopy(v).(pyObj)
+func pgRemoveOurEntries(o *pgCleanupOwner, v any) (jsonObj, []string) {
+	d, isObj := ssDeepCopy(v).(jsonObj)
 	if !isObj {
 		return nil, nil
 	}
 	var removed []string
-	if sl, ok := ptQGet(d, "statusLine", nil).(pyObj); ok && ssStatuslineCmdIsOurs(ptQGet(sl, "command", "")) {
+	if sl, ok := ptQGet(d, "statusLine", nil).(jsonObj); ok && ssStatuslineCmdIsOurs(ptQGet(sl, "command", "")) {
 		d = ssObjDel(d, "statusLine")
 		removed = append(removed, "statusLine (token-optimizer)")
 	}
-	if hooks, ok := ptQGet(d, "hooks", nil).(pyObj); ok {
+	if hooks, ok := ptQGet(d, "hooks", nil).(jsonObj); ok {
 		out := ssObjCopy(hooks)
 		for _, ev := range hooks {
 			groups, isList := ev.v.([]any)
@@ -183,7 +183,7 @@ func pgRemoveOurEntries(o *pgCleanupOwner, v any) (pyObj, []string) {
 			var newGroups []any
 			n := 0
 			for _, g := range groups {
-				group, isObj := g.(pyObj)
+				group, isObj := g.(jsonObj)
 				if !isObj {
 					newGroups = append(newGroups, g)
 					continue
@@ -206,24 +206,24 @@ func pgRemoveOurEntries(o *pgCleanupOwner, v any) (pyObj, []string) {
 				}
 				n += ours
 				if len(kept) > 0 {
-					newGroups = append(newGroups, pyObjSet(ssObjCopy(group), "hooks", kept))
+					newGroups = append(newGroups, jsonObjSet(ssObjCopy(group), "hooks", kept))
 				}
 			}
 			if n > 0 {
 				removed = append(removed, itoa64(int64(n))+" "+ev.k+" hook(s)")
 			}
 			if len(newGroups) > 0 {
-				out = pyObjSet(out, ev.k, newGroups)
+				out = jsonObjSet(out, ev.k, newGroups)
 			} else {
 				out = ssObjDel(out, ev.k)
 			}
 		}
-		d = pyObjSet(d, "hooks", out)
+		d = jsonObjSet(d, "hooks", out)
 	}
 	if text, isStr := ptQGet(d, "compactInstructions", nil).(string); isStr {
 		if user, ours := mcSplitInstructions(text); ours {
 			if user != "" {
-				d = pyObjSet(d, "compactInstructions", user)
+				d = jsonObjSet(d, "compactInstructions", user)
 			} else {
 				d = ssObjDel(d, "compactInstructions")
 			}
@@ -517,7 +517,7 @@ func pgCleanupSettings(c *ssCtx, owner *pgCleanupOwner, dry bool) {
 	}
 	// Re-read under the backup: a failed re-read is "unknown", never "empty".
 	freshV, ok := ssReadSettingsChecked(c)
-	if _, isObj := freshV.(pyObj); !ok || !isObj {
+	if _, isObj := freshV.(jsonObj); !ok || !isObj {
 		c.Print("    WARNING: settings.json became unreadable (malformed or permission denied) after the backup; refusing to write.\n" +
 			"    Entries left in place. Backup: " + backed)
 		return
@@ -541,7 +541,7 @@ func pgCleanupSettings(c *ssCtx, owner *pgCleanupOwner, dry bool) {
 
 // pgCleanupSubagent is cleanup's step 2b (not a dry run).
 func pgCleanupSubagent(c *ssCtx) {
-	var r pyObj
+	var r jsonObj
 	unsure := false
 	func() {
 		defer func() {

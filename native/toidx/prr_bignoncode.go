@@ -227,7 +227,7 @@ func bnStr(v any) (string, error) {
 			parts[i] = r
 		}
 		return "[" + strings.Join(parts, ", ") + "]", nil
-	case pyObj:
+	case jsonObj:
 		parts := make([]string, len(x))
 		for i, kv := range x {
 			k, err := bnRepr(kv.k)
@@ -263,7 +263,7 @@ func bnTypeLabel(v any) string {
 		return "str"
 	case []any:
 		return "list[" + prrThousands(int64(len(x))) + "]"
-	case pyObj:
+	case jsonObj:
 		return "dict[" + prrThousands(int64(len(x))) + "]"
 	}
 	return "object"
@@ -271,11 +271,11 @@ func bnTypeLabel(v any) string {
 
 // bnGet is d.get(key, def) on a value that must be a dict (AttributeError otherwise).
 func bnGet(v any, key string, def any) (any, error) {
-	d, ok := v.(pyObj)
+	d, ok := v.(jsonObj)
 	if !ok {
 		return nil, errBNExc
 	}
-	if x, has := pyObjGet(d, key); has {
+	if x, has := jsonObjGet(d, key); has {
 		return x, nil
 	}
 	return def, nil
@@ -286,7 +286,7 @@ func bnOrDict(v any) any {
 	if pyTruthyAny(v) {
 		return v
 	}
-	return pyObj{}
+	return jsonObj{}
 }
 
 // bnIter is iter(v): list items, str characters, dict keys; TypeError otherwise.
@@ -300,7 +300,7 @@ func bnIter(v any) ([]any, error) {
 			out = append(out, string(r))
 		}
 		return out, nil
-	case pyObj:
+	case jsonObj:
 		out := make([]any, len(x))
 		for i, kv := range x {
 			out[i] = kv.k
@@ -419,7 +419,7 @@ func bnHeadTail(lines []string, headN, tailN, lineCap int, place string, strictE
 // bnLoads is json.loads with the port's hand-off: (nil, errBNExc) for a
 // decode error, errBNUnsure when the port cannot judge.
 func bnLoads(s string) (any, error) {
-	v, err := pyJSONLoads(s)
+	v, err := jsonLoads(s)
 	if err == errPyJSONUnsure {
 		return nil, errBNUnsure
 	}
@@ -450,22 +450,22 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 			if err != nil {
 				return err
 			}
-			d, isDict := data.(pyObj)
+			d, isDict := data.(jsonObj)
 			if !isDict {
 				return nil
 			}
-			lfVer, hasVer := pyObjGet(d, "lockfileVersion")
-			rootName, hasName := pyObjGet(d, "name")
+			lfVer, hasVer := jsonObjGet(d, "lockfileVersion")
+			rootName, hasName := jsonObjGet(d, "name")
 			if !hasName {
 				rootName = ""
 			}
-			packages, _ := pyObjGet(d, "packages")
-			deps, _ := pyObjGet(d, "dependencies")
-			nodes, _ := pyObjGet(d, "nodes")
+			packages, _ := jsonObjGet(d, "packages")
+			deps, _ := jsonObjGet(d, "dependencies")
+			nodes, _ := jsonObjGet(d, "nodes")
 			count := int64(-1)
-			if p, ok := packages.(pyObj); ok {
+			if p, ok := packages.(jsonObj); ok {
 				count = int64(len(p))
-				if _, has := pyObjGet(p, ""); has {
+				if _, has := jsonObjGet(p, ""); has {
 					count--
 				}
 				count = max(0, count)
@@ -475,12 +475,12 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 						pkgNames = append(pkgNames, parts[len(parts)-1])
 					}
 				}
-			} else if dd, ok := deps.(pyObj); ok {
+			} else if dd, ok := deps.(jsonObj); ok {
 				count = int64(len(dd))
 				for _, kv := range dd {
 					pkgNames = append(pkgNames, kv.k)
 				}
-			} else if nd, ok := nodes.(pyObj); ok {
+			} else if nd, ok := nodes.(jsonObj); ok {
 				count = int64(len(nd))
 				for _, kv := range nd {
 					pkgNames = append(pkgNames, kv.k)
@@ -924,7 +924,7 @@ func bnPreviewJSONL(in *bnInput) (string, int, error) {
 			nonJSON = append(nonJSON, numLine{idx, bnClip(s, 180)})
 			continue
 		}
-		d, isDict := obj.(pyObj)
+		d, isDict := obj.(jsonObj)
 		if !isDict {
 			continue
 		}
@@ -1039,7 +1039,7 @@ func bnPreviewJSONData(in *bnInput) (string, int, error) {
 		keys := newBNCounter()
 		ktypes := map[string]map[string]bool{}
 		for _, it := range first {
-			d, ok := it.(pyObj)
+			d, ok := it.(jsonObj)
 			if !ok {
 				continue
 			}
@@ -1069,17 +1069,17 @@ func bnPreviewJSONData(in *bnInput) (string, int, error) {
 		if len(x) > 0 {
 			out = append(out, "First items:")
 			for i := 0; i < len(x) && i < 3; i++ {
-				out = append(out, "  ["+strconv.Itoa(i)+"]: "+bnClip(pyDumps(x[i], false, false), 240))
+				out = append(out, "  ["+strconv.Itoa(i)+"]: "+bnClip(jsonDumps(x[i], false, false), 240))
 			}
 			if len(x) > 5 {
 				out = append(out, "  ... ("+prrThousands(int64(len(x)-5))+" items omitted in middle) ...")
 				out = append(out, "Last items:")
 				for i := len(x) - 2; i < len(x); i++ {
-					out = append(out, "  ["+strconv.Itoa(i)+"]: "+bnClip(pyDumps(x[i], false, false), 240))
+					out = append(out, "  ["+strconv.Itoa(i)+"]: "+bnClip(jsonDumps(x[i], false, false), 240))
 				}
 			}
 		}
-	case pyObj:
+	case jsonObj:
 		out = append(out, "Shape: JSON object, top_level_keys="+prrThousands(int64(len(x)))+", lines="+prrThousands(int64(len(in.lines))))
 		var ks []string
 		for i, kv := range x {
@@ -1103,7 +1103,7 @@ func bnPreviewJSONData(in *bnInput) (string, int, error) {
 				if err != nil {
 					return "", 0, err
 				}
-				out = append(out, "Field "+r+": "+bnClip(pyDumps(kv.v, false, false), 600))
+				out = append(out, "Field "+r+": "+bnClip(jsonDumps(kv.v, false, false), 600))
 			}
 		}
 		if len(in.lines) > 3 {
@@ -1126,7 +1126,7 @@ func bnPyLen(v any) (int, error) {
 		return len(x), nil
 	case string:
 		return pyStrLen(x), nil
-	case pyObj:
+	case jsonObj:
 		return len(x), nil
 	}
 	return 0, errBNExc
@@ -1145,12 +1145,12 @@ func bnPreviewMinified(in *bnInput) (string, int, error) {
 			if err != nil {
 				return false, err
 			}
-			d, isDict := data.(pyObj)
+			d, isDict := data.(jsonObj)
 			if !isDict {
 				return false, nil
 			}
 			or := func(k string) any {
-				v, _ := pyObjGet(d, k)
+				v, _ := jsonObjGet(d, k)
 				if !pyTruthyAny(v) {
 					return []any{}
 				}
@@ -1676,7 +1676,7 @@ type prrBig struct {
 	size                                   int64
 	res                                    *bnResult
 	savings                                *prrSavings
-	decision                               pyObj
+	decision                               jsonObj
 	stdoutJSON                             string
 }
 
@@ -1763,7 +1763,7 @@ func prrPlanBig(job *prrJob, e *prrEntry, mode string, saveCtx bool, filePath st
 			return false
 		}
 		b.savings = sv
-		b.decision = pyObjSet(prrDecisionExtra(mode, kind, true, bnReplType, offset, limit, bnReplType, res.origTokens,
+		b.decision = jsonObjSet(prrDecisionExtra(mode, kind, true, bnReplType, offset, limit, bnReplType, res.origTokens,
 			res.previewTokens, net, key, 1, saveCtx, nil), "actual_substitution", true)
 		b.stdoutJSON = prrDenyJSON(res.reason, res.context)
 	}
@@ -1786,7 +1786,7 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 	if !lock.acquire() {
 		return false
 	}
-	meta := pyObj{{"tool_name", "Read"}, {"tool_use_id", key}, {"args_hash", nil}, {"file_path", safePath}, {"language", language},
+	meta := jsonObj{{"tool_name", "Read"}, {"tool_use_id", key}, {"args_hash", nil}, {"file_path", safePath}, {"language", language},
 		{"chars", pyStrLen(safe)}, {"original_chars", origChars}, {"tokens_est", int64(float64(pyStrLen(safe)) / ptCodeCharsPerTok)},
 		{"truncated", false}, {"timestamp", rdPyISOUTC(time.Now())}, {"archived_from", "compress_with_preservation"}}
 	written := func() bool {
@@ -1799,7 +1799,7 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 		if ptUnsafeEntry(entry) {
 			return false
 		}
-		if writeStringAtomic(entry, pyDumps(append(append(pyObj(nil), meta...), pyKV{"response", safe}), true, false), 0o600) != nil {
+		if writeStringAtomic(entry, jsonDumps(append(append(jsonObj(nil), meta...), jsonKV{"response", safe}), true, false), 0o600) != nil {
 			return false
 		}
 		_ = os.Chmod(entry, 0o600)
@@ -1811,7 +1811,7 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 		if err != nil {
 			return false
 		}
-		_, werr := f.WriteString(pyDumps(meta, true, false) + ptTextNewline())
+		_, werr := f.WriteString(jsonDumps(meta, true, false) + ptTextNewline())
 		if cerr := f.Close(); werr != nil || cerr != nil {
 			return false
 		}

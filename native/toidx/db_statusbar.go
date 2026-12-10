@@ -60,10 +60,10 @@ func dbSBFinite(v any) any {
 		if math.IsInf(x, 0) || math.IsNaN(x) {
 			return nil
 		}
-	case pyObj:
-		out := make(pyObj, len(x))
+	case jsonObj:
+		out := make(jsonObj, len(x))
 		for i, kv := range x {
-			out[i] = pyKV{kv.k, dbSBFinite(kv.v)}
+			out[i] = jsonKV{kv.k, dbSBFinite(kv.v)}
 		}
 		return out
 	case []any:
@@ -100,8 +100,8 @@ func dbSBList(dir, prefix, suffix string) []string {
 
 // dbSBAtomicWrite is atomic_write: replace attempts while a reader holds the
 // target open (writeFileAtomic's retry).
-func dbSBAtomicWrite(path string, data pyObj) error {
-	return writeStringAtomic(path, pyDumps(data, true, false), 0o666)
+func dbSBAtomicWrite(path string, data jsonObj) error {
+	return writeStringAtomic(path, jsonDumps(data, true, false), 0o666)
 }
 
 // dbSBLoad is json.loads(path.read_text()); ok=false on OSError or ValueError.
@@ -117,7 +117,7 @@ func dbSBStamp(data any) (float64, bool) {
 		return 0, false
 	}
 	switch v.(type) {
-	case nil, string, pyObj, []any, map[string]any:
+	case nil, string, jsonObj, []any, map[string]any:
 		return 0, false
 	}
 	return dbNum(v).float(), true
@@ -125,9 +125,9 @@ func dbSBStamp(data any) (float64, bool) {
 
 // dbStatusBarReadCache is read_cache: the newest of global.json and the pending
 // copies, else the newest legacy per-session cache.
-func dbStatusBarReadCache(c *dbCtx) (pyObj, bool) {
+func dbStatusBarReadCache(c *dbCtx) (jsonObj, bool) {
 	type candidate struct {
-		data            pyObj
+		data            jsonObj
 		stamp, attempt  float64
 		writtenUnixNano int64
 	}
@@ -135,7 +135,7 @@ func dbStatusBarReadCache(c *dbCtx) (pyObj, bool) {
 	path := dbSBCachePath(c)
 	for _, p := range append([]string{path}, dbSBPendingGlob(filepath.Dir(path))...) {
 		v, ok := dbSBLoad(p)
-		data, isObj := v.(pyObj)
+		data, isObj := v.(jsonObj)
 		if !ok || !isObj {
 			continue
 		}
@@ -146,7 +146,7 @@ func dbStatusBarReadCache(c *dbCtx) (pyObj, bool) {
 		cand := &candidate{data: data, stamp: stamp}
 		if a, present := dbGet(data, "last_attempt"); present {
 			switch a.(type) {
-			case nil, string, pyObj, []any, map[string]any:
+			case nil, string, jsonObj, []any, map[string]any:
 			default:
 				cand.attempt = dbNum(a).float()
 			}
@@ -165,8 +165,8 @@ func dbStatusBarReadCache(c *dbCtx) (pyObj, bool) {
 	return dbSBSeedLegacy(c)
 }
 
-func dbSBSeedLegacy(c *dbCtx) (pyObj, bool) {
-	var data pyObj
+func dbSBSeedLegacy(c *dbCtx) (jsonObj, bool) {
+	var data jsonObj
 	var newest float64
 	for _, p := range dbSBList(dbSBDir(c), "", ".json") {
 		name := filepath.Base(p)
@@ -174,13 +174,13 @@ func dbSBSeedLegacy(c *dbCtx) (pyObj, bool) {
 			continue
 		}
 		v, ok := dbSBLoad(p)
-		d, isObj := v.(pyObj)
+		d, isObj := v.(jsonObj)
 		if !ok || !isObj {
 			continue
 		}
 		savings, _ := dbGet(d, "savings")
 		stamp, hasStamp := dbSBStamp(d)
-		if _, isDict := savings.(pyObj); !isDict || !hasStamp {
+		if _, isDict := savings.(jsonObj); !isDict || !hasStamp {
 			continue
 		}
 		if data == nil || stamp > newest {
@@ -190,16 +190,16 @@ func dbSBSeedLegacy(c *dbCtx) (pyObj, bool) {
 	if data == nil {
 		return nil, false
 	}
-	data = pyObjSet(data, "stale", true)
-	data = pyObjSet(data, "last_attempt", 0)
-	data = pyObjSet(data, "failures", 0)
-	data = pyObjSet(data, "refresh_failed", false)
+	data = jsonObjSet(data, "stale", true)
+	data = jsonObjSet(data, "last_attempt", 0)
+	data = jsonObjSet(data, "failures", 0)
+	data = jsonObjSet(data, "refresh_failed", false)
 	_ = dbSBAtomicWrite(dbSBCachePath(c), data)
 	return data, true
 }
 
 // dbSBFreshStamp keeps computed_at strictly increasing inside the 1 s tie window.
-func dbSBFreshStamp(c *dbCtx, prior pyObj) float64 {
+func dbSBFreshStamp(c *dbCtx, prior jsonObj) float64 {
 	now := dbEpoch(c.Now())
 	previous, ok := dbSBStamp(prior)
 	if v, present := dbGet(prior, "computed_at"); !ok && present {
@@ -216,7 +216,7 @@ func dbSBFreshStamp(c *dbCtx, prior pyObj) float64 {
 
 // dbStatusBarWriteCache is write_cache. savings nil = the computation failed;
 // extras is poc_commands.status_extras (nil when it raised or has nothing).
-func dbStatusBarWriteCache(c *dbCtx, savings any, reason string, extras pyObj) error {
+func dbStatusBarWriteCache(c *dbCtx, savings any, reason string, extras jsonObj) error {
 	dir := dbSBDir(c)
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return err
@@ -256,13 +256,13 @@ func dbStatusBarWriteCache(c *dbCtx, savings any, reason string, extras pyObj) e
 	if failed {
 		lastAttempt = dbEpoch(c.Now())
 	}
-	data := pyObj{
+	data := jsonObj{
 		{"schema", dbSBSchema}, {"computed_at", computed}, {"savings", savings}, {"reason", friendly},
 		{"stale", stale}, {"last_attempt", lastAttempt}, {"failures", failures},
 		{"refresh_failed", failed && failures >= 2 && !noSavings},
 	}
 	for _, kv := range extras {
-		data = pyObjSet(data, kv.k, kv.v)
+		data = jsonObjSet(data, kv.k, kv.v)
 	}
 	err := dbSBAtomicWrite(dbSBCachePath(c), data)
 	switch {
@@ -325,7 +325,7 @@ func dbSBSessionPath(c *dbCtx, sid string) string {
 	return filepath.Join(dbSBDir(c), "session-"+dbSBKey(sid)+".session")
 }
 
-func dbSBSaveSession(path string, values pyObj) {
+func dbSBSaveSession(path string, values jsonObj) {
 	if os.MkdirAll(filepath.Dir(path), 0o777) == nil {
 		_ = dbSBAtomicWrite(path, values)
 	}
@@ -333,7 +333,7 @@ func dbSBSaveSession(path string, values pyObj) {
 
 // dbSBSessionValues reads both figures; ok=false on OSError, ValueError,
 // TypeError or KeyError.
-func dbSBSessionValues(path string) (pyObj, bool) {
+func dbSBSessionValues(path string) (jsonObj, bool) {
 	v, ok := dbSBLoad(path)
 	if !ok {
 		return nil, false
@@ -343,20 +343,20 @@ func dbSBSessionValues(path string) (pyObj, bool) {
 	if !ok1 || !ok2 {
 		return nil, false
 	}
-	return pyObj{{"session_tokens", tokens}, {"session_usd", usd}}, true
+	return jsonObj{{"session_tokens", tokens}, {"session_usd", usd}}, true
 }
 
-func dbSBMerge(savings, values pyObj) pyObj {
-	out := append(pyObj{}, savings...)
+func dbSBMerge(savings, values jsonObj) jsonObj {
+	out := append(jsonObj{}, savings...)
 	for _, kv := range values {
-		out = pyObjSet(out, kv.k, kv.v)
+		out = jsonObjSet(out, kv.k, kv.v)
 	}
 	return out
 }
 
 // dbStatusBarForSession is for_session: the shared savings with this session's
 // own figures, reused for 300 s. nil savings stay nil.
-func dbStatusBarForSession(c *dbCtx, sid string, savings pyObj, bucket dbSBBucket) pyObj {
+func dbStatusBarForSession(c *dbCtx, sid string, savings jsonObj, bucket dbSBBucket) jsonObj {
 	if savings == nil {
 		return nil
 	}
@@ -368,13 +368,13 @@ func dbStatusBarForSession(c *dbCtx, sid string, savings pyObj, bucket dbSBBucke
 	}
 	tokens, usd, err := bucket()
 	if err == nil {
-		values := pyObj{{"session_tokens", tokens}, {"session_usd", usd}}
+		values := jsonObj{{"session_tokens", tokens}, {"session_usd", usd}}
 		dbSBSaveSession(path, values)
 		return dbSBMerge(savings, values)
 	}
 	values, ok := dbSBSessionValues(path)
 	if !ok {
-		values = pyObj{{"session_tokens", nil}, {"session_usd", nil}}
+		values = jsonObj{{"session_tokens", nil}, {"session_usd", nil}}
 	}
 	// Keep what we have and wait 30 s before querying again.
 	dbSBSaveSession(path, values)

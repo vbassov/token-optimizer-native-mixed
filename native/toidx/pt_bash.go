@@ -530,7 +530,7 @@ func (j *ptBashJob) run(r *ptRun) string {
 	if j.noUpdated {
 		if nudge != "" {
 			r.redactStatus()
-			return pyDumps(pyObj{{"hookSpecificOutput", pyObj{{"hookEventName", "PostToolUse"}, {"additionalContext", nudge}}}}, true, false) + "\n"
+			return jsonDumps(jsonObj{{"hookSpecificOutput", jsonObj{{"hookEventName", "PostToolUse"}, {"additionalContext", nudge}}}}, true, false) + "\n"
 		}
 		r.redactStatus()
 		return ""
@@ -570,9 +570,9 @@ func (j *ptBashJob) run(r *ptRun) string {
 		return ""
 	}
 	r.redactStatus()
-	return pyDumps(pyObj{{"hookSpecificOutput", pyObj{
+	return jsonDumps(jsonObj{{"hookSpecificOutput", jsonObj{
 		{"hookEventName", "PostToolUse"},
-		{"updatedToolOutput", pyObj{{"stdout", j.stdout}, {"stderr", j.stderr}, {"interrupted", false}, {"isImage", false}}},
+		{"updatedToolOutput", jsonObj{{"stdout", j.stdout}, {"stderr", j.stderr}, {"interrupted", false}, {"isImage", false}}},
 		{"additionalContext", nudge},
 	}}}, true, false) + "\n"
 }
@@ -650,6 +650,6 @@ func ptPlanFailure(in map[string]any) *ptPlanned {
 		if nudge == "" {
 			return ""
 		}
-		return pyDumps(pyObj{{"hookSpecificOutput", pyObj{{"hookEventName", "PostToolUseFailure"}, {"additionalContext", nudge}}}}, true, false) + "\n"
+		return jsonDumps(jsonObj{{"hookSpecificOutput", jsonObj{{"hookEventName", "PostToolUseFailure"}, {"additionalContext", nudge}}}}, true, false) + "\n"
 	}}}}
 }

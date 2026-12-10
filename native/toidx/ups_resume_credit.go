@@ -135,28 +135,28 @@ func (e *ptQEnv) upsLastTurnOf(sidSafe string) (upsLastTurn, bool) {
 		if !utf8Valid(raw) || bytes.HasPrefix(raw, []byte("\xef\xbb\xbf")) || bytes.IndexByte(raw, 0) >= 0 {
 			ptQFail("transcript line json.loads(bytes) may decode differently")
 		}
-		v, err := pyJSONLoads(string(raw))
+		v, err := jsonLoads(string(raw))
 		if err == errPyJSONUnsure {
 			ptQFail("transcript JSON this port cannot judge")
 		}
 		if err != nil {
 			continue
 		}
-		d, isObj := v.(pyObj)
+		d, isObj := v.(jsonObj)
 		if !isObj || ptQGet(d, "type", nil) != "assistant" || ptQTruthy(ptQGet(d, "isSidechain", nil)) {
 			continue
 		}
-		var msg pyObj
+		var msg jsonObj
 		if m := ptQGet(d, "message", nil); ptQTruthy(m) {
-			o, isO := m.(pyObj)
+			o, isO := m.(jsonObj)
 			if !isO {
 				continue
 			}
 			msg = o
 		}
-		var usage pyObj
+		var usage jsonObj
 		if u := ptQGet(msg, "usage", nil); ptQTruthy(u) {
-			o, isO := u.(pyObj)
+			o, isO := u.(jsonObj)
 			if !isO {
 				continue
 			}

@@ -15,8 +15,8 @@ import (
 )
 
 // snapshot is mod_action_booking._snapshot(facade, event, sid).
-func (c *dkModCtx) snapshot(ev pyObj, sid string) pyObj {
-	tpv, has := pyObjGet(ev, "transcript_path")
+func (c *dkModCtx) snapshot(ev jsonObj, sid string) jsonObj {
+	tpv, has := jsonObjGet(ev, "transcript_path")
 	if !has {
 		dkModRaise("KeyError")
 	}
@@ -25,11 +25,11 @@ func (c *dkModCtx) snapshot(ev pyObj, sid string) pyObj {
 		dkModRaise("TypeError") // Path(non-str)
 	}
 	p := dkModTranscriptPath(tp)
-	sizeV, has := pyObjGet(ev, "byte_size")
+	sizeV, has := jsonObjGet(ev, "byte_size")
 	if !has {
 		dkModRaise("KeyError")
 	}
-	mtV, has := pyObjGet(ev, "transcript_mtime")
+	mtV, has := jsonObjGet(ev, "transcript_mtime")
 	if !has {
 		dkModRaise("KeyError")
 	}
@@ -63,14 +63,14 @@ func (c *dkModCtx) snapshot(ev pyObj, sid string) pyObj {
 	if ep := c.e.keepwarmEpoch(last); ep != nil {
 		lastTurn = *ep
 	}
-	return pyObj{{"path", p.str}, {"byte_size", sizeV}, {"mtime", mtime},
-		{"device", pyRaw(dev.String())}, {"inode", pyRaw(ino.String())}, {"model", model},
+	return jsonObj{{"path", p.str}, {"byte_size", sizeV}, {"mtime", mtime},
+		{"device", jsonRaw(dev.String())}, {"inode", jsonRaw(ino.String())}, {"model", model},
 		{"ttl", ttl}, {"prefix", dkModPrefix(usage)}, {"last_turn", lastTurn}}
 }
 
 // dkModStillUsable is mod_action_booking._snapshot_still_usable(snapshot).
-func dkModStillUsable(snap pyObj) bool {
-	pv, has := pyObjGet(snap, "path")
+func dkModStillUsable(snap jsonObj) bool {
+	pv, has := jsonObjGet(snap, "path")
 	if !has {
 		return false
 	}
@@ -87,12 +87,12 @@ func dkModStillUsable(snap pyObj) bool {
 		return false
 	}
 	dev, ino := dkModFileID(p.str)
-	dv, has1 := pyObjGet(snap, "device")
-	iv, has2 := pyObjGet(snap, "inode")
+	dv, has1 := jsonObjGet(snap, "device")
+	iv, has2 := jsonObjGet(snap, "inode")
 	if !has1 || !has2 || !dkModEq(dev, dv) || !dkModEq(ino, iv) {
 		return false
 	}
-	bv, has := pyObjGet(snap, "byte_size")
+	bv, has := jsonObjGet(snap, "byte_size")
 	if !has {
 		return false
 	}
@@ -107,7 +107,7 @@ func dkModStillUsable(snap pyObj) bool {
 	if cmp > 0 {
 		return true
 	}
-	mv, has := pyObjGet(snap, "mtime")
+	mv, has := jsonObjGet(snap, "mtime")
 	if !has {
 		return false
 	}
@@ -119,7 +119,7 @@ func dkModStillUsable(snap pyObj) bool {
 }
 
 // warmPrepare is mod_action_booking._prepare.
-func (c *dkModCtx) warmPrepare(ev pyObj, sid, ident string, when float64) pyObj {
+func (c *dkModCtx) warmPrepare(ev jsonObj, sid, ident string, when float64) jsonObj {
 	snap := c.snapshot(ev, sid)
 	model, _ := ptQGet(snap, "model", nil).(string)
 	prefix, _ := ptQGet(snap, "prefix", nil).(int64)
@@ -174,21 +174,21 @@ func (c *dkModCtx) warmPrepare(ev pyObj, sid, ident string, when float64) pyObj 
 		if !dkModStrIs(ptQGet(d, "action", nil), "ping") {
 			return dkModFail(ptQGet(d, "reason", "").(string))
 		}
-		snap = append(snap, pyKV{"proof_context", context})
+		snap = append(snap, jsonKV{"proof_context", context})
 		if ping := ptQGet(d, "ping_cost_usd", 0.0).(float64); ping > estimate {
 			estimate = ping
 		}
 		when = now
 	}
-	row := pyObj{{"status", "firing"}, {"source", dkModSource}, {"action", "warm"}, {"action_id", ident},
+	row := jsonObj{{"status", "firing"}, {"source", dkModSource}, {"action", "warm"}, {"action_id", ident},
 		{"attempt_key", ident}, {"session_id", sid}, {"ts", when}, {"est_cost_usd", estimate}, {"snapshot", snap}}
 	dkModAppend(c.ledgerPath(), append(row, dkModFlags(ev)...))
 	w.verifySpend()
-	return pyObj{{"ok", true}, {"duplicate", false}}
+	return jsonObj{{"ok", true}, {"duplicate", false}}
 }
 
 // warmCancel is mod_action_booking._cancel.
-func (c *dkModCtx) warmCancel(ev pyObj, sid, ident string, when float64) pyObj {
+func (c *dkModCtx) warmCancel(ev jsonObj, sid, ident string, when float64) jsonObj {
 	w := c.writerLock()
 	defer w.close()
 	if !w.ok {
@@ -202,7 +202,7 @@ func (c *dkModCtx) warmCancel(ev pyObj, sid, ident string, when float64) pyObj {
 		vals := []any{when}
 		for _, r := range rows {
 			if dkModStrIs(ptQGet(r, "status", nil), "firing") {
-				tv, has := pyObjGet(r, "ts")
+				tv, has := jsonObjGet(r, "ts")
 				if !has {
 					dkModRaise("KeyError")
 				}
@@ -215,15 +215,15 @@ func (c *dkModCtx) warmCancel(ev pyObj, sid, ident string, when float64) pyObj {
 				top = v
 			}
 		}
-		row := pyObj{{"status", "cancelled"}, {"source", dkModSource}, {"action", "warm"}, {"action_id", ident},
+		row := jsonObj{{"status", "cancelled"}, {"source", dkModSource}, {"action", "warm"}, {"action_id", ident},
 			{"session_id", sid}, {"ts", top}}
 		dkModAppend(c.ledgerPath(), append(row, dkModFlags(ev)...))
 	}
-	return pyObj{{"ok", true}}
+	return jsonObj{{"ok", true}}
 }
 
 // warmUnproved is mod_action_booking._unproved.
-func (c *dkModCtx) warmUnproved(sid, ident string, when float64) pyObj {
+func (c *dkModCtx) warmUnproved(sid, ident string, when float64) jsonObj {
 	w := c.writerLock()
 	defer w.close()
 	if !w.ok {
@@ -241,13 +241,13 @@ func (c *dkModCtx) warmUnproved(sid, ident string, when float64) pyObj {
 		return dkModFail("reservation-unavailable")
 	}
 	if !dkModAnyProofFalse(rows) {
-		dkModAppend(c.ledgerPath(), pyObj{{"status", "unproved"}, {"source", dkModSource}, {"action", "warm"},
+		dkModAppend(c.ledgerPath(), jsonObj{{"status", "unproved"}, {"source", dkModSource}, {"action", "warm"},
 			{"session_id", sid}, {"action_id", ident}, {"ts", when}, {"auto", true}, {"proof", false}})
 	}
-	return pyObj{{"ok", true}}
+	return jsonObj{{"ok", true}}
 }
 
-func dkModAnyProofFalse(rows []pyObj) bool {
+func dkModAnyProofFalse(rows []jsonObj) bool {
 	for _, r := range rows {
 		if ptQGet(r, "proof", nil) == false {
 			return true
@@ -257,14 +257,14 @@ func dkModAnyProofFalse(rows []pyObj) bool {
 }
 
 // dkModSet is dict(d, key=value): an existing key keeps its place.
-func dkModSet(d pyObj, k string, v any) pyObj {
+func dkModSet(d jsonObj, k string, v any) jsonObj {
 	for i := range d {
 		if d[i].k == k {
 			d[i].v = v
 			return d
 		}
 	}
-	return append(d, pyKV{k, v})
+	return append(d, jsonKV{k, v})
 }
 
 // dkModSplat is [*v]: the items of a list, the characters of a str, the keys
@@ -278,7 +278,7 @@ func dkModSplat(v any) []any {
 		for _, r := range x {
 			out = append(out, string(r))
 		}
-	case pyObj:
+	case jsonObj:
 		for _, kv := range x {
 			out = append(out, kv.k)
 		}
@@ -289,12 +289,12 @@ func dkModSplat(v any) []any {
 }
 
 // warmBook is the "warm" booking of mod_action_booking.record.
-func (c *dkModCtx) warmBook(ev pyObj, sid, ident string, when float64) pyObj {
-	uv, has := pyObjGet(ev, "usage")
+func (c *dkModCtx) warmBook(ev jsonObj, sid, ident string, when float64) jsonObj {
+	uv, has := jsonObjGet(ev, "usage")
 	if !has {
 		dkModRaise("KeyError")
 	}
-	usage, isD := uv.(pyObj)
+	usage, isD := uv.(jsonObj)
 	var u [4]int64
 	valid := isD
 	for i, k := range dkModUsageKeys {
@@ -332,7 +332,7 @@ func (c *dkModCtx) warmBook(ev pyObj, sid, ident string, when float64) pyObj {
 	if dkModAnyStatus(existing, "cancelled") {
 		return dkModFail("reservation-cancelled")
 	}
-	var reservation pyObj
+	var reservation jsonObj
 	for _, r := range existing {
 		if dkModStrIs(ptQGet(r, "status", nil), "firing") {
 			reservation = r
@@ -345,7 +345,7 @@ func (c *dkModCtx) warmBook(ev pyObj, sid, ident string, when float64) pyObj {
 	} else {
 		snapV = c.snapshot(ev, sid)
 	}
-	snap, isD := snapV.(pyObj)
+	snap, isD := snapV.(jsonObj)
 	if !isD {
 		return dkModFail("snapshot-unavailable")
 	}
@@ -356,7 +356,7 @@ func (c *dkModCtx) warmBook(ev pyObj, sid, ident string, when float64) pyObj {
 		if !resAuto {
 			return dkModFail("reservation-unavailable")
 		}
-		tv, has := pyObjGet(reservation, "ts")
+		tv, has := jsonObjGet(reservation, "ts")
 		if !has {
 			dkModRaise("KeyError")
 		}
@@ -365,13 +365,13 @@ func (c *dkModCtx) warmBook(ev pyObj, sid, ident string, when float64) pyObj {
 		}
 		proof := ptQGet(flags, "proof", nil) == true && dkModProofOK(usage, ptQGet(snap, "proof_context", nil)) &&
 			!dkModAnyProofFalse(existing)
-		flags = pyObj{{"auto", true}, {"proof", proof}}
+		flags = jsonObj{{"auto", true}, {"proof", proof}}
 	}
-	model, has := pyObjGet(snap, "model")
+	model, has := jsonObjGet(snap, "model")
 	if !has {
 		dkModRaise("KeyError")
 	}
-	ttl, has := pyObjGet(snap, "ttl")
+	ttl, has := jsonObjGet(snap, "ttl")
 	if !has {
 		dkModRaise("KeyError")
 	}
@@ -383,19 +383,19 @@ func (c *dkModCtx) warmBook(ev pyObj, sid, ident string, when float64) pyObj {
 	c.connect().close()
 	pauseKey := dkModPauseKey(sid, whenV)
 	arms := c.loadArms()
-	var same pyObj
+	var same jsonObj
 	for _, r := range arms {
 		if !dkModStrIs(ptQGet(r, "session_id", nil), sid) {
 			continue
 		}
-		bs, has := pyObjGet(snap, "byte_size")
+		bs, has := jsonObjGet(snap, "byte_size")
 		if !has {
 			dkModRaise("KeyError")
 		}
 		if !dkModEq(ptQGet(r, "byte_size", nil), bs) {
 			continue
 		}
-		mt, has := pyObjGet(snap, "mtime")
+		mt, has := jsonObjGet(snap, "mtime")
 		if !has {
 			dkModRaise("KeyError")
 		}
@@ -411,19 +411,19 @@ func (c *dkModCtx) warmBook(ev pyObj, sid, ident string, when float64) pyObj {
 	if creation != 0 {
 		basis = "conservative-1h-write"
 	}
-	row := pyObj{{"status", "ok"}, {"source", dkModSource}, {"action", "warm"}, {"action_id", ident},
+	row := jsonObj{{"status", "ok"}, {"source", dkModSource}, {"action", "warm"}, {"action_id", ident},
 		{"attempt_key", ident}, {"session_id", sid}, {"pause_key", pauseKey}, {"ts", whenV}}
 	row = append(row, flags...)
-	row = append(row, pyKV{"model", model}, pyKV{"cost_usd", cost}, pyKV{"cost_basis", basis}, pyKV{"usage", usage})
+	row = append(row, jsonKV{"model", model}, jsonKV{"cost_usd", cost}, jsonKV{"cost_basis", basis}, jsonKV{"usage", usage})
 	finished := dkModAnyStatus(existing, "ok")
 
 	// What follows the ledger append, settled first: _snapshot_still_usable
 	// and the sidecar record (or the exception building it raises).
 	usable := dkModStillUsable(snap)
-	var arm pyObj
+	var arm jsonObj
 	armErr := ""
 	answered := true
-	if v, has := pyObjGet(ev, "answered"); has {
+	if v, has := jsonObjGet(ev, "answered"); has {
 		answered = v == true
 	}
 	if answered && usable && ptQGet(flags, "proof", nil) != false {
@@ -437,7 +437,7 @@ func (c *dkModCtx) warmBook(ev pyObj, sid, ident string, when float64) pyObj {
 		if same == nil && !manual {
 			arm, armErr = dkModNewArm(snap, sid, ident, model, ttl, pauseKey, whenV, flags)
 		} else if same != nil && !finished && ptQTruthy(ptQGet(flags, "auto", nil)) {
-			var latest pyObj
+			var latest jsonObj
 			sameTS := ptQGet(same, "ts", nil)
 			for _, r := range arms {
 				if dkModStrIs(ptQGet(r, "session_id", nil), sid) && dkModEq(ptQGet(r, "ts", nil), sameTS) {
@@ -457,12 +457,12 @@ func (c *dkModCtx) warmBook(ev pyObj, sid, ident string, when float64) pyObj {
 	if arm != nil {
 		dkModAppend(c.sidecarPath(), arm)
 	}
-	return pyObj{{"ok", true}, {"pause_key", pauseKey}, {"cost_usd", cost}, {"duplicate", finished}, {"resume_trackable", usable}}
+	return jsonObj{{"ok", true}, {"pause_key", pauseKey}, {"cost_usd", cost}, {"duplicate", finished}, {"resume_trackable", usable}}
 }
 
 // dkModNewArm is the new sidecar arm record, or the class of the exception
 // building it raises.
-func dkModNewArm(snap pyObj, sid, ident string, model, ttl any, pauseKey string, when any, flags pyObj) (arm pyObj, exc string) {
+func dkModNewArm(snap jsonObj, sid, ident string, model, ttl any, pauseKey string, when any, flags jsonObj) (arm jsonObj, exc string) {
 	defer func() {
 		if r := recover(); r != nil {
 			x, ok := r.(dkModExc)
@@ -473,25 +473,25 @@ func dkModNewArm(snap pyObj, sid, ident string, model, ttl any, pauseKey string,
 		}
 	}()
 	get := func(k string) any {
-		v, has := pyObjGet(snap, k)
+		v, has := jsonObjGet(snap, k)
 		if !has {
 			dkModRaise("KeyError")
 		}
 		return v
 	}
 	path, mtime, size, prefix, last := get("path"), get("mtime"), get("byte_size"), get("prefix"), get("last_turn")
-	auto, has := pyObjGet(flags, "auto")
+	auto, has := jsonObjGet(flags, "auto")
 	if !has {
 		auto = false
 	}
-	return pyObj{{"session_id", sid}, {"transcript_path", path}, {"transcript_mtime", mtime}, {"byte_size", size},
+	return jsonObj{{"session_id", sid}, {"transcript_path", path}, {"transcript_mtime", mtime}, {"byte_size", size},
 		{"model", model}, {"prefix_proxy", prefix}, {"ttl_kind", ttl}, {"last_turn_ts", dkModOr(last, when)},
 		{"ts", when}, {"state", "armed"}, {"owner", nil}, {"pings_fired", []any{when}}, {"pause_key", pauseKey},
 		{"manual_action_id", ident}, {"auto_warm", auto}}, ""
 }
 
 // dkModRearm is dict(latest, auto_warm=True, pings_fired=[*latest['pings_fired'], when]).
-func dkModRearm(latest pyObj, when any) (arm pyObj, exc string) {
+func dkModRearm(latest jsonObj, when any) (arm jsonObj, exc string) {
 	defer func() {
 		if r := recover(); r != nil {
 			x, ok := r.(dkModExc)
@@ -501,12 +501,12 @@ func dkModRearm(latest pyObj, when any) (arm pyObj, exc string) {
 			arm, exc = nil, x.class
 		}
 	}()
-	pf, has := pyObjGet(latest, "pings_fired")
+	pf, has := jsonObjGet(latest, "pings_fired")
 	if !has {
 		dkModRaise("KeyError")
 	}
 	fired := append(dkModSplat(pf), when)
-	out := append(pyObj(nil), latest...)
+	out := append(jsonObj(nil), latest...)
 	out = dkModSet(out, "auto_warm", true)
 	return dkModSet(out, "pings_fired", fired), ""
 }

@@ -80,16 +80,16 @@ type mcKwt struct {
 type mcKwtSummary struct {
 	allowed                bool
 	reason                 string
-	decisions              []pyObj
+	decisions              []jsonObj
 	fired, skipped, errors int64
 }
 
-func (s *mcKwtSummary) obj(reason string) pyObj {
+func (s *mcKwtSummary) obj(reason string) jsonObj {
 	ds := make([]any, 0, len(s.decisions))
 	for _, d := range s.decisions {
 		ds = append(ds, d)
 	}
-	return pyObj{{"allowed", s.allowed}, {"reason", reason}, {"decisions", ds},
+	return jsonObj{{"allowed", s.allowed}, {"reason", reason}, {"decisions", ds},
 		{"fired", s.fired}, {"skipped", s.skipped}, {"errors", s.errors}}
 }
 
@@ -228,14 +228,14 @@ func (k *mcKwt) dry() int {
 	}
 	lock := dkModOSLock(filepath.Join(k.snap, mcKwTickLockName), 0)
 	if lock == nil {
-		k.x.line(pyDumps((&mcKwtSummary{allowed: allowed}).obj("tick-already-running"), true, false))
+		k.x.line(jsonDumps((&mcKwtSummary{allowed: allowed}).obj("tick-already-running"), true, false))
 		return 0
 	}
 	defer func() {
 		_ = windows.UnlockFileEx(windows.Handle(lock.Fd()), 0, 1, 0, new(windows.Overlapped))
 		_ = lock.Close()
 	}()
-	k.x.line(pyDumps(s.obj(reason), true, false))
+	k.x.line(jsonDumps(s.obj(reason), true, false))
 	return 0
 }
 
@@ -276,7 +276,7 @@ func (k *mcKwt) loop(s *mcKwtSummary, now float64, dry bool) {
 			five, week := k.meters(at)
 			d := k.dk.kwHeadlessDecision(arm.rec, at, five, week, k.dk.loadLedgerRows())
 			action := dkKwGet(d, "action")
-			s.decisions = append(s.decisions, pyObj{{"session_id", arm.sid}, {"action", action},
+			s.decisions = append(s.decisions, jsonObj{{"session_id", arm.sid}, {"action", action},
 				{"reason", dkKwGet(d, "reason")}})
 			entry = len(s.decisions) - 1
 			fire = dkModStrIs(action, "ping") && !dry
@@ -291,7 +291,7 @@ func (k *mcKwt) loop(s *mcKwtSummary, now float64, dry bool) {
 		if !fire {
 			continue
 		}
-		var res pyObj
+		var res jsonObj
 		exc, unsure = mcKwtRun(func() {
 			rec := arm.rec
 			live := func() bool { return k.classify(rec, ptNow()) == "still_paused" }
@@ -311,7 +311,7 @@ func (k *mcKwt) loop(s *mcKwtSummary, now float64, dry bool) {
 		} else {
 			s.skipped++
 		}
-		s.decisions[entry] = append(s.decisions[entry], pyKV{"fire_reason", dkKwGet(res, "reason")})
+		s.decisions[entry] = append(s.decisions[entry], jsonKV{"fire_reason", dkKwGet(res, "reason")})
 		if ptQGet(res, "proof", nil) == false {
 			break
 		}
@@ -325,16 +325,16 @@ func (k *mcKwt) meters(now float64) (any, any) {
 	if err != nil || !utf8.Valid(data) {
 		return nil, nil // OSError / UnicodeDecodeError: available=False
 	}
-	v, jerr := pyJSONLoads(dkModUniversal(string(data)))
+	v, jerr := jsonLoads(dkModUniversal(string(data)))
 	if jerr == errPyJSONUnsure {
 		ptQFail("rate-limits.json JSON this port cannot judge")
 	}
-	d, isD := v.(pyObj)
+	d, isD := v.(jsonObj)
 	if jerr != nil || !isD {
 		return nil, nil
 	}
 	pct := func(win any) any {
-		w, isD := win.(pyObj)
+		w, isD := win.(jsonObj)
 		if !isD {
 			return nil
 		}
@@ -377,7 +377,7 @@ func (k *mcKwt) meters(now float64) (any, any) {
 // emit is _keepwarm_emit_tick_observability: one JSON line in the tick log
 // and the freshness stamp. Never raises.
 func (k *mcKwt) emit(now float64, allowed bool, reason string, armed, fired, skipped, booked, errs int64) {
-	payload := pyObj{{"ts", now}, {"event", "tick"}, {"allowed", allowed}, {"reason", reason}, {"armed", armed},
+	payload := jsonObj{{"ts", now}, {"event", "tick"}, {"allowed", allowed}, {"reason", reason}, {"armed", armed},
 		{"fired", fired}, {"skipped", skipped}, {"booked", booked}, {"errors", errs}}
 	func() {
 		defer func() { _ = recover() }()
@@ -390,13 +390,13 @@ func (k *mcKwt) emit(now float64, allowed bool, reason string, armed, fired, ski
 }
 
 // logAppend is _keepwarm_scheduler_log_append(payload).
-func (k *mcKwt) logAppend(payload pyObj) bool {
-	return k.appendLine(filepath.Join(k.snap, mcKwtLogName), pyDumps(payload, true, false)+"\n", false)
+func (k *mcKwt) logAppend(payload jsonObj) bool {
+	return k.appendLine(filepath.Join(k.snap, mcKwtLogName), jsonDumps(payload, true, false)+"\n", false)
 }
 
 // ledgerAppend is _keepwarm_ledger_append(row).
-func (k *mcKwt) ledgerAppend(row pyObj) bool {
-	return k.appendLine(k.dk.ledgerPath(), pyDumps(row, true, false)+"\n", true)
+func (k *mcKwt) ledgerAppend(row jsonObj) bool {
+	return k.appendLine(k.dk.ledgerPath(), jsonDumps(row, true, false)+"\n", true)
 }
 
 // appendLine is _keepwarm_append_line(path, line): under the writer lock for
@@ -433,12 +433,12 @@ func (k *mcKwt) appendLine(path, line string, ledger bool) (ok bool) {
 
 // writeStamp is _keepwarm_write_tick_stamp(payload, now): mkstemp in
 // SNAPSHOT_DIR, json.dump, os.replace. Never raises.
-func (k *mcKwt) writeStamp(payload pyObj, now float64) {
-	record := dkModSet(append(pyObj(nil), payload...), "ts", now)
+func (k *mcKwt) writeStamp(payload jsonObj, now float64) {
+	record := dkModSet(append(jsonObj(nil), payload...), "ts", now)
 	if os.MkdirAll(k.snap, 0o777) != nil {
 		return
 	}
-	_ = writeStringAtomic(filepath.Join(k.snap, mcKwtStampName), pyDumps(record, true, false), 0o600)
+	_ = writeStringAtomic(filepath.Join(k.snap, mcKwtStampName), jsonDumps(record, true, false), 0o600)
 }
 
 // rotateLog is _keepwarm_rotate_log(1 MiB): past the limit the log keeps

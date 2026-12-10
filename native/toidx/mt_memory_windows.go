@@ -99,7 +99,7 @@ func mtMRParse(path string) (entries []*mtMREntry, links []mtMRLink, total int64
 	return entries, links, total
 }
 
-func mtFinding(kv ...pyKV) pyObj { return pyObj(kv) }
+func mtFinding(kv ...jsonKV) jsonObj { return jsonObj(kv) }
 
 // mtMRDateAge is (datetime.now() - datetime.strptime(date, "%Y-%m-%d")).days;
 // ok=false where strptime raises ValueError.
@@ -145,8 +145,8 @@ func (en *mtMREntry) texts() []string {
 }
 
 // mtMRFindings runs the detectors in memory_review's order.
-func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64, files []string, claudeMDs []string, staleDays int64) []pyObj {
-	var all []pyObj
+func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64, files []string, claudeMDs []string, staleDays int64) []jsonObj {
+	var all []jsonObj
 	linkRe := mtRe(mtMRLinkRe(), 0)
 	filesSet := map[string]bool{}
 	for _, f := range files {
@@ -161,9 +161,9 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 	for _, l := range links {
 		if !filesSet[dbMRPathName(l.target)] {
 			all = append(all, mtFinding(
-				pyKV{"category", "broken_link"}, pyKV{"severity", "medium"},
-				pyKV{"detail", "Link to '" + l.target + "' at line " + mtItoa(l.line+1) + " points to non-existent file"},
-				pyKV{"line", l.line}, pyKV{"fix", "Remove or fix the broken link to " + l.target}, pyKV{"savings", int64(0)}))
+				jsonKV{"category", "broken_link"}, jsonKV{"severity", "medium"},
+				jsonKV{"detail", "Link to '" + l.target + "' at line " + mtItoa(l.line+1) + " points to non-existent file"},
+				jsonKV{"line", l.line}, jsonKV{"fix", "Remove or fix the broken link to " + l.target}, jsonKV{"savings", int64(0)}))
 		}
 	}
 	var orphans []string
@@ -175,10 +175,10 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 	sort.Strings(orphans)
 	for _, f := range orphans {
 		all = append(all, mtFinding(
-			pyKV{"category", "orphan"}, pyKV{"severity", "low"},
-			pyKV{"detail", "Topic file '" + f + "' exists but is not linked from MEMORY.md"},
-			pyKV{"file", f}, pyKV{"fix", "Add index entry linking to " + f + ", or delete if no longer needed"},
-			pyKV{"savings", int64(0)}))
+			jsonKV{"category", "orphan"}, jsonKV{"severity", "low"},
+			jsonKV{"detail", "Topic file '" + f + "' exists but is not linked from MEMORY.md"},
+			jsonKV{"file", f}, jsonKV{"fix", "Add index entry linking to " + f + ", or delete if no longer needed"},
+			jsonKV{"savings", int64(0)}))
 	}
 
 	// _mr_detect_inline_content
@@ -200,10 +200,10 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 				detail += " (no topic file link)"
 			}
 			all = append(all, mtFinding(
-				pyKV{"category", "inline_content"}, pyKV{"severity", "low"}, pyKV{"detail", detail},
-				pyKV{"line", en.lineStart}, pyKV{"entry_idx", int64(idx)},
-				pyKV{"fix", "Move inline content to a topic file and add a one-line index entry with link"},
-				pyKV{"savings", n * 15}))
+				jsonKV{"category", "inline_content"}, jsonKV{"severity", "low"}, jsonKV{"detail", detail},
+				jsonKV{"line", en.lineStart}, jsonKV{"entry_idx", int64(idx)},
+				jsonKV{"fix", "Move inline content to a topic file and add a one-line index entry with link"},
+				jsonKV{"savings", n * 15}))
 		}
 	}
 
@@ -215,11 +215,11 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 			if mtSearch(staleRe, l.text) {
 				keyword = true
 				all = append(all, mtFinding(
-					pyKV{"category", "stale_keyword"}, pyKV{"severity", "low"},
-					pyKV{"detail", "Entry '" + pyHead(en.heading, 60) + "' contains staleness marker"},
-					pyKV{"line", en.lineStart}, pyKV{"entry_idx", int64(idx)},
-					pyKV{"fix", "Remove resolved/superseded entry or move to archive"},
-					pyKV{"savings", int64(len(en.raw)) * 15}))
+					jsonKV{"category", "stale_keyword"}, jsonKV{"severity", "low"},
+					jsonKV{"detail", "Entry '" + pyHead(en.heading, 60) + "' contains staleness marker"},
+					jsonKV{"line", en.lineStart}, jsonKV{"entry_idx", int64(idx)},
+					jsonKV{"fix", "Remove resolved/superseded entry or move to archive"},
+					jsonKV{"savings", int64(len(en.raw)) * 15}))
 				break
 			}
 		}
@@ -229,11 +229,11 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 		age, ok := mtMRDateAge(e, en.date)
 		if ok && age > staleDays && !keyword {
 			all = append(all, mtFinding(
-				pyKV{"category", "stale_date"}, pyKV{"severity", "low"},
-				pyKV{"detail", "Entry '" + pyHead(en.heading, 60) + "' is " + mtItoa(age) + " days old (threshold: " + mtItoa(staleDays) + ")"},
-				pyKV{"line", en.lineStart}, pyKV{"entry_idx", int64(idx)},
-				pyKV{"fix", "Review if still relevant. Remove or update if stale."},
-				pyKV{"savings", int64(0)}))
+				jsonKV{"category", "stale_date"}, jsonKV{"severity", "low"},
+				jsonKV{"detail", "Entry '" + pyHead(en.heading, 60) + "' is " + mtItoa(age) + " days old (threshold: " + mtItoa(staleDays) + ")"},
+				jsonKV{"line", en.lineStart}, jsonKV{"entry_idx", int64(idx)},
+				jsonKV{"fix", "Review if still relevant. Remove or update if stale."},
+				jsonKV{"savings", int64(0)}))
 		}
 	}
 
@@ -258,10 +258,10 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 		h := locs[r].headings
 		if len(h) > 1 {
 			all = append(all, mtFinding(
-				pyKV{"category", "duplicate_internal"}, pyKV{"severity", "low"},
-				pyKV{"detail", "Similar rule appears in " + mtItoa(int64(len(h))) + " entries: " + strings.Join(h[:min(3, len(h))], ", ")},
-				pyKV{"fix", "Consolidate duplicate rules into a single entry"},
-				pyKV{"savings", int64(len(h)-1) * 15}))
+				jsonKV{"category", "duplicate_internal"}, jsonKV{"severity", "low"},
+				jsonKV{"detail", "Similar rule appears in " + mtItoa(int64(len(h))) + " entries: " + strings.Join(h[:min(3, len(h))], ", ")},
+				jsonKV{"fix", "Consolidate duplicate rules into a single entry"},
+				jsonKV{"savings", int64(len(h)-1) * 15}))
 		}
 	}
 	if len(claudeMDs) > 0 {
@@ -279,10 +279,10 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 		}
 		if overlap > 0 {
 			all = append(all, mtFinding(
-				pyKV{"category", "duplicate_cross"}, pyKV{"severity", "low"},
-				pyKV{"detail", mtItoa(overlap) + " rule(s) in MEMORY.md also appear in CLAUDE.md (may be intentional)"},
-				pyKV{"fix", "CLAUDE.md is always loaded. Rules duplicated there waste MEMORY.md budget."},
-				pyKV{"savings", overlap * 15}))
+				jsonKV{"category", "duplicate_cross"}, jsonKV{"severity", "low"},
+				jsonKV{"detail", mtItoa(overlap) + " rule(s) in MEMORY.md also appear in CLAUDE.md (may be intentional)"},
+				jsonKV{"fix", "CLAUDE.md is always loaded. Rules duplicated there waste MEMORY.md budget."},
+				jsonKV{"savings", overlap * 15}))
 		}
 	}
 
@@ -292,11 +292,11 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 	for idx, en := range entries {
 		if mtMatch(taskRe, "## "+en.heading) {
 			all = append(all, mtFinding(
-				pyKV{"category", "task_leakage"}, pyKV{"severity", "low"},
-				pyKV{"detail", "Task-tracking section '" + pyHead(en.heading, 60) + "' should be in a task tracker"},
-				pyKV{"line", en.lineStart}, pyKV{"entry_idx", int64(idx)},
-				pyKV{"fix", "Move to project PLANS.md or task tracker. Memory is for durable facts, not ephemeral tasks."},
-				pyKV{"savings", int64(len(en.raw)) * 15}))
+				jsonKV{"category", "task_leakage"}, jsonKV{"severity", "low"},
+				jsonKV{"detail", "Task-tracking section '" + pyHead(en.heading, 60) + "' should be in a task tracker"},
+				jsonKV{"line", en.lineStart}, jsonKV{"entry_idx", int64(idx)},
+				jsonKV{"fix", "Move to project PLANS.md or task tracker. Memory is for durable facts, not ephemeral tasks."},
+				jsonKV{"savings", int64(len(en.raw)) * 15}))
 			continue
 		}
 		var boxes int64
@@ -307,11 +307,11 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 		}
 		if boxes >= 2 {
 			all = append(all, mtFinding(
-				pyKV{"category", "task_leakage"}, pyKV{"severity", "low"},
-				pyKV{"detail", "Entry '" + pyHead(en.heading, 60) + "' contains " + mtItoa(boxes) + " task checkboxes"},
-				pyKV{"line", en.lineStart}, pyKV{"entry_idx", int64(idx)},
-				pyKV{"fix", "Move task list to project PLANS.md or task tracker"},
-				pyKV{"savings", boxes * 15}))
+				jsonKV{"category", "task_leakage"}, jsonKV{"severity", "low"},
+				jsonKV{"detail", "Entry '" + pyHead(en.heading, 60) + "' contains " + mtItoa(boxes) + " task checkboxes"},
+				jsonKV{"line", en.lineStart}, jsonKV{"entry_idx", int64(idx)},
+				jsonKV{"fix", "Move task list to project PLANS.md or task tracker"},
+				jsonKV{"savings", boxes * 15}))
 		}
 	}
 
@@ -339,17 +339,17 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 				detail += " (+" + mtItoa(int64(more)) + " more)"
 			}
 			all = append(all, mtFinding(
-				pyKV{"category", "truncation"}, pyKV{"severity", "medium"}, pyKV{"detail", detail},
-				pyKV{"fix", "Promote important entries above line 200 or remove low-value ones to make room. " +
+				jsonKV{"category", "truncation"}, jsonKV{"severity", "medium"}, jsonKV{"detail", detail},
+				jsonKV{"fix", "Promote important entries above line 200 or remove low-value ones to make room. " +
 					"Currently " + mtItoa(total) + " lines, " + mtItoa(total-mtMRLineLimit) + " over the limit."},
-				pyKV{"savings", (total - mtMRLineLimit) * 15}))
+				jsonKV{"savings", (total - mtMRLineLimit) * 15}))
 		}
 		if hiddenLinks > 0 {
 			all = append(all, mtFinding(
-				pyKV{"category", "truncation_links"}, pyKV{"severity", "medium"},
-				pyKV{"detail", mtItoa(hiddenLinks) + " topic file links below line 200 — their topic files are effectively orphaned"},
-				pyKV{"fix", "Move these links above line 200 so Claude can discover the topic files"},
-				pyKV{"savings", int64(0)}))
+				jsonKV{"category", "truncation_links"}, jsonKV{"severity", "medium"},
+				jsonKV{"detail", mtItoa(hiddenLinks) + " topic file links below line 200 — their topic files are effectively orphaned"},
+				jsonKV{"fix", "Move these links above line 200 so Claude can discover the topic files"},
+				jsonKV{"savings", int64(0)}))
 		}
 	}
 
@@ -376,19 +376,19 @@ func mtMRFindings(e *ptQEnv, entries []*mtMREntry, links []mtMRLink, total int64
 			detail += " (+" + mtItoa(int64(len(untyped)-5)) + " more)"
 		}
 		all = append(all, mtFinding(
-			pyKV{"category", "taxonomy"}, pyKV{"severity", "low"}, pyKV{"detail", detail},
-			pyKV{"fix", "Consider renaming for consistency. This is advisory, not a requirement."},
-			pyKV{"savings", int64(0)}))
+			jsonKV{"category", "taxonomy"}, jsonKV{"severity", "low"}, jsonKV{"detail", detail},
+			jsonKV{"fix", "Consider renaming for consistency. This is advisory, not a requirement."},
+			jsonKV{"savings", int64(0)}))
 	}
 	return all
 }
 
-func mtFStr(f pyObj, k string) string {
+func mtFStr(f jsonObj, k string) string {
 	s, _ := ptQGet(f, k, "").(string)
 	return s
 }
 
-func mtFInt(f pyObj, k string) int64 {
+func mtFInt(f jsonObj, k string) int64 {
 	n, _ := ptQGet(f, k, int64(0)).(int64)
 	return n
 }
@@ -463,8 +463,8 @@ func runMemoryReview(args []string) int {
 				projDir = args[i+1]
 			}
 		}
-		emit := func(v pyObj) int {
-			line(pyDumpsIndent(v, true))
+		emit := func(v jsonObj) int {
+			line(jsonDumpsIndent(v, true))
 			return 0
 		}
 
@@ -486,8 +486,8 @@ func runMemoryReview(args []string) int {
 			}
 			if remote || !strings.HasPrefix(resolved, home) {
 				if asJSON {
-					return emit(pyObj{{"error", "project-dir must be under user home directory"},
-						{"findings", []any{}}, {"summary", pyObj{}}})
+					return emit(jsonObj{{"error", "project-dir must be under user home directory"},
+						{"findings", []any{}}, {"summary", jsonObj{}}})
 				}
 				line("  [Error] --project-dir must be under your home directory.")
 				return 0
@@ -505,7 +505,7 @@ func runMemoryReview(args []string) int {
 		}
 		if projects == "" {
 			if asJSON {
-				return emit(pyObj{{"error", "No project directory found"}, {"findings", []any{}}, {"summary", pyObj{}}})
+				return emit(jsonObj{{"error", "No project directory found"}, {"findings", []any{}}, {"summary", jsonObj{}}})
 			}
 			line("  [Error] No Claude Code project directory found.")
 			line("  Use --project-dir PATH to specify manually.")
@@ -515,7 +515,7 @@ func runMemoryReview(args []string) int {
 		memPath := filepath.Join(memDir, "MEMORY.md")
 		if !ssStructExists(memPath) {
 			if asJSON {
-				return emit(pyObj{{"error", "No MEMORY.md found"}, {"target", memDir}, {"findings", []any{}}, {"summary", pyObj{}}})
+				return emit(jsonObj{{"error", "No MEMORY.md found"}, {"target", memDir}, {"findings", []any{}}, {"summary", jsonObj{}}})
 			}
 			line("  [Info] No MEMORY.md found at " + memDir)
 			return 0
@@ -525,7 +525,7 @@ func runMemoryReview(args []string) int {
 
 		// measure_components() for the CLAUDE.md cross-check (an exception it
 		// lets escape crashes memory_review: hand off).
-		var comps pyObj
+		var comps jsonObj
 		m := newSSStructM(c)
 		if m == nil || ssStructCatch(func() { comps = m.measure() }) {
 			ptQFail("measure_components raised")
@@ -535,7 +535,7 @@ func runMemoryReview(args []string) int {
 			if !strings.HasPrefix(kv.k, "claude_md") {
 				continue
 			}
-			comp, ok := kv.v.(pyObj)
+			comp, ok := kv.v.(jsonObj)
 			if !ok || !ptQTruthy(ptQGet(comp, "exists", nil)) {
 				continue
 			}
@@ -549,10 +549,10 @@ func runMemoryReview(args []string) int {
 		}
 
 		findings := mtMRFindings(c.env, entries, links, total, files, claudeMDs, staleDays)
-		byCat := pyObj{}
+		byCat := jsonObj{}
 		var totalSavings int64
-		sev := pyObj{{"high", int64(0)}, {"medium", int64(0)}, {"low", int64(0)}}
-		cats := pyObj{}
+		sev := jsonObj{{"high", int64(0)}, {"medium", int64(0)}, {"low", int64(0)}}
+		cats := jsonObj{}
 		for _, f := range findings {
 			byCat = mtInc(byCat, mtFStr(f, "category"), mtFInt(f, "savings"))
 			totalSavings += mtFInt(f, "savings")
@@ -568,7 +568,7 @@ func runMemoryReview(args []string) int {
 		for _, en := range entries {
 			for _, l := range en.raw {
 				if mtSearch(ruleRe, l.text) {
-					inventory = append(inventory, pyObj{{"text", pyStrip(l.text)}, {"source", "MEMORY.md"},
+					inventory = append(inventory, jsonObj{{"text", pyStrip(l.text)}, {"source", "MEMORY.md"},
 						{"entry", pyHead(en.heading, 80)}, {"line", l.no + 1}})
 				}
 			}
@@ -576,7 +576,7 @@ func runMemoryReview(args []string) int {
 		for _, content := range claudeMDs {
 			for i, l := range pySplitlines(content) {
 				if mtSearch(ruleRe, l) {
-					inventory = append(inventory, pyObj{{"text", pyStrip(l)}, {"source", "CLAUDE.md"},
+					inventory = append(inventory, jsonObj{{"text", pyStrip(l)}, {"source", "CLAUDE.md"},
 						{"entry", ""}, {"line", int64(i + 1)}})
 				}
 			}
@@ -598,7 +598,7 @@ func runMemoryReview(args []string) int {
 		for i, f := range findings {
 			findingList[i] = f
 		}
-		result := pyObj{
+		result := jsonObj{
 			{"target", memPath},
 			{"total_lines", total},
 			{"entry_count", int64(len(entries))},
@@ -607,7 +607,7 @@ func runMemoryReview(args []string) int {
 			{"findings", findingList},
 			{"severity_counts", sev},
 			{"category_counts", cats},
-			{"savings", pyObj{{"total_tokens", totalSavings}, {"by_category", byCat}}},
+			{"savings", jsonObj{{"total_tokens", totalSavings}, {"by_category", byCat}}},
 			{"truncated", total > mtMRLineLimit},
 			{"truncated_lines", max(0, total-mtMRLineLimit)},
 			{"rule_inventory", inventory},
@@ -637,7 +637,7 @@ func runMemoryReview(args []string) int {
 		labels := map[string]string{"high": "CRITICAL", "medium": "WARNING", "low": "NOTICE"}
 		colors := map[string]string{"high": "\033[31m", "medium": "\033[33m", "low": "\033[36m"}
 		for _, s := range []string{"high", "medium", "low"} {
-			var list []pyObj
+			var list []jsonObj
 			for _, f := range findings {
 				if mtFStr(f, "severity") == s {
 					list = append(list, f)
@@ -656,7 +656,7 @@ func runMemoryReview(args []string) int {
 		}
 		if totalSavings > 0 {
 			line("\n  Estimated savings: ~" + mtComma(totalSavings) + " tokens")
-			sorted := append(pyObj(nil), byCat...)
+			sorted := append(jsonObj(nil), byCat...)
 			sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].v.(int64) > sorted[j].v.(int64) })
 			for _, kv := range sorted {
 				if n := kv.v.(int64); n > 0 {
@@ -703,8 +703,8 @@ func runMemoryReview(args []string) int {
 }
 
 // mtMRApply is _mr_apply_fixes: it only prints the fixes.
-func mtMRApply(findings []pyObj, line func(string)) {
-	var actionable []pyObj
+func mtMRApply(findings []jsonObj, line func(string)) {
+	var actionable []jsonObj
 	for _, f := range findings {
 		if mtFStr(f, "fix") == "" {
 			continue

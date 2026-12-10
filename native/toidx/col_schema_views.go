@@ -289,14 +289,14 @@ func colUsageInFile(path string) bool {
 		if !ok {
 			return true
 		}
-		msg, ok := ptQGet(obj, "message", nil).(pyObj)
+		msg, ok := ptQGet(obj, "message", nil).(jsonObj)
 		if !ok {
 			return true
 		}
 		if t, _ := ptQGet(obj, "type", nil).(string); t != "assistant" {
 			return true
 		}
-		usage, ok := ptQGet(msg, "usage", nil).(pyObj)
+		usage, ok := ptQGet(msg, "usage", nil).(jsonObj)
 		if !ok {
 			return true
 		}
@@ -314,10 +314,10 @@ func colUsageInFile(path string) bool {
 // colLoadsLoose is json.loads(line) for a dict, ok=false on ValueError or a
 // non-dict. When the faithful parser is unsure (lone surrogate escapes, deep
 // nesting) encoding/json decides; an int literal over 4300 digits is ValueError.
-func colLoadsLoose(line string) (pyObj, bool) {
-	v, err := pyJSONLoads(line)
+func colLoadsLoose(line string) (jsonObj, bool) {
+	v, err := jsonLoads(line)
 	if err == nil {
-		o, ok := v.(pyObj)
+		o, ok := v.(jsonObj)
 		return o, ok
 	}
 	if err != errPyJSONUnsure || colSchHugeInt(line) {
@@ -332,14 +332,14 @@ func colLoadsLoose(line string) (pyObj, bool) {
 	return colFromStd(raw), true
 }
 
-// colFromStd turns a decoded top-level object into a pyObj (nested objects
-// become pyObj too; key order does not matter for the usage test).
-func colFromStd(v any) pyObj {
+// colFromStd turns a decoded top-level object into a jsonObj (nested objects
+// become jsonObj too; key order does not matter for the usage test).
+func colFromStd(v any) jsonObj {
 	m, ok := v.(map[string]any)
 	if !ok {
 		return nil
 	}
-	out := pyObj{}
+	out := jsonObj{}
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
@@ -350,7 +350,7 @@ func colFromStd(v any) pyObj {
 		if sub, ok := val.(map[string]any); ok {
 			val = colFromStd(sub)
 		}
-		out = append(out, pyKV{k: k, v: val})
+		out = append(out, jsonKV{k: k, v: val})
 	}
 	return out
 }

@@ -64,7 +64,7 @@ func (n pyNum) float() float64 {
 	return float64(n.i)
 }
 
-// value is the number for pyDumps (int64 or float64).
+// value is the number for jsonDumps (int64 or float64).
 func (n pyNum) value() any {
 	if n.isF {
 		return n.f
@@ -432,12 +432,12 @@ const (
 	pyFloatValueError
 )
 
-// pyFloatAny is float(v) for a decoded JSON value (pyJSONLoads types plus
+// pyFloatAny is float(v) for a decoded JSON value (jsonLoads types plus
 // Go ints): its value, or which exception Python raises. An OverflowError
 // (an int too large for a float) or a str this port cannot judge panics.
 func pyFloatAny(v any) (float64, int) {
 	switch x := v.(type) {
-	case nil, []any, pyObj, map[string]any:
+	case nil, []any, jsonObj, map[string]any:
 		return 0, pyFloatTypeError
 	case bool:
 		if x {
@@ -537,7 +537,7 @@ func ptQTruthy(v any) bool {
 		return len(x) > 0
 	case []string:
 		return len(x) > 0
-	case pyObj:
+	case jsonObj:
 		return len(x) > 0
 	case map[string]any:
 		return len(x) > 0

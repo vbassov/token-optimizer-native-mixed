@@ -48,7 +48,7 @@ func dbGapKeepwarmDetect(c *dbCtx, now float64) {
 			// except Exception: one scrubbed scheduler log line, then continue.
 			func() {
 				defer func() { _ = recover() }()
-				k.logAppend(pyObj{{"ts", now}, {"event", "detect_realized_error"},
+				k.logAppend(jsonObj{{"ts", now}, {"event", "detect_realized_error"},
 					{"session_id", dkModHead(ptQPyStr(ptQGet(rec, "session_id", nil)), 64)}, {"error", exc}})
 			}()
 		}
@@ -57,7 +57,7 @@ func dbGapKeepwarmDetect(c *dbCtx, now float64) {
 
 // dbGapKeepwarmOne runs one pass of the record loop: the exception class Python's per-record
 // except would catch, "" when the pass ended normally. A value the port cannot judge hands off.
-func dbGapKeepwarmOne(k *mcKwt, rec pyObj, now float64, booked map[string]bool, proved map[string][]any) (exc string) {
+func dbGapKeepwarmOne(k *mcKwt, rec jsonObj, now float64, booked map[string]bool, proved map[string][]any) (exc string) {
 	defer func() {
 		if r := recover(); r != nil {
 			switch x := r.(type) {

@@ -39,7 +39,7 @@ func init() {
 	dbRegister(dbUnit{ID: "trends", Keys: []string{"trends"}, Deps: []string{"snapshot"}, Build: dbTrendsBuild})
 }
 
-func dbTrendsBuild(c *dbCtx) (out pyObj, err error) {
+func dbTrendsBuild(c *dbCtx) (out jsonObj, err error) {
 	defer dbTrendsGuard()
 	if c.Days <= 0 {
 		ptQFail("db_trends_days_unresolved")
@@ -48,7 +48,7 @@ func dbTrendsBuild(c *dbCtx) (out pyObj, err error) {
 	if cls := dbTrendsTry(func() { res = dbTrendsCollectData(c, c.Days) }); cls != "" {
 		res = nil // except Exception: trends = None
 	}
-	return pyObj{{"trends", res}}, nil
+	return jsonObj{{"trends", res}}, nil
 }
 
 // dbTrendsGuard turns a hand-off of the reused collect code into ptQFail.
@@ -117,24 +117,24 @@ func dbTrendsIsA(class string, bases ...string) bool {
 func dbTrendsCollectData(c *dbCtx, days int) any {
 	if res := dbTrendsFromDB(c, days); res != nil {
 		fcc := dbTrendsFirstCallContext(c)
-		res = pyObjSet(res, "first_call_context", fcc)
-		res = pyObjSet(res, "git_commits", dbTrendsGitCommits(c, days))
-		var steps pyObj
+		res = jsonObjSet(res, "first_call_context", fcc)
+		res = jsonObjSet(res, "git_commits", dbTrendsGitCommits(c, days))
+		var steps jsonObj
 		if dbTrendsTry(func() { steps = dbTrendsSetupSteps(c) }) == "" {
-			merged := append(pyObj{}, fcc...)
-			merged = pyObjSet(merged, "setup_steps", steps)
-			res = pyObjSet(res, "first_call_context", merged)
+			merged := append(jsonObj{}, fcc...)
+			merged = jsonObjSet(merged, "setup_steps", steps)
+			res = jsonObjSet(res, "first_call_context", merged)
 		} // except Exception: pass (the card renders without the measured steps)
 		return res
 	}
 	if res := dbTrendsFromJSONL(c, days); res != nil {
-		return pyObjSet(res, "git_commits", dbTrendsGitCommits(c, days))
+		return jsonObjSet(res, "git_commits", dbTrendsGitCommits(c, days))
 	}
 	return nil
 }
 
 // dbTrendsBase is ttl_period.base_trends(facade, days): the DB query, else the JSONL fallback.
-func dbTrendsBase(c *dbCtx, days int) pyObj {
+func dbTrendsBase(c *dbCtx, days int) jsonObj {
 	if res := dbTrendsFromDB(c, days); res != nil {
 		return res
 	}
@@ -144,7 +144,7 @@ func dbTrendsBase(c *dbCtx, days int) pyObj {
 // dbTrendsFromDB is _collect_trends_from_db(days): nil when trends.db is missing, unusable or has
 // nothing for the window. It writes what Python writes: _init_trends_db's migrations and the
 // read-path upkeep (dedupe, metric and daily-usage backfills).
-func dbTrendsFromDB(c *dbCtx, days int) pyObj {
+func dbTrendsFromDB(c *dbCtx, days int) jsonObj {
 	if !ssStructExists(c.TrendsDB) {
 		return nil
 	}
@@ -165,7 +165,7 @@ func dbTrendsFromDB(c *dbCtx, days int) pyObj {
 	if _, err := db.query("SELECT 1 FROM session_log LIMIT 1"); err != nil {
 		return nil
 	}
-	var res pyObj
+	var res jsonObj
 	switch cls := dbTrendsTry(func() {
 		dbTrendsUpkeep(c, &e, db, days)
 		res = dbTrendsQuery(c, db, days)
@@ -218,7 +218,7 @@ func dbTrendsUpkeep(c *dbCtx, e *colEnv, db *pyDB, days int) {
 // every transcript parsed into an in-memory session_log (one row per session, the most complete
 // copy of each, request usage netted across sessions through an in-memory ledger), then the
 // same _query_trends_db. Nothing is written to disk. A sqlite3.Error propagates (as in Python).
-func dbTrendsFromJSONL(c *dbCtx, days int) pyObj {
+func dbTrendsFromJSONL(c *dbCtx, days int) jsonObj {
 	e := *dbDetectColEnv(c)
 	e.DB = nil
 	db, err := pyConnect(":memory:", 5*time.Second, false)
@@ -235,7 +235,7 @@ func dbTrendsFromJSONL(c *dbCtx, days int) pyObj {
 	type best struct {
 		rank   colRank
 		f      colFile
-		parsed pyObj
+		parsed jsonObj
 	}
 	var order []string
 	bests := map[string]*best{}
@@ -263,7 +263,7 @@ func dbTrendsFromJSONL(c *dbCtx, days int) pyObj {
 		path, original := b.f.Path, b.parsed
 		subs := colDepSessionSubagentFiles(&e, path)
 		parsed := original
-		var daily, calls pyObj
+		var daily, calls jsonObj
 		if merged := colSessionMergedRequests(&e, path, original, subs); merged != nil {
 			net, counted := colNetAndRecord(merged, ledger)
 			parsed = colParsedNetOfCounted(original, counted, nil)
@@ -285,7 +285,7 @@ func dbTrendsFromJSONL(c *dbCtx, days int) pyObj {
 		if colTruthy(colGet(parsed, "is_sidechain")) {
 			sidechain = 1
 		}
-		values := []pyKV{
+		values := []jsonKV{
 			{"jsonl_path", path}, {"date", date},
 			{"first_activity_day", first},
 			{"last_activity_day", last},
@@ -298,13 +298,13 @@ func dbTrendsFromJSONL(c *dbCtx, days int) pyObj {
 			{"avg_call_gap_seconds", colGet(parsed, "avg_call_gap_seconds")},
 			{"max_call_gap_seconds", colGet(parsed, "max_call_gap_seconds")},
 			{"p95_call_gap_seconds", colGet(parsed, "p95_call_gap_seconds")},
-			{"model_usage_json", colDumps(colOr(colGet(parsed, "model_usage"), pyObj{}))},
-			{"model_usage_breakdown_json", colDumps(colOr(colGet(parsed, "model_usage_breakdown"), pyObj{}))},
-			{"daily_usage_json", colDumps(daily)}, {"parent_daily_usage_json", colDumps(colOr(parentDaily, pyObj{}))},
+			{"model_usage_json", colDumps(colOr(colGet(parsed, "model_usage"), jsonObj{}))},
+			{"model_usage_breakdown_json", colDumps(colOr(colGet(parsed, "model_usage_breakdown"), jsonObj{}))},
+			{"daily_usage_json", colDumps(daily)}, {"parent_daily_usage_json", colDumps(colOr(parentDaily, jsonObj{}))},
 			{"daily_calls_json", colDumps(calls)}, {"daily_metrics_json", colDumps(metrics)},
-			{"skills_json", colDumps(colOr(colGet(parsed, "skills_used"), pyObj{}))},
-			{"subagents_json", colDumps(colOr(colGet(parsed, "subagents_used"), pyObj{}))},
-			{"tool_calls_json", colDumps(colOr(colGet(parsed, "tool_calls"), pyObj{}))},
+			{"skills_json", colDumps(colOr(colGet(parsed, "skills_used"), jsonObj{}))},
+			{"subagents_json", colDumps(colOr(colGet(parsed, "subagents_used"), jsonObj{}))},
+			{"tool_calls_json", colDumps(colOr(colGet(parsed, "tool_calls"), jsonObj{}))},
 			{"slug", colGet(parsed, "slug")}, {"topic", colGet(parsed, "topic")},
 			{"quality_score", score},
 			{"quality_grade", grade},
@@ -328,7 +328,7 @@ func dbTrendsFromJSONL(c *dbCtx, days int) pyObj {
 
 // dbTrendsGitCommits is _collect_git_commits(days): {date: [{"repo", "commits"}]} from the git
 // repos behind the project directories and the skill folders.
-func dbTrendsGitCommits(c *dbCtx, days int) pyObj {
+func dbTrendsGitCommits(c *dbCtx, days int) jsonObj {
 	cutoff := dbSmallNaive(c).AddDate(0, 0, -days).Format("2006-01-02")
 	type repo struct{ path, name string }
 	var repos []repo
@@ -370,7 +370,7 @@ func dbTrendsGitCommits(c *dbCtx, days int) pyObj {
 			}
 		}
 	}
-	result := pyObj{}
+	result := jsonObj{}
 	for _, r := range repos {
 		stdout, ok := dbTrendsGitLog(r.path, cutoff)
 		if !ok || pyStrip(stdout) == "" {
@@ -382,27 +382,27 @@ func dbTrendsGitCommits(c *dbCtx, days int) pyObj {
 				continue
 			}
 			date := pyHead(pyStrip(datePart), 10)
-			entries, _ := pyObjGet(result, date)
+			entries, _ := jsonObjGet(result, date)
 			list, _ := entries.([]any)
-			var entry pyObj
+			var entry jsonObj
 			idx := -1
 			for i, it := range list {
-				if o := it.(pyObj); ssStructObjVal(o, "repo") == r.name {
+				if o := it.(jsonObj); ssStructObjVal(o, "repo") == r.name {
 					entry, idx = o, i
 					break
 				}
 			}
 			if entry == nil {
-				entry = pyObj{{"repo", r.name}, {"commits", []any{}}}
+				entry = jsonObj{{"repo", r.name}, {"commits", []any{}}}
 			}
 			commits, _ := ssStructObjVal(entry, "commits").([]any)
-			entry = pyObjSet(entry, "commits", append(commits, pyStrip(msg)))
+			entry = jsonObjSet(entry, "commits", append(commits, pyStrip(msg)))
 			if idx >= 0 {
 				list[idx] = entry
 			} else {
 				list = append(list, entry)
 			}
-			result = pyObjSet(result, date, list)
+			result = jsonObjSet(result, date, list)
 		}
 	}
 	return result
@@ -563,30 +563,30 @@ func dbTrendsInt(v any) int64 {
 func dbTrendsLoadsOrEmpty(v any) any {
 	if b, ok := v.([]byte); ok {
 		if len(b) == 0 {
-			return pyObj{}
+			return jsonObj{}
 		}
 		ptQFail("db_trends_json_blob")
 	}
 	if !ptQTruthy(v) {
-		return pyObj{}
+		return jsonObj{}
 	}
 	s, ok := v.(string)
 	if !ok {
-		return pyObj{}
+		return jsonObj{}
 	}
-	r, err := pyJSONLoads(s)
+	r, err := jsonLoads(s)
 	if err == errPyJSONUnsure {
 		ptQFail("db_trends_json_unsure")
 	}
 	if err != nil {
-		return pyObj{}
+		return jsonObj{}
 	}
 	return r
 }
 
 // dbTrendsDict is v as a dict for .items() / .keys() (AttributeError otherwise).
-func dbTrendsDict(v any) pyObj {
-	d, ok := v.(pyObj)
+func dbTrendsDict(v any) jsonObj {
+	d, ok := v.(jsonObj)
 	if !ok {
 		dbTrendsThrow("AttributeError")
 	}

@@ -14,9 +14,9 @@ import (
 
 // dbDetectSessionsResult is what the block leaves for the rest of generate_coach_data.
 type dbDetectSessionsResult struct {
-	Triaged       []pyObj  // triage(list(best_by_name.values()))
-	TotalMessages pyNum    // total_messages_scanned
-	RecentFiles   []string // recent_files paths ([:10], newest first): recent_files[0][0] feeds the overpowered enrichment
+	Triaged       []jsonObj // triage(list(best_by_name.values()))
+	TotalMessages pyNum     // total_messages_scanned
+	RecentFiles   []string  // recent_files paths ([:10], newest first): recent_files[0][0] feeds the overpowered enrichment
 }
 
 // dbDetectColEnv is the collect environment the reused parsers run in (one per build, so the
@@ -55,7 +55,7 @@ func dbDetectRecentSessions(c *dbCtx, components any) (res dbDetectSessionsResul
 	}
 	md := dbDetectClaudeMDContent(c, components)
 	res.TotalMessages = pyI(0)
-	var all []pyObj
+	var all []jsonObj
 	for _, path := range res.RecentFiles {
 		parsed := colParseSession(e, path)
 		if parsed == nil {
@@ -68,8 +68,8 @@ func dbDetectRecentSessions(c *dbCtx, components any) (res dbDetectSessionsResul
 		if !pyGT(tin, pyI(0)) {
 			continue
 		}
-		parsed = pyObjSet(parsed, "jsonl_path", path)
-		parsed = pyObjSet(parsed, "claude_md_content", md)
+		parsed = jsonObjSet(parsed, "jsonl_path", path)
+		parsed = jsonObjSet(parsed, "claude_md_content", md)
 		turns, ok := colTurns(e, path)
 		if !ok {
 			ptQFail("db_detect_turns_unavailable") // Python parses the transcript itself
@@ -77,7 +77,7 @@ func dbDetectRecentSessions(c *dbCtx, components any) (res dbDetectSessionsResul
 		if turns == nil {
 			turns = []any{}
 		}
-		parsed = pyObjSet(parsed, "turns", turns)
+		parsed = jsonObjSet(parsed, "turns", turns)
 		mc, ok := ptQNumOf(ptQGet(parsed, "message_count", int64(0)))
 		if !ok {
 			ptQFail("db_detect_message_count_not_number")
@@ -102,7 +102,7 @@ func dbDetectClaudeMDContent(c *dbCtx, components any) string {
 		if !present {
 			continue
 		}
-		if _, isDict := comp.(pyObj); !isDict {
+		if _, isDict := comp.(jsonObj); !isDict {
 			ptQFail("db_detect_md_component_not_dict")
 		}
 		ex, _ := dbGet(comp, "exists")

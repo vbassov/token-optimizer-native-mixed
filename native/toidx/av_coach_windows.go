@@ -34,8 +34,8 @@ func avCoach(x *avCtx, args []string) int {
 	}
 	data := avCoachData(x, focus)
 	if containsStr(args, "--json") {
-		data = pyObjSet(data, "subagent_cache", x.subagentBlock())
-		x.c.Print(pyDumpsIndent(data, true))
+		data = jsonObjSet(data, "subagent_cache", x.subagentBlock())
+		x.c.Print(jsonDumpsIndent(data, true))
 		return 0
 	}
 	avCoachText(x, data)
@@ -43,20 +43,20 @@ func avCoach(x *avCtx, args []string) int {
 }
 
 // avCoachData is generate_coach_data(focus, include_deterministic=True).
-func avCoachData(x *avCtx, focus any) pyObj {
+func avCoachData(x *avCtx, focus any) jsonObj {
 	comps := x.components()
 	window, _ := x.c.env.detectContextWindow()
-	var base pyObj
+	var base jsonObj
 	func() {
 		defer dbCoachGuard()
 		base = dbCoachGenerate(x.db, comps, ssStructTotals(comps), window, dbCoachRecollectTrends(x.db))
 	}()
-	extra := []pyKV{{"deterministic_candidates",
+	extra := []jsonKV{{"deterministic_candidates",
 		avDetcData(x, 30, avDetcCoachBudgetS, avDetcCoachMaxSessions, true, nil)}}
 	if advice := avCoachCompactAdvice(x); len(advice) > 0 {
-		extra = append(extra, pyKV{"compact_advice", advice})
+		extra = append(extra, jsonKV{"compact_advice", advice})
 	}
-	out := pyObj{}
+	out := jsonObj{}
 	for _, kv := range base {
 		switch kv.k {
 		case "focus_area":
@@ -70,15 +70,15 @@ func avCoachData(x *avCtx, focus any) pyObj {
 }
 
 // avCoachCompactAdvice is _coach_compact_advice_block(days=30).
-func avCoachCompactAdvice(x *avCtx) pyObj {
+func avCoachCompactAdvice(x *avCtx) jsonObj {
 	path := filepath.Join(x.c.snap, "compact_advice_cache.json")
 	if f := ptQReadJSON(path, false); f.state == ptQFileOK {
-		cached, _ := f.v.(pyObj)
+		cached, _ := f.v.(jsonObj)
 		ts, status := pyFloatAny(ptQGet(cached, "_cached_ts", int64(0)))
 		if cached != nil && ssPyEq(ptQGet(cached, "days", nil), int64(avAdviceCoachDays)) &&
 			ssPyEq(ptQGet(cached, "_schema", nil), int64(2)) && status == pyFloatOK &&
 			mcScNow()-ts < avAdviceCoachCacheTTL {
-			out := pyObj{}
+			out := jsonObj{}
 			for _, kv := range cached {
 				if !strings.HasPrefix(kv.k, "_") {
 					out = append(out, kv)
@@ -89,42 +89,42 @@ func avCoachCompactAdvice(x *avCtx) pyObj {
 	}
 	rep := mcCompactAdviceCapped(x.sc.e, avAdviceCoachDays, avAdviceCoachMaxSessions, time.Now().Add(avAdviceCoachBudget)).obj
 	block := avAdviceCoachView(rep)
-	record := append(append(pyObj{}, block...), pyKV{"_cached_ts", mcScNow()}, pyKV{"_schema", int64(2)})
+	record := append(append(jsonObj{}, block...), jsonKV{"_cached_ts", mcScNow()}, jsonKV{"_schema", int64(2)})
 	ssMiscWriteJSONAtomic(path, record, ".compact_advice.")
 	return block
 }
 
 // avAdviceCoachView is _advice_coach_view(rep).
-func avAdviceCoachView(rep pyObj) pyObj {
+func avAdviceCoachView(rep jsonObj) jsonObj {
 	get := func(k string) any { return ptQGet(rep, k, nil) }
-	window, _ := get("default_window").(pyObj)
+	window, _ := get("default_window").(jsonObj)
 	tooThin := ptQTruthy(get("too_thin"))
 	rows := []any{}
 	if !tooThin {
 		list, _ := get("windows").([]any)
 		for _, v := range list {
-			e, ok := v.(pyObj)
+			e, ok := v.(jsonObj)
 			if !ok {
 				ptQFail("compact advice window that is not a dict")
 			}
-			row := pyObj{}
+			row := jsonObj{}
 			for _, k := range []string{"label", "window", "is_default", "extra_compactions", "cache_read_tokens_avoided",
 				"avoided_share_pct", "compaction_cost_tokens", "net_tokens", "net_usd"} {
-				row = append(row, pyKV{k, ptQGet(e, k, nil)})
+				row = append(row, jsonKV{k, ptQGet(e, k, nil)})
 			}
 			rows = append(rows, row)
 		}
 	}
-	measured, _ := get("measurements").(pyObj)
+	measured, _ := get("measurements").(jsonObj)
 	if measured == nil {
-		measured = pyObj{}
+		measured = jsonObj{}
 	}
-	return pyObj{
+	return jsonObj{
 		{"estimate", true},
 		{"days", get("days")},
 		{"billing", get("billing")},
 		{"dollars", "API-equivalent list-price estimates, not a bill"},
-		{"resolved_window", pyObj{{"tokens", ptQGet(window, "tokens", nil)}, {"source", ptQGet(window, "source", nil)},
+		{"resolved_window", jsonObj{{"tokens", ptQGet(window, "tokens", nil)}, {"source", ptQGet(window, "source", nil)},
 			{"model", ptQGet(window, "model", nil)}}},
 		{"sessions_replayed", get("sessions_replayed")},
 		{"recorded_compactions", get("recorded_compactions")},
@@ -136,15 +136,15 @@ func avAdviceCoachView(rep pyObj) pyObj {
 	}
 }
 
-func avCoachText(x *avCtx, data pyObj) {
-	num := func(o pyObj, k string) pyNum { return dbCoachNum(dbCoachMust(o, k), k) }
-	comma := func(o pyObj, k string) string { return dbCoachComma(num(o, k)) }
-	text := func(o pyObj, k string) string { return ptQStr(dbCoachMust(o, k)) }
-	list := func(o pyObj, k string) []pyObj {
-		var out []pyObj
+func avCoachText(x *avCtx, data jsonObj) {
+	num := func(o jsonObj, k string) pyNum { return dbCoachNum(dbCoachMust(o, k), k) }
+	comma := func(o jsonObj, k string) string { return dbCoachComma(num(o, k)) }
+	text := func(o jsonObj, k string) string { return ptQStr(dbCoachMust(o, k)) }
+	list := func(o jsonObj, k string) []jsonObj {
+		var out []jsonObj
 		l, _ := ptQGet(o, k, nil).([]any)
 		for _, v := range l {
-			d, ok := v.(pyObj)
+			d, ok := v.(jsonObj)
 			if !ok {
 				ptQFail("coach row that is not a dict: " + k)
 			}
@@ -183,7 +183,7 @@ func avCoachText(x *avCtx, data pyObj) {
 		}
 		p("")
 	}
-	if sc, _ := ptQGet(data, "subagent_costs", nil).(pyObj); len(sc) > 0 {
+	if sc, _ := ptQGet(data, "subagent_costs", nil).(jsonObj); len(sc) > 0 {
 		p("  Subagent spend: $" + dbCoachFixed(num(sc, "total_usd"), 2) + " (" + text(sc, "pct_of_spend") + "% of recent sessions)")
 		top := list(sc, "top_subagents")
 		for _, s := range top[:min(3, len(top))] {
@@ -202,7 +202,7 @@ func avCoachText(x *avCtx, data pyObj) {
 		}
 		p("")
 	}
-	if det, _ := ptQGet(data, "deterministic_candidates", nil).(pyObj); len(det) > 0 {
+	if det, _ := ptQGet(data, "deterministic_candidates", nil).(jsonObj); len(det) > 0 {
 		p("  " + colStripANSI(avDetcSummary(det)))
 		if ptQTruthy(ptQGet(det, "candidates", nil)) {
 			p("    Details: " + dbCoachMeasureCLI(x.db) + " deterministic-candidates")

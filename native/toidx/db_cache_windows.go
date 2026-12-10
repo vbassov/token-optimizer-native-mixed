@@ -40,17 +40,17 @@ func init() {
 // _CACHE_HEALTH_CACHE_TTL_SECONDS of measure.py.
 const dbCacheSidecarTTL = 900
 
-func dbCacheBuild(c *dbCtx) (pyObj, error) {
+func dbCacheBuild(c *dbCtx) (jsonObj, error) {
 	defer dbCacheGuard()
 	dbCacheDropCall(c, 30)
-	var ch pyObj
+	var ch jsonObj
 	if dbCacheTry(func() { ch = dbCacheTTLWasteCached(c, 30, false) }) {
-		ch = pyObj{{"available", false}, {"tier", "opportunity"}}
+		ch = jsonObj{{"available", false}, {"tier", "opportunity"}}
 	}
 	// keepwarm_cache_health_block and health_block never raise (both fail open inside).
 	dbPricingSetKey(&ch, "keepwarm", dbCacheKeepwarmBlock())
 	dbPricingSetKey(&ch, "keepwarm_auto", dbCacheKeepwarmAuto(c))
-	return pyObj{{"cache_health", ch}}, nil
+	return jsonObj{{"cache_health", ch}}, nil
 }
 
 // dbCacheGuard turns a hand-off of the reused collect / compute code into ptQFail.
@@ -70,16 +70,16 @@ func dbCacheGuard() {
 
 // dbCacheDrop is the memoized result of dbCacheDropCall.
 type dbCacheDrop struct {
-	out    pyObj
+	out    jsonObj
 	raised bool
 }
 
 // dbCacheDropCall is the _cache_ttl_waste_cached(days) call of savings._estimate_cache_drop_savings
 // (merged savings), made once per build: the result (a private copy), and ok=false when it raised
 // (the estimator then reports its zero block).
-func dbCacheDropCall(c *dbCtx, days int64) (pyObj, bool) {
+func dbCacheDropCall(c *dbCtx, days int64) (jsonObj, bool) {
 	d := c.Memo("db_cache.drop:"+strconv.FormatInt(days, 10), func() any {
-		var out pyObj
+		var out jsonObj
 		if dbCacheTry(func() { out = dbCacheTTLWasteCached(c, days, false) }) {
 			return dbCacheDrop{raised: true}
 		}
@@ -88,39 +88,39 @@ func dbCacheDropCall(c *dbCtx, days int64) (pyObj, bool) {
 	if d.raised {
 		return nil, false
 	}
-	return dbCopy(d.out).(pyObj), true
+	return dbCopy(d.out).(jsonObj), true
 }
 
 // dbCacheTTLWasteCached mirrors ttl_period.cache_health(f, days, fresh) for the claude runtime:
 // a fresh-enough entry of cache_health.json, else _get_cache_ttl_waste(days) stored back.
 // The process memo (_cache_health_memo) is left out: it only spares re-reading the file this
 // build wrote, whose content it equals.
-func dbCacheTTLWasteCached(c *dbCtx, days int64, fresh bool) pyObj {
+func dbCacheTTLWasteCached(c *dbCtx, days int64, fresh bool) jsonObj {
 	path := filepath.Join(c.SnapshotDir, "cache_health.json")
 	key := strconv.FormatInt(days, 10) + ":claude"
 	payload := dbCacheReadSidecar(path)
 
-	entries := pyObj{}
-	if stored, ok := ptQGet(payload, "entries", nil).(pyObj); ok {
+	entries := jsonObj{}
+	if stored, ok := ptQGet(payload, "entries", nil).(jsonObj); ok {
 		entries = append(entries, stored...)
 	}
-	pd, hasPD := pyObjGet(payload, "period_days")
-	pl, hasPL := pyObjGet(payload, "platform")
+	pd, hasPD := jsonObjGet(payload, "period_days")
+	pl, hasPL := jsonObjGet(payload, "platform")
 	if hasPD && hasPL {
 		legacy := dbCacheFStr(pd) + ":" + dbCacheFStr(pl)
-		if _, exists := pyObjGet(entries, legacy); !exists {
-			rec := pyObj{}
+		if _, exists := jsonObjGet(entries, legacy); !exists {
+			rec := jsonObj{}
 			for _, kv := range payload {
 				if kv.k != "entries" {
 					rec = append(rec, kv)
 				}
 			}
-			entries = append(entries, pyKV{legacy, rec})
+			entries = append(entries, jsonKV{legacy, rec})
 		}
 	}
-	cand, _ := pyObjGet(entries, key)
-	if d, ok := cand.(pyObj); ok && !fresh && dbCacheEntryFresh(c, d, days) {
-		return dbCopy(d).(pyObj)
+	cand, _ := jsonObjGet(entries, key)
+	if d, ok := cand.(jsonObj); ok && !fresh && dbCacheEntryFresh(c, d, days) {
+		return dbCopy(d).(jsonObj)
 	}
 	result := dbCacheTTLWaste(c, days)
 	dbCacheWriteSidecar(c, path, key, entries, result)
@@ -129,7 +129,7 @@ func dbCacheTTLWasteCached(c *dbCtx, days int64, fresh bool) pyObj {
 
 // dbCacheEntryFresh is the candidate test of ttl_period.cache_health; a TypeError or ValueError
 // inside it is `pass` (not fresh).
-func dbCacheEntryFresh(c *dbCtx, cand pyObj, days int64) bool {
+func dbCacheEntryFresh(c *dbCtx, cand jsonObj, days int64) bool {
 	pd, ok := dbPricingIntStrict(ptQGet(cand, "period_days", int64(-1)))
 	if !ok || pd != days {
 		return false
@@ -162,18 +162,18 @@ func dbCacheFStr(v any) string {
 
 // dbCacheReadSidecar is the payload read of ttl_period.cache_health: the decoded dict, or {} on
 // OSError, a decode error or a non-dict.
-func dbCacheReadSidecar(path string) pyObj {
+func dbCacheReadSidecar(path string) jsonObj {
 	data, err := os.ReadFile(path)
 	if err != nil || !utf8.Valid(data) {
-		return pyObj{}
+		return jsonObj{}
 	}
-	v, err := pyJSONLoads(dbCacheUniversalNewlines(string(data)))
+	v, err := jsonLoads(dbCacheUniversalNewlines(string(data)))
 	if err == errPyJSONUnsure {
 		ptQFail("db_cache_sidecar_json_unsure")
 	}
-	d, ok := v.(pyObj)
+	d, ok := v.(jsonObj)
 	if err != nil || !ok {
-		return pyObj{}
+		return jsonObj{}
 	}
 	return d
 }
@@ -181,12 +181,12 @@ func dbCacheReadSidecar(path string) pyObj {
 // dbCacheWriteSidecar is the store half of ttl_period.cache_health: the record (the result plus
 // "_cached_ts") replaces its entry, and the file becomes {**record, "entries": entries}, written
 // through mkstemp + os.replace. Any failure is swallowed.
-func dbCacheWriteSidecar(c *dbCtx, path, key string, entries, result pyObj) {
-	record := append(append(pyObj{}, result...), pyKV{"_cached_ts", dbEpoch(c.Now())})
+func dbCacheWriteSidecar(c *dbCtx, path, key string, entries, result jsonObj) {
+	record := append(append(jsonObj{}, result...), jsonKV{"_cached_ts", dbEpoch(c.Now())})
 	dbPricingSetKey(&entries, key, record)
-	sidecar := append(append(pyObj{}, record...), pyKV{"entries", entries})
+	sidecar := append(append(jsonObj{}, record...), jsonKV{"entries", entries})
 	if os.MkdirAll(c.SnapshotDir, 0o777) != nil {
 		return
 	}
-	_ = writeStringAtomic(path, pyDumps(sidecar, true, false), 0o600)
+	_ = writeStringAtomic(path, jsonDumps(sidecar, true, false), 0o600)
 }

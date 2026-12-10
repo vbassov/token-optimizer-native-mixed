@@ -35,14 +35,14 @@ func init() {
 	})
 }
 
-func dbSmallMemoryBuild(c *dbCtx) (pyObj, error) {
+func dbSmallMemoryBuild(c *dbCtx) (jsonObj, error) {
 	res, err := c.Result("snapshot")
 	if err != nil {
 		return nil, err
 	}
 	snapshot, _ := dbGet(res, "snapshot")
 	components, _ := dbGet(snapshot, "components")
-	return pyObj{{"memory_review", dbSmallMemoryReview(components)}}, nil
+	return jsonObj{{"memory_review", dbSmallMemoryReview(components)}}, nil
 }
 
 // dbMRAbort is an exception the block's `except Exception: pass` swallows
@@ -59,12 +59,12 @@ func dbSmallMemoryReview(components any) (out any) {
 			out = nil
 		}
 	}()
-	comps, ok := components.(pyObj)
+	comps, ok := components.(jsonObj)
 	if !ok {
 		panic(dbMRAbort{}) // components.get on a non-dict
 	}
-	mem := ptQGet(comps, "memory_md", pyObj{})
-	memObj, ok := mem.(pyObj)
+	mem := ptQGet(comps, "memory_md", jsonObj{})
+	memObj, ok := mem.(jsonObj)
 	if !ok {
 		panic(dbMRAbort{})
 	}
@@ -107,15 +107,15 @@ func dbSmallMemoryReview(components any) (out any) {
 	if broken > 0 {
 		medium++
 	}
-	return pyObj{
+	return jsonObj{
 		{"target", memPath},
 		{"total_lines", totalLines},
 		{"entry_count", entries},
 		{"topic_files_count", int64(len(files))},
 		{"linked_files_count", linkedFiles},
 		{"findings", []any{}},
-		{"severity_counts", pyObj{{"high", int64(0)}, {"medium", medium}, {"low", orphans}}},
-		{"savings", pyObj{{"total_tokens", over * 15}, {"by_category", pyObj{}}}},
+		{"severity_counts", jsonObj{{"high", int64(0)}, {"medium", medium}, {"low", orphans}}},
+		{"savings", jsonObj{{"total_tokens", over * 15}, {"by_category", jsonObj{}}}},
 		{"truncated", totalLines > dbMRLineLimit},
 		{"truncated_lines", over},
 	}

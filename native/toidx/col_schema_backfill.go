@@ -27,7 +27,7 @@ const colSchBackfillBatch = 500
 
 // colSchemaParseSession is sessions._parse_session_jsonl (P2's colParseSession);
 // nil is Python's falsy result.
-var colSchemaParseSession = func(e *colEnv, path string) pyObj {
+var colSchemaParseSession = func(e *colEnv, path string) jsonObj {
 	colFail("schema_reported_backfill_parse_unwired")
 	return nil
 }
@@ -217,7 +217,7 @@ func colClassifyJSONLIsSidechain(path string, maxLines int) (*bool, string) {
 			return true
 		}
 		parsed++
-		rec, ok := v.(pyObj)
+		rec, ok := v.(jsonObj)
 		if !ok {
 			colFail("schema_sidechain_record_not_dict") // AttributeError, uncaught in Python
 		}
@@ -264,16 +264,16 @@ func colSchHugeInt(line string) bool {
 }
 
 // colOsrcPromptText is sessions._osrc_prompt_text(record).
-func colOsrcPromptText(rec pyObj) string {
+func colOsrcPromptText(rec jsonObj) string {
 	if t, _ := ptQGet(rec, "type", nil).(string); t != "user" {
 		return ""
 	}
 	message := ptQGet(rec, "message", nil)
 	if !ptQTruthy(message) {
-		message = pyObj{}
+		message = jsonObj{}
 	}
 	content := message
-	if m, ok := message.(pyObj); ok {
+	if m, ok := message.(jsonObj); ok {
 		content = ptQGet(m, "content", nil)
 	}
 	switch c := content.(type) {
@@ -283,7 +283,7 @@ func colOsrcPromptText(rec pyObj) string {
 		parts := make([]string, len(c))
 		for i, block := range c {
 			switch b := block.(type) {
-			case pyObj:
+			case jsonObj:
 				if t, _ := ptQGet(b, "type", nil).(string); t == "text" {
 					txt := ptQGet(b, "text", nil)
 					if !ptQTruthy(txt) {
@@ -374,14 +374,14 @@ func colBackfillReportedTokenUsage(e *colEnv, db *pyDB) (int, error) {
 		if len(parsed) == 0 {
 			continue
 		}
-		var usage any = pyObj{}
-		if v, ok := pyObjGet(parsed, "reported_model_usage"); ok {
+		var usage any = jsonObj{}
+		if v, ok := jsonObjGet(parsed, "reported_model_usage"); ok {
 			usage = v
 		}
 		updates = append(updates, []any{
 			colSchIntOrZero(ptQGet(parsed, "reported_input_tokens", int64(0))),
 			colSchIntOrZero(ptQGet(parsed, "reported_output_tokens", int64(0))),
-			pyDumps(usage, true, false),
+			jsonDumps(usage, true, false),
 			r[0],
 		})
 	}

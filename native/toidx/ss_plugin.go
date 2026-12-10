@@ -75,7 +75,7 @@ func ssPyTypeName(v any) string {
 		return "str"
 	case []any:
 		return "list"
-	case pyObj:
+	case jsonObj:
 		return "dict"
 	case float64:
 		return "float"
@@ -113,12 +113,12 @@ func ssPluginInstalled(c *ssCtx) (bool, error) {
 		case ptQFileBadUTF8:
 			return false, errSsUnicodeDecode
 		case ptQFileOK:
-			d, ok := f.v.(pyObj)
+			d, ok := f.v.(jsonObj)
 			if !ok {
 				return false, ssPyRaised{"'" + ssPyTypeName(f.v) + "' object has no attribute 'get'"}
 			}
-			switch p := ptQGet(d, "plugins", pyObj{}).(type) {
-			case pyObj:
+			switch p := ptQGet(d, "plugins", jsonObj{}).(type) {
+			case jsonObj:
 				for _, kv := range p {
 					if ssPyLowerContains(kv.k, "token-optimizer") {
 						return true, nil
@@ -180,7 +180,7 @@ func ssStrHasMarker(v any) bool {
 				return true
 			}
 		}
-	case pyObj:
+	case jsonObj:
 		for _, kv := range x {
 			if ssStrHasMarker(kv.k) || ssStrHasMarker(kv.v) {
 				return true
@@ -206,7 +206,7 @@ func ssQualityCacheHookPresent(groups any) (bool, error) {
 			}
 		}
 		return false, nil
-	case pyObj:
+	case jsonObj:
 		for _, kv := range g {
 			if ssStrHasMarker(kv.k) {
 				return true, nil
@@ -236,7 +236,7 @@ func ssQualitySelfHeal(c *ssCtx) {
 		if f.state != ptQFileOK {
 			return // read_text / json.loads raised: swallowed
 		}
-		d, ok := f.v.(pyObj)
+		d, ok := f.v.(jsonObj)
 		if !ok {
 			return // .get on a non-dict: AttributeError, swallowed
 		}
@@ -252,11 +252,11 @@ func ssQualitySelfHeal(c *ssCtx) {
 	if f.state != ptQFileOK {
 		return
 	}
-	d, ok := f.v.(pyObj)
+	d, ok := f.v.(jsonObj)
 	if !ok {
 		return
 	}
-	hooks, ok := ptQGet(d, "hooks", pyObj{}).(pyObj)
+	hooks, ok := ptQGet(d, "hooks", jsonObj{}).(jsonObj)
 	if !ok {
 		return
 	}

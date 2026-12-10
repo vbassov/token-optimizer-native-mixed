@@ -4,7 +4,7 @@ package main
 // (_iter_tail_lines, _tool_result_text, _tool_call_target,
 // _first_task_user_message), slice B4f of posttool-spec.md section 13.
 //
-// The state is built as the same generic tree Python builds (pyObj / []any,
+// The state is built as the same generic tree Python builds (jsonObj / []any,
 // tuples as two- or three-element lists): compact_capture runs
 // redact_credentials_deep over it before rendering and serialising, and both
 // of those read the redacted tree.
@@ -192,7 +192,7 @@ func ptQToolResultTextOf(content any) string {
 			switch blk := b.(type) {
 			case string:
 				parts = append(parts, blk)
-			case pyObj:
+			case jsonObj:
 				if t, ok := ptQGet(blk, "text", nil).(string); ok {
 					parts = append(parts, t)
 				}
@@ -208,7 +208,7 @@ func ptQToolResultTextOf(content any) string {
 
 // ptQToolCallTarget is continuity._tool_call_target(name, inp).
 func ptQToolCallTarget(inp any) string {
-	d, ok := inp.(pyObj)
+	d, ok := inp.(jsonObj)
 	if !ok {
 		return ""
 	}
@@ -271,7 +271,7 @@ func (e *ptQEnv) firstTaskUserMessage(path string) (text string, id any, found b
 		if !isJSON {
 			continue
 		}
-		rec, isDict := v.(pyObj)
+		rec, isDict := v.(jsonObj)
 		if !isDict || ptQGet(rec, "type", nil) != "user" || ptQTruthy(ptQGet(rec, "isSidechain", nil)) {
 			continue
 		}
@@ -280,7 +280,7 @@ func (e *ptQEnv) firstTaskUserMessage(path string) (text string, id any, found b
 			continue
 		}
 		var mid any
-		if m, ok := ptQGet(rec, "message", nil).(pyObj); ok {
+		if m, ok := ptQGet(rec, "message", nil).(jsonObj); ok {
 			mid = ptQGet(m, "id", nil)
 		}
 		return t, ptQOr(ptQGet(rec, "uuid", nil), mid), true
@@ -301,7 +301,7 @@ func ptQNeedStr(v any, what string) string {
 
 // ptQExtractSessionState is continuity._extract_session_state(path) with the
 // default tail of 500 records. ok=false is Python's None.
-func (e *ptQEnv) extractSessionState(path string) (state pyObj, ok bool) {
+func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 	const tailLines = 500
 	maxFiles := e.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_FILES", 10)
 	redact := ptQRedactIngest
@@ -341,7 +341,7 @@ func (e *ptQEnv) extractSessionState(path string) (state pyObj, ok bool) {
 	}
 
 	for _, rv := range records {
-		record, isDict := rv.(pyObj)
+		record, isDict := rv.(jsonObj)
 		if !isDict || ptQTruthy(ptQGet(record, "isSidechain", nil)) {
 			continue
 		}
@@ -356,10 +356,10 @@ func (e *ptQEnv) extractSessionState(path string) (state pyObj, ok bool) {
 					userTexts = userTexts[1:]
 				}
 			}
-			if msg, isObj := ptQGet(record, "message", pyObj{}).(pyObj); isObj {
+			if msg, isObj := ptQGet(record, "message", jsonObj{}).(jsonObj); isObj {
 				if content, isList := ptQGet(msg, "content", nil).([]any); isList {
 					for _, b := range content {
-						blk, isBlk := b.(pyObj)
+						blk, isBlk := b.(jsonObj)
 						if !isBlk || ptQGet(blk, "type", nil) != "tool_result" {
 							continue
 						}
@@ -384,14 +384,14 @@ func (e *ptQEnv) extractSessionState(path string) (state pyObj, ok bool) {
 		}
 
 		if recType == "assistant" {
-			msg, isObj := ptQGet(record, "message", pyObj{}).(pyObj)
+			msg, isObj := ptQGet(record, "message", jsonObj{}).(jsonObj)
 			if !isObj {
-				msg = pyObj{}
+				msg = jsonObj{}
 			}
 			assistantText := ""
 			if content, isList := ptQGet(msg, "content", []any{}).([]any); isList {
 				for _, b := range content {
-					block, isBlk := b.(pyObj)
+					block, isBlk := b.(jsonObj)
 					if !isBlk {
 						continue
 					}
@@ -423,7 +423,7 @@ func (e *ptQEnv) extractSessionState(path string) (state pyObj, ok bool) {
 						}
 					case "tool_use":
 						toolName := ptQGet(block, "name", "")
-						inp := ptQGet(block, "input", pyObj{})
+						inp := ptQGet(block, "input", jsonObj{})
 						if tuid := ptQGet(block, "id", nil); ptQTruthy(tuid) {
 							toolCalls = append(toolCalls, ptQToolCall{
 								id:     ptQStr(tuid),
@@ -437,11 +437,11 @@ func (e *ptQEnv) extractSessionState(path string) (state pyObj, ok bool) {
 						isFileTool := toolName == "Edit" || toolName == "Write" || toolName == "Read"
 						isAgentTool := toolName == "Task" || toolName == "Agent"
 						if (isFileTool && fileCount < maxFiles) || isAgentTool || toolName == "TodoWrite" {
-							if _, isDict := inp.(pyObj); !isDict {
+							if _, isDict := inp.(jsonObj); !isDict {
 								ptQFail("tool_use input that is not a dict (AttributeError in Python)")
 							}
 						}
-						in, _ := inp.(pyObj)
+						in, _ := inp.(jsonObj)
 						if isFileTool && fileCount < maxFiles {
 							pathV := ptQGet(in, "file_path", "")
 							if ptQTruthy(pathV) {
@@ -478,9 +478,9 @@ func (e *ptQEnv) extractSessionState(path string) (state pyObj, ok bool) {
 						}
 						if isAgentTool {
 							var agentType any
-							if v, has := pyObjGet(in, "subagent_type"); has {
+							if v, has := jsonObjGet(in, "subagent_type"); has {
 								agentType = v
-							} else if v, has := pyObjGet(in, "description"); has {
+							} else if v, has := jsonObjGet(in, "description"); has {
 								agentType = v
 							} else {
 								agentType = "unknown"
@@ -493,7 +493,7 @@ func (e *ptQEnv) extractSessionState(path string) (state pyObj, ok bool) {
 								todos = []any{}
 								todoList = nil
 								for _, t := range tl {
-									td, isTD := t.(pyObj)
+									td, isTD := t.(jsonObj)
 									if !isTD {
 										continue
 									}
@@ -529,9 +529,9 @@ func (e *ptQEnv) extractSessionState(path string) (state pyObj, ok bool) {
 		}
 	}
 
-	var objective pyObj
+	var objective jsonObj
 	if objText, objID, found := e.firstTaskUserMessage(path); found {
-		objective = pyObj{{"text", redact(objText)}, {"source", pyObj{{"kind", "user_message"}, {"id", objID}}}}
+		objective = jsonObj{{"text", redact(objText)}, {"source", jsonObj{{"kind", "user_message"}, {"id", objID}}}}
 	}
 	direction, constraints := e.directionScan(path)
 
@@ -543,8 +543,8 @@ func (e *ptQEnv) extractSessionState(path string) (state pyObj, ok bool) {
 		}
 	}
 	taskState := ptQBuildTaskState(userTexts, assistTexts, toolCalls, toolResults, todoList, changed, objective)
-	taskState = pyObjSet(taskState, "current_direction", ptQListOrEmpty(direction))
-	taskState = pyObjSet(taskState, "user_constraints", ptQListOrEmpty(constraints))
+	taskState = jsonObjSet(taskState, "current_direction", ptQListOrEmpty(direction))
+	taskState = jsonObjSet(taskState, "user_constraints", ptQListOrEmpty(constraints))
 
 	tail := func(l []any, n int64) []any {
 		out := l[pySliceTailStart(len(l), n):]
@@ -556,7 +556,7 @@ func (e *ptQEnv) extractSessionState(path string) (state pyObj, ok bool) {
 	if todos == nil {
 		todos = []any{}
 	}
-	return pyObj{
+	return jsonObj{
 		{"active_files", tail(activeFiles, maxFiles)},
 		{"recent_reads", tail(recentReads, maxFiles)},
 		{"decisions", tail(decisions, 10)},
@@ -565,7 +565,7 @@ func (e *ptQEnv) extractSessionState(path string) (state pyObj, ok bool) {
 		{"error_context", tail(errorContext, 5)},
 		{"todos", todos},
 		{"active_plan", activePlan},
-		{"current_step", pyObj{{"last_user", pyHead(lastUser, 4000)}, {"last_assistant", pyHead(lastAssistant, 500)}}},
+		{"current_step", jsonObj{{"last_user", pyHead(lastUser, 4000)}, {"last_assistant", pyHead(lastAssistant, 500)}}},
 		{"task_state", taskState},
 	}, true
 }

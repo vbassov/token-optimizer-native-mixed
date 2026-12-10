@@ -35,7 +35,7 @@ func dbSvEstKeepwarm(c *dbCtx, cutoff string) any {
 	if pings == 0 && realizedCount == 0 {
 		return nil
 	}
-	return pyObj{
+	return jsonObj{
 		{"label", "Keep-warm net"},
 		{"events", pings + realizedCount},
 		{"tokens_saved", int64(0)},
@@ -75,7 +75,7 @@ func dbSvEstKeepwarmVerified(c *dbCtx, days, now float64) (int64, int64, float64
 	for _, r := range res {
 		keys[dbCacheHashKey(r[0])] = true
 	}
-	var kept []pyObj
+	var kept []jsonObj
 	for _, row := range dbCacheLedgerRows(c) {
 		if dbCacheStatus(row) != "realized" || keys[dbCacheHashKey(ptQGet(row, "pause_key", nil))] {
 			kept = append(kept, row)
@@ -87,16 +87,16 @@ func dbSvEstKeepwarmVerified(c *dbCtx, days, now float64) (int64, int64, float64
 
 // dbSvEstKeepwarmSpend is cache_policy.keepwarm_spend_summary(days, now, rows) for a float days:
 // pings, realized_count, net_usd and spend_usd (the per-session table only for what it can raise).
-func dbSvEstKeepwarmSpend(c *dbCtx, rows []pyObj, days, now float64) (int64, int64, float64, float64) {
+func dbSvEstKeepwarmSpend(c *dbCtx, rows []jsonObj, days, now float64) (int64, int64, float64, float64) {
 	cutoff := float64(now - float64(days*86400.0))
-	tsOf := func(r pyObj) float64 {
+	tsOf := func(r jsonObj) float64 {
 		f, ok := dbCacheFloatOr0(ptQGet(r, "ts", int64(0)))
 		if !ok {
 			return 0.0
 		}
 		return f
 	}
-	sidOf := func(r pyObj) any {
+	sidOf := func(r jsonObj) any {
 		if v := ptQGet(r, "session_id", nil); ptQTruthy(v) {
 			return v
 		}
@@ -174,7 +174,7 @@ func dbSvEstKeepwarmSpend(c *dbCtx, rows []pyObj, days, now float64) (int64, int
 }
 
 // dbSvEstKeepwarmManual is keepwarm_economics.manual_count(rows, start).
-func dbSvEstKeepwarmManual(rows []pyObj, start float64) int64 {
+func dbSvEstKeepwarmManual(rows []jsonObj, start float64) int64 {
 	attempts, cancelled := map[string]bool{}, map[string]bool{}
 	for _, row := range rows {
 		dbCacheTry(func() {

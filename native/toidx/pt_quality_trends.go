@@ -255,8 +255,8 @@ func (e *ptQEnv) trendsSessionModel() string {
 		return ""
 	}
 	raw, _ := row[0].(string)
-	doc, err := pyJSONLoads(raw)
-	usage, isObj := doc.(pyObj)
+	doc, err := jsonLoads(raw)
+	usage, isObj := doc.(jsonObj)
 	if err != nil || !isObj {
 		return ""
 	}
@@ -351,11 +351,11 @@ func ptQDominantModel(path string) string {
 		if err != nil {
 			continue // not JSON, or a line this port cannot judge
 		}
-		d, ok := v.(pyObj)
+		d, ok := v.(jsonObj)
 		if !ok {
 			continue
 		}
-		msg, ok := ptQGet(d, "message", nil).(pyObj)
+		msg, ok := ptQGet(d, "message", nil).(jsonObj)
 		if !ok {
 			continue
 		}

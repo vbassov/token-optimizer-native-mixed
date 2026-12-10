@@ -47,16 +47,16 @@ func prrSafeID(s string) string {
 
 // prrLogDecision is read_cache._log_decision: extra holds the keyword
 // arguments (the line sorts every key); the file is logged as safe_path(file).
-func prrLogDecision(snap, decision, filePath, reason, sessionID string, extra pyObj) {
-	entry := pyObj{{"ts", ptNow()}, {"decision", decision}, {"file", rdSafePath(filePath)}, {"reason", reason}, {"session", sessionID}}
+func prrLogDecision(snap, decision, filePath, reason, sessionID string, extra jsonObj) {
+	entry := jsonObj{{"ts", ptNow()}, {"decision", decision}, {"file", rdSafePath(filePath)}, {"reason", reason}, {"session", sessionID}}
 	for _, kv := range extra {
-		entry = pyObjSet(entry, kv.k, kv.v)
+		entry = jsonObjSet(entry, kv.k, kv.v)
 	}
 	dir := filepath.Join(snap, "read-cache", "decisions")
 	if err := pyMkdir(dir, 0o700); err != nil {
 		return
 	}
-	_ = prrAppendLine(filepath.Join(dir, prrSafeID(sessionID)+".jsonl"), pyDumps(entry, true, true))
+	_ = prrAppendLine(filepath.Join(dir, prrSafeID(sessionID)+".jsonl"), jsonDumps(entry, true, true))
 }
 
 // prrFunnel is _measure.structure_funnel.Funnel (hashed ids, tri-state fields).
@@ -114,7 +114,7 @@ func (f *prrFunnel) line() string {
 		if p == nil {
 			return "null"
 		}
-		return pyDumps(*p, true, false)
+		return jsonDumps(*p, true, false)
 	}
 	t := func(v bool) string {
 		if v {
@@ -124,9 +124,9 @@ func (f *prrFunnel) line() string {
 	}
 	var sb strings.Builder
 	sb.WriteString(`{"timestamp":` + pyRepr(ptNow()))
-	sb.WriteString(`,"session_id":` + pyDumps(f.sessionKey, true, false))
-	sb.WriteString(`,"agent_id":` + pyDumps(f.agentKey, true, false))
-	sb.WriteString(`,"tool_use_id":` + pyDumps(f.toolKey, true, false))
+	sb.WriteString(`,"session_id":` + jsonDumps(f.sessionKey, true, false))
+	sb.WriteString(`,"agent_id":` + jsonDumps(f.agentKey, true, false))
+	sb.WriteString(`,"tool_use_id":` + jsonDumps(f.toolKey, true, false))
 	sb.WriteString(`,"hook_entered":true`)
 	sb.WriteString(`,"state_found":` + b(f.state))
 	sb.WriteString(`,"mtime_match":` + b(f.mtime))
@@ -135,7 +135,7 @@ func (f *prrFunnel) line() string {
 	sb.WriteString(`,"structure_eligible":` + b(f.structElig))
 	sb.WriteString(`,"structure_reason":` + s(f.structReason))
 	sb.WriteString(`,"exit_reason":` + s(f.exitReason))
-	sb.WriteString(`,"mode":` + pyDumps(f.mode, true, false))
+	sb.WriteString(`,"mode":` + jsonDumps(f.mode, true, false))
 	sb.WriteString(`,"output_emitted":` + t(f.outputEmitted))
 	sb.WriteString(`,"event_written":` + t(f.eventWritten) + `}`)
 	return sb.String()

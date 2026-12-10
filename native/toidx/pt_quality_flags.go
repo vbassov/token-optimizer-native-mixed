@@ -82,15 +82,15 @@ func ptPluginDataDirMemo() (string, bool) {
 }
 
 // readConfig is config_cache.read(CONFIG_PATH): the dict, or {}.
-func (e *ptQEnv) readConfig() pyObj {
+func (e *ptQEnv) readConfig() jsonObj {
 	f := ptQReadJSON(e.configPath(), false)
 	if f.state != ptQFileOK {
-		return pyObj{}
+		return jsonObj{}
 	}
-	if o, ok := f.v.(pyObj); ok {
+	if o, ok := f.v.(jsonObj); ok {
 		return o
 	}
-	return pyObj{}
+	return jsonObj{}
 }
 
 // readConfigFlag is _read_config_flag(key, def) on a local host.
@@ -98,7 +98,7 @@ func (e *ptQEnv) readConfigFlag(key string, def any) any {
 	if key == "pricing_tier" {
 		ptQFail("pricing_tier comes through the config_cache tier snapshot")
 	}
-	if v, ok := pyObjGet(e.readConfig(), key); ok {
+	if v, ok := jsonObjGet(e.readConfig(), key); ok {
 		return v
 	}
 	return def
@@ -112,7 +112,7 @@ func ptQInterpretFlag(v any) (bool, bool) {
 		return x, true
 	case nil:
 		return false, false // str(None) = "None": unrecognized
-	case []any, pyObj:
+	case []any, jsonObj:
 		return false, false // a repr is never a flag word
 	}
 	if n, isNum := ptQNumOf(v); isNum {

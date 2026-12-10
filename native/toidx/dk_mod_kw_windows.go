@@ -237,7 +237,7 @@ func dkModPidAlive(pid any) bool {
 
 // dkModLegacyAlive is keepwarm_rearm._legacy_writer_alive(owner) for a raw
 // candidate dict.
-func dkModLegacyAlive(o pyObj) bool {
+func dkModLegacyAlive(o jsonObj) bool {
 	if dkModEq(ptQGet(o, "expires_wall", nil), math.MaxFloat64) || ptQTruthy(ptQGet(o, "released", nil)) {
 		return false
 	}
@@ -268,11 +268,11 @@ func dkModDisplaced(l *ptLease) (bool, error) {
 		if !utf8.Valid(raw) {
 			continue // UnicodeDecodeError is a ValueError
 		}
-		v, jerr := pyJSONLoads(dkModUniversal(string(raw)))
+		v, jerr := jsonLoads(dkModUniversal(string(raw)))
 		if jerr == errPyJSONUnsure {
 			ptQFail("lease candidate JSON this port cannot judge")
 		}
-		if o, isD := v.(pyObj); jerr == nil && isD && dkModLegacyAlive(o) {
+		if o, isD := v.(jsonObj); jerr == nil && isD && dkModLegacyAlive(o) {
 			return true, nil
 		}
 	}
@@ -284,14 +284,14 @@ func dkModDisplaced(l *ptLease) (bool, error) {
 // dkModRows parses JSON lines; strict is read_ledger(strict=True) (ok=false
 // where it raises), else blank, broken and non-dict lines are skipped.
 // keepLine filters / rewrites a line first (load_keepwarm_records strips it).
-func dkModRows(data []byte, strict bool, what string) ([]pyObj, bool) {
+func dkModRows(data []byte, strict bool, what string) ([]jsonObj, bool) {
 	if !utf8.Valid(data) {
 		if strict {
 			return nil, false // UnicodeDecodeError
 		}
 		data = []byte(cmDecodeUTF8Replace(data)) // errors='replace'
 	}
-	var rows []pyObj
+	var rows []jsonObj
 	for _, line := range dkModTextLines(string(data)) {
 		if pyStrip(line) == "" {
 			continue
@@ -304,7 +304,7 @@ func dkModRows(data []byte, strict bool, what string) ([]pyObj, bool) {
 		if err == nil && colTSHasSurrogate(v) {
 			ptQFail("a lone surrogate escape in the " + what)
 		}
-		o, isD := v.(pyObj)
+		o, isD := v.(jsonObj)
 		if err != nil || !isD {
 			if strict {
 				return nil, false
@@ -317,7 +317,7 @@ func dkModRows(data []byte, strict bool, what string) ([]pyObj, bool) {
 }
 
 // loadLedgerRows is facade._keepwarm_load_ledger_rows().
-func (c *dkModCtx) loadLedgerRows() []pyObj {
+func (c *dkModCtx) loadLedgerRows() []jsonObj {
 	data, err := os.ReadFile(c.ledgerPath())
 	if err != nil {
 		return nil
@@ -329,7 +329,7 @@ func (c *dkModCtx) loadLedgerRows() []pyObj {
 // readLedgerStrict is keepwarm_auto.read_ledger(path) with accounting_error:
 // a reason when it raises. Python's open/read errors carry no winerror, so
 // every failure is "accounting-unavailable".
-func (c *dkModCtx) readLedgerStrict() ([]pyObj, string) {
+func (c *dkModCtx) readLedgerStrict() ([]jsonObj, string) {
 	path := c.ledgerPath()
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -346,12 +346,12 @@ func (c *dkModCtx) readLedgerStrict() ([]pyObj, string) {
 }
 
 // loadArms is facade.load_keepwarm_records().
-func (c *dkModCtx) loadArms() []pyObj {
+func (c *dkModCtx) loadArms() []jsonObj {
 	data, err := os.ReadFile(c.sidecarPath())
 	if err != nil {
 		return nil
 	}
-	var out []pyObj
+	var out []jsonObj
 	for _, line := range dkModTextLines(cmDecodeUTF8Replace(data)) { // errors='replace'
 		s := pyStrip(line)
 		if s == "" {
@@ -365,7 +365,7 @@ func (c *dkModCtx) loadArms() []pyObj {
 			ptQFail("a lone surrogate escape in the keep-warm sidecar")
 		}
 		if err == nil && dkModValidArm(v) {
-			out = append(out, v.(pyObj))
+			out = append(out, v.(jsonObj))
 		}
 	}
 	return out
@@ -373,18 +373,18 @@ func (c *dkModCtx) loadArms() []pyObj {
 
 // dkModValidArm is cache_policy._valid_keepwarm_record(rec).
 func dkModValidArm(v any) bool {
-	o, ok := v.(pyObj)
+	o, ok := v.(jsonObj)
 	if !ok {
 		return false
 	}
 	if sid, ok := ptQGet(o, "session_id", nil).(string); !ok || sid == "" || !ptQTruthy(ptQGet(o, "transcript_path", nil)) {
 		return false
 	}
-	if _, has := pyObjGet(o, "ts"); !has {
+	if _, has := jsonObjGet(o, "ts"); !has {
 		return false
 	}
 	for _, k := range []string{"ts", "last_turn_ts", "transcript_mtime"} {
-		x, has := pyObjGet(o, k)
+		x, has := jsonObjGet(o, k)
 		if !has {
 			continue
 		}
@@ -398,7 +398,7 @@ func dkModValidArm(v any) bool {
 
 // dkModAppend is mod_action_booking._append(path, row): the file is opened
 // (created) before json.dumps(allow_nan=False) can raise.
-func dkModAppend(path string, row pyObj) {
+func dkModAppend(path string, row jsonObj) {
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		dkModRaiseOS(err, true)
@@ -416,7 +416,7 @@ func dkModAppend(path string, row pyObj) {
 }
 
 // dkModCompatible is mod_action_booking._compatible(rows, sid).
-func dkModCompatible(rows []pyObj, sid string) bool {
+func dkModCompatible(rows []jsonObj, sid string) bool {
 	for _, r := range rows {
 		if !dkModStrIs(ptQGet(r, "session_id", nil), sid) || !dkModStrIs(ptQGet(r, "action", nil), "warm") {
 			return false
@@ -426,8 +426,8 @@ func dkModCompatible(rows []pyObj, sid string) bool {
 }
 
 // dkModByAction is [r for r in rows if r.get('action_id') == ident].
-func dkModByAction(rows []pyObj, ident string) []pyObj {
-	var out []pyObj
+func dkModByAction(rows []jsonObj, ident string) []jsonObj {
+	var out []jsonObj
 	for _, r := range rows {
 		if dkModStrIs(ptQGet(r, "action_id", nil), ident) {
 			out = append(out, r)
@@ -437,7 +437,7 @@ func dkModByAction(rows []pyObj, ident string) []pyObj {
 }
 
 // dkModAnyStatus is any(r.get('status') == status for r in rows).
-func dkModAnyStatus(rows []pyObj, status string) bool {
+func dkModAnyStatus(rows []jsonObj, status string) bool {
 	for _, r := range rows {
 		if dkModStrIs(ptQGet(r, "status", nil), status) {
 			return true
@@ -447,7 +447,7 @@ func dkModAnyStatus(rows []pyObj, status string) bool {
 }
 
 // dkModPendingAttempt is keepwarm_safety._pending_attempt(rows, sid, now).
-func dkModPendingAttempt(rows []pyObj, sid string, now float64) bool {
+func dkModPendingAttempt(rows []jsonObj, sid string, now float64) bool {
 	pending := map[string]bool{}
 	for _, r := range rows {
 		if !dkModStrIs(ptQGet(r, "session_id", nil), sid) {
@@ -457,7 +457,7 @@ func dkModPendingAttempt(rows []pyObj, sid string, now float64) bool {
 		if !ptQTruthy(aid) || !dkModStrIs(ptQGet(r, "status", nil), "firing") {
 			continue
 		}
-		tv, has := pyObjGet(r, "ts")
+		tv, has := jsonObjGet(r, "ts")
 		if !has {
 			dkModRaise("KeyError")
 		}
@@ -465,7 +465,7 @@ func dkModPendingAttempt(rows []pyObj, sid string, now float64) bool {
 			switch x := aid.(type) {
 			case string:
 				pending[x] = true
-			case []any, pyObj:
+			case []any, jsonObj:
 				dkModRaise("TypeError") // unhashable
 			default:
 				ptQFail("non-str action_id in the pending set")
@@ -485,7 +485,7 @@ func dkModPendingAttempt(rows []pyObj, sid string, now float64) bool {
 		switch x := ptQGet(r, "action_id", nil).(type) {
 		case string:
 			finished[x] = true
-		case []any, pyObj:
+		case []any, jsonObj:
 			dkModRaise("TypeError")
 		}
 	}
@@ -498,7 +498,7 @@ func dkModPendingAttempt(rows []pyObj, sid string, now float64) bool {
 }
 
 // dkModProofOK is keepwarm_auto.proof_ok(usage, context_tokens).
-func dkModProofOK(usage pyObj, ctxV any) bool {
+func dkModProofOK(usage jsonObj, ctxV any) bool {
 	n, ok := ctxV.(json.Number)
 	if !ok || !pyNumberIsInt(n) {
 		return false
@@ -561,7 +561,7 @@ func dkModSplitLines(b []byte) [][]byte {
 }
 
 // lastUsage is facade._keepwarm_last_usage(path): (usage, model, timestamp).
-func (c *dkModCtx) lastUsage(path string) (pyObj, any, any, bool) {
+func (c *dkModCtx) lastUsage(path string) (jsonObj, any, any, bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, nil, nil, false
@@ -614,13 +614,13 @@ func (c *dkModCtx) lastUsage(path string) (pyObj, any, any, bool) {
 }
 
 // dkModUsageOf is one step of _keepwarm_last_usage's loop.
-func dkModUsageOf(line string) (pyObj, any, any, bool) {
+func dkModUsageOf(line string) (jsonObj, any, any, bool) {
 	// colTSLoads: a huge int is the ValueError the loop skips.
 	v, err := colTSLoads(line)
 	if err == errPyJSONUnsure {
 		ptQFail("transcript JSON nested deeper than this port reads")
 	}
-	rec, isD := v.(pyObj)
+	rec, isD := v.(jsonObj)
 	if err != nil || !isD {
 		return nil, nil, nil, false
 	}
@@ -628,11 +628,11 @@ func dkModUsageOf(line string) (pyObj, any, any, bool) {
 		ptQTruthy(ptQGet(rec, "agentId", nil)) || ptQTruthy(ptQGet(rec, "teamName", nil)) {
 		return nil, nil, nil, false
 	}
-	msg, isD := ptQGet(rec, "message", pyObj{}).(pyObj)
+	msg, isD := ptQGet(rec, "message", jsonObj{}).(jsonObj)
 	if !isD || dkModStrIs(ptQGet(msg, "model", nil), "<synthetic>") {
 		return nil, nil, nil, false
 	}
-	u, isD := ptQGet(msg, "usage", pyObj{}).(pyObj)
+	u, isD := ptQGet(msg, "usage", jsonObj{}).(jsonObj)
 	if !isD || len(u) == 0 {
 		return nil, nil, nil, false
 	}
@@ -645,8 +645,8 @@ func dkModUsageOf(line string) (pyObj, any, any, bool) {
 }
 
 // dkModTTL is facade._keepwarm_ttl_kind(usage).
-func dkModTTL(u pyObj) string {
-	cc, _ := ptQGet(u, "cache_creation", nil).(pyObj)
+func dkModTTL(u jsonObj) string {
+	cc, _ := ptQGet(u, "cache_creation", nil).(jsonObj)
 	count := func(k string) int64 {
 		return dkModIntOf(dkModOr(dkModOr(ptQGet(cc, k, int64(0)), ptQGet(u, k, int64(0))), int64(0)))
 	}
@@ -662,8 +662,8 @@ func dkModTTL(u pyObj) string {
 }
 
 // dkModPrefix is facade._keepwarm_prefix_proxy(usage).
-func dkModPrefix(u pyObj) int64 {
-	cu, ok := ptQContextUsage(u).(pyObj)
+func dkModPrefix(u jsonObj) int64 {
+	cu, ok := ptQContextUsage(u).(jsonObj)
 	if !ok {
 		return 0
 	}

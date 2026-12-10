@@ -501,7 +501,7 @@ func colTSProjectLine(line []byte) (string, int) {
 	if err != nil {
 		return "", colTSSkipped
 	}
-	rec, ok := v.(pyObj)
+	rec, ok := v.(jsonObj)
 	if !ok {
 		return "", colTSNone
 	}
@@ -512,13 +512,13 @@ func colTSProjectLine(line []byte) (string, int) {
 	if colTSHasSurrogate(compact) {
 		return "", colTSSkipped // sqlite3 cannot encode a lone surrogate (UnicodeEncodeError)
 	}
-	return pyDumps(compact, false, false), colTSStored
+	return jsonDumps(compact, false, false), colTSStored
 }
 
 // colTSLoads is json.loads(str) keeping a lone surrogate escape as its WTF-8
 // bytes and reading an int over 4300 digits as the ValueError it raises.
 func colTSLoads(s string) (any, error) {
-	p := &pyJSONParser{s: []rune(s), wtf8: true}
+	p := &jsonParser{s: []rune(s), wtf8: true}
 	p.ws()
 	v, err := p.value()
 	if err != nil {
@@ -532,7 +532,7 @@ func colTSLoads(s string) (any, error) {
 }
 
 // colTSProject is _project(record).
-func colTSProject(rec pyObj) pyObj {
+func colTSProject(rec jsonObj) jsonObj {
 	conversation := false
 	if t, ok := ptQGet(rec, "type", nil).(string); ok {
 		switch t {
@@ -544,15 +544,15 @@ func colTSProject(rec pyObj) pyObj {
 		if !ptQTruthy(ptQGet(rec, "timestamp", nil)) {
 			return nil
 		}
-		out := pyObj{}
+		out := jsonObj{}
 		for _, k := range []string{"type", "timestamp", "isSidechain", "version", "slug"} {
-			if v, has := pyObjGet(rec, k); has {
-				out = append(out, pyKV{k, v})
+			if v, has := jsonObjGet(rec, k); has {
+				out = append(out, jsonKV{k, v})
 			}
 		}
 		return out
 	}
-	out := make(pyObj, 0, len(rec))
+	out := make(jsonObj, 0, len(rec))
 	for _, kv := range rec {
 		switch kv.k {
 		case "toolUseResult", "snapshot", "fileHistorySnapshot", "data":
@@ -576,7 +576,7 @@ func colTSHasSurrogate(v any) bool {
 	switch x := v.(type) {
 	case string:
 		return has(x)
-	case pyObj:
+	case jsonObj:
 		for _, kv := range x {
 			if has(kv.k) || colTSHasSurrogate(kv.v) {
 				return true
@@ -727,7 +727,7 @@ func colTSCompactSlow(dst []byte, data string) []byte {
 	if !utf8.ValidString(data) {
 		colFail("transcript_index_record_utf8") // sqlite3 cannot decode the column
 	}
-	v, err := pyJSONLoads(data)
+	v, err := jsonLoads(data)
 	if err != nil {
 		colFail("transcript_index_record_json")
 	}
@@ -748,19 +748,19 @@ func colTSDumpCompact(b *strings.Builder, v any) {
 			colTSDumpCompact(b, e)
 		}
 		b.WriteByte(']')
-	case pyObj:
+	case jsonObj:
 		b.WriteByte('{')
 		for i, kv := range x {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			pyDumpStr(b, kv.k, false)
+			jsonDumpStr(b, kv.k, false)
 			b.WriteByte(':')
 			colTSDumpCompact(b, kv.v)
 		}
 		b.WriteByte('}')
 	case nil, bool, string, float64, json.Number:
-		pyDumpTo(b, x, false, false)
+		jsonDumpTo(b, x, false, false)
 	default:
 		colFail("transcript_index_record_value")
 	}

@@ -495,7 +495,7 @@ func mcActivity(claudeDir string, s *mcSession, now float64) (verified bool) {
 	if err == errPyJSONUnsure {
 		ptQFail("a session record nested deeper than this port reads")
 	}
-	record, isObj := v.(pyObj)
+	record, isObj := v.(jsonObj)
 	if err != nil || !isObj {
 		s.reason = "unreadable"
 		return false
@@ -750,7 +750,7 @@ func mcLastRestore(c *ssCtx) string {
 		if err == errPyJSONUnsure {
 			return "" // RecursionError: also swallowed
 		}
-		entry, isObj := v.(pyObj)
+		entry, isObj := v.(jsonObj)
 		if err != nil || !isObj {
 			return ""
 		}
@@ -792,8 +792,8 @@ func mcHealLines(c *ssCtx) []string {
 	if !ok {
 		return lines
 	}
-	obj, _ := data.(pyObj)
-	hooks, isObj := ptQGet(obj, "hooks", nil).(pyObj)
+	obj, _ := data.(jsonObj)
+	hooks, isObj := ptQGet(obj, "hooks", nil).(jsonObj)
 	if !isObj {
 		return lines
 	}
@@ -805,13 +805,13 @@ func mcHealLines(c *ssCtx) []string {
 	for _, ev := range hooks {
 		groups, _ := ev.v.([]any)
 		for _, g := range groups {
-			group, isObj := g.(pyObj)
+			group, isObj := g.(jsonObj)
 			if !isObj {
 				continue
 			}
 			list, _ := ptQGet(group, "hooks", nil).([]any)
 			for _, item := range list {
-				hook, isObj := item.(pyObj)
+				hook, isObj := item.(jsonObj)
 				if !isObj {
 					continue
 				}

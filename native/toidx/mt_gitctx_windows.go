@@ -111,7 +111,7 @@ func runGitContext(args []string) int {
 		}
 		if len(modified) == 0 {
 			if asJSON {
-				line(pyDumpsIndent(pyObj{{"modified", []any{}}, {"test_companions", []any{}},
+				line(jsonDumpsIndent(jsonObj{{"modified", []any{}}, {"test_companions", []any{}},
 					{"co_changed", []any{}}, {"import_chain", []any{}}}, true))
 			} else {
 				line("\n  GIT CONTEXT: No modified files detected.")
@@ -271,17 +271,17 @@ func runGitContext(args []string) int {
 		if asJSON {
 			tc := []any{}
 			for _, c := range companions {
-				tc = append(tc, pyObj{{"source", c.source}, {"test", c.test}})
+				tc = append(tc, jsonObj{{"source", c.source}, {"test", c.test}})
 			}
 			cc := []any{}
 			for _, c := range top {
-				cc = append(cc, pyObj{{"file", c.file}, {"times", c.times}})
+				cc = append(cc, jsonObj{{"file", c.file}, {"times", c.times}})
 			}
 			ic := []any{}
 			for _, c := range chains {
-				ic = append(ic, pyObj{{"source", c.source}, {"imports", mtStrList(c.imports)}})
+				ic = append(ic, jsonObj{{"source", c.source}, {"imports", mtStrList(c.imports)}})
 			}
-			line(pyDumpsIndent(pyObj{{"modified", mtStrList(sorted)}, {"test_companions", tc},
+			line(jsonDumpsIndent(jsonObj{{"modified", mtStrList(sorted)}, {"test_companions", tc},
 				{"co_changed", cc}, {"import_chain", ic}}, true))
 			return 0
 		}

@@ -74,8 +74,8 @@ type prrJob struct {
 	stdoutJSON string // prrBinary
 
 	// prrBinary and prrStoreRun
-	sessionID string // the decision's session (agent id or session id)
-	decision  pyObj  // extra keys of the decision line ("" decision = none)
+	sessionID string  // the decision's session (agent id or session id)
+	decision  jsonObj // extra keys of the decision line ("" decision = none)
 	decName   string
 	decReason string
 	filePath  string
@@ -113,11 +113,11 @@ type prrJob struct {
 
 // prrDenyJSON is _emit_pretool_response("deny", reason, context).
 func prrDenyJSON(reason, context string) string {
-	out := pyObj{{"hookEventName", "PreToolUse"}, {"permissionDecision", "deny"}, {"permissionDecisionReason", reason}}
+	out := jsonObj{{"hookEventName", "PreToolUse"}, {"permissionDecision", "deny"}, {"permissionDecisionReason", reason}}
 	if context != "" {
-		out = append(out, pyKV{"additionalContext", context})
+		out = append(out, jsonKV{"additionalContext", context})
 	}
-	return pyDumps(pyObj{{"hookSpecificOutput", out}}, true, false)
+	return jsonDumps(jsonObj{{"hookSpecificOutput", out}}, true, false)
 }
 
 func prrNo(reason string) *prrJob {
@@ -243,15 +243,15 @@ func prrPressureCritical(in map[string]any) (critical, ok bool) {
 	if !bytesValidUTF8(raw) {
 		return false, true // UnicodeDecodeError: normal
 	}
-	parsed, err := pyJSONLoads(string(raw))
+	parsed, err := jsonLoads(string(raw))
 	if err == errPyJSONUnsure {
 		return false, false
 	}
-	obj, isObj := parsed.(pyObj)
+	obj, isObj := parsed.(jsonObj)
 	if err != nil || !isObj {
 		return false, true
 	}
-	fv, _ := pyObjGet(obj, "fill_pct")
+	fv, _ := jsonObjGet(obj, "fill_pct")
 	if !pyTruthyAny(fv) {
 		return false, true // 0
 	}
@@ -380,8 +380,8 @@ func prrBinaryFinding(filePath, ext string, size int64) (msg string, tokens int6
 }
 
 func prrDecisionExtra(mode, language string, eligible bool, reasonCode string, offset, limit int64, replType any,
-	fileTokens, replTokens, netSaved int64, fp any, repeat int64, saveCtx bool, confidence *float64) pyObj {
-	o := pyObj{
+	fileTokens, replTokens, netSaved int64, fp any, repeat int64, saveCtx bool, confidence *float64) jsonObj {
+	o := jsonObj{
 		{"mode", mode}, {"actual_substitution", false}, {"eligible", eligible}, {"language", language},
 		{"reason_code", reasonCode}, {"offset", offset}, {"limit", limit}, {"replacement_type", replType},
 		{"file_tokens_est", fileTokens}, {"replacement_tokens_est", replTokens}, {"net_saved_tokens_est", netSaved},
@@ -389,7 +389,7 @@ func prrDecisionExtra(mode, language string, eligible bool, reasonCode string, o
 		{"save_hook_additional_context_enabled", saveCtx},
 	}
 	if confidence != nil {
-		o = append(o, pyKV{"confidence", *confidence})
+		o = append(o, jsonKV{"confidence", *confidence})
 	}
 	return o
 }
@@ -545,7 +545,7 @@ func prrEntryFromRow(row map[string]any) (*prrEntry, bool) {
 	switch x := row["ranges_seen"].(type) {
 	case string:
 		if x != "" {
-			v, err := pyJSONLoads(x)
+			v, err := jsonLoads(x)
 			if err == errPyJSONUnsure {
 				return nil, false
 			}
@@ -584,7 +584,7 @@ func (e *prrEntry) rangesJSON() string {
 	for _, r := range e.ranges {
 		list = append(list, []any{r[0], r[1]})
 	}
-	return pyDumps(list, true, false)
+	return jsonDumps(list, true, false)
 }
 
 // resetReplacement is _reset_replacement_state.
@@ -738,7 +738,7 @@ func prrPlan(data []byte) *prrJob {
 		}
 		job.decName, job.decReason = "allow", "binary_ingestion_warning"
 		job.decision = prrDecisionExtra(mode, language, false, "binary_ingestion", offset, limit, nil, tokens, 0, 0, nil, 0, saveCtx, nil)
-		job.stdoutJSON = pyDumps(pyObj{{"hookSpecificOutput", pyObj{{"hookEventName", "PreToolUse"}, {"additionalContext", msg}}}}, true, false)
+		job.stdoutJSON = jsonDumps(jsonObj{{"hookSpecificOutput", jsonObj{{"hookEventName", "PreToolUse"}, {"additionalContext", msg}}}}, true, false)
 		if !prrNeedRedaction(job) { // _emit_pretool_response loads the custom redaction state
 			return nil
 		}
@@ -1103,7 +1103,7 @@ func prrPlanDeltaServe(job *prrJob, e *prrEntry, d *prrDeltaResult, mode, langua
 	job.decName, job.decReason = "block", "delta_read_"+strconv.FormatInt(e.readCount, 10)
 	job.decision = prrDecisionExtra(mode, language, true, "delta_diff", offset, limit, "delta", oldTokens, deltaTokens, net,
 		newHash[:16], 0, saveCtx, nil)
-	job.decision = pyObjSet(job.decision, "actual_substitution", true)
+	job.decision = jsonObjSet(job.decision, "actual_substitution", true)
 	job.stdoutJSON = prrDenyJSON(name+" was edited; showing diff (+"+strconv.Itoa(d.added)+"/-"+strconv.Itoa(d.removed)+
 		" lines) instead of full re-read. If the host refuses Edit because no full Read succeeded, read the file once more.", d.text)
 	if !prrNeedRedaction(job) {
@@ -1210,7 +1210,7 @@ func prrPlanOutlineDeny(job *prrJob, e *prrEntry, served *cmServed, mode, langua
 	job.decName, job.decReason = "block", readReason
 	job.decision = prrDecisionExtra(mode, language, true, cmServedType, offset, limit, cmServedType, tokens, served.outlineTokens,
 		max(0, tokens-served.outlineTokens), nil, 1, saveCtx, nil)
-	job.decision = pyObjSet(job.decision, "actual_substitution", true)
+	job.decision = jsonObjSet(job.decision, "actual_substitution", true)
 	job.stdoutJSON = prrDenyJSON(served.reason, served.context)
 	if !prrNeedRedaction(job) {
 		return nil
@@ -1278,7 +1278,7 @@ func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *prrSummary, mode, l
 	conf := summary.confidence
 	job.decision = prrDecisionExtra(mode, language, true, "structure_map_repeat_"+strconv.FormatInt(repeat, 10), offset, limit,
 		summary.replacementType, tokens, replTokens, netSaved, summary.fingerprint, repeat, saveCtx, &conf)
-	job.decision = pyObjSet(job.decision, "actual_substitution", true)
+	job.decision = jsonObjSet(job.decision, "actual_substitution", true)
 	job.stdoutJSON = prrDenyJSON(reason, context)
 	if !prrNeedRedaction(job) {
 		return nil

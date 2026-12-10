@@ -139,17 +139,17 @@ func (e *ptQEnv) writeConfigFlag(key string, value int64, remaining func() float
 		return
 	}
 	defer l.release()
-	cfg := pyObj{}
+	cfg := jsonObj{}
 	f := ptQReadJSON(cfgPath, false)
 	if f.state == ptQFileOK {
-		if o, ok := f.v.(pyObj); ok {
+		if o, ok := f.v.(jsonObj); ok {
 			cfg = o
 		}
 	} else if f.state == ptQFileBadUTF8 {
 		return // UnicodeDecodeError is not caught there: the write is abandoned
 	}
-	cfg = pyObjSet(cfg, key, value)
-	_ = writeStringAtomic(cfgPath, strings.ReplaceAll(pyDumpsIndent(cfg, true), "\n", "\r\n")+"\r\n", 0o600)
+	cfg = jsonObjSet(cfg, key, value)
+	_ = writeStringAtomic(cfgPath, strings.ReplaceAll(jsonDumpsIndent(cfg, true), "\n", "\r\n")+"\r\n", 0o600)
 }
 
 // ptQVerifyDaemonPort is _verify_daemon_port(timeout_seconds=1, retries=1,

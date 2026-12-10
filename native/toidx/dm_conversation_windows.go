@@ -87,9 +87,9 @@ func dmTurnsTable(turns []any, tierLabel string) string {
 	row("---", "--------", "--------", "--------", "--------", "--------", "----------")
 	total := 0.0
 	for _, v := range turns {
-		t, _ := v.(pyObj)
+		t, _ := v.(jsonObj)
 		num := func(key string) float64 {
-			x, _ := pyObjGet(t, key)
+			x, _ := jsonObjGet(t, key)
 			f, _ := ptQFloatOrZero(x)
 			return f
 		}
@@ -99,13 +99,13 @@ func dmTurnsTable(turns []any, tierLabel string) string {
 			costText = "$" + dbDetectFixed(cost, 4)
 		}
 		total += cost
-		name, _ := pyObjGet(t, "model")
+		name, _ := jsonObjGet(t, "model")
 		model := ptQNormalizeModelName(name)
 		if model == "" {
 			s, _ := name.(string)
 			model = pyHead(s, 12)
 		}
-		used, _ := pyObjGet(t, "tools_used")
+		used, _ := jsonObjGet(t, "tools_used")
 		if list, _ := used.([]any); len(list) > 0 {
 			var tools []string
 			for _, x := range list[:min(3, len(list))] {
@@ -160,7 +160,7 @@ func runConversation(args []string) (code int) {
 		return dmExitHandoff
 	}
 	if containsStr(args, "--json") {
-		_, _ = io.WriteString(out, pyDumpsIndent(turns, true)+"\n")
+		_, _ = io.WriteString(out, jsonDumpsIndent(turns, true)+"\n")
 		return 0
 	}
 	list, _ := turns.([]any)
@@ -206,7 +206,7 @@ func dmTurnsLarge(e *colEnv, path string) (v any, ok bool) {
 		}
 		switch h.Status {
 		case "ok":
-			v, err := pyJSONLoads(string(body))
+			v, err := jsonLoads(string(body))
 			return v, err == nil
 		case "need_models":
 			colBuildComputeCtx(e, h.Models)

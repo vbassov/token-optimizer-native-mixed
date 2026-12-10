@@ -25,7 +25,7 @@ func init() {
 	dbRegister(dbUnit{ID: "plan", Keys: []string{"plan"}, Deps: []string{"snapshot", "trends"}, Build: dbPlanBuild})
 }
 
-func dbPlanBuild(c *dbCtx) (pyObj, error) {
+func dbPlanBuild(c *dbCtx) (jsonObj, error) {
 	if c.PluginRoot == "" {
 		ptQFail("db_plan_plugin_root_unknown") // _measure_cli resolves measure.__file__
 	}
@@ -33,31 +33,31 @@ func dbPlanBuild(c *dbCtx) (pyObj, error) {
 	if err != nil {
 		return nil, err
 	}
-	snap, _ := res.(pyObj)
+	snap, _ := res.(jsonObj)
 	comps := dmObj(dmObj(snap, "snapshot"), "components")
 	tres, err := c.Result("trends")
 	if err != nil {
 		return nil, err
 	}
-	tobj, _ := tres.(pyObj)
-	trends, _ := pyObjGet(tobj, "trends")
+	tobj, _ := tres.(jsonObj)
+	trends, _ := jsonObjGet(tobj, "trends")
 
 	plan := dbPlanRecommendations(c, comps, trends)
 	if plan == "" {
-		return pyObj{{"plan", nil}}, nil
+		return jsonObj{{"plan", nil}}, nil
 	}
-	return pyObj{{"plan", plan}}, nil
+	return jsonObj{{"plan", plan}}, nil
 }
 
 // ---- component access (a wrong type raises in Python: hand off) -------------------
 
 // dbPlanDictGet is components.get(key, {}) where the result is used as a dict.
-func dbPlanDictGet(o pyObj, key string) pyObj {
-	v, has := pyObjGet(o, key)
+func dbPlanDictGet(o jsonObj, key string) jsonObj {
+	v, has := jsonObjGet(o, key)
 	if !has {
-		return pyObj{}
+		return jsonObj{}
 	}
-	d, ok := v.(pyObj)
+	d, ok := v.(jsonObj)
 	if !ok {
 		ptQFail("db_plan_not_dict_" + key)
 	}
@@ -65,7 +65,7 @@ func dbPlanDictGet(o pyObj, key string) pyObj {
 }
 
 // dbPlanIntGet is o.get(key, def) used as an int in comparisons and f-strings.
-func dbPlanIntGet(o pyObj, key string, def int64) int64 {
+func dbPlanIntGet(o jsonObj, key string, def int64) int64 {
 	return dbPlanAsInt(ptQGet(o, key, def), key)
 }
 
@@ -97,14 +97,14 @@ func dbPlanJoinNames(names []any) string {
 }
 
 // dbPlanList is v as a list of dicts (verbose_skills, suspicious_paths).
-func dbPlanList(v any, what string) []pyObj {
+func dbPlanList(v any, what string) []jsonObj {
 	list, ok := v.([]any)
 	if !ok {
 		ptQFail("db_plan_not_list_" + what)
 	}
-	out := make([]pyObj, len(list))
+	out := make([]jsonObj, len(list))
 	for i, it := range list {
-		d, ok := it.(pyObj)
+		d, ok := it.(jsonObj)
 		if !ok {
 			ptQFail("db_plan_item_not_dict_" + what)
 		}
@@ -113,8 +113,8 @@ func dbPlanList(v any, what string) []pyObj {
 	return out
 }
 
-func dbPlanMust(o pyObj, key string) any {
-	v, has := pyObjGet(o, key)
+func dbPlanMust(o jsonObj, key string) any {
+	v, has := jsonObjGet(o, key)
 	if !has {
 		ptQFail("db_plan_key_error_" + key)
 	}
@@ -123,7 +123,7 @@ func dbPlanMust(o pyObj, key string) any {
 
 // ---- generate_auto_recommendations ----------------------------------------------------
 
-func dbPlanRecommendations(c *dbCtx, comps pyObj, trends any) string {
+func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 	b := &dbPlanBuckets{}
 	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
 		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
@@ -164,7 +164,7 @@ func dbPlanRecommendations(c *dbCtx, comps pyObj, trends any) string {
 		if !strings.HasPrefix(key, "claude_md") {
 			continue
 		}
-		cm, ok := ptQGet(comps, key, nil).(pyObj)
+		cm, ok := ptQGet(comps, key, nil).(jsonObj)
 		if !ok {
 			ptQFail("db_plan_claude_md_not_dict") // .get on a non-dict
 		}
@@ -233,7 +233,7 @@ func dbPlanRecommendations(c *dbCtx, comps pyObj, trends any) string {
 	// Rule 5: verbose skill descriptions.
 	quality := dbPlanDictGet(comps, "skill_frontmatter_quality")
 	verbose := dbPlanList(ptQGet(quality, "verbose_skills", []any{}), "verbose_skills")
-	var truncated, very, moderate []pyObj
+	var truncated, very, moderate []jsonObj
 	for _, s := range verbose {
 		if ptQTruthy(ptQGet(s, "truncated", nil)) {
 			truncated = append(truncated, s)
@@ -246,7 +246,7 @@ func dbPlanRecommendations(c *dbCtx, comps pyObj, trends any) string {
 			moderate = append(moderate, s)
 		}
 	}
-	verboseItem := func(group []pyObj, base float64) (string, string, int64) {
+	verboseItem := func(group []jsonObj, base float64) (string, string, int64) {
 		var names []any
 		var est int64
 		for i, s := range group {
@@ -316,13 +316,13 @@ func dbPlanRecommendations(c *dbCtx, comps pyObj, trends any) string {
 	settingsLocal := dbPlanDictGet(comps, "settings_local")
 	defaultModel := ptQGet(settingsLocal, "defaultModel", nil)
 	if ptQTruthy(trends) {
-		t, ok := trends.(pyObj)
+		t, ok := trends.(jsonObj)
 		if !ok {
 			ptQFail("db_plan_trends_not_dict")
 		}
-		var mix pyObj
-		if mv := ptQGet(t, "model_mix", pyObj{}); ptQTruthy(mv) {
-			if mix, ok = mv.(pyObj); !ok {
+		var mix jsonObj
+		if mv := ptQGet(t, "model_mix", jsonObj{}); ptQTruthy(mv) {
+			if mix, ok = mv.(jsonObj); !ok {
 				ptQFail("db_plan_model_mix_not_dict") // .values() on a non-dict
 			}
 		}
@@ -419,15 +419,15 @@ func dbPlanRecommendations(c *dbCtx, comps pyObj, trends any) string {
 
 	// Rule 9b: duplicate plugin skills.
 	ps := dbPlanDictGet(comps, "plugin_skills")
-	var dupes pyObj
-	if dv := ptQGet(ps, "duplicate_skills", pyObj{}); ptQTruthy(dv) {
-		d, ok := dv.(pyObj)
+	var dupes jsonObj
+	if dv := ptQGet(ps, "duplicate_skills", jsonObj{}); ptQTruthy(dv) {
+		d, ok := dv.(jsonObj)
 		if !ok {
 			ptQFail("db_plan_duplicate_skills_not_dict") // .values() on a non-dict
 		}
 		dupes = d
 	}
-	var suspicious []pyObj
+	var suspicious []jsonObj
 	if sv := ptQGet(ps, "suspicious_paths", []any{}); ptQTruthy(sv) {
 		suspicious = dbPlanList(sv, "suspicious_paths")
 	}
@@ -460,7 +460,7 @@ func dbPlanRecommendations(c *dbCtx, comps pyObj, trends any) string {
 				"~"+dbPlanComma(wasted)+" tokens recoverable.")
 	}
 	if len(suspicious) > 0 {
-		var nodeMod, worktree []pyObj
+		var nodeMod, worktree []jsonObj
 		for _, s := range suspicious {
 			switch r := dbPlanMust(s, "reason"); {
 			case dbEffectIsStr(r, "node_modules"):
@@ -621,11 +621,11 @@ func dbPlanRoutingElsewhere(c *dbCtx) bool {
 	case "1", "true", "yes":
 		return true
 	}
-	v := dbPlanResolveSettings(c, "enabledPlugins", pyObj{})
+	v := dbPlanResolveSettings(c, "enabledPlugins", jsonObj{})
 	if !ptQTruthy(v) {
 		return false
 	}
-	plugins, ok := v.(pyObj)
+	plugins, ok := v.(jsonObj)
 	if !ok {
 		return false
 	}

@@ -61,7 +61,7 @@ func dbRunwayColumns(db *pyDB, table string) map[string]bool {
 func dbRunwayLoads(v any) (any, bool) {
 	switch x := v.(type) {
 	case string:
-		out, err := pyJSONLoads(x)
+		out, err := jsonLoads(x)
 		if err != nil {
 			if errors.Is(err, errPyJSONDecode) {
 				return nil, false
@@ -134,7 +134,7 @@ func dbRunwayInputTraffic(db *pyDB, start, end string) dbRunwayTraffic {
 			}
 		}
 		v, ok := dbRunwayLoads(src)
-		usage, isDict := v.(pyObj)
+		usage, isDict := v.(jsonObj)
 		if !ok || !isDict {
 			missing++
 			continue
@@ -143,12 +143,12 @@ func dbRunwayInputTraffic(db *pyDB, start, end string) dbRunwayTraffic {
 			combined++
 		}
 		for _, day := range usage {
-			models, isDict := day.v.(pyObj)
+			models, isDict := day.v.(jsonObj)
 			if !(start <= day.k && day.k <= end) || !isDict {
 				continue
 			}
 			for _, b := range models {
-				bucket, isDict := b.v.(pyObj)
+				bucket, isDict := b.v.(jsonObj)
 				if !isDict {
 					continue
 				}
@@ -308,7 +308,7 @@ func dbRunwayExtraWork(c *dbCtx) any {
 			src = "{}"
 		}
 		v, ok := dbRunwayLoads(src)
-		daily, isDict := v.(pyObj)
+		daily, isDict := v.(jsonObj)
 		if !ok || !isDict {
 			continue // TypeError / ValueError, or .items() on a non-dict (AttributeError)
 		}
@@ -338,12 +338,12 @@ func dbRunwayExtraWork(c *dbCtx) any {
 // dbRunwayRowCost adds one session row's priced usage to actual; a raise inside the row (an
 // AttributeError on a non-dict, int() of a bad value) skips the rest of the row, keeping what
 // it added before.
-func dbRunwayRowCost(c *dbCtx, daily pyObj, cutoff, today string, actual float64) float64 {
+func dbRunwayRowCost(c *dbCtx, daily jsonObj, cutoff, today string, actual float64) float64 {
 	for _, day := range daily {
 		if !(cutoff <= day.k && day.k <= today) {
 			continue
 		}
-		models, isDict := day.v.(pyObj)
+		models, isDict := day.v.(jsonObj)
 		if !isDict {
 			return actual
 		}
@@ -351,7 +351,7 @@ func dbRunwayRowCost(c *dbCtx, daily pyObj, cutoff, today string, actual float64
 			if !dbPricingIsPriced(c, mu.k, "") {
 				continue
 			}
-			usage, isDict := mu.v.(pyObj)
+			usage, isDict := mu.v.(jsonObj)
 			if !isDict {
 				return actual
 			}
@@ -374,7 +374,7 @@ func dbRunwayRowCost(c *dbCtx, daily pyObj, cutoff, today string, actual float64
 // computed (oneshot_pricing before the counted classes, the cold-guard estimate before the
 // refresh). savings.build_memo is off with either switch at "0" (the CI comparison runs so);
 // the view is then computed again, after cold_guard's refresh.
-func dbRunwayMergedSummary(c *dbCtx) pyObj {
+func dbRunwayMergedSummary(c *dbCtx) jsonObj {
 	parts := map[string]any{}
 	for _, kv := range dbSvCoreMerged(c, dbRunwayDays, "") {
 		parts[kv.k] = kv.v
@@ -383,7 +383,7 @@ func dbRunwayMergedSummary(c *dbCtx) pyObj {
 	if err != nil {
 		ptQFail("db_runway_structural_unit_failed")
 	}
-	structural, _ := res.(pyObj)
+	structural, _ := res.(jsonObj)
 	for _, kv := range structural {
 		parts[strings.TrimPrefix(kv.k, "savings.")] = kv.v
 	}
@@ -396,10 +396,10 @@ func dbRunwayMergedSummary(c *dbCtx) pyObj {
 	if c.Getenv("TOKEN_OPTIMIZER_NATIVE_INDEX") == "0" || c.Getenv("TOKEN_OPTIMIZER_BUILD_MEMO") == "0" {
 		parts["cold_guard_estimated"] = dbSvEstColdRefresh(c)
 	}
-	var s pyObj
+	var s jsonObj
 	for _, k := range dbSavingsKeys {
 		if v, ok := parts[k]; ok {
-			s = append(s, pyKV{k, v})
+			s = append(s, jsonKV{k, v})
 		}
 	}
 	return s
@@ -422,7 +422,7 @@ var dbRunwayClasses = [5]string{"input", "cache_write_5m", "cache_write_1h", "ca
 
 // dbRunwayPlanLimits is plan_limits_summary(facade, conn, 30) (no try: a raise is
 // runway_snapshot's).
-func dbRunwayPlanLimits(c *dbCtx) pyObj {
+func dbRunwayPlanLimits(c *dbCtx) jsonObj {
 	db := dbSvCoreDB(c)
 	cutoff := dbSvCoreCutoffDate(c, dbRunwayDays)
 	today := dbSmallNaive(c).Format("2006-01-02")
@@ -441,17 +441,17 @@ func dbRunwayPlanLimits(c *dbCtx) pyObj {
 			src = "{}"
 		}
 		v, ok := dbRunwayLoads(src)
-		daily, isDict := v.(pyObj)
+		daily, isDict := v.(jsonObj)
 		if !ok || !isDict {
 			continue
 		}
 		for _, day := range daily {
-			models, isDict := day.v.(pyObj)
+			models, isDict := day.v.(jsonObj)
 			if !(cutoff <= day.k && day.k <= today && isDict) {
 				continue
 			}
 			for _, mu := range models {
-				usage, isDict := mu.v.(pyObj)
+				usage, isDict := mu.v.(jsonObj)
 				if !isDict {
 					continue
 				}
@@ -495,10 +495,10 @@ func dbRunwayPlanLimits(c *dbCtx) pyObj {
 		share = dbRunwayRound(float64(float64(0.0/denom)*100.0), 4)
 	}
 	guard := dbSvEstColdGuard(c, dbRunwayDays, "", nil, nil)
-	estimated := pyObj{}
+	estimated := jsonObj{}
 	units := dbRunwayGet(guard, "limit_units_saved")
 	if ptQTruthy(dbRunwayGet(guard, "events")) && units != nil {
-		label, has := pyObjGet(guard, "label")
+		label, has := jsonObjGet(guard, "label")
 		if !has {
 			dbRunwayRaise("key")
 		}
@@ -510,13 +510,13 @@ func dbRunwayPlanLimits(c *dbCtx) pyObj {
 			}
 			unitShare = pyRoundN(pyMulN(pyDivN(n, pyFl(denom)), pyFl(100.0)), 4).value()
 		}
-		estimated = pyObj{{"cold_guard_estimated", pyObj{{"label", label}, {"saved_units", units}, {"share_pct", unitShare}}}}
+		estimated = jsonObj{{"cold_guard_estimated", jsonObj{{"label", label}, {"saved_units", units}, {"share_pct", unitShare}}}}
 	}
-	classes := make(pyObj, len(dbRunwayClasses))
+	classes := make(jsonObj, len(dbRunwayClasses))
 	for i, k := range dbRunwayClasses {
-		classes[i] = pyKV{k, dbRunwayRound(byClass[i], 2)}
+		classes[i] = jsonKV{k, dbRunwayRound(byClass[i], 2)}
 	}
-	return pyObj{
+	return jsonObj{
 		{"label", dbRunwayLimitUnitsLabel},
 		{"share_pct", share},
 		{"saved_units", 0.0},
@@ -531,12 +531,12 @@ func dbRunwayPlanLimits(c *dbCtx) pyObj {
 }
 
 // dbRunwayLimitUnits is limit_units({"model": model, **usage}) (tier None, per_request False).
-func dbRunwayLimitUnits(c *dbCtx, model string, usage pyObj) dbRunwayLU {
-	if _, has := pyObjGet(usage, "model"); has {
+func dbRunwayLimitUnits(c *dbCtx, model string, usage jsonObj) dbRunwayLU {
+	if _, has := jsonObjGet(usage, "model"); has {
 		ptQFail("db_runway_usage_model_key") // **usage would replace the model
 	}
 	get := func(k string, def any) any {
-		if v, ok := pyObjGet(usage, k); ok {
+		if v, ok := jsonObjGet(usage, k); ok {
 			return v
 		}
 		return def

@@ -42,7 +42,7 @@ type colAVResult struct {
 
 // colTBArchiveVoid is archive_void_evidence.collect(conn, max_sessions,
 // deadline_seconds) (-1 = None).
-func colTBArchiveVoid(e *colEnv, db *pyDB, maxSessions int, deadline float64) pyObj {
+func colTBArchiveVoid(e *colEnv, db *pyDB, maxSessions int, deadline float64) jsonObj {
 	started := e.monotonic()
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS archive_void_evidence_v2 (event_id INTEGER, path TEXT, size INTEGER, mtime_ns INTEGER, parent TEXT, fingerprint TEXT, PRIMARY KEY(event_id,path,size,mtime_ns,fingerprint))")
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS "+colAVScans+" (session_id TEXT, parent TEXT, fingerprint TEXT, PRIMARY KEY(session_id,parent,fingerprint))")
@@ -128,7 +128,7 @@ func colTBArchiveVoid(e *colEnv, db *pyDB, maxSessions int, deadline float64) py
 		colTBCommitDrainSession(e, db)
 	}
 	colTBCommit(db)
-	return pyObj{{"scanned", scanned}, {"proven", proven}, {"pending", pending}}
+	return jsonObj{{"scanned", scanned}, {"proven", proven}, {"pending", pending}}
 }
 
 // colAVFingerprint is session_fingerprint(parent): "" is None; its ValueError
@@ -235,11 +235,11 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 		if errors.Is(jerr, errPyJSONUnsure) {
 			colFail("archive_void_json")
 		}
-		obj, isDict := v.(pyObj)
+		obj, isDict := v.(jsonObj)
 		if jerr != nil || !isDict {
 			continue
 		}
-		tsv, has := pyObjGet(obj, "timestamp")
+		tsv, has := jsonObjGet(obj, "timestamp")
 		if !has {
 			continue
 		}
@@ -270,7 +270,7 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 		}
 		typ := colGet(obj, "type")
 		for _, b := range content {
-			bo, ok := b.(pyObj)
+			bo, ok := b.(jsonObj)
 			if !ok {
 				continue
 			}
@@ -285,11 +285,11 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 			if l, isList := value.([]any); isList {
 				var parts []string
 				for _, x := range l {
-					xo, ok := x.(pyObj)
+					xo, ok := x.(jsonObj)
 					if !ok || !colCtdJSONEqStr(colGet(xo, "type"), "text") {
 						continue
 					}
-					t, has := pyObjGet(xo, "text")
+					t, has := jsonObjGet(xo, "text")
 					if !has {
 						parts = append(parts, "")
 						continue
@@ -441,7 +441,7 @@ type colLRPending struct {
 
 // colTBLeanReceivers is lean_resume_receivers.collect(conn, _counted_event_utc,
 // max_files, deadline_seconds) (-1 = None).
-func colTBLeanReceivers(e *colEnv, db *pyDB, maxFiles int, deadline float64) pyObj {
+func colTBLeanReceivers(e *colEnv, db *pyDB, maxFiles int, deadline float64) jsonObj {
 	started := e.monotonic()
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_candidates (event_id INTEGER, receiver TEXT, path TEXT, size INTEGER, mtime_ns INTEGER, PRIMARY KEY(event_id,receiver,path,size,mtime_ns))")
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_scans (path TEXT, size INTEGER, mtime_ns INTEGER, generation TEXT, PRIMARY KEY(path,size,mtime_ns,generation))")
@@ -495,7 +495,7 @@ func colTBLeanReceivers(e *colEnv, db *pyDB, maxFiles int, deadline float64) pyO
 	if len(targets) == 0 {
 		colTBExec(db, "INSERT OR REPLACE INTO lean_receiver_state VALUES (1, 1, ?)", generation)
 		colTBCommit(db)
-		return pyObj{{"scanned", 0}, {"matches", 0}, {"pending", 0}, {"unavailable", 0}}
+		return jsonObj{{"scanned", 0}, {"matches", 0}, {"pending", 0}, {"unavailable", 0}}
 	}
 	paths, receivers, starts := colLRSessionRows(db)
 	scanned, matches, pend, unavailable := 0, 0, 0, 0
@@ -587,7 +587,7 @@ func colTBLeanReceivers(e *colEnv, db *pyDB, maxFiles int, deadline float64) pyO
 	}
 	colTBExec(db, "INSERT OR REPLACE INTO lean_receiver_state VALUES (1, ?, ?)", complete, generation)
 	colTBCommit(db)
-	return pyObj{{"scanned", scanned}, {"matches", matches}, {"pending", pend}, {"unavailable", unavailable}}
+	return jsonObj{{"scanned", scanned}, {"matches", matches}, {"pending", pend}, {"unavailable", unavailable}}
 }
 
 // colLRScan reads one transcript for delivered markers: the event ids of
@@ -612,11 +612,11 @@ func colLRScan(path string, receiver any, targets map[string][]colLRTarget) ([]i
 		if jerr != nil {
 			continue
 		}
-		obj, isDict := v.(pyObj)
+		obj, isDict := v.(jsonObj)
 		if !isDict {
 			colTBRaise("AttributeError") // obj.get on a non-dict
 		}
-		tsv, has := pyObjGet(obj, "timestamp")
+		tsv, has := jsonObjGet(obj, "timestamp")
 		if !has {
 			continue // fromisoformat('') -> ValueError
 		}
@@ -642,7 +642,7 @@ func colLRScan(path string, receiver any, targets map[string][]colLRTarget) ([]i
 		if !colCtdJSONEqStr(colGet(att, "type"), "hook_additional_context") {
 			continue
 		}
-		text := pyDumps(att, true, false)
+		text := jsonDumps(att, true, false)
 		for i := 0; ; {
 			j := strings.Index(text[i:], colLRMark)
 			if j < 0 {

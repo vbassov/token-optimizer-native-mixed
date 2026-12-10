@@ -49,8 +49,8 @@ func rpKWVerifiedKeys(c *dbCtx) (keys map[string]bool, errMsg string) {
 }
 
 // rpKWVerifiedRows is the ledger filter of verified_summary.
-func rpKWVerifiedRows(rows []pyObj, keys map[string]bool) []pyObj {
-	var kept []pyObj
+func rpKWVerifiedRows(rows []jsonObj, keys map[string]bool) []jsonObj {
+	var kept []jsonObj
 	for _, row := range rows {
 		if rpKWStatus(row) != "realized" || keys[dbCacheHashKey(ptQGet(row, "pause_key", nil))] {
 			kept = append(kept, row)
@@ -81,7 +81,7 @@ func rpKWFeatureEnabled(e *colEnv) bool {
 }
 
 // rpKWGate is cache_policy.keepwarm_gate(): always (False, reason).
-func rpKWGate(c *dbCtx, kw *dkModCtx, rows []pyObj, keys map[string]bool, keysErr string, now float64) string {
+func rpKWGate(c *dbCtx, kw *dkModCtx, rows []jsonObj, keys map[string]bool, keysErr string, now float64) string {
 	if v, _ := kw.env("TOKEN_OPTIMIZER_KEEPWARM_PING"); v != "" {
 		return "ping-process"
 	}
@@ -114,7 +114,7 @@ func rpKWGate(c *dbCtx, kw *dkModCtx, rows []pyObj, keys map[string]bool, keysEr
 }
 
 // rpKWTripwireHealth is cache_policy._keepwarm_tripwire_health(rows).
-func rpKWTripwireHealth(rows []pyObj) pyObj {
+func rpKWTripwireHealth(rows []jsonObj) jsonObj {
 	var total, errored int64
 	type sess struct {
 		key string
@@ -156,7 +156,7 @@ func rpKWTripwireHealth(rows []pyObj) pyObj {
 	if total > 0 {
 		frac = float64(never) / float64(total)
 	}
-	return pyObj{
+	return jsonObj{
 		{"pings_on_never_resumed", never},
 		{"total_pings", total},
 		{"errored_pings", errored},
@@ -166,26 +166,26 @@ func rpKWTripwireHealth(rows []pyObj) pyObj {
 }
 
 // rpKWSchedulerStatus is keepwarm_scheduler_status() on Windows (the launchd branch).
-func rpKWSchedulerStatus(kw *dkModCtx) pyObj {
+func rpKWSchedulerStatus(kw *dkModCtx) jsonObj {
 	home := pyHome()
 	if home == "" {
 		ptQFail("home directory unknown")
 	}
 	plist := filepath.Join(home, "Library", "LaunchAgents", mcKwLabel+".plist")
 	markerFile := ptQReadJSON(filepath.Join(kw.snap, mcKwMarker), false)
-	_, markerDict := markerFile.v.(pyObj)
+	_, markerDict := markerFile.v.(jsonObj)
 	hasMarker := markerFile.state == ptQFileOK && markerDict
 	hasPlist := ptQExists(plist)
 	reason := kw.kwHeadlessDisabled() // keepwarm_safety.scheduler_gate
 	if reason == "" && kw.kwTripwireMode() == "off" {
 		reason = "tripwire-off"
 	}
-	status := pyObj{{"installed", hasPlist && hasMarker}, {"plist_path", plist}, {"label", mcKwLabel},
+	status := jsonObj{{"installed", hasPlist && hasMarker}, {"plist_path", plist}, {"label", mcKwLabel},
 		{"plist_exists", hasPlist}, {"marker_exists", hasMarker},
 		{"last_tick_ok", mcKwLastTickOK(kw.snap)}, {"last_tick_age", mcKwLastTickAge(kw.snap)},
 		{"consent", kw.kwConsent()}, {"billing_mode", kw.kwBillingMode()}, {"gate_allowed", reason == ""}}
 	if reason != "" {
-		status = append(status, pyKV{"reason", reason})
+		status = append(status, jsonKV{"reason", reason})
 	}
 	return status
 }
@@ -198,7 +198,7 @@ func rpKWSidecarGet(path, key string) (any, bool) {
 	if f.state != ptQFileOK {
 		return nil, false
 	}
-	d, ok := f.v.(pyObj)
+	d, ok := f.v.(jsonObj)
 	if !ok {
 		ptQFail("keep-warm sidecar that is not a JSON object")
 	}
@@ -207,7 +207,7 @@ func rpKWSidecarGet(path, key string) (any, bool) {
 
 // rpKWReport is cache_policy.keepwarm_report(): the report, or errMsg where it raises a
 // message this port reproduces.
-func rpKWReport(c *dbCtx, kw *dkModCtx, now float64) (rep pyObj, errMsg string) {
+func rpKWReport(c *dbCtx, kw *dkModCtx, now float64) (rep jsonObj, errMsg string) {
 	billing := kw.kwBillingMode()
 	consent := kw.kwConsent()
 	limitsLab := ptQTruthy(kw.e.readConfigFlag("keepwarm_limits_lab", false))
@@ -232,7 +232,7 @@ func rpKWReport(c *dbCtx, kw *dkModCtx, now float64) (rep pyObj, errMsg string) 
 	vrows := rpKWVerifiedRows(rows, keys)
 	s7 := rpKWSpendSummary(c, vrows, int64(7), now)
 	s30 := rpKWSpendSummary(c, vrows, int64(30), now) // measure.py binds keepwarm_report(days=30)
-	s30 = append(s30, pyKV{"manual_pings", dbSvEstKeepwarmManual(rows, now-30*86400)})
+	s30 = append(s30, jsonKV{"manual_pings", dbSvEstKeepwarmManual(rows, now-30*86400)})
 	health := rpKWTripwireHealth(rows)
 	twRatio, _ := rpKWSidecarGet(filepath.Join(c.SnapshotDir, "keepwarm_tripwire.json"), "ratio_7d")
 	sched := rpKWSchedulerStatus(kw)
@@ -242,7 +242,7 @@ func rpKWReport(c *dbCtx, kw *dkModCtx, now float64) (rep pyObj, errMsg string) 
 	samples := rpKWMeterSamples(c)
 	allDicts := true
 	for _, s := range samples {
-		if _, ok := s.(pyObj); !ok {
+		if _, ok := s.(jsonObj); !ok {
 			allDicts = false // AttributeError inside the summary: quota_value None
 		}
 	}
@@ -253,7 +253,7 @@ func rpKWReport(c *dbCtx, kw *dkModCtx, now float64) (rep pyObj, errMsg string) 
 	if !hasPings {
 		empty = "Keep-warm: paused while we prove it is safe and saves you money"
 	}
-	return pyObj{
+	return jsonObj{
 		{"mode", mode},
 		{"billing", billing},
 		{"consent", consent},
@@ -303,7 +303,7 @@ func runKeepwarmReport(args []string) int {
 			ptQFail("remote host or unresolvable claude dir")
 		}
 		kw := &dkModCtx{e: ce, snap: ce.SnapDir}
-		var rep pyObj
+		var rep jsonObj
 		var errMsg string
 		func() {
 			defer dbCacheGuard()
@@ -311,14 +311,14 @@ func runKeepwarmReport(args []string) int {
 		}()
 		if errMsg != "" {
 			if asJSON {
-				o.P(pyDumps(pyObj{{"error", errMsg}}, true, false))
+				o.P(jsonDumps(jsonObj{{"error", errMsg}}, true, false))
 			} else {
 				o.P("[Token Optimizer] keep-warm report failed: " + errMsg)
 			}
 			return 1
 		}
 		if asJSON {
-			o.P(pyDumps(rep, true, false))
+			o.P(jsonDumps(rep, true, false))
 			return 0
 		}
 		o.P("[Token Optimizer] keep-warm report:")
@@ -397,7 +397,7 @@ func runKeepwarmReport(args []string) int {
 		if qv := rpGet(rep, "quota_value", nil); ptQTruthy(qv) && !rpEq(rpGet(rep, "billing", nil), "api") {
 			m := rpGet(qv, "meters", nil)
 			if !ptQTruthy(m) {
-				m = pyObj{}
+				m = jsonObj{}
 			}
 			fh, sd := rpGet(m, "five_hour_pct", nil), rpGet(m, "seven_day_pct", nil)
 			meter := "unavailable"

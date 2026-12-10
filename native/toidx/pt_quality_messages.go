@@ -31,7 +31,7 @@ const (
 
 // ptQTickMessages is the decided outcome of the post-write part.
 type ptQTickMessages struct {
-	result      pyObj              // result after the nudge/warning bookkeeping
+	result      jsonObj            // result after the nudge/warning bookkeeping
 	secondWrite bool               // `if system_messages or fresh_msg`
 	stdout      string             // the print(), with its newline ("" for none)
 	stderr      string             // context_pressure.log_suppression
@@ -56,7 +56,7 @@ func (e *ptQEnv) absoluteContextTokens(qd *ptQualityData, sessionID string) *ptQ
 	}
 	f := ptQReadJSON(e.cacheDir+string(os.PathSeparator)+"live-fill.json", false)
 	if f.state == ptQFileOK {
-		live, ok := f.v.(pyObj)
+		live, ok := f.v.(jsonObj)
 		if !ok {
 			ptQFail("live-fill.json that is not a dict")
 		}
@@ -215,12 +215,12 @@ func ptQCheckRealtimeLoops(qd *ptQualityData) (string, float64, int64, bool) {
 
 // planTickMessages decides the post-write part of quality_cache for plan p.
 func (e *ptQEnv) planTickMessages(p *ptQCachePlan) ptQTickMessages {
-	result := ptQDeepCopy(p.result).(pyObj)
+	result := ptQDeepCopy(p.result).(jsonObj)
 	var msgs []string
-	set := func(k string, v any) { result = pyObjSet(result, k, v) }
+	set := func(k string, v any) { result = jsonObjSet(result, k, v) }
 
 	for _, w := range [][2]string{{"fill_warning", "_last_fill_warn_level"}, {"tool_call_warning", "_last_tool_call_warn_level"}} {
-		warn, ok := ptQGet(result, w[0], nil).(pyObj)
+		warn, ok := ptQGet(result, w[0], nil).(jsonObj)
 		if !ok {
 			continue
 		}
@@ -228,7 +228,7 @@ func (e *ptQEnv) planTickMessages(p *ptQCachePlan) ptQTickMessages {
 		if level != "WARNING" && level != "CRITICAL" {
 			continue
 		}
-		if prev, has := pyObjGet(p.prev, w[1]); has && prev == level {
+		if prev, has := jsonObjGet(p.prev, w[1]); has && prev == level {
 			continue
 		}
 		set(w[1], level)
@@ -324,7 +324,7 @@ func (e *ptQEnv) planTickMessages(p *ptQCachePlan) ptQTickMessages {
 			tokens = tel.tokens
 		}
 		out.nudges = e.nudgeRows(p.sessionID, kinds, tokens, model, p.filepath)
-		out.stdout = pyDumps(pyObj{{"systemMessage", strings.Join(emitted, "\n\n")}}, true, false) + "\n"
+		out.stdout = jsonDumps(jsonObj{{"systemMessage", strings.Join(emitted, "\n\n")}}, true, false) + "\n"
 	}
 	// _write_quality_cache(second write) only happens with messages: without
 	// it the file still holds the first write's result.
@@ -338,7 +338,7 @@ func (e *ptQEnv) planTickMessages(p *ptQCachePlan) ptQTickMessages {
 }
 
 // loopWarning is _maybe_loop_warning (feature already enabled).
-func (e *ptQEnv) loopWarning(result *pyObj, p *ptQCachePlan) (string, *ptQPlannedEvent) {
+func (e *ptQEnv) loopWarning(result *jsonObj, p *ptQCachePlan) (string, *ptQPlannedEvent) {
 	count := ptQMustNum(ptQGet(*result, "_loop_warning_count", int64(0)))
 	if pyGE(count, pyI(ptQLoopSessionCap)) {
 		return "", nil
@@ -347,7 +347,7 @@ func (e *ptQEnv) loopWarning(result *pyObj, p *ptQCachePlan) (string, *ptQPlanne
 	if !ok || conf < 0.6 {
 		return "", nil
 	}
-	*result = pyObjSet(*result, "_loop_warning_count", pyAddN(count, pyI(1)).value())
+	*result = jsonObjSet(*result, "_loop_warning_count", pyAddN(count, pyI(1)).value())
 	loopN := max(1, n)
 	var chars int64
 	if msgs := p.qd.Messages; len(msgs) > 0 {

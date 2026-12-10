@@ -214,7 +214,7 @@ func colSameMtime(v any, m float64) bool {
 
 // colScoreSessionQuality is score_session_quality(parsed): (quality_score
 // to store, quality_grade). Python stores sq["score"] only when measured.
-func (e *colEnv) colScoreSessionQuality(parsed pyObj) (any, any) {
+func (e *colEnv) colScoreSessionQuality(parsed jsonObj) (any, any) {
 	ct := colGet(parsed, "context_tokens")
 	var tokens *pyNum
 	switch ct.(type) {
@@ -291,8 +291,8 @@ func (e *colEnv) colDetectRuntime() string {
 }
 
 // colMustKey is parsed[key] (KeyError hands off).
-func colMustKey(o pyObj, k string) any {
-	v, ok := pyObjGet(o, k)
+func colMustKey(o jsonObj, k string) any {
+	v, ok := jsonObjGet(o, k)
 	if !ok {
 		colFail("parsed_key_error_" + k)
 	}
@@ -300,18 +300,18 @@ func colMustKey(o pyObj, k string) any {
 }
 
 // colAddCounts is `for k, n in add.items(): parsed[key][k] = parsed[key].get(k, 0) + n`.
-func colAddCounts(parsed pyObj, key string, add pyObj) pyObj {
+func colAddCounts(parsed jsonObj, key string, add jsonObj) jsonObj {
 	if len(add) == 0 {
 		return parsed
 	}
-	d, ok := colMustKey(parsed, key).(pyObj)
+	d, ok := colMustKey(parsed, key).(jsonObj)
 	if !ok {
 		colFail("parsed_counts_not_a_dict")
 	}
 	for _, kv := range add {
-		d = pyObjSet(d, kv.k, colAddNum(colGetDef(d, kv.k, int64(0)), kv.v))
+		d = jsonObjSet(d, kv.k, colAddNum(colGetDef(d, kv.k, int64(0)), kv.v))
 	}
-	return pyObjSet(parsed, key, d)
+	return jsonObjSet(parsed, key, d)
 }
 
 const colSessionLogInsert = `INSERT INTO session_log
@@ -556,7 +556,7 @@ func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, lv *colLive, reb
 		return false
 	}
 	// Rollups must not mutate the parser cache.
-	parsed := colDeepCopy(raw).(pyObj)
+	parsed := colDeepCopy(raw).(jsonObj)
 	owner := colUsageOwnerID(path)
 
 	subs := colDepSessionSubagentFiles(e, path)
@@ -567,7 +567,7 @@ func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, lv *colLive, reb
 		parsed = colAddCounts(parsed, "subagents_used", ag)
 	}
 
-	mu, ok := colMustKey(parsed, "model_usage").(pyObj)
+	mu, ok := colMustKey(parsed, "model_usage").(jsonObj)
 	if !ok {
 		colFail("model_usage_not_a_dict")
 	}
@@ -578,7 +578,7 @@ func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, lv *colLive, reb
 			continue
 		}
 		if smu := colGet(sp, "model_usage"); colTruthy(smu) {
-			o, ok := smu.(pyObj)
+			o, ok := smu.(jsonObj)
 			if !ok {
 				colFail("model_usage_not_a_dict")
 			}
@@ -586,17 +586,17 @@ func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, lv *colLive, reb
 				if strings.HasPrefix(kv.k, "<") {
 					continue
 				}
-				allMU = pyObjSet(allMU, kv.k, colAddNum(colGetDef(allMU, kv.k, int64(0)), kv.v))
+				allMU = jsonObjSet(allMU, kv.k, colAddNum(colGetDef(allMU, kv.k, int64(0)), kv.v))
 			}
 		}
 		for _, k := range []string{"total_input_tokens", "total_output_tokens", "total_cache_create_1h", "total_cache_create_5m"} {
-			parsed = pyObjSet(parsed, k, colAddNum(colOr(colGet(parsed, k), int64(0)), colOr(colGet(sp, k), int64(0))))
+			parsed = jsonObjSet(parsed, k, colAddNum(colOr(colGet(parsed, k), int64(0)), colOr(colGet(sp, k), int64(0))))
 		}
 	}
 
 	merged := colSessionMergedRequests(e, path, parsed, subs)
 	hasCopies := len(colDepSessionCopyFiles(e, path)) > 0
-	var dailyUsage pyObj
+	var dailyUsage jsonObj
 	if merged == nil {
 		dailyUsage = colSessionDailyUsage(e, path, parsed, subs, true, nil, nil)
 	}
@@ -654,7 +654,7 @@ func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, lv *colLive, reb
 	if len(subs) > 0 || len(counted) > 0 || retained.len() > 0 || len(own) > 0 || hasCopies {
 		if merged != nil {
 			var in, outTok, c1h, c5m int64
-			allMU = pyObj{}
+			allMU = jsonObj{}
 			for _, k := range merged.keys {
 				u := merged.m[k]
 				in += colIntOrZero(u, "inp") + colIntOrZero(u, "cr") + colIntOrZero(u, "cc")
@@ -662,10 +662,10 @@ func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, lv *colLive, reb
 				c1h += colIntOrZero(u, "cc_1h")
 				c5m += colIntOrZero(u, "cc_5m")
 			}
-			parsed = pyObjSet(parsed, "total_input_tokens", in)
-			parsed = pyObjSet(parsed, "total_output_tokens", outTok)
-			parsed = pyObjSet(parsed, "total_cache_create_1h", c1h)
-			parsed = pyObjSet(parsed, "total_cache_create_5m", c5m)
+			parsed = jsonObjSet(parsed, "total_input_tokens", in)
+			parsed = jsonObjSet(parsed, "total_output_tokens", outTok)
+			parsed = jsonObjSet(parsed, "total_cache_create_1h", c1h)
+			parsed = jsonObjSet(parsed, "total_cache_create_5m", c5m)
 			for _, k := range merged.keys {
 				u := merged.m[k]
 				if colNetRequestIsEmpty(u) {
@@ -679,12 +679,12 @@ func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, lv *colLive, reb
 					continue
 				}
 				prev := colGetDef(allMU, model, int64(0))
-				allMU = pyObjSet(allMU, model, colAddNum(prev, colIntOrZero(u, "inp")+colIntOrZero(u, "cc")+colIntOrZero(u, "out")))
+				allMU = jsonObjSet(allMU, model, colAddNum(prev, colIntOrZero(u, "inp")+colIntOrZero(u, "cc")+colIntOrZero(u, "out")))
 			}
 		}
 	}
 
-	parentDaily := colOr(colGet(parsed, "daily_usage"), pyObj{})
+	parentDaily := colOr(colGet(parsed, "daily_usage"), jsonObj{})
 	bounds := colActivityBounds(dailyUsage, parentDaily, metrics)
 	date := ""
 	if len(bounds) > 0 {
@@ -779,7 +779,7 @@ func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, lv *colLive, reb
 		colDumps(colMustKey(parsed, "tool_calls")),
 		colDumps(colMustKey(parsed, "model_usage")),
 		colDumps(allMU),
-		colDumps(colGetDef(parsed, "model_usage_breakdown", pyObj{})),
+		colDumps(colGetDef(parsed, "model_usage_breakdown", jsonObj{})),
 		colMustKey(parsed, "version"),
 		colGet(parsed, "slug"),
 		colGet(parsed, "topic"),
@@ -791,7 +791,7 @@ func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, lv *colLive, reb
 		colGet(parsed, "sidechain_reason"),
 		colPyInt(colGetDef(parsed, "reported_input_tokens", int64(0))),
 		colPyInt(colGetDef(parsed, "reported_output_tokens", int64(0))),
-		colDumps(colGetDef(parsed, "reported_model_usage", pyObj{})),
+		colDumps(colGetDef(parsed, "reported_model_usage", jsonObj{})),
 		platform,
 		uuidArg,
 		colDumps(dailyUsage),

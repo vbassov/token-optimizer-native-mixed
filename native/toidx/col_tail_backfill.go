@@ -21,7 +21,7 @@ import (
 )
 
 // colTBStats is collect_pass's stats dict (insertion order kept).
-type colTBStats = pyObj
+type colTBStats = jsonObj
 
 const (
 	colTBOrigin       = "transcript_backfill"
@@ -175,23 +175,23 @@ func colTranscriptCollectPass(e *colEnv) colTBStats {
 	if e.Drain == "full" {
 		limit = -1
 	}
-	var av pyObj
+	var av jsonObj
 	if name := colTBTry(func() { av = colTBArchiveVoid(e, db, limit, remaining()) }); name != "" {
-		stats = append(stats, pyKV{"archive_void_error", name})
+		stats = append(stats, jsonKV{"archive_void_error", name})
 	} else {
-		stats = append(stats, pyKV{"archive_void", av})
+		stats = append(stats, jsonKV{"archive_void", av})
 	}
-	var fv pyObj
+	var fv jsonObj
 	if name := colTBTry(func() { fv = colTBFixtureVoid(e, db, remaining()) }); name != "" {
-		stats = append(stats, pyKV{"fixture_void_error", name})
+		stats = append(stats, jsonKV{"fixture_void_error", name})
 	} else {
-		stats = append(stats, pyKV{"fixture_void", fv})
+		stats = append(stats, jsonKV{"fixture_void", fv})
 	}
-	var lr pyObj
+	var lr jsonObj
 	if name := colTBTry(func() { lr = colTBLeanReceivers(e, db, limit, remaining()) }); name != "" {
-		stats = append(stats, pyKV{"lean_receivers_error", name})
+		stats = append(stats, jsonKV{"lean_receivers_error", name})
 	} else {
-		stats = append(stats, pyKV{"lean_receivers", lr})
+		stats = append(stats, jsonKV{"lean_receivers", lr})
 	}
 	if !e.Quiet && run.rowsWritten > 0 {
 		e.print(fmt.Sprintf("[Token Optimizer] transcript backfill: %d session(s), %d row(s).", run.toRanLedgerEmpty, run.rowsWritten))
@@ -208,14 +208,14 @@ type colTBRunStats struct {
 	considered, filesScanned, toRanLedgerEmpty, mixed, rowsWritten, sizedMarkers, unsizedMarkers, noTranscript, pending int
 }
 
-func colTBRun(e *colEnv, db *pyDB, since string, maxFiles int, deadline float64, st *colTBRunStats) pyObj {
+func colTBRun(e *colEnv, db *pyDB, since string, maxFiles int, deadline float64, st *colTBRunStats) jsonObj {
 	errName := colTBTry(func() { colTBRunBody(e, db, since, maxFiles, deadline, st) })
-	out := pyObj{{"sessions_considered", st.considered}, {"files_scanned", st.filesScanned},
+	out := jsonObj{{"sessions_considered", st.considered}, {"files_scanned", st.filesScanned},
 		{"to_ran_ledger_empty", st.toRanLedgerEmpty}, {"mixed_sessions", st.mixed}, {"rows_written", st.rowsWritten},
 		{"sized_markers", st.sizedMarkers}, {"unsized_markers", st.unsizedMarkers}, {"no_transcript", st.noTranscript},
 		{"pending", st.pending}}
 	if errName != "" {
-		out = append(out, pyKV{"error", errName})
+		out = append(out, jsonKV{"error", errName})
 	}
 	return out
 }
@@ -341,10 +341,10 @@ func colTBEqStamp(v any, size, mtime int64) bool {
 }
 
 // colTBCursor is _cursor(conn).
-func colTBCursor(db *pyDB) pyObj {
+func colTBCursor(db *pyDB) jsonObj {
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS token_optimizer_meta (key TEXT PRIMARY KEY, value TEXT)")
 	rows := colTBQuery(db, "SELECT value FROM token_optimizer_meta WHERE key = ?", colTBMetaCursor)
-	value := pyObj{}
+	value := jsonObj{}
 	if len(rows) > 0 && colTruthy(rows[0][0]) {
 		s, isStr := rows[0][0].(string)
 		if !isStr {
@@ -353,11 +353,11 @@ func colTBCursor(db *pyDB) pyObj {
 			}
 			colTBRaise("TypeError") // json.loads(<number>)
 		}
-		v, err := pyJSONLoads(s)
+		v, err := jsonLoads(s)
 		if errors.Is(err, errPyJSONUnsure) {
 			colFail("transcript_backfill_cursor_json")
 		}
-		if o, ok := v.(pyObj); ok && err == nil {
+		if o, ok := v.(jsonObj); ok && err == nil {
 			value = o
 		}
 	}
@@ -516,7 +516,7 @@ func colTBTexts(content any) []string {
 	case []any:
 		var out []string
 		for _, b := range x {
-			if bo, ok := b.(pyObj); ok && colCtdJSONEqStr(colGet(bo, "type"), "text") {
+			if bo, ok := b.(jsonObj); ok && colCtdJSONEqStr(colGet(bo, "type"), "text") {
 				if t, ok := colGet(bo, "text").(string); ok {
 					out = append(out, t)
 				}
@@ -529,7 +529,7 @@ func colTBTexts(content any) []string {
 
 // colTBHookTrace is _hook_trace(attachment): "" is None.
 func colTBHookTrace(att any) string {
-	a, ok := att.(pyObj)
+	a, ok := att.(jsonObj)
 	if !ok {
 		return ""
 	}
@@ -606,7 +606,7 @@ func colTBScanLine(line string, toolUses map[string]colTBToolUse, out *colTBScan
 	if errors.Is(jerr, errPyJSONUnsure) {
 		colFail("transcript_backfill_json")
 	}
-	rec, ok := v.(pyObj)
+	rec, ok := v.(jsonObj)
 	if jerr != nil || !ok || colTruthy(colGet(rec, "isSidechain")) {
 		return
 	}
@@ -616,7 +616,7 @@ func colTBScanLine(line string, toolUses map[string]colTBToolUse, out *colTBScan
 		}
 		return
 	}
-	msg, ok := colGet(rec, "message").(pyObj)
+	msg, ok := colGet(rec, "message").(jsonObj)
 	if !ok {
 		return
 	}
@@ -630,12 +630,12 @@ func colTBScanLine(line string, toolUses map[string]colTBToolUse, out *colTBScan
 			model = m
 		}
 		for _, b := range content {
-			bo, ok := b.(pyObj)
+			bo, ok := b.(jsonObj)
 			if !ok || !colCtdJSONEqStr(colGet(bo, "type"), "tool_use") || !colTruthy(colGet(bo, "id")) {
 				continue
 			}
 			var command any
-			if args, ok := colGet(bo, "input").(pyObj); ok {
+			if args, ok := colGet(bo, "input").(jsonObj); ok {
 				command = colGet(args, "command")
 			}
 			toolUses[colTBKey(colGet(bo, "id"))] = colTBToolUse{colGet(bo, "name"), model, command}
@@ -646,7 +646,7 @@ func colTBScanLine(line string, toolUses map[string]colTBToolUse, out *colTBScan
 		return
 	}
 	for _, b := range content {
-		bo, ok := b.(pyObj)
+		bo, ok := b.(jsonObj)
 		if !ok || !colCtdJSONEqStr(colGet(bo, "type"), "tool_result") {
 			continue
 		}

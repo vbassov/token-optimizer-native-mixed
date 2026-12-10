@@ -15,8 +15,8 @@ type dbUnit struct {
 	ID    string   // "snapshot"
 	Keys  []string // output paths: "snapshot", or "savings.model_routing" for a fragment
 	Deps  []string // unit IDs this unit reads through c.Result
-	Build func(c *dbCtx) (pyObj, error)
-	// Build returns one pyKV per entry of Keys, named by the path ("savings.model_routing"),
+	Build func(c *dbCtx) (jsonObj, error)
+	// Build returns one jsonKV per entry of Keys, named by the path ("savings.model_routing"),
 	// in Python's insertion order. A "savings." fragment may be left out when Python does
 	// not set the key; a top-level key may not.
 }
@@ -104,10 +104,10 @@ func dbInList(list []string, s string) bool {
 // dbCopy is copy.deepcopy for the JSON-like values units exchange.
 func dbCopy(v any) any {
 	switch x := v.(type) {
-	case pyObj:
-		out := make(pyObj, len(x))
+	case jsonObj:
+		out := make(jsonObj, len(x))
 		for i, kv := range x {
-			out[i] = pyKV{kv.k, dbCopy(kv.v)}
+			out[i] = jsonKV{kv.k, dbCopy(kv.v)}
 		}
 		return out
 	case []any:
@@ -134,7 +134,7 @@ func dbCopy(v any) any {
 // dbGet is d.get(key) on a dict value; ok=false when v is not a dict or has no such key.
 func dbGet(v any, key string) (any, bool) {
 	switch x := v.(type) {
-	case pyObj:
+	case jsonObj:
 		for _, kv := range x {
 			if kv.k == key {
 				return kv.v, true

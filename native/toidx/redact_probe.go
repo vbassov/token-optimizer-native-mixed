@@ -119,7 +119,7 @@ func rdVerdictText(v any, present bool) (string, bool) {
 	}
 	// str() of a list, dict or non-finite float in a hand-edited cache: the
 	// rejection is certain, only the text may differ from Python's repr.
-	return pyDumps(v, true, false), true
+	return jsonDumps(v, true, false), true
 }
 
 // rdCachedProbeVerdicts is _cached_probe_verdicts: ok=false when Python
@@ -129,24 +129,24 @@ func rdCachedProbeVerdicts(dir, hash string) (map[int]any, bool) {
 	if err != nil || !utf8.Valid(data) {
 		return nil, false
 	}
-	v, err := pyJSONLoads(string(data))
+	v, err := jsonLoads(string(data))
 	if err != nil {
 		return nil, false // a document this port does not follow is probed again
 	}
-	top, ok := v.(pyObj)
+	top, ok := v.(jsonObj)
 	if !ok {
 		return nil, false
 	}
-	rv, _ := pyObjGet(top, hash)
-	rec, ok := rv.(pyObj)
+	rv, _ := jsonObjGet(top, hash)
+	rec, ok := rv.(jsonObj)
 	if !ok {
 		return nil, false
 	}
-	if c, _ := pyObjGet(rec, "complete"); !pyTruthyAny(c) {
+	if c, _ := jsonObjGet(rec, "complete"); !pyTruthyAny(c) {
 		return nil, false
 	}
-	vv, _ := pyObjGet(rec, "verdicts")
-	vm, ok := vv.(pyObj)
+	vv, _ := jsonObjGet(rec, "verdicts")
+	vm, ok := vv.(jsonObj)
 	if !ok {
 		return nil, false
 	}
@@ -255,14 +255,14 @@ func rdCacheProbeVerdicts(dir, hash string, probed []rdVerdict, now time.Time) {
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return
 	}
-	var data pyObj
+	var data jsonObj
 	fi, err := os.Stat(path)
 	switch {
 	case err == nil && fi.Mode().IsRegular():
 		// Any read or parse problem starts from an empty dict, as in Python.
 		if raw, err := os.ReadFile(path); err == nil && utf8.Valid(raw) {
-			if v, err := pyJSONLoads(string(raw)); err == nil {
-				if obj, ok := v.(pyObj); ok {
+			if v, err := jsonLoads(string(raw)); err == nil {
+				if obj, ok := v.(jsonObj); ok {
 					data = obj
 				}
 			}
@@ -270,15 +270,15 @@ func rdCacheProbeVerdicts(dir, hash string, probed []rdVerdict, now time.Time) {
 	case err != nil && !os.IsNotExist(err):
 		return // is_file() raises inside Python's try: nothing is written
 	}
-	verdicts := make(pyObj, 0, len(probed))
+	verdicts := make(jsonObj, 0, len(probed))
 	for _, v := range probed {
 		var val any
 		if v.err != "" {
 			val = v.err
 		}
-		verdicts = append(verdicts, pyKV{strconv.Itoa(v.index), val})
+		verdicts = append(verdicts, jsonKV{strconv.Itoa(v.index), val})
 	}
-	rec := pyObj{{"verdicts", verdicts}, {"complete", true}, {"probed_at", rdPyISOUTC(now)}}
+	rec := jsonObj{{"verdicts", verdicts}, {"complete", true}, {"probed_at", rdPyISOUTC(now)}}
 	replaced := false
 	for i := range data {
 		if data[i].k == hash {
@@ -287,11 +287,11 @@ func rdCacheProbeVerdicts(dir, hash string, probed []rdVerdict, now time.Time) {
 		}
 	}
 	if !replaced {
-		data = append(data, pyKV{hash, rec})
+		data = append(data, jsonKV{hash, rec})
 	}
 	for len(data) > rdProbeCacheMax {
 		data = data[1:]
 	}
-	body := pyDumps(data, true, false)
+	body := jsonDumps(data, true, false)
 	_ = writeStringAtomic(path, body, 0o600)
 }

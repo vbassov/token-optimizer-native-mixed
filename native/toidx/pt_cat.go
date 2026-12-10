@@ -343,7 +343,7 @@ func ptCatEntryProves(entry map[string]any, st os.FileInfo, tuid string, now flo
 	}
 	full := false
 	if rs, ok := entry["ranges_seen"].(string); ok && rs != "" {
-		v, err := pyJSONLoads(rs)
+		v, err := jsonLoads(rs)
 		if err == errPyJSONUnsure {
 			return false, false
 		}

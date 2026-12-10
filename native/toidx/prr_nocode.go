@@ -82,7 +82,7 @@ func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 			return fb("too_large_to_parse", 0.10)
 		}
 		// JSON this port cannot judge exactly takes the same plain digest.
-		data, err := pyJSONLoads(source)
+		data, err := jsonLoads(source)
 		if err != nil {
 			return fb("parse_error", 0.10)
 		}
@@ -173,7 +173,7 @@ func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 // does not build.
 func prrJSONHint(v any) (string, bool) {
 	switch x := v.(type) {
-	case pyObj:
+	case jsonObj:
 		return "object(" + strconv.Itoa(len(x)) + " keys)", true
 	case []any:
 		return "array(" + strconv.Itoa(len(x)) + ")", true
@@ -207,7 +207,7 @@ func prrJSONKeys(data any, depth, maxDepth, maxKeys int) ([]string, bool) {
 		return result, true
 	}
 	switch x := data.(type) {
-	case pyObj:
+	case jsonObj:
 		n := maxKeys - len(result)
 		if n < 0 {
 			return nil, false // a negative slice: not reachable, not followed
@@ -218,7 +218,7 @@ func prrJSONKeys(data any, depth, maxDepth, maxKeys int) ([]string, bool) {
 				return nil, false
 			}
 			result = append(result, strings.Repeat("  ", depth)+kv.k+": "+hint)
-			if sub, isObj := kv.v.(pyObj); isObj && depth < maxDepth {
+			if sub, isObj := kv.v.(jsonObj); isObj && depth < maxDepth {
 				inner, ok := prrJSONKeys(sub, depth+1, maxDepth, maxKeys-len(result))
 				if !ok {
 					return nil, false

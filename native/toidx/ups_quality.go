@@ -39,12 +39,12 @@ type upsTick struct {
 	msgs  ptQTickMessages
 
 	warnFired   bool
-	warnResult  pyObj // the result after _maybe_quality_warn (the third write)
+	warnResult  jsonObj // the result after _maybe_quality_warn (the third write)
 	warnStdout  string
 	warnStderr  string
 	warnRows    []ptQNudgeRow
-	finalResult pyObj // what the checkpoints see as `result`
-	finalWrite  pyObj // the cache file's content when they run
+	finalResult jsonObj // what the checkpoints see as `result`
+	finalWrite  jsonObj // the cache file's content when they run
 
 	selfHeal  bool     // a script install: the run phase runs _quality_cache_self_heal
 	bootstrap bool     // no cache file yet (ups_boot.go)
@@ -147,12 +147,12 @@ func (e *ptQEnv) upsSelfHealNoop(pluginRoot string) (run bool) {
 	reg := ptQReadJSON(filepath.Join(e.claudeDir, "plugins", "installed_plugins.json"), false)
 	switch reg.state {
 	case ptQFileOK:
-		d, ok := reg.v.(pyObj)
+		d, ok := reg.v.(jsonObj)
 		if !ok {
 			return false // an AttributeError the runner's try swallows
 		}
-		switch p := ptQGet(d, "plugins", pyObj{}).(type) {
-		case pyObj:
+		switch p := ptQGet(d, "plugins", jsonObj{}).(type) {
+		case jsonObj:
 			for _, kv := range p {
 				if strings.Contains(ptQLower(kv.k), "token-optimizer") {
 					return false
@@ -206,7 +206,7 @@ func (t *upsTick) upsRunSelfHeal(snap string) {
 // branch and the state the checkpoints then run on.
 func (t *upsTick) planWarn() {
 	e, p := t.e, t.plan
-	res := ptQDeepCopy(t.msgs.result).(pyObj)
+	res := ptQDeepCopy(t.msgs.result).(jsonObj)
 	written := p.result
 	if t.msgs.secondWrite {
 		written = t.msgs.result
@@ -250,9 +250,9 @@ func (t *upsTick) planWarn() {
 	if lastBand != nil && pyGE(pyI(band), ptQMustNum(lastBand)) {
 		return
 	}
-	res = pyObjSet(res, "_warn_count", pyAddN(warnCount, pyI(1)).value())
-	res = pyObjSet(res, "_warn_last_epoch", nowF)
-	res = pyObjSet(res, "_warn_last_band", band)
+	res = jsonObjSet(res, "_warn_count", pyAddN(warnCount, pyI(1)).value())
+	res = jsonObjSet(res, "_warn_last_epoch", nowF)
+	res = jsonObjSet(res, "_warn_last_band", band)
 	t.warnFired = true
 	t.warnResult = res
 
@@ -278,7 +278,7 @@ func (t *upsTick) planWarn() {
 	} else {
 		tel := e.absoluteContextTokens(p.qd, p.sessionID)
 		sizeOK := tel != nil && tel.tokens >= ptQSizeNudgeMinTokens
-		scoreText := pyDumps(res0(res, "score"), true, false)
+		scoreText := jsonDumps(res0(res, "score"), true, false)
 		switch {
 		case pyLT(sn, pyI(50)) && sizeOK:
 			t.warnStdout = "[Token Optimizer] Quality " + scoreText + "/100 (critical). /clear with checkpoint.\n"
@@ -295,7 +295,7 @@ func (t *upsTick) planWarn() {
 	t.finalResult, t.finalWrite = res, res
 }
 
-func res0(o pyObj, key string) any { return ptQGet(o, key, nil) }
+func res0(o jsonObj, key string) any { return ptQGet(o, key, nil) }
 
 // upsNudgeRows is nudge_followthrough.record_emitted for one kind (the model
 // lookup and _init_trends_db run even when no row follows).

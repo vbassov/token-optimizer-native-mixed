@@ -142,7 +142,7 @@ func ptBoundIndex(text string) (string, int) {
 // ptArchiveJob is one planned archive write.
 type ptArchiveJob struct {
 	sid, tool, key string
-	meta           pyObj
+	meta           jsonObj
 	safeResponse   string
 	charCount      int
 	tokenEst       int64
@@ -235,7 +235,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		charCount = ptArchiveMaxSize
 	}
 	tokenEst := int64(float64(charCount) / ptCodeCharsPerTok)
-	meta := pyObj{{"tool_name", tool}, {"tool_use_id", key}, {"args_hash", argsHash}, {"chars", charCount},
+	meta := jsonObj{{"tool_name", tool}, {"tool_use_id", key}, {"args_hash", argsHash}, {"chars", charCount},
 		{"original_chars", origChars}, {"tokens_est", tokenEst}, {"truncated", truncated},
 		{"timestamp", rdPyISOUTC(now)}, {"archived_from", "PostToolUse"}}
 	if key != tuid {
@@ -243,7 +243,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		if !ok {
 			return nil, false
 		}
-		meta = append(meta, pyKV{"tool_use_id_raw", r})
+		meta = append(meta, jsonKV{"tool_use_id_raw", r})
 	}
 	// Redacted WHOLE (stdin bounds it), so no secret can straddle the 5 MB cut
 	// made after it. Nothing useful in the part kept: the host result stays,
@@ -442,7 +442,7 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 		if ptUnsafeEntry(entry) {
 			return false
 		}
-		body := pyDumps(append(append(pyObj(nil), j.meta...), pyKV{"response", j.safeResponse}), true, false)
+		body := jsonDumps(append(append(jsonObj(nil), j.meta...), jsonKV{"response", j.safeResponse}), true, false)
 		if writeStringAtomic(entry, body, 0o600) != nil {
 			return false
 		}
@@ -455,7 +455,7 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 		if err != nil {
 			return false
 		}
-		_, werr := f.WriteString(pyDumps(j.meta, true, false) + ptTextNewline())
+		_, werr := f.WriteString(jsonDumps(j.meta, true, false) + ptTextNewline())
 		if cerr := f.Close(); werr != nil || cerr != nil {
 			return false
 		}
@@ -481,7 +481,7 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 			cut = 1
 		}
 		s := newPtStore(r.snap, j.sid)
-		_ = s.enqueue(pyObj{{"kind", "tool_output"}, {"values", []any{
+		_ = s.enqueue(jsonObj{{"kind", "tool_output"}, {"values", []any{
 			j.key, j.tool, j.toolType, j.commandOrPath, j.outputHash, j.charCount, j.tokenEst, j.preview,
 			ptNow(), j.sourceFile, j.language, "PostToolUse", index, cut, idxTrunc,
 		}}})

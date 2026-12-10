@@ -47,9 +47,9 @@ type ptQCachePlan struct {
 	leasePath  string
 	filepath   string         // the transcript (Path(session_jsonl))
 	sessionID  string         // Path(cache_path).stem without "quality-cache-"
-	prev       pyObj          // prev_result
+	prev       jsonObj        // prev_result
 	qd         *ptQualityData // quality_data after the score
-	result     pyObj
+	result     jsonObj
 }
 
 // ptQStemOf is Path(p).stem for the paths this port resolves (refused when
@@ -100,18 +100,18 @@ func ptQExists(p string) bool {
 
 // readQualityCache is _read_quality_cache: the decoded JSON, or {} (the
 // caller requires a dict, as quality_cache's .get calls do).
-func ptQReadQualityCache(path string) pyObj {
+func ptQReadQualityCache(path string) jsonObj {
 	f := ptQReadJSON(path, false)
 	switch f.state {
 	case ptQFileMissing, ptQFileNotRegular, ptQFileReadError, ptQFileBadJSON:
-		return pyObj{}
+		return jsonObj{}
 	case ptQFileBadUTF8:
 		ptQFail("quality cache that is not UTF-8") // a ValueError quality_cache does not catch
 	}
-	o, ok := f.v.(pyObj)
+	o, ok := f.v.(jsonObj)
 	if !ok {
 		if !ptQTruthy(f.v) {
-			return pyObj{} // `x or {}`
+			return jsonObj{} // `x or {}`
 		}
 		ptQFail("quality cache that is not a dict")
 	}
@@ -131,7 +131,7 @@ func ptQIntOrZero(v any) (int64, bool) {
 			ptQFail("int() of an unusual str")
 		}
 		return n, valid
-	case []any, pyObj:
+	case []any, jsonObj:
 		return 0, false
 	}
 	n := ptQMustNum(v)
@@ -157,7 +157,7 @@ func ptQFloatOrZero(v any) (float64, bool) {
 }
 
 // settledCompactions is _settled_compactions(parsed, prev_result, post_compact).
-func (e *ptQEnv) settledCompactions(parsed int64, prev pyObj, postCompact bool) int64 {
+func (e *ptQEnv) settledCompactions(parsed int64, prev jsonObj, postCompact bool) int64 {
 	pc, ok1 := ptQIntOrZero(ptQGet(prev, "compactions", int64(0)))
 	last, ok2 := ptQFloatOrZero(ptQGet(prev, "_compact_bumped_at", nil))
 	if !ok1 || !ok2 {
@@ -175,8 +175,8 @@ func (e *ptQEnv) settledCompactions(parsed int64, prev pyObj, postCompact bool) 
 }
 
 // ptQScoresComparable is _quality_scores_comparable(prev_result, result).
-func ptQScoresComparable(prev, result pyObj) bool {
-	pv, ok := pyObjGet(prev, "score_version")
+func ptQScoresComparable(prev, result jsonObj) bool {
+	pv, ok := jsonObjGet(prev, "score_version")
 	if !ok || pv == nil {
 		return false
 	}
@@ -287,7 +287,7 @@ func (e *ptQEnv) planQualityCacheBody(sj, cachePath string) *ptQCachePlan {
 func (e *ptQEnv) planQualityCacheBodyOpts(sj, cachePath string, postCompact bool) *ptQCachePlan {
 	now := e.now
 	prev := ptQReadQualityCache(cachePath)
-	cp, _ := pyObjGet(prev, "_quality_checkpoint")
+	cp, _ := jsonObjGet(prev, "_quality_checkpoint")
 	var checkpoint any
 	if ptQTruthy(cp) {
 		checkpoint = cp
@@ -307,7 +307,7 @@ func (e *ptQEnv) planQualityCacheBodyOpts(sj, cachePath string, postCompact bool
 		if reason == "" {
 			reason = "unreadable"
 		}
-		lms, has := pyObjGet(prev, "last_measured_score")
+		lms, has := jsonObjGet(prev, "last_measured_score")
 		if !has {
 			lms = ptQGet(prev, "score", int64(100))
 		}
@@ -321,23 +321,23 @@ func (e *ptQEnv) planQualityCacheBodyOpts(sj, cachePath string, postCompact bool
 	sessionID := strings.Replace(pyStem(cachePath), "quality-cache-", "", 1)
 	result := e.computeQualityScoreRaw(qd, sessionID)
 
-	set := func(k string, v any) { result = pyObjSet(result, k, v) }
+	set := func(k string, v any) { result = jsonObjSet(result, k, v) }
 	set("_quality_checkpoint", qd.QualityCheckpoint)
 	if qd.ParseReason != nil {
 		set("parse_reason", *qd.ParseReason)
 	} else {
 		set("parse_reason", nil)
 	}
-	measured, _ := pyObjGet(result, "measured")
+	measured, _ := jsonObjGet(result, "measured")
 	if measured == true {
-		score, _ := pyObjGet(result, "score")
+		score, _ := jsonObjGet(result, "score")
 		set("last_measured_score", score)
 	} else {
 		set("last_measured_score", qd.LastMeasuredScore)
 	}
 	for _, k := range ptQCarryKeys {
-		if v, inPrev := pyObjGet(prev, k); inPrev {
-			if _, inRes := pyObjGet(result, k); !inRes {
+		if v, inPrev := jsonObjGet(prev, k); inPrev {
+			if _, inRes := jsonObjGet(result, k); !inRes {
 				set(k, v)
 			}
 		}
@@ -375,8 +375,8 @@ func (e *ptQEnv) planQualityCacheBodyOpts(sj, cachePath string, postCompact bool
 		set("model", nil)
 	}
 	set("topic", nil)
-	breakdown, _ := ptQGet(result, "breakdown", pyObj{}).(pyObj)
-	cfd, _ := ptQGet(breakdown, "context_fill_degradation", pyObj{}).(pyObj)
+	breakdown, _ := ptQGet(result, "breakdown", jsonObj{}).(jsonObj)
+	cfd, _ := ptQGet(breakdown, "context_fill_degradation", jsonObj{}).(jsonObj)
 	set("degradation_band", ptQGet(cfd, "band", ""))
 	set("fill_pct", ptQGet(cfd, "fill_pct", int64(0)))
 	mcw := ptQGet(cfd, "model_context_window", nil)
@@ -411,10 +411,10 @@ func (e *ptQEnv) planQualityCacheBodyOpts(sj, cachePath string, postCompact bool
 }
 
 // ptQPyObjDel is d.pop(key, None).
-func ptQPyObjDel(o pyObj, key string) pyObj {
+func ptQPyObjDel(o jsonObj, key string) jsonObj {
 	for i, kv := range o {
 		if kv.k == key {
-			return append(append(pyObj(nil), o[:i]...), o[i+1:]...)
+			return append(append(jsonObj(nil), o[:i]...), o[i+1:]...)
 		}
 	}
 	return o
@@ -451,11 +451,11 @@ func (p *ptQCachePlan) lock(e *ptQEnv, remaining func() float64, stderr func(str
 }
 
 // writeQualityCache is _write_quality_cache(cache_path, result).
-func ptQWriteQualityCache(cacheDir, cachePath, markerPath string, result pyObj) bool {
+func ptQWriteQualityCache(cacheDir, cachePath, markerPath string, result jsonObj) bool {
 	if err := os.MkdirAll(cacheDir, 0o777); err != nil {
 		return false
 	}
-	if writeStringAtomic(cachePath, pyDumps(result, true, false), 0o600) != nil {
+	if writeStringAtomic(cachePath, jsonDumps(result, true, false), 0o600) != nil {
 		return false
 	}
 	ptQTouch(markerPath)

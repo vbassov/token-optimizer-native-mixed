@@ -11,7 +11,7 @@ const dbPricingRewritePrefixFraction = 0.5 // measure._CACHE_REWRITE_PREFIX_FRAC
 
 // dbPricingDominantTurnModel mirrors pricing._dominant_turn_model(turns) -> str | None ("" =
 // None): the most frequent non-empty model id of the turns (first seen wins ties).
-func dbPricingDominantTurnModel(turns []pyObj) string {
+func dbPricingDominantTurnModel(turns []jsonObj) string {
 	var order []string
 	counts := map[string]int{}
 	for _, t := range turns {
@@ -41,16 +41,16 @@ func dbPricingDominantTurnModel(turns []pyObj) string {
 }
 
 // dbPricingTurnPrefixCached mirrors runtime._turn_prefix_cached(turn) -> int.
-func dbPricingTurnPrefixCached(t pyObj) int64 {
-	if v, has := pyObjGet(t, "ctx_cache"); has {
+func dbPricingTurnPrefixCached(t jsonObj) int64 {
+	if v, has := jsonObjGet(t, "ctx_cache"); has {
 		return max(0, ptQSafeInt(v))
 	}
 	return pyAddN(pyI(ptQSafeInt(ptQGet(t, "cache_read", nil))), pyI(ptQSafeInt(ptQGet(t, "cache_creation", nil)))).i
 }
 
 // dbPricingTurnResumeWrite mirrors runtime._turn_resume_write(turn) -> int.
-func dbPricingTurnResumeWrite(t pyObj) int64 {
-	if v, has := pyObjGet(t, "resume_cache_creation"); has {
+func dbPricingTurnResumeWrite(t jsonObj) int64 {
+	if v, has := jsonObjGet(t, "resume_cache_creation"); has {
 		return max(0, ptQSafeInt(v))
 	}
 	return ptQSafeInt(ptQGet(t, "cache_creation", nil))
@@ -74,8 +74,8 @@ type dbPricingTTLResult struct {
 //	None; detailOut nil = None, else the caller's dict (gets "max_gap"); boundary nil = None,
 //	else a number; cutoffTS nil = None (epoch seconds); eventsOut nil = None, else the list
 //	the rebuild events are appended to.
-func dbPricingDetectExplicitTTL(c *dbCtx, turns []pyObj, tier string, profile pyObj, dominantModel *string,
-	detailOut *pyObj, boundary any, cutoffTS *float64, eventsOut *[]pyObj) dbPricingTTLResult {
+func dbPricingDetectExplicitTTL(c *dbCtx, turns []jsonObj, tier string, profile jsonObj, dominantModel *string,
+	detailOut *jsonObj, boundary any, cutoffTS *float64, eventsOut *[]jsonObj) dbPricingTTLResult {
 	if boundary == nil {
 		boundary = ptQGet(profile, "effective_ttl_seconds", nil)
 	}
@@ -113,9 +113,9 @@ func dbPricingDetectExplicitTTL(c *dbCtx, turns []pyObj, tier string, profile py
 		defaultWrite = write1h
 	}
 
-	var events []pyObj
+	var events []jsonObj
 	firstWrite := int64(0)
-	var prev pyObj
+	var prev jsonObj
 	for _, turn := range turns {
 		cc := dbPricingPyInt(ptQGet(turn, "cache_creation", int64(0)))
 		if trackRepeat && cc > 0 && firstWrite == 0 {
@@ -150,7 +150,7 @@ func dbPricingDetectExplicitTTL(c *dbCtx, turns []pyObj, tier string, profile py
 				if trackRepeat {
 					repeat = float64(float64(float64(rebuilt)*write5m) / 1e6)
 				}
-				events = append(events, pyObj{
+				events = append(events, jsonObj{
 					{"request_id", ptQGet(turn, "request_id", nil)},
 					{"timestamp", rawTS},
 					{"gap_seconds", gap},
@@ -182,7 +182,7 @@ func dbPricingDetectExplicitTTL(c *dbCtx, turns []pyObj, tier string, profile py
 	}
 	if eventsOut != nil {
 		for i := range events {
-			events[i] = append(events[i], pyKV{"first_premium_usd", firstPremium})
+			events[i] = append(events[i], jsonKV{"first_premium_usd", firstPremium})
 		}
 		*eventsOut = append(*eventsOut, events...)
 	}
@@ -228,12 +228,12 @@ func dbPricingTurnEpoch(raw any) (float64, bool) {
 }
 
 // dbPricingSetKey is d[key] = v on an ordered dict (an existing key keeps its place).
-func dbPricingSetKey(d *pyObj, key string, v any) {
+func dbPricingSetKey(d *jsonObj, key string, v any) {
 	for i := range *d {
 		if (*d)[i].k == key {
 			(*d)[i].v = v
 			return
 		}
 	}
-	*d = append(*d, pyKV{key, v})
+	*d = append(*d, jsonKV{key, v})
 }

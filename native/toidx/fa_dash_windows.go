@@ -83,14 +83,14 @@ func (e *faEnv) cmdDashboard(args []string) *faResult {
     `)
 	ro.close()
 
-	unpriced := pyObj{} // model -> sessions; GROUP BY model keeps the keys distinct
+	unpriced := jsonObj{} // model -> sessions; GROUP BY model keeps the keys distinct
 	for _, r := range unpricedRows {
 		model, ok := faColStr(r[0])
 		if !ok {
 			continue
 		}
 		if pyGT(faOr0(r[2]), pyI(0)) && !e.loadPricing().isPriced(model) {
-			unpriced = append(unpriced, pyKV{model, faColInt(r[1])})
+			unpriced = append(unpriced, jsonKV{model, faColInt(r[1])})
 		}
 	}
 
@@ -170,10 +170,10 @@ var faSeverityColors = map[string]string{
 
 // faDashboardHTML is _generate_dashboard_html(...); unpriced is the
 // unpriced_models dict (model -> sessions).
-func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRows [][]any, unpriced pyObj, now time.Time) string {
+func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRows [][]any, unpriced jsonObj, now time.Time) string {
 	daily := make([]any, 0, len(dailyRows))
 	for _, r := range dailyRows {
-		daily = append(daily, pyObj{
+		daily = append(daily, jsonObj{
 			{"date", faColAny(r[0])},
 			{"system", faColAny(r[1])},
 			{"runs", faColAny(r[2])},
@@ -185,7 +185,7 @@ func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRow
 	}
 
 	// Waste cards and the severity tally.
-	sevCounts := pyObj{{"critical", int64(0)}, {"high", int64(0)}, {"medium", int64(0)}, {"low", int64(0)}}
+	sevCounts := jsonObj{{"critical", int64(0)}, {"high", int64(0)}, {"medium", int64(0)}, {"low", int64(0)}}
 	usds := make([]pyNum, 0, len(wasteRows))
 	var wasteHTML strings.Builder
 	for _, r := range wasteRows {
@@ -264,19 +264,19 @@ func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRow
 	}
 
 	// Model mix grouped by system, in first-seen order.
-	models := pyObj{}
+	models := jsonObj{}
 	at := map[string]int{}
 	for _, r := range mixRows {
 		system, ok := faColAny(r[0]).(string)
 		if !ok {
 			ptQFail("fleet_runs system that is not text")
 		}
-		entry := pyObj{{"model", faColAny(r[1])}, {"runs", faColAny(r[2])}, {"cost", faOr0(r[3]).value()}}
+		entry := jsonObj{{"model", faColAny(r[1])}, {"runs", faColAny(r[2])}, {"cost", faOr0(r[3]).value()}}
 		i, seen := at[system]
 		if !seen {
 			i = len(models)
 			at[system] = i
-			models = append(models, pyKV{system, []any{}})
+			models = append(models, jsonKV{system, []any{}})
 		}
 		models[i].v = append(models[i].v.([]any), entry)
 	}
@@ -364,8 +364,8 @@ func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRow
 		"@@PROJ_HTML@@", or(projHTML.String(), `<div class="empty-state" style="padding: var(--s-3);">No project data.</div>`),
 		"@@ACTIVE_DAYS@@", activeDays.str(),
 		"@@SEV_BREAKDOWN@@", or(sevHTML.String(), `<span style="color:var(--c-success)">Clean fleet</span>`),
-		"@@DAILY_JSON@@", pyDumps(daily, true, false),
-		"@@MODEL_JSON@@", pyDumps(models, true, false),
+		"@@DAILY_JSON@@", jsonDumps(daily, true, false),
+		"@@MODEL_JSON@@", jsonDumps(models, true, false),
 	).Replace(mcCmdText(ptPluginRoot, faDashTpl)) // its Quick Commands
 }
 

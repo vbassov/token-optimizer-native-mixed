@@ -90,8 +90,8 @@ func dbSvEstKey(v any) string {
 // ---- _estimate_uncaptured_runtime ------------------------------------------------------------
 
 // dbSvEstUncaptured mirrors savings._estimate_uncaptured_runtime(days, compression, savings).
-func dbSvEstUncaptured(c *dbCtx, days int64, compression, savings pyObj) pyObj {
-	zero := pyObj{{"tokens_saved", int64(0)}, {"cost_saved_usd", 0.0}, {"subagent_dispatches", int64(0)},
+func dbSvEstUncaptured(c *dbCtx, days int64, compression, savings jsonObj) jsonObj {
+	zero := jsonObj{{"tokens_saved", int64(0)}, {"cost_saved_usd", 0.0}, {"subagent_dispatches", int64(0)},
 		{"evidence", "estimated"}}
 	if !ssStructExists(c.TrendsDB) {
 		return zero
@@ -121,11 +121,11 @@ func dbSvEstUncaptured(c *dbCtx, days int64, compression, savings pyObj) pyObj {
 	}
 	var dispatches int64
 	for _, r := range rows {
-		var sd any = pyObj{}
+		var sd any = jsonObj{}
 		switch x := r[0].(type) {
 		case string:
 			if x != "" {
-				v, err := pyJSONLoads(x)
+				v, err := jsonLoads(x)
 				if err == errPyJSONUnsure {
 					ptQFail("db_sv_est_subagents_json_unsure")
 				}
@@ -140,7 +140,7 @@ func dbSvEstUncaptured(c *dbCtx, days int64, compression, savings pyObj) pyObj {
 		default:
 			continue // json.loads(int / float): TypeError
 		}
-		d, isObj := sd.(pyObj)
+		d, isObj := sd.(jsonObj)
 		if !isObj {
 			continue
 		}
@@ -166,7 +166,7 @@ func dbSvEstUncaptured(c *dbCtx, days int64, compression, savings pyObj) pyObj {
 	if tokens <= 0 {
 		return zero
 	}
-	return pyObj{
+	return jsonObj{
 		{"tokens_saved", tokens},
 		{"cost_saved_usd", dbSvEstUSD(tokens, dbSvCoreWindowInputRate(c, days))},
 		{"subagent_dispatches", dispatches},
@@ -180,8 +180,8 @@ func dbSvEstUncaptured(c *dbCtx, days int64, compression, savings pyObj) pyObj {
 var dbSvEstCountRe = lazyRe(`count=(\p{Nd}+)`)
 
 // dbSvEstBehavioral mirrors savings._estimate_behavioral_savings(days).
-func dbSvEstBehavioral(c *dbCtx, days int64) pyObj {
-	zero := pyObj{{"tokens_saved", int64(0)}, {"cost_saved_usd", 0.0}, {"loop_events", int64(0)},
+func dbSvEstBehavioral(c *dbCtx, days int64) jsonObj {
+	zero := jsonObj{{"tokens_saved", int64(0)}, {"cost_saved_usd", 0.0}, {"loop_events", int64(0)},
 		{"prevented_iterations", 0.0}, {"evidence", "estimated"}}
 	if !ssStructExists(c.TrendsDB) {
 		return zero
@@ -246,7 +246,7 @@ func dbSvEstBehavioral(c *dbCtx, days int64) pyObj {
 		return zero
 	}
 	tokens := pyTruncInt(est)
-	return pyObj{
+	return jsonObj{
 		{"tokens_saved", tokens},
 		{"cost_saved_usd", dbSvEstUSD(tokens, dbSvCoreWindowInputRate(c, days))},
 		{"loop_events", events},
@@ -258,9 +258,9 @@ func dbSvEstBehavioral(c *dbCtx, days int64) pyObj {
 // ---- _estimate_contamination_exit_savings ---------------------------------------------------
 
 // dbSvEstContamination mirrors savings._estimate_contamination_exit_savings(days).
-func dbSvEstContamination(c *dbCtx, days int64) pyObj {
-	zero := func() pyObj {
-		return pyObj{{"tokens_saved", int64(0)}, {"cost_saved_usd", 0.0}, {"heeded_sessions", int64(0)},
+func dbSvEstContamination(c *dbCtx, days int64) jsonObj {
+	zero := func() jsonObj {
+		return jsonObj{{"tokens_saved", int64(0)}, {"cost_saved_usd", 0.0}, {"heeded_sessions", int64(0)},
 			{"ignored_sessions", int64(0)}, {"delta_tokens_per_session", int64(0)},
 			{"confidence", "insufficient"}, {"evidence", "estimated"}}
 	}
@@ -322,12 +322,12 @@ func dbSvEstContamination(c *dbCtx, days int64) pyObj {
 	min := dbSvEstCohortMin(c)
 	if nHeeded < min || nIgnored < min {
 		z := zero()
-		z = pyObjSet(z, "heeded_sessions", nHeeded)
-		return pyObjSet(z, "ignored_sessions", nIgnored)
+		z = jsonObjSet(z, "heeded_sessions", nHeeded)
+		return jsonObjSet(z, "ignored_sessions", nIgnored)
 	}
 	delta := pyMaxN(pyFl(0.0), pySubN(avgIgnored, avgHeeded))
 	tokens := pyTruncInt(pyMulN(delta, pyI(nHeeded)).f)
-	return pyObj{
+	return jsonObj{
 		{"tokens_saved", tokens},
 		{"cost_saved_usd", dbSvEstUSD(tokens, dbSvCoreWindowInputRate(c, days))},
 		{"heeded_sessions", nHeeded},
@@ -348,9 +348,9 @@ func min64(a, b int64) int64 {
 // ---- _estimate_handover_rerun_savings -------------------------------------------------------
 
 // dbSvEstHandover mirrors savings._estimate_handover_rerun_savings(days).
-func dbSvEstHandover(c *dbCtx, days int64) pyObj {
-	zero := func() pyObj {
-		return pyObj{{"tokens_saved", int64(0)}, {"cost_saved_usd", 0.0}, {"restored_sessions", int64(0)},
+func dbSvEstHandover(c *dbCtx, days int64) jsonObj {
+	zero := func() jsonObj {
+		return jsonObj{{"tokens_saved", int64(0)}, {"cost_saved_usd", 0.0}, {"restored_sessions", int64(0)},
 			{"baseline_sessions", int64(0)}, {"delta_tokens_per_session", int64(0)},
 			{"confidence", "insufficient"}, {"evidence", "estimated"}}
 	}
@@ -389,11 +389,11 @@ func dbSvEstHandover(c *dbCtx, days int64) pyObj {
 			}
 		}
 		z := zero()
-		z = pyObjSet(z, "restored_sessions", all)
-		return pyObjSet(z, "baseline_sessions", int64(len(sessions))-all)
+		z = jsonObjSet(z, "restored_sessions", all)
+		return jsonObjSet(z, "baseline_sessions", int64(len(sessions))-all)
 	}
 	tokens := int64(max(0, total))
-	return pyObj{
+	return jsonObj{
 		{"tokens_saved", tokens},
 		{"cost_saved_usd", dbSvEstUSD(tokens, dbSvCoreWindowInputRate(c, days))},
 		{"restored_sessions", nR},
@@ -485,9 +485,9 @@ func dbSvEstSameEra(sessions []dbSvEstSession, treated func(stem string) bool, m
 // ---- _estimate_retrieval_serve_savings ------------------------------------------------------
 
 // dbSvEstRetrieval mirrors savings._estimate_retrieval_serve_savings(days).
-func dbSvEstRetrieval(c *dbCtx, days int64) pyObj {
-	zero := func() pyObj {
-		return pyObj{{"tokens_saved", int64(0)}, {"cost_saved_usd", 0.0}, {"served_sessions", int64(0)},
+func dbSvEstRetrieval(c *dbCtx, days int64) jsonObj {
+	zero := func() jsonObj {
+		return jsonObj{{"tokens_saved", int64(0)}, {"cost_saved_usd", 0.0}, {"served_sessions", int64(0)},
 			{"baseline_sessions", int64(0)}, {"avoided_reads_per_session", int64(0)},
 			{"confidence", "insufficient"}, {"evidence", "estimated"}}
 	}
@@ -527,7 +527,7 @@ func dbSvEstRetrieval(c *dbCtx, days int64) pyObj {
 		var calls any
 		switch x := r[1].(type) {
 		case string:
-			v, err := pyJSONLoads(x)
+			v, err := jsonLoads(x)
 			if err == errPyJSONUnsure {
 				ptQFail("db_sv_est_tool_calls_json_unsure")
 			}
@@ -540,7 +540,7 @@ func dbSvEstRetrieval(c *dbCtx, days int64) pyObj {
 		default:
 			continue // json.loads(int / float): TypeError
 		}
-		d, isObj := calls.(pyObj)
+		d, isObj := calls.(jsonObj)
 		if !isObj {
 			return zero() // .get on a list / number: AttributeError, the outer except
 		}
@@ -568,8 +568,8 @@ func dbSvEstRetrieval(c *dbCtx, days int64) pyObj {
 	min := dbSvEstCohortMin(c)
 	if nS < min || nB < min {
 		z := zero()
-		z = pyObjSet(z, "served_sessions", nS)
-		return pyObjSet(z, "baseline_sessions", nB)
+		z = jsonObjSet(z, "served_sessions", nS)
+		return jsonObjSet(z, "baseline_sessions", nB)
 	}
 	avgS := pyDivN(pySumN(sVals...), pyI(nS))
 	avgB := pyDivN(pySumN(bVals...), pyI(nB))
@@ -577,7 +577,7 @@ func dbSvEstRetrieval(c *dbCtx, days int64) pyObj {
 	avoided := pyMinN(pyMaxN(pyFl(0.0), pySubN(avgB, avgS)), pyFl(float64(capReads)))
 	perRead := dbTurnsIntEnv(c, "TOKEN_OPTIMIZER_AVG_READ_TOKENS", 2500)
 	tokens := pyTruncInt(pyMulN(pyMulN(avoided, pyI(nS)), pyI(perRead)).f)
-	return pyObj{
+	return jsonObj{
 		{"tokens_saved", tokens},
 		{"cost_saved_usd", dbSvEstUSD(tokens, dbSvCoreWindowInputRate(c, days))},
 		{"served_sessions", nS},

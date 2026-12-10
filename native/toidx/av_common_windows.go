@@ -62,7 +62,7 @@ func avRun(args []string, fn func(x *avCtx, rest []string) int) (code int) {
 }
 
 // components is measure_components().
-func (x *avCtx) components() (comps pyObj) {
+func (x *avCtx) components() (comps jsonObj) {
 	if ssStructCatch(func() {
 		m := newSSStructM(x.c)
 		if m == nil {
@@ -76,8 +76,8 @@ func (x *avCtx) components() (comps pyObj) {
 }
 
 // subagentBlock is subagent_cache_block().
-func (x *avCtx) subagentBlock() pyObj {
-	var st pyObj
+func (x *avCtx) subagentBlock() jsonObj {
+	var st jsonObj
 	class := func() (class string) {
 		defer func() {
 			if r := recover(); r != nil {
@@ -92,11 +92,11 @@ func (x *avCtx) subagentBlock() pyObj {
 		return ""
 	}()
 	if class != "" {
-		return pyObj{{"state", "unknown"}, {"set_by", nil}, {"payoff", nil}, {"recommendation", nil},
+		return jsonObj{{"state", "unknown"}, {"set_by", nil}, {"payoff", nil}, {"recommendation", nil},
 			{"hint", nil}, {"reason", "status unavailable: " + class}}
 	}
-	for _, kv := range []pyKV{{"estimate", true}, {"recommendation", nil}, {"hint", nil}} {
-		if _, has := pyObjGet(st, kv.k); !has {
+	for _, kv := range []jsonKV{{"estimate", true}, {"recommendation", nil}, {"hint", nil}} {
+		if _, has := jsonObjGet(st, kv.k); !has {
 			st = append(st, kv)
 		}
 	}
@@ -109,7 +109,7 @@ func (x *avCtx) recommendations() (lines []string, covered map[string]bool) {
 	covered = map[string]bool{}
 	items, _ := ptQGet(mcRecsBlock(x.sc), "items", nil).([]any)
 	for _, v := range items {
-		it, ok := v.(pyObj)
+		it, ok := v.(jsonObj)
 		if !ok {
 			ptQFail("usage recommendation item that is not a dict")
 		}
@@ -128,11 +128,11 @@ func (x *avCtx) recommendations() (lines []string, covered map[string]bool) {
 // subagentAdvice is the advice line of an actionable subagent-cache verdict
 // ("" when there is none).
 func (x *avCtx) subagentAdvice() string {
-	rec, _ := ptQGet(x.subagentBlock(), "recommendation", nil).(pyObj)
+	rec, _ := ptQGet(x.subagentBlock(), "recommendation", nil).(jsonObj)
 	if a, _ := ptQGet(rec, "action", nil).(string); a != "enable" && a != "disable" {
 		return ""
 	}
-	line, has := pyObjGet(rec, "line")
+	line, has := jsonObjGet(rec, "line")
 	if !has {
 		return "" // _scr['line']: KeyError, swallowed
 	}
@@ -140,7 +140,7 @@ func (x *avCtx) subagentAdvice() string {
 }
 
 // avInt is o.get(key, 0) for a value the measurement stores as an int.
-func avInt(o pyObj, key string) int64 {
+func avInt(o jsonObj, key string) int64 {
 	n, ok := ptQNumOf(ptQGet(o, key, int64(0)))
 	if !ok || n.isF {
 		ptQFail("measured value that is not an int: " + key)

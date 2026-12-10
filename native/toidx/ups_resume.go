@@ -158,7 +158,7 @@ func (e *ptQEnv) upsResumeBlockOf(text, sidSafe, cwd string, cps []ptQCheckpoint
 	type scored struct {
 		score   float64
 		cp      ptQCheckpoint
-		sidecar pyObj
+		sidecar jsonObj
 	}
 	var same []scored
 	for _, cp := range cps[:min(upsResumeScanLimit, len(cps))] {
@@ -265,7 +265,7 @@ func (e *ptQEnv) upsResumeTopicScore(text, path string) float64 {
 // upsPyStr is str(v) for the scalars a sidecar holds (containers hand off).
 func upsPyStr(v any) string {
 	switch v.(type) {
-	case pyObj, []any:
+	case jsonObj, []any:
 		ptQFail("str() of a container in a checkpoint sidecar")
 	}
 	return upsFmtAny(v)
@@ -350,7 +350,7 @@ func (e *ptQEnv) upsBuildLean(sessionID, text, cwd, footerMode string) string {
 	if cp == nil && len(log) == 0 {
 		return ""
 	}
-	var sidecar pyObj
+	var sidecar jsonObj
 	if cp != nil {
 		sidecar = e.readCheckpointSidecar(cp.path)
 	}
@@ -454,7 +454,7 @@ func (e *ptQEnv) upsBuildLean(sessionID, text, cwd, footerMode string) string {
 		modRaw, _ := ptQGet(sidecar, "modified_files", nil).([]any)
 		for _, item := range modRaw {
 			var p any = item
-			if o, isObj := item.(pyObj); isObj {
+			if o, isObj := item.(jsonObj); isObj {
 				p = ptQGet(o, "path", nil)
 			}
 			ps := ""
@@ -507,11 +507,11 @@ func (e *ptQEnv) upsBuildLean(sessionID, text, cwd, footerMode string) string {
 		if len(reads) > 0 {
 			body = append(body, "- Recently read: "+strings.Join(upsReprAll(reads), ", "))
 		}
-		git, _ := ptQGet(sidecar, "git", nil).(pyObj)
+		git, _ := ptQGet(sidecar, "git", nil).(jsonObj)
 		if branch, sha := ptQGet(git, "branch", nil), ptQGet(git, "sha", nil); ptQTruthy(branch) || ptQTruthy(sha) {
 			body = append(body, "- Git: "+upsSafeRecovered(branch, 60)+"@"+upsSafeRecovered(sha, 12))
 		}
-		if q, isObj := ptQGet(sidecar, "quality", nil).(pyObj); isObj {
+		if q, isObj := ptQGet(sidecar, "quality", nil).(jsonObj); isObj {
 			if grade := ptQGet(q, "grade", nil); grade != nil {
 				body = append(body, "- Prior context quality: "+upsFmtAny(grade)+" ("+upsFmtAny(ptQGet(q, "score", nil))+"/100)")
 			}
@@ -573,14 +573,14 @@ func upsToolsUsed(raw any) (string, bool) {
 	if !isStr {
 		ptQFail("tool_calls_json that is not text")
 	}
-	v, err := pyJSONLoads(s)
+	v, err := jsonLoads(s)
 	if err == errPyJSONUnsure {
 		ptQFail("tool_calls_json this port cannot judge")
 	}
 	if err != nil {
 		return "", false // JSONDecodeError
 	}
-	counts, isObj := v.(pyObj)
+	counts, isObj := v.(jsonObj)
 	if !isObj || len(counts) == 0 {
 		return "", false
 	}

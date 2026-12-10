@@ -11,7 +11,7 @@ package main
 // shared state (the cloud-VM "lean" profile) and the hand-off for a block that
 // is not registered. A block follows Python's block exactly: its stderr
 // notices go to c.Warn, its user-facing {"systemMessage": ...} lines to
-// c.Print(pyDumps(...)), and anything it cannot reproduce calls ptQFail.
+// c.Print(jsonDumps(...)), and anything it cannot reproduce calls ptQFail.
 
 import "strings"
 

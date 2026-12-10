@@ -320,7 +320,7 @@ func (o *ssHHealOwner) owns(event string, group, hook any) bool {
 // ssHHealMapGroups is owned_hooks._map_groups(hooks, event, fn): fn returns
 // (hook, keep) with keep=false a drop; a replaced hook is reported by
 // replaced=true. Returns the new hooks and (dropped, replaced).
-func ssHHealMapGroups(hooks pyObj, event string, fn func(group, hook pyObj) (any, bool, bool)) (pyObj, int, int) {
+func ssHHealMapGroups(hooks jsonObj, event string, fn func(group, hook jsonObj) (any, bool, bool)) (jsonObj, int, int) {
 	groups, isList := ptQGet(hooks, event, nil).([]any)
 	if !isList {
 		return hooks, 0, 0
@@ -328,7 +328,7 @@ func ssHHealMapGroups(hooks pyObj, event string, fn func(group, hook pyObj) (any
 	dropped, replaced := 0, 0
 	var newGroups []any
 	for _, g := range groups {
-		grp, isObj := g.(pyObj)
+		grp, isObj := g.(jsonObj)
 		var entries []any
 		ok := false
 		if isObj {
@@ -341,7 +341,7 @@ func ssHHealMapGroups(hooks pyObj, event string, fn func(group, hook pyObj) (any
 		var out []any
 		same := true
 		for _, h := range entries {
-			ho, isHook := h.(pyObj)
+			ho, isHook := h.(jsonObj)
 			if !isHook {
 				out = append(out, h)
 				continue
@@ -362,13 +362,13 @@ func ssHHealMapGroups(hooks pyObj, event string, fn func(group, hook pyObj) (any
 		case same:
 			newGroups = append(newGroups, g)
 		case len(out) > 0:
-			newGroups = append(newGroups, pyObjSet(ssObjCopy(grp), "hooks", out))
+			newGroups = append(newGroups, jsonObjSet(ssObjCopy(grp), "hooks", out))
 		}
 	}
 	if dropped > 0 || replaced > 0 {
 		hooks = ssObjCopy(hooks)
 		if len(newGroups) > 0 {
-			hooks = pyObjSet(hooks, event, newGroups)
+			hooks = jsonObjSet(hooks, event, newGroups)
 		} else {
 			hooks = ssObjDel(hooks, event)
 		}
@@ -382,7 +382,7 @@ func ssHHealProvidesStopFlush(c *ssCtx) bool {
 	if err != nil || !inst {
 		return false
 	}
-	var plugin any = pyObj{}
+	var plugin any = jsonObj{}
 	if path := ssFindPluginHooksJSON(c); path != "" {
 		text, err := ssReadText(path)
 		if err != nil {
@@ -394,27 +394,27 @@ func ssHHealProvidesStopFlush(c *ssCtx) bool {
 		}
 		plugin = v
 	}
-	d, isObj := plugin.(pyObj)
+	d, isObj := plugin.(jsonObj)
 	if !isObj {
 		return false
 	}
 	hv := ptQGet(d, "hooks", nil)
 	if !ptQTruthy(hv) {
-		hv = pyObj{}
+		hv = jsonObj{}
 	}
-	hooks, isObj := hv.(pyObj)
+	hooks, isObj := hv.(jsonObj)
 	if !isObj {
 		return false
 	}
 	groups, _ := ptQGet(hooks, "Stop", nil).([]any)
 	for _, g := range groups {
-		grp, isObj := g.(pyObj)
+		grp, isObj := g.(jsonObj)
 		if !isObj {
 			continue
 		}
 		entries, _ := ptQGet(grp, "hooks", nil).([]any)
 		for _, h := range entries {
-			if ho, ok := h.(pyObj); ok && ssHHealIsFlush(ptQGet(ho, "command", "")) {
+			if ho, ok := h.(jsonObj); ok && ssHHealIsFlush(ptQGet(ho, "command", "")) {
 				return true
 			}
 		}
@@ -427,16 +427,16 @@ type ssHHealFossilResult struct{ removed, stopRemoved int }
 // ssHHealApplyFossil is owned_hooks.apply_fossil_reconcile(facade, settings,
 // result): the new settings and whether anything changed. Unlike Python it
 // only removes: script installs are dropped, so no hook is rewritten.
-func ssHHealApplyFossil(c *ssCtx, settings pyObj, res *ssHHealFossilResult) (pyObj, bool) {
-	hooks, isObj := ptQGet(settings, "hooks", nil).(pyObj)
+func ssHHealApplyFossil(c *ssCtx, settings jsonObj, res *ssHHealFossilResult) (jsonObj, bool) {
+	hooks, isObj := ptQGet(settings, "hooks", nil).(jsonObj)
 	if !isObj {
 		return settings, false
 	}
 	o := &ssHHealOwner{c: c, shapes: ssHHealSessionEndShapes}
-	ours := func(event string, group, hook pyObj, shape func(any) bool) bool {
+	ours := func(event string, group, hook jsonObj, shape func(any) bool) bool {
 		return shape(ptQGet(hook, "command", "")) && o.owns(event, group, hook)
 	}
-	hooks, dropped, _ := ssHHealMapGroups(hooks, "SessionEnd", func(group, hook pyObj) (any, bool, bool) {
+	hooks, dropped, _ := ssHHealMapGroups(hooks, "SessionEnd", func(group, hook jsonObj) (any, bool, bool) {
 		if !ours("SessionEnd", group, hook, ssHHealIsCollectFossil) {
 			return hook, true, false
 		}
@@ -444,7 +444,7 @@ func ssHHealApplyFossil(c *ssCtx, settings pyObj, res *ssHHealFossilResult) (pyO
 		return nil, false, false
 	})
 	provides, seen := ssHHealProvidesStopFlush(c), false
-	hooks, stopRemoved, _ := ssHHealMapGroups(hooks, "Stop", func(group, hook pyObj) (any, bool, bool) {
+	hooks, stopRemoved, _ := ssHHealMapGroups(hooks, "Stop", func(group, hook jsonObj) (any, bool, bool) {
 		if ours("Stop", group, hook, ssHHealIsCollectFossil) {
 			return nil, false, false
 		}
@@ -460,7 +460,7 @@ func ssHHealApplyFossil(c *ssCtx, settings pyObj, res *ssHHealFossilResult) (pyO
 	if dropped == 0 && stopRemoved == 0 {
 		return settings, false
 	}
-	return pyObjSet(ssObjCopy(settings), "hooks", hooks), true
+	return jsonObjSet(ssObjCopy(settings), "hooks", hooks), true
 }
 
 // ssHHealSettingsLease is `with _settings_lock() as acquired` (not
@@ -518,11 +518,11 @@ func ssHHealReconcileInto(c *ssCtx, res *ssHHealFossilResult) {
 	if !ok || !ptQTruthy(v) {
 		return
 	}
-	settings, isObj := v.(pyObj)
+	settings, isObj := v.(jsonObj)
 	if !isObj {
 		return // AttributeError: fail_open
 	}
-	if _, isObj := ptQGet(settings, "hooks", nil).(pyObj); !isObj {
+	if _, isObj := ptQGet(settings, "hooks", nil).(jsonObj); !isObj {
 		return
 	}
 	if _, changed := ssHHealApplyFossil(c, settings, res); !changed {
@@ -541,11 +541,11 @@ func ssHHealReconcileInto(c *ssCtx, res *ssHHealFossilResult) {
 	if !readOK || !ptQTruthy(fv) {
 		return
 	}
-	fresh, isObj := fv.(pyObj)
+	fresh, isObj := fv.(jsonObj)
 	if !isObj {
 		return
 	}
-	if _, isObj := ptQGet(fresh, "hooks", nil).(pyObj); !isObj {
+	if _, isObj := ptQGet(fresh, "hooks", nil).(jsonObj); !isObj {
 		return
 	}
 	if fresh, changed := ssHHealApplyFossil(c, fresh, res); changed {

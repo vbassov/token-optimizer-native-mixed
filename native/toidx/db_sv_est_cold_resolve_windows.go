@@ -21,15 +21,15 @@ import (
 
 // dbSvEstColdRefresh is the cold_guard_estimated value on_savings_refresh leaves in the
 // dashboard payload, memoized per build. The merged view must be computed first.
-func dbSvEstColdRefresh(c *dbCtx) pyObj {
+func dbSvEstColdRefresh(c *dbCtx) jsonObj {
 	merged := dbSvEstMerged(c, c.savDays(), "")
 	return c.Memo("db_sv_est.cold_refresh", func() any {
 		dbSvEstColdResolve(c)
-		handover, _ := pyObjGet(merged, "handover_rerun")
-		modFresh, _ := pyObjGet(merged, "mod_fresh_estimated")
-		h, _ := handover.(pyObj)
+		handover, _ := jsonObjGet(merged, "handover_rerun")
+		modFresh, _ := jsonObjGet(merged, "mod_fresh_estimated")
+		h, _ := handover.(jsonObj)
 		return dbSvEstColdGuard(c, c.savDays(), "", h, modFresh)
-	}).(pyObj)
+	}).(jsonObj)
 }
 
 // dbSvEstColdMarkerNames is cold_guard._marker_paths(directory).
@@ -49,7 +49,7 @@ func dbSvEstColdMarkerNames(dir string) []string {
 
 // dbSvEstColdReadMarker is cold_guard._read_marker(path); missing reports
 // FileNotFoundError, ok=false any other OSError / ValueError.
-func dbSvEstColdReadMarker(path string) (marker pyObj, missing, ok bool) {
+func dbSvEstColdReadMarker(path string) (marker jsonObj, missing, ok bool) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, os.IsNotExist(err), false
@@ -57,11 +57,11 @@ func dbSvEstColdReadMarker(path string) (marker pyObj, missing, ok bool) {
 	if !utf8.Valid(raw) || strings.HasPrefix(string(raw), "\xef\xbb\xbf") {
 		return nil, false, false
 	}
-	v, jerr := pyJSONLoads(string(raw))
+	v, jerr := jsonLoads(string(raw))
 	if jerr == errPyJSONUnsure {
 		ptQFail("db_sv_est_cold_marker_json_unsure")
 	}
-	o, isObj := v.(pyObj)
+	o, isObj := v.(jsonObj)
 	if jerr != nil || !isObj {
 		return nil, false, false
 	}
@@ -115,8 +115,8 @@ func dbSvEstColdResolve(c *dbCtx) {
 			continue
 		}
 		// The pending blocks, by position: previous_blocks[i], or -1 for the marker itself.
-		pending := func(b any) (pyObj, bool) {
-			o, isObj := b.(pyObj)
+		pending := func(b any) (jsonObj, bool) {
+			o, isObj := b.(jsonObj)
 			if !isObj {
 				return nil, false
 			}
@@ -148,20 +148,20 @@ func dbSvEstColdResolve(c *dbCtx) {
 		for _, i := range at {
 			block := marker
 			if i >= 0 {
-				block = prior[i].(pyObj)
+				block = prior[i].(jsonObj)
 			}
 			var project string
 			switch id := ptQGet(block, "project_id", nil).(type) {
 			case string:
 				project = projects[id]
-			case []any, pyObj:
+			case []any, jsonObj:
 				ptQFail("db_sv_est_cold_project_id") // dict.get(unhashable): TypeError
 			}
 			outcome := dbSvEstColdChoice(c, project, block)
-			var next pyObj
+			var next jsonObj
 			for _, kv := range block {
 				if kv.k == "fresh_session_id" || kv.k == "handover" {
-					if _, has := pyObjGet(outcome, kv.k); !has {
+					if _, has := jsonObjGet(outcome, kv.k); !has {
 						continue
 					}
 				}
@@ -172,7 +172,7 @@ func dbSvEstColdResolve(c *dbCtx) {
 			}
 			if i >= 0 {
 				prior[i] = next
-				marker = colTailObjSet(append(pyObj(nil), marker...), "previous_blocks", prior)
+				marker = colTailObjSet(append(jsonObj(nil), marker...), "previous_blocks", prior)
 			} else {
 				marker = next
 			}
@@ -225,7 +225,7 @@ func dbSvEstColdProjects(c *dbCtx) map[string]string {
 
 // dbSvEstColdRows is cold_guard._rows(facade, path): the main-session rows that carry a
 // timestamp, until yield returns false. An error is the OSError of the read.
-func dbSvEstColdRows(c *dbCtx, path string, yield func(stamp float64, row pyObj) bool) error {
+func dbSvEstColdRows(c *dbCtx, path string, yield func(stamp float64, row jsonObj) bool) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -245,11 +245,11 @@ func dbSvEstColdRows(c *dbCtx, path string, yield func(stamp float64, row pyObj)
 			if strings.HasPrefix(line, "\xef\xbb\xbf") {
 				continue
 			}
-			v, jerr := pyJSONLoads(line)
+			v, jerr := jsonLoads(line)
 			if jerr == errPyJSONUnsure {
 				ptQFail("db_sv_est_cold_transcript_json")
 			}
-			row, isObj := v.(pyObj)
+			row, isObj := v.(jsonObj)
 			if jerr != nil || !isObj || ptQTruthy(ptQGet(row, "isSidechain", nil)) ||
 				ptQTruthy(ptQGet(row, "agentId", nil)) || ptQTruthy(ptQGet(row, "teamName", nil)) {
 				continue
@@ -266,19 +266,19 @@ func dbSvEstColdRows(c *dbCtx, path string, yield func(stamp float64, row pyObj)
 }
 
 // dbSvEstColdUsage is cold_guard._assistant_usage(row).
-func dbSvEstColdUsage(row pyObj) (usage pyObj, model any, ok bool) {
-	msg, isMsg := ptQGet(row, "message", nil).(pyObj)
+func dbSvEstColdUsage(row jsonObj) (usage jsonObj, model any, ok bool) {
+	msg, isMsg := ptQGet(row, "message", nil).(jsonObj)
 	if ptQGet(row, "type", nil) != "assistant" || !isMsg {
 		return nil, nil, false
 	}
-	usage, isUsage := ptQGet(msg, "usage", nil).(pyObj)
+	usage, isUsage := ptQGet(msg, "usage", nil).(jsonObj)
 	model = upsPyOr(ptQGet(msg, "model", nil), ptQGet(row, "model", nil))
 	return usage, model, isUsage && len(usage) > 0 && model != "<synthetic>"
 }
 
 // dbSvEstColdUserText is cold_guard._user_text(row); ok=false is None.
-func dbSvEstColdUserText(row pyObj) (string, bool) {
-	msg, isMsg := ptQGet(row, "message", nil).(pyObj)
+func dbSvEstColdUserText(row jsonObj) (string, bool) {
+	msg, isMsg := ptQGet(row, "message", nil).(jsonObj)
 	if ptQGet(row, "type", nil) != "user" || ptQTruthy(ptQGet(row, "isMeta", nil)) ||
 		ptQTruthy(ptQGet(row, "isCompactSummary", nil)) || !isMsg || ptQGet(msg, "role", nil) != "user" {
 		return "", false
@@ -293,7 +293,7 @@ func dbSvEstColdUserText(row pyObj) (string, bool) {
 	case []any:
 		texts := make([]string, 0, len(content))
 		for _, part := range content {
-			o, isObj := part.(pyObj)
+			o, isObj := part.(jsonObj)
 			if !isObj || ptQGet(o, "type", nil) != "text" {
 				return "", true
 			}
@@ -309,8 +309,8 @@ func dbSvEstColdUserText(row pyObj) (string, bool) {
 }
 
 // dbSvEstColdHandover is cold_guard._handover(facade, usage, model).
-func dbSvEstColdHandover(usage pyObj, model any) pyObj {
-	splits, _ := ptQGet(usage, "cache_creation", nil).(pyObj)
+func dbSvEstColdHandover(usage jsonObj, model any) jsonObj {
+	splits, _ := ptQGet(usage, "cache_creation", nil).(jsonObj)
 	count := func(key string) int64 {
 		return max(0, ptQSafeInt(upsPyOr(ptQGet(splits, key, nil), ptQGet(usage, key, nil))))
 	}
@@ -320,7 +320,7 @@ func dbSvEstColdHandover(usage pyObj, model any) pyObj {
 	if s, isStr := model.(string); isStr && upsColdModelRe().MatchString(s) {
 		id = s
 	}
-	return pyObj{
+	return jsonObj{
 		{"model", id},
 		{"context", ptQContextTokenCount(usage)},
 		{"write_1h", hour},
@@ -331,7 +331,7 @@ func dbSvEstColdHandover(usage pyObj, model any) pyObj {
 
 // dbSvEstColdFresh is cold_guard._fresh_session(facade, project, old, block): the one new
 // session that re-sent the held prompt inside the choice window, nil for none or two.
-func dbSvEstColdFresh(c *dbCtx, project, old string, block pyObj) pyObj {
+func dbSvEstColdFresh(c *dbCtx, project, old string, block jsonObj) jsonObj {
 	fingerprint, isStr := ptQGet(block, "prompt_fingerprint", nil).(string)
 	if !isStr || !dbSvEstColdFingerprintRe().MatchString(fingerprint) {
 		return nil
@@ -348,7 +348,7 @@ func dbSvEstColdFresh(c *dbCtx, project, old string, block pyObj) pyObj {
 	if err != nil {
 		return nil
 	}
-	var candidate pyObj
+	var candidate jsonObj
 	for _, e := range entries {
 		name := e.Name()
 		stem, isLog := strings.CutSuffix(strings.ToLower(name), ".jsonl")
@@ -362,8 +362,8 @@ func dbSvEstColdFresh(c *dbCtx, project, old string, block pyObj) pyObj {
 			continue
 		}
 		matched, twice := false, false
-		var handover pyObj
-		readErr := dbSvEstColdRows(c, path, func(stamp float64, row pyObj) bool {
+		var handover jsonObj
+		readErr := dbSvEstColdRows(c, path, func(stamp float64, row jsonObj) bool {
 			usage, model, isReply := dbSvEstColdUsage(row)
 			if matched { // the first reply after the re-sent prompt prices the handover
 				if isReply {
@@ -391,9 +391,9 @@ func dbSvEstColdFresh(c *dbCtx, project, old string, block pyObj) pyObj {
 		}
 		if matched {
 			// A read error while looking for the reply keeps the candidate without one.
-			candidate = pyObj{{"fresh_session_id", stem}}
+			candidate = jsonObj{{"fresh_session_id", stem}}
 			if handover != nil && readErr == nil {
-				candidate = append(candidate, pyKV{"handover", handover})
+				candidate = append(candidate, jsonKV{"handover", handover})
 			}
 		}
 	}
@@ -401,8 +401,8 @@ func dbSvEstColdFresh(c *dbCtx, project, old string, block pyObj) pyObj {
 }
 
 // dbSvEstColdChoice is cold_guard._choice(facade, project, block); project "" is None.
-func dbSvEstColdChoice(c *dbCtx, project string, block pyObj) pyObj {
-	unknown := pyObj{{"choice", "unknown"}}
+func dbSvEstColdChoice(c *dbCtx, project string, block jsonObj) jsonObj {
+	unknown := jsonObj{{"choice", "unknown"}}
 	sid, isStr := ptQGet(block, "session_id", nil).(string)
 	if project == "" || !isStr || !upsSessionIDRe().MatchString(sid) {
 		return unknown
@@ -414,7 +414,7 @@ func dbSvEstColdChoice(c *dbCtx, project string, block pyObj) pyObj {
 	told, _ := ptQNumOf(ptQGet(block, "told_at", nil))
 	until := pyAddN(told, pyI(dbSvEstColdChoiceWindow))
 	compact, answered := false, false
-	err := dbSvEstColdRows(c, old, func(stamp float64, row pyObj) bool {
+	err := dbSvEstColdRows(c, old, func(stamp float64, row jsonObj) bool {
 		if !pyLE(told, pyFl(stamp)) || !pyLE(pyFl(stamp), until) {
 			return true
 		}
@@ -426,14 +426,14 @@ func dbSvEstColdChoice(c *dbCtx, project string, block pyObj) pyObj {
 	})
 	switch {
 	case answered && compact:
-		return pyObj{{"choice", "compact"}}
+		return jsonObj{{"choice", "compact"}}
 	case answered:
-		return pyObj{{"choice", "continue"}}
+		return jsonObj{{"choice", "continue"}}
 	case err != nil:
 		return unknown
 	}
 	if fresh := dbSvEstColdFresh(c, project, sid+".jsonl", block); fresh != nil {
-		return append(pyObj{{"choice", "fresh"}}, fresh...)
+		return append(jsonObj{{"choice", "fresh"}}, fresh...)
 	}
 	return unknown
 }

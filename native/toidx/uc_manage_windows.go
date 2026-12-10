@@ -59,11 +59,11 @@ func ucCohorts(c *ssCtx, args []string) int {
 		}
 	case "evaluate":
 		ptQEvaluateTripwire(c.snap, func() float64 { return 30 }, containsStr(args, "--force"))
-		c.Print(pyDumpsIndent(rpCohortTripwireState(c.snap), true))
+		c.Print(jsonDumpsIndent(rpCohortTripwireState(c.snap), true))
 	default:
 		state := rpCohortTripwireState(c.snap)
 		if containsStr(args, "--json") {
-			c.Print(pyDumpsIndent(state, true))
+			c.Print(jsonDumpsIndent(state, true))
 			return 0
 		}
 		c.Print("\n  First-read cohort tripwire")
@@ -90,11 +90,11 @@ func ucPromote(c *ssCtx, cohorts []string) (cleared int64) {
 		ptQFail("tripwire sidecar this port cannot judge")
 	}
 	if corrupt {
-		d = pyObj{}
+		d = jsonObj{}
 	}
 	demoted := ptQDemoted(d)
-	promoted, _ := ptQGet(d, "promoted_at", nil).(pyObj)
-	promoted = append(pyObj{}, promoted...)
+	promoted, _ := ptQGet(d, "promoted_at", nil).(jsonObj)
+	promoted = append(jsonObj{}, promoted...)
 	now := ptNow()
 	for _, arg := range cohorts {
 		lang, band, found := strings.Cut(arg, ":")
@@ -109,8 +109,8 @@ func ucPromote(c *ssCtx, cohorts []string) (cleared int64) {
 			}
 			demoted = append(demoted[:i], demoted[i+1:]...)
 			cleared++
-			promoted = pyObjSet(promoted, cohort[0]+"|"+cohort[1], now)
-			promoted = pyObjSet(promoted, "target_skeleton_v1|"+cohort[0]+"|"+cohort[1], now)
+			promoted = jsonObjSet(promoted, cohort[0]+"|"+cohort[1], now)
+			promoted = jsonObjSet(promoted, "target_skeleton_v1|"+cohort[0]+"|"+cohort[1], now)
 			break
 		}
 	}
@@ -126,7 +126,7 @@ func runPricingTier(args []string) int {
 	return ucRun(func(c *ssCtx) int {
 		tiers := dbPricingTierLabels()
 		if len(args) > 0 {
-			label, known := pyObjGet(tiers, args[0])
+			label, known := jsonObjGet(tiers, args[0])
 			if !known {
 				var keys []string
 				for _, kv := range tiers {
@@ -140,7 +140,7 @@ func runPricingTier(args []string) int {
 			return 0
 		}
 		current := c.env.pricingTier() // _load_pricing_tier(): always a known tier
-		label, _ := pyObjGet(tiers, current)
+		label, _ := jsonObjGet(tiers, current)
 		c.Print("\n  Current pricing tier: " + label.(string))
 		c.Print("\n  Available tiers:")
 		for _, kv := range tiers {
@@ -181,8 +181,8 @@ func ucSetBaseline(c *ssCtx, args []string) {
 		if err != nil || !utf8.Valid(raw) {
 			return
 		}
-		v, err := pyJSONLoads(string(raw))
-		cur, isObj := v.(pyObj)
+		v, err := jsonLoads(string(raw))
+		cur, isObj := v.(jsonObj)
 		if err != nil || !isObj {
 			return
 		}
@@ -191,7 +191,7 @@ func ucSetBaseline(c *ssCtx, args []string) {
 		}
 		return
 	}
-	body := pyDumps(pyObj{{"opus_share", pyRoundN(pyFl(opus), 4).value()}}, true, false) + "\r\n" // text-mode write
+	body := jsonDumps(jsonObj{{"opus_share", pyRoundN(pyFl(opus), 4).value()}}, true, false) + "\r\n" // text-mode write
 	err := os.MkdirAll(c.snap, 0o777)
 	if err == nil {
 		err = os.WriteFile(path, []byte(body), 0o666)
@@ -262,7 +262,7 @@ func runMCPCommand(args []string) int {
 			c.Print("  settings.json not found, empty, or unreadable")
 			return 1
 		}
-		if _, has := pyObjGet(dmServers(settings, from), name); !has {
+		if _, has := jsonObjGet(dmServers(settings, from), name); !has {
 			word := "active"
 			if action == "enable" {
 				word = "disabled"

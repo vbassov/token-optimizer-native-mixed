@@ -170,11 +170,11 @@ func (e *ptQEnv) upsExactRate(sidSafe, family, rateKey string, t upsPriceTables)
 	if !isStr {
 		ptQFail("model_usage_breakdown_json that is not text")
 	}
-	v, err := pyJSONLoads(text)
+	v, err := jsonLoads(text)
 	if err == errPyJSONUnsure {
 		ptQFail("model_usage_breakdown_json this port cannot judge")
 	}
-	breakdown, isObj := v.(pyObj)
+	breakdown, isObj := v.(jsonObj)
 	if err != nil || !isObj {
 		return 0
 	}
@@ -188,7 +188,7 @@ func (e *ptQEnv) upsExactRate(sidSafe, family, rateKey string, t upsPriceTables)
 			continue
 		}
 		var total int64
-		if parts, isParts := kv.v.(pyObj); isParts {
+		if parts, isParts := kv.v.(jsonObj); isParts {
 			for _, p := range parts {
 				n, isNum := p.v.(json.Number)
 				if !isNum || !pyNumberIsInt(n) {

@@ -132,7 +132,7 @@ func avChangeRecordLines(x *avCtx, now float64, taken map[string]bool) []*avChan
 	items, _ := ptQGet(rec, "items", nil).([]any)
 	var lines []*avChangeLine
 	for _, v := range items {
-		it, ok := v.(pyObj)
+		it, ok := v.(jsonObj)
 		if !ok || ptQGet(it, "state", nil) != "recommend" {
 			continue
 		}
@@ -219,7 +219,7 @@ func avChangePick(pools map[string]float64) (map[string]bool, float64) {
 func avChangeBuild(x *avCtx, report avNextReportT, hidden []any, now float64) avChanges {
 	why := map[string]string{}
 	for _, v := range hidden {
-		if h, ok := v.(pyObj); ok {
+		if h, ok := v.(jsonObj); ok {
 			id, _ := ptQGet(h, "id", nil).(string)
 			reason, _ := ptQGet(h, "why", nil).(string)
 			why[id] = reason
@@ -292,7 +292,7 @@ func avChangeBuild(x *avCtx, report avNextReportT, hidden []any, now float64) av
 }
 
 // json is the `changes` value of `next --json`.
-func (c avChanges) json() pyObj {
+func (c avChanges) json() jsonObj {
 	lines := []any{}
 	for _, l := range c.lines {
 		var usd any
@@ -303,10 +303,10 @@ func (c avChanges) json() pyObj {
 		for _, n := range l.overlaps {
 			overlaps = append(overlaps, int64(n))
 		}
-		lines = append(lines, pyObj{{"id", l.id}, {"pool", l.pool}, {"label", l.label}, {"usd_month", usd},
+		lines = append(lines, jsonObj{{"id", l.id}, {"pool", l.pool}, {"label", l.label}, {"usd_month", usd},
 			{"bound", l.bound}, {"how", l.how}, {"n", int64(l.n)}, {"in_total", l.inTotal}, {"overlaps", overlaps}})
 	}
-	return pyObj{{"schema", int64(1)}, {"as_of", c.asOf}, {"estimated", true}, {"window_days", int64(30)},
+	return jsonObj{{"schema", int64(1)}, {"as_of", c.asOf}, {"estimated", true}, {"window_days", int64(30)},
 		{"lines", lines}, {"total_usd_month", math.Round(c.total*100) / 100}, {"total_is_upper", c.isUpper}}
 }
 

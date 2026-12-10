@@ -412,7 +412,7 @@ func dbPricingFriendlyModel(model string) string {
 
 // dbPricingMixLabel mirrors pricing._mix_label(shares) -> str for a {model: share} dict
 // (nil = None): "95% Opus", or "mixed".
-func dbPricingMixLabel(shares pyObj) string {
+func dbPricingMixLabel(shares jsonObj) string {
 	var top string
 	var best pyNum
 	found := false
@@ -437,26 +437,26 @@ func dbPricingMixLabel(shares pyObj) string {
 // ---- cache profiles ----------------------------------------------------------------------------
 
 // dbPricingCacheProfile mirrors measure.PROVIDER_CACHE_PROFILES[key] (a fresh copy).
-func dbPricingCacheProfile(key string) pyObj {
+func dbPricingCacheProfile(key string) jsonObj {
 	switch key {
 	case "anthropic_api":
-		return pyObj{{"label", "Anthropic (API / SDK / agent harness)"}, {"cache_kind", "explicit_ttl"},
+		return jsonObj{{"label", "Anthropic (API / SDK / agent harness)"}, {"cache_kind", "explicit_ttl"},
 			{"effective_ttl_seconds", int64(300)}, {"write_premium", 1.25}, {"extended_ttl_seconds", int64(3600)},
 			{"extended_write_premium", 2.0}, {"cached_discount", 0.1}, {"min_cacheable_tokens", int64(1024)},
 			{"remedy_key", "anthropic_api"}, {"recoverable_kind", "recoverable_1h"}, {"confidence", "verified"}}
 	case "claude_code":
-		return pyObj{{"label", "Claude Code"}, {"cache_kind", "explicit_ttl"}, {"effective_ttl_seconds", int64(3600)},
+		return jsonObj{{"label", "Claude Code"}, {"cache_kind", "explicit_ttl"}, {"effective_ttl_seconds", int64(3600)},
 			{"write_premium", 2.0}, {"cached_discount", 0.1}, {"min_cacheable_tokens", int64(1024)},
 			{"remedy_key", "claude_code"}, {"recoverable_kind", "avoidable_behavioral"}, {"confidence", "verified"}}
 	}
-	return pyObj{{"label", "Unknown / no documented cache"}, {"cache_kind", "none"}, {"effective_ttl_seconds", nil},
+	return jsonObj{{"label", "Unknown / no documented cache"}, {"cache_kind", "none"}, {"effective_ttl_seconds", nil},
 		{"write_premium", 1.0}, {"cached_discount", nil}, {"min_cacheable_tokens", nil}, {"remedy_key", "none"},
 		{"recoverable_kind", "none"}, {"confidence", "verified"}}
 }
 
 // dbPricingResolveCacheProfile mirrors pricing._resolve_cache_profile(model, runtime) ->
 // (profile_key, profile_dict).
-func dbPricingResolveCacheProfile(model, runtime string) (string, pyObj) {
+func dbPricingResolveCacheProfile(model, runtime string) (string, jsonObj) {
 	defer dbPricingGuard()
 	if n, ok := colNormalizeModelName(model); ok {
 		switch n {
@@ -567,11 +567,11 @@ func dbPricingRecentModel(c *dbCtx) string {
 	if !ok {
 		ptQFail("db_pricing_model_usage_not_text") // json.loads of a non-str raises outside the except
 	}
-	v, err := pyJSONLoads(raw)
+	v, err := jsonLoads(raw)
 	if err == errPyJSONUnsure {
 		ptQFail("db_pricing_model_usage_json_unsure")
 	}
-	mu, isDict := v.(pyObj)
+	mu, isDict := v.(jsonObj)
 	if err != nil || !isDict || len(mu) == 0 {
 		return ""
 	}
@@ -604,8 +604,8 @@ func dbPricingRecentModel(c *dbCtx) string {
 
 // dbPricingSimulateSwitch mirrors pricing._simulate_model_switch(session_data, target_model) ->
 // {current_cost, target_cost, savings_usd, savings_pct} for a session dict (target "" = None).
-func dbPricingSimulateSwitch(c *dbCtx, session pyObj, target string) pyObj {
-	usage := ptQGet(session, "model_usage", pyObj{})
+func dbPricingSimulateSwitch(c *dbCtx, session jsonObj, target string) jsonObj {
+	usage := ptQGet(session, "model_usage", jsonObj{})
 	totalIn := ptQMustNum(ptQGet(session, "total_input_tokens", int64(0)))
 	totalOut := ptQMustNum(ptQGet(session, "total_output_tokens", int64(0)))
 	hit := ptQMustNum(ptQGet(session, "cache_hit_rate", int64(0)))
@@ -613,7 +613,7 @@ func dbPricingSimulateSwitch(c *dbCtx, session pyObj, target string) pyObj {
 	uncached := pyMaxN(pyI(0), pySubN(totalIn, cacheRead))
 	dom := "unknown"
 	if ptQTruthy(usage) {
-		mu, ok := usage.(pyObj)
+		mu, ok := usage.(jsonObj)
 		if !ok {
 			ptQFail("db_pricing_model_usage_not_dict")
 		}
@@ -632,7 +632,7 @@ func dbPricingSimulateSwitch(c *dbCtx, session pyObj, target string) pyObj {
 	if current > 0 {
 		pct = pyRoundN(pyMulN(pyDivN(pyFl(savings), pyFl(current)), pyI(100)), 1).value()
 	}
-	return pyObj{
+	return jsonObj{
 		{"current_cost", pyRoundN(pyFl(current), 4).value()},
 		{"target_cost", pyRoundN(pyFl(targetCost), 4).value()},
 		{"savings_usd", pyRoundN(pyMaxN(pyI(0), pyFl(savings)), 4).value()},
@@ -653,7 +653,7 @@ func dbPricingCostFromBreakdown(c *dbCtx, breakdown any, tier string, cc1h, cc5m
 }
 
 func dbPricingBreakdown(c *dbCtx, breakdown any, tier string, cc1h, cc5m any) float64 {
-	bd, ok := breakdown.(pyObj)
+	bd, ok := breakdown.(jsonObj)
 	if !ok {
 		if _, isMap := breakdown.(map[string]any); isMap {
 			ptQFail("db_pricing_breakdown_unordered_map")
@@ -662,33 +662,33 @@ func dbPricingBreakdown(c *dbCtx, breakdown any, tier string, cc1h, cc5m any) fl
 	}
 	total := 0.0
 	for _, kv := range bd {
-		parts, ok := kv.v.(pyObj)
+		parts, ok := kv.v.(jsonObj)
 		if !ok {
 			continue
 		}
 		if reqs, ok := ptQGet(parts, "requests", nil).([]any); ok && len(reqs) > 0 {
 			var subs []pyNum
 			for _, r := range reqs {
-				if rd, ok := r.(pyObj); ok {
-					subs = append(subs, pyFl(dbPricingBreakdown(c, pyObj{{kv.k, rd}}, tier, nil, nil)))
+				if rd, ok := r.(jsonObj); ok {
+					subs = append(subs, pyFl(dbPricingBreakdown(c, jsonObj{{kv.k, rd}}, tier, nil, nil)))
 				}
 			}
 			total = float64(total + pySumN(subs...).float())
-			rem := pyObj{}
+			rem := jsonObj{}
 			anyRem := false
 			for _, key := range dbPricingBreakdownKeys {
 				sum := pyI(0)
 				for _, r := range reqs {
-					if rd, ok := r.(pyObj); ok {
+					if rd, ok := r.(jsonObj); ok {
 						sum = pyAddN(sum, pyI(dbPricingPyInt(ptQGet(rd, key, nil))))
 					}
 				}
 				v := pyMaxN(pyI(0), pySubN(pyI(dbPricingPyInt(ptQGet(parts, key, nil))), sum))
-				rem = append(rem, pyKV{key, v.i})
+				rem = append(rem, jsonKV{key, v.i})
 				anyRem = anyRem || v.i != 0
 			}
 			if anyRem {
-				total = float64(total + dbPricingBreakdown(c, pyObj{{kv.k, rem}}, tier, nil, nil))
+				total = float64(total + dbPricingBreakdown(c, jsonObj{{kv.k, rem}}, tier, nil, nil))
 			}
 			continue
 		}
@@ -728,11 +728,11 @@ func dbPricingRoutingMixLine(trends any) (string, bool) {
 	if !ptQTruthy(trends) {
 		return "", false
 	}
-	t, ok := trends.(pyObj)
+	t, ok := trends.(jsonObj)
 	if !ok {
 		return "", false // .get on a non-dict: AttributeError, swallowed
 	}
-	mix, ok := ptQGet(t, "model_mix", pyObj{}).(pyObj)
+	mix, ok := ptQGet(t, "model_mix", jsonObj{}).(jsonObj)
 	if !ok {
 		return "", false
 	}

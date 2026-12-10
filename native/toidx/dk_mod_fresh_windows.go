@@ -110,7 +110,7 @@ func dkModColInt(v any) int64 {
 }
 
 // fresh is mod_fresh_booking.record(facade, event).
-func (c *dkModCtx) fresh(ev pyObj) (res pyObj) {
+func (c *dkModCtx) fresh(ev jsonObj) (res jsonObj) {
 	defer dkModCatch(&res)
 	sid, ok1 := dkModID(ptQGet(ev, "session_id", nil))
 	ident, ok2 := dkModID(ptQGet(ev, "action_id", nil))
@@ -121,7 +121,7 @@ func (c *dkModCtx) fresh(ev pyObj) (res pyObj) {
 	if uuid == "" {
 		return dkModFail("session-unjoinable")
 	}
-	tv, has := pyObjGet(ev, "timestamp")
+	tv, has := jsonObjGet(ev, "timestamp")
 	if !has {
 		dkModRaise("KeyError")
 	}
@@ -171,7 +171,7 @@ func (c *dkModCtx) fresh(ev pyObj) (res pyObj) {
 			}
 		}
 	}
-	var usage pyObj
+	var usage jsonObj
 	var model any
 	var turns []colCtdTurn
 	if usable {
@@ -227,7 +227,7 @@ func (c *dkModCtx) fresh(ev pyObj) (res pyObj) {
 				all = false
 			}
 		}
-		return pyObj{{"ok", all}, {"duplicate", true}}
+		return jsonObj{{"ok", all}, {"duplicate", true}}
 	}
 	var calls []int64
 	if prior != nil && *prior != 0 {
@@ -276,5 +276,5 @@ func (c *dkModCtx) fresh(ev pyObj) (res pyObj) {
 		dkModRaise("ValueError")
 	}
 	dkModDB(db.commit())
-	return pyObj{{"ok", true}, {"duplicate", false}, {"estimated_usd", estimate}, {"estimated_turns", estTurns}}
+	return jsonObj{{"ok", true}, {"duplicate", false}, {"estimated_usd", estimate}, {"estimated_turns", estTurns}}
 }

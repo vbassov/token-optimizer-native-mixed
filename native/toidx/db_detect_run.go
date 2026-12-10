@@ -22,7 +22,7 @@ package main
 // repr it cannot print, an exotic value type) calls ptQFail("db_detect_<reason>"), and the reused
 // collect / compute code's hand-offs become the same through dbDetectGuard.
 //
-// Findings are pyObj dicts in Python's key order; their numbers are int64 / float64 when computed
+// Findings are jsonObj dicts in Python's key order; their numbers are int64 / float64 when computed
 // here and json.Number when they come back from the findings cache (as json.loads gives them).
 
 import (
@@ -65,10 +65,10 @@ func dbDetectGuard() {
 // session dict (a _parse_session_jsonl result plus "jsonl_path", "claude_md_content" and "turns",
 // as generate_coach_data builds it): the findings with always_show or confidence > 0.3, sorted by
 // confidence (descending, stable), config findings (always_show) deduplicated by name.
-func dbDetectRunAll(c *dbCtx, session pyObj) []pyObj {
+func dbDetectRunAll(c *dbCtx, session jsonObj) []jsonObj {
 	run := dbDetectBeginTranscript(c, session)
 	var pass *dbDetectPassResult
-	var findings []pyObj
+	var findings []jsonObj
 	for _, name := range dbDetectNames {
 		var results []any
 		var exc string
@@ -102,7 +102,7 @@ func dbDetectRunAll(c *dbCtx, session pyObj) []pyObj {
 			dbDetectNumOf(ptQGet(findings[j], "confidence", int64(0))))
 	})
 	seen := map[string]bool{}
-	out := make([]pyObj, 0, len(findings))
+	out := make([]jsonObj, 0, len(findings))
 	for _, f := range findings {
 		if !ptQTruthy(ptQGet(f, "always_show", nil)) {
 			out = append(out, f)
@@ -123,7 +123,7 @@ func dbDetectRunAll(c *dbCtx, session pyObj) []pyObj {
 
 // dbDetectRunOne runs one of the detectors that read the session dict, the settings or the
 // working directory (not the transcript).
-func dbDetectRunOne(c *dbCtx, name string, session pyObj) ([]any, string) {
+func dbDetectRunOne(c *dbCtx, name string, session jsonObj) ([]any, string) {
 	switch name {
 	case "respond_to_bash_commands":
 		return dbDetectRespondToBash(c)
@@ -143,9 +143,9 @@ func dbDetectRunOne(c *dbCtx, name string, session pyObj) ([]any, string) {
 // dbDetectKeep is the `for r in (results or [])` loop of run_all_detectors: it appends what passes
 // the filter and returns the exception a malformed result raises (the findings appended before it
 // stay, as in Python).
-func dbDetectKeep(results []any, findings *[]pyObj) string {
+func dbDetectKeep(results []any, findings *[]jsonObj) string {
 	for _, r := range results {
-		f, ok := r.(pyObj)
+		f, ok := r.(jsonObj)
 		if !ok {
 			return "AttributeError: result has no attribute 'get'"
 		}
@@ -166,8 +166,8 @@ func dbDetectKeep(results []any, findings *[]pyObj) string {
 
 // dbDetectTriage mirrors detectors.registry.triage(findings) -> list: the findings with
 // always_show, or with savings_tokens above 5000.
-func dbDetectTriage(findings []pyObj) []pyObj {
-	out := []pyObj{}
+func dbDetectTriage(findings []jsonObj) []jsonObj {
+	out := []jsonObj{}
 	for _, f := range findings {
 		if ptQTruthy(ptQGet(f, "always_show", nil)) {
 			out = append(out, f)
@@ -186,9 +186,9 @@ func dbDetectTriage(findings []pyObj) []pyObj {
 
 // dbDetectBestByName is the best_by_name loop of generate_coach_data (audit.py:4289-4293): per
 // finding name (first-seen order), the finding with the highest confidence (the earlier one on a tie).
-func dbDetectBestByName(all []pyObj) []pyObj {
+func dbDetectBestByName(all []jsonObj) []jsonObj {
 	var order []string
-	best := map[string]pyObj{}
+	best := map[string]jsonObj{}
 	for _, f := range all {
 		nv := ptQGet(f, "name", "")
 		name, ok := nv.(string)
@@ -205,7 +205,7 @@ func dbDetectBestByName(all []pyObj) []pyObj {
 			best[name] = f
 		}
 	}
-	out := make([]pyObj, len(order))
+	out := make([]jsonObj, len(order))
 	for i, n := range order {
 		out[i] = best[n]
 	}
@@ -219,12 +219,12 @@ var dbDetectWebTools = []string{"WebSearch", "WebFetch", "mcp__tavily__tavily_cr
 // dbDetectWebsearchRouting mirrors detectors.websearch_routing.detect_websearch_routing(trends) ->
 // list[dict] for the trends dict (_collect_trends_data's result): one "websearch_routing" finding
 // when the web search/fetch calls of the window are heavy, else [].
-func dbDetectWebsearchRouting(trends any) []pyObj {
-	t, ok := trends.(pyObj)
+func dbDetectWebsearchRouting(trends any) []jsonObj {
+	t, ok := trends.(jsonObj)
 	if !ok {
 		ptQFail("db_detect_websearch_trends_not_dict")
 	}
-	tc, ok := ptQGet(t, "tool_calls", pyObj{}).(pyObj)
+	tc, ok := ptQGet(t, "tool_calls", jsonObj{}).(jsonObj)
 	if !ok {
 		ptQFail("db_detect_websearch_tool_calls_not_dict")
 	}
@@ -236,7 +236,7 @@ func dbDetectWebsearchRouting(trends any) []pyObj {
 	sessions := ptQGet(t, "session_count", int64(1))
 	days := ptQGet(t, "days", int64(30))
 	if web < 5 || est < 50_000 {
-		return []pyObj{}
+		return []jsonObj{}
 	}
 	sn, ok := ptQNumOf(sessions)
 	if !ok {
@@ -244,13 +244,13 @@ func dbDetectWebsearchRouting(trends any) []pyObj {
 	}
 	avg := pyDivN(pyI(web), pyMaxN(sn, pyI(1))).f
 	if avg < 1.0 {
-		return []pyObj{}
+		return []jsonObj{}
 	}
 	conf := 0.5
 	if avg >= 3 {
 		conf = 0.7
 	}
-	return []pyObj{{
+	return []jsonObj{{
 		{"name", "websearch_routing"},
 		{"confidence", conf},
 		{"evidence", strconv.FormatInt(web, 10) + " web search/fetch calls across " + ptQStr(sessions) +
@@ -415,7 +415,7 @@ func dbDetectRepr(v any) string {
 			parts[i] = dbDetectRepr(e)
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
-	case pyObj:
+	case jsonObj:
 		parts := make([]string, len(x))
 		for i, kv := range x {
 			parts[i] = upsRepr(kv.k) + ": " + dbDetectRepr(kv.v)
@@ -447,8 +447,8 @@ func dbDetectText(data []byte) string {
 
 // dbDetectFinding builds one finding dict (name, confidence, evidence, savings_tokens, suggestion,
 // occurrence_count), the shape of every session detector.
-func dbDetectFinding(name string, conf float64, evidence string, savings any, suggestion string, occurrences any) pyObj {
-	return pyObj{
+func dbDetectFinding(name string, conf float64, evidence string, savings any, suggestion string, occurrences any) jsonObj {
+	return jsonObj{
 		{"name", name}, {"confidence", conf}, {"evidence", evidence}, {"savings_tokens", savings},
 		{"suggestion", suggestion}, {"occurrence_count", occurrences},
 	}

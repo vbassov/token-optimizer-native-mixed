@@ -103,7 +103,7 @@ func ssHSetIter(v any) ([]any, bool) {
 	switch x := v.(type) {
 	case []any:
 		return x, true
-	case pyObj:
+	case jsonObj:
 		out := make([]any, len(x))
 		for i, kv := range x {
 			out[i] = kv.k
@@ -146,7 +146,7 @@ func ssHSetHasAnyTOHooks(c *ssCtx) bool {
 	if len(current) == 0 {
 		return false
 	}
-	hooks, ok := ptQGet(current, "hooks", pyObj{}).(pyObj)
+	hooks, ok := ptQGet(current, "hooks", jsonObj{}).(jsonObj)
 	if !ok {
 		return false // .items() on a non-dict
 	}
@@ -156,7 +156,7 @@ func ssHSetHasAnyTOHooks(c *ssCtx) bool {
 			return false
 		}
 		for _, g := range groups {
-			grp, ok := g.(pyObj)
+			grp, ok := g.(jsonObj)
 			if !ok {
 				return false
 			}
@@ -165,7 +165,7 @@ func ssHSetHasAnyTOHooks(c *ssCtx) bool {
 				return false
 			}
 			for _, h := range hs {
-				ho, ok := h.(pyObj)
+				ho, ok := h.(jsonObj)
 				if !ok {
 					return false
 				}
@@ -208,7 +208,7 @@ func ssHSetReprHas(v any, needle string) bool {
 				return true
 			}
 		}
-	case pyObj:
+	case jsonObj:
 		for _, kv := range x {
 			if strings.Contains(kv.k, needle) || ssHSetReprHas(kv.v, needle) {
 				return true
@@ -228,7 +228,7 @@ func ssHSetCloudKitOwnsHooks(c *ssCtx) bool {
 	if !ptQTruthy(hv) {
 		return false
 	}
-	hooks, ok := hv.(pyObj)
+	hooks, ok := hv.(jsonObj)
 	if !ok {
 		return false
 	}
@@ -238,7 +238,7 @@ func ssHSetCloudKitOwnsHooks(c *ssCtx) bool {
 			continue
 		}
 		for _, g := range groups {
-			grp, isObj := g.(pyObj)
+			grp, isObj := g.(jsonObj)
 			if !isObj {
 				continue
 			}
@@ -251,7 +251,7 @@ func ssHSetCloudKitOwnsHooks(c *ssCtx) bool {
 				return false // a truthy number / True is not iterable: caught
 			}
 			for _, h := range hs {
-				if ho, isObj := h.(pyObj); isObj && ssHSetReprHas(ptQGet(ho, "command", ""), ssHSetCloudKitMarker) {
+				if ho, isObj := h.(jsonObj); isObj && ssHSetReprHas(ptQGet(ho, "command", ""), ssHSetCloudKitMarker) {
 					return true
 				}
 			}
@@ -277,11 +277,11 @@ type ssHSetResult struct {
 
 // ssHSetHook is one hook dict of current_hooks: shared by the group that
 // holds it and the identity index, so an in-place replace is seen by both.
-type ssHSetHook struct{ obj pyObj }
+type ssHSetHook struct{ obj jsonObj }
 
 // ssHSetGroup is one handler group of an event setup_all_hooks touches.
 type ssHSetGroup struct {
-	obj     pyObj // the group's keys in order ("hooks" is rebuilt from hooks)
+	obj     jsonObj // the group's keys in order ("hooks" is rebuilt from hooks)
 	matcher string
 	hooks   []*ssHSetHook
 	listed  bool // "hooks" holds a list (or setdefault made one)
@@ -295,17 +295,17 @@ type ssHSetEvent struct {
 	groups []*ssHSetGroup
 }
 
-func ssHSetConvertGroup(grp pyObj) *ssHSetGroup {
+func ssHSetConvertGroup(grp jsonObj) *ssHSetGroup {
 	g := &ssHSetGroup{obj: ssObjCopy(grp)}
 	switch m := ptQGet(grp, "matcher", "").(type) {
 	case string:
 		g.matcher = m
-	case []any, pyObj:
+	case []any, jsonObj:
 		ssHSetRaiseNow() // existing_ids.setdefault: unhashable
 	default:
 		ptQFail("hook_heal_matcher_non_str")
 	}
-	hv, has := pyObjGet(grp, "hooks")
+	hv, has := jsonObjGet(grp, "hooks")
 	if !has {
 		return g
 	}
@@ -313,7 +313,7 @@ func ssHSetConvertGroup(grp pyObj) *ssHSetGroup {
 	case []any:
 		g.listed = true
 		for _, h := range x {
-			ho, ok := h.(pyObj)
+			ho, ok := h.(jsonObj)
 			if !ok {
 				ssHSetRaiseNow() // h.get on a non-dict
 			}
@@ -325,7 +325,7 @@ func ssHSetConvertGroup(grp pyObj) *ssHSetGroup {
 			g.raw = true
 			return g
 		}
-	case pyObj:
+	case jsonObj:
 		if len(x) == 0 {
 			g.raw = true
 			return g
@@ -340,7 +340,7 @@ func ssHSetConvertEvent(v any) *ssHSetEvent {
 	case []any:
 		ev := &ssHSetEvent{list: true}
 		for _, g := range x {
-			grp, ok := g.(pyObj)
+			grp, ok := g.(jsonObj)
 			if !ok {
 				ssHSetRaiseNow()
 			}
@@ -351,7 +351,7 @@ func ssHSetConvertEvent(v any) *ssHSetEvent {
 		if x == "" {
 			return &ssHSetEvent{raw: v}
 		}
-	case pyObj:
+	case jsonObj:
 		if len(x) == 0 {
 			return &ssHSetEvent{raw: v}
 		}
@@ -374,28 +374,28 @@ func (ev *ssHSetEvent) build() any {
 		for _, h := range g.hooks {
 			hs = append(hs, h.obj)
 		}
-		out = append(out, pyObjSet(ssObjCopy(g.obj), "hooks", hs))
+		out = append(out, jsonObjSet(ssObjCopy(g.obj), "hooks", hs))
 	}
 	return out
 }
 
 // ssHSetHooksDict is dict(current.get("hooks", {})).
-func ssHSetHooksDict(current pyObj) pyObj {
-	hv, has := pyObjGet(current, "hooks")
+func ssHSetHooksDict(current jsonObj) jsonObj {
+	hv, has := jsonObjGet(current, "hooks")
 	if !has {
-		return pyObj{}
+		return jsonObj{}
 	}
 	switch x := hv.(type) {
-	case pyObj:
+	case jsonObj:
 		return ssObjCopy(x)
 	case []any:
 		if len(x) == 0 {
-			return pyObj{}
+			return jsonObj{}
 		}
 		ptQFail("hook_heal_hooks_pairs") // dict() of a list of pairs
 	case string:
 		if x == "" {
-			return pyObj{}
+			return jsonObj{}
 		}
 	}
 	ssHSetRaiseNow() // TypeError / ValueError
@@ -434,15 +434,15 @@ func ssHSetSetupAllHooks(c *ssCtx) (res ssHSetResult) {
 	if !ok {
 		return failed
 	}
-	ph, isObj := pv.(pyObj)
+	ph, isObj := pv.(jsonObj)
 	if !isObj {
 		return failed
 	}
-	dv := ptQGet(ph, "hooks", pyObj{})
+	dv := ptQGet(ph, "hooks", jsonObj{})
 	if !ptQTruthy(dv) {
 		return ssHSetResult{}
 	}
-	desired, isObj := dv.(pyObj)
+	desired, isObj := dv.(jsonObj)
 	if !isObj {
 		return failed // .items() on a list / str
 	}
@@ -450,7 +450,7 @@ func ssHSetSetupAllHooks(c *ssCtx) (res ssHSetResult) {
 	sp := ssSettingsPath(c)
 	current, ok := ssSettingsReadForWrite(c)
 	if !ok {
-		current = pyObj{}
+		current = jsonObj{}
 	}
 	if len(current) == 0 {
 		if st, err := os.Stat(sp); err == nil && st.Size() > 0 {
@@ -466,7 +466,7 @@ func ssHSetSetupAllHooks(c *ssCtx) (res ssHSetResult) {
 	var written []any
 	for _, dev := range desired {
 		if !ssObjHas(curHooks, dev.k) {
-			curHooks = append(curHooks, pyKV{dev.k, []any{}})
+			curHooks = append(curHooks, jsonKV{dev.k, []any{}})
 		}
 		ev := ssHSetConvertEvent(ptQGet(curHooks, dev.k, nil))
 		events[dev.k] = ev
@@ -486,7 +486,7 @@ func ssHSetSetupAllHooks(c *ssCtx) (res ssHSetResult) {
 			ssHSetRaiseNow()
 		}
 		for _, dg := range dgroups {
-			grp, isObj := dg.(pyObj)
+			grp, isObj := dg.(jsonObj)
 			if !isObj {
 				ssHSetRaiseNow()
 			}
@@ -499,7 +499,7 @@ func ssHSetSetupAllHooks(c *ssCtx) (res ssHSetResult) {
 				ptQFail("hook_heal_plugin_hooks_not_list")
 			}
 			for _, h := range hl {
-				ho, isObj := h.(pyObj)
+				ho, isObj := h.(jsonObj)
 				if !isObj {
 					ssHSetRaiseNow()
 				}
@@ -530,11 +530,11 @@ func ssHSetSetupAllHooks(c *ssCtx) (res ssHSetResult) {
 						continue // [skip] already present
 					}
 					// [replace] stale path updated: command, then every other field of the template.
-					eh.obj = pyObjSet(ssObjCopy(eh.obj), "command", resolved)
+					eh.obj = jsonObjSet(ssObjCopy(eh.obj), "command", resolved)
 					written = append(written, resolved)
 					for _, kv := range ho {
 						if kv.k != "command" {
-							eh.obj = pyObjSet(eh.obj, kv.k, kv.v)
+							eh.obj = jsonObjSet(eh.obj, kv.k, kv.v)
 						}
 					}
 					added++
@@ -552,13 +552,13 @@ func ssHSetSetupAllHooks(c *ssCtx) (res ssHSetResult) {
 					}
 				}
 				if target == nil {
-					target = &ssHSetGroup{obj: pyObj{{"hooks", []any{}}}, matcher: matcher, listed: true}
+					target = &ssHSetGroup{obj: jsonObj{{"hooks", []any{}}}, matcher: matcher, listed: true}
 					if matcher != "" {
-						target.obj = append(target.obj, pyKV{"matcher", matcher})
+						target.obj = append(target.obj, jsonKV{"matcher", matcher})
 					}
 					ev.groups = append(ev.groups, target)
 				}
-				nh := &ssHSetHook{obj: pyObjSet(ssObjCopy(ho), "command", resolved)}
+				nh := &ssHSetHook{obj: jsonObjSet(ssObjCopy(ho), "command", resolved)}
 				written = append(written, resolved)
 				if target.raw {
 					ssHSetRaiseNow() // setdefault returned the str / dict: no .append
@@ -577,15 +577,15 @@ func ssHSetSetupAllHooks(c *ssCtx) (res ssHSetResult) {
 		return ssHSetResult{}
 	}
 
-	newHooks := make(pyObj, 0, len(curHooks))
+	newHooks := make(jsonObj, 0, len(curHooks))
 	for _, kv := range curHooks {
 		if ev, ok := events[kv.k]; ok {
-			newHooks = append(newHooks, pyKV{kv.k, ev.build()})
+			newHooks = append(newHooks, jsonKV{kv.k, ev.build()})
 		} else {
 			newHooks = append(newHooks, kv)
 		}
 	}
-	newSettings := pyObjSet(ssObjCopy(current), "hooks", newHooks)
+	newSettings := jsonObjSet(ssObjCopy(current), "hooks", newHooks)
 
 	// What could hand off inside the provenance record is decided before the
 	// settings write, so a hand-off never follows a landed write.

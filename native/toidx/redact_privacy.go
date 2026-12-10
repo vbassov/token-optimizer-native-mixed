@@ -201,7 +201,7 @@ func rdReadHint(path string, offset int) string {
 		return "For more lines: call Read on this file with offset=" + off + ", limit=200\n" +
 			"To load the entire file as-is, call Read on this file again."
 	}
-	quoted := pyDumps(shown, false, false)
+	quoted := jsonDumps(shown, false, false)
 	return "For more lines: Read(file_path=" + quoted + ", offset=" + off + ", limit=200)\n" +
 		"To load the entire file as-is, call Read(file_path=" + quoted + ") again."
 }

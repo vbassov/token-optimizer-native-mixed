@@ -78,7 +78,7 @@ func (k *mcKwt) detectRealized(now float64) (realized int64) {
 		if exc != "" {
 			func() {
 				defer func() { _ = recover() }()
-				k.logAppend(pyObj{{"ts", now}, {"event", "detect_realized_error"},
+				k.logAppend(jsonObj{{"ts", now}, {"event", "detect_realized_error"},
 					{"session_id", dkModHead(ptQPyStr(ptQGet(rec, "session_id", nil)), 64)}, {"error", exc}})
 			}()
 		}
@@ -89,7 +89,7 @@ func (k *mcKwt) detectRealized(now float64) (realized int64) {
 
 // detectOne is one pass of keepwarm_detect_realized's record loop: true
 // when it inserted a realized savings row.
-func (k *mcKwt) detectOne(rec pyObj, now float64, booked map[string]bool, proved map[string][]any) bool {
+func (k *mcKwt) detectOne(rec jsonObj, now float64, booked map[string]bool, proved map[string][]any) bool {
 	sid, armTS := ptQGet(rec, "session_id", nil), ptQGet(rec, "ts", nil)
 	sidStr, isStr := sid.(string)
 	if !isStr {
@@ -99,7 +99,7 @@ func (k *mcKwt) detectOne(rec pyObj, now float64, booked map[string]bool, proved
 	pings := dkModOr(ptQGet(rec, "pings_fired", nil), []any{})
 	if p := proved[dkKwKey(pauseKey)]; len(p) > mcKwtLen(pings) {
 		pings = p
-		rec = dkModSet(dkModSet(append(pyObj(nil), rec...), "auto_warm", true), "pings_fired", p)
+		rec = dkModSet(dkModSet(append(jsonObj(nil), rec...), "auto_warm", true), "pings_fired", p)
 	}
 	nPings := mcKwtLen(pings)
 	if nPings == 0 || ptQTruthy(ptQGet(rec, "ping_failed", nil)) {
@@ -121,7 +121,7 @@ func (k *mcKwt) detectOne(rec pyObj, now float64, booked map[string]bool, proved
 	if k.compactedSince(rec) {
 		return false
 	}
-	var turn pyObj
+	var turn jsonObj
 	if ptQTruthy(tp) {
 		turn = k.firstUsageAfter(tp, armTS)
 	}
@@ -156,7 +156,7 @@ func (k *mcKwt) detectOne(rec pyObj, now float64, booked map[string]bool, proved
 			return false
 		}
 		prep := k.prepareInsert(sidStr, model)
-		row := pyObj{{"session_id", sidStr}, {"ts", now}, {"status", "realized"}, {"pause_key", pauseKey},
+		row := jsonObj{{"session_id", sidStr}, {"ts", now}, {"status", "realized"}, {"pause_key", pauseKey},
 			{"model", k.modelNorm(model)}, {"prefix_proxy", intOr0(prefix)}, {"pings", int64(nPings)},
 			{"realized_usd", pyRoundN(pyFl(k.reloadValue(rec)), 6).f},
 			{"cache_read", intOr0(ptQGet(turn, "cache_read", int64(0)))},
@@ -167,7 +167,7 @@ func (k *mcKwt) detectOne(rec pyObj, now float64, booked map[string]bool, proved
 		booked[pauseKey] = true
 		return inserted > 0
 	}
-	row := pyObj{{"session_id", sidStr}, {"ts", now}, {"status", "loss"}, {"pause_key", pauseKey},
+	row := jsonObj{{"session_id", sidStr}, {"ts", now}, {"status", "loss"}, {"pause_key", pauseKey},
 		{"model", k.modelNorm(model)}, {"prefix_proxy", intOr0(prefix)}, {"pings", int64(nPings)},
 		{"cache_read", intOr0(ptQGet(turn, "cache_read", int64(0)))},
 		{"cache_creation", intOr0(ptQGet(turn, "cache_creation", int64(0)))}}
@@ -181,7 +181,7 @@ func mcKwtLen(v any) int {
 	switch x := v.(type) {
 	case []any:
 		return len(x)
-	case pyObj:
+	case jsonObj:
 		return len(x)
 	case string:
 		return utf8.RuneCountInString(x)
@@ -196,7 +196,7 @@ func mcKwtAnyCovers(pings any, resume float64, ttl int64) bool {
 	switch x := pings.(type) {
 	case []any:
 		items = x
-	case pyObj, string:
+	case jsonObj, string:
 		if mcKwtLen(x) > 0 {
 			dkModRaise("TypeError") // a str or a key compared with a float
 		}
@@ -226,14 +226,14 @@ func mcKwtAnyCovers(pings any, resume float64, ttl int64) bool {
 }
 
 // transcriptChanged is keepwarm_economics.transcript_changed(record).
-func (k *mcKwt) transcriptChanged(rec pyObj) (changed bool) {
+func (k *mcKwt) transcriptChanged(rec jsonObj) (changed bool) {
 	if mcKwtCatch(func() {
 		p := mcKwtPath(dkKwGet(rec, "transcript_path"))
 		st, err := os.Stat(p)
 		if err != nil {
 			dkModRaise("OSError")
 		}
-		if want, has := pyObjGet(rec, "terminal_turn"); has {
+		if want, has := jsonObjGet(rec, "terminal_turn"); has {
 			turn := mcKwtTerminalTurn(p)
 			changed = turn == nil || !dkModEq(turn, want)
 			return
@@ -249,7 +249,7 @@ func (k *mcKwt) transcriptChanged(rec pyObj) (changed bool) {
 }
 
 // compactedSince is keepwarm_safety.compacted_since(record): fail closed.
-func (k *mcKwt) compactedSince(rec pyObj) (compacted bool) {
+func (k *mcKwt) compactedSince(rec jsonObj) (compacted bool) {
 	if mcKwtCatch(func() {
 		p := mcKwtPath(dkKwGet(rec, "transcript_path"))
 		offset := dkModIntOf(dkKwGet(rec, "byte_size"))
@@ -289,7 +289,7 @@ func (k *mcKwt) compactedSince(rec pyObj) (compacted bool) {
 
 // firstUsageAfter is _keepwarm_first_usage_after(transcript_path, arm_ts):
 // the earliest usage-bearing turn strictly after the arm, nil for None.
-func (k *mcKwt) firstUsageAfter(tp, armTS any) pyObj {
+func (k *mcKwt) firstUsageAfter(tp, armTS any) jsonObj {
 	path, isStr := tp.(string)
 	if !isStr {
 		ptQFail("a transcript path that is not a str")
@@ -306,10 +306,10 @@ func (k *mcKwt) firstUsageAfter(tp, armTS any) pyObj {
 	if f, st := pyFloatAny(dkModOr(armTS, int64(0))); st == pyFloatOK {
 		boundary = f
 	}
-	var best pyObj
+	var best jsonObj
 	var bestTS float64
 	for _, t := range turns {
-		d, isD := t.(pyObj)
+		d, isD := t.(jsonObj)
 		if !isD {
 			ptQFail("a parsed turn that is not a dict")
 		}
@@ -330,7 +330,7 @@ func (k *mcKwt) firstUsageAfter(tp, armTS any) pyObj {
 
 // resumeIsWarm is keepwarm_resume_is_warm(turn, prefix_proxy): known=false
 // for its None.
-func (k *mcKwt) resumeIsWarm(turn pyObj, prefixV any) (warm, known bool) {
+func (k *mcKwt) resumeIsWarm(turn jsonObj, prefixV any) (warm, known bool) {
 	var prefix int64
 	if mcKwtCatch(func() { prefix = dkModIntOf(dkModOr(prefixV, int64(0))) }, func(c string) bool {
 		return c == "TypeError" || c == "ValueError"
@@ -341,7 +341,7 @@ func (k *mcKwt) resumeIsWarm(turn pyObj, prefixV any) (warm, known bool) {
 		return false, false
 	}
 	get := func(key, fallback string) int64 {
-		v, has := pyObjGet(turn, key)
+		v, has := jsonObjGet(turn, key)
 		if !has {
 			v = ptQGet(turn, fallback, int64(0))
 		}
@@ -391,7 +391,7 @@ func (k *mcKwt) pingCostEst(prefixV, model any) float64 {
 }
 
 // reloadValue is savings_story.keepwarm_reload_value(facade, record).
-func (k *mcKwt) reloadValue(rec pyObj) float64 {
+func (k *mcKwt) reloadValue(rec jsonObj) float64 {
 	prefix := max(0, dkModIntOf(dkModOr(ptQGet(rec, "prefix_proxy", nil), int64(0))))
 	model := ptQGet(rec, "model", nil)
 	if ptQTruthy(ptQGet(rec, "auto_warm", nil)) && dkModStrIs(ptQGet(rec, "ttl_kind", nil), "1h") {
@@ -411,7 +411,7 @@ func (k *mcKwt) reloadValue(rec pyObj) float64 {
 		if t == "1h" {
 			premium = float64(sonnet["cache_write_1h"] / sonnet["input"])
 		}
-	case []any, pyObj:
+	case []any, jsonObj:
 		dkModRaise("TypeError") // unhashable dict key
 	}
 	write := float64(float64(cards[key]["input"]/1_000_000) * premium)
@@ -424,7 +424,7 @@ func (k *mcKwt) reloadValue(rec pyObj) float64 {
 
 // pauseNet is savings_story.keepwarm_pause_net(facade, record, now, rows):
 // ok=false for its None.
-func (k *mcKwt) pauseNet(rec pyObj, now float64, rows []pyObj) (float64, bool) {
+func (k *mcKwt) pauseNet(rec jsonObj, now float64, rows []jsonObj) (float64, bool) {
 	sid := ptQPyStr(dkModOr(ptQGet(rec, "session_id", nil), ""))
 	start := dkModFloat(dkModOr(ptQGet(rec, "ts", nil), int64(0)))
 	var pauseKey any
@@ -433,7 +433,7 @@ func (k *mcKwt) pauseNet(rec pyObj, now float64, rows []pyObj) (float64, bool) {
 		hasKey = true
 		pauseKey = dkModOr(ptQGet(rec, "pause_key", nil), dkModPauseKey(sid, start))
 	}
-	var outcomes []pyObj
+	var outcomes []jsonObj
 	for _, row := range rows {
 		if ptQPyStr(dkModOr(ptQGet(row, "session_id", nil), "")) != sid {
 			continue

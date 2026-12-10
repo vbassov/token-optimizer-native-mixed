@@ -55,14 +55,14 @@ func dbSvStoryCatch(fn func()) (caught bool) {
 }
 
 // dbSvStoryOrDict is `v or {}` for a value .get is called on (AttributeError raised).
-func dbSvStoryOrDict(v any) pyObj {
+func dbSvStoryOrDict(v any) jsonObj {
 	if _, isBlob := v.([]byte); isBlob {
 		dbSvStoryRaise("attribute")
 	}
 	if !ptQTruthy(v) {
-		return pyObj{}
+		return jsonObj{}
 	}
-	d, ok := v.(pyObj)
+	d, ok := v.(jsonObj)
 	if !ok {
 		dbSvStoryRaise("attribute")
 	}
@@ -117,25 +117,25 @@ func dbSvStorySinceInstall(c *dbCtx, fresh bool) (out any) {
 	return out
 }
 
-func dbSvStorySinceInstallTry(c *dbCtx, d string, fresh bool) pyObj {
+func dbSvStorySinceInstallTry(c *dbCtx, d string, fresh bool) jsonObj {
 	days := dbSvStoryInstallDays(c, d)
 	full := dbSvStoryInstallFull(c, days, d, fresh)
 	// The merged view also scans the window's cache rebuilds: since_install does
 	// not read the figure, but the scan leaves the window in cache_health.json.
 	dbSvCoreCacheDropSavings(c, days)
-	var effect any = pyObj{}
+	var effect any = jsonObj{}
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
 				if _, ok := r.(dbEffectRaise); !ok {
 					panic(r)
 				}
-				effect = pyObj{} // except Exception: {}
+				effect = jsonObj{} // except Exception: {}
 			}
 		}()
 		effect = dbEffectSummary(c, int(days))
 	}()
-	full = pyObjSet(full, "session_effect", effect)
+	full = jsonObjSet(full, "session_effect", effect)
 
 	measured := float64(dbSvStoryFloatExc(ptQGet(full, "total_cost_usd", int64(0))) - dbSvStoryVerbosityLogged(full).float())
 	routing := dbSvStoryOrDict(dbSvStoryGet(full, "model_routing"))
@@ -171,18 +171,18 @@ func dbSvStorySinceInstallTry(c *dbCtx, d string, fresh bool) pyObj {
 	}
 	excluded := dbSvStoryExcluded(full)
 	if stated {
-		excluded = pyObjSet(excluded, "routing", nil)
+		excluded = jsonObjSet(excluded, "routing", nil)
 	}
 	total := pyRoundN(pyFl(float64(measured+estimated)), 2).f
-	if a, ok := allIn.(pyObj); ok {
+	if a, ok := allIn.(jsonObj); ok {
 		total = dbSvStoryGet(a, "total_usd").(float64)
 	}
-	out := pyObj{
+	out := jsonObj{
 		{"install_date", d},
 		{"days", days},
 	}
 	out = append(out, dbSvStoryInstallSpend(c, d)...)
-	return append(out, pyObj{
+	return append(out, jsonObj{
 		{"excluded_usd", excluded},
 		{"measured_usd", pyRoundN(pyFl(measured), 2).f},
 		{"estimated_usd", pyRoundN(pyFl(estimated), 2).f},
@@ -201,7 +201,7 @@ const dbSvStoryInstallSpendBasis = "reference card"
 // sidechain rows). The weekly limit card divides the since-install saving by it. Any
 // failure, no install date, or no usable value (volume, or price coverage under the usual
 // minimum) gives no keys, so the card hides itself. Never panics.
-func dbSvStoryInstallSpend(c *dbCtx, d string) (out pyObj) {
+func dbSvStoryInstallSpend(c *dbCtx, d string) (out jsonObj) {
 	if d == "" {
 		return nil
 	}
@@ -227,25 +227,25 @@ func dbSvStoryInstallSpend(c *dbCtx, d string) (out pyObj) {
 	if !(usd > 0) || math.IsInf(usd, 0) {
 		return nil
 	}
-	return pyObj{{"spend_usd", pyRoundN(pyFl(usd), 2).f}, {"spend_basis", dbSvStoryInstallSpendBasis}}
+	return jsonObj{{"spend_usd", pyRoundN(pyFl(usd), 2).f}, {"spend_basis", dbSvStoryInstallSpendBasis}}
 }
 
 // dbSvStoryAllIn is the all_in block of _savings_since_install.
-func dbSvStoryAllIn(c *dbCtx, full, routing pyObj, source any, statedRouting float64, days int64, d string) pyObj {
+func dbSvStoryAllIn(c *dbCtx, full, routing jsonObj, source any, statedRouting float64, days int64, d string) jsonObj {
 	counted := dbCountedSummary(c, days, true)
 	components := dbSvStoryAction(full, counted)
-	display := dbSvStoryGet(components, "display").(pyObj)
-	parts := dbCopy(dbSvStoryGet(display, "components_usd")).(pyObj)
-	parts = pyObjSet(parts, "routing_estimated", pyRoundN(pyFl(statedRouting), 2).f)
+	display := dbSvStoryGet(components, "display").(jsonObj)
+	parts := dbCopy(dbSvStoryGet(display, "components_usd")).(jsonObj)
+	parts = jsonObjSet(parts, "routing_estimated", pyRoundN(pyFl(statedRouting), 2).f)
 	var period any
 	if statedRouting > 0 {
 		period = dbSvStoryStrongestTry(c, routing, statedRouting, d)
 	}
 	var estimates []pyNum
-	for _, kv := range dbSvStoryGet(display, "estimates_usd").(pyObj) {
+	for _, kv := range dbSvStoryGet(display, "estimates_usd").(jsonObj) {
 		estimates = append(estimates, pyFl(kv.v.(float64)))
 	}
-	return pyObj{
+	return jsonObj{
 		{"total_usd", pyRoundN(pyFl(float64(dbSvStoryGet(display, "total_usd").(float64)+statedRouting)), 2).f},
 		{"components_usd", parts}, {"routing_majority_period", period},
 		{"estimated_usd", pyRoundN(pySumN(estimates...), 2).value()},
@@ -265,7 +265,7 @@ func dbSvStoryAllIn(c *dbCtx, full, routing pyObj, source any, statedRouting flo
 }
 
 // dbSvStoryBaselineKind mirrors savings_story.routing_baseline_kind(routing, runtime): nil is None.
-func dbSvStoryBaselineKind(routing pyObj) any {
+func dbSvStoryBaselineKind(routing jsonObj) any {
 	if ev := dbSvStoryGet(routing, "evidence"); ev == "pending" || ev == "unavailable" {
 		return nil
 	}
@@ -295,7 +295,7 @@ func dbSvStoryBaselineKind(routing pyObj) any {
 }
 
 // dbSvStoryExcluded mirrors savings_story.excluded_since_install(summary).
-func dbSvStoryExcluded(full pyObj) pyObj {
+func dbSvStoryExcluded(full jsonObj) jsonObj {
 	routingRow := dbSvStoryOrDict(dbSvStoryGet(full, "model_routing"))
 	leanRow := dbSvStoryOrDict(dbSvStoryGet(full, "resume_lean_estimated"))
 	estimate := dbSvStoryOrDict(dbSvStoryGet(full, "verbosity_steer"))
@@ -318,7 +318,7 @@ func dbSvStoryExcluded(full pyObj) pyObj {
 	if len(estimate) > 0 || hasVerbosity {
 		verbosity = float64(dbSvStoryVerbosityLogged(full).float() + dbSvStoryFloatExc(dbSvStoryGet(estimate, "cost_saved_usd")))
 	}
-	return pyObj{{"routing", routing}, {"lean_resumes", lean}, {"verbosity", verbosity}}
+	return jsonObj{{"routing", routing}, {"lean_resumes", lean}, {"verbosity", verbosity}}
 }
 
 // dbSvStoryFloatStrict is float(v) (None included) with TypeError / ValueError raised.
@@ -337,13 +337,13 @@ func dbSvStoryFloatStrict(v any) float64 {
 
 // dbSvStoryInstallFull is the part of _get_merged_savings(days) under since_install_summary
 // (since = the install date) that since_install reads.
-func dbSvStoryInstallFull(c *dbCtx, days int64, since string, fresh bool) pyObj {
+func dbSvStoryInstallFull(c *dbCtx, days int64, since string, fresh bool) jsonObj {
 	sum := dbSvCoreSavingsSummary(c, days, since)
 	comp := dbSvCoreCompressionSummary(c, days, since)
-	byCat, _ := ptQGet(sum.Out, "by_category", pyObj{}).(pyObj)
-	byCat = dbCopy(byCat).(pyObj)
+	byCat, _ := ptQGet(sum.Out, "by_category", jsonObj{}).(jsonObj)
+	byCat = dbCopy(byCat).(jsonObj)
 	totalCost := dbSvCoreFloatOr0(ptQGet(sum.Out, "total_cost_usd", nil))
-	byFeature, _ := ptQGet(comp, "by_feature", pyObj{}).(pyObj)
+	byFeature, _ := ptQGet(comp, "by_feature", jsonObj{}).(jsonObj)
 	_, addCost, _ := dbSvCoreMergeV5(&byCat, byFeature)
 	totalCost = float64(totalCost + addCost)
 
@@ -361,7 +361,7 @@ func dbSvStoryInstallFull(c *dbCtx, days int64, since string, fresh bool) pyObj 
 	sCost := dbSvCoreFloatOr0(dbSvCoreDictGet(structural, "cost_saved_usd", nil))
 	baseline := dbSvCoreDictGet(structural, "baseline_source", nil)
 	if sTok > 0 || ptQTruthy(baseline) {
-		byCat = pyObjSet(byCat, "structural_savings", pyObj{
+		byCat = jsonObjSet(byCat, "structural_savings", jsonObj{
 			{"events", dbPricingPyInt(dbSvCoreDictGet(structural, "events", nil))},
 			{"tokens_saved", sTok}, {"cost_saved_usd", sCost},
 		})
@@ -371,15 +371,15 @@ func dbSvStoryInstallFull(c *dbCtx, days int64, since string, fresh bool) pyObj 
 
 	est := dbSvEstMerged(c, days, since)
 	if fresh {
-		handover, _ := pyObjGet(est, "handover_rerun")
-		modFresh, _ := pyObjGet(est, "mod_fresh_estimated")
-		h, _ := handover.(pyObj)
-		est = pyObjSet(est, "cold_guard_estimated", dbSvEstColdGuard(c, days, since, h, modFresh))
+		handover, _ := jsonObjGet(est, "handover_rerun")
+		modFresh, _ := jsonObjGet(est, "mod_fresh_estimated")
+		h, _ := handover.(jsonObj)
+		est = jsonObjSet(est, "cold_guard_estimated", dbSvEstColdGuard(c, days, since, h, modFresh))
 	}
 	routing := dbSvRouteRecipe(c, days, since)
-	routing = append(routing, pyKV{"baseline_provenance", dbSvRouteProvenance(c, routing)})
+	routing = append(routing, jsonKV{"baseline_provenance", dbSvRouteProvenance(c, routing)})
 
-	full := pyObj{
+	full := jsonObj{
 		{"resume_lean_verified", verified},
 		{"total_cost_usd", pyRoundN(pyFl(totalCost), 4).f},
 		{"by_category", byCat},
@@ -397,7 +397,7 @@ var dbSvStoryFamilies = []string{"opus", "sonnet", "sonnet_legacy", "haiku"}
 
 // dbSvStoryStrongestTry is the routing_period call of the all_in block under its
 // `except Exception: pass` (None).
-func dbSvStoryStrongestTry(c *dbCtx, routing pyObj, expected float64, d string) (out any) {
+func dbSvStoryStrongestTry(c *dbCtx, routing jsonObj, expected float64, d string) (out any) {
 	if dbSvStoryCatch(func() {
 		db, err := c.DB()
 		if err != nil {
@@ -450,12 +450,12 @@ func dbSvStoryStrongest(c *dbCtx, db *pyDB, expected float64, start string, opus
 	months := map[string]float64{}
 	var order []string
 	for _, r := range rows {
-		var daily any = pyObj{}
+		var daily any = jsonObj{}
 		switch x := r[0].(type) {
 		case nil:
 		case string:
 			if x != "" {
-				v, err := pyJSONLoads(x)
+				v, err := jsonLoads(x)
 				if errors.Is(err, errPyJSONUnsure) {
 					ptQFail("db_sv_story_period_json")
 				}
@@ -473,22 +473,22 @@ func dbSvStoryStrongest(c *dbCtx, db *pyDB, expected float64, start string, opus
 				continue // json.loads(<number>): TypeError
 			}
 		}
-		days, isDict := daily.(pyObj)
+		days, isDict := daily.(jsonObj)
 		if !isDict {
 			continue
 		}
 		for _, dkv := range days {
-			models, isModels := dkv.v.(pyObj)
+			models, isModels := dkv.v.(jsonObj)
 			if pyStrLen(dkv.k) != 10 || (start != "" && dkv.k < start) || !isModels {
 				continue
 			}
 			for _, mkv := range models {
 				family, _ := colNormalizeModelName(mkv.k)
-				parts, isParts := mkv.v.(pyObj)
+				parts, isParts := mkv.v.(jsonObj)
 				if !dbInList(dbSvStoryFamilies, family) || !isParts || dbPricingClassRates(c, mkv.k) == nil {
 					continue
 				}
-				tokens := pyObj{}
+				tokens := jsonObj{}
 				dbPricingAddRoutingBuckets(&tokens, parts)
 				var terms []pyNum
 				for _, k := range dbSvRouteRoutingClasses {
@@ -553,7 +553,7 @@ func dbSvStoryStrongest(c *dbCtx, db *pyDB, expected float64, start string, opus
 		return nil
 	}
 	if best.amount > float64(total*.5) {
-		return pyObj{{"start", best.start}, {"end", best.end}}
+		return jsonObj{{"start", best.start}, {"end", best.end}}
 	}
 	return nil
 }

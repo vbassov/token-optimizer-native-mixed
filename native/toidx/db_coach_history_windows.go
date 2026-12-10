@@ -13,19 +13,19 @@ import (
 
 // dbCoachHistory is the `if trends and trends.get("daily")` block: the history dict; it adds
 // its patterns to s.
-func dbCoachHistory(c *dbCtx, t pyObj, s *dbCoachState) pyObj {
-	history := pyObj{}
+func dbCoachHistory(c *dbCtx, t jsonObj, s *dbCoachState) jsonObj {
+	history := jsonObj{}
 	daily := dbCoachList(dbCoachMust(t, "daily"), "daily")
 	qt := dbCoachList(ptQGet(t, "quality_trend", []any{}), "quality_trend")
 
-	var recent, older []pyObj
+	var recent, older []jsonObj
 	for i, dv := range daily {
-		d, ok := dv.(pyObj)
+		d, ok := dv.(jsonObj)
 		if !ok {
 			ptQFail("db_coach_daily_not_dict")
 		}
 		for _, sv := range dbCoachList(ptQGet(d, "session_details", []any{}), "session_details") {
-			sd, ok := sv.(pyObj)
+			sd, ok := sv.(jsonObj)
 			if !ok {
 				ptQFail("db_coach_session_detail_not_dict")
 			}
@@ -40,7 +40,7 @@ func dbCoachHistory(c *dbCtx, t pyObj, s *dbCoachState) pyObj {
 		}
 	}
 	// [s.get(key, 0) for s in sessions if s.get(key)]
-	truthyVals := func(sessions []pyObj, key string) []pyNum {
+	truthyVals := func(sessions []jsonObj, key string) []pyNum {
 		var out []pyNum
 		for _, sd := range sessions {
 			if v := ptQGet(sd, key, nil); ptQTruthy(v) {
@@ -55,7 +55,7 @@ func dbCoachHistory(c *dbCtx, t pyObj, s *dbCoachState) pyObj {
 		avgQ := func(items []any) pyNum {
 			vals := make([]pyNum, len(items))
 			for i, it := range items {
-				d, ok := it.(pyObj)
+				d, ok := it.(jsonObj)
 				if !ok {
 					ptQFail("db_coach_quality_trend_not_dict")
 				}
@@ -64,8 +64,8 @@ func dbCoachHistory(c *dbCtx, t pyObj, s *dbCoachState) pyObj {
 			return dbCoachAvg(vals)
 		}
 		recentQ, priorQ := avgQ(qt[len(qt)-7:]), avgQ(qt[:len(qt)-7])
-		history = append(history, pyKV{"quality_recent_avg", pyRoundN(recentQ, 1).value()},
-			pyKV{"quality_prior_avg", pyRoundN(priorQ, 1).value()})
+		history = append(history, jsonKV{"quality_recent_avg", pyRoundN(recentQ, 1).value()},
+			jsonKV{"quality_prior_avg", pyRoundN(priorQ, 1).value()})
 		delta := pySubN(priorQ, recentQ)
 		switch {
 		case pyGT(delta, pyI(10)):
@@ -87,8 +87,8 @@ func dbCoachHistory(c *dbCtx, t pyObj, s *dbCoachState) pyObj {
 		rd, od := truthyVals(recent, "duration_minutes"), truthyVals(older, "duration_minutes")
 		if len(rd) > 0 && len(od) > 0 {
 			rAvg, oAvg := dbCoachAvg(rd), dbCoachAvg(od)
-			history = append(history, pyKV{"duration_recent_avg", pyRoundN(rAvg, 1).value()},
-				pyKV{"duration_prior_avg", pyRoundN(oAvg, 1).value()})
+			history = append(history, jsonKV{"duration_recent_avg", pyRoundN(rAvg, 1).value()},
+				jsonKV{"duration_prior_avg", pyRoundN(oAvg, 1).value()})
 			if pyGT(rAvg, pyMulN(oAvg, pyFl(1.5))) && pyGT(rAvg, pyI(60)) {
 				rt, ot := truthyVals(recent, "input_tokens"), truthyVals(older, "input_tokens")
 				grew := len(rt) > 0 && len(ot) > 0 && pyGT(dbCoachAvg(rt), pyMulN(dbCoachAvg(ot), pyFl(1.25)))
@@ -122,10 +122,10 @@ func dbCoachHistory(c *dbCtx, t pyObj, s *dbCoachState) pyObj {
 	if len(recent) > 0 {
 		multiPct = pyMulN(pyDivN(pyI(multi), pyI(int64(len(recent)))), pyI(100))
 	}
-	history = append(history, pyKV{"multi_model_session_pct", pyRoundN(multiPct, 1).value()})
+	history = append(history, jsonKV{"multi_model_session_pct", pyRoundN(multiPct, 1).value()})
 	if len(recent) > 0 && len(older) > 0 {
 		// [s.get("cache_hit_rate", 0) for s in sessions if s.get("cache_hit_rate") is not None]
-		hits := func(sessions []pyObj) []pyNum {
+		hits := func(sessions []jsonObj) []pyNum {
 			var out []pyNum
 			for _, sd := range sessions {
 				if v := ptQGet(sd, "cache_hit_rate", nil); v != nil {
@@ -137,8 +137,8 @@ func dbCoachHistory(c *dbCtx, t pyObj, s *dbCoachState) pyObj {
 		rc, oc := hits(recent), hits(older)
 		if len(rc) > 0 && len(oc) > 0 {
 			rAvg, oAvg := dbCoachAvg(rc), dbCoachAvg(oc)
-			history = append(history, pyKV{"cache_hit_recent_avg", pyRoundN(rAvg, 3).value()},
-				pyKV{"cache_hit_prior_avg", pyRoundN(oAvg, 3).value()})
+			history = append(history, jsonKV{"cache_hit_recent_avg", pyRoundN(rAvg, 3).value()},
+				jsonKV{"cache_hit_prior_avg", pyRoundN(oAvg, 3).value()})
 			if pyGT(pySubN(oAvg, rAvg), pyFl(0.10)) && pyGT(oAvg, pyFl(0.4)) {
 				if pyGT(multiPct, pyI(25)) {
 					s.addBad("Cache Hit Rate Dropping (Model Switches)", "low",
@@ -171,7 +171,7 @@ func dbCoachHistory(c *dbCtx, t pyObj, s *dbCoachState) pyObj {
 	}
 	if len(grades) >= 5 {
 		var low int64
-		dist := pyObj{}
+		dist := jsonObj{}
 		for _, g := range grades {
 			gs, ok := g.(string)
 			if !ok {
@@ -185,7 +185,7 @@ func dbCoachHistory(c *dbCtx, t pyObj, s *dbCoachState) pyObj {
 		for _, g := range grades {
 			dist = colCountKey(dist, g.(string))
 		}
-		history = append(history, pyKV{"grade_d_pct_recent", pyRoundN(dPct, 1).value()}, pyKV{"grade_distribution", dist})
+		history = append(history, jsonKV{"grade_d_pct_recent", pyRoundN(dPct, 1).value()}, jsonKV{"grade_distribution", dist})
 		detail := dbCoachFixed(dPct, 0) + "% of recent sessions scored D or below"
 		switch {
 		case pyGT(dPct, pyI(50)):
@@ -208,9 +208,9 @@ func dbCoachHistory(c *dbCtx, t pyObj, s *dbCoachState) pyObj {
 		period := ptQGet(t, "period_days", int64(30))
 		sessionsV := ptQGet(t, "session_count", int64(1))
 		perSession := pyDivN(total, pyMaxN(dbCoachNum(sessionsV, "session_count"), pyI(1)))
-		history = append(history, pyKV{"total_cost_usd", pyRoundN(total, 2).value()},
-			pyKV{"cost_per_session_usd", pyRoundN(perSession, 4).value()},
-			pyKV{"sessions_in_period", sessionsV})
+		history = append(history, jsonKV{"total_cost_usd", pyRoundN(total, 2).value()},
+			jsonKV{"cost_per_session_usd", pyRoundN(perSession, 4).value()},
+			jsonKV{"sessions_in_period", sessionsV})
 		if pyGT(perSession, pyFl(2.0)) {
 			s.addBad("High Cost Per Session", "medium",
 				"Estimated API-equivalent cost: $"+dbCoachFixed(perSession, 2)+"/session ($"+dbCoachFixed(total, 2)+
@@ -242,10 +242,10 @@ func dbCoachHistory(c *dbCtx, t pyObj, s *dbCoachState) pyObj {
 		}
 		if len(short) > 0 && len(long) > 0 {
 			sAvg, lAvg := dbCoachAvg(short), dbCoachAvg(long)
-			history = append(history, pyKV{"quality_short_sessions", pyRoundN(sAvg, 1).value()},
-				pyKV{"quality_long_sessions", pyRoundN(lAvg, 1).value()})
+			history = append(history, jsonKV{"quality_short_sessions", pyRoundN(sAvg, 1).value()},
+				jsonKV{"quality_long_sessions", pyRoundN(lAvg, 1).value()})
 			if pyGT(pySubN(sAvg, lAvg), pyI(15)) {
-				history = append(history, pyKV{"optimal_session_hint",
+				history = append(history, jsonKV{"optimal_session_hint",
 					"Sessions under 60 min score significantly higher. Consider breaking long tasks into focused sessions"})
 			}
 		}
@@ -253,8 +253,8 @@ func dbCoachHistory(c *dbCtx, t pyObj, s *dbCoachState) pyObj {
 
 	// 7. Compression effectiveness.
 	if available, measured, opportunity := dbCoachCompressionCoverage(c); available {
-		history = append(history, pyKV{"compression_measured_saved", measured.value()},
-			pyKV{"compression_opportunity_tokens", opportunity.value()})
+		history = append(history, jsonKV{"compression_measured_saved", measured.value()},
+			jsonKV{"compression_opportunity_tokens", opportunity.value()})
 		if pyGT(opportunity, pyMulN(measured, pyI(2))) && pyGT(opportunity, pyI(100_000)) {
 			s.addBad("Compression Opportunity Gap", "low",
 				dbCoachComma(opportunity)+" tokens of shadow-only savings vs "+dbCoachComma(measured)+

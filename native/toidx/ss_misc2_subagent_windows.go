@@ -82,8 +82,8 @@ func ssMisc2Less(a, b [3]int64) bool {
 
 // ssMisc2Undo is _subagent_cache_undo(data, now, why): remove the key (only
 // while it is still "1h") and record why; true when it changed settings.json.
-func ssMisc2Undo(c *ssCtx, data pyObj, now float64, why string) bool {
-	val, has := pyObjGet(data, ssSCKey)
+func ssMisc2Undo(c *ssCtx, data jsonObj, now float64, why string) bool {
+	val, has := jsonObjGet(data, ssSCKey)
 	if !has {
 		return false // key already absent
 	}
@@ -93,13 +93,13 @@ func ssMisc2Undo(c *ssCtx, data pyObj, now float64, why string) bool {
 	if !ssMisc2WriteSettingsRemoving(c, ssObjDel(data, ssSCKey), ssSCKey) {
 		return false // write-refused
 	}
-	ssSCWriteMarker(c, pyObj{{"state", why}, {"ts", now}, {"set_by", "token-optimizer"}})
+	ssSCWriteMarker(c, jsonObj{{"state", why}, {"ts", now}, {"set_by", "token-optimizer"}})
 	return true
 }
 
 // ssMisc2Notice prints one _subagent_cache_session_start_lines() line.
 func ssMisc2Notice(c *ssCtx, line string) {
-	c.Print(pyDumps(pyObj{{"systemMessage", line}}, true, false))
+	c.Print(jsonDumps(jsonObj{{"systemMessage", line}}, true, false))
 }
 
 // ssMisc2ForceOn is _subagent_cache_session_start_lines() with the force-on
@@ -126,7 +126,7 @@ func ssMisc2ForceOnEnable(c *ssCtx, now float64) bool {
 		if !ok {
 			return false // unknown-settings
 		}
-		val, has := pyObjGet(data, ssSCKey)
+		val, has := jsonObjGet(data, ssSCKey)
 		if s, isStr := val.(string); has && isStr && s == "1h" {
 			return false // set
 		}
@@ -134,9 +134,9 @@ func ssMisc2ForceOnEnable(c *ssCtx, now float64) bool {
 		if has && val != nil {
 			prev = val
 		}
-		marker = pyObjSet(marker, "state", "user-declined")
-		marker = pyObjSet(marker, "declined_ts", now)
-		marker = pyObjSet(marker, "declined_previous", prev)
+		marker = jsonObjSet(marker, "state", "user-declined")
+		marker = jsonObjSet(marker, "declined_ts", now)
+		marker = jsonObjSet(marker, "declined_previous", prev)
 		ssSCWriteMarker(c, marker)
 		return false
 	}
@@ -154,7 +154,7 @@ func ssMisc2ForceOnEnable(c *ssCtx, now float64) bool {
 	}
 	missing := !ptQExists(ssSettingsPath(c))
 	if ssObjHas(data, ssSCKey) {
-		ssSCWriteMarker(c, pyObj{{"state", "user-set"}, {"ts", now}, {"set_by", "user"}})
+		ssSCWriteMarker(c, jsonObj{{"state", "user-set"}, {"ts", now}, {"set_by", "user"}})
 		return false
 	}
 	ver, known := ssMisc2ClaudeVersion(c)
@@ -166,15 +166,15 @@ func ssMisc2ForceOnEnable(c *ssCtx, now float64) bool {
 		what += " Created settings.json -- it did not exist."
 	}
 	notice := what + " Undo: " + ssDmnMeasureCLI(c) + " subagent-cache disable"
-	if !ssWriteSettingsAtomic(c, pyObjSet(ssObjCopy(data), ssSCKey, "1h")) {
+	if !ssWriteSettingsAtomic(c, jsonObjSet(ssObjCopy(data), ssSCKey, "1h")) {
 		return false // write-refused
 	}
-	ssSCWriteMarker(c, pyObj{
+	ssSCWriteMarker(c, jsonObj{
 		{"state", "set"},
 		{"set_ts", now},
-		{"previous", pyObj{{"present", false}}},
+		{"previous", jsonObj{{"present", false}}},
 		{"set_by", "token-optimizer"},
-		{"auto_decision", pyObj{{"decision", "forced-on"},
+		{"auto_decision", jsonObj{{"decision", "forced-on"},
 			{"reason", ssSCEnv + "=1 (always on)"}, {"ts", now}}},
 	})
 	ssMisc2Notice(c, notice)
@@ -182,16 +182,16 @@ func ssMisc2ForceOnEnable(c *ssCtx, now float64) bool {
 }
 
 // ssMisc2VerdictFor is _subagent_cache_verdict_for(now, since_ts) for a float window.
-func ssMisc2VerdictFor(c *ssCtx, now, since float64) (string, pyObj) {
+func ssMisc2VerdictFor(c *ssCtx, now, since float64) (string, jsonObj) {
 	f := ptQReadJSON(filepath.Join(c.snap, ssSCVerdictName), false)
 	if f.state != ptQFileOK {
 		return "missing", nil
 	}
-	rec, ok := f.v.(pyObj)
+	rec, ok := f.v.(jsonObj)
 	if !ok {
 		return "missing", nil
 	}
-	have, _ := pyObjGet(rec, "since_ts")
+	have, _ := jsonObjGet(rec, "since_ts")
 	same := false
 	if have != nil {
 		h, st := pyFloatAny(have)
@@ -201,7 +201,7 @@ func ssMisc2VerdictFor(c *ssCtx, now, since float64) (string, pyObj) {
 		d := h - since
 		same = d < 1e-6 && d > -1e-6
 	}
-	ts, _ := pyObjGet(rec, "ts")
+	ts, _ := jsonObjGet(rec, "ts")
 	tf, st := pyFloatAny(ts)
 	if st != pyFloatOK {
 		return "missing", nil
@@ -224,7 +224,7 @@ func ssMisc2Tripwire(c *ssCtx, now float64) {
 	if len(marker) == 0 || ssSCState(marker) != "set" {
 		return
 	}
-	setV, _ := pyObjGet(marker, "set_ts")
+	setV, _ := jsonObjGet(marker, "set_ts")
 	setTS, st := pyFloatAny(setV)
 	if st != pyFloatOK {
 		return
@@ -233,13 +233,13 @@ func ssMisc2Tripwire(c *ssCtx, now float64) {
 	if elapsedDays < ssMisc2TripMinDays {
 		return
 	}
-	if j, _ := pyObjGet(marker, "judged_ts"); j != nil {
+	if j, _ := jsonObjGet(marker, "judged_ts"); j != nil {
 		if jf, st := pyFloatAny(j); st == pyFloatOK && now-jf < ssMisc2TripRejudge {
 			return
 		}
 	}
 	record := func() {
-		ssSCWriteMarker(c, pyObjSet(marker, "judged_ts", now))
+		ssSCWriteMarker(c, jsonObjSet(marker, "judged_ts", now))
 	}
 	vstate, rec := ssMisc2VerdictFor(c, now, setTS)
 	if vstate != "fresh" {
@@ -247,15 +247,15 @@ func ssMisc2Tripwire(c *ssCtx, now float64) {
 		ssSCSpawnScan(c, now, &since)
 		return
 	}
-	complete, _ := pyObjGet(rec, "complete")
-	payoffV, _ := pyObjGet(rec, "payoff")
-	payoff, isObj := payoffV.(pyObj)
+	complete, _ := jsonObjGet(rec, "complete")
+	payoffV, _ := jsonObjGet(rec, "payoff")
+	payoff, isObj := payoffV.(jsonObj)
 	if !ptQTruthy(complete) || !isObj {
 		record()
 		return
 	}
 	var sample any = int64(0)
-	if v, _ := pyObjGet(payoff, "subagent_requests"); ptQTruthy(v) {
+	if v, _ := jsonObjGet(payoff, "subagent_requests"); ptQTruthy(v) {
 		sample = v
 	}
 	sn, isNum := ptQNumOf(sample)
@@ -266,7 +266,7 @@ func ssMisc2Tripwire(c *ssCtx, now float64) {
 		record()
 		return
 	}
-	netV, _ := pyObjGet(payoff, "net_usd_est")
+	netV, _ := jsonObjGet(payoff, "net_usd_est")
 	net, isNum := ptQNumOf(netV)
 	if !isNum || !(net.float() < 0 || net.float() != net.float()) {
 		record() // judged and kept (NaN >= 0 is False: it goes on to the revert)

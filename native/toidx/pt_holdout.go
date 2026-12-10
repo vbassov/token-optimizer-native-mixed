@@ -132,17 +132,17 @@ func ptHoldoutRead(snap, sid string) (ptHoldoutPick, bool) {
 	if err != nil {
 		return none, false
 	}
-	v, err := pyJSONLoads(string(data))
+	v, err := jsonLoads(string(data))
 	if err != nil {
 		return none, false
 	}
-	o, ok := v.(pyObj)
+	o, ok := v.(jsonObj)
 	if !ok {
 		return none, false
 	}
-	av, _ := pyObjGet(o, "arm")
-	sv, _ := pyObjGet(o, "share")
-	tv, hasAt := pyObjGet(o, "assigned_at")
+	av, _ := jsonObjGet(o, "arm")
+	sv, _ := jsonObjGet(o, "share")
+	tv, hasAt := jsonObjGet(o, "assigned_at")
 	arm, _ := av.(string)
 	share, err := strconv.ParseFloat(fmt.Sprint(sv), 64)
 	at, isStr := tv.(string)
@@ -177,7 +177,7 @@ func ptHoldoutClaim(snap, sid, arm string, share float64) (ptHoldoutPick, bool) 
 		return ptHoldoutPick{}, false
 	}
 	defer os.Remove(tmp) // gone already after the rename
-	_, werr := f.WriteString(pyDumps(pyObj{{"arm", arm}, {"share", share}, {"assigned_at", pick.assignedAt}}, true, false))
+	_, werr := f.WriteString(jsonDumps(jsonObj{{"arm", arm}, {"share", share}, {"assigned_at", pick.assignedAt}}, true, false))
 	if werr == nil {
 		werr = f.Sync()
 	}

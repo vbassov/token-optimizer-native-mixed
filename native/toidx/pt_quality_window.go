@@ -111,7 +111,7 @@ const (
 
 type ptQJSONFile struct {
 	state int
-	v     any // pyJSONLoads value when state == ptQFileOK
+	v     any // jsonLoads value when state == ptQFileOK
 }
 
 const ptQMaxJSONFile = 8 << 20
@@ -140,7 +140,7 @@ func ptQReadJSON(path string, sig bool) ptQJSONFile {
 	if !utf8.Valid(data) {
 		return ptQJSONFile{state: ptQFileBadUTF8}
 	}
-	v, err := pyJSONLoads(string(data))
+	v, err := jsonLoads(string(data))
 	if err != nil {
 		if errors.Is(err, errPyJSONDecode) {
 			return ptQJSONFile{state: ptQFileBadJSON}
@@ -150,29 +150,29 @@ func ptQReadJSON(path string, sig bool) ptQJSONFile {
 	return ptQJSONFile{state: ptQFileOK, v: v}
 }
 
-// pyObjSet is d[key] = v: an existing key keeps its position (and the dict
+// jsonObjSet is d[key] = v: an existing key keeps its position (and the dict
 // is changed in place, as in Python); a new key goes last.
-func pyObjSet(o pyObj, key string, v any) pyObj {
+func jsonObjSet(o jsonObj, key string, v any) jsonObj {
 	for i := range o {
 		if o[i].k == key {
 			o[i].v = v
 			return o
 		}
 	}
-	out := make(pyObj, len(o), len(o)+4)
+	out := make(jsonObj, len(o), len(o)+4)
 	copy(out, o)
-	return append(out, pyKV{key, v})
+	return append(out, jsonKV{key, v})
 }
 
 // ---- settings env (lifecycle._settings_env_value) ---------------------------------
 
 // loadSettingsFile is _load_settings_file: the dict, or nil.
-func (e *ptQEnv) loadSettingsFile(path string) pyObj {
+func (e *ptQEnv) loadSettingsFile(path string) jsonObj {
 	f := ptQReadJSON(path, false)
 	if f.state != ptQFileOK {
 		return nil
 	}
-	o, _ := f.v.(pyObj)
+	o, _ := f.v.(jsonObj)
 	return o
 }
 
@@ -192,7 +192,7 @@ func (e *ptQEnv) settingsEnvPaths() []string {
 // truthy), so "[" stands in for it.
 func ptQEnvStr(v any) string {
 	switch v.(type) {
-	case []any, pyObj, map[string]any:
+	case []any, jsonObj, map[string]any:
 		return "["
 	}
 	return ptQStr(v)
@@ -205,12 +205,12 @@ func (e *ptQEnv) settingsEnvValue(name string) (string, bool) {
 		if loaded == nil {
 			continue
 		}
-		envBlock, _ := pyObjGet(loaded, "env")
-		eb, isObj := envBlock.(pyObj)
+		envBlock, _ := jsonObjGet(loaded, "env")
+		eb, isObj := envBlock.(jsonObj)
 		if !isObj {
 			continue
 		}
-		if val, has := pyObjGet(eb, name); has {
+		if val, has := jsonObjGet(eb, name); has {
 			if val == nil {
 				return "", false
 			}
@@ -513,14 +513,14 @@ func (e *ptQEnv) detectContextWindowUncached() (int64, string) {
 		case ptQFileBadUTF8:
 			ptQFail("UnicodeDecodeError escapes detect_context_window")
 		}
-		cfg, isObj := f.v.(pyObj)
+		cfg, isObj := f.v.(jsonObj)
 		if !isObj {
 			ptQFail("cfg.get on a non-dict escapes detect_context_window")
 		}
 		var m any = ""
-		if v, _ := pyObjGet(cfg, "model"); ptQTruthy(v) {
+		if v, _ := jsonObjGet(cfg, "model"); ptQTruthy(v) {
 			m = v
-		} else if v, _ := pyObjGet(cfg, "primaryModel"); ptQTruthy(v) {
+		} else if v, _ := jsonObjGet(cfg, "primaryModel"); ptQTruthy(v) {
 			m = v
 		}
 		ms, isStr := m.(string)
@@ -561,14 +561,14 @@ func (e *ptQEnv) configuredModelString() string {
 		if f.state != ptQFileOK {
 			continue // not a file, OSError, UnicodeDecodeError, JSONDecodeError
 		}
-		cfg, isObj := f.v.(pyObj)
+		cfg, isObj := f.v.(jsonObj)
 		if !isObj {
 			continue // AttributeError
 		}
 		var m any = ""
-		if v, _ := pyObjGet(cfg, "model"); ptQTruthy(v) {
+		if v, _ := jsonObjGet(cfg, "model"); ptQTruthy(v) {
 			m = v
-		} else if v, _ := pyObjGet(cfg, "primaryModel"); ptQTruthy(v) {
+		} else if v, _ := jsonObjGet(cfg, "primaryModel"); ptQTruthy(v) {
 			m = v
 		}
 		if s, isStr := m.(string); isStr && pyStrip(s) != "" {
@@ -712,7 +712,7 @@ func ptParseCompactWindowValue(value any, present bool) *big.Int {
 			return p
 		}
 		return nil
-	case []any, pyObj, map[string]any:
+	case []any, jsonObj, map[string]any:
 		return nil // str(container) starts with "[" or "{": no host parser matches
 	case json.Number:
 		if pyNumberIsInt(x) {
@@ -764,7 +764,7 @@ func ptCanonicalCompactModelID(model string) string {
 
 // ptModelSettingsWindow is _model_settings_window: (value, key, found).
 func ptModelSettingsWindow(model *string, modelSettings any) (any, string, bool) {
-	ms, isObj := modelSettings.(pyObj)
+	ms, isObj := modelSettings.(jsonObj)
 	if !isObj || model == nil || *model == "" {
 		return nil, "", false
 	}
@@ -776,11 +776,11 @@ func ptModelSettingsWindow(model *string, modelSettings any) (any, string, bool)
 	}
 	for _, matchFamily := range []bool{false, true} {
 		for _, kv := range ms {
-			entry, isEntry := kv.v.(pyObj)
+			entry, isEntry := kv.v.(jsonObj)
 			if !isEntry {
 				continue
 			}
-			val, has := pyObjGet(entry, "autoCompactWindow")
+			val, has := jsonObjGet(entry, "autoCompactWindow")
 			if !has {
 				continue
 			}
@@ -804,7 +804,7 @@ func ptQRepr(v any) string {
 	switch x := v.(type) {
 	case string:
 		return pyReprStr(x)
-	case []any, pyObj, map[string]any:
+	case []any, jsonObj, map[string]any:
 		ptQFail("repr of a container")
 	}
 	return ptQStr(v)
@@ -825,15 +825,15 @@ func (e *ptQEnv) compactWindowEnv() (win string, hasWin bool, pct string, hasPct
 }
 
 // readSettingsJSON is _read_settings_json()[0], made a dict.
-func (e *ptQEnv) readSettingsJSON() pyObj {
+func (e *ptQEnv) readSettingsJSON() jsonObj {
 	f := ptQReadJSON(filepath.Join(e.claudeDir, "settings.json"), true)
 	if f.state != ptQFileOK {
-		return pyObj{}
+		return jsonObj{}
 	}
-	if o, ok := f.v.(pyObj); ok {
+	if o, ok := f.v.(jsonObj); ok {
 		return o
 	}
-	return pyObj{}
+	return jsonObj{}
 }
 
 // resolveCompactWindow is _resolve_compact_window(model) with the live env
@@ -876,7 +876,7 @@ func (e *ptQEnv) resolveCompactWindow(model *string) ptQCompactWindow {
 		override = true
 	} else {
 		prefix := ""
-		msAll, _ := pyObjGet(settings, "modelSettings")
+		msAll, _ := jsonObjGet(settings, "modelSettings")
 		msVal, msKey, found := ptModelSettingsWindow(model, msAll)
 		if parsedMs := ptParseCompactWindowValue(msVal, found); parsedMs != nil {
 			tokens = ptClampCompactWindow(parsedMs)
@@ -890,7 +890,7 @@ func (e *ptQEnv) resolveCompactWindow(model *string) ptQCompactWindow {
 			if found && msVal != nil {
 				prefix = "modelSettings[" + msKey + "].autoCompactWindow=" + ptQRepr(msVal) + " (not a window, ignored); "
 			}
-			topVal, hasTop := pyObjGet(settings, "autoCompactWindow")
+			topVal, hasTop := jsonObjGet(settings, "autoCompactWindow")
 			if parsedTop := ptParseCompactWindowValue(topVal, hasTop); parsedTop != nil {
 				tokens = ptClampCompactWindow(parsedTop)
 				source = prefix + "autoCompactWindow=" + ptQStr(topVal)

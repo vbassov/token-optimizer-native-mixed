@@ -65,7 +65,7 @@ func avQuick(x *avCtx, args []string) int {
 	var keys []string
 	for _, kv := range comps {
 		if strings.HasPrefix(kv.k, "claude_md") {
-			if d, _ := kv.v.(pyObj); ptQTruthy(ptQGet(d, "exists", nil)) {
+			if d, _ := kv.v.(jsonObj); ptQTruthy(ptQGet(d, "exists", nil)) {
 				keys = append(keys, kv.k)
 			}
 		}
@@ -125,13 +125,13 @@ func avQuick(x *avCtx, args []string) int {
 	if containsStr(args, "--json") {
 		list := make([]any, len(top))
 		for i, o := range top {
-			list[i] = pyObj{{"name", o.name}, {"count", o.count}, {"tokens", o.tokens}, {"detail", o.detail}}
+			list[i] = jsonObj{{"name", o.name}, {"count", o.count}, {"tokens", o.tokens}, {"detail", o.detail}}
 		}
 		var quickWin any
 		if win != nil {
-			quickWin = pyObj{{"action", win.action}, {"savings", win.savings}, {"detail", win.detail}, {"extend", win.extend}}
+			quickWin = jsonObj{{"action", win.action}, {"savings", win.savings}, {"detail", win.detail}, {"extend", win.extend}}
 		}
-		result := pyObj{
+		result := jsonObj{
 			{"context_window", window},
 			{"context_source", source},
 			{"overhead_tokens", overhead},
@@ -151,7 +151,7 @@ func avQuick(x *avCtx, args []string) int {
 			{"subagent_cache", x.subagentBlock()},
 			{"usage_recommendations", mcRecsBlock(x.sc)},
 		}
-		x.c.Print(pyDumpsIndent(result, true))
+		x.c.Print(jsonDumpsIndent(result, true))
 		// Written last, so that a hand-off above leaves no snapshot behind.
 		avAutoSnapshot(x, comps, totals, window)
 		return 0
@@ -224,9 +224,9 @@ func avFmtWindow(size int64) string {
 }
 
 // avUnusedSkillsWin is transcript_product.quick_win; every exception is None.
-func avUnusedSkillsWin(x *avCtx, skills pyObj, product dbPlanProductCheck) *avWin {
-	trends, _ := dbCoachRecollectTrends(x.db).(pyObj)
-	ts, _ := ptQGet(trends, "skills", nil).(pyObj)
+func avUnusedSkillsWin(x *avCtx, skills jsonObj, product dbPlanProductCheck) *avWin {
+	trends, _ := dbCoachRecollectTrends(x.db).(jsonObj)
+	ts, _ := ptQGet(trends, "skills", nil).(jsonObj)
 	never, _ := ptQGet(ts, "never_used", nil).([]any)
 	names := map[string]bool{}
 	list, _ := ptQGet(skills, "names", nil).([]any)
@@ -249,7 +249,7 @@ func avUnusedSkillsWin(x *avCtx, skills pyObj, product dbPlanProductCheck) *avWi
 }
 
 // avAutoSnapshot is _auto_snapshot: kept for drift detection, never fails.
-func avAutoSnapshot(x *avCtx, comps, totals pyObj, window int64) {
+func avAutoSnapshot(x *avCtx, comps, totals jsonObj, window int64) {
 	dir := filepath.Join(x.c.snap, "auto-snapshots")
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
@@ -260,16 +260,16 @@ func avAutoSnapshot(x *avCtx, comps, totals pyObj, window int64) {
 		stamp += fmt.Sprintf(".%06d", us)
 	}
 	get := func(comp, key string, def any) any {
-		d, _ := ptQGet(comps, comp, nil).(pyObj)
+		d, _ := ptQGet(comps, comp, nil).(jsonObj)
 		return ptQGet(d, key, def)
 	}
 	var claudeMD int64
 	for _, kv := range comps {
-		if d, _ := kv.v.(pyObj); strings.HasPrefix(kv.k, "claude_md") && ptQTruthy(ptQGet(d, "exists", nil)) {
+		if d, _ := kv.v.(jsonObj); strings.HasPrefix(kv.k, "claude_md") && ptQTruthy(ptQGet(d, "exists", nil)) {
 			claudeMD += avInt(d, "tokens")
 		}
 	}
-	snap := pyObj{
+	snap := jsonObj{
 		{"timestamp", stamp},
 		{"context_window", window},
 		{"total_overhead", ptQGet(totals, "estimated_total", nil)},
@@ -294,6 +294,6 @@ func avAutoSnapshot(x *avCtx, comps, totals pyObj, window int64) {
 			}
 		}
 	}
-	body := strings.ReplaceAll(pyDumpsIndent(snap, true), "\n", ssStructFdopenNL)
+	body := strings.ReplaceAll(jsonDumpsIndent(snap, true), "\n", ssStructFdopenNL)
 	_ = os.WriteFile(filepath.Join(dir, "snap_"+now.Format("20060102_150405")+".json"), []byte(body), 0o600)
 }

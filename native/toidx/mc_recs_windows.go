@@ -68,7 +68,7 @@ func mcRecsStrict(fn func()) {
 // ---- block / item line / covers ------------------------------------------------------
 
 // mcRecsBlock is _recs_block() (a local Claude host: never None).
-func mcRecsBlock(x *mcScEnv) pyObj {
+func mcRecsBlock(x *mcScEnv) jsonObj {
 	if rec := ssRecsReadRecord(x.c); rec != nil {
 		or := func(k string, def any) any {
 			if v := ptQGet(rec, k, nil); ptQTruthy(v) {
@@ -76,14 +76,14 @@ func mcRecsBlock(x *mcScEnv) pyObj {
 			}
 			return def
 		}
-		return pyObj{{"present", true}, {"schema", int64(1)},
+		return jsonObj{{"present", true}, {"schema", int64(1)},
 			{"measured_ts", ptQGet(rec, "measured_ts", nil)},
 			{"window_days", or("window_days", int64(mcRecsWindowDays))},
 			{"complete", ptQTruthy(ptQGet(rec, "complete", nil))},
 			{"items", or("items", []any{})},
 			{"wins", or("wins", []any{})}}
 	}
-	return pyObj{{"present", false}, {"schema", int64(1)}, {"measured_ts", nil},
+	return jsonObj{{"present", false}, {"schema", int64(1)}, {"measured_ts", nil},
 		{"window_days", int64(mcRecsWindowDays)}, {"complete", false},
 		{"items", []any{}}, {"wins", []any{}}}
 }
@@ -91,7 +91,7 @@ func mcRecsBlock(x *mcScEnv) pyObj {
 // mcRecsItemLine is _recs_item_line(it): ok=false for None. A Python
 // exception panics mcRecsRaise.
 func mcRecsItemLine(itV any) (string, bool) {
-	it, isObj := itV.(pyObj)
+	it, isObj := itV.(jsonObj)
 	if !isObj {
 		mcRecsRaiseNow() // it.get: AttributeError
 	}
@@ -101,7 +101,7 @@ func mcRecsItemLine(itV any) (string, bool) {
 	}
 	idV := ptQGet(it, "id", nil)
 	switch idV.(type) {
-	case []any, pyObj:
+	case []any, jsonObj:
 		mcRecsRaiseNow() // an unhashable dict key: TypeError
 	}
 	def := idV
@@ -144,7 +144,7 @@ func mcRecsCovers(x *mcScEnv, id string) (res bool) {
 	}()
 	items, _ := ptQGet(mcRecsBlock(x), "items", nil).([]any)
 	for _, itV := range items {
-		it, isObj := itV.(pyObj)
+		it, isObj := itV.(jsonObj)
 		if !isObj {
 			mcRecsRaiseNow()
 		}
@@ -158,17 +158,17 @@ func mcRecsCovers(x *mcScEnv, id string) (res bool) {
 // ---- items ---------------------------------------------------------------------------
 
 // mcRecsWith is dict(base, **kw) where kw may replace base keys in place.
-func mcRecsWith(base pyObj, kw ...pyKV) pyObj {
+func mcRecsWith(base jsonObj, kw ...jsonKV) jsonObj {
 	out := ssObjCopy(base)
 	for _, kv := range kw {
-		out = pyObjSet(out, kv.k, kv.v)
+		out = jsonObjSet(out, kv.k, kv.v)
 	}
 	return out
 }
 
 // mcRecsCompactItem is _recs_compact_item(now).
-func mcRecsCompactItem(x *mcScEnv) pyObj {
-	base := pyObj{{"id", "compact_window"}, {"direction", "smaller"}, {"command", ""},
+func mcRecsCompactItem(x *mcScEnv) jsonObj {
+	base := jsonObj{{"id", "compact_window"}, {"direction", "smaller"}, {"command", ""},
 		{"tradeoff", "Compaction can drop early instructions."}}
 	rep := mcCompactAdviceDL(x.e, mcRecsWindowDays,
 		time.Now().Add(time.Duration(mcRecsCompactBudget*float64(time.Second))))
@@ -183,31 +183,31 @@ func mcRecsCompactItem(x *mcScEnv) pyObj {
 	}
 	truncated := ptQTruthy(ptQGet(obj, "truncated", nil))
 	windows, _ := ptQGet(obj, "windows", nil).([]any)
-	numbers := pyObj{{"setting", current}, {"recommended", current}, {"measure", measure},
+	numbers := jsonObj{{"setting", current}, {"recommended", current}, {"measure", measure},
 		{"sessions", sessions}, {"cache_read_tokens", totalCR}, {"window_days", days}}
-	item := func(kw ...pyKV) pyObj {
-		return mcRecsWith(append(ssObjCopy(base), pyKV{"numbers", numbers}, pyKV{"partial", truncated}), kw...)
+	item := func(kw ...jsonKV) jsonObj {
+		return mcRecsWith(append(ssObjCopy(base), jsonKV{"numbers", numbers}, jsonKV{"partial", truncated}), kw...)
 	}
 	if ptQTruthy(ptQGet(obj, "too_thin", nil)) || len(windows) == 0 {
-		return item(pyKV{"state", "not_enough_data"}, pyKV{"enough_data", false},
-			pyKV{"headline", "not enough session history to judge yet"},
-			pyKV{"reason", itoa64(sessions) + " sessions replayed, need at least " +
+		return item(jsonKV{"state", "not_enough_data"}, jsonKV{"enough_data", false},
+			jsonKV{"headline", "not enough session history to judge yet"},
+			jsonKV{"reason", itoa64(sessions) + " sessions replayed, need at least " +
 				strconv.Itoa(mcRecsAdviceMinSess) + " and one compaction"})
 	}
 	if truncated {
-		return item(pyKV{"state", "not_enough_data"}, pyKV{"enough_data", false},
-			pyKV{"headline", "the last measurement did not finish"},
-			pyKV{"reason", "the replay ran out of time before the whole window was read; it is retried tomorrow"})
+		return item(jsonKV{"state", "not_enough_data"}, jsonKV{"enough_data", false},
+			jsonKV{"headline", "the last measurement did not finish"},
+			jsonKV{"reason", "the replay ran out of time before the whole window was read; it is retried tomorrow"})
 	}
 	type cand struct {
-		w      pyObj
+		w      jsonObj
 		perDay float64
 		net    float64
 		window int64
 	}
 	var eligible []cand
 	for _, wV := range windows {
-		w, isObj := wV.(pyObj)
+		w, isObj := wV.(jsonObj)
 		if !isObj {
 			ptQFail("compact_advice window that is not a dict")
 		}
@@ -232,9 +232,9 @@ func mcRecsCompactItem(x *mcScEnv) pyObj {
 		eligible = append(eligible, cand{w, perDay, net, win})
 	}
 	if len(eligible) == 0 {
-		return item(pyKV{"state", "keep"}, pyKV{"enough_data", true},
-			pyKV{"headline", "your current setting fits your usage"},
-			pyKV{"reason", "no candidate cleared the bar: positive priced net, <=5 extra compactions a day, >=10% of cache reads avoided"})
+		return item(jsonKV{"state", "keep"}, jsonKV{"enough_data", true},
+			jsonKV{"headline", "your current setting fits your usage"},
+			jsonKV{"reason", "no candidate cleared the bar: positive priced net, <=5 extra compactions a day, >=10% of cache reads avoided"})
 	}
 	sort.SliceStable(eligible, func(i, j int) bool {
 		a, b := eligible[i], eligible[j]
@@ -249,9 +249,9 @@ func mcRecsCompactItem(x *mcScEnv) pyObj {
 	best := eligible[0]
 	share := ptQGet(best.w, "avoided_share_pct", nil)
 	netUSD := ptQGet(best.w, "net_usd", nil)
-	numbers = pyObjSet(numbers, "recommended", best.window)
-	numbers = append(numbers, pyKV{"avoided_share_pct", share}, pyKV{"net_usd", netUSD},
-		pyKV{"extra_compactions_per_day", pyRoundN(pyFl(best.perDay), 2).float()})
+	numbers = jsonObjSet(numbers, "recommended", best.window)
+	numbers = append(numbers, jsonKV{"avoided_share_pct", share}, jsonKV{"net_usd", netUSD},
+		jsonKV{"extra_compactions_per_day", pyRoundN(pyFl(best.perDay), 2).float()})
 	curK := "your current window"
 	if ptQTruthy(current) {
 		curK = itoa64(mcScFloorDiv(rep.defaultTokens, 1000)) + "K"
@@ -265,15 +265,15 @@ func mcRecsCompactItem(x *mcScEnv) pyObj {
 		" would have avoided about " + strconv.FormatFloat(shareF, 'f', 0, 64) + "% of cache-read tokens (" +
 		mcAdviceUSD(netF) + " net, ~" + strconv.FormatFloat(best.perDay, 'f', 1, 64) +
 		" extra compactions a day; estimate, last " + itoa64(days) + " days)"
-	return item(pyKV{"state", "recommend"}, pyKV{"enough_data", true},
-		pyKV{"command", "/autocompact " + itoa64(best.window)},
-		pyKV{"headline", headline},
-		pyKV{"reason", "best priced net among candidates inside the caps"})
+	return item(jsonKV{"state", "recommend"}, jsonKV{"enough_data", true},
+		jsonKV{"command", "/autocompact " + itoa64(best.window)},
+		jsonKV{"headline", headline},
+		jsonKV{"reason", "best priced net among candidates inside the caps"})
 }
 
 // mcRecsStatus is subagent_cache_status(now, use_cache=True): the class name
 // of the exception that escapes it, "" when it returned.
-func mcRecsStatus(x *mcScEnv, now float64) (st pyObj, exc string) {
+func mcRecsStatus(x *mcScEnv, now float64) (st jsonObj, exc string) {
 	defer func() {
 		if r := recover(); r != nil {
 			e, ok := r.(mcScExc)
@@ -288,22 +288,22 @@ func mcRecsStatus(x *mcScEnv, now float64) (st pyObj, exc string) {
 
 // mcRecsSubagentItem is _recs_subagent_item(now). A scan it runs is left in
 // *scan (its verdict not yet written; x judges as if it were).
-func mcRecsSubagentItem(x *mcScEnv, now float64, scan **mcScScan) pyObj {
+func mcRecsSubagentItem(x *mcScEnv, now float64, scan **mcScScan) jsonObj {
 	c := x.c
-	base := pyObj{{"id", "subagent_cache"}, {"direction", ""}, {"command", ""}, {"tradeoff", ""}}
+	base := jsonObj{{"id", "subagent_cache"}, {"direction", ""}, {"command", ""}, {"tradeoff", ""}}
 	marker := ssSCReadMarker(c)
 	var current any
 	if v, _ := ssReadSettingsChecked(c); v != nil {
-		if o, isObj := v.(pyObj); isObj {
-			current, _ = pyObjGet(o, ssSCKey)
+		if o, isObj := v.(jsonObj); isObj {
+			current, _ = jsonObjGet(o, ssSCKey)
 		}
 	}
 	var since *float64
 	if ssSCState(marker) == "set" && mcScIs1h(current) {
-		v, has := pyObjGet(marker, "set_ts")
+		v, has := jsonObjGet(marker, "set_ts")
 		if !has { // marker["set_ts"]: KeyError, caught by _recs_refresh_locked
-			return pyObj{{"id", "unknown"}, {"state", "not_enough_data"}, {"headline", ""},
-				{"numbers", pyObj{}}, {"command", ""}, {"direction", ""}, {"enough_data", false},
+			return jsonObj{{"id", "unknown"}, {"state", "not_enough_data"}, {"headline", ""},
+				{"numbers", jsonObj{}}, {"command", ""}, {"direction", ""}, {"enough_data", false},
 				{"reason", "builder failed: KeyError"}}
 		}
 		if f, st := pyFloatAny(v); st == pyFloatOK {
@@ -324,16 +324,16 @@ func mcRecsSubagentItem(x *mcScEnv, now float64, scan **mcScScan) pyObj {
 	}
 	st, exc := mcRecsStatus(x, now)
 	if exc != "" {
-		return mcRecsWith(base, pyKV{"state", "not_enough_data"}, pyKV{"enough_data", false},
-			pyKV{"headline", "the cache payoff could not be read"}, pyKV{"numbers", pyObj{}},
-			pyKV{"partial", true}, pyKV{"reason", "status unavailable: " + exc})
+		return mcRecsWith(base, jsonKV{"state", "not_enough_data"}, jsonKV{"enough_data", false},
+			jsonKV{"headline", "the cache payoff could not be read"}, jsonKV{"numbers", jsonObj{}},
+			jsonKV{"partial", true}, jsonKV{"reason", "status unavailable: " + exc})
 	}
-	var payoff pyObj
+	var payoff jsonObj
 	switch ptQGet(st, "payoff_source", nil) {
 	case "live", "cached":
-		payoff, _ = ptQGet(st, "payoff", nil).(pyObj)
+		payoff, _ = ptQGet(st, "payoff", nil).(jsonObj)
 	}
-	recV, _ := ptQGet(st, "recommendation", nil).(pyObj)
+	recV, _ := ptQGet(st, "recommendation", nil).(jsonObj)
 	action, _ := ptQGet(recV, "action", nil).(string)
 	line := ""
 	if l := ptQGet(recV, "line", nil); ptQTruthy(l) {
@@ -347,52 +347,52 @@ func mcRecsSubagentItem(x *mcScEnv, now float64, scan **mcScScan) pyObj {
 	if rpScriptGone(c.plan.root, "measure.py") {
 		cli = chShlexQuote(rpToidxPath(c.plan.root))
 	}
-	numbers := pyObj{{"setting", current}, {"recommended", nil}, {"measure", nil}}
+	numbers := jsonObj{{"setting", current}, {"recommended", nil}, {"measure", nil}}
 	if payoff != nil {
-		numbers = pyObjSet(numbers, "measure", ptQGet(payoff, "net_usd_est", nil))
-		numbers = append(numbers, pyKV{"subagent_requests", ptQGet(payoff, "subagent_requests", nil)},
-			pyKV{"savings_usd_est", ptQGet(payoff, "savings_usd_est", nil)},
-			pyKV{"premium_usd_est", ptQGet(payoff, "extra_write_cost_usd_est", nil)})
+		numbers = jsonObjSet(numbers, "measure", ptQGet(payoff, "net_usd_est", nil))
+		numbers = append(numbers, jsonKV{"subagent_requests", ptQGet(payoff, "subagent_requests", nil)},
+			jsonKV{"savings_usd_est", ptQGet(payoff, "savings_usd_est", nil)},
+			jsonKV{"premium_usd_est", ptQGet(payoff, "extra_write_cost_usd_est", nil)})
 	}
-	item := func(recommended any, kw ...pyKV) pyObj {
-		nums := pyObjSet(ssObjCopy(numbers), "recommended", recommended)
-		return mcRecsWith(append(ssObjCopy(base), pyKV{"numbers", nums}, pyKV{"partial", partial}), kw...)
+	item := func(recommended any, kw ...jsonKV) jsonObj {
+		nums := jsonObjSet(ssObjCopy(numbers), "recommended", recommended)
+		return mcRecsWith(append(ssObjCopy(base), jsonKV{"numbers", nums}, jsonKV{"partial", partial}), kw...)
 	}
 	if payoff == nil {
 		reason := line
 		if reason == "" {
 			reason = "the payoff scan has not finished yet"
 		}
-		return item(nil, pyKV{"state", "not_enough_data"}, pyKV{"enough_data", false},
-			pyKV{"headline", "not enough data yet"}, pyKV{"reason", reason})
+		return item(nil, jsonKV{"state", "not_enough_data"}, jsonKV{"enough_data", false},
+			jsonKV{"headline", "not enough data yet"}, jsonKV{"reason", reason})
 	}
 	decision := mcScJudgeStrict(payoff)
 	dReason := ptQGet(decision, "reason", nil)
 	if s, _ := ptQGet(decision, "decision", nil).(string); s == "not-enough-data" {
-		return item(nil, pyKV{"state", "not_enough_data"}, pyKV{"enough_data", false},
-			pyKV{"headline", "not enough subagent history to judge yet"}, pyKV{"reason", dReason})
+		return item(nil, jsonKV{"state", "not_enough_data"}, jsonKV{"enough_data", false},
+			jsonKV{"headline", "not enough subagent history to judge yet"}, jsonKV{"reason", dReason})
 	}
 	head := func(sep string) string {
 		h, _, _ := strings.Cut(line, sep)
 		return pyRstrip(h)
 	}
 	if action == "enable" {
-		return item("1h", pyKV{"state", "recommend"}, pyKV{"enough_data", true},
-			pyKV{"direction", "on"}, pyKV{"command", cli + " subagent-cache enable"},
-			pyKV{"headline", head("; turn on:")}, pyKV{"reason", dReason})
+		return item("1h", jsonKV{"state", "recommend"}, jsonKV{"enough_data", true},
+			jsonKV{"direction", "on"}, jsonKV{"command", cli + " subagent-cache enable"},
+			jsonKV{"headline", head("; turn on:")}, jsonKV{"reason", dReason})
 	}
 	if action == "disable" && ptQTruthy(ptQGet(recV, "manual", nil)) {
-		return item("off", pyKV{"state", "recommend"}, pyKV{"enough_data", true},
-			pyKV{"direction", "off"}, pyKV{"command", ""},
-			pyKV{"headline", head("; remove ")},
-			pyKV{"tradeoff", "Token Optimizer did not set this key, so it cannot remove it: delete " +
+		return item("off", jsonKV{"state", "recommend"}, jsonKV{"enough_data", true},
+			jsonKV{"direction", "off"}, jsonKV{"command", ""},
+			jsonKV{"headline", head("; remove ")},
+			jsonKV{"tradeoff", "Token Optimizer did not set this key, so it cannot remove it: delete " +
 				ssSCKey + " from settings.json by hand."},
-			pyKV{"reason", dReason})
+			jsonKV{"reason", dReason})
 	}
 	if action == "disable" {
-		return item("off", pyKV{"state", "recommend"}, pyKV{"enough_data", true},
-			pyKV{"direction", "off"}, pyKV{"command", cli + " subagent-cache disable"},
-			pyKV{"headline", head("; turn off:")}, pyKV{"reason", dReason})
+		return item("off", jsonKV{"state", "recommend"}, jsonKV{"enough_data", true},
+			jsonKV{"direction", "off"}, jsonKV{"command", cli + " subagent-cache disable"},
+			jsonKV{"headline", head("; turn off:")}, jsonKV{"reason", dReason})
 	}
 	recommended := "off"
 	if mcScIs1h(current) {
@@ -409,14 +409,14 @@ func mcRecsSubagentItem(x *mcScEnv, now float64, scan **mcScScan) pyObj {
 			if !ptQTruthy(reason) {
 				reason = stateName
 			}
-			return item(recommended, pyKV{"state", "not_applicable"}, pyKV{"enough_data", true},
-				pyKV{"headline", ""}, pyKV{"reason", reason})
+			return item(recommended, jsonKV{"state", "not_applicable"}, jsonKV{"enough_data", true},
+				jsonKV{"headline", ""}, jsonKV{"reason", reason})
 		}
 		if !ptQTruthy(reason) {
 			reason = "user-set"
 		}
-		return item(recommended, pyKV{"state", "keep"}, pyKV{"enough_data", true},
-			pyKV{"headline", "you set the key yourself; left alone"}, pyKV{"reason", reason})
+		return item(recommended, jsonKV{"state", "keep"}, jsonKV{"enough_data", true},
+			jsonKV{"headline", "you set the key yourself; left alone"}, jsonKV{"reason", reason})
 	}
 	headline := head("; nothing to do")
 	if headline == "" {
@@ -425,8 +425,8 @@ func mcRecsSubagentItem(x *mcScEnv, now float64, scan **mcScScan) pyObj {
 	if rest, ok := strings.CutPrefix(headline, "would not pay: "); ok {
 		headline = "a 1 hour cache would not pay on your usage (" + rest + ")"
 	}
-	return item(recommended, pyKV{"state", "keep"}, pyKV{"enough_data", true},
-		pyKV{"headline", headline}, pyKV{"reason", dReason})
+	return item(recommended, jsonKV{"state", "keep"}, jsonKV{"enough_data", true},
+		jsonKV{"headline", headline}, jsonKV{"reason", dReason})
 }
 
 // ---- history -------------------------------------------------------------------------
@@ -438,7 +438,7 @@ func mcRecsSubagentItem(x *mcScEnv, now float64, scan **mcScScan) pyObj {
 func mcRecsParseHistory(lines []string) []any {
 	out := []any{}
 	for _, l := range lines {
-		v, err := pyJSONLoads(l)
+		v, err := jsonLoads(l)
 		if err != nil {
 			return []any{}
 		}
@@ -476,7 +476,7 @@ type mcRecsHistPlan struct {
 	after   []any    // the history the wins read
 }
 
-func mcRecsPlanHistory(x *mcScEnv, entry pyObj) mcRecsHistPlan {
+func mcRecsPlanHistory(x *mcScEnv, entry jsonObj) mcRecsHistPlan {
 	var b strings.Builder
 	cmDumpsCompact(&b, entry)
 	plan := mcRecsHistPlan{line: b.String()}
@@ -672,7 +672,7 @@ func mcRecsKLabel(v any) string {
 			return x
 		}
 		return k(n)
-	case []any, pyObj:
+	case []any, jsonObj:
 		ptQFail("str() of a container") // TypeError, then its repr
 	}
 	n, ok := ptQNumOf(v)
@@ -694,27 +694,27 @@ func mcRecsKLabel(v any) string {
 
 // mcRecsWins is _recs_wins(items, now) over the history lines. A Python
 // exception panics mcRecsRaise.
-func mcRecsWins(items []pyObj, lines []any, now float64) []any {
+func mcRecsWins(items []jsonObj, lines []any, now float64) []any {
 	wins := []any{}
 	for _, it := range items {
 		iid, _ := ptQGet(it, "id", nil).(string)
-		nums, _ := ptQGet(it, "numbers", nil).(pyObj)
-		var pending pyObj
+		nums, _ := ptQGet(it, "numbers", nil).(jsonObj)
+		var pending jsonObj
 		var adopted *float64
 		for _, lnV := range lines {
-			ln, isObj := lnV.(pyObj)
+			ln, isObj := lnV.(jsonObj)
 			if !isObj {
 				mcRecsRaiseNow() // ln.get: AttributeError
 			}
-			var entries pyObj
+			var entries jsonObj
 			if v := ptQGet(ln, "items", nil); ptQTruthy(v) {
-				o, isObj := v.(pyObj)
+				o, isObj := v.(jsonObj)
 				if !isObj {
 					mcRecsRaiseNow()
 				}
 				entries = o
 			}
-			ent, isObj := ptQGet(entries, iid, nil).(pyObj)
+			ent, isObj := ptQGet(entries, iid, nil).(jsonObj)
 			if !isObj {
 				continue
 			}
@@ -757,7 +757,7 @@ func mcRecsWins(items []pyObj, lines []any, now float64) []any {
 			continue
 		}
 		improved := mcRecsImproved(iid, recommended, before, after)
-		wins = append(wins, pyObj{{"id", iid}, {"since_ts", *adopted}, {"before", before},
+		wins = append(wins, jsonObj{{"id", iid}, {"since_ts", *adopted}, {"before", before},
 			{"after", after}, {"improved", improved},
 			{"line", mcRecsWinLine(iid, recommended, before, after, improved, *adopted)}})
 	}
@@ -768,7 +768,7 @@ func mcRecsWins(items []pyObj, lines []any, now float64) []any {
 
 // mcRecsRefresh is usage_recommendations_refresh(token=env or None): the
 // record, or nil when another refresh holds the lock.
-func mcRecsRefresh(x *mcScEnv) pyObj {
+func mcRecsRefresh(x *mcScEnv) jsonObj {
 	c := x.c
 	now := mcScNow()
 	lock := filepath.Join(x.e.SnapDir, ssRecsLockName)
@@ -812,26 +812,26 @@ func mcRecsRefresh(x *mcScEnv) pyObj {
 	}()
 
 	// Measure: nothing is written before this block ends.
-	var items []pyObj
+	var items []jsonObj
 	partial := false
-	for _, build := range []func() pyObj{
-		func() pyObj { return mcRecsCompactItem(x) },
-		func() pyObj { return mcRecsSubagentItem(x, now, &scan) },
+	for _, build := range []func() jsonObj{
+		func() jsonObj { return mcRecsCompactItem(x) },
+		func() jsonObj { return mcRecsSubagentItem(x, now, &scan) },
 	} {
 		it := build()
 		partial = partial || ptQTruthy(ptQGet(it, "partial", nil))
 		items = append(items, ssObjDel(it, "partial"))
 	}
-	hist := pyObj{}
+	hist := jsonObj{}
 	for _, it := range items {
-		nums, _ := ptQGet(it, "numbers", nil).(pyObj)
+		nums, _ := ptQGet(it, "numbers", nil).(jsonObj)
 		id, _ := ptQGet(it, "id", nil).(string)
-		hist = pyObjSet(hist, id, pyObj{{"state", ptQGet(it, "state", nil)},
+		hist = jsonObjSet(hist, id, jsonObj{{"state", ptQGet(it, "state", nil)},
 			{"setting", ptQGet(nums, "setting", nil)},
 			{"recommended", ptQGet(nums, "recommended", nil)},
 			{"measure", ptQGet(nums, "measure", nil)}})
 	}
-	plan := mcRecsPlanHistory(x, pyObj{{"ts", now}, {"items", hist}})
+	plan := mcRecsPlanHistory(x, jsonObj{{"ts", now}, {"items", hist}})
 	var wins []any
 	mcRecsStrict(func() { wins = mcRecsWins(items, plan.after, now) })
 
@@ -839,7 +839,7 @@ func mcRecsRefresh(x *mcScEnv) pyObj {
 	writing = true
 	recordPath := filepath.Join(x.e.SnapDir, ssRecsRecordName)
 	if ssRecsReadRecord(c) == nil {
-		ssMiscWriteJSONAtomic(recordPath, pyObj{{"schema", int64(1)}, {"measured_ts", now},
+		ssMiscWriteJSONAtomic(recordPath, jsonObj{{"schema", int64(1)}, {"measured_ts", now},
 			{"window_days", int64(mcRecsWindowDays)}, {"complete", false}, {"provisional", true},
 			{"items", []any{}}, {"wins", []any{}}}, ".usage_recs.")
 	}
@@ -863,7 +863,7 @@ func mcRecsRefresh(x *mcScEnv) pyObj {
 	for i, it := range items {
 		itemsAny[i] = it
 	}
-	rec := pyObj{{"schema", int64(1)}, {"measured_ts", now}, {"window_days", int64(mcRecsWindowDays)},
+	rec := jsonObj{{"schema", int64(1)}, {"measured_ts", now}, {"window_days", int64(mcRecsWindowDays)},
 		{"complete", !partial}, {"items", itemsAny}, {"wins", wins}}
 	ssMiscWriteJSONAtomic(recordPath, rec, ".usage_recs.")
 	ssMiscLockRelease(lock, token)
@@ -893,7 +893,7 @@ func mcRecsCLI(x *mcScEnv, rest []string) int {
 	if sub == "refresh" {
 		rec := mcRecsRefresh(x)
 		if asJSON {
-			x.line(pyDumpsIndent(mcScNoneObj(rec), true))
+			x.line(jsonDumpsIndent(mcScNoneObj(rec), true))
 			return 0
 		}
 		switch {
@@ -908,7 +908,7 @@ func mcRecsCLI(x *mcScEnv, rest []string) int {
 	}
 	blk := mcRecsBlock(x)
 	if asJSON {
-		x.line(pyDumpsIndent(blk, true))
+		x.line(jsonDumpsIndent(blk, true))
 		return 0
 	}
 	x.line("\n[Token Optimizer] usage recommendations (measured daily; estimates only)")
@@ -929,7 +929,7 @@ func mcRecsCLI(x *mcScEnv, rest []string) int {
 			ptQFail("record wins that are not a list")
 		}
 		for _, wV := range wins {
-			w, isObj := wV.(pyObj)
+			w, isObj := wV.(jsonObj)
 			if !isObj {
 				mcRecsRaiseNow() // w.get: AttributeError
 			}
@@ -947,9 +947,9 @@ func mcRecsCLI(x *mcScEnv, rest []string) int {
 }
 
 // mcScNoneObj is `rec or {}`.
-func mcScNoneObj(o pyObj) pyObj {
+func mcScNoneObj(o jsonObj) jsonObj {
 	if len(o) == 0 {
-		return pyObj{}
+		return jsonObj{}
 	}
 	return o
 }

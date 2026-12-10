@@ -40,14 +40,14 @@ func faAfterCommitFail(db *pyDB, err error) *faResult {
 func (e *faEnv) cmdDetect(args []string) *faResult {
 	found, conf, detail := e.detectClaude()
 	if containsStr(args, "--json") {
-		v := []any{pyObj{
+		v := []any{jsonObj{
 			{"system", "claude"},
 			{"display_name", "Claude Code"},
 			{"found", found},
 			{"confidence", conf},
 			{"detail", detail},
 		}}
-		return &faResult{stdout: pyDumpsIndent(v, true) + "\n"}
+		return &faResult{stdout: jsonDumpsIndent(v, true) + "\n"}
 	}
 	var l faLines
 	l.p("\n  Fleet Auditor: System Detection")
@@ -131,7 +131,7 @@ func (e *faEnv) cmdScan(args []string) *faResult {
 	if asJSON {
 		systems := []any{}
 		if scanned {
-			systems = append(systems, pyObj{
+			systems = append(systems, jsonObj{
 				{"system", "claude"},
 				{"scanned", int64(len(runs))},
 				{"new", newCount},
@@ -139,7 +139,7 @@ func (e *faEnv) cmdScan(args []string) *faResult {
 				{"elapsed_ms", elapsedMS},
 			})
 		}
-		return &faResult{stdout: pyDumpsIndent(pyObj{
+		return &faResult{stdout: jsonDumpsIndent(jsonObj{
 			{"total_new", newCount},
 			{"systems", systems},
 			{"errors", mtStrList(errs)},
@@ -300,7 +300,7 @@ func (e *faEnv) cmdAudit(args []string) *faResult {
 		for _, f := range findings {
 			list = append(list, f.json())
 		}
-		stdout = pyDumpsIndent(list, true) + "\n"
+		stdout = jsonDumpsIndent(list, true) + "\n"
 	} else {
 		stdout = e.faAuditText(findings, unpriced)
 	}
@@ -326,7 +326,7 @@ func (e *faEnv) cmdAudit(args []string) *faResult {
 
 // faAuditText is cmd_audit's text report (it sorts the findings in place,
 // as Python does, after the --json branch would have printed them unsorted).
-func (e *faEnv) faAuditText(findings []*faFinding, unpriced pyObj) string {
+func (e *faEnv) faAuditText(findings []*faFinding, unpriced jsonObj) string {
 	var l faLines
 	l.p("\n  Fleet Audit: Waste Pattern Analysis")
 	l.p("  " + strings.Repeat("=", 50))
@@ -424,7 +424,7 @@ func (e *faEnv) cmdReport(args []string) *faResult {
 		totalCost, totalWaste := pyI(0), pyI(0)
 		for _, row := range stats {
 			cost := faOr0(row[4])
-			systems = append(systems, pyObj{
+			systems = append(systems, jsonObj{
 				{"system", faColAny(row[0])},
 				{"runs", faColAny(row[1])},
 				{"total_input", faOr0(row[2]).value()},
@@ -439,7 +439,7 @@ func (e *faEnv) cmdReport(args []string) *faResult {
 		}
 		for _, wr := range waste {
 			usd := faOr0(wr[4])
-			findings = append(findings, pyObj{
+			findings = append(findings, jsonObj{
 				{"system", faColAny(wr[0])},
 				{"type", faColAny(wr[1])},
 				{"severity", faColAny(wr[2])},
@@ -449,7 +449,7 @@ func (e *faEnv) cmdReport(args []string) *faResult {
 			})
 			totalWaste = pyAddN(totalWaste, usd)
 		}
-		stdout = pyDumpsIndent(pyObj{
+		stdout = jsonDumpsIndent(jsonObj{
 			{"period_days", days},
 			{"systems", systems},
 			{"waste_findings", findings},

@@ -78,7 +78,7 @@ func avUTCNaiveUS(x *avCtx, s string) (int64, bool) {
 // ---- autocompact_advice ------------------------------------------------------------------------
 
 type avTurn struct {
-	t       pyObj
+	t       jsonObj
 	us      int64
 	context int64
 	model   any
@@ -91,7 +91,7 @@ type avSession struct {
 }
 
 // avParseTurns is facade.parse_session_turns(path) as dicts.
-func avParseTurns(x *avCtx, path string) []pyObj {
+func avParseTurns(x *avCtx, path string) []jsonObj {
 	if !ptQExists(path) {
 		return nil
 	}
@@ -103,9 +103,9 @@ func avParseTurns(x *avCtx, path string) []pyObj {
 	if !ok {
 		ptQFail("parse_session_turns result that is not a list")
 	}
-	out := make([]pyObj, 0, len(list))
+	out := make([]jsonObj, 0, len(list))
 	for _, e := range list {
-		o, ok := e.(pyObj)
+		o, ok := e.(jsonObj)
 		if !ok {
 			ptQFail("turn that is not a dict")
 		}
@@ -137,7 +137,7 @@ func avRecentSessions(x *avCtx, days int) []avSession {
 		}
 		var turns []avTurn
 		for _, t := range avParseTurns(x, path) {
-			ts, has := pyObjGet(t, "timestamp")
+			ts, has := jsonObjGet(t, "timestamp")
 			s, isStr := ts.(string)
 			if !has || !isStr {
 				continue // KeyError / AttributeError
@@ -197,13 +197,13 @@ func avMedianCompactionCost(x *avCtx) (float64, bool) {
 }
 
 // avRecommend is autocompact_advice.recommend(facade): nil is None.
-func avRecommend(x *avCtx) (advice pyObj) {
+func avRecommend(x *avCtx) (advice jsonObj) {
 	if _, has := os.LookupEnv(avEnvWindow); has {
-		return pyObj{{"blocked", "env"}, {"text", "The environment override controls the compact window."}}
+		return jsonObj{{"blocked", "env"}, {"text", "The environment override controls the compact window."}}
 	}
 	pctText := "The existing percentage override changes the effective compact window."
 	if _, has := os.LookupEnv(avEnvPct); has {
-		return pyObj{{"blocked", "env"}, {"text", pctText}}
+		return jsonObj{{"blocked", "env"}, {"text", pctText}}
 	}
 	if avCatch(func() { advice = avRecommendBody(x, pctText) }) != "" {
 		return nil
@@ -211,7 +211,7 @@ func avRecommend(x *avCtx) (advice pyObj) {
 	return advice
 }
 
-func avRecommendBody(x *avCtx, pctText string) pyObj {
+func avRecommendBody(x *avCtx, pctText string) jsonObj {
 	sessions := avRecentSessions(x, 30)
 	counts := map[string]int{}
 	var order []string
@@ -257,14 +257,14 @@ func avRecommendBody(x *avCtx, pctText string) pyObj {
 	settings := x.c.env.readSettingsJSON()
 	envV := ptQGet(settings, "env", nil)
 	if !ptQTruthy(envV) {
-		envV = pyObj{}
+		envV = jsonObj{}
 	}
-	envO, ok := envV.(pyObj)
+	envO, ok := envV.(jsonObj)
 	if !ok {
 		avRaise("AttributeError")
 	}
 	if ptQGet(envO, avEnvPct, nil) != nil {
-		return pyObj{{"blocked", "env"}, {"text", pctText}}
+		return jsonObj{{"blocked", "env"}, {"text", pctText}}
 	}
 	current := avSettingsOnlyWindow(model, settings)
 	if current <= avRecommendedWindow {
@@ -350,22 +350,22 @@ func avRecommendBody(x *avCtx, pctText string) pyObj {
 	}
 	msV := ptQGet(settings, "modelSettings", nil)
 	if !ptQTruthy(msV) {
-		msV = pyObj{}
+		msV = jsonObj{}
 	}
-	ms, ok := msV.(pyObj)
+	ms, ok := msV.(jsonObj)
 	if !ok {
 		avRaise("AttributeError")
 	}
 	entryV := ptQGet(ms, model, nil)
 	if !ptQTruthy(entryV) {
-		entryV = pyObj{}
+		entryV = jsonObj{}
 	}
-	entry, ok := entryV.(pyObj)
+	entry, ok := entryV.(jsonObj)
 	if !ok {
 		ptQFail("modelSettings entry that is not a dict")
 	}
-	_, perModel := pyObjGet(entry, "autoCompactWindow")
-	return pyObj{{"model", model}, {"target", target}, {"current", current}, {"gross_usd_month", gross},
+	_, perModel := jsonObjGet(entry, "autoCompactWindow")
+	return jsonObj{{"model", model}, {"target", target}, {"current", current}, {"gross_usd_month", gross},
 		{"own_cost_usd_month", own}, {"net_usd_month", net}, {"per_model", perModel}, {"text", avCompactText}}
 }
 
@@ -373,10 +373,10 @@ func avRecommendBody(x *avCtx, pctText string) pyObj {
 // settings=settings) as recommend calls it: for a 1M-context model, with neither
 // compact variable in the process environment, so the settings.json env block is
 // not read.
-func avSettingsOnlyWindow(model string, settings pyObj) int64 {
+func avSettingsOnlyWindow(model string, settings jsonObj) int64 {
 	const modelWindow = 1_000_000
 	capped := func(n int64) int64 { return min(n, modelWindow) }
-	msAll, _ := pyObjGet(settings, "modelSettings")
+	msAll, _ := jsonObjGet(settings, "modelSettings")
 	msVal, _, found := ptModelSettingsWindow(&model, msAll)
 	if parsed := ptParseCompactWindowValue(msVal, found); parsed != nil {
 		return capped(ptClampCompactWindow(parsed))
@@ -384,7 +384,7 @@ func avSettingsOnlyWindow(model string, settings pyObj) int64 {
 	if s, ok := msVal.(string); found && ok && s == "auto" {
 		return capped(ptQCompactWindow1MDefault)
 	}
-	topVal, hasTop := pyObjGet(settings, "autoCompactWindow")
+	topVal, hasTop := jsonObjGet(settings, "autoCompactWindow")
 	if parsed := ptParseCompactWindowValue(topVal, hasTop); parsed != nil {
 		return capped(ptClampCompactWindow(parsed))
 	}
@@ -392,23 +392,23 @@ func avSettingsOnlyWindow(model string, settings pyObj) int64 {
 }
 
 // avCompactPlanItem is autocompact_advice.plan_item(facade, advice) for advice that is not blocked.
-func avCompactPlanItem(advice pyObj) pyObj {
+func avCompactPlanItem(advice jsonObj) jsonObj {
 	item := ssObjCopy(advice)
 	label := "Compact at 300K (recommended)"
 	if ptQTruthy(ptQGet(advice, "per_model", nil)) {
 		label += " for " + ptQStr(ptQGet(advice, "model", nil))
 	}
-	for _, kv := range []pyKV{{"id", "autocompact_window"}, {"kind", "autocompact_window"}, {"label", label},
+	for _, kv := range []jsonKV{{"id", "autocompact_window"}, {"kind", "autocompact_window"}, {"label", label},
 		{"tokens_per_request", int64(0)}, {"basis", ptQGet(advice, "text", nil)}, {"default_selected", true},
 		{"undo", mcCmdText(ptPluginRoot, "measure.py apply-safe --undo <receipt_id>")}} {
-		item = pyObjSet(item, kv.k, kv.v)
+		item = jsonObjSet(item, kv.k, kv.v)
 	}
 	return item
 }
 
 // avCompactApply is autocompact_advice.apply_item(facade, item, before_write).
-func avCompactApply(x *avCtx, item pyObj, beforeWrite func(pyObj)) pyObj {
-	fail := pyObj{{"ok", false}}
+func avCompactApply(x *avCtx, item jsonObj, beforeWrite func(jsonObj)) jsonObj {
+	fail := jsonObj{{"ok", false}}
 	target, model := ptQGet(item, "target", nil), ptQGet(item, "model", nil)
 	n, isNum := ptQNumOf(target)
 	m, isStr := model.(string)
@@ -425,29 +425,29 @@ func avCompactApply(x *avCtx, item pyObj, beforeWrite func(pyObj)) pyObj {
 	if !ok {
 		return fail
 	}
-	models, _ := ptQGet(settings, "modelSettings", nil).(pyObj)
-	modelSettings, isDict := ptQGet(models, m, nil).(pyObj)
-	_, hasKey := pyObjGet(modelSettings, "autoCompactWindow")
+	models, _ := ptQGet(settings, "modelSettings", nil).(jsonObj)
+	modelSettings, isDict := ptQGet(models, m, nil).(jsonObj)
+	_, hasKey := jsonObjGet(modelSettings, "autoCompactWindow")
 	perModel := isDict && hasKey
 	container := settings
 	if perModel {
 		container = modelSettings
 	}
-	previous, existed := pyObjGet(container, "autoCompactWindow")
+	previous, existed := jsonObjGet(container, "autoCompactWindow")
 	var recModel any
 	if perModel {
 		recModel = m
 	}
-	receipt := pyObj{{"ok", true}, {"before", previous}, {"before_exists", existed}, {"after", target}, {"model", recModel}}
+	receipt := jsonObj{{"ok", true}, {"before", previous}, {"before_exists", existed}, {"after", target}, {"model", recModel}}
 	if beforeWrite != nil {
 		beforeWrite(receipt)
 	}
 	if perModel {
-		modelSettings = pyObjSet(modelSettings, "autoCompactWindow", target)
-		models = pyObjSet(models, m, modelSettings)
-		settings = pyObjSet(settings, "modelSettings", models)
+		modelSettings = jsonObjSet(modelSettings, "autoCompactWindow", target)
+		models = jsonObjSet(models, m, modelSettings)
+		settings = jsonObjSet(settings, "modelSettings", models)
 	} else {
-		settings = pyObjSet(settings, "autoCompactWindow", target)
+		settings = jsonObjSet(settings, "autoCompactWindow", target)
 	}
 	if !ssWriteSettingsLocked(x.c, settings, false, &identity) {
 		return fail
@@ -456,7 +456,7 @@ func avCompactApply(x *avCtx, item pyObj, beforeWrite func(pyObj)) pyObj {
 }
 
 // avCompactUndo is autocompact_advice.undo_item(facade, receipt).
-func avCompactUndo(x *avCtx, receipt pyObj) bool {
+func avCompactUndo(x *avCtx, receipt jsonObj) bool {
 	release, ok := avSettingsLock(x.c)
 	if !ok {
 		return false
@@ -468,17 +468,17 @@ func avCompactUndo(x *avCtx, receipt pyObj) bool {
 		return false
 	}
 	model := ptQGet(receipt, "model", nil)
-	var container pyObj
-	var models pyObj
+	var container jsonObj
+	var models jsonObj
 	var key string
 	if model != nil {
-		models, _ = ptQGet(settings, "modelSettings", nil).(pyObj)
+		models, _ = ptQGet(settings, "modelSettings", nil).(jsonObj)
 		k, isStr := model.(string)
 		if !isStr {
 			ptQFail("receipt model that is not a str")
 		}
 		key = k
-		c, isDict := ptQGet(models, k, nil).(pyObj)
+		c, isDict := ptQGet(models, k, nil).(jsonObj)
 		if !isDict {
 			return false
 		}
@@ -491,17 +491,17 @@ func avCompactUndo(x *avCtx, receipt pyObj) bool {
 	}
 	beforeExists := ptQTruthy(ptQGet(receipt, "before_exists", nil))
 	if beforeExists {
-		before, has := pyObjGet(receipt, "before")
+		before, has := jsonObjGet(receipt, "before")
 		if !has {
 			avRaise("KeyError")
 		}
-		container = pyObjSet(container, "autoCompactWindow", before)
+		container = jsonObjSet(container, "autoCompactWindow", before)
 	} else {
 		container = ssObjDel(container, "autoCompactWindow")
 	}
 	if model != nil {
-		models = pyObjSet(models, key, container)
-		settings = pyObjSet(settings, "modelSettings", models)
+		models = jsonObjSet(models, key, container)
+		settings = jsonObjSet(settings, "modelSettings", models)
 	} else {
 		settings = container
 	}
@@ -538,7 +538,7 @@ func avColdConfigured(x *avCtx) string {
 }
 
 // avColdPlanItem is cold_guard.plan_item(facade).
-func avColdPlanItem(x *avCtx) pyObj {
+func avColdPlanItem(x *avCtx) jsonObj {
 	var mode string
 	if v, ok := os.LookupEnv("TOKEN_OPTIMIZER_COLD_GUARD"); ok && avIsColdMode(v) {
 		mode = v
@@ -557,7 +557,7 @@ func avColdPlanItem(x *avCtx) pyObj {
 	if events < 3 {
 		return nil
 	}
-	return pyObj{
+	return jsonObj{
 		{"id", "cold_guard:ask"}, {"kind", "cold_guard"},
 		{"label", "Ask before re-reading a cold session over 300K"},
 		{"tokens_per_request", nil}, {"net_usd_month", nil}, {"own_cost_usd_month", 0.0},
@@ -576,14 +576,14 @@ func avColdSetMode(x *avCtx, mode string) {
 }
 
 // avColdApply is cold_guard.apply_item(facade, item).
-func avColdApply(x *avCtx) pyObj {
+func avColdApply(x *avCtx) jsonObj {
 	previous := avColdConfigured(x)
 	avColdSetMode(x, "ask")
-	return pyObj{{"ok", true}, {"before", previous}, {"after", "ask"}}
+	return jsonObj{{"ok", true}, {"before", previous}, {"after", "ask"}}
 }
 
 // avColdUndo is cold_guard.undo_item(facade, receipt).
-func avColdUndo(x *avCtx, receipt pyObj) bool {
+func avColdUndo(x *avCtx, receipt jsonObj) bool {
 	before := ptQGet(receipt, "before", nil)
 	if !avIsColdMode(before) || !ssPyEqual(avColdConfigured(x), ptQGet(receipt, "after", nil)) {
 		return false
@@ -630,7 +630,7 @@ func avKwModActive(x *avCtx, now float64) bool {
 		if ptQGet(row, "source", nil) != "claude-code-mod" {
 			continue
 		}
-		ts, has := pyObjGet(row, "ts")
+		ts, has := jsonObjGet(row, "ts")
 		if !has {
 			avRaise("KeyError")
 		}
@@ -738,7 +738,7 @@ func avKwForecast(x *avCtx, days int, now float64) (positive bool, net, spend fl
 	for _, f := range colFindAllJSONLDays(x.sc.e, days) {
 		type entry struct {
 			ts float64
-			t  pyObj
+			t  jsonObj
 		}
 		var ordered []entry
 		for _, t := range avParseTurns(x, f.Path) {
@@ -848,7 +848,7 @@ func avKwForecast(x *avCtx, days int, now float64) (positive bool, net, spend fl
 }
 
 // avKeepwarmPlanItem is keepwarm_auto.plan_item(facade).
-func avKeepwarmPlanItem(x *avCtx) (item pyObj) {
+func avKeepwarmPlanItem(x *avCtx) (item jsonObj) {
 	if avCatch(func() {
 		if avIsTrue(x.c.readConfigFlag("keepwarm_auto", false)) || !avKwModActive(x, dbEpoch(time.Now())) {
 			return
@@ -862,7 +862,7 @@ func avKeepwarmPlanItem(x *avCtx) (item pyObj) {
 		if !positive || net <= 0 {
 			return
 		}
-		item = pyObj{
+		item = jsonObj{
 			{"id", "keepwarm_auto:on"}, {"kind", "keepwarm_auto"},
 			{"label", "Keep big sessions warm automatically (at most 2 per pause, 8 per day)"},
 			{"tokens_per_request", nil}, {"net_usd_month", net}, {"own_cost_usd_month", spend},
@@ -887,16 +887,16 @@ func avKwSetFlag(x *avCtx, enabled bool) any {
 }
 
 // avKwApply is keepwarm_auto.apply_item(facade, item).
-func avKwApply(x *avCtx, item pyObj) pyObj {
+func avKwApply(x *avCtx, item jsonObj) jsonObj {
 	if ptQGet(item, "id", nil) != "keepwarm_auto:on" {
 		avRaise("ValueError")
 	}
 	previous := avKwSetFlag(x, true)
-	return pyObj{{"ok", true}, {"before", previous}, {"after", true}}
+	return jsonObj{{"ok", true}, {"before", previous}, {"after", true}}
 }
 
 // avKwUndo is keepwarm_auto.undo_item(facade, receipt).
-func avKwUndo(x *avCtx, receipt pyObj) bool {
+func avKwUndo(x *avCtx, receipt jsonObj) bool {
 	// `flag is not receipt.get('after')`: the same bool, or both None.
 	same := func(a, b any) bool {
 		if a == nil && b == nil {

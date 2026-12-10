@@ -57,7 +57,7 @@ type dbGapLeanTurn struct {
 
 // dbGapLeanPrompt is _prompt_tokens(m, usage).
 func dbGapLeanPrompt(u any) int64 {
-	d, ok := u.(pyObj)
+	d, ok := u.(jsonObj)
 	if !ok {
 		return 0
 	}
@@ -223,13 +223,13 @@ func dbGapLeanScanCompactions(path string) ([]dbGapLeanComp, bool) {
 		if !ok {
 			continue
 		}
-		rec, isDict := v.(pyObj)
+		rec, isDict := v.(jsonObj)
 		if !isDict || colTruthy(colGet(rec, "isSidechain")) || !colCtdJSONEqStr(colGet(rec, "type"), "system") ||
 			!colCtdJSONEqStr(colGet(rec, "subtype"), "compact_boundary") {
 			continue
 		}
 		var value any
-		if meta, isDict := colGet(rec, "compactMetadata").(pyObj); isDict {
+		if meta, isDict := colGet(rec, "compactMetadata").(jsonObj); isDict {
 			value = colGet(meta, "preTokens")
 		}
 		var size int64
@@ -335,22 +335,22 @@ func (g *dbGapLean) scanWindow(path string) dbGapLeanScanned {
 			if !bytes.Contains(lb, []byte("assistant")) && !bytes.Contains(lb, []byte(`\u`)) {
 				continue
 			}
-			v, err := pyJSONLoads(cmDecodeUTF8Replace(lb))
+			v, err := jsonLoads(cmDecodeUTF8Replace(lb))
 			if err == errPyJSONUnsure {
 				ptQFail("db_gap_lean_json_unsure")
 			}
 			if err != nil {
 				continue
 			}
-			rec, isDict := v.(pyObj)
+			rec, isDict := v.(jsonObj)
 			if !isDict || colTruthy(colGet(rec, "isSidechain")) || !colCtdJSONEqStr(colGet(rec, "type"), "assistant") {
 				continue
 			}
-			msg, isDict := colGet(rec, "message").(pyObj)
+			msg, isDict := colGet(rec, "message").(jsonObj)
 			if !isDict {
 				continue
 			}
-			usage, isDict := colGet(msg, "usage").(pyObj)
+			usage, isDict := colGet(msg, "usage").(jsonObj)
 			if !isDict {
 				continue
 			}
@@ -421,14 +421,14 @@ func (g *dbGapLean) walk(path string, floor, avoided, threshold int64, noCap boo
 		if !bytes.Contains(lb, []byte(`"assistant"`)) && !bytes.Contains(lb, []byte("compact_boundary")) {
 			continue
 		}
-		v, err := pyJSONLoads(cmDecodeUTF8Replace(lb))
+		v, err := jsonLoads(cmDecodeUTF8Replace(lb))
 		if err == errPyJSONUnsure {
 			ptQFail("db_gap_lean_json_unsure")
 		}
 		if err != nil {
 			continue
 		}
-		rec, isDict := v.(pyObj)
+		rec, isDict := v.(jsonObj)
 		if !isDict {
 			continue
 		}
@@ -444,11 +444,11 @@ func (g *dbGapLean) walk(path string, floor, avoided, threshold int64, noCap boo
 		if !colCtdJSONEqStr(rtype, "assistant") || colTruthy(colGet(rec, "isSidechain")) || !dtOK || dt < floor {
 			continue
 		}
-		msg, isDict := dbGapLeanOrDict(colGet(rec, "message")).(pyObj)
+		msg, isDict := dbGapLeanOrDict(colGet(rec, "message")).(jsonObj)
 		if !isDict {
 			continue
 		}
-		usage, isDict := colGet(msg, "usage").(pyObj)
+		usage, isDict := colGet(msg, "usage").(jsonObj)
 		if !isDict || len(usage) == 0 {
 			continue
 		}
@@ -605,7 +605,7 @@ func (g *dbGapLean) score(row dbGapLeanRow, comps []dbGapLeanComp) (none dbGapLe
 		if d := stamp - ev; d > 180_000_000 || d < -180_000_000 {
 			continue
 		}
-		if dbGapLeanFollowed(pyDumps(attD, true, false), marker) {
+		if dbGapLeanFollowed(jsonDumps(attD, true, false), marker) {
 			delivered = true
 			break
 		}

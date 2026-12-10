@@ -100,7 +100,7 @@ func chNativeTo(data []byte, now time.Time, stdout io.Writer) bool {
 	if text == "" {
 		return true
 	}
-	out := pyDumps(pyObj{{"hookSpecificOutput", pyObj{
+	out := jsonDumps(jsonObj{{"hookSpecificOutput", jsonObj{
 		{"hookEventName", "SubagentStart"},
 		{"additionalContext", text},
 	}}}, true, false)

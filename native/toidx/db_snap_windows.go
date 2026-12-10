@@ -27,7 +27,7 @@ func init() {
 	dbRegister(dbUnit{ID: "snapshot", Keys: []string{"snapshot"}, Build: dbSnapBuild})
 }
 
-func dbSnapBuild(c *dbCtx) (pyObj, error) {
+func dbSnapBuild(c *dbCtx) (jsonObj, error) {
 	if c.PluginRoot == "" {
 		ptQFail("db_snap_plugin_root_unknown") // _is_plugin_installed resolves measure.__file__
 	}
@@ -36,7 +36,7 @@ func dbSnapBuild(c *dbCtx) (pyObj, error) {
 	defer func() { dbSnapForwardWarnings(c, sc) }()
 
 	var (
-		comps     pyObj
+		comps     jsonObj
 		baselines []any
 	)
 	if ssStructCatch(func() {
@@ -52,7 +52,7 @@ func dbSnapBuild(c *dbCtx) (pyObj, error) {
 	totals := ssStructTotals(comps)
 	calibration := ssStructCalibration(totals, baselines)
 	window, source := c.Env.detectContextWindow()
-	return pyObj{{"snapshot", pyObj{
+	return jsonObj{{"snapshot", jsonObj{
 		{"components", comps},
 		{"totals", totals},
 		{"session_baselines", baselines},

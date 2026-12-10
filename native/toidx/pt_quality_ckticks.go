@@ -31,7 +31,7 @@ func (e *ptQEnv) progressiveEnabled() bool {
 func ptQEpoch(t time.Time) float64 { return float64(t.UnixNano()) / 1e9 }
 
 // cooldownRemaining is _checkpoint_cooldown_remaining(result).
-func (e *ptQEnv) cooldownRemaining(result pyObj, now time.Time) int64 {
+func (e *ptQEnv) cooldownRemaining(result jsonObj, now time.Time) int64 {
 	cd := e.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_COOLDOWN_SECONDS", 90)
 	last := ptQGet(result, "last_checkpoint_epoch", nil)
 	if !ptQTruthy(last) {
@@ -56,19 +56,19 @@ func (e *ptQEnv) cooldownRemaining(result pyObj, now time.Time) int64 {
 // tickCheckpoints is the tail of quality_cache for result (the dict as the
 // last statement before the progressive checkpoint left it) and written (the
 // quality cache file's content at that point).
-func (e *ptQEnv) tickCheckpoints(p *ptQCachePlan, result, written pyObj, dry bool) {
-	result = ptQDeepCopy(result).(pyObj)
-	cur := ptQDeepCopy(written).(pyObj)
+func (e *ptQEnv) tickCheckpoints(p *ptQCachePlan, result, written jsonObj, dry bool) {
+	result = ptQDeepCopy(result).(jsonObj)
+	cur := ptQDeepCopy(written).(jsonObj)
 	now := func() time.Time {
 		if dry {
 			return e.now
 		}
 		return time.Now()
 	}
-	set := func(k string, v any) { result = pyObjSet(result, k, v) }
+	set := func(k string, v any) { result = jsonObjSet(result, k, v) }
 	write := func() {
 		if dry {
-			cur = ptQDeepCopy(result).(pyObj)
+			cur = ptQDeepCopy(result).(jsonObj)
 			return
 		}
 		ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, result)
@@ -192,7 +192,7 @@ func (e *ptQEnv) tickCheckpoints(p *ptQCachePlan, result, written pyObj, dry boo
 		}
 	}
 	unique := int64(len(files))
-	marker, ok := ptQGet(result, "edit_batch_marker", pyObj{}).(pyObj)
+	marker, ok := ptQGet(result, "edit_batch_marker", jsonObj{}).(jsonObj)
 	if !ok {
 		ptQFail("edit_batch_marker that is not a dict")
 	}
@@ -207,10 +207,10 @@ func (e *ptQEnv) tickCheckpoints(p *ptQCachePlan, result, written pyObj, dry boo
 		trigger := "milestone-edit-batch"
 		cp := capture(trigger, fill, score)
 		if cp != "" {
-			stats := pyObj{{"write_count", writes}, {"unique_file_count", unique}}
+			stats := jsonObj{{"write_count", writes}, {"unique_file_count", unique}}
 			set("edit_batch_marker", stats)
 			log := append([]any(nil), listOf("milestone_history")...)
-			log = append(log, pyObj{{"trigger", trigger}, {"write_count", writes}, {"unique_file_count", unique},
+			log = append(log, jsonObj{{"trigger", trigger}, {"write_count", writes}, {"unique_file_count", unique},
 				{"timestamp", ptQUTCISO(now())}})
 			if len(log) > 10 {
 				log = log[len(log)-10:]

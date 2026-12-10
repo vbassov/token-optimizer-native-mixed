@@ -145,14 +145,14 @@ func mcHookPayload(raw []byte) (map[string]any, string) {
 	if v, ok := ptParsePayload(raw); ok {
 		return v, ""
 	}
-	v, err := pyJSONLoads(cmDecodeUTF8Replace(raw))
+	v, err := jsonLoads(cmDecodeUTF8Replace(raw))
 	switch {
 	case err == errPyJSONUnsure:
 		return nil, "a hook payload json.loads may read differently"
 	case err != nil:
 		return map[string]any{}, ""
 	}
-	obj, isObj := v.(pyObj)
+	obj, isObj := v.(jsonObj)
 	if !isObj {
 		_, _ = io.WriteString(os.Stderr, "[hook_io] stdin JSON is "+mcPyTypeName(v)+
 			", not a dict; treating as empty (hook will no-op)\n")
@@ -162,7 +162,7 @@ func mcHookPayload(raw []byte) (map[string]any, string) {
 	in := map[string]any{}
 	for _, kv := range obj {
 		switch t := kv.v.(type) {
-		case pyObj:
+		case jsonObj:
 			if len(t) == 0 {
 				in[kv.k] = map[string]any{}
 			} else {
@@ -193,7 +193,7 @@ func mcPyTypeName(v any) string {
 		return "int"
 	case []any:
 		return "list"
-	case pyObj:
+	case jsonObj:
 		return "dict"
 	}
 	return "object"
@@ -222,7 +222,7 @@ func mcPlanCapture(e *ptQEnv, in map[string]any, trigger string) *pcCaptureJob {
 			j.outside = true
 			return j
 		}
-		var cache pyObj
+		var cache jsonObj
 		if ptQExists(file) {
 			cache = ptQReadQualityCache(e.cachePathFor(file))
 		}
@@ -294,7 +294,7 @@ func runListCheckpoints(args []string) int {
 
 type mcEvent struct {
 	ts  time.Time
-	obj pyObj
+	obj jsonObj
 }
 
 // mcCheckpointEvents reads the telemetry log, dropping what Python drops.
@@ -313,11 +313,11 @@ func mcCheckpointEvents(path string) []mcEvent {
 		if line = pyStrip(line); line == "" {
 			continue
 		}
-		v, err := pyJSONLoads(line)
+		v, err := jsonLoads(line)
 		if err != nil {
 			continue
 		}
-		obj, isObj := v.(pyObj)
+		obj, isObj := v.(jsonObj)
 		if !isObj {
 			continue
 		}
@@ -391,11 +391,11 @@ func runCheckpointStats(args []string) int {
 			}
 		}
 		var last any
-		var lastObj pyObj
+		var lastObj jsonObj
 		if len(window) > 0 {
 			sort.SliceStable(window, func(i, j int) bool { return window[i].ts.After(window[j].ts) })
 			for _, k := range []string{"timestamp", "session_id", "trigger", "fill_pct", "quality_score"} {
-				lastObj = append(lastObj, pyKV{k, ptQGet(window[0].obj, k, nil)})
+				lastObj = append(lastObj, jsonKV{k, ptQGet(window[0].obj, k, nil)})
 			}
 			last = lastObj
 		}
@@ -407,11 +407,11 @@ func runCheckpointStats(args []string) int {
 		raw, _ := e.env("TOKEN_OPTIMIZER_CHECKPOINT_TELEMETRY")
 		enabled := containsStr([]string{"1", "true", "yes", "on"}, strings.ToLower(raw))
 		if asJSON {
-			counts := pyObj{}
+			counts := jsonObj{}
 			for _, t := range triggers {
-				counts = append(counts, pyKV{t, int64(byTrigger[t])})
+				counts = append(counts, jsonKV{t, int64(byTrigger[t])})
 			}
-			out.WriteString(pyDumpsIndent(pyObj{
+			out.WriteString(jsonDumpsIndent(jsonObj{
 				{"enabled", enabled},
 				{"event_log", e.checkpointEventLog()},
 				{"days", int64(days)},
@@ -463,7 +463,7 @@ type mcCandidate struct {
 	date       any
 	ageMin     int64
 	hasCP      bool
-	obj        pyObj
+	obj        jsonObj
 }
 
 var mcCheckpointSIDRe = lazyRe(`^([0-9a-fA-F-]{8,})-\d{8}-\d{6}-`)
@@ -573,7 +573,7 @@ func mcCandidates(e *ptQEnv, days int) []mcCandidate {
 			c.ageMin = int64(now.Sub(cp.created).Seconds() / 60)
 			cpPath, age = cp.path, c.ageMin
 		}
-		c.obj = pyObj{
+		c.obj = jsonObj{
 			{"session_id", sid},
 			{"date", c.date},
 			{"project", strings.ReplaceAll(strings.TrimLeft(text(r[2]), "-"), "-", "/")},
@@ -619,7 +619,7 @@ func runResumeLean(args []string) int {
 	return mcRun(func(e *ptQEnv, out *strings.Builder) int {
 		fail := func(jsonMsg, text string) int {
 			if asJSON {
-				out.WriteString(pyDumps(pyObj{{"error", jsonMsg}}, true, false) + "\n")
+				out.WriteString(jsonDumps(jsonObj{{"error", jsonMsg}}, true, false) + "\n")
 			} else {
 				out.WriteString(text + "\n")
 			}
@@ -633,7 +633,7 @@ func runResumeLean(args []string) int {
 				for _, c := range cands {
 					list = append(list, c.obj)
 				}
-				out.WriteString(pyDumps(pyObj{{"candidates", list}}, true, false) + "\n")
+				out.WriteString(jsonDumps(jsonObj{{"candidates", list}}, true, false) + "\n")
 				return 0
 			}
 			if len(cands) == 0 {
@@ -684,7 +684,7 @@ func runResumeLean(args []string) int {
 			return fail("session not found", "[Token Optimizer] resume-lean: no checkpoint or session_log data for "+short+".")
 		}
 		if asJSON {
-			out.WriteString(pyDumps(pyObj{{"session_id", sid}, {"context", block}}, true, false) + "\n")
+			out.WriteString(jsonDumps(jsonObj{{"session_id", sid}, {"context", block}}, true, false) + "\n")
 		} else {
 			out.WriteString(block + "\n")
 		}

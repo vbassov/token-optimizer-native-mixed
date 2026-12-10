@@ -239,19 +239,19 @@ func TestSnMCPDisableEnableRoundTrip(t *testing.T) {
 		t.Fatalf("disable refused: %s", ssSettingsState.lastRefusal)
 	}
 	mid := snParse(t, mustRead(t, p))
-	servers, _ := pyObjGet(mid, "mcpServers")
-	disabled, _ := pyObjGet(mid, dmDisabledMCPKey)
-	if _, has := pyObjGet(servers.(pyObj), "alpha"); has {
+	servers, _ := jsonObjGet(mid, "mcpServers")
+	disabled, _ := jsonObjGet(mid, dmDisabledMCPKey)
+	if _, has := jsonObjGet(servers.(jsonObj), "alpha"); has {
 		t.Error("alpha still active")
 	}
-	if _, has := pyObjGet(servers.(pyObj), "beta"); !has {
+	if _, has := jsonObjGet(servers.(jsonObj), "beta"); !has {
 		t.Error("beta lost")
 	}
-	if _, has := pyObjGet(disabled.(pyObj), "alpha"); !has {
+	if _, has := jsonObjGet(disabled.(jsonObj), "alpha"); !has {
 		t.Error("alpha not in the disabled list")
 	}
 	for _, k := range []string{"theme", "futureThing", "hooks"} {
-		if _, has := pyObjGet(mid, k); !has {
+		if _, has := jsonObjGet(mid, k); !has {
 			t.Errorf("key %q lost", k)
 		}
 	}
@@ -260,22 +260,22 @@ func TestSnMCPDisableEnableRoundTrip(t *testing.T) {
 		t.Fatalf("enable refused: %s", ssSettingsState.lastRefusal)
 	}
 	end := snParse(t, mustRead(t, p))
-	if _, has := pyObjGet(end, dmDisabledMCPKey); has {
+	if _, has := jsonObjGet(end, dmDisabledMCPKey); has {
 		t.Error("empty disabled list was kept")
 	}
 	orig := snParse(t, snMCPSettings)
 	for _, k := range []string{"theme", "futureThing", "hooks"} {
-		a, _ := pyObjGet(orig, k)
-		b, _ := pyObjGet(end, k)
-		if pyDumps(a, true, true) != pyDumps(b, true, true) {
+		a, _ := jsonObjGet(orig, k)
+		b, _ := jsonObjGet(end, k)
+		if jsonDumps(a, true, true) != jsonDumps(b, true, true) {
 			t.Errorf("key %q changed", k)
 		}
 	}
-	a, _ := pyObjGet(orig, "mcpServers")
-	b, _ := pyObjGet(end, "mcpServers")
+	a, _ := jsonObjGet(orig, "mcpServers")
+	b, _ := jsonObjGet(end, "mcpServers")
 	// same servers and configs; order may differ (alpha moved to the end)
 	if !ssPyEqual(a, b) {
-		t.Errorf("servers after round trip:\n%s\nwant\n%s", pyDumps(b, true, true), pyDumps(a, true, true))
+		t.Errorf("servers after round trip:\n%s\nwant\n%s", jsonDumps(b, true, true), jsonDumps(a, true, true))
 	}
 	snNoSettingsTemps(t, p)
 }
@@ -365,13 +365,13 @@ func TestSnApplySafeReceiptsAndBackup(t *testing.T) {
 	if rows := avReceipts(r.x); len(rows) != 0 {
 		t.Errorf("receipts before any write: %v", rows)
 	}
-	r.appendReceipt(pyObj{{"receipt_id", "r1"}, {"status", "pending"}})
-	r.appendReceipt(pyObj{{"receipt_id", "r1"}, {"status", "complete"}})
+	r.appendReceipt(jsonObj{{"receipt_id", "r1"}, {"status", "pending"}})
+	r.appendReceipt(jsonObj{{"receipt_id", "r1"}, {"status", "complete"}})
 	rows := avReceipts(r.x)
 	if len(rows) != 2 {
 		t.Fatalf("receipts: %v", rows)
 	}
-	if id, _ := pyObjGet(rows[1], "status"); id != "complete" {
+	if id, _ := jsonObjGet(rows[1], "status"); id != "complete" {
 		t.Errorf("order not kept: %v", rows)
 	}
 	// a damaged line does not hide the others
@@ -426,12 +426,12 @@ func TestSnApplySafeUndoRestoresOriginalBytes(t *testing.T) {
 	if now, _ := snRead(t, p); now == original || !strings.Contains(now, dmDisabledMCPKey) {
 		t.Fatalf("settings not changed: %q", now)
 	}
-	r.appendReceipt(pyObj{{"receipt_id", "r1"}, {"status", "complete"}, {"backup_path", backup},
-		{"items", []any{pyObj{{"id", "unused_mcp:alpha"}, {"kind", "unused_mcp"}, {"ok", true}, {"undo_action", "enable"}}}}})
+	r.appendReceipt(jsonObj{{"receipt_id", "r1"}, {"status", "complete"}, {"backup_path", backup},
+		{"items", []any{jsonObj{{"id", "unused_mcp:alpha"}, {"kind", "unused_mcp"}, {"ok", true}, {"undo_action", "enable"}}}}})
 
 	res := r.undo("r1")
-	if ok, _ := pyObjGet(res, "ok"); ok != true {
-		t.Fatalf("undo failed: %s", pyDumps(res, true, true))
+	if ok, _ := jsonObjGet(res, "ok"); ok != true {
+		t.Fatalf("undo failed: %s", jsonDumps(res, true, true))
 	}
 	if after, _ := snRead(t, p); after != original {
 		t.Errorf("settings.json after undo:\n%q\nwant\n%q", after, original)
@@ -440,8 +440,8 @@ func TestSnApplySafeUndoRestoresOriginalBytes(t *testing.T) {
 
 	// a second undo of the same receipt is refused and changes nothing
 	again := r.undo("r1")
-	if e, _ := pyObjGet(again, "error"); e != "This receipt was already undone." {
-		t.Errorf("second undo: %s", pyDumps(again, true, true))
+	if e, _ := jsonObjGet(again, "error"); e != "This receipt was already undone." {
+		t.Errorf("second undo: %s", jsonDumps(again, true, true))
 	}
 	if after, _ := snRead(t, p); after != original {
 		t.Error("second undo touched settings.json")
@@ -453,17 +453,17 @@ func TestSnApplySafeUndoRefusals(t *testing.T) {
 	snWrite(t, p, `{"a": 1}`)
 	r := &avApplyRun{x: &avCtx{c: c}}
 
-	if res := r.undo("nope"); pyDumps(res, true, true) != `{"error": "Receipt not found.", "ok": false}` {
-		t.Errorf("unknown receipt: %s", pyDumps(res, true, true))
+	if res := r.undo("nope"); jsonDumps(res, true, true) != `{"error": "Receipt not found.", "ok": false}` {
+		t.Errorf("unknown receipt: %s", jsonDumps(res, true, true))
 	}
 
 	// a backup outside <snap>/apply-safe-backups is never trusted
 	outside := filepath.Join(t.TempDir(), "evil.json")
 	snWrite(t, outside, `{"hacked": true}`)
-	r.appendReceipt(pyObj{{"receipt_id", "r2"}, {"status", "complete"}, {"backup_path", outside}, {"items", []any{}}})
+	r.appendReceipt(jsonObj{{"receipt_id", "r2"}, {"status", "complete"}, {"backup_path", outside}, {"items", []any{}}})
 	res := r.undo("r2")
-	if e, _ := pyObjGet(res, "error"); e != "Settings backup is unavailable." {
-		t.Errorf("outside backup: %s", pyDumps(res, true, true))
+	if e, _ := jsonObjGet(res, "error"); e != "Settings backup is unavailable." {
+		t.Errorf("outside backup: %s", jsonDumps(res, true, true))
 	}
 	if after, _ := snRead(t, p); after != `{"a": 1}` {
 		t.Errorf("settings.json changed: %q", after)
@@ -473,11 +473,11 @@ func TestSnApplySafeUndoRefusals(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(snap, "apply-safe-backups"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r.appendReceipt(pyObj{{"receipt_id", "r3"}, {"status", "complete"},
+	r.appendReceipt(jsonObj{{"receipt_id", "r3"}, {"status", "complete"},
 		{"backup_path", filepath.Join(snap, "apply-safe-backups", "settings.json")}, {"items", []any{}}})
 	res = r.undo("r3")
-	if e, _ := pyObjGet(res, "error"); e != "Settings backup is unavailable." {
-		t.Errorf("missing backup: %s", pyDumps(res, true, true))
+	if e, _ := jsonObjGet(res, "error"); e != "Settings backup is unavailable." {
+		t.Errorf("missing backup: %s", jsonDumps(res, true, true))
 	}
 }
 

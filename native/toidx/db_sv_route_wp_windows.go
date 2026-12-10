@@ -50,8 +50,8 @@ func dbSvRouteAfterMin(c *dbCtx) int64 {
 
 // dbSvRouteKeyNum is d[k] for a number Python does arithmetic or comparisons on (KeyError,
 // TypeError raised).
-func dbSvRouteKeyNum(d pyObj, k string) pyNum {
-	v, ok := pyObjGet(d, k)
+func dbSvRouteKeyNum(d jsonObj, k string) pyNum {
+	v, ok := jsonObjGet(d, k)
 	if !ok {
 		dbSvRouteThrow("key")
 	}
@@ -82,7 +82,7 @@ func dbSvRouteStr(v any, why string) string {
 // ("sqlite"). baseline marks a window before install, where stored message counts stand
 // (col_msgs.go); the current side counts an unstamped row as having no messages. Only billed
 // row-days count as sessions.
-func dbSvRoutePriceWindow(c *dbCtx, db *pyDB, baseline bool, where string, params ...any) pyObj {
+func dbSvRoutePriceWindow(c *dbCtx, db *pyDB, baseline bool, where string, params ...any) jsonObj {
 	if colEnsureActivityView(db) != nil {
 		dbSvRouteThrow("sqlite")
 	}
@@ -107,20 +107,20 @@ func dbSvRoutePriceWindow(c *dbCtx, db *pyDB, baseline bool, where string, param
 	if result == nil {
 		return nil
 	}
-	result = pyObjSet(result, "sessions", count(""))
-	return pyObjSet(result, "sidechain_sessions", count("AND COALESCE(is_sidechain, 0) != 0 "))
+	result = jsonObjSet(result, "sessions", count(""))
+	return jsonObjSet(result, "sidechain_sessions", count("AND COALESCE(is_sidechain, 0) != 0 "))
 }
 
 // ---- anchors -----------------------------------------------------------------------------------
 
 // dbSvRoutePinned is savings._pinned_workload_anchor(): its metrics and label, ok=false for None.
-func dbSvRoutePinned(c *dbCtx) (pyObj, string, bool) {
+func dbSvRoutePinned(c *dbCtx) (jsonObj, string, bool) {
 	if !colTailPinnedAnchor(dbDetectColEnv(c)) {
 		return nil, "", false
 	}
 	v, _ := colTailReadJSON(filepath.Join(c.SnapshotDir, colTailPretoolFile), "db_sv_route_pinned_json")
-	data := v.(pyObj)
-	m := colGet(data, "metrics").(pyObj)
+	data := v.(jsonObj)
+	m := colGet(data, "metrics").(jsonObj)
 	label := "your earliest tracked month"
 	if lv := colGet(data, "label"); colTruthy(lv) {
 		label = dbSvRouteStr(lv, "db_sv_route_pinned_label_type")
@@ -131,12 +131,12 @@ func dbSvRoutePinned(c *dbCtx) (pyObj, string, bool) {
 // dbSvRouteWorkloadAnchor is install_baseline.workload_anchor(f, conn, tier): the frozen window
 // priced, ok=false for None. Its except (OSError, ValueError, TypeError) gives None, and so does
 // the pool after it (has_install_anchor is then true), so a raise inside is left to the pool.
-func dbSvRouteWorkloadAnchor(c *dbCtx, db *pyDB) (pyObj, string, bool) {
+func dbSvRouteWorkloadAnchor(c *dbCtx, db *pyDB) (jsonObj, string, bool) {
 	v, ok := colTailReadJSON(filepath.Join(c.SnapshotDir, "baseline_state.json"), "db_sv_route_anchor_json")
 	if !ok {
 		return nil, "", false
 	}
-	state, isDict := v.(pyObj)
+	state, isDict := v.(jsonObj)
 	if !isDict {
 		dbSvRouteThrow("attribute") // state.get: not caught there, nor by the pool
 	}
@@ -162,14 +162,14 @@ func dbSvRouteWorkloadAnchor(c *dbCtx, db *pyDB) (pyObj, string, bool) {
 
 // dbSvRouteStableAnchor is savings._stable_workload_anchor(before, month) -> (metrics, month)
 // (nil metrics = None).
-func dbSvRouteStableAnchor(c *dbCtx, before pyObj, month string) (out pyObj, label string) {
+func dbSvRouteStableAnchor(c *dbCtx, before jsonObj, month string) (out jsonObj, label string) {
 	if dbSvRouteCatch(func() { out, label = dbSvRouteStableAnchorTry(c, before, month) }, "os", "value", "type") {
 		return nil, month
 	}
 	return out, label
 }
 
-func dbSvRouteStableAnchorTry(c *dbCtx, before pyObj, month string) (pyObj, string) {
+func dbSvRouteStableAnchorTry(c *dbCtx, before jsonObj, month string) (jsonObj, string) {
 	path := filepath.Join(c.SnapshotDir, "workload_anchor.json")
 	env := dbDetectColEnv(c)
 	if _, err := os.Stat(path); err == nil {
@@ -177,11 +177,11 @@ func dbSvRouteStableAnchorTry(c *dbCtx, before pyObj, month string) (pyObj, stri
 		if !ok {
 			dbSvRouteThrow("value") // read_text / json.loads: OSError or ValueError, caught
 		}
-		frozen, isDict := v.(pyObj)
-		var metrics pyObj
+		frozen, isDict := v.(jsonObj)
+		var metrics jsonObj
 		hasMetrics := false
 		if isDict {
-			metrics, hasMetrics = colGet(frozen, "metrics").(pyObj)
+			metrics, hasMetrics = colGet(frozen, "metrics").(jsonObj)
 		}
 		if hasMetrics {
 			fm := ""
@@ -190,18 +190,18 @@ func dbSvRouteStableAnchorTry(c *dbCtx, before pyObj, month string) (pyObj, stri
 			}
 			if fm <= month && colTailFlatRatesEq(colGet(frozen, "rates")) &&
 				colCtdJSONEqInt(colGet(frozen, "activity_basis"), 1) && colTailMetricsUsable(env, metrics) {
-				raw, has := pyObjGet(frozen, "month")
+				raw, has := jsonObjGet(frozen, "month")
 				if !has {
 					dbSvRouteThrow("key") // frozen["month"]: KeyError, not caught there
 				}
 				frozenMonth := dbSvRouteStr(raw, "db_sv_route_workload_anchor_month_type")
-				var fresh pyObj
+				var fresh jsonObj
 				if frozenMonth == month {
 					fresh = before
 				}
 				if lent, changed := dbSvRouteLendClasses(metrics, fresh); changed {
 					metrics = lent
-					frozen = pyObjSet(frozen, "metrics", metrics)
+					frozen = jsonObjSet(frozen, "metrics", metrics)
 					if colTailWriteBaselineState(path, frozen) != nil {
 						dbSvRouteThrow("os")
 					}
@@ -212,7 +212,7 @@ func dbSvRouteStableAnchorTry(c *dbCtx, before pyObj, month string) (pyObj, stri
 	}
 	if len(before) > 0 && pyGE(dbSvRouteKeyNum(before, "sessions"), pyI(dbSvRouteMinAnchor(c))) &&
 		pyGT(dbSvRouteKeyNum(before, "api_calls"), pyI(0)) && pyGT(dbSvRouteKeyNum(before, "flat_usd"), pyI(0)) {
-		if colTailWriteBaselineState(path, pyObj{{"month", month}, {"metrics", before},
+		if colTailWriteBaselineState(path, jsonObj{{"month", month}, {"metrics", before},
 			{"rates", colTailFlatRatesObj()}, {"activity_basis", int64(1)},
 			{"captured_at", dbSmallISO(dbSmallNaive(c))}}) != nil {
 			dbSvRouteThrow("os")
@@ -224,15 +224,15 @@ func dbSvRouteStableAnchorTry(c *dbCtx, before pyObj, month string) (pyObj, stri
 // ---- own_price_card ------------------------------------------------------------------------------
 
 // dbSvRouteClassesOf is own_price_card.classes_of(metrics) (nil = None).
-func dbSvRouteClassesOf(metrics pyObj) []float64 {
-	classes, isDict := colGet(metrics, "classes").(pyObj)
+func dbSvRouteClassesOf(metrics jsonObj) []float64 {
+	classes, isDict := colGet(metrics, "classes").(jsonObj)
 	if !isDict {
 		return nil
 	}
 	out := make([]float64, len(colOPCClasses))
 	sum := make([]pyNum, len(colOPCClasses))
 	for i, k := range colOPCClasses {
-		v, has := pyObjGet(classes, k)
+		v, has := jsonObjGet(classes, k)
 		if !has {
 			return nil // KeyError
 		}
@@ -253,15 +253,15 @@ func dbSvRouteClassesOf(metrics pyObj) []float64 {
 
 // dbSvRouteLendClasses is own_price_card.lend_classes(frozen, fresh): the changed metrics and
 // whether they changed (Python changes frozen in place).
-func dbSvRouteLendClasses(frozen, fresh pyObj) (pyObj, bool) {
+func dbSvRouteLendClasses(frozen, fresh jsonObj) (jsonObj, bool) {
 	hasClasses := dbSvRouteClassesOf(frozen) != nil
 	hasModels := ptQTruthy(colGet(frozen, "model_classes"))
 	if (hasClasses && hasModels) || len(fresh) == 0 {
 		return frozen, false
 	}
 	split := dbSvRouteClassesOf(fresh)
-	num := func(d pyObj, k string) (float64, bool) {
-		v, has := pyObjGet(d, k)
+	num := func(d jsonObj, k string) (float64, bool) {
+		v, has := jsonObjGet(d, k)
 		if !has {
 			return 0, false // KeyError
 		}
@@ -281,22 +281,22 @@ func dbSvRouteLendClasses(frozen, fresh pyObj) (pyObj, bool) {
 	}
 	changed := false
 	if !hasClasses {
-		classes := make(pyObj, len(colOPCClasses))
+		classes := make(jsonObj, len(colOPCClasses))
 		for i, k := range colOPCClasses {
-			classes[i] = pyKV{k, float64(split[i]*old) / nw}
+			classes[i] = jsonKV{k, float64(split[i]*old) / nw}
 		}
-		frozen = pyObjSet(frozen, "classes", classes)
+		frozen = jsonObjSet(frozen, "classes", classes)
 		changed = true
 	}
 	if mc := colGet(fresh, "model_classes"); ptQTruthy(mc) && !hasModels {
-		frozen = pyObjSet(frozen, "model_classes", colLFLScale(mc, old/nw))
+		frozen = jsonObjSet(frozen, "model_classes", colLFLScale(mc, old/nw))
 		changed = true
 	}
 	return frozen, changed
 }
 
 // dbSvRouteOwnCard is own_price_card.card(facade, days) (nil = None).
-func dbSvRouteOwnCard(c *dbCtx, days int64) pyObj {
+func dbSvRouteOwnCard(c *dbCtx, days int64) jsonObj {
 	usage := dbPricingRoutingUsageByModel(c, int(days), "", "")
 	spent := make([]float64, len(colOPCClasses))
 	used := make([]float64, len(colOPCClasses))
@@ -316,7 +316,7 @@ func dbSvRouteOwnCard(c *dbCtx, days int64) pyObj {
 		if len(rates) == 0 {
 			continue
 		}
-		parts, _ := kv.v.(pyObj)
+		parts, _ := kv.v.(jsonObj)
 		total := 0.0
 		for i, pairs := range split {
 			for _, p := range pairs {
@@ -341,7 +341,7 @@ func dbSvRouteOwnCard(c *dbCtx, days int64) pyObj {
 	if whole <= 0 {
 		return nil
 	}
-	out := make(pyObj, 0, len(colOPCClasses))
+	out := make(jsonObj, 0, len(colOPCClasses))
 	for i, name := range colOPCClasses {
 		var rate float64
 		if used[i] > 0 {
@@ -356,13 +356,13 @@ func dbSvRouteOwnCard(c *dbCtx, days int64) pyObj {
 		if !(rate == rate && rate > 0) {
 			return nil
 		}
-		out = append(out, pyKV{name, pyRoundN(pyFl(rate), 6).f})
+		out = append(out, jsonKV{name, pyRoundN(pyFl(rate), 6).f})
 	}
 	return out
 }
 
 // dbSvRouteOwnApply is own_price_card.apply(facade, before, now, days) (nil = None).
-func dbSvRouteOwnApply(c *dbCtx, before, now pyObj, days int64) pyObj {
+func dbSvRouteOwnApply(c *dbCtx, before, now jsonObj, days int64) jsonObj {
 	b, n := dbSvRouteClassesOf(before), dbSvRouteClassesOf(now)
 	if b == nil || n == nil {
 		return nil
@@ -382,16 +382,16 @@ func dbSvRouteOwnApply(c *dbCtx, before, now pyObj, days int64) pyObj {
 	if !(bu > 0 && nu > 0) {
 		return nil
 	}
-	return pyObj{{"basis", "own_prices"}, {"rates", rates}, {"before_usd", bu}, {"now_usd", nu}}
+	return jsonObj{{"basis", "own_prices"}, {"rates", rates}, {"before_usd", bu}, {"now_usd", nu}}
 }
 
 // ---- like_for_like ------------------------------------------------------------------------------
 
 // dbSvRouteLFLValue is like_for_like.value_model_classes(facade, model_classes) (nil = None).
-func dbSvRouteLFLValue(c *dbCtx, modelClasses any) pyObj {
-	var classes pyObj
+func dbSvRouteLFLValue(c *dbCtx, modelClasses any) jsonObj {
+	var classes jsonObj
 	if ptQTruthy(modelClasses) {
-		d, isDict := modelClasses.(pyObj)
+		d, isDict := modelClasses.(jsonObj)
 		if !isDict {
 			dbSvRouteThrow("attribute") // (model_classes or {}).items()
 		}
@@ -399,9 +399,9 @@ func dbSvRouteLFLValue(c *dbCtx, modelClasses any) pyObj {
 	}
 	var usd, priced, all, unsplit, unpriced float64
 	unpricedModels := map[string]bool{}
-	refs := pyObj{}
+	refs := jsonObj{}
 	for _, kv := range classes {
-		parts, isDict := kv.v.(pyObj)
+		parts, isDict := kv.v.(jsonObj)
 		if !isDict {
 			continue
 		}
@@ -420,7 +420,7 @@ func dbSvRouteLFLValue(c *dbCtx, modelClasses any) pyObj {
 			ref = kv.k
 		}
 		rates := dbPricingClassRates(c, ref)
-		refs = pyObjSet(refs, kv.k, ref)
+		refs = jsonObjSet(refs, kv.k, ref)
 		if len(rates) == 0 {
 			unpriced = float64(unpriced + volume)
 			unpricedModels[kv.k] = true
@@ -449,13 +449,13 @@ func dbSvRouteLFLValue(c *dbCtx, modelClasses any) pyObj {
 	for i, k := range names {
 		models[i] = k
 	}
-	return pyObj{{"usd", usd}, {"coverage", priced / all}, {"priced_tokens", priced},
+	return jsonObj{{"usd", usd}, {"coverage", priced / all}, {"priced_tokens", priced},
 		{"total_tokens", all}, {"unpriced_tokens", unpriced}, {"unpriced_models", models},
 		{"unsplit_tokens", unsplit}, {"reference_models", refs}}
 }
 
 // dbSvRouteUsableValue is like_for_like.usable_value(facade, metrics) (nil = None).
-func dbSvRouteUsableValue(c *dbCtx, metrics pyObj) pyObj {
+func dbSvRouteUsableValue(c *dbCtx, metrics jsonObj) jsonObj {
 	v := dbSvRouteLFLValue(c, colGet(metrics, "model_classes"))
 	if v != nil && colGet(v, "coverage").(float64) >= dbSvRouteMinCover {
 		return v
@@ -466,13 +466,13 @@ func dbSvRouteUsableValue(c *dbCtx, metrics pyObj) pyObj {
 // dbSvRoutePriceArms is like_for_like.price_arms(facade, before, now, own) -> (before_usd,
 // now_usd, basis, detail) with own a lazy own_price_card.apply; ownV is what it evaluated to
 // (nil: None, or never evaluated).
-func dbSvRoutePriceArms(c *dbCtx, before, now pyObj, days int64) (b, n pyNum, basis string, detail, ownV pyObj) {
+func dbSvRoutePriceArms(c *dbCtx, before, now jsonObj, days int64) (b, n pyNum, basis string, detail, ownV jsonObj) {
 	b, n = dbSvRouteKeyNum(before, "flat_usd"), dbSvRouteKeyNum(now, "flat_usd")
 	likeB := dbSvRouteUsableValue(c, before)
 	likeN := dbSvRouteUsableValue(c, now)
 	if likeB != nil && likeN != nil {
 		return pyFl(colGet(likeB, "usd").(float64)), pyFl(colGet(likeN, "usd").(float64)),
-			"current_model_reference", pyObj{{"before", likeB}, {"now", likeN}}, nil
+			"current_model_reference", jsonObj{{"before", likeB}, {"now", likeN}}, nil
 	}
 	if days == 0 {
 		days = 30 // days or 30
@@ -511,7 +511,7 @@ type dbSvRoutePool struct {
 	comparedFrom                       string // "" = None: the current arm starts after the baseline
 	coverage                           any
 	engineT, engineActual, drift       float64
-	priceCard, priceDetail             pyObj // nil = None
+	priceCard, priceDetail             jsonObj // nil = None
 	priceBasis, capacity               string
 	unknownAnchor, unknownNow          int64
 }
@@ -587,7 +587,7 @@ func dbSvRouteWeightPoolTry(c *dbCtx, cutoff string, days int64, win *dbSvRouteA
 			break
 		}
 	}
-	var before pyObj
+	var before jsonObj
 	if pinned {
 		before, anchorMonth = metrics, label
 	} else {
@@ -614,7 +614,7 @@ func dbSvRouteWeightPoolTry(c *dbCtx, cutoff string, days int64, win *dbSvRouteA
 			win = &clipped
 		}
 	}
-	var now pyObj
+	var now jsonObj
 	if win != nil {
 		now = dbSvRouteActivityPrice(c, db, win)
 	} else {
@@ -677,7 +677,7 @@ func dbSvRouteLoc(c *dbCtx) *time.Location {
 // rule the current arm uses. In memory, no rescan. An aged-out window keeps its larger count,
 // which can only understate a saving, and a complete baseline is never traded for one that
 // is not.
-func dbSvRouteLendMessages(db *pyDB, frozen pyObj, start, end string) pyObj {
+func dbSvRouteLendMessages(db *pyDB, frozen jsonObj, start, end string) jsonObj {
 	if colCtdJSONEqInt(colGet(frozen, "messages_basis"), colMessagesBasis) {
 		return frozen
 	}
@@ -700,8 +700,8 @@ func dbSvRouteLendMessages(db *pyDB, frozen pyObj, start, end string) pyObj {
 	if !ok || messages <= 0 || old <= 0 || math.Abs(tokens-old) > dbSvRouteRebuildTol*old {
 		return frozen
 	}
-	lent := pyObjSet(pyObjSet(colCopyObj(frozen), "messages", messages), "unmessaged_tokens", unmessaged)
-	if _, has := pyObjGet(frozen, "sessions"); has && colMessagesComplete(frozen) && !colMessagesComplete(lent) {
+	lent := jsonObjSet(jsonObjSet(colCopyObj(frozen), "messages", messages), "unmessaged_tokens", unmessaged)
+	if _, has := jsonObjGet(frozen, "sessions"); has && colMessagesComplete(frozen) && !colMessagesComplete(lent) {
 		return frozen
 	}
 	return lent
@@ -709,7 +709,7 @@ func dbSvRouteLendMessages(db *pyDB, frozen pyObj, start, end string) pyObj {
 
 // dbSvRoutePoolOf is the pricing half of _session_weight_pool_savings (after the connection
 // closed): nil for None.
-func dbSvRoutePoolOf(c *dbCtx, before, now pyObj, anchorMonth string, days int64) *dbSvRoutePool {
+func dbSvRoutePoolOf(c *dbCtx, before, now jsonObj, anchorMonth string, days int64) *dbSvRoutePool {
 	bN, bUSD, bTok := dbSvRouteKeyNum(before, "sessions"), dbSvRouteKeyNum(before, "usd"), dbSvRouteKeyNum(before, "tokens")
 	nN, nUSD, nTok := dbSvRouteKeyNum(now, "sessions"), dbSvRouteKeyNum(now, "usd"), dbSvRouteKeyNum(now, "tokens")
 	bFlat, nFlat, basis, detail, own := dbSvRoutePriceArms(c, before, now, days)
@@ -876,12 +876,12 @@ func dbSvRouteVerdictState(p *dbSvRoutePool) string {
 // dbSvRouteOtherUnits is own_price_card.other_units(unit, before, now, before_usd, now_usd):
 // the same two arms per every unit the headline does not use, for disclosure only. The
 // API-call row is listed even when its data is missing, so a gap is never hidden.
-func dbSvRouteOtherUnits(unit string, before, now pyObj, beforeUSD, nowUSD float64, msgsOK, callsOK bool) []any {
-	num := func(m pyObj, k string) float64 {
+func dbSvRouteOtherUnits(unit string, before, now jsonObj, beforeUSD, nowUSD float64, msgsOK, callsOK bool) []any {
+	num := func(m jsonObj, k string) float64 {
 		f, _ := colTailNum(colGet(m, k), "other_units_number")
 		return f
 	}
-	output := func(m pyObj) float64 {
+	output := func(m jsonObj) float64 {
 		if cl := dbSvRouteClassesOf(m); cl != nil {
 			return cl[1] // colOPCClasses order: input, output, cache_read, cache_write
 		}
@@ -902,13 +902,13 @@ func dbSvRouteOtherUnits(unit string, before, now pyObj, beforeUSD, nowUSD float
 			continue
 		}
 		if !counted {
-			out = append(out, pyObj{{"unit", cand.name}, {"capacity_pct", nil}, {"missing", true}})
+			out = append(out, jsonObj{{"unit", cand.name}, {"capacity_pct", nil}, {"missing", true}})
 			continue
 		}
 		pct := pyRoundN(pyFl(((beforeUSD/cand.b)/(nowUSD/cand.n)-1)*100), 1).f
-		row := pyObj{{"unit", cand.name}, {"capacity_pct", pct}}
+		row := jsonObj{{"unit", cand.name}, {"capacity_pct", pct}}
 		if !cand.usable {
-			row = append(row, pyKV{"partial", true})
+			row = append(row, jsonKV{"partial", true})
 		}
 		out = append(out, row)
 	}
@@ -946,15 +946,15 @@ func dbSvRouteNoneIfEmpty(s string) any {
 }
 
 // payload is _weight_pool_payload(pool).
-func (p *dbSvRoutePool) payload() pyObj {
+func (p *dbSvRoutePool) payload() jsonObj {
 	r := func(f float64, nd int) float64 { return pyRoundN(pyFl(f), nd).f }
 	var cross any
 	if p.cross != nil {
 		agrees, gap := dbSvRouteAgrees(p.transformation, p.cross.t)
-		cross = pyObj{{"unit", p.cross.unit}, {"transformation_usd", r(p.cross.t, 2)},
+		cross = jsonObj{{"unit", p.cross.unit}, {"transformation_usd", r(p.cross.t, 2)},
 			{"agrees", agrees}, {"gap_pct", gap}}
 	}
-	out := pyObj{
+	out := jsonObj{
 		{"anchor_month", p.anchorMonth},
 		{"work_unit", p.unit},
 		{"before_units", p.bUnits.value()},
@@ -980,39 +980,39 @@ func (p *dbSvRoutePool) payload() pyObj {
 		{"price_basis", p.priceBasis},
 	}
 	// like_for_like.pool_price_disclosures(pool)
-	before, now := pyObj{}, pyObj{}
+	before, now := jsonObj{}, jsonObj{}
 	if p.priceDetail != nil {
-		before = colGet(p.priceDetail, "before").(pyObj)
-		now = colGet(p.priceDetail, "now").(pyObj)
+		before = colGet(p.priceDetail, "before").(jsonObj)
+		now = colGet(p.priceDetail, "now").(jsonObj)
 	}
 	round0 := func(v any) int64 {
 		f, _ := v.(float64) // the valued figures are floats; absent is 0.0
 		return pyRound0(pyFl(f))
 	}
 	out = append(out,
-		pyKV{"price_coverage", colGet(now, "coverage")},
-		pyKV{"before_price_coverage", colGet(before, "coverage")},
-		pyKV{"unpriced_tokens", round0(colGet(now, "unpriced_tokens"))},
-		pyKV{"unpriced_models", colGet(now, "unpriced_models")},
-		pyKV{"unsplit_tokens_priced_at_input", round0(colGet(now, "unsplit_tokens"))},
-		pyKV{"reference_models", colGet(now, "reference_models")},
-		pyKV{"capacity_assumption", p.capacity},
+		jsonKV{"price_coverage", colGet(now, "coverage")},
+		jsonKV{"before_price_coverage", colGet(before, "coverage")},
+		jsonKV{"unpriced_tokens", round0(colGet(now, "unpriced_tokens"))},
+		jsonKV{"unpriced_models", colGet(now, "unpriced_models")},
+		jsonKV{"unsplit_tokens_priced_at_input", round0(colGet(now, "unsplit_tokens"))},
+		jsonKV{"reference_models", colGet(now, "reference_models")},
+		jsonKV{"capacity_assumption", p.capacity},
 	)
 	if p.priceBasis != "current_model_reference" {
 		rates := colTailFlatRatesObj()
 		if p.priceCard != nil {
-			rates = dbCopy(colGet(p.priceCard, "rates")).(pyObj)
+			rates = dbCopy(colGet(p.priceCard, "rates")).(jsonObj)
 		}
-		out = append(out, pyKV{"flat_rates", rates})
+		out = append(out, jsonKV{"flat_rates", rates})
 	}
 	return out
 }
 
 // dbSvRouteMethodDisclosures is like_for_like.method_disclosures(weight_pool, subagent_window)
 // for a pool (None gives {}).
-func dbSvRouteMethodDisclosures(p *dbSvRoutePool, subActual, subCF, subDelta float64) pyObj {
+func dbSvRouteMethodDisclosures(p *dbSvRoutePool, subActual, subCF, subDelta float64) jsonObj {
 	if p == nil {
-		return pyObj{}
+		return jsonObj{}
 	}
 	r2 := func(f float64) float64 { return pyRoundN(pyFl(f), 2).f }
 	reason := "Both cards now use the same current per-model-family reference prices, " +
@@ -1024,8 +1024,8 @@ func dbSvRouteMethodDisclosures(p *dbSvRoutePool, subActual, subCF, subDelta flo
 			p.unit + ". A change in messages per API call can move the two indices " +
 			"differently even when their price basis is identical."
 	}
-	return pyObj{
-		{"subagent_accounting", pyObj{
+	return jsonObj{
+		{"subagent_accounting", jsonObj{
 			{"included_in_session_weight_pool", true},
 			{"counted_when_to_caused", true},
 			{"counting_method", "inside the work-normalized pool: nested delegated usage/calls are " +
@@ -1041,7 +1041,7 @@ func dbSvRouteMethodDisclosures(p *dbSvRoutePool, subActual, subCF, subDelta flo
 				"in the pool itself. The raw subagent scan overlaps those rows, so its " +
 				"delta is drill-down evidence only; adding it would double count."},
 		}},
-		{"cost_per_message_comparison", pyObj{
+		{"cost_per_message_comparison", jsonObj{
 			{"same_price_basis", p.priceBasis == "current_model_reference"},
 			{"trend_price_basis", "current_model_reference"},
 			{"transformation_price_basis", p.priceBasis},
@@ -1084,7 +1084,7 @@ func dbSvRouteWeightPoolCaveat(anchor string, provenance any, unit string) strin
 		"Delegated (subagent) spend is included. The per-unit delta " +
 		"cannot separate Token Optimizer's effect from your own behaviour " +
 		"drift -- the metered floor is the part we can prove action by action."
-	prov, _ := provenance.(pyObj)
+	prov, _ := provenance.(jsonObj)
 	if note, _ := colGet(prov, "note").(string); note != "" {
 		return text + " " + note
 	}

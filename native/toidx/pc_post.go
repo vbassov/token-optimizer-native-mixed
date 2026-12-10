@@ -43,7 +43,7 @@ const (
 
 // pcFollow is the decided nudge follow-through.
 type pcFollow struct {
-	result    pyObj            // the result with the fire state consumed (what the cache gets)
+	result    jsonObj          // the result with the fire state consumed (what the cache gets)
 	candidate bool             // fill_delta > 5 and within the window (the credit still checks already_credited)
 	event     *ptQPlannedEvent // the credit, planned (candidate only)
 
@@ -59,8 +59,8 @@ type pcPost struct {
 	msgs      ptQTickMessages
 	follow    *pcFollow
 
-	finalResult pyObj // what the checkpoints see as `result`
-	finalWrite  pyObj // the cache file's content when they run
+	finalResult jsonObj // what the checkpoints see as `result`
+	finalWrite  jsonObj // the cache file's content when they run
 }
 
 // pcPostNativeTo answers a PostCompact payload (true) or hands it off (false,
@@ -347,7 +347,7 @@ func (e *ptQEnv) recentCompactBoundary(path string) bool {
 		return false
 	}
 	mark := []byte("compact_boundary")
-	var row pyObj
+	var row jsonObj
 	found := false
 	for i := bytes.LastIndex(tail, mark); i >= 0; {
 		start := bytes.LastIndexByte(tail[:i], '\n') + 1
@@ -373,18 +373,18 @@ func (e *ptQEnv) recentCompactBoundary(path string) bool {
 }
 
 // pcBoundaryRow is json.loads(line) being a system compact_boundary row.
-func pcBoundaryRow(line []byte) (pyObj, bool) {
+func pcBoundaryRow(line []byte) (jsonObj, bool) {
 	if bytes.HasPrefix(line, []byte("\xef\xbb\xbf")) {
 		ptQFail("utf-8-sig line in a transcript tail")
 	}
 	if !utf8.Valid(line) {
 		return nil, false // json.loads(bytes) raises UnicodeDecodeError: row = None
 	}
-	v, err := pyJSONLoads(string(line))
+	v, err := jsonLoads(string(line))
 	if err != nil {
 		return nil, false
 	}
-	o, isObj := v.(pyObj)
+	o, isObj := v.(jsonObj)
 	if !isObj {
 		return nil, false
 	}

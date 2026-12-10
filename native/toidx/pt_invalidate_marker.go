@@ -67,22 +67,22 @@ func ptPlanMarker(raw any, language func() (string, bool)) (ptMarkerOutcome, boo
 		}
 		return ptMarkerOutcome{}, false // json.loads(int/bytes): TypeError or a decode
 	}
-	v, err := pyJSONLoads(text)
+	v, err := jsonLoads(text)
 	if err != nil {
 		if errors.Is(err, errPyJSONDecode) {
 			return ptMarkerOutcome{action: ptMarkerClear}, true
 		}
 		return ptMarkerOutcome{}, false
 	}
-	data, isDict := v.(pyObj)
+	data, isDict := v.(jsonObj)
 	if !isDict {
 		return ptMarkerOutcome{}, true // data.get raises AttributeError: swallowed, nothing written
 	}
-	if res, _ := pyObjGet(data, "resolved"); pyTruthyAny(res) {
+	if res, _ := jsonObjGet(data, "resolved"); pyTruthyAny(res) {
 		return ptMarkerOutcome{}, true
 	}
 	lang := ""
-	if lv, _ := pyObjGet(data, "lang"); pyTruthyAny(lv) {
+	if lv, _ := jsonObjGet(data, "lang"); pyTruthyAny(lv) {
 		s, ok := lv.(string)
 		if !ok {
 			return ptMarkerOutcome{}, false
@@ -96,7 +96,7 @@ func ptPlanMarker(raw any, language func() (string, bool)) (ptMarkerOutcome, boo
 		lang = l
 	}
 	pattern := lang
-	if bv, _ := pyObjGet(data, "band"); pyTruthyAny(bv) {
+	if bv, _ := jsonObjGet(data, "band"); pyTruthyAny(bv) {
 		s, ok := bv.(string)
 		if !ok {
 			return ptMarkerOutcome{}, false
@@ -108,7 +108,7 @@ func ptPlanMarker(raw any, language func() (string, bool)) (ptMarkerOutcome, boo
 	if _, ok := redactCredentials(pattern, false); !ok {
 		return ptMarkerOutcome{}, false
 	}
-	out := make(pyObj, len(data), len(data)+1)
+	out := make(jsonObj, len(data), len(data)+1)
 	copy(out, data)
 	resolved := false
 	for i := range out {
@@ -118,9 +118,9 @@ func ptPlanMarker(raw any, language func() (string, bool)) (ptMarkerOutcome, boo
 		}
 	}
 	if !resolved {
-		out = append(out, pyKV{"resolved", int64(1)})
+		out = append(out, jsonKV{"resolved", int64(1)})
 	}
-	return ptMarkerOutcome{action: ptMarkerResolve, pattern: pattern, newValue: pyDumps(out, true, false)}, true
+	return ptMarkerOutcome{action: ptMarkerResolve, pattern: pattern, newValue: jsonDumps(out, true, false)}, true
 }
 
 // resolveMarkers runs the planned markers in Python's order.

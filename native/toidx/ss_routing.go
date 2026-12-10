@@ -75,7 +75,7 @@ func ssRoutingDefault(c *ssCtx) {
 		return
 	}
 	for _, n := range p.commit(c) {
-		c.Print(pyDumps(pyObj{{"systemMessage", n}}, true, false))
+		c.Print(jsonDumps(jsonObj{{"systemMessage", n}}, true, false))
 	}
 }
 
@@ -264,7 +264,7 @@ func ssRoutingRecordInjection(snap string) bool {
 		if hasR {
 			rem = &removed
 		}
-		if !ssRoutingAppendInterval(snap, pyObj{{"injected_at", today}}, inj, rem) {
+		if !ssRoutingAppendInterval(snap, jsonObj{{"injected_at", today}}, inj, rem) {
 			return false
 		}
 	}
@@ -282,7 +282,7 @@ func ssRoutingRecordInjection(snap string) bool {
 
 // ssRoutingAppendInterval is _append_interval(directory, event, injected,
 // removed) (text-mode appends: CRLF); false = it raised.
-func ssRoutingAppendInterval(dir string, event pyObj, injected, removed *string) bool {
+func ssRoutingAppendInterval(dir string, event jsonObj, injected, removed *string) bool {
 	if os.MkdirAll(dir, 0o777) != nil {
 		return false
 	}
@@ -293,13 +293,13 @@ func ssRoutingAppendInterval(dir string, event pyObj, injected, removed *string)
 			return false // Path.exists() re-raises anything but "missing"
 		}
 		if injected != nil {
-			lines = append(lines, pyDumps(pyObj{{"injected_at", *injected}}, true, false))
+			lines = append(lines, jsonDumps(jsonObj{{"injected_at", *injected}}, true, false))
 			if removed != nil {
-				lines = append(lines, pyDumps(pyObj{{"removed_at", *removed}}, true, false))
+				lines = append(lines, jsonDumps(jsonObj{{"removed_at", *removed}}, true, false))
 			}
 		}
 	}
-	lines = append(lines, pyDumps(event, true, false))
+	lines = append(lines, jsonDumps(event, true, false))
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o666)
 	if err != nil {
 		return false
@@ -327,7 +327,7 @@ func ssRoutingTrimsRecorded(snap string) bool {
 		if line == "" {
 			continue
 		}
-		v, err := pyJSONLoads(line)
+		v, err := jsonLoads(line)
 		if err == errPyJSONUnsure {
 			ptQFail("routing_trim_ledger")
 		}

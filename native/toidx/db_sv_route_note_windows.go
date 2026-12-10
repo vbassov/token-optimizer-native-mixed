@@ -13,7 +13,7 @@ import "sort"
 
 // dbSvRouteWindowNet is the signed routing of a window before the floor at zero;
 // ok=false when the window was not computed.
-func dbSvRouteWindowNet(routing pyObj) (float64, bool) {
+func dbSvRouteWindowNet(routing jsonObj) (float64, bool) {
 	if ptQGet(routing, "evidence", nil) != "estimated" {
 		return 0, false
 	}
@@ -26,7 +26,7 @@ func dbSvRouteWindowNet(routing pyObj) (float64, bool) {
 }
 
 // dbSvRouteWindowNetValue is dbSvRouteWindowNet as a payload value (nil: not computed).
-func dbSvRouteWindowNetValue(routing pyObj) any {
+func dbSvRouteWindowNetValue(routing jsonObj) any {
 	if v, ok := dbSvRouteWindowNet(routing); ok {
 		return v
 	}
@@ -35,7 +35,7 @@ func dbSvRouteWindowNetValue(routing pyObj) any {
 
 // dbSvRouteComparison is what a window was compared on; two windows subtract only
 // when these match.
-func dbSvRouteComparison(routing pyObj) []any {
+func dbSvRouteComparison(routing jsonObj) []any {
 	var premium []string
 	if list, ok := ptQGet(routing, "premium_models", nil).([]any); ok {
 		for _, m := range list {
@@ -60,7 +60,7 @@ func dbSvRouteComparison(routing pyObj) []any {
 // dbSvRouteWindowNote is why a window of `days` shows more routing than since
 // install, or "". allIn is since_install.all_in, longDays the since-install day
 // count (0: unknown), shown the since-install routing figure on the page.
-func dbSvRouteWindowNote(routing pyObj, days int64, allIn pyObj, longDays int64, shown float64) string {
+func dbSvRouteWindowNote(routing jsonObj, days int64, allIn jsonObj, longDays int64, shown float64) string {
 	short, ok := dbSvRouteWindowNet(routing)
 	round2 := func(f float64) float64 { return pyRoundN(pyFl(f), 2).f }
 	if !ok || round2(short) <= round2(shown) {
@@ -80,7 +80,7 @@ func dbSvRouteWindowNote(routing pyObj, days int64, allIn pyObj, longDays int64,
 	if round2(net) > round2(shown) && net > 0 {
 		return "the since-install total leaves routing out here"
 	}
-	if pyDumps(dbSvRouteComparison(routing), false, false) != pyDumps(ptQGet(allIn, "routing_comparison", nil), false, false) {
+	if jsonDumps(dbSvRouteComparison(routing), false, false) != jsonDumps(ptQGet(allIn, "routing_comparison", nil), false, false) {
 		return "the two windows compare different models, so they do not add up"
 	}
 	tail := ""
@@ -92,7 +92,7 @@ func dbSvRouteWindowNote(routing pyObj, days int64, allIn pyObj, longDays int64,
 
 // dbSvRouteSinceInstallNote is the note for the page that shows both windows:
 // the window's model_routing against since_install.
-func dbSvRouteSinceInstallNote(windowRouting pyObj, days int64, since pyObj) string {
+func dbSvRouteSinceInstallNote(windowRouting jsonObj, days int64, since jsonObj) string {
 	allIn := avDictOr(ptQGet(since, "all_in", nil))
 	shown, _ := avNumber(ptQGet(avDictOr(ptQGet(allIn, "components_usd", nil)), "routing_estimated", nil))
 	longDays, _ := avNumber(ptQGet(since, "days", nil))

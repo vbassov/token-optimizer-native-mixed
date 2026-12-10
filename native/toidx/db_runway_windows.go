@@ -76,7 +76,7 @@ const dbRunwayProxy = "Your window usage is measured; the “without” " +
 	"at input rates, plus a routing estimate) and are not derived " +
 	"from the throughput multipliers."
 
-func dbRunwayBuild(c *dbCtx) (out pyObj, err error) {
+func dbRunwayBuild(c *dbCtx) (out jsonObj, err error) {
 	defer dbRunwayGuard()
 	var story any
 	for _, dep := range dbRunwayDeps {
@@ -89,7 +89,7 @@ func dbRunwayBuild(c *dbCtx) (out pyObj, err error) {
 		}
 	}
 	headline, _ := dbGet(story, "savings.token_headline")
-	th, isDict := headline.(pyObj)
+	th, isDict := headline.(jsonObj)
 	if !isDict {
 		ptQFail("db_runway_token_headline")
 	}
@@ -98,7 +98,7 @@ func dbRunwayBuild(c *dbCtx) (out pyObj, err error) {
 	if dbRunwayCatch(func() { snap = dbRunwaySnapshot(c, th) }) {
 		snap = nil
 	}
-	return pyObj{{"runway", snap}}, nil
+	return jsonObj{{"runway", snap}}, nil
 }
 
 // ---- Python exceptions ---------------------------------------------------------------------
@@ -156,8 +156,8 @@ func dbRunwayGuard() {
 // ---- value helpers -------------------------------------------------------------------------
 
 // dbRunwayGet is d.get(k) (nil when absent).
-func dbRunwayGet(d pyObj, k string) any {
-	v, _ := pyObjGet(d, k)
+func dbRunwayGet(d jsonObj, k string) any {
+	v, _ := jsonObjGet(d, k)
 	return v
 }
 
@@ -198,7 +198,7 @@ func dbRunwayReadJSON(path string) (any, bool) {
 	if len(raw) >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF {
 		return nil, false // json.loads: "Unexpected UTF-8 BOM"
 	}
-	v, err := pyJSONLoads(dkModUniversal(string(raw)))
+	v, err := jsonLoads(dkModUniversal(string(raw)))
 	if err != nil {
 		if errors.Is(err, errPyJSONDecode) {
 			return nil, false
@@ -274,7 +274,7 @@ func dbRunwayReadMeters(c *dbCtx, now float64) dbRunwayMeters {
 	if !ok {
 		return out
 	}
-	data, isDict := v.(pyObj)
+	data, isDict := v.(jsonObj)
 	if !isDict {
 		return out
 	}
@@ -299,7 +299,7 @@ func dbRunwayReadMeters(c *dbCtx, now float64) dbRunwayMeters {
 
 // dbRunwayPct is _pct(win): max(0.0, min(100.0, float(used_percentage))) or None.
 func dbRunwayPct(win any) any {
-	w, isDict := win.(pyObj)
+	w, isDict := win.(jsonObj)
 	if !isDict {
 		return nil
 	}
@@ -312,7 +312,7 @@ func dbRunwayPct(win any) any {
 
 // dbRunwayResetsAt is _resets_at(win): epoch seconds of a number or an ISO string, or None.
 func dbRunwayResetsAt(c *dbCtx, win any) any {
-	w, isDict := win.(pyObj)
+	w, isDict := win.(jsonObj)
 	if !isDict {
 		return nil
 	}
@@ -380,7 +380,7 @@ func dbRunwayWeeklySignal(c *dbCtx, resets any, now float64) bool {
 			compared = w
 		}
 	}
-	value := pyObj{
+	value := jsonObj{
 		{"saved_usd", dbRunwayRound(saving, 2)}, {"start", startISO}, {"end", endISO},
 		{"resets_at", r},
 		{"compared_start", dbCountedISOUTC(compared.startUS)}, {"compared_end", dbCountedISOUTC(compared.endUS)},
@@ -391,10 +391,10 @@ func dbRunwayWeeklySignal(c *dbCtx, resets any, now float64) bool {
 		{"units", pool.nUnits.value()}, {"work_unit", pool.unit},
 	}
 	if pool.unit == "api_call" {
-		value = append(value, pyKV{"api_calls", pool.nUnits.value()})
+		value = append(value, jsonKV{"api_calls", pool.nUnits.value()})
 	}
-	value = append(value, pyKV{"anchor_month", pool.anchorMonth}, pyKV{"coverage", pool.coverage},
-		pyKV{"other_units", pool.otherUnitsList()})
+	value = append(value, jsonKV{"anchor_month", pool.anchorMonth}, jsonKV{"coverage", pool.coverage},
+		jsonKV{"other_units", pool.otherUnitsList()})
 	var stamp any
 	if st, err := os.Stat(filepath.Join(c.SnapshotDir, "workload_anchor.json")); err == nil {
 		stamp = st.ModTime().UnixNano()
@@ -403,7 +403,7 @@ func dbRunwayWeeklySignal(c *dbCtx, resets any, now float64) bool {
 	if err != nil {
 		ptQFail("db_runway_version")
 	}
-	_ = colTailWriteBaselineState(cachePath, pyObj{ // except OSError: pass
+	_ = colTailWriteBaselineState(cachePath, jsonObj{ // except OSError: pass
 		{"computed_at", float64(endUS) / 1e6}, {"start", startISO}, {"anchor_stamp", stamp},
 		{"activity_basis", int64(3)}, {"version", version}, {"value", value},
 	})
@@ -436,11 +436,11 @@ func dbRunwayWeeklyCache(c *dbCtx, path string, endUS int64, startISO string, an
 	if !ok {
 		return false, nil
 	}
-	cached, isDict := v.(pyObj)
+	cached, isDict := v.(jsonObj)
 	if !isDict {
 		return false, nil // cached["computed_at"] on a non-dict: TypeError
 	}
-	computed, has := pyObjGet(cached, "computed_at")
+	computed, has := jsonObjGet(cached, "computed_at")
 	if !has {
 		return false, nil
 	}
@@ -452,11 +452,11 @@ func dbRunwayWeeklyCache(c *dbCtx, path string, endUS int64, startISO string, an
 	if !(age >= 0 && age < 60) {
 		return false, nil
 	}
-	start, has := pyObjGet(cached, "start")
+	start, has := jsonObjGet(cached, "start")
 	if !has || !colCtdJSONEqStr(start, startISO) {
 		return false, nil
 	}
-	stamp, has := pyObjGet(cached, "anchor_stamp")
+	stamp, has := jsonObjGet(cached, "anchor_stamp")
 	if !has {
 		return false, nil
 	}
@@ -471,7 +471,7 @@ func dbRunwayWeeklyCache(c *dbCtx, path string, endUS int64, startISO string, an
 	if !colCtdJSONEqInt(dbRunwayGet(cached, "activity_basis"), 3) {
 		return false, nil
 	}
-	version, has := pyObjGet(cached, "version")
+	version, has := jsonObjGet(cached, "version")
 	if !has {
 		return false, nil
 	}
@@ -482,7 +482,7 @@ func dbRunwayWeeklyCache(c *dbCtx, path string, endUS int64, startISO string, an
 	if !colCtdJSONEqStr(version, want) {
 		return false, nil
 	}
-	value, has := pyObjGet(cached, "value")
+	value, has := jsonObjGet(cached, "value")
 	if !has {
 		return false, nil
 	}
@@ -494,7 +494,7 @@ func dbRunwayPositive(value any) bool {
 	if !ptQTruthy(value) {
 		return false
 	}
-	d, isDict := value.(pyObj)
+	d, isDict := value.(jsonObj)
 	if !isDict {
 		dbRunwayRaise("attribute") // (value or {}).get on a truthy non-dict escapes every except
 	}
@@ -513,7 +513,7 @@ type dbRunwayRouting struct {
 	state                    string
 	factor                   any // float64 or nil
 	basis, baselineSource    any
-	excluded                 pyObj
+	excluded                 jsonObj
 	coverage                 any
 	unsplit, pending         int64
 	baselineCost, actualCost any
@@ -542,7 +542,7 @@ func dbRunwayRoutingLever(c *dbCtx) dbRunwayRouting {
 	out := dbRunwayRouting{state: "unavailable"}
 	out.basis = dbRunwayGet(r, "realized_basis")
 	out.baselineSource = dbRunwayGet(r, "baseline_source")
-	out.excluded = pyObj{{"premium", list("premium_models")}, {"unpriced", list("unpriced_models")}, {"free", list("free_models")}}
+	out.excluded = jsonObj{{"premium", list("premium_models")}, {"unpriced", list("unpriced_models")}, {"free", list("free_models")}}
 	out.coverage = dbRunwayGet(r, "compared_share")
 	out.unsplit = dbRunwayIntOr0(dbRunwayGet(r, "unsplit_tokens"))
 	out.pending = dbRunwayIntOr0(dbRunwayGet(r, "pending_sessions"))
@@ -589,7 +589,7 @@ type dbRunwayWeek struct {
 type dbRunwayOverage struct {
 	c       *dbCtx
 	cache   map[string]*dbRunwayWeek
-	pricing map[string]pyObj
+	pricing map[string]jsonObj
 }
 
 // usd is _window_overage_usd(span_h, resets_at): (round(total, 2), tier) or (None, None).
@@ -656,7 +656,7 @@ func (o *dbRunwayOverage) compute(since string) *dbRunwayWeek {
 // ---- runway_snapshot -----------------------------------------------------------------------
 
 // dbRunwaySnapshot is runway_snapshot(days=30, token_headline=th); nil is None.
-func dbRunwaySnapshot(c *dbCtx, th pyObj) any {
+func dbRunwaySnapshot(c *dbCtx, th jsonObj) any {
 	now := dbEpoch(c.Now())
 	m := dbRunwayReadMeters(c, now)
 	meterStale := m.stale || !m.available
@@ -669,7 +669,7 @@ func dbRunwaySnapshot(c *dbCtx, th pyObj) any {
 	consumed := traffic.tokens
 	direct := dbRunwaySafeExtraWork(c)
 	plan := dbRunwayPlanLimits(c)
-	ctxSavedV, has := pyObjGet(th, "total_tokens")
+	ctxSavedV, has := jsonObjGet(th, "total_tokens")
 	if !has {
 		dbRunwayRaise("key")
 	}
@@ -693,7 +693,7 @@ func dbRunwaySnapshot(c *dbCtx, th pyObj) any {
 		return nil
 	}
 
-	ov := &dbRunwayOverage{c: c, cache: map[string]*dbRunwayWeek{}, pricing: map[string]pyObj{}}
+	ov := &dbRunwayOverage{c: c, cache: map[string]*dbRunwayWeek{}, pricing: map[string]jsonObj{}}
 	windows := []any{}
 	for _, wd := range []struct {
 		key, label string
@@ -719,7 +719,7 @@ func dbRunwaySnapshot(c *dbCtx, th pyObj) any {
 		if headCF > 0.5 {
 			multiple = dbRunwayRound(float64(headNow/headCF), 1)
 		}
-		windows = append(windows, pyObj{
+		windows = append(windows, jsonObj{
 			{"key", wd.key}, {"label", wd.label}, {"span_hours", wd.span},
 			{"used_pct", dbRunwayRound(used, 1)},
 			{"headroom_pct", dbRunwayRound(headNow, 1)},
@@ -752,7 +752,7 @@ func dbRunwaySnapshot(c *dbCtx, th pyObj) any {
 	}
 	counted, ok := ov.pricing[wkSince]
 	if !ok {
-		counted = pyObj{}
+		counted = jsonObj{}
 	}
 	basis := "flat savings ledger fallback"
 	if wk.counted {
@@ -762,7 +762,7 @@ func dbRunwaySnapshot(c *dbCtx, th pyObj) any {
 	if routing.factor != nil {
 		routingMult = dbRunwayRound(factor, 3)
 	}
-	return pyObj{
+	return jsonObj{
 		{"available", true},
 		{"tier", "estimated"},
 		{"multiplier", dbRunwayRound(mult, 2)},
@@ -820,7 +820,7 @@ func dbRunwayLastKnown(m dbRunwayMeters, mult float64, live []any) []any {
 		}
 		used := w.used.(float64)
 		without := pyMinN(pyFl(100.0), pyFl(float64(used*mult))).f
-		out = append(out, pyObj{
+		out = append(out, jsonObj{
 			{"key", w.key}, {"label", w.label}, {"used_pct", dbRunwayRound(used, 1)},
 			{"without_used_pct", dbRunwayRound(without, 1)}, {"would_be_capped", without >= 99.5},
 		})

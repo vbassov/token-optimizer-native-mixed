@@ -110,7 +110,7 @@ func runInjectRouting(args []string) int {
 		injected, hasI := ssReadMarker(c.snap, ssRoutingInjected)
 		_, hasR := ssReadMarker(c.snap, ssRoutingRemoved)
 		if hasI && !hasR {
-			ssRoutingAppendInterval(c.snap, pyObj{{"removed_at", ssRoutingToday()}}, &injected, nil)
+			ssRoutingAppendInterval(c.snap, jsonObj{{"removed_at", ssRoutingToday()}}, &injected, nil)
 		}
 		ssWriteMarker(c.snap, ssRoutingRemoved, ssRoutingToday())
 		out.WriteString("  Routing guidance uninstalled.\n")
@@ -144,8 +144,8 @@ func mcInstallPaths(registry string, enabled func(key string) bool) []string {
 	if f.state != ptQFileOK {
 		return nil
 	}
-	data, isObj := f.v.(pyObj)
-	plugins, isPlugins := ptQGet(data, "plugins", pyObj{}).(pyObj)
+	data, isObj := f.v.(jsonObj)
+	plugins, isPlugins := ptQGet(data, "plugins", jsonObj{}).(jsonObj)
 	if !isObj || !isPlugins {
 		ptQFail("installed_plugins.json of an unusual shape")
 	}
@@ -156,7 +156,7 @@ func mcInstallPaths(registry string, enabled func(key string) bool) []string {
 			continue
 		}
 		for _, i := range installs {
-			inst, isObj := i.(pyObj)
+			inst, isObj := i.(jsonObj)
 			if !isObj {
 				ptQFail("plugin install that is not a dict")
 			}
@@ -253,7 +253,7 @@ func mcPluginCleanup(c *ssCtx, line func(string), dry bool) {
 	}
 
 	// enabledPlugins limits the overlap check to active plugins.
-	var enabled pyObj
+	var enabled jsonObj
 	haveEnabled := false
 	if ssIsRegular(ssSettingsPath(c)) {
 		f := ptQReadJSON(ssSettingsPath(c), false)
@@ -261,12 +261,12 @@ func mcPluginCleanup(c *ssCtx, line func(string), dry bool) {
 		case ptQFileBadUTF8:
 			ptQFail("settings.json that does not decode")
 		case ptQFileOK:
-			settings, isObj := f.v.(pyObj)
+			settings, isObj := f.v.(jsonObj)
 			if !isObj {
 				ptQFail("settings.json that is not an object")
 			}
 			if v := ptQGet(settings, "enabledPlugins", nil); v != nil {
-				o, isObj := v.(pyObj)
+				o, isObj := v.(jsonObj)
 				if !isObj {
 					ptQFail("enabledPlugins that is not an object")
 				}
@@ -462,27 +462,27 @@ func runKeepwarmScheduler(args []string) (code int) {
 	hasMarker := mcKwReadDict(marker) != nil
 	hasPlist := ptQExists(plist)
 	reason := gate()
-	status := pyObj{{"installed", hasPlist && hasMarker}, {"plist_path", plist}, {"label", mcKwLabel},
+	status := jsonObj{{"installed", hasPlist && hasMarker}, {"plist_path", plist}, {"label", mcKwLabel},
 		{"plist_exists", hasPlist}, {"marker_exists", hasMarker},
 		{"last_tick_ok", mcKwLastTickOK(e.SnapDir)}, {"last_tick_age", mcKwLastTickAge(e.SnapDir)},
 		{"consent", kw.kwConsent()}, {"billing_mode", kw.kwBillingMode()}, {"gate_allowed", reason == ""}}
 	if reason != "" {
-		status = append(status, pyKV{"reason", reason})
+		status = append(status, jsonKV{"reason", reason})
 	}
-	say(pyDumps(status, true, false))
+	say(jsonDumps(status, true, false))
 	return 0
 }
 
 // mcKwStamp is _keepwarm_read_tick_stamp() (nil: None): an OSError, text
 // that is not UTF-8 and JSON that raises ValueError (a huge int included)
 // are None; very deep JSON (RecursionError) hands off.
-func mcKwStamp(snap string) pyObj {
+func mcKwStamp(snap string) jsonObj {
 	return mcKwReadDict(filepath.Join(snap, ".keepwarm-tick-stamp.json"))
 }
 
 // mcKwReadDict is json.loads(path.read_text(encoding="utf-8")) when it is a
 // dict, with (OSError, JSONDecodeError, ValueError) read as None (nil).
-func mcKwReadDict(path string) pyObj {
+func mcKwReadDict(path string) jsonObj {
 	data, err := os.ReadFile(path)
 	if err != nil || !utf8.Valid(data) {
 		return nil
@@ -491,12 +491,12 @@ func mcKwReadDict(path string) pyObj {
 	if jerr == errPyJSONUnsure {
 		ptQFail(filepath.Base(path) + " nested deeper than this port reads")
 	}
-	o, isObj := v.(pyObj)
+	o, isObj := v.(jsonObj)
 	if jerr != nil || !isObj {
 		return nil
 	}
 	if o == nil {
-		o = pyObj{} // {} is a stamp (not None)
+		o = jsonObj{} // {} is a stamp (not None)
 	}
 	return o
 }

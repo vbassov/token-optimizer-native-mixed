@@ -45,11 +45,11 @@ const (
 
 // dbSvEstNudgeAutoCompact reports whether row is a compact boundary the user did not ask
 // for. A boundary without a trigger counts as automatic: it cannot show the user acted.
-func dbSvEstNudgeAutoCompact(row pyObj) bool {
+func dbSvEstNudgeAutoCompact(row jsonObj) bool {
 	if ptQGet(row, "type", nil) != "system" || ptQGet(row, "subtype", nil) != "compact_boundary" {
 		return false
 	}
-	meta, _ := ptQGet(row, "compactMetadata", nil).(pyObj)
+	meta, _ := ptQGet(row, "compactMetadata", nil).(jsonObj)
 	return meta == nil || ptQGet(meta, "trigger", nil) != "manual"
 }
 
@@ -77,14 +77,14 @@ type dbSvEstNudgeEvent struct {
 }
 
 type dbSvEstNudged struct {
-	rows []pyObj
+	rows []jsonObj
 	end  float64
 }
 
 type dbSvEstNudgeOutcome struct {
 	status   string
 	action   any
-	requests []pyObj
+	requests []jsonObj
 }
 
 // dbSvEstNudgeResolve mirrors nudge_followthrough.resolve(facade, conn).
@@ -206,7 +206,7 @@ func (n *dbSvEstNudge) run(conn *pyDB) {
 		}
 		indexes[pr.key] = starts
 	}
-	successors := map[string][]pyObj{}
+	successors := map[string][]jsonObj{}
 	prepared := map[int64]dbSvEstNudgeOutcome{}
 	claimedSessions := map[string]bool{}
 	sort.SliceStable(events, func(i, j int) bool { // key=(epoch or 0, id), reverse=True
@@ -224,7 +224,7 @@ func (n *dbSvEstNudge) run(conn *pyDB) {
 		out := n.classify(nd.rows, e.ts, nil)
 		if out.status == "pending" {
 			next := n.nextSession(e.pathKey, e.tsEpoch, nd.end, indexes[e.parentKy])
-			var nextRows []pyObj
+			var nextRows []jsonObj
 			if next != "" && n.now-nd.end >= 1800 { // _session_ended
 				if _, cached := successors[next]; !cached {
 					rows, err := n.successorRows(next)
@@ -366,7 +366,7 @@ func (n *dbSvEstNudge) revalidate(conn *pyDB) {
 // revalidateRows is rows(path) for revalidate: a transcript the port cannot read exactly
 // (invalid UTF-8, an unsure JSON line) counts as unreadable, so its credit is kept and its
 // rule stamped, instead of failing the savings summary on every build.
-func (n *dbSvEstNudge) revalidateRows(path string) (rows []pyObj, err error) {
+func (n *dbSvEstNudge) revalidateRows(path string) (rows []jsonObj, err error) {
 	why := avWhy
 	defer func() {
 		if r := recover(); r != nil {
@@ -441,7 +441,7 @@ func (n *dbSvEstNudge) oldCredit(conn *pyDB, sid, action any) (string, bool) {
 // epoch is nudge_followthrough._epoch(value): ok=false for None.
 func (n *dbSvEstNudge) epoch(v any) (float64, bool) {
 	switch x := v.(type) {
-	case nil, bool, []any, pyObj:
+	case nil, bool, []any, jsonObj:
 		return 0, false // "None" / "True" / a repr: ValueError
 	case string:
 		ep, st := n.c.Env.isoEpoch(strings.ReplaceAll(x, "Z", "+00:00"), false)
@@ -478,7 +478,7 @@ func dbSvEstFromTimestampISO(ep float64, loc *time.Location) string {
 // ---- transcripts ---------------------------------------------------------------------------
 
 // rows is nudge_followthrough._rows(path): dict rows whose isSidechain is falsy.
-func (n *dbSvEstNudge) rows(path string) ([]pyObj, error) {
+func (n *dbSvEstNudge) rows(path string) ([]jsonObj, error) {
 	raw, err := os.ReadFile(dkModPathOf(path).str)
 	if err != nil {
 		return nil, err
@@ -486,13 +486,13 @@ func (n *dbSvEstNudge) rows(path string) ([]pyObj, error) {
 	if !utf8.Valid(raw) {
 		ptQFail("db_sv_est_nudge_transcript_bytes") // errors='replace' would rewrite them
 	}
-	var out []pyObj
+	var out []jsonObj
 	for _, line := range dkModTextLines(string(raw)) {
-		v, jerr := pyJSONLoads(line)
+		v, jerr := jsonLoads(line)
 		if jerr == errPyJSONUnsure {
 			ptQFail("db_sv_est_nudge_transcript_json")
 		}
-		if row, isObj := v.(pyObj); jerr == nil && isObj && !ptQTruthy(ptQGet(row, "isSidechain", nil)) {
+		if row, isObj := v.(jsonObj); jerr == nil && isObj && !ptQTruthy(ptQGet(row, "isSidechain", nil)) {
 			out = append(out, row)
 		}
 	}
@@ -501,14 +501,14 @@ func (n *dbSvEstNudge) rows(path string) ([]pyObj, error) {
 
 // nudgedRows is _nudged_rows(path, stamp): the rows from the nudge on plus the newest row,
 // and the session's last timestamp (nil for None).
-func (n *dbSvEstNudge) nudgedRows(path string, stamp float64) ([]pyObj, *float64, error) {
+func (n *dbSvEstNudge) nudgedRows(path string, stamp float64) ([]jsonObj, *float64, error) {
 	rows, err := n.rows(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	var kept []pyObj
+	var kept []jsonObj
 	var end *float64
-	var newest pyObj
+	var newest jsonObj
 	for _, row := range rows {
 		ts, ok := n.epoch(ptQGet(row, "timestamp", nil))
 		if !ok {
@@ -535,7 +535,7 @@ func (n *dbSvEstNudge) nudgedRows(path string, stamp float64) ([]pyObj, *float64
 }
 
 // successorRows is _successor_rows(path).
-func (n *dbSvEstNudge) successorRows(path string) ([]pyObj, error) {
+func (n *dbSvEstNudge) successorRows(path string) ([]jsonObj, error) {
 	rows, err := n.rows(path)
 	if err != nil {
 		return nil, err
@@ -634,12 +634,12 @@ func (n *dbSvEstNudge) nextSession(current string, stamp, end float64, starts ma
 // ---- classify --------------------------------------------------------------------------------
 
 // dbSvEstNudgeContext is _context(message).
-func dbSvEstNudgeContext(message pyObj) int64 {
+func dbSvEstNudgeContext(message jsonObj) int64 {
 	u := ptQGet(message, "usage", nil)
 	if !ptQTruthy(u) {
 		return 0
 	}
-	usage, isObj := u.(pyObj)
+	usage, isObj := u.(jsonObj)
 	if !isObj {
 		return 0 // .get: AttributeError
 	}
@@ -662,30 +662,30 @@ func dbSvEstNudgeContext(message pyObj) int64 {
 }
 
 // dbSvEstNudgeIdent is _ident(row, message): ok=false for _MISSING (unhashable).
-func dbSvEstNudgeIdent(row, message pyObj) (string, bool) {
+func dbSvEstNudgeIdent(row, message jsonObj) (string, bool) {
 	v := ptQGet(message, "id", nil)
 	if !ptQTruthy(v) {
 		v = ptQGet(row, "uuid", nil)
 	}
 	switch v.(type) {
-	case []any, pyObj:
+	case []any, jsonObj:
 		return "", false
 	}
 	return dbCacheHashKey(v), true
 }
 
-func dbSvEstNudgeMessage(row pyObj) (pyObj, bool) {
-	m, ok := ptQGet(row, "message", nil).(pyObj)
+func dbSvEstNudgeMessage(row jsonObj) (jsonObj, bool) {
+	m, ok := ptQGet(row, "message", nil).(jsonObj)
 	return m, ok
 }
 
 // dbSvEstNudgeReq is _requests(rows) built one row at a time.
 type dbSvEstNudgeReq struct {
 	seen map[string]bool
-	out  []pyObj
+	out  []jsonObj
 }
 
-func (r *dbSvEstNudgeReq) add(row pyObj) {
+func (r *dbSvEstNudgeReq) add(row jsonObj) {
 	if len(r.out) >= dbSvEstNudgeMaxRequests || ptQGet(row, "type", nil) != "assistant" {
 		return
 	}
@@ -704,7 +704,7 @@ func (r *dbSvEstNudgeReq) add(row pyObj) {
 }
 
 // classify is nudge_followthrough.classify(rows, emitted, new_rows).
-func (n *dbSvEstNudge) classify(rows []pyObj, emitted any, newRows []pyObj) dbSvEstNudgeOutcome {
+func (n *dbSvEstNudge) classify(rows []jsonObj, emitted any, newRows []jsonObj) dbSvEstNudgeOutcome {
 	stamp, ok := n.epoch(emitted)
 	if !ok {
 		return dbSvEstNudgeOutcome{status: "pending"}
@@ -712,7 +712,7 @@ func (n *dbSvEstNudge) classify(rows []pyObj, emitted any, newRows []pyObj) dbSv
 	replies := 0
 	var action any
 	haveAction := false
-	var following []pyObj
+	var following []jsonObj
 	seen := map[string]bool{}
 	for _, row := range rows {
 		ts, ok := n.epoch(ptQGet(row, "timestamp", nil))

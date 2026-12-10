@@ -115,11 +115,11 @@ func ssDmnVersion(c *ssCtx) string {
 	if f.state != ptQFileOK {
 		return ssDmnDefaultVersion // not a file / OSError / ValueError
 	}
-	obj, ok := f.v.(pyObj)
+	obj, ok := f.v.(jsonObj)
 	if !ok {
 		ptQFail("plugin.json is not an object") // .get raises AttributeError at measure import
 	}
-	if v, has := pyObjGet(obj, "version"); has {
+	if v, has := jsonObjGet(obj, "version"); has {
 		if s, isStr := v.(string); isStr && pyStrip(s) != "" {
 			return pyStrip(s)
 		}

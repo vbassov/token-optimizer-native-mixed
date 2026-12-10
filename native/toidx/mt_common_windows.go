@@ -177,14 +177,14 @@ func mtPlural(n int64) string {
 }
 
 // mtInc is d[k] = d.get(k, 0) + by on an insertion-ordered dict of ints.
-func mtInc(o pyObj, k string, by int64) pyObj {
+func mtInc(o jsonObj, k string, by int64) jsonObj {
 	for i := range o {
 		if o[i].k == k {
 			o[i].v = o[i].v.(int64) + by
 			return o
 		}
 	}
-	return append(o, pyKV{k, by})
+	return append(o, jsonKV{k, by})
 }
 
 // mtPyInt is int(v) for the value of `int(x or 0)` (a falsy value is 0). A
@@ -529,7 +529,7 @@ func mtOSErrorText(err error, path string) (string, bool) {
 // writes as \udXXX.
 func mtPyStr(v any, m *surMasker) string {
 	switch v.(type) {
-	case pyObj, []any:
+	case jsonObj, []any:
 		return mtRepr(v, m)
 	}
 	return upsFmtAny(v)
@@ -546,7 +546,7 @@ func mtRepr(v any, m *surMasker) string {
 			parts[i] = mtRepr(e, m)
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
-	case pyObj:
+	case jsonObj:
 		parts := make([]string, len(x))
 		for i, kv := range x {
 			parts[i] = mtReprStr(kv.k, m) + ": " + mtRepr(kv.v, m)
@@ -587,7 +587,7 @@ func mtReprStr(s string, m *surMasker) string {
 }
 
 // mtUnmaskDumped is json.dumps output (ensure_ascii) with each stand-in of a
-// lone surrogate, which pyDumps escapes as a surrogate pair, written back as
+// lone surrogate, which jsonDumps escapes as a surrogate pair, written back as
 // the single \udXXX escape Python writes for the surrogate.
 func mtUnmaskDumped(s string, m *surMasker) string {
 	if m == nil || !m.masked || !strings.Contains(s, `\udb8`) {

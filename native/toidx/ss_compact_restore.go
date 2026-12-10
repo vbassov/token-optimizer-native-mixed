@@ -286,8 +286,8 @@ func ssIterOrRaise(v any) []any {
 }
 
 // ssTaskState is `x if isinstance(x := side.get("task_state"), dict) else {}`.
-func ssTaskState(side pyObj) pyObj {
-	ts, _ := ptQGet(side, "task_state", nil).(pyObj)
+func ssTaskState(side jsonObj) jsonObj {
+	ts, _ := ptQGet(side, "task_state", nil).(jsonObj)
 	return ts
 }
 
@@ -301,7 +301,7 @@ func ssMergeEarlier(e *ptQEnv, primary ptQCheckpoint, older []ptQCheckpoint) str
 
 	succeeded := map[string]bool{}
 	for _, item := range ssIterOrRaise(ptQGet(pts, "checks", nil)) {
-		chk, isObj := item.(pyObj)
+		chk, isObj := item.(jsonObj)
 		if !isObj {
 			continue
 		}
@@ -313,7 +313,7 @@ func ssMergeEarlier(e *ptQEnv, primary ptQCheckpoint, older []ptQCheckpoint) str
 	}
 	primaryNorm := map[string]bool{}
 	for _, item := range ssIterOrRaise(ptQGet(pts, "verified_facts", nil)) {
-		if f, isObj := item.(pyObj); isObj {
+		if f, isObj := item.(jsonObj); isObj {
 			primaryNorm[ssMergeNorm(ptQGet(f, "text", nil))] = true
 		}
 	}
@@ -321,7 +321,7 @@ func ssMergeEarlier(e *ptQEnv, primary ptQCheckpoint, older []ptQCheckpoint) str
 		primaryNorm[ssMergeNorm(d)] = true
 	}
 	for _, item := range ssIterOrRaise(ptQGet(pts, "dead_ends", nil)) {
-		if de, isObj := item.(pyObj); isObj {
+		if de, isObj := item.(jsonObj); isObj {
 			primaryNorm[ssMergeNorm(ptQGet(de, "text", nil))] = true
 		}
 	}
@@ -361,7 +361,7 @@ func ssMergeEarlier(e *ptQEnv, primary ptQCheckpoint, older []ptQCheckpoint) str
 		}
 		cts := ssTaskState(side)
 		for _, item := range ssIterOrRaise(ptQGet(cts, "dead_ends", nil)) {
-			de, isObj := item.(pyObj)
+			de, isObj := item.(jsonObj)
 			if !isObj {
 				continue
 			}
@@ -373,7 +373,7 @@ func ssMergeEarlier(e *ptQEnv, primary ptQCheckpoint, older []ptQCheckpoint) str
 			add("dead end", stamp, ptQGet(de, "text", nil))
 		}
 		for _, item := range ssIterOrRaise(ptQGet(cts, "verified_facts", nil)) {
-			if f, isObj := item.(pyObj); isObj {
+			if f, isObj := item.(jsonObj); isObj {
 				add("verified fact", stamp, ptQGet(f, "text", nil))
 			}
 		}
@@ -409,11 +409,11 @@ func ssPressureNormal(e *ptQEnv, sid string) ssPressure {
 	if err != nil || !utf8.Valid(data) {
 		return normal
 	}
-	v, err := pyJSONLoads(string(data))
+	v, err := jsonLoads(string(data))
 	if err == errPyJSONUnsure {
 		ptQFail("quality cache JSON this port cannot judge")
 	}
-	obj, isObj := v.(pyObj)
+	obj, isObj := v.(jsonObj)
 	if err != nil || !isObj {
 		return normal
 	}

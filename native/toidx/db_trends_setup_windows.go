@@ -35,7 +35,7 @@ const (
 )
 
 // dbTrendsSetupSteps is setup_step.collect(TRENDS_DB, SNAPSHOT_DIR, CLAUDE_DIR, card_resolver()).
-func dbTrendsSetupSteps(c *dbCtx) pyObj {
+func dbTrendsSetupSteps(c *dbCtx) jsonObj {
 	out, _ := dbTrendsSetupStepsCarried(c)
 	return out
 }
@@ -51,15 +51,15 @@ type dbTrendsCarry struct {
 
 // dbTrendsSetupStepsCarried is collect(..., keep_carried=True) as summary plus, per entry of its
 // "steps" list, that step's "carried" list (the summary itself never holds it).
-func dbTrendsSetupStepsCarried(c *dbCtx) (pyObj, [][]dbTrendsCarry) {
+func dbTrendsSetupStepsCarried(c *dbCtx) (jsonObj, [][]dbTrendsCarry) {
 	if c.TrendsDB == "" || !ssStructIsFile(c.TrendsDB) {
-		return pyObj{{"available", false}, {"why", "no ledger"}}, nil
+		return jsonObj{{"available", false}, {"why", "no ledger"}}, nil
 	}
-	var out pyObj
+	var out jsonObj
 	var carried [][]dbTrendsCarry
 	if cls := dbTrendsTry(func() { out, carried = dbTrendsSetupCollect(c) }); cls != "" {
 		if dbTrendsIsA(cls, "sqlite3.Error", "OSError", "ValueError", "TypeError", "KeyError") {
-			return pyObj{{"available", false}, {"why", "ledger unreadable"}}, nil
+			return jsonObj{{"available", false}, {"why", "ledger unreadable"}}, nil
 		}
 		dbTrendsThrow(cls)
 	}
@@ -75,7 +75,7 @@ type dbTrendsSession struct {
 	model     any
 }
 
-func dbTrendsSetupCollect(c *dbCtx) (pyObj, [][]dbTrendsCarry) {
+func dbTrendsSetupCollect(c *dbCtx) (jsonObj, [][]dbTrendsCarry) {
 	var trims []dbTrendsTrim
 	for _, t := range dbTrendsLoadTrims(ssStructReadJSONL(filepath.Join(c.SnapshotDir, "structural_trims.jsonl"))) {
 		if t.tokens > 0 {
@@ -90,7 +90,7 @@ func dbTrendsSetupCollect(c *dbCtx) (pyObj, [][]dbTrendsCarry) {
 		}
 	}
 	if len(trims) == 0 {
-		return pyObj{{"available", true}, {"steps", []any{}}, {"measured_usd", 0.0}, {"measured_tokens", int64(0)},
+		return jsonObj{{"available", true}, {"steps", []any{}}, {"measured_usd", 0.0}, {"measured_tokens", int64(0)},
 			{"measured_trims", int64(0)}, {"why", "no dated trims"}}, nil
 	}
 	db, err := c.DB()
@@ -111,11 +111,11 @@ func dbTrendsSetupCollect(c *dbCtx) (pyObj, [][]dbTrendsCarry) {
 			continue
 		}
 		comps := ssStructItem(obs, "components")
-		cd, ok := comps.(pyObj)
+		cd, ok := comps.(jsonObj)
 		if !ok {
 			ptQFail("db_trends_observation_components") // validated or built: never
 		}
-		fu, _ := pyObjGet(cd, "first_user")
+		fu, _ := jsonObjGet(cd, "first_user")
 		sessions = append(sessions, dbTrendsSession{tsEpoch: epoch, total: ssStructInt(ssStructItem(obs, "total")),
 			firstUser: fu, apiCalls: dbTrendsRaw(r[1]), model: ssStructObjVal(obs, "model")})
 	}
@@ -186,15 +186,15 @@ type dbTrendsPrefixed struct {
 // other_trim_epochs, rate_fn, 20, cap_tokens), its "carried" list returned apart (summarize
 // drops it from the dict).
 func dbTrendsMeasureStep(c *dbCtx, sessions []dbTrendsSession, trimEpoch float64, closedEpoch *float64,
-	others []float64, capTokens int64) (pyObj, []dbTrendsCarry) {
-	base := pyObj{{"status", "cannot_measure"}, {"tier", "estimated"}, {"reason", ""}, {"window", int64(dbTrendsWindow)},
+	others []float64, capTokens int64) (jsonObj, []dbTrendsCarry) {
+	base := jsonObj{{"status", "cannot_measure"}, {"tier", "estimated"}, {"reason", ""}, {"window", int64(dbTrendsWindow)},
 		{"before_median", nil}, {"after_median", nil}, {"drop_tokens", int64(0)},
 		{"n_before", int64(0)}, {"n_after", int64(0)}, {"calls_since", int64(0)}, {"tokens_saved", int64(0)}, {"usd", 0.0},
 		{"unpriced_calls", int64(0)}}
-	with := func(kvs ...pyKV) pyObj {
-		out := append(pyObj{}, base...)
+	with := func(kvs ...jsonKV) jsonObj {
+		out := append(jsonObj{}, base...)
 		for _, kv := range kvs {
-			out = pyObjSet(out, kv.k, kv.v)
+			out = jsonObjSet(out, kv.k, kv.v)
 		}
 		return out
 	}
@@ -228,18 +228,18 @@ func dbTrendsMeasureStep(c *dbCtx, sessions []dbTrendsSession, trimEpoch float64
 	if len(after) > dbTrendsWindow {
 		after = after[:dbTrendsWindow]
 	}
-	base = pyObjSet(base, "n_before", int64(len(before)))
-	base = pyObjSet(base, "n_after", int64(len(after)))
+	base = jsonObjSet(base, "n_before", int64(len(before)))
+	base = jsonObjSet(base, "n_after", int64(len(after)))
 	if len(before) < dbTrendsWindow {
-		return with(pyKV{"reason", "fewer than 20 earlier sessions with a sizable first message"}), nil
+		return with(jsonKV{"reason", "fewer than 20 earlier sessions with a sizable first message"}), nil
 	}
 	if len(after) < dbTrendsWindow {
-		return with(pyKV{"status", "pending"}, pyKV{"reason", "fewer than 20 sessions since the trim"}), nil
+		return with(jsonKV{"status", "pending"}, jsonKV{"reason", "fewer than 20 sessions since the trim"}), nil
 	}
 	lo, hi := before[0].s.tsEpoch, after[len(after)-1].s.tsEpoch
 	for _, t := range others {
 		if lo <= t && t <= hi && t != trimEpoch {
-			return with(pyKV{"status", "overlap"}, pyKV{"reason", "another dated trim falls inside the comparison span"}), nil
+			return with(jsonKV{"status", "overlap"}, jsonKV{"reason", "another dated trim falls inside the comparison span"}), nil
 		}
 	}
 	bVals := make([]pyNum, len(before))
@@ -254,12 +254,12 @@ func dbTrendsMeasureStep(c *dbCtx, sessions []dbTrendsSession, trimEpoch float64
 	drop := pySubN(bMed, aMed)
 	seB, seA := dbTrendsSE(bVals), dbTrendsSE(aVals)
 	se := math.Sqrt(float64(float64(seB*seB) + float64(seA*seA)))
-	base = pyObjSet(base, "before_median", pyRound0(bMed))
-	base = pyObjSet(base, "after_median", pyRound0(aMed))
+	base = jsonObjSet(base, "before_median", pyRound0(bMed))
+	base = jsonObjSet(base, "after_median", pyRound0(aMed))
 	visible := pyGT(drop, pyI(0)) && pyGE(drop, pyMulN(pyFl(dbTrendsMinRelative), bMed)) &&
 		(se <= 0 || pyGE(drop, pyFl(float64(dbTrendsMinZ*se))))
 	if !visible {
-		return with(pyKV{"status", "no_step"}, pyKV{"reason", "no step visible in the first-call prefix"}), nil
+		return with(jsonKV{"status", "no_step"}, jsonKV{"reason", "no step visible in the first-call prefix"}), nil
 	}
 	observed := pyRound0(drop)
 	dropTokens := observed
@@ -289,15 +289,15 @@ func dbTrendsMeasureStep(c *dbCtx, sessions []dbTrendsSession, trimEpoch float64
 			usd = float64(usd + float64(float64(pyMulN(pyI(dropTokens), pyI(n)).i)*rate))
 		}
 	}
-	return with(pyKV{"status", "measured"}, pyKV{"tier", "measured"}, pyKV{"reason", ""}, pyKV{"drop_tokens", dropTokens},
-		pyKV{"calls_since", calls}, pyKV{"tokens_saved", pyMulN(pyI(dropTokens), pyI(calls)).i},
-		pyKV{"usd", pyRoundN(pyFl(usd), 4).value()}, pyKV{"unpriced_calls", unpriced},
-		pyKV{"observed_drop_tokens", observed}), carried
+	return with(jsonKV{"status", "measured"}, jsonKV{"tier", "measured"}, jsonKV{"reason", ""}, jsonKV{"drop_tokens", dropTokens},
+		jsonKV{"calls_since", calls}, jsonKV{"tokens_saved", pyMulN(pyI(dropTokens), pyI(calls)).i},
+		jsonKV{"usd", pyRoundN(pyFl(usd), 4).value()}, jsonKV{"unpriced_calls", unpriced},
+		jsonKV{"observed_drop_tokens", observed}), carried
 }
 
 // dbTrendsMeasureAll is setup_step.measure_all(sessions, trims, rate_fn): one step per dated
 // trim instant, with each step's carried calls.
-func dbTrendsMeasureAll(c *dbCtx, sessions []dbTrendsSession, trims []dbTrendsTrim) ([]pyObj, [][]dbTrendsCarry) {
+func dbTrendsMeasureAll(c *dbCtx, sessions []dbTrendsSession, trims []dbTrendsTrim) ([]jsonObj, [][]dbTrendsCarry) {
 	seen := map[float64]bool{}
 	var epochs []float64
 	for _, t := range trims {
@@ -307,7 +307,7 @@ func dbTrendsMeasureAll(c *dbCtx, sessions []dbTrendsSession, trims []dbTrendsTr
 		}
 	}
 	sort.Float64s(epochs)
-	var out []pyObj
+	var out []jsonObj
 	var carries [][]dbTrendsCarry
 	for _, epoch := range epochs {
 		var group []dbTrendsTrim
@@ -343,9 +343,9 @@ func dbTrendsMeasureAll(c *dbCtx, sessions []dbTrendsSession, trims []dbTrendsTr
 			}
 		}
 		res, carried := dbTrendsMeasureStep(c, sessions, epoch, closed, others, size.i)
-		res = pyObjSet(res, "trim_epoch", epoch)
-		res = pyObjSet(res, "trims", int64(len(group)))
-		res = pyObjSet(res, "estimated_tokens", size.i)
+		res = jsonObjSet(res, "trim_epoch", epoch)
+		res = jsonObjSet(res, "trims", int64(len(group)))
+		res = jsonObjSet(res, "estimated_tokens", size.i)
 		out = append(out, res)
 		carries = append(carries, carried)
 	}
@@ -353,7 +353,7 @@ func dbTrendsMeasureAll(c *dbCtx, sessions []dbTrendsSession, trims []dbTrendsTr
 }
 
 // dbTrendsSetupSummarize is setup_step.summarize(steps).
-func dbTrendsSetupSummarize(steps []pyObj) pyObj {
+func dbTrendsSetupSummarize(steps []jsonObj) jsonObj {
 	list := make([]any, len(steps))
 	var usd []pyNum
 	var tokens, measured int64
@@ -366,7 +366,7 @@ func dbTrendsSetupSummarize(steps []pyObj) pyObj {
 			measured++
 		}
 	}
-	return pyObj{{"available", true}, {"steps", list}, {"measured_usd", pyRoundN(pySumN(usd...), 4).value()},
+	return jsonObj{{"available", true}, {"steps", list}, {"measured_usd", pyRoundN(pySumN(usd...), 4).value()},
 		{"measured_tokens", tokens}, {"measured_trims", measured}}
 }
 
@@ -374,18 +374,18 @@ func dbTrendsSetupSummarize(steps []pyObj) pyObj {
 
 // dbTrendsObserveStep is setup_step.observe_step(transcript(path), estimate): the first-call
 // observation with the timestamp and model of the call, or nil (None).
-func dbTrendsObserveStep(commands func() map[string]bool, path string) pyObj {
-	var seen []pyObj
+func dbTrendsObserveStep(commands func() map[string]bool, path string) jsonObj {
+	var seen []jsonObj
 	for row := range dbTrendsTranscript(path) {
 		seen = append(seen, row)
 		if ssStructObjVal(row, "type") == "assistant" && !ptQTruthy(ssStructObjVal(row, "isSidechain")) {
-			usage, _ := pyObjGet(dbTrendsGetDictOr(row, "message"), "usage")
-			if u, ok := usage.(pyObj); ok && len(u) > 0 {
+			usage, _ := jsonObjGet(dbTrendsGetDictOr(row, "message"), "usage")
+			if u, ok := usage.(jsonObj); ok && len(u) > 0 {
 				break
 			}
 		}
 	}
-	obs := dbTrendsObserve(commands, func(yield func(pyObj) bool) {
+	obs := dbTrendsObserve(commands, func(yield func(jsonObj) bool) {
 		for _, r := range seen {
 			if !yield(r) {
 				return
@@ -402,8 +402,8 @@ func dbTrendsObserveStep(commands func() map[string]bool, path string) pyObj {
 		model = m
 	}
 	out := obs.obj()
-	out = pyObjSet(out, "ts", ssStructObjVal(last, "timestamp"))
-	return pyObjSet(out, "model", model)
+	out = jsonObjSet(out, "ts", ssStructObjVal(last, "timestamp"))
+	return jsonObjSet(out, "model", model)
 }
 
 // ---- setup_observation_cache.Cache -----------------------------------------------------------
@@ -411,10 +411,10 @@ func dbTrendsObserveStep(commands func() map[string]bool, path string) pyObj {
 type dbTrendsObsCache struct {
 	c        *dbCtx
 	path     string
-	entries  pyObj
+	entries  jsonObj
 	dirty    bool
 	pending  int
-	version  pyObj // nil: None
+	version  jsonObj // nil: None
 	commands func() map[string]bool
 }
 
@@ -426,7 +426,7 @@ var dbTrendsObsCodeStamps = []struct{ name, sha256 string }{
 }
 
 // dbTrendsObsVersion is setup_observation_cache._version(); nil when a source is unreadable.
-func dbTrendsObsVersion(c *dbCtx, commands func() map[string]bool) pyObj {
+func dbTrendsObsVersion(c *dbCtx, commands func() map[string]bool) jsonObj {
 	if c.PluginRoot == "" {
 		ptQFail("db_trends_no_plugin_root")
 	}
@@ -456,19 +456,19 @@ func dbTrendsObsVersion(c *dbCtx, commands func() map[string]bool) pyObj {
 	for i, s := range cmds {
 		list[i] = s
 	}
-	return pyObj{{"schema", json.Number("1")}, {"estimator", "round(len/4)"},
-		{"commands", ptSHA256Hex(pyDumps(list, true, false))}, {"code", stamps}}
+	return jsonObj{{"schema", json.Number("1")}, {"estimator", "round(len/4)"},
+		{"commands", ptSHA256Hex(jsonDumps(list, true, false))}, {"code", stamps}}
 }
 
 func dbTrendsNewObsCache(c *dbCtx) *dbTrendsObsCache {
 	commands := dbTrendsLazyCommands(c)
-	oc := &dbTrendsObsCache{c: c, path: filepath.Join(c.SnapshotDir, dbTrendsObsFile), entries: pyObj{}, commands: commands}
+	oc := &dbTrendsObsCache{c: c, path: filepath.Join(c.SnapshotDir, dbTrendsObsFile), entries: jsonObj{}, commands: commands}
 	oc.version = dbTrendsObsVersion(c, commands)
 	if f := ptQReadJSON(oc.path, false); f.state == ptQFileOK {
-		if data, ok := f.v.(pyObj); ok && oc.version != nil {
-			v, _ := pyObjGet(data, "version")
+		if data, ok := f.v.(jsonObj); ok && oc.version != nil {
+			v, _ := jsonObjGet(data, "version")
 			if ssPyEqual(v, oc.version) {
-				if e, ok := ssStructObjVal(data, "entries").(pyObj); ok {
+				if e, ok := ssStructObjVal(data, "entries").(jsonObj); ok {
 					oc.entries = e
 				}
 			}
@@ -501,7 +501,7 @@ func dbTrendsObsValid(v any) bool {
 	if v == nil {
 		return true
 	}
-	o, ok := v.(pyObj)
+	o, ok := v.(jsonObj)
 	if !ok {
 		return false
 	}
@@ -517,7 +517,7 @@ func dbTrendsObsValid(v any) bool {
 	if _, ok := ssStructObjVal(o, "month").(string); !ok || !isInt(ssStructObjVal(o, "total")) {
 		return false
 	}
-	comps, ok := ssStructObjVal(o, "components").(pyObj)
+	comps, ok := ssStructObjVal(o, "components").(jsonObj)
 	if !ok {
 		return false
 	}
@@ -535,7 +535,7 @@ func dbTrendsObsValid(v any) bool {
 }
 
 // observe is Cache.observe(path).
-func (oc *dbTrendsObsCache) observe(name any) pyObj {
+func (oc *dbTrendsObsCache) observe(name any) jsonObj {
 	s, ok := name.(string)
 	if !ok {
 		if _, blob := name.([]byte); blob {
@@ -546,7 +546,7 @@ func (oc *dbTrendsObsCache) observe(name any) pyObj {
 	p := dbTrendsPathStr(s)
 	sum := sha256.Sum256([]byte(p))
 	key := hex.EncodeToString(sum[:])
-	var result pyObj
+	var result jsonObj
 	cls := dbTrendsTry(func() {
 		if strings.ContainsRune(p, 0) {
 			dbTrendsThrow("ValueError")
@@ -556,10 +556,10 @@ func (oc *dbTrendsObsCache) observe(name any) pyObj {
 			dbTrendsThrow("OSError")
 		}
 		sig := []any{json.Number(strconv.FormatInt(st.Size(), 10)), json.Number(strconv.FormatInt(st.ModTime().UnixNano(), 10))}
-		if entry, ok := ssStructObjVal(oc.entries, key).(pyObj); ok {
-			obs, has := pyObjGet(entry, "observation")
-			if sv, _ := pyObjGet(entry, "signature"); has && sv != nil && ssPyEqual(sv, sig) && dbTrendsObsValid(obs) {
-				result, _ = obs.(pyObj)
+		if entry, ok := ssStructObjVal(oc.entries, key).(jsonObj); ok {
+			obs, has := jsonObjGet(entry, "observation")
+			if sv, _ := jsonObjGet(entry, "signature"); has && sv != nil && ssPyEqual(sv, sig) && dbTrendsObsValid(obs) {
+				result, _ = obs.(jsonObj)
 				return
 			}
 		}
@@ -574,7 +574,7 @@ func (oc *dbTrendsObsCache) observe(name any) pyObj {
 			if observation != nil {
 				ov = dbTrendsJSONValue(observation)
 			}
-			oc.entries = pyObjSet(oc.entries, key, pyObj{{"signature", sig}, {"observation", ov}})
+			oc.entries = jsonObjSet(oc.entries, key, jsonObj{{"signature", sig}, {"observation", ov}})
 			oc.dirty = true
 			oc.pending++
 			if oc.pending >= 200 {
@@ -587,7 +587,7 @@ func (oc *dbTrendsObsCache) observe(name any) pyObj {
 		if !dbTrendsIsA(cls, "OSError", "ValueError", "TypeError") {
 			dbTrendsThrow(cls)
 		}
-		if _, has := pyObjGet(oc.entries, key); has {
+		if _, has := jsonObjGet(oc.entries, key); has {
 			oc.entries = dbTrendsObjDel(oc.entries, key)
 			oc.dirty = true
 		}
@@ -602,18 +602,18 @@ func dbTrendsJSONValue(v any) any {
 	switch x := v.(type) {
 	case int64:
 		return json.Number(strconv.FormatInt(x, 10))
-	case pyObj:
-		out := make(pyObj, len(x))
+	case jsonObj:
+		out := make(jsonObj, len(x))
 		for i, kv := range x {
-			out[i] = pyKV{kv.k, dbTrendsJSONValue(kv.v)}
+			out[i] = jsonKV{kv.k, dbTrendsJSONValue(kv.v)}
 		}
 		return out
 	}
 	return v
 }
 
-func dbTrendsObjDel(o pyObj, key string) pyObj {
-	out := make(pyObj, 0, len(o))
+func dbTrendsObjDel(o jsonObj, key string) jsonObj {
+	out := make(jsonObj, 0, len(o))
 	for _, kv := range o {
 		if kv.k != key {
 			out = append(out, kv)
@@ -627,7 +627,7 @@ func (oc *dbTrendsObsCache) save() {
 	if !oc.dirty || oc.version == nil {
 		return
 	}
-	body := pyDumps(pyObj{{"version", oc.version}, {"entries", oc.entries}}, true, false)
+	body := jsonDumps(jsonObj{{"version", oc.version}, {"entries", oc.entries}}, true, false)
 	if writeStringAtomic(oc.path, body, 0o666) != nil {
 		return // OSError (the last PermissionError re-raised): swallowed
 	}
@@ -654,7 +654,7 @@ func dbTrendsListingText(path string) string {
 	if len(lines) == 0 || pyStrip(lines[0]) != "---" {
 		return ""
 	}
-	var fields pyObj
+	var fields jsonObj
 	current := ""
 	for _, line := range lines[1:] {
 		if pyStrip(line) == "---" {
@@ -662,7 +662,7 @@ func dbTrendsListingText(path string) string {
 		}
 		if m := pyMatch(dbTrendsListingField(), line); m != nil {
 			current = m.GroupByNumber(1).String()
-			fields = pyObjSet(fields, current, strings.Trim(m.GroupByNumber(2).String(), ` "'`))
+			fields = jsonObjSet(fields, current, strings.Trim(m.GroupByNumber(2).String(), ` "'`))
 			continue
 		}
 		first := ""
@@ -670,21 +670,21 @@ func dbTrendsListingText(path string) string {
 			first = string(r[0])
 		}
 		if first != "" && pyStrip(first) == "" && current != "" {
-			cur, _ := pyObjGet(fields, current)
-			fields = pyObjSet(fields, current, cur.(string)+" "+pyStrip(line))
+			cur, _ := jsonObjGet(fields, current)
+			fields = jsonObjSet(fields, current, cur.(string)+" "+pyStrip(line))
 		} else {
 			current = ""
 		}
 	}
-	name, _ := pyObjGet(fields, "name")
-	desc, _ := pyObjGet(fields, "description")
+	name, _ := jsonObjGet(fields, "name")
+	desc, _ := jsonObjGet(fields, "description")
 	ns, _ := name.(string)
 	ds, _ := desc.(string)
 	return pyStrip(ns + " " + ds)
 }
 
 // dbTrendsTrimKey is the (component, item, scope) key of a trim record.
-func dbTrendsTrimKey(row pyObj) string {
+func dbTrendsTrimKey(row jsonObj) string {
 	return ssStructKey(ssStructObjVal(row, "component")) + "\x00" + ssStructKey(ssStructObjVal(row, "item")) +
 		"\x00" + ssStructKey(ssStructObjVal(row, "scope"))
 }
@@ -789,7 +789,7 @@ func dbTrendsDiscover(claude string, existing []dbTrendsTrim) []dbTrendsTrim {
 				continue
 			}
 			id := ssStructTrimID("dated_archive", "global", f.component, name, ts)
-			records = append(records, pyObj{
+			records = append(records, jsonObj{
 				{"kind", "trim"}, {"schema", int64(1)}, {"component", f.component}, {"item", name},
 				{"scope", "global"}, {"tokens_before", tokens}, {"tokens_after", int64(0)},
 				{"ts", ts}, {"source", "dated_archive"}, {"tier", "estimated"}, {"evidence", path},
@@ -802,7 +802,7 @@ func dbTrendsDiscover(claude string, existing []dbTrendsTrim) []dbTrendsTrim {
 						earliest = t
 					}
 				}
-				records = append(records, pyObj{{"kind", "close"}, {"trim_id", id},
+				records = append(records, jsonObj{{"kind", "close"}, {"trim_id", id},
 					{"ts", ssStructObjVal(earliest.row, "ts")}, {"reason", "later recorded trim"}})
 			}
 		}

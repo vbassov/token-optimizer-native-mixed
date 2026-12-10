@@ -19,7 +19,7 @@ func TestPtRedactDeepRedactsKeys(t *testing.T) {
 	}()
 
 	key := "ghp_" + strings.Repeat("B", 36)
-	got, ok := ptQRedactDeep(pyObj{{key, "v"}}).(pyObj)
+	got, ok := ptQRedactDeep(jsonObj{{key, "v"}}).(jsonObj)
 	if !ok || len(got) != 1 || strings.Contains(got[0].k, key) {
 		t.Fatalf("key left in clear: %v", got)
 	}

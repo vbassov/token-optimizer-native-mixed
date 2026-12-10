@@ -89,12 +89,12 @@ func runTrendsCmd(args []string) int {
 			o.P("Looked in: " + filepath.Join(c.ClaudeDir, "projects", "*", "*.jsonl"))
 			return 0
 		}
-		trends, ok := res.(pyObj)
+		trends, ok := res.(jsonObj)
 		if !ok {
 			ptQFail("trends that are not a dict")
 		}
 		if asJSON {
-			o.P(pyDumpsIndent(ssStructObjDel(append(pyObj{}, trends...), "trajectory"), true))
+			o.P(jsonDumpsIndent(ssStructObjDel(append(jsonObj{}, trends...), "trajectory"), true))
 			return 0
 		}
 		rpTrendsText(o, trends, days)
@@ -118,8 +118,8 @@ func rpFmtTokens(v any) string {
 }
 
 // rpSortedByCountDesc is sorted(d.items(), key=lambda x: -x[1]) (stable).
-func rpSortedByCountDesc(d pyObj) pyObj {
-	items := append(pyObj{}, d...)
+func rpSortedByCountDesc(d jsonObj) jsonObj {
+	items := append(jsonObj{}, d...)
 	sort.SliceStable(items, func(i, j int) bool { return pyGT(rpNum(items[i].v), rpNum(items[j].v)) })
 	return items
 }
@@ -128,7 +128,7 @@ func rpDots(name string, width int) string {
 	return strings.Repeat(".", max(2, width-pyStrLen(name)))
 }
 
-func rpTrendsText(o *rpOut, t pyObj, days int64) {
+func rpTrendsText(o *rpOut, t jsonObj, days int64) {
 	sessions := rpIdx(t, "session_count")
 	avgDur := rpIdx(t, "avg_duration_minutes")
 	avgIn := rpIdx(t, "avg_input_tokens")
@@ -219,7 +219,7 @@ func rpTrendsText(o *rpOut, t pyObj, days int64) {
 		}
 	}
 
-	traj := rpGet(t, "trajectory", pyObj{})
+	traj := rpGet(t, "trajectory", jsonObj{})
 	if snaps := rpListAny(rpGet(traj, "snapshots", []any{})); len(snaps) > 0 {
 		o.P("\nOVERHEAD TRAJECTORY (from saved snapshots)")
 		for _, s := range snaps {
@@ -288,7 +288,7 @@ func rpCoverageLabel(feature string) string {
 }
 
 // rpCompressionCoverage is trends._get_compression_coverage(days).
-func rpCompressionCoverage(c *dbCtx, days int64) pyObj {
+func rpCompressionCoverage(c *dbCtx, days int64) jsonObj {
 	dbCountedInitDB(c)
 	db, err := c.DB()
 	if err != nil {
@@ -305,7 +305,7 @@ func rpCompressionCoverage(c *dbCtx, days int64) pyObj {
 	if err != nil {
 		ptQFail("compression coverage query failed") // Python: {"error": str(exc)}
 	}
-	tiers := map[string][]pyObj{}
+	tiers := map[string][]jsonObj{}
 	available := false
 	orZero := func(v any) pyNum {
 		if v == nil {
@@ -350,7 +350,7 @@ func rpCompressionCoverage(c *dbCtx, days int64) pyObj {
 			kind = "realized"
 		}
 		den := pyMaxN(cnt, pyI(1))
-		tiers[tier] = append(tiers[tier], pyObj{
+		tiers[tier] = append(tiers[tier], jsonObj{
 			{"feature", feature},
 			{"label", rpCoverageLabel(feature)},
 			{"events", cnt.value()},
@@ -362,7 +362,7 @@ func rpCompressionCoverage(c *dbCtx, days int64) pyObj {
 		})
 		available = true
 	}
-	tierObj := pyObj{}
+	tierObj := jsonObj{}
 	for _, t := range rpCompressionTiers {
 		list := tiers[t]
 		sort.SliceStable(list, func(i, j int) bool {
@@ -372,18 +372,18 @@ func rpCompressionCoverage(c *dbCtx, days int64) pyObj {
 		for i, e := range list {
 			items[i] = e
 		}
-		tierObj = append(tierObj, pyKV{t, items})
+		tierObj = append(tierObj, jsonKV{t, items})
 	}
-	return pyObj{{"period_days", days}, {"tiers", tierObj}, {"first_read_proxy", nil}, {"available", available}}
+	return jsonObj{{"period_days", days}, {"tiers", tierObj}, {"first_read_proxy", nil}, {"available", available}}
 }
 
 // rpCohortTripwireState is trends._cohort_tripwire_state().
-func rpCohortTripwireState(snapDir string) pyObj {
+func rpCohortTripwireState(snapDir string) jsonObj {
 	path := filepath.Join(snapDir, "cohort_tripwire.json")
 	var demoted []any
 	f := ptQReadJSON(path, false)
 	if f.state == ptQFileOK {
-		if d, ok := f.v.(pyObj); ok && rpValidTripwire(d) {
+		if d, ok := f.v.(jsonObj); ok && rpValidTripwire(d) {
 			seen := map[[2]string]bool{}
 			var pairs [][2]string
 			for _, p := range rpGet(d, "demoted", []any{}).([]any) {
@@ -410,11 +410,11 @@ func rpCohortTripwireState(snapDir string) pyObj {
 	if demoted == nil {
 		demoted = []any{}
 	}
-	return pyObj{{"cohorts", []any{}}, {"demoted", demoted}}
+	return jsonObj{{"cohorts", []any{}}, {"demoted", demoted}}
 }
 
 // rpValidTripwire is trends._valid_tripwire_payload(data) for a dict.
-func rpValidTripwire(d pyObj) bool {
+func rpValidTripwire(d jsonObj) bool {
 	dem, ok := rpGet(d, "demoted", []any{}).([]any)
 	if !ok {
 		return false
@@ -430,10 +430,10 @@ func rpValidTripwire(d pyObj) bool {
 			}
 		}
 	}
-	if _, ok := rpGet(d, "edit_rates", pyObj{}).(pyObj); !ok {
+	if _, ok := rpGet(d, "edit_rates", jsonObj{}).(jsonObj); !ok {
 		return false
 	}
-	if _, ok := rpGet(d, "promoted_at", pyObj{}).(pyObj); !ok {
+	if _, ok := rpGet(d, "promoted_at", jsonObj{}).(jsonObj); !ok {
 		return false
 	}
 	return true
@@ -452,7 +452,7 @@ func runCompressionStats(args []string) int {
 		coverage := rpCompressionCoverage(c, days)
 		trip := rpCohortTripwireState(c.SnapshotDir)
 		if asJSON {
-			o.P(pyDumpsIndent(pyObj{{"summary", summary}, {"coverage", coverage}, {"cohort_tripwire", trip}}, true))
+			o.P(jsonDumpsIndent(jsonObj{{"summary", summary}, {"coverage", coverage}, {"cohort_tripwire", trip}}, true))
 			return 0
 		}
 		o.P("\n  Compression Stats (" + rpStr(days) + "d)")
@@ -472,7 +472,7 @@ func runCompressionStats(args []string) int {
 		} else {
 			o.P("  No compression events yet. Enable v5 features to start tracking.")
 		}
-		tiers := rpGet(coverage, "tiers", pyObj{})
+		tiers := rpGet(coverage, "tiers", jsonObj{})
 		for _, t := range rpCompressionTiers {
 			bucket := rpListAny(rpGet(tiers, t, []any{}))
 			if len(bucket) == 0 {
@@ -523,7 +523,7 @@ func runCacheReport(args []string) int {
 		}
 		c := rpDbCtx()
 		defer c.close()
-		var report pyObj
+		var report jsonObj
 		func() {
 			defer dbCacheGuard()
 			if verbose {
@@ -533,9 +533,9 @@ func runCacheReport(args []string) int {
 				report = dbCacheTTLWasteCached(c, days, fresh)
 			}
 		}()
-		report = ssStructObjDel(append(pyObj{}, report...), "_cached_ts")
+		report = ssStructObjDel(append(jsonObj{}, report...), "_cached_ts")
 		if asJSON {
-			o.P(pyDumpsIndent(report, true))
+			o.P(jsonDumpsIndent(report, true))
 			return 0
 		}
 		o.P("\n  Cache Health — TTL/cache-expiry watchdog (" + rpStr(days) + "d)")

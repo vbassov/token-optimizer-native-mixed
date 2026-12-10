@@ -20,7 +20,7 @@ import (
 
 type ptQSidecarSlimEntry struct {
 	size, mtime int64
-	v           pyObj
+	v           jsonObj
 }
 
 var ptQSidecarSlimMemo struct {
@@ -30,7 +30,7 @@ var ptQSidecarSlimMemo struct {
 
 // readCheckpointSidecarSlim is readCheckpointSidecar(path) minus its "quality"
 // key. The returned value is shared: callers must not change it.
-func (e *ptQEnv) readCheckpointSidecarSlim(path string) pyObj {
+func (e *ptQEnv) readCheckpointSidecarSlim(path string) jsonObj {
 	side := strings.TrimSuffix(path, filepath.Ext(path)) + ".json"
 	st, err := os.Stat(side)
 	if err != nil || !st.Mode().IsRegular() || st.Size() > ptQMaxJSONFile {
@@ -59,17 +59,17 @@ func (e *ptQEnv) readCheckpointSidecarSlim(path string) pyObj {
 // ptQSidecarSlimFast reads side through the fast JSON path, converting every
 // top-level value but "quality"; fast=false hands the file to the full reader
 // (anything the fast path does not take, read errors included).
-func ptQSidecarSlimFast(side string) (pyObj, bool) {
+func ptQSidecarSlimFast(side string) (jsonObj, bool) {
 	data, err := readFileShared(side)
 	if err != nil || len(data) == 0 {
 		return nil, false
 	}
 	s := string(data)
-	if !pyJSONFastSafe(s) {
+	if !jsonFastSafe(s) {
 		return nil, false
 	}
-	p := pyJSONFastParsers.Get().(*fastjson.Parser)
-	defer pyJSONFastParsers.Put(p)
+	p := jsonFastParsers.Get().(*fastjson.Parser)
+	defer jsonFastParsers.Put(p)
 	v, err := p.Parse(s)
 	if err != nil {
 		return nil, false
@@ -78,7 +78,7 @@ func ptQSidecarSlimFast(side string) (pyObj, bool) {
 		return nil, true // a sidecar that is not a dict reads as None
 	}
 	o, _ := v.Object()
-	out := make(pyObj, 0, o.Len())
+	out := make(jsonObj, 0, o.Len())
 	var pos map[string]int
 	ok := true
 	o.Visit(func(k []byte, item *fastjson.Value) {
@@ -89,7 +89,7 @@ func ptQSidecarSlimFast(side string) (pyObj, bool) {
 		if key == "quality" {
 			return
 		}
-		x, good := pyJSONFromFast(item, 1)
+		x, good := jsonFromFast(item, 1)
 		if !good {
 			ok = false
 			return
@@ -102,7 +102,7 @@ func ptQSidecarSlimFast(side string) (pyObj, bool) {
 			return
 		}
 		pos[key] = len(out)
-		out = append(out, pyKV{key, x})
+		out = append(out, jsonKV{key, x})
 	})
 	if !ok {
 		return nil, false
@@ -111,14 +111,14 @@ func ptQSidecarSlimFast(side string) (pyObj, bool) {
 }
 
 // ptQDropKey is o without key (o itself when key is absent).
-func ptQDropKey(o pyObj, key string) pyObj {
+func ptQDropKey(o jsonObj, key string) jsonObj {
 	if o == nil {
 		return nil
 	}
-	if _, has := pyObjGet(o, key); !has {
+	if _, has := jsonObjGet(o, key); !has {
 		return o
 	}
-	out := make(pyObj, 0, len(o)-1)
+	out := make(jsonObj, 0, len(o)-1)
 	for _, kv := range o {
 		if kv.k != key {
 			out = append(out, kv)

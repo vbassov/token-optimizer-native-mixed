@@ -69,12 +69,12 @@ func ssHHealDumpSorted1To(b *strings.Builder, v any, level int) {
 		}
 		pad(level)
 		b.WriteByte(']')
-	case pyObj:
+	case jsonObj:
 		if len(x) == 0 {
 			b.WriteString("{}")
 			return
 		}
-		kvs := append(pyObj(nil), x...)
+		kvs := append(jsonObj(nil), x...)
 		sort.SliceStable(kvs, func(i, j int) bool { return kvs[i].k < kvs[j].k })
 		b.WriteByte('{')
 		for i, kv := range kvs {
@@ -82,25 +82,25 @@ func ssHHealDumpSorted1To(b *strings.Builder, v any, level int) {
 				b.WriteByte(',')
 			}
 			pad(level + 1)
-			pyDumpStr(b, kv.k, true)
+			jsonDumpStr(b, kv.k, true)
 			b.WriteString(": ")
 			ssHHealDumpSorted1To(b, kv.v, level+1)
 		}
 		pad(level)
 		b.WriteByte('}')
 	default:
-		pyDumpTo(b, v, true, true)
+		jsonDumpTo(b, v, true, true)
 	}
 }
 
 func ssHHealNum(n int64) json.Number { return json.Number(strconv.FormatInt(n, 10)) }
 
 // ssHHealObj is d.get(k) as a dict ({} when absent or not a dict).
-func ssHHealObj(o pyObj, k string) pyObj {
-	v, _ := pyObjGet(o, k)
-	x, _ := v.(pyObj)
+func ssHHealObj(o jsonObj, k string) jsonObj {
+	v, _ := jsonObjGet(o, k)
+	x, _ := v.(jsonObj)
 	if x == nil {
-		x = pyObj{}
+		x = jsonObj{}
 	}
 	return x
 }
@@ -134,7 +134,7 @@ func (x ssHHealCtx) list() []any {
 }
 
 // digest is context_digest: sha256 of json.dumps(list(context)).
-func (x ssHHealCtx) digest() string { return ssSha256Hex(pyDumps(x.list(), true, false)) }
+func (x ssHHealCtx) digest() string { return ssSha256Hex(jsonDumps(x.list(), true, false)) }
 
 func (x ssHHealCtx) sameHead(y ssHHealCtx) bool {
 	return x.event == y.event && x.matcher == y.matcher && x.typ == y.typ && x.typNone == y.typNone
@@ -142,8 +142,8 @@ func (x ssHHealCtx) sameHead(y ssHHealCtx) bool {
 
 // ssHHealEntryContext is entry_context(event, group, hook).
 func ssHHealEntryContext(event string, group, hook any) (ssHHealCtx, bool) {
-	g, ok1 := group.(pyObj)
-	h, ok2 := hook.(pyObj)
+	g, ok1 := group.(jsonObj)
+	h, ok2 := hook.(jsonObj)
 	if !ok1 || !ok2 {
 		return ssHHealCtx{}, false
 	}
@@ -195,27 +195,27 @@ func ssHHealReadRegular(p string) ([]byte, error) {
 }
 
 // ssHHealEmptyLedger is _empty().
-func ssHHealEmptyLedger() pyObj {
-	return pyObj{{"version", json.Number("1")}, {"files", pyObj{}}, {"seeded", pyObj{}},
-		{"reported", pyObj{}}, {"contexts", pyObj{}}, {"contexts_seeded", pyObj{}}}
+func ssHHealEmptyLedger() jsonObj {
+	return jsonObj{{"version", json.Number("1")}, {"files", jsonObj{}}, {"seeded", jsonObj{}},
+		{"reported", jsonObj{}}, {"contexts", jsonObj{}}, {"contexts_seeded", jsonObj{}}}
 }
 
 // ssHHealLedgerValid is _valid(data).
 func ssHHealLedgerValid(v any) bool {
-	d, ok := v.(pyObj)
+	d, ok := v.(jsonObj)
 	if !ok || !ssPyEqual(ptQGet(d, "version", nil), json.Number("1")) {
 		return false
 	}
-	if !ssRecordsOK(ptQGet(d, "files", nil)) || !ssRecordsOK(ptQGet(d, "contexts", pyObj{})) {
+	if !ssRecordsOK(ptQGet(d, "files", nil)) || !ssRecordsOK(ptQGet(d, "contexts", jsonObj{})) {
 		return false
 	}
-	if _, ok := ptQGet(d, "contexts_seeded", pyObj{}).(pyObj); !ok {
+	if _, ok := ptQGet(d, "contexts_seeded", jsonObj{}).(jsonObj); !ok {
 		return false
 	}
-	if _, ok := ptQGet(d, "seeded", pyObj{}).(pyObj); !ok {
+	if _, ok := ptQGet(d, "seeded", jsonObj{}).(jsonObj); !ok {
 		return false
 	}
-	rep, ok := ptQGet(d, "reported", pyObj{}).(pyObj)
+	rep, ok := ptQGet(d, "reported", jsonObj{}).(jsonObj)
 	if !ok {
 		return false
 	}
@@ -234,7 +234,7 @@ func ssHHealLedgerValid(v any) bool {
 }
 
 // ssHHealLoadLedger is load_ledger(path): (ledger, status).
-func ssHHealLoadLedger(path string) (pyObj, string) {
+func ssHHealLoadLedger(path string) (jsonObj, string) {
 	raw, err := ssHHealReadRegular(path)
 	if err == errSsHHealMissing {
 		return ssHHealEmptyLedger(), "missing"
@@ -245,14 +245,14 @@ func ssHHealLoadLedger(path string) (pyObj, string) {
 	if !utf8.Valid(raw) {
 		return ssHHealEmptyLedger(), "corrupt"
 	}
-	v, jerr := pyJSONLoads(string(raw))
+	v, jerr := jsonLoads(string(raw))
 	if jerr != nil {
 		if errors.Is(jerr, errPyJSONDecode) {
 			return ssHHealEmptyLedger(), "corrupt"
 		}
 		ptQFail("hook_provenance_json_unsure")
 	}
-	d, isObj := v.(pyObj)
+	d, isObj := v.(jsonObj)
 	if isObj {
 		if n, ok := ptQGet(d, "version", nil).(json.Number); ok && pyNumberIsInt(n) && pyIntRepr(n) != "1" {
 			return ssHHealEmptyLedger(), "unreadable"
@@ -263,14 +263,14 @@ func ssHHealLoadLedger(path string) (pyObj, string) {
 	}
 	for _, s := range []string{"seeded", "reported", "contexts", "contexts_seeded"} {
 		if !ssObjHas(d, s) {
-			d = append(d, pyKV{s, pyObj{}})
+			d = append(d, jsonKV{s, jsonObj{}})
 		}
 	}
 	return d, "ok"
 }
 
 // ssHHealWriteLedger is _write_atomic(path, data).
-func ssHHealWriteLedger(path string, data pyObj) bool {
+func ssHHealWriteLedger(path string, data jsonObj) bool {
 	return writeFileAtomicSyncLoose(path, []byte(strings.ReplaceAll(ssHHealDumpSorted1(data), "\n", "\r\n")), 0o600) == nil
 }
 
@@ -293,7 +293,7 @@ func ssHHealQueued(path string) []string {
 
 // ssHHealMergeInto is `target = data[section].setdefault(key, {}); for d, m:
 // target.setdefault(d, m)` (onlyNew: report whether something was added).
-func ssHHealMergeInto(data pyObj, section, key string, entries pyObj) (pyObj, bool) {
+func ssHHealMergeInto(data jsonObj, section, key string, entries jsonObj) (jsonObj, bool) {
 	sec := ssHHealObj(data, section)
 	target := ssHHealObj(sec, key)
 	added := false
@@ -303,13 +303,13 @@ func ssHHealMergeInto(data pyObj, section, key string, entries pyObj) (pyObj, bo
 			added = true
 		}
 	}
-	sec = pyObjSet(sec, key, target)
-	return pyObjSet(data, section, sec), added
+	sec = jsonObjSet(sec, key, target)
+	return jsonObjSet(data, section, sec), added
 }
 
 // ssHHealMergePending is _merge_pending(path, data): data and the record
 // files to delete once the ledger write lands.
-func ssHHealMergePending(path string, data pyObj) (pyObj, []string) {
+func ssHHealMergePending(path string, data jsonObj) (jsonObj, []string) {
 	qdir := path + ".pending"
 	var done []string
 	for _, n := range ssHHealQueued(path) {
@@ -322,7 +322,7 @@ func ssHHealMergePending(path string, data pyObj) (pyObj, []string) {
 			done = append(done, p)
 			continue
 		}
-		v, jerr := pyJSONLoads(string(raw))
+		v, jerr := jsonLoads(string(raw))
 		if jerr != nil {
 			if !errors.Is(jerr, errPyJSONDecode) {
 				ptQFail("hook_provenance_queue_json_unsure")
@@ -330,28 +330,28 @@ func ssHHealMergePending(path string, data pyObj) (pyObj, []string) {
 			done = append(done, p)
 			continue
 		}
-		body, isObj := v.(pyObj)
-		sv, ok1 := pyObjGet(body, "section")
-		kv, ok2 := pyObjGet(body, "key")
-		ev, ok3 := pyObjGet(body, "entries")
+		body, isObj := v.(jsonObj)
+		sv, ok1 := jsonObjGet(body, "section")
+		kv, ok2 := jsonObjGet(body, "key")
+		ev, ok3 := jsonObjGet(body, "entries")
 		if !isObj || !ok1 || !ok2 || !ok3 {
 			done = append(done, p) // TypeError / KeyError
 			continue
 		}
 		section, _ := sv.(string)
 		key, keyStr := kv.(string)
-		if (section != "files" && section != "contexts") || !keyStr || !ssRecordsOK(pyObj{{key, ev}}) {
+		if (section != "files" && section != "contexts") || !keyStr || !ssRecordsOK(jsonObj{{key, ev}}) {
 			done = append(done, p)
 			continue
 		}
-		data, _ = ssHHealMergeInto(data, section, key, ev.(pyObj))
+		data, _ = ssHHealMergeInto(data, section, key, ev.(jsonObj))
 		done = append(done, p)
 	}
 	return data, done
 }
 
 // ssHHealUpdate is _update(path, mutate): (written, reset).
-func ssHHealUpdate(path string, mutate func(pyObj) (pyObj, bool)) (bool, bool) {
+func ssHHealUpdate(path string, mutate func(jsonObj) (jsonObj, bool)) (bool, bool) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return false, false
 	}
@@ -386,13 +386,13 @@ func ssHHealUpdate(path string, mutate func(pyObj) (pyObj, bool)) (bool, bool) {
 }
 
 // ssHHealQueue is _queue(path, section, key, entries).
-func ssHHealQueue(path, section, key string, entries pyObj) bool {
+func ssHHealQueue(path, section, key string, entries jsonObj) bool {
 	digests := make([]string, len(entries))
 	for i, e := range entries {
 		digests[i] = e.k
 	}
 	sort.Strings(digests)
-	name := ssSha256Hex(pyDumps([]any{section, key, ssStrList(digests)}, true, false))
+	name := ssSha256Hex(jsonDumps([]any{section, key, ssStrList(digests)}, true, false))
 	qdir := path + ".pending"
 	if err := os.MkdirAll(qdir, 0o700); err != nil {
 		return false
@@ -402,7 +402,7 @@ func ssHHealQueue(path, section, key string, entries pyObj) bool {
 		return false
 	}
 	tn := tmp.Name()
-	body := pyDumps(pyObj{{"section", section}, {"key", key}, {"entries", entries}}, true, false)
+	body := jsonDumps(jsonObj{{"section", section}, {"key", key}, {"entries", entries}}, true, false)
 	_, werr := tmp.WriteString(strings.ReplaceAll(body, "\n", "\r\n"))
 	serr := tmp.Sync()
 	cerr := tmp.Close()
@@ -415,8 +415,8 @@ func ssHHealQueue(path, section, key string, entries pyObj) bool {
 }
 
 // ssHHealRecordEntries is _record_entries: "ok", "queued" or "failed".
-func ssHHealRecordEntries(ledger, section, key string, entries pyObj) string {
-	written, _ := ssHHealUpdate(ledger, func(data pyObj) (pyObj, bool) {
+func ssHHealRecordEntries(ledger, section, key string, entries jsonObj) string {
+	written, _ := ssHHealUpdate(ledger, func(data jsonObj) (jsonObj, bool) {
 		return ssHHealMergeInto(data, section, key, entries)
 	})
 	if written {
@@ -434,9 +434,9 @@ func ssHHealContextsStatus(ledger, settingsPath string, contexts []ssHHealCtx, s
 		return "ok"
 	}
 	now := ssHHealNum(time.Now().Unix())
-	entries := pyObj{}
+	entries := jsonObj{}
 	for _, x := range contexts {
-		entries = pyObjSet(entries, x.digest(), pyObj{{"source", source}, {"ts", now}, {"cmd", ssSha256Hex(x.cmd)}})
+		entries = jsonObjSet(entries, x.digest(), jsonObj{{"source", source}, {"ts", now}, {"cmd", ssSha256Hex(x.cmd)}})
 	}
 	return ssHHealRecordEntries(ledger, "contexts", ssHHealSettingsKey(settingsPath), entries)
 }
@@ -448,7 +448,7 @@ func ssHHealRecordFailed(c *ssCtx, source string, count int, status, settings st
 	if status == "queued" {
 		reason = "queued beside the ledger; lands with the next ledger write"
 	}
-	ssHealLog(c, "hook_provenance_record_failed", pyObj{{"source", source}, {"entries", ssHHealNum(int64(count))},
+	ssHealLog(c, "hook_provenance_record_failed", jsonObj{{"source", source}, {"entries", ssHHealNum(int64(count))},
 		{"queued", status == "queued"}, {"settings", settings}, {"reason", reason}})
 }
 
@@ -462,13 +462,13 @@ type ssHHealSlot struct {
 }
 
 // ssHHealHookSlots is _hook_slots(settings).
-func ssHHealHookSlots(settings pyObj) []ssHHealSlot {
-	hooks, _ := ptQGet(settings, "hooks", nil).(pyObj)
+func ssHHealHookSlots(settings jsonObj) []ssHHealSlot {
+	hooks, _ := ptQGet(settings, "hooks", nil).(jsonObj)
 	var out []ssHHealSlot
 	for _, ev := range hooks {
 		groups, _ := ev.v.([]any)
 		for gi, g := range groups {
-			grp, isObj := g.(pyObj)
+			grp, isObj := g.(jsonObj)
 			var entries []any
 			if isObj {
 				entries, _ = ptQGet(grp, "hooks", nil).([]any)
@@ -486,7 +486,7 @@ func ssHHealHookSlots(settings pyObj) []ssHHealSlot {
 // before, after, source): the entries to record. It reads nothing the
 // settings write changes, so the caller runs it before that write (every
 // hand-off happens first).
-func ssHHealRewritesPlan(c *ssCtx, before, after pyObj) (*ssHHealProv, []ssHHealCtx) {
+func ssHHealRewritesPlan(c *ssCtx, before, after jsonObj) (*ssHHealProv, []ssHHealCtx) {
 	p := ssHHealNewProv(c, ssSettingsPath(c))
 	olds, news := ssHHealHookSlots(before), ssHHealHookSlots(after)
 	var ctxs []ssHHealCtx
@@ -850,7 +850,7 @@ func (p *ssHHealProv) proof(cmd string, head ssHHealCtx) string {
 }
 
 // verdictEntry is Provenance.verdict_entry(event, group, hook).
-func (p *ssHHealProv) verdictEntry(event string, group, hook pyObj) int {
+func (p *ssHHealProv) verdictEntry(event string, group, hook jsonObj) int {
 	x, ok := ssHHealEntryContext(event, group, hook)
 	if !ok {
 		cmd, isStr := ptQGet(hook, "command", "").(string)
@@ -946,15 +946,15 @@ func (p *ssHHealProv) finish(present []ssHHealCtx, unproven []ssHHealUnprovenEnt
 	}
 	now := ssHHealNum(time.Now().Unix())
 	var logged []report
-	written, reset := ssHHealUpdate(p.ledgerPath, func(data pyObj) (pyObj, bool) {
+	written, reset := ssHHealUpdate(p.ledgerPath, func(data jsonObj) (jsonObj, bool) {
 		changed := false
 		if !ssObjHas(ssHHealObj(data, "contexts_seeded"), p.key) {
-			entries := pyObj{}
+			entries := jsonObj{}
 			for _, x := range seeds {
-				entries = append(entries, pyKV{x.digest(), pyObj{{"source", "migration-seed"}, {"ts", now}, {"cmd", ssSha256Hex(x.cmd)}}})
+				entries = append(entries, jsonKV{x.digest(), jsonObj{{"source", "migration-seed"}, {"ts", now}, {"cmd", ssSha256Hex(x.cmd)}}})
 			}
 			data, _ = ssHHealMergeInto(data, "contexts", p.key, entries)
-			data = pyObjSet(data, "contexts_seeded", pyObjSet(ssHHealObj(data, "contexts_seeded"), p.key, now))
+			data = jsonObjSet(data, "contexts_seeded", jsonObjSet(ssHHealObj(data, "contexts_seeded"), p.key, now))
 			changed = true
 		}
 		rep := ssHHealObj(data, "reported")
@@ -976,15 +976,15 @@ func (p *ssHHealProv) finish(present []ssHHealCtx, unproven []ssHHealUnprovenEnt
 		if done == nil {
 			done = []any{}
 		}
-		data = pyObjSet(data, "reported", pyObjSet(rep, p.key, done))
+		data = jsonObjSet(data, "reported", jsonObjSet(rep, p.key, done))
 		return data, changed
 	})
 	if reset {
-		ssHealLog(p.c, "hook_provenance_reset", pyObj{{"reason", "corrupt ledger moved aside; template-only proof"}})
+		ssHealLog(p.c, "hook_provenance_reset", jsonObj{{"reason", "corrupt ledger moved aside; template-only proof"}})
 	}
 	if written {
 		for _, r := range logged {
-			ssHealLog(p.c, "hook_unproven", pyObj{{"event", r.event}, {"sha256", r.digest}, {"command", r.echo},
+			ssHealLog(p.c, "hook_unproven", jsonObj{{"event", r.event}, {"sha256", r.digest}, {"command", r.echo},
 				{"settings", p.settingsPath},
 				{"reason", "not recorded by Token Optimizer and not a shipped template; left in place"}})
 		}

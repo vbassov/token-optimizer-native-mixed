@@ -53,14 +53,14 @@ const (
 	dbEffectDefaultBudget  = 20.0 // DEFAULT_SCAN_BUDGET_S
 )
 
-func dbEffectBuild(c *dbCtx) (pyObj, error) {
+func dbEffectBuild(c *dbCtx) (jsonObj, error) {
 	defer dbEffectGuard()
 	// _dashboard_savings_data computes the merged view first, and its keep-warm detector books
 	// savings_events rows that put their sessions in the logged_no_ledger class.
 	if ssStructExists(c.TrendsDB) {
 		dbSvEstMerged(c, c.savDays(), "")
 	}
-	return pyObj{{"savings.session_effect", dbEffectAttach(c, int(c.savDays()))}}, nil
+	return jsonObj{{"savings.session_effect", dbEffectAttach(c, int(c.savDays()))}}, nil
 }
 
 // dbEffectGuard turns a hand-off of the reused collect code into ptQFail.
@@ -103,14 +103,14 @@ func dbEffectQuery(db *pyDB, q string, args ...any) [][]any {
 
 // dbEffectAttach is the session_effect half of headline.attach: summary(days), or
 // {"available": False, "reason": type(err).__name__} for an exception.
-func dbEffectAttach(c *dbCtx, days int) (res pyObj) {
+func dbEffectAttach(c *dbCtx, days int) (res jsonObj) {
 	defer func() {
 		r := recover()
 		if r == nil {
 			return
 		}
 		if x, ok := r.(dbEffectRaise); ok {
-			res = pyObj{{"available", false}, {"reason", x.class}}
+			res = jsonObj{{"available", false}, {"reason", x.class}}
 			return
 		}
 		panic(r)
@@ -121,9 +121,9 @@ func dbEffectAttach(c *dbCtx, days int) (res pyObj) {
 // ---- summary ----------------------------------------------------------------------------
 
 // dbEffectSummary mirrors session_effect.summary(days): the window ending now (naive local).
-func dbEffectSummary(c *dbCtx, days int) pyObj {
+func dbEffectSummary(c *dbCtx, days int) jsonObj {
 	if !ssStructExists(c.TrendsDB) {
-		return pyObj{{"available", false}, {"reason", "counted ledger is Claude Code only"}}
+		return jsonObj{{"available", false}, {"reason", "counted ledger is Claude Code only"}}
 	}
 	nowUS := dbSmallNaive(c).UnixMicro()
 	n := int64(max(1, days))
@@ -258,7 +258,7 @@ func dbEffectLoads(line []byte) (any, bool) {
 		ptQFail("db_effect_json_encoding_sniff") // json.detect_encoding picks UTF-16/32
 	}
 	line = bytes.TrimPrefix(line, []byte("\xef\xbb\xbf")) // bytes input: utf-8-sig
-	v, err := pyJSONLoads(string(line))
+	v, err := jsonLoads(string(line))
 	if err != nil {
 		if errors.Is(err, errPyJSONUnsure) {
 			ptQFail("db_effect_json")
@@ -289,7 +289,7 @@ type dbEffectSession struct {
 
 // dbEffectCompute mirrors session_effect.compute(conn, start_ts, end_ts, scan_budget_s,
 // price=_cost_from_model_breakdown, facade).
-func dbEffectCompute(c *dbCtx, e *colEnv, db *pyDB, startTS, endTS string, budget float64) pyObj {
+func dbEffectCompute(c *dbCtx, e *colEnv, db *pyDB, startTS, endTS string, budget float64) jsonObj {
 	startDay, endDay := startTS[:10], endTS[:10]
 	names := map[string]bool{}
 	for _, r := range dbEffectQuery(db, "SELECT name FROM sqlite_master WHERE type='table'") {
@@ -298,7 +298,7 @@ func dbEffectCompute(c *dbCtx, e *colEnv, db *pyDB, startTS, endTS string, budge
 		}
 	}
 	if !names["counted_reread"] || !names["session_log"] {
-		return pyObj{{"available", false}, {"reason", "counted ledger or session log missing"}}
+		return jsonObj{{"available", false}, {"reason", "counted ledger or session log missing"}}
 	}
 	excluded := dbEffectExcluded(db)
 
@@ -511,12 +511,12 @@ func dbEffectCompute(c *dbCtx, e *colEnv, db *pyDB, startTS, endTS string, budge
 	}
 	sort.Float64s(gross)
 	sort.Float64s(net)
-	byPlace := pyObj{}
+	byPlace := jsonObj{}
 	for _, key := range []string{"local", "cloud"} {
 		p := places[key]
 		sort.Float64s(p.g)
 		sort.Float64s(p.n)
-		byPlace = append(byPlace, pyKV{key, pyObj{{"sessions", int64(len(p.g))}, {"median", dbEffectPercentile(p.g, 1, 2)},
+		byPlace = append(byPlace, jsonKV{key, jsonObj{{"sessions", int64(len(p.g))}, {"median", dbEffectPercentile(p.g, 1, 2)},
 			{"p75", dbEffectPercentile(p.g, 3, 4)}, {"net_median", dbEffectPercentile(p.n, 1, 2)},
 			{"net_p75", dbEffectPercentile(p.n, 3, 4)}}})
 	}
@@ -532,9 +532,9 @@ func dbEffectCompute(c *dbCtx, e *colEnv, db *pyDB, startTS, endTS string, budge
 	for i, r := range localRanked {
 		ranked[i], shares[i] = r.su, r.share
 	}
-	local := byPlace[0].v.(pyObj)
-	byPlace[0].v = append(local, pyKV{"best", dbEffectVerifiedBest(e, db, ranked, shares)})
-	byPlace = append(byPlace, pyKV{"basis", "cloud = the session's ledger rows were rebuilt from its transcript " +
+	local := byPlace[0].v.(jsonObj)
+	byPlace[0].v = append(local, jsonKV{"best", dbEffectVerifiedBest(e, db, ranked, shares)})
+	byPlace = append(byPlace, jsonKV{"basis", "cloud = the session's ledger rows were rebuilt from its transcript " +
 		"(origin transcript_backfill: hooks ran elsewhere); local = logged on this machine"})
 
 	oneRate, rrRate := 0.0, 0.0
@@ -552,11 +552,11 @@ func dbEffectCompute(c *dbCtx, e *colEnv, db *pyDB, startTS, endTS string, budge
 		totalTraffic += cov[k].traffic
 		totalSessions += cov[k].sessions
 	}
-	classesObj := pyObj{}
+	classesObj := jsonObj{}
 	shareOf := map[string]any{}
 	for _, k := range classes {
 		shareOf[k] = dbEffectShare(pyI(cov[k].traffic), pyI(totalTraffic))
-		classesObj = append(classesObj, pyKV{k, pyObj{{"sessions", cov[k].sessions},
+		classesObj = append(classesObj, jsonKV{k, jsonObj{{"sessions", cov[k].sessions},
 			{"traffic_tokens", cov[k].traffic}, {"traffic_share", shareOf[k]}}})
 	}
 	ran := []string{"ledger", "logged_no_ledger", "ran_unlogged"}
@@ -586,10 +586,10 @@ func dbEffectCompute(c *dbCtx, e *colEnv, db *pyDB, startTS, endTS string, budge
 	if len(net) > 0 {
 		maxN = net[len(net)-1]
 	}
-	return pyObj{
+	return jsonObj{
 		{"available", true},
-		{"window", pyObj{{"start", startTS}, {"end", endTS}}},
-		{"per_session", pyObj{
+		{"window", jsonObj{{"start", startTS}, {"end", endTS}}},
+		{"per_session", jsonObj{
 			{"sessions", int64(len(gross))},
 			{"median", dbEffectPercentile(gross, 1, 2)}, {"p75", dbEffectPercentile(gross, 3, 4)},
 			{"p90", dbEffectPercentile(gross, 9, 10)}, {"max", maxG},
@@ -601,7 +601,7 @@ func dbEffectCompute(c *dbCtx, e *colEnv, db *pyDB, startTS, endTS string, budge
 				"counted ledger rows in the window; net subtracts TO injections and their rereads"},
 			{"tier", "measured"},
 		}},
-		{"coverage", pyObj{
+		{"coverage", jsonObj{
 			{"sessions", totalSessions}, {"traffic_tokens", totalTraffic}, {"classes", classesObj},
 			{"ran_sessions", ranSessions},
 			{"ran_traffic_share", dbEffectShare(pyI(ranTraffic), pyI(totalTraffic))},
@@ -610,7 +610,7 @@ func dbEffectCompute(c *dbCtx, e *colEnv, db *pyDB, startTS, endTS string, budge
 			{"unknown_sessions", cov["unknown"].sessions},
 			{"evidence", "ledger rows, logged events, or a \"[Token Optimizer\" hook injection in the transcript"},
 		}},
-		{"fleet", pyObj{
+		{"fleet", jsonObj{
 			{"sessions", fSessions}, {"traffic_tokens", fTraffic},
 			{"saved_tokens", fSavedTok}, {"saved_usd", pyRoundN(pyFl(fSavedUSD), 4).float()},
 			{"actual_usd", actual},
@@ -624,7 +624,7 @@ func dbEffectCompute(c *dbCtx, e *colEnv, db *pyDB, startTS, endTS string, budge
 			{"basis", "sessions where TO ran; traffic = fresh input, cache writes, cache reads and output " +
 				"on the window days; cost = API-equivalent dollars, a proxy for limit weighting"},
 		}},
-		{"overhead", pyObj{
+		{"overhead", jsonObj{
 			{"injections", ohInj}, {"injected_tokens", ohInjTok},
 			{"reread_tokens", ohRR}, {"usd", pyRoundN(pyFl(ohUSD), 4).float()},
 			{"expand_tokens", ohExp}, {"expand_reread_tokens", ohExpRR},
@@ -684,7 +684,7 @@ func dbEffectUsage(own, merged any) any {
 	}
 	switch x := raw.(type) {
 	case string:
-		v, err := pyJSONLoads(x)
+		v, err := jsonLoads(x)
 		if err != nil {
 			if errors.Is(err, errPyJSONUnsure) {
 				ptQFail("db_effect_usage_json")
@@ -701,19 +701,19 @@ func dbEffectUsage(own, merged any) any {
 // dbEffectDayTraffic is _day_traffic(usage, start_day, end_day, price): parent tokens and
 // dollars on the window's days.
 func dbEffectDayTraffic(c *dbCtx, usage any, startDay, endDay string) (int64, float64) {
-	u, ok := usage.(pyObj)
+	u, ok := usage.(jsonObj)
 	if !ok {
 		return 0, 0.0
 	}
 	var tokens int64
 	usd := 0.0
 	for _, kv := range u {
-		models, ok := kv.v.(pyObj)
+		models, ok := kv.v.(jsonObj)
 		if !(startDay <= kv.k && kv.k <= endDay) || !ok {
 			continue
 		}
 		for _, m := range models {
-			bucket, ok := m.v.(pyObj)
+			bucket, ok := m.v.(jsonObj)
 			if !ok {
 				continue
 			}
@@ -731,7 +731,7 @@ func dbEffectOverhead(ev *dbEffectEv, startDay, endDay string) (inj, rr, exp, ex
 	if !ptQTruthy(ev.days) {
 		return
 	}
-	days, ok := ev.days.(pyObj)
+	days, ok := ev.days.(jsonObj)
 	if !ok {
 		dbEffectThrow("AttributeError") // .items() of a non-dict
 	}
@@ -777,7 +777,7 @@ func dbEffectVerifiedBest(e *colEnv, db *pyDB, ranked []string, shares []float64
 			filtered = true
 		}
 		if !filtered || len(turns) >= 20 {
-			return pyObj{{"net_max", shares[i]}, {"filtered", filtered},
+			return jsonObj{{"net_max", shares[i]}, {"filtered", filtered},
 				{"turns", int64(len(turns))}, {"context_tokens", peak}}
 		}
 	}
@@ -851,7 +851,7 @@ func dbEffectEvidence(c *dbCtx, e *colEnv, db *pyDB, paths []string, budget floa
 		if writable && !colTSNeedsResume(pd.path) {
 			_, err := db.exec("INSERT OR REPLACE INTO to_session_evidence VALUES (?,?,?,?,?,?,?,?,?)",
 				pd.path, pd.size, pd.mtime, int64(dbEffectScannerVersion), scan.markers, scan.injections,
-				scan.restore, pyDumps(days, true, false), dbSmallNaive(c).Format("2006-01-02T15:04:05"))
+				scan.restore, jsonDumps(days, true, false), dbSmallNaive(c).Format("2006-01-02T15:04:05"))
 			if err != nil {
 				if colDBErr(err) == nil {
 					ptQFail("db_effect_cache_insert")
@@ -874,12 +874,12 @@ func dbEffectCachedDays(v any) (any, bool) {
 		if len(x) > 0 {
 			ptQFail("db_effect_cached_days_blob")
 		}
-		return pyObj{}, true
+		return jsonObj{}, true
 	case string:
 		if x == "" {
-			return pyObj{}, true
+			return jsonObj{}, true
 		}
-		d, err := pyJSONLoads(x)
+		d, err := jsonLoads(x)
 		if err != nil {
 			if errors.Is(err, errPyJSONUnsure) {
 				ptQFail("db_effect_cached_days_json")
@@ -889,7 +889,7 @@ func dbEffectCachedDays(v any) (any, bool) {
 		return d, true
 	}
 	if !ptQTruthy(v) {
-		return pyObj{}, true
+		return jsonObj{}, true
 	}
 	dbEffectThrow("TypeError") // json.loads(<number>)
 	return nil, false
@@ -932,11 +932,11 @@ func (s *dbEffectScanOut) add(day string, i int, n int64) {
 	d[i] += n
 }
 
-func (s *dbEffectScanOut) daysObj() pyObj {
-	out := make(pyObj, 0, len(s.dayOrder))
+func (s *dbEffectScanOut) daysObj() jsonObj {
+	out := make(jsonObj, 0, len(s.dayOrder))
 	for _, day := range s.dayOrder {
 		d := s.days[day]
-		out = append(out, pyKV{day, []any{d[0], d[1], d[2], d[3]}})
+		out = append(out, jsonKV{day, []any{d[0], d[1], d[2], d[3]}})
 	}
 	return out
 }
@@ -1077,11 +1077,11 @@ func dbEffectInjection(line []byte) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	obj, ok := v.(pyObj)
+	obj, ok := v.(jsonObj)
 	if !ok {
 		return "", false
 	}
-	att, ok := ptQGet(obj, "attachment", nil).(pyObj)
+	att, ok := ptQGet(obj, "attachment", nil).(jsonObj)
 	if !ok {
 		return "", false
 	}
@@ -1114,26 +1114,26 @@ func dbEffectExpand(line []byte, out *dbEffectScanOut, expandSeen map[string]boo
 	if !ok {
 		return
 	}
-	obj, ok := v.(pyObj)
+	obj, ok := v.(jsonObj)
 	if !ok {
 		return
 	}
-	var msg pyObj
+	var msg jsonObj
 	if m := ptQGet(obj, "message", nil); ptQTruthy(m) {
-		if msg, ok = m.(pyObj); !ok {
+		if msg, ok = m.(jsonObj); !ok {
 			return
 		}
 	}
 	content, _ := ptQGet(msg, "content", nil).([]any)
 	for _, b := range content {
-		block, ok := b.(pyObj)
+		block, ok := b.(jsonObj)
 		if !ok || !dbEffectIsStr(ptQGet(block, "type", nil), "tool_use") || !dbEffectIsStr(ptQGet(block, "name", nil), "Bash") {
 			continue
 		}
 		ident := ptQGet(block, "id", nil)
-		var input pyObj
+		var input jsonObj
 		if in := ptQGet(block, "input", nil); ptQTruthy(in) {
-			if input, ok = in.(pyObj); !ok {
+			if input, ok = in.(jsonObj); !ok {
 				return
 			}
 		}
@@ -1147,7 +1147,7 @@ func dbEffectExpand(line []byte, out *dbEffectScanOut, expandSeen map[string]boo
 		id, isStr := ident.(string)
 		if !isStr {
 			switch ident.(type) {
-			case []any, pyObj:
+			case []any, jsonObj:
 				return // unhashable: TypeError
 			}
 			ptQFail("db_effect_expand_id_type")

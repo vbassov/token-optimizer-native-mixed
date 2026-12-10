@@ -201,7 +201,7 @@ func dbPlanProductRecord(x *dbPlanProductX, rec val) {
 			switch id := callID.(type) {
 			case string:
 				r.ID = id
-			case []any, pyObj:
+			case []any, jsonObj:
 				r.Fail = dbPlanXAbort
 			default:
 				r.Fail = dbPlanXQFail
@@ -233,7 +233,7 @@ func dbPlanProductDelta(r *dbPlanXRec, a val, deferred bool) {
 		switch s := n.(type) {
 		case string:
 			r.Removed = append(r.Removed, s)
-		case []any, pyObj:
+		case []any, jsonObj:
 			panic(dbPlanScanAbort{}) // target.pop(<unhashable>)
 		}
 	}

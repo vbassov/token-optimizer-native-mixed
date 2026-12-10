@@ -9,7 +9,7 @@ package main
 // trends._extract_session_uuid, cache_policy._keepwarm_iso_to_epoch and
 // quality_continuity.continuity.
 //
-// The boundary dicts (quality_data["compaction_events"]) are pyObj values
+// The boundary dicts (quality_data["compaction_events"]) are jsonObj values
 // built by the transcript parser (slice B2). _assess_compaction_recovery
 // writes into them, as Python does (db_restore_deltas, restore_db, db_loops,
 // restore_evidence, status, score, flags), so the caller's ptQualityData sees
@@ -234,20 +234,20 @@ type ptQRecovery struct {
 	status   any // None or str
 	score    any // always None (shadow-only thresholds)
 	evidence []any
-	coverage pyObj
+	coverage jsonObj
 }
 
 // ptQGet is d.get(key, def) on a boundary dict.
-func ptQGet(o pyObj, key string, def any) any {
-	if v, ok := pyObjGet(o, key); ok {
+func ptQGet(o jsonObj, key string, def any) any {
+	if v, ok := jsonObjGet(o, key); ok {
 		return v
 	}
 	return def
 }
 
 // ptQMust is d[key] (a KeyError crashes the scorer: hand off).
-func ptQMust(o pyObj, key string) any {
-	v, ok := pyObjGet(o, key)
+func ptQMust(o jsonObj, key string) any {
+	v, ok := jsonObjGet(o, key)
 	if !ok {
 		ptQFail("KeyError in a recovery dict")
 	}
@@ -275,9 +275,9 @@ func ptQIntOf(v any) int64 {
 }
 
 // ptQDict is isinstance(v, dict) for a nested boundary value.
-func ptQDict(v any) (pyObj, bool) {
+func ptQDict(v any) (jsonObj, bool) {
 	switch x := v.(type) {
-	case pyObj:
+	case jsonObj:
 		return x, true
 	case map[string]any:
 		ptQFail("unordered dict in a recovery value")
@@ -286,13 +286,13 @@ func ptQDict(v any) (pyObj, bool) {
 }
 
 // ptRecoveryBoundaryEval is _recovery_boundary_eval(boundary).
-func ptRecoveryBoundaryEval(b pyObj) (string, any, []any) {
+func ptRecoveryBoundaryEval(b jsonObj) (string, any, []any) {
 	pre, preOK := ptQDict(ptQGet(b, "pre", nil))
 	post, postOK := ptQDict(ptQGet(b, "post", nil))
 	if !ptQTruthy(ptQGet(b, "eligible", nil)) || !preOK || !postOK {
 		return "unmeasurable", nil, []any{}
 	}
-	num := func(o pyObj, k string) pyNum { return ptQMustNum(ptQMust(o, k)) }
+	num := func(o jsonObj, k string) pyNum { return ptQMustNum(ptQMust(o, k)) }
 	flags := []any{}
 	postRAE := num(post, "repeat_after_error")
 	if pyGE(postRAE, pyI(2)) {
@@ -342,7 +342,7 @@ func ptRecoveryBoundaryEval(b pyObj) (string, any, []any) {
 // assessCompactionRecovery is _assess_compaction_recovery(quality_data,
 // session_id). It writes into qd.CompactionEvents like Python does.
 func (e *ptQEnv) assessCompactionRecovery(qd *ptQualityData, sessionID string) ptQRecovery {
-	coverage := pyObj{
+	coverage := jsonObj{
 		{"errors", true}, {"rereads", true}, {"repeats", true},
 		{"loops_transcript", true}, {"loops_db", false}, {"restore_db", false},
 		{"corrections", false}, {"state_sections", "not_applicable_v1"},
@@ -354,7 +354,7 @@ func (e *ptQEnv) assessCompactionRecovery(qd *ptQualityData, sessionID string) p
 	if len(events) == 0 {
 		return ptQRecovery{status: "observing", evidence: []any{}, coverage: coverage}
 	}
-	set := func(i int, k string, v any) { events[i] = pyObjSet(events[i], k, v) }
+	set := func(i int, k string, v any) { events[i] = jsonObjSet(events[i], k, v) }
 	tsEpoch := func(i int) *pyNum {
 		v := ptQGet(events[i], "ts_epoch", nil)
 		if v == nil {
@@ -375,8 +375,8 @@ func (e *ptQEnv) assessCompactionRecovery(qd *ptQualityData, sessionID string) p
 		dbEvents = e.sessionRecoveryDBEvents(sessionID, since)
 	}
 	if len(dbEvents) > 0 {
-		coverage = pyObjSet(coverage, "loops_db", true)
-		coverage = pyObjSet(coverage, "restore_db", true)
+		coverage = jsonObjSet(coverage, "loops_db", true)
+		coverage = jsonObjSet(coverage, "restore_db", true)
 	}
 	var loops []ptQDBEvent
 	for _, ev := range dbEvents {
@@ -402,7 +402,7 @@ func (e *ptQEnv) assessCompactionRecovery(qd *ptQualityData, sessionID string) p
 			}
 		}
 		if best >= 0 {
-			deltas, has := pyObjGet(events[best], "db_restore_deltas")
+			deltas, has := jsonObjGet(events[best], "db_restore_deltas")
 			if !has {
 				deltas = []any{}
 			}
@@ -462,7 +462,7 @@ func (e *ptQEnv) assessCompactionRecovery(qd *ptQualityData, sessionID string) p
 	}
 	evidence := []any{}
 	for _, b := range events[pySliceTailStart(len(events), 40):] {
-		c := make(pyObj, 0, len(b))
+		c := make(jsonObj, 0, len(b))
 		for _, kv := range b {
 			if kv.k != "pre_tail" && kv.k != "post_calls" {
 				c = append(c, kv)
@@ -482,7 +482,7 @@ func ptRecoveryPanelDetail(compactions int64, rec ptQRecovery) string {
 	if s, ok := rec.status.(string); ok && s != "" {
 		status = s
 	}
-	latest := pyObj{}
+	latest := jsonObj{}
 	if len(rec.evidence) > 0 {
 		l, ok := ptQDict(rec.evidence[len(rec.evidence)-1])
 		if !ok {
@@ -490,7 +490,7 @@ func ptRecoveryPanelDetail(compactions int64, rec ptQRecovery) string {
 		}
 		latest = l
 	}
-	post := pyObj{}
+	post := jsonObj{}
 	if v := ptQGet(latest, "post", nil); ptQTruthy(v) {
 		p, ok := ptQDict(v)
 		if !ok {
@@ -509,7 +509,7 @@ func ptRecoveryPanelDetail(compactions int64, rec ptQRecovery) string {
 		case "none":
 			label = "no restore observed"
 		}
-	case []any, pyObj, map[string]any:
+	case []any, jsonObj, map[string]any:
 		ptQFail("unhashable restore_evidence")
 	}
 	parts := []string{strconv.FormatInt(compactions, 10) + " compaction(s)", label}
@@ -539,7 +539,7 @@ func ptContinuity(count int64, events []any) (float64, float64) {
 	if count < 0 {
 		count = 0
 	}
-	var dicts []pyObj
+	var dicts []jsonObj
 	for _, ev := range events {
 		if d, ok := ptQDict(ev); ok {
 			dicts = append(dicts, d)

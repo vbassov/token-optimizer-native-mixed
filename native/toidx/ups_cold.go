@@ -105,7 +105,7 @@ func upsColdPrune(dir string, now time.Time) {
 // upsColdLastUsage is _bounded_last_usage(path): the last main-session
 // assistant row of the final 1 MiB with a non-empty usage, with its model
 // (message.model or row.model) and timestamp.
-func upsColdLastUsage(path string) (usage pyObj, model any, ts any, found bool) {
+func upsColdLastUsage(path string) (usage jsonObj, model any, ts any, found bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, nil, nil, false
@@ -133,25 +133,25 @@ func upsColdLastUsage(path string) (usage pyObj, model any, ts any, found bool) 
 		if !utf8.ValidString(line) || strings.HasPrefix(line, "\xef\xbb\xbf") || strings.ContainsRune(line, 0) {
 			ptQFail("transcript line json.loads(bytes) may decode differently")
 		}
-		v, err := pyJSONLoads(line)
+		v, err := jsonLoads(line)
 		if err != nil {
 			if err == errPyJSONUnsure {
 				ptQFail("transcript JSON this port cannot judge")
 			}
 			continue
 		}
-		row, isDict := v.(pyObj)
+		row, isDict := v.(jsonObj)
 		if !isDict {
 			continue
 		}
 		if ptQTruthy(ptQGet(row, "isSidechain", nil)) || ptQTruthy(ptQGet(row, "agentId", nil)) || ptQTruthy(ptQGet(row, "teamName", nil)) {
 			continue
 		}
-		msg, isMsg := ptQGet(row, "message", nil).(pyObj)
+		msg, isMsg := ptQGet(row, "message", nil).(jsonObj)
 		if ptQGet(row, "type", nil) != "assistant" || !isMsg {
 			continue
 		}
-		u, isU := ptQGet(msg, "usage", nil).(pyObj)
+		u, isU := ptQGet(msg, "usage", nil).(jsonObj)
 		m := upsPyOr(ptQGet(msg, "model", nil), ptQGet(row, "model", nil))
 		if !isU || len(u) == 0 || m == "<synthetic>" {
 			continue
@@ -254,7 +254,7 @@ func (e *ptQEnv) upsColdGuard(in map[string]any, now time.Time) *upsColdWarn {
 	switch cur.state {
 	case ptQFileMissing:
 	case ptQFileOK:
-		o, isO := cur.v.(pyObj)
+		o, isO := cur.v.(jsonObj)
 		if !isO {
 			ptQFail("cold-guard marker that is not a dict")
 		}

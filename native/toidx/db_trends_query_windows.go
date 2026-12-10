@@ -73,31 +73,31 @@ type dbTrendsNumKV struct {
 }
 
 // dbTrendsSortedDesc is dict(sorted(d.items(), key=lambda x: -x[1])).
-func dbTrendsSortedDesc(items []dbTrendsNumKV) pyObj {
+func dbTrendsSortedDesc(items []dbTrendsNumKV) jsonObj {
 	sort.SliceStable(items, func(i, j int) bool { return pyGT(items[i].v, items[j].v) })
-	out := make(pyObj, 0, len(items))
+	out := make(jsonObj, 0, len(items))
 	for _, it := range items {
-		out = append(out, pyKV{it.k, it.v.value()})
+		out = append(out, jsonKV{it.k, it.v.value()})
 	}
 	return out
 }
 
 // dbTrendsKeyedRows is {r[0]: r[1] for r in rows} for a text key column.
-func dbTrendsKeyedRows(rows [][]any) pyObj {
-	out := pyObj{}
+func dbTrendsKeyedRows(rows [][]any) jsonObj {
+	out := jsonObj{}
 	for _, r := range rows {
 		k, ok := r[0].(string)
 		if !ok {
 			ptQFail("db_trends_non_text_key") // None / number keys: their JSON key text is not reproduced
 		}
-		out = pyObjSet(out, k, dbTrendsRaw(r[1]))
+		out = jsonObjSet(out, k, dbTrendsRaw(r[1]))
 	}
 	return out
 }
 
 // dbTrendsQuery is _query_trends_db(conn, days): the dict, or nil (None) when the window has no
 // session and every row is dated.
-func dbTrendsQuery(c *dbCtx, db *pyDB, days int) pyObj {
+func dbTrendsQuery(c *dbCtx, db *pyDB, days int) jsonObj {
 	cutoff := dbTrendsCutoff(c, days)
 	dbTrendsEnsureView(db)
 	windowPred, windowParams := dbTrendsWindowPredicate(db, cutoff)
@@ -127,7 +127,7 @@ func dbTrendsQuery(c *dbCtx, db *pyDB, days int) pyObj {
 	totalFreshClamped := pySumN(fresh...)
 
 	sessionCount := dbTrendsN(row[0])
-	complete, _ := pyObjGet(coverage, "complete")
+	complete, _ := jsonObjGet(coverage, "complete")
 	if sessionCount.i == 0 && !sessionCount.isF && complete == true {
 		return nil
 	}
@@ -146,7 +146,7 @@ func dbTrendsQuery(c *dbCtx, db *pyDB, days int) pyObj {
 	skillSessions := dbTrendsKeyedRows(skillRows)
 	billableModelMix := dbTrendsKeyedRows(dbTrendsQ(db, `SELECT model, SUM(total_tokens) as tot
            FROM model_daily WHERE date >= ? GROUP BY model ORDER BY tot DESC`, cutoff))
-	reported := pyObj{}
+	reported := jsonObj{}
 	var reportedCombined int64
 	for _, r := range dbTrendsQ(db, "SELECT parent_daily_usage_json,daily_usage_json FROM session_log "+
 		"WHERE COALESCE(is_sidechain,0)=0"+windowPred, windowParams...) {
@@ -158,18 +158,18 @@ func dbTrendsQuery(c *dbCtx, db *pyDB, days int) pyObj {
 				continue
 			}
 			inWindow = true
-			models, _ := pyObjGet(usage, day)
-			for _, kv := range models.(pyObj) {
+			models, _ := jsonObjGet(usage, day)
+			for _, kv := range models.(jsonObj) {
 				norm, ok := colNormalizeModelName(kv.k)
-				bucket, isDict := kv.v.(pyObj)
+				bucket, isDict := kv.v.(jsonObj)
 				if !ok || norm == "" || !isDict {
 					continue
 				}
-				cur, _ := pyObjGet(reported, norm)
+				cur, _ := jsonObjGet(reported, norm)
 				n, _ := cur.(int64)
 				n = pyAddN(pyAddN(pyI(n), pyI(dbPricingBucketInt(ptQGet(bucket, "fresh_input", nil)))),
 					pyI(dbPricingBucketInt(ptQGet(bucket, "output", nil)))).i
-				reported = pyObjSet(reported, norm, n)
+				reported = jsonObjSet(reported, norm, n)
 			}
 		}
 		if provenance == "combined" && inWindow {
@@ -190,7 +190,7 @@ func dbTrendsQuery(c *dbCtx, db *pyDB, days int) pyObj {
 		var calls any
 		switch x := tr[0].(type) {
 		case string:
-			v, err := pyJSONLoads(x)
+			v, err := jsonLoads(x)
 			if err == errPyJSONUnsure {
 				ptQFail("db_trends_tool_calls_unsure")
 			}
@@ -220,7 +220,7 @@ func dbTrendsQuery(c *dbCtx, db *pyDB, days int) pyObj {
 
 	// Installed skills vs used.
 	snap := dbTrendsSnapshot(c)
-	components, _ := pyObjGet(snap, "components")
+	components, _ := jsonObjGet(snap, "components")
 	installed, nameToDir := dbTrendsSkillNames(components)
 	used := map[string]bool{}
 	for _, kv := range skillSessions {
@@ -258,10 +258,10 @@ func dbTrendsQuery(c *dbCtx, db *pyDB, days int) pyObj {
 
 	// Trajectory.
 	snapshots := dbTrendsSnapshots(c)
-	totals, _ := pyObjGet(snap, "totals")
+	totals, _ := jsonObjGet(snap, "totals")
 	currentTotal := any(int64(0))
-	if t, ok := totals.(pyObj); ok {
-		if v, has := pyObjGet(t, "estimated_total"); has {
+	if t, ok := totals.(jsonObj); ok {
+		if v, has := jsonObjGet(t, "estimated_total"); has {
 			currentTotal = v
 		}
 	} else {
@@ -276,7 +276,7 @@ func dbTrendsQuery(c *dbCtx, db *pyDB, days int) pyObj {
 		in, out  int64
 		skills   []dbTrendsNumKV
 		skillIdx map[string]int
-		details  []pyObj
+		details  []jsonObj
 	}
 	daily := map[string]*dayEntry{}
 	var dayOrder []*dayEntry
@@ -352,7 +352,7 @@ func dbTrendsQuery(c *dbCtx, db *pyDB, days int) pyObj {
 			if len(priced.mu) > 0 {
 				modelCount = int64(len(priced.mu))
 			}
-			sd := pyObj{
+			sd := jsonObj{
 				{"metadata_basis", "lifetime session metadata; day_input/output and cost describe activity"},
 				{"duration_minutes", pyRoundN(dbTrendsN(dbTrendsOr0(sr[2])), 1).value()},
 				{"input_tokens", inpTotal},
@@ -395,9 +395,9 @@ func dbTrendsQuery(c *dbCtx, db *pyDB, days int) pyObj {
 	gradeRank := map[string]int{"F": 0, "D": 1, "C": 2, "B": 3, "A": 4, "S": 5}
 	dailySorted := make([]any, 0, len(dayOrder))
 	for _, d := range dayOrder {
-		skillsUsed := make(pyObj, 0, len(d.skills))
+		skillsUsed := make(jsonObj, 0, len(d.skills))
 		for _, kv := range d.skills {
-			skillsUsed = append(skillsUsed, pyKV{kv.k, kv.v.value()})
+			skillsUsed = append(skillsUsed, jsonKV{kv.k, kv.v.value()})
 		}
 		details := make([]any, len(d.details))
 		var costs []pyNum
@@ -435,7 +435,7 @@ func dbTrendsQuery(c *dbCtx, db *pyDB, days int) pyObj {
 					if r, ok := gradeRank[g]; ok {
 						rank = r
 					}
-				case []any, pyObj:
+				case []any, jsonObj:
 					dbTrendsThrow("TypeError") // unhashable
 				}
 				if !haveWorst || rank < worstRank {
@@ -443,7 +443,7 @@ func dbTrendsQuery(c *dbCtx, db *pyDB, days int) pyObj {
 				}
 			}
 		}
-		day := pyObj{
+		day := jsonObj{
 			{"date", d.date},
 			{"sessions", d.sessions},
 			{"total_input", d.in},
@@ -455,10 +455,10 @@ func dbTrendsQuery(c *dbCtx, db *pyDB, days int) pyObj {
 			{"cost_unpriced_tokens", du},
 		}
 		if len(scores) > 0 {
-			day = append(day, pyKV{"avg_quality_score", pyRoundN(pyDivN(pySumN(scores...), pyI(int64(len(scores)))), 1).value()})
+			day = append(day, jsonKV{"avg_quality_score", pyRoundN(pyDivN(pySumN(scores...), pyI(int64(len(scores)))), 1).value()})
 		}
 		if haveWorst {
-			day = append(day, pyKV{"worst_grade", worst})
+			day = append(day, jsonKV{"worst_grade", worst})
 		}
 		dailySorted = append(dailySorted, day)
 	}
@@ -472,7 +472,7 @@ func dbTrendsQuery(c *dbCtx, db *pyDB, days int) pyObj {
            FROM session_log
            WHERE date >= ? AND quality_score IS NOT NULL AND quality_grade != '?'
            GROUP BY date ORDER BY date`, cutoff) {
-		qualityTrend = append(qualityTrend, pyObj{
+		qualityTrend = append(qualityTrend, jsonObj{
 			{"date", dbTrendsRaw(r[0])},
 			{"avg_quality", pyRoundN(dbTrendsN(r[1]), 1).value()},
 			{"min_quality", pyRoundN(dbTrendsN(r[2]), 1).value()},
@@ -504,10 +504,10 @@ func dbTrendsQuery(c *dbCtx, db *pyDB, days int) pyObj {
 	if unpricedTokens != 0 {
 		costNote = "Costs exclude sessions whose logs do not expose a recognized model id."
 	}
-	tokens, _ := pyObjGet(spent, "tokens")
+	tokens, _ := jsonObjGet(spent, "tokens")
 	coveragePct := pyRoundN(pyDivN(pyMulN(pyI(100), pyI(pricedTokens)),
 		pyMaxN(pyAddN(pyI(pricedTokens), pyI(unpricedTokens)), pyI(1))), 1).value()
-	return pyObj{
+	return jsonObj{
 		{"period_days", int64(days)},
 		{"session_count", sessionCount.value()},
 		{"total_input_tokens", totalInput.value()},
@@ -524,7 +524,7 @@ func dbTrendsQuery(c *dbCtx, db *pyDB, days int) pyObj {
 		{"avg_duration_minutes", avgDur},
 		{"avg_input_tokens", avgIn},
 		{"avg_output_tokens", avgOut},
-		{"skills", pyObj{
+		{"skills", jsonObj{
 			{"used", dbTrendsSortedDesc(skillItems)},
 			{"installed_count", int64(len(installed))},
 			{"never_used", neverUsedList},
@@ -535,7 +535,7 @@ func dbTrendsQuery(c *dbCtx, db *pyDB, days int) pyObj {
 		{"billable_model_mix", billableModelMix},
 		{"model_mix_combined_fallback_rows", reportedCombined},
 		{"tool_calls", totalTools},
-		{"trajectory", pyObj{{"snapshots", snapshots}, {"current_total", currentTotal}}},
+		{"trajectory", jsonObj{{"snapshots", snapshots}, {"current_total", currentTotal}}},
 		{"daily", dailySorted},
 		{"total_cost_usd", pyRoundN(pyFl(totalCost), 4).value()},
 		{"cost_priced_tokens", pricedTokens},
@@ -566,7 +566,7 @@ func dbTrendsIntOf(n pyNum) int64 {
 }
 
 // dbTrendsKeys is list(d.keys()).
-func dbTrendsKeys(d pyObj) []any {
+func dbTrendsKeys(d jsonObj) []any {
 	out := make([]any, len(d))
 	for i, kv := range d {
 		out[i] = kv.k
@@ -574,26 +574,26 @@ func dbTrendsKeys(d pyObj) []any {
 	return out
 }
 
-func dbTrendsHas(d pyObj, k string) bool { _, ok := pyObjGet(d, k); return ok }
+func dbTrendsHas(d jsonObj, k string) bool { _, ok := jsonObjGet(d, k); return ok }
 
 // dbTrendsUseDir is used_skills.add(name_to_dir[s]).
-func dbTrendsUseDir(used map[string]bool, nameToDir pyObj, s string) {
+func dbTrendsUseDir(used map[string]bool, nameToDir jsonObj, s string) {
 	switch v := ssStructObjVal(nameToDir, s).(type) {
 	case string:
 		used[v] = true
-	case []any, pyObj:
+	case []any, jsonObj:
 		dbTrendsThrow("TypeError") // unhashable
 	} // other scalars never equal an installed (str) name
 }
 
 // dbTrendsSnapshot is the snapshot unit's dict (components, totals, ...).
-func dbTrendsSnapshot(c *dbCtx) pyObj {
+func dbTrendsSnapshot(c *dbCtx) jsonObj {
 	r, err := c.Result("snapshot")
 	if err != nil {
 		ptQFail("db_trends_snapshot_unavailable")
 	}
 	v, _ := dbGet(r, "snapshot")
-	snap, ok := v.(pyObj)
+	snap, ok := v.(jsonObj)
 	if !ok {
 		ptQFail("db_trends_snapshot_not_dict")
 	}
@@ -602,21 +602,21 @@ func dbTrendsSnapshot(c *dbCtx) pyObj {
 
 // dbTrendsSkillNames is set(components.get("skills", {}).get("names", [])) and the skills'
 // name_to_dir map.
-func dbTrendsSkillNames(components any) (map[string]bool, pyObj) {
-	comp, ok := components.(pyObj)
+func dbTrendsSkillNames(components any) (map[string]bool, jsonObj) {
+	comp, ok := components.(jsonObj)
 	if !ok {
 		ptQFail("db_trends_components_not_dict")
 	}
-	skills, has := pyObjGet(comp, "skills")
+	skills, has := jsonObjGet(comp, "skills")
 	if !has {
-		skills = pyObj{}
+		skills = jsonObj{}
 	}
-	sd, ok := skills.(pyObj)
+	sd, ok := skills.(jsonObj)
 	if !ok {
 		dbTrendsThrow("AttributeError")
 	}
 	installed := map[string]bool{}
-	names, has := pyObjGet(sd, "names")
+	names, has := jsonObjGet(sd, "names")
 	if has {
 		list, ok := names.([]any)
 		if !ok {
@@ -630,9 +630,9 @@ func dbTrendsSkillNames(components any) (map[string]bool, pyObj) {
 			installed[s] = true
 		}
 	}
-	nameToDir := pyObj{}
-	if v, has := pyObjGet(sd, "name_to_dir"); has {
-		d, ok := v.(pyObj)
+	nameToDir := jsonObj{}
+	if v, has := jsonObjGet(sd, "name_to_dir"); has {
+		d, ok := v.(jsonObj)
 		if !ok {
 			ptQFail("db_trends_name_to_dir_not_dict")
 		}
@@ -656,8 +656,8 @@ func dbTrendsProject(v any) string {
 
 // dbTrendsQualityFields are the four quality keys of a session detail (the per-session quality
 // cache of the current score version, else unmeasured).
-func dbTrendsQualityFields(c *dbCtx, jsonlPath any) pyObj {
-	qc := pyObj{}
+func dbTrendsQualityFields(c *dbCtx, jsonlPath any) jsonObj {
+	qc := jsonObj{}
 	name := ""
 	switch p := jsonlPath.(type) {
 	case nil:
@@ -668,7 +668,7 @@ func dbTrendsQualityFields(c *dbCtx, jsonlPath any) pyObj {
 		path := filepath.Join(c.Env.cacheDir, "quality-cache-"+ptQStemOf(p)+".json")
 		f := ptQReadJSON(path, false)
 		if f.state == ptQFileOK {
-			if d, ok := f.v.(pyObj); ok {
+			if d, ok := f.v.(jsonObj); ok {
 				qc = d
 			} else if ptQTruthy(f.v) {
 				dbTrendsThrow("AttributeError") // qc.get
@@ -678,30 +678,30 @@ func dbTrendsQualityFields(c *dbCtx, jsonlPath any) pyObj {
 	default:
 		ptQFail("db_trends_jsonl_path_not_str")
 	}
-	sv, _ := pyObjGet(qc, "score_version")
+	sv, _ := jsonObjGet(qc, "score_version")
 	if sv != nil && ssPyEqual(sv, json.Number("3")) {
-		if sf, _ := pyObjGet(qc, "session_file"); sf != nil && ssPyEqual(sf, name) {
-			score, _ := pyObjGet(qc, "score")
-			grade, has := pyObjGet(qc, "grade")
+		if sf, _ := jsonObjGet(qc, "session_file"); sf != nil && ssPyEqual(sf, name) {
+			score, _ := jsonObjGet(qc, "score")
+			grade, has := jsonObjGet(qc, "grade")
 			if !has {
 				grade = "?"
 			}
-			measured, has := pyObjGet(qc, "measured")
+			measured, has := jsonObjGet(qc, "measured")
 			if !has {
 				measured = false
 			}
 			band := any("Unmeasured")
 			if ptQTruthy(measured) {
-				s, has := pyObjGet(qc, "score")
+				s, has := jsonObjGet(qc, "score")
 				if !has {
 					dbTrendsThrow("KeyError")
 				}
 				band = dbTrendsBand(s)
 			}
-			return pyObj{{"quality_score", score}, {"quality_grade", grade}, {"quality_measured", measured}, {"quality_band", band}}
+			return jsonObj{{"quality_score", score}, {"quality_grade", grade}, {"quality_measured", measured}, {"quality_band", band}}
 		}
 	}
-	return pyObj{{"quality_score", nil}, {"quality_grade", "?"}, {"quality_measured", false}, {"quality_band", "Unmeasured"}}
+	return jsonObj{{"quality_score", nil}, {"quality_grade", "?"}, {"quality_measured", false}, {"quality_band", "Unmeasured"}}
 }
 
 // dbTrendsBand is audit.score_to_band(score).
@@ -724,7 +724,7 @@ func dbTrendsBand(score any) string {
 // ---- _query_dashboard_population_metrics / _dashboard_spent_token_basis --------------------------
 
 // dbTrendsPopulation is _query_dashboard_population_metrics(conn, days).
-func dbTrendsPopulation(c *dbCtx, db *pyDB, days int) pyObj {
+func dbTrendsPopulation(c *dbCtx, db *pyDB, days int) jsonObj {
 	dbTrendsEnsureView(db)
 	row := dbTrendsQ(db, `SELECT COUNT(*) AS all_n,
                   SUM(CASE WHEN COALESCE(is_sidechain,0)=0 THEN 1 ELSE 0 END) AS main_n,
@@ -736,7 +736,7 @@ func dbTrendsPopulation(c *dbCtx, db *pyDB, days int) pyObj {
            FROM session_log WHERE rowid IN (SELECT id FROM session_activity WHERE date >= ?)`, dbTrendsCutoff(c, days))[0]
 	i := func(v any) int64 { return dbTrendsIntOf(dbTrendsN(dbTrendsOr0(v))) }
 	f := func(v any) any { return pyRoundN(pyFl(dbTrendsN(dbTrendsOr0(v)).float()), 4).value() }
-	return pyObj{
+	return jsonObj{
 		{"all_sessions", i(row[0])},
 		{"main_work_sessions", i(row[1])},
 		{"delegated_sessions", i(row[2])},
@@ -759,7 +759,7 @@ func dbTrendsSpentDailyUsage(parent, combined any) (any, string) {
 }
 
 // dbTrendsSpentBasis is savings._dashboard_spent_token_basis(conn, days).
-func dbTrendsSpentBasis(c *dbCtx, db *pyDB, days int) pyObj {
+func dbTrendsSpentBasis(c *dbCtx, db *pyDB, days int) jsonObj {
 	cutoff := dbTrendsCutoff(c, days)
 	cols := dbTrendsColumns(db)
 	parent, daily, side := "NULL", "NULL", "0"
@@ -779,7 +779,7 @@ func dbTrendsSpentBasis(c *dbCtx, db *pyDB, days int) pyObj {
 		var usage any
 		switch x := raw.(type) {
 		case string:
-			v, err := pyJSONLoads(x)
+			v, err := jsonLoads(x)
 			if err == errPyJSONUnsure {
 				ptQFail("db_trends_daily_usage_unsure")
 			}
@@ -789,9 +789,9 @@ func dbTrendsSpentBasis(c *dbCtx, db *pyDB, days int) pyObj {
 		case []byte:
 			ptQFail("db_trends_daily_usage_blob")
 		}
-		u, valid := usage.(pyObj)
+		u, valid := usage.(jsonObj)
 		if !valid {
-			u = pyObj{}
+			u = jsonObj{}
 		}
 		dated := colActivityDays(u)
 		isDated := map[string]bool{}
@@ -814,9 +814,9 @@ func dbTrendsSpentBasis(c *dbCtx, db *pyDB, days int) pyObj {
 				continue
 			}
 			inWindow = true
-			models, _ := pyObjGet(u, day)
-			for _, kv := range models.(pyObj) {
-				if bucket, ok := kv.v.(pyObj); ok {
+			models, _ := jsonObjGet(u, day)
+			for _, kv := range models.(jsonObj) {
+				if bucket, ok := kv.v.(jsonObj); ok {
 					total = pyAddN(total, pyAddN(pyI(dbPricingBucketInt(ptQGet(bucket, "fresh_input", nil))),
 						pyI(dbPricingBucketInt(ptQGet(bucket, "output", nil)))))
 				}
@@ -830,7 +830,7 @@ func dbTrendsSpentBasis(c *dbCtx, db *pyDB, days int) pyObj {
 	if combinedRows != 0 {
 		basis = dbTrendsBasisCombined
 	}
-	return pyObj{
+	return jsonObj{
 		{"tokens", total.i},
 		{"basis", basis},
 		{"complete", incomplete == 0 && combinedRows == 0},
@@ -852,13 +852,13 @@ type dbTrendsPriced struct {
 	total  pyNum // total_cost (an int 0 when no day holds a dict)
 	slices []dbTrendsSlice
 	dom    string
-	mu, du pyObj
+	mu, du jsonObj
 }
 
 // dbTrendsPriceBuckets is sessions._session_price_buckets(mb, pricing_tier).
-func dbTrendsPriceBuckets(c *dbCtx, mb pyObj, tier string) (priced, unpriced int64) {
+func dbTrendsPriceBuckets(c *dbCtx, mb jsonObj, tier string) (priced, unpriced int64) {
 	for _, kv := range mb {
-		parts, ok := kv.v.(pyObj)
+		parts, ok := kv.v.(jsonObj)
 		if !ok {
 			continue
 		}
@@ -936,29 +936,29 @@ func dbTrendsPriceRow(c *dbCtx, sr []any, tier string) dbTrendsPriced {
 	for _, d := range colActivityDays(du) {
 		valid[d] = true
 	}
-	byDay := map[string]pyObj{}
+	byDay := map[string]jsonObj{}
 	var days []string
 	for _, kv := range du {
-		dayMB, ok := kv.v.(pyObj)
+		dayMB, ok := kv.v.(jsonObj)
 		if !ok || !valid[kv.k] {
 			continue
 		}
-		merged := pyObj{}
+		merged := jsonObj{}
 		for _, m := range dayMB {
-			parts, ok := m.v.(pyObj)
+			parts, ok := m.v.(jsonObj)
 			if !ok {
 				continue
 			}
-			dst, _ := pyObjGet(merged, m.k)
-			dd, _ := dst.(pyObj)
+			dst, _ := jsonObjGet(merged, m.k)
+			dd, _ := dst.(jsonObj)
 			if dd == nil {
-				dd = pyObj{}
+				dd = jsonObj{}
 			}
 			for _, p := range parts {
-				cur, _ := pyObjGet(dd, p.k)
-				dd = pyObjSet(dd, p.k, pyAddN(pyI(dbTrendsInt(cur)), pyI(dbTrendsInt(p.v))).i)
+				cur, _ := jsonObjGet(dd, p.k)
+				dd = jsonObjSet(dd, p.k, pyAddN(pyI(dbTrendsInt(cur)), pyI(dbTrendsInt(p.v))).i)
 			}
-			merged = pyObjSet(merged, m.k, dd)
+			merged = jsonObjSet(merged, m.k, dd)
 		}
 		if _, seen := byDay[kv.k]; !seen {
 			days = append(days, kv.k)
@@ -971,7 +971,7 @@ func dbTrendsPriceRow(c *dbCtx, sr []any, tier string) dbTrendsPriced {
 		sl := dbTrendsSlice{date: day, cost: dbPricingCostFromBreakdown(c, dayMB, tier, nil, nil)}
 		sl.priced, sl.unpriced = dbTrendsPriceBuckets(c, dayMB, tier)
 		for _, kv := range dayMB {
-			p, ok := kv.v.(pyObj)
+			p, ok := kv.v.(jsonObj)
 			if !ok {
 				continue
 			}
@@ -984,7 +984,7 @@ func dbTrendsPriceRow(c *dbCtx, sr []any, tier string) dbTrendsPriced {
 	}
 	var costs []pyNum
 	for _, kv := range du {
-		if models, ok := kv.v.(pyObj); ok {
+		if models, ok := kv.v.(jsonObj); ok {
 			costs = append(costs, pyFl(dbPricingCostFromBreakdown(c, models, tier, nil, nil)))
 		}
 	}
@@ -1011,7 +1011,7 @@ func dbTrendsSnapshots(c *dbCtx) []any {
 	}
 	sort.SliceStable(matched, func(i, j int) bool { return strings.ToLower(matched[i]) < strings.ToLower(matched[j]) })
 	type snap struct {
-		obj pyObj
+		obj jsonObj
 		ts  any
 	}
 	var snaps []snap
@@ -1024,31 +1024,31 @@ func dbTrendsSnapshots(c *dbCtx) []any {
 		default:
 			continue // OSError / JSONDecodeError
 		}
-		data, ok := f.v.(pyObj)
+		data, ok := f.v.(jsonObj)
 		if !ok {
 			dbTrendsThrow("AttributeError")
 		}
-		label, has := pyObjGet(data, "label")
+		label, has := jsonObjGet(data, "label")
 		if !has {
 			label = pyStem(n)
 		}
-		ts, has := pyObjGet(data, "timestamp")
+		ts, has := jsonObjGet(data, "timestamp")
 		if !has {
 			ts = ""
 		}
-		totals, has := pyObjGet(data, "totals")
+		totals, has := jsonObjGet(data, "totals")
 		if !has {
-			totals = pyObj{}
+			totals = jsonObj{}
 		}
-		td, ok := totals.(pyObj)
+		td, ok := totals.(jsonObj)
 		if !ok {
 			dbTrendsThrow("AttributeError")
 		}
-		total, has := pyObjGet(td, "estimated_total")
+		total, has := jsonObjGet(td, "estimated_total")
 		if !has {
 			total = int64(0)
 		}
-		snaps = append(snaps, snap{pyObj{{"label", label}, {"timestamp", ts}, {"total", total}}, ts})
+		snaps = append(snaps, snap{jsonObj{{"label", label}, {"timestamp", ts}, {"total", total}}, ts})
 	}
 	if len(snaps) > 1 {
 		for _, s := range snaps {

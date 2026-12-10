@@ -19,7 +19,7 @@ package main
 // share a hash: not reproduced).
 func ssMisc2Hashable(v any) (string, bool) {
 	switch x := v.(type) {
-	case []any, pyObj, map[string]any:
+	case []any, jsonObj, map[string]any:
 		return "", false
 	case nil:
 		return "n", true
@@ -32,22 +32,22 @@ func ssMisc2Hashable(v any) (string, bool) {
 
 // ssMisc2TrimsAny is bool(load_trims_from(rows)) with an exception counted True.
 func ssMisc2TrimsAny(rows []any) bool {
-	objs := make([]pyObj, 0, len(rows))
+	objs := make([]jsonObj, 0, len(rows))
 	for _, r := range rows {
-		o, ok := r.(pyObj)
+		o, ok := r.(jsonObj)
 		if !ok {
 			return true
 		}
 		objs = append(objs, o)
 	}
-	kind := func(o pyObj) string {
-		k, _ := pyObjGet(o, "kind")
+	kind := func(o jsonObj) string {
+		k, _ := jsonObjGet(o, "kind")
 		s, _ := k.(string)
 		return s
 	}
 	voided := map[string]bool{}
 	for _, o := range objs {
-		if b, _ := pyObjGet(o, "batch"); kind(o) == "void" && ptQTruthy(b) {
+		if b, _ := jsonObjGet(o, "batch"); kind(o) == "void" && ptQTruthy(b) {
 			key, ok := ssMisc2Hashable(b)
 			if !ok {
 				return true
@@ -56,8 +56,8 @@ func ssMisc2TrimsAny(rows []any) bool {
 		}
 	}
 	for _, o := range objs {
-		if tid, _ := pyObjGet(o, "trim_id"); kind(o) == "close" && ptQTruthy(tid) {
-			ts, _ := pyObjGet(o, "ts")
+		if tid, _ := jsonObjGet(o, "trim_id"); kind(o) == "close" && ptQTruthy(tid) {
+			ts, _ := jsonObjGet(o, "ts")
 			if _, has, _ := ssStructuralToEpoch(ts); has {
 				if _, ok := ssMisc2Hashable(tid); !ok {
 					return true
@@ -70,7 +70,7 @@ func ssMisc2TrimsAny(rows []any) bool {
 		if kind(o) != "trim" {
 			continue
 		}
-		id, _ := pyObjGet(o, "id")
+		id, _ := jsonObjGet(o, "id")
 		key, ok := ssMisc2Hashable(id)
 		if !ok {
 			return true
@@ -79,7 +79,7 @@ func ssMisc2TrimsAny(rows []any) bool {
 			continue
 		}
 		seen[key] = true
-		if b, _ := pyObjGet(o, "batch"); ptQTruthy(b) {
+		if b, _ := jsonObjGet(o, "batch"); ptQTruthy(b) {
 			bk, ok := ssMisc2Hashable(b)
 			if !ok {
 				return true
@@ -88,7 +88,7 @@ func ssMisc2TrimsAny(rows []any) bool {
 				continue
 			}
 		}
-		ts, _ := pyObjGet(o, "ts")
+		ts, _ := jsonObjGet(o, "ts")
 		if _, has, _ := ssStructuralToEpoch(ts); has {
 			return true
 		}

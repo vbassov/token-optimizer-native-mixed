@@ -9,7 +9,7 @@ package main
 //
 //   - a CLAUDE_CONFIG_DIR that needs `~` expansion, or whose path changes when
 //     resolved (fdClaudeConfigDir, fdResolve);
-//   - JSON that Go's decoder and Python's differ on (BOM, NaN, ...): pyJSONLoads
+//   - JSON that Go's decoder and Python's differ on (BOM, NaN, ...): jsonLoads
 //     is the Python rules, and every failure reads as run.py reads it;
 //   - the consent backfill that rewrites config.json (fdConsent);
 //   - a TOKEN_OPTIMIZER_RUNTIME other than "claude" (fdRuntimeWarn);
@@ -127,7 +127,7 @@ func fdLoadJSON(p string, capBytes int64) (any, bool) {
 	if err != nil || !utf8.Valid(data) {
 		return nil, false
 	}
-	v, err := pyJSONLoads(string(data))
+	v, err := jsonLoads(string(data))
 	if err != nil {
 		return nil, false
 	}
@@ -151,11 +151,11 @@ func fdPluginDisabledByHost(pluginRoot string) bool {
 		if !ok {
 			return "", false
 		}
-		o, isObj := v.(pyObj)
+		o, isObj := v.(jsonObj)
 		if !isObj {
 			return "", false // .get on a non-dict raises
 		}
-		n, present := pyObjGet(o, "name")
+		n, present := jsonObjGet(o, "name")
 		if !present {
 			return "", true
 		}
@@ -184,19 +184,19 @@ func fdPluginDisabledByHost(pluginRoot string) bool {
 	if !ok {
 		return false
 	}
-	so, ok := sv.(pyObj)
+	so, ok := sv.(jsonObj)
 	if !ok {
 		return false
 	}
-	epv, present := pyObjGet(so, "enabledPlugins")
+	epv, present := jsonObjGet(so, "enabledPlugins")
 	if !present {
 		return false
 	}
-	ep, ok := epv.(pyObj)
+	ep, ok := epv.(jsonObj)
 	if !ok {
 		return false
 	}
-	v, present := pyObjGet(ep, pn+"@"+mn)
+	v, present := jsonObjGet(ep, pn+"@"+mn)
 	b, isBool := v.(bool)
 	return present && isBool && !b
 }
@@ -222,11 +222,11 @@ func fdCoworkStandDown(pluginRoot string) bool {
 	if !ok {
 		return false
 	}
-	po, ok := pv.(pyObj)
+	po, ok := pv.(jsonObj)
 	if !ok {
 		return false
 	}
-	nv, _ := pyObjGet(po, "name")
+	nv, _ := jsonObjGet(po, "name")
 	name, isStr := nv.(string)
 	if !isStr || pyStrip(name) != "token-optimizer-cowork" {
 		return false
@@ -239,12 +239,12 @@ func fdCoworkStandDown(pluginRoot string) bool {
 	if !ok {
 		return false
 	}
-	so, ok := sv.(pyObj)
+	so, ok := sv.(jsonObj)
 	if !ok {
 		return false
 	}
-	if ev, present := pyObjGet(so, "enabledPlugins"); present {
-		if ep, isObj := ev.(pyObj); isObj {
+	if ev, present := jsonObjGet(so, "enabledPlugins"); present {
+		if ep, isObj := ev.(jsonObj); isObj {
 			for _, kv := range ep {
 				if b, isBool := kv.v.(bool); isBool && b && strings.SplitN(kv.k, "@", 2)[0] == "token-optimizer" {
 					return true
@@ -252,9 +252,9 @@ func fdCoworkStandDown(pluginRoot string) bool {
 			}
 		}
 	}
-	if hv, present := pyObjGet(so, "hooks"); present && pyTruthyAny(hv) {
+	if hv, present := jsonObjGet(so, "hooks"); present && pyTruthyAny(hv) {
 		// json.dumps(hooks).replace("\\\\", "/"): the marker survives Windows paths.
-		text := strings.ReplaceAll(pyDumps(hv, true, false), `\\`, "/")
+		text := strings.ReplaceAll(jsonDumps(hv, true, false), `\\`, "/")
 		if strings.Contains(text, "skills/token-optimizer/scripts/") {
 			return true
 		}
@@ -361,13 +361,13 @@ func fdPluginDataIdentity(claudeHome string) string {
 	if !ok {
 		return ""
 	}
-	ro, ok := rv.(pyObj)
+	ro, ok := rv.(jsonObj)
 	if !ok {
 		return ""
 	}
-	plugins := pyObj{}
-	if pv, present := pyObjGet(ro, "plugins"); present {
-		po, isObj := pv.(pyObj)
+	plugins := jsonObj{}
+	if pv, present := jsonObjGet(ro, "plugins"); present {
+		po, isObj := pv.(jsonObj)
 		if !isObj {
 			return ""
 		}
@@ -454,23 +454,23 @@ func fdConsent() (allowed bool) {
 		fdConsentDiag("config.json is not UTF-8")
 		return true
 	}
-	v, err := pyJSONLoads(string(data))
+	v, err := jsonLoads(string(data))
 	if err != nil {
 		return true // JSONDecodeError (and anything deeper) fails open
 	}
-	cfg, isObj := v.(pyObj)
+	cfg, isObj := v.(jsonObj)
 	if !isObj {
 		fdConsentDiag("config.json is not an object")
 		return true
 	}
-	ent, hasEnt := pyObjGet(cfg, "enterprise_consent_shown")
+	ent, hasEnt := jsonObjGet(cfg, "enterprise_consent_shown")
 	if hasEnt && pyTruthyAny(ent) {
 		return true
 	}
-	v5, hasV5 := pyObjGet(cfg, "v5_welcome_shown")
+	v5, hasV5 := jsonObjGet(cfg, "v5_welcome_shown")
 	if hasV5 && pyTruthyAny(v5) && !hasEnt {
 		// Backfill: existing users who saw the v5 welcome consented implicitly.
-		cfg = pyObjSet(cfg, "enterprise_consent_shown", true)
+		cfg = jsonObjSet(cfg, "enterprise_consent_shown", true)
 		fdWriteConsentBackfill(configPath, cfg)
 		return true
 	}
@@ -482,6 +482,6 @@ func fdConsent() (allowed bool) {
 
 // fdWriteConsentBackfill is run.py's atomic json.dump(config, indent=2) +
 // os.replace (text mode on Windows: CRLF, no trailing newline). Never fails.
-func fdWriteConsentBackfill(configPath string, cfg pyObj) {
-	_ = writeStringAtomic(configPath, strings.ReplaceAll(pyDumpsIndent(cfg, true), "\n", "\r\n"), 0o600)
+func fdWriteConsentBackfill(configPath string, cfg jsonObj) {
+	_ = writeStringAtomic(configPath, strings.ReplaceAll(jsonDumpsIndent(cfg, true), "\n", "\r\n"), 0o600)
 }

@@ -113,11 +113,11 @@ func prrTrendsModel() (string, bool) {
 		if !isStr {
 			ptQFail("trends model: model_usage_json that is not text")
 		}
-		v, err := pyJSONLoads(text)
+		v, err := jsonLoads(text)
 		if err == errPyJSONUnsure {
 			ptQFail("trends model: JSON this port cannot judge")
 		}
-		mu, isObj := v.(pyObj)
+		mu, isObj := v.(jsonObj)
 		if err != nil || !isObj {
 			return "sonnet"
 		}

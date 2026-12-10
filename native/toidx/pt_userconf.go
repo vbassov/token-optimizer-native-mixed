@@ -29,30 +29,30 @@ func ptSettingsEnvValue(name string) string {
 	if err != nil || !utf8.Valid(data) {
 		return ""
 	}
-	v, err := pyJSONLoads(string(data))
+	v, err := jsonLoads(string(data))
 	if err != nil {
 		return ""
 	}
-	obj, ok := v.(pyObj)
+	obj, ok := v.(jsonObj)
 	if !ok {
 		return ""
 	}
-	ev, _ := pyObjGet(obj, "env")
-	env, ok := ev.(pyObj)
+	ev, _ := jsonObjGet(obj, "env")
+	env, ok := ev.(jsonObj)
 	if !ok {
 		return ""
 	}
-	nv, present := pyObjGet(env, name)
+	nv, present := jsonObjGet(env, name)
 	if !present || !pyTruthyAny(nv) {
 		return ""
 	}
 	switch s := nv.(type) {
 	case string:
 		return pyStrip(s)
-	case pyObj, []any:
+	case jsonObj, []any:
 		return ""
 	}
-	return pyDumps(nv, true, false) // str() of a number
+	return jsonDumps(nv, true, false) // str() of a number
 }
 
 // ptKnob is the stripped environment value, else the settings.json one.

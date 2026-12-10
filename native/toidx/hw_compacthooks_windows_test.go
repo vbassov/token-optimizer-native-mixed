@@ -83,10 +83,10 @@ func TestHwFossilIsRemovedNotRewritten(t *testing.T) {
 	}}
 
 	v, _ := ssReadSettingsChecked(c)
-	settings, _ := v.(pyObj)
+	settings, _ := v.(jsonObj)
 	res := &ssHHealFossilResult{}
 	out, changed := ssHHealApplyFossil(c, settings, res)
-	got := pyDumps(out, true, false)
+	got := jsonDumps(out, true, false)
 	if !changed || res.removed != 1 {
 		t.Fatalf("changed=%v removed=%d", changed, res.removed)
 	}

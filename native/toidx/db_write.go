@@ -58,7 +58,7 @@ func dbWriteDashboard(c *dbCtx, html, version string) (string, bool) {
 	if !wrote {
 		return "", false
 	}
-	meta := pyDumps(pyObj{{"version", version}, {"shape", dbShapeMarker}}, true, false)
+	meta := jsonDumps(jsonObj{{"version", version}, {"shape", dbShapeMarker}}, true, false)
 	for _, p := range paths {
 		if _, err := os.Stat(p); err == nil {
 			dbReplaceFile(dbMetaPath(p), ".dashmeta-*.tmp", meta)

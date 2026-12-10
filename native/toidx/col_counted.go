@@ -214,7 +214,7 @@ func colCtdIntConv(v any) (int64, int) {
 			return 0, ctdIntRaises
 		}
 		return n, ctdIntOK
-	case nil, pyObj, []any:
+	case nil, jsonObj, []any:
 		return 0, ctdIntRaises
 	}
 	colFail("counted_int_of_unexpected_type")
@@ -300,56 +300,56 @@ func colCtdStoredRows(db *pyDB) ([]colCtdRow, map[string]colCtdRow) {
 }
 
 // colCtdDetail is _counted_pricing_detail(raw).
-func colCtdDetail(raw any) pyObj {
+func colCtdDetail(raw any) jsonObj {
 	switch x := raw.(type) {
 	case nil:
-		return pyObj{}
+		return jsonObj{}
 	case string:
 		if x == "" {
-			return pyObj{}
+			return jsonObj{}
 		}
-		v, err := pyJSONLoads(x)
+		v, err := jsonLoads(x)
 		if errors.Is(err, errPyJSONUnsure) {
 			colFail("counted_pricing_detail_json")
 		}
-		if o, ok := v.(pyObj); ok && err == nil {
+		if o, ok := v.(jsonObj); ok && err == nil {
 			return o
 		}
-		return pyObj{}
+		return jsonObj{}
 	case int64, float64:
-		return pyObj{} // json.loads(0 or "{}") / TypeError
+		return jsonObj{} // json.loads(0 or "{}") / TypeError
 	}
 	if b, ok := raw.([]byte); ok && len(b) == 0 {
-		return pyObj{}
+		return jsonObj{}
 	}
 	colFail("counted_pricing_detail_blob")
 	return nil
 }
 
-func colCtdRowDetail(r colCtdRow) pyObj { return colCtdDetail(r["pricing_detail"]) }
+func colCtdRowDetail(r colCtdRow) jsonObj { return colCtdDetail(r["pricing_detail"]) }
 
-func colCtdGet(o pyObj, k string) any {
-	v, _ := pyObjGet(o, k)
+func colCtdGet(o jsonObj, k string) any {
+	v, _ := jsonObjGet(o, k)
 	return v
 }
 
 // colCtdGetDef is d.get(k, def).
-func colCtdGetDef(o pyObj, k string, def any) any {
-	if v, ok := pyObjGet(o, k); ok {
+func colCtdGetDef(o jsonObj, k string, def any) any {
+	if v, ok := jsonObjGet(o, k); ok {
 		return v
 	}
 	return def
 }
 
 // colCtdSet is dict(o, k=v) for one key: a key already there keeps its place.
-func colCtdSet(o pyObj, k string, v any) pyObj {
+func colCtdSet(o jsonObj, k string, v any) jsonObj {
 	for i := range o {
 		if o[i].k == k {
 			o[i].v = v
 			return o
 		}
 	}
-	return append(o, pyKV{k, v})
+	return append(o, jsonKV{k, v})
 }
 
 // ---- schema / meta ----------------------------------------------------------------
@@ -625,7 +625,7 @@ func colCtdPrefixMatches(p *colCtdProof, size, sha any) bool {
 }
 
 // colCtdMarkIncomplete is _counted_mark_incomplete(conn, key, detail, proof).
-func colCtdMarkIncomplete(db *pyDB, key string, detail pyObj, proof *colCtdProof) {
+func colCtdMarkIncomplete(db *pyDB, key string, detail jsonObj, proof *colCtdProof) {
 	d := colCopyObj(detail)
 	d = colCtdSet(d, "refresh_incomplete", true)
 	d = colCtdSet(d, "attempted_version", colCtdPricingVersion)
@@ -650,7 +650,7 @@ func colCtdCanRelocate(old colCtdRow, key, source string, ts any, tokens int64, 
 func colCtdStoreScore(db *pyDB, key, source string, uuid, ts any, tokens int64, score colCtdScore, mtime float64,
 	proof *colCtdProof, old colCtdRow, basis string, allowUnobserved bool, appendCheck func(colCtdRow) bool,
 	identityVerified bool) bool {
-	detail := pyObj{}
+	detail := jsonObj{}
 	if old != nil {
 		detail = colCtdRowDetail(old)
 	}
@@ -686,9 +686,9 @@ func colCtdStoreScore(db *pyDB, key, source string, uuid, ts any, tokens int64, 
 	if !score.observed && !allowUnobserved {
 		return false
 	}
-	nd := pyObj{}
+	nd := jsonObj{}
 	for i, k := range colCtdCoverage {
-		nd = append(nd, pyKV{k, score.cov[i]})
+		nd = append(nd, jsonKV{k, score.cov[i]})
 	}
 	scope := score.scope
 	if scope == "" {
@@ -703,16 +703,16 @@ func colCtdStoreScore(db *pyDB, key, source string, uuid, ts any, tokens int64, 
 		mb = basis
 	}
 	nd = append(nd,
-		pyKV{"oneshot_class_premium_usd", colCtdRound6(score.classPremium)},
-		pyKV{"reread_miss_turns", score.missTurns},
-		pyKV{"reread_miss_premium_usd", colCtdRound6(score.missPremium)},
-		pyKV{"version", colCtdPricingVersion},
-		pyKV{"refresh_incomplete", false},
-		pyKV{"scope", scope},
-		pyKV{"resolved_agent", agent},
-		pyKV{"magnitude_basis", mb},
-		pyKV{"file_size", proof.size},
-		pyKV{"file_sha256", proof.sha})
+		jsonKV{"oneshot_class_premium_usd", colCtdRound6(score.classPremium)},
+		jsonKV{"reread_miss_turns", score.missTurns},
+		jsonKV{"reread_miss_premium_usd", colCtdRound6(score.missPremium)},
+		jsonKV{"version", colCtdPricingVersion},
+		jsonKV{"refresh_incomplete", false},
+		jsonKV{"scope", scope},
+		jsonKV{"resolved_agent", agent},
+		jsonKV{"magnitude_basis", mb},
+		jsonKV{"file_size", proof.size},
+		jsonKV{"file_sha256", proof.sha})
 	colCtdExec(db, "INSERT OR REPLACE INTO counted_reread (event_key,source,session_uuid,event_ts,"+
 		"event_month,tokens,oneshot_usd,reread_tokens,reread_usd,turns_counted,"+
 		"transcript_mtime,computed_at,pricing_detail) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -984,7 +984,7 @@ func colCtdSession(e *colEnv, db *pyDB, t colCtdTodo, stored map[string]colCtdRo
 				oldSize = v
 			}
 		}
-		pk := strings.ToLower(evPath) + "|" + pyDumps(oldSize, true, false) + "|" +
+		pk := strings.ToLower(evPath) + "|" + jsonDumps(oldSize, true, false) + "|" +
 			strconv.FormatInt(before.ModTime().UnixNano(), 10) + "|" + strconv.FormatInt(before.Size(), 10)
 		evProof, have := proofs[pk]
 		if !have {

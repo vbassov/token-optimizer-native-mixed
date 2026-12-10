@@ -56,17 +56,17 @@ func dkModRaise(class string) { panic(dkModExc{class}) }
 
 // dkModCatch is `except Exception as exc: return {'ok': False, 'reason':
 // 'receipt-unavailable', 'exception_class': type(exc).__name__}` (deferred).
-func dkModCatch(res *pyObj) {
+func dkModCatch(res *jsonObj) {
 	if r := recover(); r != nil {
 		x, ok := r.(dkModExc)
 		if !ok {
 			panic(r)
 		}
-		*res = pyObj{{"ok", false}, {"reason", "receipt-unavailable"}, {"exception_class", x.class}}
+		*res = jsonObj{{"ok", false}, {"reason", "receipt-unavailable"}, {"exception_class", x.class}}
 	}
 }
 
-func dkModFail(reason string) pyObj { return pyObj{{"ok", false}, {"reason", reason}} }
+func dkModFail(reason string) jsonObj { return jsonObj{{"ok", false}, {"reason", reason}} }
 
 // dkModCtx is the facade the booking modules use.
 type dkModCtx struct {
@@ -100,8 +100,8 @@ func runModAction(args []string) (code int) {
 	c := &dkModCtx{e: e, snap: e.SnapDir}
 
 	var event any
-	var result pyObj
-	var diag pyObj // the diagnostic event's log line
+	var result jsonObj
+	var diag jsonObj // the diagnostic event's log line
 	tooLarge := len(raw) >= dkModStdinLimit
 	// Bytes that are not UTF-8 are one character each in Python (UTF-8 mode
 	// reads stdin with surrogateescape) and one U+FFFD each here, so the size
@@ -125,14 +125,14 @@ func runModAction(args []string) (code int) {
 			result = dkModFail("invalid-receipt")
 		default:
 			event = v
-			if o, isD := v.(pyObj); isD && dkModStrIs(ptQGet(o, "action", nil), "diagnostic") {
+			if o, isD := v.(jsonObj); isD && dkModStrIs(ptQGet(o, "action", nil), "diagnostic") {
 				reason := ptQGet(o, "reason", "failed")
 				switch reason.(type) {
-				case []any, pyObj:
+				case []any, jsonObj:
 					ptQFail("a diagnostic reason that is a list or dict (str() is its repr)")
 				}
-				diag = pyObj{{"action", "fork"}, {"reason", dkModHead(ptQStr(reason), 200)}}
-				result = pyObj{{"ok", true}}
+				diag = jsonObj{{"action", "fork"}, {"reason", dkModHead(ptQStr(reason), 200)}}
+				result = jsonObj{{"ok", true}}
 			} else {
 				result = c.record(v)
 			}
@@ -147,10 +147,10 @@ func runModAction(args []string) (code int) {
 	}
 	if okV != true || dkModStrIs(ptQGet(result, "reason", nil), "receipt-unavailable") {
 		var action any
-		if o, isD := event.(pyObj); isD {
+		if o, isD := event.(jsonObj); isD {
 			action = ptQGet(o, "action", nil)
 		}
-		c.log(append(pyObj{{"action", action}}, result...))
+		c.log(append(jsonObj{{"action", action}}, result...))
 	}
 	_, _ = io.WriteString(ptTextStdout(os.Stdout), b.String())
 	if okV == true {
@@ -161,12 +161,12 @@ func runModAction(args []string) (code int) {
 
 // log is mod_action_diagnostics.log(SNAPSHOT_DIR, details): OSError is
 // swallowed; past MAX_BYTES the file restarts with this line.
-func (c *dkModCtx) log(details pyObj) {
+func (c *dkModCtx) log(details jsonObj) {
 	if os.MkdirAll(c.snap, 0o777) != nil {
 		return
 	}
 	var b strings.Builder
-	cmDumpsCompact(&b, append(pyObj{{"timestamp", ptNow()}}, details...))
+	cmDumpsCompact(&b, append(jsonObj{{"timestamp", ptNow()}}, details...))
 	line := b.String()
 	path := filepath.Join(c.snap, "mod-actions.log")
 	ptRotateLog(path, ptLogCapDiagnostic)
@@ -194,8 +194,8 @@ func (c *dkModCtx) log(details pyObj) {
 }
 
 // record is mod_action_booking.record(facade, event).
-func (c *dkModCtx) record(event any) (res pyObj) {
-	o, isD := event.(pyObj)
+func (c *dkModCtx) record(event any) (res jsonObj) {
+	o, isD := event.(jsonObj)
 	var action any
 	if isD {
 		action = ptQGet(o, "action", nil)
@@ -212,7 +212,7 @@ func (c *dkModCtx) record(event any) (res pyObj) {
 		return dkModFail("unsupported-action")
 	}
 	for _, k := range []string{"auto", "proof"} {
-		if v, has := pyObjGet(o, k); has {
+		if v, has := jsonObjGet(o, k); has {
 			if _, isB := v.(bool); !isB {
 				return dkModFail("invalid-auto-proof")
 			}
@@ -231,13 +231,13 @@ func (c *dkModCtx) record(event any) (res pyObj) {
 }
 
 // dkModIdentity is mod_action_booking._identity(event).
-func dkModIdentity(o pyObj) (string, string, float64) {
+func dkModIdentity(o jsonObj) (string, string, float64) {
 	sid, ok1 := dkModID(ptQGet(o, "session_id", nil))
 	ident, ok2 := dkModID(ptQGet(o, "action_id", nil))
 	if !ok1 || !ok2 {
 		dkModRaise("ValueError")
 	}
-	tv, has := pyObjGet(o, "timestamp")
+	tv, has := jsonObjGet(o, "timestamp")
 	if !has {
 		dkModRaise("KeyError")
 	}
@@ -249,11 +249,11 @@ func dkModIdentity(o pyObj) (string, string, float64) {
 }
 
 // dkModFlags is {key: event[key] for key in ('auto', 'proof') if key in event}.
-func dkModFlags(o pyObj) pyObj {
-	var out pyObj
+func dkModFlags(o jsonObj) jsonObj {
+	var out jsonObj
 	for _, k := range []string{"auto", "proof"} {
-		if v, has := pyObjGet(o, k); has {
-			out = append(out, pyKV{k, v})
+		if v, has := jsonObjGet(o, k); has {
+			out = append(out, jsonKV{k, v})
 		}
 	}
 	return out
@@ -513,7 +513,7 @@ func dkModIntOf(v any) int64 {
 			dkModRaise("ValueError")
 		}
 		return n
-	case nil, []any, pyObj:
+	case nil, []any, jsonObj:
 		dkModRaise("TypeError")
 	}
 	ptQFail("int() of an unexpected type")
@@ -542,7 +542,7 @@ func dkModNumOf(v any) (dkModN, bool) {
 		return dkModN{f: x, isF: true}, true
 	case *big.Int:
 		return dkModN{r: new(big.Rat).SetInt(x)}, true
-	case pyRaw:
+	case jsonRaw:
 		z, ok := new(big.Int).SetString(string(x), 10)
 		if !ok {
 			ptQFail("a raw value that is not an int")
@@ -630,13 +630,13 @@ func dkModEq(a, b any) bool {
 			}
 		}
 		return true
-	case pyObj:
-		y, ok := b.(pyObj)
+	case jsonObj:
+		y, ok := b.(jsonObj)
 		if !ok || len(x) != len(y) {
 			return false
 		}
 		for _, kv := range x {
-			w, has := pyObjGet(y, kv.k)
+			w, has := jsonObjGet(y, kv.k)
 			if !has || !dkModEq(kv.v, w) {
 				return false
 			}
@@ -670,7 +670,7 @@ func dkModFinite(v any) bool {
 				return false
 			}
 		}
-	case pyObj:
+	case jsonObj:
 		for _, kv := range x {
 			if !dkModFinite(kv.v) {
 				return false

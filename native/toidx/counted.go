@@ -153,11 +153,11 @@ func surrogateHalf(b []byte) byte {
 	return 0
 }
 
-// pySurelyNotJSON: json.loads of this physical line raises JSONDecodeError for
+// surelyNotJSON: json.loads of this physical line raises JSONDecodeError for
 // certain, so a reader that skips such lines can skip it too. Not certain for
 // invalid UTF-8 or a stray "\r" (Python decodes or splits the line first),
 // NaN / Infinity (accepted) and deep nesting (RecursionError).
-func pySurelyNotJSON(line []byte) bool {
+func surelyNotJSON(line []byte) bool {
 	return !textLineUnsafe(line) && !json.Valid(line) &&
 		!bytes.Contains(line, []byte("NaN")) && !bytes.Contains(line, []byte("Infinity")) &&
 		bytes.Count(line, []byte("["))+bytes.Count(line, []byte("{")) <= 900

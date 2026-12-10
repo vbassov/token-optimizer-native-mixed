@@ -21,7 +21,7 @@ func (e *ptQEnv) trendsReady() bool {
 
 // trendsRaise is the exception _init_trends_db raises in Python too when the
 // native init could not complete. trendsUnsure: the port cannot tell (a value
-// pyJSONLoads is unsure of, a computeSession fall-back, a path it cannot
+// jsonLoads is unsure of, a computeSession fall-back, a path it cannot
 // resolve, a bug), so the caller hands off.
 type trendsRaise uint8
 

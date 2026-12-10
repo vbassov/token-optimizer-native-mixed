@@ -251,31 +251,31 @@ func colTailDumpCompact(b *strings.Builder, v any) {
 			colTailDumpCompact(b, el)
 		}
 		b.WriteByte(']')
-	case pyObj:
+	case jsonObj:
 		b.WriteByte('{')
 		for i, kv := range x {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			pyDumpStr(b, kv.k, true)
+			jsonDumpStr(b, kv.k, true)
 			b.WriteByte(':')
 			colTailDumpCompact(b, kv.v)
 		}
 		b.WriteByte('}')
 	default:
-		pyDumpTo(b, v, true, false)
+		jsonDumpTo(b, v, true, false)
 	}
 }
 
 // colTailObjSet is d[k] = v on an insertion-ordered dict.
-func colTailObjSet(o pyObj, k string, v any) pyObj {
+func colTailObjSet(o jsonObj, k string, v any) jsonObj {
 	for i := range o {
 		if o[i].k == k {
 			o[i].v = v
 			return o
 		}
 	}
-	return append(o, pyKV{k, v})
+	return append(o, jsonKV{k, v})
 }
 
 // colTailIntEnv is measure._int_env(key, default).

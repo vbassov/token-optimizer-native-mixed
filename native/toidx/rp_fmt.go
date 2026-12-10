@@ -284,12 +284,12 @@ func rpStr(v any) string {
 
 // ---- dict helpers ----------------------------------------------------------------------------
 
-// rpGet is d.get(key, def) on a dict (pyObj); a value that is not a dict
+// rpGet is d.get(key, def) on a dict (jsonObj); a value that is not a dict
 // raises AttributeError in Python: hand off.
 func rpGet(d any, key string, def any) any {
 	switch x := d.(type) {
-	case pyObj:
-		if v, ok := pyObjGet(x, key); ok {
+	case jsonObj:
+		if v, ok := jsonObjGet(x, key); ok {
 			return v
 		}
 		return def
@@ -302,11 +302,11 @@ func rpGet(d any, key string, def any) any {
 
 // rpIdx is d[key]: a missing key or a non-dict raises: hand off.
 func rpIdx(d any, key string) any {
-	o, ok := d.(pyObj)
+	o, ok := d.(jsonObj)
 	if !ok {
 		ptQFail("subscript of a value that is not a dict")
 	}
-	v, has := pyObjGet(o, key)
+	v, has := jsonObjGet(o, key)
 	if !has {
 		ptQFail("KeyError " + key)
 	}
@@ -322,11 +322,11 @@ func rpOr(a, b any) any {
 }
 
 // rpDict is `x or {}` for a value that must then be a dict.
-func rpDict(v any) pyObj {
+func rpDict(v any) jsonObj {
 	if !ptQTruthy(v) {
-		return pyObj{}
+		return jsonObj{}
 	}
-	o, ok := v.(pyObj)
+	o, ok := v.(jsonObj)
 	if !ok {
 		ptQFail("value that is not a dict")
 	}
@@ -394,7 +394,7 @@ func rpLen(v any) int {
 		return len(x)
 	case []string:
 		return len(x)
-	case pyObj:
+	case jsonObj:
 		return len(x)
 	case string:
 		return pyStrLen(x)

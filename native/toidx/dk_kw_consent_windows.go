@@ -43,7 +43,7 @@ func runKeepwarmConsent(cmd string, args []string) (code int) {
 				"Re-run keepwarm-enable any time to opt back in.\n"
 		case "keepwarm-consent-status":
 			mode := c.kwBillingMode()
-			out = pyDumps(pyObj{{"billing_mode", mode}, {"consent", c.kwConsent()}, {"should_ask", false}}, true, false) + "\n"
+			out = jsonDumps(jsonObj{{"billing_mode", mode}, {"consent", c.kwConsent()}, {"should_ask", false}}, true, false) + "\n"
 		default:
 			state := c.kwConsent()
 			if state == "unasked" {

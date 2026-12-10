@@ -151,7 +151,7 @@ func ptResponseText(v any) string {
 		if len(parts) > 0 {
 			return strings.Join(parts, "\n\n")
 		}
-		return pyDumps(x, false, true)
+		return jsonDumps(x, false, true)
 	}
 	return ""
 }

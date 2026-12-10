@@ -65,13 +65,13 @@ func dbInline(template string, assets fs.FS) string {
 }
 
 // dbDataJSON is json.dumps(data, ensure_ascii=True) made safe inside <script>.
-func dbDataJSON(data pyObj) string {
-	return strings.ReplaceAll(pyDumps(data, true, false), "</", `<\/`)
+func dbDataJSON(data jsonObj) string {
+	return strings.ReplaceAll(jsonDumps(data, true, false), "</", `<\/`)
 }
 
 // dbRender builds the standalone page ("\n" line ends; dbWriteDashboard
 // translates them).
-func dbRender(assets fs.FS, data pyObj) (string, error) {
+func dbRender(assets fs.FS, data jsonObj) (string, error) {
 	template, err := dbReadText(assets, dbTemplateName)
 	if err != nil {
 		return "", errors.New("db_render: dashboard template not found")

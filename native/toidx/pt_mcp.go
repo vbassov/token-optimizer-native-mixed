@@ -145,7 +145,7 @@ func ptLiveState(tool string) (bool, bool) {
 
 // ptToolFingerprint is refetch_fingerprint.tool_fingerprint.
 func ptToolFingerprint(tool string, toolInput any) string {
-	args := pyDumps(toolInput, false, true)
+	args := jsonDumps(toolInput, false, true)
 	sum := sha256.Sum256([]byte(tool + "\x00" + args))
 	return hex.EncodeToString(sum[:])[:16]
 }
@@ -234,7 +234,7 @@ func ptStructuredPreview(text string) string {
 func ptDetectOutputType(text string) (string, bool) {
 	st := pyStrip(text)
 	if strings.HasPrefix(st, "{") || strings.HasPrefix(st, "[") {
-		_, err := pyJSONLoads(pyHead(st, 100_000))
+		_, err := jsonLoads(pyHead(st, 100_000))
 		if err == nil {
 			return "json", true
 		}
@@ -566,7 +566,7 @@ func (j *ptMCPJob) run(r *ptRun) string {
 	if j.tokensSaved > 0 {
 		ptRunVerifyRecord(r.snap, j.sid, j.rawTUID, j.tool, j.origChars, rep, j.transcript, j.detail)
 	}
-	out := pyDumps(pyObj{{"hookSpecificOutput", pyObj{{"hookEventName", "PostToolUse"}, {"updatedMCPToolOutput", j.replacement}}}}, true, false) + "\n"
+	out := jsonDumps(jsonObj{{"hookSpecificOutput", jsonObj{{"hookEventName", "PostToolUse"}, {"updatedMCPToolOutput", j.replacement}}}}, true, false) + "\n"
 	ptTripwireExec(r.snap, "INSERT OR IGNORE INTO mcp_archive_net_observations VALUES (?,?,?,?,?)",
 		j.tool, j.sid, j.key, ptNow(), j.tokensSaved)
 	return out

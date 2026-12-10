@@ -131,7 +131,7 @@ func mtLoads(m *surMasker, line string) (any, bool) {
 // mtIntTooLong: parsing line stops at an int over 4300 digits (the parser's
 // wtf8 mode turns exactly that into a decode error, and reads lone surrogates).
 func mtIntTooLong(line string) bool {
-	p := &pyJSONParser{s: []rune(line), wtf8: true}
+	p := &jsonParser{s: []rune(line), wtf8: true}
 	p.ws()
 	_, err := p.value()
 	return err == errPyJSONDecode
@@ -149,7 +149,7 @@ func mtLen(v any) int64 {
 		return int64(pyStrLen(x))
 	case []any:
 		return int64(len(x))
-	case pyObj:
+	case jsonObj:
 		return int64(len(x))
 	}
 	mcFail("object of type '" + mtTypeName(v) + "' has no len()")
@@ -174,7 +174,7 @@ func mtHashText(s string, m *surMasker) string {
 
 // mtRecType is record.get("type", ""), with a falsy value read as "" (both
 // compare unequal to every type name and classify as "unknown").
-func mtRecType(rec pyObj) string {
+func mtRecType(rec jsonObj) string {
 	v := ptQGet(rec, "type", "")
 	if s, ok := v.(string); ok {
 		return s
@@ -195,7 +195,7 @@ func mtIsStr(v any, s string) bool {
 func mtJoinTexts(items []any, m *surMasker) string {
 	parts := make([]string, len(items))
 	for i, b := range items {
-		if bo, ok := b.(pyObj); ok {
+		if bo, ok := b.(jsonObj); ok {
 			v := ptQGet(bo, "text", "")
 			t, isStr := v.(string)
 			if !isStr {
@@ -210,7 +210,7 @@ func mtJoinTexts(items []any, m *surMasker) string {
 }
 
 // mtToolResultText is _extract_tool_result_text(block).
-func mtToolResultText(block pyObj, m *surMasker) string {
+func mtToolResultText(block jsonObj, m *surMasker) string {
 	rc := ptQGet(block, "content", "")
 	if list, ok := rc.([]any); ok {
 		return mtJoinTexts(list, m)
@@ -219,9 +219,9 @@ func mtToolResultText(block pyObj, m *surMasker) string {
 }
 
 // mtUserText is _extract_user_text(record).
-func mtUserText(rec pyObj, m *surMasker) string {
-	switch msg := ptQGet(rec, "message", pyObj{}).(type) {
-	case pyObj:
+func mtUserText(rec jsonObj, m *surMasker) string {
+	switch msg := ptQGet(rec, "message", jsonObj{}).(type) {
+	case jsonObj:
 		switch c := ptQGet(msg, "content", "").(type) {
 		case string:
 			return c
@@ -236,8 +236,8 @@ func mtUserText(rec pyObj, m *surMasker) string {
 
 // mtMsgContent is record["message"]["content"] when message is a dict and
 // content a list.
-func mtMsgContent(rec pyObj) []any {
-	msg, ok := ptQGet(rec, "message", pyObj{}).(pyObj)
+func mtMsgContent(rec jsonObj) []any {
+	msg, ok := ptQGet(rec, "message", jsonObj{}).(jsonObj)
 	if !ok {
 		return nil
 	}
@@ -246,11 +246,11 @@ func mtMsgContent(rec pyObj) []any {
 }
 
 // mtClassify is _classify_record(record).
-func mtClassify(rec pyObj, t string, m *surMasker) string {
+func mtClassify(rec jsonObj, t string, m *surMasker) string {
 	switch t {
 	case "system":
 		msg := mtPyStr(ptQGet(rec, "message", ""), m)
-		if _, has := pyObjGet(rec, "compactMetadata"); has || mtIsStr(ptQGet(rec, "subtype", nil), "compact_boundary") {
+		if _, has := jsonObjGet(rec, "compactMetadata"); has || mtIsStr(ptQGet(rec, "subtype", nil), "compact_boundary") {
 			return "compact_boundary"
 		}
 		if strings.Contains(msg, "system-reminder") {
@@ -259,7 +259,7 @@ func mtClassify(rec pyObj, t string, m *surMasker) string {
 		return "system"
 	case "user":
 		for _, b := range mtMsgContent(rec) {
-			if bo, ok := b.(pyObj); ok && mtIsStr(ptQGet(bo, "type", nil), "tool_result") {
+			if bo, ok := b.(jsonObj); ok && mtIsStr(ptQGet(bo, "type", nil), "tool_result") {
 				return "tool_result"
 			}
 		}
@@ -273,20 +273,20 @@ func mtClassify(rec pyObj, t string, m *surMasker) string {
 }
 
 // mtRecordSize is _jsonl_record_text_size(record).
-func mtRecordSize(rec pyObj, t string, m *surMasker) int64 {
+func mtRecordSize(rec jsonObj, t string, m *surMasker) int64 {
 	var total int64
 	switch t {
 	case "user":
 		total += int64(pyStrLen(mtUserText(rec, m)))
 	case "assistant":
-		mv := ptQGet(rec, "message", pyObj{})
-		msg, ok := mv.(pyObj)
+		mv := ptQGet(rec, "message", jsonObj{})
+		msg, ok := mv.(jsonObj)
 		if !ok {
 			mcFail(mtNoGet(mv))
 		}
 		if content, ok := ptQGet(msg, "content", []any{}).([]any); ok {
 			for _, b := range content {
-				bo, ok := b.(pyObj)
+				bo, ok := b.(jsonObj)
 				if !ok {
 					continue
 				}
@@ -294,7 +294,7 @@ func mtRecordSize(rec pyObj, t string, m *surMasker) int64 {
 				case mtIsStr(ptQGet(bo, "type", nil), "text"):
 					total += mtLen(ptQGet(bo, "text", ""))
 				case mtIsStr(ptQGet(bo, "type", nil), "tool_use"):
-					total += int64(pyStrLen(mtUnmaskDumped(pyDumps(ptQGet(bo, "input", pyObj{}), true, false), m)))
+					total += int64(pyStrLen(mtUnmaskDumped(jsonDumps(ptQGet(bo, "input", jsonObj{}), true, false), m)))
 				}
 			}
 		}
@@ -303,7 +303,7 @@ func mtRecordSize(rec pyObj, t string, m *surMasker) int64 {
 	}
 	if t != "user" {
 		for _, b := range mtMsgContent(rec) {
-			if bo, ok := b.(pyObj); ok && mtIsStr(ptQGet(bo, "type", nil), "tool_result") {
+			if bo, ok := b.(jsonObj); ok && mtIsStr(ptQGet(bo, "type", nil), "tool_result") {
 				total += int64(pyStrLen(mtToolResultText(bo, m)))
 			}
 		}
@@ -341,7 +341,7 @@ func runJsonlInspect(args []string) int {
 		path, msg := mtResolveJSONL(e, target)
 		if msg != "" {
 			if asJSON {
-				line(pyDumps(pyObj{{"error", msg}}, true, false))
+				line(jsonDumps(jsonObj{{"error", msg}}, true, false))
 			} else {
 				line("[Error] " + msg)
 			}
@@ -352,7 +352,7 @@ func runJsonlInspect(args []string) int {
 			mcFail("stat of " + path + " failed: " + mtErrText(err)) // filepath.stat() raises
 		}
 		size := st.Size()
-		counts := pyObj{}
+		counts := jsonObj{}
 		var total, compactions, toolChars, msgChars, remChars int64
 		var hashes []string
 		var largest []mtLargest // the heap: at most 10, the smallest (chars, idx) replaced
@@ -362,7 +362,7 @@ func runJsonlInspect(args []string) int {
 			if !ok {
 				return
 			}
-			rec, isObj := v.(pyObj)
+			rec, isObj := v.(jsonObj)
 			if !isObj {
 				return
 			}
@@ -403,7 +403,7 @@ func runJsonlInspect(args []string) int {
 		})
 		if readErr != "" {
 			if asJSON {
-				line(pyDumps(pyObj{{"error", readErr}}, true, false))
+				line(jsonDumps(jsonObj{{"error", readErr}}, true, false))
 			} else {
 				line("[Error] Cannot read file: " + readErr)
 			}
@@ -419,17 +419,17 @@ func runJsonlInspect(args []string) int {
 			}
 			seen[h] = true
 		}
-		dist := pyObj{
+		dist := jsonObj{
 			{"tool_results", mtTokens(toolChars)},
 			{"messages", mtTokens(msgChars)},
 			{"system_reminders", mtTokens(remChars)},
 		}
 		top := []any{}
 		for _, r := range largest {
-			top = append(top, pyObj{{"index", r.idx}, {"chars", r.chars}, {"type", r.cat}, {"est_tokens", mtTokens(r.chars)}})
+			top = append(top, jsonObj{{"index", r.idx}, {"chars", r.chars}, {"type", r.cat}, {"est_tokens", mtTokens(r.chars)}})
 		}
 		if asJSON {
-			line(pyDumpsIndent(pyObj{
+			line(jsonDumpsIndent(jsonObj{
 				{"file", path},
 				{"file_size_bytes", size},
 				{"total_records", total},
@@ -450,7 +450,7 @@ func runJsonlInspect(args []string) int {
 		line("  Estimated tokens: " + mtComma(estTokens))
 		line("")
 		line("  Record counts by type:")
-		byCount := append(pyObj(nil), counts...)
+		byCount := append(jsonObj(nil), counts...)
 		sort.SliceStable(byCount, func(i, j int) bool { return byCount[i].v.(int64) > byCount[j].v.(int64) })
 		for _, kv := range byCount {
 			line("    " + mcPadRight(kv.k, 25) + " " + mtPadL(mtComma(kv.v.(int64)), 6))
@@ -500,8 +500,8 @@ type mtTrimmable struct {
 // mtTrimBlocks walks the tool_result blocks of one record over the threshold
 // (the loop body both passes of jsonl_trim share). fn gets the content list,
 // the block's index in it, the block and its text length.
-func mtTrimBlocks(rec pyObj, threshold int64, m *surMasker, fn func(content []any, i int, block pyObj, n int64)) {
-	msg, ok := ptQGet(rec, "message", pyObj{}).(pyObj)
+func mtTrimBlocks(rec jsonObj, threshold int64, m *surMasker, fn func(content []any, i int, block jsonObj, n int64)) {
+	msg, ok := ptQGet(rec, "message", jsonObj{}).(jsonObj)
 	if !ok {
 		return
 	}
@@ -510,7 +510,7 @@ func mtTrimBlocks(rec pyObj, threshold int64, m *surMasker, fn func(content []an
 		return
 	}
 	for i, b := range content {
-		bo, ok := b.(pyObj)
+		bo, ok := b.(jsonObj)
 		if !ok || !mtIsStr(ptQGet(bo, "type", nil), "tool_result") {
 			continue
 		}
@@ -529,7 +529,7 @@ func mtTrimRowFail(out *strings.Builder, id any) {
 	switch id.(type) {
 	case []any:
 		mcFail("unsupported format string passed to list.__format__")
-	case pyObj:
+	case jsonObj:
 		mcFail("unsupported format string passed to dict.__format__")
 	}
 	mcFail("object of type '" + mtTypeName(id) + "' has no len()")
@@ -571,11 +571,11 @@ func runJsonlTrim(args []string) int {
 			if !ok {
 				return
 			}
-			rec, isObj := v.(pyObj)
+			rec, isObj := v.(jsonObj)
 			if !isObj {
 				mcFail(mtNoGet(v))
 			}
-			mtTrimBlocks(rec, threshold, m, func(_ []any, _ int, bo pyObj, n int64) {
+			mtTrimBlocks(rec, threshold, m, func(_ []any, _ int, bo jsonObj, n int64) {
 				trimmable = append(trimmable, mtTrimmable{int64(idx), ptQGet(bo, "tool_use_id", "unknown"), n, mtTokens(n)})
 			})
 		})
@@ -701,12 +701,12 @@ func mtTrimRewrite(path string, tmp *mtTemp, trimLines map[int64]bool, threshold
 			werr = tmp.text(text + nl) // JSONDecodeError: the line as read
 			return
 		}
-		rec, isObj := v.(pyObj)
+		rec, isObj := v.(jsonObj)
 		if !isObj {
 			werr = mtErr(mtNoGet(v))
 			return
 		}
-		msg, isDict := ptQGet(rec, "message", pyObj{}).(pyObj)
+		msg, isDict := ptQGet(rec, "message", jsonObj{}).(jsonObj)
 		if isDict {
 			_, isDict = ptQGet(msg, "content", []any{}).([]any)
 		}
@@ -715,17 +715,17 @@ func mtTrimRewrite(path string, tmp *mtTemp, trimLines map[int64]bool, threshold
 			werr = tmp.text(text + nl)
 			return
 		}
-		mtTrimBlocks(rec, threshold, m, func(content []any, i int, bo pyObj, n int64) {
-			entries = append(entries, mtUnmaskDumped(pyDumps(pyObj{
+		mtTrimBlocks(rec, threshold, m, func(content []any, i int, bo jsonObj, n int64) {
+			entries = append(entries, mtUnmaskDumped(jsonDumps(jsonObj{
 				{"record_index", int64(idx)},
 				{"tool_use_id", ptQGet(bo, "tool_use_id", "unknown")},
 				{"original_chars", n},
 				{"original_content", ptQGet(bo, "content", "")},
 			}, true, false), m)+"\n")
-			content[i] = pyObjSet(bo, "content", "[trimmed - "+mtItoa(n)+" chars, "+mtItoa(mtTokens(n))+" tokens]")
+			content[i] = jsonObjSet(bo, "content", "[trimmed - "+mtItoa(n)+" chars, "+mtItoa(mtTokens(n))+" tokens]")
 			trimmed++
 		})
-		werr = tmp.text(mtUnmaskDumped(pyDumps(rec, true, false), m) + "\n")
+		werr = tmp.text(mtUnmaskDumped(jsonDumps(rec, true, false), m) + "\n")
 	})
 	if werr != nil {
 		return 0, werr
@@ -776,7 +776,7 @@ func mtTypeName(v any) string {
 		return "str"
 	case []any:
 		return "list"
-	case pyObj:
+	case jsonObj:
 		return "dict"
 	case json.Number:
 		if pyNumberIsInt(v.(json.Number)) {
@@ -816,7 +816,7 @@ func runJsonlDedup(args []string) int {
 			if !ok {
 				return
 			}
-			rec, isObj := v.(pyObj)
+			rec, isObj := v.(jsonObj)
 			if !isObj {
 				mcFail(mtNoGet(v))
 			}

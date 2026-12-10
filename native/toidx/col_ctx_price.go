@@ -157,11 +157,11 @@ func colApplyBundledPrices(e *colEnv, p colPrices) {
 	}
 	// read_text turns "\r\n" and "\r" into "\n": only JSON whitespace or
 	// invalid control characters inside strings either way.
-	doc, err := pyJSONLoads(string(raw))
+	doc, err := jsonLoads(string(raw))
 	if err == errPyJSONUnsure {
 		colFail("prices_json_unsure")
 	}
-	root, ok := doc.(pyObj)
+	root, ok := doc.(jsonObj)
 	if err != nil || !ok || !colEqualsOne(ptQGet(root, "schema", nil)) {
 		return
 	}
@@ -274,12 +274,12 @@ func colEqualsOne(v any) bool {
 // colCleanPriceCards is _clean_price_cards(section).
 func colCleanPriceCards(section any) map[string]colCard {
 	out := map[string]colCard{}
-	sec, ok := section.(pyObj)
+	sec, ok := section.(jsonObj)
 	if !ok {
 		return out
 	}
 	for _, kv := range sec {
-		card, ok := kv.v.(pyObj)
+		card, ok := kv.v.(jsonObj)
 		if !ok || pyMatch(colPriceKeyRe(), kv.k) == nil {
 			continue
 		}

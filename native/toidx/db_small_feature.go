@@ -57,12 +57,12 @@ var dbFHMessages = map[string]string{
 // the unavailable payload.
 type dbFHAbort struct{}
 
-func dbFHUnavailable() pyObj {
-	return pyObj{{"available", false}, {"features", []any{}}, {"warnings", int64(0)}}
+func dbFHUnavailable() jsonObj {
+	return jsonObj{{"available", false}, {"features", []any{}}, {"warnings", int64(0)}}
 }
 
 // dbSmallFeatureHealth is feature_health.collect(TRENDS_DB).
-func dbSmallFeatureHealth(c *dbCtx) (out pyObj) {
+func dbSmallFeatureHealth(c *dbCtx) (out jsonObj) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(dbFHAbort); !ok {
@@ -100,7 +100,7 @@ func dbSmallFeatureHealth(c *dbCtx) (out pyObj) {
 	features := []any{}
 	warnings := int64(0)
 	for _, f := range dbFHFeatures {
-		row := pyObj{{"feature", f.key}, {"label", f.label}, {"events", nil}, {"earlier_events", nil},
+		row := jsonObj{{"feature", f.key}, {"label", f.label}, {"events", nil}, {"earlier_events", nil},
 			{"expected", nil}, {"last_event", nil}, {"status", "unknown"}, {"warning", false}}
 		if !tables[f.table] {
 			features = append(features, row)
@@ -153,17 +153,17 @@ func dbSmallFeatureHealth(c *dbCtx) (out pyObj) {
 			exp = *expected
 		}
 		warning := status == "quiet" || status == "no_effect"
-		row = pyObj{{"feature", f.key}, {"label", f.label}, {"events", recent}, {"earlier_events", earlier},
+		row = jsonObj{{"feature", f.key}, {"label", f.label}, {"events", recent}, {"earlier_events", earlier},
 			{"expected", exp}, {"last_event", lastEvent}, {"status", status}, {"warning", warning}}
 		if msg, ok := dbFHMessages[status]; ok {
-			row = append(row, pyKV{"message", msg})
+			row = append(row, jsonKV{"message", msg})
 		}
 		if warning {
 			warnings++
 		}
 		features = append(features, row)
 	}
-	return pyObj{{"available", true}, {"window_days", int64(30)}, {"active_days", recentActive},
+	return jsonObj{{"available", true}, {"window_days", int64(30)}, {"active_days", recentActive},
 		{"features", features}, {"warnings", warnings}}
 }
 

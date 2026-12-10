@@ -1,7 +1,7 @@
 package main
 
 // pt_toml.go: a TOML reader for command-filters.toml (pt_cmdfilters.go), in
-// place of Python's tomllib. Tables come back as pyObj in file order, strings
+// place of Python's tomllib. Tables come back as jsonObj in file order, strings
 // as string, arrays as []any; every other scalar (bool, number, date) is only
 // validated and returned as ptTomlScalar.
 
@@ -65,9 +65,9 @@ func (t *ptTomlTable) sub(path []string) (*ptTomlTable, error) {
 func ptTomlExport(v any) any {
 	switch x := v.(type) {
 	case *ptTomlTable:
-		o := pyObj{}
+		o := jsonObj{}
 		for _, k := range x.keys {
-			o = append(o, pyKV{k, ptTomlExport(x.vals[k])})
+			o = append(o, jsonKV{k, ptTomlExport(x.vals[k])})
 		}
 		return o
 	case []any:
@@ -85,7 +85,7 @@ type ptTomlParser struct {
 	i int
 }
 
-func ptTomlLoad(data []byte) (pyObj, error) {
+func ptTomlLoad(data []byte) (jsonObj, error) {
 	if !utf8.Valid(data) {
 		return nil, errToml
 	}
@@ -135,7 +135,7 @@ func ptTomlLoad(data []byte) (pyObj, error) {
 			return nil, errToml
 		}
 	}
-	return ptTomlExport(root).(pyObj), nil
+	return ptTomlExport(root).(jsonObj), nil
 }
 
 // skip passes blanks and comments, and newlines when nl is set.

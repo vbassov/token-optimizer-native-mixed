@@ -44,13 +44,13 @@ func init() {
 	dbRegister(dbUnit{ID: "coach", Keys: []string{"coach"}, Deps: []string{"snapshot", "trends"}, Build: dbCoachBuild})
 }
 
-func dbCoachBuild(c *dbCtx) (pyObj, error) {
+func dbCoachBuild(c *dbCtx) (jsonObj, error) {
 	defer dbCoachGuard()
 	res, err := c.Result("snapshot")
 	if err != nil {
 		return nil, err
 	}
-	sp, _ := res.(pyObj)
+	sp, _ := res.(jsonObj)
 	snap := dmObj(sp, "snapshot")
 	comps := dmObj(snap, "components")
 	totals := dmObj(snap, "totals")
@@ -62,12 +62,12 @@ func dbCoachBuild(c *dbCtx) (pyObj, error) {
 	if err != nil {
 		return nil, err
 	}
-	tp, _ := tres.(pyObj)
-	trends, _ := pyObjGet(tp, "trends")
+	tp, _ := tres.(jsonObj)
+	trends, _ := jsonObjGet(tp, "trends")
 	if trends == nil {
 		trends = dbCoachRecollectTrends(c)
 	}
-	return pyObj{{"coach", dbCoachGenerate(c, comps, totals, cwRaw, trends)}}, nil
+	return jsonObj{{"coach", dbCoachGenerate(c, comps, totals, cwRaw, trends)}}, nil
 }
 
 // dbCoachGuard turns a hand-off of the reused collect / compute code into ptQFail.
@@ -102,12 +102,12 @@ func dbCoachRecollectTrends(c *dbCtx) (trends any) {
 // ---- value helpers (a type Python would trip over hands off) ------------------------------
 
 // dbCoachDict is o.get(key, {}) used as a dict.
-func dbCoachDict(o pyObj, key string) pyObj {
-	v, has := pyObjGet(o, key)
+func dbCoachDict(o jsonObj, key string) jsonObj {
+	v, has := jsonObjGet(o, key)
 	if !has {
-		return pyObj{}
+		return jsonObj{}
 	}
-	d, ok := v.(pyObj)
+	d, ok := v.(jsonObj)
 	if !ok {
 		ptQFail("db_coach_not_dict_" + key)
 	}
@@ -127,11 +127,11 @@ func dbCoachNum(v any, what string) pyNum {
 }
 
 // dbCoachGetNum is o.get(key, 0) as a number.
-func dbCoachGetNum(o pyObj, key string) pyNum { return dbCoachNum(ptQGet(o, key, int64(0)), key) }
+func dbCoachGetNum(o jsonObj, key string) pyNum { return dbCoachNum(ptQGet(o, key, int64(0)), key) }
 
 // dbCoachMust is o[key] (KeyError hands off).
-func dbCoachMust(o pyObj, key string) any {
-	v, has := pyObjGet(o, key)
+func dbCoachMust(o jsonObj, key string) any {
+	v, has := jsonObjGet(o, key)
 	if !has {
 		ptQFail("db_coach_key_error_" + key)
 	}
@@ -182,7 +182,7 @@ func dbCoachDominant(v any) string {
 	if !ptQTruthy(v) {
 		return "unknown"
 	}
-	mu, ok := v.(pyObj)
+	mu, ok := v.(jsonObj)
 	if !ok {
 		ptQFail("db_coach_model_usage_not_dict")
 	}
@@ -201,19 +201,19 @@ func dbCoachDominant(v any) string {
 
 // dbCoachState is the pattern lists and the score generate_coach_data builds up.
 type dbCoachState struct {
-	good, bad []pyObj
+	good, bad []jsonObj
 	questions []string
 	score     int64
 }
 
 func (s *dbCoachState) addBad(name, severity, detail, fix, savings string) {
-	s.bad = append(s.bad, pyObj{{"name", name}, {"severity", severity}, {"detail", detail}, {"fix", fix}, {"savings", savings}})
+	s.bad = append(s.bad, jsonObj{{"name", name}, {"severity", severity}, {"detail", detail}, {"fix", fix}, {"savings", savings}})
 }
 
 func (s *dbCoachState) addGood(name, detail string, earned bool) {
-	p := pyObj{{"name", name}, {"detail", detail}}
+	p := jsonObj{{"name", name}, {"detail", detail}}
 	if earned {
-		p = append(p, pyKV{"earned", true})
+		p = append(p, jsonKV{"earned", true})
 	}
 	s.good = append(s.good, p)
 }
@@ -223,13 +223,13 @@ var dbCoachCompactionNames = map[string]bool{
 	"CLAUDE.md Could Be Leaner": true, "Oversized MEMORY.md": true,
 }
 
-func dbCoachGenerate(c *dbCtx, comps, totals pyObj, cwRaw, trends any) pyObj {
+func dbCoachGenerate(c *dbCtx, comps, totals jsonObj, cwRaw, trends any) jsonObj {
 	cw := dbCoachNum(cwRaw, "context_window")
 	s := &dbCoachState{score: 75}
 	hasTrends := ptQTruthy(trends)
-	var t pyObj
+	var t jsonObj
 	if hasTrends {
-		d, ok := trends.(pyObj)
+		d, ok := trends.(jsonObj)
 		if !ok {
 			ptQFail("db_coach_trends_not_dict")
 		}
@@ -250,7 +250,7 @@ func dbCoachGenerate(c *dbCtx, comps, totals pyObj, cwRaw, trends any) pyObj {
 		switch x := n.(type) {
 		case string:
 			active[x] = true
-		case []any, pyObj:
+		case []any, jsonObj:
 			ptQFail("db_coach_skill_name_unhashable")
 		}
 	}
@@ -300,7 +300,7 @@ func dbCoachGenerate(c *dbCtx, comps, totals pyObj, cwRaw, trends any) pyObj {
 		if !strings.HasPrefix(kv.k, "claude_md") {
 			continue
 		}
-		d, ok := kv.v.(pyObj)
+		d, ok := kv.v.(jsonObj)
 		if !ok {
 			ptQFail("db_coach_claude_md_not_dict")
 		}
@@ -412,11 +412,11 @@ func dbCoachGenerate(c *dbCtx, comps, totals pyObj, cwRaw, trends any) pyObj {
 	opusFired := false
 	defaultModel := ptQGet(dbCoachDict(comps, "settings_local"), "defaultModel", nil)
 	if hasTrends {
-		mixV := ptQGet(t, "model_mix", pyObj{})
-		var mix pyObj
+		mixV := ptQGet(t, "model_mix", jsonObj{})
+		var mix jsonObj
 		total := pyI(0)
 		if ptQTruthy(mixV) {
-			d, ok := mixV.(pyObj)
+			d, ok := mixV.(jsonObj)
 			if !ok {
 				ptQFail("db_coach_model_mix_not_dict")
 			}
@@ -446,9 +446,9 @@ func dbCoachGenerate(c *dbCtx, comps, totals pyObj, cwRaw, trends any) pyObj {
 
 	// Verbose skill descriptions.
 	quality := dbCoachDict(comps, "skill_frontmatter_quality")
-	var truncated, verboseOnly []pyObj
+	var truncated, verboseOnly []jsonObj
 	for _, it := range dbCoachList(ptQGet(quality, "verbose_skills", []any{}), "verbose_skills") {
-		sk, ok := it.(pyObj)
+		sk, ok := it.(jsonObj)
 		if !ok {
 			ptQFail("db_coach_verbose_skill_not_dict")
 		}
@@ -501,7 +501,7 @@ func dbCoachGenerate(c *dbCtx, comps, totals pyObj, cwRaw, trends any) pyObj {
 			if pyGE(dbCoachNum(dbCoachMust(f, "confidence"), "confidence"), pyFl(0.7)) {
 				sev = "medium"
 			}
-			s.bad = append(s.bad, pyObj{{"name", "Web Search Overhead"}, {"severity", sev},
+			s.bad = append(s.bad, jsonObj{{"name", "Web Search Overhead"}, {"severity", sev},
 				{"detail", dbCoachMust(f, "evidence")}, {"fix", dbCoachMust(f, "suggestion")},
 				{"savings", "~" + dbCoachComma(dbCoachNum(dbCoachMust(f, "savings_tokens"), "savings_tokens")) + " tokens across sessions"}})
 			s.score -= 5
@@ -512,13 +512,13 @@ func dbCoachGenerate(c *dbCtx, comps, totals pyObj, cwRaw, trends any) pyObj {
 	dbCoachDetectorPatterns(c, comps, opusFired, s)
 
 	// Historical trend analysis.
-	history := pyObj{}
+	history := jsonObj{}
 	if hasTrends && ptQTruthy(ptQGet(t, "daily", nil)) {
 		history = dbCoachHistory(c, t, s)
 	}
 
 	s.score = max(0, min(100, s.score))
-	for _, p := range append(append([]pyObj{}, s.bad...), s.good...) {
+	for _, p := range append(append([]jsonObj{}, s.bad...), s.good...) {
 		for i := range p {
 			switch p[i].k {
 			case "name", "detail", "fix", "savings":
@@ -542,7 +542,7 @@ func dbCoachGenerate(c *dbCtx, comps, totals pyObj, cwRaw, trends any) pyObj {
 	usable := pySubN(ceiling, est)
 	scope := ptQGet(mem, "scope", "file")
 	scopeStr, scopeIsStr := scope.(string)
-	snapshot := pyObj{
+	snapshot := jsonObj{
 		{"total_overhead", dbCoachMust(totals, "estimated_total")},
 		{"controllable", dbCoachMust(totals, "controllable_tokens")},
 		{"fixed", dbCoachMust(totals, "fixed_tokens")},
@@ -577,7 +577,7 @@ func dbCoachGenerate(c *dbCtx, comps, totals pyObj, cwRaw, trends any) pyObj {
 	// Usage recommendations (the record only; a stale one starts the detached refresh).
 	recs := dbCoachUsageRecommendations(c)
 
-	result := pyObj{
+	result := jsonObj{
 		{"snapshot", snapshot},
 		{"patterns_good", dbCoachAnyList(s.good)},
 		{"patterns_bad", dbCoachAnyList(s.bad)},
@@ -587,20 +587,20 @@ func dbCoachGenerate(c *dbCtx, comps, totals pyObj, cwRaw, trends any) pyObj {
 		{"history", history},
 	}
 	if compaction {
-		result = append(result, pyKV{"compaction_guide", pyObj{
+		result = append(result, jsonKV{"compaction_guide", jsonObj{
 			{"compact_after", []any{"Research/exploration phase", "Debugging session", "Failed approach",
 				"Completing a milestone (commit/merge)"}},
 			{"avoid_during", []any{"Mid-implementation", "Mid-debugging", "Multi-step operations"}},
 		}})
 	}
 	if costs.subagent != nil {
-		result = append(result, pyKV{"subagent_costs", costs.subagent})
+		result = append(result, jsonKV{"subagent_costs", costs.subagent})
 	}
 	if len(costs.prompts) > 0 {
-		result = append(result, pyKV{"costly_prompts", dbCoachAnyList(costs.prompts[:min(5, len(costs.prompts))])})
+		result = append(result, jsonKV{"costly_prompts", dbCoachAnyList(costs.prompts[:min(5, len(costs.prompts))])})
 	}
 	if recs != nil {
-		result = append(result, pyKV{"usage_recommendations", recs})
+		result = append(result, jsonKV{"usage_recommendations", recs})
 	}
 	return result
 }
@@ -617,8 +617,8 @@ func dbCoachContains(v any, needle string) bool {
 		return false
 	case string:
 		return strings.Contains(x, needle)
-	case pyObj:
-		_, has := pyObjGet(x, needle)
+	case jsonObj:
+		_, has := jsonObjGet(x, needle)
 		return has
 	}
 	ptQFail("db_coach_in_unsupported_type")
@@ -635,7 +635,7 @@ func dbCoachMeasureCLI(c *dbCtx) string {
 	return ssMeasureCLI(sc)
 }
 
-func dbCoachAnyList(l []pyObj) []any {
+func dbCoachAnyList(l []jsonObj) []any {
 	out := make([]any, len(l))
 	for i, p := range l {
 		out[i] = p
@@ -653,7 +653,7 @@ func dbCoachStrList(l []string) []any {
 
 // ---- session-level detectors (audit.py:4250-4344) ----------------------------------------
 
-func dbCoachDetectorPatterns(c *dbCtx, comps pyObj, opusFired bool, s *dbCoachState) {
+func dbCoachDetectorPatterns(c *dbCtx, comps jsonObj, opusFired bool, s *dbCoachState) {
 	res := dbDetectRecentSessions(c, comps)
 	for _, f := range res.Triaged {
 		always := ptQTruthy(ptQGet(f, "always_show", nil))

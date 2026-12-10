@@ -25,7 +25,7 @@ func init() {
 	dbRegister(dbUnit{ID: "manage", Keys: []string{"manage", "v5_recommendation"}, Deps: []string{"snapshot"}, Build: dbManageBuild})
 }
 
-func dbManageBuild(c *dbCtx) (pyObj, error) {
+func dbManageBuild(c *dbCtx) (jsonObj, error) {
 	if c.PluginRoot == "" {
 		ptQFail("db_manage_plugin_root_unknown") // _shell_script_path resolves measure.__file__
 	}
@@ -33,23 +33,23 @@ func dbManageBuild(c *dbCtx) (pyObj, error) {
 	if err != nil {
 		return nil, err
 	}
-	snap, _ := res.(pyObj)
+	snap, _ := res.(jsonObj)
 	comps := dmObj(dmObj(snap, "snapshot"), "components")
 	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
 		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
 
-	var manage, rec pyObj
+	var manage, rec jsonObj
 	if ssStructCatch(func() {
 		manage = dbManageData(sc, comps)
 		rec = dbManageV5Recommendation(dmV5Status(sc))
 	}) {
 		ptQFail("db_manage_raised")
 	}
-	return pyObj{{"manage", manage}, {"v5_recommendation", rec}}, nil
+	return jsonObj{{"manage", manage}, {"v5_recommendation", rec}}, nil
 }
 
 // dbManageData is _collect_management_data(components=comps).
-func dbManageData(sc *ssCtx, comps pyObj) pyObj {
+func dbManageData(sc *ssCtx, comps jsonObj) jsonObj {
 	cmd := ssMeasureCLI(sc) + " "
 
 	activeSkills := []any{}
@@ -69,7 +69,7 @@ func dbManageData(sc *ssCtx, comps pyObj) pyObj {
 	detail := dmObj(comps, "skills_detail")
 	for _, n := range names {
 		d := dmObj(detail, n)
-		activeSkills = append(activeSkills, pyObj{
+		activeSkills = append(activeSkills, jsonObj{
 			{"name", n},
 			{"skill_name", dmGetOr(d, "skill_name", n)},
 			{"tokens", dmGetOr(d, "frontmatter_tokens", int64(100))},
@@ -80,7 +80,7 @@ func dbManageData(sc *ssCtx, comps pyObj) pyObj {
 	archived := dmArchivedSkills(sc, cmd)
 
 	settingsV, _ := ssReadSettingsChecked(sc)
-	settings, ok := settingsV.(pyObj)
+	settings, ok := settingsV.(jsonObj)
 	if !ok {
 		ssStructRaiseNow("AttributeError: get")
 	}
@@ -93,14 +93,14 @@ func dbManageData(sc *ssCtx, comps pyObj) pyObj {
 		switch t := dmGetOr(cfg, "tools", []any{}).(type) {
 		case []any:
 			tools = len(t)
-		case pyObj:
+		case jsonObj:
 			tools = len(t)
 		case string:
 			tools = pyStrLen(t)
 		default:
 			ssStructRaiseNow("TypeError: len")
 		}
-		activeMCPs = append(activeMCPs, pyObj{
+		activeMCPs = append(activeMCPs, jsonObj{
 			{"name", n}, {"source", "local"}, {"tool_count", int64(tools)},
 			{"command", dmGetOr(cfg, "command", "")},
 			{"disable_cmd", cmd + "mcp disable " + dmShlexQuote(n)},
@@ -108,33 +108,33 @@ func dbManageData(sc *ssCtx, comps pyObj) pyObj {
 	}
 	disabledMCPs := []any{}
 	for _, n := range dmSortedKeys(disabled) {
-		disabledMCPs = append(disabledMCPs, pyObj{{"name", n}, {"source", "local"}, {"enable_cmd", cmd + "mcp enable " + dmShlexQuote(n)}})
+		disabledMCPs = append(disabledMCPs, jsonObj{{"name", n}, {"source", "local"}, {"enable_cmd", cmd + "mcp enable " + dmShlexQuote(n)}})
 	}
 
-	return pyObj{
-		{"skills", pyObj{{"active", activeSkills}, {"archived", archived}}},
-		{"mcp_servers", pyObj{{"active", activeMCPs}, {"disabled", disabledMCPs}, {"cloud", dmCloudMCPs(servers, disabled)}}},
+	return jsonObj{
+		{"skills", jsonObj{{"active", activeSkills}, {"archived", archived}}},
+		{"mcp_servers", jsonObj{{"active", activeMCPs}, {"disabled", disabledMCPs}, {"cloud", dmCloudMCPs(servers, disabled)}}},
 		{"v5_features", dmV5Status(sc)},
 	}
 }
 
 // dbManageV5Recommendation is _get_v5_savings_recommendation() over the
 // status table.
-func dbManageV5Recommendation(status pyObj) pyObj {
+func dbManageV5Recommendation(status jsonObj) jsonObj {
 	disabled, enabled := []any{}, []any{}
 	var total, additional, moderate int64
 	recommendedOff := 0
 	for _, kv := range status {
-		info := kv.v.(pyObj)
-		get := func(k string) any { v, _ := pyObjGet(info, k); return v }
+		info := kv.v.(jsonObj)
+		get := func(k string) any { v, _ := jsonObjGet(info, k); return v }
 		if get("enabled").(bool) {
-			enabled = append(enabled, pyObj{{"name", kv.k}, {"label", get("label")}})
+			enabled = append(enabled, jsonObj{{"name", kv.k}, {"label", get("label")}})
 			continue
 		}
 		impact := get("impact_pct").(int64)
 		recommended := get("recommended").(bool)
 		level := get("risk_level").(string)
-		disabled = append(disabled, pyObj{
+		disabled = append(disabled, jsonObj{
 			{"name", kv.k}, {"label", get("label")}, {"impact_pct", impact}, {"value", get("value")},
 			{"risk_level", level}, {"recommended", recommended}, {"source", get("source")},
 		})
@@ -159,7 +159,7 @@ func dbManageV5Recommendation(status pyObj) pyObj {
 	default:
 		text = "All v5 features enabled. You're running at maximum token efficiency."
 	}
-	return pyObj{
+	return jsonObj{
 		{"total_disabled_impact_pct", total},
 		{"aggressive_impact_pct", aggressive},
 		{"disabled_features", disabled},

@@ -32,8 +32,8 @@ func init() {
 
 // Seams for the unit tests; they point at P2/P3's functions.
 var (
-	colBfParse         = func(e *colEnv, path string) pyObj { return colParse(e, path) }
-	colBfScore         = func(e *colEnv, parsed pyObj) (score, grade any) { return e.colScoreSessionQuality(parsed) }
+	colBfParse         = func(e *colEnv, path string) jsonObj { return colParse(e, path) }
+	colBfScore         = func(e *colEnv, parsed jsonObj) (score, grade any) { return e.colScoreSessionQuality(parsed) }
 	colBfLiveOwners    = colLiveUsageOwners
 	colBfCanonicalUUID = colCanonicalSessionUUID
 	colBfEvidence      = func(e *colEnv, path string, db *pyDB, live map[int64]bool) *colEvidence {
@@ -249,9 +249,9 @@ func colBackfillDailyUsage(e *colEnv, days int, budgetSeconds float64) int {
 }
 
 // colBfDumpObj is json.dumps(d) of a dict (a nil one is {}).
-func colBfDumpObj(o pyObj) string {
+func colBfDumpObj(o jsonObj) string {
 	if o == nil {
-		o = pyObj{}
+		o = jsonObj{}
 	}
 	return colDumps(o)
 }

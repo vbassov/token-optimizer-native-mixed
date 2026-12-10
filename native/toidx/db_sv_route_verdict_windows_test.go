@@ -38,10 +38,10 @@ func TestBeforeAfterAgreementRule(t *testing.T) {
 	}
 
 	// The payload reader applies the same rule: no cross-check is no verdict.
-	if rpSvCrosscheck(pyObj{{"transformation_usd", 100.0}, {"crosscheck", nil}}) {
+	if rpSvCrosscheck(jsonObj{{"transformation_usd", 100.0}, {"crosscheck", nil}}) {
 		t.Error("payload without a cross-check was taken as agreement")
 	}
-	if !rpSvCrosscheck(pyObj{{"transformation_usd", 100.0}, {"crosscheck", pyObj{{"transformation_usd", 95.0}}}}) {
+	if !rpSvCrosscheck(jsonObj{{"transformation_usd", 100.0}, {"crosscheck", jsonObj{{"transformation_usd", 95.0}}}}) {
 		t.Error("agreeing payload rejected")
 	}
 }
@@ -49,11 +49,11 @@ func TestBeforeAfterAgreementRule(t *testing.T) {
 // Message counts can lead only when every session has one and at most 5% of the
 // tokens sit on days with none.
 func TestMessagesComplete(t *testing.T) {
-	arm := func(messages, sessions int64, unmessaged float64) pyObj {
-		return pyObj{{"messages", messages}, {"sessions", sessions}, {"tokens", 1000.0}, {"unmessaged_tokens", unmessaged}}
+	arm := func(messages, sessions int64, unmessaged float64) jsonObj {
+		return jsonObj{{"messages", messages}, {"sessions", sessions}, {"tokens", 1000.0}, {"unmessaged_tokens", unmessaged}}
 	}
 	for _, c := range []struct {
-		arm  pyObj
+		arm  jsonObj
 		want bool
 	}{
 		{arm(10, 10, 50), true},

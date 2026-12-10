@@ -126,12 +126,12 @@ func dbCountedRollup(c *dbCtx, db *pyDB, rows []colCtdRow, memo dbCountedMixMemo
 
 // dbCountedCurrent is the rollup's `current` test: the row carries the current pricing
 // version and every coverage key as a non-negative int (a bool counts as an int).
-func dbCountedCurrent(detail pyObj) (cov [9]int64, current bool) {
+func dbCountedCurrent(detail jsonObj) (cov [9]int64, current bool) {
 	if !colCtdJSONEqStr(colCtdGet(detail, "version"), colCtdPricingVersion) {
 		return cov, false
 	}
 	for i, k := range colCtdCoverage {
-		v, ok := pyObjGet(detail, k)
+		v, ok := jsonObjGet(detail, k)
 		n, isInt := dbCountedJSONInt(v, true)
 		if !ok || !isInt || n < 0 {
 			return [9]int64{}, false
@@ -187,10 +187,10 @@ func (r *dbCountedTotals) addMissing(amounts []int64) {
 
 // obj lays the totals out as Python's dict: the rollup keys, then the keys
 // _counted_coverage_totals adds, then add_missing's.
-func (r *dbCountedTotals) obj() pyObj {
-	o := make(pyObj, 0, 46)
+func (r *dbCountedTotals) obj() jsonObj {
+	o := make(jsonObj, 0, 46)
 	for i, k := range colCtdCoverage {
-		o = append(o, pyKV{k, r.cov[i]})
+		o = append(o, jsonKV{k, r.cov[i]})
 	}
 	oneshotUnpriced := pyAddN(pyI(r.cov[ctdOneshotCredit]), pyI(r.cov[ctdOneshotDebit])).i
 	rereadUnpriced := pyAddN(pyI(r.cov[ctdRereadCredit]), pyI(r.cov[ctdRereadDebit])).i
@@ -208,39 +208,39 @@ func (r *dbCountedTotals) obj() pyObj {
 			") " + verb + " priced at the input rate, a minimum: " + pron + " billed token class is not on record."
 	}
 	o = append(o,
-		pyKV{"events", r.events},
-		pyKV{"removed_tokens", r.removed},
-		pyKV{"reread_tokens", r.rereads},
-		pyKV{"oneshot_usd", r.oneshotUSD},
-		pyKV{"oneshot_class_premium_usd", r.classPrem},
-		pyKV{"reread_usd", r.rereadUSD},
-		pyKV{"legacy_unverified_events", r.legacy},
-		pyKV{"reread_miss_turns", r.missTurns},
-		pyKV{"reread_miss_premium_usd", r.missPremium},
-		pyKV{"unverified_history_events", r.unverified},
-		pyKV{"estimated_magnitude_events", r.estimated},
-		pyKV{"refresh_incomplete_events", r.refreshIncomplete},
-		pyKV{"reread_session_mix_priced_tokens", r.mixTokens},
-		pyKV{"session_mix_priced_events", r.mixEvents},
-		pyKV{"total_usd", r.totalUSD},
-		pyKV{"oneshot_unpriced_tokens", oneshotUnpriced},
-		pyKV{"reread_unpriced_tokens", rereadUnpriced},
-		pyKV{"oneshot_pricing_complete", oneshotComplete},
-		pyKV{"pricing_complete", complete},
-		pyKV{"reread_pricing_complete", rereadComplete},
-		pyKV{"prices_available", r.cov[ctdPricedOneshot] != 0 || r.cov[ctdPricedReread] != 0 || complete},
-		pyKV{"oneshot_prices_available", r.cov[ctdPricedOneshot] != 0 || oneshotComplete},
-		pyKV{"reread_prices_available", r.cov[ctdPricedReread] != 0 || rereadComplete},
-		pyKV{"pricing_note", r.pricingNote(false)},
-		pyKV{"reread_pricing_note", r.pricingNote(true)},
-		pyKV{"oneshot_floor_note", floorNote},
+		jsonKV{"events", r.events},
+		jsonKV{"removed_tokens", r.removed},
+		jsonKV{"reread_tokens", r.rereads},
+		jsonKV{"oneshot_usd", r.oneshotUSD},
+		jsonKV{"oneshot_class_premium_usd", r.classPrem},
+		jsonKV{"reread_usd", r.rereadUSD},
+		jsonKV{"legacy_unverified_events", r.legacy},
+		jsonKV{"reread_miss_turns", r.missTurns},
+		jsonKV{"reread_miss_premium_usd", r.missPremium},
+		jsonKV{"unverified_history_events", r.unverified},
+		jsonKV{"estimated_magnitude_events", r.estimated},
+		jsonKV{"refresh_incomplete_events", r.refreshIncomplete},
+		jsonKV{"reread_session_mix_priced_tokens", r.mixTokens},
+		jsonKV{"session_mix_priced_events", r.mixEvents},
+		jsonKV{"total_usd", r.totalUSD},
+		jsonKV{"oneshot_unpriced_tokens", oneshotUnpriced},
+		jsonKV{"reread_unpriced_tokens", rereadUnpriced},
+		jsonKV{"oneshot_pricing_complete", oneshotComplete},
+		jsonKV{"pricing_complete", complete},
+		jsonKV{"reread_pricing_complete", rereadComplete},
+		jsonKV{"prices_available", r.cov[ctdPricedOneshot] != 0 || r.cov[ctdPricedReread] != 0 || complete},
+		jsonKV{"oneshot_prices_available", r.cov[ctdPricedOneshot] != 0 || oneshotComplete},
+		jsonKV{"reread_prices_available", r.cov[ctdPricedReread] != 0 || rereadComplete},
+		jsonKV{"pricing_note", r.pricingNote(false)},
+		jsonKV{"reread_pricing_note", r.pricingNote(true)},
+		jsonKV{"oneshot_floor_note", floorNote},
 	)
 	if r.hasMissing {
 		o = append(o,
-			pyKV{"unmeasured_events", r.unmeasured},
-			pyKV{"unmeasured_removed_tokens", r.unmeasTok},
-			pyKV{"unmeasured_removed_credit_tokens", r.unmeasCred},
-			pyKV{"unmeasured_removed_debit_tokens", r.unmeasDebt},
+			jsonKV{"unmeasured_events", r.unmeasured},
+			jsonKV{"unmeasured_removed_tokens", r.unmeasTok},
+			jsonKV{"unmeasured_removed_credit_tokens", r.unmeasCred},
+			jsonKV{"unmeasured_removed_debit_tokens", r.unmeasDebt},
 		)
 	}
 	return o
@@ -342,7 +342,7 @@ func (m dbCountedMixMemo) terms(c *dbCtx, db *pyDB, uuid any, rateKey string) []
 		if !isStr {
 			ptQFail("db_counted_breakdown_not_text")
 		}
-		v, err := pyJSONLoads(s)
+		v, err := jsonLoads(s)
 		if errors.Is(err, errPyJSONUnsure) {
 			ptQFail("db_counted_breakdown_json")
 		}
@@ -351,7 +351,7 @@ func (m dbCountedMixMemo) terms(c *dbCtx, db *pyDB, uuid any, rateKey string) []
 		}
 	}
 	var terms []dbCountedTerm
-	if o, isDict := breakdown.(pyObj); isDict {
+	if o, isDict := breakdown.(jsonObj); isDict {
 		terms = dbCountedMixTerms(c, o, rateKey)
 	}
 	m[key] = dbCountedMix{terms}
@@ -361,15 +361,15 @@ func (m dbCountedMixMemo) terms(c *dbCtx, db *pyDB, uuid any, rateKey string) []
 // dbCountedMixTerms mirrors counted_pricing_v5.session_cache_mix_terms(breakdown,
 // exact_card, rate_key) with exact_card = _counted_exact_card(model, tier_data): nil
 // when no term has a rate.
-func dbCountedMixTerms(c *dbCtx, breakdown pyObj, rateKey string) []dbCountedTerm {
+func dbCountedMixTerms(c *dbCtx, breakdown jsonObj, rateKey string) []dbCountedTerm {
 	var terms []dbCountedTerm
 	rated := false
 	for _, kv := range breakdown {
-		parts, isDict := kv.v.(pyObj)
+		parts, isDict := kv.v.(jsonObj)
 		if !isDict {
 			continue
 		}
-		w, _ := pyObjGet(parts, "cache_read")
+		w, _ := jsonObjGet(parts, "cache_read")
 		weight, isInt := dbCountedJSONInt(w, false)
 		if !isInt || weight <= 0 {
 			continue
@@ -431,7 +431,7 @@ func dbCountedTrueDiv(a, b int64) float64 {
 // ---- token_type_split.from_rows ----------------------------------------------------------------
 
 // dbCountedTokenTypes mirrors token_type_split.from_rows(rows, _COUNTED_PRICING_VERSION).
-func dbCountedTokenTypes(rows []colCtdRow) pyObj {
+func dbCountedTokenTypes(rows []colCtdRow) jsonObj {
 	var reread, write int64
 	hasReread, hasWrite := false, false
 	for _, row := range rows {
@@ -443,11 +443,11 @@ func dbCountedTokenTypes(rows []colCtdRow) pyObj {
 		if !isStr {
 			continue // detail = raw: not a dict
 		}
-		v, err := pyJSONLoads(s)
+		v, err := jsonLoads(s)
 		if errors.Is(err, errPyJSONUnsure) {
 			ptQFail("db_counted_token_types_json")
 		}
-		detail, isDict := v.(pyObj)
+		detail, isDict := v.(jsonObj)
 		if err != nil || !isDict {
 			continue
 		}
@@ -474,12 +474,12 @@ func dbCountedTokenTypes(rows []colCtdRow) pyObj {
 			hasWrite = true
 		}
 	}
-	out := pyObj{}
+	out := jsonObj{}
 	if hasReread {
-		out = append(out, pyKV{"cache_reread", reread})
+		out = append(out, jsonKV{"cache_reread", reread})
 	}
 	if hasWrite {
-		out = append(out, pyKV{"cache_write", write})
+		out = append(out, jsonKV{"cache_write", write})
 	}
 	return out
 }
@@ -489,31 +489,31 @@ func dbCountedTokenTypes(rows []colCtdRow) pyObj {
 // dbCountedApplyOneshotPricing mirrors savings._apply_counted_oneshot_pricing(summary,
 // counted) on a savings payload (returned with oneshot_pricing replaced). For the unit that
 // owns savings.oneshot_pricing; this unit's keys do not use it.
-func dbCountedApplyOneshotPricing(summary, counted pyObj) pyObj {
-	cur, _ := pyObjGet(summary, "oneshot_pricing")
+func dbCountedApplyOneshotPricing(summary, counted jsonObj) jsonObj {
+	cur, _ := jsonObjGet(summary, "oneshot_pricing")
 	if !ptQTruthy(cur) {
 		return summary
 	}
-	src, isDict := cur.(pyObj)
+	src, isDict := cur.(jsonObj)
 	if !isDict {
 		ptQFail("db_counted_oneshot_pricing_not_a_dict")
 	}
-	get := func(k string) any { v, _ := pyObjGet(counted, k); return v }
-	pricing := dbCopy(src).(pyObj)
-	pricing = pyObjSet(pricing, "class_events", dbPricingPyInt(get("oneshot_class_events")))
-	pricing = pyObjSet(pricing, "class_premium_usd", pyRoundN(pyFl(dbCountedFloatOr0(get("oneshot_class_premium_usd"))), 4).f)
-	pricing = pyObjSet(pricing, "floor_events", dbPricingPyInt(get("oneshot_floor_events")))
-	pricing = pyObjSet(pricing, "floor_tokens", dbPricingPyInt(get("oneshot_floor_tokens")))
-	return pyObjSet(summary, "oneshot_pricing", pricing)
+	get := func(k string) any { v, _ := jsonObjGet(counted, k); return v }
+	pricing := dbCopy(src).(jsonObj)
+	pricing = jsonObjSet(pricing, "class_events", dbPricingPyInt(get("oneshot_class_events")))
+	pricing = jsonObjSet(pricing, "class_premium_usd", pyRoundN(pyFl(dbCountedFloatOr0(get("oneshot_class_premium_usd"))), 4).f)
+	pricing = jsonObjSet(pricing, "floor_events", dbPricingPyInt(get("oneshot_floor_events")))
+	pricing = jsonObjSet(pricing, "floor_tokens", dbPricingPyInt(get("oneshot_floor_tokens")))
+	return jsonObjSet(summary, "oneshot_pricing", pricing)
 }
 
 // dbCountedClassPremiumUSD mirrors counted_pricing_v5.class_premium_usd(counted): the
 // measured write-class premium of a counted summary, 0.0 when it is unavailable.
-func dbCountedClassPremiumUSD(counted pyObj) float64 {
-	if v, _ := pyObjGet(counted, "available"); !ptQTruthy(v) {
+func dbCountedClassPremiumUSD(counted jsonObj) float64 {
+	if v, _ := jsonObjGet(counted, "available"); !ptQTruthy(v) {
 		return 0.0
 	}
-	v, ok := pyObjGet(counted, "oneshot_class_premium_usd")
+	v, ok := jsonObjGet(counted, "oneshot_class_premium_usd")
 	if !ok || !ptQTruthy(v) {
 		return 0.0
 	}

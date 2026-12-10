@@ -106,14 +106,14 @@ func ucDoctorRun(x *avCtx, args []string) int {
 	if containsStr(args, "--json") {
 		list := make([]any, len(d.checks))
 		for i, k := range d.checks {
-			list[i] = pyObj{{"status", k.status}, {"name", k.name}, {"detail", k.detail}}
+			list[i] = jsonObj{{"status", k.status}, {"name", k.name}, {"detail", k.detail}}
 		}
-		result := pyObj{{"score", int64(d.score)}, {"total", int64(d.total)}, {"checks", list},
+		result := jsonObj{{"score", int64(d.score)}, {"total", int64(d.total)}, {"checks", list},
 			{"subagent_cache", x.subagentBlock()}}
 		if recs := mcRecsBlock(x.sc); recs != nil {
-			result = append(result, pyKV{"usage_recommendations", recs})
+			result = append(result, jsonKV{"usage_recommendations", recs})
 		}
-		c.Print(pyDumpsIndent(result, true))
+		c.Print(jsonDumpsIndent(result, true))
 		return 0
 	}
 	d.print()
@@ -163,12 +163,12 @@ func ucOptional(row func()) {
 func (d *ucDoctor) subagentRow() {
 	c := d.x.c
 	block := d.x.subagentBlock()
-	str := func(o pyObj, k string) string { s, _ := ptQGet(o, k, nil).(string); return s }
+	str := func(o jsonObj, k string) string { s, _ := ptQGet(o, k, nil).(string); return s }
 	state := str(block, "state")
 	if state == "" {
 		state = "unknown"
 	}
-	payoff, _ := ptQGet(block, "payoff", nil).(pyObj)
+	payoff, _ := ptQGet(block, "payoff", nil).(jsonObj)
 	net := 0.0
 	if n, ok := ptQNumOf(ptQGet(payoff, "net_usd_est", nil)); ok {
 		net = n.f
@@ -182,13 +182,13 @@ func (d *ucDoctor) subagentRow() {
 		detail += " API-equivalent"
 	}
 	detail += " (estimate)"
-	auto, _ := ptQGet(block, "auto_decision", nil).(pyObj)
+	auto, _ := ptQGet(block, "auto_decision", nil).(jsonObj)
 	reason := str(auto, "reason")
 	if reason != "" {
 		detail += "; verdict: " + reason
 	}
 	c.Print("        Subagent cache: " + detail)
-	rec, _ := ptQGet(block, "recommendation", nil).(pyObj)
+	rec, _ := ptQGet(block, "recommendation", nil).(jsonObj)
 	if line := str(rec, "line"); line != "" && line != reason && !mcRecsCovers(d.x.sc, "subagent_cache") {
 		c.Print("          advice: " + line)
 	}
@@ -219,7 +219,7 @@ func ucPluginCached(claudeDir string) bool {
 }
 
 // ucSessionEndInSettings is _is_hook_installed(settings, settings_only=True).
-func ucSessionEndInSettings(c *ssCtx, settings pyObj) bool {
+func ucSessionEndInSettings(c *ssCtx, settings jsonObj) bool {
 	for _, hook := range mcOwnSessionEnd(c, settings) {
 		if cmd, ok := ptQGet(hook, "command", "").(string); ok && mcSessionEndCommand(cmd) {
 			return true
@@ -229,11 +229,11 @@ func ucSessionEndInSettings(c *ssCtx, settings pyObj) bool {
 }
 
 // ucToolSearch is tool_search_diagnostic.diagnose_tool_search.
-func ucToolSearch(settings pyObj) (ok bool, detail string, has bool) {
+func ucToolSearch(settings jsonObj) (ok bool, detail string, has bool) {
 	const doc = "https://code.claude.com/docs/en/agent-sdk/tool-search"
 	const caveat = "Only enable through a proxy after confirming tool_reference support; " +
 		"model, deployment and managed policy can still disable it. " + doc
-	env, _ := ptQGet(settings, "env", nil).(pyObj)
+	env, _ := ptQGet(settings, "env", nil).(jsonObj)
 	effective := func(key string) string {
 		if v, set := os.LookupEnv(key); set {
 			return pyStrip(v)
@@ -274,7 +274,7 @@ func ucToolSearch(settings pyObj) (ok bool, detail string, has bool) {
 	return false, "", false
 }
 
-func (d *ucDoctor) smartCompact(settings pyObj) {
+func (d *ucDoctor) smartCompact(settings jsonObj) {
 	count := 0
 	var missing []string
 	for _, kv := range dbHooksSmartCompact(d.x.db, settings) {
@@ -294,14 +294,14 @@ func (d *ucDoctor) smartCompact(settings pyObj) {
 	}
 }
 
-func (d *ucDoctor) qualityBar(settings pyObj) {
+func (d *ucDoctor) qualityBar(settings jsonObj) {
 	c := d.x.c
 	qb, err := ssQBarInstalled(c, settings)
 	if err != nil {
 		ptQFail("status line state")
 	}
 	path := ""
-	line, _ := ptQGet(settings, "statusLine", nil).(pyObj)
+	line, _ := ptQGet(settings, "statusLine", nil).(jsonObj)
 	if cmd, _ := ptQGet(line, "command", nil).(string); cmd != "" {
 		if _, _, p, ok := ssStatuslineJSInCommand(cmd); ok {
 			path = p
@@ -368,15 +368,15 @@ func (d *ucDoctor) trends() {
 }
 
 // ucAutocompact is _autocompact_pct_override_explanation (read-only).
-func ucAutocompact(settings pyObj) ucCheck {
+func ucAutocompact(settings jsonObj) ucCheck {
 	const key = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"
 	value, source := "", "process env"
 	var raw any
 	if v, set := os.LookupEnv(key); set {
 		raw = v
 	} else {
-		env, _ := ptQGet(settings, "env", nil).(pyObj)
-		v, has := pyObjGet(env, key)
+		env, _ := ptQGet(settings, "env", nil).(jsonObj)
+		v, has := jsonObjGet(env, key)
 		if !has || v == nil {
 			return ucCheck{"OK", "Env vars", "no CLAUDE_AUTOCOMPACT_PCT_OVERRIDE override (not set; " +
 				"documented: sets the used %% of the compact window at which " + // literal %% as Python prints it
@@ -419,8 +419,8 @@ func ucBrokenSymlinks(dir string) (broken []string) {
 }
 
 func (d *ucDoctor) pluginPaths() {
-	skills, _ := ptQGet(d.x.components(), "plugin_skills", nil).(pyObj)
-	dupes, _ := ptQGet(skills, "duplicate_skills", nil).(pyObj)
+	skills, _ := ptQGet(d.x.components(), "plugin_skills", nil).(jsonObj)
+	dupes, _ := ptQGet(skills, "duplicate_skills", nil).(jsonObj)
 	suspicious, _ := ptQGet(skills, "suspicious_paths", nil).([]any)
 	switch {
 	case len(dupes) > 0:
@@ -437,7 +437,7 @@ func (d *ucDoctor) pluginPaths() {
 	case len(suspicious) > 0:
 		var reasons []string
 		for _, v := range suspicious {
-			o, _ := v.(pyObj)
+			o, _ := v.(jsonObj)
 			if r, _ := ptQGet(o, "reason", nil).(string); r != "" && !containsStr(reasons, r) {
 				reasons = append(reasons, r)
 			}
@@ -498,13 +498,13 @@ func (d *ucDoctor) healRows() {
 		if err != nil {
 			return
 		}
-		var restores []pyObj
+		var restores []jsonObj
 		for _, line := range strings.Split(pyStrip(ssDmnUniversalNewlines(string(raw))), "\n") {
 			if pyStrip(line) == "" {
 				continue
 			}
-			v, err := pyJSONLoads(line)
-			entry, isObj := v.(pyObj)
+			v, err := jsonLoads(line)
+			entry, isObj := v.(jsonObj)
 			if err != nil || !isObj {
 				return
 			}
@@ -560,7 +560,7 @@ func (d *ucDoctor) qualitySilence() {
 	if ptQGet(settings, "disableAllHooks", nil) == true {
 		reasons = append(reasons, "disableAllHooks is on in "+settingsPath)
 	}
-	plugins, _ := ptQGet(settings, "enabledPlugins", nil).(pyObj)
+	plugins, _ := ptQGet(settings, "enabledPlugins", nil).(jsonObj)
 	for _, kv := range plugins {
 		if kv.v == false && strings.HasPrefix(kv.k, "token-optimizer@") {
 			reasons = append(reasons, "the plugin is switched off in "+settingsPath)

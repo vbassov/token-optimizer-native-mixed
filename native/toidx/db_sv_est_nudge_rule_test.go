@@ -9,23 +9,23 @@ import (
 )
 
 func TestNudgeAutoCompactIsNotUserAction(t *testing.T) {
-	row := func(meta pyObj) pyObj {
-		r := pyObj{{"type", "system"}, {"subtype", "compact_boundary"}}
+	row := func(meta jsonObj) jsonObj {
+		r := jsonObj{{"type", "system"}, {"subtype", "compact_boundary"}}
 		if meta != nil {
-			r = append(r, pyKV{"compactMetadata", meta})
+			r = append(r, jsonKV{"compactMetadata", meta})
 		}
 		return r
 	}
-	if !dbSvEstNudgeAutoCompact(row(pyObj{{"trigger", "auto"}})) {
+	if !dbSvEstNudgeAutoCompact(row(jsonObj{{"trigger", "auto"}})) {
 		t.Error("auto trigger must count as automatic")
 	}
 	if !dbSvEstNudgeAutoCompact(row(nil)) {
 		t.Error("a boundary without a trigger must count as automatic")
 	}
-	if dbSvEstNudgeAutoCompact(row(pyObj{{"trigger", "manual"}})) {
+	if dbSvEstNudgeAutoCompact(row(jsonObj{{"trigger", "manual"}})) {
 		t.Error("manual /compact is the user acting")
 	}
-	if dbSvEstNudgeAutoCompact(pyObj{{"type", "user"}}) {
+	if dbSvEstNudgeAutoCompact(jsonObj{{"type", "user"}}) {
 		t.Error("a user row is no boundary")
 	}
 }

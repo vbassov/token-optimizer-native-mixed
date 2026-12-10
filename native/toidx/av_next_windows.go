@@ -43,28 +43,28 @@ func runNext(args []string) int { return avRun(args, avNext) }
 // ---- small Python pieces ---------------------------------------------------------------------
 
 // avNextRead is next_actions._read(path): a dict, or {} on any read or parse error.
-func avNextRead(path string) pyObj {
+func avNextRead(path string) jsonObj {
 	data, err := os.ReadFile(path)
 	if err != nil || !utf8.Valid(data) {
-		return pyObj{}
+		return jsonObj{}
 	}
-	v, err := pyJSONLoads(ssPyText(data))
+	v, err := jsonLoads(ssPyText(data))
 	if err == errPyJSONUnsure {
 		ptQFail("next file JSON this port does not judge")
 	}
-	if o, ok := v.(pyObj); err == nil && ok {
+	if o, ok := v.(jsonObj); err == nil && ok {
 		return o
 	}
-	return pyObj{}
+	return jsonObj{}
 }
 
 // avNextWrite is next_actions._write(path, value): mkstemp beside it, json.dump, os.replace.
-func avNextWrite(path string, value pyObj) error {
+func avNextWrite(path string, value jsonObj) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return err
 	}
-	return writeStringAtomic(path, pyDumps(value, true, false), 0o600)
+	return writeStringAtomic(path, jsonDumps(value, true, false), 0o600)
 }
 
 // avOSErrClass is type(err).__name__ for an OSError as far as this port tells them apart.
@@ -132,10 +132,10 @@ func avPad2(n int) string {
 // ---- cached summary / plan -----------------------------------------------------------------
 
 // avNextCachedSummary is _cached_summary(facade): (summary, as_of or nil).
-func avNextCachedSummary(x *avCtx) (pyObj, any) {
+func avNextCachedSummary(x *avCtx) (jsonObj, any) {
 	type fresh struct {
 		stamp   float64
-		summary pyObj
+		summary jsonObj
 	}
 	var found []fresh
 	now := avPyTime()
@@ -146,13 +146,13 @@ func avNextCachedSummary(x *avCtx) (pyObj, any) {
 				html := ssPyText(data)
 				const marker = "window.__TOKEN_DATA__ = "
 				if i := strings.Index(html, marker); i >= 0 {
-					p := &pyJSONParser{s: []rune(html[i+len(marker):])}
+					p := &jsonParser{s: []rune(html[i+len(marker):])}
 					v, err := p.value()
 					if err == errPyJSONUnsure {
 						ptQFail("dashboard data this port does not judge")
 					}
-					if d, ok := v.(pyObj); err == nil && ok {
-						if s, ok := ptQGet(d, "savings", nil).(pyObj); ok && avEqInt(ptQGet(s, "period_days", nil), 30) {
+					if d, ok := v.(jsonObj); err == nil && ok {
+						if s, ok := ptQGet(d, "savings", nil).(jsonObj); ok && avEqInt(ptQGet(s, "period_days", nil), 30) {
 							found = append(found, fresh{stamp, s})
 						}
 					}
@@ -170,7 +170,7 @@ func avNextCachedSummary(x *avCtx) (pyObj, any) {
 			continue
 		}
 		data := avNextRead(path)
-		stampV, has := pyObjGet(data, "computed_at")
+		stampV, has := jsonObjGet(data, "computed_at")
 		skew := 0.0
 		if !has {
 			stampV, skew = avStMtime(st), avNextMtimeSkew
@@ -191,23 +191,23 @@ func avNextCachedSummary(x *avCtx) (pyObj, any) {
 			continue
 		}
 		age := now - stamp
-		sv, has := pyObjGet(data, "savings")
+		sv, has := jsonObjGet(data, "savings")
 		if !has {
 			sv = data
 		}
-		summary, isObj := sv.(pyObj)
+		summary, isObj := sv.(jsonObj)
 		if !(-skew <= age && age < 86400) || !isObj || !avEqInt(ptQGet(summary, "period_days", nil), 30) {
 			continue
 		}
 		for _, k := range []string{"output_waste", "stale_reads_reclaimable", "model_routing"} {
-			if _, in := pyObjGet(summary, k); in {
+			if _, in := jsonObjGet(summary, k); in {
 				found = append(found, fresh{stamp, summary})
 				break
 			}
 		}
 	}
 	if len(found) == 0 {
-		return pyObj{}, nil
+		return jsonObj{}, nil
 	}
 	best := found[0]
 	for _, f := range found[1:] {
@@ -219,9 +219,9 @@ func avNextCachedSummary(x *avCtx) (pyObj, any) {
 }
 
 // avNextCachedPlan is _cached_plan(path, now): (plan, stamp.isoformat()) or (nil, nil).
-func avNextCachedPlan(x *avCtx, path string, now time.Time) (pyObj, any) {
+func avNextCachedPlan(x *avCtx, path string, now time.Time) (jsonObj, any) {
 	cached := avNextRead(path)
-	v, has := pyObjGet(cached, "computed_at")
+	v, has := jsonObjGet(cached, "computed_at")
 	s, isStr := v.(string)
 	if !has || !isStr {
 		return nil, nil // KeyError / TypeError
@@ -246,8 +246,8 @@ func avNextCachedPlan(x *avCtx, path string, now time.Time) (pyObj, any) {
 	if !(0 <= age && age < 3600*1_000_000) {
 		return nil, nil
 	}
-	pv, has := pyObjGet(cached, "plan")
-	plan, isObj := pv.(pyObj)
+	pv, has := jsonObjGet(cached, "plan")
+	plan, isObj := pv.(jsonObj)
 	if !has || !isObj {
 		return nil, nil
 	}
@@ -267,16 +267,16 @@ type avNextReportT struct {
 	cands        []avNextCand
 	overlap      []any
 	hasPlanItems bool
-	items        []pyObj // the safe plan's items, for the itemized list
+	items        []jsonObj // the safe plan's items, for the itemized list
 }
 
 // avNextPlanItems is the plan's item list without the items a malformed kind
 // would break; the rest of the plan still shows.
-func avNextPlanItems(v any) []pyObj {
+func avNextPlanItems(v any) []jsonObj {
 	list, _ := v.([]any)
-	var items []pyObj
+	var items []jsonObj
 	for _, e := range list {
-		it, ok := e.(pyObj)
+		it, ok := e.(jsonObj)
 		if !ok {
 			continue
 		}
@@ -290,17 +290,17 @@ func avNextPlanItems(v any) []pyObj {
 	return items
 }
 
-func avDictOr(v any) pyObj {
-	if o, ok := v.(pyObj); ok {
+func avDictOr(v any) jsonObj {
+	if o, ok := v.(jsonObj); ok {
 		return o
 	}
-	return pyObj{}
+	return jsonObj{}
 }
 
 // avNextBuildReport is _report(summary, as_of, plan, pool).
-func avNextBuildReport(summary pyObj, asOf any, plan pyObj, poolV any) avNextReportT {
+func avNextBuildReport(summary jsonObj, asOf any, plan jsonObj, poolV any) avNextReportT {
 	if plan == nil {
-		plan = pyObj{}
+		plan = jsonObj{}
 	}
 	items := avNextPlanItems(ptQGet(plan, "items", nil))
 	kinds := map[string]bool{}
@@ -312,11 +312,11 @@ func avNextBuildReport(summary pyObj, asOf any, plan pyObj, poolV any) avNextRep
 		kinds[kind] = true
 	}
 	pool := avDictOr(poolV)
-	listing := pyObj{}
+	listing := jsonObj{}
 	if l := ptQGet(summary, "skill_listing_budget", nil); ptQTruthy(l) {
 		listing = avDictOr(l)
 	}
-	part := func(key string) pyObj { return avDictOr(ptQGet(summary, key, nil)) }
+	part := func(key string) jsonObj { return avDictOr(ptQGet(summary, key, nil)) }
 	count := len(items)
 	noun := "changes"
 	if count == 1 {
@@ -326,7 +326,7 @@ func avNextBuildReport(summary pyObj, asOf any, plan pyObj, poolV any) avNextRep
 	if ptQTruthy(ptQGet(listing, "available", nil)) {
 		listingCost = ptQGet(listing, "cost_usd", nil)
 	}
-	coldValue, has := pyObjGet(pool, "cost_saved_usd")
+	coldValue, has := jsonObjGet(pool, "cost_saved_usd")
 	if !has {
 		coldValue = ptQGet(pool, "cost_usd", nil)
 	}
@@ -356,7 +356,7 @@ func avNextBuildReport(summary pyObj, asOf any, plan pyObj, poolV any) avNextRep
 
 // avNextFileReport reads a complete next_report.json the way _result indexes it;
 // any shape Python would trip over hands off.
-func avNextFileReport(report pyObj) avNextReportT {
+func avNextFileReport(report jsonObj) avNextReportT {
 	var r avNextReportT
 	list, _ := ptQGet(report, "candidates", nil).([]any)
 	for _, v := range list {
@@ -366,10 +366,10 @@ func avNextFileReport(report pyObj) avNextReportT {
 		}
 		r.cands = append(r.cands, avNextCand{c[0], c[1], c[2], c[3], c[4], c[5]})
 	}
-	ov, has := pyObjGet(report, "overlap")
+	ov, has := jsonObjGet(report, "overlap")
 	ol, isList := ov.([]any)
-	hp, has2 := pyObjGet(report, "has_plan_items")
-	asOf, has3 := pyObjGet(report, "as_of")
+	hp, has2 := jsonObjGet(report, "has_plan_items")
+	asOf, has3 := jsonObjGet(report, "as_of")
 	if !has || !isList || !has2 || !has3 {
 		ptQFail("next report without the keys _result reads")
 	}
@@ -379,14 +379,14 @@ func avNextFileReport(report pyObj) avNextReportT {
 }
 
 // avNextResult is _result(facade, report, show_all).
-func avNextResult(x *avCtx, report avNextReportT, showAll bool) pyObj {
+func avNextResult(x *avCtx, report avNextReportT, showAll bool) jsonObj {
 	var counted any
 	avCatch(func() { counted = dbSvCloseHeadline(x.db, true) })
 	declined := avNextRead(filepath.Join(x.c.snap, "next_declined.json"))
 	_, disabled := ssReadMarker(x.c.snap, "routing_removed_at")
 	disabled = disabled || ssRoutingEnvDisabled()
 	type action struct {
-		o     pyObj
+		o     jsonObj
 		firm  bool
 		value float64
 	}
@@ -398,8 +398,8 @@ func avNextResult(x *avCtx, report avNextReportT, showAll bool) pyObj {
 		var inDeclined bool
 		switch id := c.id.(type) {
 		case string:
-			_, inDeclined = pyObjGet(declined, id)
-		case []any, pyObj:
+			_, inDeclined = jsonObjGet(declined, id)
+		case []any, jsonObj:
 			ptQFail("next candidate id that is not hashable")
 		}
 		inOverlap := false
@@ -420,7 +420,7 @@ func avNextResult(x *avCtx, report avNextReportT, showAll bool) pyObj {
 			reason = "not-positive"
 		}
 		if reason != "" {
-			hidden = append(hidden, pyObj{{"id", c.id}, {"why", reason}})
+			hidden = append(hidden, jsonObj{{"id", c.id}, {"why", reason}})
 			continue
 		}
 		var net any
@@ -429,7 +429,7 @@ func avNextResult(x *avCtx, report avNextReportT, showAll bool) pyObj {
 			net, value = number, number
 		}
 		actions = append(actions, action{
-			o:    pyObj{{"id", c.id}, {"label", c.label}, {"net_usd_month", net}, {"bound", c.bound}, {"basis", c.basis}, {"how", c.how}},
+			o:    jsonObj{{"id", c.id}, {"label", c.label}, {"net_usd_month", net}, {"bound", c.bound}, {"basis", c.basis}, {"how", c.how}},
 			firm: ssPyEq(c.bound, "firm"), value: value,
 		})
 	}
@@ -446,7 +446,7 @@ func avNextResult(x *avCtx, report avNextReportT, showAll bool) pyObj {
 	for _, a := range actions {
 		shown = append(shown, a.o)
 	}
-	return pyObj{{"schema", int64(1)}, {"as_of", report.asOf}, {"counted", counted}, {"actions", shown}, {"hidden", hidden}}
+	return jsonObj{{"schema", int64(1)}, {"as_of", report.asOf}, {"counted", counted}, {"actions", shown}, {"hidden", hidden}}
 }
 
 // ---- refresh spawn -------------------------------------------------------------------------
@@ -563,7 +563,7 @@ func avNextStartRefresh(x *avCtx) {
 		return
 	}
 	if pid, childStart, ok := avSpawnDetachedPid(argv); ok {
-		_ = avNextWrite(marker, pyObj{{"pid", pid}, {"start", childStart}, {"spawned_at", now}})
+		_ = avNextWrite(marker, jsonObj{{"pid", pid}, {"start", childStart}, {"spawned_at", now}})
 	}
 }
 
@@ -609,18 +609,18 @@ func avNextRefresh(x *avCtx) int {
 			since = nil
 			avCatch(func() { since = dbSvStorySinceInstall(x.db, false) })
 		}
-		sinceObj, _ := since.(pyObj)
+		sinceObj, _ := since.(jsonObj)
 		allIn := avDictOr(ptQGet(sinceObj, "all_in", nil))
 		if !ptQTruthy(ptQGet(allIn, "routing_pending", nil)) && !ptQTruthy(ptQGet(allIn, "remeasuring", nil)) {
 			// A merged summary has no action_savings, so no window figure.
 			avCatch(func() { dbSvCloseRefresh(x.db, sinceObj, ptQGet(allIn, "estimated_usd", nil), nil) })
 		}
 	}
-	var plan pyObj
+	var plan jsonObj
 	if avCatch(func() { plan = avBuildPlan(x) }) != "" || plan == nil {
 		return 1
 	}
-	pool, ok := dbGapRfPool(x.db).(pyObj)
+	pool, ok := dbGapRfPool(x.db).(jsonObj)
 	if !ok {
 		return 1
 	}
@@ -629,7 +629,7 @@ func avNextRefresh(x *avCtx) int {
 	for _, c := range report.cands {
 		cands = append(cands, []any{c.id, c.label, c.value, c.bound, c.basis, c.how})
 	}
-	if avNextWrite(filepath.Join(x.c.snap, avNextReport), pyObj{{"schema", int64(1)}, {"as_of", report.asOf}, {"candidates", cands},
+	if avNextWrite(filepath.Join(x.c.snap, avNextReport), jsonObj{{"schema", int64(1)}, {"as_of", report.asOf}, {"candidates", cands},
 		{"overlap", append([]any{}, report.overlap...)}, {"has_plan_items", report.hasPlanItems}, {"items", avItemsAny(report.items)}}) != nil {
 		return 1
 	}
@@ -638,11 +638,11 @@ func avNextRefresh(x *avCtx) int {
 
 // avNextMerged is _get_merged_savings(30), the parts the report and the counted
 // closes read.
-func avNextMerged(d *dbCtx) pyObj {
-	var s pyObj
-	add := func(o pyObj) {
+func avNextMerged(d *dbCtx) jsonObj {
+	var s jsonObj
+	add := func(o jsonObj) {
 		for _, kv := range o {
-			s = pyObjSet(s, kv.k, kv.v)
+			s = jsonObjSet(s, kv.k, kv.v)
 		}
 	}
 	add(dbSvCoreMerged(d, 30, ""))
@@ -651,7 +651,7 @@ func avNextMerged(d *dbCtx) pyObj {
 		ptQFail("savings_structural_unit_failed")
 	}
 	listing, _ := dbGet(res, "savings.skill_listing_budget")
-	s = pyObjSet(s, "skill_listing_budget", listing)
+	s = jsonObjSet(s, "skill_listing_budget", listing)
 	add(dbSvEstMerged(d, 30, ""))
 	add(dbSvRouteMerged(d, 30, ""))
 	return s
@@ -678,7 +678,7 @@ func avNext(x *avCtx, args []string) int {
 		path := filepath.Join(c.snap, "next_declined.json")
 		declined := avNextRead(path)
 		if args[0] == "decline" {
-			declined = pyObjSet(declined, args[1], time.Now().UTC().Format("2006-01-02"))
+			declined = jsonObjSet(declined, args[1], time.Now().UTC().Format("2006-01-02"))
 		} else {
 			declined = ssObjDel(declined, args[1])
 		}
@@ -732,7 +732,7 @@ func avNext(x *avCtx, args []string) int {
 		report = avNextBuildReport(summary, stamp, plan, ptQGet(summary, "cache_drop", nil))
 	}
 	result := avNextResult(x, report, showAll)
-	result = append(result, pyKV{"preparing", !complete})
+	result = append(result, jsonKV{"preparing", !complete})
 	hidden, _ := ptQGet(result, "hidden", nil).([]any)
 	var changes *avChanges
 	if avCatch(func() { ch := avChangeBuild(x, report, hidden, avPyTime()); changes = &ch }) != "" {
@@ -742,16 +742,16 @@ func avNext(x *avCtx, args []string) int {
 	if changes != nil {
 		changesJSON = changes.json()
 	}
-	result = append(result, pyKV{"changes", changesJSON})
+	result = append(result, jsonKV{"changes", changesJSON})
 	if ptQTruthy(report.asOf) {
-		result = append(result, pyKV{"cached", true})
+		result = append(result, jsonKV{"cached", true})
 	}
 
 	// The output depends on nothing the refresh writes: render it first, so a
 	// shape this port does not judge hands off before the spawn.
 	var lines []string
 	if asJSON {
-		lines = []string{pyDumpsIndent(result, true)}
+		lines = []string{jsonDumpsIndent(result, true)}
 	} else {
 		var listed []string
 		if changes != nil {
@@ -768,17 +768,17 @@ func avNext(x *avCtx, args []string) int {
 
 // avNextText is the text branch of main; listed is the rendered itemized list,
 // which replaces the action list when it has lines.
-func avNextText(result pyObj, asOf any, preparing bool, listed []string) []string {
+func avNextText(result jsonObj, asOf any, preparing bool, listed []string) []string {
 	var out []string
 	counted := ptQGet(result, "counted", nil)
-	display := pyObj{}
+	display := jsonObj{}
 	if ptQTruthy(counted) {
-		co, ok := counted.(pyObj)
+		co, ok := counted.(jsonObj)
 		if !ok {
 			ptQFail("counted headline that is not a dict")
 		}
 		if d := ptQGet(co, "display", nil); ptQTruthy(d) {
-			if display, ok = d.(pyObj); !ok {
+			if display, ok = d.(jsonObj); !ok {
 				ptQFail("counted display that is not a dict")
 			}
 		}
@@ -804,7 +804,7 @@ func avNextText(result pyObj, asOf any, preparing bool, listed []string) []strin
 	} else if len(actions) > 0 {
 		out = append(out, "Do next. Worth per month on your own last 30 days, after each action's own costs:")
 		for n, v := range actions {
-			a := v.(pyObj)
+			a := v.(jsonObj)
 			amount := "unpriced"
 			if value, ok := ptQGet(a, "net_usd_month", nil).(float64); ok {
 				if value < 10 && math.Mod(value, 1) != 0 {
@@ -822,7 +822,7 @@ func avNextText(result pyObj, asOf any, preparing bool, listed []string) []strin
 	}
 	hidden, _ := ptQGet(result, "hidden", nil).([]any)
 	for _, v := range hidden {
-		h := v.(pyObj)
+		h := v.(jsonObj)
 		if ssPyEq(ptQGet(h, "id", nil), "routing") && ptQGet(h, "why", nil) == "routing-off" {
 			out = append(out, mcCmdText(ptPluginRoot, "Hidden: model routing (you turned it off). Everything: measure.py next --all"))
 			break

@@ -325,7 +325,7 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 		if !ok {
 			return
 		}
-		rec, ok := v.(pyObj)
+		rec, ok := v.(jsonObj)
 		if !ok {
 			mcFail(mtNoGet(v) + " (session-log line in _parse_session)")
 		}
@@ -351,9 +351,9 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 		if recType != "assistant" {
 			return
 		}
-		msg := pyObj{}
-		if mv, present := pyObjGet(rec, "message"); present {
-			m, ok := mv.(pyObj)
+		msg := jsonObj{}
+		if mv, present := jsonObjGet(rec, "message"); present {
+			m, ok := mv.(jsonObj)
 			if !ok {
 				mcFail(mtNoGet(mv) + " (assistant message in _parse_session)")
 			}
@@ -361,7 +361,7 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 		}
 		if content, ok := ptQGet(msg, "content", []any{}).([]any); ok {
 			for _, b := range content {
-				block, ok := b.(pyObj)
+				block, ok := b.(jsonObj)
 				if !ok {
 					continue
 				}
@@ -381,17 +381,17 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 				}
 			}
 		}
-		uv, present := pyObjGet(msg, "usage")
+		uv, present := jsonObjGet(msg, "usage")
 		if !present || !ptQTruthy(uv) {
 			return
 		}
-		u, ok := uv.(pyObj)
+		u, ok := uv.(jsonObj)
 		if !ok {
 			mcFail(mtNoGet(uv) + " (message usage in _parse_session)")
 		}
-		cc, ok := ptQGet(u, "cache_creation", nil).(pyObj)
+		cc, ok := ptQGet(u, "cache_creation", nil).(jsonObj)
 		if !ok {
-			cc = pyObj{}
+			cc = jsonObj{}
 		}
 		pick := func(k string) any {
 			if v := ptQGet(cc, k, nil); ptQTruthy(v) {
@@ -412,7 +412,7 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 			c.cw = pyAddN(c.cw1h, c.cw5m)
 		}
 		c.model = "unknown"
-		if mv, present := pyObjGet(msg, "model"); present {
+		if mv, present := jsonObjGet(msg, "model"); present {
 			// str(model) once truthy; a lone surrogate would reach fleet.db.
 			c.model = ""
 			if ptQTruthy(mv) {
@@ -576,7 +576,7 @@ type faConfig struct {
 	claudeMD int64
 	memoryMD int64
 	mcp      []string
-	hooks    any // settings["hooks"]; pyObj{} when absent
+	hooks    any // settings["hooks"]; jsonObj{} when absent
 }
 
 // faFileTokens is estimate_tokens_from_file(path).
@@ -614,7 +614,7 @@ func faSkillTokens(path string) int64 {
 
 // parseConfig is ClaudeCodeAdapter.parse_config().
 func (e *faEnv) parseConfig() *faConfig {
-	c := &faConfig{hooks: pyObj{}}
+	c := &faConfig{hooks: jsonObj{}}
 	skills := filepath.Join(e.claudeDir, "skills")
 	if ssStructExists(skills) {
 		for _, n := range faMustIterDir(skills) {
@@ -648,12 +648,12 @@ func (e *faEnv) parseConfig() *faConfig {
 		case ptQFileBadUTF8:
 			mcFail("'utf-8' codec can't decode " + settings + " (UnicodeDecodeError in parse_config)")
 		case ptQFileOK:
-			s, ok := f.v.(pyObj)
+			s, ok := f.v.(jsonObj)
 			if !ok {
 				mcFail(mtNoGet(f.v) + " (settings.json in parse_config)")
 			}
-			if mv, present := pyObjGet(s, "mcpServers"); present {
-				m, ok := mv.(pyObj)
+			if mv, present := jsonObjGet(s, "mcpServers"); present {
+				m, ok := mv.(jsonObj)
 				if !ok {
 					mcFail("'" + mtTypeName(mv) + "' object has no attribute 'keys' (mcpServers in parse_config)")
 				}
@@ -661,7 +661,7 @@ func (e *faEnv) parseConfig() *faConfig {
 					c.mcp = append(c.mcp, kv.k)
 				}
 			}
-			if hv, present := pyObjGet(s, "hooks"); present {
+			if hv, present := jsonObjGet(s, "hooks"); present {
 				c.hooks = hv
 			}
 		}

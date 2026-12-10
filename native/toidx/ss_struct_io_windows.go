@@ -491,7 +491,7 @@ func ssStructLoadJSON(path string) ssStructJSON {
 	if !utf8.Valid(data) {
 		return ssStructJSON{state: ptQFileBadUTF8, exc: "UnicodeDecodeError"}
 	}
-	v, err := pyJSONLoads(string(data))
+	v, err := jsonLoads(string(data))
 	if err != nil {
 		if err == errPyJSONDecode {
 			return ssStructJSON{state: ptQFileBadJSON, exc: "JSONDecodeError"}
@@ -517,7 +517,7 @@ func ssStructReadJSONL(path string) []any {
 		if line == "" {
 			continue
 		}
-		v, err := pyJSONLoads(line)
+		v, err := jsonLoads(line)
 		if err == errPyJSONUnsure {
 			ptQFail("structural ledger line this port cannot judge")
 		}
@@ -533,17 +533,17 @@ func ssStructReadJSONL(path string) []any {
 
 // ssStructGet is d.get(k) of a row that must be a dict (AttributeError raises).
 func ssStructGet(row any, k string) any {
-	d, ok := row.(pyObj)
+	d, ok := row.(jsonObj)
 	if !ok {
 		ssStructRaiseNow("AttributeError")
 	}
-	v, _ := pyObjGet(d, k)
+	v, _ := jsonObjGet(d, k)
 	return v
 }
 
 // ssStructItem is d[k] (KeyError raises).
-func ssStructItem(d pyObj, k string) any {
-	v, ok := pyObjGet(d, k)
+func ssStructItem(d jsonObj, k string) any {
+	v, ok := jsonObjGet(d, k)
 	if !ok {
 		ssStructRaiseNow("KeyError")
 	}
@@ -624,7 +624,7 @@ func ssStructKey(v any) string {
 			return "n" + pyIntRepr(x)
 		}
 		return ssStructFloatKey(pyFloatOf(x))
-	case []any, pyObj:
+	case []any, jsonObj:
 		ssStructRaiseNow("TypeError: unhashable")
 	}
 	ptQFail("hash of an unexpected type")

@@ -24,7 +24,7 @@ type dshLeanItem struct {
 }
 
 // dshLeanCarryEvents finishes summary(): rows are _events(days=30); out is `empty`.
-func dshLeanCarryEvents(c *dbCtx, out pyObj, rows [][]any) pyObj {
+func dshLeanCarryEvents(c *dbCtx, out jsonObj, rows [][]any) jsonObj {
 	g := dbGapLeanState(c)
 	tier := dbPricingTierData(c, "")
 	var observed, fallback, carryTokens, priced, withTranscript, missing, noTurns int64
@@ -63,8 +63,8 @@ func dshLeanCarryEvents(c *dbCtx, out pyObj, rows [][]any) pyObj {
 			noTurns++
 		}
 	}
-	out = dshSet(out, "threshold_source_counts", pyObj{{"observed_auto", observed}, {"fallback", fallback}})
-	out = append(out, pyKV{"event_details", details})
+	out = dshSet(out, "threshold_source_counts", jsonObj{{"observed_auto", observed}, {"fallback", fallback}})
+	out = append(out, jsonKV{"event_details", details})
 	out = dshSet(out, "available", true)
 	out = dshSet(out, "events", int64(len(rows)))
 	out = dshSet(out, "events_with_transcript", withTranscript)
@@ -76,7 +76,7 @@ func dshLeanCarryEvents(c *dbCtx, out pyObj, rows [][]any) pyObj {
 }
 
 // carryScore is _score_event(row, m, tier_data); ok=false is an exception it lets escape.
-func (g *dbGapLean) carryScore(r []any, tier *colTier) (item pyObj, it dshLeanItem, ok bool) {
+func (g *dbGapLean) carryScore(r []any, tier *colTier) (item jsonObj, it dshLeanItem, ok bool) {
 	defer func() {
 		if x := recover(); x != nil {
 			if _, raised := x.(dbGapLeanRaise); !raised {
@@ -89,7 +89,7 @@ func (g *dbGapLean) carryScore(r []any, tier *colTier) (item pyObj, it dshLeanIt
 	sid := g.sidFor(row)
 	avoided := dbGapLeanInt(row.tokens)
 	it.stopped = "no_transcript"
-	build := func() (pyObj, dshLeanItem, bool) {
+	build := func() (jsonObj, dshLeanItem, bool) {
 		var session, source any
 		if sid != "" {
 			session = sid
@@ -97,7 +97,7 @@ func (g *dbGapLean) carryScore(r []any, tier *colTier) (item pyObj, it dshLeanIt
 		if it.source != "" {
 			source = it.source
 		}
-		return pyObj{{"event_id", r[0]}, {"session", session}, {"event_ts", r[1]}, {"avoided_tokens", avoided},
+		return jsonObj{{"event_id", r[0]}, {"session", session}, {"event_ts", r[1]}, {"avoided_tokens", avoided},
 			{"logged_cost_usd", r[3]}, {"turns", it.turns}, {"carry_tokens", it.carry},
 			{"carry_cost_usd", it.cost}, {"stopped_by", it.stopped}, {"priced", it.priced},
 			{"threshold_source", source}}, it, true
@@ -161,18 +161,18 @@ func (g *dbGapLean) carryThreshold(path string) (int64, string, bool) {
 			!bytes.Contains(lb, []byte(`\u`)) {
 			continue
 		}
-		v, err := pyJSONLoads(cmDecodeUTF8Replace(lb))
+		v, err := jsonLoads(cmDecodeUTF8Replace(lb))
 		if err == errPyJSONUnsure {
 			ptQFail("dsh_lean_carry_json_unsure")
 		}
 		if err != nil {
 			continue
 		}
-		rec, isDict := v.(pyObj)
+		rec, isDict := v.(jsonObj)
 		if !isDict || colTruthy(colGet(rec, "isSidechain")) {
 			continue
 		}
-		meta, metaDict := colGet(rec, "compactMetadata").(pyObj)
+		meta, metaDict := colGet(rec, "compactMetadata").(jsonObj)
 		if colCtdJSONEqStr(colGet(rec, "type"), "system") && colCtdJSONEqStr(colGet(rec, "subtype"), "compact_boundary") &&
 			metaDict && colCtdJSONEqStr(colGet(meta, "trigger"), "auto") {
 			if f, ok := dshLeanPreTokens(colGet(meta, "preTokens")); ok && (!seen || f < least) {
@@ -183,11 +183,11 @@ func (g *dbGapLean) carryThreshold(path string) (int64, string, bool) {
 		if !colCtdJSONEqStr(colGet(rec, "type"), "assistant") {
 			continue
 		}
-		msg, isDict := colGet(rec, "message").(pyObj)
+		msg, isDict := colGet(rec, "message").(jsonObj)
 		if !isDict {
 			continue
 		}
-		usage, isDict := colGet(msg, "usage").(pyObj)
+		usage, isDict := colGet(msg, "usage").(jsonObj)
 		if !isDict {
 			continue
 		}

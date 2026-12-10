@@ -56,16 +56,16 @@ const dbCountedMethod = "removals x deduped turns to next real compaction, " +
 var dbCountedRowColumns = []string{"event_key", "source", "session_uuid", "event_ts", "event_month", "tokens",
 	"oneshot_usd", "reread_tokens", "reread_usd", "turns_counted", "transcript_mtime", "computed_at"}
 
-func dbCountedBuild(c *dbCtx) (pyObj, error) {
+func dbCountedBuild(c *dbCtx) (jsonObj, error) {
 	// Each call is wrapped in `except Exception: {"available": False}`; the summary
 	// itself returns that for the exceptions it catches and hands off the rest.
 	cumulative := dbCountedSummary(c, 0, false)
 	period := dbCountedSummary(c, c.savDays(), true)
 	breakdown, ok := dbGet(period, "token_type_breakdown")
 	if !ok {
-		breakdown = pyObj{}
+		breakdown = jsonObj{}
 	}
-	return pyObj{
+	return jsonObj{
 		{"savings.counted_cumulative", cumulative},
 		{"savings.counted_period", period},
 		{"savings.token_type_breakdown", dbCopy(breakdown)},
@@ -74,11 +74,11 @@ func dbCountedBuild(c *dbCtx) (pyObj, error) {
 
 // dbCountedGuard turns what the reused collect code raises into the summary's except
 // branch (colCtdAbort: a sqlite3.Error, TypeError or ValueError) or a hand-off.
-func dbCountedGuard(out *pyObj) {
+func dbCountedGuard(out *jsonObj) {
 	switch r := recover().(type) {
 	case nil:
 	case colCtdAbort:
-		*out = pyObj{{"available", false}}
+		*out = jsonObj{{"available", false}}
 	case colHandoff:
 		ptQFail("db_counted_" + colReasonSlug(r.why))
 	case colDBError:
@@ -93,9 +93,9 @@ func dbCountedGuard(out *pyObj) {
 // dbCountedSummary mirrors savings._counted_cumulative_summary(days, now=None): the
 // lifetime removal cohort (hasDays false) or the removals made in the last max(1, days)
 // days, with their later rereads. Reads stored rows only (never walks transcripts).
-func dbCountedSummary(c *dbCtx, days int64, hasDays bool) (out pyObj) {
+func dbCountedSummary(c *dbCtx, days int64, hasDays bool) (out jsonObj) {
 	if st, err := os.Stat(c.TrendsDB); err != nil {
-		return pyObj{{"available", false}} // not TRENDS_DB.exists()
+		return jsonObj{{"available", false}} // not TRENDS_DB.exists()
 	} else if !st.Mode().IsRegular() {
 		ptQFail("db_counted_trends_db_not_a_file")
 	}
@@ -205,7 +205,7 @@ func dbCountedSummary(c *dbCtx, days int64, hasDays bool) (out pyObj) {
 		byMonth.add(key, row)
 	}
 	keys := dbCountedSortedMonths(byMonth.order, missing.order)
-	months, monthly := pyObj{}, pyObj{}
+	months, monthly := jsonObj{}, jsonObj{}
 	firstMonth, haveFirst := "", false
 	for _, k := range keys {
 		r := dbCountedRollup(c, db, byMonth.rows[k], memo)
@@ -216,8 +216,8 @@ func dbCountedSummary(c *dbCtx, days int64, hasDays bool) (out pyObj) {
 		} else if k.s == "null" && byMonth.has(dbCountedMonthKey{none: true}, missing) {
 			ptQFail("db_counted_month_key_collision")
 		}
-		months = append(months, pyKV{name, pyRoundN(pyFl(r.totalUSD), 2).f})
-		monthly = append(monthly, pyKV{name, r.obj()})
+		months = append(months, jsonKV{name, pyRoundN(pyFl(r.totalUSD), 2).f})
+		monthly = append(monthly, jsonKV{name, r.obj()})
 		if !k.none && k.s != "" && (!haveFirst || k.s < firstMonth) {
 			firstMonth, haveFirst = k.s, true
 		}
@@ -255,25 +255,25 @@ func dbCountedSummary(c *dbCtx, days int64, hasDays bool) (out pyObj) {
 	}
 	out = totals.obj()
 	out = append(out,
-		pyKV{"available", true},
-		pyKV{"attribution", "removal_time"},
-		pyKV{"token_type_breakdown", dbCountedTokenTypes(rows)},
-		pyKV{"period_start", periodStart},
-		pyKV{"period_end", dbCountedISOUTC(endUS)},
-		pyKV{"window_start", windowStart},
-		pyKV{"months", months},
-		pyKV{"monthly_coverage", monthly},
-		pyKV{"marker_backfill_done", done},
-		pyKV{"computed_at", computedAt},
-		pyKV{"remeasuring", len(sessions) > 0},
-		pyKV{"remeasuring_sessions", int64(len(sessions))},
-		pyKV{"remeasuring_events", int64(awaiting)},
-		pyKV{"media_archive_events", mediaRows},
-		pyKV{"media_priced_events", mediaPriced},
-		pyKV{"media_removed_tokens", mediaTokens},
-		pyKV{"media_note", mediaNote},
-		pyKV{"orphaned_rows_excluded", int64(sel.orphaned)},
-		pyKV{"method", dbCountedMethod},
+		jsonKV{"available", true},
+		jsonKV{"attribution", "removal_time"},
+		jsonKV{"token_type_breakdown", dbCountedTokenTypes(rows)},
+		jsonKV{"period_start", periodStart},
+		jsonKV{"period_end", dbCountedISOUTC(endUS)},
+		jsonKV{"window_start", windowStart},
+		jsonKV{"months", months},
+		jsonKV{"monthly_coverage", monthly},
+		jsonKV{"marker_backfill_done", done},
+		jsonKV{"computed_at", computedAt},
+		jsonKV{"remeasuring", len(sessions) > 0},
+		jsonKV{"remeasuring_sessions", int64(len(sessions))},
+		jsonKV{"remeasuring_events", int64(awaiting)},
+		jsonKV{"media_archive_events", mediaRows},
+		jsonKV{"media_priced_events", mediaPriced},
+		jsonKV{"media_removed_tokens", mediaTokens},
+		jsonKV{"media_note", mediaNote},
+		jsonKV{"orphaned_rows_excluded", int64(sel.orphaned)},
+		jsonKV{"method", dbCountedMethod},
 	)
 	return out
 }

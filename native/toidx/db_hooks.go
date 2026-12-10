@@ -40,7 +40,7 @@ var dbHooksRunnerRe = sync.OnceValues(func() (map[string]*regexp2.Regexp, error)
 	return out, nil
 })
 
-func dbHooksBuild(c *dbCtx) (pyObj, error) {
+func dbHooksBuild(c *dbCtx) (jsonObj, error) {
 	if c.PluginRoot == "" {
 		ptQFail("db_hooks_plugin_root_unknown")
 	}
@@ -56,15 +56,15 @@ func dbHooksBuild(c *dbCtx) (pyObj, error) {
 		all = all && b
 		some = some || b
 	}
-	return pyObj{{"hooks", pyObj{
-		{"session_end", pyObj{
+	return jsonObj{{"hooks", jsonObj{
+		{"session_end", jsonObj{
 			{"installed", sessionEnd},
 			{"label", "Session Tracking"},
 			{"description", "Collects usage data after each session. Powers Trends and Health tabs."},
 			{"install_cmd", cli + " setup-hook"},
 			{"uninstall_cmd", cli + " setup-hook --uninstall"},
 		}},
-		{"smart_compact", pyObj{
+		{"smart_compact", jsonObj{
 			{"installed", all},
 			{"partial", some && !all},
 			{"detail", detail},
@@ -82,7 +82,7 @@ func dbHooksIter(v any) []any {
 	switch x := v.(type) {
 	case []any:
 		return x
-	case pyObj:
+	case jsonObj:
 		out := make([]any, len(x))
 		for i, kv := range x {
 			out[i] = kv.k
@@ -196,22 +196,22 @@ func dbHooksReadPluginHooks(p string) (any, bool) {
 func dbHooksSessionEndInstalled(c *dbCtx, sc *ssCtx, settings any) bool {
 	// owned_hooks.session_end_view(facade, settings)["hooks"]["SessionEnd"][0]["hooks"]
 	var groups any
-	if d, ok := settings.(pyObj); ok {
-		if hooks, ok := ptQGet(d, "hooks", nil).(pyObj); ok {
+	if d, ok := settings.(jsonObj); ok {
+		if hooks, ok := ptQGet(d, "hooks", nil).(jsonObj); ok {
 			groups = ptQGet(hooks, "SessionEnd", nil)
 		}
 	}
 	o := &ssHHealOwner{c: sc, shapes: ssHHealSessionEndShapes}
-	var mine []pyObj
+	var mine []jsonObj
 	if list, ok := groups.([]any); ok {
 		for _, g := range list {
-			grp, ok := g.(pyObj)
+			grp, ok := g.(jsonObj)
 			if !ok {
 				continue
 			}
 			entries, _ := ptQGet(grp, "hooks", nil).([]any)
 			for _, h := range entries {
-				if hook, ok := h.(pyObj); ok && o.owns("SessionEnd", grp, hook) {
+				if hook, ok := h.(jsonObj); ok && o.owns("SessionEnd", grp, hook) {
 					mine = append(mine, hook)
 				}
 			}
@@ -227,11 +227,11 @@ func dbHooksSessionEndInstalled(c *dbCtx, sc *ssCtx, settings any) bool {
 		if !ok {
 			continue
 		}
-		d, isObj := v.(pyObj)
+		d, isObj := v.(jsonObj)
 		if !isObj {
 			ptQFail("db_hooks_plugin_hooks_not_dict") // .get: AttributeError
 		}
-		hooks, isObj := ptQGet(d, "hooks", pyObj{}).(pyObj)
+		hooks, isObj := ptQGet(d, "hooks", jsonObj{}).(jsonObj)
 		if !isObj {
 			ptQFail("db_hooks_plugin_hooks_key_not_dict")
 		}
@@ -240,12 +240,12 @@ func dbHooksSessionEndInstalled(c *dbCtx, sc *ssCtx, settings any) bool {
 			continue
 		}
 		for _, e := range ph {
-			entry, isObj := e.(pyObj)
+			entry, isObj := e.(jsonObj)
 			if !isObj {
 				continue
 			}
 			for _, h := range dbHooksIter(ptQGet(entry, "hooks", []any{})) {
-				hook, isObj := h.(pyObj)
+				hook, isObj := h.(jsonObj)
 				if !isObj {
 					continue
 				}
@@ -259,25 +259,25 @@ func dbHooksSessionEndInstalled(c *dbCtx, sc *ssCtx, settings any) bool {
 }
 
 // dbHooksSmartCompact is _is_smart_compact_installed(settings): event -> bool.
-func dbHooksSmartCompact(c *dbCtx, settings any) pyObj {
-	d, ok := settings.(pyObj)
+func dbHooksSmartCompact(c *dbCtx, settings any) jsonObj {
+	d, ok := settings.(jsonObj)
 	if !ok {
 		ptQFail("db_hooks_settings_not_dict") // settings.get: AttributeError
 	}
-	var all pyObj
-	switch h := ptQGet(d, "hooks", pyObj{}).(type) {
-	case pyObj:
-		all = append(pyObj{}, h...)
+	var all jsonObj
+	switch h := ptQGet(d, "hooks", jsonObj{}).(type) {
+	case jsonObj:
+		all = append(jsonObj{}, h...)
 	case []any:
 		if len(h) > 0 {
 			ptQFail("db_hooks_dict_of_list") // dict([...]) of pairs, or a raise
 		}
-		all = pyObj{}
+		all = jsonObj{}
 	case string:
 		if h != "" {
 			ptQFail("db_hooks_dict_of_str")
 		}
-		all = pyObj{}
+		all = jsonObj{}
 	default:
 		ptQFail("db_hooks_dict_of_scalar") // dict(None / number / bool): TypeError
 	}
@@ -286,18 +286,18 @@ func dbHooksSmartCompact(c *dbCtx, settings any) pyObj {
 		if !ok {
 			continue
 		}
-		pd, isObj := v.(pyObj)
+		pd, isObj := v.(jsonObj)
 		if !isObj {
 			ptQFail("db_hooks_plugin_hooks_not_dict")
 		}
-		ph, isObj := ptQGet(pd, "hooks", pyObj{}).(pyObj)
+		ph, isObj := ptQGet(pd, "hooks", jsonObj{}).(jsonObj)
 		if !isObj {
 			ptQFail("db_hooks_plugin_hooks_key_not_dict") // .items(): AttributeError
 		}
 		for _, kv := range ph {
-			cur, has := pyObjGet(all, kv.k)
+			cur, has := jsonObjGet(all, kv.k)
 			if !has {
-				all = pyObjSet(all, kv.k, kv.v)
+				all = jsonObjSet(all, kv.k, kv.v)
 				continue
 			}
 			a, ok1 := cur.([]any)
@@ -305,19 +305,19 @@ func dbHooksSmartCompact(c *dbCtx, settings any) pyObj {
 			if !ok1 || !ok2 {
 				ptQFail("db_hooks_merge_not_lists")
 			}
-			all = pyObjSet(all, kv.k, append(append([]any{}, a...), b...))
+			all = jsonObjSet(all, kv.k, append(append([]any{}, a...), b...))
 		}
 	}
-	status := pyObj{}
+	status := jsonObj{}
 	for _, event := range []string{"PreCompact", "SessionStart", "Stop", "SessionEnd"} {
 		installed := false
 		for _, g := range dbHooksIter(ptQGet(all, event, []any{})) {
-			grp, isObj := g.(pyObj)
+			grp, isObj := g.(jsonObj)
 			if !isObj {
 				ptQFail("db_hooks_group_not_dict") // hook_group.get: AttributeError
 			}
 			for _, h := range dbHooksIter(ptQGet(grp, "hooks", []any{})) {
-				hook, isObj := h.(pyObj)
+				hook, isObj := h.(jsonObj)
 				if !isObj {
 					ptQFail("db_hooks_hook_not_dict")
 				}
@@ -334,7 +334,7 @@ func dbHooksSmartCompact(c *dbCtx, settings any) pyObj {
 				}
 			}
 		}
-		status = append(status, pyKV{event, installed})
+		status = append(status, jsonKV{event, installed})
 	}
 	return status
 }

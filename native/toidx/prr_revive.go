@@ -64,35 +64,35 @@ func prrReviveEnabled(snap, language, band string) (enabled, ok bool) {
 	if !utf8.Valid(raw) || strings.HasPrefix(string(raw), "\xef\xbb\xbf") {
 		return false, true // ValueError
 	}
-	v, err := pyJSONLoads(string(raw))
+	v, err := jsonLoads(string(raw))
 	if err != nil {
 		if err == errPyJSONUnsure {
 			return false, false
 		}
 		return false, true
 	}
-	d, isDict := v.(pyObj)
+	d, isDict := v.(jsonObj)
 	if !isDict {
 		return false, true // TypeError
 	}
-	pv, has := pyObjGet(d, "promoted_at")
+	pv, has := jsonObjGet(d, "promoted_at")
 	if !has {
 		return false, true
 	}
-	demoted, has := pyObjGet(d, "demoted")
+	demoted, has := jsonObjGet(d, "demoted")
 	if !has {
 		return false, true
 	}
-	promoted, isDict := pv.(pyObj)
+	promoted, isDict := pv.(jsonObj)
 	if !isDict {
 		return false, true
 	}
 	key := language + "|" + band
-	stamp, has := pyObjGet(promoted, key)
+	stamp, has := jsonObjGet(promoted, key)
 	if !has {
 		return false, true
 	}
-	marker, _ := pyObjGet(promoted, "target_skeleton_v1|"+key)
+	marker, _ := jsonObjGet(promoted, "target_skeleton_v1|"+key)
 	list, isList := demoted.([]any)
 	if !isList {
 		return false, true
@@ -196,11 +196,11 @@ func (r *prrRevive) run(j *prrJob, stdout io.Writer) bool {
 	compact := func(items ...string) string {
 		parts := make([]string, len(items))
 		for i, it := range items {
-			parts[i] = pyDumps(it, true, false)
+			parts[i] = jsonDumps(it, true, false)
 		}
 		return "[" + strings.Join(parts, ",") + "]"
 	}
-	str := func(s string) string { return pyDumps(s, true, false) }
+	str := func(s string) string { return jsonDumps(s, true, false) }
 	row := `{"exposure_id":` + str(prrHexSHA(compact(j.sid, r.toolUseID, j.filePath, "legacy_skeleton"))) +
 		`,"session_id":` + str(prrHexSHA(j.sid)) +
 		`,"tool_use_id":` + str(prrHexSHA(r.toolUseID)) +

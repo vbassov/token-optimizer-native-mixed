@@ -39,7 +39,7 @@ func ucDrift(x *avCtx, args []string) int {
 	}
 	if len(snaps) == 0 {
 		if asJSON {
-			c.Print(pyDumps(pyObj{{"error", "No snapshots found. Run 'quick' first to create a baseline."}}, true, false))
+			c.Print(jsonDumps(jsonObj{{"error", "No snapshots found. Run 'quick' first to create a baseline."}}, true, false))
 		} else {
 			c.Print(mcHint(c, "\n  No snapshots found. Run 'python3 measure.py quick' first to create a baseline."))
 		}
@@ -54,7 +54,7 @@ func ucDrift(x *avCtx, args []string) int {
 		c.Print("[Error] Could not read baseline snapshot.")
 		return 0
 	}
-	base, isObj := file.v.(pyObj)
+	base, isObj := file.v.(jsonObj)
 	if !isObj {
 		ptQFail("snapshot that is not an object")
 	}
@@ -63,7 +63,7 @@ func ucDrift(x *avCtx, args []string) int {
 	totals := ssStructTotals(comps)
 	window, _ := c.env.detectContextWindow()
 	part := func(name, key string) int64 {
-		d, _ := ptQGet(comps, name, nil).(pyObj)
+		d, _ := ptQGet(comps, name, nil).(jsonObj)
 		return avInt(d, key)
 	}
 	overhead := avInt(totals, "estimated_total")
@@ -71,7 +71,7 @@ func ucDrift(x *avCtx, args []string) int {
 	mcp, mcpTok := part("mcp_tools", "count"), part("mcp_tools", "tokens")
 	var claudeMD int64
 	for _, kv := range comps {
-		if d, _ := kv.v.(pyObj); strings.HasPrefix(kv.k, "claude_md") && ptQTruthy(ptQGet(d, "exists", nil)) {
+		if d, _ := kv.v.(jsonObj); strings.HasPrefix(kv.k, "claude_md") && ptQTruthy(ptQGet(d, "exists", nil)) {
 			claudeMD += avInt(d, "tokens")
 		}
 	}
@@ -95,10 +95,10 @@ func ucDrift(x *avCtx, args []string) int {
 		if bOverhead > 0 {
 			jsonPct = pyRoundN(pyFl(pct), 1).value()
 		}
-		part := func(before, after, tokens int64) pyObj {
-			return pyObj{{"before", before}, {"after", after}, {"delta_tokens", tokens}}
+		part := func(before, after, tokens int64) jsonObj {
+			return jsonObj{{"before", before}, {"after", after}, {"delta_tokens", tokens}}
 		}
-		c.Print(pyDumpsIndent(pyObj{
+		c.Print(jsonDumpsIndent(jsonObj{
 			{"baseline_date", stamp}, {"baseline_overhead", bOverhead}, {"current_overhead", overhead},
 			{"delta_tokens", delta}, {"delta_pct", jsonPct},
 			{"skills", part(bSkills, skills, skillTok-bSkillTok)},

@@ -21,7 +21,7 @@ func runSecurityReport(args []string) int {
 }
 
 // ucCustomRedaction is custom_patterns_status(), the status file included.
-func ucCustomRedaction() pyObj {
+func ucCustomRedaction() jsonObj {
 	labels, errs := []any{}, []any{}
 	var failure, source, sha any
 	var count, rejected, duplicates int64
@@ -52,7 +52,7 @@ func ucCustomRedaction() pyObj {
 	default:
 		failure, _ = rdCustomProblem()
 	}
-	return pyObj{{"active", why == ""}, {"failure", failure}, {"count", count}, {"labels", labels},
+	return jsonObj{{"active", why == ""}, {"failure", failure}, {"count", count}, {"labels", labels},
 		{"source", source}, {"sha256", sha}, {"errors", errs}, {"rejected", rejected},
 		{"duplicates_skipped", duplicates}}
 }
@@ -71,10 +71,10 @@ func ucPerms(st os.FileInfo) string {
 	return s[len(s)-3:]
 }
 
-func ucDirInfo(path string) pyObj {
+func ucDirInfo(path string) jsonObj {
 	st, ok := ucStat(path)
 	if !ok {
-		return pyObj{{"exists", false}, {"size_bytes", int64(0)}, {"permissions", nil}}
+		return jsonObj{{"exists", false}, {"size_bytes", int64(0)}, {"permissions", nil}}
 	}
 	var size int64
 	_ = filepath.WalkDir(path, func(p string, e fs.DirEntry, err error) error {
@@ -85,15 +85,15 @@ func ucDirInfo(path string) pyObj {
 		}
 		return nil
 	})
-	return pyObj{{"exists", true}, {"size_bytes", size}, {"permissions", ucPerms(st)}}
+	return jsonObj{{"exists", true}, {"size_bytes", size}, {"permissions", ucPerms(st)}}
 }
 
-func ucFileInfo(path string) pyObj {
+func ucFileInfo(path string) jsonObj {
 	st, ok := ucStat(path)
 	if !ok {
-		return pyObj{{"exists", false}, {"size_bytes", int64(0)}, {"permissions", nil}, {"mtime", nil}}
+		return jsonObj{{"exists", false}, {"size_bytes", int64(0)}, {"permissions", nil}, {"mtime", nil}}
 	}
-	return pyObj{{"exists", true}, {"size_bytes", st.Size()}, {"permissions", ucPerms(st)},
+	return jsonObj{{"exists", true}, {"size_bytes", st.Size()}, {"permissions", ucPerms(st)},
 		{"mtime", ptPyNowISO(st.ModTime().Local())}}
 }
 
@@ -106,7 +106,7 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 	state := filepath.Join(c.env.claudeDir, "token-optimizer")
 	tokenPath := filepath.Join(c.snap, ssDmn2TokenName)
 	logDir := filepath.Join(c.snap, "logs")
-	stores := pyObj{
+	stores := jsonObj{
 		{"trends_db", ucFileInfo(filepath.Join(c.snap, "trends.db"))},
 		{"session_store_dir", ucDirInfo(filepath.Join(c.snap, "session-store"))},
 		{"tool_archive_dir", ucDirInfo(filepath.Join(c.snap, "tool-archive"))},
@@ -128,7 +128,7 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 		hookSource = mtPathStr(path)
 		if f := ptQReadJSON(path, false); f.state == ptQFileOK {
 			switch v := f.v.(type) {
-			case pyObj:
+			case jsonObj:
 				hookCount = len(v)
 			case []any:
 				hookCount = len(v)
@@ -160,7 +160,7 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 		}
 		return none
 	}
-	retention := pyObj{
+	retention := jsonObj{
 		{"checkpoint_days", c.env.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS", 7)},
 		{"checkpoint_max", c.env.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_MAX", 400)},
 		{"quality_cache_days", unlimited(c.env.intEnv("TOKEN_OPTIMIZER_QUALITY_CACHE_RETENTION_DAYS", 7), "unlimited")},
@@ -171,17 +171,17 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 	}
 
 	if asJSON {
-		c.Print(pyDumpsIndent(pyObj{
+		c.Print(jsonDumpsIndent(jsonObj{
 			{"report_version", int64(1)}, {"generated_at", generated}, {"token_optimizer_version", version},
-			{"runtime", pyObj{{"name", "claude"}, {"label", "Claude Code"},
+			{"runtime", jsonObj{{"name", "claude"}, {"label", "Claude Code"},
 				{"home", mtPathStr(c.env.claudeDir)}, {"plugin_data", mtPathStr(c.snap)}}},
-			{"consent", pyObj{{"enterprise_consent_shown", consent}, {"v5_welcome_shown", welcome}}},
+			{"consent", jsonObj{{"enterprise_consent_shown", consent}, {"v5_welcome_shown", welcome}}},
 			{"data_stores", stores}, {"retention", retention},
-			{"credential_scanning", pyObj{{"pattern_count", int64(len(labels))}, {"types", labels}, {"custom", custom}}},
-			{"hooks", pyObj{{"count", int64(hookCount)}, {"source", hookSource}}},
-			{"dashboard", pyObj{{"daemon_pid", pid}, {"daemon_running", running}, {"token_file_exists", tokenExists},
+			{"credential_scanning", jsonObj{{"pattern_count", int64(len(labels))}, {"types", labels}, {"custom", custom}}},
+			{"hooks", jsonObj{{"count", int64(hookCount)}, {"source", hookSource}}},
+			{"dashboard", jsonObj{{"daemon_pid", pid}, {"daemon_running", running}, {"token_file_exists", tokenExists},
 				{"token_file_permissions", ptQGet(token, "permissions", nil)}, {"bind_address", bind}}},
-			{"transcript_preservation", pyObj{{"cleanup_period_days", period},
+			{"transcript_preservation", jsonObj{{"cleanup_period_days", period},
 				{"note", "Intentional: preserves transcripts for trend analysis. Transcripts are host platform data."}}},
 		}, true))
 		return
@@ -210,7 +210,7 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 	c.Print("")
 	c.Print("3. DATA STORES")
 	for _, kv := range stores {
-		info := kv.v.(pyObj)
+		info := kv.v.(jsonObj)
 		size, _ := ptQGet(info, "size_bytes", int64(0)).(int64)
 		text := dbDetectFixed(float64(size)/1024, 1) + " KB"
 		if size >= 1048576 {

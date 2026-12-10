@@ -83,7 +83,7 @@ func stPlanCapture(transcript, sid string, now time.Time) (run func(), ok bool) 
 		if !inside {
 			return nil, true
 		}
-		var cache pyObj
+		var cache jsonObj
 		if ptQExists(file) {
 			cache = ptQReadQualityCache(e.cachePathFor(file))
 		}

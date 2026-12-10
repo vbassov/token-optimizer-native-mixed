@@ -299,7 +299,7 @@ func mcPullBody(e *ptQEnv, path string) string {
 }
 
 // mcPullList is `(sidecar.get(key) or [])`, which Python slices.
-func mcPullList(sidecar pyObj, key string) []any {
+func mcPullList(sidecar jsonObj, key string) []any {
 	v := ptQGet(sidecar, key, nil)
 	if !ptQTruthy(v) {
 		return nil

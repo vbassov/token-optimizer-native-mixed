@@ -367,21 +367,21 @@ func ptLoadFilters() ptFilterSet {
 		warn("malformed TOML; ignoring")
 		return set
 	}
-	fv, _ := pyObjGet(doc, "filters")
-	filters, ok := fv.(pyObj)
+	fv, _ := jsonObjGet(doc, "filters")
+	filters, ok := fv.(jsonObj)
 	if !ok {
 		return set
 	}
-	av, _ := pyObjGet(filters, "add")
-	if adds, ok := av.(pyObj); ok {
+	av, _ := jsonObjGet(filters, "add")
+	if adds, ok := av.(jsonObj); ok {
 		for _, kv := range adds {
-			spec, ok := kv.v.(pyObj)
+			spec, ok := kv.v.(jsonObj)
 			if !ok {
 				warn("add entry '" + kv.k + "' is not a table; skipping")
 				continue
 			}
-			cv, _ := pyObjGet(spec, "command")
-			hv, _ := pyObjGet(spec, "handler")
+			cv, _ := jsonObjGet(spec, "command")
+			hv, _ := jsonObjGet(spec, "handler")
 			command, ok1 := cv.(string)
 			handler, ok2 := hv.(string)
 			if !ok1 || !ok2 {
@@ -395,9 +395,9 @@ func ptLoadFilters() ptFilterSet {
 			set.adds = append(set.adds, ptFilterAdd{pyStrip(command), handler})
 		}
 	}
-	ev, _ := pyObjGet(filters, "exclude")
-	if exclude, ok := ev.(pyObj); ok {
-		cv, _ := pyObjGet(exclude, "commands")
+	ev, _ := jsonObjGet(filters, "exclude")
+	if exclude, ok := ev.(jsonObj); ok {
+		cv, _ := jsonObjGet(exclude, "commands")
 		list, _ := cv.([]any)
 		for _, item := range list {
 			if s, ok := item.(string); ok && pyStrip(s) != "" {

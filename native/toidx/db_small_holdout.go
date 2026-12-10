@@ -22,14 +22,14 @@ const (
 // it is evaluated in float64 at run time (as Python does), never folded.
 var dbHoldoutConfidence = 0.95
 
-func dbHoldoutEmpty(enabled bool) pyObj {
-	return pyObj{{"available", true}, {"ready", false}, {"enabled", enabled},
-		{"arms", pyObj{{"control", int64(0)}, {"treatment", int64(0)}}},
+func dbHoldoutEmpty(enabled bool) jsonObj {
+	return jsonObj{{"available", true}, {"ready", false}, {"enabled", enabled},
+		{"arms", jsonObj{{"control", int64(0)}, {"treatment", int64(0)}}},
 		{"needed", int64(dbHoldoutMinSessions)}, {"min_calls", int64(dbHoldoutMinCalls)}}
 }
 
-func dbHoldoutUnreadable() pyObj {
-	return pyObj{{"available", false}, {"ready", false}, {"why", "ledger unreadable"}}
+func dbHoldoutUnreadable() jsonObj {
+	return jsonObj{{"available", false}, {"ready", false}, {"why", "ledger unreadable"}}
 }
 
 type dbHoldoutRow struct {
@@ -39,7 +39,7 @@ type dbHoldoutRow struct {
 }
 
 // dbSmallHoldout is holdout_report.collect(TRENDS_DB).
-func dbSmallHoldout(c *dbCtx) pyObj {
+func dbSmallHoldout(c *dbCtx) jsonObj {
 	if !isFileFollow(c.TrendsDB) {
 		return dbHoldoutEmpty(false)
 	}
@@ -63,11 +63,11 @@ func dbSmallHoldout(c *dbCtx) pyObj {
 	}
 	nc, nt := int64(len(arms["control"])), int64(len(arms["treatment"]))
 	out := dbHoldoutEmpty(true)
-	out = pyObjSet(out, "arms", pyObj{{"control", nc}, {"treatment", nt}})
+	out = jsonObjSet(out, "arms", jsonObj{{"control", nc}, {"treatment", nt}})
 	if min(nc, nt) < dbHoldoutMinSessions {
 		return out
 	}
-	metrics := pyObj{}
+	metrics := jsonObj{}
 	for idx, name := range []string{"calls_per_session", "tokens_per_call", "reexpand_rate"} {
 		perArm := map[string][]pyNum{}
 		for _, a := range []string{"control", "treatment"} {
@@ -87,7 +87,7 @@ func dbSmallHoldout(c *dbCtx) pyObj {
 				perArm[a] = append(perArm[a], v)
 			}
 		}
-		entry := pyObj{}
+		entry := jsonObj{}
 		for _, a := range []string{"control", "treatment"} {
 			var m, lo, hi float64
 			if name != "reexpand_rate" {
@@ -95,14 +95,14 @@ func dbSmallHoldout(c *dbCtx) pyObj {
 			} else {
 				m, lo, hi = dbHoldoutWilson(pySumN(perArm[a]...).float(), int64(len(perArm[a])))
 			}
-			entry = append(entry, pyKV{a, pyObj{{"mean", m}, {"low", lo}, {"high", hi}}})
+			entry = append(entry, jsonKV{a, jsonObj{{"mean", m}, {"low", lo}, {"high", hi}}})
 		}
 		m, lo, hi := dbHoldoutBootstrapDiff(perArm["control"], perArm["treatment"])
-		entry = append(entry, pyKV{"difference", pyObj{{"mean", m}, {"low", lo}, {"high", hi}}})
-		metrics = append(metrics, pyKV{name, entry})
+		entry = append(entry, jsonKV{"difference", jsonObj{{"mean", m}, {"low", lo}, {"high", hi}}})
+		metrics = append(metrics, jsonKV{name, entry})
 	}
-	out = pyObjSet(out, "ready", true)
-	out = append(out, pyKV{"metrics", metrics}, pyKV{"interval", dbHoldoutConfidence})
+	out = jsonObjSet(out, "ready", true)
+	out = append(out, jsonKV{"metrics", metrics}, jsonKV{"interval", dbHoldoutConfidence})
 	return out
 }
 

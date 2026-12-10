@@ -19,7 +19,7 @@ import (
 var errDbFallback = errors.New("dashboard: Python has to build")
 
 type dbBuilt struct {
-	Data   pyObj
+	Data   jsonObj
 	Units  map[string][]string // unit id -> model paths it delivered
 	Failed map[string]string   // unit id -> reason
 }

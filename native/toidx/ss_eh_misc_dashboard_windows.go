@@ -68,17 +68,17 @@ func ssDashFresh(html, version string) bool {
 
 // ssDashMetaIsFresh is runtime._dashboard_meta_is_fresh(meta).
 func ssDashMetaIsFresh(v any, version string) bool {
-	meta, ok := v.(pyObj)
+	meta, ok := v.(jsonObj)
 	if !ok {
 		return false
 	}
-	mv, _ := pyObjGet(meta, "version")
+	mv, _ := jsonObjGet(meta, "version")
 	existing, okE := ssParseSemver(mv)
 	mine, okM := ssParseSemver(version)
 	if okE && okM && ssSemverGreater(existing, mine) {
 		return true
 	}
-	ms, _ := pyObjGet(meta, "shape")
+	ms, _ := jsonObjGet(meta, "shape")
 	return ssPyEq(mv, version) && ssPyEq(ms, ssDashShape)
 }
 
@@ -88,7 +88,7 @@ func ssParseSemver(v any) ([3]int64, bool) {
 	switch x := v.(type) {
 	case string:
 		s = x
-	case nil, bool, []any, pyObj:
+	case nil, bool, []any, jsonObj:
 		return [3]int64{}, false // "None" / "True" / a repr: int() fails
 	case json.Number:
 		s = ptQStr(x)
@@ -168,11 +168,11 @@ func ssDashSelectedDays(c *ssCtx) int64 {
 	if f.state != ptQFileOK {
 		return ssDashHistoryDays
 	}
-	o, ok := f.v.(pyObj)
+	o, ok := f.v.(jsonObj)
 	if !ok {
 		return ssDashHistoryDays // .get: AttributeError, caught
 	}
-	v, _ := pyObjGet(o, "days")
+	v, _ := jsonObjGet(o, "days")
 	switch x := v.(type) {
 	case string:
 		if x == "all" {

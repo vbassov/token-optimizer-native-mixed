@@ -255,11 +255,11 @@ func (e *ptQEnv) checkpointRestorable(path string) bool {
 }
 
 // readCheckpointSidecar is _read_checkpoint_sidecar(path).
-func (e *ptQEnv) readCheckpointSidecar(path string) pyObj {
+func (e *ptQEnv) readCheckpointSidecar(path string) jsonObj {
 	side := strings.TrimSuffix(path, filepath.Ext(path)) + ".json"
 	f := ptQReadJSON(side, false)
 	if f.state == ptQFileOK {
-		if o, ok := f.v.(pyObj); ok {
+		if o, ok := f.v.(jsonObj); ok {
 			return o
 		}
 	}
@@ -507,7 +507,7 @@ func (e *ptQEnv) appendCheckpointEvent(dry bool, sessionID, trigger, checkpointP
 	if !dry {
 		ts = time.Now()
 	}
-	event := pyObj{
+	event := jsonObj{
 		{"timestamp", ptQUTCISO(ts)},
 		{"platform", "claude-code"},
 		{"session_id", ptSanitizeSessionID(sessionID)},
@@ -515,16 +515,16 @@ func (e *ptQEnv) appendCheckpointEvent(dry bool, sessionID, trigger, checkpointP
 		{"checkpoint_path", checkpointPath},
 	}
 	if fillPct != nil {
-		event = append(event, pyKV{"fill_pct", pyRoundN(ptQMustNum(fillPct), 1).value()})
+		event = append(event, jsonKV{"fill_pct", pyRoundN(ptQMustNum(fillPct), 1).value()})
 	}
 	if qualityScore != nil {
-		event = append(event, pyKV{"quality_score", pyRoundN(ptQMustNum(qualityScore), 1).value()})
+		event = append(event, jsonKV{"quality_score", pyRoundN(ptQMustNum(qualityScore), 1).value()})
 	}
 	if placeholder {
-		event = append(event, pyKV{"placeholder", true})
+		event = append(event, jsonKV{"placeholder", true})
 	}
 	if qualityUnmeasured {
-		event = append(event, pyKV{"quality_unmeasured", true})
+		event = append(event, jsonKV{"quality_unmeasured", true})
 	}
 	if dry {
 		return
@@ -536,6 +536,6 @@ func (e *ptQEnv) appendCheckpointEvent(dry bool, sessionID, trigger, checkpointP
 	if err != nil {
 		return
 	}
-	_, _ = f.WriteString(ptQCRLF(pyDumps(event, true, false) + "\n"))
+	_, _ = f.WriteString(ptQCRLF(jsonDumps(event, true, false) + "\n"))
 	_ = f.Close()
 }

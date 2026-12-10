@@ -20,21 +20,21 @@ func init() {
 	dbRegister(dbUnit{ID: "small-ttl", Keys: []string{"ttl_period_summary"}, Deps: []string{"snapshot"}, Build: dbSmallTTLBuild})
 }
 
-func dbSmallTTLBuild(c *dbCtx) (out pyObj, err error) {
+func dbSmallTTLBuild(c *dbCtx) (out jsonObj, err error) {
 	defer dbTrendsGuard()
 	var list []any
 	for _, period := range []int{7, 30} {
-		var summary pyObj
+		var summary jsonObj
 		if dbTrendsTry(func() { summary = dbSmallTTLSummary(c, period) }) != "" {
 			summary = dbSmallTTLDict(strconv.Itoa(period)+"d: unavailable", period, 0, 0, 0)
 		}
 		list = append(list, summary)
 	}
-	return pyObj{{"ttl_period_summary", list}}, nil
+	return jsonObj{{"ttl_period_summary", list}}, nil
 }
 
-func dbSmallTTLDict(label string, period int, mixed, five, hour int64) pyObj {
-	return pyObj{
+func dbSmallTTLDict(label string, period int, mixed, five, hour int64) jsonObj {
+	return jsonObj{
 		{"label", label},
 		{"period_days", int64(period)},
 		{"mixed_sessions", mixed},
@@ -44,20 +44,20 @@ func dbSmallTTLDict(label string, period int, mixed, five, hour int64) pyObj {
 }
 
 // dbSmallTTLSummary is dashboard._build_ttl_period_summary(period_days).
-func dbSmallTTLSummary(c *dbCtx, period int) pyObj {
+func dbSmallTTLSummary(c *dbCtx, period int) jsonObj {
 	p := strconv.Itoa(period)
 	trends := dbTrendsBase(c, period)
 	if len(trends) == 0 {
 		return dbSmallTTLDict(p+"d: no cache-write data", period, 0, 0, 0)
 	}
 	var mixed, five, hour int64
-	daily, has := pyObjGet(trends, "daily")
+	daily, has := jsonObjGet(trends, "daily")
 	days, _ := daily.([]any)
 	if has && days == nil && daily != nil {
 		ptQFail("db_small_ttl_daily_not_list")
 	}
 	for _, day := range days {
-		details, _ := pyObjGet(dbTrendsDict(day), "session_details")
+		details, _ := jsonObjGet(dbTrendsDict(day), "session_details")
 		list, _ := details.([]any)
 		for _, s := range list {
 			session := dbTrendsDict(s)

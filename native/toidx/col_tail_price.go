@@ -34,10 +34,10 @@ func colTailPriceCtx(e *colEnv) *dbCtx {
 }
 
 // colTailFlatRatesObj is measure._WEIGHT_POOL_FLAT_RATES as a dict.
-func colTailFlatRatesObj() pyObj {
-	o := make(pyObj, 0, len(colTailFlatRates))
+func colTailFlatRatesObj() jsonObj {
+	o := make(jsonObj, 0, len(colTailFlatRates))
 	for _, r := range colTailFlatRates {
-		o = append(o, pyKV{r.k, r.v})
+		o = append(o, jsonKV{r.k, r.v})
 	}
 	return o
 }
@@ -57,7 +57,7 @@ func colLFLNum(v any) float64 {
 			return 0
 		}
 		colFail("like_for_like_num_of_str") // float(<str>) is not reproduced
-	case pyObj, []any:
+	case jsonObj, []any:
 		return 0 // {} / [] are falsy; a non-empty container raises TypeError
 	case map[string]any:
 		colFail("like_for_like_num_of_map")
@@ -90,16 +90,16 @@ func colLFLModelKey(model string) string {
 	return strings.ToLower(s)
 }
 
-func colLFLEmpty() pyObj {
-	o := make(pyObj, len(colLFLClasses))
+func colLFLEmpty() jsonObj {
+	o := make(jsonObj, len(colLFLClasses))
 	for i, k := range colLFLClasses {
-		o[i] = pyKV{k, 0.0}
+		o[i] = jsonKV{k, 0.0}
 	}
 	return o
 }
 
 // colLFLAdd is classes[key] += x for a dict this port built (float values).
-func colLFLAdd(o pyObj, key string, x float64) {
+func colLFLAdd(o jsonObj, key string, x float64) {
 	for i := range o {
 		if o[i].k == key {
 			o[i].v = o[i].v.(float64) + x
@@ -110,7 +110,7 @@ func colLFLAdd(o pyObj, key string, x float64) {
 }
 
 // colLFLAddParts is add_parts(classes, parts) (multiplier 1.0).
-func colLFLAddParts(classes pyObj, parts pyObj) {
+func colLFLAddParts(classes jsonObj, parts jsonObj) {
 	cc := colLFLNum(colGet(parts, "cache_create"))
 	write1 := colLFLNum(colGet(parts, "cache_create_1h"))
 	write5 := colLFLNum(colGet(parts, "cache_create_5m"))
@@ -124,9 +124,9 @@ func colLFLAddParts(classes pyObj, parts pyObj) {
 }
 
 // colLFLTotal is total_tokens(classes) for one class bucket.
-func colLFLTotal(classes pyObj) float64 {
+func colLFLTotal(classes jsonObj) float64 {
 	for _, kv := range classes {
-		if _, isDict := kv.v.(pyObj); isDict {
+		if _, isDict := kv.v.(jsonObj); isDict {
 			colFail("like_for_like_total_nested")
 		}
 	}
@@ -138,8 +138,8 @@ func colLFLTotal(classes pyObj) float64 {
 }
 
 // colLFLMerge is merge_model_classes(into, extra, scale) -> into.
-func colLFLMerge(into pyObj, extra any, scale float64) pyObj {
-	ex, ok := extra.(pyObj)
+func colLFLMerge(into jsonObj, extra any, scale float64) jsonObj {
+	ex, ok := extra.(jsonObj)
 	if !ok {
 		if _, isMap := extra.(map[string]any); isMap {
 			colFail("like_for_like_merge_map")
@@ -147,13 +147,13 @@ func colLFLMerge(into pyObj, extra any, scale float64) pyObj {
 		return into
 	}
 	for _, kv := range ex {
-		parts, ok := kv.v.(pyObj)
+		parts, ok := kv.v.(jsonObj)
 		if !ok {
 			continue
 		}
-		var target pyObj
-		if v, has := pyObjGet(into, kv.k); has {
-			t, isDict := v.(pyObj)
+		var target jsonObj
+		if v, has := jsonObjGet(into, kv.k); has {
+			t, isDict := v.(jsonObj)
 			if !isDict {
 				colFail("like_for_like_merge_target") // target.get raises AttributeError
 			}
@@ -163,26 +163,26 @@ func colLFLMerge(into pyObj, extra any, scale float64) pyObj {
 		}
 		for _, key := range colLFLClasses {
 			cur := 0.0
-			if v, has := pyObjGet(target, key); has {
+			if v, has := jsonObjGet(target, key); has {
 				f, isNum := colTailNum(v, "like_for_like_merge_number")
 				if !isNum {
 					colFail("like_for_like_merge_value") // None/str + float raises TypeError
 				}
 				cur = f
 			}
-			target = pyObjSet(target, key, cur+colLFLNum(colGet(parts, key))*scale)
+			target = jsonObjSet(target, key, cur+colLFLNum(colGet(parts, key))*scale)
 		}
-		into = pyObjSet(into, kv.k, target)
+		into = jsonObjSet(into, kv.k, target)
 	}
 	return into
 }
 
 // colLFLScale is scale_model_classes(classes, scale).
-func colLFLScale(classes any, scale float64) pyObj { return colLFLMerge(pyObj{}, classes, scale) }
+func colLFLScale(classes any, scale float64) jsonObj { return colLFLMerge(jsonObj{}, classes, scale) }
 
 // colLFLLoadsDict is `json.loads(raw) if raw else {}` with `except Exception: {}`:
 // the decoded dict, or nil for anything else.
-func colLFLLoadsDict(raw any) pyObj {
+func colLFLLoadsDict(raw any) jsonObj {
 	if !colTruthy(raw) {
 		return nil
 	}
@@ -193,7 +193,7 @@ func colLFLLoadsDict(raw any) pyObj {
 		}
 		return nil // json.loads(<number>) raises TypeError
 	}
-	v, err := pyJSONLoads(s)
+	v, err := jsonLoads(s)
 	if err != nil {
 		if errors.Is(err, errPyJSONUnsure) {
 			colFail("like_for_like_json")
@@ -203,45 +203,45 @@ func colLFLLoadsDict(raw any) pyObj {
 	if _, isMap := v.(map[string]any); isMap {
 		colFail("like_for_like_json_map")
 	}
-	o, _ := v.(pyObj)
+	o, _ := v.(jsonObj)
 	return o
 }
 
 // colLFLClassVector is _class_vector_from_row(facade, row).
-func colLFLClassVector(row []any) pyObj {
+func colLFLClassVector(row []any) jsonObj {
 	fresh, write, read, output := colTailTokenVector(row[:5])
 	classes := colLFLEmpty()
-	classes = pyObjSet(classes, "fresh_input", fresh)
+	classes = jsonObjSet(classes, "fresh_input", fresh)
 	write5, write1 := colLFLNum(row[2]), colLFLNum(row[3])
 	recorded := write5 + write1
 	if write > 0 && recorded > 0 {
-		classes = pyObjSet(classes, "cache_create_5m", write*max(0.0, write5)/recorded)
-		classes = pyObjSet(classes, "cache_create_1h", write*max(0.0, write1)/recorded)
+		classes = jsonObjSet(classes, "cache_create_5m", write*max(0.0, write5)/recorded)
+		classes = jsonObjSet(classes, "cache_create_1h", write*max(0.0, write1)/recorded)
 	} else {
-		classes = pyObjSet(classes, "cache_create_5m", write)
+		classes = jsonObjSet(classes, "cache_create_5m", write)
 	}
-	classes = pyObjSet(classes, "cache_read", read)
-	return pyObjSet(classes, "output", output)
+	classes = jsonObjSet(classes, "cache_read", read)
+	return jsonObjSet(classes, "output", output)
 }
 
 // colLFLRowsToModelClasses is rows_to_model_classes(facade, rows).
-func colLFLRowsToModelClasses(rows [][]any) pyObj {
-	out := pyObj{}
+func colLFLRowsToModelClasses(rows [][]any) jsonObj {
+	out := jsonObj{}
 	for _, row := range rows {
 		detailed := false
 		if bd := colLFLLoadsDict(row[9]); len(bd) > 0 {
 			for _, kv := range bd {
 				key := colLFLModelKey(kv.k)
-				parts, isDict := kv.v.(pyObj)
+				parts, isDict := kv.v.(jsonObj)
 				if key == "" || !isDict {
 					continue
 				}
-				prior, _ := colGet(out, key).(pyObj)
+				prior, _ := colGet(out, key).(jsonObj)
 				before := colLFLTotal(prior)
-				target, has := colGet(out, key).(pyObj)
+				target, has := colGet(out, key).(jsonObj)
 				if !has {
 					target = colLFLEmpty()
-					out = pyObjSet(out, key, target)
+					out = jsonObjSet(out, key, target)
 				}
 				colLFLAddParts(target, parts)
 				detailed = detailed || colLFLTotal(target) > before
@@ -250,19 +250,19 @@ func colLFLRowsToModelClasses(rows [][]any) pyObj {
 		if detailed {
 			continue
 		}
-		var weights pyObj
+		var weights jsonObj
 		for _, idx := range []int{5, 6} {
 			raw := colLFLLoadsDict(row[idx])
 			if len(raw) == 0 {
 				continue
 			}
-			w := pyObj{}
+			w := jsonObj{}
 			for _, kv := range raw {
 				if k := colLFLModelKey(kv.k); k != "" {
-					w = pyObjSet(w, k, colLFLNum(kv.v))
+					w = jsonObjSet(w, k, colLFLNum(kv.v))
 				}
 			}
-			weights = pyObj{}
+			weights = jsonObj{}
 			for _, kv := range w {
 				if kv.v.(float64) > 0 {
 					weights = append(weights, kv)
@@ -278,7 +278,7 @@ func colLFLRowsToModelClasses(rows [][]any) pyObj {
 			if fallback == "" {
 				fallback = "unknown"
 			}
-			weights = pyObj{{fallback, 1.0}}
+			weights = jsonObj{{fallback, 1.0}}
 		}
 		items := make([]pyNum, len(weights))
 		for i, kv := range weights {
@@ -289,10 +289,10 @@ func colLFLRowsToModelClasses(rows [][]any) pyObj {
 			total = 1.0
 		}
 		for _, kv := range weights {
-			target, has := colGet(out, kv.k).(pyObj)
+			target, has := colGet(out, kv.k).(jsonObj)
 			if !has {
 				target = colLFLEmpty()
-				out = pyObjSet(out, kv.k, target)
+				out = jsonObjSet(out, kv.k, target)
 			}
 			share := kv.v.(float64) / total
 			for _, key := range colLFLClasses {
@@ -307,14 +307,14 @@ func colLFLRowsToModelClasses(rows [][]any) pyObj {
 
 // colTailPriceRows is price_rows(facade, rows, tier, api_calls_unknown) with the
 // configured tier (nil = None for no rows).
-func colTailPriceRows(c *dbCtx, rows [][]any, apiCallsUnknown int64) pyObj {
+func colTailPriceRows(c *dbCtx, rows [][]any, apiCallsUnknown int64) jsonObj {
 	if len(rows) == 0 {
 		return nil
 	}
 	def := dbPricingDefaultModel()
 	var usd, flat, tokens, unmessaged float64
 	var apiCalls, messages, billed int64
-	classes := pyObj{{"input", 0.0}, {"output", 0.0}, {"cache_read", 0.0}, {"cache_write", 0.0}}
+	classes := jsonObj{{"input", 0.0}, {"output", 0.0}, {"cache_read", 0.0}, {"cache_write", 0.0}}
 	for _, r := range rows {
 		fi, cw, cr, out := colTailTokenVector(r[:5])
 		if fi+cw+cr+out <= 0 {
@@ -370,7 +370,7 @@ func colTailPriceRows(c *dbCtx, rows [][]any, apiCallsUnknown int64) pyObj {
 		}
 		usd += cost
 	}
-	return pyObj{{"sessions", billed}, {"usd", usd}, {"tokens", tokens}, {"flat_usd", flat},
+	return jsonObj{{"sessions", billed}, {"usd", usd}, {"tokens", tokens}, {"flat_usd", flat},
 		{"api_calls", apiCalls}, {"messages", messages}, {"classes", classes},
 		{"unmessaged_tokens", unmessaged},
 		{"model_classes", colLFLRowsToModelClasses(rows)}, {"api_calls_unknown", apiCallsUnknown}}
@@ -379,7 +379,7 @@ func colTailPriceRows(c *dbCtx, rows [][]any, apiCallsUnknown int64) pyObj {
 // colMessagesComplete is own_price_card.messages_complete(arm): message counts
 // can carry a before/after figure when every session has at least one and at
 // most 5% of the arm's tokens sit on days with none recorded.
-func colMessagesComplete(arm pyObj) bool {
+func colMessagesComplete(arm jsonObj) bool {
 	num := func(k string) float64 {
 		f, _ := colTailNum(colGet(arm, k), "messages_complete_number")
 		return f
@@ -404,12 +404,12 @@ func colTailPriceInt(v any) int64 {
 // colTailWriteBaselineState is _write_baseline_state(path, data): json.dump(indent=2)
 // through a text-mode file (newlines become CRLF), mkstemp in the same folder, then
 // os.replace. An error is the OSError the callers catch.
-func colTailWriteBaselineState(path string, data pyObj) error {
+func colTailWriteBaselineState(path string, data jsonObj) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return writeStringAtomic(path, strings.ReplaceAll(pyDumpsIndent(data, true), "\n", "\r\n"), 0o600)
+	return writeStringAtomic(path, strings.ReplaceAll(jsonDumpsIndent(data, true), "\n", "\r\n"), 0o600)
 }
 
 // colTailNumAdd is `a + b` for two JSON numbers (int + int stays int).

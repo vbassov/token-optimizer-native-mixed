@@ -122,7 +122,7 @@ func avDetcCLI(x *avCtx, args []string) int {
 	}
 	data := avDetcData(x, days, budget, maxSessions, !containsStr(args, "--no-cache"), progress)
 	if asJSON {
-		x.c.Print(pyDumpsIndent(data, true))
+		x.c.Print(jsonDumpsIndent(data, true))
 	} else {
 		avDetcText(x, data)
 	}
@@ -185,7 +185,7 @@ func avDetcOptFloat(args []string, flag string, def float64) float64 {
 }
 
 // avDetcText is the text output of _cmd_deterministic_candidates.
-func avDetcText(x *avCtx, data pyObj) {
+func avDetcText(x *avCtx, data jsonObj) {
 	p := x.c.Print
 	p("")
 	p("  " + colStripANSI(avDetcSummary(data)))
@@ -199,15 +199,15 @@ func avDetcText(x *avCtx, data pyObj) {
 		cands = l
 	}
 	for i, cv := range cands {
-		c, ok := cv.(pyObj)
+		c, ok := cv.(jsonObj)
 		if !ok {
 			ptQFail("deterministic-candidates: candidate that is not a dict")
 		}
-		tok, ok := dbCoachMust(c, "tokens").(pyObj)
+		tok, ok := dbCoachMust(c, "tokens").(jsonObj)
 		if !ok {
 			ptQFail("deterministic-candidates: tokens that are not a dict")
 		}
-		must := func(o pyObj, k string) string { return ptQStr(dbCoachMust(o, k)) }
+		must := func(o jsonObj, k string) string { return ptQStr(dbCoachMust(o, k)) }
 		comma := func(k string) string { return dbCoachComma(dbCoachNum(dbCoachMust(tok, k), k)) }
 		p("\n  " + strconv.Itoa(i+1) + ". [" + must(c, "kind") + "] seen " + must(c, "times_seen") + "x in " +
 			must(c, "sessions_seen") + " session(s)")
@@ -229,7 +229,7 @@ func avDetcText(x *avCtx, data pyObj) {
 // use_cache, progress); a nil progress is None. Where Python's own except
 // would turn an unexpected failure into a status "error" dict, this port hands
 // off instead (the failures it can name are reproduced).
-func avDetcData(x *avCtx, days int, budgetS float64, maxSessions int, useCache bool, progress func(string)) pyObj {
+func avDetcData(x *avCtx, days int, budgetS float64, maxSessions int, useCache bool, progress func(string)) jsonObj {
 	runtime := x.sc.e.colDetectRuntime()
 	tier := dbPricingTier(x.db)
 	var files []colFile
@@ -242,7 +242,7 @@ func avDetcData(x *avCtx, days int, budgetS float64, maxSessions int, useCache b
 }
 
 // avDetcSummary is data.get("summary") or deterministic_candidates.summary_line(data), as str().
-func avDetcSummary(data pyObj) string {
+func avDetcSummary(data jsonObj) string {
 	if v := ptQGet(data, "summary", nil); ptQTruthy(v) {
 		return ptQStr(v)
 	}
@@ -250,7 +250,7 @@ func avDetcSummary(data pyObj) string {
 }
 
 // detcSummaryLine is summary_line(result).
-func detcSummaryLine(r pyObj) string {
+func detcSummaryLine(r jsonObj) string {
 	switch ptQGet(r, "status", nil) {
 	case "not_measurable":
 		reason := ptQGet(r, "reason", nil)
@@ -274,13 +274,13 @@ func detcSummaryLine(r pyObj) string {
 	if !ok {
 		ptQFail("deterministic candidates summary: candidates that are not a list")
 	}
-	var tot pyObj
+	var tot jsonObj
 	if tv := ptQGet(r, "totals", nil); ptQTruthy(tv) {
-		if tot, ok = tv.(pyObj); !ok {
+		if tot, ok = tv.(jsonObj); !ok {
 			ptQFail("deterministic candidates summary: totals that are not a dict")
 		}
 	}
-	top, ok := cands[0].(pyObj)
+	top, ok := cands[0].(jsonObj)
 	if !ok {
 		ptQFail("deterministic candidates summary: candidate that is not a dict")
 	}
@@ -298,7 +298,7 @@ func detcSummaryLine(r pyObj) string {
 // detcRuntimeSupportTable is runtime_support_table() (RUNTIME_SUPPORT holds
 // only "claude", which is measurable).
 func detcRuntimeSupportTable() []any {
-	return []any{pyObj{{"runtime", "claude"}, {"measurable", true}}}
+	return []any{jsonObj{{"runtime", "claude"}, {"measurable", true}}}
 }
 
 // ---- run ----------------------------------------------------------------------------
@@ -307,9 +307,9 @@ func detcRuntimeSupportTable() []any {
 // budget_s=..., max_sessions=..., cache_dir=SNAPSHOT_DIR, tier=..., use_cache=...,
 // progress=..., split_usage=_billed_usage_parts).
 func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, budgetS float64,
-	maxSessions int, useCache bool, progress func(string)) (base pyObj) {
+	maxSessions int, useCache bool, progress func(string)) (base jsonObj) {
 	started := detcMono()
-	base = pyObj{
+	base = jsonObj{
 		{"runtime", runtime}, {"days", int64(days)}, {"basis", detcBasis}, {"tokens_note", detcUsedNotSavedNote},
 		{"partial", false}, {"candidates", []any{}}, {"runtime_support", detcRuntimeSupportTable()},
 	}
@@ -319,21 +319,21 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 			if !ok {
 				panic(r)
 			}
-			base = pyObjSet(base, "status", "error")
-			base = pyObjSet(base, "error", exc.name+": "+pyHead(exc.msg, 120))
-			base = pyObjSet(base, "partial", true)
-			base = pyObjSet(base, "sessions_scanned", int64(0))
-			base = pyObjSet(base, "summary", detcErrorSummary)
+			base = jsonObjSet(base, "status", "error")
+			base = jsonObjSet(base, "error", exc.name+": "+pyHead(exc.msg, 120))
+			base = jsonObjSet(base, "partial", true)
+			base = jsonObjSet(base, "sessions_scanned", int64(0))
+			base = jsonObjSet(base, "summary", detcErrorSummary)
 		}
 	}()
 	if runtime != "claude" {
-		nm := pyObj{{"runtime", runtime}, {"measurable", false},
+		nm := jsonObj{{"runtime", runtime}, {"measurable", false},
 			{"reason", "not measurable on " + runtime + ": " + detcNotMeasurableWhy}}
-		base = pyObjSet(base, "status", "not_measurable")
-		base = pyObjSet(base, "reason", nm[2].v)
-		base = pyObjSet(base, "sessions_scanned", int64(0))
-		base = pyObjSet(base, "not_measurable", []any{nm})
-		base = pyObjSet(base, "summary", detcSummaryLine(base))
+		base = jsonObjSet(base, "status", "not_measurable")
+		base = jsonObjSet(base, "reason", nm[2].v)
+		base = jsonObjSet(base, "sessions_scanned", int64(0))
+		base = jsonObjSet(base, "not_measurable", []any{nm})
+		base = jsonObjSet(base, "summary", detcSummaryLine(base))
 		return base
 	}
 	files = append([]colFile(nil), files...)
@@ -342,8 +342,8 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 	key := detcCacheKey(runtime, days, maxSessions, tier, considered)
 	if useCache {
 		if hit := detcCacheLoad(x.c.snap, key, detcNow()); hit != nil {
-			hit = append(pyObj{}, hit...)
-			return pyObjSet(hit, "cached", true)
+			hit = append(jsonObj{}, hit...)
+			return jsonObjSet(hit, "cached", true)
 		}
 	}
 	red := &detcRedactor{x: x}
@@ -381,7 +381,7 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 		}
 	}
 	if len(files) > len(considered) {
-		base = append(base, pyKV{"sessions_not_scanned_cap", int64(len(files) - len(considered))})
+		base = append(base, jsonKV{"sessions_not_scanned_cap", int64(len(files) - len(considered))})
 	}
 	cands, totals, aPartial := s.analyse(traces, totalDeadline)
 	partial = partial || aPartial
@@ -389,15 +389,15 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 	if len(cands) > 0 {
 		status = "ok"
 	}
-	base = pyObjSet(base, "status", status)
-	base = pyObjSet(base, "candidates", cands)
-	base = pyObjSet(base, "totals", totals)
-	base = pyObjSet(base, "partial", partial)
-	base = pyObjSet(base, "sessions_scanned", scanned)
-	base = pyObjSet(base, "sessions_found", int64(len(files)))
-	base = pyObjSet(base, "elapsed_s", pyRoundN(pyFl(detcMono()-started), 2).f)
-	base = pyObjSet(base, "cached", false)
-	base = pyObjSet(base, "summary", detcSummaryLine(base))
+	base = jsonObjSet(base, "status", status)
+	base = jsonObjSet(base, "candidates", cands)
+	base = jsonObjSet(base, "totals", totals)
+	base = jsonObjSet(base, "partial", partial)
+	base = jsonObjSet(base, "sessions_scanned", scanned)
+	base = jsonObjSet(base, "sessions_found", int64(len(files)))
+	base = jsonObjSet(base, "elapsed_s", pyRoundN(pyFl(detcMono()-started), 2).f)
+	base = jsonObjSet(base, "cached", false)
+	base = jsonObjSet(base, "summary", detcSummaryLine(base))
 	if red.used {
 		detcRedactStatus(x, red.firstAt)
 	}
@@ -451,7 +451,7 @@ func detcReadCacheFile(path string) (any, bool) {
 	if err != nil || !utf8.Valid(b) {
 		return nil, false
 	}
-	v, jerr := pyJSONLoads(string(b))
+	v, jerr := jsonLoads(string(b))
 	if jerr == errPyJSONUnsure {
 		ptQFail("deterministic-candidates cache: json.loads cannot be reproduced")
 	}
@@ -459,24 +459,24 @@ func detcReadCacheFile(path string) (any, bool) {
 }
 
 // detcCacheLoad is cache_load(cache_dir, key, now); nil is None.
-func detcCacheLoad(dir, key string, now float64) pyObj {
+func detcCacheLoad(dir, key string, now float64) jsonObj {
 	v, ok := detcReadCacheFile(filepath.Join(dir, detcCacheName))
 	if !ok {
 		return nil
 	}
-	data, ok := v.(pyObj)
+	data, ok := v.(jsonObj)
 	if !ok {
 		return nil // AttributeError
 	}
-	entries, ok := ptQGet(data, "entries", pyObj{}).(pyObj)
+	entries, ok := ptQGet(data, "entries", jsonObj{}).(jsonObj)
 	if !ok {
 		return nil // AttributeError
 	}
-	entry, ok := ptQGet(entries, key, nil).(pyObj)
+	entry, ok := ptQGet(entries, key, nil).(jsonObj)
 	if !ok {
 		return nil
 	}
-	result, ok := ptQGet(entry, "result", nil).(pyObj)
+	result, ok := ptQGet(entry, "result", nil).(jsonObj)
 	if !ok {
 		return nil
 	}
@@ -500,7 +500,7 @@ func detcTypeName(v any) string {
 		return "str"
 	case []any:
 		return "list"
-	case pyObj:
+	case jsonObj:
 		return "dict"
 	case json.Number:
 		if pyNumberIsInt(x) {
@@ -517,21 +517,21 @@ func detcTypeName(v any) string {
 }
 
 // detcCacheStore is cache_store(cache_dir, key, result, now) (its bool is unused).
-func detcCacheStore(dir, key string, result pyObj, now float64) {
+func detcCacheStore(dir, key string, result jsonObj, now float64) {
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
 	path := filepath.Join(dir, detcCacheName)
-	var entries pyObj
+	var entries jsonObj
 	if v, ok := detcReadCacheFile(path); ok {
-		if d, isDict := v.(pyObj); isDict {
-			entries, _ = ptQGet(d, "entries", nil).(pyObj)
+		if d, isDict := v.(jsonObj); isDict {
+			entries, _ = ptQGet(d, "entries", nil).(jsonObj)
 		}
 	}
 	if entries == nil {
-		entries = pyObj{}
+		entries = jsonObj{}
 	}
-	entries = pyObjSet(entries, key, pyObj{{"saved_at", now}, {"result", result}})
+	entries = jsonObjSet(entries, key, jsonObj{{"saved_at", now}, {"result", result}})
 	if len(entries) > detcCacheMaxEntries {
 		type aged struct {
 			k string
@@ -539,7 +539,7 @@ func detcCacheStore(dir, key string, result pyObj, now float64) {
 		}
 		ages := make([]aged, 0, len(entries))
 		for _, kv := range entries {
-			d, ok := kv.v.(pyObj)
+			d, ok := kv.v.(jsonObj)
 			if !ok { // entries[k].get: AttributeError, which cache_store does not catch
 				panic(detcExc{"AttributeError", "'" + detcTypeName(kv.v) + "' object has no attribute 'get'"})
 			}
@@ -557,7 +557,7 @@ func detcCacheStore(dir, key string, result pyObj, now float64) {
 		for _, a := range ages[:len(entries)-detcCacheMaxEntries] {
 			drop[a.k] = true
 		}
-		kept := pyObj{}
+		kept := jsonObj{}
 		for _, kv := range entries {
 			if !drop[kv.k] {
 				kept = append(kept, kv)
@@ -565,5 +565,5 @@ func detcCacheStore(dir, key string, result pyObj, now float64) {
 		}
 		entries = kept
 	}
-	_ = writeStringAtomic(path, pyDumps(pyObj{{"entries", entries}}, true, false), 0o666)
+	_ = writeStringAtomic(path, jsonDumps(jsonObj{{"entries", entries}}, true, false), 0o666)
 }

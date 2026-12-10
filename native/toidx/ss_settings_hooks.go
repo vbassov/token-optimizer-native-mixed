@@ -244,7 +244,7 @@ func ssIterHooks(v any) ([]any, error) {
 	switch x := v.(type) {
 	case []any:
 		return x, nil
-	case string, pyObj:
+	case string, jsonObj:
 		return nil, nil
 	}
 	return nil, ssPyExc{"'" + ssPyTypeName(v) + "' object is not iterable"}
@@ -280,15 +280,15 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 	if !ok {
 		return 0, nil
 	}
-	ph, isObj := v.(pyObj)
+	ph, isObj := v.(jsonObj)
 	if !isObj {
 		return 0, ssNoAttr(v, "get")
 	}
-	desired := ptQGet(ph, "hooks", pyObj{})
+	desired := ptQGet(ph, "hooks", jsonObj{})
 	if !ptQTruthy(desired) {
 		return 0, nil
 	}
-	dd, isObj := desired.(pyObj)
+	dd, isObj := desired.(jsonObj)
 	if !isObj {
 		return 0, ssNoAttr(desired, "items")
 	}
@@ -299,7 +299,7 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 			continue
 		}
 		for _, g := range groups {
-			grp, isObj := g.(pyObj)
+			grp, isObj := g.(jsonObj)
 			if !isObj {
 				continue
 			}
@@ -312,7 +312,7 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 				return 0, err
 			}
 			for _, h := range hs {
-				ho, isObj := h.(pyObj)
+				ho, isObj := h.(jsonObj)
 				if !isObj {
 					continue
 				}
@@ -327,18 +327,18 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 	}
 	current, ok := ssSettingsReadForWrite(c)
 	if !ok {
-		current = pyObj{}
+		current = jsonObj{}
 	}
 	ch := ptQGet(current, "hooks", nil)
 	if !ptQTruthy(ch) {
 		return 0, nil
 	}
-	chd, isObj := ch.(pyObj)
+	chd, isObj := ch.(jsonObj)
 	if !isObj {
 		return 0, ssNoAttr(ch, "items")
 	}
 	removed := 0
-	newHooks := pyObj{}
+	newHooks := jsonObj{}
 	for _, ev := range chd {
 		groups, isList := ev.v.([]any)
 		if !isList {
@@ -347,7 +347,7 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 		}
 		var newGroups []any
 		for _, g := range groups {
-			grp, isObj := g.(pyObj)
+			grp, isObj := g.(jsonObj)
 			if !isObj {
 				newGroups = append(newGroups, g)
 				continue
@@ -361,7 +361,7 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 			}
 			kept := make([]any, 0, len(list))
 			for _, h := range list {
-				ho, isObj := h.(pyObj)
+				ho, isObj := h.(jsonObj)
 				if !isObj {
 					kept = append(kept, h)
 					continue
@@ -370,7 +370,7 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 				if id != "" {
 					// Python hashes (event, matcher, identity) only for a hook that has an identity.
 					switch mv.(type) {
-					case []any, pyObj:
+					case []any, jsonObj:
 						return 0, ssPyExc{"unhashable type: '" + ssPyTypeName(mv) + "'"}
 					}
 				}
@@ -381,17 +381,17 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 				kept = append(kept, h)
 			}
 			if len(kept) > 0 {
-				newGroups = append(newGroups, pyObjSet(ssObjCopy(grp), "hooks", kept))
+				newGroups = append(newGroups, jsonObjSet(ssObjCopy(grp), "hooks", kept))
 			}
 		}
 		if len(newGroups) > 0 {
-			newHooks = append(newHooks, pyKV{ev.k, newGroups})
+			newHooks = append(newHooks, jsonKV{ev.k, newGroups})
 		}
 	}
 	if removed == 0 {
 		return 0, nil
 	}
-	if !ssWriteSettingsAtomic(c, pyObjSet(ssObjCopy(current), "hooks", newHooks)) {
+	if !ssWriteSettingsAtomic(c, jsonObjSet(ssObjCopy(current), "hooks", newHooks)) {
 		return 0, nil
 	}
 	return removed, nil
@@ -420,7 +420,7 @@ func ssFixStaleSettingsPaths(c *ssCtx) int {
 	if !ok || len(settings) == 0 {
 		return 0
 	}
-	text := pyDumps(settings, true, false)
+	text := jsonDumps(settings, true, false)
 	current := strings.ReplaceAll(ssInstallRoot(c), `\`, "/")
 	norm := strings.ReplaceAll(text, `\\`, "/")
 	if !strings.Contains(norm, "/plugins/cache/") || !strings.Contains(norm, "token-optimizer") {
@@ -543,9 +543,9 @@ func ssMigrateStatuslineToStable(c *ssCtx) (bool, error) {
 	}
 	slv := ptQGet(settings, "statusLine", nil)
 	if !ptQTruthy(slv) {
-		slv = pyObj{}
+		slv = jsonObj{}
 	}
-	sl, isObj := slv.(pyObj)
+	sl, isObj := slv.(jsonObj)
 	if !isObj {
 		return false, ssNoAttr(slv, "get")
 	}
@@ -553,7 +553,7 @@ func ssMigrateStatuslineToStable(c *ssCtx) (bool, error) {
 	cmd, isStr := cv.(string)
 	if !isStr {
 		switch cv.(type) {
-		case []any, pyObj, nil:
+		case []any, jsonObj, nil:
 			return false, nil // falsy, or `in` on a container: no match
 		}
 		if !ptQTruthy(cv) {
@@ -585,7 +585,7 @@ func ssMigrateStatuslineToStable(c *ssCtx) (bool, error) {
 	if newCmd == cmd {
 		return false, nil
 	}
-	ns := pyObjSet(ssObjCopy(settings), "statusLine", pyObjSet(ssObjCopy(sl), "command", newCmd))
+	ns := jsonObjSet(ssObjCopy(settings), "statusLine", jsonObjSet(ssObjCopy(sl), "command", newCmd))
 	return ssWriteSettingsAtomic(c, ns), nil
 }
 
@@ -632,7 +632,7 @@ func ssHealDanglingStatusline(c *ssCtx) bool {
 	if !ok || len(settings) == 0 {
 		return false
 	}
-	sl, isObj := ptQGet(settings, "statusLine", nil).(pyObj)
+	sl, isObj := ptQGet(settings, "statusLine", nil).(jsonObj)
 	if !isObj {
 		return false
 	}
@@ -664,7 +664,7 @@ func ssHealDanglingStatusline(c *ssCtx) bool {
 	if !prevQuote && strings.IndexFunc(ours, isPySpace) >= 0 {
 		newCmd = string(rs[:start]) + "'" + ours + "'" + string(rs[end:])
 	}
-	ns := pyObjSet(ssObjCopy(settings), "statusLine", pyObjSet(ssObjCopy(sl), "command", newCmd))
+	ns := jsonObjSet(ssObjCopy(settings), "statusLine", jsonObjSet(ssObjCopy(sl), "command", newCmd))
 	return ssWriteSettingsAtomic(c, ns)
 }
 
@@ -701,17 +701,17 @@ type ssProvLedger struct {
 }
 
 func ssRecordsOK(v any) bool {
-	d, ok := v.(pyObj)
+	d, ok := v.(jsonObj)
 	if !ok {
 		return false
 	}
 	for _, kv := range d {
-		entries, ok := kv.v.(pyObj)
+		entries, ok := kv.v.(jsonObj)
 		if !ok {
 			return false
 		}
 		for _, e := range entries {
-			if _, ok := e.v.(pyObj); !ok {
+			if _, ok := e.v.(jsonObj); !ok {
 				return false
 			}
 		}
@@ -744,7 +744,7 @@ func ssLoadLedger(path, key string) ssProvLedger {
 		out.status = "corrupt"
 		return out
 	}
-	data, isObj := f.v.(pyObj)
+	data, isObj := f.v.(jsonObj)
 	if isObj {
 		if n, ok := ptQGet(data, "version", nil).(json.Number); ok && pyNumberIsInt(n) && pyIntRepr(n) != "1" {
 			out.status = "unreadable"
@@ -752,11 +752,11 @@ func ssLoadLedger(path, key string) ssProvLedger {
 		}
 	}
 	valid := isObj && ssPyEqual(ptQGet(data, "version", nil), json.Number("1")) &&
-		ssRecordsOK(ptQGet(data, "files", nil)) && ssRecordsOK(ptQGet(data, "contexts", pyObj{}))
+		ssRecordsOK(ptQGet(data, "files", nil)) && ssRecordsOK(ptQGet(data, "contexts", jsonObj{}))
 	if valid {
-		_, ok1 := ptQGet(data, "contexts_seeded", pyObj{}).(pyObj)
-		_, ok2 := ptQGet(data, "seeded", pyObj{}).(pyObj)
-		rep, ok3 := ptQGet(data, "reported", pyObj{}).(pyObj)
+		_, ok1 := ptQGet(data, "contexts_seeded", jsonObj{}).(jsonObj)
+		_, ok2 := ptQGet(data, "seeded", jsonObj{}).(jsonObj)
+		rep, ok3 := ptQGet(data, "reported", jsonObj{}).(jsonObj)
 		valid = ok1 && ok2 && ok3
 		if valid {
 			for _, kv := range rep {
@@ -778,13 +778,13 @@ func ssLoadLedger(path, key string) ssProvLedger {
 		return out
 	}
 	out.status = "ok"
-	if recs, ok := ptQGet(ptQGet(data, "contexts", pyObj{}).(pyObj), key, pyObj{}).(pyObj); ok {
+	if recs, ok := ptQGet(ptQGet(data, "contexts", jsonObj{}).(jsonObj), key, jsonObj{}).(jsonObj); ok {
 		for _, kv := range recs {
 			out.recorded[kv.k] = true
 		}
 	}
-	_, out.seeded = pyObjGet(ptQGet(data, "contexts_seeded", pyObj{}).(pyObj), key)
-	if list, ok := ptQGet(ptQGet(data, "reported", pyObj{}).(pyObj), key, []any{}).([]any); ok {
+	_, out.seeded = jsonObjGet(ptQGet(data, "contexts_seeded", jsonObj{}).(jsonObj), key)
+	if list, ok := ptQGet(ptQGet(data, "reported", jsonObj{}).(jsonObj), key, []any{}).([]any); ok {
 		for _, d := range list {
 			out.reported[d.(string)] = true
 		}
@@ -820,13 +820,13 @@ func ssLiveHookCommands(hj string) []string {
 	if !ok {
 		return nil
 	}
-	d, _ := v.(pyObj)
-	hooks, _ := ptQGet(d, "hooks", nil).(pyObj)
+	d, _ := v.(jsonObj)
+	hooks, _ := ptQGet(d, "hooks", nil).(jsonObj)
 	var out []string
 	for _, ev := range hooks {
 		groups, _ := ev.v.([]any)
 		for _, g := range groups {
-			grp, ok := g.(pyObj)
+			grp, ok := g.(jsonObj)
 			if !ok {
 				continue
 			}
@@ -839,13 +839,13 @@ func ssLiveHookCommands(hj string) []string {
 				if _, isStr := hv.(string); isStr {
 					continue
 				}
-				if _, isObj := hv.(pyObj); isObj {
+				if _, isObj := hv.(jsonObj); isObj {
 					continue
 				}
 				ptQFail("plugin_hooks_not_iterable")
 			}
 			for _, h := range list {
-				ho, ok := h.(pyObj)
+				ho, ok := h.(jsonObj)
 				if !ok {
 					continue
 				}

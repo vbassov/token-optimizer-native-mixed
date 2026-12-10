@@ -59,7 +59,7 @@ func dbGapRfKeepwarm(c *dbCtx) {
 
 // dbGapRfHistoryFresh is `0 <= now - _read_history(facade).get('built_at', 0) < DAY`.
 func dbGapRfHistoryFresh(c *dbCtx, now float64) bool {
-	history, isDict := (&dkModCtx{snap: c.SnapshotDir}).kwReadHistory().(pyObj)
+	history, isDict := (&dkModCtx{snap: c.SnapshotDir}).kwReadHistory().(jsonObj)
 	if !isDict {
 		dbGapRfRaise("AttributeError") // .get on a list, str, number or None
 	}
@@ -85,15 +85,15 @@ func dbGapRfRefreshHistory(c *dbCtx, now float64) {
 		sessions = append(sessions, month)
 	}
 	history := rpKWNewGapHistory(sessions)
-	buckets := pyObj{}
+	buckets := jsonObj{}
 	for _, elapsed := range dbGapRfBuckets {
 		atRisk, returned := history.counts(now, float64(elapsed), 3600)
-		buckets = append(buckets, pyKV{strconv.FormatInt(elapsed, 10),
-			pyObj{{"at_risk", int64(atRisk)}, {"returned", int64(returned)}}})
+		buckets = append(buckets, jsonKV{strconv.FormatInt(elapsed, 10),
+			jsonObj{{"at_risk", int64(atRisk)}, {"returned", int64(returned)}}})
 	}
-	output := pyObj{{"built_at", now}, {"buckets", buckets}}
+	output := jsonObj{{"built_at", now}, {"buckets", buckets}}
 	dbGapRfMustReplace(filepath.Join(c.SnapshotDir, "keepwarm_return_history.json"), ".keepwarm-history-",
-		pyDumps(output, true, false))
+		jsonDumps(output, true, false))
 }
 
 // dbGapRfPruneMarkers mirrors keepwarm_auto.prune_markers(facade, now): regular kw2-ended-,

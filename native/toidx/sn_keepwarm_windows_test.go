@@ -164,22 +164,22 @@ func TestSnKwForegroundNeedsTheSetting(t *testing.T) {
 	in := dkKwIn{sid: "s1", ctx: int64(500000), idle: 3300, model: "claude-sonnet-4-5", lifetime: dkKwLifetime,
 		five: 10.0, week: 10.0, now: ptNow(), haveRows: true}
 	if d := k.dk.kwDecide(in); dkKwGet(d, "action") != "stop" || dkKwGet(d, "reason") != "off" {
-		t.Errorf("decision with the kill switch: %s", pyDumps(d, true, true))
+		t.Errorf("decision with the kill switch: %s", jsonDumps(d, true, true))
 	}
 	in.headless = true
 	if d := k.dk.kwDecide(in); dkKwGet(d, "action") != "stop" || dkKwGet(d, "reason") != "kill-switch" {
-		t.Errorf("headless decision with the kill switch: %s", pyDumps(d, true, true))
+		t.Errorf("headless decision with the kill switch: %s", jsonDumps(d, true, true))
 	}
 }
 
 func TestSnKwCapCounts(t *testing.T) {
 	now := 1_000_000.0
 	pauseStart := now - 3300
-	row := func(sid, id string, ts float64) pyObj {
+	row := func(sid, id string, ts float64) jsonObj {
 		o := snParse(t, mustJSON(snAutoWarm(sid, id, ts)))
 		return o
 	}
-	left := func(rows []pyObj) (pause, session, day int64) {
+	left := func(rows []jsonObj) (pause, session, day int64) {
 		c := dkKwCapCounts(rows, "s1", pauseStart, now)
 		return c[0].v.(int64), c[1].v.(int64), c[2].v.(int64)
 	}
@@ -191,24 +191,24 @@ func TestSnKwCapCounts(t *testing.T) {
 		t.Errorf("no rows: %d %d %d", p, s, d)
 	}
 	// two attempts in this pause: pause cap used up, session and day count them too
-	rows := []pyObj{row("s1", "a", now-3000), row("s1", "b", now-2000)}
+	rows := []jsonObj{row("s1", "a", now-3000), row("s1", "b", now-2000)}
 	if p, s, d := left(rows); p != 0 || s != 2 || d != 6 {
 		t.Errorf("two in the pause: %d %d %d", p, s, d)
 	}
 	// a firing row and its ok row are one attempt
 	fire := snParse(t, mustJSON(map[string]any{"source": "keepwarm-headless", "action": "warm", "auto": true,
 		"status": "firing", "session_id": "s1", "action_id": "a", "ts": now - 3000}))
-	if p, _, _ := left([]pyObj{fire, row("s1", "a", now-2990)}); p != 1 {
+	if p, _, _ := left([]jsonObj{fire, row("s1", "a", now-2990)}); p != 1 {
 		t.Errorf("firing+ok counted twice: pause_left %d", p)
 	}
 	// a cancelled attempt is free
 	cancel := snParse(t, mustJSON(map[string]any{"source": "keepwarm-headless", "action": "warm", "auto": true,
 		"status": "cancelled", "session_id": "s1", "action_id": "a", "ts": now - 2999}))
-	if p, _, d := left([]pyObj{row("s1", "a", now-3000), cancel}); p != 2 || d != 8 {
+	if p, _, d := left([]jsonObj{row("s1", "a", now-3000), cancel}); p != 2 || d != 8 {
 		t.Errorf("cancelled attempt counted: %d %d", p, d)
 	}
 	// four earlier attempts of the session (before this pause): session cap used up, pause not
-	var earlier []pyObj
+	var earlier []jsonObj
 	for i := 0; i < 4; i++ {
 		earlier = append(earlier, row("s1", fmt.Sprint("e", i), now-5000-float64(i)))
 	}
@@ -216,7 +216,7 @@ func TestSnKwCapCounts(t *testing.T) {
 		t.Errorf("four earlier: %d %d %d", p, s, d)
 	}
 	// eight attempts by other sessions: day cap used up
-	var others []pyObj
+	var others []jsonObj
 	for i := 0; i < 8; i++ {
 		others = append(others, row(fmt.Sprint("o", i), fmt.Sprint("o", i), now-4000))
 	}
@@ -227,7 +227,7 @@ func TestSnKwCapCounts(t *testing.T) {
 	old := row("s1", "old", now-90000)
 	manual := snParse(t, mustJSON(map[string]any{"source": "claude-code-mod", "action": "warm", "auto": false,
 		"status": "ok", "session_id": "s1", "action_id": "m", "ts": now - 100}))
-	if p, s, d := left([]pyObj{old, manual}); p != 2 || s != 4 || d != 8 {
+	if p, s, d := left([]jsonObj{old, manual}); p != 2 || s != 4 || d != 8 {
 		t.Errorf("old and manual rows counted: %d %d %d", p, s, d)
 	}
 }
@@ -264,7 +264,7 @@ func TestSnKwDecideSpendGuards(t *testing.T) {
 	cases := []tc{
 		{"control: everything in order", nil, "due"},
 		{"pause cap reached", func(k *snKw, t *testing.T, in *dkKwIn) {
-			in.rows = []pyObj{snParse(t, mustJSON(snAutoWarm("s1", "a", now-3000))), snParse(t, mustJSON(snAutoWarm("s1", "b", now-2000)))}
+			in.rows = []jsonObj{snParse(t, mustJSON(snAutoWarm("s1", "a", now-3000))), snParse(t, mustJSON(snAutoWarm("s1", "b", now-2000)))}
 		}, "cap-pause"},
 		{"session cap reached", func(k *snKw, t *testing.T, in *dkKwIn) {
 			for i := 0; i < 4; i++ {
@@ -279,10 +279,10 @@ func TestSnKwDecideSpendGuards(t *testing.T) {
 		{"a failed proof today", func(k *snKw, t *testing.T, in *dkKwIn) {
 			r := snAutoWarm("s1", "bad", now-7000)
 			r["proof"] = false
-			in.rows = []pyObj{snParse(t, mustJSON(r))}
+			in.rows = []jsonObj{snParse(t, mustJSON(r))}
 		}, "failed-proof"},
 		{"ledger row from the future", func(k *snKw, t *testing.T, in *dkKwIn) {
-			in.rows = []pyObj{snParse(t, mustJSON(snAutoWarm("s1", "f", now+500)))}
+			in.rows = []jsonObj{snParse(t, mustJSON(snAutoWarm("s1", "f", now+500)))}
 		}, "accounting-unavailable"},
 		{"five hour limit", func(k *snKw, t *testing.T, in *dkKwIn) { in.five = 80.0 }, "limits"},
 		{"weekly limit", func(k *snKw, t *testing.T, in *dkKwIn) { in.week = 90.0 }, "limits"},
@@ -336,7 +336,7 @@ func TestSnKwDecideSpendGuards(t *testing.T) {
 			action, reason := dkKwGet(d, "action"), dkKwGet(d, "reason")
 			if c.want == "due" {
 				if action != "ping" || reason != "due" {
-					t.Fatalf("control did not ping: %s", pyDumps(d, true, true))
+					t.Fatalf("control did not ping: %s", jsonDumps(d, true, true))
 				}
 				return
 			}
@@ -352,7 +352,7 @@ func TestSnKwDecideSpendGuards(t *testing.T) {
 func TestSnKwHeadlessDecisionTimingWindow(t *testing.T) {
 	k := newSnKw(t, nil)
 	now := 2_000_000.0
-	rec := func(sinceTurn float64) pyObj {
+	rec := func(sinceTurn float64) jsonObj {
 		return snParse(t, mustJSON(map[string]any{"session_id": "s1", "last_turn_ts": now - sinceTurn,
 			"prefix_proxy": 500000, "model": "claude-sonnet-4-5", "ttl_kind": "1h"}))
 	}
@@ -368,19 +368,19 @@ func TestSnKwHeadlessDecisionTimingWindow(t *testing.T) {
 	for _, tc := range cases {
 		d := k.dk.kwHeadlessDecision(rec(tc.since), now, 10.0, 10.0, nil)
 		if dkKwGet(d, "action") != "stop" || dkKwGet(d, "reason") != tc.reason {
-			t.Errorf("%.0fs after the turn: %s, want stop/%s", tc.since, pyDumps(d, true, true), tc.reason)
+			t.Errorf("%.0fs after the turn: %s, want stop/%s", tc.since, jsonDumps(d, true, true), tc.reason)
 		}
 	}
 	// a proven ping resets the clock: 100 s after it nothing is due although the turn is old
 	ping := snParse(t, mustJSON(map[string]any{"session_id": "s1", "action": "warm", "status": "ok", "proof": true, "ts": now - 100}))
-	if d := k.dk.kwHeadlessDecision(rec(3400), now, 10.0, 10.0, []pyObj{ping}); dkKwGet(d, "reason") != "not-due" {
-		t.Errorf("after a proven ping: %s", pyDumps(d, true, true))
+	if d := k.dk.kwHeadlessDecision(rec(3400), now, 10.0, 10.0, []jsonObj{ping}); dkKwGet(d, "reason") != "not-due" {
+		t.Errorf("after a proven ping: %s", jsonDumps(d, true, true))
 	}
 	// 5 minute caches are never warmed
 	short := snParse(t, mustJSON(map[string]any{"session_id": "s1", "last_turn_ts": now - 3400,
 		"prefix_proxy": 500000, "model": "claude-sonnet-4-5", "ttl_kind": "5m"}))
 	if d := k.dk.kwHeadlessDecision(short, now, 10.0, 10.0, nil); dkKwGet(d, "action") != "stop" {
-		t.Errorf("5m cache pinged: %s", pyDumps(d, true, true))
+		t.Errorf("5m cache pinged: %s", jsonDumps(d, true, true))
 	}
 }
 

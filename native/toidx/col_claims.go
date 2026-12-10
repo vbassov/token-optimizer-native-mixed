@@ -25,17 +25,17 @@ var colShareFields = [6]string{"inp", "out", "cr", "cc", "cc_1h", "cc_5m"}
 // colReqs is a {request key: usage dict} with insertion order.
 type colReqs struct {
 	keys []string
-	m    map[string]pyObj
+	m    map[string]jsonObj
 }
 
-func newColReqs() *colReqs { return &colReqs{m: map[string]pyObj{}} }
+func newColReqs() *colReqs { return &colReqs{m: map[string]jsonObj{}} }
 
-func (r *colReqs) get(k string) (pyObj, bool) {
+func (r *colReqs) get(k string) (jsonObj, bool) {
 	u, ok := r.m[k]
 	return u, ok
 }
 
-func (r *colReqs) set(k string, u pyObj) {
+func (r *colReqs) set(k string, u jsonObj) {
 	if _, ok := r.m[k]; !ok {
 		r.keys = append(r.keys, k)
 	}
@@ -49,11 +49,11 @@ func (r *colReqs) len() int {
 	return len(r.keys)
 }
 
-// obj is the dict as a pyObj (the entries are shared, not copied).
-func (r *colReqs) obj() pyObj {
-	out := make(pyObj, len(r.keys))
+// obj is the dict as a jsonObj (the entries are shared, not copied).
+func (r *colReqs) obj() jsonObj {
+	out := make(jsonObj, len(r.keys))
 	for i, k := range r.keys {
-		out[i] = pyKV{k, r.m[k]}
+		out[i] = jsonKV{k, r.m[k]}
 	}
 	return out
 }
@@ -63,13 +63,13 @@ func colReqsOf(v any) *colReqs {
 	if !colTruthy(v) {
 		return nil
 	}
-	o, ok := v.(pyObj)
+	o, ok := v.(jsonObj)
 	if !ok {
 		colFail("request_usage_not_a_dict")
 	}
 	r := newColReqs()
 	for _, kv := range o {
-		u, ok := kv.v.(pyObj)
+		u, ok := kv.v.(jsonObj)
 		if !ok {
 			colFail("request_usage_entry_not_a_dict")
 		}
@@ -247,15 +247,15 @@ func colNetOfCounted(requests *colReqs, counted, own map[string]*colShare) *colR
 				if share != nil {
 					sub = share.f[j]
 				}
-				entry = pyObjSet(entry, name, max(p.f[j], raw-sub, 0))
+				entry = jsonObjSet(entry, name, max(p.f[j], raw-sub, 0))
 			}
 			calls := int64(1)
 			if share != nil && share.n >= 1 {
 				calls = 0
 			}
-			entry = pyObjSet(entry, "n", max(p.n, calls))
+			entry = jsonObjSet(entry, "n", max(p.n, calls))
 			if prior != nil {
-				entry = pyObjSet(entry, "day", colOr(prior.day, colGet(u, "day")))
+				entry = jsonObjSet(entry, "day", colOr(prior.day, colGet(u, "day")))
 				rec := prior.model
 				keep := false
 				if colTruthy(rec) {
@@ -263,13 +263,13 @@ func colNetOfCounted(requests *colReqs, counted, own map[string]*colShare) *colR
 					keep = s != "unknown" && !strings.HasPrefix(s, "<")
 				}
 				if keep {
-					entry = pyObjSet(entry, "model", rec)
+					entry = jsonObjSet(entry, "model", rec)
 				} else {
-					entry = pyObjSet(entry, "model", colOr(colGet(u, "model"), rec))
+					entry = jsonObjSet(entry, "model", colOr(colGet(u, "model"), rec))
 				}
 			}
 		} else {
-			entry = pyObjSet(entry, "n", int64(1))
+			entry = jsonObjSet(entry, "n", int64(1))
 		}
 		net.set(key, entry)
 	}
@@ -307,11 +307,11 @@ func colRetainedRequests(db *pyDB, ownerID string, keys []string) *colReqs {
 		if !colTruthy(r[1]) && !anyField {
 			continue
 		}
-		entry := make(pyObj, 0, 9)
+		entry := make(jsonObj, 0, 9)
 		for j, name := range colShareFields {
-			entry = append(entry, pyKV{name, colPyInt(r[2+j])})
+			entry = append(entry, jsonKV{name, colPyInt(r[2+j])})
 		}
-		entry = append(entry, pyKV{"n", colPyInt(r[1])}, pyKV{"model", colOr(r[8], "unknown")}, pyKV{"day", r[9]})
+		entry = append(entry, jsonKV{"n", colPyInt(r[1])}, jsonKV{"model", colOr(r[8], "unknown")}, jsonKV{"day", r[9]})
 		kept.set("__noreq__kept:"+ptQStr(r[0]), entry)
 	}
 	return kept
@@ -357,7 +357,7 @@ func colClaimRequests(db *pyDB, ownerID string, net *colReqs) {
 		stop := false
 		for _, v := range r[9:] {
 			switch v.(type) {
-			case pyObj, []any, map[string]any:
+			case jsonObj, []any, map[string]any:
 				stop = true // binding a container raises a sqlite3.Error: swallowed
 			}
 		}
@@ -406,13 +406,13 @@ func colNetAndRecord(requests *colReqs, ledger map[string]*colShare) (*colReqs, 
 }
 
 // colEmptyBuckets is _empty_model_buckets().
-func colEmptyBuckets() pyObj {
-	return pyObj{{"fresh_input", int64(0)}, {"cache_read", int64(0)}, {"cache_create", int64(0)},
+func colEmptyBuckets() jsonObj {
+	return jsonObj{{"fresh_input", int64(0)}, {"cache_read", int64(0)}, {"cache_create", int64(0)},
 		{"cache_create_1h", int64(0)}, {"cache_create_5m", int64(0)}, {"output", int64(0)}}
 }
 
 // colBucketsAdd adds one request's usage into a bucket dict built by colEmptyBuckets.
-func colBucketsAdd(b pyObj, u pyObj, val func(pyObj, string) int64) {
+func colBucketsAdd(b jsonObj, u jsonObj, val func(jsonObj, string) int64) {
 	add := func(i int, n int64) { b[i].v = b[i].v.(int64) + n }
 	add(0, val(u, "inp"))
 	add(1, val(u, "cr"))
@@ -422,56 +422,56 @@ func colBucketsAdd(b pyObj, u pyObj, val func(pyObj, string) int64) {
 	add(5, val(u, "out"))
 }
 
-func colIntOrZero(u pyObj, k string) int64 { return colPyInt(colGet(u, k)) }
+func colIntOrZero(u jsonObj, k string) int64 { return colPyInt(colGet(u, k)) }
 
 // colClaimDailyUsage is _daily_usage_from_merged(merged) (P2's port).
-func colClaimDailyUsage(merged *colReqs) pyObj { return colDailyUsageFromMerged(merged.obj()) }
+func colClaimDailyUsage(merged *colReqs) jsonObj { return colDailyUsageFromMerged(merged.obj()) }
 
 // colMergeDailyUsage is _merge_daily_usage(into, other).
-func colMergeDailyUsage(into pyObj, other any) pyObj {
+func colMergeDailyUsage(into jsonObj, other any) jsonObj {
 	for _, dkv := range colObjOrEmpty(other) {
-		models, ok := dkv.v.(pyObj)
+		models, ok := dkv.v.(jsonObj)
 		if !ok {
 			continue
 		}
-		dstDay, isObj := colGetDef(into, dkv.k, nil).(pyObj)
-		if _, has := pyObjGet(into, dkv.k); has && !isObj {
+		dstDay, isObj := colGetDef(into, dkv.k, nil).(jsonObj)
+		if _, has := jsonObjGet(into, dkv.k); has && !isObj {
 			colFail("daily_usage_day_not_a_dict")
 		}
 		if dstDay == nil {
-			dstDay = pyObj{}
+			dstDay = jsonObj{}
 		}
 		for _, mkv := range models {
-			parts, ok := mkv.v.(pyObj)
+			parts, ok := mkv.v.(jsonObj)
 			if !ok {
 				continue
 			}
-			dst, isObj := colGetDef(dstDay, mkv.k, nil).(pyObj)
-			if _, has := pyObjGet(dstDay, mkv.k); has && !isObj {
+			dst, isObj := colGetDef(dstDay, mkv.k, nil).(jsonObj)
+			if _, has := jsonObjGet(dstDay, mkv.k); has && !isObj {
 				colFail("daily_usage_model_not_a_dict")
 			}
 			if dst == nil {
-				dst = pyObj{}
+				dst = jsonObj{}
 			}
 			for _, p := range parts {
-				dst = pyObjSet(dst, p.k, colPyInt(colGet(dst, p.k))+colPyInt(p.v))
+				dst = jsonObjSet(dst, p.k, colPyInt(colGet(dst, p.k))+colPyInt(p.v))
 			}
-			dstDay = pyObjSet(dstDay, mkv.k, dst)
+			dstDay = jsonObjSet(dstDay, mkv.k, dst)
 		}
-		into = pyObjSet(into, dkv.k, dstDay)
+		into = jsonObjSet(into, dkv.k, dstDay)
 	}
 	return into
 }
 
 // colParse is _parse_session_jsonl(path) as a dict (nil = None).
-func colParse(e *colEnv, path string) pyObj { return colDepParseSession(e, path) }
+func colParse(e *colEnv, path string) jsonObj { return colDepParseSession(e, path) }
 
 // colSessionMergedRequests is _session_merged_requests(filepath, parsed,
 // subagent_files) (nil = None).
-func colSessionMergedRequests(e *colEnv, path string, parsed pyObj, subs []string) *colReqs {
+func colSessionMergedRequests(e *colEnv, path string, parsed jsonObj, subs []string) *colReqs {
 	type pf struct {
 		path string
-		p    pyObj
+		p    jsonObj
 	}
 	perFile := []pf{{path, parsed}}
 	for _, c := range colDepSessionCopyFiles(e, path) {
@@ -484,7 +484,7 @@ func colSessionMergedRequests(e *colEnv, path string, parsed pyObj, subs []strin
 		if f.p == nil {
 			continue
 		}
-		if _, ok := pyObjGet(f.p, "request_usage"); !ok {
+		if _, ok := jsonObjGet(f.p, "request_usage"); !ok {
 			return nil
 		}
 	}
@@ -505,7 +505,7 @@ func colSessionMergedRequests(e *colEnv, path string, parsed pyObj, subs []strin
 				continue
 			}
 			for _, field := range colShareFields {
-				prev = pyObjSet(prev, field, max(colPyInt(colGet(prev, field)), colPyInt(colGet(u, field))))
+				prev = jsonObjSet(prev, field, max(colPyInt(colGet(prev, field)), colPyInt(colGet(u, field))))
 			}
 			var days []string
 			for _, d := range []any{colGet(prev, "day"), colGet(u, "day")} {
@@ -518,9 +518,9 @@ func colSessionMergedRequests(e *colEnv, path string, parsed pyObj, subs []strin
 				}
 			}
 			if len(days) > 0 {
-				prev = pyObjSet(prev, "day", slicesMin(days))
+				prev = jsonObjSet(prev, "day", slicesMin(days))
 			} else {
-				prev = pyObjSet(prev, "day", nil)
+				prev = jsonObjSet(prev, "day", nil)
 			}
 			var models []string
 			for _, m := range []any{colGet(prev, "model"), colGet(u, "model")} {
@@ -536,9 +536,9 @@ func colSessionMergedRequests(e *colEnv, path string, parsed pyObj, subs []strin
 			}
 			if len(models) > 0 {
 				sort.Strings(models)
-				prev = pyObjSet(prev, "model", models[0])
+				prev = jsonObjSet(prev, "model", models[0])
 			} else {
-				prev = pyObjSet(prev, "model", colOr(colGet(prev, "model"), colGet(u, "model")))
+				prev = jsonObjSet(prev, "model", colOr(colGet(prev, "model"), colGet(u, "model")))
 			}
 			merged.m[key] = prev
 		}
@@ -560,11 +560,11 @@ func slicesMin(s []string) string {
 // _parsed_with_requests reads.
 type colAggTotals struct {
 	input, output, cacheRead, cacheCreate, cc1h, cc5m, apiCalls int64
-	modelUsage, breakdown                                       pyObj
+	modelUsage, breakdown                                       jsonObj
 }
 
-func colReqField(u pyObj, k string) int64 {
-	v, ok := pyObjGet(u, k)
+func colReqField(u jsonObj, k string) int64 {
+	v, ok := jsonObjGet(u, k)
 	if !ok {
 		colFail("request_usage_key_error")
 	}
@@ -576,7 +576,7 @@ func colReqField(u pyObj, k string) int64 {
 }
 
 func colAggregateTotals(requests *colReqs) colAggTotals {
-	t := colAggTotals{modelUsage: pyObj{}, breakdown: pyObj{}}
+	t := colAggTotals{modelUsage: jsonObj{}, breakdown: jsonObj{}}
 	for _, k := range requests.keys {
 		u := requests.m[k]
 		if colNetRequestIsEmpty(u) {
@@ -592,7 +592,7 @@ func colAggregateTotals(requests *colReqs) colAggTotals {
 		if !colTruthy(colGet(u, "advisor")) && colTruthy(colGetDef(u, "n", int64(1))) {
 			t.apiCalls++
 		}
-		mv, ok := pyObjGet(u, "model")
+		mv, ok := jsonObjGet(u, "model")
 		if !ok {
 			colFail("request_usage_key_error")
 		}
@@ -601,19 +601,19 @@ func colAggregateTotals(requests *colReqs) colAggTotals {
 			colFail("request_model_not_str")
 		}
 		prev, _ := colGet(t.modelUsage, model).(int64)
-		t.modelUsage = pyObjSet(t.modelUsage, model, prev+inp+cc+out)
-		bd, _ := colGet(t.breakdown, model).(pyObj)
+		t.modelUsage = jsonObjSet(t.modelUsage, model, prev+inp+cc+out)
+		bd, _ := colGet(t.breakdown, model).(jsonObj)
 		if bd == nil {
 			bd = colEmptyBuckets()
 		}
 		colBucketsAdd(bd, u, colReqField)
-		t.breakdown = pyObjSet(t.breakdown, model, bd)
+		t.breakdown = jsonObjSet(t.breakdown, model, bd)
 	}
 	return t
 }
 
 // colParsedWithRequests is _parsed_with_requests(parsed, requests).
-func colParsedWithRequests(parsed pyObj, requests *colReqs) pyObj {
+func colParsedWithRequests(parsed jsonObj, requests *colReqs) jsonObj {
 	agg := colAggregateTotals(requests)
 	full := agg.input + agg.cacheRead + agg.cacheCreate
 	hit := 0.0
@@ -621,7 +621,7 @@ func colParsedWithRequests(parsed pyObj, requests *colReqs) pyObj {
 		hit = float64(agg.cacheRead) / float64(full)
 	}
 	out := colCopyObj(parsed)
-	for _, kv := range []pyKV{
+	for _, kv := range []jsonKV{
 		{"total_input_tokens", full},
 		{"total_output_tokens", agg.output},
 		{"total_cache_read", agg.cacheRead},
@@ -635,13 +635,13 @@ func colParsedWithRequests(parsed pyObj, requests *colReqs) pyObj {
 		{"api_calls", agg.apiCalls},
 		{"request_usage", requests.obj()},
 	} {
-		out = pyObjSet(out, kv.k, kv.v)
+		out = jsonObjSet(out, kv.k, kv.v)
 	}
 	return out
 }
 
 // colParsedNetOfCounted is _parsed_net_of_counted(parsed, counted, own).
-func colParsedNetOfCounted(parsed pyObj, counted, own map[string]*colShare) pyObj {
+func colParsedNetOfCounted(parsed jsonObj, counted, own map[string]*colShare) jsonObj {
 	requests := colReqsOf(colGet(parsed, "request_usage"))
 	if requests == nil || (len(counted) == 0 && len(own) == 0) {
 		return parsed
@@ -650,7 +650,7 @@ func colParsedNetOfCounted(parsed pyObj, counted, own map[string]*colShare) pyOb
 }
 
 // colParsedNetOfLedger is _parsed_net_of_ledger(parsed, ledger).
-func colParsedNetOfLedger(parsed pyObj, ledger map[string]*colShare) pyObj {
+func colParsedNetOfLedger(parsed jsonObj, ledger map[string]*colShare) jsonObj {
 	requests := colReqsOf(colGet(parsed, "request_usage"))
 	if requests == nil {
 		return parsed
@@ -699,46 +699,46 @@ func colStampUsageParserVersion(db *pyDB, path string) {
 }
 
 // colSessionDailyMetrics is _session_daily_metrics(parsed, subagent_files).
-func colSessionDailyMetrics(e *colEnv, parsed pyObj, subs []string) pyObj {
-	metrics := colDeepCopy(colObjOrEmpty(colGet(parsed, "daily_metrics"))).(pyObj)
+func colSessionDailyMetrics(e *colEnv, parsed jsonObj, subs []string) jsonObj {
+	metrics := colDeepCopy(colObjOrEmpty(colGet(parsed, "daily_metrics"))).(jsonObj)
 	for _, path := range subs {
 		child := colParse(e, path)
 		for _, dkv := range colObjOrEmpty(colGet(child, "daily_metrics")) {
-			values, ok := dkv.v.(pyObj)
+			values, ok := dkv.v.(jsonObj)
 			if !ok {
 				colFail("daily_metrics_day_not_a_dict")
 			}
-			target, has := pyObjGet(metrics, dkv.k)
-			tgt, isObj := target.(pyObj)
+			target, has := jsonObjGet(metrics, dkv.k)
+			tgt, isObj := target.(jsonObj)
 			if !has {
-				tgt = pyObj{{"message_count", int64(0)}, {"duration_minutes", int64(0)},
-					{"skills", pyObj{}}, {"subagents", pyObj{}}, {"tool_calls", pyObj{}}}
+				tgt = jsonObj{{"message_count", int64(0)}, {"duration_minutes", int64(0)},
+					{"skills", jsonObj{}}, {"subagents", jsonObj{}}, {"tool_calls", jsonObj{}}}
 			} else if !isObj {
 				colFail("daily_metrics_day_not_a_dict")
 			}
 			for _, name := range []string{"skills", "subagents"} {
-				src, has := pyObjGet(values, name)
+				src, has := jsonObjGet(values, name)
 				if !has {
-					src = pyObj{}
+					src = jsonObj{}
 				}
-				srcObj, ok := src.(pyObj)
+				srcObj, ok := src.(jsonObj)
 				if !ok {
 					colFail("daily_metrics_counts_not_a_dict")
 				}
 				for _, ckv := range srcObj {
-					cur, has := pyObjGet(tgt, name)
+					cur, has := jsonObjGet(tgt, name)
 					if !has {
-						cur = pyObj{}
+						cur = jsonObj{}
 					}
-					curObj, ok := cur.(pyObj)
+					curObj, ok := cur.(jsonObj)
 					if !ok {
 						colFail("daily_metrics_counts_not_a_dict")
 					}
-					curObj = pyObjSet(curObj, ckv.k, colAddNum(colGetDef(curObj, ckv.k, int64(0)), ckv.v))
-					tgt = pyObjSet(tgt, name, curObj)
+					curObj = jsonObjSet(curObj, ckv.k, colAddNum(colGetDef(curObj, ckv.k, int64(0)), ckv.v))
+					tgt = jsonObjSet(tgt, name, curObj)
 				}
 			}
-			metrics = pyObjSet(metrics, dkv.k, tgt)
+			metrics = jsonObjSet(metrics, dkv.k, tgt)
 		}
 	}
 	return metrics
@@ -749,7 +749,7 @@ func colSessionDailyMetrics(e *colEnv, parsed pyObj, subs []string) pyObj {
 func colActivityBounds(maps ...any) []string {
 	set := map[string]bool{}
 	for _, m := range maps {
-		if o, ok := m.(pyObj); ok {
+		if o, ok := m.(jsonObj); ok {
 			for _, d := range colActivityDays(o) {
 				set[d] = true
 			}
@@ -766,7 +766,7 @@ func colActivityBounds(maps ...any) []string {
 // colSessionDailyUsage is _session_daily_usage(filepath, parsed,
 // subagent_files, conn, live_owners). parsed nil: parsed here (Python's None);
 // subs nil with haveSubs false: _session_subagent_files; db nil: no claims.
-func colSessionDailyUsage(e *colEnv, path string, parsed pyObj, subs []string, haveSubs bool, db *pyDB, live map[int64]bool) pyObj {
+func colSessionDailyUsage(e *colEnv, path string, parsed jsonObj, subs []string, haveSubs bool, db *pyDB, live map[int64]bool) jsonObj {
 	if parsed == nil {
 		parsed = colParse(e, path)
 	}
@@ -775,7 +775,7 @@ func colSessionDailyUsage(e *colEnv, path string, parsed pyObj, subs []string, h
 	}
 	merged := colSessionMergedRequests(e, path, parsed, subs)
 	if merged == nil {
-		combined := pyObj{}
+		combined := jsonObj{}
 		combined = colMergeDailyUsage(combined, colObjOrEmpty(colGet(parsed, "daily_usage")))
 		for _, s := range subs {
 			combined = colMergeDailyUsage(combined, colObjOrEmpty(colGet(colParse(e, s), "daily_usage")))
@@ -800,10 +800,10 @@ func colSessionDailyUsage(e *colEnv, path string, parsed pyObj, subs []string, h
 
 // colEvidence is what _session_activity_evidence returns.
 type colEvidence struct {
-	DailyUsage  pyObj    // "daily_usage"
-	ParentUsage pyObj    // "parent_usage"
-	Calls       pyObj    // "calls"
-	Metrics     pyObj    // "metrics"
+	DailyUsage  jsonObj  // "daily_usage"
+	ParentUsage jsonObj  // "parent_usage"
+	Calls       jsonObj  // "calls"
+	Metrics     jsonObj  // "metrics"
 	Bounds      []string // "bounds"
 }
 
@@ -811,7 +811,7 @@ type colEvidence struct {
 // subagent_files, conn, live_owners); nil when the transcript does not parse.
 // parsed nil means None (parsed here); haveSubs false means subagent_files
 // None; db nil means conn None.
-func colSessionActivityEvidence(e *colEnv, path string, parsed pyObj, subs []string, haveSubs bool, db *pyDB, live map[int64]bool) *colEvidence {
+func colSessionActivityEvidence(e *colEnv, path string, parsed jsonObj, subs []string, haveSubs bool, db *pyDB, live map[int64]bool) *colEvidence {
 	if parsed == nil {
 		parsed = colParse(e, path)
 		if parsed == nil {
@@ -824,10 +824,10 @@ func colSessionActivityEvidence(e *colEnv, path string, parsed pyObj, subs []str
 	metrics := colSessionDailyMetrics(e, parsed, subs)
 	merged := colSessionMergedRequests(e, path, parsed, subs)
 	parent := parsed
-	var dailyUsage pyObj
+	var dailyUsage jsonObj
 	var callReqs *colReqs
 	if merged == nil {
-		dailyUsage = pyObj{}
+		dailyUsage = jsonObj{}
 		dailyUsage = colMergeDailyUsage(dailyUsage, colObjOrEmpty(colGet(parsed, "daily_usage")))
 		for _, s := range subs {
 			dailyUsage = colMergeDailyUsage(dailyUsage, colObjOrEmpty(colGet(colParse(e, s), "daily_usage")))
@@ -871,7 +871,7 @@ func colSessionActivityEvidence(e *colEnv, path string, parsed pyObj, subs []str
 
 // colDailyCalls is `calls = dict(parsed.get("daily_calls") or {})` plus one
 // per counted, dated, non-advisor request.
-func colDailyCalls(parsed pyObj, reqs *colReqs) pyObj {
+func colDailyCalls(parsed jsonObj, reqs *colReqs) jsonObj {
 	calls := colCopyObj(colObjOrEmpty(colGet(parsed, "daily_calls")))
 	if reqs == nil {
 		return calls
@@ -885,7 +885,7 @@ func colDailyCalls(parsed pyObj, reqs *colReqs) pyObj {
 		if !ok {
 			colFail("request_day_not_str")
 		}
-		calls = pyObjSet(calls, day, colAddNum(colGetDef(calls, day, int64(0)), int64(1)))
+		calls = jsonObjSet(calls, day, colAddNum(colGetDef(calls, day, int64(0)), int64(1)))
 	}
 	return calls
 }

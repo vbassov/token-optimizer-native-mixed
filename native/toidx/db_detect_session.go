@@ -37,12 +37,12 @@ func dbDetectStripANSI(s string) string {
 
 // dbDetectModelUsage is session_data.get("model_usage", {}) for the model detectors: ok=false when
 // it is falsy (the detector returns []); exc when .values() / sum() raise.
-func dbDetectModelUsage(session pyObj) (mu pyObj, vals []pyNum, ok bool, exc string) {
-	raw := ptQGet(session, "model_usage", pyObj{})
+func dbDetectModelUsage(session jsonObj) (mu jsonObj, vals []pyNum, ok bool, exc string) {
+	raw := ptQGet(session, "model_usage", jsonObj{})
 	if !ptQTruthy(raw) {
 		return nil, nil, false, ""
 	}
-	mu, isDict := raw.(pyObj)
+	mu, isDict := raw.(jsonObj)
 	if !isDict {
 		return nil, nil, false, "AttributeError: model_usage has no attribute 'values'"
 	}
@@ -67,8 +67,8 @@ func dbDetectNumIsZero(n pyNum) bool {
 // dbDetectToolCallTotals is sum(tool_calls.values()) and sum(tool_calls.get(t, 0) for t in names)
 // for the session's tool_calls dict (int counts; anything else hands off: the frozenset order of a
 // float sum is not reproduced).
-func dbDetectToolCallTotals(session pyObj, names []string) (total, picked int64, exc string) {
-	tc, ok := ptQGet(session, "tool_calls", pyObj{}).(pyObj)
+func dbDetectToolCallTotals(session jsonObj, names []string) (total, picked int64, exc string) {
+	tc, ok := ptQGet(session, "tool_calls", jsonObj{}).(jsonObj)
 	if !ok {
 		return 0, 0, "AttributeError: tool_calls has no attribute 'values'"
 	}
@@ -94,7 +94,7 @@ func dbDetectAnyIn(k string, needles []string) bool {
 
 // dbDetectOverpowered mirrors detectors.overpowered.detect_overpowered(session_data) -> list[dict]:
 // a top-tier model (Fable/Opus) dominant on light output and simple tools.
-func dbDetectOverpowered(session pyObj) ([]any, string) {
+func dbDetectOverpowered(session jsonObj) ([]any, string) {
 	mu, vals, ok, exc := dbDetectModelUsage(session)
 	if !ok {
 		return []any{}, exc
@@ -165,7 +165,7 @@ func dbDetectOverpowered(session pyObj) ([]any, string) {
 
 // dbDetectWeakModel mirrors detectors.weak_model.detect_weak_model(session_data) -> list[dict]:
 // Haiku dominant on a large, tool-heavy session.
-func dbDetectWeakModel(session pyObj) ([]any, string) {
+func dbDetectWeakModel(session jsonObj) ([]any, string) {
 	mu, vals, ok, exc := dbDetectModelUsage(session)
 	if !ok {
 		return []any{}, exc
@@ -218,7 +218,7 @@ func dbDetectTurns(turns []any) []dbDetectTurn {
 	simpleTools := map[string]bool{"Read": true, "Glob": true, "Grep": true, "Edit": true, "Write": true}
 	out := make([]dbDetectTurn, len(turns))
 	for i, t := range turns {
-		td, ok := t.(pyObj)
+		td, ok := t.(jsonObj)
 		if !ok {
 			ptQFail("db_detect_turn_not_dict")
 		}
@@ -257,7 +257,7 @@ func dbDetectTurns(turns []any) []dbDetectTurn {
 // dbDetectOutputWaste mirrors detectors.output_waste.detect_output_waste(session_data) ->
 // list[dict] over session_data["turns"] (parse_session_turns): high output/input ratio on simple
 // turns, verbose replies after simple operations, repeated explanations.
-func dbDetectOutputWaste(session pyObj) ([]any, string) {
+func dbDetectOutputWaste(session jsonObj) ([]any, string) {
 	tv := ptQGet(session, "turns", []any{})
 	tl, ok := tv.([]any)
 	if !ok {
@@ -374,8 +374,8 @@ func dbDetectRespondToBash(c *dbCtx) ([]any, string) {
 		case ptQFileBadUTF8, ptQFileBadJSON:
 			return "empty"
 		}
-		if o, ok := f.v.(pyObj); ok {
-			if v, present := pyObjGet(o, "respondToBashCommands"); present && v == false {
+		if o, ok := f.v.(jsonObj); ok {
+			if v, present := jsonObjGet(o, "respondToBashCommands"); present && v == false {
 				return "off"
 			}
 		}
@@ -384,7 +384,7 @@ func dbDetectRespondToBash(c *dbCtx) ([]any, string) {
 	if state == "unknown" || state == "off" {
 		return []any{}, ""
 	}
-	return []any{pyObj{
+	return []any{jsonObj{
 		{"name", "respond_to_bash_commands"},
 		{"confidence", 0.9},
 		{"always_show", true},

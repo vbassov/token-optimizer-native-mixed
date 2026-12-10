@@ -856,7 +856,7 @@ func ssDmn2PyStr(v any) (string, bool) {
 		if len(x) == 0 {
 			return "", false
 		}
-	case pyObj:
+	case jsonObj:
 		if len(x) == 0 {
 			return "", false
 		}
@@ -871,16 +871,16 @@ func ssDmn2ServedVersion(c *ssCtx) (string, bool) {
 	deadline := time.Now().Add(time.Duration(total * float64(time.Second)))
 	for time.Now().Before(deadline) {
 		if body, ok := ssDmn2Health(); ok {
-			v, err := pyJSONLoads(body)
+			v, err := jsonLoads(body)
 			if errors.Is(err, errPyJSONUnsure) {
 				ptQFail("daemon /api/health JSON")
 			}
-			if obj, is := v.(pyObj); err == nil && is { // a non-dict: AttributeError -> retry
-				server, _ := pyObjGet(obj, "server")
+			if obj, is := v.(jsonObj); err == nil && is { // a non-dict: AttributeError -> retry
+				server, _ := jsonObjGet(obj, "server")
 				if s, isStr := server.(string); !isStr || s != "token-optimizer-daemon" {
 					return "", false // a foreign listener
 				}
-				ver, _ := pyObjGet(obj, "version")
+				ver, _ := jsonObjGet(obj, "version")
 				return ssDmn2PyStr(ver)
 			}
 		}
@@ -999,7 +999,7 @@ func ssDmn2EnsureDashboardDaemon(c *ssCtx, force bool) string {
 func ssDmn2EnsureNotice(c *ssCtx, status string) {
 	switch status {
 	case "installed":
-		c.Print(pyDumps(pyObj{{"systemMessage",
+		c.Print(jsonDumps(jsonObj{{"systemMessage",
 			"  [Token Optimizer] Dashboard daemon installed. URL: " + ssDmn2URL +
 				" (path required). Opt out: " + ssDmnMeasureCLI(c) + " setup-daemon --uninstall"}}, true, false))
 	case "restarted":

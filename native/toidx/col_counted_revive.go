@@ -31,16 +31,16 @@ func colCtdReconcile(e *colEnv, db *pyDB) {
 	if err != nil || !utf8.Valid(raw) {
 		return // OSError / UnicodeDecodeError: `except Exception` -> 0
 	}
-	var pending []pyObj
+	var pending []jsonObj
 	for _, line := range strings.SplitAfter(colUniversalNewlines(string(raw)), "\n") {
 		if line == "" {
 			continue
 		}
-		v, err := pyJSONLoads(line)
+		v, err := jsonLoads(line)
 		if errors.Is(err, errPyJSONUnsure) {
 			colFail("counted_first_read_pending_json")
 		}
-		if o, ok := v.(pyObj); ok && err == nil {
+		if o, ok := v.(jsonObj); ok && err == nil {
 			pending = append(pending, o)
 		}
 	}
@@ -85,7 +85,7 @@ func colCtdReconcile(e *colEnv, db *pyDB) {
 		switch x := k.(type) {
 		case string:
 			matches = sessions[x]
-		case pyObj, []any:
+		case jsonObj, []any:
 			return // unhashable key: TypeError -> 0
 		}
 		if !colTruthy(ident) {
@@ -116,7 +116,7 @@ const (
 )
 
 // colRevConfirm is the per-row body of reconcile (lines 101-127).
-func colRevConfirm(db *pyDB, row pyObj, ident string, m colRevSession) int {
+func colRevConfirm(db *pyDB, row jsonObj, ident string, m colRevSession) int {
 	transcript, ok := m.path.(string)
 	if !ok {
 		colFail("counted_first_read_path_type")
@@ -221,7 +221,7 @@ func colRevConfirm(db *pyDB, row pyObj, ident string, m colRevSession) int {
 	return colRevWritten
 }
 
-func colRevKey(o pyObj, k string) (any, bool) {
+func colRevKey(o jsonObj, k string) (any, bool) {
 	for _, kv := range o {
 		if kv.k == k {
 			return kv.v, true
@@ -233,7 +233,7 @@ func colRevKey(o pyObj, k string) (any, bool) {
 // colRevHashable: a json.loads value usable as a set member / dict key.
 func colRevHashable(v any) bool {
 	switch v.(type) {
-	case pyObj, []any:
+	case jsonObj, []any:
 		return false
 	}
 	return true
@@ -252,7 +252,7 @@ func colRevHashEq(v any, token string) bool {
 // container's repr holds the needle exactly when one of its strings does.
 func colRevContains(v any, needle string) bool {
 	switch x := v.(type) {
-	case pyObj:
+	case jsonObj:
 		for _, kv := range x {
 			if strings.Contains(kv.k, needle) || colRevContains(kv.v, needle) {
 				return true
@@ -279,9 +279,9 @@ func colRevStrOrEmpty(v any) any {
 }
 
 // colRevBlocks is first_read_outcomes._blocks(row).
-func colRevBlocks(row pyObj) []any {
-	msg := colOr(colCtdGet(row, "message"), pyObj{})
-	m, ok := msg.(pyObj)
+func colRevBlocks(row jsonObj) []any {
+	msg := colOr(colCtdGet(row, "message"), jsonObj{})
+	m, ok := msg.(jsonObj)
 	if !ok {
 		return nil
 	}
@@ -291,11 +291,11 @@ func colRevBlocks(row pyObj) []any {
 
 // colRevDict is `(row.get(k) or {})` used with .get: ok=false is the
 // AttributeError of a truthy non-dict.
-func colRevDict(v any) (pyObj, bool) {
+func colRevDict(v any) (jsonObj, bool) {
 	if !colTruthy(v) {
-		return pyObj{}, true
+		return jsonObj{}, true
 	}
-	o, ok := v.(pyObj)
+	o, ok := v.(jsonObj)
 	return o, ok
 }
 
@@ -310,7 +310,7 @@ func colRevLines(raw []byte) [][]byte {
 // colRevInspect is inspect(read_transcript(path), exposure)["confirmed"]
 // (window 10). status: colRevNext for an OSError / TypeError (the row is
 // skipped), colRevAbort for an AttributeError (reconcile returns).
-func colRevInspect(path string, exposure pyObj) (confirmed bool, status int) {
+func colRevInspect(path string, exposure jsonObj) (confirmed bool, status int) {
 	const window = 10
 	tokenV := colCtdGet(exposure, "tool_use_id")
 	arm, _ := colCtdGet(exposure, "arm").(string)
@@ -349,7 +349,7 @@ func colRevInspect(path string, exposure pyObj) (confirmed bool, status int) {
 		if errors.Is(jerr, errPyJSONUnsure) {
 			colFail("counted_first_read_transcript_json")
 		}
-		row, ok := v.(pyObj)
+		row, ok := v.(jsonObj)
 		if jerr != nil || !ok {
 			continue
 		}
@@ -358,7 +358,7 @@ func colRevInspect(path string, exposure pyObj) (confirmed bool, status int) {
 		exposureTurn := false
 		if !started {
 			for _, b := range blocks {
-				bo, ok := b.(pyObj)
+				bo, ok := b.(jsonObj)
 				if ok && colCtdJSONEqStr(colCtdGet(bo, "type"), "tool_use") && colCtdJSONEqStr(colCtdGet(bo, "name"), "Read") &&
 					colTruthy(colCtdGet(bo, "id")) && hashEq(colCtdGet(bo, "id")) {
 					started = true
@@ -415,7 +415,7 @@ func colRevInspect(path string, exposure pyObj) (confirmed bool, status int) {
 			}
 		}
 		for _, b := range blocks {
-			bo, ok := b.(pyObj)
+			bo, ok := b.(jsonObj)
 			if !ok {
 				continue
 			}

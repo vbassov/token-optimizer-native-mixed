@@ -134,11 +134,11 @@ type ssQForce struct {
 
 	// The follow-through block (force and fill_pct > 0).
 	ftRun    bool             // the fire-state is popped and the cache written ("consume")
-	ftResult pyObj            // result after the pops
+	ftResult jsonObj          // result after the pops
 	ftEvent  *ptQPlannedEvent // the quality_nudge credit (nil: none)
 
-	finalResult pyObj // what the checkpoints see as `result`
-	finalWrite  pyObj // the cache file's content when they run
+	finalResult jsonObj // what the checkpoints see as `result`
+	finalWrite  jsonObj // the cache file's content when they run
 }
 
 // ssPlanQualityForce plans quality_cache(force=True) for transcript sj; nil
@@ -189,7 +189,7 @@ func (e *ptQEnv) ssQFloatEnv(key string, def float64) float64 {
 // would raise there ends the block with no effect.
 func (t *ssQForce) planFollowthrough() {
 	e, p := t.e, t.plan
-	res := ptQDeepCopy(t.msgs.result).(pyObj)
+	res := ptQDeepCopy(t.msgs.result).(jsonObj)
 	written := p.result
 	if t.msgs.secondWrite {
 		written = t.msgs.result

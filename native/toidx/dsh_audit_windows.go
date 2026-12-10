@@ -91,7 +91,7 @@ func dshCoordGenerate(c *dbCtx, coord string) (string, int, string) {
 	}
 	dshPrint("  Dashboard written to: " + outPath)
 
-	meta := pyDumps(pyObj{{"version", version}, {"shape", dbShapeMarker}}, true, false)
+	meta := jsonDumps(jsonObj{{"version", version}, {"shape", dbShapeMarker}}, true, false)
 	wrote, skippedAll := false, true
 	for _, mirror := range dbWritePaths(c) {
 		if dbOnDiskIsNewer(mirror, version) {
@@ -133,15 +133,15 @@ func dshCoordPage(c *dbCtx, coord string) (html, version string, lines []string,
 		return v
 	}
 
-	audit, found := pyObj{}, 0
+	audit, found := jsonObj{}, 0
 	for _, f := range dshAuditFiles {
 		if text, ok := dshReadText(filepath.Join(coord, "audit", f[1])); ok {
-			audit = append(audit, pyKV{f[0], text})
+			audit = append(audit, jsonKV{f[0], text})
 			if text != "" {
 				found++
 			}
 		} else {
-			audit = append(audit, pyKV{f[0], nil})
+			audit = append(audit, jsonKV{f[0], nil})
 		}
 	}
 	lines = []string{"  Measuring current token overhead...", fmt.Sprintf("  Loaded %d/%d audit files", found, len(dshAuditFiles))}
@@ -152,23 +152,23 @@ func dshCoordPage(c *dbCtx, coord string) (html, version string, lines []string,
 	lines = append(lines, "  Collecting usage trends...", "  Checking session health...",
 		"  Generating coach data...", "  Analyzing context quality...", "  Collecting savings data...")
 
-	sv, _ := need("savings").(pyObj)
+	sv, _ := need("savings").(jsonObj)
 	if sv == nil {
 		ptQFail("dsh_coord_savings_shape")
 	}
 	lean := dshLeanCarry(c)
-	savings, placed := pyObj{}, false
+	savings, placed := jsonObj{}, false
 	for _, kv := range sv {
 		if kv.k == "billing_mode" { // include_billing_mode is the standalone build's
 			continue
 		}
 		if kv.k == "capacity_gain" && !placed {
-			savings, placed = append(savings, pyKV{"lean_resume_carry", lean}), true
+			savings, placed = append(savings, jsonKV{"lean_resume_carry", lean}), true
 		}
 		savings = append(savings, kv)
 	}
 	if !placed {
-		savings = append(savings, pyKV{"lean_resume_carry", lean})
+		savings = append(savings, jsonKV{"lean_resume_carry", lean})
 	}
 	coverage := dshSet(rpCompressionCoverage(c, 30), "cohort_tripwire", rpCohortTripwireState(c.SnapshotDir))
 
@@ -186,7 +186,7 @@ func dshCoordPage(c *dbCtx, coord string) (html, version string, lines []string,
 		}
 	}
 
-	data := pyObj{
+	data := jsonObj{
 		{"runway", need("runway")}, {"snapshot", need("snapshot")}, {"audit", audit}, {"plan", planV},
 		{"trends", need("trends")}, {"health", need("health")}, {"coach", need("coach")},
 		{"quality", need("quality")}, {"manage", need("manage")}, {"hooks", need("hooks")},
@@ -229,14 +229,14 @@ func dshReadText(p string) (string, bool) {
 }
 
 // dshSet is o[k] = v on a dict.
-func dshSet(o pyObj, k string, v any) pyObj {
+func dshSet(o jsonObj, k string, v any) jsonObj {
 	for i := range o {
 		if o[i].k == k {
 			o[i].v = v
 			return o
 		}
 	}
-	return append(o, pyKV{k, v})
+	return append(o, jsonKV{k, v})
 }
 
 // dshPathlib is str(PureWindowsPath(p)): "/" becomes "\", empty and "."
@@ -264,12 +264,12 @@ func dshPathlib(p string) string {
 
 // dshLeanCarry is lean_resume_carry.summary(days=30); the events are scored in
 // dsh_lean_carry_windows.go.
-func dshLeanCarry(c *dbCtx) pyObj {
-	out := pyObj{
+func dshLeanCarry(c *dbCtx) jsonObj {
+	out := jsonObj{
 		{"available", false}, {"evidence", "shadow"}, {"included_in_totals", false}, {"days", 30},
 		{"events", 0}, {"events_with_transcript", 0}, {"events_priced", 0}, {"missing_transcript", 0},
 		{"no_post_event_turns", 0}, {"carry_tokens", 0}, {"carry_cost_usd", 0.0},
-		{"threshold_source_counts", pyObj{{"observed_auto", 0}, {"fallback", 0}}},
+		{"threshold_source_counts", jsonObj{{"observed_auto", 0}, {"fallback", 0}}},
 		{"method", "avoided context x real parent API turns to first compact_boundary, capped when context " +
 			"growth exceeds the avoided size or counterfactual context reaches the session's auto-compaction " +
 			"threshold; priced per turn at that turn's exact cache-read card"},

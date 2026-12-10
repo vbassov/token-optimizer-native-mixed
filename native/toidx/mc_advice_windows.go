@@ -86,7 +86,7 @@ func mcAdviceDelimiter(r rune) bool {
 
 // mcAdviceTargets is _advice_tool_targets(name, input).
 func mcAdviceTargets(name, input any) []string {
-	inp, isObj := input.(pyObj)
+	inp, isObj := input.(jsonObj)
 	if !isObj {
 		return nil
 	}
@@ -124,7 +124,7 @@ func mcAdviceResultText(content any) string {
 	case []any:
 		var parts []string
 		for _, b := range c {
-			if o, isObj := b.(pyObj); isObj {
+			if o, isObj := b.(jsonObj); isObj {
 				if s, isStr := ptQGet(o, "text", nil).(string); isStr {
 					parts = append(parts, s)
 				}
@@ -165,7 +165,7 @@ func (r *mcAdviceReader) line(line string) {
 	if err == errPyJSONUnsure {
 		ptQFail("transcript JSON nested deeper than this port reads")
 	}
-	rec, isObj := v.(pyObj)
+	rec, isObj := v.(jsonObj)
 	if err != nil || !isObj {
 		return
 	}
@@ -185,14 +185,14 @@ func (r *mcAdviceReader) line(line string) {
 	if ptQGet(rec, "isSidechain", nil) == true || ptQTruthy(ptQGet(rec, "agentId", nil)) {
 		return
 	}
-	msg, isObj := ptQGet(rec, "message", nil).(pyObj)
+	msg, isObj := ptQGet(rec, "message", nil).(jsonObj)
 	if !isObj {
 		return
 	}
 	content, isList := ptQGet(msg, "content", nil).([]any)
 	if rtype == "user" {
 		for _, b := range content {
-			blk, isObj := b.(pyObj)
+			blk, isObj := b.(jsonObj)
 			if !isObj || ptQGet(blk, "type", nil) != "tool_result" {
 				continue
 			}
@@ -207,7 +207,7 @@ func (r *mcAdviceReader) line(line string) {
 	if rtype != "assistant" || ptQGet(msg, "model", nil) == "<synthetic>" {
 		return
 	}
-	u, isObj := ptQGet(msg, "usage", nil).(pyObj)
+	u, isObj := ptQGet(msg, "usage", nil).(jsonObj)
 	if !isObj {
 		return
 	}
@@ -246,7 +246,7 @@ func (r *mcAdviceReader) line(line string) {
 		}
 	}
 	for _, b := range content {
-		blk, isObj := b.(pyObj)
+		blk, isObj := b.(jsonObj)
 		if !isObj || ptQGet(blk, "type", nil) != "tool_use" {
 			continue
 		}
@@ -299,7 +299,7 @@ func mcAdviceSessionData(file string) mcAdviceSession {
 
 // mcAdvicePick is the median of the measured values, or the default below the
 // minimum count; the second result is the printed record.
-func mcAdvicePick(values []int64, def int64) (int64, pyObj) {
+func mcAdvicePick(values []int64, def int64) (int64, jsonObj) {
 	n, value, source := len(values), def, mcAdviceAssumedTag
 	if n >= mcAdviceMinMeasured {
 		v := slices.Clone(values)
@@ -311,7 +311,7 @@ func mcAdvicePick(values []int64, def int64) (int64, pyObj) {
 		}
 		source = "measured"
 	}
-	return value, pyObj{{"value", value}, {"n", int64(n)}, {"source", source}}
+	return value, jsonObj{{"value", value}, {"n", int64(n)}, {"source", source}}
 }
 
 // mcAdviceReplay is _advice_replay: (extra compactions, avoided tokens).
@@ -345,7 +345,7 @@ func mcAdviceReplay(s *mcAdviceSession, window, postCompact int64) (extra, avoid
 }
 
 // mcAdviceBands is _advice_quality_by_fill_band ({} where Python raises).
-func mcAdviceBands(e *colEnv) pyObj {
+func mcAdviceBands(e *colEnv) jsonObj {
 	dirs := []string{e.cacheDir, filepath.Join(e.claudeDir, "token-optimizer")}
 	if pd, ok := e.env("CLAUDE_PLUGIN_DATA"); ok && pyStrip(pd) != "" {
 		dirs = append(dirs, filepath.Join(pyStrip(pd), "token-optimizer"))
@@ -378,19 +378,19 @@ func mcAdviceBands(e *colEnv) pyObj {
 			}
 			seen[file] = true
 			f := ptQReadJSON(file, false)
-			q, isObj := f.v.(pyObj)
+			q, isObj := f.v.(jsonObj)
 			if f.state != ptQFileOK || !isObj {
 				continue
 			}
-			cfd := pyObj{}
+			cfd := jsonObj{}
 			if bd := ptQGet(q, "breakdown", nil); ptQTruthy(bd) {
-				o, isObj := bd.(pyObj)
+				o, isObj := bd.(jsonObj)
 				if !isObj {
-					return pyObj{}
+					return jsonObj{}
 				}
 				if c := ptQGet(o, "context_fill_degradation", nil); ptQTruthy(c) {
-					if cfd, isObj = c.(pyObj); !isObj {
-						return pyObj{}
+					if cfd, isObj = c.(jsonObj); !isObj {
+						return jsonObj{}
 					}
 				}
 			}
@@ -419,13 +419,13 @@ func mcAdviceBands(e *colEnv) pyObj {
 			counts[band]++
 		}
 	}
-	out := pyObj{}
+	out := jsonObj{}
 	for i, name := range names {
 		var avg any
 		if counts[i] > 0 {
 			avg = pyRoundN(pyFl(sums[i]/float64(counts[i])), 1).f
 		}
-		out = append(out, pyKV{name, pyObj{{"sessions", counts[i]}, {"avg_score", avg}}})
+		out = append(out, jsonKV{name, jsonObj{{"sessions", counts[i]}, {"avg_score", avg}}})
 	}
 	return out
 }
@@ -438,15 +438,15 @@ type mcAdviceRow struct {
 }
 
 type mcAdviceReport struct {
-	obj                         pyObj
+	obj                         jsonObj
 	rows                        []mcAdviceRow
-	bands                       pyObj
+	bands                       jsonObj
 	billing                     string
 	defaultTokens               int64
 	defaultSource               string
 	scanned, replayed, compacts int64
 	totalCacheRead, smallest    int64
-	postCtx, reread             pyObj
+	postCtx, reread             jsonObj
 	tooThin                     bool
 }
 
@@ -584,7 +584,7 @@ func mcCompactAdviceCapped(e *colEnv, days, maxSessions int, deadline time.Time)
 		}
 		allZeroExtra = allZeroExtra && row.extra == 0
 		rep.rows = append(rep.rows, row)
-		windows = append(windows, pyObj{{"window", w}, {"label", row.label}, {"is_default", isDefault},
+		windows = append(windows, jsonObj{{"window", w}, {"label", row.label}, {"is_default", isDefault},
 			{"reference", reference}, {"extra_compactions", row.extra}, {"affected_sessions", row.affected},
 			{"affected_share", affectedShare}, {"cache_read_tokens_avoided", row.avoided},
 			{"avoided_share_pct", row.share}, {"compaction_cost_tokens", row.cost}, {"net_tokens", row.net},
@@ -600,18 +600,18 @@ func mcCompactAdviceCapped(e *colEnv, days, maxSessions int, deadline time.Time)
 	}
 	rep.tooThin = len(sessions) < mcAdviceMinSessions || (rep.compacts == 0 && allZeroExtra)
 	rep.bands = mcAdviceBands(e)
-	rep.obj = pyObj{{"schema", int64(2)}, {"days", int64(days)}, {"estimate", true}, {"billing", rep.billing},
+	rep.obj = jsonObj{{"schema", int64(2)}, {"days", int64(days)}, {"estimate", true}, {"billing", rep.billing},
 		{"sessions_scanned", rep.scanned}, {"sessions_replayed", rep.replayed},
 		{"recorded_compactions", rep.compacts}, {"total_cache_read_tokens", rep.totalCacheRead},
 		{"truncated", truncated}, {"too_thin", rep.tooThin},
-		{"default_window", pyObj{{"tokens", rep.defaultTokens}, {"source", rep.defaultSource}, {"model", modalAny}}},
+		{"default_window", jsonObj{{"tokens", rep.defaultTokens}, {"source", rep.defaultSource}, {"model", modalAny}}},
 		{"smallest_positive_window", smallest},
-		{"assumptions", pyObj{{"post_compact_context_tokens", post}, {"reread_tokens_per_compaction", reread},
+		{"assumptions", jsonObj{{"post_compact_context_tokens", post}, {"reread_tokens_per_compaction", reread},
 			{"summary_output_tokens", int64(mcAdviceSummaryTokens)},
 			{"summary_output_tokens_source", mcAdviceSummarySource},
 			{"avoided_tokens_priced_as", "cache_read of the session's model card"},
 			{"compaction_cost_priced_as", mcAdviceCostPricedAs}, {"note", mcAdviceNote}}},
-		{"measurements", pyObj{{"reread_tokens_per_compaction", rereadObj}, {"post_compact_context_tokens", postObj}}},
+		{"measurements", jsonObj{{"reread_tokens_per_compaction", rereadObj}, {"post_compact_context_tokens", postObj}}},
 		{"windows", windows}, {"quality_by_fill_band", rep.bands}}
 	return rep
 }
@@ -684,7 +684,7 @@ func mcAdviceText(rep mcAdviceReport, days int, line func(string)) {
 		}
 		header := false
 		for _, kv := range rep.bands {
-			v := kv.v.(pyObj)
+			v := kv.v.(jsonObj)
 			n := ptQGet(v, "sessions", int64(0)).(int64)
 			if n == 0 {
 				continue
@@ -694,7 +694,7 @@ func mcAdviceText(rep mcAdviceReport, days int, line func(string)) {
 				line("\n  Average quality score by model-fill band (recorded caches):")
 			}
 			line(fmt.Sprintf("    %-7s avg %5s  (%d sessions)", kv.k,
-				pyDumps(ptQGet(v, "avg_score", nil), true, false), n))
+				jsonDumps(ptQGet(v, "avg_score", nil), true, false), n))
 		}
 		line("  Compaction can drop early instructions; the quality score does not measure that.")
 		line("  Half of the score is context fill itself, so read this as the scoring")
@@ -703,7 +703,7 @@ func mcAdviceText(rep mcAdviceReport, days int, line func(string)) {
 	line("\n  Assumptions (measured from your own recorded compactions where possible):")
 	for _, m := range []struct {
 		name string
-		obj  pyObj
+		obj  jsonObj
 	}{{"reread_tokens_per_compaction", rep.reread}, {"post_compact_context_tokens", rep.postCtx}} {
 		line(fmt.Sprintf("    %s: %s (%s, n=%d)", m.name, dbDetectComma(ptQGet(m.obj, "value", int64(0)).(int64)),
 			ptQGet(m.obj, "source", ""), ptQGet(m.obj, "n", int64(0))))
@@ -755,7 +755,7 @@ func runCompactAdvice(args []string) (code int) {
 	rep := mcCompactAdvice(e, days)
 	var out strings.Builder
 	if containsStr(args, "--json") {
-		out.WriteString(pyDumpsIndent(rep.obj, true) + "\n")
+		out.WriteString(jsonDumpsIndent(rep.obj, true) + "\n")
 	} else {
 		mcAdviceText(rep, days, func(s string) { out.WriteString(s + "\n") })
 	}

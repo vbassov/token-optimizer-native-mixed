@@ -85,19 +85,19 @@ func prrPlanCodemap(snap, filePath string) (*prrCodemapNote, bool) {
 	if len(raw) >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF {
 		return nil, false // a BOM: json.loads refuses it, not followed here
 	}
-	v, jerr := pyJSONLoads(string(raw))
+	v, jerr := jsonLoads(string(raw))
 	if jerr == errPyJSONUnsure {
 		return nil, false
 	}
-	data, isObj := v.(pyObj)
+	data, isObj := v.(jsonObj)
 	if jerr != nil || !isObj || len(data) == 0 {
 		return nil, true // {} (a non-object counts as {} too)
 	}
 	// paths = data.get("paths") or {}; .get on anything but a dict raises: swallowed
-	pv, _ := pyObjGet(data, "paths")
-	var paths pyObj
+	pv, _ := jsonObjGet(data, "paths")
+	var paths jsonObj
 	if pyTruthyAny(pv) {
-		po, isMap := pv.(pyObj)
+		po, isMap := pv.(jsonObj)
 		if !isMap {
 			return nil, true
 		}
@@ -110,7 +110,7 @@ func prrPlanCodemap(snap, filePath string) (*prrCodemapNote, bool) {
 		}
 	}
 	// float(data.get("until") or 0) < now
-	uv, _ := pyObjGet(data, "until")
+	uv, _ := jsonObjGet(data, "until")
 	until := 0.0
 	if pyTruthyAny(uv) {
 		switch x := uv.(type) {

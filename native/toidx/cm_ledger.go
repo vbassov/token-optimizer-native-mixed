@@ -111,9 +111,9 @@ func cmPendingPath(snap string) string { return filepath.Join(snap, "codemap", "
 
 // cmDictOf keeps a decoded object as Python's dict would: the first position of
 // a key, the last value.
-func cmDictOf(o pyObj) pyObj {
+func cmDictOf(o jsonObj) jsonObj {
 	at := map[string]int{}
-	out := pyObj{}
+	out := jsonObj{}
 	for _, kv := range o {
 		if i, dup := at[kv.k]; dup {
 			out[i].v = kv.v
@@ -126,15 +126,15 @@ func cmDictOf(o pyObj) pyObj {
 }
 
 // cmReadPending is _read_pending(): the sidecar's dict, empty on any problem.
-func cmReadPending(snap string) pyObj {
+func cmReadPending(snap string) jsonObj {
 	raw, err := os.ReadFile(cmPendingPath(snap))
 	if err != nil || !bytesValidUTF8(raw) {
-		return pyObj{}
+		return jsonObj{}
 	}
-	v, jerr := pyJSONLoads(string(raw))
-	o, isObj := v.(pyObj)
+	v, jerr := jsonLoads(string(raw))
+	o, isObj := v.(jsonObj)
 	if jerr != nil || !isObj {
-		return pyObj{}
+		return jsonObj{}
 	}
 	return cmDictOf(o)
 }
@@ -142,13 +142,13 @@ func cmReadPending(snap string) pyObj {
 // cmDumpsCompact is json.dumps(v, separators=(",", ":")).
 func cmDumpsCompact(b *strings.Builder, v any) {
 	switch x := v.(type) {
-	case pyObj:
+	case jsonObj:
 		b.WriteByte('{')
 		for i, kv := range cmDictOf(x) {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			pyDumpStr(b, kv.k, true)
+			jsonDumpStr(b, kv.k, true)
 			b.WriteByte(':')
 			cmDumpsCompact(b, kv.v)
 		}
@@ -163,12 +163,12 @@ func cmDumpsCompact(b *strings.Builder, v any) {
 		}
 		b.WriteByte(']')
 	default:
-		pyDumpTo(b, v, true, false)
+		jsonDumpTo(b, v, true, false)
 	}
 }
 
 // cmWritePending is _write_pending(data); OSError is swallowed.
-func cmWritePending(snap string, data pyObj) {
+func cmWritePending(snap string, data jsonObj) {
 	p := cmPendingPath(snap)
 	if pyMkdir(filepath.Dir(p), 0o777) != nil {
 		return
@@ -178,8 +178,8 @@ func cmWritePending(snap string, data pyObj) {
 	_ = writeStringAtomic(p, b.String(), 0o666)
 }
 
-func cmUntil(data pyObj) float64 {
-	v, _ := pyObjGet(data, "until")
+func cmUntil(data jsonObj) float64 {
+	v, _ := jsonObjGet(data, "until")
 	switch x := v.(type) {
 	case json.Number:
 		f, _ := strconv.ParseFloat(string(x), 64)
@@ -215,7 +215,7 @@ func cmLogLookup(snap, command string, answerTokens int64, covered []cmCovered, 
 	_, err = db.exec("INSERT INTO codemap_events (timestamp, ts_epoch, session_id, kind, command, root_hash, "+
 		"answer_tokens, covered, status) VALUES (?,?,?,?,?,?,?,?,?)",
 		ptPyNowISO(time.Now()), now, sid, "lookup", prrRuneHead(command, 40), rootHash,
-		answerTokens, pyDumps(cov, true, false), "pending")
+		answerTokens, jsonDumps(cov, true, false), "pending")
 	if err == nil {
 		if row, qerr := db.queryRow("SELECT last_insert_rowid()"); qerr == nil && row != nil {
 			eventID = cmInt(row[0])
@@ -227,15 +227,15 @@ func cmLogLookup(snap, command string, answerTokens int64, covered []cmCovered, 
 		return
 	}
 	data := cmReadPending(snap)
-	pv, _ := pyObjGet(data, "paths")
-	known, _ := pv.(pyObj)
+	pv, _ := jsonObjGet(data, "paths")
+	known, _ := pv.(jsonObj)
 	known = cmDictOf(known)
 	for _, path := range paths {
 		i := 0
 		for ; i < len(known) && known[i].k != path; i++ {
 		}
 		if i == len(known) {
-			known = append(known, pyKV{path, []any{}})
+			known = append(known, jsonKV{path, []any{}})
 		}
 		ids, isList := known[i].v.([]any)
 		if !isList {
@@ -255,8 +255,8 @@ func cmLogLookup(snap, command string, answerTokens int64, covered []cmCovered, 
 		known = known[len(known)-cmPendingMaxPaths:]
 	}
 	until := max(cmUntil(data), now+cmFollowupWindowS)
-	data = pyObjSet(data, "paths", known)
-	data = pyObjSet(data, "until", until)
+	data = jsonObjSet(data, "paths", known)
+	data = jsonObjSet(data, "until", until)
 	cmWritePending(snap, data)
 }
 
@@ -371,7 +371,7 @@ func cmLogOutlineServed(snap, filePath string, fileTokens, outlineTokens int64, 
 		if _, err := db.exec("INSERT INTO codemap_events (timestamp, ts_epoch, session_id, kind, command, answer_tokens, "+
 			"covered, status, avoided_tokens) VALUES (?,?,?,?,?,?,?,?,?)",
 			ptPyNowISO(time.Now()), ptNow(), sessionID, "reread_outline", "outline",
-			outlineTokens, pyDumps([]any{[]any{filePath, fileTokens}}, true, false), "served", net); err == nil {
+			outlineTokens, jsonDumps([]any{[]any{filePath, fileTokens}}, true, false), "served", net); err == nil {
 			_ = db.commit()
 		}
 		db.close()

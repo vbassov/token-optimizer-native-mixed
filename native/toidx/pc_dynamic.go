@@ -276,8 +276,8 @@ func pcIntOr(v any, def int64) int64 {
 	return 0
 }
 
-func pcGet(o pyObj, k string) any {
-	v, _ := pyObjGet(o, k)
+func pcGet(o jsonObj, k string) any {
+	v, _ := jsonObjGet(o, k)
 	return v
 }
 
@@ -406,12 +406,12 @@ func pcNormpath(p string) string {
 // buildAnchor is _build_anchor_state(store, intel_events, active_files); it
 // records the JSON to persist and returns the decisions and errors.
 func (j *pcDynamicJob) buildAnchor(intel []string) (decisions, errs []string) {
-	anchor := pyObj{}
+	anchor := jsonObj{}
 	if raw, has := j.meta("compact_anchor"); has && raw != "" {
-		v, err := pyJSONLoads(raw)
+		v, err := jsonLoads(raw)
 		switch {
 		case err == nil:
-			o, isObj := v.(pyObj)
+			o, isObj := v.(jsonObj)
 			if !isObj {
 				panic(pcPyExc{}) // AttributeError: .get on a non-dict
 			}
@@ -421,7 +421,7 @@ func (j *pcDynamicJob) buildAnchor(intel []string) (decisions, errs []string) {
 			ptQFail("compact_anchor JSON this port cannot judge")
 		}
 	}
-	ev, evHas := pyObjGet(anchor, "errors")
+	ev, evHas := jsonObjGet(anchor, "errors")
 	errs = pcStrList(ev, evHas)
 	for _, summary := range intel {
 		for _, line := range strings.Split(summary, "\n") {
@@ -433,14 +433,14 @@ func (j *pcDynamicJob) buildAnchor(intel []string) (decisions, errs []string) {
 		}
 	}
 	errs = append([]string(nil), pcLast(errs, 5)...)
-	anchor = pyObjSet(anchor, "errors", pcAnys(errs))
+	anchor = jsonObjSet(anchor, "errors", pcAnys(errs))
 
-	dv, dHas := pyObjGet(anchor, "decisions")
+	dv, dHas := jsonObjGet(anchor, "decisions")
 	decisions = pcStrList(dv, dHas)
 	decisions = append(decisions, j.sessionDecisions(decisions, true)...)
 	decisions = append([]string(nil), pcLast(decisions, 5)...)
-	anchor = pyObjSet(anchor, "decisions", pcAnys(decisions))
-	j.anchor = pyDumps(anchor, false, false)
+	anchor = jsonObjSet(anchor, "decisions", pcAnys(decisions))
+	j.anchor = jsonDumps(anchor, false, false)
 	return decisions, errs
 }
 
@@ -451,7 +451,7 @@ func (j *pcDynamicJob) sessionDecisions(existing []string, dedup bool) []string 
 	if err != nil || !has || raw == "" {
 		return nil
 	}
-	v, err := pyJSONLoads(raw)
+	v, err := jsonLoads(raw)
 	if err != nil {
 		if !errors.Is(err, errPyJSONDecode) {
 			ptQFail("session_decisions JSON this port cannot judge")
@@ -500,22 +500,22 @@ func (e *ptQEnv) bestCheckpoint(sid string) *ptQCheckpoint {
 // openWork is _open_work_signals(session_id).
 func (j *pcDynamicJob) openWork() (texts []string, protected map[string]bool, closed []string) {
 	protected = map[string]bool{}
-	var side pyObj
+	var side jsonObj
 	if cp := j.e.bestCheckpoint(j.sid); cp != nil {
 		side = j.e.readCheckpointSidecar(cp.path)
 	}
-	ts2, _ := pcGet(side, "task_state").(pyObj)
+	ts2, _ := pcGet(side, "task_state").(jsonObj)
 	if len(ts2) > 0 {
-		if obj, ok := pcGet(ts2, "objective").(pyObj); ok && ptQTruthy(pcGet(obj, "text")) {
+		if obj, ok := pcGet(ts2, "objective").(jsonObj); ok && ptQTruthy(pcGet(obj, "text")) {
 			texts = append(texts, ptQStr(pcGet(obj, "text")))
 		}
 		for _, c := range pcList(pcGet(ts2, "user_constraints")) {
-			if o, ok := c.(pyObj); ok && ptQTruthy(pcGet(o, "text")) {
+			if o, ok := c.(jsonObj); ok && ptQTruthy(pcGet(o, "text")) {
 				texts = append(texts, ptQStr(pcGet(o, "text")))
 			}
 		}
 		for _, r := range pcList(pcGet(ts2, "requirements")) {
-			o, ok := r.(pyObj)
+			o, ok := r.(jsonObj)
 			if !ok {
 				continue
 			}
@@ -527,7 +527,7 @@ func (j *pcDynamicJob) openWork() (texts []string, protected map[string]bool, cl
 			}
 		}
 		for _, d := range pcList(pcGet(ts2, "dead_ends")) {
-			if o, ok := d.(pyObj); ok {
+			if o, ok := d.(jsonObj); ok {
 				t := pcGet(o, "target")
 				if !ptQTruthy(t) {
 					t = pcGet(o, "text")
@@ -535,7 +535,7 @@ func (j *pcDynamicJob) openWork() (texts []string, protected map[string]bool, cl
 				closed = append(closed, pcStrOr(t))
 			}
 		}
-		if na, ok := pcGet(ts2, "next_action").(pyObj); ok && ptQTruthy(pcGet(na, "text")) {
+		if na, ok := pcGet(ts2, "next_action").(jsonObj); ok && ptQTruthy(pcGet(na, "text")) {
 			texts = append(texts, ptQStr(pcGet(na, "text")))
 		}
 	} else {
@@ -553,7 +553,7 @@ func (j *pcDynamicJob) openWork() (texts []string, protected map[string]bool, cl
 	}
 	for _, mf := range pcList(pcGet(side, "modified_files")) {
 		p := mf
-		if o, ok := mf.(pyObj); ok {
+		if o, ok := mf.(jsonObj); ok {
 			p = pcGet(o, "path")
 		}
 		if ptQTruthy(p) {

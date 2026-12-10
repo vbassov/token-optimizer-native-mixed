@@ -49,7 +49,7 @@ func ptQStripANSI(s string) string {
 // TypeError, ValueError or OverflowError (the callers catch all three).
 func ptQPyInt(v any) (int64, bool) {
 	switch x := v.(type) {
-	case nil, []any, pyObj, map[string]any:
+	case nil, []any, jsonObj, map[string]any:
 		return 0, false
 	case bool:
 		if x {
@@ -116,7 +116,7 @@ func ptQSafeNoteText(text any, extra string, limit int) string {
 }
 
 // ptQFormatReducedWindowNote is _format_reduced_window_note.
-func ptQFormatReducedWindowNote(cached pyObj, modelWindow int64, modelSize string) string {
+func ptQFormatReducedWindowNote(cached jsonObj, modelWindow int64, modelSize string) string {
 	if !ptQTruthy(ptQGet(cached, "compact_window_reduced", nil)) {
 		return ""
 	}
@@ -158,7 +158,7 @@ func ptQFmt0f(n pyNum) string {
 }
 
 // ptQFormatWindowNote is _format_window_note(cached).
-func ptQFormatWindowNote(cached pyObj) string {
+func ptQFormatWindowNote(cached jsonObj) string {
 	w := ptQGet(cached, "model_context_window", nil)
 	if !ptQTruthy(w) {
 		return ""
@@ -189,7 +189,7 @@ func ptQFormatWindowNote(cached pyObj) string {
 
 // ptQFormatContextFill is _format_context_fill(fill_pct, cached).
 func ptQFormatContextFill(fillPct any, cachedAny any) string {
-	cached, _ := cachedAny.(pyObj)
+	cached, _ := cachedAny.(jsonObj)
 	if cachedAny != nil && cached == nil {
 		if ptQTruthy(cachedAny) {
 			ptQFail("cached window dict that is not a dict")
@@ -364,11 +364,11 @@ func ptQRenderCheckpointSections(sections []ptQSection, budget int64) string {
 
 // ptQItemText is item["text"] for a "- " + item["text"] line.
 func ptQItemText(item any) string {
-	d, ok := item.(pyObj)
+	d, ok := item.(jsonObj)
 	if !ok {
 		ptQFail("checkpoint item that is not a dict")
 	}
-	v, has := pyObjGet(d, "text")
+	v, has := jsonObjGet(d, "text")
 	s, isStr := v.(string)
 	if !has || !isStr {
 		ptQFail("checkpoint item without a str text")
@@ -388,7 +388,7 @@ func ptQDictItemsText(items any) []string {
 	}
 	var out []string
 	for _, c := range l {
-		d, ok := c.(pyObj)
+		d, ok := c.(jsonObj)
 		if !ok || !ptQTruthy(ptQGet(d, "text", nil)) {
 			continue
 		}
@@ -410,13 +410,13 @@ func ptQOrList(v any) []any {
 
 // ptQCheckpointSections is _checkpoint_sections(state, quality_summary,
 // archive_entries). qualitySummary is nil for None.
-func ptQCheckpointSections(state pyObj, qualitySummary pyObj, archiveEntries []pyObj) []ptQSection {
-	tsTask, _ := ptQOr(ptQGet(state, "task_state", nil), pyObj{}).(pyObj)
+func ptQCheckpointSections(state jsonObj, qualitySummary jsonObj, archiveEntries []jsonObj) []ptQSection {
+	tsTask, _ := ptQOr(ptQGet(state, "task_state", nil), jsonObj{}).(jsonObj)
 	var sections []ptQSection
 	add := func(title string, lines []string, tier string, maxChars, cut int) {
 		sections = append(sections, ptQSection{title, lines, tier, maxChars, cut})
 	}
-	currentStep, _ := ptQGet(state, "current_step", nil).(pyObj)
+	currentStep, _ := ptQGet(state, "current_step", nil).(jsonObj)
 
 	direction := ptQOrList(ptQGet(tsTask, "current_direction", nil))
 	if len(direction) > 0 {
@@ -426,16 +426,16 @@ func ptQCheckpointSections(state pyObj, qualitySummary pyObj, archiveEntries []p
 		}
 		add("Current direction", lines, "hard", 0, 0)
 	}
-	if obj, ok := ptQOr(ptQGet(tsTask, "objective", nil), pyObj{}).(pyObj); ok && ptQTruthy(ptQGet(obj, "text", nil)) {
+	if obj, ok := ptQOr(ptQGet(tsTask, "objective", nil), jsonObj{}).(jsonObj); ok && ptQTruthy(ptQGet(obj, "text", nil)) {
 		add("Session began", []string{"## Session began", "Session began with: " + pyHead(ptQStr(ptQGet(obj, "text", nil)), 200)}, "optional", 0, 999)
 	}
 	conLines := append([]string{"## User Constraints"}, ptQDictItemsText(ptQGet(tsTask, "user_constraints", nil))...)
 	if len(conLines) > 1 {
 		add("User Constraints", conLines, "hard", 0, 0)
 	}
-	if nxt, ok := ptQOr(ptQGet(tsTask, "next_action", nil), pyObj{}).(pyObj); ok && ptQTruthy(ptQGet(nxt, "text", nil)) {
+	if nxt, ok := ptQOr(ptQGet(tsTask, "next_action", nil), jsonObj{}).(jsonObj); ok && ptQTruthy(ptQGet(nxt, "text", nil)) {
 		srcKind := "?"
-		if src, isObj := ptQOr(ptQGet(nxt, "source", nil), pyObj{}).(pyObj); isObj {
+		if src, isObj := ptQOr(ptQGet(nxt, "source", nil), jsonObj{}).(jsonObj); isObj {
 			srcKind = ptQStr(ptQGet(src, "kind", "?"))
 		}
 		title := "Next Action"
@@ -453,7 +453,7 @@ func ptQCheckpointSections(state pyObj, qualitySummary pyObj, archiveEntries []p
 	todoMarker := map[string]string{"completed": "[x]", "in_progress": "[~]", "pending": "[ ]"}
 	reqLines := []string{"## Requirements"}
 	for _, r := range ptQOrList(ptQGet(tsTask, "requirements", nil)) {
-		d, ok := r.(pyObj)
+		d, ok := r.(jsonObj)
 		if !ok || !ptQTruthy(ptQGet(d, "text", nil)) {
 			continue
 		}
@@ -483,7 +483,7 @@ func ptQCheckpointSections(state pyObj, qualitySummary pyObj, archiveEntries []p
 				if m, known := todoMarker[st]; known {
 					mark = m
 				}
-			case []any, pyObj:
+			case []any, jsonObj:
 				ptQFail("unhashable todo status")
 			}
 			reqLines = append(reqLines, "- "+mark+" "+ptQStr(pair[0]))
@@ -498,7 +498,7 @@ func ptQCheckpointSections(state pyObj, qualitySummary pyObj, archiveEntries []p
 	if checks := ptQOrList(ptQGet(tsTask, "checks", nil)); len(checks) > 0 {
 		lines := []string{"## Checks Run"}
 		for _, c := range checks {
-			d, ok := c.(pyObj)
+			d, ok := c.(jsonObj)
 			if !ok {
 				continue
 			}
@@ -536,14 +536,14 @@ func ptQCheckpointSections(state pyObj, qualitySummary pyObj, archiveEntries []p
 	}
 
 	if len(qualitySummary) > 0 {
-		var cfd pyObj
-		if bd, has := pyObjGet(qualitySummary, "breakdown"); has {
-			b, ok := bd.(pyObj)
+		var cfd jsonObj
+		if bd, has := jsonObjGet(qualitySummary, "breakdown"); has {
+			b, ok := bd.(jsonObj)
 			if !ok {
 				ptQFail("breakdown that is not a dict")
 			}
-			if c, has := pyObjGet(b, "context_fill_degradation"); has {
-				if cfd, ok = c.(pyObj); !ok {
+			if c, has := jsonObjGet(b, "context_fill_degradation"); has {
+				if cfd, ok = c.(jsonObj); !ok {
 					ptQFail("context_fill_degradation that is not a dict")
 				}
 			}
@@ -554,8 +554,8 @@ func ptQCheckpointSections(state pyObj, qualitySummary pyObj, archiveEntries []p
 			raw   any
 		}
 		var signals []sig
-		if sv, has := pyObjGet(qualitySummary, "signals"); has {
-			so, ok := sv.(pyObj)
+		if sv, has := jsonObjGet(qualitySummary, "signals"); has {
+			so, ok := sv.(jsonObj)
 			if !ok {
 				ptQFail("signals that is not a dict")
 			}

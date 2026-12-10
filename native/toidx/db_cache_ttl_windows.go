@@ -24,7 +24,7 @@ import (
 // dbCacheFacts is ttl_file_memo._summarize's dict for one transcript.
 type dbCacheFacts struct {
 	profKey   string
-	profile   pyObj
+	profile   jsonObj
 	kind      string
 	cacheRead int64
 	fullInput int64
@@ -43,7 +43,7 @@ type dbCacheSplit struct {
 type dbCacheStamped struct {
 	ts    float64
 	hasTS bool
-	ev    pyObj
+	ev    jsonObj
 }
 
 // dbCacheState is the per-build part of ttl_file_memo's process memo: transcripts are
@@ -107,9 +107,9 @@ func dbCacheSummarize(c *dbCtx, e *colEnv, path string) *dbCacheFacts {
 	if !ok {
 		ptQFail("db_cache_turns_not_list")
 	}
-	turns := make([]pyObj, len(list))
+	turns := make([]jsonObj, len(list))
 	for i, t := range list {
-		d, ok := t.(pyObj)
+		d, ok := t.(jsonObj)
 		if !ok {
 			ptQFail("db_cache_turn_not_dict")
 		}
@@ -146,7 +146,7 @@ func dbCacheSummarize(c *dbCtx, e *colEnv, path string) *dbCacheFacts {
 	if model != "" {
 		dominant = &model
 	}
-	var events []pyObj
+	var events []jsonObj
 	dbPricingDetectExplicitTTL(c, turns, "", profile, dominant, nil, boundary, nil, &events)
 	for _, ev := range events {
 		ts, has := dbPricingTurnEpoch(ptQGet(ev, "timestamp", nil))
@@ -166,7 +166,7 @@ type dbCacheEv struct {
 	session, recKind              string
 }
 
-func dbCacheEvOf(e pyObj, session, recKind string) *dbCacheEv {
+func dbCacheEvOf(e jsonObj, session, recKind string) *dbCacheEv {
 	fl := func(k string) float64 {
 		f, ok := ptQGet(e, k, nil).(float64)
 		if !ok {
@@ -199,13 +199,13 @@ type dbCacheProv struct {
 }
 
 // dbCacheTTLWaste mirrors cache_policy._get_cache_ttl_waste(days) for the claude runtime.
-func dbCacheTTLWaste(c *dbCtx, days int64) pyObj { return dbCacheTTLWasteDetail(c, days, false) }
+func dbCacheTTLWaste(c *dbCtx, days int64) jsonObj { return dbCacheTTLWasteDetail(c, days, false) }
 
 // dbCacheTTLWasteDetail is _get_cache_ttl_waste(days, collect_sessions): with collect the
 // result gains "session_detail" (cache-report --verbose; the dashboard never asks for it).
-func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) pyObj {
+func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) jsonObj {
 	const runtime = "claude"
-	base := pyObj{
+	base := jsonObj{
 		{"available", false}, {"tier", "opportunity"}, {"period_days", days},
 		{"wasted_tokens", int64(0)}, {"wasted_cost_usd", 0.0}, {"would_be_savings_1h_usd", 0.0},
 		{"avoidable_behavioral_usd", 0.0}, {"affected_sessions", int64(0)}, {"scanned_sessions", int64(0)},
@@ -215,18 +215,18 @@ func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) pyObj {
 	e := dbDetectColEnv(c)
 	files := dbCacheFindFiles(e, days)
 	if len(files) == 0 {
-		return append(base, pyKV{"recommendation", dbPricingCacheRemedyText("none")})
+		return append(base, jsonKV{"recommendation", dbPricingCacheRemedyText("none")})
 	}
 	cutoff := float64(dbEpoch(c.Now()) - float64(days*86400))
 
 	var provOrder []string
 	provs := map[string]*dbCacheProv{}
-	prov := func(key string, profile pyObj) *dbCacheProv {
+	prov := func(key string, profile jsonObj) *dbCacheProv {
 		if p, ok := provs[key]; ok {
 			return p
 		}
 		str := func(k, def string, required bool) string {
-			v, has := pyObjGet(profile, k)
+			v, has := jsonObjGet(profile, k)
 			if !has {
 				if required {
 					ptQFail("db_cache_profile_" + k) // KeyError
@@ -309,7 +309,7 @@ func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) pyObj {
 	var rbTTL any
 	rbSessions := map[string]bool{}
 	type detailRow struct {
-		row pyObj
+		row jsonObj
 		est float64
 	}
 	var detail []detailRow
@@ -413,7 +413,7 @@ func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) pyObj {
 					gapInt = pyTruncInt(gap.f)
 				}
 				est := dbCacheRound4(sCost)
-				detail = append(detail, detailRow{pyObj{{"session", filepath.Base(s)}, {"gap_seconds", gapInt},
+				detail = append(detail, detailRow{jsonObj{{"session", filepath.Base(s)}, {"gap_seconds", gapInt},
 					{"rewritten_tokens", sTokens}, {"est_cost_usd", est}}, est})
 			}
 		}
@@ -422,12 +422,12 @@ func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) pyObj {
 			rbTTL = boundary.value()
 		}
 	}
-	rebuild := pyObj{
+	rebuild := jsonObj{
 		{"events", rbEvents}, {"tokens", rbTokens},
 		{"cost_usd", dbCacheRound4(rbCost)}, {"write_usd", dbCacheRound4(rbWrite)},
 		{"read_instead_usd", dbCacheRound4(rbRead)}, {"sessions", int64(len(rbSessions))},
 		{"ttl_seconds", rbTTL},
-		{"tokens_by_class", pyObj{{"cache_write_1h", rb1h}, {"cache_write_5m", rb5m}}},
+		{"tokens_by_class", jsonObj{{"cache_write_1h", rb1h}, {"cache_write_5m", rb5m}}},
 	}
 
 	hitRate := 0.0
@@ -449,7 +449,7 @@ func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) pyObj {
 			recoverable = float64(recoverable + p.recoverable)
 		}
 		affected = pyAddN(pyI(affected), pyI(p.affected)).i
-		byProvider = append(byProvider, pyObj{
+		byProvider = append(byProvider, jsonObj{
 			{"provider", key}, {"label", p.label}, {"cache_kind", p.cacheKind}, {"confidence", p.confidence},
 			{"recoverable_kind", p.recKind}, {"sessions", p.sessions}, {"affected_sessions", p.affected},
 			{"wasted_tokens", p.wastedTokens}, {"wasted_cost_usd", dbCacheRound4(p.wastedCost)},
@@ -480,7 +480,7 @@ func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) pyObj {
 	}
 	remedy := dbPricingCacheRemedyText("claude_code")
 	if len(byProvider) > 0 {
-		top := byProvider[0].(pyObj)
+		top := byProvider[0].(jsonObj)
 		if ptQGet(top, "wasted_cost_usd", 0.0).(float64) > 0 {
 			remedy = ptQGet(top, "remedy", "").(string)
 		}

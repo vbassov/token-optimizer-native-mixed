@@ -449,7 +449,7 @@ func dmDaemonRevive(c *ssCtx, _ []string) int {
 	// The last outcome, one overwritten line.
 	if os.MkdirAll(c.snap, 0o777) == nil {
 		_ = os.WriteFile(filepath.Join(c.snap, "daemon-revive-last.json"),
-			[]byte(pyDumps(pyObj{{"ts", ssDmnNow().Unix()}, {"status", status}}, true, false)), 0o666)
+			[]byte(jsonDumps(jsonObj{{"ts", ssDmnNow().Unix()}, {"status", status}}, true, false)), 0o666)
 	}
 	return 0
 }

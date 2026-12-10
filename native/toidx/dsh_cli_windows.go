@@ -370,7 +370,7 @@ func dshSaveHistory(runtimeDir string, choice any) {
 		v = json.Number(strconv.FormatInt(n, 10))
 	}
 	path := filepath.Join(runtimeDir, "token-optimizer", "dashboard-history.json")
-	dbReplaceFile(path, ".history-*", pyDumps(pyObj{{"days", v}}, true, false))
+	dbReplaceFile(path, ".history-*", jsonDumps(jsonObj{{"days", v}}, true, false))
 }
 
 // ---- hook detection and the hook budget ------------------------------------------------

@@ -43,7 +43,7 @@ func colTailReadJSON(path string, why string) (any, bool) {
 	if err != nil || !utf8.Valid(raw) {
 		return nil, false
 	}
-	v, jerr := pyJSONLoads(string(raw))
+	v, jerr := jsonLoads(string(raw))
 	if jerr != nil {
 		if errors.Is(jerr, errPyJSONUnsure) {
 			colFail(why)
@@ -79,12 +79,12 @@ func colTailNum(v any, why string) (float64, bool) {
 
 // colTailFlatRatesEq is `v == _WEIGHT_POOL_FLAT_RATES`.
 func colTailFlatRatesEq(v any) bool {
-	o, ok := v.(pyObj)
+	o, ok := v.(jsonObj)
 	if !ok || len(o) != len(colTailFlatRates) {
 		return false
 	}
 	for _, r := range colTailFlatRates {
-		x, has := pyObjGet(o, r.k)
+		x, has := jsonObjGet(o, r.k)
 		if !has {
 			return false
 		}
@@ -124,14 +124,14 @@ func colTailPretoolWindow(e *colEnv) (start, end string, ok bool) {
 	if !read {
 		return "", "", false
 	}
-	data, isDict := v.(pyObj)
+	data, isDict := v.(jsonObj)
 	if !isDict {
 		return "", "", false // AttributeError, caught
 	}
 	wv := colGet(data, "window")
-	w := pyObj{}
+	w := jsonObj{}
 	if colTruthy(wv) {
-		o, isDict := wv.(pyObj)
+		o, isDict := wv.(jsonObj)
 		if !isDict {
 			return "", "", false
 		}
@@ -158,7 +158,7 @@ func colTailPretoolWindow(e *colEnv) (start, end string, ok bool) {
 
 // colTailMetricsUsable is the six-key finite, non-negative check plus
 // sessions >= MIN, api_calls > 0, flat_usd > 0.
-func colTailMetricsUsable(e *colEnv, m pyObj) bool {
+func colTailMetricsUsable(e *colEnv, m jsonObj) bool {
 	vals := map[string]float64{}
 	for _, k := range []string{"sessions", "usd", "tokens", "flat_usd", "api_calls", "messages"} {
 		f, ok := colTailNum(colGet(m, k), "pinned_anchor_number")
@@ -177,11 +177,11 @@ func colTailPinnedAnchor(e *colEnv) bool {
 	if !ok {
 		return false
 	}
-	data, isDict := v.(pyObj)
+	data, isDict := v.(jsonObj)
 	if !isDict {
 		return false // AttributeError, caught
 	}
-	m, isDict := colGet(data, "metrics").(pyObj)
+	m, isDict := colGet(data, "metrics").(jsonObj)
 	if !colCtdJSONEqStr(colGet(data, "status"), "pinned") || !colCtdJSONEqInt(colGet(data, "activity_basis"), 1) ||
 		!isDict || !colTailFlatRatesEq(colGet(data, "rates")) {
 		return false
@@ -225,13 +225,13 @@ func colTailWorkloadAnchor(e *colEnv) {
 	// install_baseline.workload_anchor / has_install_anchor: a version-5
 	// baseline_state.json either pins the anchor or ends the call; neither writes.
 	if v, ok := colTailReadJSON(filepath.Join(e.SnapDir, "baseline_state.json"), "weight_pool_baseline_json"); ok {
-		state, isDict := v.(pyObj)
+		state, isDict := v.(jsonObj)
 		if !isDict {
 			colFail("weight_pool_baseline_state_type") // state.get raises AttributeError out of collect
 		}
 		if colCtdJSONEqInt(colGet(state, "version"), colTailBaselineVer) {
 			if w := colGet(state, "window"); colTruthy(w) {
-				if _, isDict := w.(pyObj); !isDict {
+				if _, isDict := w.(jsonObj); !isDict {
 					colFail("weight_pool_baseline_window_type")
 				}
 			}
@@ -277,14 +277,14 @@ func colTailWorkloadAnchor(e *colEnv) {
 	apiCalls, _ := colTailIntOf(colGet(before, "api_calls"))
 	if sessions >= colTailIntEnv(e, "TOKEN_OPTIMIZER_WEIGHT_MIN_ANCHOR_SESSIONS", 100) && apiCalls > 0 &&
 		colGet(before, "flat_usd").(float64) > 0 {
-		_ = colTailWriteBaselineState(path, pyObj{{"month", anchor}, {"metrics", before},
+		_ = colTailWriteBaselineState(path, jsonObj{{"month", anchor}, {"metrics", before},
 			{"rates", colTailFlatRatesObj()}, {"activity_basis", int64(1)}, {"captured_at", colTailNowISO()}}) // OSError: (None, month)
 	}
 }
 
 // colTailPriceParentWindow is savings._price_parent_window(conn, "AND date LIKE ?",
 // (like,), tier, include_sidechains=True); ok=false is a sqlite3.Error.
-func colTailPriceParentWindow(e *colEnv, db *pyDB, like string) (pyObj, bool) {
+func colTailPriceParentWindow(e *colEnv, db *pyDB, like string) (jsonObj, bool) {
 	if colEnsureActivityView(db) != nil {
 		return nil, false
 	}
@@ -318,12 +318,12 @@ func colTailPriceParentWindow(e *colEnv, db *pyDB, like string) (pyObj, bool) {
 	if !ok {
 		return nil, false
 	}
-	result = pyObjSet(result, "sessions", n)
+	result = jsonObjSet(result, "sessions", n)
 	side, ok := count("AND COALESCE(is_sidechain, 0) != 0 ")
 	if !ok {
 		return nil, false
 	}
-	return pyObjSet(result, "sidechain_sessions", side), true
+	return jsonObjSet(result, "sidechain_sessions", side), true
 }
 
 // colTailTokenVector is savings._session_token_vector(row) for numeric columns.
@@ -357,17 +357,17 @@ func colTailTokenVector(r []any) (fi, cw, cr, out float64) {
 
 // colTailClassesOf is `bool(own_price_card.classes_of(metrics))`.
 func colTailClassesOf(metrics any) bool {
-	m, ok := metrics.(pyObj)
+	m, ok := metrics.(jsonObj)
 	if !ok {
 		return false // AttributeError, caught
 	}
-	classes, ok := colGet(m, "classes").(pyObj)
+	classes, ok := colGet(m, "classes").(jsonObj)
 	if !ok {
 		return false
 	}
 	sum := 0.0
 	for _, k := range []string{"input", "output", "cache_read", "cache_write"} {
-		v, has := pyObjGet(classes, k)
+		v, has := jsonObjGet(classes, k)
 		if !has {
 			return false // KeyError
 		}

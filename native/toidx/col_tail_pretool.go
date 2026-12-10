@@ -23,11 +23,11 @@ var colOPCZero = []string{"sessions", "usd", "tokens", "flat_usd", "api_calls", 
 const colMessagesBasis = 3
 
 // colTailBlank is own_price_card._blank() with the current messages_basis.
-func colTailBlank() pyObj {
-	return pyObj{{"sessions", int64(0)}, {"usd", 0.0}, {"tokens", 0.0}, {"flat_usd", 0.0},
+func colTailBlank() jsonObj {
+	return jsonObj{{"sessions", int64(0)}, {"usd", 0.0}, {"tokens", 0.0}, {"flat_usd", 0.0},
 		{"api_calls", int64(0)}, {"messages", int64(0)}, {"unmessaged_tokens", 0.0},
-		{"classes", pyObj{{"input", 0.0}, {"output", 0.0}, {"cache_read", 0.0}, {"cache_write", 0.0}}},
-		{"model_classes", pyObj{}}, {"messages_basis", int64(colMessagesBasis)}}
+		{"classes", jsonObj{{"input", 0.0}, {"output", 0.0}, {"cache_read", 0.0}, {"cache_write", 0.0}}},
+		{"model_classes", jsonObj{}}, {"messages_basis", int64(colMessagesBasis)}}
 }
 
 // colTailLedger is the in-memory claims ledger of a walk (progress["requests"]),
@@ -41,12 +41,12 @@ type colTailLedger struct {
 // colTailLedgerOf is a stored ledger: {base key: _empty_share() layout}.
 func colTailLedgerOf(v any) *colTailLedger {
 	l := &colTailLedger{known: map[string]bool{}, m: map[string]*colShare{}}
-	o, ok := v.(pyObj)
+	o, ok := v.(jsonObj)
 	if !ok {
 		colFail("pretool_ledger_type")
 	}
 	for _, kv := range o {
-		entry, ok := kv.v.(pyObj)
+		entry, ok := kv.v.(jsonObj)
 		if !ok || len(entry) != len(colShareFields)+1 {
 			colFail("pretool_ledger_entry")
 		}
@@ -84,15 +84,15 @@ func (l *colTailLedger) netAndRecord(requests *colReqs) *colReqs {
 	return net
 }
 
-func (l *colTailLedger) obj() pyObj {
-	out := make(pyObj, 0, len(l.keys))
+func (l *colTailLedger) obj() jsonObj {
+	out := make(jsonObj, 0, len(l.keys))
 	for _, k := range l.keys {
 		sh := l.m[k]
-		entry := make(pyObj, 0, len(colShareFields)+1)
+		entry := make(jsonObj, 0, len(colShareFields)+1)
 		for j, name := range colShareFields {
-			entry = append(entry, pyKV{name, sh.f[j]})
+			entry = append(entry, jsonKV{name, sh.f[j]})
 		}
-		out = append(out, pyKV{k, append(entry, pyKV{"n", sh.n})})
+		out = append(out, jsonKV{k, append(entry, jsonKV{"n", sh.n})})
 	}
 	return out
 }
@@ -154,7 +154,7 @@ func colTailPretoolRow(e *colEnv, fp, start, end string, ledger *colTailLedger) 
 
 // colTailWalk is own_price_card._walk(facade, progress, start, end, budget, tier):
 // the updated progress and whether every transcript is done.
-func colTailWalk(e *colEnv, c *dbCtx, progress pyObj, start, end string, budget float64) (pyObj, bool) {
+func colTailWalk(e *colEnv, c *dbCtx, progress jsonObj, start, end string, budget float64) (jsonObj, bool) {
 	all := colDepFindAllJSONL(e)
 	files := make([]string, len(all))
 	for i, f := range all {
@@ -175,16 +175,16 @@ func colTailWalk(e *colEnv, c *dbCtx, progress pyObj, start, end string, budget 
 			seen[s] = true
 		}
 	}
-	mv, has := pyObjGet(progress, "metrics")
-	metrics, isDict := mv.(pyObj)
+	mv, has := jsonObjGet(progress, "metrics")
+	metrics, isDict := mv.(jsonObj)
 	if !has || !isDict {
 		colFail("pretool_progress_metrics")
 	}
-	if _, has := pyObjGet(metrics, "classes"); !has {
-		metrics = append(metrics, pyKV{"classes", pyObj{{"input", 0.0}, {"output", 0.0}, {"cache_read", 0.0}, {"cache_write", 0.0}}})
+	if _, has := jsonObjGet(metrics, "classes"); !has {
+		metrics = append(metrics, jsonKV{"classes", jsonObj{{"input", 0.0}, {"output", 0.0}, {"cache_read", 0.0}, {"cache_write", 0.0}}})
 	}
-	if _, has := pyObjGet(metrics, "model_classes"); !has {
-		metrics = append(metrics, pyKV{"model_classes", pyObj{}})
+	if _, has := jsonObjGet(metrics, "model_classes"); !has {
+		metrics = append(metrics, jsonKV{"model_classes", jsonObj{}})
 	}
 	deadline := e.monotonic() + budget
 	cursor := colPyInt(colGet(progress, "cursor"))
@@ -204,10 +204,10 @@ func colTailWalk(e *colEnv, c *dbCtx, progress pyObj, start, end string, budget 
 		}
 		seen[uuid] = true
 		if ledger == nil {
-			if v, has := pyObjGet(progress, "requests"); has {
+			if v, has := jsonObjGet(progress, "requests"); has {
 				ledger = colTailLedgerOf(v)
 			} else {
-				ledger = colTailLedgerOf(pyObj{})
+				ledger = colTailLedgerOf(jsonObj{})
 			}
 		}
 		row := colTailPretoolRow(e, fp, start, end, ledger)
@@ -225,31 +225,31 @@ func colTailWalk(e *colEnv, c *dbCtx, progress pyObj, start, end string, budget 
 			if !colTruthy(add) {
 				add = int64(0)
 			}
-			metrics = pyObjSet(metrics, k, colTailNumAdd(cur, add, "pretool_metrics_add"))
+			metrics = jsonObjSet(metrics, k, colTailNumAdd(cur, add, "pretool_metrics_add"))
 		}
-		classes, ok := colGet(metrics, "classes").(pyObj)
+		classes, ok := colGet(metrics, "classes").(jsonObj)
 		if !ok {
 			colFail("pretool_metrics_classes")
 		}
-		add := colGet(priced, "classes").(pyObj)
+		add := colGet(priced, "classes").(jsonObj)
 		for _, k := range colOPCClasses {
-			cur, has := pyObjGet(classes, k)
+			cur, has := jsonObjGet(classes, k)
 			if !has {
 				colFail("pretool_metrics_classes_key")
 			}
-			classes = pyObjSet(classes, k, colTailNumAdd(cur, colGet(add, k), "pretool_classes_add"))
+			classes = jsonObjSet(classes, k, colTailNumAdd(cur, colGet(add, k), "pretool_classes_add"))
 		}
-		metrics = pyObjSet(metrics, "classes", classes)
-		into, ok := colGet(metrics, "model_classes").(pyObj)
+		metrics = jsonObjSet(metrics, "classes", classes)
+		into, ok := colGet(metrics, "model_classes").(jsonObj)
 		if !ok {
 			colFail("pretool_metrics_model_classes")
 		}
-		metrics = pyObjSet(metrics, "model_classes", colLFLMerge(into, colGet(priced, "model_classes"), 1.0))
+		metrics = jsonObjSet(metrics, "model_classes", colLFLMerge(into, colGet(priced, "model_classes"), 1.0))
 	}
 	if ledger != nil {
-		progress = pyObjSet(progress, "requests", ledger.obj())
+		progress = jsonObjSet(progress, "requests", ledger.obj())
 	}
-	progress = pyObjSet(progress, "metrics", metrics)
+	progress = jsonObjSet(progress, "metrics", metrics)
 	keys := make([]string, 0, len(seen))
 	for k := range seen {
 		keys = append(keys, k)
@@ -259,15 +259,15 @@ func colTailWalk(e *colEnv, c *dbCtx, progress pyObj, start, end string, budget 
 	for i, k := range keys {
 		list[i] = k
 	}
-	progress = pyObjSet(progress, "cursor", cursor)
-	progress = pyObjSet(progress, "seen", list)
+	progress = jsonObjSet(progress, "cursor", cursor)
+	progress = jsonObjSet(progress, "seen", list)
 	return progress, cursor >= int64(len(files))
 }
 
 // colTailUsable is own_price_card._usable(facade, metrics).
-func colTailUsable(e *colEnv, m pyObj) bool {
+func colTailUsable(e *colEnv, m jsonObj) bool {
 	num := func(k string) float64 {
-		v, has := pyObjGet(m, k)
+		v, has := jsonObjGet(m, k)
 		f, ok := colTailNum(v, "pretool_usable_number")
 		if !has || !ok {
 			colFail("pretool_usable")
@@ -279,24 +279,24 @@ func colTailUsable(e *colEnv, m pyObj) bool {
 }
 
 // colTailFillClasses is own_price_card._fill_classes(facade, state, budget, tier).
-func colTailFillClasses(e *colEnv, c *dbCtx, state pyObj, budget float64) pyObj {
+func colTailFillClasses(e *colEnv, c *dbCtx, state jsonObj, budget float64) jsonObj {
 	w, isList := colGet(state, "window").([]any)
 	if !isList || len(w) != 2 {
-		return pyObjSet(state, "classes_status", "unavailable")
+		return jsonObjSet(state, "classes_status", "unavailable")
 	}
-	fill, isDict := colGet(state, "class_fill").(pyObj)
-	var fm pyObj
+	fill, isDict := colGet(state, "class_fill").(jsonObj)
+	var fm jsonObj
 	fmDict := false
 	if isDict {
-		fm, fmDict = colGet(fill, "metrics").(pyObj)
+		fm, fmDict = colGet(fill, "metrics").(jsonObj)
 	}
 	if isDict && fmDict {
-		if _, has := pyObjGet(fm, "model_classes"); !has {
+		if _, has := jsonObjGet(fm, "model_classes"); !has {
 			isDict = false // a fill started before per-model evidence cannot be resumed
 		}
 	}
 	if !isDict || !fmDict {
-		fill = pyObj{{"cursor", int64(0)}, {"seen", []any{}}, {"metrics", colTailBlank()}}
+		fill = jsonObj{{"cursor", int64(0)}, {"seen", []any{}}, {"metrics", colTailBlank()}}
 	}
 	start, ok1 := w[0].(string)
 	end, ok2 := w[1].(string)
@@ -305,20 +305,20 @@ func colTailFillClasses(e *colEnv, c *dbCtx, state pyObj, budget float64) pyObj 
 	}
 	fill, done := colTailWalk(e, c, fill, start, end, budget)
 	if !done {
-		return pyObjSet(state, "class_fill", fill)
+		return jsonObjSet(state, "class_fill", fill)
 	}
-	kept := make(pyObj, 0, len(state))
+	kept := make(jsonObj, 0, len(state))
 	for _, kv := range state {
 		if kv.k != "class_fill" {
 			kept = append(kept, kv)
 		}
 	}
 	state = kept
-	sm, ok := colGet(state, "metrics").(pyObj)
+	sm, ok := colGet(state, "metrics").(jsonObj)
 	if !ok {
 		colFail("pretool_fill_state_metrics")
 	}
-	fm = colGet(fill, "metrics").(pyObj)
+	fm = colGet(fill, "metrics").(jsonObj)
 	old, ok1 := colTailNum(colGet(sm, "flat_usd"), "pretool_fill_flat")
 	nw, ok2 := colTailNum(colGet(fm, "flat_usd"), "pretool_fill_flat")
 	if !ok1 || !ok2 {
@@ -326,25 +326,25 @@ func colTailFillClasses(e *colEnv, c *dbCtx, state pyObj, budget float64) pyObj 
 	}
 	if old > 0 && nw > 0 && math.Abs(nw-old) <= 0.02*old {
 		scale := old / nw
-		fc, ok := colGet(fm, "classes").(pyObj)
+		fc, ok := colGet(fm, "classes").(jsonObj)
 		if !ok {
 			colFail("pretool_fill_classes")
 		}
-		classes := make(pyObj, 0, len(colOPCClasses))
+		classes := make(jsonObj, 0, len(colOPCClasses))
 		for _, k := range colOPCClasses {
-			v, has := pyObjGet(fc, k)
+			v, has := jsonObjGet(fc, k)
 			f, isNum := colTailNum(v, "pretool_fill_class_number")
 			if !has || !isNum {
 				colFail("pretool_fill_class")
 			}
-			classes = append(classes, pyKV{k, f * scale})
+			classes = append(classes, jsonKV{k, f * scale})
 		}
-		sm = pyObjSet(sm, "classes", classes)
-		sm = pyObjSet(sm, "model_classes", colLFLScale(colGet(fm, "model_classes"), scale))
-		state = pyObjSet(state, "metrics", sm)
-		return pyObjSet(state, "classes_filled_at", colTailNowISO())
+		sm = jsonObjSet(sm, "classes", classes)
+		sm = jsonObjSet(sm, "model_classes", colLFLScale(colGet(fm, "model_classes"), scale))
+		state = jsonObjSet(state, "metrics", sm)
+		return jsonObjSet(state, "classes_filled_at", colTailNowISO())
 	}
-	return pyObjSet(state, "classes_status", "unavailable")
+	return jsonObjSet(state, "classes_status", "unavailable")
 }
 
 // colTailPretoolAnchor is own_price_card.anchor_step(facade, budget). Its
@@ -352,24 +352,24 @@ func colTailFillClasses(e *colEnv, c *dbCtx, state pyObj, budget float64) pyObj 
 // the Python step is a hand-off.
 func colTailPretoolAnchor(e *colEnv) {
 	path := filepath.Join(e.SnapDir, colTailPretoolFile)
-	state := pyObj{}
+	state := jsonObj{}
 	if _, err := os.Stat(path); err == nil {
 		v, ok := colTailReadJSON(path, "pretool_anchor_json")
 		if !ok {
 			return // except Exception: "error"
 		}
-		if o, isDict := v.(pyObj); isDict && colCtdJSONEqInt(colGet(o, "activity_basis"), 1) {
+		if o, isDict := v.(jsonObj); isDict && colCtdJSONEqInt(colGet(o, "activity_basis"), 1) {
 			state = o
 		}
 	}
 	start, end, hasWindow := colTailPretoolWindow(e)
 	if hasWindow && !colTailWindowEq(colGet(state, "window"), start, end) {
-		state = pyObj{}
+		state = jsonObj{}
 	}
 	if colCtdJSONEqStr(colGet(state, "status"), "building") {
-		if m, isDict := colGet(state, "metrics").(pyObj); isDict {
-			if _, has := pyObjGet(m, "model_classes"); !has {
-				state = pyObj{}
+		if m, isDict := colGet(state, "metrics").(jsonObj); isDict {
+			if _, has := jsonObjGet(m, "model_classes"); !has {
+				state = jsonObj{}
 			}
 		}
 	}
@@ -384,9 +384,9 @@ func colTailPretoolAnchor(e *colEnv) {
 	if colCtdJSONEqStr(colGet(state, "status"), "pinned") {
 		metrics := colGet(state, "metrics")
 		if !colTruthy(metrics) {
-			metrics = pyObj{}
+			metrics = jsonObj{}
 		}
-		if colTailClassesOf(metrics) && colTruthy(colGet(metrics.(pyObj), "model_classes")) {
+		if colTailClassesOf(metrics) && colTruthy(colGet(metrics.(jsonObj), "model_classes")) {
 			return
 		}
 		if colCtdJSONEqStr(colGet(state, "classes_status"), "unavailable") {
@@ -399,17 +399,17 @@ func colTailPretoolAnchor(e *colEnv) {
 		return // "no_baseline"
 	}
 	if !colTailWindowEq(colGet(state, "window"), start, end) || !colTailFlatRatesEq(colGet(state, "rates")) {
-		state = pyObj{{"status", "building"}, {"window", []any{start, end}}, {"rates", colTailFlatRatesObj()},
+		state = jsonObj{{"status", "building"}, {"window", []any{start, end}}, {"rates", colTailFlatRatesObj()},
 			{"activity_basis", int64(1)}, {"cursor", int64(0)}, {"seen", []any{}}, {"metrics", colTailBlank()}}
 	}
 	state, done := colTailWalk(e, c, state, start, end, budget)
 	if done {
-		m := colGet(state, "metrics").(pyObj)
+		m := colGet(state, "metrics").(jsonObj)
 		status := "unavailable"
 		if colTailUsable(e, m) {
 			status = "pinned"
 		}
-		state = pyObj{{"status", status}, {"window", []any{start, end}}, {"rates", colTailFlatRatesObj()},
+		state = jsonObj{{"status", status}, {"window", []any{start, end}}, {"rates", colTailFlatRatesObj()},
 			{"activity_basis", int64(1)}, {"metrics", m},
 			{"label", "your earliest tracked month (" + start + " to " + end + ")"},
 			{"pinned_at", colTailNowISO()}}

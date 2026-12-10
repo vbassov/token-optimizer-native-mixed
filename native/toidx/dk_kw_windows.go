@@ -156,7 +156,7 @@ func (c *dkModCtx) kwMain(args []string) (string, int) {
 	case (len(args) == 1 || len(args) == 2 && args[1] == "--json") && args[0] == "status":
 		h := c.kwHealth()
 		if len(args) == 2 {
-			return pyDumps(h, true, false) + "\n", 0
+			return jsonDumps(h, true, false) + "\n", 0
 		}
 		return dkKwStatusText(h), 0
 	case len(args) == 3 && args[0] == "watch":
@@ -168,7 +168,7 @@ func (c *dkModCtx) kwMain(args []string) (string, int) {
 	res := c.kwDecide(dkKwIn{sid: v.session, ctx: v.ctx, idle: v.idle, model: v.model, lifetime: v.lifetime,
 		five: v.five, week: v.week, now: ptNow()})
 	if v.asJSON {
-		return pyDumps(res, true, false) + "\n", 0
+		return jsonDumps(res, true, false) + "\n", 0
 	}
 	return ptQGet(res, "action", "").(string) + ": " + ptQGet(res, "reason", "").(string) + "\n", 0
 }
@@ -210,7 +210,7 @@ func (c *dkModCtx) kwWatch(sid, fdArg string) int {
 	if fdErr != "" {
 		dkModRaise(fdErr) // os.fstat(fd)
 	}
-	var record pyObj
+	var record jsonObj
 	for _, arm := range (&mcKwt{dk: c, snap: c.snap}).latestTerminalArms() {
 		if arm.sid == sid {
 			record = arm.rec
@@ -220,11 +220,11 @@ func (c *dkModCtx) kwWatch(sid, fdArg string) int {
 	if (disabled != "" && disabled != "headless-busy") || record == nil {
 		return 0
 	}
-	sidV, has := pyObjGet(record, "session_id")
+	sidV, has := jsonObjGet(record, "session_id")
 	if !has {
 		dkModRaise("KeyError")
 	}
-	ts, has := pyObjGet(record, "ts")
+	ts, has := jsonObjGet(record, "ts")
 	if !has {
 		dkModRaise("KeyError")
 	}
@@ -234,7 +234,7 @@ func (c *dkModCtx) kwWatch(sid, fdArg string) int {
 }
 
 // dkKwStatusText is the `status` text of keepwarm_auto.main.
-func dkKwStatusText(h pyObj) string {
+func dkKwStatusText(h jsonObj) string {
 	str := func(v any) string {
 		if s, ok := v.(string); ok {
 			return s
@@ -242,7 +242,7 @@ func dkKwStatusText(h pyObj) string {
 		return ptQStr(v)
 	}
 	var b strings.Builder
-	hs, has := pyObjGet(h, "headless_state")
+	hs, has := jsonObjGet(h, "headless_state")
 	if !has {
 		hs = "unknown"
 	}

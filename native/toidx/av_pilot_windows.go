@@ -36,7 +36,7 @@ func runPilotReport(args []string) int {
 	return avRun(args, func(x *avCtx, _ []string) int {
 		report := avPilotCollect(x)
 		if asJSON {
-			x.c.Print(pyDumpsIndent(avPilotSorted(report), true))
+			x.c.Print(jsonDumpsIndent(avPilotSorted(report), true))
 			return 0
 		}
 		for _, line := range avPilotRender(report) {
@@ -53,24 +53,24 @@ func avPilotSay(out string, code int) int {
 
 // avPilotSorted is json.dumps(sort_keys=True) key order.
 func avPilotSorted(v any) any {
-	o, ok := v.(pyObj)
+	o, ok := v.(jsonObj)
 	if !ok {
 		return v
 	}
-	out := make(pyObj, len(o))
+	out := make(jsonObj, len(o))
 	for i, kv := range o {
-		out[i] = pyKV{kv.k, avPilotSorted(kv.v)}
+		out[i] = jsonKV{kv.k, avPilotSorted(kv.v)}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].k < out[j].k })
 	return out
 }
 
 // avPilotDict is `v or {}` for a value Python then calls .get on.
-func avPilotDict(v any) pyObj {
+func avPilotDict(v any) jsonObj {
 	if !ptQTruthy(v) {
-		return pyObj{}
+		return jsonObj{}
 	}
-	d, ok := v.(pyObj)
+	d, ok := v.(jsonObj)
 	if !ok {
 		ptQFail("pilot report value that is not a dict")
 	}
@@ -108,8 +108,8 @@ func (s avPilotSplitT) value(f float64) any {
 	return f
 }
 
-func (s avPilotSplitT) parts() pyObj {
-	return pyObj{{"measured_usd", s.value(s.measured)}, {"estimated_usd", s.value(s.estimated)},
+func (s avPilotSplitT) parts() jsonObj {
+	return jsonObj{{"measured_usd", s.value(s.measured)}, {"estimated_usd", s.value(s.estimated)},
 		{"routing_usd", s.value(s.route)}}
 }
 
@@ -161,7 +161,7 @@ func avPilotSplit(measured, estimated, routing float64) avPilotSplitT {
 }
 
 // avPilotSum is sum(_num(v) for v in d.values()).
-func avPilotSum(d pyObj) float64 {
+func avPilotSum(d jsonObj) float64 {
 	total := 0.0
 	for _, kv := range d {
 		total += avPilotNum(kv.v)
@@ -170,14 +170,14 @@ func avPilotSum(d pyObj) float64 {
 }
 
 // avPilotMeasured is _measured_components_usd(container).
-func avPilotMeasured(container pyObj) (float64, bool) {
-	components, ok := ptQGet(container, "components_usd", nil).(pyObj)
+func avPilotMeasured(container jsonObj) (float64, bool) {
+	components, ok := ptQGet(container, "components_usd", nil).(jsonObj)
 	if !ok {
 		return 0, false
 	}
 	total, found := 0.0, false
 	for _, k := range []string{"logged", "class_premium", "reread"} {
-		v, has := pyObjGet(components, k)
+		v, has := jsonObjGet(components, k)
 		found = found || has
 		total += avPilotNum(v)
 	}
@@ -185,35 +185,35 @@ func avPilotMeasured(container pyObj) (float64, bool) {
 }
 
 // avPilotBlocked is _routing_evidence_blocks_credit(routing).
-func avPilotBlocked(routing pyObj) bool {
+func avPilotBlocked(routing jsonObj) bool {
 	e := ptQGet(routing, "evidence", nil)
 	return e == "pending" || e == "unavailable"
 }
 
 // avPilotActionEstimated is _action_estimated_usd(action).
-func avPilotActionEstimated(action pyObj) float64 {
+func avPilotActionEstimated(action jsonObj) float64 {
 	display := avPilotDict(ptQGet(action, "display", nil))
-	if d, ok := ptQGet(display, "estimates_usd", nil).(pyObj); ok {
+	if d, ok := ptQGet(display, "estimates_usd", nil).(jsonObj); ok {
 		return avPilotSum(d)
 	}
 	if v := ptQGet(action, "estimated_usd", nil); v != nil {
 		return avPilotNum(v)
 	}
 	v := ptQGet(action, "estimates_usd", nil)
-	if d, ok := v.(pyObj); ok {
+	if d, ok := v.(jsonObj); ok {
 		return avPilotSum(d)
 	}
 	return 0
 }
 
 // avPilotActionMeasured is _action_measured_usd(action, estimated).
-func avPilotActionMeasured(action pyObj, estimated float64) (float64, bool) {
+func avPilotActionMeasured(action jsonObj, estimated float64) (float64, bool) {
 	if m, ok := avPilotMeasured(avPilotDict(ptQGet(action, "display", nil))); ok {
 		return m, true
 	}
 	total, found := 0.0, false
 	for _, k := range []string{"logged_usd", "class_premium_usd", "reread_usd"} {
-		v, has := pyObjGet(action, k)
+		v, has := jsonObjGet(action, k)
 		found = found || has
 		total += avPilotNum(v)
 	}
@@ -231,7 +231,7 @@ func avPilotActionMeasured(action pyObj, estimated float64) (float64, bool) {
 }
 
 // avPilotWindow is _window_split(data).
-func avPilotWindow(data pyObj) avPilotSplitT {
+func avPilotWindow(data jsonObj) avPilotSplitT {
 	action := avPilotDict(ptQGet(data, "action_savings", nil))
 	if len(action) == 0 {
 		return avPilotSplitT{}
@@ -250,11 +250,11 @@ func avPilotWindow(data pyObj) avPilotSplitT {
 }
 
 // avPilotSinceInstall is _since_install(data).
-func avPilotSinceInstall(data pyObj) avPilotSplitT {
+func avPilotSinceInstall(data jsonObj) avPilotSplitT {
 	si := avPilotDict(ptQGet(data, "since_install", nil))
 	blocked := avPilotBlocked(avPilotDict(ptQGet(data, "model_routing", nil)))
 	excludedRouting := func() any { return ptQGet(avPilotDict(ptQGet(si, "excluded_usd", nil)), "routing", nil) }
-	if allIn, ok := ptQGet(si, "all_in", nil).(pyObj); ok && len(allIn) > 0 {
+	if allIn, ok := ptQGet(si, "all_in", nil).(jsonObj); ok && len(allIn) > 0 {
 		// _routing_credit_usd(si, all_in): the first non-zero source
 		components := avPilotDict(ptQGet(allIn, "components_usd", nil))
 		routing := 0.0
@@ -269,7 +269,7 @@ func avPilotSinceInstall(data pyObj) avPilotSplitT {
 			routing = 0
 		}
 		measured, found := avPilotMeasured(allIn)
-		for _, from := range []pyObj{allIn, si} {
+		for _, from := range []jsonObj{allIn, si} {
 			if v := ptQGet(from, "measured_usd", nil); !found && v != nil {
 				measured, found = avPilotNum(v), true
 			}
@@ -291,7 +291,7 @@ func avPilotSinceInstall(data pyObj) avPilotSplitT {
 
 // avPilotCapacity is _capacity(before_after).
 func avPilotCapacity(v any) (pct, basis any) {
-	ba, _ := v.(pyObj)
+	ba, _ := v.(jsonObj)
 	actual := avPilotNum(ptQGet(ba, "actual_monthly_usd", nil))
 	before := avPilotNum(ptQGet(ba, "counterfactual_monthly_usd", nil))
 	if ptQGet(ba, "transformation_state", nil) != "ok" || !(actual > 0 && before > actual) {
@@ -308,7 +308,7 @@ func avPilotCapacity(v any) (pct, basis any) {
 // avPilotCapacityAlt is _capacity_alt(data, days): the window's itemized saving over that
 // same window's pooled spend, never scaled up, and nothing when the baseline clipped the
 // compared days (dbSvCapAlt has the same rule).
-func avPilotCapacityAlt(data pyObj, days int64) any {
+func avPilotCapacityAlt(data jsonObj, days int64) any {
 	ba := avPilotDict(ptQGet(data, "before_after", nil))
 	actual := avPilotNum(ptQGet(ba, "actual_monthly_usd", nil))
 	split := avPilotWindow(data)
@@ -324,17 +324,17 @@ func avPilotCapacityAlt(data pyObj, days int64) any {
 	if !(share > 0 && share < 1) {
 		return nil
 	}
-	return pyObj{{"capacity_pct", avPilotPct((1/(1-share) - 1) * 100)}, {"basis", "same budget, 1/(1-s) the work"},
+	return jsonObj{{"capacity_pct", avPilotPct((1/(1-share) - 1) * 100)}, {"basis", "same budget, 1/(1-s) the work"},
 		{"window_days", days}}
 }
 
 // avPilotUnitTail is pilot_report._unit_tail(report): the other units of the capacity
 // figure, " (same comparison: ...)", or "" when there are none.
-func avPilotUnitTail(units pyObj) string {
+func avPilotUnitTail(units jsonObj) string {
 	list, _ := ptQGet(units, "other_units", nil).([]any)
 	var parts []string
 	for _, x := range list {
-		o, _ := x.(pyObj)
+		o, _ := x.(jsonObj)
 		name := dbSvRouteUnitWord(ptQStr(ptQGet(o, "unit", nil)), "message")
 		if ptQTruthy(ptQGet(o, "missing", nil)) {
 			parts = append(parts, "per "+name+": not recorded in both periods")
@@ -389,7 +389,7 @@ func avPilotTidyText(v any) string {
 // (weekly_limit_card.js) from the same savings payload, nil for None. Saved is the hero's
 // stored since-install balance (overall_headline.usd) when positive, else
 // since_install.total_usd; spend is since_install.spend_usd.
-func avPilotWeeklyLimit(data pyObj) any {
+func avPilotWeeklyLimit(data jsonObj) any {
 	since := avPilotDict(ptQGet(data, "since_install", nil))
 	headline := avPilotDict(ptQGet(data, "overall_headline", nil))
 	saved := avPilotFiniteNum(ptQGet(headline, "usd", nil))
@@ -420,19 +420,19 @@ func avPilotWeeklyLimit(data pyObj) any {
 			unit = "hour"
 		}
 	}
-	return pyObj{{"hours", hours}, {"pct", avPilotTidy(avPilotJSRound(more*1000) / 10)},
+	return jsonObj{{"hours", hours}, {"pct", avPilotTidy(avPilotJSRound(more*1000) / 10)},
 		{"label", "+" + avPilotTidyText(amount) + " " + unit}}
 }
 
 // avPilotSavings is the part of _dashboard_savings_data(days) the report reads.
-func avPilotSavings(x *avCtx, days int64) pyObj {
+func avPilotSavings(x *avCtx, days int64) jsonObj {
 	d, err := dbNewCtx(time.Now)
 	if err != nil {
 		ptQFail("pilot savings context")
 	}
 	defer d.close()
 	d.PluginRoot, d.Warn, d.SavDays = x.db.PluginRoot, x.db.Warn, days
-	data := pyObj{}
+	data := jsonObj{}
 	// The closes first: they must run before the cold-guard refresh.
 	for _, u := range []struct {
 		unit string
@@ -446,10 +446,10 @@ func avPilotSavings(x *avCtx, days int64) pyObj {
 		if err != nil {
 			ptQFail(err.Error())
 		}
-		out, _ := res.(pyObj)
+		out, _ := res.(jsonObj)
 		for _, k := range u.keys {
-			if v, ok := pyObjGet(out, "savings."+k); ok {
-				data = append(data, pyKV{k, v})
+			if v, ok := jsonObjGet(out, "savings."+k); ok {
+				data = append(data, jsonKV{k, v})
 			}
 		}
 	}
@@ -457,21 +457,21 @@ func avPilotSavings(x *avCtx, days int64) pyObj {
 }
 
 // avPilotRouting is _routing(facade).
-func avPilotRouting(snap string) pyObj {
-	off := pyObj{{"on", false}, {"since", nil}}
+func avPilotRouting(snap string) jsonObj {
+	off := jsonObj{{"on", false}, {"since", nil}}
 	if data, err := os.ReadFile(filepath.Join(snap, "routing_injection_failure")); err == nil {
 		if !utf8.Valid(data) {
 			return off // UnicodeDecodeError: collect's except
 		}
 		if failure := pyStrip(ssPyText(data)); failure != "" {
-			return append(off, pyKV{"failure", pyHead(failure, 200)})
+			return append(off, jsonKV{"failure", pyHead(failure, 200)})
 		}
 	}
 	injected, has := ssReadMarker(snap, "routing_injected_at")
 	if _, removed := ssReadMarker(snap, "routing_removed_at"); !has || removed {
 		return off
 	}
-	return pyObj{{"on", true}, {"since", injected}}
+	return jsonObj{{"on", true}, {"since", injected}}
 }
 
 // avPilotTrims is _trims(facade, data): the open trims, None on any exception.
@@ -490,8 +490,8 @@ func avPilotTrims(snap string) any {
 }
 
 // avPilotNudges is nudge_followthrough.weekly_counts(facade).
-func avPilotNudges(path string) pyObj {
-	counts := func(followed, total any) pyObj { return pyObj{{"followed", followed}, {"total", total}} }
+func avPilotNudges(path string) jsonObj {
+	counts := func(followed, total any) jsonObj { return jsonObj{{"followed", followed}, {"total", total}} }
 	if !ssStructExists(path) {
 		return counts(int64(0), int64(0))
 	}
@@ -525,7 +525,7 @@ func avPilotNudges(path string) pyObj {
 }
 
 // avPilotCollect is collect().
-func avPilotCollect(x *avCtx) pyObj {
+func avPilotCollect(x *avCtx) jsonObj {
 	version, err := dbVersion(x.db)
 	if err != nil {
 		version = "unknown"
@@ -551,7 +551,7 @@ func avPilotCollect(x *avCtx) pyObj {
 	ba := ptQGet(data, "before_after", nil)
 	pct, basis := avPilotCapacity(ba)
 	var alt any
-	units := pyObj{}
+	units := jsonObj{}
 	if pct == nil {
 		alt = avPilotCapacityAlt(data, capacityDays)
 	} else {
@@ -567,7 +567,7 @@ func avPilotCollect(x *avCtx) pyObj {
 	}
 	seven := avPilotWindow(data7)
 	var routingBasis any
-	for _, d := range []pyObj{data7, data} {
+	for _, d := range []jsonObj{data7, data} {
 		if v := ptQGet(avPilotDict(ptQGet(d, "model_routing", nil)), "realized_basis", nil); ptQTruthy(v) {
 			routingBasis = v
 			break
@@ -583,7 +583,7 @@ func avPilotCollect(x *avCtx) pyObj {
 		})
 	}
 
-	return pyObj{
+	return jsonObj{
 		{"version", version}, {"install_date", installDate}, {"install_source", installSource},
 		{"days_installed", daysInstalled},
 		{"capacity_pct", pct}, {"capacity_basis", basis}, {"capacity_alt", alt},
@@ -604,9 +604,9 @@ func avPilotCollect(x *avCtx) pyObj {
 }
 
 // avPilotRender is render(report): plain lines, under 12, never a path.
-func avPilotRender(report pyObj) []string {
-	get := func(o pyObj, k string) any { return ptQGet(o, k, nil) }
-	obj := func(k string) pyObj { d, _ := get(report, k).(pyObj); return d }
+func avPilotRender(report jsonObj) []string {
+	get := func(o jsonObj, k string) any { return ptQGet(o, k, nil) }
+	obj := func(k string) jsonObj { d, _ := get(report, k).(jsonObj); return d }
 	money := func(v any) (string, bool) {
 		if v == nil {
 			return "", false

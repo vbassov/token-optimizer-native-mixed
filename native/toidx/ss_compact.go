@@ -84,7 +84,7 @@ func ssIter(v any) ([]any, bool) {
 			out = append(out, string(r))
 		}
 		return out, true
-	case pyObj:
+	case jsonObj:
 		out := make([]any, 0, len(x))
 		for _, kv := range x {
 			out = append(out, kv.k)

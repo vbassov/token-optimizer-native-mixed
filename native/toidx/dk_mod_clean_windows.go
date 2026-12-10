@@ -55,7 +55,7 @@ type dkModObs struct {
 	ident, uuid, action, iso string
 }
 
-func (c *dkModCtx) observeInfo(ev pyObj) (o dkModObs) {
+func (c *dkModCtx) observeInfo(ev jsonObj) (o dkModObs) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(dkModExc); !ok {
@@ -64,7 +64,7 @@ func (c *dkModCtx) observeInfo(ev pyObj) (o dkModObs) {
 			o = dkModObs{}
 		}
 	}()
-	tv, has := pyObjGet(ev, "timestamp")
+	tv, has := jsonObjGet(ev, "timestamp")
 	if !has {
 		return dkModObs{}
 	}
@@ -120,8 +120,8 @@ type dkModBoundary struct {
 // verified: _record_verified, where an undecodable transcript hands off
 // (which line raises first depends on the decoder's chunks); else
 // _existing_receipt, where any exception means None.
-func (c *dkModCtx) boundary(ev pyObj, sid string, compactID any, verified bool) *dkModBoundary {
-	tpv, has := pyObjGet(ev, "transcript_path")
+func (c *dkModCtx) boundary(ev jsonObj, sid string, compactID any, verified bool) *dkModBoundary {
+	tpv, has := jsonObjGet(ev, "transcript_path")
 	if !has {
 		dkModRaise("KeyError")
 	}
@@ -140,12 +140,12 @@ func (c *dkModCtx) boundary(ev pyObj, sid string, compactID any, verified bool) 
 	if st.Size() > dkModMaxTranscript {
 		return nil
 	}
-	tv, has := pyObjGet(ev, "timestamp")
+	tv, has := jsonObjGet(ev, "timestamp")
 	if !has {
 		dkModRaise("KeyError")
 	}
 	sv := tv
-	if v, has := pyObjGet(ev, "started_at"); has {
+	if v, has := jsonObjGet(ev, "started_at"); has {
 		sv = v
 	}
 	started := dkModFloat(sv)
@@ -220,12 +220,12 @@ func (c *dkModCtx) scanBoundaries(lines []string, sid string, compactID any, sta
 		if jerr == errPyJSONUnsure {
 			ptQFail("transcript JSON nested deeper than this port reads")
 		}
-		row, isD := v.(pyObj)
+		row, isD := v.(jsonObj)
 		if jerr != nil || !isD || ptQTruthy(ptQGet(row, "isSidechain", nil)) {
 			continue
 		}
 		if dkModStrIs(ptQGet(row, "type", nil), "assistant") {
-			if msg, isM := ptQGet(row, "message", nil).(pyObj); isM {
+			if msg, isM := ptQGet(row, "message", nil).(jsonObj); isM {
 				lastModel = dkModOr(ptQGet(msg, "model", nil), lastModel)
 			}
 		}
@@ -233,9 +233,9 @@ func (c *dkModCtx) scanBoundaries(lines []string, sid string, compactID any, sta
 			!dkModStrIs(ptQGet(row, "sessionId", nil), sid) {
 			continue
 		}
-		var meta pyObj
+		var meta jsonObj
 		if m := ptQGet(row, "compactMetadata", nil); ptQTruthy(m) {
-			mo, isO := m.(pyObj)
+			mo, isO := m.(jsonObj)
 			if !isO {
 				dkModRaise("AttributeError")
 			}
@@ -278,7 +278,7 @@ func dkModBindValue(v any) any {
 }
 
 // cleanVerified is _record_verified(facade, event).
-func (c *dkModCtx) cleanVerified(ev pyObj) (res pyObj) {
+func (c *dkModCtx) cleanVerified(ev jsonObj) (res jsonObj) {
 	defer dkModCatch(&res)
 	action, _ := ptQGet(ev, "action", nil).(string)
 	sid, ok1 := dkModID(ptQGet(ev, "session_id", nil))
@@ -291,11 +291,11 @@ func (c *dkModCtx) cleanVerified(ev pyObj) (res pyObj) {
 	if uuid == "" {
 		return dkModFail("session-unjoinable")
 	}
-	bv, has := pyObjGet(ev, "before_tokens")
+	bv, has := jsonObjGet(ev, "before_tokens")
 	if !has {
 		dkModRaise("KeyError")
 	}
-	av, has := pyObjGet(ev, "after_tokens")
+	av, has := jsonObjGet(ev, "after_tokens")
 	if !has {
 		dkModRaise("KeyError")
 	}
@@ -304,11 +304,11 @@ func (c *dkModCtx) cleanVerified(ev pyObj) (res pyObj) {
 	if !okB || !okA || !(0 <= after && after < before) {
 		return dkModFail("invalid-token-delta")
 	}
-	uv, has := pyObjGet(ev, "usage")
+	uv, has := jsonObjGet(ev, "usage")
 	if !has {
 		dkModRaise("KeyError")
 	}
-	usage, isD := uv.(pyObj)
+	usage, isD := uv.(jsonObj)
 	var u [4]int64
 	valid := isD
 	for i, k := range dkModUsageKeys {
@@ -412,7 +412,7 @@ func (c *dkModCtx) cleanVerified(ev pyObj) (res pyObj) {
 		if _, isB := old[0][0].([]byte); isB {
 			ptQFail("a blob action_id")
 		}
-		return pyObj{{"ok", true}, {"duplicate", true}, {"canonical_action_id", old[0][0]}}
+		return jsonObj{{"ok", true}, {"duplicate", true}, {"canonical_action_id", old[0][0]}}
 	}
 	existing := dkModQuery(db, dkModExistingCredit, uuid, sid, "%"+marker+"%", uuid, sid, "%"+marker+"%")
 	compressionID := int64(0) // no compression row when an older credit takes precedence
@@ -435,15 +435,15 @@ func (c *dkModCtx) cleanVerified(ev pyObj) (res pyObj) {
 	if len(existing) > 0 {
 		removed = 0
 	}
-	out := pyObj{{"ok", true}, {"duplicate", false}, {"removed_tokens", removed}, {"cost_usd", costV}}
+	out := jsonObj{{"ok", true}, {"duplicate", false}, {"removed_tokens", removed}, {"cost_usd", costV}}
 	if len(existing) > 0 {
-		out = append(out, pyKV{"reason", "existing-compaction-credit"})
+		out = append(out, jsonKV{"reason", "existing-compaction-credit"})
 	}
 	return out
 }
 
 // existingReceipt is _existing_receipt(facade, event) (nil: None).
-func (c *dkModCtx) existingReceipt(ev pyObj) (canon any) {
+func (c *dkModCtx) existingReceipt(ev jsonObj) (canon any) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(dkModExc); !ok {
@@ -484,7 +484,7 @@ var dkModObservedReasons = []string{"invalid-token-delta", "existing-compaction-
 	"manual-boundary-unverified", "receipt-unavailable"}
 
 // clean is mod_compaction_booking.record(facade, event).
-func (c *dkModCtx) clean(ev pyObj) pyObj {
+func (c *dkModCtx) clean(ev jsonObj) jsonObj {
 	obs := c.observeInfo(ev)
 	result := c.cleanVerified(ev)
 	ok := ptQGet(result, "ok", nil) == true
@@ -492,18 +492,18 @@ func (c *dkModCtx) clean(ev pyObj) pyObj {
 		if dkModEq(ptQGet(result, "canonical_action_id", nil), ptQGet(ev, "action_id", nil)) && !c.observe(obs, "verified") {
 			return dkModFail("observation-unavailable")
 		}
-		return append(result, pyKV{"priced", true})
+		return append(result, jsonKV{"priced", true})
 	}
 	if ok {
 		if c.observe(obs, "verified") {
-			return append(result, pyKV{"priced", true})
+			return append(result, jsonKV{"priced", true})
 		}
 		return dkModFail("observation-unavailable")
 	}
 	observed := ptQGet(ev, "observed_manual", nil) == true || ptQGet(ev, "observed_action", nil) == true
 	if observed {
 		if canon := c.existingReceipt(ev); ptQTruthy(canon) {
-			return pyObj{{"ok", true}, {"priced", true}, {"duplicate", true}, {"canonical_action_id", canon}}
+			return jsonObj{{"ok", true}, {"priced", true}, {"duplicate", true}, {"canonical_action_id", canon}}
 		}
 	}
 	reason, _ := ptQGet(result, "reason", nil).(string)
@@ -514,9 +514,9 @@ func (c *dkModCtx) clean(ev pyObj) pyObj {
 			full += ":" + ptQStr(cls)
 		}
 		if c.observe(obs, full) {
-			out := pyObj{{"ok", true}, {"priced", false}, {"reason", reason}}
+			out := jsonObj{{"ok", true}, {"priced", false}, {"reason", reason}}
 			if ptQTruthy(cls) {
-				out = append(out, pyKV{"exception_class", cls})
+				out = append(out, jsonKV{"exception_class", cls})
 			}
 			return out
 		}

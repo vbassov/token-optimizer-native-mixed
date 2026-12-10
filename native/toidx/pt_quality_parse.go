@@ -15,7 +15,7 @@ package main
 // "_quality_checkpoint" dict exactly as Python stores it in the quality cache.
 // Whatever Python would crash on (a TypeError the parser does not catch,
 // aborting the tick) or decode differently (invalid UTF-8 under
-// errors="replace", JSON pyJSONLoads cannot judge, non-str ids and paths)
+// errors="replace", JSON jsonLoads cannot judge, non-str ids and paths)
 // panics with ptQUnsure: the whole tick goes to Python.
 
 import (
@@ -157,7 +157,7 @@ func ptQPyRepr(v any) string {
 			parts[i] = ptQPyRepr(e)
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
-	case pyObj:
+	case jsonObj:
 		parts := make([]string, len(x))
 		for i, kv := range x {
 			parts[i] = pyReprStr(kv.k) + ": " + ptQPyRepr(kv.v)
@@ -170,8 +170,8 @@ func ptQPyRepr(v any) string {
 
 // ptQGetStr is d.get(key, def) required to be a str (anything else makes
 // Python's str operations raise).
-func ptQGetStr(o pyObj, key, def string) string {
-	v, ok := pyObjGet(o, key)
+func ptQGetStr(o jsonObj, key, def string) string {
+	v, ok := jsonObjGet(o, key)
 	if !ok {
 		return def
 	}
@@ -189,7 +189,7 @@ func ptQLen(v any) int64 {
 		return int64(pyStrLen(x))
 	case []any:
 		return int64(len(x))
-	case pyObj:
+	case jsonObj:
 		return int64(len(x))
 	}
 	ptQFail("len() of a non-sized value")
@@ -215,21 +215,21 @@ func ptQDumpsCompactSorted(v any) string {
 				walk(e)
 			}
 			b.WriteByte(']')
-		case pyObj:
-			kvs := append(pyObj(nil), x...)
+		case jsonObj:
+			kvs := append(jsonObj(nil), x...)
 			sort.SliceStable(kvs, func(i, j int) bool { return kvs[i].k < kvs[j].k })
 			b.WriteByte('{')
 			for i, kv := range kvs {
 				if i > 0 {
 					b.WriteByte(',')
 				}
-				pyDumpStr(&b, kv.k, false)
+				jsonDumpStr(&b, kv.k, false)
 				b.WriteByte(':')
 				walk(kv.v)
 			}
 			b.WriteByte('}')
 		default:
-			pyDumpTo(&b, v, false, true)
+			jsonDumpTo(&b, v, false, true)
 		}
 	}
 	walk(v)
@@ -274,24 +274,24 @@ func ptQTruncFloat(f float64) int64 {
 // ---- usage (runtime.py) ----------------------------------------------------------------
 
 // ptQValidContextUsage is runtime._valid_context_usage.
-func ptQValidContextUsage(u pyObj) bool {
+func ptQValidContextUsage(u jsonObj) bool {
 	var values []any
 	for _, k := range []string{"input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"} {
-		if v, ok := pyObjGet(u, k); ok {
+		if v, ok := jsonObjGet(u, k); ok {
 			values = append(values, v)
 		}
 	}
 	if ptQSafeInt(ptQGet(u, "cache_creation_input_tokens", nil)) == 0 {
-		nestedV := ptQGet(u, "cache_creation", pyObj{})
-		nested, ok := nestedV.(pyObj)
+		nestedV := ptQGet(u, "cache_creation", jsonObj{})
+		nested, ok := nestedV.(jsonObj)
 		if !ok {
 			return false
 		}
 		for _, k := range []string{"ephemeral_1h_input_tokens", "ephemeral_5m_input_tokens"} {
-			if v, ok := pyObjGet(nested, k); ok {
+			if v, ok := jsonObjGet(nested, k); ok {
 				values = append(values, v)
 			}
-			if _, ok := pyObjGet(u, k); !ptQTruthy(ptQGet(nested, k, nil)) && ok {
+			if _, ok := jsonObjGet(u, k); !ptQTruthy(ptQGet(nested, k, nil)) && ok {
 				values = append(values, ptQGet(u, k, nil))
 			}
 		}
@@ -311,7 +311,7 @@ func ptQValidContextUsage(u pyObj) bool {
 			continue
 		}
 		switch x := v.(type) {
-		case nil, []any, pyObj:
+		case nil, []any, jsonObj:
 			return false
 		case json.Number:
 			if pyNumberIsInt(x) {
@@ -336,15 +336,15 @@ func ptQValidContextUsage(u pyObj) bool {
 
 // ptQContextTokenCount is runtime._context_token_count.
 func ptQContextTokenCount(v any) int64 {
-	u, ok := v.(pyObj)
+	u, ok := v.(jsonObj)
 	if !ok {
 		return 0
 	}
 	creation := ptQSafeInt(ptQGet(u, "cache_creation_input_tokens", nil))
 	if creation == 0 {
-		nested, ok := ptQGet(u, "cache_creation", nil).(pyObj)
+		nested, ok := ptQGet(u, "cache_creation", nil).(jsonObj)
 		if !ok {
-			nested = pyObj{}
+			nested = jsonObj{}
 		}
 		for _, k := range []string{"ephemeral_1h_input_tokens", "ephemeral_5m_input_tokens"} {
 			x := ptQGet(nested, k, nil)
@@ -366,10 +366,10 @@ func ptQAddInt(a, b int64) int64 {
 }
 
 // ptQContextUsage is runtime._context_usage.
-func ptQContextUsage(u pyObj) any {
+func ptQContextUsage(u jsonObj) any {
 	if its, ok := ptQGet(u, "iterations", nil).([]any); ok {
 		for i := len(its) - 1; i >= 0; i-- {
-			it, ok := its[i].(pyObj)
+			it, ok := its[i].(jsonObj)
 			if !ok || ptQGet(it, "type", nil) != "message" {
 				continue
 			}
@@ -385,10 +385,10 @@ func ptQContextUsage(u pyObj) any {
 // ---- record text ---------------------------------------------------------------------
 
 // ptQExtractUserText is _extract_user_text.
-func ptQExtractUserText(rec pyObj) string {
-	msg := ptQGet(rec, "message", pyObj{})
+func ptQExtractUserText(rec jsonObj) string {
+	msg := ptQGet(rec, "message", jsonObj{})
 	switch m := msg.(type) {
-	case pyObj:
+	case jsonObj:
 		switch c := ptQGet(m, "content", "").(type) {
 		case string:
 			return c
@@ -406,7 +406,7 @@ func ptQExtractUserText(rec pyObj) string {
 func ptQJoinBlockTexts(blocks []any) string {
 	parts := make([]string, len(blocks))
 	for i, b := range blocks {
-		if d, ok := b.(pyObj); ok {
+		if d, ok := b.(jsonObj); ok {
 			parts[i] = ptQGetStr(d, "text", "")
 		} else {
 			parts[i] = ptQPyStr(b)
@@ -416,7 +416,7 @@ func ptQJoinBlockTexts(blocks []any) string {
 }
 
 // ptQToolResultText is _extract_tool_result_text.
-func ptQToolResultText(block pyObj) string {
+func ptQToolResultText(block jsonObj) string {
 	rc := ptQGet(block, "content", "")
 	if l, ok := rc.([]any); ok {
 		return ptQJoinBlockTexts(l)
@@ -425,8 +425,8 @@ func ptQToolResultText(block pyObj) string {
 }
 
 // ptQToolResultLooksFailed is _tool_result_looks_failed.
-func ptQToolResultLooksFailed(block pyObj, text string) bool {
-	if v, _ := pyObjGet(block, "is_error"); v == true {
+func ptQToolResultLooksFailed(block jsonObj, text string) bool {
+	if v, _ := jsonObjGet(block, "is_error"); v == true {
 		return true
 	}
 	t := pyStrip(text)
@@ -453,10 +453,10 @@ func ptQHookPayloadText(node any, depth int) string {
 			parts[i] = ptQHookPayloadText(v, depth+1)
 		}
 		return strings.Join(parts, "\n")
-	case pyObj:
+	case jsonObj:
 		var parts []string
 		for _, k := range ptQHookTextKeys {
-			if v, ok := pyObjGet(x, k); ok {
+			if v, ok := jsonObjGet(x, k); ok {
 				parts = append(parts, ptQHookPayloadText(v, depth+1))
 			}
 		}
@@ -488,15 +488,15 @@ type ptQCall struct {
 	testErrorEdited  bool // the key exists (always True when set)
 }
 
-func (c *ptQCall) py() pyObj {
-	o := pyObj{{"id", c.id}, {"line", c.line}, {"seg", c.seg}, {"ts", c.ts}, {"name", c.name},
+func (c *ptQCall) py() jsonObj {
+	o := jsonObj{{"id", c.id}, {"line", c.line}, {"seg", c.seg}, {"ts", c.ts}, {"name", c.name},
 		{"sig", c.sig}, {"edit_version", c.editVersion}, {"test_runner", c.testRunner},
 		{"read", c.read}, {"reread", c.reread}, {"reread_unchanged", c.rereadUnchanged},
 		{"repeat", c.repeat}, {"repeat_after_error", c.repeatAfterError}, {"expand", c.expand},
 		{"result_line", c.resultLine}, {"result_ts", c.resultTS},
 		{"error", c.errorN}, {"shell_nonzero", c.shellNonzero}}
 	if c.testErrorEdited {
-		o = append(o, pyKV{"test_error_edited", true})
+		o = append(o, jsonKV{"test_error_edited", true})
 	}
 	return o
 }
@@ -530,8 +530,8 @@ func ptQCallList(cs []*ptQCall) []any {
 	return out
 }
 
-func (b *ptQOpen) py() pyObj {
-	return pyObj{{"boundary_id", b.boundaryID}, {"ordinal", b.ordinal}, {"line", b.line}, {"ts", b.ts},
+func (b *ptQOpen) py() jsonObj {
+	return jsonObj{{"boundary_id", b.boundaryID}, {"ordinal", b.ordinal}, {"line", b.line}, {"ts", b.ts},
 		{"trigger", b.trigger}, {"pre_tokens", b.preTokens}, {"post_tokens", b.postTokens},
 		{"host_version", b.hostVersion}, {"model", b.model}, {"pre_seg", b.preSeg},
 		{"pre_seg_calls", b.preSegCalls}, {"pre_tail", ptQCallList(b.preTail)},
@@ -557,7 +557,7 @@ type ptQRec struct {
 	latestSig    *ptQOMap[*ptQCall]
 	readVersions *ptQOMap[int64]
 	versions     *ptQOMap[int64] // Counter
-	boundaries   []pyObj
+	boundaries   []jsonObj
 	open         *ptQOpen
 	notices      []ptQNotice
 	hookseen     []string // set of tuples, in insertion order (Python's order is hash-random)
@@ -586,14 +586,14 @@ func (r *ptQRec) hookAdd(key []any) bool {
 }
 
 // py is json.loads(json.dumps(rec)) (the checkpoint snapshot).
-func (r *ptQRec) py() pyObj {
-	pending := pyObj{}
-	r.pending.each(func(k string, c *ptQCall) { pending = append(pending, pyKV{k, c.py()}) })
-	latest := pyObj{}
-	r.latestSig.each(func(k string, c *ptQCall) { latest = append(latest, pyKV{k, c.py()}) })
-	ints := func(m *ptQOMap[int64]) pyObj {
-		o := pyObj{}
-		m.each(func(k string, v int64) { o = append(o, pyKV{k, v}) })
+func (r *ptQRec) py() jsonObj {
+	pending := jsonObj{}
+	r.pending.each(func(k string, c *ptQCall) { pending = append(pending, jsonKV{k, c.py()}) })
+	latest := jsonObj{}
+	r.latestSig.each(func(k string, c *ptQCall) { latest = append(latest, jsonKV{k, c.py()}) })
+	ints := func(m *ptQOMap[int64]) jsonObj {
+		o := jsonObj{}
+		m.each(func(k string, v int64) { o = append(o, jsonKV{k, v}) })
 		return o
 	}
 	sigs := make([]any, len(r.recentSigs))
@@ -610,13 +610,13 @@ func (r *ptQRec) py() pyObj {
 	}
 	notices := make([]any, len(r.notices))
 	for i, n := range r.notices {
-		notices[i] = pyObj{{"seg", n.seg}, {"kind", n.kind}, {"line", n.line}}
+		notices[i] = jsonObj{{"seg", n.seg}, {"kind", n.kind}, {"line", n.line}}
 	}
 	hs := make([]any, len(r.hookseen))
 	for i, k := range r.hookseen {
 		hs[i] = append([]any(nil), r.hookKeys[k]...)
 	}
-	return pyObj{{"pending", pending}, {"completed", ptQCallList(r.completed)}, {"seg", r.seg},
+	return jsonObj{{"pending", pending}, {"completed", ptQCallList(r.completed)}, {"seg", r.seg},
 		{"seg_completed", r.segCompleted}, {"seg_issued", r.segIssued}, {"recent_sigs", sigs},
 		{"latest_sig", latest}, {"read_versions", ints(r.readVersions)}, {"versions", ints(r.versions)},
 		{"boundaries", bs}, {"open", open}, {"notices", notices}, {"hookseen", hs}}
@@ -625,10 +625,10 @@ func (r *ptQRec) py() pyObj {
 // ptQDeepCopy copies the containers of a JSON value (a json round trip).
 func ptQDeepCopy(v any) any {
 	switch x := v.(type) {
-	case pyObj:
-		out := make(pyObj, len(x))
+	case jsonObj:
+		out := make(jsonObj, len(x))
 		for i, kv := range x {
-			out[i] = pyKV{kv.k, ptQDeepCopy(kv.v)}
+			out[i] = jsonKV{kv.k, ptQDeepCopy(kv.v)}
 		}
 		return out
 	case []any:
@@ -659,7 +659,7 @@ func ptQNormFilePath(fp, cwd string) string {
 }
 
 // trackToolUse is _rec_track_tool_use(rec, block, idx, ts, cwd).
-func (r *ptQRec) trackToolUse(block pyObj, idx int64, ts any, cwd string) {
+func (r *ptQRec) trackToolUse(block jsonObj, idx int64, ts any, cwd string) {
 	tidV := ptQGet(block, "id", nil)
 	if !ptQTruthy(tidV) || int64(r.pending.n) >= ptQRecPendingMax {
 		return
@@ -677,9 +677,9 @@ func (r *ptQRec) trackToolUse(block pyObj, idx int64, ts any, cwd string) {
 		}
 		name = s
 	}
-	inp, _ := ptQGet(block, "input", nil).(pyObj)
+	inp, _ := ptQGet(block, "input", nil).(jsonObj)
 	if inp == nil {
-		inp = pyObj{}
+		inp = jsonObj{}
 	}
 	if r.sm.leaked(name) || r.sm.leakedValue(inp) {
 		panic(ptQRaised{"UnicodeEncodeError"}) // (name + json.dumps(inp, ensure_ascii=False)).encode()
@@ -696,7 +696,7 @@ func (r *ptQRec) trackToolUse(block pyObj, idx int64, ts any, cwd string) {
 	}
 	fp := ""
 	if name == "Read" || name == "Edit" || name == "Write" || name == "MultiEdit" {
-		v, ok := pyObjGet(inp, "file_path")
+		v, ok := jsonObjGet(inp, "file_path")
 		if !ok {
 			v = ptQGet(inp, "path", "")
 		}
@@ -762,7 +762,7 @@ func (r *ptQRec) trackToolUse(block pyObj, idx int64, ts any, cwd string) {
 }
 
 // trackToolResult is _rec_track_tool_result(rec, block, idx, ts).
-func (r *ptQRec) trackToolResult(block pyObj, text string, idx int64, ts any) {
+func (r *ptQRec) trackToolResult(block jsonObj, text string, idx int64, ts any) {
 	tidV := ptQGet(block, "tool_use_id", nil)
 	if !ptQTruthy(tidV) {
 		return
@@ -799,7 +799,7 @@ func (r *ptQRec) trackToolResult(block pyObj, text string, idx int64, ts any) {
 }
 
 // windowMetrics is _recovery_window_metrics(calls, notices, seg, lo, hi).
-func (r *ptQRec) windowMetrics(calls []*ptQCall, seg, lo, hi int64) pyObj {
+func (r *ptQRec) windowMetrics(calls []*ptQCall, seg, lo, hi int64) jsonObj {
 	var loops, errs, testErr, shell, repeats, rae, reads, rereads, unch, exp int64
 	for _, n := range r.notices {
 		if n.kind == "loop" && n.seg == seg && lo <= n.line && n.line <= hi {
@@ -823,7 +823,7 @@ func (r *ptQRec) windowMetrics(calls []*ptQCall, seg, lo, hi int64) pyObj {
 	if len(calls) > 0 {
 		first, last = calls[0].line, calls[len(calls)-1].line
 	}
-	return pyObj{{"calls", int64(len(calls))}, {"errors", errs}, {"test_errors_with_edits", testErr},
+	return jsonObj{{"calls", int64(len(calls))}, {"errors", errs}, {"test_errors_with_edits", testErr},
 		{"shell_nonzero", shell}, {"repeats", repeats}, {"repeat_after_error", rae}, {"reads", reads},
 		{"rereads", rereads}, {"rereads_unchanged", unch}, {"expansions", exp}, {"loop_notices", loops},
 		{"first_line", first}, {"last_line", last}}
@@ -831,7 +831,7 @@ func (r *ptQRec) windowMetrics(calls []*ptQCall, seg, lo, hi int64) pyObj {
 
 // finalize is _finalize_compaction_boundary(boundary, notices): the dict
 // with pre_tail/post_calls popped and the window keys added.
-func (e *ptQEnv) finalizeBoundary(r *ptQRec, b *ptQOpen) pyObj {
+func (e *ptQEnv) finalizeBoundary(r *ptQRec, b *ptQOpen) jsonObj {
 	m := min(int64(ptQRecWindowCalls), b.preSegCalls, b.postSegCalls)
 	o := b.py()
 	var pre, post, endEpoch any
@@ -872,19 +872,19 @@ func (e *ptQEnv) finalizeBoundary(r *ptQRec, b *ptQOpen) pyObj {
 			endEpoch = *best
 		}
 	}
-	var out pyObj
+	var out jsonObj
 	for _, kv := range o {
 		if kv.k != "pre_tail" && kv.k != "post_calls" {
 			out = append(out, kv)
 		}
 	}
-	out = append(out, pyKV{"matched_calls", m}, pyKV{"eligible", m >= ptQRecMinMatched},
-		pyKV{"pre", pre}, pyKV{"post", post}, pyKV{"end_epoch", endEpoch})
+	out = append(out, jsonKV{"matched_calls", m}, jsonKV{"eligible", m >= ptQRecMinMatched},
+		jsonKV{"pre", pre}, jsonKV{"post", post}, jsonKV{"end_epoch", endEpoch})
 	var tsEpoch any
 	if ep := e.keepwarmEpoch(b.ts); ep != nil {
 		tsEpoch = *ep
 	}
-	return append(out, pyKV{"ts_epoch", tsEpoch})
+	return append(out, jsonKV{"ts_epoch", tsEpoch})
 }
 
 // keepwarmEpoch is cache_policy._keepwarm_iso_to_epoch(ts) (nil: None).
@@ -892,7 +892,7 @@ func (e *ptQEnv) keepwarmEpoch(ts any) *float64 {
 	switch ts.(type) {
 	case nil:
 		return nil
-	case bool, []any, pyObj:
+	case bool, []any, jsonObj:
 		return nil // "True"/"False", or a repr starting with [ or {: never ISO
 	}
 	s := ptQPyStr(ts)
@@ -930,8 +930,8 @@ func (t *ptQTranscript) anchor(offset int64) string {
 }
 
 // save is quality_checkpoint.save(f, offset, rec, **values).
-func (t *ptQTranscript) save(offset int64, r *ptQRec, idx, compactions, toolCalls int64, model, firstTS, lastTS any, cwd string) pyObj {
-	return pyObj{{"idx", idx}, {"compactions", compactions}, {"tool_calls", toolCalls}, {"model", model},
+func (t *ptQTranscript) save(offset int64, r *ptQRec, idx, compactions, toolCalls int64, model, firstTS, lastTS any, cwd string) jsonObj {
+	return jsonObj{{"idx", idx}, {"compactions", compactions}, {"tool_calls", toolCalls}, {"model", model},
 		{"first_ts", firstTS}, {"last_ts", lastTS}, {"cwd", cwd}, {"offset", offset},
 		{"device", json.Number(t.dev.String())}, {"inode", json.Number(t.ino.String())},
 		{"anchor", t.anchor(offset)}, {"rec", r.py()}}
@@ -969,17 +969,17 @@ func ptQInt64(v any) int64 {
 // and true, or false (the "seek(0), return None" path). A checkpoint whose
 // shape differs from what save writes is refused (hand off).
 func (t *ptQTranscript) restore(cp any) (*ptQRec, int64, bool) {
-	c, ok := cp.(pyObj)
+	c, ok := cp.(jsonObj)
 	if !ok {
 		return nil, 0, false // TypeError on checkpoint['offset']
 	}
-	offV, ok := pyObjGet(c, "offset")
+	offV, ok := jsonObjGet(c, "offset")
 	if !ok {
 		return nil, 0, false // KeyError
 	}
 	offset := ptQInt64(offV)
-	devV, ok1 := pyObjGet(c, "device")
-	inoV, ok2 := pyObjGet(c, "inode")
+	devV, ok1 := jsonObjGet(c, "device")
+	inoV, ok2 := jsonObjGet(c, "inode")
 	if offset < 0 || offset > t.size {
 		return nil, 0, false
 	}
@@ -1003,14 +1003,14 @@ func (t *ptQTranscript) restore(cp any) (*ptQRec, int64, bool) {
 	if ino.Cmp(t.ino) != 0 {
 		return nil, 0, false
 	}
-	anchor, ok := pyObjGet(c, "anchor")
+	anchor, ok := jsonObjGet(c, "anchor")
 	if !ok {
 		return nil, 0, false
 	}
 	if s, isStr := anchor.(string); !isStr || s != t.anchor(offset) {
 		return nil, 0, false
 	}
-	recV, ok := pyObjGet(c, "rec")
+	recV, ok := jsonObjGet(c, "rec")
 	if !ok {
 		return nil, 0, false
 	}
@@ -1020,7 +1020,7 @@ func (t *ptQTranscript) restore(cp any) (*ptQRec, int64, bool) {
 // ptQRestoreRec rebuilds the tracker from its JSON snapshot, re-linking the
 // calls that appear in several collections (key (id, line), first wins).
 func ptQRestoreRec(v any) *ptQRec {
-	o, ok := v.(pyObj)
+	o, ok := v.(jsonObj)
 	want := []string{"pending", "completed", "seg", "seg_completed", "seg_issued", "recent_sigs", "latest_sig",
 		"read_versions", "versions", "boundaries", "open", "notices", "hookseen"}
 	if !ok || len(o) != len(want) {
@@ -1042,7 +1042,7 @@ func ptQRestoreRec(v any) *ptQRec {
 		calls[key] = c
 		return c
 	}
-	pending, ok := o[0].v.(pyObj)
+	pending, ok := o[0].v.(jsonObj)
 	if !ok {
 		ptQFail("checkpoint pending")
 	}
@@ -1074,7 +1074,7 @@ func ptQRestoreRec(v any) *ptQRec {
 		}
 		r.recentSigs = append(r.recentSigs, str)
 	}
-	latest, ok := o[6].v.(pyObj)
+	latest, ok := o[6].v.(jsonObj)
 	if !ok {
 		ptQFail("checkpoint latest_sig")
 	}
@@ -1082,7 +1082,7 @@ func ptQRestoreRec(v any) *ptQRec {
 		r.latestSig.set(kv.k, link(kv.v))
 	}
 	for i, m := range []*ptQOMap[int64]{r.readVersions, r.versions} {
-		d, ok := o[7+i].v.(pyObj)
+		d, ok := o[7+i].v.(jsonObj)
 		if !ok {
 			ptQFail("checkpoint versions")
 		}
@@ -1095,7 +1095,7 @@ func ptQRestoreRec(v any) *ptQRec {
 		ptQFail("checkpoint boundaries")
 	}
 	for _, b := range bs {
-		d, ok := b.(pyObj)
+		d, ok := b.(jsonObj)
 		if !ok {
 			ptQFail("checkpoint boundary")
 		}
@@ -1109,7 +1109,7 @@ func ptQRestoreRec(v any) *ptQRec {
 		ptQFail("checkpoint notices")
 	}
 	for _, n := range ns {
-		d, ok := n.(pyObj)
+		d, ok := n.(jsonObj)
 		if !ok || len(d) != 3 || d[0].k != "seg" || d[1].k != "kind" || d[2].k != "line" {
 			ptQFail("checkpoint notice")
 		}
@@ -1146,7 +1146,7 @@ var ptQCallKeys = []string{"id", "line", "seg", "ts", "name", "sig", "edit_versi
 	"error", "shell_nonzero"}
 
 func ptQCallOf(v any) *ptQCall {
-	d, ok := v.(pyObj)
+	d, ok := v.(jsonObj)
 	if !ok || (len(d) != len(ptQCallKeys) && len(d) != len(ptQCallKeys)+1) {
 		ptQFail("checkpoint call of an unexpected shape")
 	}
@@ -1190,7 +1190,7 @@ var ptQOpenKeys = []string{"boundary_id", "ordinal", "line", "ts", "trigger", "p
 	"restore_transcript", "restore_line", "capture_notice", "window_data"}
 
 func ptQOpenOf(v any, link func(any) *ptQCall) *ptQOpen {
-	d, ok := v.(pyObj)
+	d, ok := v.(jsonObj)
 	if !ok || len(d) != len(ptQOpenKeys) {
 		ptQFail("checkpoint open boundary of an unexpected shape")
 	}
@@ -1321,9 +1321,9 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 
 	if ptQTruthy(checkpoint) {
 		if r, off, ok := t.restore(checkpoint); ok {
-			c := checkpoint.(pyObj)
+			c := checkpoint.(jsonObj)
 			must := func(k string) any {
-				v, ok := pyObjGet(c, k)
+				v, ok := jsonObjGet(c, k)
 				if !ok {
 					ptQFail("checkpoint KeyError")
 				}
@@ -1382,7 +1382,7 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 		if sm != nil {
 			v, err = sm.loads(line)
 		} else {
-			v, err = pyJSONLoads(line)
+			v, err = jsonLoads(line)
 		}
 		if err != nil {
 			if err == errPyJSONUnsure {
@@ -1390,7 +1390,7 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 			}
 			continue
 		}
-		record, isDict := v.(pyObj)
+		record, isDict := v.(jsonObj)
 		if !isDict {
 			continue
 		}
@@ -1418,7 +1418,7 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 			}
 		}
 
-		_, hasMD := pyObjGet(record, "compactMetadata")
+		_, hasMD := jsonObjGet(record, "compactMetadata")
 		isCompact := recType == "system" && (ptQGet(record, "subtype", nil) == "compact_boundary" || hasMD)
 		if isCompact && !isSide {
 			windowOffset = lineStart
@@ -1431,9 +1431,9 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 					rec.boundaries = rec.boundaries[len(rec.boundaries)-ptQRecEventsKept:]
 				}
 			}
-			md, _ := ptQGet(record, "compactMetadata", nil).(pyObj)
+			md, _ := ptQGet(record, "compactMetadata", nil).(jsonObj)
 			if md == nil {
-				md = pyObj{}
+				md = jsonObj{}
 			}
 			preSeg := rec.seg
 			var preTail []*ptQCall
@@ -1508,9 +1508,9 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 		}
 
 		if recType == "assistant" {
-			msg, _ := ptQGet(record, "message", pyObj{}).(pyObj)
+			msg, _ := ptQGet(record, "message", jsonObj{}).(jsonObj)
 			if msg == nil {
-				msg = pyObj{}
+				msg = jsonObj{}
 			}
 			if !isSide {
 				sr := ptQGet(msg, "stop_reason", nil)
@@ -1518,7 +1518,7 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 			}
 			var textLen int64
 			substantive := false
-			if usage, ok := ptQGet(msg, "usage", nil).(pyObj); ok {
+			if usage, ok := ptQGet(msg, "usage", nil).(jsonObj); ok {
 				if tok := ptQContextTokenCount(ptQContextUsage(usage)); tok > 0 {
 					n := pyI(tok)
 					contextTokens = &n
@@ -1529,7 +1529,7 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 			}
 			if content, ok := ptQGet(msg, "content", []any{}).([]any); ok {
 				for _, bv := range content {
-					block, ok := bv.(pyObj)
+					block, ok := bv.(jsonObj)
 					if !ok {
 						continue
 					}
@@ -1559,7 +1559,7 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 						}
 						switch toolName {
 						case "Read", "Edit", "Write", "Task", "Agent":
-							inp, ok := ptQGet(block, "input", pyObj{}).(pyObj)
+							inp, ok := ptQGet(block, "input", jsonObj{}).(jsonObj)
 							if !ok {
 								ptQFail("tool input that is not a dict")
 							}
@@ -1589,22 +1589,22 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 			qd.Messages = append(qd.Messages, ptQMessage{idx, "assistant", textLen, substantive})
 		}
 
-		msgV, hasMsg := pyObjGet(record, "message")
+		msgV, hasMsg := jsonObjGet(record, "message")
 		if !hasMsg {
-			msgV = pyObj{}
+			msgV = jsonObj{}
 		}
 		isToolResults := recType == "tool_result"
 		if !isToolResults && recType == "user" {
-			if m, ok := msgV.(pyObj); ok {
+			if m, ok := msgV.(jsonObj); ok {
 				_, isList := ptQGet(m, "content", []any{}).([]any)
 				isToolResults = isList
 			}
 		}
 		if isToolResults {
-			if m, ok := msgV.(pyObj); ok {
+			if m, ok := msgV.(jsonObj); ok {
 				if content, ok := ptQGet(m, "content", []any{}).([]any); ok {
 					for _, bv := range content {
-						block, ok := bv.(pyObj)
+						block, ok := bv.(jsonObj)
 						if !ok || ptQGet(block, "type", nil) != "tool_result" {
 							continue
 						}
@@ -1621,10 +1621,10 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 							if n, ok := toolNameByID[id]; ok {
 								toolName = n
 							}
-						case []any, pyObj:
+						case []any, jsonObj:
 							ptQFail("unhashable tool_use_id")
 						}
-						qd.ToolResultMeta = append(qd.ToolResultMeta, pyObj{{"index", idx}, {"tool_id", toolID},
+						qd.ToolResultMeta = append(qd.ToolResultMeta, jsonObj{{"index", idx}, {"tool_id", toolID},
 							{"tool_name", toolName}, {"size", size}, {"is_failure", ptQToolResultLooksFailed(block, text)}})
 						if n := len(qd.AgentDispatches); n > 0 && qd.AgentDispatches[n-1].ResultSize == 0 {
 							qd.AgentDispatches[n-1].ResultSize = size

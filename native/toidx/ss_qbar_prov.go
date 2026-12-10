@@ -27,8 +27,8 @@ import (
 // ssQBarEntryContext is hook_provenance.entry_context: [event, matcher,
 // type-or-nil, command], or nil.
 func ssQBarEntryContext(event string, group, hook any) []any {
-	g, ok1 := group.(pyObj)
-	h, ok2 := hook.(pyObj)
+	g, ok1 := group.(jsonObj)
+	h, ok2 := hook.(jsonObj)
 	if !ok1 || !ok2 {
 		return nil
 	}
@@ -46,11 +46,11 @@ func ssQBarEntryContext(event string, group, hook any) []any {
 
 // ssQBarIterContexts is hook_provenance.iter_contexts(settings).
 func ssQBarIterContexts(settings any) [][]any {
-	s, ok := settings.(pyObj)
+	s, ok := settings.(jsonObj)
 	if !ok {
 		return nil
 	}
-	hooks, ok := ptQGet(s, "hooks", nil).(pyObj)
+	hooks, ok := ptQGet(s, "hooks", nil).(jsonObj)
 	if !ok {
 		return nil
 	}
@@ -61,7 +61,7 @@ func ssQBarIterContexts(settings any) [][]any {
 			continue
 		}
 		for _, g := range groups {
-			grp, ok := g.(pyObj)
+			grp, ok := g.(jsonObj)
 			if !ok {
 				continue
 			}
@@ -80,7 +80,7 @@ func ssQBarIterContexts(settings any) [][]any {
 }
 
 // ssQBarCtxKey is a context as a multiset key (tuple equality).
-func ssQBarCtxKey(ctx []any) string { return pyDumps(ctx, true, false) }
+func ssQBarCtxKey(ctx []any) string { return jsonDumps(ctx, true, false) }
 
 // ssQBarContextsOf is hook_provenance.contexts_of(settings).
 func ssQBarContextsOf(settings any) map[string]int {
@@ -123,7 +123,7 @@ type ssQBarRecord struct {
 
 // ssQBarPlanRecord plans record_written(facade, before, after, [cmd],
 // "setup_quality_bar") before the settings write.
-func ssQBarPlanRecord(c *ssCtx, before map[string]int, after pyObj, cmd string) *ssQBarRecord {
+func ssQBarPlanRecord(c *ssCtx, before map[string]int, after jsonObj, cmd string) *ssQBarRecord {
 	sp := ssSettingsPath(c)
 	return &ssQBarRecord{
 		ledger:   filepath.Join(ssHealDir(c), "hook_provenance.json"),
@@ -159,10 +159,10 @@ func ssQBarRecordWritten(c *ssCtx, r *ssQBarRecord) {
 	status := "failed"
 	if ssHealEnsureDir(c) != "" {
 		now := json.Number(strconv.FormatInt(time.Now().Unix(), 10))
-		entries := pyObj{}
+		entries := jsonObj{}
 		for _, ctx := range r.contexts {
-			entries = pyObjSet(entries, ssSha256Hex(pyDumps(ctx, true, false)),
-				pyObj{{"source", source}, {"ts", now}, {"cmd", ssSha256Hex(ctx[3].(string))}})
+			entries = jsonObjSet(entries, ssSha256Hex(jsonDumps(ctx, true, false)),
+				jsonObj{{"source", source}, {"ts", now}, {"cmd", ssSha256Hex(ctx[3].(string))}})
 		}
 		status = ssQBarRecordEntries(r.ledger, "contexts", r.key, entries)
 	}
@@ -171,28 +171,28 @@ func ssQBarRecordWritten(c *ssCtx, r *ssQBarRecord) {
 		if status == "queued" {
 			reason = "queued beside the ledger; lands with the next ledger write"
 		}
-		ssHealLog(c, "hook_provenance_record_failed", pyObj{
+		ssHealLog(c, "hook_provenance_record_failed", jsonObj{
 			{"source", source}, {"entries", len(r.contexts)}, {"queued", status == "queued"},
 			{"settings", r.settings}, {"reason", reason}})
 	}
 }
 
 // ssQBarRecordEntries is _record_entries: "ok", "queued" or "failed".
-func ssQBarRecordEntries(ledger, section, key string, entries pyObj) string {
-	mutate := func(data pyObj) (pyObj, bool) {
-		sec, _ := ptQGet(data, section, nil).(pyObj)
-		target, ok := ptQGet(sec, key, nil).(pyObj)
+func ssQBarRecordEntries(ledger, section, key string, entries jsonObj) string {
+	mutate := func(data jsonObj) (jsonObj, bool) {
+		sec, _ := ptQGet(data, section, nil).(jsonObj)
+		target, ok := ptQGet(sec, key, nil).(jsonObj)
 		if !ok {
-			target = pyObj{}
+			target = jsonObj{}
 		}
 		changed := false
 		for _, kv := range entries {
 			if !ssObjHas(target, kv.k) {
-				target = pyObjSet(target, kv.k, kv.v)
+				target = jsonObjSet(target, kv.k, kv.v)
 				changed = true
 			}
 		}
-		return pyObjSet(data, section, pyObjSet(sec, key, target)), changed
+		return jsonObjSet(data, section, jsonObjSet(sec, key, target)), changed
 	}
 	if written, _ := ssQBarLedgerUpdate(ledger, mutate); written {
 		return "ok"
@@ -204,9 +204,9 @@ func ssQBarRecordEntries(ledger, section, key string, entries pyObj) string {
 }
 
 // ssQBarEmptyLedger is hook_provenance._empty().
-func ssQBarEmptyLedger() pyObj {
-	return pyObj{{"version", json.Number("1")}, {"files", pyObj{}}, {"seeded", pyObj{}},
-		{"reported", pyObj{}}, {"contexts", pyObj{}}, {"contexts_seeded", pyObj{}}}
+func ssQBarEmptyLedger() jsonObj {
+	return jsonObj{{"version", json.Number("1")}, {"files", jsonObj{}}, {"seeded", jsonObj{}},
+		{"reported", jsonObj{}}, {"contexts", jsonObj{}}, {"contexts_seeded", jsonObj{}}}
 }
 
 // ssQBarIsOne is `v == 1` (True and 1.0 included).
@@ -247,7 +247,7 @@ func ssQBarLoads(raw []byte) (any, bool) {
 	if !utf8.Valid(raw) {
 		return nil, false
 	}
-	v, err := pyJSONLoads(string(raw))
+	v, err := jsonLoads(string(raw))
 	if err != nil {
 		if errors.Is(err, errPyJSONDecode) {
 			return nil, false
@@ -259,7 +259,7 @@ func ssQBarLoads(raw []byte) (any, bool) {
 
 // ssQBarLoadLedger is hook_provenance.load_ledger: the whole ledger and its
 // status (ok, missing, unreadable, corrupt).
-func ssQBarLoadLedger(path string) (pyObj, string) {
+func ssQBarLoadLedger(path string) (jsonObj, string) {
 	raw, notFound, err := ssQBarReadRegular(path)
 	if err != nil {
 		if notFound {
@@ -271,18 +271,18 @@ func ssQBarLoadLedger(path string) (pyObj, string) {
 	if !ok {
 		return ssQBarEmptyLedger(), "corrupt"
 	}
-	data, isObj := v.(pyObj)
+	data, isObj := v.(jsonObj)
 	if isObj {
 		if n, isNum := ptQGet(data, "version", nil).(json.Number); isNum && pyNumberIsInt(n) && pyIntRepr(n) != "1" {
 			return ssQBarEmptyLedger(), "unreadable" // another version's ledger
 		}
 	}
 	valid := isObj && ssQBarIsOne(ptQGet(data, "version", nil)) &&
-		ssRecordsOK(ptQGet(data, "files", nil)) && ssRecordsOK(ptQGet(data, "contexts", pyObj{}))
+		ssRecordsOK(ptQGet(data, "files", nil)) && ssRecordsOK(ptQGet(data, "contexts", jsonObj{}))
 	if valid {
-		_, ok1 := ptQGet(data, "contexts_seeded", pyObj{}).(pyObj)
-		_, ok2 := ptQGet(data, "seeded", pyObj{}).(pyObj)
-		rep, ok3 := ptQGet(data, "reported", pyObj{}).(pyObj)
+		_, ok1 := ptQGet(data, "contexts_seeded", jsonObj{}).(jsonObj)
+		_, ok2 := ptQGet(data, "seeded", jsonObj{}).(jsonObj)
+		rep, ok3 := ptQGet(data, "reported", jsonObj{}).(jsonObj)
 		valid = ok1 && ok2 && ok3
 		for _, kv := range rep {
 			list, isList := kv.v.([]any)
@@ -303,7 +303,7 @@ func ssQBarLoadLedger(path string) (pyObj, string) {
 	data = ssObjCopy(data)
 	for _, s := range []string{"seeded", "reported", "contexts", "contexts_seeded"} {
 		if !ssObjHas(data, s) {
-			data = pyObjSet(data, s, pyObj{})
+			data = jsonObjSet(data, s, jsonObj{})
 		}
 	}
 	return data, "ok"
@@ -331,7 +331,7 @@ func ssQBarQueued(qdir string) []string {
 // ssQBarMergePending is hook_provenance._merge_pending: the ledger with every
 // well-formed queued record folded in, and the record files to delete once
 // the write lands.
-func ssQBarMergePending(path string, data pyObj) (pyObj, []string) {
+func ssQBarMergePending(path string, data jsonObj) (jsonObj, []string) {
 	qdir := path + ".pending"
 	var merged []string
 	for _, name := range ssQBarQueued(qdir) {
@@ -341,35 +341,35 @@ func ssQBarMergePending(path string, data pyObj) (pyObj, []string) {
 			continue // unreadable now; retried on the next write
 		}
 		v, ok := ssQBarLoads(raw)
-		body, isObj := v.(pyObj)
+		body, isObj := v.(jsonObj)
 		if !ok || !isObj {
 			merged = append(merged, p)
 			continue
 		}
-		section, ok1 := pyObjGet(body, "section")
-		key, ok2 := pyObjGet(body, "key")
-		entries, ok3 := pyObjGet(body, "entries")
+		section, ok1 := jsonObjGet(body, "section")
+		key, ok2 := jsonObjGet(body, "key")
+		entries, ok3 := jsonObjGet(body, "entries")
 		if !ok1 || !ok2 || !ok3 {
 			merged = append(merged, p) // KeyError
 			continue
 		}
 		sec, sOK := section.(string)
 		k, kOK := key.(string)
-		if !sOK || (sec != "files" && sec != "contexts") || !kOK || !ssRecordsOK(pyObj{{k, entries}}) {
+		if !sOK || (sec != "files" && sec != "contexts") || !kOK || !ssRecordsOK(jsonObj{{k, entries}}) {
 			merged = append(merged, p)
 			continue
 		}
-		secObj, _ := ptQGet(data, sec, nil).(pyObj)
-		target, isObj := ptQGet(secObj, k, nil).(pyObj)
+		secObj, _ := ptQGet(data, sec, nil).(jsonObj)
+		target, isObj := ptQGet(secObj, k, nil).(jsonObj)
 		if !isObj {
-			target = pyObj{}
+			target = jsonObj{}
 		}
-		for _, kv := range entries.(pyObj) {
+		for _, kv := range entries.(jsonObj) {
 			if !ssObjHas(target, kv.k) {
-				target = pyObjSet(target, kv.k, kv.v)
+				target = jsonObjSet(target, kv.k, kv.v)
 			}
 		}
-		data = pyObjSet(data, sec, pyObjSet(secObj, k, target))
+		data = jsonObjSet(data, sec, jsonObjSet(secObj, k, target))
 		merged = append(merged, p)
 	}
 	return data, merged
@@ -394,12 +394,12 @@ func ssQBarDumpLedger(b *strings.Builder, v any, level int) {
 		}
 		pad(level)
 		b.WriteByte(']')
-	case pyObj:
+	case jsonObj:
 		if len(x) == 0 {
 			b.WriteString("{}")
 			return
 		}
-		kvs := append(pyObj{}, x...)
+		kvs := append(jsonObj{}, x...)
 		sort.SliceStable(kvs, func(i, j int) bool { return kvs[i].k < kvs[j].k })
 		b.WriteByte('{')
 		for i, kv := range kvs {
@@ -407,14 +407,14 @@ func ssQBarDumpLedger(b *strings.Builder, v any, level int) {
 				b.WriteByte(',')
 			}
 			pad(level + 1)
-			pyDumpStr(b, kv.k, true)
+			jsonDumpStr(b, kv.k, true)
 			b.WriteString(": ")
 			ssQBarDumpLedger(b, kv.v, level+1)
 		}
 		pad(level)
 		b.WriteByte('}')
 	default:
-		pyDumpTo(b, v, true, true)
+		jsonDumpTo(b, v, true, true)
 	}
 }
 
@@ -449,7 +449,7 @@ func ssQBarAtomicText(dir, pattern, dest, text string) bool {
 // reset). mutate nil is `lambda data: False`. It runs after the settings
 // write, so a ledger this port cannot judge is "not written" (the caller then
 // queues the record), never a hand-off.
-func ssQBarLedgerUpdate(path string, mutate func(pyObj) (pyObj, bool)) (written, reset bool) {
+func ssQBarLedgerUpdate(path string, mutate func(jsonObj) (jsonObj, bool)) (written, reset bool) {
 	defer func() {
 		if x := recover(); x != nil {
 			if _, ok := x.(ptQUnsure); !ok {
@@ -497,17 +497,17 @@ func ssQBarLedgerUpdate(path string, mutate func(pyObj) (pyObj, bool)) (written,
 
 // ssQBarQueue is hook_provenance._queue: one content-named record file in
 // <ledger>.pending, true when it landed.
-func ssQBarQueue(path, section, key string, entries pyObj) bool {
+func ssQBarQueue(path, section, key string, entries jsonObj) bool {
 	digests := make([]string, 0, len(entries))
 	for _, kv := range entries {
 		digests = append(digests, kv.k)
 	}
 	sort.Strings(digests)
-	name := ssSha256Hex(pyDumps([]any{section, key, digests}, true, false))
+	name := ssSha256Hex(jsonDumps([]any{section, key, digests}, true, false))
 	qdir := path + ".pending"
 	if err := os.MkdirAll(qdir, 0o700); err != nil {
 		return false
 	}
-	body := pyDumps(pyObj{{"section", section}, {"key", key}, {"entries", entries}}, true, false)
+	body := jsonDumps(jsonObj{{"section", section}, {"key", key}, {"entries", entries}}, true, false)
 	return ssQBarAtomicText(filepath.Dir(qdir), ".hook_provenance-q-*.tmp", filepath.Join(qdir, name), body)
 }

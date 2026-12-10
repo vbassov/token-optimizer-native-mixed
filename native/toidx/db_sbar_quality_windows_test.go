@@ -33,7 +33,7 @@ func TestDbSbarQualityLookup(t *testing.T) {
 		}
 	}
 	score := func(v any) string {
-		o, ok := v.(pyObj)
+		o, ok := v.(jsonObj)
 		if !ok {
 			return "none"
 		}

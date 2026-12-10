@@ -200,7 +200,7 @@ func runAttentionScore(args []string) int {
 				lowCritical += int64(len(s.rules))
 				if len(s.rules) > 0 {
 					warned = append(warned, s)
-					warnings = append(warnings, pyObj{
+					warnings = append(warnings, jsonObj{
 						{"section", s.title},
 						{"position", mtPosStr(s.posStart, s.posEnd)},
 						{"critical_count", int64(len(s.rules))},
@@ -213,7 +213,7 @@ func runAttentionScore(args []string) int {
 		if asJSON {
 			detail := []any{}
 			for _, s := range sections {
-				detail = append(detail, pyObj{
+				detail = append(detail, jsonObj{
 					{"title", s.title},
 					{"position", mtPosStr(s.posStart, s.posEnd)},
 					{"zone", s.zone},
@@ -222,7 +222,7 @@ func runAttentionScore(args []string) int {
 					{"critical_rules", mtStrList(s.rules)},
 				})
 			}
-			line(pyDumpsIndent(pyObj{
+			line(jsonDumpsIndent(jsonObj{
 				{"file", fp},
 				{"sections", int64(len(sections))},
 				{"total_tokens", totalTokens},

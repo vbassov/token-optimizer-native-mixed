@@ -480,8 +480,8 @@ func (s *detcScan) priceTurns(traces []*detcTrace, turns *detcSet) detcStats {
 		cost: pyRoundN(pyFl(cost), 4).f, complete: unpriced == 0, turns: priced + unpriced}
 }
 
-func (st detcStats) obj() pyObj {
-	return pyObj{
+func (st detcStats) obj() jsonObj {
+	return jsonObj{
 		{"input_tokens", st.in},
 		{"cache_read_tokens", st.cr},
 		{"output_tokens", st.out},
@@ -503,7 +503,7 @@ func detcFinishExample(text string, red *detcRedactor) string {
 
 // analyse is analyse(traces, price, redact, deadline, split): the candidate
 // entries, the union totals and whether the sequence search ran out of time.
-func (s *detcScan) analyse(traces []*detcTrace, totalDeadline float64) ([]any, pyObj, bool) {
+func (s *detcScan) analyse(traces []*detcTrace, totalDeadline float64) ([]any, jsonObj, bool) {
 	cands := detcCheckTurns(traces)
 	cands = append(cands, detcPolling(traces)...)
 	cands = append(cands, detcSubagents(traces)...)
@@ -535,12 +535,12 @@ func (s *detcScan) analyse(traces []*detcTrace, totalDeadline float64) ([]any, p
 	for _, e := range sc {
 		c, st := e.c, e.st
 		union.union(c.turns)
-		entry := pyObj{
+		entry := jsonObj{
 			{"kind", c.kind},
 			{"example", detcFinishExample(c.example, s.red)},
 			{"times_seen", c.times},
 			{"sessions_seen", int64(len(c.sessions))},
-			{"tokens", pyObj{{"input_tokens", st.in}, {"cache_read_tokens", st.cr}, {"output_tokens", st.out},
+			{"tokens", jsonObj{{"input_tokens", st.in}, {"cache_read_tokens", st.cr}, {"output_tokens", st.out},
 				{"total_tokens", st.total}}},
 			{"cost_usd", st.cost},
 			{"cost_complete", st.complete},
@@ -548,10 +548,10 @@ func (s *detcScan) analyse(traces []*detcTrace, totalDeadline float64) ([]any, p
 			{"basis", detcBasis},
 		}
 		if c.seqLen > 0 {
-			entry = append(entry, pyKV{"sequence_length", int64(c.seqLen)})
+			entry = append(entry, jsonKV{"sequence_length", int64(c.seqLen)})
 		}
 		if c.kind == "templated_subagent" {
-			entry = append(entry, pyKV{"tokens_scope", detcTemplatedTokenNote})
+			entry = append(entry, jsonKV{"tokens_scope", detcTemplatedTokenNote})
 		}
 		out = append(out, entry)
 	}

@@ -79,16 +79,16 @@ func prrLoadCompactCursor(raw any, have bool) (c prrCompactCursor, ok bool) {
 	if !have || !isStr || s == "" {
 		return c, true
 	}
-	v, err := pyJSONLoads(s)
+	v, err := jsonLoads(s)
 	if err == errPyJSONUnsure {
 		return c, false
 	}
-	cur, isObj := v.(pyObj)
+	cur, isObj := v.(jsonObj)
 	if err != nil || !isObj {
 		return c, true
 	}
-	pv, _ := pyObjGet(cur, "paths")
-	if po, isMap := pv.(pyObj); isMap {
+	pv, _ := jsonObjGet(cur, "paths")
+	if po, isMap := pv.(jsonObj); isMap {
 		dup := map[string]bool{}
 		for _, kv := range po {
 			if dup[kv.k] {
@@ -104,10 +104,10 @@ func prrLoadCompactCursor(raw any, have bool) (c prrCompactCursor, ok bool) {
 			}
 			c.paths = append(c.paths, prrPathOff{kv.k, max(0, n)})
 		}
-	} else if _, legacy := pyObjGet(cur, "path"); legacy {
+	} else if _, legacy := jsonObjGet(cur, "path"); legacy {
 		return c, false // the pre-map single-slot shape
 	}
-	sv, _ := pyObjGet(cur, "seen")
+	sv, _ := jsonObjGet(cur, "seen")
 	if sl, isList := sv.([]any); isList {
 		for _, x := range sl {
 			if s, isStr := x.(string); isStr {
@@ -117,8 +117,8 @@ func prrLoadCompactCursor(raw any, have bool) (c prrCompactCursor, ok bool) {
 	} else if pyTruthyAny(sv) {
 		return c, false // iterating a non-list
 	}
-	cv, _ := pyObjGet(cur, "cm")
-	if co, isMap := cv.(pyObj); isMap {
+	cv, _ := jsonObjGet(cur, "cm")
+	if co, isMap := cv.(jsonObj); isMap {
 	entries:
 		for _, kv := range co {
 			l, isList := kv.v.([]any)
@@ -177,22 +177,22 @@ func prrCompactBoundaryID(line []byte, where string) (id string, sure bool) {
 	if !bytesValidUTF8(line) {
 		return "", false // errors="replace" decoding not followed
 	}
-	v, err := pyJSONLoads(string(line))
+	v, err := jsonLoads(string(line))
 	if err == errPyJSONUnsure {
 		return "", false
 	}
 	if err != nil {
 		return "", true
 	}
-	row, isObj := v.(pyObj)
+	row, isObj := v.(jsonObj)
 	if !isObj {
 		return "", true
 	}
-	typ, _ := pyObjGet(row, "type")
-	sub, _ := pyObjGet(row, "subtype")
-	ics, _ := pyObjGet(row, "isCompactSummary")
+	typ, _ := jsonObjGet(row, "type")
+	sub, _ := jsonObjGet(row, "subtype")
+	ics, _ := jsonObjGet(row, "isCompactSummary")
 	if typ == "system" && (sub == "compact_boundary" || sub == "microcompact_boundary") || ics == true {
-		uv, _ := pyObjGet(row, "uuid")
+		uv, _ := jsonObjGet(row, "uuid")
 		if us, isStr := uv.(string); isStr && us != "" {
 			return "u:" + prrRuneHead(us, 80), true
 		}
@@ -201,30 +201,30 @@ func prrCompactBoundaryID(line []byte, where string) (id string, sure bool) {
 		return "h:" + hex.EncodeToString(sum[:])[:20], true
 	}
 	// context_management_totals
-	msg, _ := pyObjGet(row, "message")
-	mo, isObj := msg.(pyObj)
+	msg, _ := jsonObjGet(row, "message")
+	mo, isObj := msg.(jsonObj)
 	if !isObj {
 		return "", true
 	}
-	cmv, _ := pyObjGet(mo, "context_management")
-	cm, isObj := cmv.(pyObj)
+	cmv, _ := jsonObjGet(mo, "context_management")
+	cm, isObj := cmv.(jsonObj)
 	if !isObj {
 		return "", true
 	}
-	cut, _ := pyObjGet(cm, "client_cut_tool_uses")
+	cut, _ := jsonObjGet(cm, "client_cut_tool_uses")
 	c, ok := ptNonnegInt(cut)
 	if !ok {
 		return "", false
 	}
 	var uses, tokens int64
-	if edits, has := pyObjGet(cm, "applied_edits"); has {
+	if edits, has := jsonObjGet(cm, "applied_edits"); has {
 		if list, isList := edits.([]any); isList {
 			for _, e := range list {
-				eo, isObj := e.(pyObj)
+				eo, isObj := e.(jsonObj)
 				if !isObj {
 					continue
 				}
-				t, _ := pyObjGet(eo, "type")
+				t, _ := jsonObjGet(eo, "type")
 				ts, isStr := t.(string)
 				if !isStr && pyTruthyAny(t) {
 					return "", false // str() of a non-str type
@@ -232,8 +232,8 @@ func prrCompactBoundaryID(line []byte, where string) (id string, sure bool) {
 				if !strings.HasPrefix(ts, "clear_tool_uses") {
 					continue
 				}
-				u, _ := pyObjGet(eo, "cleared_tool_uses")
-				k, _ := pyObjGet(eo, "cleared_input_tokens")
+				u, _ := jsonObjGet(eo, "cleared_tool_uses")
+				k, _ := jsonObjGet(eo, "cleared_input_tokens")
 				un, ok1 := ptNonnegInt(u)
 				kn, ok2 := ptNonnegInt(k)
 				if !ok1 || !ok2 {
@@ -389,23 +389,23 @@ func prrScanCompaction(rawCursor any, haveCursor bool, transcript string) (curso
 	if len(seen) > prrCompactMaxSeen {
 		seen = seen[len(seen)-prrCompactMaxSeen:]
 	}
-	po := pyObj{}
+	po := jsonObj{}
 	for _, p := range paths {
-		po = append(po, pyKV{p.path, p.off})
+		po = append(po, jsonKV{p.path, p.off})
 	}
 	sl := make([]any, len(seen))
 	for i, s := range seen {
 		sl[i] = s
 	}
-	payload := pyObj{{"v", int64(2)}, {"paths", po}, {"seen", sl}}
+	payload := jsonObj{{"v", int64(2)}, {"paths", po}, {"seen", sl}}
 	if len(cm) > 0 {
-		co := pyObj{}
+		co := jsonObj{}
 		for _, m := range cm {
-			co = append(co, pyKV{m.path, []any{m.w[0], m.w[1], m.w[2]}})
+			co = append(co, jsonKV{m.path, []any{m.w[0], m.w[1], m.w[2]}})
 		}
-		payload = append(payload, pyKV{"cm", co})
+		payload = append(payload, jsonKV{"cm", co})
 	}
-	return pyDumps(payload, true, false), found, true
+	return jsonDumps(payload, true, false), found, true
 }
 
 // ---- the reset -------------------------------------------------------------------

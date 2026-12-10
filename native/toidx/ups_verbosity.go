@@ -82,7 +82,7 @@ func (e *ptQEnv) upsConciseStyleActive() bool {
 		if loaded == nil {
 			continue
 		}
-		if v, has := pyObjGet(loaded, "outputStyle"); has {
+		if v, has := jsonObjGet(loaded, "outputStyle"); has {
 			raw = v
 			break
 		}
@@ -104,7 +104,7 @@ func (e *ptQEnv) upsConciseStyleActive() bool {
 }
 
 // upsRequestKey is sessions._usage_request_key(entry, msg) ("" = None).
-func upsRequestKey(entry, msg pyObj) string {
+func upsRequestKey(entry, msg jsonObj) string {
 	str := func(v any) string {
 		s, ok := pyStrScalar(v)
 		if !ok {
@@ -140,23 +140,23 @@ func upsRequestOutputs(path string) (before, outs []int64, ok bool) {
 		if line == "" {
 			continue
 		}
-		v, err := pyJSONLoads(line)
+		v, err := jsonLoads(line)
 		if err != nil {
 			if err == errPyJSONUnsure {
 				ptQFail("transcript JSON this port cannot judge")
 			}
 			continue
 		}
-		entry, isObj := v.(pyObj)
+		entry, isObj := v.(jsonObj)
 		if !isObj || ptQGet(entry, "type", nil) != "assistant" {
 			continue
 		}
-		msg, isMsg := ptQGet(entry, "message", nil).(pyObj)
+		msg, isMsg := ptQGet(entry, "message", nil).(jsonObj)
 		if !isMsg {
 			continue
 		}
 		var out int64
-		if usage, isU := ptQGet(msg, "usage", pyObj{}).(pyObj); isU {
+		if usage, isU := ptQGet(msg, "usage", jsonObj{}).(jsonObj); isU {
 			out = ptQSafeInt(ptQGet(usage, "output_tokens", int64(0)))
 		}
 		if out <= 0 {
@@ -402,7 +402,7 @@ func (e *ptQEnv) upsPlanVerbosity(in map[string]any) *upsVerbosity {
 		filepath = p
 	}
 	v.cachePath = e.cachePathFor(filepath)
-	var cached pyObj
+	var cached jsonObj
 	if ptQExists(v.cachePath) {
 		cached = ptQReadQualityCache(v.cachePath)
 	}
@@ -515,7 +515,7 @@ func (e *ptQEnv) upsPlanVerbosity(in map[string]any) *upsVerbosity {
 	if nudge == "" {
 		return v
 	}
-	v.payload = pyDumps(pyObj{{"continue", true}, {"hookSpecificOutput", pyObj{
+	v.payload = jsonDumps(jsonObj{{"continue", true}, {"hookSpecificOutput", jsonObj{
 		{"hookEventName", "UserPromptSubmit"}, {"additionalContext", nudge}}}}, true, false)
 
 	// The nudge's own row: 0 tokens, the pre-nudge output stats.
@@ -539,10 +539,10 @@ func (e *ptQEnv) upsPlanVerbosity(in map[string]any) *upsVerbosity {
 	v.steer = e.upsSavingsRowFor("verbosity_steer", 0, calSID, detail)
 
 	// The cooldown fields, written back into the cache.
-	out := ptQDeepCopy(cached).(pyObj)
-	out = pyObjSet(out, "nudge_count", pyAddN(count, pyI(1)).value())
-	out = pyObjSet(out, "last_nudge_time", now)
-	v.cacheJSON = pyDumps(out, true, false)
+	out := ptQDeepCopy(cached).(jsonObj)
+	out = jsonObjSet(out, "nudge_count", pyAddN(count, pyI(1)).value())
+	out = jsonObjSet(out, "last_nudge_time", now)
+	v.cacheJSON = jsonDumps(out, true, false)
 	return v
 }
 

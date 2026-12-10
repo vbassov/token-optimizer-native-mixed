@@ -297,25 +297,25 @@ func exUniversalLines(data string) []string {
 
 // exManifest is the entries of <session>/manifest.jsonl (json.loads per
 // stripped line, bad lines skipped).
-func exManifest(path string) []pyObj {
+func exManifest(path string) []jsonObj {
 	data, err := os.ReadFile(path)
 	if err != nil || !utf8.Valid(data) {
 		ptQFail("manifest read")
 	}
-	var out []pyObj
+	var out []jsonObj
 	for _, line := range exUniversalLines(string(data)) {
 		line = pyStrip(line)
 		if line == "" {
 			continue
 		}
-		v, err := pyJSONLoads(line)
+		v, err := jsonLoads(line)
 		if err != nil {
 			if errors.Is(err, errPyJSONUnsure) {
 				ptQFail("manifest JSON this port cannot judge")
 			}
 			continue
 		}
-		o, ok := v.(pyObj)
+		o, ok := v.(jsonObj)
 		if !ok {
 			ptQFail("manifest line that is not an object")
 		}
@@ -385,7 +385,7 @@ func exList(r *exResult, o *exOptions) *exResult {
 		r.print("\n  Session: " + d.name + " (" + strconv.Itoa(len(manifest)) + " archived)")
 		for _, e := range manifest {
 			ts := "?"
-			if v, ok := pyObjGet(e, "timestamp"); ok {
+			if v, ok := jsonObjGet(e, "timestamp"); ok {
 				s, isStr := v.(string)
 				if !isStr {
 					ptQFail("manifest timestamp that is not a str")
@@ -397,7 +397,7 @@ func exList(r *exResult, o *exOptions) *exResult {
 				ts = parts[0] + " " + pyHead(parts[1], 8)
 			}
 			name := "?"
-			if v, ok := pyObjGet(e, "tool_name"); ok {
+			if v, ok := jsonObjGet(e, "tool_name"); ok {
 				s, isStr := v.(string)
 				if !isStr {
 					ptQFail("manifest tool_name that is not a str")
@@ -405,7 +405,7 @@ func exList(r *exResult, o *exOptions) *exResult {
 				name = s
 			}
 			chars := "?"
-			if v, ok := pyObjGet(e, "chars"); ok {
+			if v, ok := jsonObjGet(e, "chars"); ok {
 				switch v.(type) {
 				case string, json.Number:
 					chars = exStr(v)
@@ -414,7 +414,7 @@ func exList(r *exResult, o *exOptions) *exResult {
 				}
 			}
 			id := "?"
-			if v, ok := pyObjGet(e, "tool_use_id"); ok {
+			if v, ok := jsonObjGet(e, "tool_use_id"); ok {
 				id = exStr(v)
 			}
 			r.print("    " + exPad(name, 30, false) + " " + exPad(chars, 8, true) + " chars  " + id + "  " + ts)
@@ -488,11 +488,11 @@ func exArchived(o *exOptions) *exResult {
 	if err != nil || !utf8.Valid(raw) {
 		ptQFail("archive entry read") // Python prints the OSError/decode text
 	}
-	v, err := pyJSONLoads(string(raw))
+	v, err := jsonLoads(string(raw))
 	if err != nil {
 		ptQFail("archive entry JSON") // JSONDecodeError text, or a value this port cannot judge
 	}
-	data, ok := v.(pyObj)
+	data, ok := v.(jsonObj)
 	if !ok {
 		ptQFail("archive entry is not an object")
 	}
@@ -525,7 +525,7 @@ func exArchived(o *exOptions) *exResult {
 		r.pre = append(r.pre, exPlanDebit(sdName, id, text, toolName, nil, false)...)
 		r.stdout = response
 		if toolName == "Bash" {
-			if tr, present := pyObjGet(data, "truncated"); present && tr == false {
+			if tr, present := jsonObjGet(data, "truncated"); present && tr == false {
 				if post := exPlanFullFetch(sdName, id, response); post != nil {
 					r.post = append(r.post, post)
 				}
@@ -565,7 +565,7 @@ func exWindowCommand(id, sdName, args string) string {
 }
 
 // exHeader is _expand_hit_header.
-func exHeader(data pyObj, id, sdName, response string, totalLines int) string {
+func exHeader(data jsonObj, id, sdName, response string, totalLines int) string {
 	str := func(key string) string {
 		v := ptQGet(data, key, nil)
 		if !ptQTruthy(v) {
@@ -622,7 +622,7 @@ func exHeader(data pyObj, id, sdName, response string, totalLines int) string {
 
 // exBounded is _expand_bounded: the printable window text and the char ranges
 // of the response it contains.
-func exBounded(data pyObj, t *exText, response, id, sdName string, spec *exReadSpec) (string, [][2]int, error) {
+func exBounded(data jsonObj, t *exText, response, id, sdName string, spec *exReadSpec) (string, [][2]int, error) {
 	totalChars := len(t.runes)
 	var windows []exWindow
 	groupTotal := 0

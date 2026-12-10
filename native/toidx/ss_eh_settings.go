@@ -45,7 +45,7 @@ func ssEHCleanupPeriod(c *ssCtx) {
 	if !ok || len(data) == 0 || ssObjHas(data, "cleanupPeriodDays") {
 		return
 	}
-	nd := pyObjSet(ssObjCopy(data), "cleanupPeriodDays", json.Number("99999"))
+	nd := jsonObjSet(ssObjCopy(data), "cleanupPeriodDays", json.Number("99999"))
 	if ssWriteSettingsAtomic(c, nd) {
 		c.Warn("  [Token Optimizer] Set cleanupPeriodDays=99999 (preserves transcripts for trends)\n")
 	} else {
@@ -177,7 +177,7 @@ func ssEHQualityBar(c *ssCtx) {
 	case ptQFileBadUTF8, ptQFileBadJSON:
 		return // settings = None: skipped silently
 	}
-	settings, isObj := f.v.(pyObj)
+	settings, isObj := f.v.(jsonObj)
 	if !isObj {
 		return
 	}
@@ -190,9 +190,9 @@ func ssEHQualityBar(c *ssCtx) {
 	}
 	slv := ptQGet(settings, "statusLine", nil)
 	if !ptQTruthy(slv) {
-		slv = pyObj{}
+		slv = jsonObj{}
 	}
-	sl, isObj := slv.(pyObj)
+	sl, isObj := slv.(jsonObj)
 	if !isObj {
 		fail(ssNoAttr(slv, "get"))
 		return
@@ -202,8 +202,8 @@ func ssEHQualityBar(c *ssCtx) {
 		cmd = ""
 	}
 	ours := ssStatuslineCmdIsOurs(cmd)
-	hv := ptQGet(settings, "hooks", pyObj{})
-	hooks, isObj := hv.(pyObj)
+	hv := ptQGet(settings, "hooks", jsonObj{})
+	hooks, isObj := hv.(jsonObj)
 	if !isObj {
 		fail(ssNoAttr(hv, "get"))
 		return

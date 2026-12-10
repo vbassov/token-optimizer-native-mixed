@@ -12,8 +12,8 @@ package main
 // Pure and read-only: it reads the environment, settings/config JSON,
 // <QUALITY_CACHE_DIR>/live-fill.json and (for sessions with compactions)
 // trends.db, and writes nothing. The result is the dict Python returns, as a
-// pyObj with the same keys, order and JSON scalar types, so
-// pyDumps(result, true, false) is json.dump's text.
+// jsonObj with the same keys, order and JSON scalar types, so
+// jsonDumps(result, true, false) is json.dump's text.
 
 import (
 	"math"
@@ -44,9 +44,9 @@ import (
 //   - CompactionEvents: the finalized boundary dicts (insertion order of the
 //     parser's dict literal plus matched_calls, eligible, pre, post,
 //     end_epoch, ts_epoch), with Go ints as int64, floats as float64, bools,
-//     nil, strings, nested dicts as pyObj and lists as []any; raw JSON values
-//     (trigger, pre_tokens, post_tokens, host_version, ts) as pyJSONLoads
-//     decodes them (json.Number, float64 for NaN/Infinity, pyObj, []any).
+//     nil, strings, nested dicts as jsonObj and lists as []any; raw JSON values
+//     (trigger, pre_tokens, post_tokens, host_version, ts) as jsonLoads
+//     decodes them (json.Number, float64 for NaN/Infinity, jsonObj, []any).
 //     compute_quality_score writes into these dicts like Python does.
 //   - Unmeasured is true only for the fallback dict, which has no
 //     context_tokens, model, model_context_window, compaction_events,
@@ -60,7 +60,7 @@ type ptQualityData struct {
 	Reads           []ptQFileOp     // "reads": (index, path, timestamp)
 	Writes          []ptQFileOp     // "writes": (index, path, timestamp)
 	ToolResults     []ptQToolResult // "tool_results": (index, tool_id, size_chars, False)
-	ToolResultMeta  []pyObj         // "tool_result_meta": {index, tool_id, tool_name, size, is_failure}
+	ToolResultMeta  []jsonObj       // "tool_result_meta": {index, tool_id, tool_name, size, is_failure}
 	SystemReminders []ptQReminder   // "system_reminders": (index, sha256[:16], size_chars)
 	Messages        []ptQMessage    // "messages": (index, role, text_length, is_substantive)
 	AgentDispatches []ptQDispatch   // "agent_dispatches": (index, prompt_size, result_size)
@@ -71,11 +71,11 @@ type ptQualityData struct {
 	SafePause    bool  // "safe_pause"
 	TotalEntries int64 // "total_entries"
 
-	ContextTokens      *pyNum   // "context_tokens": None or int/float
-	Model              *string  // "model": None or a non-empty str
-	CompactionEvents   []pyObj  // "compaction_events"
-	FirstTS, LastTS    *float64 // "first_ts" / "last_ts": epoch seconds or None
-	ModelContextWindow *int64   // "model_context_window": None or int
+	ContextTokens      *pyNum    // "context_tokens": None or int/float
+	Model              *string   // "model": None or a non-empty str
+	CompactionEvents   []jsonObj // "compaction_events"
+	FirstTS, LastTS    *float64  // "first_ts" / "last_ts": epoch seconds or None
+	ModelContextWindow *int64    // "model_context_window": None or int
 
 	// quality_cache's fallback when the parse failed.
 	Unmeasured           bool // "unmeasured": True
@@ -120,7 +120,7 @@ type ptQDecision struct {
 }
 
 // computeQualityScore recovers the port's hand-off panics as ok=false.
-func (e *ptQEnv) computeQualityScore(qd *ptQualityData, sessionID string) (res pyObj, ok bool) {
+func (e *ptQEnv) computeQualityScore(qd *ptQualityData, sessionID string) (res jsonObj, ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, is := r.(ptQUnsure); !is {
@@ -313,37 +313,37 @@ func (e *ptQEnv) readLiveFill(sessionID string) ptQLiveFill {
 	if err != nil || !utf8.Valid(data) {
 		return ptQLiveFill{} // OSError, UnicodeDecodeError
 	}
-	v, err := pyJSONLoads(string(data))
+	v, err := jsonLoads(string(data))
 	if err != nil {
 		if err == errPyJSONDecode {
 			return ptQLiveFill{}
 		}
 		ptQFail("live-fill.json JSON this port cannot judge")
 	}
-	live, isObj := v.(pyObj)
+	live, isObj := v.(jsonObj)
 	if !isObj {
 		ptQFail("live.get on a non-dict escapes compute_quality_score")
 	}
-	ts, has := pyObjGet(live, "timestamp")
+	ts, has := jsonObjGet(live, "timestamp")
 	if !has {
 		ts = int64(0)
 	}
 	var tsSec float64 // live.get("timestamp", 0) / 1000
 	switch ts.(type) {
-	case nil, string, []any, pyObj:
+	case nil, string, []any, jsonObj:
 		return ptQLiveFill{} // TypeError
 	}
 	tsSec = pyDivN(ptQMustNum(ts), pyI(1000)).f
 	nowF := float64(e.now.UnixNano()) / 1e9
 	age := float64(nowF - tsSec)
 	liveSid := ""
-	if v, _ := pyObjGet(live, "session_id"); ptQTruthy(v) {
+	if v, _ := jsonObjGet(live, "session_id"); ptQTruthy(v) {
 		liveSid = ptQStr(v)
 	}
 	if ptSanitizeSessionID(liveSid) != ptSanitizeSessionID(sessionID) {
 		return ptQLiveFill{}
 	}
-	up, has := pyObjGet(live, "used_percentage")
+	up, has := jsonObjGet(live, "used_percentage")
 	if !has {
 		return ptQLiveFill{} // KeyError
 	}
@@ -353,7 +353,7 @@ func (e *ptQEnv) readLiveFill(sessionID string) ptQLiveFill {
 	}
 	host := pyMinN(pyFl(1.0), pyMaxN(pyFl(0.0), pyFl(used/100.0))).f
 	var tokens *pyNum
-	if lt, _ := pyObjGet(live, "context_tokens"); lt != nil {
+	if lt, _ := jsonObjGet(live, "context_tokens"); lt != nil {
 		if n, isNum := ptQNumOf(lt); isNum && pyGT(n, pyI(0)) {
 			n.float() // an int beyond 2**53 would need exact int/float mixing
 			tokens = &n
@@ -391,7 +391,7 @@ func ptQDetail(n int64, withN, without string) string {
 	return without
 }
 
-func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) pyObj {
+func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) jsonObj {
 	window := e.intEnv("TOKEN_OPTIMIZER_QUALITY_WINDOW", 20)
 	densityMin := e.intEnv("TOKEN_OPTIMIZER_DENSITY_MIN_MESSAGES", 6)
 	if qd.ContextTokens != nil && qd.ContextTokens.isF && (math.IsInf(qd.ContextTokens.f, 0) || math.IsNaN(qd.ContextTokens.f)) {
@@ -497,7 +497,7 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) pyO
 		tok := qd.ContextTokens.float()
 		ours := pyMinN(pyFl(1.0), pyMaxN(pyFl(0.0), pyDivN(pyFl(tok), pyFl(pyI(mcw).float()))))
 		if math.Abs(float64(ours.f-*hostFill)) > 0.10 {
-			hostDisagreement = pyObj{
+			hostDisagreement = jsonObj{
 				{"host_pct", pyRoundN(pyMulN(pyFl(*hostFill), pyI(100)), 1).value()},
 				{"computed_pct", pyRoundN(pyMulN(ours, pyI(100)), 1).value()},
 				{"window", mcw},
@@ -617,7 +617,7 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) pyO
 	// 8. Re-reading loops (diagnostic only).
 	rereadPaths, rereadExcess := ptDetectRereadLoops(qd, window)
 
-	signals := pyObj{
+	signals := jsonObj{
 		{"context_fill_degradation", pyRoundN(fillScore, 1)},
 		{"stale_reads", pyRoundN(staleScore, 1)},
 		{"bloated_results", pyRoundN(bloatedScore, 1)},
@@ -631,9 +631,9 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) pyO
 		wasteFraction = pyDivN(totalWaste, pyMaxN(pyI(mcw), pyI(1)))
 	}
 	wasteScore := pyMaxN(pyI(0), pyMinN(pyI(100), pySubN(pyI(100), pyMulN(wasteFraction, pyI(1000)))))
-	signals = append(signals, pyKV{"absolute_waste_tokens", pyRoundN(wasteScore, 1)})
+	signals = append(signals, jsonKV{"absolute_waste_tokens", pyRoundN(wasteScore, 1)})
 	sig := func(k string) pyNum {
-		v, _ := pyObjGet(signals, k)
+		v, _ := jsonObjGet(signals, k)
 		return v.(pyNum)
 	}
 
@@ -656,13 +656,13 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) pyO
 			worstKey, worstPts, haveWorst = w.k, pts, true
 		}
 	}
-	var topDrag pyObj
+	var topDrag jsonObj
 	var topDragPoints pyNum
 	if haveWorst {
 		topDragPoints = pyRoundN(worstPts, 1)
 		switch {
 		case worstKey == "context_fill_degradation" && windowContradicted:
-			topDrag = pyObj{{"key", "context_window_mismatch"},
+			topDrag = jsonObj{{"key", "context_window_mismatch"},
 				{"label", "context window mismatch (tokens exceed the detected window)"}, {"points", topDragPoints.value()}}
 		case worstKey == "context_fill_degradation":
 			label := strconv.FormatInt(pyRound0(pyMulN(fp, pyI(100))), 10) + "% context fill"
@@ -670,7 +670,7 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) pyO
 				label = strconv.FormatInt(pyRound0(pyMulN(mf, pyI(100))), 10) + "% context fill (" +
 					strconv.FormatInt(pyRound0(pyMulN(fp, pyI(100))), 10) + "% of the way to auto-compact)"
 			}
-			topDrag = pyObj{{"key", "context_fill"}, {"label", label}, {"points", topDragPoints.value()}}
+			topDrag = jsonObj{{"key", "context_fill"}, {"label", label}, {"points", topDragPoints.value()}}
 		default:
 			// Only causes that feed total_waste qualify (first maximum wins).
 			causes := []struct {
@@ -685,7 +685,7 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) pyO
 					pick = c
 				}
 			}
-			topDrag = pyObj{{"key", "waste:" + pick.k}, {"label", pick.label}, {"points", topDragPoints.value()}}
+			topDrag = jsonObj{{"key", "waste:" + pick.k}, {"label", pick.label}, {"points", topDragPoints.value()}}
 		}
 	}
 	var seParts []pyNum
@@ -744,8 +744,8 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) pyO
 	}
 	sv := func(k string) any { return sig(k).value() }
 
-	breakdown := pyObj{
-		{"context_fill_degradation", pyObj{
+	breakdown := jsonObj{
+		{"context_fill_degradation", jsonObj{
 			{"score", sv("context_fill_degradation")},
 			{"fill_pct", pyRoundN(pyMulN(fp, pyI(100)), 1).value()},
 			{"model_fill_pct", pyRoundN(pyMulN(mf, pyI(100)), 1).value()},
@@ -764,7 +764,7 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) pyO
 			{"band", bandName},
 			{"detail", cfdDetail},
 		}},
-		{"stale_reads", pyObj{
+		{"stale_reads", jsonObj{
 			{"score", sv("stale_reads")},
 			{"count", staleCount},
 			{"total_reads", int64(len(qd.Reads))},
@@ -773,7 +773,7 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) pyO
 			{"estimated_waste_tokens", staleWaste},
 			{"detail", ptQDetail(staleCount, " stale file reads ("+strconv.Itoa(len(windowReads))+" in window)", "No stale reads")},
 		}},
-		{"bloated_results", pyObj{
+		{"bloated_results", jsonObj{
 			{"score", sv("bloated_results")},
 			{"count", bloatedCount},
 			{"total_results", int64(len(qd.ToolResults))},
@@ -782,23 +782,23 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) pyO
 			{"estimated_waste_tokens", bloatedWaste},
 			{"detail", ptQDetail(bloatedCount, " bloated results ("+strconv.Itoa(len(windowResults))+" in window)", "No bloated results")},
 		}},
-		{"duplicates", pyObj{
+		{"duplicates", jsonObj{
 			{"score", sv("duplicates")},
 			{"count", dups},
 			{"estimated_waste_tokens", dupWaste},
 			{"detail", ptQDetail(dups, " duplicate reminders", "No duplicates")},
 		}},
-		{"compactions", pyObj{
+		{"compactions", jsonObj{
 			{"count", compactions},
 			{"weighted", true},
 			{"detail", compactionsDetail},
 		}},
-		{"compaction_recovery", pyObj{
+		{"compaction_recovery", jsonObj{
 			{"status", recovery.status},
 			{"score", recovery.score},
 			{"detail", ptRecoveryPanelDetail(compactions, recovery)},
 		}},
-		{"decision_density", pyObj{
+		{"decision_density", jsonObj{
 			{"score", sv("decision_density")},
 			{"substantive_messages", substantive},
 			{"total_messages", totalMessages},
@@ -806,26 +806,26 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) pyO
 			{"ratio", densityRatioOut},
 			{"detail", densityDetail},
 		}},
-		{"agent_efficiency", pyObj{
+		{"agent_efficiency", jsonObj{
 			{"score", sv("agent_efficiency")},
 			{"dispatch_count", int64(len(qd.AgentDispatches))},
 			{"window_dispatches", int64(len(windowDispatches))},
 			{"detail", agentDetail},
 		}},
-		{"absolute_waste_tokens", pyObj{
+		{"absolute_waste_tokens", jsonObj{
 			{"score", sv("absolute_waste_tokens")},
 			{"total_waste_tokens", totalWaste.i},
 			{"waste_fraction", pyRoundN(wasteFraction, 4).value()},
 			{"detail", wasteDetail},
 		}},
-		{"snr", pyObj{
+		{"snr", jsonObj{
 			{"score", pyRoundN(snrScore, 1).value()},
 			{"signal_chars", signalChars.i},
 			{"noise_chars", noiseChars.i},
 			{"ratio", snrRatioOut},
 			{"detail", snrDetail},
 		}},
-		{"reread_loops", pyObj{
+		{"reread_loops", jsonObj{
 			{"count", int64(len(rereadPaths))},
 			{"excess_reads", rereadExcess},
 			{"paths", pathsOut},
@@ -839,7 +839,7 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) pyO
 	var fillWarning any
 	for _, t := range ptQFillWarn {
 		if pyGE(fp, pyFl(t.at)) {
-			fillWarning = pyObj{{"level", t.level}, {"fill_pct", pyRoundN(pyMulN(fp, pyI(100)), 1).value()}, {"message", t.message}}
+			fillWarning = jsonObj{{"level", t.level}, {"fill_pct", pyRoundN(pyMulN(fp, pyI(100)), 1).value()}, {"message", t.message}}
 			break
 		}
 	}
@@ -848,14 +848,14 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) pyO
 	if pyGE(fp, pyFl(0.50)) {
 		for _, t := range e.toolCallWarnThresholds() {
 			if tc >= t.at {
-				toolCallWarning = pyObj{{"level", t.level}, {"tool_calls", tc}, {"message", t.message}}
+				toolCallWarning = jsonObj{{"level", t.level}, {"tool_calls", tc}, {"message", t.message}}
 				break
 			}
 		}
 	}
 	var regimeChange any
 	if pyGT(fp, pyFl(0.50)) {
-		regimeChange = pyObj{{"fill_pct", pyRoundN(pyMulN(fp, pyI(100)), 1).value()},
+		regimeChange = jsonObj{{"fill_pct", pyRoundN(pyMulN(fp, pyI(100)), 1).value()},
 			{"message", "System prompt erosion accelerating, middle content at highest risk"}}
 	}
 
@@ -865,7 +865,7 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) pyO
 	compactionDrag := pyMulN(baseScore, pySubN(pyI(1), pyFl(multiplier)))
 	if pyGE(compactionDrag, pyI(3)) && (topDrag == nil || pyGT(compactionDrag, pyMulN(topDragPoints, pyFl(multiplier)))) {
 		topDragPoints = pyRoundN(compactionDrag, 1)
-		topDrag = pyObj{{"key", "compactions"}, {"label", "compaction continuity prior"}, {"points", topDragPoints.value()}}
+		topDrag = jsonObj{{"key", "compactions"}, {"label", "compaction continuity prior"}, {"points", topDragPoints.value()}}
 	}
 	if qd.Unmeasured {
 		var raw any = int64(100)
@@ -894,11 +894,11 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) pyO
 	if topDrag != nil {
 		topDragOut = topDrag
 	}
-	signalsOut := make(pyObj, len(signals))
+	signalsOut := make(jsonObj, len(signals))
 	for i, kv := range signals {
-		signalsOut[i] = pyKV{kv.k, kv.v.(pyNum).value()}
+		signalsOut[i] = jsonKV{kv.k, kv.v.(pyNum).value()}
 	}
-	return pyObj{
+	return jsonObj{
 		{"score", rhRounded.value()},
 		{"measured", !qd.Unmeasured},
 		{"continuity", multiplier},

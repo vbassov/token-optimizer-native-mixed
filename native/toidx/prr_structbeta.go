@@ -51,7 +51,7 @@ func prrLogUnexpectedTool(snap, toolName string) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return
 	}
-	line := pyDumps(pyObj{
+	line := jsonDumps(jsonObj{
 		{"ts", float64(time.Now().UnixNano()) / 1e9},
 		{"tool_name", toolName},
 		{"event", "read_cache_invoked_for_non_read_tool"},

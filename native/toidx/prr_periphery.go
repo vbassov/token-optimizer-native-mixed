@@ -127,19 +127,19 @@ func prrDemotedCohorts(snap string) (demoted map[[2]string]bool, all, ok bool) {
 	if !utf8.Valid(raw) || strings.HasPrefix(string(raw), "\xef\xbb\xbf") {
 		return nil, true, true // UnicodeDecodeError, or json.loads' "Unexpected UTF-8 BOM"
 	}
-	v, err := pyJSONLoads(string(raw))
+	v, err := jsonLoads(string(raw))
 	if err != nil {
 		if err == errPyJSONUnsure {
 			return nil, false, false
 		}
 		return nil, true, true
 	}
-	d, isDict := v.(pyObj)
+	d, isDict := v.(jsonObj)
 	if !isDict {
 		return nil, true, true
 	}
 	demoted = map[[2]string]bool{}
-	if dem, has := pyObjGet(d, "demoted"); has {
+	if dem, has := jsonObjGet(d, "demoted"); has {
 		l, isList := dem.([]any)
 		if !isList {
 			return nil, true, true
@@ -157,8 +157,8 @@ func prrDemotedCohorts(snap string) (demoted map[[2]string]bool, all, ok bool) {
 			demoted[[2]string{a, b}] = true
 		}
 	}
-	if rates, has := pyObjGet(d, "edit_rates"); has {
-		if _, isDict := rates.(pyObj); !isDict {
+	if rates, has := jsonObjGet(d, "edit_rates"); has {
+		if _, isDict := rates.(jsonObj); !isDict {
 			return nil, true, true
 		}
 	}
@@ -198,7 +198,7 @@ func prrPlanPeriphery(job *prrJob, filePath, language, band, content, toolUseID 
 		return nil, false
 	}
 	p := &prrPeriphery{shown: shown, language: language, band: band, toolUseID: toolUseID}
-	p.stdoutJSON = pyDumps(pyObj{{"hookSpecificOutput", pyObj{{"hookEventName", "PreToolUse"}, {"additionalContext", text}}}}, true, false)
+	p.stdoutJSON = jsonDumps(jsonObj{{"hookSpecificOutput", jsonObj{{"hookEventName", "PreToolUse"}, {"additionalContext", text}}}}, true, false)
 	for _, s := range shown {
 		safe, ok := redactCredentials(s, false)
 		if !ok {
@@ -224,7 +224,7 @@ func (p *prrPeriphery) run(j *prrJob, db *pyDB, stdout io.Writer) {
 // is tried on its own, as the per-key commits did before.
 func (p *prrPeriphery) writeMarkers(db *pyDB) {
 	put := func(key string) error {
-		value := pyDumps(pyObj{{"ts", ptNow()}, {"lang", p.language}, {"band", p.band}, {"resolved", int64(0)}}, true, false)
+		value := jsonDumps(jsonObj{{"ts", ptNow()}, {"lang", p.language}, {"band", p.band}, {"resolved", int64(0)}}, true, false)
 		_, err := db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", key, value)
 		return err
 	}
@@ -258,7 +258,7 @@ func prrRecordExposures(snap, sessionID, toolUseID string, shown []string, langu
 	if sessionID == "" || toolUseID == "" {
 		return
 	}
-	str := func(s string) string { return pyDumps(s, true, false) }
+	str := func(s string) string { return jsonDumps(s, true, false) }
 	compact := func(items ...string) string {
 		parts := make([]string, len(items))
 		for i, it := range items {

@@ -32,12 +32,12 @@ type faFinding struct {
 	usd                          pyNum // monthly_waste_usd
 	tokens                       int64 // monthly_waste_tokens
 	recommendation, fix          string
-	evidence                     pyObj
+	evidence                     jsonObj
 }
 
 func faNewFinding(system, wasteType string, tier int64) *faFinding {
 	return &faFinding{system: system, wasteType: wasteType, tier: tier,
-		severity: "medium", confidence: 0.8, usd: pyFl(0.0), evidence: pyObj{}}
+		severity: "medium", confidence: 0.8, usd: pyFl(0.0), evidence: jsonObj{}}
 }
 
 // faDays is max(1, len({r.timestamp.strftime("%Y-%m-%d") for r in runs})).
@@ -82,7 +82,7 @@ func faItoa(n int) string { return strconv.Itoa(n) }
 // config of a system no adapter answers to.
 func (e *faEnv) detectWaste(runs []*faRun, cfg *faConfig, system string) []*faFinding {
 	if cfg == nil {
-		cfg = &faConfig{hooks: pyObj{}}
+		cfg = &faConfig{hooks: jsonObj{}}
 	}
 	var out []*faFinding
 	add := func(fs ...*faFinding) { out = append(out, fs...) }
@@ -145,7 +145,7 @@ func (e *faEnv) faHeartbeatModelWaste(runs []*faRun, system string) []*faFinding
 	f.tokens = faSumTotal(expensive)
 	f.recommendation = "Route heartbeat/cron tasks to Haiku. Saves ~$" + faF(savings, 2) + "/month."
 	f.fix = "# In your agent config, set heartbeat model:\nmodel: \"haiku\"  # was: " + strings.Join(models, "/")
-	f.evidence = pyObj{{"expensive_count", int64(len(expensive))}, {"models_used", mtStrList(models)}}
+	f.evidence = jsonObj{{"expensive_count", int64(len(expensive))}, {"models_used", mtStrList(models)}}
 	return []*faFinding{f}
 }
 
@@ -191,17 +191,17 @@ func faHeartbeatOverFrequency(runs []*faRun, system string) []*faFinding {
 	f.usd = pyFl(waste)
 	f.recommendation = "Increase heartbeat interval to 5+ minutes. Current average: " + faF(avg, 0) + "s."
 	f.fix = "# Increase heartbeat interval in agent config:\nheartbeat_interval: 300  # 5 minutes"
-	f.evidence = pyObj{{"avg_interval_seconds", avg}, {"short_count", int64(len(short))}}
+	f.evidence = jsonObj{{"avg_interval_seconds", avg}, {"short_count", int64(len(short))}}
 	return []*faFinding{f}
 }
 
 // faHooks is config.get("hooks", {}) for `if not hooks: return []` followed
 // by hooks.items(): nil when falsy; a non-dict raises (hand-off).
-func faHooks(cfg *faConfig) pyObj {
+func faHooks(cfg *faConfig) jsonObj {
 	if !ptQTruthy(cfg.hooks) {
 		return nil
 	}
-	h, ok := cfg.hooks.(pyObj)
+	h, ok := cfg.hooks.(jsonObj)
 	if !ok {
 		ptQFail("hooks that is not a dict (.items() raises)")
 	}
@@ -219,18 +219,18 @@ func faBlockingHook(cfg *faConfig, system string) []*faFinding {
 		}
 		for _, entry := range list {
 			var cmds []any
-			if d, ok := entry.(pyObj); ok {
-				if v, present := pyObjGet(d, "command"); present {
+			if d, ok := entry.(jsonObj); ok {
+				if v, present := jsonObjGet(d, "command"); present {
 					cmds = append(cmds, v)
 				}
 				switch inner := ptQGet(d, "hooks", []any{}).(type) {
 				case []any:
 					for _, in := range inner {
-						if di, ok := in.(pyObj); ok {
+						if di, ok := in.(jsonObj); ok {
 							cmds = append(cmds, ptQGet(di, "command", ""))
 						}
 					}
-				case string, pyObj:
+				case string, jsonObj:
 					// iterating a str or a dict yields str: never a dict
 				default:
 					ptQFail("hook entry 'hooks' that is not iterable")
@@ -257,7 +257,7 @@ func faBlockingHook(cfg *faConfig, system string) []*faFinding {
 						f.confidence = 0.6
 						f.description = kv.k + " hook calls external API on every invocation"
 						f.recommendation = "Consider caching API responses or moving to an async pattern."
-						f.evidence = pyObj{{"hook_event", kv.k}, {"command_preview", pyHead(cmd, 80)}}
+						f.evidence = jsonObj{{"hook_event", kv.k}, {"command_preview", pyHead(cmd, 80)}}
 						out = append(out, f)
 						break
 					}
@@ -294,7 +294,7 @@ func (e *faEnv) faSkillBloat(cfg *faConfig, system string) []*faFinding {
 	f.tokens = waste
 	f.recommendation = "Archive unused skills. Each removed skill saves ~100 tokens per API call across all sessions."
 	f.fix = fix
-	f.evidence = pyObj{{"skill_count", int64(n)}, {"skill_names", mtStrList(names)}}
+	f.evidence = jsonObj{{"skill_count", int64(n)}, {"skill_names", mtStrList(names)}}
 	return []*faFinding{f}
 }
 
@@ -328,7 +328,7 @@ func faToolDefinitionBloat(cfg *faConfig, system string) []*faFinding {
 	if len(servers) > 10 {
 		servers = servers[:10]
 	}
-	f.evidence = pyObj{{"mcp_count", n}, {"servers", mtStrList(servers)}}
+	f.evidence = jsonObj{{"mcp_count", n}, {"servers", mtStrList(servers)}}
 	return []*faFinding{f}
 }
 
@@ -348,7 +348,7 @@ func faMemoryConfigOverhead(cfg *faConfig, system string) []*faFinding {
 		f.usd = pyI(0)
 		f.recommendation = "Slim " + label + " to <2,000 tokens. Move reference material to files loaded on demand."
 		f.fix = "# Run token-optimizer for guided " + label + " optimization"
-		f.evidence = pyObj{{"claude_md_tokens", cm}}
+		f.evidence = jsonObj{{"claude_md_tokens", cm}}
 		out = append(out, f)
 	}
 	if mem := cfg.memoryMD; mem > 5000 {
@@ -359,7 +359,7 @@ func faMemoryConfigOverhead(cfg *faConfig, system string) []*faFinding {
 		f.tokens = mem * 20 * 30
 		f.usd = pyI(0)
 		f.recommendation = "Prune MEMORY.md. Keep it under 200 lines. Move details to individual memory files."
-		f.evidence = pyObj{{"memory_md_tokens", mem}}
+		f.evidence = jsonObj{{"memory_md_tokens", mem}}
 		out = append(out, f)
 	}
 	return out
@@ -375,7 +375,7 @@ func faStaleCron(cfg *faConfig, system string) []*faFinding {
 			continue
 		}
 		for _, h := range list {
-			d, ok := h.(pyObj)
+			d, ok := h.(jsonObj)
 			if !ok {
 				continue
 			}
@@ -399,7 +399,7 @@ func faStaleCron(cfg *faConfig, system string) []*faFinding {
 				f.confidence = 0.5
 				f.description = "Hook '" + kv.k + "' references non-existent path: " + part
 				f.recommendation = "Remove or fix the hook referencing a dead path."
-				f.evidence = pyObj{{"hook", kv.k}, {"command", cmd}, {"missing_path", part}}
+				f.evidence = jsonObj{{"hook", kv.k}, {"command", cmd}, {"missing_path", part}}
 				out = append(out, f)
 			}
 		}
@@ -440,7 +440,7 @@ func faEmptyHeartbeat(runs []*faRun, system string) []*faFinding {
 	f.tokens = faSumTotal(confirmed)
 	f.recommendation = "Add guard conditions to skip runs when there's nothing to do. Route idle checks to Haiku."
 	f.fix = "# Add early-exit check in heartbeat script:\nif ! has_pending_work; then exit 0; fi"
-	f.evidence = pyObj{
+	f.evidence = jsonObj{
 		{"empty_count", int64(len(confirmed))},
 		{"avg_input", faAvgInt(in, len(confirmed))},
 		{"avg_output", faAvgInt(out, len(confirmed))},
@@ -472,7 +472,7 @@ func (e *faEnv) faSessionHistoryBloat(runs []*faRun, system string) []*faFinding
 	f.recommendation = "Compact earlier than the auto-compact line (about 967K tokens on 1M models unless you set /autocompact): run /compact when the conversation is long or changes topic. " +
 		"Set up Smart Compaction for automatic protection."
 	f.fix = fix
-	f.evidence = pyObj{{"long_session_count", int64(len(long))}, {"total_input_tokens", bloat}}
+	f.evidence = jsonObj{{"long_session_count", int64(len(long))}, {"total_input_tokens", bloat}}
 	return []*faFinding{f}
 }
 
@@ -507,7 +507,7 @@ func faLoopDetection(runs []*faRun, system string) []*faFinding {
 	f.usd = pyFl(monthly)
 	f.tokens = faSumTotal(sus)
 	f.recommendation = "Check these sessions for retry storms or stuck tool calls. Consider adding timeout/loop-break logic."
-	f.evidence = pyObj{
+	f.evidence = jsonObj{
 		{"suspect_count", int64(len(sus))},
 		{"avg_messages", faAvgInt(msgs, len(sus))},
 		{"avg_output", faAvgInt(out, len(sus))},
@@ -542,13 +542,13 @@ func faAbandonedSessions(runs []*faRun, system string) []*faFinding {
 	f.usd = pyFl(monthly)
 	f.tokens = faSumTotal(ab)
 	f.recommendation = "Consider batching quick questions into fewer sessions to amortize startup cost."
-	f.evidence = pyObj{{"abandoned_count", int64(len(ab))}, {"avg_input", faAvgInt(in, len(ab))}}
+	f.evidence = jsonObj{{"abandoned_count", int64(len(ab))}, {"avg_input", faAvgInt(in, len(ab))}}
 	return []*faFinding{f}
 }
 
 // json is the finding as cmd_audit's --json entry.
-func (f *faFinding) json() pyObj {
-	return pyObj{
+func (f *faFinding) json() jsonObj {
+	return jsonObj{
 		{"system", f.system},
 		{"waste_type", f.wasteType},
 		{"tier", f.tier},

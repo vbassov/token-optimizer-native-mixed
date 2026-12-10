@@ -199,7 +199,7 @@ func (e *ptQEnv) freshTurnEconomics(saved int64, sid string) (perTurn float64, b
 }
 
 // freshNudgeMessage is the systemMessage text of _maybe_fresh_session_nudge.
-func (e *ptQEnv) freshNudgeMessage(result pyObj, score any, saved int64, sid string) string {
+func (e *ptQEnv) freshNudgeMessage(result jsonObj, score any, saved int64, sid string) string {
 	savedStr := "~" + strconv.FormatInt(saved, 10)
 	if saved >= 1000 {
 		savedStr = "~" + strconv.FormatInt(saved/1000, 10) + "K"

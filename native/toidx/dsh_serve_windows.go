@@ -185,7 +185,7 @@ func (s *dshServer) allowOrigin(h http.Header, r *http.Request) {
 
 // json is _json_response(code, data).
 func (s *dshServer) json(w http.ResponseWriter, r *http.Request, code int, data any) {
-	body := pyDumps(data, true, false)
+	body := jsonDumps(data, true, false)
 	h := w.Header()
 	h["Content-Type"] = []string{"application/json"}
 	h.Set("Content-Length", strconv.Itoa(len(body)))
@@ -210,7 +210,7 @@ func dshOriginOK(origin string) bool { return dshLocalOriginRe().MatchString(ori
 func (s *dshServer) requireLoopbackPeer(w http.ResponseWriter, r *http.Request) bool {
 	ok := dmIsLoopbackPeer(dmClientIP(r))
 	if !ok {
-		s.json(w, r, 403, pyObj{{"ok", false}, {"msg", "loopback-only"}})
+		s.json(w, r, 403, jsonObj{{"ok", false}, {"msg", "loopback-only"}})
 	}
 	return ok
 }
@@ -224,10 +224,10 @@ func (s *dshServer) doGet(w http.ResponseWriter, r *http.Request, path string) {
 	pathOnly, _, _ := strings.Cut(path, "?")
 	switch pathOnly {
 	case "/api/health":
-		s.json(w, r, 200, pyObj{{"ok", true}, {"server", "token-optimizer"}})
+		s.json(w, r, 200, jsonObj{{"ok", true}, {"server", "token-optimizer"}})
 		return
 	case "/__to_ping":
-		s.json(w, r, 200, pyObj{{"ok", true}, {"magic", dmMagic}})
+		s.json(w, r, 200, jsonObj{{"ok", true}, {"magic", dmMagic}})
 		return
 	case "/api/token":
 		if !s.requireLoopbackPeer(w, r) {
@@ -237,7 +237,7 @@ func (s *dshServer) doGet(w http.ResponseWriter, r *http.Request, path string) {
 			s.sendError(w, r, 403, "Forbidden")
 			return
 		}
-		s.json(w, r, 200, pyObj{{"token", s.readToken()}})
+		s.json(w, r, 200, jsonObj{{"token", s.readToken()}})
 		return
 	case "/api/savings":
 		if !dmIsLocalhostHost(r.Host) {
@@ -246,7 +246,7 @@ func (s *dshServer) doGet(w http.ResponseWriter, r *http.Request, path string) {
 		}
 		payload, ok := dshLiveSavings()
 		if !ok {
-			s.json(w, r, 500, pyObj{{"ok", false}})
+			s.json(w, r, 500, jsonObj{{"ok", false}})
 			return
 		}
 		s.json(w, r, 200, payload)
@@ -336,7 +336,7 @@ func (s *dshServer) sendFile(w http.ResponseWriter, r *http.Request) {
 
 // dshLiveSavings is savings._live_savings_payload(days=30) on the units that
 // deliver savings, cache_health and runway; ok=false where a unit hands off.
-func dshLiveSavings() (out pyObj, ok bool) {
+func dshLiveSavings() (out jsonObj, ok bool) {
 	c, why := dshContext()
 	if why != "" {
 		return nil, false
@@ -350,7 +350,7 @@ func dshLiveSavings() (out pyObj, ok bool) {
 	savings, _ := dbGet(built.Data, "savings")
 	cache, _ := dbGet(built.Data, "cache_health")
 	runway, _ := dbGet(built.Data, "runway")
-	return pyObj{{"ok", true}, {"savings", savings}, {"cache_health", cache}, {"runway", runway},
+	return jsonObj{{"ok", true}, {"savings", savings}, {"cache_health", cache}, {"runway", runway},
 		{"generated_at", dbISOFormat(c.Now(), c.Loc)}}, true
 }
 
@@ -390,7 +390,7 @@ func (s *dshServer) doPost(w http.ResponseWriter, r *http.Request, path string) 
 		s.sendError(w, r, 413, "Request body too large")
 		return
 	}
-	var body any = pyObj{}
+	var body any = jsonObj{}
 	if length > 0 {
 		if v, parsed := dmJSONBody(r, length); parsed && dmIsObj(v) {
 			body = v
@@ -406,7 +406,7 @@ func (s *dshServer) doPost(w http.ResponseWriter, r *http.Request, path string) 
 	}
 	nameV, _ := dmObjGet(body, "name")
 	if !dmTruthy(nameV) {
-		s.json(w, r, 400, pyObj{{"error", "Missing 'name' field"}})
+		s.json(w, r, 400, jsonObj{{"error", "Missing 'name' field"}})
 		return
 	}
 	switch route {
@@ -415,7 +415,7 @@ func (s *dshServer) doPost(w http.ResponseWriter, r *http.Request, path string) 
 	case "/api/v5/toggle":
 		s.postV5Toggle(w, r, body, nameV)
 	default:
-		s.json(w, r, 404, pyObj{{"error", "Unknown endpoint"}})
+		s.json(w, r, 404, jsonObj{{"error", "Unknown endpoint"}})
 	}
 }
 
@@ -426,7 +426,7 @@ func (s *dshServer) doPost(w http.ResponseWriter, r *http.Request, path string) 
 func (s *dshServer) postRegenerate(w http.ResponseWriter, r *http.Request, body any) {
 	daysV, hasDays := dmObjGet(body, "days")
 	if hasDays && !dshValidChoice(daysV) {
-		s.json(w, r, 400, pyObj{{"ok", false}, {"msg", "invalid history window"}})
+		s.json(w, r, 400, jsonObj{{"ok", false}, {"msg", "invalid history window"}})
 		return
 	}
 	var choice any // nil: load(RUNTIME_DIR)
@@ -440,14 +440,14 @@ func (s *dshServer) postRegenerate(w http.ResponseWriter, r *http.Request, body 
 	}
 	out, why := dshRegenNative(choice, hasDays)
 	if why != "" {
-		s.json(w, r, 500, pyObj{{"ok", false}, {"msg", "regeneration failed: " + why}})
+		s.json(w, r, 500, jsonObj{{"ok", false}, {"msg", "regeneration failed: " + why}})
 		return
 	}
 	code := 500
 	if out {
 		code = 200
 	}
-	s.json(w, r, code, pyObj{{"ok", out}})
+	s.json(w, r, code, jsonObj{{"ok", out}})
 }
 
 // dshValidChoice is dashboard_history.valid(value) for a JSON value.
@@ -504,14 +504,14 @@ func dshChild(sub string, args, env []string, timeout time.Duration) dmExecResul
 func (s *dshServer) postSessionTurns(w http.ResponseWriter, r *http.Request, body any) {
 	rawV, _ := dmObjGet(body, "jsonl_path")
 	if !dmTruthy(rawV) {
-		s.json(w, r, 400, pyObj{{"error", "Missing 'jsonl_path' field"}})
+		s.json(w, r, 400, jsonObj{{"error", "Missing 'jsonl_path' field"}})
 		return
 	}
 	raw, isStr := rawV.(string)
 	if !isStr {
 		dmAbort() // Path(non-str): TypeError
 	}
-	forbidden := func() { s.json(w, r, 403, pyObj{{"error", "Forbidden: invalid session path"}}) }
+	forbidden := func() { s.json(w, r, 403, jsonObj{{"error", "Forbidden: invalid session path"}}) }
 	if strings.ContainsRune(raw, 0) {
 		forbidden() // ValueError: embedded null character
 		return
@@ -528,7 +528,7 @@ func (s *dshServer) postSessionTurns(w http.ResponseWriter, r *http.Request, bod
 	}
 	st, err := os.Stat(path)
 	if err != nil {
-		s.json(w, r, 404, pyObj{{"error", "Session log not found"}})
+		s.json(w, r, 404, jsonObj{{"error", "Session log not found"}})
 		return
 	}
 	// dshRealpath leaves junctions as written (filepath.EvalSymlinks does not
@@ -542,10 +542,10 @@ func (s *dshServer) postSessionTurns(w http.ResponseWriter, r *http.Request, bod
 	}
 	turns, ok := dshTurns(path)
 	if !ok {
-		s.json(w, r, 500, pyObj{{"error", "Failed to load per-turn breakdown"}})
+		s.json(w, r, 500, jsonObj{{"error", "Failed to load per-turn breakdown"}})
 		return
 	}
-	s.json(w, r, 200, pyObj{{"ok", true}, {"turns", turns}})
+	s.json(w, r, 200, jsonObj{{"ok", true}, {"turns", turns}})
 }
 
 // dshTurns is parse_session_turns(path); ok=false where the port is unsure.
@@ -664,7 +664,7 @@ func (s *dshServer) postManage(w http.ResponseWriter, r *http.Request, endpoint 
 	}
 	failed := map[string]string{"skill/archive": "Failed to archive: ", "skill/restore": "Failed to restore: ",
 		"mcp/disable": "Failed to disable: ", "mcp/enable": "Failed to enable: "}[endpoint] + name
-	fail := func() { s.json(w, r, 500, pyObj{{"ok", false}, {"message", failed}, {"manage", nil}}) }
+	fail := func() { s.json(w, r, 500, jsonObj{{"ok", false}, {"message", failed}, {"manage", nil}}) }
 	res := dshChild("api-manage", []string{endpoint, name}, nil, 2*time.Minute)
 	if res.TimedOut || res.StartErr != nil || res.Undecodable || res.Code != 0 {
 		fail()
@@ -688,7 +688,7 @@ func (s *dshServer) postV5Toggle(w http.ResponseWriter, r *http.Request, body, n
 	enabledV, _ := dmObjGet(body, "enabled")
 	enabled := dmTruthy(enabledV)
 	switch nameV.(type) {
-	case []any, pyObj, map[string]any:
+	case []any, jsonObj, map[string]any:
 		dmAbort() // `name not in V5_FEATURES` of an unhashable value
 	}
 	name, isStr := nameV.(string)
@@ -703,7 +703,7 @@ func (s *dshServer) postV5Toggle(w http.ResponseWriter, r *http.Request, body, n
 		if !ok {
 			dmAbort()
 		}
-		s.json(w, r, 400, pyObj{{"error", "Unknown v5 feature: " + text}})
+		s.json(w, r, 400, jsonObj{{"error", "Unknown v5 feature: " + text}})
 		return
 	}
 	code, payload, ok := dshV5Native(name, feat, enabled)
@@ -713,8 +713,8 @@ func (s *dshServer) postV5Toggle(w http.ResponseWriter, r *http.Request, body, n
 	s.json(w, r, code, payload)
 }
 
-func dshV5Envmsg(label, envVar string) pyObj {
-	return pyObj{{"ok", false}, {"msg", label + " is set via an environment variable and cannot be toggled " +
+func dshV5Envmsg(label, envVar string) jsonObj {
+	return jsonObj{{"ok", false}, {"msg", label + " is set via an environment variable and cannot be toggled " +
 		"from the dashboard. Change " + envVar + " in your settings."}}
 }
 
@@ -730,7 +730,7 @@ func dshV5Msg(name, label string, ok, enabled bool) string {
 
 // dshV5Native toggles in this process; ok=false (nothing written) where the
 // port is unsure before the write.
-func dshV5Native(name string, feat *ssV5Feature, enabled bool) (code int, payload pyObj, ok bool) {
+func dshV5Native(name string, feat *ssV5Feature, enabled bool) (code int, payload jsonObj, ok bool) {
 	defer func() {
 		if p := recover(); p != nil {
 			if _, is := p.(ptQUnsure); !is {
@@ -761,12 +761,12 @@ func dshV5Native(name string, feat *ssV5Feature, enabled bool) (code int, payloa
 	if done {
 		code = 200
 	}
-	return code, pyObj{{"ok", done}, {"msg", dshV5Msg(name, label, done, enabled)}, {"v5_features", dshV5StatusAfter(c)}}, true
+	return code, jsonObj{{"ok", done}, {"msg", dshV5Msg(name, label, done, enabled)}, {"v5_features", dshV5StatusAfter(c)}}, true
 }
 
 // dshV5StatusAfter is the public status after a write; the `v5 status` command
 // gives it where this process is unsure.
-func dshV5StatusAfter(c *ssCtx) (status pyObj) {
+func dshV5StatusAfter(c *ssCtx) (status jsonObj) {
 	defer func() {
 		if p := recover(); p != nil {
 			if _, is := p.(ptQUnsure); !is {
@@ -779,31 +779,31 @@ func dshV5StatusAfter(c *ssCtx) (status pyObj) {
 }
 
 // dshV5Public drops env_var and config_key from each feature.
-func dshV5Public(status pyObj) pyObj {
-	out := pyObj{}
+func dshV5Public(status jsonObj) jsonObj {
+	out := jsonObj{}
 	for _, kv := range status {
-		info, _ := kv.v.(pyObj)
-		pub := pyObj{}
+		info, _ := kv.v.(jsonObj)
+		pub := jsonObj{}
 		for _, f := range info {
 			if f.k != "env_var" && f.k != "config_key" {
 				pub = append(pub, f)
 			}
 		}
-		out = append(out, pyKV{kv.k, pub})
+		out = append(out, jsonKV{kv.k, pub})
 	}
 	return out
 }
 
 // dshV5StatusChild is `v5 status --json` (an empty status when it fails).
-func dshV5StatusChild() pyObj {
+func dshV5StatusChild() jsonObj {
 	res := dshChild("v5", []string{"status", "--json"}, nil, time.Minute)
 	if res.TimedOut || res.StartErr != nil || res.Undecodable || res.Code != 0 {
-		return pyObj{}
+		return jsonObj{}
 	}
 	v, parsed, _ := dmLoads(res.Stdout)
-	o, isObj := v.(pyObj)
+	o, isObj := v.(jsonObj)
 	if !parsed || !isObj {
-		return pyObj{}
+		return jsonObj{}
 	}
 	return o
 }
@@ -811,9 +811,9 @@ func dshV5StatusChild() pyObj {
 // dshV5Children is the toggle through the `v5` commands, for a state this
 // process cannot read: the env check from `v5 status --json`, then
 // `v5 enable|disable NAME --json`.
-func dshV5Children(name string, enabled bool) (int, pyObj) {
+func dshV5Children(name string, enabled bool) (int, jsonObj) {
 	before := dshV5StatusChild()
-	if info, ok := pyObjGet(before, name); ok {
+	if info, ok := jsonObjGet(before, name); ok {
 		src, _ := dmObjGet(info, "source")
 		if src == "env" {
 			label, _ := dmObjGet(info, "label")
@@ -842,5 +842,5 @@ func dshV5Children(name string, enabled bool) (int, pyObj) {
 	if done {
 		code = 200
 	}
-	return code, pyObj{{"ok", done}, {"msg", dshV5Msg(name, label, done, enabled)}, {"v5_features", dshV5Public(dshV5StatusChild())}}
+	return code, jsonObj{{"ok", done}, {"msg", dshV5Msg(name, label, done, enabled)}, {"v5_features", dshV5Public(dshV5StatusChild())}}
 }

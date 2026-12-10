@@ -28,19 +28,19 @@ var (
 
 // dbSvEstColdBlock is one block of cold_guard._blocks(marker) with its numeric told_at.
 type dbSvEstColdBlock struct {
-	o      pyObj
+	o      jsonObj
 	toldAt pyNum
 }
 
 // dbSvEstColdMarkers is cold_guard._markers(facade): the dict markers of
 // SNAPSHOT_DIR/cold-guard in scandir order (NTFS: by name), unreadable ones skipped.
-func dbSvEstColdMarkers(c *dbCtx) []pyObj {
+func dbSvEstColdMarkers(c *dbCtx) []jsonObj {
 	dir := filepath.Join(c.SnapshotDir, "cold-guard")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
-	var out []pyObj
+	var out []jsonObj
 	for _, e := range entries {
 		if !dbSvEstColdMarkerRe().MatchString(e.Name()) || !e.Type().IsRegular() {
 			continue
@@ -53,11 +53,11 @@ func dbSvEstColdMarkers(c *dbCtx) []pyObj {
 		if strings.HasPrefix(text, "\xef\xbb\xbf") {
 			continue // json.loads: "Unexpected UTF-8 BOM"
 		}
-		v, jerr := pyJSONLoads(text)
+		v, jerr := jsonLoads(text)
 		if jerr == errPyJSONUnsure {
 			ptQFail("db_sv_est_cold_marker_json_unsure")
 		}
-		if o, isObj := v.(pyObj); jerr == nil && isObj {
+		if o, isObj := v.(jsonObj); jerr == nil && isObj {
 			out = append(out, o)
 		}
 	}
@@ -65,11 +65,11 @@ func dbSvEstColdMarkers(c *dbCtx) []pyObj {
 }
 
 // dbSvEstColdBlocks is cold_guard._blocks(marker).
-func dbSvEstColdBlocks(marker pyObj) []dbSvEstColdBlock {
+func dbSvEstColdBlocks(marker jsonObj) []dbSvEstColdBlock {
 	var out []dbSvEstColdBlock
 	if prior, isList := ptQGet(marker, "previous_blocks", []any{}).([]any); isList {
 		for _, b := range prior {
-			if o, isObj := b.(pyObj); isObj {
+			if o, isObj := b.(jsonObj); isObj {
 				if n, isNum := ptQNumOf(ptQGet(o, "told_at", nil)); isNum {
 					out = append(out, dbSvEstColdBlock{o, n})
 				}
@@ -85,7 +85,7 @@ func dbSvEstColdBlocks(marker pyObj) []dbSvEstColdBlock {
 }
 
 // dbSvEstColdGuard mirrors cold_guard.estimate(facade, days, since, handover=, mod_fresh=).
-func dbSvEstColdGuard(c *dbCtx, days int64, since string, handover pyObj, modFresh any) pyObj {
+func dbSvEstColdGuard(c *dbCtx, days int64, since string, handover jsonObj, modFresh any) jsonObj {
 	now := dbEpoch(c.Now())
 	if days == 0 {
 		days = 30
@@ -176,7 +176,7 @@ func dbSvEstColdGuard(c *dbCtx, days int64, since string, handover pyObj, modFre
 			ptQFail("db_sv_est_cold_not_finite") // json.dumps would write Infinity / NaN
 		}
 	}
-	return pyObj{
+	return jsonObj{
 		{"label", dbSvEstColdLabel},
 		{"events", priced},
 		{"unpriced_events", unpriced},
@@ -190,7 +190,7 @@ func dbSvEstColdGuard(c *dbCtx, days int64, since string, handover pyObj, modFre
 // dbSvEstColdOverlap is cold_guard._overlapping_credits: the restored targets and the
 // mod_fresh start epochs (both keyed by dbCacheHashKey); ok=false where it raises OSError,
 // sqlite3.Error or ValueError.
-func dbSvEstColdOverlap(c *dbCtx, days int64, since string, handover pyObj, modFresh any) (map[string]bool, map[string]float64, bool) {
+func dbSvEstColdOverlap(c *dbCtx, days int64, since string, handover jsonObj, modFresh any) (map[string]bool, map[string]float64, bool) {
 	restores := map[string]bool{}
 	modStarts := map[string]float64{}
 	hc, okH := dbSvCoreFloatOrSkip(ptQGet(handover, "cost_saved_usd", nil))
@@ -301,22 +301,22 @@ func dbSvEstResumeLeanCredited(c *dbCtx, target any) bool {
 
 // dbSvEstColdNet is cold_guard._net_estimate(facade, block): ok=false for None and for the
 // KeyError / TypeError / ValueError estimate catches.
-func dbSvEstColdNet(c *dbCtx, block pyObj) (gross, cost, units float64, ok bool) {
-	handover, isObj := ptQGet(block, "handover", nil).(pyObj)
+func dbSvEstColdNet(c *dbCtx, block jsonObj) (gross, cost, units float64, ok bool) {
+	handover, isObj := ptQGet(block, "handover", nil).(jsonObj)
 	if !isObj {
 		return 0, 0, 0, false // None, or a subscript TypeError
 	}
-	wu, has := pyObjGet(handover, "write_unknown")
+	wu, has := jsonObjGet(handover, "write_unknown")
 	if !has || ptQTruthy(wu) {
 		return 0, 0, 0, false
 	}
-	model, hasM := pyObjGet(block, "model")
-	ctx, hasC := pyObjGet(block, "context")
+	model, hasM := jsonObjGet(block, "model")
+	ctx, hasC := jsonObjGet(block, "context")
 	if !hasM || !hasC {
 		return 0, 0, 0, false
 	}
 	old, okOld := dbSvEstColdCard(c, model, ctx)
-	ttl, hasT := pyObjGet(block, "ttl")
+	ttl, hasT := jsonObjGet(block, "ttl")
 	if !okOld || !hasT {
 		return 0, 0, 0, false
 	}
@@ -330,8 +330,8 @@ func dbSvEstColdNet(c *dbCtx, block pyObj) (gross, cost, units float64, ok bool)
 		return 0, 0, 0, false // str * float: TypeError
 	}
 	g := pyMulN(ctxN, pySubN(pyFl(oldWrite), pyFl(oldRead)))
-	hm, hasHM := pyObjGet(handover, "model")
-	hc, hasHC := pyObjGet(handover, "context")
+	hm, hasHM := jsonObjGet(handover, "model")
+	hc, hasHC := jsonObjGet(handover, "context")
 	if !hasHM || !hasHC {
 		return 0, 0, 0, false
 	}
@@ -341,7 +341,7 @@ func dbSvEstColdNet(c *dbCtx, block pyObj) (gross, cost, units float64, ok bool)
 	}
 	k := pyFl(0.0)
 	for _, t := range []string{"1h", "5m"} {
-		tokens, hasTok := pyObjGet(handover, "write_"+t)
+		tokens, hasTok := jsonObjGet(handover, "write_"+t)
 		if !hasTok {
 			return 0, 0, 0, false
 		}

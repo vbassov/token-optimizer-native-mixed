@@ -51,8 +51,8 @@ var dbFoundationKeys = []string{
 func dbFoundationKey(k string) bool { return dbInList(dbFoundationKeys, k) }
 
 // dbPricingTierLabels is {k: v["label"] for k, v in PRICING_TIERS.items()}.
-func dbPricingTierLabels() pyObj {
-	return pyObj{
+func dbPricingTierLabels() jsonObj {
+	return jsonObj{
 		{"anthropic", "Anthropic API"},
 		{"vertex-global", "Vertex AI Global"},
 		{"vertex-regional", "Vertex AI Regional"},
@@ -79,13 +79,13 @@ func dbVersion(c *dbCtx) (string, error) {
 // dbAssemble lays the unit outputs (keyed by path) out as Python's data dict.
 // Keys without a part are left out, so a partial port still yields comparable
 // data; the registry's missing() decides whether a page may be written.
-func dbAssemble(c *dbCtx, parts map[string]any) (pyObj, error) {
+func dbAssemble(c *dbCtx, parts map[string]any) (jsonObj, error) {
 	version, err := dbVersion(c)
 	if err != nil {
 		return nil, err
 	}
 	literals := map[string]any{
-		"audit":         pyObj{},
+		"audit":         jsonObj{},
 		"standalone":    true,
 		"auto_plan":     true,
 		"generated_at":  dbISOFormat(c.Now(), c.Loc),
@@ -99,11 +99,11 @@ func dbAssemble(c *dbCtx, parts map[string]any) (pyObj, error) {
 	if haveSnapshot && haveCoach {
 		literals["claude_md_health"] = dbClaudeMDHealth(snapshot, coach)
 	}
-	data := pyObj{}
+	data := jsonObj{}
 	for _, k := range dbModelKeys {
 		if k == "savings" {
 			if s := dbAssembleSavings(parts); s != nil {
-				data = append(data, pyKV{k, s})
+				data = append(data, jsonKV{k, s})
 			}
 			continue
 		}
@@ -112,18 +112,18 @@ func dbAssemble(c *dbCtx, parts map[string]any) (pyObj, error) {
 			v, ok = parts[k]
 		}
 		if ok {
-			data = append(data, pyKV{k, v})
+			data = append(data, jsonKV{k, v})
 		}
 	}
 	dbSanitize(c, data)
 	return data, nil
 }
 
-func dbAssembleSavings(parts map[string]any) pyObj {
-	var out pyObj
+func dbAssembleSavings(parts map[string]any) jsonObj {
+	var out jsonObj
 	for _, k := range dbSavingsKeys {
 		if v, ok := parts["savings."+k]; ok {
-			out = append(out, pyKV{k, v})
+			out = append(out, jsonKV{k, v})
 		}
 	}
 	return out
@@ -142,7 +142,7 @@ func dbClaudeMDHealth(snapshot, coach any) (out any) {
 		}
 	}()
 	components, ok := dbGet(snapshot, "components")
-	comps, isObj := components.(pyObj)
+	comps, isObj := components.(jsonObj)
 	if !ok || !isObj {
 		return nil
 	}
@@ -153,7 +153,7 @@ func dbClaudeMDHealth(snapshot, coach any) (out any) {
 		if !strings.HasPrefix(kv.k, "claude_md") {
 			continue
 		}
-		entry, isDict := kv.v.(pyObj)
+		entry, isDict := kv.v.(jsonObj)
 		if !isDict {
 			return nil // AttributeError
 		}
@@ -184,7 +184,7 @@ func dbClaudeMDHealth(snapshot, coach any) (out any) {
 			}
 		}
 	}
-	return pyObj{{"tokens", tokens.value()}, {"pct", pyRoundN(pct, 1).value()}, {"status", status}}
+	return jsonObj{{"tokens", tokens.value()}, {"pct", pyRoundN(pct, 1).value()}, {"status", status}}
 }
 
 // dbNum reads a unit value as a Python number.
@@ -223,7 +223,7 @@ func dbTruthy(v any) bool {
 		return x
 	case string:
 		return x != ""
-	case pyObj:
+	case jsonObj:
 		return len(x) > 0
 	case []any:
 		return len(x) > 0
@@ -236,8 +236,8 @@ func dbTruthy(v any) bool {
 }
 
 // dbSanitize is _sanitize_dashboard_paths (in place).
-func dbSanitize(c *dbCtx, data pyObj) {
-	display := func(o pyObj, key string, f func(string) string) {
+func dbSanitize(c *dbCtx, data jsonObj) {
+	display := func(o jsonObj, key string, f func(string) string) {
 		for i := range o {
 			if o[i].k != key || !dbTruthy(o[i].v) {
 				continue
@@ -257,19 +257,19 @@ func dbSanitize(c *dbCtx, data pyObj) {
 	if trends, ok := dbGet(data, "trends"); ok {
 		for _, day := range list(trends, "daily") {
 			for _, s := range list(day, "session_details") {
-				if o, ok := s.(pyObj); ok {
+				if o, ok := s.(jsonObj); ok {
 					display(o, "jsonl_path", c.DisplayPath)
 				}
 			}
 		}
 	}
 	if q, ok := dbGet(data, "quality"); ok {
-		if o, ok := q.(pyObj); ok {
+		if o, ok := q.(jsonObj); ok {
 			display(o, "session_file", filepath.Base)
 		}
 	}
 	if mr, ok := dbGet(data, "memory_review"); ok {
-		if o, ok := mr.(pyObj); ok {
+		if o, ok := mr.(jsonObj); ok {
 			display(o, "target", c.DisplayPath)
 		}
 	}

@@ -51,11 +51,11 @@ func ssStructCapture(c *ssCtx) (written bool) {
 	if os.Chmod(c.snap, 0o700) != nil {
 		return false
 	}
-	var snap pyObj
+	var snap jsonObj
 	if ssStructCatch(func() { snap = ssStructBuildSnapshot(c, "before") }) {
 		return false
 	}
-	totals, _ := ssStructObjVal(snap, "totals").(pyObj)
+	totals, _ := ssStructObjVal(snap, "totals").(jsonObj)
 	if est, _ := ssStructObjVal(totals, "estimated_total").(int64); est <= 0 {
 		return false
 	}
@@ -63,7 +63,7 @@ func ssStructCapture(c *ssCtx) (written bool) {
 	if err != nil {
 		return false
 	}
-	body := strings.ReplaceAll(pyDumpsIndent(snap, true), "\n", ssStructFdopenNL)
+	body := strings.ReplaceAll(jsonDumpsIndent(snap, true), "\n", ssStructFdopenNL)
 	_, err = f.WriteString(body)
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -72,7 +72,7 @@ func ssStructCapture(c *ssCtx) (written bool) {
 }
 
 // ssStructBuildSnapshot is _build_snapshot(label).
-func ssStructBuildSnapshot(c *ssCtx, label string) pyObj {
+func ssStructBuildSnapshot(c *ssCtx, label string) jsonObj {
 	m := newSSStructM(c)
 	if m == nil {
 		ssStructRaiseNow("measure_components: no cwd")
@@ -84,8 +84,8 @@ func ssStructBuildSnapshot(c *ssCtx, label string) pyObj {
 	ts := ptPyNowISO(ssMiscNow())
 	window, _ := c.env.detectContextWindow()
 	mix := ssStructModelMix(c, 14)
-	mix = pyObjSet(mix, "activity_basis", int64(1))
-	return pyObj{
+	mix = jsonObjSet(mix, "activity_basis", int64(1))
+	return jsonObj{
 		{"label", label}, {"timestamp", ts}, {"components", comps}, {"session_baselines", baselines},
 		{"totals", totals}, {"calibration", calibration}, {"context_window", window}, {"model_mix", mix},
 	}
@@ -96,17 +96,17 @@ var ssStructNonTokenKeys = map[string]bool{"file_exclusion": true, "hooks": true
 	"settings_local": true, "skill_frontmatter_quality": true, "skills_detail": true, "compact_instructions": true}
 
 // ssStructTotals is calculate_totals(components).
-func ssStructTotals(comps pyObj) pyObj {
+func ssStructTotals(comps jsonObj) jsonObj {
 	var controllable, fixed int64
 	for _, kv := range comps {
 		if ssStructNonTokenKeys[kv.k] {
 			continue
 		}
-		info, ok := kv.v.(pyObj)
+		info, ok := kv.v.(jsonObj)
 		if !ok {
 			ptQFail("component that is not a dict")
 		}
-		v, has := pyObjGet(info, "tokens")
+		v, has := jsonObjGet(info, "tokens")
 		var t int64
 		if has {
 			n, ok := v.(int64)
@@ -121,18 +121,18 @@ func ssStructTotals(comps pyObj) pyObj {
 			controllable = ptQAddInt(controllable, t)
 		}
 	}
-	return pyObj{{"controllable_tokens", controllable}, {"fixed_tokens", fixed},
+	return jsonObj{{"controllable_tokens", controllable}, {"fixed_tokens", fixed},
 		{"estimated_total", ptQAddInt(controllable, fixed)}}
 }
 
 // ssStructCalibration is detect_calibration_gap(components, totals, baselines).
-func ssStructCalibration(totals pyObj, baselines []any) pyObj {
+func ssStructCalibration(totals jsonObj, baselines []any) jsonObj {
 	if len(baselines) == 0 {
-		return pyObj{{"has_data", false}, {"note", "No session baselines available for calibration."}}
+		return jsonObj{{"has_data", false}, {"note", "No session baselines available for calibration."}}
 	}
 	var sum int64
 	for _, b := range baselines {
-		sum = ptQAddInt(sum, ssStructObjVal(b.(pyObj), "baseline_tokens").(int64))
+		sum = ptQAddInt(sum, ssStructObjVal(b.(jsonObj), "baseline_tokens").(int64))
 	}
 	n := int64(len(baselines))
 	avg := pyI(sum).float() / float64(n)
@@ -147,7 +147,7 @@ func ssStructCalibration(totals pyObj, baselines []any) pyObj {
 	if abs < 0 {
 		abs = -abs
 	}
-	return pyObj{
+	return jsonObj{
 		{"has_data", true}, {"avg_real_baseline", pyTruncInt(avg)}, {"estimated_total", est},
 		{"gap_tokens", pyTruncInt(gap)}, {"gap_pct", pyRoundN(gapPct, 1).value()},
 		{"sessions_sampled", n}, {"significant", abs > 15},
@@ -198,7 +198,7 @@ func ssStructSessionBaselines(m *ssStructM, limit int) []any {
 		if !ok || first == 0 {
 			continue
 		}
-		out = append(out, pyObj{{"date", ptPyFromTimestampISO(mtime)}, {"baseline_tokens", first}})
+		out = append(out, jsonObj{{"date", ptPyFromTimestampISO(mtime)}, {"baseline_tokens", first}})
 	}
 	return out
 }
@@ -242,26 +242,26 @@ func ssStructUsageOf(line string) (int64, bool) {
 	if pyStrip(line) == "" {
 		return 0, false // json.loads: JSONDecodeError
 	}
-	data, err := pyJSONLoads(line)
+	data, err := jsonLoads(line)
 	if err == errPyJSONUnsure {
 		ptQFail("session log line this port cannot judge")
 	}
 	if err != nil {
 		return 0, false
 	}
-	d, ok := data.(pyObj)
+	d, ok := data.(jsonObj)
 	if !ok {
 		return 0, false // str/list: data["message"] TypeError; numbers: `in` TypeError
 	}
-	msg, ok := ssStructObjVal(d, "message").(pyObj)
+	msg, ok := ssStructObjVal(d, "message").(jsonObj)
 	if !ok {
 		return 0, false
 	}
-	u, has := pyObjGet(msg, "usage")
+	u, has := jsonObjGet(msg, "usage")
 	if !has {
 		return 0, false
 	}
-	uo, ok := u.(pyObj)
+	uo, ok := u.(jsonObj)
 	if !ok {
 		return 0, true // _context_token_count of a non-dict: 0
 	}
@@ -280,7 +280,7 @@ func ssStructIsDay(day string) bool {
 }
 
 // ssStructActivityCoverage is session_activity.activity_coverage(conn).
-func ssStructActivityCoverage(db *pyDB) (pyObj, error) {
+func ssStructActivityCoverage(db *pyDB) (jsonObj, error) {
 	info, err := db.query("PRAGMA table_info(session_log)")
 	if err != nil {
 		return nil, err
@@ -292,7 +292,7 @@ func ssStructActivityCoverage(db *pyDB) (pyObj, error) {
 		}
 	}
 	if !cols["daily_usage_json"] {
-		return pyObj{{"complete", false}, {"undated_sessions", int64(0)}}, nil
+		return jsonObj{{"complete", false}, {"undated_sessions", int64(0)}}, nil
 	}
 	parent := "NULL"
 	if cols["parent_daily_usage_json"] {
@@ -304,16 +304,16 @@ func ssStructActivityCoverage(db *pyDB) (pyObj, error) {
 	}
 	var incomplete int64
 	for _, r := range rows {
-		var usage pyObj
+		var usage jsonObj
 		isDict := false
 		switch raw := r[0].(type) {
 		case string:
-			v, err := pyJSONLoads(raw)
+			v, err := jsonLoads(raw)
 			if err == errPyJSONUnsure {
 				ptQFail("daily_usage_json this port cannot judge")
 			}
 			if err == nil {
-				usage, isDict = v.(pyObj)
+				usage, isDict = v.(jsonObj)
 			}
 		case []byte:
 			ptQFail("daily_usage_json stored as a blob")
@@ -324,7 +324,7 @@ func ssStructActivityCoverage(db *pyDB) (pyObj, error) {
 		}
 		days := 0
 		for _, kv := range usage {
-			if _, ok := kv.v.(pyObj); ok && ssStructIsDay(kv.k) {
+			if _, ok := kv.v.(jsonObj); ok && ssStructIsDay(kv.k) {
 				days++
 			}
 		}
@@ -332,12 +332,12 @@ func ssStructActivityCoverage(db *pyDB) (pyObj, error) {
 			incomplete++
 		}
 	}
-	return pyObj{{"complete", incomplete == 0}, {"undated_sessions", incomplete}}, nil
+	return jsonObj{{"complete", incomplete == 0}, {"undated_sessions", incomplete}}, nil
 }
 
 // ssStructModelMix is pricing._model_mix_shares(days=days).
-func ssStructModelMix(c *ssCtx, days int) pyObj {
-	out := pyObj{{"shares", pyObj{}}, {"total_tokens", int64(0)}, {"days", int64(days)}}
+func ssStructModelMix(c *ssCtx, days int) jsonObj {
+	out := jsonObj{{"shares", jsonObj{}}, {"total_tokens", int64(0)}, {"days", int64(days)}}
 	path, ok := c.env.trendsDB()
 	if !ok {
 		ptQFail("trends.db path this port cannot resolve")
@@ -359,7 +359,7 @@ func ssStructModelMix(c *ssCtx, days int) pyObj {
 	if err != nil {
 		return out // sqlite3.Error
 	}
-	out = pyObjSet(out, "activity_coverage", cov)
+	out = jsonObjSet(out, "activity_coverage", cov)
 	rows, err := db.query("SELECT model, COALESCE(SUM(total_tokens),0) FROM model_daily "+
 		"WHERE date >= ? AND (? IS NULL OR date < ?) GROUP BY model", cutoff, nil, nil)
 	if err != nil {
@@ -384,7 +384,7 @@ func ssStructModelMix(c *ssCtx, days int) pyObj {
 	if total <= 0 {
 		return out
 	}
-	shares := pyObj{}
+	shares := jsonObj{}
 	for i, r := range rows {
 		if r[0] == nil {
 			continue
@@ -396,9 +396,9 @@ func ssStructModelMix(c *ssCtx, days int) pyObj {
 		if model == "" {
 			continue
 		}
-		shares = pyObjSet(shares, model, pyI(toks[i]).float()/pyI(total).float())
+		shares = jsonObjSet(shares, model, pyI(toks[i]).float()/pyI(total).float())
 	}
-	out = pyObjSet(out, "shares", shares)
-	out = pyObjSet(out, "total_tokens", total)
+	out = jsonObjSet(out, "shares", shares)
+	out = jsonObjSet(out, "total_tokens", total)
 	return out
 }

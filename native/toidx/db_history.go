@@ -120,12 +120,12 @@ func dbScanActivityDays(db *pyDB, note func(string) bool) {
 			if raw == "" {
 				continue
 			}
-			v, err := pyJSONLoads(raw)
+			v, err := jsonLoads(raw)
 			if err != nil {
 				continue
 			}
 			switch m := v.(type) {
-			case pyObj:
+			case jsonObj:
 				for _, kv := range m {
 					if !note(kv.k) {
 						break

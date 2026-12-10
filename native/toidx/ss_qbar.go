@@ -48,7 +48,7 @@ func ssQBarStrHas(v any, marker string) bool {
 				return true
 			}
 		}
-	case pyObj:
+	case jsonObj:
 		for _, kv := range x {
 			if strings.Contains(kv.k, marker) || ssQBarStrHas(kv.v, marker) {
 				return true
@@ -69,7 +69,7 @@ func ssQBarCloudKitOwnsHooks(c *ssCtx) bool {
 	if !ptQTruthy(hv) {
 		return false
 	}
-	hooks, isObj := hv.(pyObj)
+	hooks, isObj := hv.(jsonObj)
 	if !isObj {
 		return false
 	}
@@ -79,7 +79,7 @@ func ssQBarCloudKitOwnsHooks(c *ssCtx) bool {
 			continue
 		}
 		for _, g := range groups {
-			grp, isObj := g.(pyObj)
+			grp, isObj := g.(jsonObj)
 			if !isObj {
 				continue
 			}
@@ -90,11 +90,11 @@ func ssQBarCloudKitOwnsHooks(c *ssCtx) bool {
 			switch x := hl.(type) {
 			case []any:
 				for _, h := range x {
-					if ho, isObj := h.(pyObj); isObj && ssQBarStrHas(ptQGet(ho, "command", ""), ssQBarCloudKitMarker) {
+					if ho, isObj := h.(jsonObj); isObj && ssQBarStrHas(ptQGet(ho, "command", ""), ssQBarCloudKitMarker) {
 						return true
 					}
 				}
-			case pyObj, string:
+			case jsonObj, string:
 				// keys / characters: never a dict
 			default:
 				return false // TypeError (not iterable), swallowed
@@ -113,7 +113,7 @@ func ssQBarIter(v any) ([]any, error) {
 	switch x := v.(type) {
 	case []any:
 		return x, nil
-	case pyObj:
+	case jsonObj:
 		out := make([]any, len(x))
 		for i, kv := range x {
 			out[i] = kv.k
@@ -144,7 +144,7 @@ func ssQBarScanUPS(ups any) (bool, error) {
 	}
 	found := false
 	for _, g := range groups {
-		grp, isObj := g.(pyObj)
+		grp, isObj := g.(jsonObj)
 		if !isObj {
 			return false, ssNoAttr(g, "get")
 		}
@@ -153,7 +153,7 @@ func ssQBarScanUPS(ups any) (bool, error) {
 			return false, err
 		}
 		for _, h := range hooks {
-			ho, isObj := h.(pyObj)
+			ho, isObj := h.(jsonObj)
 			if !isObj {
 				return false, ssNoAttr(h, "get")
 			}
@@ -225,22 +225,22 @@ func ssQBarGlobPluginHooks(cache string) []string {
 type ssQBarState struct{ statusline, hook bool }
 
 // ssQBarInstalled is _is_quality_bar_installed(settings).
-func ssQBarInstalled(c *ssCtx, settings pyObj) (ssQBarState, error) {
+func ssQBarInstalled(c *ssCtx, settings jsonObj) (ssQBarState, error) {
 	var st ssQBarState
 	slv := ptQGet(settings, "statusLine", nil)
 	if !ptQTruthy(slv) {
-		slv = pyObj{}
+		slv = jsonObj{}
 	}
-	sl, isObj := slv.(pyObj)
+	sl, isObj := slv.(jsonObj)
 	if !isObj {
 		return st, ssNoAttr(slv, "get")
 	}
 	st.statusline = ssStatuslineCmdIsOurs(ptQGet(sl, "command", ""))
 	hv := ptQGet(settings, "hooks", nil)
 	if !ptQTruthy(hv) {
-		hv = pyObj{}
+		hv = jsonObj{}
 	}
-	hooks, isObj := hv.(pyObj)
+	hooks, isObj := hv.(jsonObj)
 	if !isObj {
 		return st, ssNoAttr(hv, "get")
 	}
@@ -265,12 +265,12 @@ func ssQBarInstalled(c *ssCtx, settings pyObj) (ssQBarState, error) {
 		default:
 			continue // JSONDecodeError / OSError: caught
 		}
-		d, isObj := f.v.(pyObj)
+		d, isObj := f.v.(jsonObj)
 		if !isObj {
 			return st, ssNoAttr(f.v, "get")
 		}
-		ph := ptQGet(d, "hooks", pyObj{})
-		pho, isObj := ph.(pyObj)
+		ph := ptQGet(d, "hooks", jsonObj{})
+		pho, isObj := ph.(jsonObj)
 		if !isObj {
 			return st, ssNoAttr(ph, "get")
 		}
@@ -357,7 +357,7 @@ func ssQBarSetup(c *ssCtx, force bool) error {
 
 // ssQBarPlanned is what one setup_quality_bar install would write.
 type ssQBarPlanned struct {
-	mine                pyObj
+	mine                jsonObj
 	installedSL, warned bool // warned: a custom status line is kept
 	isPlugin            bool
 }
@@ -365,7 +365,7 @@ type ssQBarPlanned struct {
 // ssQBarPlanInstall is the install branch of setup_quality_bar up to its write.
 // Only the statusLine is written: script installs, which also got a cache hook,
 // are dropped.
-func ssQBarPlanInstall(c *ssCtx, settings pyObj, cur ssQBarState, force bool) (*ssQBarPlanned, error) {
+func ssQBarPlanInstall(c *ssCtx, settings jsonObj, cur ssQBarState, force bool) (*ssQBarPlanned, error) {
 	slPath := ssGetStatuslinePath(c)
 	isPlugin := ssIsRunningFromPluginCache(c)
 	if !isPlugin {
@@ -380,12 +380,12 @@ func ssQBarPlanInstall(c *ssCtx, settings pyObj, cur ssQBarState, force bool) (*
 	var installedSL, warned bool
 
 	if !cur.statusline {
-		ev, has := pyObjGet(settings, "statusLine") // settings.get("statusLine", {})
+		ev, has := jsonObjGet(settings, "statusLine") // settings.get("statusLine", {})
 		set := force
 		if !force {
-			ex := pyObj{}
+			ex := jsonObj{}
 			if has {
-				o, isObj := ev.(pyObj)
+				o, isObj := ev.(jsonObj)
 				if !isObj {
 					return nil, ssNoAttr(ev, "get")
 				}
@@ -398,7 +398,7 @@ func ssQBarPlanInstall(c *ssCtx, settings pyObj, cur ssQBarState, force bool) (*
 			}
 		}
 		if set {
-			mine = pyObjSet(mine, "statusLine", pyObj{{"type", "command"}, {"command", ssQBarStatuslineCommand(slPath)}})
+			mine = jsonObjSet(mine, "statusLine", jsonObj{{"type", "command"}, {"command", ssQBarStatuslineCommand(slPath)}})
 			installedSL = true
 		}
 	}
@@ -417,16 +417,16 @@ func ssQBarEHPlugin(c *ssCtx, fail func(error)) {
 		return
 	}
 	data, _ := ssReadSettingsChecked(c)
-	d, isObj := data.(pyObj)
+	d, isObj := data.(jsonObj)
 	if !isObj {
 		fail(ssNoAttr(data, "get"))
 		return
 	}
 	slv := ptQGet(d, "statusLine", nil)
 	if !ptQTruthy(slv) {
-		slv = pyObj{}
+		slv = jsonObj{}
 	}
-	sl, isObj := slv.(pyObj)
+	sl, isObj := slv.(jsonObj)
 	if !isObj {
 		fail(ssNoAttr(slv, "get"))
 		return

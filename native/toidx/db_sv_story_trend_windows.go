@@ -78,7 +78,7 @@ func (m *dbSvStoryClassMap) bucket(k string) map[string]float64 {
 }
 
 // dbSvStoryAddParts is like_for_like.add_parts(classes, parts) (multiplier 1.0).
-func dbSvStoryAddParts(b map[string]float64, parts pyObj) {
+func dbSvStoryAddParts(b map[string]float64, parts jsonObj) {
 	get := func(k string) float64 { return dbSvStoryLFLNum(ptQGet(parts, k, nil)) }
 	cc, write1, write5 := get("cache_create"), get("cache_create_1h"), get("cache_create_5m")
 	write5 = float64(write5 + pyMaxN(pyFl(0.0), pyFl(float64(float64(cc-write1)-write5))).f)
@@ -186,7 +186,7 @@ func dbSvStoryCostTrend(c *dbCtx) []any {
 		switch x := raw.(type) {
 		case string:
 			if x != "" {
-				v, err := pyJSONLoads(x)
+				v, err := jsonLoads(x)
 				if errors.Is(err, errPyJSONUnsure) {
 					ptQFail("db_sv_story_trend_json")
 				}
@@ -195,16 +195,16 @@ func dbSvStoryCostTrend(c *dbCtx) []any {
 				}
 				models = v
 			} else {
-				models = pyObj{}
+				models = jsonObj{}
 			}
 		default:
 			if dbPricingSQLTruthy(raw) {
 				models = raw
 			} else {
-				models = pyObj{}
+				models = jsonObj{}
 			}
 		}
-		obj, isDict := models.(pyObj)
+		obj, isDict := models.(jsonObj)
 		if !dbPricingSQLTruthy(day) || messages < 0 || !isDict {
 			continue
 		}
@@ -215,7 +215,7 @@ func dbSvStoryCostTrend(c *dbCtx) []any {
 		classes := &dbSvStoryClassMap{}
 		for _, kv := range obj {
 			key := dbSvStoryModelKey(kv.k)
-			parts, isParts := kv.v.(pyObj)
+			parts, isParts := kv.v.(jsonObj)
 			if key != "" && isParts {
 				dbSvStoryAddParts(classes.bucket(key), parts)
 			}
@@ -250,7 +250,7 @@ func dbSvStoryCostTrend(c *dbCtx) []any {
 	base := values[0].value
 	for _, p := range values {
 		idx := pyRoundN(pyFl(float64(float64(p.value/base)*100)), 1).f
-		out = append(out, pyObj{{"month", p.month}, {"index", idx}, {"price_basis", "current_model_reference"}})
+		out = append(out, jsonObj{{"month", p.month}, {"index", idx}, {"price_basis", "current_model_reference"}})
 	}
 	return out
 }

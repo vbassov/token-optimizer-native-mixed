@@ -219,7 +219,7 @@ func rpAcPlanSessions(x *avCtx, apps []rpAcApp, sessions []avSession, steps *[]r
 			est, raised := rpAcEstimate(x, ev, after, app.window, app.previous, prior, later, med2)
 			step.est, step.raised = est, raised
 			if est != nil {
-				step.detail = pyDumps(pyObj{
+				step.detail = jsonDumps(jsonObj{
 					{"basis", "pessimistic estimate"}, {"compaction_id", boundaryID},
 					{"net_limit_units", est.units}, {"own_cost_usd", est.own},
 					{"continuation_turns", est.turns}, {"receipt_id", app.receiptID},
@@ -253,15 +253,15 @@ func rpAcApplications(x *avCtx) []rpAcApp {
 	}
 	var apps []rpAcApp
 	for _, receipt := range rows {
-		if st, _ := pyObjGet(receipt, "status"); st != "complete" {
+		if st, _ := jsonObjGet(receipt, "status"); st != "complete" {
 			continue
 		}
 		for _, it := range rpAcIter(ptQGet(receipt, "items", []any{})) {
-			item, isObj := it.(pyObj)
+			item, isObj := it.(jsonObj)
 			if !isObj {
 				avRaise("AttributeError")
 			}
-			if k, _ := pyObjGet(item, "kind"); k != "autocompact_window" || !ptQTruthy(ptQGet(item, "ok", nil)) {
+			if k, _ := jsonObjGet(item, "kind"); k != "autocompact_window" || !ptQTruthy(ptQGet(item, "ok", nil)) {
 				continue
 			}
 			var app rpAcApp
@@ -282,16 +282,16 @@ func rpAcApplications(x *avCtx) []rpAcApp {
 }
 
 // rpAcAnyApplied reports a complete receipt with an ok autocompact_window item (in a list).
-func rpAcAnyApplied(rows []pyObj) bool {
+func rpAcAnyApplied(rows []jsonObj) bool {
 	for _, r := range rows {
-		if st, _ := pyObjGet(r, "status"); st != "complete" {
+		if st, _ := jsonObjGet(r, "status"); st != "complete" {
 			continue
 		}
-		items, _ := pyObjGet(r, "items")
+		items, _ := jsonObjGet(r, "items")
 		list, _ := items.([]any)
 		for _, it := range list {
-			if item, isObj := it.(pyObj); isObj {
-				if k, _ := pyObjGet(item, "kind"); k == "autocompact_window" && ptQTruthy(ptQGet(item, "ok", nil)) {
+			if item, isObj := it.(jsonObj); isObj {
+				if k, _ := jsonObjGet(item, "kind"); k == "autocompact_window" && ptQTruthy(ptQGet(item, "ok", nil)) {
 					return true
 				}
 			}
@@ -301,7 +301,7 @@ func rpAcAnyApplied(rows []pyObj) bool {
 }
 
 // rpAcApplication is the body of _applications' per-item try: keep=false is its `continue`.
-func rpAcApplication(x *avCtx, settings pyObj, rows []pyObj, receipt, item pyObj) (rpAcApp, bool) {
+func rpAcApplication(x *avCtx, settings jsonObj, rows []jsonObj, receipt, item jsonObj) (rpAcApp, bool) {
 	startV := ptQGet(item, "applied_at", nil)
 	if !ptQTruthy(startV) {
 		startV = rpAcKey(receipt, "ts")
@@ -319,7 +319,7 @@ func rpAcApplication(x *avCtx, settings pyObj, rows []pyObj, receipt, item pyObj
 		switch m := settingModel.(type) {
 		case string:
 			entry = ptQGet(models, m, nil)
-		case []any, pyObj:
+		case []any, jsonObj:
 			avRaise("TypeError") // unhashable key
 		default:
 			// a number or bool never equals a JSON object key (always a str)
@@ -337,7 +337,7 @@ func rpAcApplication(x *avCtx, settings pyObj, rows []pyObj, receipt, item pyObj
 		}
 		undone := false
 		for _, it := range rpAcIter(ptQGet(r, "items", []any{})) {
-			i, isObj := it.(pyObj)
+			i, isObj := it.(jsonObj)
 			if !isObj {
 				avRaise("AttributeError")
 			}
@@ -366,8 +366,8 @@ func rpAcApplication(x *avCtx, settings pyObj, rows []pyObj, receipt, item pyObj
 }
 
 // rpAcKey is d[k] (KeyError when missing).
-func rpAcKey(d pyObj, k string) any {
-	v, has := pyObjGet(d, k)
+func rpAcKey(d jsonObj, k string) any {
+	v, has := jsonObjGet(d, k)
 	if !has {
 		avRaise("KeyError")
 	}
@@ -375,11 +375,11 @@ func rpAcKey(d pyObj, k string) any {
 }
 
 // rpAcOrDict is (v or {}) for a value .get is called on (AttributeError otherwise).
-func rpAcOrDict(v any) pyObj {
+func rpAcOrDict(v any) jsonObj {
 	if !ptQTruthy(v) {
-		return pyObj{}
+		return jsonObj{}
 	}
-	o, isObj := v.(pyObj)
+	o, isObj := v.(jsonObj)
 	if !isObj {
 		avRaise("AttributeError")
 	}
@@ -397,7 +397,7 @@ func rpAcIter(v any) []any {
 			return nil
 		}
 		return []any{x[:1]}
-	case pyObj:
+	case jsonObj:
 		if len(x) == 0 {
 			return nil
 		}
@@ -487,14 +487,14 @@ func rpAcAutoBoundaries(x *avCtx, path string) ([]rpAcBoundary, bool) {
 
 // rpAcBoundaryOf is one line of _automatic_boundaries' loop (keep=false: `continue`).
 func rpAcBoundaryOf(x *avCtx, line string) (rpAcBoundary, bool) {
-	v, err := pyJSONLoads(line)
+	v, err := jsonLoads(line)
 	if err == errPyJSONUnsure {
 		ptQFail("autocompact_boundary_json")
 	}
 	if err != nil {
 		avRaise("ValueError")
 	}
-	row, isObj := v.(pyObj)
+	row, isObj := v.(jsonObj)
 	if !isObj {
 		avRaise("AttributeError")
 	}
@@ -511,7 +511,7 @@ func rpAcBoundaryOf(x *avCtx, line string) (rpAcBoundary, bool) {
 	switch ts := rpAcKey(row, "timestamp").(type) {
 	case string:
 		s = ts
-	case nil, bool, []any, pyObj:
+	case nil, bool, []any, jsonObj:
 		avRaise("ValueError") // "None", "True", a repr
 	default:
 		ptQFail("autocompact_boundary_numeric_timestamp") // str() of a number may parse

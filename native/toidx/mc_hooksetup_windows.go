@@ -31,16 +31,16 @@ func mcCompactionRunner(cmd, event string) bool {
 }
 
 // mcHookEntries is owned_hooks._entries(groups): (group, hook) for every dict.
-func mcHookEntries(groups any, visit func(group, hook pyObj)) {
+func mcHookEntries(groups any, visit func(group, hook jsonObj)) {
 	list, _ := groups.([]any)
 	for _, g := range list {
-		group, isObj := g.(pyObj)
+		group, isObj := g.(jsonObj)
 		if !isObj {
 			continue
 		}
 		hooks, _ := ptQGet(group, "hooks", nil).([]any)
 		for _, h := range hooks {
-			if hook, ok := h.(pyObj); ok {
+			if hook, ok := h.(jsonObj); ok {
 				visit(group, hook)
 			}
 		}
@@ -48,12 +48,12 @@ func mcHookEntries(groups any, visit func(group, hook pyObj)) {
 }
 
 // mcOwnSessionEnd is session_end_view: our own SessionEnd hooks.
-func mcOwnSessionEnd(c *ssCtx, settings any) []pyObj {
-	o, _ := settings.(pyObj)
-	hooks, _ := ptQGet(o, "hooks", nil).(pyObj)
+func mcOwnSessionEnd(c *ssCtx, settings any) []jsonObj {
+	o, _ := settings.(jsonObj)
+	hooks, _ := ptQGet(o, "hooks", nil).(jsonObj)
 	owner := &ssHHealOwner{c: c, shapes: ssHHealSessionEndShapes}
-	var mine []pyObj
-	mcHookEntries(ptQGet(hooks, "SessionEnd", nil), func(group, hook pyObj) {
+	var mine []jsonObj
+	mcHookEntries(ptQGet(hooks, "SessionEnd", nil), func(group, hook jsonObj) {
 		if owner.owns("SessionEnd", group, hook) {
 			mine = append(mine, hook)
 		}
@@ -118,13 +118,13 @@ func mcHookInstalledRaise(c *ssCtx, settings any) (bool, string) {
 		if f.state != ptQFileOK {
 			continue
 		}
-		d, isObj := f.v.(pyObj)
-		hooks, isHooks := ptQGet(d, "hooks", pyObj{}).(pyObj)
+		d, isObj := f.v.(jsonObj)
+		hooks, isHooks := ptQGet(d, "hooks", jsonObj{}).(jsonObj)
 		if !isObj || !isHooks {
 			return false, "a plugin hooks.json is not a JSON object with a \"hooks\" object: " + path // .get raises AttributeError
 		}
 		found := false
-		mcHookEntries(ptQGet(hooks, "SessionEnd", nil), func(_, hook pyObj) {
+		mcHookEntries(ptQGet(hooks, "SessionEnd", nil), func(_, hook jsonObj) {
 			if cmd, ok := ptQGet(hook, "command", "").(string); ok && mcSessionEndCommand(cmd) {
 				found = true
 			}
@@ -187,7 +187,7 @@ func runSetupHook(args []string) int {
 func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 	line := func(s string) { out.WriteString(s + "\n") }
 	path := ssSettingsPath(c)
-	settings := pyObj{}
+	settings := jsonObj{}
 	if ptQExists(path) {
 		if !ssIsRegular(path) {
 			line("[Error] Could not read " + path + ": it is not a regular file.")
@@ -202,7 +202,7 @@ func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 			// Python prints the JSONDecodeError / OSError text, not reproduced.
 			ptQFail("a settings.json that does not read or decode (Python prints the exception text)")
 		}
-		o, isObj := f.v.(pyObj)
+		o, isObj := f.v.(jsonObj)
 		if !isObj {
 			ptQFail("a settings.json that is not a JSON object")
 		}
@@ -213,15 +213,15 @@ func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 	if uninstall {
 		mine := ssObjCopy(settings)
 		removed := 0
-		if hooks, isObj := ptQGet(settings, "hooks", nil).(pyObj); isObj {
+		if hooks, isObj := ptQGet(settings, "hooks", nil).(jsonObj); isObj {
 			owner := &ssHHealOwner{c: c, shapes: ssHHealSessionEndShapes}
-			kept, dropped, _ := ssHHealMapGroups(hooks, "SessionEnd", func(group, hook pyObj) (any, bool, bool) {
+			kept, dropped, _ := ssHHealMapGroups(hooks, "SessionEnd", func(group, hook jsonObj) (any, bool, bool) {
 				cmd, ok := ptQGet(hook, "command", "").(string)
 				drop := ok && pySearch(ssSessionEndCmdRe(), cmd) != nil && owner.owns("SessionEnd", group, hook)
 				return hook, !drop, false
 			})
 			removed = dropped
-			mine = pyObjSet(mine, "hooks", kept)
+			mine = jsonObjSet(mine, "hooks", kept)
 		}
 		n := itoa64(int64(removed))
 		if dry {
@@ -282,10 +282,10 @@ func mcCompactShapes() []func(py, mp string) string {
 }
 
 // mcCompactStatus is _is_smart_compact_installed(settings), in mcCompactEvents order.
-func mcCompactStatus(c *ssCtx, settings pyObj) []bool {
+func mcCompactStatus(c *ssCtx, settings jsonObj) []bool {
 	all := map[string][]any{}
 	add := func(v any) {
-		hooks, isObj := v.(pyObj)
+		hooks, isObj := v.(jsonObj)
 		if !isObj {
 			ptQFail("hooks that is not a dict")
 		}
@@ -300,7 +300,7 @@ func mcCompactStatus(c *ssCtx, settings pyObj) []bool {
 			all[kv.k] = append(all[kv.k], list...)
 		}
 	}
-	add(ptQGet(settings, "hooks", pyObj{}))
+	add(ptQGet(settings, "hooks", jsonObj{}))
 	if cache := filepath.Join(c.env.claudeDir, "plugins", "cache"); ptQExists(cache) {
 		for _, path := range ssQBarGlobPluginHooks(cache) {
 			f := ptQReadJSON(path, false)
@@ -310,23 +310,23 @@ func mcCompactStatus(c *ssCtx, settings pyObj) []bool {
 			if f.state != ptQFileOK {
 				continue
 			}
-			d, isObj := f.v.(pyObj)
+			d, isObj := f.v.(jsonObj)
 			if !isObj {
 				ptQFail("plugin hooks.json that is not a dict")
 			}
-			add(ptQGet(d, "hooks", pyObj{}))
+			add(ptQGet(d, "hooks", jsonObj{}))
 		}
 	}
 	status := make([]bool, len(mcCompactEvents))
 	for i, event := range mcCompactEvents {
 		for _, g := range all[event] {
-			group, isObj := g.(pyObj)
+			group, isObj := g.(jsonObj)
 			hooks, isList := ptQGet(group, "hooks", []any{}).([]any)
 			if !isObj || !isList {
 				ptQFail("hook group of an unusual shape")
 			}
 			for _, h := range hooks {
-				hook, isObj := h.(pyObj)
+				hook, isObj := h.(jsonObj)
 				if !isObj {
 					ptQFail("hook entry that is not a dict")
 				}
@@ -379,10 +379,10 @@ func runSetupSmartCompact(args []string) int {
 func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly bool) int {
 	line := func(s string) { out.WriteString(s + "\n") }
 	path := ssSettingsPath(c)
-	var settings pyObj
+	var settings jsonObj
 	if statusOnly {
 		v, _ := ssReadSettingsChecked(c)
-		settings, _ = v.(pyObj)
+		settings, _ = v.(jsonObj)
 	} else {
 		var ok bool
 		if settings, ok = mcSettingsForWrite(c); !ok {
@@ -435,25 +435,25 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 	// Only a script install writes hooks, so only it builds the commands.
 	commands := mcToidxCompactCommands(c.plan.root)
 	before := ssQBarContextsOf(settings)
-	mine := ssDeepCopy(settings).(pyObj)
-	hooks := pyObj{}
-	if v, has := pyObjGet(mine, "hooks"); has {
-		h, isObj := v.(pyObj)
+	mine := ssDeepCopy(settings).(jsonObj)
+	hooks := jsonObj{}
+	if v, has := jsonObjGet(mine, "hooks"); has {
+		h, isObj := v.(jsonObj)
 		if !isObj {
 			ptQFail("hooks that is not a dict")
 		}
 		hooks = h
 	}
 	eventList := func(event string) []any {
-		v, has := pyObjGet(hooks, event)
+		v, has := jsonObjGet(hooks, event)
 		list, isList := v.([]any)
 		if has && !isList {
 			ptQFail("hook event that is not a list")
 		}
 		return list
 	}
-	group := func(command string) pyObj {
-		return pyObj{{"hooks", []any{pyObj{{"type", "command"}, {"command", command}}}}}
+	group := func(command string) jsonObj {
+		return jsonObj{{"hooks", []any{jsonObj{{"type", "command"}, {"command", command}}}}}
 	}
 	var installed, skipped, written []string
 	for i, event := range mcCompactEvents {
@@ -462,12 +462,12 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 			list := eventList(event)
 			hasCompact, hasNew := false, false
 			for _, g := range list {
-				grp, isObj := g.(pyObj)
+				grp, isObj := g.(jsonObj)
 				if !isObj {
 					ptQFail("hook group that is not a dict")
 				}
-				_, matched := pyObjGet(grp, "matcher")
-				mcHookEntries([]any{grp}, func(_, hook pyObj) {
+				_, matched := jsonObjGet(grp, "matcher")
+				mcHookEntries([]any{grp}, func(_, hook jsonObj) {
 					cmd, ok := ptQGet(hook, "command", "").(string)
 					if !ok {
 						ptQFail("hook command that is not a string")
@@ -482,7 +482,7 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 			}
 			added := false
 			if !hasCompact {
-				list = append(list, append(pyObj{{"matcher", "compact"}}, group(command)...))
+				list = append(list, append(jsonObj{{"matcher", "compact"}}, group(command)...))
 				written = append(written, command)
 				added = true
 			}
@@ -494,7 +494,7 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 			if list == nil {
 				list = []any{}
 			}
-			hooks = pyObjSet(hooks, event, list)
+			hooks = jsonObjSet(hooks, event, list)
 			if added {
 				installed = append(installed, event)
 			} else {
@@ -507,10 +507,10 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 			continue
 		}
 		written = append(written, command)
-		hooks = pyObjSet(hooks, event, append(eventList(event), group(command)))
+		hooks = jsonObjSet(hooks, event, append(eventList(event), group(command)))
 		installed = append(installed, event)
 	}
-	mine = pyObjSet(mine, "hooks", hooks)
+	mine = jsonObjSet(mine, "hooks", hooks)
 
 	if dry {
 		line("\n  [Dry run] Smart Compaction hook preview")
@@ -573,13 +573,13 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 }
 
 // mcSmartCompactRemove is the --uninstall branch.
-func mcSmartCompactRemove(c *ssCtx, line func(string), settings pyObj, dry bool) {
+func mcSmartCompactRemove(c *ssCtx, line func(string), settings jsonObj, dry bool) {
 	mine := ssObjCopy(settings)
 	removed := 0
-	if hooks, isObj := ptQGet(settings, "hooks", nil).(pyObj); isObj {
+	if hooks, isObj := ptQGet(settings, "hooks", nil).(jsonObj); isObj {
 		owner := &ssHHealOwner{c: c, shapes: mcCompactShapes()}
 		for _, event := range mcCompactEvents {
-			kept, dropped, _ := ssHHealMapGroups(hooks, event, func(group, hook pyObj) (any, bool, bool) {
+			kept, dropped, _ := ssHHealMapGroups(hooks, event, func(group, hook jsonObj) (any, bool, bool) {
 				cmd, ok := ptQGet(hook, "command", nil).(string)
 				drop := ok && (strings.Contains(cmd, "compact-capture") || strings.Contains(cmd, "compact-restore")) &&
 					(mcIsToidxCompact(c.plan.root, cmd) || owner.owns(event, group, hook))
@@ -588,7 +588,7 @@ func mcSmartCompactRemove(c *ssCtx, line func(string), settings pyObj, dry bool)
 			hooks = kept
 			removed += dropped
 		}
-		mine = pyObjSet(mine, "hooks", hooks)
+		mine = jsonObjSet(mine, "hooks", hooks)
 	}
 	n := itoa64(int64(removed))
 	if dry {
@@ -598,12 +598,12 @@ func mcSmartCompactRemove(c *ssCtx, line func(string), settings pyObj, dry bool)
 	}
 	// _remove_our_compact_instructions
 	instructions := false
-	if v, has := pyObjGet(mine, "compactInstructions"); has {
+	if v, has := jsonObjGet(mine, "compactInstructions"); has {
 		if text, isStr := v.(string); isStr {
 			if user, ours := mcSplitInstructions(text); ours {
 				instructions = true
 				if user != "" {
-					mine = pyObjSet(mine, "compactInstructions", user)
+					mine = jsonObjSet(mine, "compactInstructions", user)
 				} else {
 					mine = ssObjDel(mine, "compactInstructions")
 				}

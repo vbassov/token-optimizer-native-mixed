@@ -65,7 +65,7 @@ const (
 	dbSvCloseRecount     = "A recount could not reproduce the earlier figure for this day."
 )
 
-func dbSvCloseBuild(c *dbCtx) (out pyObj, err error) {
+func dbSvCloseBuild(c *dbCtx) (out jsonObj, err error) {
 	defer dbSvStoryGuard()
 	if _, done := c.memo["db_sv_est.cold_refresh"]; done {
 		ptQFail("db_sv_story_cold_resolved_first") // the markers the closes read are gone
@@ -75,11 +75,11 @@ func dbSvCloseBuild(c *dbCtx) (out pyObj, err error) {
 		return nil, err
 	}
 	since := dbSvStorySinceInstall(c, false)
-	period, _ := pyObjGet(s, "counted_period")
+	period, _ := jsonObjGet(s, "counted_period")
 	action := dbSvStoryAction(s, period)
 
 	// counted_closes.on_savings_refresh
-	sinceObj, _ := since.(pyObj)
+	sinceObj, _ := since.(jsonObj)
 	allIn := dbSvStoryOrDictSafe(dbSvStoryGet(sinceObj, "all_in"))
 	var windowUSD any // counted_closes: only a 30-day summary closes the window figure
 	if c.savDays() == 30 {
@@ -90,7 +90,7 @@ func dbSvCloseBuild(c *dbCtx) (out pyObj, err error) {
 	overall := dbSvCloseHeadline(c, true)
 
 	// cold_guard.on_savings_refresh
-	pre, _ := pyObjGet(dbSvEstMerged(c, c.savDays(), ""), "cold_guard_estimated")
+	pre, _ := jsonObjGet(dbSvEstMerged(c, c.savDays(), ""), "cold_guard_estimated")
 	post := dbSvEstColdRefresh(c)
 	if !dbSvCloseEq(pre, post) && since != nil {
 		since = dbSvStorySinceInstall(c, true)
@@ -99,9 +99,9 @@ func dbSvCloseBuild(c *dbCtx) (out pyObj, err error) {
 	// keepwarm_auto.on_savings_refresh, next_actions.on_savings_refresh: they read none of the
 	// keys the two refreshes above change, so the pre-refresh payload is their summary.
 	dbGapRfWriters(c, s)
-	sinceFinal, _ := since.(pyObj)
+	sinceFinal, _ := since.(jsonObj)
 	note := dbSvRouteSinceInstallNote(avDictOr(ptQGet(s, "model_routing", nil)), c.savDays(), sinceFinal)
-	return pyObj{
+	return jsonObj{
 		{"savings.since_install", since},
 		{"savings.routing_window_note", note},
 		{"savings.counted_headline", counted},
@@ -110,21 +110,21 @@ func dbSvCloseBuild(c *dbCtx) (out pyObj, err error) {
 }
 
 // dbSvStoryOrDictSafe is `v or {}` for a value this unit built itself.
-func dbSvStoryOrDictSafe(v any) pyObj {
-	d, _ := v.(pyObj)
+func dbSvStoryOrDictSafe(v any) jsonObj {
+	d, _ := v.(jsonObj)
 	return d
 }
 
 // dbSvClosePreSummary is the 30-day savings payload as it stands when on_savings_refresh
 // runs (cold_guard_estimated still the merged view's), in Python's key order.
-func dbSvClosePreSummary(c *dbCtx) (pyObj, error) {
+func dbSvClosePreSummary(c *dbCtx) (jsonObj, error) {
 	parts := map[string]any{}
 	for _, dep := range []string{"savings-core", "savings-structural", "savings-counted", "savings-effect"} {
 		res, err := c.Result(dep)
 		if err != nil {
 			return nil, err
 		}
-		o, _ := res.(pyObj)
+		o, _ := res.(jsonObj)
 		for _, kv := range o {
 			parts[kv.k] = kv.v
 		}
@@ -135,10 +135,10 @@ func dbSvClosePreSummary(c *dbCtx) (pyObj, error) {
 	for _, kv := range dbSvRouteMerged(c, c.savDays(), "") {
 		parts["savings."+kv.k] = kv.v
 	}
-	var s pyObj
+	var s jsonObj
 	for _, k := range dbSavingsKeys {
 		if v, ok := parts["savings."+k]; ok {
-			s = append(s, pyKV{k, v})
+			s = append(s, jsonKV{k, v})
 		}
 	}
 	return s, nil
@@ -193,13 +193,13 @@ func dbSvCloseEq(a, b any) bool {
 			}
 		}
 		return true
-	case pyObj:
-		y, ok := b.(pyObj)
+	case jsonObj:
+		y, ok := b.(jsonObj)
 		if !ok || len(x) != len(y) {
 			return false
 		}
 		for _, kv := range x {
-			w, has := pyObjGet(y, kv.k)
+			w, has := jsonObjGet(y, kv.k)
 			if !has || !dbSvCloseEq(kv.v, w) {
 				return false
 			}
@@ -283,7 +283,7 @@ func dbSvCloseQuery(db *pyDB, sql string, args ...any) [][]any {
 }
 
 // dbSvCloseDecodeHeld is _decode_held(value): json.loads(value or "{}"), a dict.
-func dbSvCloseDecodeHeld(v any) pyObj {
+func dbSvCloseDecodeHeld(v any) jsonObj {
 	text := "{}"
 	switch x := v.(type) {
 	case nil:
@@ -300,11 +300,11 @@ func dbSvCloseDecodeHeld(v any) pyObj {
 			dbSvCloseRaise() // json.loads(<number>): TypeError
 		}
 	}
-	held, err := pyJSONLoads(text)
+	held, err := jsonLoads(text)
 	if err == errPyJSONUnsure {
 		ptQFail("db_sv_story_close_meta_json")
 	}
-	d, isDict := held.(pyObj)
+	d, isDict := held.(jsonObj)
 	if err != nil || !isDict {
 		dbSvCloseRaise() // ValueError
 	}
@@ -316,7 +316,7 @@ func dbSvCloseDecodeHeld(v any) pyObj {
 // dbSvCloseRefresh mirrors counted_closes.on_savings_refresh's refresh call (the headlines
 // are read afterwards): since is the since_install dict (nil for None), estimate and window
 // the two monthly figures.
-func dbSvCloseRefresh(c *dbCtx, since pyObj, estimate, window any) {
+func dbSvCloseRefresh(c *dbCtx, since jsonObj, estimate, window any) {
 	if _, err := os.Stat(c.TrendsDB); err != nil {
 		return // not TRENDS_DB.exists()
 	}
@@ -519,7 +519,7 @@ func dbSvCloseCounted(c *dbCtx, db *pyDB, nowUS int64, version string) (bool, []
 		}
 		stored[day] = closed{r[1], r[2], r[3]}
 	}
-	held := pyObj{}
+	held := jsonObj{}
 	if row := dbSvCloseQuery(db, "SELECT value FROM token_optimizer_meta WHERE key = ?", dbSvCloseHeldKey); len(row) > 0 {
 		held = dbSvCloseDecodeHeld(row[0][0])
 	}
@@ -528,7 +528,7 @@ func dbSvCloseCounted(c *dbCtx, db *pyDB, nowUS int64, version string) (bool, []
 			ptQFail("db_sv_story_close_held_value") // compared and dumped below
 		}
 	}
-	priorHeld := dbCopy(held).(pyObj)
+	priorHeld := dbCopy(held).(jsonObj)
 	sourceDays := map[string]bool{}
 	for _, row := range sel.stored {
 		sourceDays[dbSvCloseRemovalDay(row)] = true
@@ -569,7 +569,7 @@ func dbSvCloseCounted(c *dbCtx, db *pyDB, nowUS int64, version string) (bool, []
 			first, correction := dbSvCloseDecrease(previous, cur, st.pricing, version, pending,
 				ptQGet(held, day, nil), today, dbSvCloseRecount)
 			if first != nil {
-				held = pyObjSet(held, day, first)
+				held = jsonObjSet(held, day, first)
 			} else {
 				held = dbSvCloseDel(held, day)
 			}
@@ -603,16 +603,16 @@ func dbSvCloseCounted(c *dbCtx, db *pyDB, nowUS int64, version string) (bool, []
 	}
 	if !dbSvCloseEq(held, priorHeld) {
 		dbSvCloseExec(db, "INSERT OR REPLACE INTO token_optimizer_meta(key, value) VALUES (?, ?)",
-			dbSvCloseHeldKey, pyDumps(held, true, true))
+			dbSvCloseHeldKey, jsonDumps(held, true, true))
 	}
 	return pending, missing
 }
 
 // dbSvCloseDel is d.pop(key, None) on an ordered dict.
-func dbSvCloseDel(d pyObj, key string) pyObj {
+func dbSvCloseDel(d jsonObj, key string) jsonObj {
 	for i := range d {
 		if d[i].k == key {
-			out := append(pyObj{}, d[:i]...)
+			out := append(jsonObj{}, d[:i]...)
 			return append(out, d[i+1:]...)
 		}
 	}
@@ -621,7 +621,7 @@ func dbSvCloseDel(d pyObj, key string) pyObj {
 
 // dbSvCloseOverall mirrors _refresh_overall(facade, conn, since_install, monthly, now,
 // version, pending, missing).
-func dbSvCloseOverall(c *dbCtx, db *pyDB, since pyObj, estimate, rolling any, nowUS int64,
+func dbSvCloseOverall(c *dbCtx, db *pyDB, since jsonObj, estimate, rolling any, nowUS int64,
 	version string, pending bool, missing []string) {
 	allIn := dbSvStoryOrDictSafe(dbSvStoryGet(since, "all_in"))
 	total := dbSvStoryGet(allIn, "total_usd")
@@ -739,16 +739,16 @@ func dbSvCloseBind(v any) any {
 // dbSvCloseEvidence mirrors _overall_evidence(facade, conn, since, now, current, previous):
 // the debit and whether a source seen before is gone.
 func dbSvCloseEvidence(c *dbCtx, db *pyDB, since string, now, current float64, previous pyNum) (float64, bool) {
-	prior := pyObj{}
+	prior := jsonObj{}
 	if rows := dbSvCloseQuery(db, "SELECT value FROM token_optimizer_meta WHERE key = ?", dbSvCloseEvidenceKey); len(rows) > 0 {
 		prior = dbSvCloseDecodeHeld(rows[0][0])
 	}
 	costs := dbSvCloseRecordedCosts(c, db, since, now)
 	debit := 0.0
 	if dbSvCloseEq(ptQGet(prior, "since", nil), since) {
-		costsPrior, has := pyObjGet(prior, "costs")
-		pc, isDict := costsPrior.(pyObj)
-		usdPrior, hasUSD := pyObjGet(prior, "usd")
+		costsPrior, has := jsonObjGet(prior, "costs")
+		pc, isDict := costsPrior.(jsonObj)
+		usdPrior, hasUSD := jsonObjGet(prior, "usd")
 		if !has || !isDict || !hasUSD {
 			dbSvCloseRaise() // KeyError / AttributeError
 		}
@@ -772,7 +772,7 @@ func dbSvCloseEvidence(c *dbCtx, db *pyDB, since string, now, current float64, p
 		debit = pyRoundN(pyMaxN(pyFl(0.0), m), 2).float()
 	}
 	seen := map[string]bool{}
-	if v, has := pyObjGet(prior, "sources"); has {
+	if v, has := jsonObjGet(prior, "sources"); has {
 		list, isList := v.([]any)
 		if !isList {
 			ptQFail("db_sv_story_close_sources_type")
@@ -802,7 +802,7 @@ func dbSvCloseEvidence(c *dbCtx, db *pyDB, since string, now, current float64, p
 	for i, s := range sorted {
 		list[i] = s
 	}
-	snapshot := pyObj{{"since", since}, {"costs", costs}, {"usd", current}, {"sources", list}}
+	snapshot := jsonObj{{"since", since}, {"costs", costs}, {"usd", current}, {"sources", list}}
 	if !dbSvCloseEq(snapshot, prior) {
 		dbSvCloseExec(db, "INSERT OR REPLACE INTO token_optimizer_meta(key, value) VALUES (?, ?)",
 			dbSvCloseEvidenceKey, colTailDumpsCompact(snapshot))
@@ -817,7 +817,7 @@ func dbSvCloseEvidence(c *dbCtx, db *pyDB, since string, now, current float64, p
 }
 
 // dbSvCloseRecordedCosts mirrors _recorded_costs(facade, conn, since, now).
-func dbSvCloseRecordedCosts(c *dbCtx, db *pyDB, since string, now float64) pyObj {
+func dbSvCloseRecordedCosts(c *dbCtx, db *pyDB, since string, now float64) jsonObj {
 	table := colCountedTable(db, "savings_events")
 	rows := dbSvCloseQuery(db, `SELECT COALESCE(-SUM(cost_saved_usd), 0)
         FROM `+table+` WHERE event_type = 'autocompact_window_estimated'
@@ -832,7 +832,7 @@ func dbSvCloseRecordedCosts(c *dbCtx, db *pyDB, since string, now float64) pyObj
 	if dbCacheTry(func() { _, _, _, warm = dbSvEstKeepwarmSpend(c, dbCacheLedgerRows(c), days, now) }) {
 		dbSvCloseRaise()
 	}
-	return pyObj{{"keepwarm", warm}, {"autocompact", compaction}}
+	return jsonObj{{"keepwarm", warm}, {"autocompact", compaction}}
 }
 
 // dbSvCloseSources mirrors _historical_sources(facade, conn, since, seen, recheck=).
@@ -887,7 +887,7 @@ func dbSvCloseHeadline(c *dbCtx, overall bool) any {
 	if ok {
 		defer db.close()
 	}
-	var balance pyObj
+	var balance jsonObj
 	if overall {
 		if !ok {
 			return nil
@@ -926,7 +926,7 @@ func dbSvCloseCorrectionOf(stamp, before, after, reason, day any) any {
 	}
 	text, _ := reason.(string)
 	text = strings.ReplaceAll(text, " for this day", named)
-	return pyObj{{"date", pyHead(s, 10)}, {"delta_usd", pyRoundN(pySubN(a, b), 6).value()}, {"reason", text}}
+	return jsonObj{{"date", pyHead(s, 10)}, {"delta_usd", pyRoundN(pySubN(a, b), 6).value()}, {"reason", text}}
 }
 
 // dbSvCloseCorrections mirrors counted_closes.corrections(conn, today): the
@@ -949,8 +949,8 @@ func dbSvCloseCorrections(db *pyDB, today string) []any {
 }
 
 // dbSvCloseTotal mirrors counted_closes.total(conn) (ok=false: conn is None).
-func dbSvCloseTotal(db *pyDB, ok bool) pyObj {
-	empty := pyObj{{"usd", 0.0}, {"tokens", int64(0)}, {"since", nil}, {"held_days", int64(0)}, {"last_correction", nil}}
+func dbSvCloseTotal(db *pyDB, ok bool) jsonObj {
+	empty := jsonObj{{"usd", 0.0}, {"tokens", int64(0)}, {"since", nil}, {"held_days", int64(0)}, {"last_correction", nil}}
 	if !ok {
 		return empty
 	}
@@ -990,7 +990,7 @@ func dbSvCloseTotal(db *pyDB, ok bool) pyObj {
 	if dbPricingSQLTruthy(r[1]) {
 		tokens = r[1]
 	}
-	return pyObj{{"usd", usd}, {"tokens", tokens}, {"since", r[2]}, {"held_days", held},
+	return jsonObj{{"usd", usd}, {"tokens", tokens}, {"since", r[2]}, {"held_days", held},
 		{"last_correction", dbSvCloseCorrectionOf(r[4], r[5], r[6], r[7], r[8])}}
 }
 
@@ -1010,7 +1010,7 @@ func dbSvCloseCatch(fn func()) (caught bool) {
 }
 
 // dbSvCloseTotalOverall mirrors counted_closes.total_overall(conn): nil is None.
-func dbSvCloseTotalOverall(db *pyDB) pyObj {
+func dbSvCloseTotalOverall(db *pyDB) jsonObj {
 	rows, err := db.query(`
             SELECT usd, since, held_since, estimated_usd, last_30d_usd, applied_at, from_usd, to_usd, reason_text
             FROM (SELECT * FROM overall_day_close ORDER BY day DESC LIMIT 1)
@@ -1030,7 +1030,7 @@ func dbSvCloseTotalOverall(db *pyDB) pyObj {
 	if dbPricingSQLTruthy(r[2]) {
 		held = 1
 	}
-	return pyObj{{"usd", r[0]}, {"tokens", int64(0)}, {"since", r[1]}, {"held_days", held},
+	return jsonObj{{"usd", r[0]}, {"tokens", int64(0)}, {"since", r[1]}, {"held_days", held},
 		{"last_correction", dbSvCloseCorrectionOf(r[5], r[6], r[7], r[8], nil)},
 		{"estimated_usd", r[3]}, {"last_30d_usd", r[4]}}
 }
@@ -1085,7 +1085,7 @@ func dbSvCloseMoney(v any) string {
 }
 
 // dbSvCloseHeadlineOf mirrors counted_headline._headline(balance, url, overall=).
-func dbSvCloseHeadlineOf(c *dbCtx, balance pyObj, overall bool) pyObj {
+func dbSvCloseHeadlineOf(c *dbCtx, balance jsonObj, overall bool) jsonObj {
 	usdV, tokensV, since := dbSvStoryGet(balance, "usd"), dbSvStoryGet(balance, "tokens"), dbSvStoryGet(balance, "since")
 	var day *time.Time
 	if dbPricingSQLTruthy(since) {
@@ -1094,7 +1094,7 @@ func dbSvCloseHeadlineOf(c *dbCtx, balance pyObj, overall bool) pyObj {
 	}
 	correction := dbSvStoryGet(balance, "last_correction")
 	today, _ := time.Parse("2006-01-02", c.Now().UTC().Format("2006-01-02"))
-	if corr, isObj := correction.(pyObj); isObj && len(corr) > 0 {
+	if corr, isObj := correction.(jsonObj); isObj && len(corr) > 0 {
 		age := dbSvCloseDays(today, dbSvCloseHeadlineDate(dbSvStoryGet(corr, "date")))
 		if !(0 <= age && age <= 14) {
 			correction = nil
@@ -1126,7 +1126,7 @@ func dbSvCloseHeadlineOf(c *dbCtx, balance pyObj, overall bool) pyObj {
 		if overall {
 			verb = "saved"
 		}
-		display = pyObj{{"kind", "since"}, {"short", "Saved " + amount + " since " + shortSince},
+		display = jsonObj{{"kind", "since"}, {"short", "Saved " + amount + " since " + shortSince},
 			{"long", amount + " " + verb + " since " + longSince}, {"url", dbSvStoryDashboardURL}}
 	} else {
 		tokens, isInt := tokensV.(int64)
@@ -1137,8 +1137,8 @@ func dbSvCloseHeadlineOf(c *dbCtx, balance pyObj, overall bool) pyObj {
 			display = d
 		}
 	}
-	if d, isObj := display.(pyObj); isObj && correction != nil {
-		corr := correction.(pyObj)
+	if d, isObj := display.(jsonObj); isObj && correction != nil {
+		corr := correction.(jsonObj)
 		delta, isNum := ptQNumOf(dbSvStoryGet(corr, "delta_usd"))
 		if !isNum {
 			ptQFail("db_sv_story_close_delta_type")
@@ -1153,11 +1153,11 @@ func dbSvCloseHeadlineOf(c *dbCtx, balance pyObj, overall bool) pyObj {
 		}
 		short, _ := dbSvStoryGet(d, "short").(string)
 		long, _ := dbSvStoryGet(d, "long").(string)
-		d = pyObjSet(d, "short", short+" (corrected "+sign+dbSvCloseMoney(pyAbsN(delta).value())+")")
-		d = pyObjSet(d, "long", long+". "+reason)
+		d = jsonObjSet(d, "short", short+" (corrected "+sign+dbSvCloseMoney(pyAbsN(delta).value())+")")
+		d = jsonObjSet(d, "long", long+". "+reason)
 		display = d
 	}
 	held := dbSvStoryGet(balance, "held_days").(int64)
-	return pyObj{{"schema", int64(1)}, {"usd", usdV}, {"tokens", tokensV}, {"since", since},
+	return jsonObj{{"schema", int64(1)}, {"usd", usdV}, {"tokens", tokensV}, {"since", since},
 		{"rechecking", held > 0}, {"held_days", held}, {"last_correction", correction}, {"display", display}}
 }

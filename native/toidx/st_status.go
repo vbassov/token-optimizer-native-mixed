@@ -21,27 +21,27 @@ var stStatusLockWait = 100 * time.Millisecond
 // stStatusParse is the current hook-status.json as an object: {} when it is
 // missing, unreadable, not UTF-8 or not an object; unsure when this port
 // cannot judge its JSON.
-func stStatusParse(raw []byte, err error) (data pyObj, unsure bool) {
+func stStatusParse(raw []byte, err error) (data jsonObj, unsure bool) {
 	if err != nil || !utf8.Valid(raw) {
-		return pyObj{}, false
+		return jsonObj{}, false
 	}
 	text := strings.ReplaceAll(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\r", "\n")
-	v, err := pyJSONLoads(text)
+	v, err := jsonLoads(text)
 	switch {
 	case err == errPyJSONUnsure:
 		return nil, true
 	case err == nil:
-		if o, isObj := v.(pyObj); isObj {
+		if o, isObj := v.(jsonObj); isObj {
 			return o, false
 		}
 	}
-	return pyObj{}, false
+	return jsonObj{}, false
 }
 
 // stStatusUpdate sets key = entry in hook-status.json under the lock.
 // onUnsure gives the object to start from when the current file cannot be
 // judged (ok=false writes nothing).
-func stStatusUpdate(path, key string, entry pyObj, onUnsure func() (pyObj, bool)) {
+func stStatusUpdate(path, key string, entry jsonObj, onUnsure func() (jsonObj, bool)) {
 	if os.MkdirAll(filepath.Dir(path), 0o777) != nil {
 		return
 	}
@@ -54,6 +54,6 @@ func stStatusUpdate(path, key string, entry pyObj, onUnsure func() (pyObj, bool)
 			return
 		}
 	}
-	data = pyObjSet(data, key, entry)
-	stWriteStatus(path, pyDumpsIndent(data, true))
+	data = jsonObjSet(data, key, entry)
+	stWriteStatus(path, jsonDumpsIndent(data, true))
 }

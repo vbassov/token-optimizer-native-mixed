@@ -224,7 +224,7 @@ func faInsertRun(db *pyDB, r *faRun) error {
 func faInsertWaste(db *pyDB, f *faFinding) error {
 	var evidence any
 	if len(f.evidence) > 0 {
-		evidence = pyDumps(f.evidence, true, false)
+		evidence = jsonDumps(f.evidence, true, false)
 	}
 	_, err := db.exec(`INSERT INTO fleet_waste
         (system, agent_name, waste_type, tier, severity, confidence,

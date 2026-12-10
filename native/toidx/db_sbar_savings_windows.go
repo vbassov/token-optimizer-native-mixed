@@ -292,11 +292,11 @@ func dbSbarBuckets(c *dbCtx, db *pyDB, cutoff string, sid *string, byDay bool) m
 	for _, k := range keys {
 		net := dbSvCoreNetRealized(se[k], deltas[k])
 		byCat := net.ByCategory
-		feats := pyObj{}
+		feats := jsonObj{}
 		if fs := ce[k]; fs != nil {
 			for _, f := range fs.order {
 				e := fs.by[f]
-				feats = append(feats, pyKV{f, pyObj{
+				feats = append(feats, jsonKV{f, jsonObj{
 					{"events", e.events}, {"tokens_saved", e.saved}, {"cost_saved_usd", e.cost.value()},
 				}})
 			}
@@ -342,12 +342,12 @@ func dbSbarReadBuckets(c *dbCtx, cutoff, sid string) (r dbSbarRead, pe *pyDBErro
 
 // dbSbarSavingsOrReason mirrors _status_bar_savings_or_reason(session_id): the savings
 // object, or nil and the reason.
-func dbSbarSavingsOrReason(c *dbCtx, sid string) (pyObj, string) {
+func dbSbarSavingsOrReason(c *dbCtx, sid string) (jsonObj, string) {
 	defer dbSbarGuard()
 	return dbSbarSavingsAttempt(c, sid, false)
 }
 
-func dbSbarSavingsAttempt(c *dbCtx, sid string, retried bool) (pyObj, string) {
+func dbSbarSavingsAttempt(c *dbCtx, sid string, retried bool) (jsonObj, string) {
 	if !ptQExists(c.TrendsDB) {
 		return nil, dbSbarNoSavings
 	}
@@ -378,26 +378,26 @@ func dbSbarSavingsAttempt(c *dbCtx, sid string, retried bool) (pyObj, string) {
 	for i := range daily {
 		d := first.AddDate(0, 0, i).Format("2006-01-02")
 		b := r.days[d]
-		daily[i] = pyObj{{"date", d}, {"tokens", b.tokens}, {"usd", b.usd}}
+		daily[i] = jsonObj{{"date", d}, {"tokens", b.tokens}, {"usd", b.usd}}
 	}
 	headline := dbSbarMerged(c)
-	counted := pyObj{{"available", false}}
+	counted := jsonObj{{"available", false}}
 	if r.hasCounted {
 		counted = dbCountedSummary(c, dbSbarDays, true)
 	}
-	headline = pyObjSet(headline, "counted_period", counted)
-	headline = pyObjSet(headline, "token_headline", dbSvStoryTokenHeadline(headline))
+	headline = jsonObjSet(headline, "counted_period", counted)
+	headline = jsonObjSet(headline, "token_headline", dbSvStoryTokenHeadline(headline))
 	headline = dbCountedApplyOneshotPricing(headline, counted)
-	headline = pyObjSet(headline, "action_savings", dbSvStoryAction(headline, counted))
+	headline = jsonObjSet(headline, "action_savings", dbSvStoryAction(headline, counted))
 	status := dbSvStoryHeadline(headline)
-	kw, _ := pyObjGet(headline, "keepwarm_estimated")
+	kw, _ := jsonObjGet(headline, "keepwarm_estimated")
 	status, note := dbSbarKeepwarmNote(c, status, kw)
 	shown, measured := dbSbarSavedTokens(headline)
 	if measured == 0 && r.window.tokens > 0 {
 		return nil, dbSbarBusy
 	}
-	total, _ := pyObjGet(headline, "total_cost_usd")
-	return pyObj{
+	total, _ := jsonObjGet(headline, "total_cost_usd")
+	return jsonObj{
 		{"unit", "tokens"},
 		{"session_tokens", r.sess.tokens},
 		{"session_usd", r.sess.usd},
@@ -413,9 +413,9 @@ func dbSbarSavingsAttempt(c *dbCtx, sid string, retried bool) (pyObj, string) {
 
 // dbSbarMerged is _get_merged_savings(days=30) inside skip_cache_scan(), in the savings
 // payload's key order (only the values are read).
-func dbSbarMerged(c *dbCtx) pyObj {
+func dbSbarMerged(c *dbCtx) jsonObj {
 	// skip_cache_scan: _estimate_cache_drop_savings sees health = {} (its zero block).
-	c.Memo("db_cache.drop:"+strconv.Itoa(dbSbarDays), func() any { return dbCacheDrop{out: pyObj{}} })
+	c.Memo("db_cache.drop:"+strconv.Itoa(dbSbarDays), func() any { return dbCacheDrop{out: jsonObj{}} })
 	parts := map[string]any{}
 	for _, kv := range dbSvCoreMerged(c, dbSbarDays, "") {
 		parts[kv.k] = kv.v
@@ -424,7 +424,7 @@ func dbSbarMerged(c *dbCtx) pyObj {
 	if err != nil {
 		ptQFail("db_sbar_structural_unit_failed")
 	}
-	structural, _ := res.(pyObj)
+	structural, _ := res.(jsonObj)
 	for _, kv := range structural {
 		parts[strings.TrimPrefix(kv.k, "savings.")] = kv.v
 	}
@@ -434,10 +434,10 @@ func dbSbarMerged(c *dbCtx) pyObj {
 	for _, kv := range dbSvRouteMerged(c, dbSbarDays, "") {
 		parts[kv.k] = kv.v
 	}
-	var s pyObj
+	var s jsonObj
 	for _, k := range dbSavingsKeys {
 		if v, ok := parts[k]; ok {
-			s = append(s, pyKV{k, v})
+			s = append(s, jsonKV{k, v})
 		}
 	}
 	return s
@@ -447,12 +447,12 @@ func dbSbarMerged(c *dbCtx) pyObj {
 
 // dbSbarKeepwarmNote mirrors keepwarm_auto.status_headline(facade, headline, keepwarm): the
 // headline with its display extended, and the note (nil is None).
-func dbSbarKeepwarmNote(c *dbCtx, headline pyObj, keepwarm any) (pyObj, any) {
+func dbSbarKeepwarmNote(c *dbCtx, headline jsonObj, keepwarm any) (jsonObj, any) {
 	stopped := dbCacheHeadlessDisabled(c) == "headless-proof"
-	var kw pyObj
+	var kw jsonObj
 	activity := false
 	if ptQTruthy(keepwarm) {
-		d, isDict := keepwarm.(pyObj)
+		d, isDict := keepwarm.(jsonObj)
 		if !isDict {
 			ptQFail("db_sbar_keepwarm_not_a_dict") // .get: AttributeError
 		}
@@ -464,7 +464,7 @@ func dbSbarKeepwarmNote(c *dbCtx, headline pyObj, keepwarm any) (pyObj, any) {
 	}
 	money := ""
 	if activity {
-		v, ok := pyObjGet(kw, "cost_saved_usd")
+		v, ok := jsonObjGet(kw, "cost_saved_usd")
 		if !ok {
 			ptQFail("db_sbar_keepwarm_cost_missing") // KeyError
 		}
@@ -492,32 +492,32 @@ func dbSbarKeepwarmNote(c *dbCtx, headline pyObj, keepwarm any) (pyObj, any) {
 	if stopped {
 		note = dkKwHeadlessStop
 	}
-	if display, _ := pyObjGet(headline, "display"); ptQTruthy(display) {
-		d, isDict := display.(pyObj)
+	if display, _ := jsonObjGet(headline, "display"); ptQTruthy(display) {
+		d, isDict := display.(jsonObj)
 		if !isDict {
 			ptQFail("db_sbar_display_not_a_dict")
 		}
 		dShort, ok1 := ptQGet(d, "short", nil).(string)
 		dLong, ok2 := ptQGet(d, "long", nil).(string)
-		_, has1 := pyObjGet(d, "short")
-		_, has2 := pyObjGet(d, "long")
+		_, has1 := jsonObjGet(d, "short")
+		_, has2 := jsonObjGet(d, "long")
 		if !ok1 || !ok2 || !has1 || !has2 {
 			ptQFail("db_sbar_display_text") // KeyError or str + non-str
 		}
-		nd := dbCopy(d).(pyObj)
-		nd = pyObjSet(nd, "short", dShort+" · "+short)
-		nd = pyObjSet(nd, "long", dLong+" · "+short)
-		return pyObjSet(headline, "display", nd), note
+		nd := dbCopy(d).(jsonObj)
+		nd = jsonObjSet(nd, "short", dShort+" · "+short)
+		nd = jsonObjSet(nd, "long", dLong+" · "+short)
+		return jsonObjSet(headline, "display", nd), note
 	}
-	return pyObjSet(headline, "display", pyObj{{"kind", nil}, {"short", short}, {"long", short}, {"url", nil}}), note
+	return jsonObjSet(headline, "display", jsonObj{{"kind", nil}, {"short", short}, {"long", short}, {"url", nil}}), note
 }
 
 // ---- _dashboard_saved_tokens / story_token_total ---------------------------------------------
 
 // dbSbarSavedTokens mirrors _dashboard_saved_tokens(summary): (shown, measured).
-func dbSbarSavedTokens(s pyObj) (int64, int64) {
-	_, aOK := dbSvStoryGet(s, "action_savings").(pyObj)
-	_, hOK := dbSvStoryGet(s, "token_headline").(pyObj)
+func dbSbarSavedTokens(s jsonObj) (int64, int64) {
+	_, aOK := dbSvStoryGet(s, "action_savings").(jsonObj)
+	_, hOK := dbSvStoryGet(s, "token_headline").(jsonObj)
 	if !aOK || !hOK {
 		ptQFail("db_sbar_saved_tokens_fallback") // never reached: both are always dicts here
 	}
@@ -525,7 +525,7 @@ func dbSbarSavedTokens(s pyObj) (int64, int64) {
 }
 
 // dbSbarStoryTokenTotal mirrors savings_story.story_token_total(s).
-func dbSbarStoryTokenTotal(s pyObj) int64 {
+func dbSbarStoryTokenTotal(s jsonObj) int64 {
 	a := dbSvStoryDict(dbSvStoryGet(s, "action_savings"))
 	h := dbSvStoryDict(dbSvStoryGet(s, "token_headline"))
 	d := dbSvStoryDict(dbSvStoryGet(s, "structural_detail"))
@@ -575,8 +575,8 @@ func dbSbarStoryTokenTotal(s pyObj) int64 {
 // ---- poc_commands.status_extras --------------------------------------------------------------
 
 // dbSbarStatusExtras mirrors poc_commands.status_extras(facade, session_id).
-func dbSbarStatusExtras(c *dbCtx) pyObj {
-	return pyObj{{"counted_headline", dbSbarCountedHeadline(c)}, {"next_action", dbSbarNextAction(c)}}
+func dbSbarStatusExtras(c *dbCtx) jsonObj {
+	return jsonObj{{"counted_headline", dbSbarCountedHeadline(c)}, {"next_action", dbSbarNextAction(c)}}
 }
 
 // dbSbarCountedHeadline mirrors counted_headline.cache_value: the since-install headline on a
@@ -607,7 +607,7 @@ func dbSbarCountedHeadline(c *dbCtx) (out any) {
 // dbSbarNextAction mirrors next_actions.status_action.
 func dbSbarNextAction(c *dbCtx) any {
 	v, ok := dbSBLoad(filepath.Join(c.SnapshotDir, "next_action.json"))
-	data, isObj := v.(pyObj)
+	data, isObj := v.(jsonObj)
 	if !ok || !isObj {
 		return nil
 	}
@@ -616,7 +616,7 @@ func dbSbarNextAction(c *dbCtx) any {
 	if !dbSbarNextIDs[id] || !isStr {
 		return nil
 	}
-	return pyObj{{"id", id}, {"short", pyHead(short, 40)}}
+	return jsonObj{{"id", id}, {"short", pyHead(short, 40)}}
 }
 
 // ---- status_bar_refresh.for_session's query --------------------------------------------------

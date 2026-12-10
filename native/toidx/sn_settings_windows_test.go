@@ -44,13 +44,13 @@ func snNoSettingsTemps(t *testing.T, settings string) {
 	}
 }
 
-func snParse(t *testing.T, s string) pyObj {
+func snParse(t *testing.T, s string) jsonObj {
 	t.Helper()
-	v, err := pyJSONLoads(s)
+	v, err := jsonLoads(s)
 	if err != nil {
 		t.Fatalf("not JSON: %v\n%s", err, s)
 	}
-	o, ok := v.(pyObj)
+	o, ok := v.(jsonObj)
 	if !ok {
 		t.Fatalf("not an object: %s", s)
 	}
@@ -58,7 +58,7 @@ func snParse(t *testing.T, s string) pyObj {
 }
 
 // snKeys is the top-level keys of a settings document, in order.
-func snKeys(o pyObj) []string {
+func snKeys(o jsonObj) []string {
 	var ks []string
 	for _, kv := range o {
 		ks = append(ks, kv.k)
@@ -85,7 +85,7 @@ func TestSnSettingsWritePreservesUnknownKeysAndOrder(t *testing.T) {
 	if !ok {
 		t.Fatal("read for write failed")
 	}
-	d = pyObjSet(d, "model", "sonnet")
+	d = jsonObjSet(d, "model", "sonnet")
 	if !ssWriteSettingsAtomic(c, d) {
 		t.Fatalf("write refused: %s", ssSettingsState.lastRefusal)
 	}
@@ -97,13 +97,13 @@ func TestSnSettingsWritePreservesUnknownKeysAndOrder(t *testing.T) {
 	}
 	orig := snParse(t, snRichSettings)
 	for _, k := range []string{"someFutureKey", "env", "hooks", "permissions"} {
-		a, _ := pyObjGet(orig, k)
-		b, _ := pyObjGet(got, k)
-		if pyDumps(a, true, true) != pyDumps(b, true, true) {
-			t.Errorf("key %q changed:\n%s\n%s", k, pyDumps(a, true, true), pyDumps(b, true, true))
+		a, _ := jsonObjGet(orig, k)
+		b, _ := jsonObjGet(got, k)
+		if jsonDumps(a, true, true) != jsonDumps(b, true, true) {
+			t.Errorf("key %q changed:\n%s\n%s", k, jsonDumps(a, true, true), jsonDumps(b, true, true))
 		}
 	}
-	if m, _ := pyObjGet(got, "model"); m != "sonnet" {
+	if m, _ := jsonObjGet(got, "model"); m != "sonnet" {
 		t.Errorf("model = %v", m)
 	}
 	if !strings.Contains(after, `"B": "ü"`) {
@@ -122,7 +122,7 @@ func TestSnSettingsWriteKeepsCRLF(t *testing.T) {
 	if !ok {
 		t.Fatal("read for write failed")
 	}
-	if !ssWriteSettingsAtomic(c, pyObjSet(d, "model", "sonnet")) {
+	if !ssWriteSettingsAtomic(c, jsonObjSet(d, "model", "sonnet")) {
 		t.Fatalf("write refused: %s", ssSettingsState.lastRefusal)
 	}
 	after, _ := snRead(t, p)
@@ -133,7 +133,7 @@ func TestSnSettingsWriteKeepsCRLF(t *testing.T) {
 
 func TestSnSettingsWriteCreatesMissingFileWithLF(t *testing.T) {
 	c, p, _ := snSettingsCtx(t)
-	if !ssWriteSettingsAtomic(c, pyObj{{"model", "opus"}}) {
+	if !ssWriteSettingsAtomic(c, jsonObj{{"model", "opus"}}) {
 		t.Fatalf("write refused: %s", ssSettingsState.lastRefusal)
 	}
 	if after, _ := snRead(t, p); after != "{\n  \"model\": \"opus\"\n}\n" {
@@ -147,17 +147,17 @@ func TestSnSettingsWriteRefusals(t *testing.T) {
 	cases := []struct {
 		name    string
 		onDisk  string
-		data    pyObj
+		data    jsonObj
 		refusal string
 		setup   func(t *testing.T, p string)
 	}{
-		{"malformed json", "{ this is not json", pyObj{{"a", int64(1)}}, "malformed", nil},
-		{"truncated json", `{"a": 1, "b": `, pyObj{{"a", int64(1)}, {"b", int64(2)}}, "malformed", nil},
-		{"not an object", `["a", "b"]`, pyObj{{"a", int64(1)}}, "not a JSON object", nil},
-		{"drops a top-level key", `{"a": 1, "keep": 2}`, pyObj{{"a", int64(1)}}, "would DROP top-level key(s): keep", nil},
-		{"drops several keys sorted", `{"z": 1, "b": 2, "a": 3}`, pyObj{}, "would DROP top-level key(s): a, b, z", nil},
-		{"drops an env var", `{"env": {"A": "1", "B": "2"}}`, pyObj{{"env", pyObj{{"A", "1"}}}}, "would DROP env var(s): env.B", nil},
-		{"read-only file", `{"a": 1}`, pyObj{{"a", int64(2)}}, "read-only on purpose", func(t *testing.T, p string) {
+		{"malformed json", "{ this is not json", jsonObj{{"a", int64(1)}}, "malformed", nil},
+		{"truncated json", `{"a": 1, "b": `, jsonObj{{"a", int64(1)}, {"b", int64(2)}}, "malformed", nil},
+		{"not an object", `["a", "b"]`, jsonObj{{"a", int64(1)}}, "not a JSON object", nil},
+		{"drops a top-level key", `{"a": 1, "keep": 2}`, jsonObj{{"a", int64(1)}}, "would DROP top-level key(s): keep", nil},
+		{"drops several keys sorted", `{"z": 1, "b": 2, "a": 3}`, jsonObj{}, "would DROP top-level key(s): a, b, z", nil},
+		{"drops an env var", `{"env": {"A": "1", "B": "2"}}`, jsonObj{{"env", jsonObj{{"A", "1"}}}}, "would DROP env var(s): env.B", nil},
+		{"read-only file", `{"a": 1}`, jsonObj{{"a", int64(2)}}, "read-only on purpose", func(t *testing.T, p string) {
 			if err := os.Chmod(p, 0o444); err != nil {
 				t.Fatal(err)
 			}
@@ -188,7 +188,7 @@ func TestSnSettingsWriteRefusals(t *testing.T) {
 func TestSnSettingsReadForWriteNeverInventsData(t *testing.T) {
 	c, p, _ := snSettingsCtx(t)
 	// missing: ok for a read, but there is nothing to write back
-	if v, ok := ssReadSettingsChecked(c); !ok || len(v.(pyObj)) != 0 {
+	if v, ok := ssReadSettingsChecked(c); !ok || len(v.(jsonObj)) != 0 {
 		t.Errorf("missing file: %v %v", v, ok)
 	}
 	if _, ok := ssSettingsReadForWrite(c); ok {
@@ -205,7 +205,7 @@ func TestSnSettingsReadForWriteNeverInventsData(t *testing.T) {
 	snWrite(t, p, `"x"`)
 	if v, ok := ssReadSettingsChecked(c); !ok {
 		t.Error("valid JSON read as broken")
-	} else if _, isObj := v.(pyObj); isObj {
+	} else if _, isObj := v.(jsonObj); isObj {
 		t.Error("a string document came back as an object")
 	}
 	snWrite(t, p, "{oops")
@@ -229,26 +229,26 @@ func TestSnSettingsConcurrentEditIsMerged(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d = pyObjSet(d, "model", "sonnet")
-	d = pyObjSet(d, "env", pyObjSet(d[1].v.(pyObj), "MINE", "y"))
+	d = jsonObjSet(d, "model", "sonnet")
+	d = jsonObjSet(d, "env", jsonObjSet(d[1].v.(jsonObj), "MINE", "y"))
 	if !ssWriteSettingsAtomic(c, d) {
 		t.Fatalf("write refused: %s", ssSettingsState.lastRefusal)
 	}
 	after, _ := snRead(t, p)
 	got := snParse(t, after)
-	if m, _ := pyObjGet(got, "model"); m != "sonnet" {
+	if m, _ := jsonObjGet(got, "model"); m != "sonnet" {
 		t.Errorf("our change lost: model = %v", m)
 	}
-	if v, _ := pyObjGet(got, "theirKey"); v != true {
+	if v, _ := jsonObjGet(got, "theirKey"); v != true {
 		t.Errorf("their key lost:\n%s", after)
 	}
-	if _, has := pyObjGet(got, "extra"); !has {
+	if _, has := jsonObjGet(got, "extra"); !has {
 		t.Errorf("their second key lost:\n%s", after)
 	}
-	env, _ := pyObjGet(got, "env")
-	eo, _ := env.(pyObj)
+	env, _ := jsonObjGet(got, "env")
+	eo, _ := env.(jsonObj)
 	for _, k := range []string{"A", "THEIRS", "MINE"} {
-		if _, has := pyObjGet(eo, k); !has {
+		if _, has := jsonObjGet(eo, k); !has {
 			t.Errorf("env.%s lost:\n%s", k, after)
 		}
 	}
@@ -264,7 +264,7 @@ func TestSnSettingsLeaseDenied(t *testing.T) {
 		t.Fatal("test lease not acquired")
 	}
 	defer holder.release()
-	if ssWriteSettingsAtomic(c, pyObj{{"a", int64(2)}}) {
+	if ssWriteSettingsAtomic(c, jsonObj{{"a", int64(2)}}) {
 		t.Fatal("write succeeded while another holder had the lease")
 	}
 	if after, _ := snRead(t, p); after != `{"a": 1}` {
@@ -307,7 +307,7 @@ func TestSnSettingsLicensedRemoval(t *testing.T) {
 
 func TestSnPyEqual(t *testing.T) {
 	load := func(s string) any {
-		v, err := pyJSONLoads(s)
+		v, err := jsonLoads(s)
 		if err != nil {
 			t.Fatal(err)
 		}

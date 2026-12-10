@@ -163,7 +163,7 @@ func ptArchiveOriginal(snap, sid, key, content string) bool {
 	if !lock.acquire() {
 		return false
 	}
-	meta := pyObj{{"tool_name", "Bash"}, {"tool_use_id", key}, {"args_hash", nil}, {"file_path", nil}, {"language", nil},
+	meta := jsonObj{{"tool_name", "Bash"}, {"tool_use_id", key}, {"args_hash", nil}, {"file_path", nil}, {"language", nil},
 		{"chars", pyStrLen(safe)}, {"original_chars", pyStrLen(content)}, {"tokens_est", int64(float64(pyStrLen(safe)) / ptCodeCharsPerTok)},
 		{"truncated", false}, {"timestamp", rdPyISOUTC(time.Now())}, {"archived_from", "compress_with_preservation"}}
 	written := func() bool {
@@ -176,7 +176,7 @@ func ptArchiveOriginal(snap, sid, key, content string) bool {
 		if ptUnsafeEntry(entry) {
 			return false
 		}
-		if writeStringAtomic(entry, pyDumps(append(append(pyObj(nil), meta...), pyKV{"response", safe}), true, false), 0o600) != nil {
+		if writeStringAtomic(entry, jsonDumps(append(append(jsonObj(nil), meta...), jsonKV{"response", safe}), true, false), 0o600) != nil {
 			return false
 		}
 		_ = os.Chmod(entry, 0o600)
@@ -188,7 +188,7 @@ func ptArchiveOriginal(snap, sid, key, content string) bool {
 		if err != nil {
 			return false
 		}
-		_, werr := f.WriteString(pyDumps(meta, true, false) + ptTextNewline())
+		_, werr := f.WriteString(jsonDumps(meta, true, false) + ptTextNewline())
 		if cerr := f.Close(); werr != nil || cerr != nil {
 			return false
 		}
@@ -232,10 +232,10 @@ func (j *ptCompressJob) run(r *ptRun, stdout, stderr, nudge, covSID string) stri
 // ptUpdatedToolOutput is _emit_updated_tool_output (no redaction warning:
 // custom patterns are ruled out by the plan).
 func ptUpdatedToolOutput(stdout, stderr, nudge string) string {
-	hso := pyObj{{"hookEventName", "PostToolUse"},
-		{"updatedToolOutput", pyObj{{"stdout", stdout}, {"stderr", stderr}, {"interrupted", false}, {"isImage", false}}}}
+	hso := jsonObj{{"hookEventName", "PostToolUse"},
+		{"updatedToolOutput", jsonObj{{"stdout", stdout}, {"stderr", stderr}, {"interrupted", false}, {"isImage", false}}}}
 	if nudge != "" {
-		hso = append(hso, pyKV{"additionalContext", nudge})
+		hso = append(hso, jsonKV{"additionalContext", nudge})
 	}
-	return pyDumps(pyObj{{"hookSpecificOutput", hso}}, true, false) + "\n"
+	return jsonDumps(jsonObj{{"hookSpecificOutput", hso}}, true, false) + "\n"
 }

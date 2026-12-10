@@ -1,7 +1,7 @@
 package main
 
 // col_claims_py.go: Python value helpers shared by col_claims/col_loop/col_agg
-// (parsed transcripts are pyObj trees whose numbers may be json.Number, int64
+// (parsed transcripts are jsonObj trees whose numbers may be json.Number, int64
 // or float64).
 
 import (
@@ -11,14 +11,14 @@ import (
 )
 
 // colGet is d.get(k) (nil for a missing key or None).
-func colGet(o pyObj, k string) any {
-	v, _ := pyObjGet(o, k)
+func colGet(o jsonObj, k string) any {
+	v, _ := jsonObjGet(o, k)
 	return v
 }
 
 // colGetDef is d.get(k, def).
-func colGetDef(o pyObj, k string, def any) any {
-	if v, ok := pyObjGet(o, k); ok {
+func colGetDef(o jsonObj, k string, def any) any {
+	if v, ok := jsonObjGet(o, k); ok {
 		return v
 	}
 	return def
@@ -26,11 +26,11 @@ func colGetDef(o pyObj, k string, def any) any {
 
 // colObjOrEmpty is `v or {}` for a value that must then be a dict (anything
 // else would raise AttributeError in Python: hand off).
-func colObjOrEmpty(v any) pyObj {
+func colObjOrEmpty(v any) jsonObj {
 	if !colTruthy(v) {
-		return pyObj{}
+		return jsonObj{}
 	}
-	o, ok := v.(pyObj)
+	o, ok := v.(jsonObj)
 	if !ok {
 		colFail("dict_expected")
 	}
@@ -56,7 +56,7 @@ func colTruthy(v any) bool {
 		return pyTruthyAny(x)
 	case pyNum:
 		return x.truthy()
-	case pyObj:
+	case jsonObj:
 		return len(x) > 0
 	case []any:
 		return len(x) > 0
@@ -127,14 +127,14 @@ func colBindAll(args []any) []any {
 }
 
 // colCopyObj is dict(o) (a shallow copy).
-func colCopyObj(o pyObj) pyObj { return append(pyObj(nil), o...) }
+func colCopyObj(o jsonObj) jsonObj { return append(jsonObj(nil), o...) }
 
 // colDumps is json.dumps(v).
 func colDumps(v any) string {
 	if o, ok := v.(map[string]any); ok && len(o) > 1 {
 		colFail("dumps_of_unordered_map")
 	}
-	return pyDumps(v, true, false)
+	return jsonDumps(v, true, false)
 }
 
 // colDBErr is err as a *pyDBError (Python's sqlite3.Error), nil otherwise.

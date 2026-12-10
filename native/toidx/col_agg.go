@@ -14,28 +14,28 @@ import (
 )
 
 // colSafeJSONDict is _safe_json_dict(raw) for a column value.
-func colSafeJSONDict(raw any) pyObj {
+func colSafeJSONDict(raw any) jsonObj {
 	if !colTruthy(raw) {
-		return pyObj{}
+		return jsonObj{}
 	}
 	s, ok := raw.(string)
 	if !ok {
 		if _, isBlob := raw.([]byte); isBlob {
 			colFail("json_dict_of_blob")
 		}
-		return pyObj{} // json.loads(int/float) raises TypeError: caught
+		return jsonObj{} // json.loads(int/float) raises TypeError: caught
 	}
-	v, err := pyJSONLoads(s)
+	v, err := jsonLoads(s)
 	if err != nil {
 		if err == errPyJSONDecode {
-			return pyObj{}
+			return jsonObj{}
 		}
 		colFail("json_dict_unsure")
 	}
-	if o, ok := v.(pyObj); ok {
+	if o, ok := v.(jsonObj); ok {
 		return o
 	}
-	return pyObj{}
+	return jsonObj{}
 }
 
 // colRebuildAggregateTables is _rebuild_aggregate_tables(conn). It never

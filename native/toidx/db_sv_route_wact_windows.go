@@ -31,11 +31,11 @@ func dbSvRouteSettledBefore(paths []string, startUS int64) bool {
 }
 
 // dbSvRouteMergeUsage is weekly_activity._merge_model_usage(into, extra).
-func dbSvRouteMergeUsage(into pyObj, extra any) pyObj {
+func dbSvRouteMergeUsage(into jsonObj, extra any) jsonObj {
 	if !ptQTruthy(extra) {
 		return into
 	}
-	d, isDict := extra.(pyObj)
+	d, isDict := extra.(jsonObj)
 	if !isDict {
 		dbSvRouteThrow("attribute")
 	}
@@ -50,37 +50,37 @@ func dbSvRouteMergeUsage(into pyObj, extra any) pyObj {
 		}
 		if value > 0 {
 			cur := 0.0
-			if v, has := pyObjGet(into, kv.k); has {
+			if v, has := jsonObjGet(into, kv.k); has {
 				cur = v.(float64)
 			}
-			into = pyObjSet(into, kv.k, float64(cur+value))
+			into = jsonObjSet(into, kv.k, float64(cur+value))
 		}
 	}
 	return into
 }
 
 // dbSvRouteMergeBreakdown is weekly_activity._merge_breakdown(into, extra).
-func dbSvRouteMergeBreakdown(into pyObj, extra any) pyObj {
+func dbSvRouteMergeBreakdown(into jsonObj, extra any) jsonObj {
 	if !ptQTruthy(extra) {
 		return into
 	}
-	d, isDict := extra.(pyObj)
+	d, isDict := extra.(jsonObj)
 	if !isDict {
 		dbSvRouteThrow("attribute")
 	}
 	for _, kv := range d {
-		parts, isDict := kv.v.(pyObj)
+		parts, isDict := kv.v.(jsonObj)
 		if !isDict {
 			continue
 		}
-		target := pyObj{}
-		if v, has := pyObjGet(into, kv.k); has {
-			target = v.(pyObj)
+		target := jsonObj{}
+		if v, has := jsonObjGet(into, kv.k); has {
+			target = v.(jsonObj)
 		}
 		for _, p := range parts {
 			_, isBool := p.v.(bool)
 			n, isNum := ptQNumOf(p.v)
-			cur, has := pyObjGet(target, p.k)
+			cur, has := jsonObjGet(target, p.k)
 			switch {
 			case isNum && !isBool:
 				base := pyI(0)
@@ -91,7 +91,7 @@ func dbSvRouteMergeBreakdown(into pyObj, extra any) pyObj {
 					}
 					base = b
 				}
-				target = pyObjSet(target, p.k, pyAddN(base, n).value())
+				target = jsonObjSet(target, p.k, pyAddN(base, n).value())
 			case p.k == "requests":
 				if l, isList := p.v.([]any); isList {
 					var merged []any
@@ -102,17 +102,17 @@ func dbSvRouteMergeBreakdown(into pyObj, extra any) pyObj {
 						}
 						merged = append(merged, prev...)
 					}
-					target = pyObjSet(target, p.k, append(append([]any{}, merged...), l...))
+					target = jsonObjSet(target, p.k, append(append([]any{}, merged...), l...))
 					continue
 				}
 				if !has {
-					target = pyObjSet(target, p.k, p.v)
+					target = jsonObjSet(target, p.k, p.v)
 				}
 			case !has:
-				target = pyObjSet(target, p.k, p.v)
+				target = jsonObjSet(target, p.k, p.v)
 			}
 		}
-		into = pyObjSet(into, kv.k, target)
+		into = jsonObjSet(into, kv.k, target)
 	}
 	return into
 }
@@ -130,7 +130,7 @@ func dbSvRouteWindowEnd(path, we string, endUS int64) string {
 }
 
 // dbSvRouteActivityPrice is weekly_activity.price(facade, conn, start, end, tier) (nil = None).
-func dbSvRouteActivityPrice(c *dbCtx, db *pyDB, w *dbSvRouteActWin) pyObj {
+func dbSvRouteActivityPrice(c *dbCtx, db *pyDB, w *dbSvRouteActWin) jsonObj {
 	env := dbDetectColEnv(c)
 	type entry struct{ name, date, last, cost any }
 	var paths []entry
@@ -206,19 +206,19 @@ func dbSvRouteActivityPrice(c *dbCtx, db *pyDB, w *dbSvRouteActWin) pyObj {
 			}
 			if replayed > 0 {
 				have := dbSvRouteKeyNum(parsed, "message_count")
-				parsed = pyObjSet(colCopyObj(parsed), "message_count", max(0, dbSvRouteTrunc(have)-replayed))
+				parsed = jsonObjSet(colCopyObj(parsed), "message_count", max(0, dbSvRouteTrunc(have)-replayed))
 			}
 		}
 		if len(parsed) == 0 {
-			parsed = pyObj{{"total_input_tokens", int64(0)}, {"total_output_tokens", int64(0)},
+			parsed = jsonObj{{"total_input_tokens", int64(0)}, {"total_output_tokens", int64(0)},
 				{"total_cache_create_1h", int64(0)}, {"total_cache_create_5m", int64(0)},
-				{"cache_hit_rate", int64(0)}, {"model_usage", pyObj{}}, {"api_calls", int64(0)},
+				{"cache_hit_rate", int64(0)}, {"model_usage", jsonObj{}}, {"api_calls", int64(0)},
 				{"message_count", int64(0)}}
 		}
 		inp, out := dbSvRouteKeyNum(parsed, "total_input_tokens"), dbSvRouteKeyNum(parsed, "total_output_tokens")
 		cw1, cw5 := dbSvRouteKeyNum(parsed, "total_cache_create_1h"), dbSvRouteKeyNum(parsed, "total_cache_create_5m")
 		childRead := pyI(0)
-		apiCalls, has := pyObjGet(parsed, "api_calls")
+		apiCalls, has := jsonObjGet(parsed, "api_calls")
 		if !has {
 			dbSvRouteThrow("key")
 		}
@@ -228,8 +228,8 @@ func dbSvRouteActivityPrice(c *dbCtx, db *pyDB, w *dbSvRouteActWin) pyObj {
 		if ptQTruthy(apiCalls) {
 			calls = dbSvRouteNum(apiCalls)
 		}
-		usage := dbSvRouteMergeUsage(pyObj{}, colGet(parsed, "model_usage"))
-		breakdown := dbSvRouteMergeBreakdown(pyObj{}, colGet(parsed, "model_usage_breakdown"))
+		usage := dbSvRouteMergeUsage(jsonObj{}, colGet(parsed, "model_usage"))
+		breakdown := dbSvRouteMergeBreakdown(jsonObj{}, colGet(parsed, "model_usage_breakdown"))
 		for _, child := range children {
 			cp := colParseSessionWindow(env, child, ws, dbSvRouteWindowEnd(child, we, w.endUS))
 			if len(cp) == 0 {
@@ -255,11 +255,11 @@ func dbSvRouteActivityPrice(c *dbCtx, db *pyDB, w *dbSvRouteActWin) pyObj {
 		} else {
 			costs = float64(costs + pyMaxN(pyFl(0.0), pyFl(floatOf(p.cost))).f)
 		}
-		mu, has := pyObjGet(parsed, "model_usage")
+		mu, has := jsonObjGet(parsed, "model_usage")
 		if !has {
 			dbSvRouteThrow("key")
 		}
-		msgs, has := pyObjGet(parsed, "message_count")
+		msgs, has := jsonObjGet(parsed, "message_count")
 		if !has {
 			dbSvRouteThrow("key")
 		}
@@ -269,8 +269,8 @@ func dbSvRouteActivityPrice(c *dbCtx, db *pyDB, w *dbSvRouteActWin) pyObj {
 			hit = dbSvRouteDiv(read, inp).f
 		}
 		rows = append(rows, []any{inp.value(), out.value(), cw5.value(), cw1.value(), hit,
-			pyDumps(mu, true, false), pyDumps(usage, true, false),
-			calls.value(), dbSvRouteNum(msgs).value(), pyDumps(breakdown, true, false)})
+			jsonDumps(mu, true, false), jsonDumps(usage, true, false),
+			calls.value(), dbSvRouteNum(msgs).value(), jsonDumps(breakdown, true, false)})
 	}
 	total := int64(len(rows)) + missing
 	var costShare any
@@ -282,7 +282,7 @@ func dbSvRouteActivityPrice(c *dbCtx, db *pyDB, w *dbSvRouteActWin) pyObj {
 	}
 	result := colTailPriceRows(c, rows, 0)
 	if result != nil {
-		result = pyObjSet(result, "coverage", pyObj{{"priced_sessions", int64(len(rows))},
+		result = jsonObjSet(result, "coverage", jsonObj{{"priced_sessions", int64(len(rows))},
 			{"total_sessions", total}, {"missing_recorded_cost_share", costShare}})
 	}
 	return result

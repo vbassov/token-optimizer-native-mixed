@@ -240,7 +240,7 @@ func (c *flCtx) checkpoint() {
 	var capture func() string
 	if !flSure("checkpoint", func() {
 		e := flEnv()
-		cacheOf := func(file string) pyObj {
+		cacheOf := func(file string) jsonObj {
 			if ptQExists(file) {
 				return ptQReadQualityCache(e.cachePathFor(file))
 			}
@@ -410,7 +410,7 @@ func flArchiveDirSure(dir string) {
 		ptQFail("archive manifest that is not UTF-8")
 	}
 	for _, line := range pySplitlines(flUniversalNewlines(string(raw))) {
-		pv, perr := pyJSONLoads(line)
+		pv, perr := jsonLoads(line)
 		if perr == errPyJSONUnsure {
 			ptQFail("archive manifest line this port cannot judge")
 		}
@@ -422,7 +422,7 @@ func flArchiveDirSure(dir string) {
 		if perr != nil {
 			continue
 		}
-		obj, isObj := pv.(pyObj)
+		obj, isObj := pv.(jsonObj)
 		if !isObj || rec == nil {
 			ptQFail("archive manifest line that is not an object") // record.get raises AttributeError
 		}

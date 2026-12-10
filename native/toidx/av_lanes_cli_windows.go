@@ -82,7 +82,7 @@ func avColdReport(x *avCtx, status, asJSON bool) {
 	if v := ptQGet(drops, "cost_saved_usd", nil); ptQTruthy(v) {
 		dollars = avFloatOf(v)
 	}
-	result := pyObj{{"days", int64(30)}, {"events", events}, {"cost_saved_usd", dollars}}
+	result := jsonObj{{"days", int64(30)}, {"events", events}, {"cost_saved_usd", dollars}}
 	if status {
 		choices := []string{"continue", "compact", "fresh", "unknown"}
 		counts := map[string]int64{}
@@ -93,23 +93,23 @@ func avColdReport(x *avCtx, status, asJSON bool) {
 				}
 			}
 		}
-		tally, line := pyObj{}, ""
+		tally, line := jsonObj{}, ""
 		for i, choice := range choices {
-			tally = append(tally, pyKV{choice, counts[choice]})
+			tally = append(tally, jsonKV{choice, counts[choice]})
 			if i > 0 {
 				line += ", "
 			}
 			line += choice + " " + itoa64(counts[choice])
 		}
 		mode := avColdMode(x)
-		result = pyObj{{"mode", mode}, {"pool", result}, {"counts", tally}}
+		result = jsonObj{{"mode", mode}, {"pool", result}, {"counts", tally}}
 		if !asJSON {
 			x.c.Print(avColdLabel + " mode: " + mode)
 			x.c.Print("Choices: " + line)
 		}
 	}
 	if asJSON {
-		x.c.Print(pyDumpsIndent(result, true))
+		x.c.Print(jsonDumpsIndent(result, true))
 		return
 	}
 	x.c.Print("Last 30 days: " + dbDetectComma(events) + " cold resumes, $" + avCommaFixed(dollars, 2) +
@@ -132,7 +132,7 @@ func runAutocompactAdvice(args []string) int {
 			case asJSON && advice == nil:
 				x.c.Print("null")
 			case asJSON:
-				x.c.Print(pyDumps(advice, true, false))
+				x.c.Print(jsonDumps(advice, true, false))
 			case advice == nil:
 				x.c.Print("No compact-window recommendation is available.")
 			case ptQTruthy(ptQGet(advice, "blocked", nil)):

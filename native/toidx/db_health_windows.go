@@ -41,11 +41,11 @@ func init() {
 	dbRegister(dbUnit{ID: "health", Keys: []string{"health"}, Build: dbHealthBuild})
 }
 
-func dbHealthBuild(c *dbCtx) (pyObj, error) {
+func dbHealthBuild(c *dbCtx) (jsonObj, error) {
 	if c.PluginRoot == "" {
 		ptQFail("db_health_plugin_root_unknown") // _measure_cli resolves measure.__file__
 	}
-	return pyObj{{"health", dbHealthCollect(c)}}, nil
+	return jsonObj{{"health", dbHealthCollect(c)}}, nil
 }
 
 type dbHealthSession struct {
@@ -57,7 +57,7 @@ type dbHealthSession struct {
 	identity  string
 }
 
-func dbHealthCollect(c *dbCtx) pyObj {
+func dbHealthCollect(c *dbCtx) jsonObj {
 	installed, hasInstalled := dbHealthInstalledVersion(c)
 	sessions := dbHealthSessions(c)
 	now := dbEpoch(c.Now())
@@ -120,7 +120,7 @@ func dbHealthCollect(c *dbCtx) pyObj {
 		for i, f := range flags {
 			flagList[i] = f
 		}
-		running = append(running, pyObj{
+		running = append(running, jsonObj{
 			{"pid", int64(s.pid)},
 			{"started", s.started},
 			{"elapsed_seconds", s.elapsed},
@@ -182,7 +182,7 @@ func dbHealthCollect(c *dbCtx) pyObj {
 
 	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
 		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
-	return pyObj{
+	return jsonObj{
 		{"installed_version", installedV},
 		{"running_sessions", running},
 		{"automated", automated},
@@ -481,9 +481,9 @@ func dbHealthPidIs(v any, pid uint32) bool {
 
 // dbHealthActivity is session_activity.activity(pid, now, elapsed_seconds=elapsed)
 // as the dashboard reads it: the dict and the fields the flags use.
-func dbHealthActivity(c *dbCtx, pid uint32, elapsed int64, now float64) (act pyObj, source, status string, idle int64, hasIdle, tmux bool) {
-	none := func(reason string) (pyObj, string, string, int64, bool, bool) {
-		return pyObj{{"status", nil}, {"last_active_ts", nil}, {"idle_seconds", nil}, {"tmux", nil},
+func dbHealthActivity(c *dbCtx, pid uint32, elapsed int64, now float64) (act jsonObj, source, status string, idle int64, hasIdle, tmux bool) {
+	none := func(reason string) (jsonObj, string, string, int64, bool, bool) {
+		return jsonObj{{"status", nil}, {"last_active_ts", nil}, {"idle_seconds", nil}, {"tmux", nil},
 			{"source", "none"}, {"reason", reason}, {"verified", false}}, "none", "", 0, false, false
 	}
 	base := c.ClaudeDir
@@ -495,15 +495,15 @@ func dbHealthActivity(c *dbCtx, pid uint32, elapsed int64, now float64) (act pyO
 	if err != nil || !utf8.Valid(raw) {
 		return none("unreadable")
 	}
-	v, err := pyJSONLoads(ssDmnUniversalNewlines(string(raw)))
+	v, err := jsonLoads(ssDmnUniversalNewlines(string(raw)))
 	if err == errPyJSONUnsure {
 		ptQFail("db_health_activity_json")
 	}
-	record, isObj := v.(pyObj)
+	record, isObj := v.(jsonObj)
 	if err != nil || !isObj {
 		return none("unreadable")
 	}
-	recPID, hasPID := pyObjGet(record, "pid")
+	recPID, hasPID := jsonObjGet(record, "pid")
 	if hasPID && recPID != nil && !dbHealthPidIs(recPID, pid) {
 		return none("pid_mismatch")
 	}
@@ -549,7 +549,7 @@ func dbHealthActivity(c *dbCtx, pid uint32, elapsed int64, now float64) (act pyO
 	if t, _ := ptQGet(record, "tmux", nil).(string); t != "" {
 		tmux, tmuxV = true, t
 	}
-	return pyObj{{"status", statusV}, {"last_active_ts", lastActive}, {"idle_seconds", idleV}, {"tmux", tmuxV},
+	return jsonObj{{"status", statusV}, {"last_active_ts", lastActive}, {"idle_seconds", idleV}, {"tmux", tmuxV},
 		{"source", "record"}, {"reason", "ok"}, {"verified", verified}}, "record", status, idle, hasIdle, tmux
 }
 

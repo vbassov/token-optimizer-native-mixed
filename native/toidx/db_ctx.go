@@ -48,7 +48,7 @@ func (c *dbCtx) savDays() int64 {
 }
 
 type dbResult struct {
-	out pyObj
+	out jsonObj
 	err error
 }
 
@@ -184,7 +184,7 @@ func (c *dbCtx) run(id string) *dbResult {
 	return r
 }
 
-func dbCheckOutput(u dbUnit, out pyObj) error {
+func dbCheckOutput(u dbUnit, out jsonObj) error {
 	seen := map[string]bool{}
 	for _, kv := range out {
 		if !dbInList(u.Keys, kv.k) || seen[kv.k] {

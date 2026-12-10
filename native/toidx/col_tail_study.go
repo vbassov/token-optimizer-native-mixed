@@ -40,7 +40,7 @@ func colTailStudy(e *colEnv) {
 	}()
 	study := colVSStudy(e, e.DB, now-30*86400*1_000_000, now, tables, deadline,
 		filepath.Join(e.SnapDir, "verbosity-walk-cache"))
-	study = append(study, pyKV{"version", int64(1)}, pyKV{"computed_at_utc", colCtdISO(now)}, pyKV{"days", int64(30)})
+	study = append(study, jsonKV{"version", int64(1)}, jsonKV{"computed_at_utc", colCtdISO(now)}, jsonKV{"days", int64(30)})
 	path := filepath.Join(e.SnapDir, "verbosity-study.json")
 	text := strings.ReplaceAll(colVSDumpsIndent1(study), "\n", "\r\n") // write_text: text mode
 	_ = writeStringAtomic(path, text, 0o666)
@@ -52,11 +52,11 @@ func colTailLoadStudy(e *colEnv, now int64) (int64, bool) {
 	if !ok {
 		return 0, false
 	}
-	data, isDict := v.(pyObj)
+	data, isDict := v.(jsonObj)
 	if !isDict || !colCtdJSONEqInt(colGet(data, "version"), 1) {
 		return 0, false
 	}
-	cv, has := pyObjGet(data, "computed_at_utc")
+	cv, has := jsonObjGet(data, "computed_at_utc")
 	if !has {
 		return 0, false // KeyError
 	}

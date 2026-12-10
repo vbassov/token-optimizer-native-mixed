@@ -117,7 +117,7 @@ func (g *dbGapLean) verified(cutoff string) (res any) {
 		tokens = ptQAddInt(tokens, ptQAddInt(max(0, saved), s.carryTokens))
 		cost = float64(cost + float64(s.oneshot+s.carryCost))
 	}
-	return pyObj{{"events", events}, {"tokens_saved", tokens},
+	return jsonObj{{"events", events}, {"tokens_saved", tokens},
 		{"cost_saved_usd", pyRoundN(pyFl(cost), 6).f}, {"evidence", "estimated"}}
 }
 
@@ -588,7 +588,7 @@ func dbGapLeanDeliveries(path string) ([]dbGapLeanDelivery, bool) {
 		if !ok {
 			continue
 		}
-		text := pyDumps(attD, true, false)
+		text := jsonDumps(attD, true, false)
 		for i := 0; ; {
 			j := strings.Index(text[i:], colLRMark)
 			if j < 0 {
@@ -607,15 +607,15 @@ func dbGapLeanDeliveries(path string) ([]dbGapLeanDelivery, bool) {
 
 // dbGapLeanLoadsLine is json.loads of one text-mode line (errors="replace"): nil where it
 // raises a ValueError; a value that is not a dict raises (the caller's obj.get).
-func dbGapLeanLoadsLine(lb []byte) pyObj {
-	v, err := pyJSONLoads(cmDecodeUTF8Replace(lb))
+func dbGapLeanLoadsLine(lb []byte) jsonObj {
+	v, err := jsonLoads(cmDecodeUTF8Replace(lb))
 	if err == errPyJSONUnsure {
 		ptQFail("db_gap_lean_json_unsure")
 	}
 	if err != nil {
 		return nil
 	}
-	obj, isDict := v.(pyObj)
+	obj, isDict := v.(jsonObj)
 	if !isDict {
 		dbGapLeanThrow("AttributeError: obj.get on a value that is not a dict")
 	}
@@ -625,13 +625,13 @@ func dbGapLeanLoadsLine(lb []byte) pyObj {
 // dbGapLeanOrDict is `v or {}` (still any: a truthy non-dict raises only where .get runs).
 func dbGapLeanOrDict(v any) any {
 	if !colTruthy(v) {
-		return pyObj{}
+		return jsonObj{}
 	}
 	return v
 }
 
-func dbGapLeanMustDict(v any) pyObj {
-	d, ok := v.(pyObj)
+func dbGapLeanMustDict(v any) jsonObj {
+	d, ok := v.(jsonObj)
 	if !ok {
 		dbGapLeanThrow("AttributeError: .get on a value that is not a dict")
 	}

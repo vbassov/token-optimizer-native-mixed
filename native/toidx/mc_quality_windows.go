@@ -76,11 +76,11 @@ func mcQualityTranscript(e *ptQEnv, sid string) string {
 // mcKey is d[key]; a missing key or a non-dict fails as Python's KeyError or
 // TypeError traceback does (a hand-edited quality cache).
 func mcKey(d any, key string) any {
-	o, ok := d.(pyObj)
+	o, ok := d.(jsonObj)
 	if !ok {
 		mcFail("a quality cache value that is not a dict (looking up " + key + ")")
 	}
-	v, ok := pyObjGet(o, key)
+	v, ok := jsonObjGet(o, key)
 	if !ok {
 		mcFail("a quality cache entry without " + key)
 	}
@@ -112,11 +112,11 @@ func runQuality(args []string) int {
 				line("[Token Optimizer] " + msg)
 				return 0
 			}
-			obj := pyObj{{"error", msg}}
+			obj := jsonObj{{"error", msg}}
 			if reason != "" {
-				obj = append(obj, pyKV{"reason", reason})
+				obj = append(obj, jsonKV{"reason", reason})
 			}
-			line(pyDumps(obj, true, false))
+			line(jsonDumps(obj, true, false))
 			return 0
 		}
 		file := mcQualityTranscript(e, sid)
@@ -132,20 +132,20 @@ func runQuality(args []string) int {
 				return unmeasurable("Session log is unmeasurable.", reason)
 			}
 			result = e.computeQualityScoreRaw(qd, "")
-			result = pyObjSet(result, "session_file", ptQPathName(file))
-			result = pyObjSet(result, "total_messages", int64(len(qd.Messages)))
-			result = pyObjSet(result, "decisions_found", int64(len(qd.Decisions)))
+			result = jsonObjSet(result, "session_file", ptQPathName(file))
+			result = jsonObjSet(result, "total_messages", int64(len(qd.Messages)))
+			result = jsonObjSet(result, "decisions_found", int64(len(qd.Decisions)))
 		}
-		var kept pyObj
+		var kept jsonObj
 		for _, kv := range result {
 			if kv.k != "_quality_checkpoint" {
 				kept = append(kept, kv)
 			}
 		}
-		result = pyObjSet(kept, "runtime", "claude")
-		result = pyObjSet(result, "runtime_label", "Claude Code")
+		result = jsonObjSet(kept, "runtime", "claude")
+		result = jsonObjSet(result, "runtime_label", "Claude Code")
 		if asJSON {
-			line(pyDumpsIndent(result, true))
+			line(jsonDumpsIndent(result, true))
 			return 0
 		}
 		mcQualityReport(result, line)
@@ -153,7 +153,7 @@ func runQuality(args []string) int {
 	})
 }
 
-func mcQualityReport(result pyObj, line func(string)) {
+func mcQualityReport(result jsonObj, line func(string)) {
 	if v, ok := ptQGet(result, "measured", nil).(bool); ok && !v {
 		line("\n  Context Quality: ~" + upsFmtAny(mcKey(result, "score")) + " (unmeasured)\n")
 		return
@@ -161,7 +161,7 @@ func mcQualityReport(result pyObj, line func(string)) {
 	scoreV := mcKey(result, "score")
 	score := ptQMustNum(scoreV).float()
 	bd := mcKey(result, "breakdown")
-	bdo, _ := bd.(pyObj)
+	bdo, _ := bd.(jsonObj)
 	band := "Critical"
 	switch {
 	case score >= 85:
@@ -171,7 +171,7 @@ func mcQualityReport(result pyObj, line func(string)) {
 	case score >= 50:
 		band = "Degraded"
 	}
-	cfd, _ := ptQGet(bdo, "context_fill_degradation", pyObj{}).(pyObj)
+	cfd, _ := ptQGet(bdo, "context_fill_degradation", jsonObj{}).(jsonObj)
 	grade := ptQGet(result, "grade", nil)
 	if grade == nil {
 		grade = ptScoreToGrade(ptQMustNum(pyRoundN(ptQMustNum(scoreV), 0).value()).i)

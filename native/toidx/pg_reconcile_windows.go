@@ -31,7 +31,7 @@ type pgRecReport struct {
 type pgReconcile struct {
 	home                       string
 	installedPath, marketsPath string
-	registry, markets          pyObj
+	registry, markets          jsonObj
 	reported                   []pgRecReport
 	rmInstalled, rmMarkets     []string
 	// results
@@ -42,25 +42,25 @@ type pgReconcile struct {
 
 // pgLoadManifest is _load_installed_plugins / _load_known_marketplaces: the
 // parsed dict, or {} on any failure.
-func pgLoadManifest(path string) pyObj {
+func pgLoadManifest(path string) jsonObj {
 	if !isFileFollow(path) {
-		return pyObj{}
+		return jsonObj{}
 	}
 	st, err := os.Stat(path)
 	if err != nil || st.Size() > pgMaxManifestBytes {
-		return pyObj{}
+		return jsonObj{}
 	}
 	data, err := os.ReadFile(path)
 	if err != nil || !utf8.Valid(data) {
-		return pyObj{}
+		return jsonObj{}
 	}
-	v, err := pyJSONLoads(ssPyText(data))
+	v, err := jsonLoads(ssPyText(data))
 	if err == errPyJSONUnsure {
 		ptQFail("manifest JSON this port cannot decode")
 	}
-	o, isObj := v.(pyObj)
+	o, isObj := v.(jsonObj)
 	if err != nil || !isObj {
-		return pyObj{}
+		return jsonObj{}
 	}
 	return o
 }
@@ -102,7 +102,7 @@ func pgReconcilePlan(home string) *pgReconcile {
 		installedPath: filepath.Join(home, "plugins", "installed_plugins.json"),
 		marketsPath:   filepath.Join(home, "plugins", "known_marketplaces.json")}
 	r.registry = pgLoadManifest(r.installedPath)
-	plugins, _ := ptQGet(r.registry, "plugins", pyObj{}).(pyObj)
+	plugins, _ := ptQGet(r.registry, "plugins", jsonObj{}).(jsonObj)
 	var ourKeys []string
 	for _, kv := range plugins {
 		if strings.HasPrefix(kv.k, pgPluginName+"@") {
@@ -118,7 +118,7 @@ func pgReconcilePlan(home string) *pgReconcile {
 		}
 		allGone, anyDict := true, false
 		for _, inst := range installs {
-			o, isObj := inst.(pyObj)
+			o, isObj := inst.(jsonObj)
 			if !isObj {
 				continue
 			}
@@ -147,7 +147,7 @@ func pgReconcilePlan(home string) *pgReconcile {
 			mktKeys = append(mktKeys, kv.k)
 			continue
 		}
-		if e, isObj := kv.v.(pyObj); isObj {
+		if e, isObj := kv.v.(jsonObj); isObj {
 			if loc, isStr := ptQGet(e, "installLocation", "").(string); isStr && loc != "" {
 				if pgPathSegmentsLower(loc)[pgPluginName] {
 					mktKeys = append(mktKeys, kv.k)
@@ -157,9 +157,9 @@ func pgReconcilePlan(home string) *pgReconcile {
 	}
 	sort.Strings(mktKeys)
 	for _, key := range mktKeys {
-		entry := ptQGet(r.markets, key, pyObj{})
+		entry := ptQGet(r.markets, key, jsonObj{})
 		var loc any = ""
-		e, isObj := entry.(pyObj)
+		e, isObj := entry.(jsonObj)
 		if isObj {
 			loc = ptQGet(e, "installLocation", "")
 		}
@@ -236,12 +236,12 @@ func pgBackupFile(src, parent string) string {
 
 // pgAtomicWriteJSON is _atomic_write_json(path, data): json.dump(indent=2,
 // ensure_ascii=False) and "\n" in text mode (CRLF), via a temp file.
-func pgAtomicWriteJSON(path string, data pyObj) bool {
+func pgAtomicWriteJSON(path string, data jsonObj) bool {
 	dir := filepath.Dir(path)
 	if os.MkdirAll(dir, 0o777) != nil {
 		return false
 	}
-	return writeStringAtomic(path, strings.ReplaceAll(pyDumpsIndent(data, false)+"\n", "\n", "\r\n"), 0o600) == nil
+	return writeStringAtomic(path, strings.ReplaceAll(jsonDumpsIndent(data, false)+"\n", "\n", "\r\n"), 0o600) == nil
 }
 
 // pgReconcileApply is the removal tail of reconcile_uninstall(remove=True).
@@ -279,13 +279,13 @@ func pgReconcileApply(c *ssCtx, r *pgReconcile, dry bool) {
 		if pgBackupFile(r.installedPath, dest) == "" {
 			warn("[Token Optimizer] ABORT: could not back up " + r.installedPath + "; installed_plugins entries left in place.")
 		} else {
-			plugins, _ := ptQGet(r.registry, "plugins", pyObj{}).(pyObj)
+			plugins, _ := ptQGet(r.registry, "plugins", jsonObj{}).(jsonObj)
 			for _, k := range r.rmInstalled {
 				plugins = ssObjDel(plugins, k)
 				r.removed = append(r.removed, r.installedPath+"::"+k)
 			}
-			if _, has := pyObjGet(r.registry, "plugins"); has {
-				r.registry = pyObjSet(r.registry, "plugins", plugins)
+			if _, has := jsonObjGet(r.registry, "plugins"); has {
+				r.registry = jsonObjSet(r.registry, "plugins", plugins)
 			}
 			if !pgAtomicWriteJSON(r.installedPath, r.registry) {
 				warn("[Token Optimizer] WARNING: failed to write " + r.installedPath + "; entries may remain.")

@@ -107,18 +107,18 @@ func ssSweepQleaseIsStale(path string, leaseCutoff float64, mtimeStale func() bo
 		}
 		return mtimeStale(), false // UnicodeDecodeError is a ValueError: mtime gate
 	}
-	v, err := pyJSONLoads(string(raw))
+	v, err := jsonLoads(string(raw))
 	if err == errPyJSONUnsure {
 		ptQFail("qlease JSON this port cannot judge")
 	}
 	if err != nil {
 		return mtimeStale(), false
 	}
-	owner, ok := v.(pyObj)
+	owner, ok := v.(jsonObj)
 	if !ok {
 		return false, true // owner.get: AttributeError
 	}
-	expires, _ := pyObjGet(owner, "expires_wall")
+	expires, _ := jsonObjGet(owner, "expires_wall")
 	if n, isNum := ptQNumOf(expires); isNum && ssNumPositive(n) {
 		return n.float() < leaseCutoff, false
 	}
@@ -201,18 +201,18 @@ func ssSweepCandidatePid(path string) (int64, bool) {
 			n++
 		}
 	}
-	v, err := pyJSONLoads(text)
+	v, err := jsonLoads(text)
 	if err == errPyJSONUnsure {
 		ptQFail("lease candidate JSON this port cannot judge")
 	}
 	if err != nil {
 		return 0, true
 	}
-	owner, ok := v.(pyObj)
+	owner, ok := v.(jsonObj)
 	if !ok {
 		return 0, true
 	}
-	p, has := pyObjGet(owner, "pid")
+	p, has := jsonObjGet(owner, "pid")
 	if !has {
 		return 0, true
 	}

@@ -22,7 +22,7 @@ var (
 
 const ptJSONMaxDepth = 200 // RecursionError's exact depth is not knowable here
 
-type pyJSONParser struct {
+type jsonParser struct {
 	s     []rune
 	i     int
 	depth int
@@ -33,20 +33,20 @@ type pyJSONParser struct {
 	wtf8 bool
 }
 
-// pyJSONLoads is json.loads(s): values are nil, bool, string, json.Number,
-// float64 (NaN/Infinity), []any and pyObj. Plain JSON goes through fastjson
-// (pyjson_fast.go); what only json.loads reads its own way goes through the
+// jsonLoads is json.loads(s): values are nil, bool, string, json.Number,
+// float64 (NaN/Infinity), []any and jsonObj. Plain JSON goes through fastjson
+// (json_fast.go); what only json.loads reads its own way goes through the
 // exact parser below.
-func pyJSONLoads(s string) (any, error) {
-	if v, ok := pyJSONLoadsFast(s); ok {
+func jsonLoads(s string) (any, error) {
+	if v, ok := jsonLoadsFast(s); ok {
 		return v, nil
 	}
-	return pyJSONLoadsExact(s)
+	return jsonLoadsExact(s)
 }
 
-// pyJSONLoadsExact is json.loads(s) through the exact, slower parser.
-func pyJSONLoadsExact(s string) (any, error) {
-	p := &pyJSONParser{s: []rune(s)}
+// jsonLoadsExact is json.loads(s) through the exact, slower parser.
+func jsonLoadsExact(s string) (any, error) {
+	p := &jsonParser{s: []rune(s)}
 	p.ws()
 	v, err := p.value()
 	if err != nil {
@@ -59,13 +59,13 @@ func pyJSONLoadsExact(s string) (any, error) {
 	return v, nil
 }
 
-func (p *pyJSONParser) ws() {
+func (p *jsonParser) ws() {
 	for p.i < len(p.s) && (p.s[p.i] == ' ' || p.s[p.i] == '\t' || p.s[p.i] == '\n' || p.s[p.i] == '\r') {
 		p.i++
 	}
 }
 
-func (p *pyJSONParser) lit(word string) bool {
+func (p *jsonParser) lit(word string) bool {
 	w := []rune(word)
 	if p.i+len(w) > len(p.s) {
 		return false
@@ -81,7 +81,7 @@ func (p *pyJSONParser) lit(word string) bool {
 
 func isASCIIDigit(r rune) bool { return r >= '0' && r <= '9' }
 
-func (p *pyJSONParser) value() (any, error) {
+func (p *jsonParser) value() (any, error) {
 	if p.i >= len(p.s) {
 		return nil, errPyJSONDecode
 	}
@@ -111,7 +111,7 @@ func (p *pyJSONParser) value() (any, error) {
 	return nil, errPyJSONDecode
 }
 
-func (p *pyJSONParser) number() (any, error) {
+func (p *jsonParser) number() (any, error) {
 	start := p.i
 	if p.s[p.i] == '-' {
 		if p.i+1 >= len(p.s) || !isASCIIDigit(p.s[p.i+1]) {
@@ -172,7 +172,7 @@ func hexVal(r rune) int {
 	return -1
 }
 
-func (p *pyJSONParser) hex4() (rune, bool) {
+func (p *jsonParser) hex4() (rune, bool) {
 	if p.i+4 > len(p.s) {
 		return 0, false
 	}
@@ -188,7 +188,7 @@ func (p *pyJSONParser) hex4() (rune, bool) {
 	return rune(v), true
 }
 
-func (p *pyJSONParser) str() (any, error) {
+func (p *jsonParser) str() (any, error) {
 	var b strings.Builder
 	for {
 		if p.i >= len(p.s) {
@@ -254,7 +254,7 @@ func (p *pyJSONParser) str() (any, error) {
 	}
 }
 
-func (p *pyJSONParser) enter() error {
+func (p *jsonParser) enter() error {
 	p.depth++
 	if p.depth > ptJSONMaxDepth {
 		return errPyJSONUnsure
@@ -262,12 +262,12 @@ func (p *pyJSONParser) enter() error {
 	return nil
 }
 
-func (p *pyJSONParser) object() (any, error) {
+func (p *jsonParser) object() (any, error) {
 	if err := p.enter(); err != nil {
 		return nil, err
 	}
 	defer func() { p.depth-- }()
-	obj := pyObj{}
+	obj := jsonObj{}
 	pos := map[string]int{}
 	p.ws()
 	if p.i < len(p.s) && p.s[p.i] == '}' {
@@ -298,7 +298,7 @@ func (p *pyJSONParser) object() (any, error) {
 			obj[at].v = v
 		} else {
 			pos[k] = len(obj)
-			obj = append(obj, pyKV{k, v})
+			obj = append(obj, jsonKV{k, v})
 		}
 		p.ws()
 		if p.i >= len(p.s) {
@@ -316,7 +316,7 @@ func (p *pyJSONParser) object() (any, error) {
 	}
 }
 
-func (p *pyJSONParser) array() (any, error) {
+func (p *jsonParser) array() (any, error) {
 	if err := p.enter(); err != nil {
 		return nil, err
 	}
@@ -349,14 +349,14 @@ func (p *pyJSONParser) array() (any, error) {
 	}
 }
 
-// pyDumpsIndent is json.dumps(v, indent=2, ensure_ascii=ea).
-func pyDumpsIndent(v any, ea bool) string {
+// jsonDumpsIndent is json.dumps(v, indent=2, ensure_ascii=ea).
+func jsonDumpsIndent(v any, ea bool) string {
 	var b strings.Builder
-	pyDumpIndentTo(&b, v, ea, 0)
+	jsonDumpIndentTo(&b, v, ea, 0)
 	return b.String()
 }
 
-func pyDumpIndentTo(b *strings.Builder, v any, ea bool, level int) {
+func jsonDumpIndentTo(b *strings.Builder, v any, ea bool, level int) {
 	pad := func(n int) { b.WriteByte('\n'); b.WriteString(strings.Repeat("  ", n)) }
 	switch x := v.(type) {
 	case []any:
@@ -370,11 +370,11 @@ func pyDumpIndentTo(b *strings.Builder, v any, ea bool, level int) {
 				b.WriteByte(',')
 			}
 			pad(level + 1)
-			pyDumpIndentTo(b, e, ea, level+1)
+			jsonDumpIndentTo(b, e, ea, level+1)
 		}
 		pad(level)
 		b.WriteByte(']')
-	case pyObj:
+	case jsonObj:
 		if len(x) == 0 {
 			b.WriteString("{}")
 			return
@@ -385,14 +385,14 @@ func pyDumpIndentTo(b *strings.Builder, v any, ea bool, level int) {
 				b.WriteByte(',')
 			}
 			pad(level + 1)
-			pyDumpStr(b, kv.k, ea)
+			jsonDumpStr(b, kv.k, ea)
 			b.WriteString(": ")
-			pyDumpIndentTo(b, kv.v, ea, level+1)
+			jsonDumpIndentTo(b, kv.v, ea, level+1)
 		}
 		pad(level)
 		b.WriteByte('}')
 	default:
-		pyDumpTo(b, v, ea, false)
+		jsonDumpTo(b, v, ea, false)
 	}
 }
 
@@ -410,7 +410,7 @@ func ptCompressJSON(output string) (string, bool) {
 	if pyStrLen(stripped) < 500 || !(strings.HasPrefix(stripped, "[") || strings.HasPrefix(stripped, "{")) {
 		return output, true
 	}
-	data, err := pyJSONLoads(pyHeadRunes(stripped, 500_000))
+	data, err := jsonLoads(pyHeadRunes(stripped, 500_000))
 	if err == errPyJSONUnsure {
 		return "", false
 	}
@@ -419,9 +419,9 @@ func ptCompressJSON(output string) (string, bool) {
 	}
 	switch x := data.(type) {
 	case []any:
-		var rows []pyObj
+		var rows []jsonObj
 		for _, r := range x {
-			if o, ok := r.(pyObj); ok {
+			if o, ok := r.(jsonObj); ok {
 				rows = append(rows, o)
 			}
 		}
@@ -440,7 +440,7 @@ func ptCompressJSON(output string) (string, bool) {
 				cell := func(v any) string {
 					s, ok := v.(string)
 					if !ok {
-						s = pyDumps(v, false, false)
+						s = jsonDumps(v, false, false)
 					}
 					s = strings.ReplaceAll(strings.ReplaceAll(s, "\n", " "), "\t", " ")
 					if pyStrLen(s) > 100 {
@@ -451,7 +451,7 @@ func ptCompressJSON(output string) (string, bool) {
 				lines := []string{fmt.Sprintf("JSON array (%d items), columnar (schema-stripped, values preserved):", len(x)),
 					"cols: " + strings.Join(cols, ", ")}
 				for _, r := range x {
-					o, ok := r.(pyObj)
+					o, ok := r.(jsonObj)
 					if !ok {
 						lines = append(lines, "- "+cell(r))
 						continue
@@ -476,11 +476,11 @@ func ptCompressJSON(output string) (string, bool) {
 			}
 		}
 		if len(x) > 20 {
-			first := pyHeadRunes(pyDumpsIndent(x[0], false), 500)
+			first := pyHeadRunes(jsonDumpsIndent(x[0], false), 500)
 			return fmt.Sprintf("JSON array (%d items), first:\n%s\n... (%d more items)", len(x), first, len(x)-1), true
 		}
 		return output, true
-	case pyObj:
+	case jsonObj:
 		keys := make([]string, 0, min(50, len(x)))
 		for _, kv := range x[:min(50, len(x))] {
 			keys = append(keys, kv.k)
@@ -498,7 +498,7 @@ func ptCompressJSON(output string) (string, bool) {
 func ptCompressDockerOutput(output string) (string, bool) {
 	stripped := pyStrip(output)
 	if strings.HasPrefix(stripped, "[") || strings.HasPrefix(stripped, "{") {
-		data, err := pyJSONLoads(pyHeadRunes(stripped, 200_000))
+		data, err := jsonLoads(pyHeadRunes(stripped, 200_000))
 		if err == errPyJSONUnsure {
 			return "", false
 		}
@@ -506,10 +506,10 @@ func ptCompressDockerOutput(output string) (string, bool) {
 			switch x := data.(type) {
 			case []any:
 				if len(x) > 0 {
-					first := pyHeadRunes(pyDumpsIndent(x[0], true), 500)
+					first := pyHeadRunes(jsonDumpsIndent(x[0], true), 500)
 					return fmt.Sprintf("[%d items, first:\n%s\n...]", len(x), first), true
 				}
-			case pyObj:
+			case jsonObj:
 				keys := make([]string, 0, min(10, len(x)))
 				for _, kv := range x[:min(10, len(x))] {
 					keys = append(keys, kv.k)

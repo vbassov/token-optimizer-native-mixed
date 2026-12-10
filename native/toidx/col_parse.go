@@ -42,7 +42,7 @@ type colParseKey struct {
 }
 
 // colParseMemo is _parse_session_jsonl_cache (per process).
-var colParseMemo = map[colParseKey]pyObj{}
+var colParseMemo = map[colParseKey]jsonObj{}
 
 var colComputeCacheOnce sync.Once
 
@@ -56,11 +56,11 @@ func colPathKey(path string) string {
 
 // colParseSession is _parse_session_jsonl(path) (no window). nil is Python's
 // None. The result is the caller's own copy.
-func colParseSession(e *colEnv, path string) pyObj { return colParseSessionWindow(e, path, "", "") }
+func colParseSession(e *colEnv, path string) jsonObj { return colParseSessionWindow(e, path, "", "") }
 
 // colParseSessionWindow is _parse_session_jsonl(path, window_start, window_end)
 // with the bounds as their isoformat() ("" = None), as native_compute passes them.
-func colParseSessionWindow(e *colEnv, path, ws, we string) pyObj {
+func colParseSessionWindow(e *colEnv, path, ws, we string) jsonObj {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return nil // opening raises OSError / PermissionError: None
@@ -70,7 +70,7 @@ func colParseSessionWindow(e *colEnv, path, ws, we string) pyObj {
 	}
 	mk := colParseKey{path, ws, we, st.Size(), st.ModTime().UnixNano()}
 	if v, ok := colParseMemo[mk]; ok {
-		return colDeepCopy(v).(pyObj)
+		return colDeepCopy(v).(jsonObj)
 	}
 	key := colPathKey(path)
 	job := computeJob{kind: "session", src: key, reason: colSidechainPathReason(path), ws: ws, we: we}
@@ -127,9 +127,9 @@ func colParseSessionWindow(e *colEnv, path, ws, we string) pyObj {
 	if err != nil {
 		colFail("parse_result_json")
 	}
-	var out pyObj
+	var out jsonObj
 	if v != nil {
-		o, ok := v.(pyObj)
+		o, ok := v.(jsonObj)
 		if !ok {
 			colFail("parse_result_shape")
 		}
@@ -142,7 +142,7 @@ func colParseSessionWindow(e *colEnv, path, ws, we string) pyObj {
 	if out == nil {
 		return nil
 	}
-	return colDeepCopy(out).(pyObj)
+	return colDeepCopy(out).(jsonObj)
 }
 
 // colParseLarge is _parse_session_jsonl(path) for a transcript over
@@ -150,7 +150,7 @@ func colParseSessionWindow(e *colEnv, path, ws, we string) pyObj {
 // pass of the transcript index; the result is never memoized), so the
 // indexed lines are projected with the "session" profile into a temporary
 // file and computeSession runs over that projection.
-func colParseLarge(e *colEnv, path, ws, we string) pyObj {
+func colParseLarge(e *colEnv, path, ws, we string) jsonObj {
 	r, err := colTSOpenIndexed(path)
 	if err != nil {
 		return nil // open_transcript raises OSError: None
@@ -170,7 +170,7 @@ func colParseLarge(e *colEnv, path, ws, we string) pyObj {
 // (subagent detection) and the window. Nothing is cached: the result cache is
 // keyed by a size and mtime that no longer describe the file, and the
 // per-process memo stays keyed by real stats.
-func colParseSnapshot(e *colEnv, path string, job computeJob) pyObj {
+func colParseSnapshot(e *colEnv, path string, job computeJob) jsonObj {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return nil
@@ -214,7 +214,7 @@ func colTurns(e *colEnv, path string) (any, bool) {
 		}
 		switch {
 		case h.Status == "ok":
-			v, err := pyJSONLoads(string(body))
+			v, err := jsonLoads(string(body))
 			return v, err == nil
 		case h.Status == "need_models":
 			colBuildComputeCtx(e, h.Models)
@@ -269,7 +269,7 @@ func colTurnsSnapshot(e *colEnv, path string, job computeJob) (v any, ok bool) {
 		}
 		switch h.Status {
 		case "ok":
-			v, err := pyJSONLoads(string(body))
+			v, err := jsonLoads(string(body))
 			return v, err == nil
 		case "need_models":
 			colBuildComputeCtx(e, h.Models)
@@ -356,12 +356,12 @@ func colSnapshotCutLine(line []byte) bool {
 			break
 		}
 	}
-	return pySurelyNotJSON(line)
+	return surelyNotJSON(line)
 }
 
 // colParseProjected runs computeSession over an uncached session projection
 // (the need_models rounds included) and applies the topic step from it.
-func colParseProjected(e *colEnv, job computeJob, proj string) pyObj {
+func colParseProjected(e *colEnv, job computeJob, proj string) jsonObj {
 	var p fastjson.Parser
 	var body []byte
 	for runs := 1; body == nil; runs++ {
@@ -395,7 +395,7 @@ func colParseProjected(e *colEnv, job computeJob, proj string) pyObj {
 	if v == nil {
 		return nil
 	}
-	o, ok := v.(pyObj)
+	o, ok := v.(jsonObj)
 	if !ok {
 		colFail("parse_result_shape")
 	}
@@ -489,10 +489,10 @@ func colComputeProjFile(ctx *computeCtx, j computeJob, proj string, p *fastjson.
 // remaining user records (the same lines Python's parser would read). A topic
 // holding a lone surrogate (sm: the stand-ins of the decoded result) hands
 // off: Python stores that str as it is.
-func colApplyTopic(e *colEnv, o pyObj, sm *surMasker, more func() (string, bool)) pyObj {
+func colApplyTopic(e *colEnv, o jsonObj, sm *surMasker, more func() (string, bool)) jsonObj {
 	cands, _ := ptQGet(o, "__topic_candidates", nil).([]any)
 	haveMore, _ := ptQGet(o, "__topic_more", nil).(bool)
-	out := make(pyObj, 0, len(o))
+	out := make(jsonObj, 0, len(o))
 	for _, kv := range o {
 		if kv.k != "__topic_candidates" && kv.k != "__topic_more" {
 			out = append(out, kv)
@@ -501,7 +501,7 @@ func colApplyTopic(e *colEnv, o pyObj, sm *surMasker, more func() (string, bool)
 	var topic any
 	found := false
 	for _, c := range cands {
-		rec, ok := c.(pyObj)
+		rec, ok := c.(jsonObj)
 		if !ok {
 			colFail("parse_topic_candidate")
 		}
@@ -518,17 +518,17 @@ func colApplyTopic(e *colEnv, o pyObj, sm *surMasker, more func() (string, bool)
 			topic = t
 		}
 	}
-	return pyObjSetKey(out, "topic", topic)
+	return jsonObjSetKey(out, "topic", topic)
 }
 
-func pyObjSetKey(o pyObj, k string, v any) pyObj {
+func jsonObjSetKey(o jsonObj, k string, v any) jsonObj {
 	for i := range o {
 		if o[i].k == k {
 			o[i].v = v
 			return o
 		}
 	}
-	return append(o, pyKV{k, v})
+	return append(o, jsonKV{k, v})
 }
 
 // colTopicFromProjection walks every user record of the session projection
@@ -569,9 +569,9 @@ func colTopicFromReader(e *colEnv, f io.Reader) (string, bool) {
 	var sm surMasker
 	for {
 		line, err := r.ReadBytes('\n')
-		if len(bytes.TrimSpace(line)) > 0 && !pySurelyNotJSON(line) {
+		if len(bytes.TrimSpace(line)) > 0 && !surelyNotJSON(line) {
 			v, jerr := sm.loads(string(line))
-			rec, ok := v.(pyObj)
+			rec, ok := v.(jsonObj)
 			if jerr != nil || !ok {
 				colFail("parse_topic_projection_line")
 			}
@@ -747,13 +747,13 @@ func colCommandTaskText(e *colEnv, text string) string {
 }
 
 // colTaskUserText is quality_archive._task_user_text(record).
-func colTaskUserText(e *colEnv, rec pyObj) string {
+func colTaskUserText(e *colEnv, rec jsonObj) string {
 	if ptQTruthy(ptQGet(rec, "isMeta", nil)) || ptQTruthy(ptQGet(rec, "isCompactSummary", nil)) {
 		return ""
 	}
-	message := ptQGet(rec, "message", pyObj{})
+	message := ptQGet(rec, "message", jsonObj{})
 	content := message
-	if m, ok := message.(pyObj); ok {
+	if m, ok := message.(jsonObj); ok {
 		content = ptQGet(m, "content", nil)
 	}
 	var parts []any
@@ -765,7 +765,7 @@ func colTaskUserText(e *colEnv, rec pyObj) string {
 			switch blk := b.(type) {
 			case string:
 				parts = append(parts, blk)
-			case pyObj:
+			case jsonObj:
 				if ptQGet(blk, "type", nil) == "text" {
 					parts = append(parts, ptQGet(blk, "text", ""))
 				}
@@ -818,8 +818,8 @@ func colTaskUserText(e *colEnv, rec pyObj) string {
 var colBucketFields = []string{"inp", "out", "cr", "cc", "cc_1h", "cc_5m"}
 
 // colEmptyModelBuckets is _empty_model_buckets().
-func colEmptyModelBuckets() pyObj {
-	return pyObj{{"fresh_input", int64(0)}, {"cache_read", int64(0)}, {"cache_create", int64(0)},
+func colEmptyModelBuckets() jsonObj {
+	return jsonObj{{"fresh_input", int64(0)}, {"cache_read", int64(0)}, {"cache_create", int64(0)},
 		{"cache_create_1h", int64(0)}, {"cache_create_5m", int64(0)}, {"output", int64(0)}}
 }
 
@@ -857,7 +857,7 @@ func colPyInt(v any) int64 {
 }
 
 // colNetRequestIsEmpty is _net_request_is_empty(u).
-func colNetRequestIsEmpty(u pyObj) bool {
+func colNetRequestIsEmpty(u jsonObj) bool {
 	if ptQTruthy(ptQGet(u, "n", int64(1))) {
 		return false
 	}
@@ -870,33 +870,33 @@ func colNetRequestIsEmpty(u pyObj) bool {
 }
 
 // colAddBuckets adds a request's usage to a model bucket (ordered dict).
-func colAddBuckets(b pyObj, inp, cr, cc, cc1h, cc5m, out int64) {
+func colAddBuckets(b jsonObj, inp, cr, cc, cc1h, cc5m, out int64) {
 	for i, d := range []int64{inp, cr, cc, cc1h, cc5m, out} {
 		b[i].v = b[i].v.(int64) + d
 	}
 }
 
 // colGetOrAdd is d.setdefault(k, make()).
-func colGetOrAdd(d *pyObj, k string, mk func() any) any {
+func colGetOrAdd(d *jsonObj, k string, mk func() any) any {
 	for _, kv := range *d {
 		if kv.k == k {
 			return kv.v
 		}
 	}
 	v := mk()
-	*d = append(*d, pyKV{k, v})
+	*d = append(*d, jsonKV{k, v})
 	return v
 }
 
-// colPyObjRef is a pyObj that can grow in place inside another pyObj.
-type colPyObjRef struct{ o pyObj }
+// colPyObjRef is a jsonObj that can grow in place inside another jsonObj.
+type colPyObjRef struct{ o jsonObj }
 
 // colDailyUsageFromMerged is _daily_usage_from_merged(merged).
-func colDailyUsageFromMerged(merged pyObj) pyObj {
-	combined := pyObj{}
+func colDailyUsageFromMerged(merged jsonObj) jsonObj {
+	combined := jsonObj{}
 	refs := map[string]*colPyObjRef{}
 	for _, kv := range merged {
-		u, ok := kv.v.(pyObj)
+		u, ok := kv.v.(jsonObj)
 		if !ok {
 			colFail("request_usage_not_dict")
 		}
@@ -923,9 +923,9 @@ func colDailyUsageFromMerged(merged pyObj) pyObj {
 		if !ok {
 			ref = &colPyObjRef{}
 			refs[day] = ref
-			combined = append(combined, pyKV{day, nil})
+			combined = append(combined, jsonKV{day, nil})
 		}
-		b := colGetOrAdd(&ref.o, model, func() any { return colEmptyModelBuckets() }).(pyObj)
+		b := colGetOrAdd(&ref.o, model, func() any { return colEmptyModelBuckets() }).(jsonObj)
 		colAddBuckets(b, colPyInt(ptQGet(u, "inp", nil)), colPyInt(ptQGet(u, "cr", nil)), colPyInt(ptQGet(u, "cc", nil)),
 			colPyInt(ptQGet(u, "cc_1h", nil)), colPyInt(ptQGet(u, "cc_5m", nil)), colPyInt(ptQGet(u, "out", nil)))
 	}
@@ -938,13 +938,13 @@ func colDailyUsageFromMerged(merged pyObj) pyObj {
 // colDeepCopy is copy.deepcopy for decoded values.
 func colDeepCopy(v any) any {
 	switch x := v.(type) {
-	case pyObj:
+	case jsonObj:
 		if x == nil {
-			return pyObj(nil)
+			return jsonObj(nil)
 		}
-		out := make(pyObj, len(x))
+		out := make(jsonObj, len(x))
 		for i, kv := range x {
-			out[i] = pyKV{kv.k, colDeepCopy(kv.v)}
+			out[i] = jsonKV{kv.k, colDeepCopy(kv.v)}
 		}
 		return out
 	case []any:

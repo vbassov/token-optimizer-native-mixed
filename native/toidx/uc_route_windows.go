@@ -56,7 +56,7 @@ func ucHits(text string, signals []string) (n int) {
 }
 
 // ucRoute is routing_advisor.recommend(task, "claude").
-func ucRoute(task string) pyObj {
+func ucRoute(task string) jsonObj {
 	if r := []rune(task); len(r) > 8192 {
 		task = string(r[:8192])
 	}
@@ -106,10 +106,10 @@ func ucRoute(task string) pyObj {
 		rank = min(rank+1, len(ucEfforts)-1)
 	}
 	effort := ucEfforts[rank]
-	return pyObj{
+	return jsonObj{
 		{"significance", sig}, {"confidence", conf}, {"category", cat}, {"tier", tier},
 		{"model", model}, {"effort", effort}, {"effort_kind", "native"}, {"effort_knob", "effort level"},
-		{"floor", pyObj{{"min_tier", minTier}, {"min_effort", minEffort}}},
+		{"floor", jsonObj{{"min_tier", minTier}, {"min_effort", minEffort}}},
 		{"why", sig + " task (" + conf + " confidence, " + cat + ") -> " + tier + " model at " + effort + " effort"},
 	}
 }
@@ -142,10 +142,10 @@ func runRoute(args []string) int {
 	rec := ucRoute(ucRouteTask(args))
 	out := ptTextStdout(os.Stdout)
 	if containsStr(args, "--json") {
-		_, _ = io.WriteString(out, pyDumps(rec, true, false)+"\n")
+		_, _ = io.WriteString(out, jsonDumps(rec, true, false)+"\n")
 		return 0
 	}
-	get := func(k string) string { v, _ := pyObjGet(rec, k); s, _ := v.(string); return s }
+	get := func(k string) string { v, _ := jsonObjGet(rec, k); s, _ := v.(string); return s }
 	_, _ = io.WriteString(out, "  model:  "+get("model")+"\n  effort: "+get("effort")+"  ("+get("effort_knob")+
 		")\n  why:    "+get("why")+"\n")
 	return 0

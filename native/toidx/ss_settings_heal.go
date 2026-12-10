@@ -58,7 +58,7 @@ func ssReadText(p string) (string, error) {
 
 // ssJSONLoads is json.loads: (value, ok); ok=false is a JSONDecodeError.
 func ssJSONLoads(s string) (any, bool) {
-	v, err := pyJSONLoads(s)
+	v, err := jsonLoads(s)
 	if err != nil {
 		if errors.Is(err, errPyJSONDecode) {
 			return nil, false
@@ -98,12 +98,12 @@ func ssHealWriteSecure(p, content string) bool {
 
 // ssHealLog is _settings_heal_log(action, **fields): the 1000-line cap, then
 // one appended JSON line (ensure_ascii=False, text mode).
-func ssHealLog(c *ssCtx, action string, fields pyObj) {
+func ssHealLog(c *ssCtx, action string, fields jsonObj) {
 	d := ssHealEnsureDir(c)
 	if d == "" {
 		return
 	}
-	entry := pyObj{{"timestamp", ptPyNowISO(time.Now())}, {"action", action}}
+	entry := jsonObj{{"timestamp", ptPyNowISO(time.Now())}, {"action", action}}
 	entry = append(entry, fields...)
 	logPath := filepath.Join(d, "heal_log.jsonl")
 	if isFileFollow(logPath) {
@@ -122,7 +122,7 @@ func ssHealLog(c *ssCtx, action string, fields pyObj) {
 	if err != nil {
 		return
 	}
-	_, _ = f.WriteString(pyDumps(entry, false, false) + "\r\n")
+	_, _ = f.WriteString(jsonDumps(entry, false, false) + "\r\n")
 	_ = f.Close()
 }
 
@@ -136,7 +136,7 @@ func ssStrSet(v any) map[string]bool {
 			s, ok := e.(string)
 			if !ok {
 				switch e.(type) {
-				case []any, pyObj:
+				case []any, jsonObj:
 					ssHealAbortNow() // unhashable: TypeError
 				}
 				ptQFail("heal_key_set_non_str")
@@ -147,7 +147,7 @@ func ssStrSet(v any) map[string]bool {
 		for _, r := range x {
 			out[string(r)] = true
 		}
-	case pyObj:
+	case jsonObj:
 		for _, kv := range x {
 			out[kv.k] = true
 		}
@@ -179,7 +179,7 @@ func ssHealReadRestoredKeys(c *ssCtx) map[string]bool {
 		if !ok {
 			return nil
 		}
-		entry, isObj := v.(pyObj)
+		entry, isObj := v.(jsonObj)
 		if !isObj {
 			ssHealAbortNow() // .get on a non-dict
 		}
@@ -207,7 +207,7 @@ func ssHealReadTombstones(c *ssCtx) map[string]bool {
 	if !ok {
 		return map[string]bool{}
 	}
-	if d, isObj := v.(pyObj); isObj {
+	if d, isObj := v.(jsonObj); isObj {
 		return ssStrSet(ptQGet(d, "tombstoned_keys", []any{}))
 	}
 	return map[string]bool{}
@@ -233,12 +233,12 @@ func ssHealWriteTombstone(c *ssCtx, key string) {
 		if !ok {
 			return
 		}
-		if o, isObj := v.(pyObj); isObj {
+		if o, isObj := v.(jsonObj); isObj {
 			existing = ssStrSet(ptQGet(o, "tombstoned_keys", []any{}))
 		}
 	}
 	existing[key] = true
-	ssHealWriteSecure(p, pyDumpsIndent(pyObj{
+	ssHealWriteSecure(p, jsonDumpsIndent(jsonObj{
 		{"tombstoned_keys", ssSortedList(existing)},
 		{"updated", ptPyNowISO(time.Now())},
 	}, true)+"\n")
@@ -400,15 +400,15 @@ func (s *ssScrubber) tree(v any) (any, bool) {
 			return nil, true
 		}
 		return x, false
-	case pyObj:
-		out := pyObj{}
+	case jsonObj:
+		out := jsonObj{}
 		for _, kv := range x {
 			if s.flagged(kv.k) || (s.secretName(kv.k) && ssIsStr(kv.v)) {
 				s.values++
 				continue
 			}
 			if kept, drop := s.tree(kv.v); !drop {
-				out = append(out, pyKV{kv.k, kept})
+				out = append(out, jsonKV{kv.k, kept})
 			}
 		}
 		return out, false
@@ -458,27 +458,27 @@ func (s *ssScrubber) args(args []any) []any {
 
 // mcp is _mcp.
 func (s *ssScrubber) mcp(v any) (any, bool) {
-	x, ok := v.(pyObj)
+	x, ok := v.(jsonObj)
 	if !ok {
 		return s.tree(v)
 	}
-	out := pyObj{}
+	out := jsonObj{}
 	for _, kv := range x {
-		cfg, isObj := kv.v.(pyObj)
+		cfg, isObj := kv.v.(jsonObj)
 		if !isObj {
 			if kept, drop := s.tree(kv.v); !drop {
-				out = append(out, pyKV{kv.k, kept})
+				out = append(out, jsonKV{kv.k, kept})
 			}
 			continue
 		}
-		server := pyObj{}
+		server := jsonObj{}
 		for _, f := range cfg {
 			if ssMCPDrop[f.k] {
 				s.values++
 				continue
 			}
 			if list, isList := f.v.([]any); f.k == "args" && isList {
-				server = append(server, pyKV{f.k, s.args(list)})
+				server = append(server, jsonKV{f.k, s.args(list)})
 				continue
 			}
 			var kept any
@@ -489,10 +489,10 @@ func (s *ssScrubber) mcp(v any) (any, bool) {
 			if drop {
 				s.values++ // a flagged string was counted by _tree too (Python quirk)
 			} else {
-				server = append(server, pyKV{f.k, kept})
+				server = append(server, jsonKV{f.k, kept})
 			}
 		}
-		out = append(out, pyKV{kv.k, server})
+		out = append(out, jsonKV{kv.k, server})
 	}
 	return out, false
 }
@@ -503,16 +503,16 @@ func (s *ssScrubber) hooks(v any) (any, bool) {
 	if drop {
 		return nil, true
 	}
-	d, ok := clean.(pyObj)
+	d, ok := clean.(jsonObj)
 	if !ok {
 		return clean, false
 	}
-	out := pyObj{}
+	out := jsonObj{}
 	for _, kv := range d {
 		groups, _ := kv.v.([]any)
 		var kept []any
 		for _, g := range groups {
-			grp, isObj := g.(pyObj)
+			grp, isObj := g.(jsonObj)
 			var entries []any
 			isList := false
 			if isObj {
@@ -524,7 +524,7 @@ func (s *ssScrubber) hooks(v any) (any, bool) {
 			}
 			good := make([]any, 0, len(entries))
 			for _, e := range entries {
-				if eo, ok := e.(pyObj); ok {
+				if eo, ok := e.(jsonObj); ok {
 					t, _ := ptQGet(eo, "type", nil).(string)
 					if t == "command" && !ssIsStr(ptQGet(eo, "command", nil)) {
 						continue
@@ -533,21 +533,21 @@ func (s *ssScrubber) hooks(v any) (any, bool) {
 				good = append(good, e)
 			}
 			if len(good) > 0 {
-				kept = append(kept, pyObjSet(ssObjCopy(grp), "hooks", good))
+				kept = append(kept, jsonObjSet(ssObjCopy(grp), "hooks", good))
 			}
 		}
 		if len(kept) > 0 {
-			out = append(out, pyKV{kv.k, kept})
+			out = append(out, jsonKV{kv.k, kept})
 		}
 	}
 	return out, false
 }
 
 // ssScrub is settings_backup.scrub(data): (clean, stats).
-func ssScrub(c *ssCtx, data any) (pyObj, *ssScrubber) {
+func ssScrub(c *ssCtx, data any) (jsonObj, *ssScrubber) {
 	s := &ssScrubber{c: c}
-	clean := pyObj{}
-	d, ok := data.(pyObj)
+	clean := jsonObj{}
+	d, ok := data.(jsonObj)
 	if !ok {
 		return clean, s
 	}
@@ -567,7 +567,7 @@ func ssScrub(c *ssCtx, data any) (pyObj, *ssScrubber) {
 		default:
 			kept, drop = s.tree(kv.v)
 			if kv.k == "statusLine" && !drop {
-				ko, isObj := kept.(pyObj)
+				ko, isObj := kept.(jsonObj)
 				if !isObj || !ssIsStr(ptQGet(ko, "command", nil)) {
 					drop = true
 				}
@@ -580,16 +580,16 @@ func ssScrub(c *ssCtx, data any) (pyObj, *ssScrubber) {
 		if s.values > before {
 			s.partial = append(s.partial, kv.k)
 		}
-		clean = append(clean, pyKV{kv.k, kept})
+		clean = append(clean, jsonKV{kv.k, kept})
 	}
 	return clean, s
 }
 
 // ssBackupDump is settings_backup._dump.
-func ssBackupDump(v any) string { return pyDumpsIndent(v, false) + "\n" }
+func ssBackupDump(v any) string { return jsonDumpsIndent(v, false) + "\n" }
 
 // ssBackupMeta is settings_backup._meta(clean, stats, timestamp).
-func ssBackupMeta(clean pyObj, s *ssScrubber, timestamp any) pyObj {
+func ssBackupMeta(clean jsonObj, s *ssScrubber, timestamp any) jsonObj {
 	keys := make([]string, len(clean))
 	for i, kv := range clean {
 		keys[i] = kv.k
@@ -602,7 +602,7 @@ func ssBackupMeta(clean pyObj, s *ssScrubber, timestamp any) pyObj {
 	if !ptQTruthy(timestamp) {
 		timestamp = ptPyNowISO(time.Now())
 	}
-	return pyObj{
+	return jsonObj{
 		{"key_count", json.Number(itoa(len(clean)))},
 		{"key_set", ssStrList(keys)},
 		{"withheld_keys", ssStrList(withheld)},
@@ -612,7 +612,7 @@ func ssBackupMeta(clean pyObj, s *ssScrubber, timestamp any) pyObj {
 }
 
 // ssHealReadHighwaterRaw is _settings_read_highwater (nil = None).
-func ssHealReadHighwaterRaw(c *ssCtx) pyObj {
+func ssHealReadHighwaterRaw(c *ssCtx) jsonObj {
 	p := filepath.Join(ssHealDir(c), "highwater.json")
 	if !isFileFollow(p) {
 		return nil
@@ -628,12 +628,12 @@ func ssHealReadHighwaterRaw(c *ssCtx) pyObj {
 	if !ok {
 		return nil
 	}
-	d, _ := v.(pyObj)
+	d, _ := v.(jsonObj)
 	return d
 }
 
 // ssReadHighwater is settings_backup.read_highwater (nil = None).
-func ssReadHighwater(c *ssCtx) pyObj {
+func ssReadHighwater(c *ssCtx) jsonObj {
 	raw := ssHealReadHighwaterRaw(c)
 	if raw == nil {
 		return nil
@@ -643,23 +643,23 @@ func ssReadHighwater(c *ssCtx) pyObj {
 }
 
 // ssReadMeta is settings_backup.read_meta.
-func ssReadMeta(c *ssCtx) pyObj {
+func ssReadMeta(c *ssCtx) jsonObj {
 	text, err := ssReadText(filepath.Join(ssHealDir(c), "highwater.meta.json"))
 	if err != nil {
-		return pyObj{}
+		return jsonObj{}
 	}
 	v, ok := ssJSONLoads(text)
 	if !ok {
-		return pyObj{}
+		return jsonObj{}
 	}
-	if d, isObj := v.(pyObj); isObj {
+	if d, isObj := v.(jsonObj); isObj {
 		return d
 	}
-	return pyObj{}
+	return jsonObj{}
 }
 
 // ssUpdateHighwater is settings_backup.update_highwater: true when written.
-func ssUpdateHighwater(c *ssCtx, data pyObj) bool {
+func ssUpdateHighwater(c *ssCtx, data jsonObj) bool {
 	clean, stats := ssScrub(c, data)
 	if len(clean) == 0 {
 		return false
@@ -699,7 +699,7 @@ func ssScrubFile(c *ssCtx, p string) (int, *ssScrubber, bool) {
 	if !ok {
 		return 0, nil, false
 	}
-	data, isObj := v.(pyObj)
+	data, isObj := v.(jsonObj)
 	if !isObj {
 		return 0, nil, false
 	}
@@ -765,7 +765,7 @@ func ssMigrateToSecretFree(c *ssCtx) {
 			if !ok {
 				return
 			}
-			var old any = pyObj{}
+			var old any = jsonObj{}
 			if isFileFollow(meta) {
 				mt, err := ssReadText(meta)
 				if err != nil {
@@ -775,8 +775,8 @@ func ssMigrateToSecretFree(c *ssCtx) {
 					return
 				}
 			}
-			oo, isObj := old.(pyObj)
-			clean, isClean := cv.(pyObj)
+			oo, isObj := old.(jsonObj)
+			clean, isClean := cv.(jsonObj)
 			if !isObj || !isClean {
 				return // AttributeError / len() of a non-dict: caught there
 			}
@@ -791,7 +791,7 @@ func ssMigrateToSecretFree(c *ssCtx) {
 			total += n
 		}
 		sort.Strings(files)
-		ssHealLog(c, "migrate_secret_free", pyObj{
+		ssHealLog(c, "migrate_secret_free", jsonObj{
 			{"files", ssStrList(files)},
 			{"items_dropped", json.Number(itoa(total))},
 		})
@@ -806,7 +806,7 @@ var ssMachineWrittenKeys = map[string]bool{
 	"mcpServers": true, "_disabledMcpServers": true, "env": true, "enabledPlugins": true,
 }
 
-func ssHasUserKeys(d pyObj) bool {
+func ssHasUserKeys(d jsonObj) bool {
 	for _, kv := range d {
 		if !ssMachineWrittenKeys[kv.k] {
 			return true
@@ -845,7 +845,7 @@ func ssMaybeSelfHealSettings(c *ssCtx) {
 		return
 	}
 	v, ok := ssReadSettingsChecked(c)
-	data, isObj := v.(pyObj)
+	data, isObj := v.(jsonObj)
 	if !ok || !isObj {
 		return
 	}
@@ -858,13 +858,13 @@ func ssMaybeSelfHealSettings(c *ssCtx) {
 		}
 		if ssUpdateHighwater(c, data) {
 			kept := ssReadMeta(c)
-			ssHealLog(c, "snapshot", pyObj{
+			ssHealLog(c, "snapshot", jsonObj{
 				{"key_count", ptQGet(kept, "key_count", nil)},
 				{"key_set", ptQGet(kept, "key_set", nil)},
 				{"withheld_keys", ptQGet(kept, "withheld_keys", nil)},
 			})
 		}
-		ssHealWriteSecure(filepath.Join(healDir, "last_healthy.json"), pyDumps(pyObj{
+		ssHealWriteSecure(filepath.Join(healDir, "last_healthy.json"), jsonDumps(jsonObj{
 			{"timestamp", ptPyNowISO(time.Now())},
 			{"key_count", json.Number(itoa(len(data)))},
 		}, true, false)+"\n")

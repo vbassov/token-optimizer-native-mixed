@@ -56,7 +56,7 @@ func ucModSelftestRun() error {
 	env := append(os.Environ(), "HOME="+root, "USERPROFILE="+root, "CLAUDE_CONFIG_DIR="+root,
 		"TOKEN_OPTIMIZER_SNAPSHOT_DIR="+data, "TOKEN_OPTIMIZER_RUNTIME=claude")
 	for _, action := range []string{"warm-prepare", "warm-cancel"} {
-		event := pyDumps(pyObj{{"action", action}, {"action_id", "selftest"}, {"session_id", "selftest-session"},
+		event := jsonDumps(jsonObj{{"action", action}, {"action_id", "selftest"}, {"session_id", "selftest-session"},
 			{"timestamp", seconds(time.Now())}, {"transcript_path", transcript}, {"byte_size", st.Size()},
 			{"transcript_mtime", seconds(st.ModTime())}}, true, false)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -69,8 +69,8 @@ func ucModSelftestRun() error {
 		if err != nil {
 			return fmt.Errorf("%s failed: %w", action, err)
 		}
-		reply, err := pyJSONLoads(pyStrip(stdout.String()))
-		obj, _ := reply.(pyObj)
+		reply, err := jsonLoads(pyStrip(stdout.String()))
+		obj, _ := reply.(jsonObj)
 		if err != nil || !ptQTruthy(ptQGet(obj, "ok", nil)) {
 			return errors.New(action + " failed")
 		}
@@ -81,11 +81,11 @@ func ucModSelftestRun() error {
 	}
 	var statuses []string
 	for _, row := range pySplitlines(string(raw)) {
-		v, err := pyJSONLoads(row)
+		v, err := jsonLoads(row)
 		if err != nil {
 			return err
 		}
-		obj, _ := v.(pyObj)
+		obj, _ := v.(jsonObj)
 		s, _ := ptQGet(obj, "status", nil).(string)
 		statuses = append(statuses, s)
 	}

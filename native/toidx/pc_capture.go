@@ -90,7 +90,7 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJ
 			j.outside = true
 			return j
 		}
-		var cache pyObj
+		var cache jsonObj
 		if ptQExists(file) {
 			cache = ptQReadQualityCache(e.cachePathFor(file))
 		}
