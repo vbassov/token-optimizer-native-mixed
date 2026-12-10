@@ -160,6 +160,7 @@ func (j *pcDynamicJob) plan(in map[string]any, now time.Time) bool {
 		j.text = pcStaticFallback
 		return true
 	}
+	j.store.drainForRead(db, ptStoreReadDrainBudget) // publish queued decisions first
 	func() {
 		defer func() {
 			if r := recover(); r != nil {

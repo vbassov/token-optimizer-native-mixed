@@ -114,6 +114,52 @@ func colSpoolCleanupInterrupted(dir string, entry os.DirEntry) {
 	}
 }
 
+// ptStoreReadDrainBudget is session_store_spool.READ_DRAIN_SECONDS.
+const ptStoreReadDrainBudget = 200 * time.Millisecond
+
+// drainForRead publishes this session's queued .pending events before a
+// capture reads the store (session_store_spool.drain_for_read), so the last
+// decisions and intel events are in what it reads. It is bounded by budget so
+// the hook keeps its time, and stops when a pass makes no progress (an event
+// that cannot be applied stays queued); whatever is left stays on disk for the
+// next drain. Errors are swallowed: the capture reads what is there.
+func (s *ptStore) drainForRead(db *pyDB, budget time.Duration) {
+	dir := filepath.Join(s.storeDir, s.sid+".spool")
+	left := ptSpoolPending(dir)
+	if left == 0 {
+		return
+	}
+	deadline := time.Now().Add(budget)
+	for {
+		if colSpoolDrainStore(s, db, deadline) != nil {
+			return
+		}
+		now := ptSpoolPending(dir)
+		if now == 0 || now >= left || !time.Now().Before(deadline) {
+			return
+		}
+		left = now
+	}
+}
+
+// ptSpoolPending counts the .pending events in a spool folder (0 when it
+// cannot be read).
+func ptSpoolPending(dir string) int {
+	d, err := os.Open(dir)
+	if err != nil {
+		return 0
+	}
+	defer d.Close()
+	names, _ := d.Readdirnames(-1)
+	n := 0
+	for _, name := range names {
+		if strings.HasSuffix(name, ".pending") {
+			n++
+		}
+	}
+	return n
+}
+
 // colSpoolDrainStore is drain(store, conn, deadline=deadline): pt_store's
 // drain with the caller's absolute deadline instead of now+0.1 s.
 func colSpoolDrainStore(s *ptStore, db *pyDB, deadline time.Time) error {

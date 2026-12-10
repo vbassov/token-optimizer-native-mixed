@@ -121,6 +121,7 @@ func ssCompactRestore(c *ssCtx, sid string) string {
 	db, err := s.connect()
 	digest, est := "", int64(0)
 	if err == nil {
+		s.drainForRead(db, ptStoreReadDrainBudget) // publish queued intel events first
 		if inject.normal {
 			digest = ssIntelDigest(db)
 		}
