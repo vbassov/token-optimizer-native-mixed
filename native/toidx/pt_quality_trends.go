@@ -32,7 +32,7 @@ var ptQTrendsTables = []string{"counted_reread", "session_log", "session_log_ali
 
 var ptQTrendsIndexes = []string{"idx_counted_reread_session", "idx_usage_request_claims_owner", "idx_session_log_date",
 	"idx_session_log_date_collected", "idx_savings_events_ts", "idx_compression_events_ts",
-	"idx_session_log_uuid_date", "idx_session_log_resume_activity", "idx_savings_events_uuid",
+	"idx_usage_request_claims_day", "idx_session_log_uuid_date", "idx_session_log_resume_activity", "idx_savings_events_uuid",
 	"idx_savings_events_pause_key", "idx_compression_events_uuid", "idx_compression_events_feature_tier",
 	"idx_compression_events_session_feature_ts", "idx_savings_events_session_type_ts"}
 

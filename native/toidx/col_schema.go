@@ -422,7 +422,13 @@ func colMigrateSessionLogColumns(db *pyDB) error {
 	return db.commit()
 }
 
-// colMigrateClaims is trends.py:864-875.
+// colClaimsDayIndexSQL serves the dashboard's windowed reads of the claims
+// (WHERE day >= ? AND day <= ?). It is made here and not in colSchemaSQL: a
+// table from before the day column exists has to get that column first, and an
+// index on a missing column would fail the whole schema script.
+const colClaimsDayIndexSQL = "CREATE INDEX IF NOT EXISTS idx_usage_request_claims_day ON usage_request_claims(day)"
+
+// colMigrateClaims is trends.py:864-875, plus the day index.
 func colMigrateClaims(db *pyDB) error {
 	cols, err := colTableColumns(db, "usage_request_claims")
 	if err != nil {
@@ -443,6 +449,9 @@ func colMigrateClaims(db *pyDB) error {
 				}
 			}
 		}
+	}
+	if _, err := db.exec(colClaimsDayIndexSQL); err != nil {
+		return err
 	}
 	return db.commit()
 }
