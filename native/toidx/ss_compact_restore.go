@@ -572,24 +572,12 @@ func (cr *ssRestoreCredit) write(e *ptQEnv, est int64) {
 	if !ok {
 		return
 	}
-	db, err := pyConnect(path, 5*time.Second, false)
-	if err != nil {
-		return
-	}
-	defer db.close()
-	_, _ = db.exec("PRAGMA busy_timeout=5000")
 	detail := "restored from " + cr.trigger
 	if est <= 0 {
 		detail += " (no working-set credit)"
 	}
-	_, err = db.exec("INSERT INTO savings_events "+
-		"(timestamp, event_type, tokens_saved, cost_saved_usd, session_id, session_uuid, detail, model, unjoinable, origin) "+
-		"SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?",
-		ptPyNowISO(time.Now()), "checkpoint_restore", est, float64(est)*cr.rate/1e6, cr.sid, cr.uuid, detail,
-		cr.model, cr.unjoinable, ptRunOrigin())
-	if err != nil {
-		_ = db.rollback()
-		return
-	}
-	_ = db.commit()
+	// A trends.db that stays locked past a short wait queues the row for
+	// collect (trends_spool.go) instead of holding SessionStart up to 5 s.
+	trendsWriteOrSpool(path, ptSavingsRow("checkpoint_restore", est, float64(est)*cr.rate/1e6, cr.sid, cr.uuid, detail,
+		cr.model, cr.unjoinable, ptRunOrigin()))
 }

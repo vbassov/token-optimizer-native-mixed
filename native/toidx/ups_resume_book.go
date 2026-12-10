@@ -323,20 +323,9 @@ func (b *upsResumeBook) run(e *ptQEnv) {
 	if !ok {
 		return
 	}
-	db, err := pyConnect(path, 5*time.Second, false)
-	if err != nil {
-		return
-	}
-	defer db.close()
-	_, _ = db.exec("PRAGMA busy_timeout=5000")
-	_, err = db.exec("INSERT INTO savings_events "+
-		"(timestamp, event_type, tokens_saved, cost_saved_usd, session_id, session_uuid, detail, model, unjoinable, origin) "+
-		"SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS "+
-		"(SELECT 1 FROM savings_events WHERE event_type='resume_lean' AND (session_id=? OR session_uuid=?))",
-		ptPyNowISO(time.Now()), "resume_lean", b.tokens, b.cost, b.sid, b.uuid, b.detail, b.model, b.unjoinable, "local", b.sid, b.sid)
-	if err != nil {
-		_ = db.rollback()
-		return
-	}
-	_ = db.commit()
+	// One resume_lean row per session (the guard is checked when the row is
+	// written, by collect for a row queued because trends.db stayed locked).
+	row := ptSavingsRow("resume_lean", b.tokens, b.cost, b.sid, b.uuid, b.detail, b.model, b.unjoinable, "local")
+	row.Guard = "resume_lean_once"
+	trendsWriteOrSpool(path, row)
 }

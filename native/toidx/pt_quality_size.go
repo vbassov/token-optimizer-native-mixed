@@ -103,18 +103,9 @@ func (e *ptQEnv) recordNudges(sid string, rows []ptQNudgeRow) {
 			Cols: []string{"session_uuid", "kind", "ts", "context_tokens", "model", "transcript_path"},
 			Vals: []any{sid, r.kind, ptQUTCISO(time.Now()), r.tokens, r.model, r.path}})
 	}
-	snap := filepath.Dir(path)
 	// The busy wait was 5 s; rows that find trends.db locked longer are queued
 	// for collect (trends_spool.go).
-	db, err := pyConnect(path, 250*time.Millisecond, false)
-	if err != nil {
-		trendsSpoolOnBusy(snap, err, trows...)
-		return
-	}
-	defer db.close()
-	if err := trendsWriteRows(db, trows...); err != nil {
-		trendsSpoolOnBusy(snap, err, trows...)
-	}
+	trendsWriteOrSpool(path, trows...)
 }
 
 // onceMarker is continuity._once_per_session_marker(tag, sid) (ok=false: None).

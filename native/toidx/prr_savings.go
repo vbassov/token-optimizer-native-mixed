@@ -330,7 +330,7 @@ func prrPlanSavings(eventType string, tokens int64, sessionID, detail string) (*
 // prrSavingsBusy is the busy wait of the savings write. It was 5 s; a row
 // that finds trends.db locked longer is queued (trends_spool.go), so the Read
 // hook no longer waits out a collect.
-const prrSavingsBusy = 250 * time.Millisecond
+const prrSavingsBusy = trendsHookBusy
 
 // write is the body of _log_savings_event after the planning; true when the
 // row was read back, or queued for collect when trends.db was locked.
@@ -341,11 +341,8 @@ func (s *prrSavings) write(snap string) bool {
 	if err := pyMkdir(snap, 0o777); err != nil {
 		return false
 	}
-	row := &trendsRow{Table: "savings_events",
-		Cols: []string{"timestamp", "event_type", "tokens_saved", "cost_saved_usd", "session_id", "session_uuid",
-			"detail", "model", "unjoinable", "origin"},
-		Vals: []any{ptPyNowISO(time.Now()), s.eventType, s.tokens, s.cost, s.sessionID, s.uuid,
-			s.detail, s.model, s.unjoinable, ptRunOrigin()}}
+	row := ptSavingsRow(s.eventType, s.tokens, s.cost, s.sessionID, s.uuid, s.detail, s.model, s.unjoinable,
+		ptRunOrigin())
 	db, err := pyConnect(filepath.Join(snap, "trends.db"), prrSavingsBusy, false)
 	if err != nil {
 		return trendsSpoolOnBusy(snap, err, row)

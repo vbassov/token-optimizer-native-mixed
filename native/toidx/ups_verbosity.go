@@ -222,7 +222,9 @@ func (e *ptQEnv) upsSavingsRowFor(eventType string, tokens int64, sid, detail st
 	return r
 }
 
-// write is the INSERT (errors are swallowed, as in Python).
+// write is the INSERT (errors are swallowed, as in Python). A trends.db that
+// stays locked past a short wait queues the row for collect (trends_spool.go)
+// instead of holding the prompt up to 5 s.
 func (r *upsSavingsRow) write(e *ptQEnv) {
 	if r == nil {
 		return
@@ -231,22 +233,17 @@ func (r *upsSavingsRow) write(e *ptQEnv) {
 	if !ok {
 		return
 	}
-	db, err := pyConnect(path, 5*time.Second, false)
-	if err != nil {
-		return
-	}
-	defer db.close()
-	_, _ = db.exec("PRAGMA busy_timeout=5000")
-	var sid any = r.sid
-	_, err = db.exec("INSERT INTO savings_events "+
-		"(timestamp, event_type, tokens_saved, cost_saved_usd, session_id, session_uuid, detail, model, unjoinable, origin) "+
-		"SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?",
-		ptPyNowISO(time.Now()), r.eventType, r.tokens, r.cost, sid, r.uuid, r.detail, r.model, r.unjoinable, ptRunOrigin())
-	if err != nil {
-		_ = db.rollback()
-		return
-	}
-	_ = db.commit()
+	trendsWriteOrSpool(path, ptSavingsRow(r.eventType, r.tokens, r.cost, r.sid, r.uuid, r.detail, r.model,
+		r.unjoinable, ptRunOrigin()))
+}
+
+// ptSavingsRow is one savings_events row of _log_savings_event, stamped now.
+func ptSavingsRow(eventType string, tokens int64, cost float64, sid string, uuid any, detail, model string,
+	unjoinable int64, origin string) *trendsRow {
+	return &trendsRow{Table: "savings_events",
+		Cols: []string{"timestamp", "event_type", "tokens_saved", "cost_saved_usd", "session_id", "session_uuid",
+			"detail", "model", "unjoinable", "origin"},
+		Vals: []any{ptPyNowISO(time.Now()), eventType, tokens, cost, sid, uuid, detail, model, unjoinable, origin}}
 }
 
 // upsCalibrate plans _calibrate_prior_verbosity_nudges(session_id, filepath).

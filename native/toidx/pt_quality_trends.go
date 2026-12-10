@@ -447,7 +447,9 @@ func (e *ptQEnv) planCompressionEvent(ev ptQCompressionEvent) *ptQPlannedEvent {
 	return p
 }
 
-// runCompressionEvent is the INSERT (errors are swallowed, as in Python).
+// runCompressionEvent is the INSERT (errors are swallowed, as in Python). A
+// trends.db that stays locked past a short wait queues the row for collect
+// (trends_spool.go) instead of holding the hook up to 5 s.
 func (e *ptQEnv) runCompressionEvent(p *ptQPlannedEvent) {
 	if p == nil {
 		return
@@ -456,21 +458,16 @@ func (e *ptQEnv) runCompressionEvent(p *ptQPlannedEvent) {
 	if !ok {
 		return
 	}
-	db, err := pyConnect(path, 5*time.Second, false)
-	if err != nil {
-		return
-	}
-	defer db.close()
-	_, _ = db.exec("PRAGMA busy_timeout=5000")
-	_, err = db.exec("INSERT INTO compression_events "+
-		"(timestamp, session_id, session_uuid, feature, command_pattern, original_tokens, "+
-		"compressed_tokens, compression_ratio, quality_preserved, verified, detail, model, tier, origin) "+
-		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		ptPyNowISO(time.Now()), p.sessionID, p.sessionUUID, p.feature, nil, p.original, p.compressed, p.ratio,
-		int64(1), p.verified, p.detail, p.model, p.tier, ptRunOrigin()) // quality_preserved: the facade's default is True
-	if err != nil {
-		_ = db.rollback()
-		return
-	}
-	_ = db.commit()
+	trendsWriteOrSpool(path, ptQCompressionRow(p, nil))
+}
+
+// ptQCompressionRow is the compression_events row of a planned event, with
+// the command pattern cmd (nil = NULL), stamped now. quality_preserved is the
+// facade's default, True.
+func ptQCompressionRow(p *ptQPlannedEvent, cmd any) *trendsRow {
+	return &trendsRow{Table: "compression_events",
+		Cols: []string{"timestamp", "session_id", "session_uuid", "feature", "command_pattern", "original_tokens",
+			"compressed_tokens", "compression_ratio", "quality_preserved", "verified", "detail", "model", "tier", "origin"},
+		Vals: []any{ptPyNowISO(time.Now()), p.sessionID, p.sessionUUID, p.feature, cmd, p.original, p.compressed, p.ratio,
+			int64(1), p.verified, p.detail, p.model, p.tier, ptRunOrigin()}}
 }

@@ -49,6 +49,23 @@ type trendsRow struct {
 	// the table's key decides.
 	Unique   []string
 	OrIgnore bool
+	// Guard names a trendsGuards condition: the row is written only when no
+	// row matches it (a NOT EXISTS that Unique cannot spell).
+	Guard string
+}
+
+// trendsGuard is a NOT EXISTS condition on table. Its SQL is code, never read
+// from a spool file; args name the row's columns whose values bind the "?".
+type trendsGuard struct {
+	table, where string
+	args         []string
+}
+
+var trendsGuards = map[string]trendsGuard{
+	// _log_savings_event for resume_lean: one row per resumed session, whichever
+	// column a prior row named it in.
+	"resume_lean_once": {"savings_events", "event_type = 'resume_lean' AND (session_id = ? OR session_uuid = ?)",
+		[]string{"session_id", "session_id"}},
 }
 
 // trendsSpoolRec is a .pending file.
@@ -59,6 +76,7 @@ type trendsSpoolRec struct {
 	Vals     []trendsSpoolVal `json:"vals"`
 	Unique   []string         `json:"unique,omitempty"`
 	OrIgnore bool             `json:"or_ignore,omitempty"`
+	Guard    string           `json:"guard,omitempty"`
 }
 
 // trendsSpoolVal keeps a value's SQLite type: "n" NULL, "i" integer, "f" real,
@@ -102,7 +120,28 @@ func (r *trendsRow) valid() bool {
 			return false
 		}
 	}
+	if r.Guard != "" {
+		g, ok := trendsGuards[r.Guard]
+		if !ok || g.table != r.Table {
+			return false
+		}
+		for _, c := range g.args {
+			if !seen[c] {
+				return false
+			}
+		}
+	}
 	return true
+}
+
+// trendsColVal is the row's value for column c.
+func (r *trendsRow) colVal(c string) any {
+	for i, name := range r.Cols {
+		if name == c {
+			return r.Vals[i]
+		}
+	}
+	return nil
 }
 
 // trendsInsertRow inserts r (no commit). cols, when not nil, is the table's
@@ -127,7 +166,7 @@ func trendsInsertRow(db *pyDB, r *trendsRow, cols map[string]bool) error {
 		verb = "INSERT OR IGNORE INTO "
 	}
 	sql := verb + r.Table + " (" + strings.Join(names, ", ") + ") "
-	if len(r.Unique) == 0 {
+	if len(r.Unique) == 0 && r.Guard == "" {
 		sql += "VALUES (" + strings.Join(marks, ", ") + ")"
 	} else {
 		var conds []string
@@ -137,6 +176,13 @@ func trendsInsertRow(db *pyDB, r *trendsRow, cols map[string]bool) error {
 					conds = append(conds, u+" IS ?")
 					args = append(args, r.Vals[i])
 				}
+			}
+		}
+		if r.Guard != "" {
+			g := trendsGuards[r.Guard] // valid() checked it
+			conds = append(conds, "("+g.where+")")
+			for _, c := range g.args {
+				args = append(args, r.colVal(c))
 			}
 		}
 		sql += "SELECT " + strings.Join(marks, ", ") + " WHERE NOT EXISTS (SELECT 1 FROM " + r.Table +
@@ -182,6 +228,27 @@ func trendsEnsureFatal(cols map[string]bool, err error) bool {
 	return err != nil && (isLockedOrBusy(err) || cols == nil)
 }
 
+// trendsHookBusy is how long a hook's row waits for a locked trends.db before
+// it is queued instead (it used to be 5 s for some writers).
+const trendsHookBusy = 250 * time.Millisecond
+
+// trendsWriteOrSpool writes rows to the trends.db at path in one transaction,
+// waiting at most trendsHookBusy for the lock, and queues them for collect when
+// it stays locked. Any other error drops them, as before. True when written or
+// queued.
+func trendsWriteOrSpool(path string, rows ...*trendsRow) bool {
+	snap := filepath.Dir(path)
+	db, err := pyConnect(path, trendsHookBusy, false)
+	if err != nil {
+		return trendsSpoolOnBusy(snap, err, rows...)
+	}
+	defer db.close()
+	if err := trendsWriteRows(db, rows...); err != nil {
+		return trendsSpoolOnBusy(snap, err, rows...)
+	}
+	return true
+}
+
 // trendsSpoolOnBusy queues rows when err says trends.db was locked; any other
 // error drops them, as before. True when they were queued.
 func trendsSpoolOnBusy(snap string, err error, rows ...*trendsRow) bool {
@@ -201,7 +268,8 @@ func trendsSpool(snap string, r *trendsRow) bool {
 	if !r.valid() {
 		return false
 	}
-	rec := trendsSpoolRec{ID: ptUUID4Hex(), Table: r.Table, Cols: r.Cols, Unique: r.Unique, OrIgnore: r.OrIgnore}
+	rec := trendsSpoolRec{ID: ptUUID4Hex(), Table: r.Table, Cols: r.Cols, Unique: r.Unique, OrIgnore: r.OrIgnore,
+		Guard: r.Guard}
 	for _, v := range r.Vals {
 		sv, ok := trendsSpoolEncode(v)
 		if !ok {
@@ -286,7 +354,7 @@ func trendsSpoolRead(path string) (rec trendsSpoolRec, row *trendsRow, ok bool, 
 	if json.Unmarshal(data, &rec) != nil || rec.ID != strings.TrimSuffix(filepath.Base(path), ".pending") {
 		return rec, nil, false, nil
 	}
-	row = &trendsRow{Table: rec.Table, Cols: rec.Cols, Unique: rec.Unique, OrIgnore: rec.OrIgnore}
+	row = &trendsRow{Table: rec.Table, Cols: rec.Cols, Unique: rec.Unique, OrIgnore: rec.OrIgnore, Guard: rec.Guard}
 	for _, v := range rec.Vals {
 		x, ok := trendsSpoolDecode(v)
 		if !ok {

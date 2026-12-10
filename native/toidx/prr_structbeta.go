@@ -60,6 +60,8 @@ func prrLogUnexpectedTool(snap, toolName string) {
 }
 
 // run is the INSERT of trends._log_compression_event (errors are swallowed).
+// A trends.db that stays locked past a short wait queues the row for collect
+// (trends_spool.go) instead of holding the Read hook up to 5 s.
 func (b *prrStructBeta) run() {
 	if b.ev == nil {
 		return // _init_trends_db raised: _log_compression_event wrote nothing
@@ -68,22 +70,5 @@ func (b *prrStructBeta) run() {
 	if !ok {
 		return
 	}
-	db, err := pyConnect(path, 5*time.Second, false)
-	if err != nil {
-		return
-	}
-	defer db.close()
-	_, _ = db.exec("PRAGMA busy_timeout=5000")
-	p := b.ev
-	_, err = db.exec("INSERT INTO compression_events "+
-		"(timestamp, session_id, session_uuid, feature, command_pattern, original_tokens, "+
-		"compressed_tokens, compression_ratio, quality_preserved, verified, detail, model, tier, origin) "+
-		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		ptPyNowISO(time.Now()), p.sessionID, p.sessionUUID, p.feature, b.cmd, p.original, p.compressed, p.ratio,
-		int64(1), p.verified, p.detail, p.model, p.tier, ptRunOrigin())
-	if err != nil {
-		_ = db.rollback()
-		return
-	}
-	_ = db.commit()
+	trendsWriteOrSpool(path, ptQCompressionRow(b.ev, b.cmd))
 }

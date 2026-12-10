@@ -215,6 +215,66 @@ func TestSpoolDrainDropsARefusedRowOnce(t *testing.T) {
 	}
 }
 
+// A resume_lean row keeps its once-per-session guard through the queue: a
+// session already credited under either column gets no second row, written
+// directly or drained; an unknown guard name is refused, not ignored.
+func TestSpoolResumeLeanGuard(t *testing.T) {
+	snap := t.TempDir()
+	db := spoolDB(t, snap)
+	path := filepath.Join(snap, "trends.db")
+	lean := func(sid string) *trendsRow {
+		r := ptSavingsRow("resume_lean", 900, 0.01, sid, nil, "d", "opus", 0, "local")
+		r.Guard = "resume_lean_once"
+		return r
+	}
+	// fxUUID2 was credited by a row that named it in session_uuid only.
+	if !trendsWriteOrSpool(path, ptSavingsRow("resume_lean", 5, 0, "other", fxUUID2, "d", "opus", 0, "local")) {
+		t.Fatal("seed row not written")
+	}
+	if !trendsWriteOrSpool(path, lean(fxUUID1)) || !trendsWriteOrSpool(path, lean(fxUUID1)) {
+		t.Fatal("unlocked guarded write failed")
+	}
+
+	holder, err := pyConnect(path, time.Second, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.close()
+	if err := holder.begin("BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	for _, sid := range []string{fxUUID1, fxUUID2, "fresh", "fresh"} {
+		if !trendsWriteOrSpool(path, lean(sid)) {
+			t.Fatalf("locked write of %s was neither written nor queued", sid)
+		}
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("four locked writes took %v", took)
+	}
+	bad := lean("bad")
+	bad.Guard = "no_such_guard"
+	if trendsSpool(snap, bad) {
+		t.Error("a row with an unknown guard was queued")
+	}
+	if got := spoolPending(t, snap); len(got) != 4 {
+		t.Fatalf("queued %d rows, want 4", len(got))
+	}
+	if err := holder.rollback(); err != nil {
+		t.Fatal(err)
+	}
+	trendsSpoolDrain(db, snap, time.Minute)
+	trendsSpoolDrain(db, snap, time.Minute)
+	for sid, want := range map[string]int64{fxUUID1: 1, fxUUID2: 0, "fresh": 1, "other": 1} {
+		if n := fxInt(t, db, "SELECT COUNT(*) FROM savings_events WHERE session_id = '"+sid+"'"); n != want {
+			t.Errorf("%s: %d resume_lean rows by session_id, want %d", sid, n, want)
+		}
+	}
+	if got := spoolPending(t, snap); len(got) != 0 {
+		t.Errorf("%d files left in the queue", len(got))
+	}
+}
+
 // A queued record is replayed only into the tables hooks write, with plain
 // column names: a damaged or foreign file is removed, not executed.
 func TestSpoolDrainRefusesForeignRecords(t *testing.T) {
