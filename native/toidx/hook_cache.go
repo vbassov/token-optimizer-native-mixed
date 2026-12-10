@@ -14,7 +14,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -102,19 +101,14 @@ func hookCacheable(st os.FileInfo) bool {
 // cachedSourceDigest is sourceDigest(dir) through the cache: the fingerprint
 // is every hashed file's name, size and modification time.
 func cachedSourceDigest(dir string) (string, bool) {
-	names, err := filepath.Glob(filepath.Join(dir, "*.go"))
-	if err != nil {
+	names, ok := sourceDigestInputs(dir)
+	if !ok {
 		return "", false
 	}
-	for i, n := range names {
-		names[i] = filepath.Base(n)
-	}
-	names = append(names, "go.mod", "go.sum")
-	sort.Strings(names)
 	h := sha256.New()
 	cacheable := true
 	for _, n := range names {
-		st, err := os.Stat(filepath.Join(dir, n))
+		st, err := os.Stat(filepath.Join(dir, filepath.FromSlash(n)))
 		if err != nil {
 			return sourceDigest(dir)
 		}

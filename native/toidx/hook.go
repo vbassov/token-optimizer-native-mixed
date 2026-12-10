@@ -18,6 +18,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -422,26 +423,65 @@ func planHook(root, scriptRel string, scriptArgs []string) hookPlan {
 	return hookPlan{kind: planFast, env: env, root: rootResolved}
 }
 
-// sourceDigest is native_index.source_digest(): SHA-256 over *.go, go.mod
-// and go.sum of native/toidx, by name, line endings normalized.
-func sourceDigest(dir string) (string, bool) {
+// sourceDigestInputs lists the files a release binary is built from, as paths
+// relative to dir with "/" separators: *.go, go.mod and go.sum by name, then
+// every file under dbassets/ (the //go:embed dbassets files) by path. The same
+// set, order and rules live in native/source-digest.sh; native.yml fails when
+// the two disagree.
+func sourceDigestInputs(dir string) ([]string, bool) {
 	names, err := filepath.Glob(filepath.Join(dir, "*.go"))
 	if err != nil {
-		return "", false
+		return nil, false
 	}
 	for i, n := range names {
 		names[i] = filepath.Base(n)
 	}
 	names = append(names, "go.mod", "go.sum")
 	sort.Strings(names)
+	var assets []string
+	root := filepath.Join(dir, "dbassets")
+	if st, err := os.Stat(root); err == nil && st.IsDir() {
+		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.Type().IsRegular() {
+				rel, rerr := filepath.Rel(dir, p)
+				if rerr != nil {
+					return rerr
+				}
+				assets = append(assets, filepath.ToSlash(rel))
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, false
+		}
+	}
+	sort.Strings(assets)
+	return append(names, assets...), true
+}
+
+// sourceDigest is native_index.source_digest(): SHA-256 over the files
+// sourceDigestInputs lists, each as its name, NUL, content, NUL. Line endings
+// are normalized (CRLF to LF) except in .woff2 fonts, which are hashed as is.
+func sourceDigest(dir string) (string, bool) {
+	names, ok := sourceDigestInputs(dir)
+	if !ok {
+		return "", false
+	}
 	h := sha256.New()
 	for _, n := range names {
-		data, err := os.ReadFile(filepath.Join(dir, n))
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(n)))
 		if err != nil {
 			return "", false
 		}
 		h.Write([]byte(n + "\x00"))
-		h.Write(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")))
+		if strings.HasSuffix(n, ".woff2") {
+			h.Write(data)
+		} else {
+			h.Write(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")))
+		}
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil)), true
