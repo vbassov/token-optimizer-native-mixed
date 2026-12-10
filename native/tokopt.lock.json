@@ -1,8 +1,8 @@
 {
   "assets": {
-    "tokopt-windows-amd64.exe": "92ecb6e53fe92224b908d404a8b8c6a97b659b5a6ec860814f2a1bac9552b0dd",
-    "tokopt-windows-arm64.exe": "5cbcfce910576f02c0db005a4c4718927b15d795a4d41e7e6d373c34937b22fb"
+    "tokopt-windows-amd64.exe": "5b25299098c75a4498cc9606a17f9eec0728eb18a3603a66783b436e79fc954b",
+    "tokopt-windows-arm64.exe": "f06273fb82eb6d904f6bc2c1be7c22cf97aff58cd4b40267e84f049e9ee3492b"
   },
-  "source": "d294982501d76da387b91f9a0bc7f4f84d75e176348faceff630299e6ce018d8",
-  "tag": "tokopt-d294982501d7"
+  "source": "6db005edd2a3af1a38dede800b9cba5629823e20931e05bdf84db488006cf154",
+  "tag": "tokopt-6db005edd2a3"
 }
