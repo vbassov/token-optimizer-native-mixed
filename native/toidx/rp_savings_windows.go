@@ -216,29 +216,20 @@ func rpSvSignedUSD(v any) string {
 	return "$" + rpF(f, ",.0f")
 }
 
-// rpSvCrosscheck is savings._crosscheck_verdict(pool) (_crosscheck_agrees inlined).
+// rpSvCrosscheck is savings._crosscheck_verdict(pool) on a payload: the same agreement
+// rule as dbSvRoutePool.verdict (no covered second unit is no verdict).
 func rpSvCrosscheck(pool pyObj) bool {
 	cross := rpDict(rpSvG(pool, "crosscheck"))
 	if len(cross) == 0 {
-		return true
+		return false
 	}
 	a, st1 := pyFloatAny(rpSvG(pool, "transformation_usd"))
-	if st1 != pyFloatOK {
-		return false
-	}
 	b, st2 := pyFloatAny(rpSvG(cross, "transformation_usd"))
-	if st2 != pyFloatOK {
+	if st1 != pyFloatOK || st2 != pyFloatOK {
 		return false
 	}
-	if math.IsNaN(a) || math.IsInf(a, 0) || math.IsNaN(b) || math.IsInf(b, 0) {
-		return false
-	}
-	denom := math.Max(math.Abs(a), math.Abs(b))
-	gap := 0.0
-	if denom > 0 {
-		gap = math.Abs(a-b) / denom
-	}
-	return (a >= 0) == (b >= 0) && gap <= 0.10
+	ok, _ := dbSvRouteAgrees(a, b)
+	return ok
 }
 
 // rpSvCents is _allocate_cents' cents(value): Decimal(repr(float(value))) * 100, 0 when

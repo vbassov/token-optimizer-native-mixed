@@ -305,14 +305,17 @@ func avPilotCapacity(v any) (pct, basis any) {
 	return avPilotPct((before/actual - 1) * 100), basis
 }
 
-// avPilotCapacityAlt is _capacity_alt(data, days).
+// avPilotCapacityAlt is _capacity_alt(data, days): the window's itemized saving over that
+// same window's pooled spend, never scaled up, and nothing when the baseline clipped the
+// compared days (dbSvCapAlt has the same rule).
 func avPilotCapacityAlt(data pyObj, days int64) any {
-	actual := avPilotNum(ptQGet(avPilotDict(ptQGet(data, "before_after", nil)), "actual_monthly_usd", nil))
+	ba := avPilotDict(ptQGet(data, "before_after", nil))
+	actual := avPilotNum(ptQGet(ba, "actual_monthly_usd", nil))
 	split := avPilotWindow(data)
-	if actual <= 0 || !split.ok || split.saved <= 0 {
+	if actual <= 0 || !split.ok || split.saved <= 0 || dbSvCapClipped(ba, days, time.Now()) {
 		return nil
 	}
-	saved := split.saved * 30 / float64(days)
+	saved := split.saved
 	denominator := actual + saved
 	if denominator <= 0 {
 		return nil
@@ -323,6 +326,35 @@ func avPilotCapacityAlt(data pyObj, days int64) any {
 	}
 	return pyObj{{"capacity_pct", avPilotPct((1/(1-share) - 1) * 100)}, {"basis", "same budget, 1/(1-s) the work"},
 		{"window_days", days}}
+}
+
+// avPilotUnitTail is pilot_report._unit_tail(report): the other units of the capacity
+// figure, " (same comparison: ...)", or "" when there are none.
+func avPilotUnitTail(units pyObj) string {
+	list, _ := ptQGet(units, "other_units", nil).([]any)
+	var parts []string
+	for _, x := range list {
+		o, _ := x.(pyObj)
+		name := dbSvRouteUnitWord(ptQStr(ptQGet(o, "unit", nil)), "message")
+		if ptQTruthy(ptQGet(o, "missing", nil)) {
+			parts = append(parts, "per "+name+": not recorded in both periods")
+			continue
+		}
+		n, _ := ptQGet(o, "capacity_pct", nil).(int64)
+		text := strconv.FormatInt(n, 10)
+		if n >= 0 {
+			text = "+" + text
+		}
+		text += "% per " + name
+		if ptQTruthy(ptQGet(o, "partial", nil)) {
+			text += " (some days have no call counts)"
+		}
+		parts = append(parts, text)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " (same comparison: " + strings.Join(parts, "; ") + ")"
 }
 
 // avPilotFiniteNum is _finite_num(value): float(value), 0.0 when that fails or is not finite.
@@ -516,11 +548,16 @@ func avPilotCollect(x *avCtx) pyObj {
 
 	data := avPilotSavings(x, capacityDays)
 	weekly := avPilotWeeklyLimit(data)
-	pct, basis := avPilotCapacity(ptQGet(data, "before_after", nil))
+	ba := ptQGet(data, "before_after", nil)
+	pct, basis := avPilotCapacity(ba)
 	var alt any
+	units := pyObj{}
 	if pct == nil {
 		alt = avPilotCapacityAlt(data, capacityDays)
+	} else {
+		units = dbSvCapUnitDisclosure(ba)
 	}
+	state := ptQGet(avPilotDict(ba), "transformation_state", nil)
 	routing := avPilotRouting(x.c.snap)
 	since := avPilotSinceInstall(data)
 
@@ -550,6 +587,9 @@ func avPilotCollect(x *avCtx) pyObj {
 		{"version", version}, {"install_date", installDate}, {"install_source", installSource},
 		{"days_installed", daysInstalled},
 		{"capacity_pct", pct}, {"capacity_basis", basis}, {"capacity_alt", alt},
+		{"capacity_days", capacityDays}, {"capacity_units", units},
+		{"capacity_units_disagree", state == "methods_disagree"},
+		{"capacity_units_insufficient", state == "insufficient_coverage"},
 		{"weekly_limit", weekly},
 		{"saved_since_install_usd", since.value(since.saved)},
 		{"saved_7d_usd", seven.value(seven.saved)},
@@ -588,17 +628,40 @@ func avPilotRender(report pyObj) []string {
 	lines := []string{"Token Optimizer " + ptQStr(get(report, "version")) + ", installed " + install}
 
 	if pct := get(report, "capacity_pct"); pct != nil {
-		lines = append(lines, "Capacity since install: "+signed(pct)+"% more work per token vs "+
-			ptQStr(get(report, "capacity_basis")))
-	} else if alt := obj("capacity_alt"); alt != nil {
-		days, _ := get(alt, "window_days").(int64)
-		lines = append(lines, "Capacity, last "+dbPlanItoa(days)+" days: "+signed(get(alt, "capacity_pct"))+
-			"% more work for the same budget ("+ptQStr(get(alt, "basis"))+")")
-	} else if weekly := obj("weekly_limit"); weekly != nil {
-		lines = append(lines, "Weekly limit since install: "+ptQStr(get(weekly, "label"))+
-			" of work in every weekly limit (about +"+avPilotTidyText(get(weekly, "pct"))+"% more work, estimated)")
+		// A before/after figure: shown only when messages and API calls agree.
+		days, _ := get(report, "capacity_days").(int64)
+		if days == 0 {
+			days = 30
+		}
+		units := obj("capacity_units")
+		per := ""
+		if u, ok := get(units, "unit").(string); ok && u != "" {
+			per = ", per " + dbSvRouteUnitWord(u, "message")
+		}
+		against := "your baseline period"
+		if b, ok := get(report, "capacity_basis").(string); ok && b != "" {
+			against = b
+		}
+		lines = append(lines, "Capacity, last "+dbPlanItoa(days)+" days: "+signed(pct)+"% more work from the same budget"+
+			per+", vs "+against+avPilotUnitTail(units)+
+			", range not measured. A difference between two periods, not attributed to Token Optimizer")
 	} else {
-		lines = append(lines, "Capacity since install: not measured yet")
+		if alt := obj("capacity_alt"); alt != nil {
+			days, _ := get(alt, "window_days").(int64)
+			lines = append(lines, "Capacity, last "+dbPlanItoa(days)+" days: "+signed(get(alt, "capacity_pct"))+
+				"% more work for the same budget ("+ptQStr(get(alt, "basis"))+")")
+		} else if weekly := obj("weekly_limit"); weekly != nil {
+			lines = append(lines, "Weekly limit since install: "+ptQStr(get(weekly, "label"))+
+				" of work in every weekly limit (about +"+avPilotTidyText(get(weekly, "pct"))+"% more work, estimated)")
+		} else {
+			lines = append(lines, "Capacity since install: not measured yet")
+		}
+		switch {
+		case get(report, "capacity_units_disagree") == true:
+			lines = append(lines, "Before/after: can't tell yet, cost per message and cost per API call disagree")
+		case get(report, "capacity_units_insufficient") == true:
+			lines = append(lines, "Before/after: can't tell yet, only one way of counting work has complete coverage")
+		}
 	}
 
 	saved := func(label, key, note string) {

@@ -418,7 +418,7 @@ func rpSvTransformation(P func(string), ba pyObj, days int64) {
 	if rpFloat(ptQGet(ba, "monthly_savings_usd", 0.0)) > 0 {
 		wpV := g(ba, "session_weight_pool")
 		P("")
-		P("  YOUR TRANSFORMATION: ~$" + rpF(rpIdx(ba, "monthly_savings_usd"), ",.0f") + " over " + rpN(days, "day"))
+		P("  YOUR TRANSFORMATION: ~$" + rpF(rpIdx(ba, "monthly_savings_usd"), ",.0f") + " over " + rpN(days, "day") + ", range not measured")
 		if ptQTruthy(g(ba, "savings_capped")) {
 			if note := rpOr(g(ba, "savings_cap_note"), ""); ptQTruthy(note) {
 				wrap(note, 72, "    ")
@@ -449,7 +449,7 @@ func rpSvTransformation(P func(string), ba pyObj, days int64) {
 					dir = "cheaper"
 				}
 				P("    Not claimed: ~$" + rpF(math.Abs(drift), ",.0f") + " this period of model price/mix drift (" + dir +
-					" models would have moved your bill without Token Optimizer).")
+					" models would have moved your bill on their own).")
 			}
 			cross := rpDict(g(wp, "crosscheck"))
 			if g(cross, "transformation_usd") != nil {
@@ -468,8 +468,10 @@ func rpSvTransformation(P func(string), ba pyObj, days int64) {
 				}
 				P("    Cross-check on " + crossUnit + ": " + rpSvSignedUSD(crossUSD) + " this period (independent unit, " + verdict + gapTxt + ").")
 			}
+			rpSvOtherUnits(P, ba)
+			P("    A difference between two periods, not attributed to Token Optimizer.")
 		} else {
-			P("    Had you worked the way you did before Token Optimizer (~" +
+			P("    At the model mix and context of your baseline (~" +
 				rpF(pyMulN(rpNum(ptQGet(ba, "before_opus", int64(0))), pyI(100)).value(), ".0f") + "% Opus main work), you'd have paid ~$" +
 				rpF(rpIdx(ba, "monthly_savings_usd"), ",.0f") + " more (est. $" + rpF(ptQGet(ba, "actual_monthly_usd", int64(0)), ",.0f") +
 				" now vs $" + rpF(ptQGet(ba, "counterfactual_monthly_usd", int64(0)), ",.0f") + " the old way) [estimated]")
@@ -499,19 +501,41 @@ func rpSvTransformation(P func(string), ba pyObj, days int64) {
 		}
 		return
 	}
+	money := func(k string) string { return rpF(ptQGet(ba, k, int64(0)), ",.0f") }
 	switch g(ba, "reason") {
 	case "net_negative":
+		unit := "session"
+		if wp := rpDict(g(ba, "session_weight_pool")); len(wp) > 0 {
+			unit = dbSvRouteUnitWord(rpStr(g(wp, "work_unit")), "message")
+		}
 		P("")
 		P("  YOUR TRANSFORMATION: none to headline this period")
-		P("    Each request now carries more context than at your baseline (est. $" + rpF(ptQGet(ba, "actual_monthly_usd", int64(0)), ",.0f") +
-			" now vs $" + rpF(ptQGet(ba, "counterfactual_monthly_usd", int64(0)), ",.0f") + " this period at the baseline's cost per request), " +
+		P("    Each " + unit + " now carries more context than at your baseline (est. $" + money("actual_monthly_usd") +
+			" now vs $" + money("counterfactual_monthly_usd") + " this period at the baseline's cost per " + unit + "), " +
 			"so there is no whole-workload saving to headline. The measured savings below are real and counted.")
+		rpSvOtherUnits(P, ba)
+	case "insufficient_coverage":
+		// Only one unit of work (or none) has complete coverage: nothing to check it
+		// against, so no direction. The available evidence stays in view.
+		wp := rpDict(g(ba, "session_weight_pool"))
+		P("")
+		P("  YOUR TRANSFORMATION: not headlined this period")
+		P("    Can't tell yet whether your budget goes further: only one way of " +
+			"counting work has complete coverage, so there is nothing to check it against.")
+		if len(wp) > 0 {
+			P("    Available evidence (" + dbSvRouteUnitWord(rpStr(g(wp, "work_unit")), "message") + "s only): " +
+				rpSvSignedUSD(rpFloat(ptQGet(wp, "transformation_usd", 0.0))) + " this period (est. $" + money("actual_monthly_usd") +
+				" now vs $" + money("counterfactual_monthly_usd") + " at the baseline's cost per unit), not headlined.")
+		}
+		P("    The measured savings below are real and counted.")
+		rpSvOtherUnits(P, ba)
 	case "flat":
 		P("")
 		P("  YOUR TRANSFORMATION: no measurable change this period")
-		P("    Cost per unit of work is about the same as before install (est. $" + rpF(ptQGet(ba, "actual_monthly_usd", int64(0)), ",.0f") +
-			" now vs $" + rpF(ptQGet(ba, "counterfactual_monthly_usd", int64(0)), ",.0f") + " this period the old way). " +
+		P("    Cost per unit of work is about the same as at your baseline (est. $" + money("actual_monthly_usd") +
+			" now vs $" + money("counterfactual_monthly_usd") + " this period the old way). " +
 			"The savings below are counted action by action.")
+		rpSvOtherUnits(P, ba)
 	case "methods_disagree":
 		wp := rpDict(g(ba, "session_weight_pool"))
 		cross := rpDict(g(wp, "crosscheck"))
@@ -526,8 +550,30 @@ func rpSvTransformation(P func(string), ba pyObj, days int64) {
 		}
 		P("")
 		P("  YOUR TRANSFORMATION: not headlined this period")
+		P("    Can't tell yet whether your budget goes further.")
 		P("    The " + mainUnit + " and " + crossUnit + " methods disagree (" + rpSvSignedUSD(mainUSD) + " vs " + rpSvSignedUSD(crossUSD) +
 			" this period), so neither is headlined. The measured savings below are real and counted.")
+		rpSvOtherUnits(P, ba)
+	}
+}
+
+// rpSvOtherUnits is pilot_report.print_other_units(ba): the same comparison under every
+// other unit, printed wherever the headline unit is.
+func rpSvOtherUnits(P func(string), ba pyObj) {
+	wp := rpDict(rpSvG(ba, "session_weight_pool"))
+	for _, x := range rpList(rpSvG(wp, "other_units")) {
+		other := rpDict(x)
+		unit := dbSvRouteUnitWord(rpStr(rpSvG(other, "unit")), "message")
+		if ptQTruthy(rpSvG(other, "missing")) {
+			P("    Same comparison per " + unit + ": not recorded in both periods.")
+			continue
+		}
+		tail := "."
+		if ptQTruthy(rpSvG(other, "partial")) {
+			tail = " (some days have no call counts)."
+		}
+		P("    Same comparison per " + unit + ": " + rpF(rpFloat(ptQGet(other, "capacity_pct", 0.0)), "+.0f") +
+			"% work for the same budget" + tail)
 	}
 }
 
