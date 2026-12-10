@@ -417,12 +417,9 @@ func dbDetectRepr(v any) string {
 }
 
 // dbDetectText is a file's text as open(..., encoding="utf-8", errors="replace").read() gives it:
-// universal newlines. Invalid UTF-8 ("replace" is not reproduced) hands off.
+// one U+FFFD per invalid sequence, universal newlines.
 func dbDetectText(data []byte) string {
-	if !utf8.Valid(data) {
-		ptQFail("db_detect_text_not_utf8")
-	}
-	s := string(data)
+	s := cmDecodeUTF8Replace(data)
 	if strings.IndexByte(s, '\r') < 0 {
 		return s
 	}

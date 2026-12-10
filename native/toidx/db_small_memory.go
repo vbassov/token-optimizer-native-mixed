@@ -13,7 +13,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
 )
@@ -160,11 +159,9 @@ func dbMRParseIndex(path string) (totalLines, entries int64, targets []string) {
 	if err != nil {
 		panic(dbMRAbort{}) // open() raised
 	}
-	if !utf8.Valid(data) {
-		ptQFail("db_small_memory_not_utf8") // errors="replace" substitution not reproduced
-	}
-	// Universal newlines: "\r\n" and "\r" read as "\n"; readlines splits after each "\n".
-	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
+	// open(..., errors="replace"), then universal newlines: "\r\n" and "\r" read
+	// as "\n"; readlines splits after each "\n".
+	text := strings.ReplaceAll(strings.ReplaceAll(cmDecodeUTF8Replace(data), "\r\n", "\n"), "\r", "\n")
 	if text == "" {
 		return 0, 0, nil
 	}
