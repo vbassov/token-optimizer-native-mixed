@@ -293,14 +293,5 @@ func rdCacheProbeVerdicts(dir, hash string, probed []rdVerdict, now time.Time) {
 		data = data[1:]
 	}
 	body := pyDumps(data, true, false)
-	f, err := os.CreateTemp(dir, rdProbeCacheFile+".*.tmp")
-	if err != nil {
-		return
-	}
-	tmp := f.Name()
-	_, werr := f.WriteString(body)
-	cerr := f.Close()
-	if werr != nil || cerr != nil || os.Rename(tmp, path) != nil {
-		_ = os.Remove(tmp)
-	}
+	_ = writeStringAtomic(path, body, 0o600)
 }

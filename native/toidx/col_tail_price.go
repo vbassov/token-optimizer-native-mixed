@@ -409,24 +409,7 @@ func colTailWriteBaselineState(path string, data pyObj) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".baseline_state-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	text := strings.ReplaceAll(pyDumpsIndent(data, true), "\n", "\r\n")
-	_, werr := f.WriteString(text)
-	cerr := f.Close()
-	if werr == nil {
-		werr = cerr
-	}
-	if werr == nil {
-		werr = os.Rename(tmp, path)
-	}
-	if werr != nil {
-		_ = os.Remove(tmp)
-	}
-	return werr
+	return writeStringAtomic(path, strings.ReplaceAll(pyDumpsIndent(data, true), "\n", "\r\n"), 0o600)
 }
 
 // colTailNumAdd is `a + b` for two JSON numbers (int + int stays int).

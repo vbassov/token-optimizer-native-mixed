@@ -327,19 +327,7 @@ func ssHHealLoadLedger(path string) (pyObj, string) {
 
 // ssHHealWriteLedger is _write_atomic(path, data).
 func ssHHealWriteLedger(path string, data pyObj) bool {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".hook_provenance-*.json")
-	if err != nil {
-		return false
-	}
-	name := tmp.Name()
-	_, werr := tmp.WriteString(strings.ReplaceAll(ssHHealDumpSorted1(data), "\n", "\r\n"))
-	_ = tmp.Sync()
-	cerr := tmp.Close()
-	if werr == nil && cerr == nil && os.Rename(name, path) == nil {
-		return true
-	}
-	_ = os.Remove(name)
-	return false
+	return writeFileAtomicSync(path, []byte(strings.ReplaceAll(ssHHealDumpSorted1(data), "\n", "\r\n")), 0o600) == nil
 }
 
 // ssHHealQueued is _queued(path): the queue's record file names, sorted.
@@ -474,7 +462,8 @@ func ssHHealQueue(path, section, key string, entries pyObj) bool {
 	_, werr := tmp.WriteString(strings.ReplaceAll(body, "\n", "\r\n"))
 	serr := tmp.Sync()
 	cerr := tmp.Close()
-	if werr == nil && serr == nil && cerr == nil && os.Rename(tn, filepath.Join(qdir, name)) == nil {
+	// The temp stays outside the queue folder, which the merge lists.
+	if werr == nil && serr == nil && cerr == nil && replaceFile(tn, filepath.Join(qdir, name)) == nil {
 		return true
 	}
 	_ = os.Remove(tn)

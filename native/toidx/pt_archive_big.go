@@ -453,23 +453,7 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 			return false
 		}
 		body := pyDumps(append(append(pyObj(nil), j.meta...), pyKV{"response", j.safeResponse}), true, false)
-		tmp, err := os.CreateTemp(archiveDir, "."+filepath.Base(entry)+".*.tmp")
-		if err != nil {
-			return false
-		}
-		tmpName := tmp.Name()
-		if _, err := tmp.WriteString(body); err != nil {
-			tmp.Close()
-			os.Remove(tmpName)
-			return false
-		}
-		if err := tmp.Close(); err != nil {
-			os.Remove(tmpName)
-			return false
-		}
-		_ = os.Chmod(tmpName, 0o600)
-		if err := os.Rename(tmpName, entry); err != nil {
-			os.Remove(tmpName)
+		if writeStringAtomic(entry, body, 0o600) != nil {
 			return false
 		}
 		_ = os.Chmod(entry, 0o600)

@@ -20,7 +20,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -218,7 +217,8 @@ func (p *ssRoutingPlan) commit(c *ssCtx) []string {
 func (p *ssRoutingPlan) commitInject(notices []string) []string {
 	if p.failure == "" && p.action != "unchanged" {
 		// An OSError anywhere here is recorded by name in the failure marker
-		// (_inject_once's `except Exception`); _write_atomic leaves its temp file.
+		// (_inject_once's `except Exception`); _write_atomic leaves its temp file,
+		// writeFileAtomic does not.
 		if err := os.MkdirAll(filepath.Dir(p.target), 0o777); err != nil {
 			p.failure = ssMisc2PyErrName(err)
 		} else if p.fresh {
@@ -226,11 +226,8 @@ func (p *ssRoutingPlan) commitInject(notices []string) []string {
 				p.failure = ssMisc2PyErrName(err)
 			}
 		} else {
-			// _write_atomic: filepath.with_suffix(".<pid>.tmp") then os.replace.
-			tmp := strings.TrimSuffix(p.target, filepath.Ext(p.target)) + "." + strconv.Itoa(os.Getpid()) + ".tmp"
-			if err := os.WriteFile(tmp, []byte(ptQCRLF(p.content)), 0o666); err != nil {
-				p.failure = ssMisc2PyErrName(err)
-			} else if err := os.Rename(tmp, p.target); err != nil {
+			// _write_atomic: a temp sibling then os.replace.
+			if err := writeStringAtomic(p.target, ptQCRLF(p.content), 0o666); err != nil {
 				p.failure = ssMisc2PyErrName(err)
 			}
 		}

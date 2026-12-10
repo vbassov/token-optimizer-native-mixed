@@ -152,25 +152,14 @@ func ssSCWriteMarker(c *ssCtx, rec pyObj) {
 	ssMiscWriteJSONAtomic(filepath.Join(c.snap, ssSCMarkerName), rec, ".subagent_cache.")
 }
 
-// ssMiscWriteJSONAtomic is _subagent_cache_write_json_atomic(path, record, prefix).
+// ssMiscWriteJSONAtomic is _subagent_cache_write_json_atomic(path, record, prefix)
+// (the mkstemp prefix is Python's; the temp name is writeFileAtomic's).
 func ssMiscWriteJSONAtomic(path string, rec pyObj, prefix string) {
-	dir := filepath.Dir(path)
-	if os.MkdirAll(dir, 0o777) != nil {
+	_ = prefix
+	if os.MkdirAll(filepath.Dir(path), 0o777) != nil {
 		return
 	}
-	tmp, err := os.CreateTemp(dir, prefix+"*.tmp")
-	if err != nil {
-		return
-	}
-	name := tmp.Name()
-	_, werr := tmp.WriteString(pyDumps(rec, true, false))
-	if cerr := tmp.Close(); werr != nil || cerr != nil {
-		_ = os.Remove(name)
-		return
-	}
-	if os.Rename(name, path) != nil {
-		_ = os.Remove(name)
-	}
+	_ = writeStringAtomic(path, pyDumps(rec, true, false), 0o600)
 }
 
 // ssSCExternalHolder is `_subagent_cache_external_key_holder() is not None`:

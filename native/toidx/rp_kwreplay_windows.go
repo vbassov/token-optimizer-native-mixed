@@ -495,16 +495,7 @@ func rpKWWritePromotion(snap string, decision pyObj, now float64) {
 	if os.MkdirAll(snap, 0o777) != nil {
 		return
 	}
-	f, err := os.CreateTemp(snap, ".keepwarm_promotion.*.tmp")
-	if err != nil {
-		return
-	}
-	tmp := f.Name()
-	_, werr := f.WriteString(pyDumps(record, true, false))
-	cerr := f.Close()
-	if werr != nil || cerr != nil || os.Rename(tmp, filepath.Join(snap, "keepwarm_promotion.json")) != nil {
-		_ = os.Remove(tmp)
-	}
+	_ = writeStringAtomic(filepath.Join(snap, "keepwarm_promotion.json"), pyDumps(record, true, false), 0o600)
 }
 
 // rpKWReplayEnv is the dashboard context and the collector environment the replay reads.

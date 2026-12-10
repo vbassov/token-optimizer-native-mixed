@@ -84,14 +84,7 @@ func hookCacheSave() {
 	if err != nil || os.MkdirAll(filepath.Dir(p), 0o700) != nil {
 		return
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(p), ".hash-cache-*.tmp")
-	if err != nil {
-		return
-	}
-	_, werr := tmp.Write(data)
-	if cerr := tmp.Close(); werr != nil || cerr != nil || os.Chmod(tmp.Name(), 0o600) != nil || os.Rename(tmp.Name(), p) != nil {
-		_ = os.Remove(tmp.Name())
-	}
+	_ = writeFileAtomic(p, data, 0o600)
 }
 
 func hookCacheable(st os.FileInfo) bool {

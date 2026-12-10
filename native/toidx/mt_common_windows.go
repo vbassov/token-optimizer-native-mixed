@@ -774,7 +774,7 @@ func (t *mtTemp) replace(target string) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(t.path, target)
+		err = replaceFile(t.path, target)
 	}
 	if err != nil {
 		_ = os.Remove(t.path)

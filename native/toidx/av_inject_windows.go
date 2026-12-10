@@ -9,7 +9,6 @@ package main
 
 import (
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -100,13 +99,7 @@ func avInjectBlock(path, section, content string, dry bool) (action, diff string
 	if dry {
 		return action, diff
 	}
-	// path.with_suffix(".<pid>.tmp"): a leading dot is not a suffix.
-	stem := path
-	if ext := filepath.Ext(path); ext != "" && ext != "." && ext != filepath.Base(path) {
-		stem = strings.TrimSuffix(path, ext)
-	}
-	tmp := stem + "." + itoa64(int64(os.Getpid())) + ".tmp"
-	if os.WriteFile(tmp, []byte(ptQCRLF(fresh)), 0o666) != nil || os.Rename(tmp, path) != nil {
+	if writeStringAtomic(path, ptQCRLF(fresh), 0o666) != nil {
 		ptQFail("instruction file that does not write")
 	}
 	return action, diff

@@ -123,15 +123,7 @@ func faWriteAtomic(path, text string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return err
 	}
-	tmp := path + ".tmp." + strconv.Itoa(os.Getpid())
-	err := os.WriteFile(tmp, []byte(strings.ReplaceAll(text, "\n", "\r\n")), 0o666)
-	if err == nil {
-		err = os.Rename(tmp, path)
-	}
-	if err != nil {
-		_ = os.Remove(tmp)
-	}
-	return err
+	return writeStringAtomic(path, strings.ReplaceAll(text, "\n", "\r\n"), 0o666)
 }
 
 // ---- the page --------------------------------------------------------------------------

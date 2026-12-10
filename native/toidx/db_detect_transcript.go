@@ -227,16 +227,7 @@ func dbDetectStore(c *dbCtx, key pyObj, fresh pyObj) {
 	}
 	var b strings.Builder
 	dbDetectDumpCompact(&b, pyObj{{"key", key}, {"results", fresh}})
-	stem := strings.TrimSuffix(filepath.Base(target), ".json")
-	f, err := os.CreateTemp(dir, stem+".*.tmp")
-	if err != nil {
-		return
-	}
-	tmp := f.Name()
-	_, werr := io.WriteString(f, b.String())
-	cerr := f.Close()
-	if werr != nil || cerr != nil || os.Rename(tmp, target) != nil {
-		_ = os.Remove(tmp)
+	if writeStringAtomic(target, b.String(), 0o600) != nil {
 		return
 	}
 	c.Memo("db_detect.pruned", func() any { dbDetectPrune(c, dir); return true })

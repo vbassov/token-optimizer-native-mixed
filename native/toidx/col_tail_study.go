@@ -7,7 +7,6 @@ package main
 // verbosity-study.tmp. Any exception of the study writes nothing.
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -43,12 +42,8 @@ func colTailStudy(e *colEnv) {
 		filepath.Join(e.SnapDir, "verbosity-walk-cache"))
 	study = append(study, pyKV{"version", int64(1)}, pyKV{"computed_at_utc", colCtdISO(now)}, pyKV{"days", int64(30)})
 	path := filepath.Join(e.SnapDir, "verbosity-study.json")
-	tmp := filepath.Join(e.SnapDir, "verbosity-study.tmp")
 	text := strings.ReplaceAll(colVSDumpsIndent1(study), "\n", "\r\n") // write_text: text mode
-	if os.WriteFile(tmp, []byte(text), 0o666) != nil {
-		return
-	}
-	_ = os.Rename(tmp, path)
+	_ = writeStringAtomic(path, text, 0o666)
 }
 
 // colTailLoadStudy is load_study(): the computed_at_utc of a usable study.

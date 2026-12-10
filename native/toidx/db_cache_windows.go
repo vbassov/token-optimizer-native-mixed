@@ -188,14 +188,5 @@ func dbCacheWriteSidecar(c *dbCtx, path, key string, entries, result pyObj) {
 	if os.MkdirAll(c.SnapshotDir, 0o777) != nil {
 		return
 	}
-	f, err := os.CreateTemp(c.SnapshotDir, ".cache_health.*.tmp")
-	if err != nil {
-		return
-	}
-	tmp := f.Name()
-	_, werr := f.WriteString(pyDumps(sidecar, true, false))
-	cerr := f.Close()
-	if werr != nil || cerr != nil || os.Rename(tmp, path) != nil {
-		_ = os.Remove(tmp)
-	}
+	_ = writeStringAtomic(path, pyDumps(sidecar, true, false), 0o600)
 }

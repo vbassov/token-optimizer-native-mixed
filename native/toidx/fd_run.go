@@ -492,14 +492,5 @@ func fdConsent() (allowed bool) {
 // fdWriteConsentBackfill is run.py's atomic json.dump(config, indent=2) +
 // os.replace (text mode on Windows: CRLF, no trailing newline). Never fails.
 func fdWriteConsentBackfill(configPath string, cfg pyObj) {
-	dir := filepath.Dir(configPath)
-	tmp, err := os.CreateTemp(dir, "tmp*.tmp")
-	if err != nil {
-		return
-	}
-	name := tmp.Name()
-	_, werr := tmp.WriteString(strings.ReplaceAll(pyDumpsIndent(cfg, true), "\n", "\r\n"))
-	if cerr := tmp.Close(); werr != nil || cerr != nil || os.Rename(name, configPath) != nil {
-		_ = os.Remove(name)
-	}
+	_ = writeStringAtomic(configPath, strings.ReplaceAll(pyDumpsIndent(cfg, true), "\n", "\r\n"), 0o600)
 }

@@ -38,7 +38,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -405,11 +404,8 @@ func dbSbarCompactions(c *dbCtx, path, sid string) any {
 			}
 		}
 		if !newer && os.MkdirAll(filepath.Dir(memo), 0o777) == nil {
-			tmp := filepath.Join(filepath.Dir(memo), "."+filepath.Base(memo)+"."+strconv.Itoa(os.Getpid())+".tmp")
 			data := pyDumps(pyObj{{"path", path}, {"size", end}, {"count", count}}, true, false)
-			if os.WriteFile(tmp, []byte(data), 0o666) == nil {
-				_ = os.Rename(tmp, memo)
-			}
+			_ = writeStringAtomic(memo, data, 0o666)
 		}
 	}
 	return count

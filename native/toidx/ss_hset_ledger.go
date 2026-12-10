@@ -332,21 +332,7 @@ func ssHSetLedgerUpdate(path string, mutate func(pyObj) (pyObj, bool)) bool {
 
 // ssHSetWriteLedger is _write_atomic(path, data).
 func ssHSetWriteLedger(path string, data pyObj) bool {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".hook_provenance-*.json")
-	if err != nil {
-		return false
-	}
-	name := tmp.Name()
-	_, werr := tmp.WriteString(strings.ReplaceAll(ssHSetDumpLedger(data), "\n", "\r\n"))
-	_ = tmp.Sync()
-	cerr := tmp.Close()
-	if werr == nil && cerr == nil {
-		if err := os.Rename(name, path); err == nil {
-			return true
-		}
-	}
-	_ = os.Remove(name)
-	return false
+	return writeFileAtomicSync(path, []byte(strings.ReplaceAll(ssHSetDumpLedger(data), "\n", "\r\n")), 0o600) == nil
 }
 
 // ssHSetQueue is _queue(path, section, key, entries).
@@ -370,7 +356,8 @@ func ssHSetQueue(path, section, key string, entries pyObj) bool {
 	serr := tmp.Sync()
 	cerr := tmp.Close()
 	if werr == nil && serr == nil && cerr == nil {
-		if err := os.Rename(tn, filepath.Join(qdir, name)); err == nil {
+		// The temp stays outside the queue folder, which the merge lists.
+		if err := replaceFile(tn, filepath.Join(qdir, name)); err == nil {
 			return true
 		}
 	}

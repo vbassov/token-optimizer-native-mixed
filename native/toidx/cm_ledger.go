@@ -175,11 +175,7 @@ func cmWritePending(snap string, data pyObj) {
 	}
 	var b strings.Builder
 	cmDumpsCompact(&b, data)
-	tmp := cmWithSuffix(p, ".tmp")
-	if os.WriteFile(tmp, []byte(b.String()), 0o666) != nil {
-		return
-	}
-	_ = os.Rename(tmp, p)
+	_ = writeStringAtomic(p, b.String(), 0o666)
 }
 
 func cmUntil(data pyObj) float64 {

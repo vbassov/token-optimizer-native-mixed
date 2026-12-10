@@ -498,7 +498,7 @@ func prrMarkContextReset(snap, sid string) {
 		werr = cerr
 	}
 	if werr == nil {
-		werr = os.Rename(tmp, marker)
+		werr = replaceFile(tmp, marker)
 	}
 	_ = os.Remove(tmp) // finally: temporary.unlink(); gone after the rename
 	if werr != nil {

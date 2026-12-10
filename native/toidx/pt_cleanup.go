@@ -223,20 +223,8 @@ func ptPruneEntries(dir string, cutoff *float64, filesNeeded, bytesNeeded int64)
 		_ = os.Remove(manifest)
 		return
 	}
-	tmp, err := os.CreateTemp(dir, ".manifest.*.tmp")
-	if err != nil {
-		return
-	}
 	nl := ptTextNewline()
-	_, werr := tmp.WriteString(strings.Join(lines, nl) + nl)
-	if cerr := tmp.Close(); werr != nil || cerr != nil {
-		os.Remove(tmp.Name())
-		return
-	}
-	_ = os.Chmod(tmp.Name(), 0o600)
-	if os.Rename(tmp.Name(), manifest) != nil {
-		os.Remove(tmp.Name())
-	}
+	_ = writeStringAtomic(manifest, strings.Join(lines, nl)+nl, 0o600)
 }
 
 type ptSessionUsage struct {

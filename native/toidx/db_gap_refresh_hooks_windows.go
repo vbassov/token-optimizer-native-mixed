@@ -50,34 +50,16 @@ func dbGapRfHook(fn func()) {
 	fn()
 }
 
-// dbGapRfReplace writes text to tempfile.mkstemp(prefix=prefix, dir=parent) and os.replace-s it
-// over path (keepwarm_auto.refresh_history); the temporary file is gone afterwards either way.
-// The error is the OSError Python raises (parent mkdir, write, close or replace). mkstemp's
-// 0o600 leaves a Windows file writable, as os.CreateTemp does.
+// dbGapRfReplace writes text through a temp sibling and replaces path with it
+// (keepwarm_auto.refresh_history: mkstemp(prefix=prefix) + os.replace; the prefix is Python's, the
+// temp name is writeFileAtomic's now); the temporary file is gone afterwards either way. The error
+// is the OSError Python raises (parent mkdir, write, close or replace).
 func dbGapRfReplace(path, prefix, text string) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o777); err != nil {
+	_ = prefix
+	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, prefix+"*")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	defer func() {
-		if _, err := os.Lstat(name); err == nil {
-			_ = os.Remove(name)
-		}
-	}()
-	_, werr := tmp.WriteString(text)
-	cerr := tmp.Close()
-	if werr != nil {
-		return werr
-	}
-	if cerr != nil {
-		return cerr
-	}
-	return os.Rename(name, path)
+	return writeStringAtomic(path, text, 0o600)
 }
 
 // dbGapRfMustReplace is dbGapRfReplace where the OSError escapes the hook.

@@ -86,27 +86,14 @@ func ssHealEnsureDir(c *ssCtx) string {
 	return d
 }
 
-// ssHealWriteSecure is _settings_write_file_secure: mkstemp(".heal-", ".tmp")
-// beside the target, a text-mode write (CRLF), os.replace.
+// ssHealWriteSecure is _settings_write_file_secure: a temp file beside the
+// target (writeFileAtomic's name, Python's is mkstemp(".heal-", ".tmp")), a
+// text-mode write (CRLF), os.replace.
 func ssHealWriteSecure(p, content string) bool {
-	d := filepath.Dir(p)
-	if err := os.MkdirAll(d, 0o777); err != nil {
+	if err := os.MkdirAll(filepath.Dir(p), 0o777); err != nil {
 		return false
 	}
-	tmp, err := os.CreateTemp(d, ".heal-*.tmp")
-	if err != nil {
-		return false
-	}
-	name := tmp.Name()
-	_, werr := tmp.WriteString(strings.ReplaceAll(content, "\n", "\r\n"))
-	cerr := tmp.Close()
-	if werr == nil && cerr == nil {
-		if err := os.Rename(name, p); err == nil {
-			return true
-		}
-	}
-	_ = os.Remove(name)
-	return false
+	return writeStringAtomic(p, strings.ReplaceAll(content, "\n", "\r\n"), 0o600) == nil
 }
 
 // ssHealLog is _settings_heal_log(action, **fields): the 1000-line cap, then

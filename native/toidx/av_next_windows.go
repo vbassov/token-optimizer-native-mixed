@@ -64,24 +64,7 @@ func avNextWrite(path string, value pyObj) error {
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+"*")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	defer func() {
-		if ptQExists(name) {
-			_ = os.Remove(name)
-		}
-	}()
-	_, werr := tmp.WriteString(pyDumps(value, true, false))
-	if cerr := tmp.Close(); werr != nil || cerr != nil {
-		if werr != nil {
-			return werr
-		}
-		return cerr
-	}
-	return os.Rename(name, path)
+	return writeStringAtomic(path, pyDumps(value, true, false), 0o600)
 }
 
 // avOSErrClass is type(err).__name__ for an OSError as far as this port tells them apart.

@@ -547,21 +547,7 @@ func dbSvRouteWritePoolSidecar(c *dbCtx, key string, payload pyObj, now float64)
 	if err := os.MkdirAll(c.SnapshotDir, 0o755); err != nil {
 		return
 	}
-	f, err := os.CreateTemp(c.SnapshotDir, ".subagent_pool.*.tmp")
-	if err != nil {
-		return
-	}
-	tmp := f.Name()
-	_, werr := f.WriteString(pyDumps(kept, true, false))
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr == nil {
-		werr = os.Rename(tmp, path)
-	}
-	if werr != nil {
-		_ = os.Remove(tmp)
-	}
+	_ = writeStringAtomic(path, pyDumps(kept, true, false), 0o600)
 }
 
 // ---- _short_session_pool_savings ----------------------------------------------------------------

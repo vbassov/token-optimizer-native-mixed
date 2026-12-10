@@ -338,21 +338,7 @@ func colVSSaveCache(cacheDir, target string, identity []string, w *colVSWalk) {
 	}
 	text := pyDumps(pyObj{{"version", int64(1)}, {"identity", ident}, {"walk", pyObj{{"outputs", outputs},
 		{"turns", turns}, {"compacts", compacts}, {"prompts", prompts}, {"lines", lines}}}}, true, false)
-	f, err := os.CreateTemp(cacheDir, "tmp*")
-	if err != nil {
-		return
-	}
-	name := f.Name()
-	_, werr := f.WriteString(text)
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr == nil {
-		werr = os.Rename(name, target)
-	}
-	if werr != nil {
-		_ = os.Remove(name)
-	}
+	_ = writeStringAtomic(target, text, 0o600)
 }
 
 // colVSLoadCache reads a cache file in the layout colVSSaveCache writes; any

@@ -34,23 +34,14 @@ func dbMetaPath(html string) string {
 	return strings.TrimSuffix(html, filepath.Ext(html)) + ".meta.json"
 }
 
-// dbReplaceFile writes content to a temp sibling and renames it over path.
+// dbReplaceFile writes content to a temp sibling and renames it over path
+// (writeFileAtomic; pattern was the temp name before it and is unused).
 func dbReplaceFile(path, pattern, content string) bool {
-	dir := filepath.Dir(path)
-	if os.MkdirAll(dir, 0o777) != nil {
+	_ = pattern
+	if os.MkdirAll(filepath.Dir(path), 0o777) != nil {
 		return false
 	}
-	tmp, err := os.CreateTemp(dir, pattern)
-	if err != nil {
-		return false
-	}
-	_, werr := tmp.WriteString(content)
-	cerr := tmp.Close()
-	if werr != nil || cerr != nil || os.Rename(tmp.Name(), path) != nil {
-		_ = os.Remove(tmp.Name())
-		return false
-	}
-	return true
+	return writeStringAtomic(path, content, 0o600) == nil
 }
 
 // dbWriteDashboard writes the page and then the sidecars; ok=false when no

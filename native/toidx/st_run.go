@@ -314,34 +314,16 @@ func stWriteStatus(path, text string) {
 	if os.MkdirAll(filepath.Dir(path), 0o777) != nil {
 		return
 	}
-	tmp := path + "." + strconv.Itoa(os.Getpid()) + ".tmp"
-	if os.WriteFile(tmp, []byte(strings.ReplaceAll(text, "\n", "\r\n")), 0o666) != nil {
-		return
-	}
-	if os.Rename(tmp, path) != nil {
-		_ = os.Remove(tmp)
-	}
+	_ = writeStringAtomic(path, strings.ReplaceAll(text, "\n", "\r\n"), 0o666)
 }
 
 // stAtomicWrite is atomic_io.atomic_write(path, content, replace_symlink=True):
 // a temp file in the same directory, then os.replace.
 func stAtomicWrite(path, content string) bool {
-	dir := filepath.Dir(path)
-	if os.MkdirAll(dir, 0o777) != nil {
+	if os.MkdirAll(filepath.Dir(path), 0o777) != nil {
 		return false
 	}
-	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*")
-	if err != nil {
-		return false
-	}
-	name := f.Name()
-	_, werr := f.WriteString(content)
-	cerr := f.Close()
-	if werr != nil || cerr != nil || os.Chmod(name, 0o600) != nil || os.Rename(name, path) != nil {
-		_ = os.Remove(name)
-		return false
-	}
-	return true
+	return writeStringAtomic(path, content, 0o600) == nil
 }
 
 // stMarkEnded is keepwarm_safety.mark_ended(directory, session_id): the stamp

@@ -295,16 +295,7 @@ func dbDetectSaveState(path string, state pyObj) {
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
-	f, err := os.CreateTemp(dir, filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return
-	}
-	tmp := f.Name()
-	_, werr := f.WriteString(pyDumps(state, true, false))
-	cerr := f.Close()
-	if werr != nil || cerr != nil || os.Rename(tmp, path) != nil {
-		_ = os.Remove(tmp)
-	}
+	_ = writeStringAtomic(path, pyDumps(state, true, false), 0o600)
 }
 
 // dbDetectScanMCP is _scan_mcp_servers(cwd) (signal 4) for the resolved key: it diffs the MCP

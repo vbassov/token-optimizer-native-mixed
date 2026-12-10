@@ -1088,7 +1088,7 @@ func (r *avApplyRun) restoreFormat(backup string) bool {
 	} else if string(now) != string(current) {
 		return false
 	}
-	if os.Rename(name, path) != nil {
+	if replaceFile(name, path) != nil {
 		avRaise("OSError")
 	}
 	return true

@@ -432,7 +432,7 @@ func ssWriteSettingsLocked(c *ssCtx, data pyObj, report bool, expect *ssFileIden
 		ssSettingsState.identityChanged = true
 		return false
 	}
-	if err := os.Rename(name, dest); err != nil {
+	if err := replaceFile(name, dest); err != nil {
 		ssNoteSettingsOSError(err)
 		return false
 	}

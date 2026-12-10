@@ -565,9 +565,5 @@ func detcCacheStore(dir, key string, result pyObj, now float64) {
 		}
 		entries = kept
 	}
-	tmp := filepath.Join(dir, detcCacheName+"."+strconv.Itoa(os.Getpid())+".tmp")
-	if os.WriteFile(tmp, []byte(pyDumps(pyObj{{"entries", entries}}, true, false)), 0o666) != nil {
-		return
-	}
-	_ = os.Rename(tmp, path)
+	_ = writeStringAtomic(path, pyDumps(pyObj{{"entries", entries}}, true, false), 0o666)
 }

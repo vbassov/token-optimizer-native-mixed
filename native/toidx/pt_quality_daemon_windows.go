@@ -149,19 +149,7 @@ func (e *ptQEnv) writeConfigFlag(key string, value int64, remaining func() float
 		return // UnicodeDecodeError is not caught there: the write is abandoned
 	}
 	cfg = pyObjSet(cfg, key, value)
-	tmp, err := os.CreateTemp(dir, ".config-*.json")
-	if err != nil {
-		return
-	}
-	name := tmp.Name()
-	_, werr := tmp.WriteString(strings.ReplaceAll(pyDumpsIndent(cfg, true), "\n", "\r\n") + "\r\n")
-	if cerr := tmp.Close(); werr != nil || cerr != nil {
-		_ = os.Remove(name)
-		return
-	}
-	if err := os.Rename(name, cfgPath); err != nil {
-		_ = os.Remove(name)
-	}
+	_ = writeStringAtomic(cfgPath, strings.ReplaceAll(pyDumpsIndent(cfg, true), "\n", "\r\n")+"\r\n", 0o600)
 }
 
 // ptQVerifyDaemonPort is _verify_daemon_port(timeout_seconds=1, retries=1,

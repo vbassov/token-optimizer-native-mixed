@@ -101,13 +101,9 @@ func runDaemonConsent(args []string) (code int) {
 		}
 		record := pyDumps(pyObj{{"prompted", true}, {"consent", consent},
 			{"ts", ptPyNowISO(time.Now())}, {"platform", "Windows"}}, true, false)
-		tmp := filepath.Join(snap, "daemon-consent.json.tmp")
 		err := os.MkdirAll(snap, 0o777)
 		if err == nil {
-			err = os.WriteFile(tmp, []byte(record+"\r\n"), 0o666) // write_text: text mode
-		}
-		if err == nil {
-			err = os.Rename(tmp, path)
+			err = writeStringAtomic(path, record+"\r\n", 0o666) // write_text: text mode
 		}
 		if err != nil {
 			line("[Error] Could not write consent file: " + err.Error())

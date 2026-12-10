@@ -66,19 +66,5 @@ func (c *ssCtx) writeConfigFlag(key string, value any) bool {
 		ptQFail("config_not_utf8")
 	}
 	cfg = pyObjSet(cfg, key, value)
-	tmp, err := os.CreateTemp(dir, ".config-*.json")
-	if err != nil {
-		return false
-	}
-	name := tmp.Name()
-	_, werr := tmp.WriteString(strings.ReplaceAll(pyDumpsIndent(cfg, true), "\n", "\r\n") + "\r\n")
-	if cerr := tmp.Close(); werr != nil || cerr != nil {
-		_ = os.Remove(name)
-		return false
-	}
-	if err := os.Rename(name, cfgPath); err != nil {
-		_ = os.Remove(name)
-		return false
-	}
-	return true
+	return writeStringAtomic(cfgPath, strings.ReplaceAll(pyDumpsIndent(cfg, true), "\n", "\r\n")+"\r\n", 0o600) == nil
 }

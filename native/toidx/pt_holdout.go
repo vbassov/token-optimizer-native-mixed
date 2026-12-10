@@ -184,7 +184,7 @@ func ptHoldoutClaim(snap, sid, arm string, share float64) (ptHoldoutPick, bool) 
 	if cerr := f.Close(); werr == nil {
 		werr = cerr
 	}
-	if werr != nil || os.Rename(tmp, filepath.Join(root, sid+".json")) != nil {
+	if werr != nil || replaceFile(tmp, filepath.Join(root, sid+".json")) != nil {
 		return ptHoldoutPick{}, false
 	}
 	return pick, true

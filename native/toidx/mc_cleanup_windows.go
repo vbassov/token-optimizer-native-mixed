@@ -52,8 +52,7 @@ func mcRemoveBlock(path, section string) bool {
 	if !found {
 		return false
 	}
-	tmp := strings.TrimSuffix(path, filepath.Ext(path)) + "." + itoa64(int64(os.Getpid())) + ".tmp"
-	if os.WriteFile(tmp, []byte(ptQCRLF(fresh)), 0o666) != nil || os.Rename(tmp, path) != nil {
+	if writeStringAtomic(path, ptQCRLF(fresh), 0o666) != nil {
 		ptQFail("instruction file that does not write")
 	}
 	return true

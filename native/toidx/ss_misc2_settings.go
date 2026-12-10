@@ -73,7 +73,7 @@ func ssMisc2WriteLockedSet(c *ssCtx, data pyObj, allowed []string, expect *ssFil
 		ssSettingsState.identityChanged = true
 		return false
 	}
-	if err := os.Rename(name, dest); err != nil {
+	if err := replaceFile(name, dest); err != nil {
 		ssNoteSettingsOSError(err)
 		return false
 	}

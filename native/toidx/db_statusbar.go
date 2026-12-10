@@ -98,21 +98,10 @@ func dbSBList(dir, prefix, suffix string) []string {
 	return out
 }
 
-// dbSBAtomicWrite is atomic_write: three replace attempts while a reader holds
-// the target open.
+// dbSBAtomicWrite is atomic_write: replace attempts while a reader holds the
+// target open (writeFileAtomic's retry).
 func dbSBAtomicWrite(path string, data pyObj) error {
-	tmp := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+dbSBHex()+".tmp")
-	defer os.Remove(tmp)
-	if err := os.WriteFile(tmp, []byte(pyDumps(data, true, false)), 0o666); err != nil {
-		return err
-	}
-	for attempt := 0; ; attempt++ {
-		err := os.Rename(tmp, path)
-		if err == nil || !errors.Is(err, fs.ErrPermission) || attempt == 2 {
-			return err
-		}
-		time.Sleep(time.Duration(attempt+1) * 20 * time.Millisecond)
-	}
+	return writeStringAtomic(path, pyDumps(data, true, false), 0o666)
 }
 
 // dbSBLoad is json.loads(path.read_text()); ok=false on OSError or ValueError.
@@ -442,7 +431,7 @@ func dbSBPublish(lock, token string) error {
 	if err := errors.Join(werr, serr, cerr); err != nil {
 		return err
 	}
-	return os.Rename(tmp, lock)
+	return replaceFile(tmp, lock)
 }
 
 // dbSBSweep removes day-old publish temps of dead processes, for at most 10 ms.

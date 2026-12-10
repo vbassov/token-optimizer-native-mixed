@@ -210,21 +210,7 @@ func (w *upsColdWarn) publish() bool {
 	default:
 		return false
 	}
-	tmp, err := os.CreateTemp(w.dir, ".marker-")
-	if err != nil {
-		return false
-	}
-	name := tmp.Name()
-	defer os.Remove(name)
-	if _, err := tmp.WriteString(state); err != nil {
-		tmp.Close()
-		return false
-	}
-	_ = tmp.Sync()
-	if err := tmp.Close(); err != nil {
-		return false
-	}
-	return os.Rename(name, w.marker) == nil
+	return writeFileAtomicSync(w.marker, []byte(state), 0o600) == nil
 }
 
 // run publishes the marker, logs the compression event and returns the

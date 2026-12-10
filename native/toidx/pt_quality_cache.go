@@ -455,18 +455,7 @@ func ptQWriteQualityCache(cacheDir, cachePath, markerPath string, result pyObj) 
 	if err := os.MkdirAll(cacheDir, 0o777); err != nil {
 		return false
 	}
-	f, err := os.CreateTemp(cacheDir, "tmp*.json")
-	if err != nil {
-		return false
-	}
-	tmp := f.Name()
-	_, werr := f.WriteString(pyDumps(result, true, false))
-	if cerr := f.Close(); werr != nil || cerr != nil {
-		_ = os.Remove(tmp)
-		return false
-	}
-	if err := os.Rename(tmp, cachePath); err != nil {
-		_ = os.Remove(tmp)
+	if writeStringAtomic(cachePath, pyDumps(result, true, false), 0o600) != nil {
 		return false
 	}
 	ptQTouch(markerPath)

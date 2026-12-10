@@ -593,11 +593,7 @@ func ssWriteFlag(e *ptQEnv, sid, cpPath string, relevant bool) {
 		return
 	}
 	payload := pyDumps(pyObj{{"checkpoint", cpPath}, {"ts", int64(ptQEpoch(time.Now()) * 1000)}, {"relevant", relevant}}, true, false)
-	tmp := p + ".tmp" // with_suffix(".json.tmp") on resumable-<safe>.json
-	if err := os.WriteFile(tmp, []byte(payload), 0o666); err != nil {
-		return
-	}
-	_ = os.Rename(tmp, p)
+	_ = writeStringAtomic(p, payload, 0o666)
 }
 
 // ssClearFlag is _clear_resumable_flag(sid): unlink(missing_ok=True), errors

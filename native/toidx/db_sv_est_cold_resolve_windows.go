@@ -199,18 +199,7 @@ func dbSvEstColdRewrite(dir, path, before, after string) {
 	if colTailDumpsCompact(current) != before {
 		return
 	}
-	tmp, err := os.CreateTemp(dir, ".marker-")
-	if err != nil {
-		return
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.WriteString(after)
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if closeErr := tmp.Close(); err == nil && closeErr == nil {
-		_ = os.Rename(tmp.Name(), path)
-	}
+	_ = writeFileAtomicSync(path, []byte(after), 0o600)
 }
 
 // dbSvEstColdProjects maps _project_id(p) to every real directory under projects/.

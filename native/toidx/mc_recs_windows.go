@@ -525,15 +525,7 @@ func (p mcRecsHistPlan) commit(x *mcScEnv) {
 		_ = f.Close()
 		return
 	}
-	tmp, err := os.CreateTemp(x.e.SnapDir, ".usage_recs_hist.*.tmp")
-	if err != nil {
-		return
-	}
-	name := tmp.Name()
-	_, werr := tmp.WriteString(strings.Join(p.rewrite, "\r\n") + "\r\n")
-	if cerr := tmp.Close(); werr != nil || cerr != nil || os.Rename(name, path) != nil {
-		_ = os.Remove(name)
-	}
+	_ = writeStringAtomic(path, strings.Join(p.rewrite, "\r\n")+"\r\n", 0o600)
 }
 
 // ---- wins ----------------------------------------------------------------------------

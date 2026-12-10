@@ -56,7 +56,8 @@ func (e *ptQEnv) writeCheckpointAtomic(path, content string) bool {
 		_ = os.Remove(tmp)
 		return false
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	// The temp keeps the .checkpoint-*.md name the hourly tmp_cleanup knows.
+	if err := replaceFile(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return false
 	}
@@ -364,19 +365,7 @@ func (e *ptQEnv) rotateCheckpointEvents(dry bool) {
 		return
 	}
 	keep := lines[int64(len(lines))-limit:]
-	f, err := os.CreateTemp(filepath.Dir(file), "tmp*.tmp")
-	if err != nil {
-		return
-	}
-	tmp := f.Name()
-	_, werr := f.WriteString(ptQCRLF(strings.Join(keep, "\n") + "\n"))
-	if cerr := f.Close(); werr != nil || cerr != nil {
-		_ = os.Remove(tmp)
-		return
-	}
-	if err := os.Rename(tmp, file); err != nil {
-		_ = os.Remove(tmp)
-	}
+	_ = writeStringAtomic(file, ptQCRLF(strings.Join(keep, "\n")+"\n"), 0o600)
 }
 
 // appendCheckpointEvent is _append_checkpoint_event(...) (a no-op unless

@@ -1799,18 +1799,7 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 		if ptUnsafeEntry(entry) {
 			return false
 		}
-		tmp, err := os.CreateTemp(dir, "."+key+".json.*.tmp")
-		if err != nil {
-			return false
-		}
-		_, werr := tmp.WriteString(pyDumps(append(append(pyObj(nil), meta...), pyKV{"response", safe}), true, false))
-		if cerr := tmp.Close(); werr != nil || cerr != nil {
-			os.Remove(tmp.Name())
-			return false
-		}
-		_ = os.Chmod(tmp.Name(), 0o600)
-		if os.Rename(tmp.Name(), entry) != nil {
-			os.Remove(tmp.Name())
+		if writeStringAtomic(entry, pyDumps(append(append(pyObj(nil), meta...), pyKV{"response", safe}), true, false), 0o600) != nil {
 			return false
 		}
 		_ = os.Chmod(entry, 0o600)
@@ -1822,7 +1811,7 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 		if err != nil {
 			return false
 		}
-		_, werr = f.WriteString(pyDumps(meta, true, false) + ptTextNewline())
+		_, werr := f.WriteString(pyDumps(meta, true, false) + ptTextNewline())
 		if cerr := f.Close(); werr != nil || cerr != nil {
 			return false
 		}

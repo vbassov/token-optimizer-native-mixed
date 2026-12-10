@@ -295,7 +295,7 @@ func ssPublishReset(marker string, now float64) (bool, error) {
 		werr = cerr
 	}
 	if werr == nil {
-		werr = os.Rename(tmp, marker)
+		werr = replaceFile(tmp, marker)
 	}
 	if rerr := os.Remove(tmp); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) && werr == nil {
 		werr = rerr

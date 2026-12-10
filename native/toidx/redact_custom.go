@@ -1010,9 +1010,5 @@ func rdPersistStatus(st *rdCustomState, now time.Time) {
 	if err := os.MkdirAll(st.dir, 0o777); err != nil {
 		return
 	}
-	tmp := filepath.Join(st.dir, rdStatusFile+".tmp")
-	if err := os.WriteFile(tmp, []byte(body), 0o666); err != nil {
-		return
-	}
-	_ = os.Rename(tmp, filepath.Join(st.dir, rdStatusFile))
+	_ = writeStringAtomic(filepath.Join(st.dir, rdStatusFile), body, 0o666)
 }

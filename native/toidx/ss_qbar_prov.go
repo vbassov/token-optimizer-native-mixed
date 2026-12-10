@@ -419,18 +419,24 @@ func ssQBarDumpLedger(b *strings.Builder, v any, level int) {
 }
 
 // ssQBarAtomicText is mkstemp(dir, prefix, suffix) + a text-mode write
-// (CRLF) + fsync + os.replace onto dest.
+// (CRLF) + fsync + os.replace onto dest. A dest in dir goes through
+// writeFileAtomicSync; a queue record keeps its temp outside the queue folder
+// (the merge lists that folder) and only shares the retried replace.
 func ssQBarAtomicText(dir, pattern, dest, text string) bool {
+	data := strings.ReplaceAll(text, "\n", "\r\n")
+	if samePath(dir, filepath.Dir(dest)) {
+		return writeFileAtomicSync(dest, []byte(data), 0o600) == nil
+	}
 	tmp, err := os.CreateTemp(dir, pattern)
 	if err != nil {
 		return false
 	}
 	name := tmp.Name()
-	_, werr := tmp.WriteString(strings.ReplaceAll(text, "\n", "\r\n"))
+	_, werr := tmp.WriteString(data)
 	_ = tmp.Sync()
 	cerr := tmp.Close()
 	if werr == nil && cerr == nil {
-		if os.Rename(name, dest) == nil {
+		if replaceFile(name, dest) == nil {
 			return true
 		}
 	}

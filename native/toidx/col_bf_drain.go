@@ -343,7 +343,7 @@ func colBfWriteMarker(marker string, pid int, exclusive bool) error {
 	if exclusive {
 		return os.Link(name, marker)
 	}
-	return os.Rename(name, marker)
+	return replaceFile(name, marker)
 }
 
 // colBfCleanTemporaries is _clean_temporaries(facade, marker): temp files of

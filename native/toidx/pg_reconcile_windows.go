@@ -241,21 +241,7 @@ func pgAtomicWriteJSON(path string, data pyObj) bool {
 	if os.MkdirAll(dir, 0o777) != nil {
 		return false
 	}
-	tmp, err := os.CreateTemp(dir, ".tmp-*.json")
-	if err != nil {
-		return false
-	}
-	name := tmp.Name()
-	_, werr := tmp.WriteString(strings.ReplaceAll(pyDumpsIndent(data, false)+"\n", "\n", "\r\n"))
-	if cerr := tmp.Close(); werr != nil || cerr != nil {
-		_ = os.Remove(name)
-		return false
-	}
-	if os.Rename(name, path) != nil {
-		_ = os.Remove(name)
-		return false
-	}
-	return true
+	return writeStringAtomic(path, strings.ReplaceAll(pyDumpsIndent(data, false)+"\n", "\n", "\r\n"), 0o600) == nil
 }
 
 // pgReconcileApply is the removal tail of reconcile_uninstall(remove=True).

@@ -14,7 +14,6 @@ package main
 // does; its version hashes the two Python sources, so it is only usable while they ship.
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -630,23 +629,9 @@ func (oc *dbTrendsObsCache) save() {
 	if !oc.dirty || oc.version == nil {
 		return
 	}
-	var rnd [16]byte
-	_, _ = rand.Read(rnd[:])
-	tmp := filepath.Join(filepath.Dir(oc.path), "."+filepath.Base(oc.path)+"."+hex.EncodeToString(rnd[:])+".tmp")
-	defer func() { _ = os.Remove(tmp) }()
 	body := pyDumps(pyObj{{"version", oc.version}, {"entries", oc.entries}}, true, false)
-	if err := os.WriteFile(tmp, []byte(body), 0o666); err != nil {
-		return
-	}
-	for attempt := 0; attempt < 3; attempt++ {
-		err := os.Rename(tmp, oc.path)
-		if err == nil {
-			break
-		}
-		if !dbTrendsIsPermission(err) || attempt == 2 {
-			return // OSError (the last PermissionError re-raised): swallowed
-		}
-		time.Sleep(time.Duration(20*(attempt+1)) * time.Millisecond)
+	if writeStringAtomic(oc.path, body, 0o666) != nil {
+		return // OSError (the last PermissionError re-raised): swallowed
 	}
 	oc.dirty = false
 	oc.pending = 0

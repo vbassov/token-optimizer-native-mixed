@@ -438,16 +438,7 @@ func (k *mcKwt) writeStamp(payload pyObj, now float64) {
 	if os.MkdirAll(k.snap, 0o777) != nil {
 		return
 	}
-	f, err := os.CreateTemp(k.snap, ".keepwarm-tick-stamp.*.tmp")
-	if err != nil {
-		return
-	}
-	name := f.Name()
-	_, werr := f.WriteString(pyDumps(record, true, false))
-	cerr := f.Close()
-	if werr != nil || cerr != nil || os.Rename(name, filepath.Join(k.snap, mcKwtStampName)) != nil {
-		_ = os.Remove(name)
-	}
+	_ = writeStringAtomic(filepath.Join(k.snap, mcKwtStampName), pyDumps(record, true, false), 0o600)
 }
 
 // rotateLog is _keepwarm_rotate_log(1 MiB): past the limit the log keeps

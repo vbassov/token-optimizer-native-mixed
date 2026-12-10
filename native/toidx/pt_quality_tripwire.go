@@ -176,17 +176,5 @@ func ptQWriteTripwire(snap string, demoted [][2]string, promoted pyObj) {
 	if err := os.MkdirAll(snap, 0o777); err != nil {
 		return
 	}
-	f, err := os.CreateTemp(snap, ".cohort_tripwire.*.tmp")
-	if err != nil {
-		return
-	}
-	tmp := f.Name()
-	_, werr := f.WriteString(pyDumps(record, true, false))
-	if cerr := f.Close(); werr != nil || cerr != nil {
-		_ = os.Remove(tmp)
-		return
-	}
-	if err := os.Rename(tmp, filepath.Join(snap, ptQTripwireSidecar)); err != nil {
-		_ = os.Remove(tmp)
-	}
+	_ = writeStringAtomic(filepath.Join(snap, ptQTripwireSidecar), pyDumps(record, true, false), 0o600)
 }
