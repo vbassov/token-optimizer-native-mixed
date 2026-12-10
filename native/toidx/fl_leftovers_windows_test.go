@@ -87,12 +87,12 @@ func TestFlLeftoversDeletesOldDebris(t *testing.T) {
 	add(cfg, ".quality-cache-"+flTestUUID+".qlease.candidate-"+flTestNonce, 2*flTestDay)
 	add(cfg, "tmp9av1o17i.json", 2*flTestDay)
 	add(cfg, "tmp_abc_123.json", 2*flTestDay)
-	add(cfg, "once-quality-"+flTestUUID+".json", 31*flTestDay)
-	add(cfg, "once-resume-0123456789abcdef-"+flTestUUID+".json", 31*flTestDay)
-	add(cfg, "quality-cache-"+flTestUUID+".json", 31*flTestDay)
-	add(cfg, "quality-cache-"+flTestUUID+".qlease", 31*flTestDay)
-	add(cfg, "resumable-"+flTestUUID+".json", 31*flTestDay)
-	add(cfg, ".quality-cache-throttle-"+flTestUUID, 31*flTestDay)
+	add(cfg, "once-quality-"+flTestUUID+".json", 8*flTestDay)
+	add(cfg, "once-resume-0123456789abcdef-"+flTestUUID+".json", 8*flTestDay)
+	add(cfg, "quality-cache-"+flTestUUID+".json", 8*flTestDay)
+	add(cfg, "quality-cache-"+flTestUUID+".qlease", 3*flTestDay)
+	add(cfg, "resumable-"+flTestUUID+".json", 8*flTestDay)
+	add(cfg, ".quality-cache-throttle-"+flTestUUID, 3*flTestDay)
 	add(cfg, "tmp1234567890.json", 2*time.Hour)                   // os.CreateTemp("tmp*.json")
 	add(cfg, "hook-status.json.25684.tmp", 2*time.Hour)           // the old hook-status writer
 	add(cfg, ".hook-status.json.25684.0a1b2c3d.tmp", 2*time.Hour) // writeFileAtomic
@@ -161,8 +161,10 @@ func TestFlLeftoversKeepsYoungAndUnmatchedFiles(t *testing.T) {
 	add(snap, "..keepwarm-history.lease.stale-0123456789abcdef", time.Hour)
 	add(cfg, "..config.lease.candidate-"+flTestNonce, time.Hour)
 	add(cfg, "tmpabcdefgh.json", time.Hour)
-	add(cfg, "quality-cache-"+flTestUUID+".json", 29*flTestDay)
-	add(cfg, ".quality-cache-throttle-"+flTestUUID, 29*flTestDay)
+	add(cfg, "quality-cache-"+flTestUUID+".json", 6*flTestDay)
+	add(cfg, "resumable-"+flTestUUID+".json", 6*flTestDay)
+	add(cfg, ".quality-cache-throttle-"+flTestUUID, 47*time.Hour)
+	add(cfg, "quality-cache-"+flTestUUID+".qlease", 47*time.Hour)
 	add(cfg, "once-quality-"+flTestUUID+".json", -time.Hour) // dated in the future
 	add(cfg, "tmp1234567890.json", 50*time.Minute)
 	add(cfg, "hook-status.json.25684.tmp", 50*time.Minute)
@@ -211,6 +213,20 @@ func TestFlLeftoversKeepsYoungAndUnmatchedFiles(t *testing.T) {
 		t.Errorf("removed %d files, want 0", n)
 	}
 	flTestKept(t, kept...)
+}
+
+// A longer quality-cache retention the user set keeps the per-session state
+// files that long here too; a shorter or invalid one keeps the 7 days.
+func TestFlLeftoversStateFollowsQualityCacheRetention(t *testing.T) {
+	for v, want := range map[string]time.Duration{
+		"30": 30 * flTestDay, "3": 7 * flTestDay, "0": 7 * flTestDay, "x": 7 * flTestDay, "": 7 * flTestDay,
+	} {
+		t.Setenv("TOKEN_OPTIMIZER_QUALITY_CACHE_RETENTION_DAYS", v)
+		j := flLeftoverRule(`C:\x`, "resumable-"+flTestUUID+".json", flLeftoverConfig)
+		if j == nil || j.minAge != want {
+			t.Errorf("RETENTION_DAYS=%q: rule %+v, want min age %v", v, j, want)
+		}
+	}
 }
 
 // The temp-file names of tokopt's writers, and near misses.

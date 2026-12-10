@@ -29,8 +29,14 @@ package main
 //	                             (writeFileAtomic). They live milliseconds; one left
 //	                             is a writer killed between create and rename.
 //	per-session state, config    once-<tag>-<uuid>.json, quality-cache-<uuid>.json,
-//	                             quality-cache-<uuid>.qlease, resumable-<uuid>.json,
-//	                             .quality-cache-throttle-<uuid>, not modified for 30 days.
+//	                             resumable-<uuid>.json, not modified for 7 days (or the
+//	                             TOKEN_OPTIMIZER_QUALITY_CACHE_RETENTION_DAYS the quality-cache
+//	                             cleanup uses, when longer): what reads them (once-per-session
+//	                             notices, the status bar, compact and resume restores) only
+//	                             matters while a session may still be resumed, and that
+//	                             cleanup already drops them at 7 days.
+//	                             quality-cache-<uuid>.qlease and .quality-cache-throttle-<uuid>,
+//	                             not modified for 2 days: a lease lives 10 s, a throttle 120 s.
 
 import (
 	"bytes"
@@ -39,6 +45,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -46,12 +53,13 @@ import (
 )
 
 const (
-	flLeftoverEvery      = 24 * time.Hour      // the sweep runs at most once a day
-	flLeftoverDebrisAge  = 24 * time.Hour      // crash debris and Python leftovers
-	flLeftoverStateAge   = 30 * 24 * time.Hour // per-session state
-	flLeftoverTempAge    = time.Hour           // tokopt's own temp files
-	flLeftoverBudget     = 2 * time.Second     // wall time of one sweep
-	flLeftoverMaxEntries = 5000                // entries read per folder
+	flLeftoverEvery      = 24 * time.Hour     // the sweep runs at most once a day
+	flLeftoverDebrisAge  = 24 * time.Hour     // crash debris and Python leftovers
+	flLeftoverStateAge   = 7 * 24 * time.Hour // per-session state read while a session may resume
+	flLeftoverMarkerAge  = 2 * 24 * time.Hour // per-session leases and throttle markers
+	flLeftoverTempAge    = time.Hour          // tokopt's own temp files
+	flLeftoverBudget     = 2 * time.Second    // wall time of one sweep
+	flLeftoverMaxEntries = 5000               // entries read per folder
 	flLeftoverMarker     = ".leftover-sweep.last"
 	flLeftoverLeaseRead  = 1 << 16 // bytes of a lease file searched for a nonce
 
@@ -66,9 +74,23 @@ var (
 	flPyTempRe       = lazyRe(`^tmp[a-z0-9_]{8}\.json$`)
 	flGoTempRe       = lazyRe(`^(?:tmp[0-9]+\.json|.+\.json\.[0-9]+\.tmp)$`)
 	flSessionStateRe = lazyRe(`^(?:once-[A-Za-z0-9_-]+-` + flLeftoverUUID + `\.json|quality-cache-` +
-		flLeftoverUUID + `\.(?:json|qlease)|resumable-` + flLeftoverUUID + `\.json|\.quality-cache-throttle-` +
+		flLeftoverUUID + `\.json|resumable-` + flLeftoverUUID + `\.json)$`)
+	flSessionMarkerRe = lazyRe(`^(?:quality-cache-` + flLeftoverUUID + `\.qlease|\.quality-cache-throttle-` +
 		flLeftoverUUID + `)$`)
 )
+
+// flLeftoverStateMinAge is the age a per-session state file may go at: 7
+// days, or the quality-cache cleanup's own retention when that is longer (a
+// user who keeps those files longer keeps them here too).
+func flLeftoverStateMinAge() time.Duration {
+	age := flLeftoverStateAge
+	if v, ok := os.LookupEnv("TOKEN_OPTIMIZER_QUALITY_CACHE_RETENTION_DAYS"); ok {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 7 {
+			age = time.Duration(min(n, 36500)) * 24 * time.Hour
+		}
+	}
+	return age
+}
 
 // leftovers is the flush step of the sweep; errors are swallowed.
 func (c *flCtx) leftovers() {
@@ -186,7 +208,10 @@ func flLeftoverRule(dir, name string, rules int) *flLeftoverJudge {
 			return &flLeftoverJudge{minAge: flLeftoverDebrisAge}
 		}
 		if flSessionStateRe().MatchString(name) {
-			return &flLeftoverJudge{minAge: flLeftoverStateAge}
+			return &flLeftoverJudge{minAge: flLeftoverStateMinAge()}
+		}
+		if flSessionMarkerRe().MatchString(name) {
+			return &flLeftoverJudge{minAge: flLeftoverMarkerAge}
 		}
 	}
 	return nil
