@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http/httptest"
 	"os"
@@ -721,9 +722,9 @@ func TestDmWorkerCap(t *testing.T) {
 // a route the server knows, and the token header it sends must be the one the
 // server checks.
 func TestDmDashboardJSContract(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "skills", "token-optimizer", "assets", "dashboard.html"))
+	data, err := fs.ReadFile(dbAssets(), dbTemplateName)
 	if err != nil {
-		t.Skip("dashboard.html not in this checkout")
+		t.Fatalf("embedded dashboard template: %v", err)
 	}
 	js := string(data)
 	if !strings.Contains(js, "'X-TO-Token'") {

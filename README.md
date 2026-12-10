@@ -259,7 +259,7 @@ An em dash means the capability was not verified from first-party material in th
 
 ## The Dashboard
 
-![Token Optimizer Dashboard](skills/token-optimizer/assets/dashboard-demo.gif)
+![Token Optimizer Dashboard](https://github.com/vbassov/token-optimizer-native-mixed/raw/b55978a887df1df4979e37acb3675adfee447aec/skills/token-optimizer/assets/dashboard-demo.gif)
 
 One HTML page, auto-regenerates after every session via the SessionEnd hook, no manual trigger needed. The bookmarkable URL `http://localhost:24842/token-optimizer` is opt-in: it only works after you run `tokopt setup-daemon` to start the local server. Until then, open the file path that `tokopt dashboard --user` prints on the `  Dashboard: ` line.
 
