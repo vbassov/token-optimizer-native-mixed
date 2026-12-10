@@ -244,7 +244,7 @@ func (e *ptQEnv) checkpointRestorable(path string) bool {
 func (e *ptQEnv) readCheckpointSidecar(path string) jsonObj {
 	side := strings.TrimSuffix(path, filepath.Ext(path)) + ".json"
 	f := ptQReadJSON(side, false)
-	if f.state == ptQFileOK {
+	if f.state == jsonFileOK {
 		if o, ok := f.v.(jsonObj); ok {
 			return o
 		}

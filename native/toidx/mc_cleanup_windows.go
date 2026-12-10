@@ -138,10 +138,10 @@ func runSetupCoachInjection(args []string) int {
 // plugins enabled accepts; nil when the file is missing or not JSON.
 func mcInstallPaths(registry string, enabled func(key string) bool) []string {
 	f := ptQReadJSON(registry, false)
-	if f.state == ptQFileBadUTF8 {
+	if f.state == jsonFileBadUTF8 {
 		ptQFail("installed_plugins.json that does not decode")
 	}
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return nil
 	}
 	data, isObj := f.v.(jsonObj)
@@ -258,9 +258,9 @@ func mcPluginCleanup(c *ssCtx, line func(string), dry bool) {
 	if ssIsRegular(ssSettingsPath(c)) {
 		f := ptQReadJSON(ssSettingsPath(c), false)
 		switch f.state {
-		case ptQFileBadUTF8:
+		case jsonFileBadUTF8:
 			ptQFail("settings.json that does not decode")
-		case ptQFileOK:
+		case jsonFileOK:
 			settings, isObj := f.v.(jsonObj)
 			if !isObj {
 				ptQFail("settings.json that is not an object")

@@ -366,12 +366,12 @@ func dbDetectRespondToBash(c *dbCtx) ([]any, string) {
 	state := c.Memo("db_detect.respond_settings", func() any {
 		f := ptQReadJSON(path, false)
 		switch f.state {
-		case ptQFileMissing:
+		case jsonFileMissing:
 			return "empty"
-		case ptQFileNotRegular, ptQFileReadError:
+		case jsonFileNotRegular, jsonFileReadError:
 			c.Warn("[token-optimizer] respond_to_bash: cannot read " + path)
 			return "unknown" // PermissionError: None
-		case ptQFileBadUTF8, ptQFileBadJSON:
+		case jsonFileBadUTF8, jsonFileBadJSON:
 			return "empty"
 		}
 		if o, ok := f.v.(jsonObj); ok {

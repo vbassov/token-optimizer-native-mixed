@@ -56,11 +56,11 @@ func (c *ssCtx) writeConfigFlag(key string, value any) bool {
 	defer l.release()
 	cfg := jsonObj{}
 	f := ptQReadJSON(cfgPath, false)
-	if f.state == ptQFileOK {
+	if f.state == jsonFileOK {
 		if o, ok := f.v.(jsonObj); ok {
 			cfg = o
 		}
-	} else if f.state == ptQFileBadUTF8 {
+	} else if f.state == jsonFileBadUTF8 {
 		// UnicodeDecodeError is not caught there: it unwinds into the caller's except, which a silent return
 		// cannot reproduce (a caller that stamps after the write would stamp here and not in Python).
 		ptQFail("config_not_utf8")

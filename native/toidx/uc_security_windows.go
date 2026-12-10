@@ -126,7 +126,7 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 	if root := os.Getenv("CLAUDE_PLUGIN_ROOT"); root != "" {
 		path := filepath.Join(root, "hooks", "hooks.json")
 		hookSource = mtPathStr(path)
-		if f := ptQReadJSON(path, false); f.state == ptQFileOK {
+		if f := ptQReadJSON(path, false); f.state == jsonFileOK {
 			switch v := f.v.(type) {
 			case jsonObj:
 				hookCount = len(v)

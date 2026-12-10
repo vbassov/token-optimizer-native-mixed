@@ -40,12 +40,10 @@ package main
 // raises; it is not ported.
 
 import (
-	"errors"
 	"math"
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
 )
 
 // dbRunwayDeps are the units whose work Python has done when it computes the runway;
@@ -162,21 +160,11 @@ func dbRunwayRound(f float64, nd int) float64 { return pyRoundN(pyFl(f), nd).f }
 // dbRunwayReadJSON is json.loads(Path(path).read_text(encoding="utf-8")); ok=false where that
 // raises OSError or ValueError (a missing file, a directory, bad UTF-8, a BOM, bad JSON).
 func dbRunwayReadJSON(path string) (any, bool) {
-	raw, err := os.ReadFile(path)
-	if err != nil || !utf8.Valid(raw) {
-		return nil, false
-	}
-	if len(raw) >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF {
-		return nil, false // json.loads: "Unexpected UTF-8 BOM"
-	}
-	v, err := jsonLoads(dkModUniversal(string(raw)))
-	if err != nil {
-		if errors.Is(err, errPyJSONDecode) {
-			return nil, false
-		}
+	f := readJSONFile(path, jsonFileOpts{})
+	if f.state == jsonFileUnsure {
 		ptQFail("db_runway_json_unsure")
 	}
-	return v, true
+	return f.v, f.state == jsonFileOK
 }
 
 // ---- timestamps ----------------------------------------------------------------------------

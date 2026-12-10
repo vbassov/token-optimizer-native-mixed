@@ -23,7 +23,7 @@ func dbLoadDays(c *dbCtx) int {
 		return dbDefaultDays
 	}
 	f := ptQReadJSON(path, false)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return dbDefaultDays
 	}
 	v, _ := dbGet(f.v, "days")

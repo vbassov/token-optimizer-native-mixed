@@ -57,19 +57,8 @@ func fdSettingsPath() (path string, raised bool) {
 // error (unreadable, over capBytes, invalid UTF-8, a BOM, bad JSON, nesting
 // too deep), which every caller below treats as run.py's except clause does.
 func fdLoadJSON(p string, capBytes int64) (any, bool) {
-	st, err := os.Stat(p)
-	if err != nil || st.Size() > capBytes {
-		return nil, false
-	}
-	data, err := os.ReadFile(p)
-	if err != nil || !utf8.Valid(data) {
-		return nil, false
-	}
-	v, err := jsonLoads(string(data))
-	if err != nil {
-		return nil, false
-	}
-	return v, true
+	f := readJSONFile(p, jsonFileOpts{maxBytes: capBytes})
+	return f.v, f.state == jsonFileOK
 }
 
 const fdCfgMax = 4_000_000 // run.py's _CFG_MAX

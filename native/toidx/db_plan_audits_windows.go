@@ -21,7 +21,6 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -76,18 +75,11 @@ func dbPlanStr(v any) string {
 // dbPlanLoadJSON is json.loads(Path(p).read_text(encoding="utf-8")): ok=false where Python
 // raises OSError or ValueError (a BOM, bad UTF-8, bad JSON).
 func dbPlanLoadJSON(p string) (any, bool) {
-	data, err := os.ReadFile(p)
-	if err != nil || !utf8.Valid(data) {
-		return nil, false
+	f := readJSONFile(p, jsonFileOpts{})
+	if f.state == jsonFileUnsure {
+		ptQFail("db_plan_json")
 	}
-	v, err := jsonLoads(string(data))
-	if err != nil {
-		if errors.Is(err, errPyJSONUnsure) {
-			ptQFail("db_plan_json")
-		}
-		return nil, false
-	}
-	return v, true
+	return f.v, f.state == jsonFileOK
 }
 
 // dbPlanPathLess is Path ordering on Windows (case-folded parts).

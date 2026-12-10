@@ -72,7 +72,7 @@ func avCoachData(x *avCtx, focus any) jsonObj {
 // avCoachCompactAdvice is _coach_compact_advice_block(days=30).
 func avCoachCompactAdvice(x *avCtx) jsonObj {
 	path := filepath.Join(x.c.snap, "compact_advice_cache.json")
-	if f := ptQReadJSON(path, false); f.state == ptQFileOK {
+	if f := ptQReadJSON(path, false); f.state == jsonFileOK {
 		cached, _ := f.v.(jsonObj)
 		ts, status := pyFloatAny(ptQGet(cached, "_cached_ts", int64(0)))
 		if cached != nil && ssPyEq(ptQGet(cached, "days", nil), int64(avAdviceCoachDays)) &&

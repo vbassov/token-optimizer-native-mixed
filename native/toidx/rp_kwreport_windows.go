@@ -174,7 +174,7 @@ func rpKWSchedulerStatus(kw *dkModCtx) jsonObj {
 	plist := filepath.Join(home, "Library", "LaunchAgents", mcKwLabel+".plist")
 	markerFile := ptQReadJSON(filepath.Join(kw.snap, mcKwMarker), false)
 	_, markerDict := markerFile.v.(jsonObj)
-	hasMarker := markerFile.state == ptQFileOK && markerDict
+	hasMarker := markerFile.state == jsonFileOK && markerDict
 	hasPlist := ptQExists(plist)
 	reason := kw.kwHeadlessDisabled() // keepwarm_safety.scheduler_gate
 	if reason == "" && kw.kwTripwireMode() == "off" {
@@ -195,7 +195,7 @@ func rpKWSchedulerStatus(kw *dkModCtx) jsonObj {
 // where the except branch runs. JSON that is not an object raises AttributeError.
 func rpKWSidecarGet(path, key string) (any, bool) {
 	f := ptQReadJSON(path, false)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return nil, false
 	}
 	d, ok := f.v.(jsonObj)

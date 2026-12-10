@@ -103,9 +103,9 @@ func ptQExists(p string) bool {
 func ptQReadQualityCache(path string) jsonObj {
 	f := ptQReadJSON(path, false)
 	switch f.state {
-	case ptQFileMissing, ptQFileNotRegular, ptQFileReadError, ptQFileBadJSON:
+	case jsonFileMissing, jsonFileNotRegular, jsonFileReadError, jsonFileBadJSON:
 		return jsonObj{}
-	case ptQFileBadUTF8:
+	case jsonFileBadUTF8:
 		ptQFail("quality cache that is not UTF-8") // a ValueError quality_cache does not catch
 	}
 	o, ok := f.v.(jsonObj)

@@ -722,10 +722,10 @@ func ssLoadLedger(path, key string) ssProvLedger {
 	}
 	f := ptQReadJSON(path, false)
 	switch f.state {
-	case ptQFileReadError, ptQFileNotRegular, ptQFileMissing:
+	case jsonFileReadError, jsonFileNotRegular, jsonFileMissing:
 		out.status = "unreadable"
 		return out
-	case ptQFileBadUTF8, ptQFileBadJSON:
+	case jsonFileBadUTF8, jsonFileBadJSON:
 		out.status = "corrupt"
 		return out
 	}

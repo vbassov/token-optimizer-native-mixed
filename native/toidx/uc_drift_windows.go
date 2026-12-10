@@ -47,10 +47,10 @@ func ucDrift(x *avCtx, args []string) int {
 	}
 	sort.SliceStable(snaps, func(i, j int) bool { return snaps[i].mod.Before(snaps[j].mod) })
 	file := ptQReadJSON(snaps[len(snaps)-1].path, false)
-	if file.state == ptQFileBadUTF8 {
+	if file.state == jsonFileBadUTF8 {
 		ptQFail("snapshot that does not decode")
 	}
-	if file.state != ptQFileOK {
+	if file.state != jsonFileOK {
 		c.Print("[Error] Could not read baseline snapshot.")
 		return 0
 	}

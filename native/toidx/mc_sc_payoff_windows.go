@@ -463,8 +463,8 @@ func mcScAgentType(path string) string {
 	meta := colCtdWithoutSuffix(path) + ".meta.json"
 	f := ptQReadJSON(meta, false)
 	switch f.state {
-	case ptQFileOK:
-	case ptQFileBadUTF8:
+	case jsonFileOK:
+	case jsonFileBadUTF8:
 		ssMiscAbortNow() // UnicodeDecodeError is not caught there
 	default:
 		return "unknown" // missing, JSONDecodeError or OSError

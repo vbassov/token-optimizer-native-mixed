@@ -228,7 +228,7 @@ func ssQBarReadRegular(p string) ([]byte, bool, error) {
 	if !st.Mode().IsRegular() {
 		return nil, false, errors.New("not a regular file")
 	}
-	if st.Size() > ptQMaxJSONFile {
+	if st.Size() > jsonFileMax {
 		ptQFail("qbar_ledger_too_large")
 	}
 	b, err := os.ReadFile(p)

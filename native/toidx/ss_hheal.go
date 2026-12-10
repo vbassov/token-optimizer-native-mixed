@@ -178,7 +178,7 @@ func ssHHealReadRegular(p string) ([]byte, error) {
 	if !st.Mode().IsRegular() {
 		return nil, errors.New("not a regular file")
 	}
-	if st.Size() > ptQMaxJSONFile {
+	if st.Size() > jsonFileMax {
 		ptQFail("hook_provenance_file_too_large")
 	}
 	return os.ReadFile(p)

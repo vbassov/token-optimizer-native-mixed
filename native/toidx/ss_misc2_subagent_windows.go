@@ -184,7 +184,7 @@ func ssMisc2ForceOnEnable(c *ssCtx, now float64) bool {
 // ssMisc2VerdictFor is _subagent_cache_verdict_for(now, since_ts) for a float window.
 func ssMisc2VerdictFor(c *ssCtx, now, since float64) (string, jsonObj) {
 	f := ptQReadJSON(filepath.Join(c.snap, ssSCVerdictName), false)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return "missing", nil
 	}
 	rec, ok := f.v.(jsonObj)

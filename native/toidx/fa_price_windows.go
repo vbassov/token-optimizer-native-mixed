@@ -80,9 +80,9 @@ func (e *faEnv) loadPricing() *faPricing {
 	if ssStructExists(override) {
 		f := ptQReadJSON(override, false)
 		switch f.state {
-		case ptQFileBadUTF8:
+		case jsonFileBadUTF8:
 			ptQFail("pricing.json that is not UTF-8 (UnicodeDecodeError is not caught)")
-		case ptQFileOK:
+		case jsonFileOK:
 			if obj, ok := f.v.(jsonObj); ok {
 				for _, kv := range obj {
 					rates, ok := kv.v.(jsonObj)

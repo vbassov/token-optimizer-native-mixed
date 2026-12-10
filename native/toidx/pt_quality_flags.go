@@ -85,7 +85,7 @@ func ptPluginDataDirMemo() (string, bool) {
 // readConfig is config_cache.read(CONFIG_PATH): the dict, or {}.
 func (e *ptQEnv) readConfig() jsonObj {
 	f := ptQReadJSON(e.configPath(), false)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return jsonObj{}
 	}
 	if o, ok := f.v.(jsonObj); ok {

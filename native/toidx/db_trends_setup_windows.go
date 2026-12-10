@@ -464,7 +464,7 @@ func dbTrendsNewObsCache(c *dbCtx) *dbTrendsObsCache {
 	commands := dbTrendsLazyCommands(c)
 	oc := &dbTrendsObsCache{c: c, path: filepath.Join(c.SnapshotDir, dbTrendsObsFile), entries: jsonObj{}, commands: commands}
 	oc.version = dbTrendsObsVersion(c, commands)
-	if f := ptQReadJSON(oc.path, false); f.state == ptQFileOK {
+	if f := ptQReadJSON(oc.path, false); f.state == jsonFileOK {
 		if data, ok := f.v.(jsonObj); ok && oc.version != nil {
 			v, _ := jsonObjGet(data, "version")
 			if ssPyEqual(v, oc.version) {

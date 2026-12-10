@@ -751,9 +751,9 @@ func (r *avApplyRun) cleanupDuplicates(names map[string]bool, token string, sele
 	if ssIsRegular(ssSettingsPath(c)) {
 		f := ptQReadJSON(ssSettingsPath(c), false)
 		switch f.state {
-		case ptQFileBadUTF8:
+		case jsonFileBadUTF8:
 			avRaise("UnicodeDecodeError")
-		case ptQFileOK:
+		case jsonFileOK:
 			settings, isObj := f.v.(jsonObj)
 			if !isObj {
 				avRaise("AttributeError")

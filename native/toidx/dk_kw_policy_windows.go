@@ -425,7 +425,7 @@ func (c *dkModCtx) kwTripwireMode() string {
 		return "off"
 	}
 	f := ptQReadJSON(path, false)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return "off"
 	}
 	o, isD := f.v.(jsonObj)
@@ -486,7 +486,7 @@ func (c *dkModCtx) kwEnabled() bool {
 // dkKwJSONSaysAPI is _keepwarm_json_says_api(path): "api", "subscription" or "".
 func dkKwJSONSaysAPI(path string) string {
 	f := ptQReadJSON(path, false)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return ""
 	}
 	cfg, isD := f.v.(jsonObj)
@@ -651,7 +651,7 @@ func (c *dkModCtx) kwHeadlessDisabled() string {
 // decode error.
 func (c *dkModCtx) kwReadHistory() any {
 	f := ptQReadJSON(filepath.Join(c.snap, "keepwarm_return_history.json"), false)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return jsonObj{}
 	}
 	return f.v

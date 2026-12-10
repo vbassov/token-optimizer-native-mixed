@@ -435,31 +435,22 @@ type ssStructJSON struct {
 }
 
 func ssStructLoadJSON(path string) ssStructJSON {
-	st, err := os.Stat(path)
-	if err != nil {
-		return ssStructJSON{state: ptQFileMissing}
-	}
-	if !st.Mode().IsRegular() {
-		return ssStructJSON{state: ptQFileNotRegular}
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsPermission(err) {
-			return ssStructJSON{state: ptQFileReadError, exc: "PermissionError"}
+	f := readJSONFile(path, jsonFileOpts{})
+	out := ssStructJSON{state: f.state, v: f.v}
+	switch f.state {
+	case jsonFileReadError:
+		out.exc = "OSError"
+		if os.IsPermission(f.err) {
+			out.exc = "PermissionError"
 		}
-		return ssStructJSON{state: ptQFileReadError, exc: "OSError"}
-	}
-	if !utf8.Valid(data) {
-		return ssStructJSON{state: ptQFileBadUTF8, exc: "UnicodeDecodeError"}
-	}
-	v, err := jsonLoads(string(data))
-	if err != nil {
-		if err == errPyJSONDecode {
-			return ssStructJSON{state: ptQFileBadJSON, exc: "JSONDecodeError"}
-		}
+	case jsonFileBadUTF8:
+		out.exc = "UnicodeDecodeError"
+	case jsonFileBadJSON:
+		out.exc = "JSONDecodeError"
+	case jsonFileUnsure:
 		ptQFail("JSON this port cannot judge")
 	}
-	return ssStructJSON{state: ptQFileOK, v: v}
+	return out
 }
 
 // ssStructReadJSONL is structural_ledger._read_jsonl: rows; the

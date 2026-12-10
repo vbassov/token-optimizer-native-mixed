@@ -42,7 +42,7 @@ func ssReadText(p string) (string, error) {
 	if err != nil || st.IsDir() {
 		return "", errSsTextOS
 	}
-	if st.Size() > ptQMaxJSONFile {
+	if st.Size() > jsonFileMax {
 		ptQFail("heal_file_too_large")
 	}
 	b, err := os.ReadFile(p)

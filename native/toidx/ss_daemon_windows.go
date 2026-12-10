@@ -112,7 +112,7 @@ func ssDmnVersion(c *ssCtx) string {
 		dir = filepath.Dir(dir)
 	}
 	f := ptQReadJSON(filepath.Join(dir, ".claude-plugin", "plugin.json"), false)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return ssDmnDefaultVersion // not a file / OSError / ValueError
 	}
 	obj, ok := f.v.(jsonObj)

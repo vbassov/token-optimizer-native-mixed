@@ -645,9 +645,9 @@ func (e *faEnv) parseConfig() *faConfig {
 		f := ptQReadJSON(settings, false)
 		switch f.state {
 		// The raises below are not caught: audit exits 1 (fleet.db set up).
-		case ptQFileBadUTF8:
+		case jsonFileBadUTF8:
 			mcFail("'utf-8' codec can't decode " + settings + " (UnicodeDecodeError in parse_config)")
-		case ptQFileOK:
+		case jsonFileOK:
 			s, ok := f.v.(jsonObj)
 			if !ok {
 				mcFail(mtNoGet(f.v) + " (settings.json in parse_config)")

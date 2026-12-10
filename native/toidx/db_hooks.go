@@ -184,9 +184,9 @@ func dbHooksSubdirs(dir string) []string {
 func dbHooksReadPluginHooks(p string) (any, bool) {
 	f := ptQReadJSON(p, false)
 	switch f.state {
-	case ptQFileOK:
+	case jsonFileOK:
 		return f.v, true
-	case ptQFileBadUTF8:
+	case jsonFileBadUTF8:
 		ptQFail("db_hooks_plugin_hooks_not_utf8")
 	}
 	return nil, false

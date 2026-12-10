@@ -379,7 +379,7 @@ func mcAdviceBands(e *colEnv) jsonObj {
 			seen[file] = true
 			f := ptQReadJSON(file, false)
 			q, isObj := f.v.(jsonObj)
-			if f.state != ptQFileOK || !isObj {
+			if f.state != jsonFileOK || !isObj {
 				continue
 			}
 			cfd := jsonObj{}

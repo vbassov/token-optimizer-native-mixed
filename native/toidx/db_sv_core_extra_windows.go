@@ -461,7 +461,7 @@ func dbSvCoreVerifiedFull(c *dbCtx, session any, key string) (string, bool) {
 		return s, false
 	}
 	f := ptQReadJSON(filepath.Join(c.SnapshotDir, "tool-archive", s, key+".json"), false)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return s, false // OSError / ValueError
 	}
 	item, isObj := f.v.(jsonObj)

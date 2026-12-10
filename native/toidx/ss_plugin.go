@@ -110,9 +110,9 @@ func ssPluginInstalled(c *ssCtx) (bool, error) {
 	if ptQExists(registry) {
 		f := ptQReadJSON(registry, false)
 		switch f.state {
-		case ptQFileBadUTF8:
+		case jsonFileBadUTF8:
 			return false, errSsUnicodeDecode
-		case ptQFileOK:
+		case jsonFileOK:
 			d, ok := f.v.(jsonObj)
 			if !ok {
 				return false, ssPyRaised{"'" + ssPyTypeName(f.v) + "' object has no attribute 'get'"}
@@ -233,7 +233,7 @@ func ssQualitySelfHeal(c *ssCtx) {
 	}
 	if cfgPath := c.env.configPath(); ptQExists(cfgPath) {
 		f := ptQReadJSON(cfgPath, false)
-		if f.state != ptQFileOK {
+		if f.state != jsonFileOK {
 			return // read_text / json.loads raised: swallowed
 		}
 		d, ok := f.v.(jsonObj)
@@ -249,7 +249,7 @@ func ssQualitySelfHeal(c *ssCtx) {
 		return
 	}
 	f := ptQReadJSON(settings, false)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return
 	}
 	d, ok := f.v.(jsonObj)

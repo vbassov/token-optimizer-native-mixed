@@ -33,7 +33,7 @@ var ptQSidecarSlimMemo struct {
 func (e *ptQEnv) readCheckpointSidecarSlim(path string) jsonObj {
 	side := strings.TrimSuffix(path, filepath.Ext(path)) + ".json"
 	st, err := os.Stat(side)
-	if err != nil || !st.Mode().IsRegular() || st.Size() > ptQMaxJSONFile {
+	if err != nil || !st.Mode().IsRegular() || st.Size() > jsonFileMax {
 		return ptQDropKey(e.readCheckpointSidecar(path), "quality") // the full reader decides these cases
 	}
 	size, mtime := st.Size(), st.ModTime().UnixNano()

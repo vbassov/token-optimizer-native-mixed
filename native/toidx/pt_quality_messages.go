@@ -55,7 +55,7 @@ func (e *ptQEnv) absoluteContextTokens(qd *ptQualityData, sessionID string) *ptQ
 		window = qd.ModelContextWindow
 	}
 	f := ptQReadJSON(e.cacheDir+string(os.PathSeparator)+"live-fill.json", false)
-	if f.state == ptQFileOK {
+	if f.state == jsonFileOK {
 		live, ok := f.v.(jsonObj)
 		if !ok {
 			ptQFail("live-fill.json that is not a dict")
@@ -94,7 +94,7 @@ func (e *ptQEnv) absoluteContextTokens(qd *ptQualityData, sessionID string) *ptQ
 				return nil
 			}
 		}
-	} else if f.state == ptQFileBadUTF8 {
+	} else if f.state == jsonFileBadUTF8 {
 		// a ValueError: caught, the transcript tier follows
 	}
 transcript:

@@ -72,7 +72,7 @@ func mcRegularSettings(c *ssCtx) (any, bool) {
 		return nil, false
 	}
 	f := ptQReadJSON(ssSettingsPath(c), true)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return nil, false
 	}
 	return f.v, true
@@ -112,10 +112,10 @@ func mcHookInstalledRaise(c *ssCtx, settings any) (bool, string) {
 	}
 	for _, path := range ssQBarGlobPluginHooks(cache) {
 		f := ptQReadJSON(path, false)
-		if f.state == ptQFileBadUTF8 {
+		if f.state == jsonFileBadUTF8 {
 			return false, "a plugin hooks.json is not UTF-8: " + path // UnicodeDecodeError is not caught
 		}
-		if f.state != ptQFileOK {
+		if f.state != jsonFileOK {
 			continue
 		}
 		d, isObj := f.v.(jsonObj)
@@ -138,7 +138,7 @@ func mcHookInstalledRaise(c *ssCtx, settings any) (bool, string) {
 
 func runCheckHook([]string) int {
 	return mcWithContext(func(c *ssCtx, _ *strings.Builder) int {
-		if ssIsRegular(ssSettingsPath(c)) && ptQReadJSON(ssSettingsPath(c), true).state == ptQFileBadUTF8 {
+		if ssIsRegular(ssSettingsPath(c)) && ptQReadJSON(ssSettingsPath(c), true).state == jsonFileBadUTF8 {
 			mcFail("settings.json is not UTF-8") // UnicodeDecodeError is not caught: a traceback
 		}
 		settings, _ := mcRegularSettings(c)
@@ -195,9 +195,9 @@ func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 		}
 		f := ptQReadJSON(path, true)
 		switch f.state {
-		case ptQFileBadUTF8:
+		case jsonFileBadUTF8:
 			mcFail("settings.json is not UTF-8") // UnicodeDecodeError is not caught: a traceback
-		case ptQFileOK:
+		case jsonFileOK:
 		default:
 			// Python prints the JSONDecodeError / OSError text, not reproduced.
 			ptQFail("a settings.json that does not read or decode (Python prints the exception text)")
@@ -304,10 +304,10 @@ func mcCompactStatus(c *ssCtx, settings jsonObj) []bool {
 	if cache := filepath.Join(c.env.claudeDir, "plugins", "cache"); ptQExists(cache) {
 		for _, path := range ssQBarGlobPluginHooks(cache) {
 			f := ptQReadJSON(path, false)
-			if f.state == ptQFileBadUTF8 {
+			if f.state == jsonFileBadUTF8 {
 				ptQFail("plugin hooks.json that does not decode")
 			}
-			if f.state != ptQFileOK {
+			if f.state != jsonFileOK {
 				continue
 			}
 			d, isObj := f.v.(jsonObj)

@@ -667,7 +667,7 @@ func dbTrendsQualityFields(c *dbCtx, jsonlPath any) jsonObj {
 		}
 		path := filepath.Join(c.Env.cacheDir, "quality-cache-"+ptQStemOf(p)+".json")
 		f := ptQReadJSON(path, false)
-		if f.state == ptQFileOK {
+		if f.state == jsonFileOK {
 			if d, ok := f.v.(jsonObj); ok {
 				qc = d
 			} else if ptQTruthy(f.v) {
@@ -1018,8 +1018,8 @@ func dbTrendsSnapshots(c *dbCtx) []any {
 	for _, n := range matched {
 		f := ptQReadJSON(filepath.Join(c.SnapshotDir, n), false)
 		switch f.state {
-		case ptQFileOK:
-		case ptQFileBadUTF8:
+		case jsonFileOK:
+		case jsonFileBadUTF8:
 			dbTrendsThrow("UnicodeDecodeError")
 		default:
 			continue // OSError / JSONDecodeError

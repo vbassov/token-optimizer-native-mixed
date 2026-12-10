@@ -505,9 +505,9 @@ func (m *ssStructM) pluginComponents(comps *jsonObj) {
 	}
 	reg := ssStructLoadJSON(registry)
 	switch reg.state {
-	case ptQFileBadUTF8:
+	case jsonFileBadUTF8:
 		ssStructRaiseNow("UnicodeDecodeError")
-	case ptQFileOK:
+	case jsonFileOK:
 	default:
 		emit()
 		return
@@ -527,9 +527,9 @@ func (m *ssStructM) pluginComponents(comps *jsonObj) {
 	if ssStructIsFile(settingsPath) {
 		st := ssStructLoadJSON(settingsPath)
 		switch st.state {
-		case ptQFileBadUTF8:
+		case jsonFileBadUTF8:
 			ssStructRaiseNow("UnicodeDecodeError")
-		case ptQFileOK:
+		case jsonFileOK:
 			enabled = ssStructGet(st.v, "enabledPlugins")
 			haveEnabled = enabled != nil
 		}
@@ -701,9 +701,9 @@ func ssStructLoadSettings(path string) any {
 	}
 	st := ssStructLoadJSON(path)
 	switch st.state {
-	case ptQFileBadUTF8:
+	case jsonFileBadUTF8:
 		ssStructRaiseNow("UnicodeDecodeError")
-	case ptQFileOK:
+	case jsonFileOK:
 		return st.v
 	}
 	return nil
@@ -797,9 +797,9 @@ func (m *ssStructM) settingsComponents(comps *jsonObj) {
 			for _, hf := range ssStructPluginHookFiles(cache) {
 				st := ssStructLoadJSON(hf)
 				switch st.state {
-				case ptQFileBadUTF8:
+				case jsonFileBadUTF8:
 					ssStructRaiseNow("UnicodeDecodeError")
-				case ptQFileOK:
+				case jsonFileOK:
 				default:
 					continue
 				}

@@ -42,7 +42,7 @@ func dbTrendsCommands(c *dbCtx) map[string]bool {
 	}
 	out := map[string]bool{}
 	f := ptQReadJSON(filepath.Join(c.PluginRoot, "hooks", "hooks.json"), false)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return out // OSError / ValueError: frozenset()
 	}
 	pending := []any{f.v}

@@ -66,7 +66,7 @@ func dbVersion(c *dbCtx) (string, error) {
 		return "", errors.New("db_model: plugin root unknown")
 	}
 	f := ptQReadJSON(filepath.Join(c.PluginRoot, ".claude-plugin", "plugin.json"), false)
-	if f.state == ptQFileOK {
+	if f.state == jsonFileOK {
 		if v, ok := dbGet(f.v, "version"); ok {
 			if s, ok := v.(string); ok && stripSpace(s) != "" {
 				return stripSpace(s), nil

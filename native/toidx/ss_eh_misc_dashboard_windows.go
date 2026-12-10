@@ -51,7 +51,7 @@ func ssDashFresh(html, version string) bool {
 	meta := strings.TrimSuffix(html, filepath.Ext(html)) + ".meta.json"
 	if ssMiscExists(meta) {
 		f := ptQReadJSON(meta, false)
-		if f.state != ptQFileOK {
+		if f.state != jsonFileOK {
 			return false
 		}
 		return ssDashMetaIsFresh(f.v, version)
@@ -165,7 +165,7 @@ func ssDashSelectedDays(c *ssCtx) int64 {
 		return ssDashHistoryDays
 	}
 	f := ptQReadJSON(path, false)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return ssDashHistoryDays
 	}
 	o, ok := f.v.(jsonObj)

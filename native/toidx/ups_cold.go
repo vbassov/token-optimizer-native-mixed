@@ -252,8 +252,8 @@ func (e *ptQEnv) upsColdGuard(in map[string]any, now time.Time) *upsColdWarn {
 	marker := upsColdMarkerPath(dir, sid)
 	cur := ptQReadJSON(marker, false)
 	switch cur.state {
-	case ptQFileMissing:
-	case ptQFileOK:
+	case jsonFileMissing:
+	case jsonFileOK:
 		o, isO := cur.v.(jsonObj)
 		if !isO {
 			ptQFail("cold-guard marker that is not a dict")

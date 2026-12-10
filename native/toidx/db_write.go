@@ -99,7 +99,7 @@ func dbOnDiskIsNewer(html, version string) bool {
 		return false
 	}
 	f := ptQReadJSON(dbMetaPath(html), false)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return false
 	}
 	theirsRaw, _ := dbGet(f.v, "version")

@@ -148,7 +148,7 @@ func mcScReadVerdict(x *mcScEnv) jsonObj {
 		return x.verdict
 	}
 	f := ptQReadJSON(filepath.Join(x.e.SnapDir, ssSCVerdictName), false)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return nil
 	}
 	o, _ := f.v.(jsonObj)
@@ -208,9 +208,9 @@ func mcScHolder(x *mcScEnv) (path string, unreadable, found bool) {
 	} {
 		f := ptQReadJSON(src, true)
 		switch f.state {
-		case ptQFileMissing:
+		case jsonFileMissing:
 			continue
-		case ptQFileOK:
+		case jsonFileOK:
 			if o, isObj := f.v.(jsonObj); isObj && ssObjHas(o, ssSCKey) {
 				return src, false, true
 			}

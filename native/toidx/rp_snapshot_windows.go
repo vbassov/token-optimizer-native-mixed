@@ -430,7 +430,7 @@ func runCompare(args []string) int {
 		}
 		load := func(path string) jsonObj {
 			f := ptQReadJSON(path, false)
-			if f.state != ptQFileOK {
+			if f.state != jsonFileOK {
 				ptQFail("snapshot file that does not load") // the exception text is Python's
 			}
 			d, ok := f.v.(jsonObj)

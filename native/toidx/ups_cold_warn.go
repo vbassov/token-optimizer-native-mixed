@@ -189,8 +189,8 @@ func (w *upsColdWarn) publish() bool {
 	cur := ptQReadJSON(w.marker, false)
 	state := w.stateJSON
 	switch cur.state {
-	case ptQFileMissing:
-	case ptQFileOK:
+	case jsonFileMissing:
+	case jsonFileOK:
 		o, isO := cur.v.(jsonObj)
 		if !isO {
 			return false

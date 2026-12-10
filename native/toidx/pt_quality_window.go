@@ -20,7 +20,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -100,54 +99,19 @@ func ptQLower(s string) string {
 
 // ---- JSON files -------------------------------------------------------------------
 
-const (
-	ptQFileMissing    = iota // stat fails (Path.exists() False)
-	ptQFileNotRegular        // exists, not a regular file
-	ptQFileReadError         // open/read raised OSError
-	ptQFileBadUTF8           // UnicodeDecodeError (a ValueError)
-	ptQFileBadJSON           // json.JSONDecodeError (a ValueError)
-	ptQFileOK
-)
-
-type ptQJSONFile struct {
-	state int
-	v     any // jsonLoads value when state == ptQFileOK
-}
-
-const ptQMaxJSONFile = 8 << 20
-
-// ptQReadJSON is open(path, encoding="utf-8" or "utf-8-sig") + json.load.
-// Text mode's newline translation cannot change what json.loads accepts
-// (raw CR/LF are whitespace or invalid control characters either way).
-func ptQReadJSON(path string, sig bool) ptQJSONFile {
-	st, err := os.Stat(path)
-	if err != nil {
-		return ptQJSONFile{state: ptQFileMissing}
-	}
-	if !st.Mode().IsRegular() {
-		return ptQJSONFile{state: ptQFileNotRegular}
-	}
-	if st.Size() > ptQMaxJSONFile {
+// ptQReadJSON is open(path, encoding="utf-8" or "utf-8-sig") + json.load
+// (readJSONFile, fsx_json.go, through a shared-delete handle that never
+// blocks a writer's replace); a file over jsonFileMax or JSON this port
+// cannot judge is skipped.
+func ptQReadJSON(path string, sig bool) jsonFile {
+	f := readJSONFile(path, jsonFileOpts{maxBytes: jsonFileMax, stripBOM: sig, shared: true})
+	switch f.state {
+	case jsonFileTooBig:
 		ptQFail("JSON file too large")
-	}
-	data, err := readFileShared(path) // never blocks a writer's replace
-	if err != nil {
-		return ptQJSONFile{state: ptQFileReadError}
-	}
-	if sig && len(data) >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF {
-		data = data[3:]
-	}
-	if !utf8.Valid(data) {
-		return ptQJSONFile{state: ptQFileBadUTF8}
-	}
-	v, err := jsonLoads(string(data))
-	if err != nil {
-		if errors.Is(err, errPyJSONDecode) {
-			return ptQJSONFile{state: ptQFileBadJSON}
-		}
+	case jsonFileUnsure:
 		ptQFail("JSON this port cannot judge")
 	}
-	return ptQJSONFile{state: ptQFileOK, v: v}
+	return f
 }
 
 // jsonObjSet is d[key] = v: an existing key keeps its position (and the dict
@@ -169,7 +133,7 @@ func jsonObjSet(o jsonObj, key string, v any) jsonObj {
 // loadSettingsFile is _load_settings_file: the dict, or nil.
 func (e *ptQEnv) loadSettingsFile(path string) jsonObj {
 	f := ptQReadJSON(path, false)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return nil
 	}
 	o, _ := f.v.(jsonObj)
@@ -501,9 +465,9 @@ func (e *ptQEnv) detectContextWindowUncached() (int64, string) {
 	for _, name := range []string{"config.json", "settings.json"} {
 		f := ptQReadJSON(filepath.Join(e.claudeDir, name), false)
 		switch f.state {
-		case ptQFileMissing, ptQFileNotRegular, ptQFileReadError, ptQFileBadJSON:
+		case jsonFileMissing, jsonFileNotRegular, jsonFileReadError, jsonFileBadJSON:
 			continue
-		case ptQFileBadUTF8:
+		case jsonFileBadUTF8:
 			ptQFail("UnicodeDecodeError escapes detect_context_window")
 		}
 		cfg, isObj := f.v.(jsonObj)
@@ -551,7 +515,7 @@ func (e *ptQEnv) configuredModelString() string {
 	}
 	for _, name := range []string{"config.json", "settings.json"} {
 		f := ptQReadJSON(filepath.Join(e.claudeDir, name), false)
-		if f.state != ptQFileOK {
+		if f.state != jsonFileOK {
 			continue // not a file, OSError, UnicodeDecodeError, JSONDecodeError
 		}
 		cfg, isObj := f.v.(jsonObj)
@@ -820,7 +784,7 @@ func (e *ptQEnv) compactWindowEnv() (win string, hasWin bool, pct string, hasPct
 // readSettingsJSON is _read_settings_json()[0], made a dict.
 func (e *ptQEnv) readSettingsJSON() jsonObj {
 	f := ptQReadJSON(filepath.Join(e.claudeDir, "settings.json"), true)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return jsonObj{}
 	}
 	if o, ok := f.v.(jsonObj); ok {

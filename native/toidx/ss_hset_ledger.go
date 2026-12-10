@@ -107,11 +107,11 @@ func ssHSetPrepareRecord(c *ssCtx) ssHSetRecord {
 		ledger: filepath.Join(ssHealDir(c), "hook_provenance.json"),
 		key:    strings.ReplaceAll(ssPyLower(ssResolveLoose(ssSettingsPath(c))), "/", `\`),
 	}
-	if f := ptQReadJSON(r.ledger, false); f.state == ptQFileOK {
+	if f := ptQReadJSON(r.ledger, false); f.state == jsonFileOK {
 		_ = ssHSetDumpLedger(f.v)
 	}
 	for _, p := range ssHSetQueued(r.ledger) {
-		if f := ptQReadJSON(p, false); f.state == ptQFileOK {
+		if f := ptQReadJSON(p, false); f.state == jsonFileOK {
 			_ = ssHSetDumpLedger(f.v)
 		}
 	}
@@ -214,7 +214,7 @@ func ssHSetLoadLedger(path string) (jsonObj, string) {
 	}
 	f := ptQReadJSON(path, false)
 	d, ok := f.v.(jsonObj)
-	if f.state != ptQFileOK || !ok {
+	if f.state != jsonFileOK || !ok {
 		return ssHSetEmptyLedger(), "unreadable" // changed between the two reads
 	}
 	for _, s := range []string{"seeded", "reported", "contexts", "contexts_seeded"} {
@@ -251,9 +251,9 @@ func ssHSetMergePending(path string, data jsonObj) (jsonObj, []string) {
 	for _, p := range ssHSetQueued(path) {
 		f := ptQReadJSON(p, false)
 		switch f.state {
-		case ptQFileMissing, ptQFileNotRegular, ptQFileReadError:
+		case jsonFileMissing, jsonFileNotRegular, jsonFileReadError:
 			continue // unreadable now; retried on the next write
-		case ptQFileBadUTF8, ptQFileBadJSON:
+		case jsonFileBadUTF8, jsonFileBadJSON:
 			done = append(done, p)
 			continue
 		}

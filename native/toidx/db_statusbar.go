@@ -107,7 +107,7 @@ func dbSBAtomicWrite(path string, data jsonObj) error {
 // dbSBLoad is json.loads(path.read_text()); ok=false on OSError or ValueError.
 func dbSBLoad(path string) (any, bool) {
 	f := ptQReadJSON(path, false)
-	return f.v, f.state == ptQFileOK
+	return f.v, f.state == jsonFileOK
 }
 
 // dbSBStamp is data["computed_at"] when it is an int or float.

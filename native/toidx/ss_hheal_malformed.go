@@ -80,7 +80,7 @@ func ssHHealPlanRemovals(settings jsonObj, p *ssHHealProv) *ssHHealPlan {
 // ssHHealReadSettingsAt is hook_heal._read_settings_at(dest) (nil = None).
 func ssHHealReadSettingsAt(dest string) jsonObj {
 	f := ptQReadJSON(dest, true)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return nil
 	}
 	d, _ := f.v.(jsonObj)

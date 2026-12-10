@@ -122,27 +122,15 @@ func pyTruthy(v any) bool {
 	return true
 }
 
-// loadJSONObject reads a JSON object the way json.loads would, or reports that
-// this port cannot be sure (invalid UTF-8, a BOM, NaN, anything Go rejects).
+// loadJSONObject reads a JSON object the way json.loads would (readJSONFile),
+// in encoding/json shapes; ok=false for anything else (missing, over
+// maxBytes, invalid UTF-8, a BOM, bad JSON, not an object).
 func loadJSONObject(p string, maxBytes int64) (map[string]any, bool) {
-	st, err := os.Stat(p)
-	if err != nil || st.Size() > maxBytes {
+	f := readJSONFile(p, jsonFileOpts{maxBytes: maxBytes})
+	if f.state != jsonFileOK {
 		return nil, false
 	}
-	data, err := os.ReadFile(p)
-	if err != nil || !utf8.Valid(data) {
-		return nil, false
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, false
-	}
-	if dec.More() {
-		return nil, false
-	}
-	m, ok := v.(map[string]any)
+	m, ok := jsonPlain(f.v).(map[string]any)
 	return m, ok
 }
 

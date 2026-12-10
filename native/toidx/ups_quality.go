@@ -146,7 +146,7 @@ func (e *ptQEnv) upsSelfHealNoop(pluginRoot string) (run bool) {
 	}
 	reg := ptQReadJSON(filepath.Join(e.claudeDir, "plugins", "installed_plugins.json"), false)
 	switch reg.state {
-	case ptQFileOK:
+	case jsonFileOK:
 		d, ok := reg.v.(jsonObj)
 		if !ok {
 			return false // an AttributeError the runner's try swallows
@@ -173,7 +173,7 @@ func (e *ptQEnv) upsSelfHealNoop(pluginRoot string) (run bool) {
 		default:
 			return false
 		}
-	case ptQFileBadUTF8:
+	case jsonFileBadUTF8:
 		return false // UnicodeDecodeError escapes _is_plugin_installed into the runner's try
 	}
 	if ptQExists(filepath.Join(e.claudeDir, "settings.json")) {

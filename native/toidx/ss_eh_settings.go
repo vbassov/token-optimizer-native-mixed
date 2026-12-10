@@ -164,10 +164,10 @@ func ssEHQualityBar(c *ssCtx) {
 	}
 	f := ptQReadJSON(sp, false)
 	switch f.state {
-	case ptQFileReadError, ptQFileNotRegular, ptQFileMissing:
+	case jsonFileReadError, jsonFileNotRegular, jsonFileMissing:
 		fail(ssPyExc{"[Errno 13] Permission denied: '" + sp + "'"})
 		return
-	case ptQFileBadUTF8, ptQFileBadJSON:
+	case jsonFileBadUTF8, jsonFileBadJSON:
 		return // settings = None: skipped silently
 	}
 	settings, isObj := f.v.(jsonObj)

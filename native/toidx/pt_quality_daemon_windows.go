@@ -141,11 +141,11 @@ func (e *ptQEnv) writeConfigFlag(key string, value int64, remaining func() float
 	defer l.release()
 	cfg := jsonObj{}
 	f := ptQReadJSON(cfgPath, false)
-	if f.state == ptQFileOK {
+	if f.state == jsonFileOK {
 		if o, ok := f.v.(jsonObj); ok {
 			cfg = o
 		}
-	} else if f.state == ptQFileBadUTF8 {
+	} else if f.state == jsonFileBadUTF8 {
 		return // UnicodeDecodeError is not caught there: the write is abandoned
 	}
 	cfg = jsonObjSet(cfg, key, value)

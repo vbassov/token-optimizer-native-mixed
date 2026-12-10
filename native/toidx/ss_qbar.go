@@ -259,9 +259,9 @@ func ssQBarInstalled(c *ssCtx, settings jsonObj) (ssQBarState, error) {
 	for _, hj := range ssQBarGlobPluginHooks(cache) {
 		f := ptQReadJSON(hj, false)
 		switch f.state {
-		case ptQFileBadUTF8:
+		case jsonFileBadUTF8:
 			return st, errSsUnicodeDecode // not among the caught exceptions
-		case ptQFileOK:
+		case jsonFileOK:
 		default:
 			continue // JSONDecodeError / OSError: caught
 		}
@@ -311,7 +311,7 @@ const ssWhyScriptInstall = "script installs are not supported; install the plugi
 // the write there), which then escapes setup_quality_bar too.
 func ssQBarClearDisabled(c *ssCtx) error {
 	c.writeConfigFlag("quality_bar_disabled", false)
-	if ptQReadJSON(c.env.configPath(), false).state == ptQFileBadUTF8 {
+	if ptQReadJSON(c.env.configPath(), false).state == jsonFileBadUTF8 {
 		return errSsUnicodeDecode
 	}
 	return nil

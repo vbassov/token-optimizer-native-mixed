@@ -35,7 +35,7 @@ func (e *ptQEnv) selfHealIsNoop(pluginRoot string) {
 	}
 	reg := ptQReadJSON(filepath.Join(e.claudeDir, "plugins", "installed_plugins.json"), false)
 	switch reg.state {
-	case ptQFileOK:
+	case jsonFileOK:
 		// An AttributeError/TypeError here escapes _is_plugin_installed and
 		// the gate swallows it: the self-heal does nothing.
 		d, ok := reg.v.(jsonObj)
@@ -64,7 +64,7 @@ func (e *ptQEnv) selfHealIsNoop(pluginRoot string) {
 		default:
 			return
 		}
-	case ptQFileBadUTF8:
+	case jsonFileBadUTF8:
 		return // UnicodeDecodeError is not caught there: swallowed by the gate
 	}
 	if strings.Contains(slashed, "/plugins/synced/") {
@@ -75,7 +75,7 @@ func (e *ptQEnv) selfHealIsNoop(pluginRoot string) {
 		return
 	}
 	cfg := ptQReadJSON(cfgPath, false)
-	if cfg.state == ptQFileOK {
+	if cfg.state == jsonFileOK {
 		d, ok := cfg.v.(jsonObj)
 		if !ok {
 			return // .get on a non-dict raises; the gate swallows it
@@ -89,7 +89,7 @@ func (e *ptQEnv) selfHealIsNoop(pluginRoot string) {
 		return
 	}
 	s := ptQReadJSON(settings, false)
-	if s.state != ptQFileOK {
+	if s.state != jsonFileOK {
 		return
 	}
 	ptQFail("setup_quality_bar would rewrite settings.json (script install self-heal)")

@@ -63,12 +63,12 @@ func runDaemonConsent(args []string) (code int) {
 	if containsStr(args, "--get") {
 		f := ptQReadJSON(path, false)
 		switch f.state {
-		case ptQFileOK:
+		case jsonFileOK:
 			if o, isObj := f.v.(jsonObj); isObj {
 				line(jsonDumps(o, true, false))
 				return 0
 			}
-		case ptQFileBadUTF8: // not caught: Python tracebacks (UnicodeDecodeError)
+		case jsonFileBadUTF8:
 			_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: daemon-consent.json is not UTF-8\n")
 			return 1
 		}

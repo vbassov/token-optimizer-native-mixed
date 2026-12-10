@@ -139,7 +139,7 @@ func ssSCState(marker jsonObj) string {
 // ssSCReadMarker is _subagent_cache_read_marker() (nil: None).
 func ssSCReadMarker(c *ssCtx) jsonObj {
 	f := ptQReadJSON(filepath.Join(c.snap, ssSCMarkerName), false)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return nil
 	}
 	o, _ := f.v.(jsonObj)
@@ -180,9 +180,9 @@ func ssSCExternalHolder(c *ssCtx) bool {
 	} {
 		f := ptQReadJSON(src, true)
 		switch f.state {
-		case ptQFileMissing:
+		case jsonFileMissing:
 			continue
-		case ptQFileOK:
+		case jsonFileOK:
 			if o, isObj := f.v.(jsonObj); isObj {
 				if _, has := jsonObjGet(o, ssSCKey); has {
 					return true
@@ -246,7 +246,7 @@ func ssSCAutoGate(c *ssCtx, marker jsonObj, now float64) {
 // ssSCVerdictFor is _subagent_cache_verdict_for(now, since_ts=None).
 func ssSCVerdictFor(c *ssCtx, now float64) (string, jsonObj) {
 	f := ptQReadJSON(filepath.Join(c.snap, ssSCVerdictName), false)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return "missing", nil
 	}
 	rec, ok := f.v.(jsonObj)
@@ -382,7 +382,7 @@ func ssEHRecsFresh(c *ssCtx) {
 // ssRecsReadRecord is _recs_read_record() (nil: None).
 func ssRecsReadRecord(c *ssCtx) jsonObj {
 	f := ptQReadJSON(filepath.Join(c.snap, ssRecsRecordName), false)
-	if f.state != ptQFileOK {
+	if f.state != jsonFileOK {
 		return nil
 	}
 	rec, ok := f.v.(jsonObj)

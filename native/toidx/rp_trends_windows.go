@@ -382,7 +382,7 @@ func rpCohortTripwireState(snapDir string) jsonObj {
 	path := filepath.Join(snapDir, "cohort_tripwire.json")
 	var demoted []any
 	f := ptQReadJSON(path, false)
-	if f.state == ptQFileOK {
+	if f.state == jsonFileOK {
 		if d, ok := f.v.(jsonObj); ok && rpValidTripwire(d) {
 			seen := map[[2]string]bool{}
 			var pairs [][2]string
@@ -404,7 +404,7 @@ func rpCohortTripwireState(snapDir string) jsonObj {
 				demoted = append(demoted, []any{p[0], p[1]})
 			}
 		}
-	} else if f.state == ptQFileNotRegular {
+	} else if f.state == jsonFileNotRegular {
 		ptQFail("tripwire sidecar that is not a regular file")
 	}
 	if demoted == nil {

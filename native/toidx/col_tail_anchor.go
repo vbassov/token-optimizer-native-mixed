@@ -10,13 +10,11 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 func init() {
@@ -39,18 +37,11 @@ var colTailFlatRates = [4]struct {
 // colTailReadJSON is json.loads(path.read_text(encoding="utf-8")): ok=false
 // is the OSError / ValueError (missing, unreadable, bad UTF-8, bad JSON).
 func colTailReadJSON(path string, why string) (any, bool) {
-	raw, err := os.ReadFile(path)
-	if err != nil || !utf8.Valid(raw) {
-		return nil, false
+	f := readJSONFile(path, jsonFileOpts{})
+	if f.state == jsonFileUnsure {
+		colFail(why)
 	}
-	v, jerr := jsonLoads(string(raw))
-	if jerr != nil {
-		if errors.Is(jerr, errPyJSONUnsure) {
-			colFail(why)
-		}
-		return nil, false
-	}
-	return v, true
+	return f.v, f.state == jsonFileOK
 }
 
 // colTailNum is a JSON value Python sees as int or float (bool included):

@@ -405,7 +405,7 @@ func dbPricingFromISODate(s string) (time.Time, bool) {
 func dbPricingPretoolBaselineMix(c *dbCtx) (jsonObj, bool) {
 	share := 0.0
 	// A directory, an unreadable file, bad UTF-8 or bad JSON: caught, 0.0.
-	if f := ptQReadJSON(filepath.Join(c.SnapshotDir, "pretool_baseline.json"), false); f.state == ptQFileOK {
+	if f := ptQReadJSON(filepath.Join(c.SnapshotDir, "pretool_baseline.json"), false); f.state == jsonFileOK {
 		d, isDict := f.v.(jsonObj)
 		if !isDict {
 			ptQFail("db_pricing_pretool_baseline_not_dict") // AttributeError escapes the except

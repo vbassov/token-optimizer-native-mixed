@@ -44,11 +44,11 @@ func ssStructMcpReadJSON(path string, skipped *[]any) (any, bool) {
 	}
 	st := ssStructLoadJSON(path)
 	switch st.state {
-	case ptQFileOK:
+	case jsonFileOK:
 		return st.v, true
-	case ptQFileMissing:
+	case jsonFileMissing:
 		*skipped = append(*skipped, jsonObj{{"path", path}, {"reason", "FileNotFoundError"}})
-	case ptQFileNotRegular:
+	case jsonFileNotRegular:
 		*skipped = append(*skipped, jsonObj{{"path", path}, {"reason", "NotRegularFile"}})
 	default:
 		*skipped = append(*skipped, jsonObj{{"path", path}, {"reason", st.exc}})

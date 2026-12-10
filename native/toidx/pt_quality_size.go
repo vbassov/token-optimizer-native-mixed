@@ -238,7 +238,7 @@ func (e *ptQEnv) advisoryShadow(sid string, tel *ptQAbsTokens, qd *ptQualityData
 	if !ok {
 		return
 	}
-	if f := ptQReadJSON(path, false); f.state == ptQFileOK {
+	if f := ptQReadJSON(path, false); f.state == jsonFileOK {
 		d, isDict := f.v.(jsonObj)
 		if !isDict {
 			return // .get on a non-dict: AttributeError, swallowed with the whole record

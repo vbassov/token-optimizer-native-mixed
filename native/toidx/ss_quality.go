@@ -358,9 +358,9 @@ func (t *ssQForce) run(c *ssCtx, remaining func() float64) bool {
 		// while this one waited; quiet returns None.
 		f := ptQReadJSON(p.cachePath, false)
 		switch f.state {
-		case ptQFileBadUTF8:
+		case jsonFileBadUTF8:
 			ptQFail("quality cache that is not UTF-8") // UnicodeDecodeError escapes quality_cache
-		case ptQFileOK:
+		case jsonFileOK:
 			if ptQTruthy(f.v) {
 				return false
 			}

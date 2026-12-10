@@ -198,9 +198,9 @@ func ssIsRegular(p string) bool { return isFileFollow(p) }
 func ssReadSettingsChecked(c *ssCtx) (any, bool) {
 	f := ptQReadJSON(ssSettingsPath(c), true)
 	switch f.state {
-	case ptQFileMissing:
+	case jsonFileMissing:
 		return jsonObj{}, true
-	case ptQFileOK:
+	case jsonFileOK:
 		return f.v, true
 	}
 	return jsonObj{}, false
@@ -337,11 +337,11 @@ func ssSettingsWriteGuard(data jsonObj, dest string) (bool, string) {
 	}
 	f := ptQReadJSON(dest, true)
 	switch f.state {
-	case ptQFileMissing:
+	case jsonFileMissing:
 		return true, "no settings.json on disk; nothing to preserve"
-	case ptQFileBadUTF8, ptQFileBadJSON:
+	case jsonFileBadUTF8, jsonFileBadJSON:
 		return false, "settings.json on disk is malformed; cannot prove this write is non-destructive"
-	case ptQFileReadError, ptQFileNotRegular:
+	case jsonFileReadError, jsonFileNotRegular:
 		return false, "settings.json on disk is unreadable (PermissionError); cannot prove this write is non-destructive"
 	}
 	if st, err := os.Stat(dest); err == nil && st.Mode().Perm()&0o222 == 0 {
