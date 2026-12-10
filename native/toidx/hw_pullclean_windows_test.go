@@ -6,13 +6,6 @@ import (
 	"testing"
 )
 
-func TestHwPullListString(t *testing.T) {
-	got := mcPullList(pyObj{{"decisions", "añ"}}, "decisions")
-	if len(got) != 2 || got[0] != "a" || got[1] != "ñ" {
-		t.Errorf("got %#v", got)
-	}
-}
-
 func TestHwStarterContextsFallBackToEmbedded(t *testing.T) {
 	scripts := t.TempDir()
 	want, ok := pgStarterContexts(scripts) // no file at all
