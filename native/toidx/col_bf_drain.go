@@ -26,7 +26,6 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -472,11 +471,7 @@ func colBfLogSpawnFailure(snap, msg string) {
 	if err != nil {
 		return
 	}
-	nl := "\n"
-	if runtime.GOOS == "windows" {
-		nl = "\r\n"
-	}
-	_, _ = f.WriteString(time.Now().Format("2006-01-02T15:04:05") + " " + msg + nl)
+	_, _ = f.WriteString(time.Now().Format("2006-01-02T15:04:05") + " " + msg + "\r\n")
 	_ = f.Close()
 }
 

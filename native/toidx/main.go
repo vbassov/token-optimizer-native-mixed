@@ -21,6 +21,9 @@
 //     _parse_session_jsonl over the projections (compute.go).
 //
 // 3. "toidx procs": the Windows process table (procs_windows.go).
+//
+// The package builds for GOOS=windows only: there are no stubs for other
+// targets, so `go vet` and gopls need GOOS=windows on a non-Windows host.
 package main
 
 import (

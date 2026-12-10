@@ -11,19 +11,12 @@ package main
 
 import (
 	"os"
-	"runtime"
 	"strings"
 	"unicode/utf8"
 )
 
 // rdExpandPath turns the stripped, unquoted setting into str(path).
 func rdExpandPath(raw string) (string, string) {
-	if runtime.GOOS != "windows" {
-		if strings.ContainsAny(raw, "$%") || strings.HasPrefix(raw, "~") || !rdPlainAbsPath(raw) {
-			return "", rdWhyCustom
-		}
-		return raw, ""
-	}
 	p, ok := rdNtExpandVars(raw)
 	if !ok {
 		return "", rdWhyCustom

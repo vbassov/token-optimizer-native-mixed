@@ -31,7 +31,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -267,10 +266,7 @@ func pyStrOr(m map[string]json.RawMessage, key string) (string, bool) {
 
 // pyHome is Path.home() as far as this port follows it.
 func pyHome() string {
-	if runtime.GOOS == "windows" {
-		return os.Getenv("USERPROFILE")
-	}
-	return os.Getenv("HOME")
+	return os.Getenv("USERPROFILE")
 }
 
 // qualityTickIdle: hook_fastpath._quality_throttle_due(sid,

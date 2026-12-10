@@ -57,7 +57,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -289,12 +288,9 @@ func rdClaudeHome() (home, why string) {
 		}
 		return cfg, ""
 	}
-	h := os.Getenv("HOME")
-	if runtime.GOOS == "windows" {
-		h = os.Getenv("USERPROFILE")
-		if strings.ContainsRune(h, '/') {
-			return "", rdWhyStatus
-		}
+	h := os.Getenv("USERPROFILE")
+	if strings.ContainsRune(h, '/') {
+		return "", rdWhyStatus
 	}
 	if h == "" || !isAbsClean(h) {
 		return "", rdWhyStatus
@@ -340,9 +336,6 @@ func rdCustomPath(home string) (path string, explicit bool, why string) {
 func rdPlainAbsPath(p string) bool {
 	if !utf8.ValidString(p) || strings.ContainsRune(p, 0) || p != filepath.Clean(p) || !filepath.IsAbs(p) {
 		return false
-	}
-	if runtime.GOOS != "windows" {
-		return true
 	}
 	if len(p) < 4 || p[1] != ':' || p[2] != '\\' || !(p[0] >= 'A' && p[0] <= 'Z' || p[0] >= 'a' && p[0] <= 'z') {
 		return false
@@ -1003,10 +996,7 @@ func rdReportLoad(st *rdCustomState, now time.Time) {
 
 // rdPersistStatus is _persist_custom_status (best effort).
 func rdPersistStatus(st *rdCustomState, now time.Time) {
-	body := rdStatusBody(st, now)
-	if runtime.GOOS == "windows" {
-		body = strings.ReplaceAll(body, "\n", "\r\n")
-	}
+	body := strings.ReplaceAll(rdStatusBody(st, now), "\n", "\r\n")
 	if err := os.MkdirAll(st.dir, 0o777); err != nil {
 		return
 	}

@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 )
 
 // rpScriptsDirRel is the plugin's Python scripts directory below the root.
@@ -70,10 +69,7 @@ func rpEvalPluginScript(root, name string) (string, error) {
 // rpToidxPath is the binary a command hint names once measure.py is gone:
 // <root>/native/bin/tokopt.exe resolved, else the running executable.
 func rpToidxPath(root string) string {
-	name := "tokopt"
-	if runtime.GOOS == "windows" {
-		name = "tokopt.exe"
-	}
+	name := "tokopt.exe"
 	if root != "" {
 		if real, ok := ptResolveExisting(filepath.Join(root, "native", "bin", name)); ok && isFileFollow(real) {
 			return real

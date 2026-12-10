@@ -10,7 +10,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 )
@@ -32,18 +31,15 @@ func ptShellPath(p string) string {
 		}
 		return true
 	}
-	text := p
-	if runtime.GOOS == "windows" {
-		text = strings.ReplaceAll(text, `\`, "/")
-		if safe(text) && !strings.Contains(text, "%") {
-			return text
-		}
-		if !strings.ContainsAny(text, "$`%") {
-			return `"` + text + `"`
-		}
-		if !strings.Contains(text, "'") {
-			return "'" + text + "'"
-		}
+	text := strings.ReplaceAll(p, `\`, "/")
+	if safe(text) && !strings.Contains(text, "%") {
+		return text
+	}
+	if !strings.ContainsAny(text, "$`%") {
+		return `"` + text + `"`
+	}
+	if !strings.Contains(text, "'") {
+		return "'" + text + "'"
 	}
 	if safe(text) {
 		return text

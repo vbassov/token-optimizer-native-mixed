@@ -19,7 +19,6 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -36,9 +35,6 @@ func init() {
 
 // ssCodemapCleanup is codemap_hint.cleanup_old_indexes_daily().
 func ssCodemapCleanup(c *ssCtx) {
-	if runtime.GOOS != "windows" {
-		ptQFail("codemap_cleanup_posix") // fcntl imports there: the real cleanup runs
-	}
 	// Windows: `import fcntl` raises ImportError inside the try -> pass.
 }
 

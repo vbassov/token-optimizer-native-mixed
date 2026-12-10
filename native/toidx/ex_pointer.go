@@ -11,7 +11,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 )
 
@@ -21,11 +20,7 @@ func exToidxPath() string {
 	if ptPluginRoot == "" {
 		return ""
 	}
-	name := "tokopt"
-	if runtime.GOOS == "windows" {
-		name = "tokopt.exe"
-	}
-	real, ok := ptResolveExisting(filepath.Join(ptPluginRoot, "native", "bin", name))
+	real, ok := ptResolveExisting(filepath.Join(ptPluginRoot, "native", "bin", "tokopt.exe"))
 	if !ok {
 		return ""
 	}

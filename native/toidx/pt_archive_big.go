@@ -17,7 +17,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -73,12 +72,9 @@ func ptSafeArchiveKey(id string) string {
 // when PurePath.suffix might differ from this port (a trailing dot).
 func ptStructureLanguage(p string) (string, bool) {
 	name := p
-	seps := "/"
-	if runtime.GOOS == "windows" {
-		seps = `/\`
-		if len(name) >= 2 && name[1] == ':' {
-			name = name[2:]
-		}
+	seps := `/\`
+	if len(name) >= 2 && name[1] == ':' {
+		name = name[2:]
 	}
 	name = strings.TrimRight(name, seps)
 	if i := strings.LastIndexAny(name, seps); i >= 0 {
@@ -402,12 +398,7 @@ func ptUnsafeEntry(p string) bool {
 }
 
 // ptTextNewline is "\n" as a text-mode file writes it.
-func ptTextNewline() string {
-	if runtime.GOOS == "windows" {
-		return "\r\n"
-	}
-	return "\n"
-}
+func ptTextNewline() string { return "\r\n" }
 
 // run writes the archive; it returns the builtin replacement envelope ("" = none).
 func (j *ptArchiveJob) run(r *ptRun) string {

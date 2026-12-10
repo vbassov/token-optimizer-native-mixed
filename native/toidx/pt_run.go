@@ -14,7 +14,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -467,9 +466,4 @@ func (t ptTextWriter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-func ptTextStdout(w io.Writer) io.Writer {
-	if runtime.GOOS == "windows" {
-		return ptTextWriter{w}
-	}
-	return w
-}
+func ptTextStdout(w io.Writer) io.Writer { return ptTextWriter{w} }

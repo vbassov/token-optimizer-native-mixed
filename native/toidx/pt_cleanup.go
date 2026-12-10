@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 )
@@ -57,10 +56,7 @@ func ptSnapshotCandidates() ([]string, bool) {
 }
 
 func ptNormcase(p string) string {
-	if runtime.GOOS == "windows" {
-		return strings.ToLower(strings.ReplaceAll(p, "/", `\`))
-	}
-	return p
+	return strings.ToLower(strings.ReplaceAll(p, "/", `\`))
 }
 
 // ptReadDirUnsorted lists a directory in os.scandir order.

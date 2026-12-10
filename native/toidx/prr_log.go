@@ -16,16 +16,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"path/filepath"
-	"runtime"
 	"strings"
 )
 
-func prrNewline() string {
-	if runtime.GOOS == "windows" {
-		return "\r\n"
-	}
-	return "\n"
-}
+func prrNewline() string { return "\r\n" }
 
 // prrAppendLine is os.open(O_WRONLY|O_CREAT|O_APPEND, 0o600) + a text-mode
 // write of line + "\n". Errors are the caller's to swallow.

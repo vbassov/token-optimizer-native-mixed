@@ -21,7 +21,6 @@ import (
 	mrand "math/rand/v2"
 	"os"
 	"path/filepath"
-	"runtime"
 	"syscall"
 	"time"
 )
@@ -157,10 +156,7 @@ func ptNoHardLink(err error) bool {
 	if !errors.As(err, &en) {
 		return false
 	}
-	if runtime.GOOS == "windows" {
-		return en == 1 || en == 50 || en == 87 || en == 120
-	}
-	return en == syscall.EPERM || en == syscall.EINVAL || en == syscall.ENOSYS
+	return en == 1 || en == 50 || en == 87 || en == 120
 }
 
 // createDirect is LeaseLock._create_direct: an exclusive create of the lease
@@ -404,7 +400,7 @@ func ptPermissionError(err error) bool {
 		return true
 	}
 	var en syscall.Errno
-	return runtime.GOOS == "windows" && errors.As(err, &en) && (en == 32 || en == 33)
+	return errors.As(err, &en) && (en == 32 || en == 33)
 }
 
 func (l *ptLease) reclaimIfExpired() bool {

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -656,9 +655,7 @@ func TestWriteRedactStatusNoConfig(t *testing.T) {
 	want := "{\n  \"source\": \"" + src + "\",\n  \"sha256\": null,\n  \"active\": true,\n  \"failure\": null,\n" +
 		"  \"patterns_loaded\": 0,\n  \"entries_rejected\": 0,\n  \"duplicates_skipped\": 0,\n" +
 		"  \"errors\": [],\n  \"updated_at\": \"2026-11-29T10:20:30.123456+00:00\"\n}"
-	if runtime.GOOS == "windows" {
-		want = strings.ReplaceAll(want, "\n", "\r\n") // Path.write_text is text mode
-	}
+	want = strings.ReplaceAll(want, "\n", "\r\n") // Path.write_text is text mode
 	if string(got) != want {
 		t.Errorf("status file\n got %q\nwant %q", got, want)
 	}

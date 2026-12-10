@@ -22,7 +22,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -116,10 +115,7 @@ func resolvePlain(p string) (string, bool) {
 }
 
 func samePath(a, b string) bool {
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
-	}
-	return filepath.Clean(a) == filepath.Clean(b)
+	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
 }
 
 // isRelativeTo is PurePath.is_relative_to (case-insensitive on Windows).
@@ -325,7 +321,7 @@ func unsetEnv(env []string, key string) []string {
 	out := env[:0:0]
 	for _, kv := range env {
 		k, _, _ := strings.Cut(kv, "=")
-		if k == key || (runtime.GOOS == "windows" && strings.EqualFold(k, key)) {
+		if strings.EqualFold(k, key) {
 			continue
 		}
 		out = append(out, kv)

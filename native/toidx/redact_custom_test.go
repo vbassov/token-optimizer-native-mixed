@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -387,9 +386,6 @@ func TestRdNtExpandVars(t *testing.T) {
 		`C:\x\$RDX.json`:   `C:\x\val.json`,
 		`C:\x\%RDX%x%RDX%`: `C:\x\valxval`,
 	} {
-		if runtime.GOOS != "windows" && strings.Contains(in, "rdx") {
-			continue
-		}
 		got, ok := rdNtExpandVars(in)
 		if !ok || got != want {
 			t.Errorf("expandvars(%q) = %q, %v; want %q", in, got, ok, want)
@@ -403,9 +399,6 @@ func TestRdNtExpandVars(t *testing.T) {
 // TestRdCustomPathResolution: the env var, then the settings.json env block,
 // then the default file; a quoted value loses one quote pair.
 func TestRdCustomPathResolution(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("Windows path rules")
-	}
 	home := rdIsolateHome(t)
 	claude := filepath.Join(home, ".claude")
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -493,12 +486,10 @@ func TestRdClaudeConfigDir(t *testing.T) {
 	if home, why := rdClaudeHome(); why != "" || home != cfg {
 		t.Errorf("plain directory: home=%q why=%q", home, why)
 	}
-	if runtime.GOOS == "windows" {
-		t.Setenv("CLAUDE_CONFIG_DIR", strings.ToLower(cfg))
-		if strings.ToLower(cfg) != cfg {
-			if _, why := rdClaudeHome(); why == "" {
-				t.Error("a differently cased spelling prints differently in Python: want hand-off")
-			}
+	t.Setenv("CLAUDE_CONFIG_DIR", strings.ToLower(cfg))
+	if strings.ToLower(cfg) != cfg {
+		if _, why := rdClaudeHome(); why == "" {
+			t.Error("a differently cased spelling prints differently in Python: want hand-off")
 		}
 	}
 	for _, bad := range []string{filepath.Join(cfg, "missing"), "relative", "~", "~\\x", "  "} {
