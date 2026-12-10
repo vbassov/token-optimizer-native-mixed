@@ -121,7 +121,7 @@ func ptQRunCohortTripwire(snap string, remaining func() float64) {
 
 // ptQEvaluateTripwire is runCohortTripwire; force skips the TTL fast path.
 func ptQEvaluateTripwire(snap string, remaining func() float64, force bool) {
-	l := newPtLease(filepath.Join(snap, ptQTripwireLock), 0.075, true)
+	l := newPtLeaseOS(filepath.Join(snap, ptQTripwireLock), 0.075, true)
 	l.deadline = ptLeaseDeadline(remaining)
 	if !l.acquire() {
 		return

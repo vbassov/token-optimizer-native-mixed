@@ -314,6 +314,35 @@ func TestSnSettingsLeaseDenied(t *testing.T) {
 	}
 }
 
+// A holder paused past its lease's wall-clock expiry (sleep, antivirus scan)
+// still holds the OS lock: a writer must not reclaim the lease under it and
+// run a second read-modify-write of settings.json. Once it lets go, writes
+// go through again.
+func TestSnSettingsLeaseExpiredHolderStillExcludes(t *testing.T) {
+	c, p, _ := snSettingsCtx(t)
+	snWrite(t, p, `{"a": 1}`)
+	holder := newPtLeaseOS(filepath.Join(filepath.Dir(p), ".settings.lease"), 1, false)
+	holder.deadline = func() float64 { return 0.01 } // expires_wall 10 ms from now
+	if !holder.acquire() {
+		t.Fatal("test lease not acquired")
+	}
+	defer holder.release()
+	time.Sleep(400 * time.Millisecond) // past expires_wall plus the 0.25 s grace
+	if ssWriteSettingsAtomic(c, jsonObj{{"a", int64(2)}}) {
+		t.Fatal("write reclaimed an expired lease whose holder is still alive")
+	}
+	if after, _ := snRead(t, p); after != `{"a": 1}` {
+		t.Fatalf("file changed under the holder: %q", after)
+	}
+	holder.release()
+	if !ssWriteSettingsAtomic(c, jsonObj{{"a", int64(2)}}) {
+		t.Fatalf("write refused after the holder released: %s", c.settings.lastRefusal)
+	}
+	if after, _ := snRead(t, p); !strings.Contains(after, `"a": 2`) {
+		t.Errorf("after release: %q", after)
+	}
+}
+
 // A licensed removal drops exactly the licensed key and nothing else.
 func TestSnSettingsLicensedRemoval(t *testing.T) {
 	c, p, _ := snSettingsCtx(t)

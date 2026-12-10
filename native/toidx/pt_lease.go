@@ -48,11 +48,15 @@ type ptLease struct {
 	held   *ptOSLock
 }
 
-// newPtLeaseOS is newPtLease for a lease that only keeps other processes out
-// of a critical section (no reuse window): the OS lock <path>.lock is taken
-// first, within the same wait, and the lease file after it. The lease file
-// half is kept only so 6.0.x binaries, which know nothing else, still exclude
-// and are excluded (legacy lease: drop after 6.1).
+// newPtLeaseOS is newPtLease behind an OS lock: <path>.lock is taken first,
+// within the same wait, and the lease file after it. A holder that is paused
+// past expires_wall keeps the OS lock, so nobody reclaims its lease while it
+// still writes (a plain lease is reclaimed on the wall clock alone). Every
+// lease that guards a write is made here; newPtLease is left for a lease that
+// is already behind another OS lock. For a critical section only (no reuse
+// window) the lease file half is kept only so 6.0.x binaries, which know
+// nothing else, still exclude and are excluded (legacy lease: drop after
+// 6.1); a cohort-throttled lease (reuse window) keeps it for the throttle.
 func newPtLeaseOS(path string, acquireTimeout float64, cohortThrottle bool) *ptLease {
 	l := newPtLease(path, acquireTimeout, cohortThrottle)
 	l.osLock = true

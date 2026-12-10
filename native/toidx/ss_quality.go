@@ -309,7 +309,7 @@ func (t *ssQForce) lock(remaining func() float64, warn func(string)) *ptLease {
 	if !t.bootstrap {
 		return p.lock(t.e, remaining, warn)
 	}
-	l := newPtLease(p.leasePath, max(0, t.lockWait), true)
+	l := newPtLeaseOS(p.leasePath, max(0, t.lockWait), true)
 	l.deadline = ptLeaseDeadline(remaining)
 	if l.acquire() {
 		return l

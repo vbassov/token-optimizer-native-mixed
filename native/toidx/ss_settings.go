@@ -530,7 +530,7 @@ func ssWriteSettingsAs(c *ssCtx, data jsonObj, user bool) bool {
 	if user {
 		wait = 2.0
 	}
-	l := newPtLease(filepath.Join(filepath.Dir(settings), ".settings.lease"), wait, !user)
+	l := newPtLeaseOS(filepath.Join(filepath.Dir(settings), ".settings.lease"), wait, !user)
 	l.reclaimReleased = user
 	if c.dl != nil {
 		l.deadline = ptLeaseDeadline(c.dl.remaining)

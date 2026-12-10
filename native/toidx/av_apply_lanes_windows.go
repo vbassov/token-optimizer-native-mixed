@@ -32,7 +32,7 @@ const (
 
 // avSettingsLock is `with facade._settings_lock(user_initiated=True) as acquired`.
 func avSettingsLock(c *ssCtx) (release func(), ok bool) {
-	l := newPtLease(filepath.Join(filepath.Dir(ssSettingsPath(c)), ".settings.lease"), 2.0, false)
+	l := newPtLeaseOS(filepath.Join(filepath.Dir(ssSettingsPath(c)), ".settings.lease"), 2.0, false)
 	l.reclaimReleased = true
 	if !l.acquire() {
 		return nil, false

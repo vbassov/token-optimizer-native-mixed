@@ -466,7 +466,7 @@ func ssHHealApplyFossil(c *ssCtx, settings jsonObj, res *ssHHealFossilResult) (j
 // ssHHealSettingsLease is `with _settings_lock() as acquired` (not
 // user-initiated): the 75 ms cohort-throttled lease.
 func ssHHealSettingsLease(c *ssCtx) (func(), bool) {
-	l := newPtLease(filepath.Join(filepath.Dir(ssSettingsPath(c)), ".settings.lease"), 0.075, true)
+	l := newPtLeaseOS(filepath.Join(filepath.Dir(ssSettingsPath(c)), ".settings.lease"), 0.075, true)
 	if c.dl != nil {
 		l.deadline = ptLeaseDeadline(c.dl.remaining)
 	}

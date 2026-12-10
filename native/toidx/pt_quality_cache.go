@@ -425,7 +425,7 @@ func (p *ptQCachePlan) lock(e *ptQEnv, remaining func() float64, stderr func(str
 			stderr("[Token Optimizer] Warning: invalid TOKEN_OPTIMIZER_QUALITY_LOCK_TIMEOUT, using default 0.15\n")
 		}
 	}
-	l := newPtLease(p.leasePath, max(0, timeout), true)
+	l := newPtLeaseOS(p.leasePath, max(0, timeout), true)
 	l.deadline = ptLeaseDeadline(remaining)
 	if l.acquire() {
 		return l

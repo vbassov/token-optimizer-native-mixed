@@ -133,7 +133,7 @@ func (e *ptQEnv) writeConfigFlag(key string, value int64, remaining func() float
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return
 	}
-	l := newPtLease(filepath.Join(dir, ".config.lease"), ptQConfigLockTimeout, true)
+	l := newPtLeaseOS(filepath.Join(dir, ".config.lease"), ptQConfigLockTimeout, true)
 	l.deadline = ptLeaseDeadline(remaining)
 	if !l.acquire() {
 		return

@@ -92,6 +92,7 @@ func (c *dkModCtx) writerLock() *dkModWriter {
 	if w.osf, w.none = dkModOSLockState(path, 2.0); w.osf == nil {
 		return w
 	}
+	// Already behind the OS lock on .keepwarm_state.lock: a plain lease.
 	l := newPtLease(path+".lease", max(0, time.Until(until).Seconds()), false)
 	l.reclaimReleased = true
 	w.lease = l

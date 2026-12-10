@@ -28,9 +28,9 @@ var ssHookProcess bool
 // drop the setting without a word.
 func ssConfigLease(path string) *ptLease {
 	if ssHookProcess {
-		return newPtLease(path, ssConfigLockTimeout, true)
+		return newPtLeaseOS(path, ssConfigLockTimeout, true)
 	}
-	l := newPtLease(path, 2.0, false)
+	l := newPtLeaseOS(path, 2.0, false)
 	l.reclaimReleased = true
 	return l
 }

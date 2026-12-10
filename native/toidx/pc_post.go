@@ -302,7 +302,7 @@ func (t *pcPost) lock(remaining func() float64, stderr io.Writer) *ptLease {
 		}
 		timeout = f
 	}
-	l := newPtLease(p.leasePath, max(0, timeout), true)
+	l := newPtLeaseOS(p.leasePath, max(0, timeout), true)
 	l.reclaimReleased = t.post
 	l.deadline = ptLeaseDeadline(remaining)
 	if l.acquire() {
