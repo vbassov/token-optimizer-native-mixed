@@ -3,7 +3,6 @@
 package main
 
 import (
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -19,12 +18,16 @@ var ptGitBashDriveRe = lazyRe(`^/([A-Za-z])(/|$)`)
 // drive-relative, a bare backslash root).
 func ptResolveBashPath(target, cwd string) (string, bool, bool) {
 	if strings.HasPrefix(target, "~") {
-		// ntpath.expanduser: "~" before a separator is %USERPROFILE%.
-		home, rest := os.Getenv("USERPROFILE"), target[1:]
-		if home == "" || (rest != "" && rest[0] != '/' && rest[0] != '\\') {
+		// ntpath.expanduser of "~" before a separator; "~user" is not followed.
+		rest := target[1:]
+		if rest != "" && rest[0] != '/' && rest[0] != '\\' {
 			return "", false, false
 		}
-		target = home + rest
+		home, ok := expandUser(target)
+		if !ok || home == rest {
+			return "", false, false
+		}
+		target = home
 	}
 	if strings.HasPrefix(target, `\`) || strings.HasPrefix(target, "//") {
 		return "", false, false
@@ -76,7 +79,7 @@ func ptCatPathUnusable(p string) bool { return strings.HasPrefix(p, "/") }
 // cwd, "." and ".." collapsed), takes GetFinalPathNameByHandleW (normalized,
 // DOS volume name) and drops the \\?\ prefix, so \\?\UNC\server becomes
 // \\server (network and WSL shares). Device paths and missing files: ok=false.
-func ptResolveExisting(p string) (string, bool) {
+func resolveExisting(p string) (string, bool) {
 	if p == "" || strings.HasPrefix(p, `\\.\`) || strings.HasPrefix(p, `\\?\`) {
 		return "", false
 	}

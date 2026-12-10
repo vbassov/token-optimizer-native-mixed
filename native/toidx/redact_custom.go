@@ -274,25 +274,20 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 	return st, ""
 }
 
-// rdClaudeHome is runtime_env.claude_home() for the cases that print nothing.
+// rdClaudeHome is claudeHome for redaction, which fails closed: a
+// CLAUDE_CONFIG_DIR that is set but not usable (where claudeHome falls back
+// to ~/.claude) leaves the custom patterns unknown (rdWhyHome), and so does a
+// missing profile folder (rdWhyStatus).
 func rdClaudeHome() (home, why string) {
-	cfg, ok := claudeConfigDir()
-	if !ok {
+	cfg, err := claudeConfigDir()
+	if err != nil {
 		return "", rdWhyHome
 	}
 	if cfg != "" {
-		// claudeConfigDir compares case-insensitively; Python prints the
-		// canonical spelling, so only an exact one is certain.
-		if real, err := filepath.EvalSymlinks(cfg); err != nil || real != cfg {
-			return "", rdWhyHome
-		}
 		return cfg, ""
 	}
-	h := os.Getenv("USERPROFILE")
-	if strings.ContainsRune(h, '/') {
-		return "", rdWhyStatus
-	}
-	if h == "" || !isAbsClean(h) {
+	h, ok := userHome()
+	if !ok {
 		return "", rdWhyStatus
 	}
 	return filepath.Join(h, ".claude"), ""

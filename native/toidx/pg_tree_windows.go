@@ -73,11 +73,11 @@ func pgInside(p, root string) bool {
 	if pgIsReparse(p) {
 		return false
 	}
-	rr, ok := ptResolveExisting(filepath.Clean(root))
+	rr, ok := resolveExisting(filepath.Clean(root))
 	if !ok {
 		return false
 	}
-	rp, ok := ptResolveExisting(filepath.Clean(p))
+	rp, ok := resolveExisting(filepath.Clean(p))
 	if !ok {
 		return false
 	}
@@ -157,7 +157,7 @@ func pgUnlink(p string) (removed bool, err error) {
 // linked root, WalkDir does not. This only reads; deletion refuses that root.
 func pgDirSize(p string) int64 {
 	if pgIsReparse(p) {
-		if target, ok := ptResolveExisting(p); ok {
+		if target, ok := resolveExisting(p); ok {
 			p = target
 		}
 	}

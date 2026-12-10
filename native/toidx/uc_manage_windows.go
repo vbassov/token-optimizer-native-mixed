@@ -203,7 +203,7 @@ func ucSetBaseline(c *ssCtx, args []string) {
 	c.Print("  [Token Optimizer] Pre-TO baseline set: " + dbDetectFixed(opus*100, 0) + "% Opus.")
 	c.Print("  'Your transformation' now prices the before-era at this mix.")
 	shown := path
-	if home, err := os.UserHomeDir(); err == nil {
+	if home, ok := userHome(); ok {
 		if rest, found := strings.CutPrefix(path, home+`\`); found {
 			shown = `~\` + rest
 		}

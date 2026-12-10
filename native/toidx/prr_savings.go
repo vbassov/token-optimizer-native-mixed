@@ -28,7 +28,7 @@ func prrTry[T any](f func() T) (T, bool) {
 // prrSessionModel is pricing._resolve_session_model(session_id) for its first
 // two tiers.
 func prrSessionModel(sessionID string) (string, bool) {
-	home, ok := ptClaudeHome()
+	home, ok := claudeHome()
 	if !ok {
 		return "", false
 	}
@@ -193,7 +193,7 @@ func prrCostPerMtok(model string) (float64, bool) {
 		return 0, false
 	}
 	// A configured pricing tier (config.json of the user or the plugin data).
-	home, ok := ptClaudeHome()
+	home, ok := claudeHome()
 	if !ok {
 		return 0, false
 	}

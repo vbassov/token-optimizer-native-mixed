@@ -402,37 +402,6 @@ func ssStructNtJoin(a string, parts ...string) string {
 	return out
 }
 
-// ssStructResolve is str(Path(p).resolve()) (ntpath.realpath, strict=False):
-// GetFinalPathNameByHandle of the deepest existing ancestor, the missing
-// tail appended as written.
-func ssStructResolve(p string) string {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return p
-	}
-	tail := ""
-	dir := abs
-	for {
-		if real, ok := ptResolveExisting(dir); ok {
-			if tail == "" {
-				return real
-			}
-			return ssStructNtJoin(real, tail)
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return abs
-		}
-		base := filepath.Base(dir)
-		if tail == "" {
-			tail = base
-		} else {
-			tail = base + `\` + tail
-		}
-		dir = parent
-	}
-}
-
 // ssStructPathKey is the WindowsPath equality key of a path string.
 func ssStructPathKey(p string) string { return ssStructLower(ssStructPathlib(p)) }
 
@@ -447,7 +416,7 @@ func ssStructSamePath(a, b string) bool {
 	if norm(a) == norm(b) {
 		return true
 	}
-	if ssStructLower(ssStructResolve(a)) == ssStructLower(ssStructResolve(b)) {
+	if ssStructLower(resolveLoose(a)) == ssStructLower(resolveLoose(b)) {
 		return true
 	}
 	sa, err1 := os.Stat(a)

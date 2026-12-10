@@ -118,7 +118,7 @@ func ssEHKeepwarmPlist(c *ssCtx) {
 	if ssDmnSandboxed(c) {
 		return
 	}
-	home, ok := ptHome()
+	home, ok := userHome()
 	if !ok {
 		ptQFail("home for the keep-warm plist")
 	}

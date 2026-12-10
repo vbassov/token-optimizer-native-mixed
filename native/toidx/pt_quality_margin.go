@@ -41,7 +41,7 @@ var ptQLateNow = time.Now
 // ptQualityMarkerState classifies the throttle marker of a call whose marker is
 // not certainly idle (ptQualityIdle said no). why names the reason of kind Other.
 func ptQualityMarkerState(in map[string]any, now time.Time) (kind ptQMarkerKind, marker, why string) {
-	home, ok := ptClaudeHome()
+	home, ok := claudeHome()
 	if !ok || !ptLocalHost() {
 		return ptQMarkerOther, "", "host"
 	}

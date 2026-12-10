@@ -20,7 +20,7 @@ func exToidxPath() string {
 	if ptPluginRoot == "" {
 		return ""
 	}
-	real, ok := ptResolveExisting(filepath.Join(ptPluginRoot, "native", "bin", "tokopt.exe"))
+	real, ok := resolveExisting(filepath.Join(ptPluginRoot, "native", "bin", "tokopt.exe"))
 	if !ok {
 		return ""
 	}
@@ -72,7 +72,7 @@ func exIsToidxExpand(command string) (isExpand, sure bool) {
 		}
 		return false, true // no installed binary: nothing it could be
 	}
-	got, ok := ptResolveExisting(filepath.FromSlash(tokens[0]))
+	got, ok := resolveExisting(filepath.FromSlash(tokens[0]))
 	if !ok {
 		return false, true
 	}

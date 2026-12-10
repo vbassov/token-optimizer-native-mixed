@@ -167,7 +167,7 @@ func rpKWTripwireHealth(rows []jsonObj) jsonObj {
 
 // rpKWSchedulerStatus is keepwarm_scheduler_status() on Windows (the launchd branch).
 func rpKWSchedulerStatus(kw *dkModCtx) jsonObj {
-	home := homeDir()
+	home, _ := userHome()
 	if home == "" {
 		ptQFail("home directory unknown")
 	}

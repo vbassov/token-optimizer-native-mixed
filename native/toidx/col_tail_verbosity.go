@@ -260,7 +260,7 @@ func colVSCachedWalk(path, cacheDir string) *colVSWalk {
 	if !ok {
 		return colVSWalkRequests(path)
 	}
-	real, ok := ptResolveExisting(path)
+	real, ok := resolveExisting(path)
 	if !ok {
 		if real, ok = colVSResolveAbs(path); !ok {
 			return colVSWalkRequests(path) // no cache name: the same walk, uncached
@@ -294,7 +294,7 @@ func colVSResolveAbs(p string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	return ptResolveExisting(abs)
+	return resolveExisting(abs)
 }
 
 func colVSSaveCache(cacheDir, target string, identity []string, w *colVSWalk) {

@@ -28,7 +28,7 @@ func prrResolveMissing(raw string) (string, bool) {
 	cur := raw
 	for {
 		if _, err := os.Lstat(cur); err == nil {
-			real, ok := ptResolveExisting(cur)
+			real, ok := resolveExisting(cur)
 			if !ok {
 				return "", false
 			}

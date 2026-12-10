@@ -63,7 +63,7 @@ func ptQSanitizeTrigger(trigger string) string {
 // the way Path.resolve() does (ptQResolveMissing, st_capture.go) instead of
 // handing the call off.
 func (e *ptQEnv) confineTranscriptPathOpt(p string, missingOK bool) (string, bool) {
-	p, ok := ptExpandUser(p)
+	p, ok := expandUser(p)
 	if !ok {
 		return "", false // expanduser() raises: _confine_transcript_path gives None
 	}

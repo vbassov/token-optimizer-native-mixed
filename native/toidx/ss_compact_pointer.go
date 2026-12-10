@@ -111,7 +111,7 @@ func ssNewSessionPointer(c *ssCtx, sid string) string {
 		ssClearFlag(e, sidSafe)
 		return ""
 	}
-	home, ok := ptHome()
+	home, ok := userHome()
 	if !ok {
 		ptQFail("home dir this port cannot resolve")
 	}
@@ -276,7 +276,7 @@ func ssOpeningContext(cwd string) string {
 	if name == "" {
 		return ""
 	}
-	home, ok := ptHome()
+	home, ok := userHome()
 	if !ok {
 		ptQFail("home dir this port cannot resolve")
 	}

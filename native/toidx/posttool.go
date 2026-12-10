@@ -263,11 +263,6 @@ func pyStrOr(m map[string]json.RawMessage, key string) (string, bool) {
 	return "", false
 }
 
-// homeDir is Path.home() as far as this port follows it.
-func homeDir() string {
-	return os.Getenv("USERPROFILE")
-}
-
 // qualityTickIdle: hook_fastpath._quality_throttle_due(sid,
 // _resolve_snapshot_dir()) is certainly False (no tick due).
 func qualityTickIdle(sessionID string, now time.Time) bool {
@@ -285,7 +280,7 @@ func qualityTickIdle(sessionID string, now time.Time) bool {
 		dir = stripSpace(os.Getenv("TOKEN_OPTIMIZER_PLUGIN_DATA"))
 	}
 	if dir == "" {
-		home := homeDir()
+		home, _ := userHome()
 		if home == "" {
 			return false
 		}

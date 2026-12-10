@@ -175,13 +175,13 @@ func ssSettingsPath(c *ssCtx) string {
 // or a missing leaf under an existing directory.
 func ssResolveLoose(p string) string {
 	if ptQExists(p) {
-		r, ok := ptResolveExisting(p)
+		r, ok := resolveExisting(p)
 		if !ok {
 			ptQFail("path_resolve")
 		}
 		return r
 	}
-	dir, ok := ptResolveExisting(filepath.Dir(p))
+	dir, ok := resolveExisting(filepath.Dir(p))
 	if !ok {
 		ptQFail("path_resolve_missing_parent")
 	}

@@ -514,12 +514,12 @@ func (s *dshServer) postSessionTurns(w http.ResponseWriter, r *http.Request, bod
 		forbidden() // ValueError: embedded null character
 		return
 	}
-	expanded, ok := dshExpandUser(raw)
+	expanded, ok := expandUser(raw)
 	if !ok {
 		dmAbort() // RuntimeError: Could not determine home directory.
 	}
-	path := dshRealpath(expanded)
-	root := dshRealpath(filepath.Join(s.claudeDir, "projects"))
+	path := resolveLoose(expanded)
+	root := resolveLoose(filepath.Join(s.claudeDir, "projects"))
 	if !dshUnder(path, root) {
 		forbidden()
 		return
@@ -529,8 +529,8 @@ func (s *dshServer) postSessionTurns(w http.ResponseWriter, r *http.Request, bod
 		s.json(w, r, 404, jsonObj{{"error", "Session log not found"}})
 		return
 	}
-	// dshRealpath leaves junctions as written (filepath.EvalSymlinks does not
-	// follow them), Python's resolve() does not.
+	// Checked again on the opened handles: the file may be replaced between
+	// the resolve above and the open.
 	if !dshOpensUnder(path, filepath.Join(s.claudeDir, "projects")) {
 		forbidden()
 		return
@@ -563,64 +563,6 @@ func dshTurns(path string) (turns any, ok bool) {
 		return nil, false
 	}
 	return colTurns(e, path)
-}
-
-// dshExpandUser is PurePath.expanduser on Windows (ntpath.expanduser of the
-// first component); ok=false is its RuntimeError.
-func dshExpandUser(p string) (string, bool) {
-	if !strings.HasPrefix(p, "~") {
-		return p, true
-	}
-	i := 1
-	for i < len(p) && p[i] != '\\' && p[i] != '/' {
-		i++
-	}
-	home, set := os.LookupEnv("USERPROFILE")
-	if !set {
-		hp, ok := os.LookupEnv("HOMEPATH")
-		if !ok {
-			return "", false
-		}
-		home = filepath.Join(os.Getenv("HOMEDRIVE"), hp)
-	}
-	if i != 1 {
-		target := p[1:i]
-		if target != os.Getenv("USERNAME") {
-			if os.Getenv("USERNAME") != filepath.Base(home) {
-				return "", false
-			}
-			home = filepath.Join(filepath.Dir(home), target)
-		}
-	}
-	return home + p[i:], true
-}
-
-// dshRealpath is os.path.realpath(strict=False): the longest existing prefix
-// resolved, the rest appended.
-func dshRealpath(p string) string {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		abs = filepath.Clean(p)
-	}
-	tail := ""
-	for cur := abs; ; {
-		if real, err := filepath.EvalSymlinks(cur); err == nil {
-			if tail == "" {
-				return real
-			}
-			return filepath.Join(real, tail)
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return abs
-		}
-		if tail == "" {
-			tail = filepath.Base(cur)
-		} else {
-			tail = filepath.Join(filepath.Base(cur), tail)
-		}
-		cur = parent
-	}
 }
 
 // dshOpensUnder reports whether the file Windows opens for p lies under the

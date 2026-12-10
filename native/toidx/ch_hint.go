@@ -234,17 +234,17 @@ func chProjectRoot(cwd string) (string, bool, bool) {
 	if !st.IsDir() {
 		return "", false, true
 	}
-	p, ok := ptResolveExisting(cwd)
+	p, ok := resolveExisting(cwd)
 	if !ok {
 		ptHandOff("cwd")
 		return "", false, false
 	}
-	homeRaw, ok := ptHome()
+	homeRaw, ok := userHome()
 	if !ok {
 		ptHandOff("home")
 		return "", false, false
 	}
-	home, ok := ptResolveExisting(homeRaw)
+	home, ok := resolveExisting(homeRaw)
 	if !ok {
 		ptHandOff("home")
 		return "", false, false

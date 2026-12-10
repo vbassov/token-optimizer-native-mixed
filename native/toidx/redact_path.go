@@ -3,10 +3,10 @@ package main
 // redact_path.go: the explicit pattern-file path of
 // credential_patterns._resolve_custom_patterns_path,
 // Path(os.path.expanduser(os.path.expandvars(raw))), for Windows (ntpath and
-// WindowsPath). What it does not follow exactly is a hand-off (rdWhyCustom):
-// "~user", a home without USERPROFILE, a variable name whose lookup may
-// differ (non-ASCII, "=", NUL), UNC and device paths, ".." components and
-// the spellings rdPlainAbsPath refuses. A path pathlib does not call
+// WindowsPath). "~" is expandUser (paths.go). What it does not follow exactly
+// is a hand-off (rdWhyCustom): a "~" that cannot be expanded, a variable name
+// whose lookup may differ (non-ASCII, "=", NUL), UNC and device paths, ".."
+// components and the spellings rdPlainAbsPath refuses. A path pathlib does not call
 // absolute fails the load (rdWhyCustomFailed), as in Python.
 
 import (
@@ -21,7 +21,7 @@ func rdExpandPath(raw string) (string, string) {
 	if !ok {
 		return "", rdWhyCustom
 	}
-	if p, ok = rdNtExpandUser(p); !ok {
+	if p, ok = expandUser(p); !ok {
 		return "", rdWhyCustom
 	}
 	return rdWindowsPathStr(p)
@@ -144,27 +144,6 @@ func rdEnvironGet(name string) (val string, found, sure bool) {
 	}
 	val, found = os.LookupEnv(name)
 	return val, found, true
-}
-
-// rdNtExpandUser is ntpath.expanduser (Python 3.8+) for "~" alone or "~\...":
-// USERPROFILE replaces the "~". ok=false for "~user" and for a missing
-// USERPROFILE (HOMEDRIVE/HOMEPATH fallback): not followed.
-func rdNtExpandUser(path string) (string, bool) {
-	if !strings.HasPrefix(path, "~") {
-		return path, true
-	}
-	i := 1
-	for i < len(path) && path[i] != '\\' && path[i] != '/' {
-		i++
-	}
-	if i != 1 {
-		return "", false
-	}
-	home, ok := os.LookupEnv("USERPROFILE")
-	if !ok {
-		return "", false
-	}
-	return home + path[i:], true
 }
 
 // rdWindowsPathStr is str(WindowsPath(p)) when is_absolute() holds: the

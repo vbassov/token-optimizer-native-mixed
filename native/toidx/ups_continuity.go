@@ -905,7 +905,7 @@ func upsManifestTail(path string, limit int) []jsonObj {
 func (e *ptQEnv) upsDescriptor(path string) string {
 	sc := e.readCheckpointSidecarSlim(path)
 	paths := upsSidecarPaths(sc, true)
-	home, ok := ptHome()
+	home, ok := userHome()
 	if !ok {
 		ptQFail("home dir this port cannot resolve")
 	}

@@ -28,13 +28,13 @@ func colTSNeedsResume(path string) bool {
 
 // colTSIncomplete is status(path)["incomplete"]: OSError and sqlite3.Error count as incomplete.
 func colTSIncomplete(path string) bool {
-	real, ok := ptResolveExisting(path)
+	real, ok := resolveExisting(path)
 	if !ok {
 		abs, err := filepath.Abs(path)
 		if err != nil {
 			return true
 		}
-		if real, ok = ptResolveExisting(abs); !ok {
+		if real, ok = resolveExisting(abs); !ok {
 			return true // stat() of a path that does not resolve raises OSError
 		}
 	}

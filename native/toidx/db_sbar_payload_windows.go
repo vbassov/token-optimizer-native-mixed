@@ -580,10 +580,10 @@ func dbSbarEarlierCheckpoint(c *dbCtx, sid string) any {
 	cp := ssStructPathlib(text)
 	homes := map[string]bool{}
 	for _, d := range dbSbarQualityDirs(c) {
-		homes[ssStructResolve(ssStructNtJoin(d, "checkpoints"))] = true
+		homes[resolveLoose(ssStructNtJoin(d, "checkpoints"))] = true
 	}
 	name := ssStructBasename(cp)
-	if dbSbarSuffix(name) != ".md" || !homes[ssStructDirname(ssStructResolve(cp))] {
+	if dbSbarSuffix(name) != ".md" || !homes[ssStructDirname(resolveLoose(cp))] {
 		return nil
 	}
 	st, err := os.Stat(cp)

@@ -165,7 +165,7 @@ func (m *ssStructM) pluginConfigPaths(skipped *[]any) []string {
 			if !filepath.IsAbs(ip) || !ssStructExists(ip) {
 				continue
 			}
-			key := ssStructLower(ssStructResolve(ip))
+			key := ssStructLower(resolveLoose(ip))
 			if seen[key] {
 				continue
 			}

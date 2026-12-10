@@ -484,34 +484,6 @@ func ssDmn2TaskJobPaths() []string {
 	return abs
 }
 
-// ssDmn2ResolveLoose is Path(p).resolve() (non-strict): the longest existing
-// prefix with its links resolved, the rest appended.
-func ssDmn2ResolveLoose(p string) string {
-	a, err := filepath.Abs(p)
-	if err != nil {
-		return p
-	}
-	cur, rest := a, ""
-	for {
-		if r, err := filepath.EvalSymlinks(cur); err == nil {
-			if rest == "" {
-				return r
-			}
-			return filepath.Join(r, rest)
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return a
-		}
-		if rest == "" {
-			rest = filepath.Base(cur)
-		} else {
-			rest = filepath.Join(filepath.Base(cur), rest)
-		}
-		cur = parent
-	}
-}
-
 // ssDmn2RelTo is PureWindowsPath(child).relative_to(parent) succeeding
 // (case-insensitive part comparison).
 func ssDmn2RelTo(child, parent string) bool {
@@ -524,7 +496,7 @@ func ssDmn2RelTo(child, parent string) bool {
 
 // ssDmn2IsUnder is runtime._is_under(child, parent).
 func ssDmn2IsUnder(child, parent string) bool {
-	if ssDmn2RelTo(ssDmn2ResolveLoose(child), ssDmn2ResolveLoose(parent)) {
+	if ssDmn2RelTo(resolveLoose(child), resolveLoose(parent)) {
 		return true
 	}
 	a, err1 := filepath.Abs(child)

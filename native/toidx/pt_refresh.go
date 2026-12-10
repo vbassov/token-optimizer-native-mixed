@@ -46,7 +46,7 @@ func ptV5Flag(flag, env string, def bool) (bool, bool) {
 			return val, true
 		}
 	}
-	home, ok := ptClaudeHome()
+	home, ok := claudeHome()
 	if !ok {
 		return false, false
 	}

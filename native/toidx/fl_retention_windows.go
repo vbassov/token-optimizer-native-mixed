@@ -44,7 +44,7 @@ func flReclaimOrphans() {
 		return
 	}
 	cutoff := ptNow() - float64(days)*86400
-	home, ok := ptClaudeHome()
+	home, ok := claudeHome()
 	if !ok {
 		return
 	}

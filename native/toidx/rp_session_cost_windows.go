@@ -297,7 +297,7 @@ func rpNoneStr(s string) any {
 
 // rpSCOpen is _session_cost_open_db(db_path); a failure hands off (its message is SQLite's).
 func rpSCOpen(dbPath string) (*sqlDB, string) {
-	p := cmResolve(dbPath)
+	p := resolveLoose(dbPath)
 	live, shmOK := false, false
 	if st, err := os.Stat(p + "-wal"); err == nil {
 		live = st.Size() > 0

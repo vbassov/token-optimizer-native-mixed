@@ -1046,7 +1046,7 @@ func (r *avApplyRun) restoreFormat(backup string) bool {
 	}
 	defer release()
 	settings := ssSettingsPath(r.x.c)
-	path, ok := ptResolveExisting(settings)
+	path, ok := resolveExisting(settings)
 	if !ok {
 		avRaise("OSError")
 	}
@@ -1080,7 +1080,7 @@ func (r *avApplyRun) restoreFormat(backup string) bool {
 	// Checked again before every replace attempt: a retry must not land the
 	// original on top of a write that happened while the target was busy.
 	unchanged := func() bool {
-		again, ok := ptResolveExisting(settings)
+		again, ok := resolveExisting(settings)
 		if !ok {
 			avRaise("OSError") // resolve(strict=True): FileNotFoundError
 		}

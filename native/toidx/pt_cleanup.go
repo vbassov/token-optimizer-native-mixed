@@ -24,7 +24,7 @@ func ptSnapshotCandidates() ([]string, bool) {
 	if !ok {
 		return nil, false
 	}
-	home, ok := ptClaudeHome()
+	home, ok := claudeHome()
 	if !ok {
 		return nil, false
 	}
@@ -43,7 +43,7 @@ func ptSnapshotCandidates() ([]string, bool) {
 			if !isSafeSubdir(m, base) {
 				continue
 			}
-			if active != "" && samePath(ptResolveLoose(m), ptResolveLoose(active)) {
+			if active != "" && samePath(resolveLoose(m), resolveLoose(active)) {
 				continue
 			}
 			out = append(out, filepath.Join(m, "data"))
@@ -351,7 +351,7 @@ func ptArchiveRoots() ([]string, bool) {
 	var roots []string
 	for _, c := range cands {
 		root := filepath.Join(c, "tool-archive")
-		k := ptNormcase(ptResolveLoose(root))
+		k := ptNormcase(resolveLoose(root))
 		if !seen[k] {
 			seen[k] = true
 			roots = append(roots, root)

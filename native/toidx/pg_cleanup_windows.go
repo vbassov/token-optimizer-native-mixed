@@ -238,7 +238,7 @@ type pgRetained struct{ label, path string }
 // pgRetainedPaths is daemon._retained_paths().
 func pgRetainedPaths(c *ssCtx) []pgRetained {
 	var out []pgRetained
-	if home, ok := ptClaudeHome(); ok {
+	if home, ok := claudeHome(); ok {
 		base := filepath.Join(home, "plugins", "data")
 		var idents []string
 		if isDirFollow(base) {
@@ -287,7 +287,7 @@ func pgCleanupPrepare(c *ssCtx, only bool) *pgCleanupPre {
 	if !p.sandboxed {
 		p.dirs = dmIdentityDirs(c, only)
 	}
-	home, ok := ptHome()
+	home, ok := userHome()
 	if !ok {
 		ptQFail("home for the LaunchAgent plist")
 	}

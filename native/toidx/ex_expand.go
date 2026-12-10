@@ -164,7 +164,7 @@ func exArchiveRoots() []string {
 // exCrossRuntimeRoots is _cross_runtime_archive_roots: the tool-archive dirs
 // under the Claude home that the active candidates do not already cover.
 func exCrossRuntimeRoots(exclude []string) []string {
-	home, ok := ptClaudeHome()
+	home, ok := claudeHome()
 	if !ok {
 		ptQFail("claude_home")
 	}

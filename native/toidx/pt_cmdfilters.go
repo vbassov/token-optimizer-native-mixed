@@ -322,7 +322,7 @@ func ptFiltersPath() string {
 		return p
 	}
 	var candidates []string
-	if home, ok := ptClaudeHome(); ok {
+	if home, ok := claudeHome(); ok {
 		candidates = append(candidates, filepath.Join(home, "token-optimizer", "command-filters.toml"))
 	}
 	if pd, ok := ptPluginDataDir(); ok && pd != "" {

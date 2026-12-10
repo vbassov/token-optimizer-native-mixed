@@ -71,7 +71,7 @@ func ptQualityIdle(in map[string]any, now time.Time) bool {
 	if !ptLocalHost() {
 		return false // Cowork resolves the cache dir through plugin data
 	}
-	home, ok := ptClaudeHome()
+	home, ok := claudeHome()
 	if !ok {
 		return false
 	}

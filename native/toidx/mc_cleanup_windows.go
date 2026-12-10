@@ -409,7 +409,7 @@ func runKeepwarmScheduler(args []string) (code int) {
 	if !ok {
 		return avNoPort(mcEnvWhy())
 	}
-	home := homeDir()
+	home, _ := userHome()
 	if home == "" {
 		return avNoPort("a home directory that does not resolve")
 	}

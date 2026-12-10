@@ -474,25 +474,28 @@ func TestRdCustomPathResolution(t *testing.T) {
 	}
 }
 
-// TestRdClaudeConfigDir: a CLAUDE_CONFIG_DIR install is native when Python
-// resolves it silently to the same spelling, and hands off otherwise.
+// TestRdClaudeConfigDir: a CLAUDE_CONFIG_DIR install uses the resolved
+// directory (any spelling, "~" expanded); a value that is set but not usable
+// keeps redaction closed.
 func TestRdClaudeConfigDir(t *testing.T) {
-	rdIsolateHome(t)
-	cfg, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	home := rdIsolateHome(t)
+	cfg := resolveLoose(t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
-	if home, why := rdClaudeHome(); why != "" || home != cfg {
-		t.Errorf("plain directory: home=%q why=%q", home, why)
+	if got, why := rdClaudeHome(); why != "" || got != cfg {
+		t.Errorf("plain directory: home=%q why=%q", got, why)
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", strings.ToLower(cfg))
-	if strings.ToLower(cfg) != cfg {
-		if _, why := rdClaudeHome(); why == "" {
-			t.Error("a differently cased spelling prints differently in Python: want hand-off")
-		}
+	if got, why := rdClaudeHome(); why != "" || got != cfg {
+		t.Errorf("differently cased spelling: home=%q why=%q, want %q", got, why, cfg)
 	}
-	for _, bad := range []string{filepath.Join(cfg, "missing"), "relative", "~", "~\\x", "  "} {
+	if err := os.Mkdir(filepath.Join(home, "cfg"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", `~\cfg`)
+	if got, why := rdClaudeHome(); why != "" || got != filepath.Join(resolveLoose(home), "cfg") {
+		t.Errorf(`"~\cfg": home=%q why=%q`, got, why)
+	}
+	for _, bad := range []string{filepath.Join(cfg, "missing"), "relative", "~\\x", "  "} {
 		t.Setenv("CLAUDE_CONFIG_DIR", bad)
 		_, why := rdClaudeHome()
 		if bad == "  " {

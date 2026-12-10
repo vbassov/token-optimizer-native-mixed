@@ -61,7 +61,7 @@ func (e *ptQEnv) homeRedirected() bool {
 	if err != nil || real == "" {
 		return false
 	}
-	home := homeDir()
+	home, _ := userHome()
 	if home == "" {
 		ptQFail("Path.home() without USERPROFILE")
 	}

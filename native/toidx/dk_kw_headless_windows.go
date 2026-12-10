@@ -242,7 +242,7 @@ func dkKwResolveStrict(p string) string {
 	if _, err := os.Stat(q); err != nil {
 		dkModRaiseOS(err, true)
 	}
-	r, ok := ptResolveExisting(q)
+	r, ok := resolveExisting(q)
 	if !ok {
 		ptQFail("resolve() this port cannot reproduce")
 	}
@@ -482,7 +482,7 @@ func (c *dkModCtx) kwResolveClaudeBin() string {
 	if p, ok := ssMisc2WhichPath(&ssCtx{env: c.e.ptQEnv}, "claude"); ok {
 		return p
 	}
-	home, ok := ptHome()
+	home, ok := userHome()
 	if !ok {
 		ptQFail("Path.home() this port does not resolve")
 	}
@@ -544,7 +544,7 @@ func (c *dkModCtx) kwExtractCwd(tpV any) string {
 		if strings.ContainsRune(cwd, 0) {
 			dkModRaise("ValueError") // realpath: embedded null character (not caught there)
 		}
-		resolved := ssStructResolve(cwd)
+		resolved := resolveLoose(cwd)
 		if !isDirFollow(resolved) || !c.kwCwdContained(resolved) {
 			return ""
 		}
@@ -555,17 +555,17 @@ func (c *dkModCtx) kwExtractCwd(tpV any) string {
 
 // kwCwdContained is _keepwarm_cwd_is_contained(resolved).
 func (c *dkModCtx) kwCwdContained(resolved string) bool {
-	rp := ssStructResolve(resolved)
-	home, ok := ptHome()
+	rp := resolveLoose(resolved)
+	home, ok := userHome()
 	if !ok {
 		ptQFail("Path.home() this port does not resolve")
 	}
-	roots := []string{ssStructResolve(home)}
+	roots := []string{resolveLoose(home)}
 	if v, _ := c.env("TMPDIR"); v != "" {
-		roots = append(roots, ssStructResolve(v))
+		roots = append(roots, resolveLoose(v))
 	}
 	for _, base := range []string{`\tmp`, `\private\tmp`, `\private\var\folders`, `\var\folders`} {
-		roots = append(roots, ssStructResolve(base))
+		roots = append(roots, resolveLoose(base))
 	}
 	for _, root := range roots {
 		if root != "" && (rp == root || strings.HasPrefix(rp, root+`\`)) {

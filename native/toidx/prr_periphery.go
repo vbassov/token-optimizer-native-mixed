@@ -315,7 +315,7 @@ func prrOneHop(filePath, language, content string) ([]string, bool) {
 	var out []string
 	for _, cand := range raw {
 		clean := filepath.Clean(cand)
-		real, exists := ptResolveExisting(clean)
+		real, exists := resolveExisting(clean)
 		if !exists {
 			// A path that cannot be opened is never a periphery file, and its
 			// non-strict resolve() cannot equal an existing file's.
@@ -525,7 +525,7 @@ func prrPythonSearchRoots(filePath string) ([]string, bool) {
 	seen := map[string]bool{}
 	var out []string
 	for _, r := range roots {
-		real, ok := ptResolveExisting(filepath.Clean(r))
+		real, ok := resolveExisting(filepath.Clean(r))
 		if !ok {
 			prrHandOff("periphery_cwd")
 			return nil, false

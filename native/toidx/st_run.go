@@ -124,7 +124,7 @@ func stPlanJob(in map[string]any, plan hookPlan, now time.Time) (*stJob, bool) {
 		return nil, false
 	}
 	j := &stJob{end: stIsSessionEnd(evRaw)}
-	home, ok := ptClaudeHome()
+	home, ok := claudeHome()
 	if !ok {
 		ptHandOff("claude_home")
 		return nil, false

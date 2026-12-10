@@ -59,7 +59,7 @@ func ptQualityEnvLive(now time.Time) (*ptQEnv, bool) {
 	if !ptLocalHost() {
 		return nil, false
 	}
-	home, ok := ptClaudeHome()
+	home, ok := claudeHome()
 	if !ok {
 		return nil, false
 	}

@@ -16,7 +16,7 @@ import (
 // ptSettingsEnvValue is runtime_env.settings_env_value: "" when unset or
 // unreadable.
 func ptSettingsEnvValue(name string) string {
-	home, ok := ptClaudeHome()
+	home, ok := claudeHome()
 	if !ok {
 		return ""
 	}

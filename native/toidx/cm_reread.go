@@ -40,7 +40,7 @@ func cmBuildOutline(filePath string, maxChars int) (out string) {
 			out = ""
 		}
 	}()
-	p := cmResolve(filePath)
+	p := resolveLoose(filePath)
 	root, err := cmFindProjectRoot(p)
 	if err != nil {
 		return ""

@@ -406,7 +406,7 @@ func colBfDefaultDrainArgv() ([]string, error) {
 	if err != nil {
 		return nil, colBfExc{"FileNotFoundError", "tokopt executable: " + err.Error()}
 	}
-	if real, ok := ptResolveExisting(self); ok {
+	if real, ok := resolveExisting(self); ok {
 		self = real
 	}
 	if !strings.EqualFold(strings.TrimSuffix(strings.ToLower(filepath.Base(self)), ".exe"), "tokopt") {

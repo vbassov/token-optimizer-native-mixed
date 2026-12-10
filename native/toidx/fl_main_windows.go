@@ -129,7 +129,7 @@ func (c *flCtx) blocker() string {
 		return "not_local" // _remote_lean_profile and the cloud paths
 	}
 	var ok bool
-	if c.home, ok = ptClaudeHome(); !ok {
+	if c.home, ok = claudeHome(); !ok {
 		return "claude_home"
 	}
 	if c.snap, ok = ptSnapshotDir(); !ok {

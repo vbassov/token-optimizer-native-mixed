@@ -12,7 +12,7 @@ import (
 // The headless keep-warm path spends tokens: the transcript path it accepts
 // must resolve as ntpath.realpath(strict=True) does.
 func TestHwKwResolveStrictRelativeAndDotDot(t *testing.T) {
-	base, ok := ptResolveExisting(t.TempDir())
+	base, ok := resolveExisting(t.TempDir())
 	if !ok {
 		t.Skip("temp dir does not resolve")
 	}
@@ -38,7 +38,7 @@ func TestHwKwResolveStrictRelativeAndDotDot(t *testing.T) {
 // _keepwarm_extract_cwd reads the transcript with errors="replace": invalid
 // bytes no longer stop the cwd lookup that a headless ping runs in.
 func TestHwKwExtractCwdReplaceDecode(t *testing.T) {
-	base, ok := ptResolveExisting(t.TempDir())
+	base, ok := resolveExisting(t.TempDir())
 	if !ok {
 		t.Skip("temp dir does not resolve")
 	}

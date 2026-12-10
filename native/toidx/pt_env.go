@@ -1,9 +1,8 @@
 package main
 
 // pt_env.go: where the PostToolUse handlers keep their data
-// (plugin_env.resolve_snapshot_dir, runtime_env.claude_home / remote_host),
-// for the configurations this port resolves with certainty. ok=false means
-// "Python might resolve this differently": the call is handed to Python.
+// (plugin_env.resolve_snapshot_dir, runtime_env.remote_host). ok=false means
+// the folder cannot be found (no profile folder): the caller skips its work.
 
 import (
 	"os"
@@ -12,87 +11,7 @@ import (
 	"strings"
 )
 
-// ptHome is runtime_env._safe_home() when Path.home() works.
-func ptHome() (string, bool) {
-	h := homeDir()
-	if h == "" || !filepath.IsAbs(h) {
-		return "", false
-	}
-	return filepath.Clean(h), true
-}
-
-// ptExpandUser is ntpath.expanduser(p); ok=false where pathlib raises (no
-// profile directory, or another user's home that cannot be derived).
-func ptExpandUser(p string) (string, bool) {
-	if !strings.HasPrefix(p, "~") {
-		return p, true
-	}
-	i := strings.IndexAny(p, `/\`)
-	if i < 0 {
-		i = len(p)
-	}
-	home := homeDir()
-	if home == "" {
-		return "", false
-	}
-	if user := p[1:i]; user != "" {
-		if current := os.Getenv("USERNAME"); user != current {
-			if current != filepath.Base(home) {
-				return "", false
-			}
-			home = filepath.Join(filepath.Dir(home), user)
-		}
-	}
-	return home + p[i:], true
-}
-
-// ptResolveLoose is str(Path(p).resolve()) whether or not p exists: links and
-// junctions are followed in the longest existing prefix.
-func ptResolveLoose(p string) string {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return p
-	}
-	dir, tail := abs, ""
-	for {
-		if real, ok := ptResolveExisting(dir); ok {
-			return filepath.Join(real, tail)
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return abs
-		}
-		tail = filepath.Join(filepath.Base(dir), tail)
-		dir = parent
-	}
-}
-
-// ptConfigDir is the CLAUDE_CONFIG_DIR half of runtime_env.claude_home(): the
-// resolved directory when the value is an absolute, existing, non-symlink
-// directory, else "" (unset or rejected: ~/.claude is used).
-func ptConfigDir() string {
-	raw := stripSpace(os.Getenv("CLAUDE_CONFIG_DIR"))
-	if raw == "" {
-		return ""
-	}
-	p, ok := ptExpandUser(raw)
-	if !ok || !filepath.IsAbs(p) || !isDirFollow(p) || isSymlink(p) {
-		return ""
-	}
-	return ptResolveLoose(p)
-}
-
-// ptClaudeHome is runtime_env.claude_home().
-func ptClaudeHome() (string, bool) {
-	if dir := ptConfigDir(); dir != "" {
-		return dir, true
-	}
-	h, ok := ptHome()
-	if !ok {
-		return "", false
-	}
-	return filepath.Join(h, ".claude"), true
-}
+// The profile folder, "~" and the Claude folder are in paths.go.
 
 // ptLocalHost: runtime_env.remote_host() is neither "cloud" nor "cowork".
 // Only those two change what the hooks do (is_claude_code_cloud: the lean
@@ -155,7 +74,7 @@ func ptRunOrigin() string {
 // ptPathOverride is Path(value).expanduser(). A relative value stays relative
 // (to the working directory), as in Python.
 func ptPathOverride(v string) (string, bool) {
-	p, ok := ptExpandUser(v)
+	p, ok := expandUser(v)
 	if !ok {
 		return "", false
 	}
@@ -210,18 +129,18 @@ func ptRegisteredPluginDataDirs(home string) ([]string, bool) {
 
 // ptPluginDataDir is plugin_env.resolve_plugin_data_dir() ("" = None).
 func ptPluginDataDir() (string, bool) {
-	home, ok := ptClaudeHome()
+	home, ok := claudeHome()
 	if !ok {
 		return "", false
 	}
 	base := filepath.Join(home, "plugins", "data")
 	if v := os.Getenv("TOKEN_OPTIMIZER_PLUGIN_DATA"); v != "" {
-		if res := ptResolveLoose(v); isSafeSubdir(res, base) {
+		if res := resolveLoose(v); isSafeSubdir(res, base) {
 			return res, true
 		}
 	}
 	if os.Getenv("CLAUDE_PLUGIN_DATA") != "" {
-		userHome, ok := ptHome()
+		userHome, ok := userHome()
 		if !ok {
 			return "", false
 		}
@@ -267,7 +186,7 @@ func ptSnapshotDir() (string, bool) {
 	if pd != "" {
 		return filepath.Join(pd, "data"), true
 	}
-	home, ok := ptClaudeHome()
+	home, ok := claudeHome()
 	if !ok {
 		return "", false
 	}

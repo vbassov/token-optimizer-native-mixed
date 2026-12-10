@@ -507,7 +507,7 @@ func ssStableMarketplaceScriptPath(c *ssCtx, name string) string {
 	if !ptQExists(cand) {
 		return ""
 	}
-	resolved, ok := ptResolveExisting(cand)
+	resolved, ok := resolveExisting(cand)
 	if !ok {
 		ptQFail("stable_script_resolve")
 	}
@@ -589,28 +589,13 @@ func ssMigrateStatuslineToStable(c *ssCtx) (bool, error) {
 	return ssWriteSettingsAtomic(c, ns), nil
 }
 
-// ssExpandUser is os.path.expanduser on Windows ("~user" hands off).
+// ssExpandUser is os.path.expanduser on Windows: p unchanged when it cannot
+// be expanded.
 func ssExpandUser(c *ssCtx, p string) string {
-	if !strings.HasPrefix(p, "~") {
-		return p
+	if h, ok := expandUserEnv(p, c.env.env); ok {
+		return h
 	}
-	i := strings.IndexAny(p, `/\`)
-	if i < 0 {
-		i = len(p)
-	}
-	if i != 1 {
-		ptQFail("expanduser_other_user")
-	}
-	home, ok := c.env.env("USERPROFILE")
-	if !ok {
-		hp, ok2 := c.env.env("HOMEPATH")
-		if !ok2 {
-			return p
-		}
-		hd, _ := c.env.env("HOMEDRIVE")
-		home = hd + hp
-	}
-	return home + p[1:]
+	return p
 }
 
 // ssNormAbs is os.path.normcase(os.path.abspath(p)).

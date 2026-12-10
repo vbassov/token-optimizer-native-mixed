@@ -480,7 +480,7 @@ func runMemoryReview(args []string) int {
 				}
 				remote = true
 			}
-			home, ok := ptResolveExisting(mtHome())
+			home, ok := resolveExisting(mtHome())
 			if !ok {
 				ptQFail("Path.home().resolve() not reproduced")
 			}

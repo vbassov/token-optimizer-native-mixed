@@ -65,7 +65,7 @@ func pgChildLines(p string) []string {
 
 // pgHomeDisplay is "~/" + str(p.relative_to(Path.home())), or str(p).
 func pgHomeDisplay(p string) string {
-	home := homeDir()
+	home, _ := userHome()
 	if home == "" || !filepath.IsAbs(home) {
 		ptQFail("Path.home() this port cannot resolve")
 	}
@@ -90,7 +90,7 @@ func pgPurgeDiscover(c *ssCtx, force bool) (plan *pgPurgePlan, ok bool) {
 		}
 	}()
 	plan = &pgPurgePlan{}
-	home, found := ptClaudeHome()
+	home, found := claudeHome()
 	if !found {
 		ptQFail("claude home")
 	}

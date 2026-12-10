@@ -51,7 +51,7 @@ func newSSStructM(c *ssCtx) *ssStructM {
 	if c.env.cwd == "" {
 		return nil
 	}
-	home := homeDir()
+	home, _ := userHome()
 	if home == "" {
 		ptQFail("Path.home() without USERPROFILE")
 	}
@@ -69,7 +69,7 @@ func ssStructFileComp(path string, exists bool, tokens int64) jsonObj {
 func (m *ssStructM) measure() jsonObj {
 	comps := jsonObj{}
 	seen := map[string]bool{}
-	realKey := func(p string) string { return ssStructLower(ssStructResolve(p)) }
+	realKey := func(p string) string { return ssStructLower(resolveLoose(p)) }
 
 	for _, nm := range []struct{ name, path string }{
 		{"claude_md_global", filepath.Join(m.claude, "CLAUDE.md")},
@@ -235,7 +235,7 @@ func (m *ssStructM) projectClaudeDir() string {
 func (m *ssStructM) scanDirs(sub string) []string {
 	dirs := []string{filepath.Join(m.claude, sub)}
 	if proj := m.projectClaudeDir(); proj != "" {
-		if ssStructLower(ssStructResolve(proj)) != ssStructLower(ssStructResolve(m.claude)) {
+		if ssStructLower(resolveLoose(proj)) != ssStructLower(resolveLoose(m.claude)) {
 			dirs = append(dirs, filepath.Join(proj, sub))
 		}
 	}
@@ -562,7 +562,7 @@ func (m *ssStructM) pluginComponents(comps *jsonObj) {
 			if !filepath.IsAbs(ip) || !ssStructExists(ip) {
 				continue
 			}
-			resolved := ssStructResolve(ip)
+			resolved := resolveLoose(ip)
 			key := ssStructLower(resolved)
 			if seen[key] {
 				continue
@@ -1018,7 +1018,7 @@ func ssStructDetectImports(path string) []any {
 	if (strings.HasPrefix(content, "@") || strings.Contains(content, "\n@")) && pyUnicodeRisky(content) {
 		ptQFail("import scan of text with characters whose class may differ")
 	}
-	root := ssStructResolve(ssStructDirname(ssStructPathlib(path)))
+	root := resolveLoose(ssStructDirname(ssStructPathlib(path)))
 	rootKey := ssStructLower(root)
 	for _, mt := range reFindAll(ssStructImportRe(), content) {
 		imp, _, _, _ := pyreGroup(mt, 1)
@@ -1034,7 +1034,7 @@ func ssStructDetectImports(path string) []any {
 		default:
 			joined = ssStructNtJoin(root, imp)
 		}
-		resolved := ssStructResolve(filepath.Clean(joined))
+		resolved := resolveLoose(filepath.Clean(joined))
 		rk := ssStructLower(resolved)
 		if rk != rootKey && !strings.HasPrefix(rk, strings.TrimSuffix(rootKey, `\`)+`\`) {
 			continue

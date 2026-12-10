@@ -19,7 +19,7 @@ func exFindPluginRoot() string {
 		return exExists(filepath.Join(dir, "skills", "token-optimizer", "pricing", "prices.json"))
 	}
 	if exe, err := os.Executable(); err == nil {
-		if real, ok := ptResolveExisting(exe); ok {
+		if real, ok := resolveExisting(exe); ok {
 			exe = real
 		}
 		for dir := filepath.Dir(exe); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {

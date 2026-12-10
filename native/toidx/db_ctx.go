@@ -58,7 +58,7 @@ func dbNewCtx(now func() time.Time) (*dbCtx, error) {
 	if !ok {
 		return nil, errors.New("db_ctx: remote host or unresolvable claude dir")
 	}
-	home, ok := ptHome()
+	home, ok := userHome()
 	if !ok {
 		return nil, errors.New("db_ctx: no home directory")
 	}

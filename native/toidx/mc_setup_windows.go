@@ -269,7 +269,7 @@ const mcQualityBarSnippet = "You already have a custom status line configured.\n
 
 // mcRuntimeBase is how the snippet names the runtime directory.
 func mcRuntimeBase(c *ssCtx) string {
-	if home := homeDir(); home != "" {
+	if home, _ := userHome(); home != "" {
 		rel, err := filepath.Rel(home, c.env.claudeDir)
 		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 			return "os.homedir(), '" + filepath.ToSlash(rel) + "'"

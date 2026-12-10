@@ -393,7 +393,7 @@ func cmGuard(f func()) (err error) {
 
 // refreshFile is CodeIndex.refresh_file.
 func (x *cmIndex) refreshFile(path string) (bool, error) {
-	p := cmResolve(path)
+	p := resolveLoose(path)
 	rel, ok := cmRel(x.root, p)
 	suffix, _ := prrSuffix(p)
 	if !ok || !(suffix == ".py" || isJSSuffix(suffix)) {
@@ -843,7 +843,7 @@ func cmOpenReadOnly(root, dbPath string, writeErr error) (*cmIndex, error) {
 		}
 		return &cmError{msg: "query failed at open/sync (SQLite " + cmSQLiteName(cause) + "; data dir " + dataDir + ")", cause: cause}
 	}
-	abs := cmResolve(dbPath)
+	abs := resolveLoose(dbPath)
 	open := func(extra string) (*sqlDB, error) { return sqlConnectURI(cmFileURI(abs, extra), 3*time.Second) }
 	immutable := false
 	db, err := open("?mode=ro")

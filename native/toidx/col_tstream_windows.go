@@ -72,7 +72,7 @@ var (
 
 // colTSKey is str(Path(path).resolve()) for an existing file.
 func colTSKey(path string) (string, bool) {
-	real, ok := ptResolveExisting(path)
+	real, ok := resolveExisting(path)
 	if ok {
 		return real, true
 	}
@@ -80,7 +80,7 @@ func colTSKey(path string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	return ptResolveExisting(abs)
+	return resolveExisting(abs)
 }
 
 // colTSConnect is transcript_stream._connect().

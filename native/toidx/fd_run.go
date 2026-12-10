@@ -8,7 +8,7 @@ package main
 // cases is decided here the way run.py decides it:
 //
 //   - a CLAUDE_CONFIG_DIR that needs `~` expansion, or whose path changes when
-//     resolved (fdClaudeConfigDir, fdResolve);
+//     resolved (claudeConfigDir, paths.go);
 //   - JSON that Go's decoder and Python's differ on (BOM, NaN, ...): jsonLoads
 //     is the Python rules, and every failure reads as run.py reads it;
 //   - the consent backfill that rewrites config.json (fdConsent);
@@ -19,6 +19,7 @@ package main
 // runtime_env.claude_home()'s "CLAUDE_CONFIG_DIR rejected" warning.
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -30,79 +31,16 @@ import (
 // fdStderr is where run.py's own stderr lines go (a variable for the tests).
 var fdStderr io.Writer = os.Stderr
 
-// fdHome is Path.home() (USERPROFILE on Windows).
-func fdHome() (string, bool) {
-	h, err := os.UserHomeDir()
-	if err != nil || h == "" {
-		return "", false
-	}
-	return filepath.Clean(h), true // pathlib normalizes separators and a trailing one
-}
-
-// fdResolve is Path.resolve(strict=False).
-func fdResolve(p string) string { return resolveLoose(p) }
-
-// fdExpandUser is Path(raw).expanduser() on Windows (ntpath.expanduser plus
-// pathlib's RuntimeError for an unresolvable "~"): ok=false is that error.
-func fdExpandUser(raw string) (string, bool) {
-	if !strings.HasPrefix(raw, "~") {
-		return raw, true
-	}
-	// pathlib expands only the first path component.
-	parts := strings.FieldsFunc(raw, func(r rune) bool { return r == '/' || r == '\\' })
-	if len(parts) == 0 || !strings.HasPrefix(parts[0], "~") || filepath.IsAbs(raw) {
-		return raw, true
-	}
-	first := parts[0]
-	userhome := os.Getenv("USERPROFILE")
-	if userhome == "" {
-		hp := os.Getenv("HOMEPATH")
-		if hp == "" {
-			return "", false
-		}
-		userhome = filepath.Join(os.Getenv("HOMEDRIVE"), hp)
-	}
-	if len(first) > 1 { // ~user
-		target := first[1:]
-		if target != os.Getenv("USERNAME") {
-			if os.Getenv("USERNAME") != filepath.Base(userhome) {
-				return "", false
-			}
-			userhome = filepath.Join(filepath.Dir(userhome), target)
-		}
-	}
-	rest := parts[1:]
-	return filepath.Join(append([]string{userhome}, rest...)...), true
-}
-
-// fdClaudeConfigDir is the CLAUDE_CONFIG_DIR rule of run.py and
-// runtime_env.claude_home(): the resolved dir when the override is an
-// absolute, existing, non-symlink directory, "" when unset or rejected.
-// raised reports expanduser()'s RuntimeError: claude_home() rejects the value,
-// run.py's own readers let the error out.
-func fdClaudeConfigDir() (dir string, raised bool) {
-	raw := stripSpace(os.Getenv("CLAUDE_CONFIG_DIR"))
-	if raw == "" {
-		return "", false
-	}
-	cand, ok := fdExpandUser(raw)
-	if !ok {
-		return "", true
-	}
-	if !filepath.IsAbs(cand) || !isDirFollow(cand) || isSymlink(cand) {
-		return "", false
-	}
-	return fdResolve(cand), false
-}
-
-// fdSettingsPath is run.py's _claude_settings_path ("" = none).
+// fdSettingsPath is run.py's _claude_settings_path ("" = none). raised: a
+// CLAUDE_CONFIG_DIR "~" or a home that cannot be found (run.py lets that
+// error out; its callers fail open).
 func fdSettingsPath() (path string, raised bool) {
-	dir, raised := fdClaudeConfigDir()
-	if raised {
+	dir, err := claudeConfigDir()
+	if errors.Is(err, errConfigDirUnexpandable) {
 		return "", true
 	}
 	if dir == "" {
-		home, ok := fdHome()
+		home, ok := userHome()
 		if !ok {
 			return "", true // Path.home() raises
 		}
@@ -348,7 +286,7 @@ func fdPluginDataIdentity(claudeHome string) string {
 	if envVal == "" {
 		return ""
 	}
-	resolved := fdResolve(envVal)
+	resolved := resolveLoose(envVal)
 	base := filepath.Join(claudeHome, "plugins", "data")
 	if !isSafeSubdir(resolved, base) {
 		return ""
@@ -382,20 +320,11 @@ func fdPluginDataIdentity(claudeHome string) string {
 			continue
 		}
 		cand := filepath.Join(base, "token-optimizer-"+mkt)
-		if isSafeSubdir(cand, base) && samePath(fdResolve(cand), resolved) {
+		if isSafeSubdir(cand, base) && samePath(resolveLoose(cand), resolved) {
 			return resolved
 		}
 	}
 	return ""
-}
-
-// fdClaudeHome is runtime_env.claude_home(): the override when usable, else
-// ~/.claude.
-func fdClaudeHome(home string) string {
-	if dir, _ := fdClaudeConfigDir(); dir != "" {
-		return dir
-	}
-	return filepath.Join(home, ".claude")
 }
 
 // fdConsent is run.py's _check_consent: false only for an explicit opt-out.
@@ -408,25 +337,27 @@ func fdConsent() (allowed bool) {
 			allowed = true
 		}
 	}()
-	home, ok := fdHome()
+	home, ok := userHome()
 	if !ok {
 		fdConsentDiag("no home directory")
 		return true
 	}
 	configPath := ""
 	if pd := os.Getenv("CLAUDE_PLUGIN_DATA"); pd != "" {
-		if !strings.HasPrefix(fdResolve(pd), home) {
+		if !strings.HasPrefix(resolveLoose(pd), home) {
 			return true // outside home: skip (fail open)
 		}
 		// Python imports plugin_env from the plugin tree; here the resolver is
 		// always present, so a foreign value always falls to the legacy chain.
-		if id := fdPluginDataIdentity(fdClaudeHome(home)); id != "" {
-			configPath = filepath.Join(id, "config", "config.json")
+		if ch, ok := claudeHome(); ok {
+			if id := fdPluginDataIdentity(ch); id != "" {
+				configPath = filepath.Join(id, "config", "config.json")
+			}
 		}
 	}
 	if configPath == "" {
-		dir, raised := fdClaudeConfigDir()
-		if raised {
+		dir, err := claudeConfigDir()
+		if errors.Is(err, errConfigDirUnexpandable) {
 			fdConsentDiag("CLAUDE_CONFIG_DIR could not be expanded")
 			return true
 		}

@@ -37,7 +37,7 @@ func upsNormalizeHintPath(p string) string {
 	cur := p
 	for {
 		if _, err := os.Lstat(cur); err == nil {
-			real, ok := ptResolveExisting(cur)
+			real, ok := resolveExisting(cur)
 			if !ok {
 				ptQFail("hint path this port cannot resolve")
 			}

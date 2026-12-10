@@ -41,40 +41,11 @@ func cmRereadOutlineEnabled() bool {
 	return cmEnabled() && cmFlag("v5_codemap_reread", "TOKEN_OPTIMIZER_CODEMAP_REREAD", true)
 }
 
-// cmResolve is Path(p).resolve() (strict=False): symlinks followed, the
-// non-existing tail kept.
-func cmResolve(p string) string {
-	if !filepath.IsAbs(p) {
-		if abs, err := filepath.Abs(p); err == nil {
-			p = abs
-		}
-	}
-	p = filepath.Clean(p)
-	if r, ok := ptResolveExisting(p); ok {
-		return r
-	}
-	// resolve the longest existing prefix, then append the rest
-	rest := ""
-	cur := p
-	for {
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return p
-		}
-		rest = filepath.Join(filepath.Base(cur), rest)
-		cur = parent
-		if r, ok := ptResolveExisting(cur); ok {
-			return filepath.Join(r, rest)
-		}
-	}
-}
-
-// cmExpandUser is Path.expanduser for a leading "~".
+// cmExpandUser is Path.expanduser for a leading "~" (left as written when it
+// cannot be expanded).
 func cmExpandUser(p string) string {
-	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
-		if home, ok := ptHome(); ok {
-			return filepath.Join(home, p[1:])
-		}
+	if h, ok := expandUser(p); ok {
+		return h
 	}
 	return p
 }
@@ -91,15 +62,15 @@ func cmExists(p string) bool {
 
 // cmFindProjectRoot is find_project_root(start).
 func cmFindProjectRoot(start string) (string, error) {
-	p := cmResolve(cmExpandUser(start))
+	p := resolveLoose(cmExpandUser(start))
 	if cmIsFile(p) {
 		p = filepath.Dir(p)
 	}
-	homeRaw, ok := ptHome()
+	homeRaw, ok := userHome()
 	if !ok {
 		return "", errors.New("home unavailable")
 	}
-	home := cmResolve(homeRaw)
+	home := resolveLoose(homeRaw)
 	cur := p
 	for i := 0; i < 40; i++ {
 		if samePath(cur, home) || filepath.Dir(cur) == cur {
@@ -142,7 +113,7 @@ func cmIndexPath(root string) (string, error) {
 // cmRel is _rel(root, p): p resolved, relative to root, as_posix; ok=false when
 // it is not below root.
 func cmRel(root, p string) (string, bool) {
-	r := cmResolve(p)
+	r := resolveLoose(p)
 	if !isRelativeTo(r, root) {
 		return "", false
 	}

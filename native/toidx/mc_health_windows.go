@@ -582,7 +582,7 @@ func mcInstalledVersion(c *ssCtx) string {
 	bin, err := exec.LookPath("claude")
 	if err != nil {
 		bin = "claude"
-		home := homeDir()
+		home, _ := userHome()
 		for _, p := range []string{
 			filepath.Join(home, ".local", "bin", "claude"),
 			filepath.Join(home, ".claude", "local", "claude"),

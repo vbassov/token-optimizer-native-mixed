@@ -64,7 +64,8 @@ var ptPluginDataMemo struct {
 func ptPluginDataDirMemo() (string, bool) {
 	key := strings.Join([]string{
 		os.Getenv("TOKEN_OPTIMIZER_PLUGIN_DATA"), os.Getenv("CLAUDE_PLUGIN_DATA"),
-		os.Getenv("CLAUDE_CONFIG_DIR"), homeDir(), os.Getenv("USERNAME"),
+		os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("USERPROFILE"), os.Getenv("HOMEDRIVE") + os.Getenv("HOMEPATH"),
+		os.Getenv("USERNAME"),
 	}, "\x00")
 	m := &ptPluginDataMemo
 	m.Lock()

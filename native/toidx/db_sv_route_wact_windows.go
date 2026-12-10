@@ -138,10 +138,10 @@ func dbSvRouteActivityPrice(c *dbCtx, db *sqlDB, w *dbSvRouteActWin) jsonObj {
 	for _, r := range dbSvRouteQuery(db, "SELECT jsonl_path, date, last_activity_day, cost_usd FROM session_log "+
 		"WHERE input_tokens IS NOT NULL AND COALESCE(is_sidechain,0)=0") {
 		paths = append(paths, entry{r[0], r[1], r[2], r[3]})
-		known[dshRealpath(dbSvRouteStr(r[0], "db_sv_route_activity_path_type"))] = true
+		known[resolveLoose(dbSvRouteStr(r[0], "db_sv_route_activity_path_type"))] = true
 	}
 	for _, f := range colFindAllJSONL(env) {
-		if real := dshRealpath(f.Path); !known[real] {
+		if real := resolveLoose(f.Path); !known[real] {
 			paths = append(paths, entry{f.Path, "", nil, nil})
 			known[real] = true
 		}

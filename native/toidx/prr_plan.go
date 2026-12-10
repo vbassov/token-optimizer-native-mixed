@@ -218,7 +218,7 @@ func prrPressureCritical(in map[string]any) (critical, ok bool) {
 		}
 		sid = s
 	}
-	home, ok := ptClaudeHome()
+	home, ok := claudeHome()
 	if !ok {
 		return false, false
 	}
@@ -303,7 +303,7 @@ func prrContextIgnored(filePath string) (hit, ok bool) {
 	if !read(".contextignore") {
 		return false, false
 	}
-	home, hok := ptClaudeHome()
+	home, hok := claudeHome()
 	if !hok {
 		return false, false
 	}
@@ -673,7 +673,7 @@ func prrPlan(data []byte) *prrJob {
 	if !isStr {
 		return prrNo("tool_input")
 	}
-	filePath, ok := ptResolveExisting(raw)
+	filePath, ok := resolveExisting(raw)
 	if !ok {
 		filePath, ok = prrResolveMissing(raw) // prr_gone.go: a file that is not there (any more)
 	}

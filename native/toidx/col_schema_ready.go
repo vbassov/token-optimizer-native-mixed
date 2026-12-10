@@ -112,7 +112,7 @@ func colEnsureTrendsInit(q *ptQEnv) (ready bool, raised trendsRaise, class strin
 	if !ok || path == "" {
 		return false, trendsUnsure, ""
 	}
-	home, ok := ptHome()
+	home, ok := userHome()
 	if !ok {
 		return false, trendsUnsure, ""
 	}

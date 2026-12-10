@@ -245,14 +245,14 @@ func dmSweepDirSafe(dir, snap, base string) bool {
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return false
 	}
-	resolved, ok := ptResolveExisting(dir)
+	resolved, ok := resolveExisting(dir)
 	if !ok {
 		return false
 	}
-	if strings.EqualFold(resolved, ssDmn2ResolveLoose(snap)) {
+	if strings.EqualFold(resolved, resolveLoose(snap)) {
 		return true
 	}
-	return ssDmn2RelTo(resolved, ssDmn2ResolveLoose(base))
+	return ssDmn2RelTo(resolved, resolveLoose(base))
 }
 
 // dmIdentityDirs is _daemon_identity_snapshot_dirs(this_install_only).
@@ -261,7 +261,7 @@ func dmIdentityDirs(c *ssCtx, only bool) []string {
 		return []string{c.snap}
 	}
 	dirs := []string{c.snap}
-	home, ok := ptClaudeHome()
+	home, ok := claudeHome()
 	if !ok {
 		ptQFail("claude home for the uninstall sweep")
 	}
@@ -281,7 +281,7 @@ func dmIdentityDirs(c *ssCtx, only bool) []string {
 	seen := map[string]bool{}
 	out := dirs[:0]
 	for _, d := range dirs {
-		key := strings.ToLower(ssDmn2ResolveLoose(d))
+		key := strings.ToLower(resolveLoose(d))
 		if !seen[key] {
 			seen[key] = true
 			out = append(out, d)

@@ -482,7 +482,7 @@ func dbTrendsSessionKey(p any) any {
 	if !ok {
 		ptQFail("db_trends_session_key_not_str")
 	}
-	sum := sha1.Sum([]byte(ssStructResolve(s)))
+	sum := sha1.Sum([]byte(resolveLoose(s)))
 	return hex.EncodeToString(sum[:])[:16]
 }
 

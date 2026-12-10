@@ -234,7 +234,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 		j.resetSID = sessionEnv
 		return j, true, true
 	}
-	real, ok := ptResolveExisting(fp)
+	real, ok := resolveExisting(fp)
 	if !ok {
 		return nil, false, false
 	}

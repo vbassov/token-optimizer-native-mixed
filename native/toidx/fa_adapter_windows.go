@@ -686,9 +686,9 @@ func (e *faEnv) withMeasureCLI(text string) string {
 			h = ptShellPath(rpToidxPath(""))
 		default:
 			var skills string
-			if fleetPy, ok := ptResolveExisting(fleetRaw); ok {
+			if fleetPy, ok := resolveExisting(fleetRaw); ok {
 				skills = filepath.Dir(filepath.Dir(filepath.Dir(fleetPy)))
-			} else if s, ok := ptResolveExisting(filepath.Join(ptPluginRoot, "skills")); ok && rpGone(fleetRaw) {
+			} else if s, ok := resolveExisting(filepath.Join(ptPluginRoot, "skills")); ok && rpGone(fleetRaw) {
 				skills = s
 			} else if rpGone(fleetRaw) && rpGone(filepath.Join(ptPluginRoot, "skills")) {
 				h = ptShellPath(rpToidxPath(ptPluginRoot))

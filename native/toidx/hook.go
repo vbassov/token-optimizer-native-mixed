@@ -57,8 +57,8 @@ func stripSpace(s string) string {
 
 // hookStateDir is where the hand-off logs and the hash cache live.
 func hookStateDir() (string, bool) {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
+	home, ok := userHome()
+	if !ok {
 		return "", false
 	}
 	return filepath.Join(home, ".cache", "token-optimizer", "native-hook"), true
@@ -79,39 +79,6 @@ func isFileFollow(p string) bool {
 func isSymlink(p string) bool {
 	st, err := os.Lstat(p)
 	return err == nil && st.Mode()&os.ModeSymlink != 0
-}
-
-// resolveStrict is Path.resolve(strict=True): absolute, symlinks resolved,
-// error when missing.
-func resolveStrict(p string) (string, error) {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return "", err
-	}
-	return filepath.EvalSymlinks(abs)
-}
-
-// resolvePlain is Path.resolve(strict=False) for paths without links: the
-// absolute cleaned path, with changed=true when resolving links would move it
-// (then the caller cannot be sure it matches Python and defers to run.py).
-func resolvePlain(p string) (string, bool) {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return "", true
-	}
-	// The deepest existing ancestor decides: Python resolves links there and
-	// keeps the missing tail as written.
-	dir := abs
-	for {
-		if real, err := filepath.EvalSymlinks(dir); err == nil {
-			return abs, !samePath(real, dir)
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return abs, false
-		}
-		dir = parent
-	}
 }
 
 func samePath(a, b string) bool {
@@ -179,25 +146,6 @@ func loadJSONObject(p string, maxBytes int64) (map[string]any, bool) {
 	return m, ok
 }
 
-// claudeConfigDir is the CLAUDE_CONFIG_DIR rule shared by run.py and
-// runtime_env.claude_home(): an absolute, existing, non-symlink directory
-// ("" when unset). ok=false when it is set but not plainly usable: Python then
-// expands ~ or warns and falls back, so this port defers to run.py.
-func claudeConfigDir() (dir string, ok bool) {
-	raw := stripSpace(os.Getenv("CLAUDE_CONFIG_DIR"))
-	if raw == "" {
-		return "", true
-	}
-	if strings.HasPrefix(raw, "~") || !filepath.IsAbs(raw) || !isDirFollow(raw) || isSymlink(raw) {
-		return "", false
-	}
-	res, changed := resolvePlain(raw)
-	if changed {
-		return "", false
-	}
-	return res, true
-}
-
 // run.py's own checks (host disable switch, Cowork stand-down, consent, the
 // runtime override) are in fd_run.go.
 
@@ -215,34 +163,11 @@ func isSafeSubdir(candidate, base string) bool {
 	return !samePath(res, resolveLoose(base)) && isRelativeTo(res, resolveLoose(base))
 }
 
-// resolveLoose is Path.resolve(strict=False): the deepest existing ancestor is
-// resolved (links, and on Windows 8.3 short names such as RUNNER~1), the
-// missing tail is kept as written. resolvePlain only reports a move; this
-// follows it, so a resolved candidate compares against a resolved base.
-func resolveLoose(p string) string {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return p
-	}
-	dir, tail := abs, ""
-	for {
-		if real, err := filepath.EvalSymlinks(dir); err == nil {
-			return filepath.Join(real, tail)
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return abs
-		}
-		tail = filepath.Join(filepath.Base(dir), tail)
-		dir = parent
-	}
-}
-
 // claudePluginDataIdentity is plugin_env.resolve_claude_plugin_data_env for
 // the Claude runtime: the CLAUDE_PLUGIN_DATA dir when installed_plugins.json
 // declares it as this plugin's, else "".
 func claudePluginDataIdentity(home string) (string, bool) {
-	dir := ptConfigDir()
+	dir, _ := claudeConfigDir()
 	if dir == "" {
 		dir = filepath.Join(home, ".claude")
 	}
@@ -250,7 +175,7 @@ func claudePluginDataIdentity(home string) (string, bool) {
 	if envVal == "" {
 		return "", true
 	}
-	resolved := ptResolveLoose(envVal)
+	resolved := resolveLoose(envVal)
 	base := filepath.Join(dir, "plugins", "data")
 	if !isSafeSubdir(resolved, base) {
 		return "", true
@@ -297,7 +222,7 @@ func claudePluginDataIdentity(home string) (string, bool) {
 		if !isSafeSubdir(cand, base) {
 			continue
 		}
-		if samePath(ptResolveLoose(cand), resolved) {
+		if samePath(resolveLoose(cand), resolved) {
 			return resolved, true
 		}
 	}

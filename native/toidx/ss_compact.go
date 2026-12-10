@@ -58,7 +58,7 @@ func ssCheckpoints(e *ptQEnv) []ptQCheckpoint {
 	if len(cps) == 0 {
 		return nil
 	}
-	real, ok := ptResolveExisting(e.checkpointDir())
+	real, ok := resolveExisting(e.checkpointDir())
 	if !ok {
 		ptQFail("checkpoint dir whose realpath this port cannot spell")
 	}

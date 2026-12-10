@@ -95,7 +95,7 @@ func dbPlanPathLess(a, b string) bool { return ssStructLower(a) < ssStructLower(
 
 // dbPlanResolve is Path(p).resolve() (non-strict), compared case-insensitively.
 func dbPlanResolve(p string) string {
-	if r, ok := ptResolveExisting(p); ok {
+	if r, ok := resolveExisting(p); ok {
 		return ssStructLower(r)
 	}
 	if a, err := filepath.Abs(p); err == nil {

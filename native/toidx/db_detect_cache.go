@@ -205,7 +205,7 @@ func dbDetectCacheInstability(c *dbCtx, session jsonObj) ([]any, string) {
 	if cwd == "" {
 		ptQFail("db_detect_no_cwd") // Path.cwd() raises
 	}
-	key, ok := ptResolveExisting(cwd)
+	key, ok := resolveExisting(cwd)
 	if !ok {
 		ptQFail("db_detect_cwd_resolve")
 	}

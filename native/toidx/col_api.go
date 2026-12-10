@@ -160,8 +160,8 @@ func newColEnvLive(now time.Time) (*colEnv, bool) {
 	if !ok {
 		return nil, false
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
+	home, ok := userHome()
+	if !ok {
 		return nil, false
 	}
 	e := &colEnv{

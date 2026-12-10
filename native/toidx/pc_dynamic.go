@@ -755,7 +755,7 @@ func (j *pcDynamicJob) build(db *sqlDB) error {
 		j.protNorm[pcNormpath(p)] = true
 	}
 	home := func() string {
-		h, ok := ptHome()
+		h, ok := userHome()
 		if !ok {
 			ptQFail("Path.home()")
 		}

@@ -38,13 +38,13 @@ func rpPluginScript(root, name string) (path string, present, ok bool) {
 		return "", false, false
 	}
 	p := filepath.Join(root, rpScriptsDirRel, name)
-	if real, ok := ptResolveExisting(p); ok {
+	if real, ok := resolveExisting(p); ok {
 		return real, true, true
 	}
 	if !rpGone(p) {
 		return "", false, false
 	}
-	if dir, ok := ptResolveExisting(filepath.Dir(p)); ok {
+	if dir, ok := resolveExisting(filepath.Dir(p)); ok {
 		return filepath.Join(dir, name), false, true
 	}
 	if !filepath.IsAbs(p) {
@@ -71,12 +71,12 @@ func rpEvalPluginScript(root, name string) (string, error) {
 func rpToidxPath(root string) string {
 	name := "tokopt.exe"
 	if root != "" {
-		if real, ok := ptResolveExisting(filepath.Join(root, "native", "bin", name)); ok && isFileFollow(real) {
+		if real, ok := resolveExisting(filepath.Join(root, "native", "bin", name)); ok && isFileFollow(real) {
 			return real
 		}
 	}
 	if exe, err := os.Executable(); err == nil {
-		if real, ok := ptResolveExisting(exe); ok {
+		if real, ok := resolveExisting(exe); ok {
 			return real
 		}
 		return exe

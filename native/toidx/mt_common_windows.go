@@ -363,9 +363,9 @@ func mtStem(name string) string {
 
 // mtHome is str(Path.home()).
 func mtHome() string {
-	h := homeDir()
-	if h == "" {
-		ptQFail("Path.home() without USERPROFILE")
+	h, ok := userHome()
+	if !ok {
+		ptQFail("Path.home() without a profile folder")
 	}
 	return mtPathStr(h)
 }
@@ -376,10 +376,11 @@ func mtExpandUser(p string) string {
 	if d != "" || r != "" || len(parts) == 0 || !strings.HasPrefix(parts[0], "~") {
 		return mtJoinPure(d, r, parts)
 	}
-	if parts[0] != "~" {
-		ptQFail("~user expansion")
+	h, ok := expandUser(mtJoinPure(d, r, parts))
+	if !ok {
+		ptQFail("Path.expanduser() without a profile folder")
 	}
-	return mtPathStr(mtHome() + `\` + strings.Join(parts[1:], `\`))
+	return mtPathStr(h)
 }
 
 // mtResolvePath is str(Path(p).resolve()) (ntpath.realpath, strict=False) for
@@ -430,7 +431,7 @@ func mtResolvePath(p, cwd string) (string, bool) {
 	}
 	for k := len(clean); k >= 0; k-- {
 		prefix := mtJoinPure(d, r, clean[:k])
-		if real, ok := ptResolveExisting(prefix); ok {
+		if real, ok := resolveExisting(prefix); ok {
 			if k == len(clean) {
 				return real, true
 			}

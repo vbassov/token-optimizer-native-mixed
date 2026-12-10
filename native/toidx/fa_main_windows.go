@@ -42,7 +42,7 @@ type faEnv struct {
 }
 
 func faNewEnv() *faEnv {
-	home, ok := ptClaudeHome()
+	home, ok := claudeHome()
 	if !ok {
 		ptQFail("Claude home this port does not resolve (CLAUDE_CONFIG_DIR warning path)")
 	}

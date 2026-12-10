@@ -523,7 +523,11 @@ func dmArchivedDesc(content string) string {
 // (the macOS path, as Python reads it on every OS).
 func dmCloudMCPs(servers, disabled jsonObj) []any {
 	out := []any{}
-	data, err := os.ReadFile(filepath.Join(homeDir(), "Library", "Application Support", "Claude", "claude_desktop_config.json"))
+	home, ok := userHome()
+	if !ok {
+		return out
+	}
+	data, err := os.ReadFile(filepath.Join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json"))
 	if err != nil {
 		return out
 	}
