@@ -37,7 +37,7 @@ func mcSettingsForWrite(c *ssCtx) (jsonObj, bool) {
 	if ptQExists(path) {
 		return ssSettingsReadForWrite(c)
 	}
-	ssSettingsState.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(path), base: jsonObj{}}
+	c.settings.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(path), base: jsonObj{}}
 	return jsonObj{}, true
 }
 

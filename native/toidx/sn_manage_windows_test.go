@@ -236,7 +236,7 @@ func TestSnMCPDisableEnableRoundTrip(t *testing.T) {
 	snWrite(t, p, snMCPSettings)
 
 	if !dmDisableMCP(c, "alpha") {
-		t.Fatalf("disable refused: %s", ssSettingsState.lastRefusal)
+		t.Fatalf("disable refused: %s", c.settings.lastRefusal)
 	}
 	mid := snParse(t, mustRead(t, p))
 	servers, _ := jsonObjGet(mid, "mcpServers")
@@ -257,7 +257,7 @@ func TestSnMCPDisableEnableRoundTrip(t *testing.T) {
 	}
 
 	if !dmEnableMCP(c, "alpha") {
-		t.Fatalf("enable refused: %s", ssSettingsState.lastRefusal)
+		t.Fatalf("enable refused: %s", c.settings.lastRefusal)
 	}
 	end := snParse(t, mustRead(t, p))
 	if _, has := jsonObjGet(end, dmDisabledMCPKey); has {

@@ -41,16 +41,16 @@ func ssMisc2WriteLocked(c *ssCtx, data jsonObj, allowed string, expect *ssFileId
 
 // ssMisc2WriteLockedSet is _write_settings_atomic_locked(data, set(allowed), False, expect).
 func ssMisc2WriteLockedSet(c *ssCtx, data jsonObj, allowed []string, expect *ssFileIdentity) bool {
-	ssSettingsState.identityChanged = false
-	ssSettingsState.osError = false
+	c.settings.identityChanged = false
+	c.settings.osError = false
 	dest := ssResolveLoose(ssSettingsPath(c))
 	if ok, why := ssMisc2Guard(data, allowed, dest); !ok {
-		ssSettingsState.lastRefusal = why
+		c.settings.lastRefusal = why
 		return false
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(dest), ".settings-*.json")
 	if err != nil {
-		ssNoteSettingsOSError(err)
+		ssNoteSettingsOSError(c, err)
 		return false
 	}
 	name := tmp.Name()
@@ -66,10 +66,10 @@ func ssMisc2WriteLockedSet(c *ssCtx, data jsonObj, allowed []string, expect *ssF
 		if werr == nil {
 			werr = cerr
 		}
-		ssNoteSettingsOSError(werr)
+		ssNoteSettingsOSError(c, werr)
 		return false
 	}
-	if !ssReplaceSettings(name, dest, expect) {
+	if !ssReplaceSettings(c, name, dest, expect) {
 		return false
 	}
 	done = true
@@ -137,9 +137,9 @@ func ssMisc2WriteRemovingAs(c *ssCtx, data jsonObj, allowed string, user bool) b
 // ssMisc2WriteRemovingSet is _write_settings_atomic(data,
 // allow_removing_keys=set(allowed), user_initiated=user) (cleanup licenses two keys).
 func ssMisc2WriteRemovingSet(c *ssCtx, data jsonObj, allowed []string, user bool) bool {
-	snap := ssSettingsState.snapshot
-	ssSettingsState.snapshot = nil
-	ssSettingsState.lastRefusal = ""
+	snap := c.settings.snapshot
+	c.settings.snapshot = nil
+	c.settings.lastRefusal = ""
 	settings := ssSettingsPath(c)
 	wait := 0.075
 	if user {
@@ -169,20 +169,20 @@ func ssMisc2WriteRemovingSet(c *ssCtx, data jsonObj, allowed []string, user bool
 		if ssMisc2WriteLockedSet(c, payload, allowed, identity) {
 			return true
 		}
-		if !ssSettingsState.identityChanged {
+		if !c.settings.identityChanged {
 			exhausted = false
 			break
 		}
 	}
 	if exhausted {
-		ssSettingsState.lastRefusal = ssSettingsChangedRefusal
+		c.settings.lastRefusal = ssSettingsChangedRefusal
 		ssReportSettingsRefusal(c, ssSettingsChangedRefusal)
 		return false
 	}
-	if ssSettingsState.osError {
+	if c.settings.osError {
 		return false
 	}
-	refusal := ssSettingsState.lastRefusal
+	refusal := c.settings.lastRefusal
 	refuse := func() bool {
 		if refusal != "" {
 			ssReportSettingsRefusal(c, refusal)
@@ -217,8 +217,8 @@ func ssMisc2WriteRemovingSet(c *ssCtx, data jsonObj, allowed []string, user bool
 	if ssMisc2WriteLockedSet(c, merged, allowed, &identity) {
 		return true
 	}
-	if ssSettingsState.identityChanged {
-		ssSettingsState.lastRefusal = ssSettingsChangedRefusal
+	if c.settings.identityChanged {
+		c.settings.lastRefusal = ssSettingsChangedRefusal
 		ssReportSettingsRefusal(c, ssSettingsChangedRefusal)
 	}
 	return false

@@ -375,7 +375,7 @@ func mcReadInstallSettings(c *ssCtx) mcInstallSettings {
 	if ptQExists(path) {
 		st.settings, st.ok = ssSettingsReadForWrite(c)
 	} else {
-		ssSettingsState.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(path), base: jsonObj{}}
+		c.settings.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(path), base: jsonObj{}}
 		st.settings = jsonObj{}
 	}
 	if !st.ok {

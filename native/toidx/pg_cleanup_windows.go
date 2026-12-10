@@ -523,7 +523,7 @@ func pgCleanupSettings(c *ssCtx, owner *pgCleanupOwner, dry bool) {
 		return
 	}
 	fresh, _ := pgRemoveOurEntries(owner, freshV)
-	ssSettingsState.snapshot = nil // _read_settings_json_checked records no merge snapshot
+	c.settings.snapshot = nil // _read_settings_json_checked records no merge snapshot
 	wrote := false
 	pgStep(c, true, "    WARNING: settings.json could not be written natively; NOTHING was removed. Backup: "+backed, func() {
 		wrote = ssMisc2WriteRemovingSet(c, fresh, []string{"statusLine", "compactInstructions"}, true)
@@ -555,7 +555,7 @@ func pgCleanupSubagent(c *ssCtx) {
 		r = mcScDisable(&mcScEnv{c: c}, mcScNow())
 	}()
 	switch {
-	case unsure && ssSettingsState.osError:
+	case unsure && c.settings.osError:
 		c.Print("    Nothing to remove (write-refused)") // the refused write's state
 	case unsure:
 		c.Print(mcCmdText(c.plan.root, "    WARNING: subagent cache undo could not be checked natively; nothing was changed. "+

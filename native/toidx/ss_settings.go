@@ -206,13 +206,23 @@ func ssReadSettingsChecked(c *ssCtx) (any, bool) {
 	return jsonObj{}, false
 }
 
-// ssSettingsState is lifecycle's _SETTINGS_WRITE_READ_STATE.
+// ssSettingsSnapshot is the (resolved path, copy) a read for write records.
 type ssSettingsSnapshot struct {
 	path string
 	base jsonObj
 }
 
-var ssSettingsState struct {
+// ssSettingsRW is what one run's settings.json read hands to its next write,
+// and what that write reports back. It lives on the run's ssCtx (c.settings),
+// never in a package variable: a read and the write that merges against it
+// must share the context.
+//
+//   - snapshot: set by ssSettingsReadForWrite, consumed (cleared) by the next
+//     ssWriteSettings* / ssMisc2WriteRemoving* call.
+//   - lastRefusal: why the last write refused ("" = wrote or not yet tried).
+//   - identityChanged: the last locked write lost a race with another saver.
+//   - osError: the last locked write failed on an OS error.
+type ssSettingsRW struct {
 	snapshot        *ssSettingsSnapshot
 	lastRefusal     string
 	identityChanged bool
@@ -221,7 +231,8 @@ var ssSettingsState struct {
 
 // ssSettingsReadForWrite is _read_settings_for_write() (allow_missing=False):
 // the dict and true, recording the (resolved path, copy) snapshot the write
-// merges against; ({}, false) for a missing, unreadable or non-dict file.
+// merges against in c.settings; ({}, false) for a missing, unreadable or
+// non-dict file.
 func ssSettingsReadForWrite(c *ssCtx) (jsonObj, bool) {
 	data, ok := ssReadSettingsChecked(c)
 	if !ok {
@@ -237,7 +248,7 @@ func ssSettingsReadForWrite(c *ssCtx) (jsonObj, bool) {
 	}
 	// A deep copy (copy.deepcopy): a caller that edits a nested object in place must still differ from the base,
 	// or the three-way merge would see no change of its own and keep the file's version.
-	ssSettingsState.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(p), base: ssDeepCopy(d).(jsonObj)}
+	c.settings.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(p), base: ssDeepCopy(d).(jsonObj)}
 	return d, true
 }
 
@@ -296,7 +307,7 @@ func ssReportSettingsRefusal(c *ssCtx, why string) {
 // ssLogSettingsLeaseDenied is _log_settings_lease_denied: one line in
 // DAEMON_LOG_DIR/settings-lease-denials.log (text mode, capped at 1 MiB).
 func ssLogSettingsLeaseDenied(c *ssCtx) {
-	ssSettingsState.lastRefusal = "lease denied (another writer holds the settings lock)"
+	c.settings.lastRefusal = "lease denied (another writer holds the settings lock)"
 	dir := filepath.Join(c.snap, "logs")
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return
@@ -382,11 +393,11 @@ func ssUniq(sorted []string) []string {
 // ssWriteSettingsLocked is _write_settings_atomic_locked(data, None, report,
 // expect): the settings lease must be held.
 func ssWriteSettingsLocked(c *ssCtx, data jsonObj, report bool, expect *ssFileIdentity) bool {
-	ssSettingsState.identityChanged = false
-	ssSettingsState.osError = false
+	c.settings.identityChanged = false
+	c.settings.osError = false
 	dest := ssResolveLoose(ssSettingsPath(c))
 	if ok, why := ssSettingsWriteGuard(data, dest); !ok {
-		ssSettingsState.lastRefusal = why
+		c.settings.lastRefusal = why
 		if report {
 			ssReportSettingsRefusal(c, why)
 		}
@@ -394,7 +405,7 @@ func ssWriteSettingsLocked(c *ssCtx, data jsonObj, report bool, expect *ssFileId
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(dest), ".settings-*.json")
 	if err != nil {
-		ssNoteSettingsOSError(err)
+		ssNoteSettingsOSError(c, err)
 		return false
 	}
 	name := tmp.Name()
@@ -410,10 +421,10 @@ func ssWriteSettingsLocked(c *ssCtx, data jsonObj, report bool, expect *ssFileId
 		if werr == nil {
 			werr = cerr
 		}
-		ssNoteSettingsOSError(werr)
+		ssNoteSettingsOSError(c, werr)
 		return false
 	}
-	if !ssReplaceSettings(name, dest, expect) {
+	if !ssReplaceSettings(c, name, dest, expect) {
 		return false
 	}
 	done = true
@@ -424,7 +435,7 @@ func ssWriteSettingsLocked(c *ssCtx, data jsonObj, report bool, expect *ssFileId
 // expect (nil: the identity it has now), checked again before every retry so
 // a busy settings.json that Claude Code rewrites meanwhile keeps its new
 // content. A changed identity sets identityChanged; other failures are noted.
-func ssReplaceSettings(tmp, dest string, expect *ssFileIdentity) bool {
+func ssReplaceSettings(c *ssCtx, tmp, dest string, expect *ssFileIdentity) bool {
 	want := expect
 	if want == nil {
 		id := ssSettingsFileIdentity(dest)
@@ -432,23 +443,23 @@ func ssReplaceSettings(tmp, dest string, expect *ssFileIdentity) bool {
 	}
 	err := replaceFileIf(tmp, dest, func() bool { return ssSettingsFileIdentity(dest).equal(*want) })
 	if errors.Is(err, errReplaceTargetChanged) {
-		ssSettingsState.identityChanged = true
+		c.settings.identityChanged = true
 		return false
 	}
 	if err != nil {
-		ssNoteSettingsOSError(err)
+		ssNoteSettingsOSError(c, err)
 		return false
 	}
 	return true
 }
 
-func ssNoteSettingsOSError(err error) {
+func ssNoteSettingsOSError(c *ssCtx, err error) {
 	hint := ""
 	if errors.Is(err, fs.ErrPermission) {
 		hint = "; another program may have it open"
 	}
-	ssSettingsState.lastRefusal = "could not write settings.json (" + err.Error() + ")" + hint
-	ssSettingsState.osError = true
+	c.settings.lastRefusal = "could not write settings.json (" + err.Error() + ")" + hint
+	c.settings.osError = true
 }
 
 // ssMergeConcurrentSettings is _merge_concurrent_settings(snapshot, mine, None).
@@ -511,9 +522,9 @@ func ssWriteSettingsUser(c *ssCtx, data jsonObj) bool {
 }
 
 func ssWriteSettingsAs(c *ssCtx, data jsonObj, user bool) bool {
-	snap := ssSettingsState.snapshot
-	ssSettingsState.snapshot = nil
-	ssSettingsState.lastRefusal = ""
+	snap := c.settings.snapshot
+	c.settings.snapshot = nil
+	c.settings.lastRefusal = ""
 	settings := ssSettingsPath(c)
 	wait := 0.075
 	if user {
@@ -543,20 +554,20 @@ func ssWriteSettingsAs(c *ssCtx, data jsonObj, user bool) bool {
 		if ssWriteSettingsLocked(c, payload, false, identity) {
 			return true
 		}
-		if !ssSettingsState.identityChanged {
+		if !c.settings.identityChanged {
 			exhausted = false
 			break
 		}
 	}
 	if exhausted {
-		ssSettingsState.lastRefusal = ssSettingsChangedRefusal
+		c.settings.lastRefusal = ssSettingsChangedRefusal
 		ssReportSettingsRefusal(c, ssSettingsChangedRefusal)
 		return false
 	}
-	if ssSettingsState.osError {
+	if c.settings.osError {
 		return false
 	}
-	refusal := ssSettingsState.lastRefusal
+	refusal := c.settings.lastRefusal
 	refuse := func() bool {
 		if refusal != "" {
 			ssReportSettingsRefusal(c, refusal)
@@ -589,8 +600,8 @@ func ssWriteSettingsAs(c *ssCtx, data jsonObj, user bool) bool {
 	if ssWriteSettingsLocked(c, merged, false, &identity) {
 		return true
 	}
-	if ssSettingsState.identityChanged {
-		ssSettingsState.lastRefusal = ssSettingsChangedRefusal
+	if c.settings.identityChanged {
+		c.settings.lastRefusal = ssSettingsChangedRefusal
 		ssReportSettingsRefusal(c, ssSettingsChangedRefusal)
 	}
 	return false

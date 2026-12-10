@@ -21,15 +21,7 @@ func snSettingsCtx(t *testing.T) (c *ssCtx, settings, snap string) {
 		now:       time.Now(),
 		lookup:    func(string) (string, bool) { return "", false },
 	}}
-	// every test starts from a clean write-state
-	ssSettingsState.snapshot = nil
-	ssSettingsState.lastRefusal = ""
-	ssSettingsState.identityChanged = false
-	ssSettingsState.osError = false
-	t.Cleanup(func() {
-		ssSettingsState.snapshot = nil
-		ssSettingsState.lastRefusal = ""
-	})
+	// the read -> write state lives on the context: a new one starts clean
 	return c, filepath.Join(claudeDir, "settings.json"), snap
 }
 
@@ -87,7 +79,7 @@ func TestSnSettingsWritePreservesUnknownKeysAndOrder(t *testing.T) {
 	}
 	d = jsonObjSet(d, "model", "sonnet")
 	if !ssWriteSettingsAtomic(c, d) {
-		t.Fatalf("write refused: %s", ssSettingsState.lastRefusal)
+		t.Fatalf("write refused: %s", c.settings.lastRefusal)
 	}
 	after, _ := snRead(t, p)
 	got := snParse(t, after)
@@ -123,7 +115,7 @@ func TestSnSettingsWriteKeepsCRLF(t *testing.T) {
 		t.Fatal("read for write failed")
 	}
 	if !ssWriteSettingsAtomic(c, jsonObjSet(d, "model", "sonnet")) {
-		t.Fatalf("write refused: %s", ssSettingsState.lastRefusal)
+		t.Fatalf("write refused: %s", c.settings.lastRefusal)
 	}
 	after, _ := snRead(t, p)
 	if strings.Count(after, "\n") == 0 || strings.Count(after, "\r\n") != strings.Count(after, "\n") {
@@ -134,7 +126,7 @@ func TestSnSettingsWriteKeepsCRLF(t *testing.T) {
 func TestSnSettingsWriteCreatesMissingFileWithLF(t *testing.T) {
 	c, p, _ := snSettingsCtx(t)
 	if !ssWriteSettingsAtomic(c, jsonObj{{"model", "opus"}}) {
-		t.Fatalf("write refused: %s", ssSettingsState.lastRefusal)
+		t.Fatalf("write refused: %s", c.settings.lastRefusal)
 	}
 	if after, _ := snRead(t, p); after != "{\n  \"model\": \"opus\"\n}\n" {
 		t.Errorf("new file: %q", after)
@@ -174,8 +166,8 @@ func TestSnSettingsWriteRefusals(t *testing.T) {
 			if ssWriteSettingsAtomic(c, tc.data) {
 				t.Fatal("write was not refused")
 			}
-			if !strings.Contains(ssSettingsState.lastRefusal, tc.refusal) {
-				t.Errorf("refusal %q does not contain %q", ssSettingsState.lastRefusal, tc.refusal)
+			if !strings.Contains(c.settings.lastRefusal, tc.refusal) {
+				t.Errorf("refusal %q does not contain %q", c.settings.lastRefusal, tc.refusal)
 			}
 			if after, _ := snRead(t, p); after != tc.onDisk {
 				t.Errorf("settings.json changed: %q", after)
@@ -232,7 +224,7 @@ func TestSnSettingsConcurrentEditIsMerged(t *testing.T) {
 	d = jsonObjSet(d, "model", "sonnet")
 	d = jsonObjSet(d, "env", jsonObjSet(d[1].v.(jsonObj), "MINE", "y"))
 	if !ssWriteSettingsAtomic(c, d) {
-		t.Fatalf("write refused: %s", ssSettingsState.lastRefusal)
+		t.Fatalf("write refused: %s", c.settings.lastRefusal)
 	}
 	after, _ := snRead(t, p)
 	got := snParse(t, after)
@@ -251,6 +243,49 @@ func TestSnSettingsConcurrentEditIsMerged(t *testing.T) {
 		if _, has := jsonObjGet(eo, k); !has {
 			t.Errorf("env.%s lost:\n%s", k, after)
 		}
+	}
+}
+
+// The read -> write hand-over belongs to the context: the read records the
+// snapshot on it, the next write consumes it, and a write on another context
+// never merges against it (it refuses a drop instead of re-merging).
+func TestSnSettingsSnapshotIsPerContext(t *testing.T) {
+	c, p, _ := snSettingsCtx(t)
+	snWrite(t, p, `{"model": "opus", "keep": 1}`)
+	d, ok := ssSettingsReadForWrite(c)
+	if !ok || c.settings.snapshot == nil {
+		t.Fatalf("read did not record a snapshot: ok=%v", ok)
+	}
+	other := &ssCtx{home: c.home, snap: c.snap, now: c.now, env: c.env}
+	if other.settings.snapshot != nil {
+		t.Fatal("a fresh context sees another context's snapshot")
+	}
+	// another program adds a key: only a merge against the snapshot keeps it
+	snWrite(t, p, `{"model": "opus", "keep": 1, "theirs": true}`)
+	if err := os.Chtimes(p, time.Now().Add(time.Minute), time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if ssWriteSettingsAtomic(other, jsonObjSet(ssObjCopy(d), "model", "sonnet")) {
+		t.Fatal("a write without a snapshot dropped the new key")
+	}
+	if !strings.Contains(other.settings.lastRefusal, "would DROP top-level key(s): theirs") {
+		t.Errorf("other refusal = %q", other.settings.lastRefusal)
+	}
+	if c.settings.lastRefusal != "" || c.settings.snapshot == nil {
+		t.Errorf("the other context's write touched this one: %+v", c.settings)
+	}
+	if !ssWriteSettingsAtomic(c, jsonObjSet(d, "model", "sonnet")) {
+		t.Fatalf("write refused: %s", c.settings.lastRefusal)
+	}
+	if c.settings.snapshot != nil {
+		t.Error("the write did not consume the snapshot")
+	}
+	got := snParse(t, mustRead(t, p))
+	if m, _ := jsonObjGet(got, "model"); m != "sonnet" {
+		t.Errorf("model = %v", m)
+	}
+	if v, _ := jsonObjGet(got, "theirs"); v != true {
+		t.Errorf("their key lost: %v", got)
 	}
 }
 
@@ -274,8 +309,8 @@ func TestSnSettingsLeaseDenied(t *testing.T) {
 	if !ok || !strings.Contains(log, "lease denied") {
 		t.Errorf("denial not logged: %q", log)
 	}
-	if !strings.Contains(ssSettingsState.lastRefusal, "lease denied") {
-		t.Errorf("lastRefusal = %q", ssSettingsState.lastRefusal)
+	if !strings.Contains(c.settings.lastRefusal, "lease denied") {
+		t.Errorf("lastRefusal = %q", c.settings.lastRefusal)
 	}
 }
 
@@ -288,7 +323,7 @@ func TestSnSettingsLicensedRemoval(t *testing.T) {
 		t.Fatal("read failed")
 	}
 	if !ssMisc2WriteSettingsRemoving(c, ssObjDel(d, "subagentPromptCacheTtl"), "subagentPromptCacheTtl") {
-		t.Fatalf("licensed removal refused: %s", ssSettingsState.lastRefusal)
+		t.Fatalf("licensed removal refused: %s", c.settings.lastRefusal)
 	}
 	after, _ := snRead(t, p)
 	if strings.Join(snKeys(snParse(t, after)), ",") != "keep,other" {

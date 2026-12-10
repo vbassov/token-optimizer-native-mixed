@@ -208,7 +208,7 @@ func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 		}
 		settings = o
 	}
-	ssSettingsState.snapshot = nil // setup_hook reads without recording a snapshot
+	c.settings.snapshot = nil // setup_hook reads without recording a snapshot
 
 	if uninstall {
 		mine := ssObjCopy(settings)

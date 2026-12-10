@@ -133,8 +133,8 @@ func mcScResult(state string, changed bool, reason any) jsonObj {
 
 // mcScRefusal is _settings_write_refusal_reason(). An OSError refusal names
 // the Go error where Python names "<class>: <message>".
-func mcScRefusal() string {
-	if r := ssSettingsState.lastRefusal; r != "" {
+func mcScRefusal(c *ssCtx) string {
+	if r := c.settings.lastRefusal; r != "" {
 		return r
 	}
 	return "settings.json locked or guard refused the write"
@@ -231,7 +231,7 @@ func mcScUndo(x *mcScEnv, data jsonObj, now float64, why string, user bool) json
 		return mcScResult("user-changed", false, `value is no longer "1h"; leaving it alone`)
 	}
 	if !ssMisc2WriteRemovingAs(x.c, ssObjDel(data, ssSCKey), ssSCKey, user) {
-		return mcScResult("write-refused", false, mcScRefusal())
+		return mcScResult("write-refused", false, mcScRefusal(x.c))
 	}
 	ssSCWriteMarker(x.c, jsonObj{{"state", why}, {"ts", now}, {"set_by", "token-optimizer"}})
 	return mcScResult(why, true, nil)
@@ -288,7 +288,7 @@ func mcScEnable(x *mcScEnv, now float64) jsonObj {
 		return mcScResult("version-unsupported", false, "Claude Code "+mcScSemver(ver)+" < "+mcScSemver(ssMisc2CCFloor))
 	}
 	if !ssWriteSettingsUser(c, jsonObjSet(ssObjCopy(data), ssSCKey, "1h")) {
-		return mcScResult("write-refused", false, mcScRefusal())
+		return mcScResult("write-refused", false, mcScRefusal(c))
 	}
 	ssSCWriteMarker(c, jsonObj{
 		{"state", "set"},

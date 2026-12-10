@@ -106,6 +106,8 @@ type ssCtx struct {
 	answer  *ptAnswer // _wrapped: every subcommand's stdout, in dispatch order, printed once (pt_answer.go)
 	lean    bool      // run_ensure_health's _lean (_remote_lean_profile), set by the "lean" block
 
+	settings ssSettingsRW // settings.json read -> write hand-over (ss_settings.go)
+
 	out strings.Builder // stdout of the running subcommand (print / redirect_stdout)
 	err strings.Builder // stderr of the running subcommand
 }
