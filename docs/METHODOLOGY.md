@@ -245,7 +245,7 @@ carries one capacity figure, the since-install one. `tokopt pilot-report` prints
 | Routing what-if | If about 20% of Opus work ran on the current Sonnet: fresh input and output only (`_ROUTABLE_OPUS_FRACTION`) | Assumption, never added |
 | Your transformation | Cost per unit of work now vs the old way. Both arms are priced at the same current reference card per model family (`like_for_like`), so generation/vendor price drift cannot count while real family routing still can. Its removed-token and estimated-volume add-backs reprice at section 3.2's standardized baseline-to-actual ratio (`_routing_mix_reprice_ratio`), the same factor the Savings surfaces publish, computed over the same window (days or since-reset) as the dollars it multiplies; pending or unavailable routing reprices neutrally and the card discloses the neutral basis (`compression_reprice_basis`). Within ±5% it reads "no measurable change" (`_TRANSFORMATION_FLAT_BAND`) | Cross-check, never the headline |
 | Token card | Metered tokens plus five estimate pools (MCP caps, hints, verbosity, lean resumes, checkpoint restores). Repeat reads and routing are not in it | Its own scope, labelled |
-| Cost-per-message trend | Indexed monthly cost per message on the same current per-model-family reference card as Your transformation. It is per message, while the transformation headline is normally per API call, so changes in messages per API call can move them differently; the before/after payload carries `cost_per_message_comparison` with that explanation. Never attributed to Token Optimizer | Its own scope, labelled |
+| Cost-per-message trend | Indexed monthly cost per message on the same current per-model-family reference card as Your transformation. Its message denominator is the trend's own, while the transformation headline is per message (nothing is headlined when either messages or API calls lack coverage) and charges delegated spend to parent messages, so the two can move differently; the before/after payload carries `cost_per_message_comparison` with that explanation. Never attributed to Token Optimizer | Its own scope, labelled |
 | Plan card | Extra work per token: saved context times the model-mix factor, against your live rate-limit windows. The model-mix factor is section 3.2's standardized baseline cost divided by its standardized actual cost (`_runway_routing_lever`): same baseline, reference cards, class weights and exclusions. Above 1 the mix got lighter, below 1 heavier. While routing is pending or unavailable the card says so and leaves it out of the factor. Hidden below a 2% change. The mix-coverage line names the window the snapshot computed over (`routing_window_days`) | Its own scope, labelled |
 
 Transformation subagent accounting: parent activity rows use the combined parent+delegated usage and call maps, so nested delegated work is already inside the work-normalized pool. Standalone sidechain rows are admitted only when the request-claiming usage parser proves their stored usage is disjoint from parent claims. Any Token-Optimizer-caused reduction is therefore counted exactly once. The raw sidechain scan overlaps both mechanisms, so its delta is a drill-down diagnostic and is never added again. A pinned baseline built before per-model evidence existed borrows detailed model classes from the retained ledger when possible; transcript rebuild is the aged-out-window fallback.
@@ -305,9 +305,52 @@ Transformation subagent accounting: parent activity rows use the combined parent
   proven activity day and all retained usage/metadata buckets have valid dates
   and object values; invalid buckets and multi-day sessions keep unknown.
   Work-unit figures (`_price_parent_window`, the structural compounding formula)
-  disclose `api_calls_unknown` sessions, and the api_call work unit is only used
-  when both eras have complete call evidence — otherwise the unit falls back to
-  messages rather than pricing a lower bound as measured.
+  disclose `api_calls_unknown` sessions, and API calls count as covered only
+  when both eras have complete call evidence; a lower bound is never priced as
+  measured.
+- The headline unit is **messages** when both eras recorded them (at least one per
+  session, at most 5% of tokens on message-less days: `messages_complete`), else
+  API calls, and then nothing is headlined, because there is no second covered
+  unit to check it against. Messages count only on billed days: a row-day with no
+  usage adds no messages, calls or sessions, in both periods. A reply that a
+  resume, fork or teleport copy replays is taken out of that day's messages when
+  the request nets to zero calls, so the copy adds neither dollars nor messages.
+  Rows stored before that rule carry no `messages_version` stamp. In the current
+  period such a row counts as having no messages (a replayed reply there would
+  make today look cheaper per message); in the baseline its stored count stands
+  (extra messages there can only understate a saving). Collect stamps at once the
+  rows past the frozen baseline whose request claims prove they share no request
+  with another session (500 rows and 20,000 claims per hook pass, newest first),
+  and re-parses the others within its per-pass caps. A pinned baseline counts
+  messages on billed days in its window, after request dedup; one frozen under
+  an older rule (`messages_basis` below 3) is re-counted from the ledger while it
+  still holds that window, never into an incomplete one.
+- API calls count every billed request once, delegated (subagent) ones included,
+  in the baseline and in the weekly figure alike; messages stay the parent's own.
+- The baseline and the current window never share a day: when the baseline
+  reaches into the window, the current arm starts the day after it
+  (`compared_from`), also for the weekly figure (`compared_start`, `compared_end`).
+- The same-budget capacity (1/(1-s)) divides the window's itemized saving by
+  that same window's pooled spend, both as recorded: a short window is never
+  scaled to 30 days. When `compared_from` shortens the spend, the saving is not
+  dated to those days, so that figure is not shown.
+- **A before/after figure is shown only when its two units of work agree**: both
+  messages and API calls have complete coverage, both deltas are finite, they
+  have the same sign, and they are no more than 10% of the larger apart. Only then
+  is any direction, saving or regression, or any percentage shown: dashboard
+  cards and hero, the `savings` report, the weekly figure and pilot-report.
+  Otherwise the state is `methods_disagree` (both covered, no agreement) or
+  `insufficient_coverage` (one unit covered, or no work-unit pool at all, the
+  per-session path). The card says it cannot tell yet and gives the available
+  cost changes in words, the weekly figure falls back to counted savings, and no
+  color or amount stands in for it. Counted savings stay in front in every case.
+  When the figure shows it is neutral in color and says "range not measured",
+  because no confidence range is computed; units other than the headline's are
+  one sentence per card. Order: a flat result (both units within 5% of spend),
+  then the agreement rule, then no net saving, so units pointing in opposite
+  directions read as "can't tell yet", never as a regression. A before/after
+  difference describes two periods; it is not attributed to Token Optimizer,
+  whose own figure is the itemized one (measured, estimated and routing).
 - Missing or invalid dates remain **incomplete coverage** and contribute no
   invented volume to a period. Lifetime session-cost queries still show retained
   estimates. Date queries sum only `on_date`; recent queries sum `in_window`, while
