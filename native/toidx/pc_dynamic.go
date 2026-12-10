@@ -19,7 +19,7 @@ package main
 //
 // Any Python exception past the first store read ends in the static fallback
 // (the anchor write, which comes first, stays); those paths are modelled with
-// pcPyExc. Hand-offs, each a branch this port does not carry: a session id the
+// errPcFallback. Hand-offs, each a branch this port does not carry: a session id the
 // store would sanitize into another name, a host that is not local, and the
 // shapes ptQFail names (non-ASCII special casing in str.lower, unusual path
 // forms, JSON of unexpected types in the anchor or the checkpoint sidecar).
