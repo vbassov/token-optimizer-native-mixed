@@ -121,6 +121,8 @@ func upsRequestKey(entry, msg jsonObj) string {
 	return ""
 }
 
+const upsBOM = "\xef\xbb\xbf" // U+FEFF
+
 // upsRequestOutputs is _transcript_request_outputs(filepath): (lines before,
 // output) per API request; ok=false where Path.read_text raises (an OSError or
 // a UnicodeDecodeError).
@@ -129,16 +131,13 @@ func upsRequestOutputs(path string) (before, outs []int64, ok bool) {
 	if err != nil || !utf8.Valid(data) {
 		return nil, nil, false
 	}
-	if len(data) >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF {
-		ptQFail("transcript with a BOM read as utf-8")
-	}
 	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
 	slot := map[string]int{}
 	var seen int64
 	for _, line := range splitLines(text) {
 		line = stripSpace(line)
-		if line == "" {
-			continue
+		if line == "" || strings.HasPrefix(line, upsBOM) {
+			continue // read as utf-8, a BOM stays: json.loads raises on it
 		}
 		v, err := jsonLoads(line)
 		if err != nil {

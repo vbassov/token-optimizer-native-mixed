@@ -206,12 +206,15 @@ func ptQRedactIngest(text string) string {
 }
 
 // ptQLineRecord is json.loads(line) on a bytes line, False for a line Python
-// skips (ValueError / UnicodeDecodeError).
+// skips (ValueError / UnicodeDecodeError). json.loads(bytes) reads a UTF-8
+// BOM as utf-8-sig; a line it would read as UTF-16/32 (a NUL in the first two
+// bytes, or a UTF-16 BOM) cannot be JSON once the UTF-8 file was cut at a
+// newline byte, so it is skipped.
 func ptQLineRecord(line []byte) (any, bool) {
+	line = bytes.TrimPrefix(line, []byte{0xEF, 0xBB, 0xBF})
 	if len(line) >= 2 && (line[0] == 0 || line[1] == 0) ||
-		bytes.HasPrefix(line, []byte{0xEF, 0xBB, 0xBF}) ||
 		bytes.HasPrefix(line, []byte{0xFF, 0xFE}) || bytes.HasPrefix(line, []byte{0xFE, 0xFF}) {
-		ptQFail("transcript line json.loads would decode as UTF-16/32 or with a BOM")
+		return nil, false
 	}
 	if !utf8.Valid(line) {
 		// json.loads(bytes) decodes with surrogatepass: an encoded surrogate

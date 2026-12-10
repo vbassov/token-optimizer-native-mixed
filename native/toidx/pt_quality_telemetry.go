@@ -13,7 +13,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
-	"unicode/utf8"
 )
 
 const ptQTelemetryLine = 16 * 1024 * 1024
@@ -81,16 +80,8 @@ func (e *ptQEnv) statusTelemetryRaw(path string, previous any) jsonObj {
 		if int64(len(line)) > ptQTelemetryLine {
 			continue // overlong, and it ends with a newline
 		}
-		if len(line) >= 2 && (line[0] == 0 || line[1] == 0) ||
-			bytes.HasPrefix(line, []byte{0xEF, 0xBB, 0xBF}) ||
-			bytes.HasPrefix(line, []byte{0xFF, 0xFE}) || bytes.HasPrefix(line, []byte{0xFE, 0xFF}) {
-			ptQFail("telemetry line json.loads would decode as UTF-16/32 or with a BOM")
-		}
-		if !utf8.Valid(line) {
-			ptQFail("telemetry line that is not UTF-8")
-		}
-		v, err := (&surMasker{}).loads(string(line))
-		if err != nil {
+		v, isJSON := ptQLineRecord(line) // ValueError / UnicodeError: the line is skipped
+		if !isJSON {
 			continue // not JSON, or a line this port cannot judge
 		}
 		row, isDict := v.(jsonObj)

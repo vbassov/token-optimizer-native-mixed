@@ -145,10 +145,7 @@ func ssDmnInstallFailedReason(c *ssCtx) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	if !utf8.Valid(data) {
-		ptQFail("install-failed marker that is not UTF-8") // errors="replace" not reproduced
-	}
-	text := stripSpace(ssDmnUniversalNewlines(string(data)))
+	text := stripSpace(ssDmnUniversalNewlines(cmDecodeUTF8Replace(data))) // errors="replace"
 	lines := splitLines(text)
 	if len(lines) == 0 {
 		return "", false

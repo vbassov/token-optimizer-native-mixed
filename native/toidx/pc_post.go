@@ -374,9 +374,7 @@ func (e *ptQEnv) recentCompactBoundary(path string) bool {
 
 // pcBoundaryRow is json.loads(line) being a system compact_boundary row.
 func pcBoundaryRow(line []byte) (jsonObj, bool) {
-	if bytes.HasPrefix(line, []byte("\xef\xbb\xbf")) {
-		ptQFail("utf-8-sig line in a transcript tail")
-	}
+	line = bytes.TrimPrefix(line, []byte("\xef\xbb\xbf")) // json.loads(bytes) detects utf-8-sig
 	if !utf8.Valid(line) {
 		return nil, false // json.loads(bytes) raises UnicodeDecodeError: row = None
 	}

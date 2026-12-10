@@ -15,15 +15,12 @@ package main
 // the INSERT is the whole effect. Anything else hands the tick to Python.
 
 import (
-	"bufio"
-	"bytes"
 	"math"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 var ptQTrendsTables = []string{"counted_reread", "session_log", "session_log_aliases", "usage_request_claims",
@@ -336,18 +333,15 @@ func ptQDominantModel(path string) string {
 	if err != nil {
 		return ""
 	}
-	if !utf8.Valid(data) {
-		ptQFail("transcript read with errors=\"replace\"")
-	}
-	if bytes.Contains(bytes.ReplaceAll(data, []byte("\r\n"), nil), []byte("\r")) {
-		ptQFail("bare CR in a transcript read in universal-newline mode")
-	}
+	// Read as text with errors="replace" in universal-newline mode.
+	text := strings.ReplaceAll(strings.ReplaceAll(cmDecodeUTF8Replace(data), "\r\n", "\n"), "\r", "\n")
 	counts := map[string]int{}
 	var order []string
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 1<<20), len(data)+1)
-	for sc.Scan() {
-		v, err := (&surMasker{}).loads(sc.Text())
+	for line := range strings.SplitSeq(text, "\n") {
+		if line == "" {
+			continue
+		}
+		v, err := (&surMasker{}).loads(line)
 		if err != nil {
 			continue // not JSON, or a line this port cannot judge
 		}

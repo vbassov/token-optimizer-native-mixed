@@ -62,14 +62,18 @@ func ptQUniversalLines(b []byte) [][]byte {
 
 // ptQParseLine is json.loads(line) for a str line: ok=false for a
 // JSONDecodeError, or a line the JSON port cannot judge (skipped). Lone
-// surrogate escapes read as stand-ins. Invalid UTF-8 (errors="replace" is not
-// reproduced) hands off.
+// surrogate escapes read as stand-ins. The file is read with errors="replace".
 func ptQParseLine(line []byte) (any, bool) {
-	if !utf8.Valid(line) {
-		ptQFail("transcript line that is not UTF-8 (errors=\"replace\")")
-	}
-	v, err := (&surMasker{}).loads(string(line))
+	v, err := (&surMasker{}).loads(cmDecodeUTF8Replace(line))
 	return v, err == nil
+}
+
+// ptQLineChars is len(line) of a line read with errors="replace".
+func ptQLineChars(line []byte) int {
+	if utf8.Valid(line) {
+		return utf8.RuneCount(line)
+	}
+	return utf8.RuneCountInString(cmDecodeUTF8Replace(line))
 }
 
 // ptQTailRecords is the records of _iter_tail_lines(path, n) as
@@ -111,10 +115,7 @@ func ptQTailRecords(path string, n int) (recs []any, ok bool) {
 		valid := 0
 		var parsed []any
 		for _, line := range candidates {
-			if utf8.RuneCount(line) > ptQMaxJSONLChars {
-				if !utf8.Valid(line) {
-					ptQFail("long transcript line that is not UTF-8")
-				}
+			if ptQLineChars(line) > ptQMaxJSONLChars {
 				continue
 			}
 			v, isJSON := ptQParseLine(line)
@@ -164,7 +165,7 @@ func ptQIndexedTail(path string, n int) (recs []any, ok bool) {
 		}
 	}
 	for _, line := range lines {
-		if utf8.RuneCount(line) > ptQMaxJSONLChars {
+		if ptQLineChars(line) > ptQMaxJSONLChars {
 			continue
 		}
 		if v, isJSON := ptQParseLine(line); isJSON {
@@ -252,10 +253,7 @@ func (e *ptQEnv) firstTaskUserMessage(path string) (text string, id any, found b
 		if len(line) == 0 {
 			return "", nil, false
 		}
-		if !utf8.Valid(line) {
-			ptQFail("transcript line that is not UTF-8 (errors=\"replace\")")
-		}
-		n := utf8.RuneCount(line)
+		n := ptQLineChars(line)
 		total += n
 		if n > ptQMaxJSONLChars {
 			continue

@@ -219,10 +219,7 @@ func (e *ptQEnv) checkpointRestorable(path string) bool {
 	}
 	content := ""
 	if data, err := os.ReadFile(cp); err == nil {
-		if !utf8Valid(data) {
-			ptQFail("checkpoint file that is not UTF-8 (errors=\"replace\")")
-		}
-		content = strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
+		content = strings.ReplaceAll(strings.ReplaceAll(cmDecodeUTF8Replace(data), "\r\n", "\n"), "\r", "\n") // errors="replace"
 	}
 	lines := strings.Split(content, "\n")
 	var kept []string

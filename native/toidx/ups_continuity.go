@@ -488,10 +488,7 @@ func (e *ptQEnv) upsKeywordRelevance(text, path string) float64 {
 	if err != nil {
 		return 0.0
 	}
-	if !utf8Valid(data) {
-		ptQFail("checkpoint file that is not UTF-8 (errors=\"replace\")")
-	}
-	cpTokens := upsTopicTokens(string(data), nil)
+	cpTokens := upsTopicTokens(cmDecodeUTF8Replace(data), nil) // errors="replace"
 	if len(cpTokens) == 0 {
 		return 0.0
 	}

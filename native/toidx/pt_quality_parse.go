@@ -29,7 +29,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
 const (
@@ -1364,10 +1363,7 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 		if int64(len(raw)) > ptQLineBytes {
 			continue // readline(max + 1) overflow: the rest of the line is skipped
 		}
-		if !utf8.Valid(raw) {
-			ptQFail("transcript line that is not UTF-8 (errors=\"replace\")")
-		}
-		line := string(raw)
+		line := cmDecodeUTF8Replace(raw) // errors="replace"
 		var v any
 		var err error
 		if sm != nil {
