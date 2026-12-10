@@ -30,6 +30,28 @@ import (
 	"unicode/utf8"
 )
 
+// Fork rules on top of upstream (rule 2):
+//   - A compaction Claude Code runs on its own (compactMetadata.trigger other than
+//     "manual") is not the user following a nudge: the nudge is ignored. Only a manual
+//     /compact, /clear or a new session counts.
+//   - A followed nudge credits at most dbSvEstNudgeMaxRequests later requests, not 50.
+//   - Credits booked under the old rule are checked again once (revalidate): a credit
+//     whose action was an automatic compaction is deleted.
+const (
+	dbSvEstNudgeMaxRequests = 20
+	dbSvEstNudgeRule        = 2
+)
+
+// dbSvEstNudgeAutoCompact reports whether row is a compact boundary the user did not ask
+// for. A boundary without a trigger counts as automatic: it cannot show the user acted.
+func dbSvEstNudgeAutoCompact(row pyObj) bool {
+	if ptQGet(row, "type", nil) != "system" || ptQGet(row, "subtype", nil) != "compact_boundary" {
+		return false
+	}
+	meta, _ := ptQGet(row, "compactMetadata", nil).(pyObj)
+	return meta == nil || ptQGet(meta, "trigger", nil) != "manual"
+}
+
 // dbSvEstNudgeAbort is an exception that reaches resolve's outer `except Exception`.
 type dbSvEstNudgeAbort struct{ class string }
 
@@ -105,6 +127,7 @@ func (n *dbSvEstNudge) run(conn *pyDB) {
 	_, err := conn.exec(`CREATE TABLE IF NOT EXISTS nudge_events (id INTEGER PRIMARY KEY, session_uuid TEXT NOT NULL, kind TEXT NOT NULL, ts TEXT NOT NULL, context_tokens INTEGER, model TEXT, transcript_path TEXT, status TEXT NOT NULL DEFAULT "pending", action_ts TEXT, savings_event_id INTEGER)`)
 	dbSvEstNudgeCheck(err)
 	dbSvEstNudgeCheck(conn.commit())
+	n.revalidate(conn)
 	res, err := conn.query("SELECT id,session_uuid,ts,context_tokens,transcript_path,savings_event_id FROM nudge_events WHERE status='pending' AND savings_event_id IS NULL")
 	dbSvEstNudgeCheck(err)
 	var events []*dbSvEstNudgeEvent
@@ -278,8 +301,62 @@ func (n *dbSvEstNudge) run(conn *pyDB) {
 			dbSvEstNudgeCheck(err)
 			eventID = row[0]
 		}
-		_, err = conn.exec("UPDATE nudge_events SET status=?,action_ts=?,savings_event_id=? WHERE id=?",
-			out.status, dbSvEstSQLArg(out.action), eventID, e.id)
+		_, err = conn.exec("UPDATE nudge_events SET status=?,action_ts=?,savings_event_id=?,rule=? WHERE id=?",
+			out.status, dbSvEstSQLArg(out.action), eventID, int64(dbSvEstNudgeRule), e.id)
+		dbSvEstNudgeCheck(err)
+	}
+	dbSvEstNudgeCheck(conn.commit())
+}
+
+// revalidate checks once, under the current rule, every credit booked under an older one:
+// a credit whose action was an automatic compaction is deleted and its nudge marked
+// ignored. A credit whose transcript cannot be read is kept (nothing proves it wrong).
+func (n *dbSvEstNudge) revalidate(conn *pyDB) {
+	cols, err := conn.query("SELECT name FROM pragma_table_info('nudge_events')")
+	dbSvEstNudgeCheck(err)
+	hasRule := false
+	for _, c := range cols {
+		if c[0] == "rule" {
+			hasRule = true
+		}
+	}
+	if !hasRule {
+		_, err = conn.exec("ALTER TABLE nudge_events ADD COLUMN rule INTEGER")
+		dbSvEstNudgeCheck(err)
+		dbSvEstNudgeCheck(conn.commit())
+	}
+	res, err := conn.query("SELECT id,transcript_path,action_ts,savings_event_id FROM nudge_events WHERE status='followed' AND savings_event_id IS NOT NULL AND (rule IS NULL OR rule < ?)", int64(dbSvEstNudgeRule))
+	dbSvEstNudgeCheck(err)
+	if len(res) == 0 {
+		return
+	}
+	auto := map[string]map[string]bool{} // transcript path -> timestamps of automatic boundaries
+	for _, r := range res {
+		path, isStr := r[1].(string)
+		if !isStr || auto[path] != nil {
+			continue
+		}
+		stamps := map[string]bool{}
+		if rows, err := n.rows(path); err == nil {
+			for _, row := range rows {
+				if ts, ok := ptQGet(row, "timestamp", nil).(string); ok && dbSvEstNudgeAutoCompact(row) {
+					stamps[ts] = true
+				}
+			}
+		}
+		auto[path] = stamps
+	}
+	dbSvEstNudgeCheck(conn.begin("BEGIN IMMEDIATE"))
+	for _, r := range res {
+		path, _ := r[1].(string)
+		action, _ := r[2].(string)
+		if action != "" && auto[path][action] {
+			_, err = conn.exec("DELETE FROM savings_events WHERE id=? AND event_type='nudge_followed'", r[3])
+			dbSvEstNudgeCheck(err)
+			_, err = conn.exec("UPDATE nudge_events SET status='ignored',savings_event_id=NULL,rule=? WHERE id=?", int64(dbSvEstNudgeRule), r[0])
+		} else {
+			_, err = conn.exec("UPDATE nudge_events SET rule=? WHERE id=?", int64(dbSvEstNudgeRule), r[0])
+		}
 		dbSvEstNudgeCheck(err)
 	}
 	dbSvEstNudgeCheck(conn.commit())
@@ -446,7 +523,7 @@ func (n *dbSvEstNudge) successorRows(path string) ([]pyObj, error) {
 	r := &dbSvEstNudgeReq{seen: map[string]bool{}}
 	for i, row := range rows {
 		r.add(row)
-		if ptQGet(row, "type", nil) == "assistant" && len(r.out) >= 50 {
+		if ptQGet(row, "type", nil) == "assistant" && len(r.out) >= dbSvEstNudgeMaxRequests {
 			return rows[:i+1], nil
 		}
 	}
@@ -589,7 +666,7 @@ type dbSvEstNudgeReq struct {
 }
 
 func (r *dbSvEstNudgeReq) add(row pyObj) {
-	if len(r.out) >= 50 || ptQGet(row, "type", nil) != "assistant" {
+	if len(r.out) >= dbSvEstNudgeMaxRequests || ptQGet(row, "type", nil) != "assistant" {
 		return
 	}
 	message, ok := dbSvEstNudgeMessage(row)
@@ -626,6 +703,9 @@ func (n *dbSvEstNudge) classify(rows []pyObj, emitted any, newRows []pyObj) dbSv
 		boundary := typ == "system" && ptQGet(row, "subtype", nil) == "compact_boundary"
 		if !haveAction {
 			if boundary {
+				if dbSvEstNudgeAutoCompact(row) {
+					return dbSvEstNudgeOutcome{status: "ignored"} // Claude Code compacted on its own
+				}
 				action, haveAction = ptQGet(row, "timestamp", nil), true
 				continue
 			}
@@ -663,7 +743,7 @@ func (n *dbSvEstNudge) classify(rows []pyObj, emitted any, newRows []pyObj) dbSv
 			if !seen[ident] && dbSvEstNudgeContext(message) > 0 {
 				seen[ident] = true
 				following = append(following, message)
-				if len(following) == 50 {
+				if len(following) == dbSvEstNudgeMaxRequests {
 					break
 				}
 			}
