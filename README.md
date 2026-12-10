@@ -16,7 +16,8 @@ by Alex Greenshpun, rewritten in Go.
 
 **Why.** On a large transcript history (3 GB, Windows) the original rebuilds its
 dashboard in about 5 minutes, and its background regen is killed at 300 s, so the
-dashboard never updates.
+dashboard never updates. Every hook also starts a Python interpreter, which costs
+1-2 seconds per tool call on Windows.
 
 **What changed.**
 
@@ -24,11 +25,44 @@ dashboard never updates.
   Windows only), runs every hook, command and the dashboard server. No Python is needed.
 - Hooks are fail-open: without the binary, or on anything it is unsure about, they
   do nothing and your tool call runs as usual.
+- Savings are counted conservatively. A tip counts as followed only when you act on
+  it (a manual `/compact`, `/clear` or a new session), not when Claude Code compacts
+  on its own. A before/after saving is claimed only when two independent ways of
+  counting your work agree within 10%; otherwise the dashboard says it cannot tell yet.
 - Only the Claude Code plugin is kept (CLI and desktop app, including the desktop
   status bar). Every other runtime's adapters and the original's release tooling
   are removed.
 - Claude models only. Claude Cowork, Claude Code cloud and remote hosts are not
   supported.
+
+### Performance
+
+Measured on one Windows 11 machine (12 cores), the original Python plugin 5.13.85
+against this edition 6.0.1, each hook run through the exact command `hooks.json`
+gives Claude Code (Git Bash included), 2 warm-up runs then the mean of 10
+([hyperfine](https://github.com/sharkdp/hyperfine)):
+
+| Hook | Python | Go | Faster |
+|---|---:|---:|---:|
+| PreToolUse: Read | 1,591 ms | 255 ms | 6.2x |
+| PreToolUse: Agent | 2,236 ms | 345 ms | 6.5x |
+| PreToolUse: MCP tool | 1,394 ms | 390 ms | 3.6x |
+| UserPromptSubmit | 2,164 ms | 332 ms | 6.5x |
+| SessionStart | 1,960 ms | 520 ms | 3.8x |
+| PostToolUse: small Bash output | 922 ms | 304 ms | 3.0x |
+| PostToolUse: large Bash output | 1,261 ms | 472 ms | 2.7x |
+| PostToolUse: MCP result | 2,050 ms | 683 ms | 3.0x |
+| PreCompact | 1,317-1,908 ms | 381-549 ms | 3.4-4.5x |
+| PostCompact | 1,654 ms | 419 ms | 3.9x |
+| Stop | 1,333 ms | 572 ms | 2.3x |
+| SessionEnd | 2,350 ms | 372 ms | 6.3x |
+| **All 19 scenarios, mean** | **1,585 ms** | **408 ms** | **3.9x** |
+
+CPU time drops by the same order (3.4x on average). Most of what remains in the Go
+column is starting Git Bash, which every Claude Code hook pays on Windows.
+
+The dashboard on the same 3 GB history: about 5 minutes with the original (its
+background rebuild never finished), 61-75 s with 6.0.0, about 7 s warm since 6.0.1.
 
 Everything below the install section is the original project's feature guide.
 
@@ -233,6 +267,11 @@ Per-turn token breakdowns, cost across four pricing tiers, cache analysis with T
 
 ## What It Saves
 
+> The figures in this section are the original author's snapshot, measured with the
+> original's rules. This edition counts more conservatively (see "What changed"
+> above), so the same history shows lower, measured figures here, and the
+> before/after headline stays hidden until it can be confirmed.
+
 **About $597.72 in all-in API-rate-equivalent value, a priced subtotal for the 30-day snapshot ending 2026-11-01.** The components keep their evidence labels:
 
 - **Logged actions: $78.59.** Metered token changes across 4,945 events, valued at API rates.
@@ -388,7 +427,7 @@ tokopt compression-stats --days 30
 
 ## The Session Database
 
-Everything Token Optimizer does is backed by two local SQLite databases. Nothing leaves your machine. Zero network calls.
+Everything Token Optimizer does is backed by two local SQLite databases. The data stays on your machine; [PRIVACY.md](PRIVACY.md) lists the few network requests the plugin makes.
 
 <p align="center">
   <img src="skills/token-optimizer/assets/session-database-flow.svg" alt="Session database flow: tool calls compressed, archived, logged to SQLite, retrievable" width="900">
