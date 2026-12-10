@@ -347,7 +347,7 @@ var (
 // ---- diagnostics log (sessionstart_runner._write_diagnostics) ----------------------------
 
 // ssWriteDiagnostics appends text to <snapshot>/sessionstart_diagnostics.log
-// (capped to its last 256 KB), failing silently.
+// (rotated at 256 KB), failing silently.
 func ssWriteDiagnostics(snap, text string) {
 	if text == "" || snap == "" {
 		return
@@ -355,24 +355,11 @@ func ssWriteDiagnostics(snap, text string) {
 	if err := os.MkdirAll(snap, 0o777); err != nil {
 		return
 	}
-	path := filepath.Join(snap, ssDiagName)
 	if !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o666)
-	if err != nil {
-		return
-	}
-	_, werr := io.WriteString(f, ptQCRLF(text))
-	_ = f.Close()
-	if werr != nil {
-		return
-	}
-	if st, err := os.Stat(path); err == nil && st.Size() > ssDiagCap {
-		if data, err := os.ReadFile(path); err == nil && len(data) > ssDiagCap {
-			_ = os.WriteFile(path, data[len(data)-ssDiagCap:], 0o666)
-		}
-	}
+	// Rotated to .1 at the cap (pt_logrotate.go), no longer cut in place.
+	_ = ptAppendLog(filepath.Join(snap, ssDiagName), []byte(ptQCRLF(text)), 0o666, ssDiagCap)
 }
 
 // ---- once-per-session markers -----------------------------------------------------------

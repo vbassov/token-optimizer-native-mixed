@@ -63,7 +63,7 @@ func (e *ptQEnv) nudgeRows(sid string, kinds []string, tokens any, model, path s
 
 // nudgeDiag is nudge_followthrough._diagnostic(facade, exc): one
 // {"operation", "error"} line in SNAPSHOT_DIR/nudge-resolve.log (text mode:
-// "\r\n"), the file restarted past 64 KiB. Errors are swallowed.
+// "\r\n"), rotated at 64 KiB (pt_logrotate.go). Errors are swallowed.
 func (e *ptQEnv) nudgeDiag(class string) {
 	trends, ok := e.trendsDB()
 	if !ok {
@@ -73,29 +73,13 @@ func (e *ptQEnv) nudgeDiag(class string) {
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
-	path := filepath.Join(dir, "nudge-resolve.log")
-	line := `{"operation": "resolve", "error": "` + class + `"}`
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
-	if err != nil {
-		return
-	}
-	st, err := f.Stat()
-	if err != nil {
-		_ = f.Close()
-		return
-	}
-	if st.Size()+int64(len(line)+1) > 65536 {
-		_ = f.Close()
-		g, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
-		if err != nil {
-			return
-		}
-		_, _ = g.WriteString(line + "\r\n")
-		_ = g.Close()
-		return
-	}
-	_, _ = f.WriteString(line + "\r\n")
-	_ = f.Close()
+	ptNudgeResolveLog(filepath.Join(dir, "nudge-resolve.log"), class)
+}
+
+// ptNudgeResolveLog appends one nudge-resolve.log line, rotating the log at
+// 64 KiB (it used to be truncated there, dropping every line before).
+func ptNudgeResolveLog(path, class string) {
+	_ = ptAppendLog(path, []byte(`{"operation": "resolve", "error": "`+class+`"}`+"\r\n"), 0o600, 65536)
 }
 
 // recordNudges is nudge_followthrough.record for each row (errors swallowed).

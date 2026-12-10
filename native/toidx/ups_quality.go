@@ -377,7 +377,7 @@ func (t *upsTick) dryCheckpoints() {
 // ---- diagnostics log (userpromptsubmit_runner._write_diagnostics) -------------------
 
 // upsWriteDiagnostics appends text to <snapshot>/userpromptsubmit_diagnostics.log
-// (capped to its last 256 KB), failing silently.
+// (rotated at 256 KB, pt_logrotate.go), failing silently.
 func upsWriteDiagnostics(snap, text string) {
 	if text == "" {
 		return
@@ -389,18 +389,5 @@ func upsWriteDiagnostics(snap, text string) {
 	if !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o666)
-	if err != nil {
-		return
-	}
-	_, werr := io.WriteString(f, ptQCRLF(text))
-	_ = f.Close()
-	if werr != nil {
-		return
-	}
-	if st, err := os.Stat(path); err == nil && st.Size() > upsDiagCap {
-		if data, err := os.ReadFile(path); err == nil && len(data) > upsDiagCap {
-			_ = os.WriteFile(path, data[len(data)-upsDiagCap:], 0o666)
-		}
-	}
+	_ = ptAppendLog(path, []byte(ptQCRLF(text)), 0o666, upsDiagCap)
 }

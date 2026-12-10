@@ -56,12 +56,7 @@ func prrLogUnexpectedTool(snap, toolName string) {
 		{"tool_name", toolName},
 		{"event", "read_cache_invoked_for_non_read_tool"},
 	}, true, true) + "\n"
-	f, err := os.OpenFile(filepath.Join(dir, "unexpected_tool_invocations.jsonl"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
-	if err != nil {
-		return
-	}
-	_, _ = f.WriteString(line)
-	_ = f.Close()
+	_ = ptAppendLog(filepath.Join(dir, "unexpected_tool_invocations.jsonl"), []byte(line), 0o600, ptLogCapDiagnostic)
 }
 
 // run is the INSERT of trends._log_compression_event (errors are swallowed).

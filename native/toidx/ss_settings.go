@@ -311,25 +311,10 @@ func ssLogSettingsLeaseDenied(c *ssCtx) {
 	_ = f.Close()
 }
 
-// ssCapAppendLog is cache_policy._cap_append_log: past maxBytes keep the
-// newest half from its first full line, truncated in place.
+// ssCapAppendLog is cache_policy._cap_append_log: a log past maxBytes is
+// rotated to .1 (pt_logrotate.go) instead of having its tail rewritten in place.
 func ssCapAppendLog(p string, maxBytes int64) {
-	st, err := os.Stat(p)
-	if err != nil || st.Size() <= maxBytes {
-		return
-	}
-	raw, err := os.ReadFile(p)
-	if err != nil {
-		return
-	}
-	tail := raw
-	if half := int(maxBytes / 2); len(raw) > half {
-		tail = raw[len(raw)-half:]
-	}
-	if nl := strings.IndexByte(string(tail), '\n'); nl >= 0 && nl < len(tail)-1 {
-		tail = tail[nl+1:]
-	}
-	_ = os.WriteFile(p, tail, 0o666)
+	ptRotateLog(p, maxBytes+1) // past maxBytes, as before
 }
 
 // ---- the guard and the locked write -------------------------------------------------

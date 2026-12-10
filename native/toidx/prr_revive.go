@@ -211,7 +211,7 @@ func (r *prrRevive) run(j *prrJob, stdout io.Writer) bool {
 	if err := pyMkdir(dir, 0o700); err != nil {
 		return true
 	}
-	if err := prrAppendLine(filepath.Join(dir, "periphery_exposures.jsonl"), row+"}"); err != nil {
+	if err := prrAppendLineCapped(filepath.Join(dir, "periphery_exposures.jsonl"), row+"}", ptLogCapPeriphery); err != nil {
 		return true
 	}
 	parent := r.parentSID

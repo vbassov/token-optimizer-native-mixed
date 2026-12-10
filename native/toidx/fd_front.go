@@ -25,7 +25,7 @@ import (
 const fdBootstrapThrottle = 10 * time.Minute
 
 // fdLogFailure appends one line to native-hook/front-door-errors.log (best
-// effort, capped to the last 64 KiB when it grows past 128 KiB).
+// effort, rotated at 128 KiB: pt_logrotate.go).
 func fdLogFailure(msg string) {
 	dir, ok := hookStateDir()
 	if !ok {
@@ -34,18 +34,8 @@ func fdLogFailure(msg string) {
 	if os.MkdirAll(dir, 0o700) != nil {
 		return
 	}
-	p := filepath.Join(dir, "front-door-errors.log")
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
-	if err != nil {
-		return
-	}
-	_, _ = f.WriteString(time.Now().Format("2006-01-02T15:04:05") + " " + msg + "\n")
-	_ = f.Close()
-	if st, err := os.Stat(p); err == nil && st.Size() > 128*1024 {
-		if data, err := os.ReadFile(p); err == nil {
-			_ = os.WriteFile(p, data[len(data)-64*1024:], 0o600)
-		}
-	}
+	_ = ptAppendLog(filepath.Join(dir, "front-door-errors.log"),
+		[]byte(time.Now().Format("2006-01-02T15:04:05")+" "+msg+"\n"), 0o600, 128*1024)
 }
 
 // fdKickBootstrap starts the bootstrap script detached and hidden. root is the

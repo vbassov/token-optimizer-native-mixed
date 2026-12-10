@@ -288,12 +288,7 @@ func prrRecordExposures(snap, sessionID, toolUseID string, shown []string, langu
 	if err := pyMkdir(dir, 0o700); err != nil {
 		return
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "periphery_exposures.jsonl"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
-	if err != nil {
-		return
-	}
-	_, _ = f.WriteString(b.String())
-	_ = f.Close()
+	_ = ptAppendLog(filepath.Join(dir, "periphery_exposures.jsonl"), []byte(b.String()), 0o600, ptLogCapPeriphery)
 }
 
 // ---- structure_map.resolve_one_hop_relationships --------------------------------------

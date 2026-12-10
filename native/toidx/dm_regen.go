@@ -5,7 +5,6 @@ package main
 // refresh (_maybe_refresh_dashboard + _reap_bg_regen) and the log cap.
 
 import (
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -27,38 +26,10 @@ func dmBase(p string) string        { return filepath.Base(p) }
 func dmExt(p string) string         { return filepath.Ext(p) }
 func dmUTF8Valid(b []byte) bool     { return utf8.Valid(b) }
 
-// capLog is _cap_log: keep a log under max bytes by dropping its older half,
-// truncating in place. Never fails.
+// capLog is _cap_log: a log past max bytes is rotated to .1 (pt_logrotate.go)
+// instead of having its older half cut in place. Never fails.
 func dmCapLog(path string, max int64) {
-	st, err := os.Stat(path)
-	if err != nil || st.Size() <= max {
-		return
-	}
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	keep := max / 2
-	if _, err := f.Seek(-keep, io.SeekEnd); err != nil {
-		return
-	}
-	tail, err := io.ReadAll(f)
-	if err != nil {
-		return
-	}
-	for i, c := range tail {
-		if c == '\n' {
-			if i < len(tail)-1 {
-				tail = tail[i+1:]
-			}
-			break
-		}
-	}
-	if _, err := f.WriteAt(tail, 0); err != nil {
-		return
-	}
-	_ = f.Truncate(int64(len(tail)))
+	ptRotateLog(path, max+1)
 }
 
 // logRegen is _log_regen(msg). Never raises.

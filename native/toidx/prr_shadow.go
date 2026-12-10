@@ -171,7 +171,7 @@ func prrRecordControl(snap, sessionID, toolUseID, path, language, band string) {
 	if err := pyMkdir(dir, 0o700); err != nil {
 		return
 	}
-	_ = prrAppendLine(filepath.Join(dir, "periphery_exposures.jsonl"), row)
+	_ = prrAppendLineCapped(filepath.Join(dir, "periphery_exposures.jsonl"), row, ptLogCapPeriphery)
 }
 
 // run writes the shadow measurement in Python's order.

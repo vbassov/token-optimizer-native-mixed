@@ -169,6 +169,7 @@ func (c *dkModCtx) log(details pyObj) {
 	cmDumpsCompact(&b, append(pyObj{{"timestamp", ptNow()}}, details...))
 	line := b.String()
 	path := filepath.Join(c.snap, "mod-actions.log")
+	ptRotateLog(path, ptLogCapDiagnostic)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return

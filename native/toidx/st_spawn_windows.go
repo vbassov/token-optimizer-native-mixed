@@ -47,12 +47,8 @@ func stLogSpawnFailure(snap, msg string) {
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "spawn-failures.log"), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o666)
-	if err != nil {
-		return
-	}
-	_, _ = f.WriteString(time.Now().Format("2006-01-02T15:04:05") + " " + msg + "\r\n")
-	_ = f.Close()
+	_ = ptAppendLog(filepath.Join(dir, "spawn-failures.log"),
+		[]byte(time.Now().Format("2006-01-02T15:04:05")+" "+msg+"\r\n"), 0o666, colBfAppendLogMax+1)
 }
 
 // stStateLock takes the keep-warm state lock <dir>/.keepwarm-pauses-v2.lock

@@ -336,17 +336,8 @@ func fdConsentDiag(why string) {
 	if os.MkdirAll(filepath.Dir(p), 0o777) != nil {
 		return
 	}
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o666)
-	if err != nil {
-		return
-	}
-	_, _ = f.WriteString("[Token Optimizer] _check_consent unexpected error, failing open: " + why + "\n")
-	_ = f.Close()
-	if st, err := os.Stat(p); err == nil && st.Size() > fdConsentLogCap {
-		if data, err := os.ReadFile(p); err == nil {
-			_ = os.WriteFile(p, data[len(data)-fdConsentLogCap:], 0o666)
-		}
-	}
+	_ = ptAppendLog(p, []byte("[Token Optimizer] _check_consent unexpected error, failing open: "+why+"\n"),
+		0o666, fdConsentLogCap) // rotated at the cap (pt_logrotate.go)
 }
 
 // fdPluginDataIdentity is plugin_env.resolve_claude_plugin_data_env: the

@@ -147,12 +147,8 @@ func flAnnounceReclaim(msg, active string) {
 	if pyMkdir(dir, 0o700) != nil {
 		return
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "orphan-reclamation.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	_, _ = fmt.Fprintf(f, "%d %s\r\n", time.Now().Unix(), msg)
+	_ = ptAppendLog(filepath.Join(dir, "orphan-reclamation.log"),
+		[]byte(fmt.Sprintf("%d %s\r\n", time.Now().Unix(), msg)), 0o600, ptLogCapDiagnostic)
 }
 
 // trends is _prune_trends_db(): a no-op unless

@@ -810,33 +810,11 @@ func (n *dbSvEstNudge) classify(rows []pyObj, emitted any, newRows []pyObj) dbSv
 // ---- _diagnostic ---------------------------------------------------------------------------
 
 // diag is nudge_followthrough._diagnostic(facade, exc): one {"operation", "error"} line in
-// SNAPSHOT_DIR/nudge-resolve.log (text mode: "\r\n"), the file restarted past 64 KiB.
+// SNAPSHOT_DIR/nudge-resolve.log (text mode: "\r\n"), rotated at 64 KiB.
 func (n *dbSvEstNudge) diag(class string) {
 	dir := n.c.SnapshotDir
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
-	path := filepath.Join(dir, "nudge-resolve.log")
-	line := `{"operation": "resolve", "error": "` + class + `"}`
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
-	if err != nil {
-		return
-	}
-	st, err := f.Stat()
-	if err != nil {
-		_ = f.Close()
-		return
-	}
-	if st.Size()+int64(len(line)+1) > 65536 {
-		_ = f.Close()
-		g, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
-		if err != nil {
-			return
-		}
-		_, _ = g.WriteString(line + "\r\n")
-		_ = g.Close()
-		return
-	}
-	_, _ = f.WriteString(line + "\r\n")
-	_ = f.Close()
+	ptNudgeResolveLog(filepath.Join(dir, "nudge-resolve.log"), class)
 }

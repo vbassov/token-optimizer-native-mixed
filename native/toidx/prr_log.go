@@ -15,7 +15,6 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -30,16 +29,12 @@ func prrNewline() string {
 
 // prrAppendLine is os.open(O_WRONLY|O_CREAT|O_APPEND, 0o600) + a text-mode
 // write of line + "\n". Errors are the caller's to swallow.
-func prrAppendLine(path, line string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = f.WriteString(line + prrNewline())
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	return err
+func prrAppendLine(path, line string) error { return prrAppendLineCapped(path, line, 0) }
+
+// prrAppendLineCapped is prrAppendLine for a diagnostics log that rotates at
+// maxBytes (pt_logrotate.go).
+func prrAppendLineCapped(path, line string, maxBytes int64) error {
+	return ptAppendLog(path, []byte(line+prrNewline()), 0o600, maxBytes)
 }
 
 // prrSafeID is re.sub(r"[^a-zA-Z0-9_-]", "", s) or "unknown".
@@ -162,5 +157,5 @@ func (f *prrFunnel) finish(snap string) {
 	if err := pyMkdir(dir, 0o700); err != nil {
 		return
 	}
-	_ = prrAppendLine(filepath.Join(dir, "structure_funnel.jsonl"), f.line())
+	_ = prrAppendLineCapped(filepath.Join(dir, "structure_funnel.jsonl"), f.line(), ptLogCapFunnel)
 }

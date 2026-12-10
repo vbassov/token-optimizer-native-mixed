@@ -43,10 +43,6 @@ func ptRenameReplace(src, dst string) error {
 
 func ptRenamePosix(src, dst string) error {
 	wrap := func(err error) error { return &os.LinkError{Op: "rename", Old: src, New: dst, Err: err} }
-	nt, err := ptNTPath(dst)
-	if err != nil {
-		return wrap(err)
-	}
 	from, err := windows.UTF16PtrFromString(ptLongPath(src))
 	if err != nil {
 		return wrap(err)
@@ -58,6 +54,19 @@ func ptRenamePosix(src, dst string) error {
 		return wrap(err)
 	}
 	defer windows.CloseHandle(h)
+	if err := ptRenameHandle(h, dst); err != nil {
+		return wrap(err)
+	}
+	return nil
+}
+
+// ptRenameHandle renames the file open as h (with DELETE access) over dst,
+// with POSIX semantics.
+func ptRenameHandle(h windows.Handle, dst string) error {
+	nt, err := ptNTPath(dst)
+	if err != nil {
+		return err
+	}
 	name := windows.StringToUTF16(nt) // with the trailing NUL
 	// FILE_RENAME_INFO: Flags (4) + pad (4), RootDirectory (8),
 	// FileNameLength (4), FileName; 8-byte aligned storage.
@@ -68,10 +77,7 @@ func ptRenamePosix(src, dst string) error {
 	*(*uint32)(p) = ptRenameReplaceIfExists | ptRenamePosixSemantics
 	*(*uint32)(unsafe.Add(p, 16)) = uint32((len(name) - 1) * 2)
 	copy(unsafe.Slice((*uint16)(unsafe.Add(p, nameOff)), len(name)), name)
-	if err := windows.SetFileInformationByHandle(h, windows.FileRenameInfoEx, (*byte)(p), uint32(size)); err != nil {
-		return wrap(err)
-	}
-	return nil
+	return windows.SetFileInformationByHandle(h, windows.FileRenameInfoEx, (*byte)(p), uint32(size))
 }
 
 // ptNTPath is path as an NT object path (\??\C:\..., \??\UNC\server\...).
