@@ -663,7 +663,7 @@ func rpAcWrite(c *dbCtx, steps []rpAcStep) {
 }
 
 // rpAcStepRun is one boundary from the overlap check on: false stops the refresh.
-func rpAcStepRun(conn *pyDB, st *rpAcStep) bool {
+func rpAcStepRun(conn *sqlDB, st *rpAcStep) bool {
 	overlap, ok := rpAcManualOverlap(conn, st.sid, st.uuid, st.rawID)
 	if !ok {
 		return false
@@ -714,7 +714,7 @@ func rpAcStepRun(conn *pyDB, st *rpAcStep) bool {
 }
 
 // rpAcBook is the BEGIN IMMEDIATE try block: false is a raise (the caller rolls back).
-func rpAcBook(conn *pyDB, st *rpAcStep) bool {
+func rpAcBook(conn *sqlDB, st *rpAcStep) bool {
 	e := st.est
 	old, err := conn.queryRow(rpAcReceiptSQL, st.uuid, st.boundaryID)
 	if err != nil {
@@ -756,7 +756,7 @@ func rpAcBook(conn *pyDB, st *rpAcStep) bool {
 
 // rpAcManualOverlap is _manual_overlap(conn, sid, session_uuid, boundary_id): ok=false where
 // it raises (a database error, or re.search on a truthy detail that is not a str).
-func rpAcManualOverlap(conn *pyDB, sid, uuid, boundaryID string) (overlap, ok bool) {
+func rpAcManualOverlap(conn *sqlDB, sid, uuid, boundaryID string) (overlap, ok bool) {
 	rows, err := conn.query(rpAcOverlapSQL, sid, uuid, sid, uuid)
 	if err != nil {
 		return false, false

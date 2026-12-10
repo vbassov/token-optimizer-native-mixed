@@ -28,7 +28,7 @@ const (
 )
 
 // dbTrendsQ is conn.execute(sql, args).fetchall(); a database error raises sqlite3.Error.
-func dbTrendsQ(db *pyDB, sql string, args ...any) [][]any {
+func dbTrendsQ(db *sqlDB, sql string, args ...any) [][]any {
 	rows, err := db.query(sql, args...)
 	if err != nil {
 		dbTrendsThrow("sqlite3.Error")
@@ -41,7 +41,7 @@ func dbTrendsCutoff(c *dbCtx, days int) string {
 }
 
 // dbTrendsColumns is {r[1] for r in PRAGMA table_info(session_log)}.
-func dbTrendsColumns(db *pyDB) map[string]bool {
+func dbTrendsColumns(db *sqlDB) map[string]bool {
 	cols := map[string]bool{}
 	for _, r := range dbTrendsQ(db, "PRAGMA table_info(session_log)") {
 		if s, ok := r[1].(string); ok {
@@ -52,7 +52,7 @@ func dbTrendsColumns(db *pyDB) map[string]bool {
 }
 
 // dbTrendsWindowPredicate is _activity_window_predicate(conn, cutoff).
-func dbTrendsWindowPredicate(db *pyDB, cutoff string) (string, []any) {
+func dbTrendsWindowPredicate(db *sqlDB, cutoff string) (string, []any) {
 	if !dbTrendsColumns(db)["last_activity_day"] {
 		return "", nil
 	}
@@ -60,7 +60,7 @@ func dbTrendsWindowPredicate(db *pyDB, cutoff string) (string, []any) {
 }
 
 // dbTrendsEnsureView is ensure_activity_view(conn).
-func dbTrendsEnsureView(db *pyDB) {
+func dbTrendsEnsureView(db *sqlDB) {
 	if err := colEnsureActivityView(db); err != nil {
 		dbTrendsThrow("sqlite3.Error")
 	}
@@ -97,7 +97,7 @@ func dbTrendsKeyedRows(rows [][]any) jsonObj {
 
 // dbTrendsQuery is _query_trends_db(conn, days): the dict, or nil (None) when the window has no
 // session and every row is dated.
-func dbTrendsQuery(c *dbCtx, db *pyDB, days int) jsonObj {
+func dbTrendsQuery(c *dbCtx, db *sqlDB, days int) jsonObj {
 	cutoff := dbTrendsCutoff(c, days)
 	dbTrendsEnsureView(db)
 	windowPred, windowParams := dbTrendsWindowPredicate(db, cutoff)
@@ -724,7 +724,7 @@ func dbTrendsBand(score any) string {
 // ---- _query_dashboard_population_metrics / _dashboard_spent_token_basis --------------------------
 
 // dbTrendsPopulation is _query_dashboard_population_metrics(conn, days).
-func dbTrendsPopulation(c *dbCtx, db *pyDB, days int) jsonObj {
+func dbTrendsPopulation(c *dbCtx, db *sqlDB, days int) jsonObj {
 	dbTrendsEnsureView(db)
 	row := dbTrendsQ(db, `SELECT COUNT(*) AS all_n,
                   SUM(CASE WHEN COALESCE(is_sidechain,0)=0 THEN 1 ELSE 0 END) AS main_n,
@@ -759,7 +759,7 @@ func dbTrendsSpentDailyUsage(parent, combined any) (any, string) {
 }
 
 // dbTrendsSpentBasis is savings._dashboard_spent_token_basis(conn, days).
-func dbTrendsSpentBasis(c *dbCtx, db *pyDB, days int) jsonObj {
+func dbTrendsSpentBasis(c *dbCtx, db *sqlDB, days int) jsonObj {
 	cutoff := dbTrendsCutoff(c, days)
 	cols := dbTrendsColumns(db)
 	parent, daily, side := "NULL", "NULL", "0"

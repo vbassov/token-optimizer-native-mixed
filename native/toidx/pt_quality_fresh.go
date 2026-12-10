@@ -167,7 +167,7 @@ func (e *ptQEnv) checkpointRestoreRecoveryTokens(sid string, floor int64) int64 
 	if !ok {
 		return floor
 	}
-	db, ok := pyConnectRO(filepath.Join(filepath.Dir(trends), "session-store", sid+".db"), time.Second)
+	db, ok := sqlConnectRO(filepath.Join(filepath.Dir(trends), "session-store", sid+".db"), time.Second)
 	if !ok {
 		return floor
 	}

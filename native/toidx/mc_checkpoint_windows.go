@@ -471,7 +471,7 @@ var mcCheckpointSIDRe = lazyRe(`^([0-9a-fA-F-]{8,})-\d{8}-\d{6}-`)
 // mcCandidateRows is the session_log query of resume_lean_candidates; nil
 // (Python's rows = []) when the database does not open or the query fails.
 func mcCandidateRows(path string, days, limit int) [][]any {
-	db, ok := pyConnectRO(path, 5*time.Second)
+	db, ok := sqlConnectRO(path, 5*time.Second)
 	if !ok {
 		return nil
 	}

@@ -354,7 +354,7 @@ func (d *ucDoctor) trends() {
 		d.add(false, "Trends DB", mcHint(d.x.c, "not found (fix: python3 measure.py collect)"))
 		return
 	}
-	if db, ok := pyConnectRO(path, 5*time.Second); ok {
+	if db, ok := sqlConnectRO(path, 5*time.Second); ok {
 		defer db.close()
 		row, err := db.queryRow("SELECT COUNT(*) FROM session_log")
 		if err == nil && len(row) == 1 {

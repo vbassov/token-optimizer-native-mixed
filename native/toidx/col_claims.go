@@ -132,7 +132,7 @@ func colHashText(v any) int64 {
 }
 
 // colLiveUsageOwners is _live_usage_owners(conn).
-func colLiveUsageOwners(db *pyDB) map[int64]bool {
+func colLiveUsageOwners(db *sqlDB) map[int64]bool {
 	live := map[int64]bool{}
 	for _, table := range []string{"session_log", "session_log_aliases"} {
 		rows, err := db.query("SELECT session_uuid, jsonl_path FROM " + table)
@@ -155,7 +155,7 @@ func colLiveUsageOwners(db *pyDB) map[int64]bool {
 }
 
 // colClaimState is _claim_state(conn, owner_id, keys, live_owners) -> (others, own).
-func colClaimState(db *pyDB, ownerID string, keys []string, live map[int64]bool) (map[string]*colShare, map[string]*colShare) {
+func colClaimState(db *sqlDB, ownerID string, keys []string, live map[int64]bool) (map[string]*colShare, map[string]*colShare) {
 	others, own, _ := colClaimStateUnknown(db, ownerID, keys, live)
 	return others, own
 }
@@ -163,7 +163,7 @@ func colClaimState(db *pyDB, ownerID string, keys []string, live map[int64]bool)
 // colClaimStateUnknown is colClaimState that also says whether a claim of
 // another owner was skipped because that owner is not in live (dead, or
 // ingested by another collect after live was read).
-func colClaimStateUnknown(db *pyDB, ownerID string, keys []string, live map[int64]bool) (others, own map[string]*colShare, unknown bool) {
+func colClaimStateUnknown(db *sqlDB, ownerID string, keys []string, live map[int64]bool) (others, own map[string]*colShare, unknown bool) {
 	me := colStableHash63(ownerID)
 	byHash := map[int64]string{}
 	var hashes []int64
@@ -192,7 +192,7 @@ func colClaimStateUnknown(db *pyDB, ownerID string, keys []string, live map[int6
 			panic(err)
 		}
 		for _, r := range rows {
-			rh, _ := pyColInt(r[0])
+			rh, _ := sqlColInt(r[0])
 			oh, ok := r[1].(int64)
 			var target map[string]*colShare
 			isOwn := false
@@ -277,7 +277,7 @@ func colNetOfCounted(requests *colReqs, counted, own map[string]*colShare) *colR
 }
 
 // colRetainedRequests is _retained_requests(conn, owner_id, keys).
-func colRetainedRequests(db *pyDB, ownerID string, keys []string) *colReqs {
+func colRetainedRequests(db *sqlDB, ownerID string, keys []string) *colReqs {
 	present := map[int64]bool{}
 	for _, k := range keys {
 		if b, ok := colRequestBaseKey(k); ok {
@@ -318,7 +318,7 @@ func colRetainedRequests(db *pyDB, ownerID string, keys []string) *colReqs {
 }
 
 // colClaimRequests is _claim_requests(conn, owner_id, net_requests).
-func colClaimRequests(db *pyDB, ownerID string, net *colReqs) {
+func colClaimRequests(db *sqlDB, ownerID string, net *colReqs) {
 	me := colStableHash63(ownerID)
 	var order []int64
 	rows := map[int64][]any{}
@@ -663,7 +663,7 @@ func colParsedNetOfLedger(parsed jsonObj, ledger map[string]*colShare) jsonObj {
 }
 
 // colStaleUsageRowPaths is _stale_usage_row_paths(conn).
-func colStaleUsageRowPaths(db *pyDB) map[string]bool {
+func colStaleUsageRowPaths(db *sqlDB) map[string]bool {
 	out := map[string]bool{}
 	rows, err := db.query("SELECT jsonl_path FROM session_log WHERE jsonl_path IS NOT NULL "+
 		"AND (usage_parser_version IS NULL OR usage_parser_version < ?)", int64(colUsageParserVersion))
@@ -691,7 +691,7 @@ func colStaleUsageRowPaths(db *pyDB) map[string]bool {
 
 // colStampUsageParserVersion is _stamp_usage_parser_version(conn, filepath): the
 // usage parser and the message rule the row now follows.
-func colStampUsageParserVersion(db *pyDB, path string) {
+func colStampUsageParserVersion(db *sqlDB, path string) {
 	colSW(db, "UPDATE session_log SET usage_parser_version = ? WHERE jsonl_path = ?",
 		[]any{int64(colUsageParserVersion), path}, nil)
 	colSW(db, "UPDATE session_log SET messages_version = ? WHERE jsonl_path = ?",
@@ -766,7 +766,7 @@ func colActivityBounds(maps ...any) []string {
 // colSessionDailyUsage is _session_daily_usage(filepath, parsed,
 // subagent_files, conn, live_owners). parsed nil: parsed here (Python's None);
 // subs nil with haveSubs false: _session_subagent_files; db nil: no claims.
-func colSessionDailyUsage(e *colEnv, path string, parsed jsonObj, subs []string, haveSubs bool, db *pyDB, live map[int64]bool) jsonObj {
+func colSessionDailyUsage(e *colEnv, path string, parsed jsonObj, subs []string, haveSubs bool, db *sqlDB, live map[int64]bool) jsonObj {
 	if parsed == nil {
 		parsed = colParse(e, path)
 	}
@@ -811,7 +811,7 @@ type colEvidence struct {
 // subagent_files, conn, live_owners); nil when the transcript does not parse.
 // parsed nil means None (parsed here); haveSubs false means subagent_files
 // None; db nil means conn None.
-func colSessionActivityEvidence(e *colEnv, path string, parsed jsonObj, subs []string, haveSubs bool, db *pyDB, live map[int64]bool) *colEvidence {
+func colSessionActivityEvidence(e *colEnv, path string, parsed jsonObj, subs []string, haveSubs bool, db *sqlDB, live map[int64]bool) *colEvidence {
 	if parsed == nil {
 		parsed = colParse(e, path)
 		if parsed == nil {

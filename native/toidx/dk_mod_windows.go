@@ -279,7 +279,7 @@ func (c *dkModCtx) ensureReady() string {
 }
 
 // connect is _init_trends_db() on a database it leaves as is.
-func (c *dkModCtx) connect() *pyDB {
+func (c *dkModCtx) connect() *sqlDB {
 	if class := c.ensureReady(); class != "" {
 		dkModRaise(class)
 	}
@@ -341,20 +341,20 @@ func dkModDB(err error) {
 	if err == nil {
 		return
 	}
-	var pe *pyDBError
+	var pe *sqlError
 	if errors.As(err, &pe) {
 		dkModRaise(pe.class)
 	}
 	ptQFail("database error this port does not classify")
 }
 
-func dkModExec(db *pyDB, sql string, args ...any) int64 {
+func dkModExec(db *sqlDB, sql string, args ...any) int64 {
 	n, err := db.exec(sql, args...)
 	dkModDB(err)
 	return n
 }
 
-func dkModQuery(db *pyDB, sql string, args ...any) [][]any {
+func dkModQuery(db *sqlDB, sql string, args ...any) [][]any {
 	rows, err := db.query(sql, args...)
 	dkModDB(err)
 	return rows
@@ -362,7 +362,7 @@ func dkModQuery(db *pyDB, sql string, args ...any) [][]any {
 
 // dkModGuard is `except Exception: conn.rollback(); raise` plus
 // `finally: conn.close()` (deferred).
-func dkModGuard(db *pyDB) {
+func dkModGuard(db *sqlDB) {
 	if r := recover(); r != nil {
 		_ = db.rollback()
 		db.close()

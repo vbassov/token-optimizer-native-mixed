@@ -90,7 +90,7 @@ func (e *colEnv) colParseCollected(v any) (colEpoch, bool) {
 }
 
 // colIsFileCollected is _is_file_collected(conn, path, check_mtime=True).
-func colIsFileCollected(e *colEnv, db *pyDB, path string) bool {
+func colIsFileCollected(e *colEnv, db *sqlDB, path string) bool {
 	row, err := db.queryRow("SELECT collected_at FROM session_log WHERE jsonl_path = ?", path)
 	colMust(err)
 	if row == nil {
@@ -120,7 +120,7 @@ type colCollectedRows struct {
 	observed map[string]any // session_log.transcript_mtime
 }
 
-func colLoadCollectedRows(db *pyDB) *colCollectedRows {
+func colLoadCollectedRows(db *sqlDB) *colCollectedRows {
 	r := &colCollectedRows{at: map[string]any{}, observed: map[string]any{}}
 	rows, err := db.query("SELECT jsonl_path, collected_at FROM session_log_aliases")
 	if err != nil {
@@ -146,7 +146,7 @@ func colLoadCollectedRows(db *pyDB) *colCollectedRows {
 
 // colIsFileCollectedFast answers from the snapshot when it says collected;
 // otherwise it asks colIsFileCollected.
-func colIsFileCollectedFast(e *colEnv, db *pyDB, rows *colCollectedRows, path string) bool {
+func colIsFileCollectedFast(e *colEnv, db *sqlDB, rows *colCollectedRows, path string) bool {
 	if rows != nil {
 		if at, ok := rows.at[path]; ok {
 			obs, has := rows.observed[path]
@@ -165,7 +165,7 @@ func colIsFileCollectedFast(e *colEnv, db *pyDB, rows *colCollectedRows, path st
 // colCollectedSince is the rest of _is_file_collected once the collected_at
 // of path is known: no file (or subagent file) changed after it. observed is
 // session_log.transcript_mtime when the caller has it (nil: queried).
-func colCollectedSince(e *colEnv, db *pyDB, path string, at any, observed *any) bool {
+func colCollectedSince(e *colEnv, db *sqlDB, path string, at any, observed *any) bool {
 	collected, ok := e.colParseCollected(at)
 	if !ok {
 		return false
@@ -372,7 +372,7 @@ const colSessionLogWhere = `
 
 // colAbort is the `conn.rollback(); parse_truncated = True; break` of a
 // session_write that returned None.
-func colAbort(db *pyDB, out *colLoopOut) {
+func colAbort(db *sqlDB, out *colLoopOut) {
 	colMust(db.rollback())
 	out.ParseTruncated = true
 }
@@ -385,7 +385,7 @@ var colRederivedTables = []string{"session_log_aliases", "usage_request_claims",
 	"skill_daily", "subagent_daily"}
 
 // colRebuildWipe clears what `collect --rebuild` re-derives from transcripts.
-func colRebuildWipe(db *pyDB) {
+func colRebuildWipe(db *sqlDB) {
 	// Mark the version first so a killed process does not trigger it again.
 	_, err := db.exec("PRAGMA user_version = 3")
 	colMust(err)
@@ -480,7 +480,7 @@ func colCore(e *colEnv) colLoopOut {
 
 // colOwnerHasClaims says whether owner holds claims (true when it cannot
 // tell, so the DELETE still runs).
-func colOwnerHasClaims(db *pyDB, ownerHash int64) bool {
+func colOwnerHasClaims(db *sqlDB, ownerHash int64) bool {
 	row, err := db.queryRow("SELECT 1 FROM usage_request_claims WHERE owner_hash = ? LIMIT 1", ownerHash)
 	return err != nil || row != nil
 }
@@ -494,12 +494,12 @@ type colLive struct {
 
 // colDataVersion is PRAGMA data_version: it changes when another connection
 // commits (-1 when it cannot be read, which forces the next refresh).
-func colDataVersion(db *pyDB) int64 {
+func colDataVersion(db *sqlDB) int64 {
 	row, err := db.queryRow("PRAGMA data_version")
 	if err != nil || row == nil {
 		return -1
 	}
-	n, ok := pyColInt(row[0])
+	n, ok := sqlColInt(row[0])
 	if !ok {
 		return -1
 	}
@@ -508,7 +508,7 @@ func colDataVersion(db *pyDB) int64 {
 
 // refresh adds the owners another collect made live since lv was read (its
 // session rows are committed). False when nothing was committed since.
-func (lv *colLive) refresh(db *pyDB) bool {
+func (lv *colLive) refresh(db *sqlDB) bool {
 	dv := colDataVersion(db)
 	if dv == lv.dv && dv != -1 {
 		return false
@@ -524,7 +524,7 @@ func (lv *colLive) refresh(db *pyDB) bool {
 // are read and its rows written (BEGIN IMMEDIATE, so a concurrent collect
 // waits until this one commits and then reads its claims). Lock contention
 // is retried as a session_log write is; false when it outlasts that budget.
-func colBeginWrite(db *pyDB) bool {
+func colBeginWrite(db *sqlDB) bool {
 	colCommitFile(db)
 	_, ok, err := colSessionWriteErr(db, "BEGIN IMMEDIATE", nil, nil, colSessionWriteBudget)
 	if err != nil {
@@ -536,7 +536,7 @@ func colBeginWrite(db *pyDB) bool {
 // colCommitFile commits what collect wrote so far. A database error leaves the
 // transaction to the next commit (the batch commit of the Python loop ignored
 // it the same way).
-func colCommitFile(db *pyDB) {
+func colCommitFile(db *sqlDB) {
 	if err := db.commit(); err != nil && colDBErr(err) == nil {
 		panic(err)
 	}
@@ -547,7 +547,7 @@ type colLogCols struct{ origin, usageVersion, messagesVersion bool }
 
 // colIngest is one iteration of the loop after the budget checks; false when
 // the file was not counted (continue), with out.ParseTruncated set for a break.
-func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, lv *colLive, rebuild bool, opt colLogCols) bool {
+func colIngest(e *colEnv, db *sqlDB, f colFile, out *colLoopOut, lv *colLive, rebuild bool, opt colLogCols) bool {
 	path := f.Path
 	started := ptPyNowISO(time.Now())
 	raw := colParse(e, path)

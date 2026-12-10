@@ -61,7 +61,7 @@ type dbSbarBucket struct {
 // ---- sqlite3 errors of the bucket queries ---------------------------------------------------
 
 // dbSbarSQL is a sqlite3.Error the bucket queries raised.
-type dbSbarSQL struct{ err *pyDBError }
+type dbSbarSQL struct{ err *sqlError }
 
 func dbSbarMust(err error) {
 	if err == nil {
@@ -74,7 +74,7 @@ func dbSbarMust(err error) {
 }
 
 // dbSbarCatchSQL runs fn; the sqlite3.Error it raised, or nil.
-func dbSbarCatchSQL(fn func()) (pe *pyDBError) {
+func dbSbarCatchSQL(fn func()) (pe *sqlError) {
 	defer func() {
 		switch r := recover().(type) {
 		case nil:
@@ -182,7 +182,7 @@ type dbSbarFeats struct {
 
 // dbSbarBuckets mirrors _realized_savings_buckets(conn, cutoff, session_uuid=sid,
 // by_day=byDay). A sqlite3.Error is raised as dbSbarSQL.
-func dbSbarBuckets(c *dbCtx, db *pyDB, cutoff string, sid *string, byDay bool) map[string]dbSbarBucket {
+func dbSbarBuckets(c *dbCtx, db *sqlDB, cutoff string, sid *string, byDay bool) map[string]dbSbarBucket {
 	params := []any{cutoff}
 	scope := ""
 	if sid != nil {
@@ -321,10 +321,10 @@ type dbSbarRead struct {
 }
 
 // dbSbarReadBuckets is the BEGIN ... COMMIT block on a read-only connection.
-func dbSbarReadBuckets(c *dbCtx, cutoff, sid string) (r dbSbarRead, pe *pyDBError) {
-	db, ok := pyConnectRO(c.TrendsDB, dbSbarROTimeout)
+func dbSbarReadBuckets(c *dbCtx, cutoff, sid string) (r dbSbarRead, pe *sqlError) {
+	db, ok := sqlConnectRO(c.TrendsDB, dbSbarROTimeout)
 	if !ok {
-		return r, &pyDBError{class: "OperationalError", msg: "unable to open database file"}
+		return r, &sqlError{class: "OperationalError", msg: "unable to open database file"}
 	}
 	defer db.close()
 	pe = dbSbarCatchSQL(func() {
@@ -582,7 +582,7 @@ func dbSbarStatusExtras(c *dbCtx) jsonObj {
 // dbSbarCountedHeadline mirrors counted_headline.cache_value: the since-install headline on a
 // 0.1 s read-only connection (any exception gives None).
 func dbSbarCountedHeadline(c *dbCtx) (out any) {
-	db, ok := pyConnectRO(c.TrendsDB, 100*time.Millisecond)
+	db, ok := sqlConnectRO(c.TrendsDB, 100*time.Millisecond)
 	if !ok {
 		return nil
 	}
@@ -625,7 +625,7 @@ func dbSbarNextAction(c *dbCtx) any {
 // connection, no transaction, every row of the session.
 func dbSbarSessionBucket(c *dbCtx, sid string) dbSBBucket {
 	return func() (int64, float64, error) {
-		db, ok := pyConnectRO(c.TrendsDB, dbSbarROTimeout)
+		db, ok := sqlConnectRO(c.TrendsDB, dbSbarROTimeout)
 		if !ok {
 			return 0, 0, errors.New("unable to open database file")
 		}

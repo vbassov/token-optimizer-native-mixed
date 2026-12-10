@@ -103,32 +103,32 @@ func colTBCheck(err error) {
 	colTBRaise("OSError")
 }
 
-func colTBExec(db *pyDB, sql string, args ...any) int64 {
+func colTBExec(db *sqlDB, sql string, args ...any) int64 {
 	n, err := db.exec(sql, args...)
 	colTBCheck(err)
 	return n
 }
 
-func colTBQuery(db *pyDB, sql string, args ...any) [][]any {
+func colTBQuery(db *sqlDB, sql string, args ...any) [][]any {
 	rows, err := db.query(sql, args...)
 	colTBCheck(err)
 	return rows
 }
 
-func colTBCommit(db *pyDB) { colTBCheck(db.commit()) }
+func colTBCommit(db *sqlDB) { colTBCheck(db.commit()) }
 
 // colTBYield commits what an evidence pass wrote so far before it reads the
 // next transcript, so the trends.db write lock is never held across a read
 // (audit D1: up to a second per pass). Each session's or file's rows stand on
 // their own (INSERT OR IGNORE / REPLACE, re-derived when missing), as the
 // upgrade drain's per-session commits already relied on.
-func colTBYield(db *pyDB) {
+func colTBYield(db *sqlDB) {
 	if db.inTransaction() {
 		colTBCommit(db)
 	}
 }
 
-func colTBColumns(db *pyDB, table string) map[string]bool {
+func colTBColumns(db *sqlDB, table string) map[string]bool {
 	cols := map[string]bool{}
 	for _, r := range colTBQuery(db, "PRAGMA table_info("+table+")") {
 		if s, ok := r[1].(string); ok {
@@ -139,7 +139,7 @@ func colTBColumns(db *pyDB, table string) map[string]bool {
 }
 
 // colTBCommitDrainSession is upgrade_drain_control.commit_drain_session(conn).
-func colTBCommitDrainSession(e *colEnv, db *pyDB) {
+func colTBCommitDrainSession(e *colEnv, db *sqlDB) {
 	if v, _ := e.getenv("TOKEN_OPTIMIZER_UPGRADE_DRAIN"); pyStrip(v) == "1" {
 		colTBCommit(db)
 	}
@@ -208,7 +208,7 @@ type colTBRunStats struct {
 	considered, filesScanned, toRanLedgerEmpty, mixed, rowsWritten, sizedMarkers, unsizedMarkers, noTranscript, pending int
 }
 
-func colTBRun(e *colEnv, db *pyDB, since string, maxFiles int, deadline float64, st *colTBRunStats) jsonObj {
+func colTBRun(e *colEnv, db *sqlDB, since string, maxFiles int, deadline float64, st *colTBRunStats) jsonObj {
 	errName := colTBTry(func() { colTBRunBody(e, db, since, maxFiles, deadline, st) })
 	out := jsonObj{{"sessions_considered", st.considered}, {"files_scanned", st.filesScanned},
 		{"to_ran_ledger_empty", st.toRanLedgerEmpty}, {"mixed_sessions", st.mixed}, {"rows_written", st.rowsWritten},
@@ -220,7 +220,7 @@ func colTBRun(e *colEnv, db *pyDB, since string, maxFiles int, deadline float64,
 	return out
 }
 
-func colTBRunBody(e *colEnv, db *pyDB, since string, maxFiles int, deadline float64, st *colTBRunStats) {
+func colTBRunBody(e *colEnv, db *sqlDB, since string, maxFiles int, deadline float64, st *colTBRunStats) {
 	for _, table := range []string{"compression_events", "savings_events"} {
 		cols := colTBColumns(db, table)
 		if !cols["origin"] {
@@ -341,7 +341,7 @@ func colTBEqStamp(v any, size, mtime int64) bool {
 }
 
 // colTBCursor is _cursor(conn).
-func colTBCursor(db *pyDB) jsonObj {
+func colTBCursor(db *sqlDB) jsonObj {
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS token_optimizer_meta (key TEXT PRIMARY KEY, value TEXT)")
 	rows := colTBQuery(db, "SELECT value FROM token_optimizer_meta WHERE key = ?", colTBMetaCursor)
 	value := jsonObj{}
@@ -375,7 +375,7 @@ func colTBCursor(db *pyDB) jsonObj {
 
 // colTBLocalEventSessions is local_event_sessions(conn) (only str members can
 // equal a candidate uuid).
-func colTBLocalEventSessions(db *pyDB) map[string]bool {
+func colTBLocalEventSessions(db *sqlDB) map[string]bool {
 	found := map[string]bool{}
 	for _, table := range []string{"savings_events", "compression_events"} {
 		var rows [][]any
@@ -397,7 +397,7 @@ func colTBLocalEventSessions(db *pyDB) map[string]bool {
 
 // colTBSessionHasLocal is local_event_sessions(conn) for one session, read
 // now: a hook row a drain wrote after the pass began counts.
-func colTBSessionHasLocal(db *pyDB, uuid string) bool {
+func colTBSessionHasLocal(db *sqlDB, uuid string) bool {
 	for _, table := range []string{"savings_events", "compression_events"} {
 		if len(colTBQuery(db, "SELECT 1 FROM "+table+" WHERE (session_uuid = ? OR session_id = ?) "+
 			"AND (origin IS NULL OR origin != ?) LIMIT 1", uuid, uuid, colTBOrigin)) > 0 {
@@ -409,7 +409,7 @@ func colTBSessionHasLocal(db *pyDB, uuid string) bool {
 
 // colTBCandidates is candidate_sessions(conn, since_date, _is_fixture_session_id):
 // uuids in first-seen order, each with its newest truthy logged path.
-func colTBCandidates(db *pyDB, since string) ([]string, []any) {
+func colTBCandidates(db *sqlDB, since string) ([]string, []any) {
 	rows := colTBQuery(db, "SELECT session_uuid, jsonl_path FROM session_log WHERE session_uuid IS NOT NULL AND date >= ? "+
 		"ORDER BY id", since)
 	var uuids []string
@@ -696,7 +696,7 @@ func colTBKey(v any) string {
 // ---- unmatched_markers / build_rows / write_rows --------------------------------------
 
 // colTBUnmatched is unmatched_markers(conn, session_uuid, scan, ...)["sized"].
-func colTBUnmatched(db *pyDB, uuid string, sized []colTBSized) []colTBSized {
+func colTBUnmatched(db *sqlDB, uuid string, sized []colTBSized) []colTBSized {
 	ce := colTBQuery(db, "SELECT timestamp, original_tokens, command_pattern FROM compression_events WHERE "+
 		"(session_uuid=? OR session_id=?) AND (origin IS NULL OR origin!=?) "+
 		"AND (feature LIKE 'bash_%' OR feature LIKE 'cmd_%' OR feature IN ('build_output_compress','crossturn_dedup','pipe_compress','large_output_policy'))",
@@ -834,7 +834,7 @@ func colTBBuildRows(uuid string, sized []colTBSized, inputRate func(any) any) (c
 }
 
 // colTBWriteRows is write_rows(conn, ce_rows, se_rows).
-func colTBWriteRows(db *pyDB, ce, se [][]any) int {
+func colTBWriteRows(db *sqlDB, ce, se [][]any) int {
 	var keys []string
 	for _, r := range ce {
 		keys = append(keys, r[len(r)-1].(string))
@@ -859,7 +859,7 @@ func colTBWriteRows(db *pyDB, ce, se [][]any) int {
 	return n
 }
 
-func colTBExisting(db *pyDB, keys []string) map[string]bool {
+func colTBExisting(db *sqlDB, keys []string) map[string]bool {
 	found := map[string]bool{}
 	for i := 0; i < len(keys); i += 400 {
 		part := keys[i:min(i+400, len(keys))]

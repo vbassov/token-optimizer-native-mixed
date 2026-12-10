@@ -688,7 +688,7 @@ func rgVerifiedReplacement(snap, sid, id string) (int64, string) {
 	if verdicts, _, ok := ptPlanVerify(snap, sid); ok && len(verdicts) > 0 {
 		ptRunVerify(snap, sid, verdicts)
 	}
-	db, exists := pyConnectRO(filepath.Join(snap, "trends.db"), 500*time.Millisecond)
+	db, exists := sqlConnectRO(filepath.Join(snap, "trends.db"), 500*time.Millisecond)
 	if !exists {
 		return 0, ""
 	}

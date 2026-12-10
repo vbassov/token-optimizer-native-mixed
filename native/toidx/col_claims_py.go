@@ -137,9 +137,9 @@ func colDumps(v any) string {
 	return jsonDumps(v, true, false)
 }
 
-// colDBErr is err as a *pyDBError (Python's sqlite3.Error), nil otherwise.
-func colDBErr(err error) *pyDBError {
-	var pe *pyDBError
+// colDBErr is err as a *sqlError (Python's sqlite3.Error), nil otherwise.
+func colDBErr(err error) *sqlError {
+	var pe *sqlError
 	if errors.As(err, &pe) {
 		return pe
 	}
@@ -155,7 +155,7 @@ func colMust(err error) {
 
 // colSW is upgrade_drain_control.session_write(conn, sql, params[, many]):
 // ok=false is None; err is a sqlite3.Error it raised.
-func colSW(db *pyDB, sql string, args []any, many [][]any) (rows int64, ok bool, err error) {
+func colSW(db *sqlDB, sql string, args []any, many [][]any) (rows int64, ok bool, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			switch x := r.(type) {
@@ -184,12 +184,12 @@ func colSW(db *pyDB, sql string, args []any, many [][]any) (rows int64, ok bool,
 // colSessionLogDeferred is the OperationalError SessionLogConnection raises
 // when session_write returns None for a direct session_log write.
 func colSessionLogDeferred() error {
-	return &pyDBError{class: "OperationalError", msg: "session_log write deferred: database is locked"}
+	return &sqlError{class: "OperationalError", msg: "session_log write deferred: database is locked"}
 }
 
 // colSLExec is SessionLogConnection.execute/executemany for a statement that
 // writes session_log: session_write, None raising OperationalError.
-func colSLExec(db *pyDB, sql string, args []any, many [][]any) (int64, error) {
+func colSLExec(db *sqlDB, sql string, args []any, many [][]any) (int64, error) {
 	n, ok, err := colSW(db, sql, args, many)
 	if err != nil {
 		return 0, err
@@ -202,7 +202,7 @@ func colSLExec(db *pyDB, sql string, args []any, many [][]any) (int64, error) {
 
 // colClaimExecMany is Connection.executemany for a statement that does not
 // touch session_log: rows run in order, the first error stops it.
-func colClaimExecMany(db *pyDB, sql string, rows [][]any) error {
+func colClaimExecMany(db *sqlDB, sql string, rows [][]any) error {
 	for _, r := range rows {
 		if _, err := db.exec(sql, colBindAll(r)...); err != nil {
 			return err

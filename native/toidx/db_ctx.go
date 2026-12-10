@@ -36,7 +36,7 @@ type dbCtx struct {
 	building map[string]bool
 	depth    int // nesting of run(), for TOKEN_OPTIMIZER_DASHBOARD_TIMING
 	memo     map[string]any
-	db       *pyDB
+	db       *sqlDB
 }
 
 // savDays is the days _dashboard_savings_data passes down (30 in the dashboard build).
@@ -106,12 +106,12 @@ func (c *dbCtx) registry() *dbRegistry {
 }
 
 // DB is trends.db, read-only, opened once per build. The build never creates it.
-func (c *dbCtx) DB() (*pyDB, error) {
+func (c *dbCtx) DB() (*sqlDB, error) {
 	if c.db != nil {
 		return c.db, nil
 	}
 	// _SQLITE_BUSY_TIMEOUT of the Python readers is 5 s.
-	db, ok := pyConnectRO(c.TrendsDB, 5*time.Second)
+	db, ok := sqlConnectRO(c.TrendsDB, 5*time.Second)
 	if !ok {
 		return nil, errors.New("trends.db is missing or unreadable")
 	}

@@ -716,7 +716,7 @@ func ptWriteSavingsEvent(snap, eventType string, tokens int64, sid, detail strin
 		Cols: []string{"timestamp", "event_type", "tokens_saved", "cost_saved_usd", "session_id", "detail", "origin"},
 		Vals: []any{ptPyNowISO(time.Now()), eventType, tokens, float64(tokens) * costPerMtok / 1_000_000, sid, detail, ptRunOrigin()}}
 	dbPath := filepath.Join(snap, "trends.db")
-	db, err := pyConnect(dbPath, 50*time.Millisecond, false)
+	db, err := sqlConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
 		trendsSpoolOnBusy(snap, err, row)
 		return
@@ -904,7 +904,7 @@ func ptVerdictFor(length int, marker bool, original, pointer int64) string {
 // ptPlanVerify plans archive_verify.verify(trends_db, sid) and the
 // rejection query after it: (verdicts to write, rejected, ok).
 func ptPlanVerify(snap, sid string) ([]ptVerdict, bool, bool) {
-	db, exists := pyConnectRO(filepath.Join(snap, "trends.db"), 500*time.Millisecond)
+	db, exists := sqlConnectRO(filepath.Join(snap, "trends.db"), 500*time.Millisecond)
 	if !exists {
 		if _, err := os.Lstat(filepath.Join(snap, "trends.db")); err == nil {
 			return nil, false, false // there but unreadable
@@ -1122,7 +1122,7 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 // ptRunVerify is archive_verify.verify's writes: _connect creates the table,
 // the planned verdicts commit.
 func ptRunVerify(snap, sid string, verdicts []ptVerdict) {
-	db, err := pyConnect(filepath.Join(snap, "trends.db"), 500*time.Millisecond, false)
+	db, err := sqlConnect(filepath.Join(snap, "trends.db"), 500*time.Millisecond, false)
 	if err != nil {
 		return
 	}
@@ -1153,7 +1153,7 @@ func ptRunVerifyRecord(snap, sid, tuid, tool string, orig, rep int, transcript, 
 }
 
 func ptWriteVerifyRecord(snap, sid, tuid, tool string, orig, rep int, transcript, detail string) {
-	db, err := pyConnect(filepath.Join(snap, "trends.db"), 500*time.Millisecond, false)
+	db, err := sqlConnect(filepath.Join(snap, "trends.db"), 500*time.Millisecond, false)
 	if err != nil {
 		return
 	}

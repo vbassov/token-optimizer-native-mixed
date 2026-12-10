@@ -177,7 +177,7 @@ func (j *pcDynamicJob) plan(in map[string]any, now time.Time) bool {
 
 // ---- store reads -----------------------------------------------------------------------
 
-func (j *pcDynamicJob) rows(db *pyDB, sql string, args ...any) [][]any {
+func (j *pcDynamicJob) rows(db *sqlDB, sql string, args ...any) [][]any {
 	rows, err := db.query(sql, args...)
 	if err != nil {
 		panic(pcPyExc{})
@@ -679,7 +679,7 @@ type pcActive struct {
 	readCount any
 }
 
-func (j *pcDynamicJob) build(db *pyDB) {
+func (j *pcDynamicJob) build(db *sqlDB) {
 	var active []pcActive
 	for _, r := range j.rows(db, "SELECT file_path, read_count, last_access FROM file_reads WHERE read_count >= ? ORDER BY last_access DESC LIMIT ?", int64(2), int64(8)) {
 		active = append(active, pcActive{pcText(r[0]), r[1]})

@@ -117,10 +117,10 @@ func avNum(n pyNum) any {
 }
 
 // avQuery is conn.execute(sql, args).fetchall(); a sqlite3 error raises.
-func avQuery(db *pyDB, sql string, args ...any) [][]any {
+func avQuery(db *sqlDB, sql string, args ...any) [][]any {
 	rows, err := db.query(sql, args...)
 	if err != nil {
-		if e, ok := err.(*pyDBError); ok {
+		if e, ok := err.(*sqlError); ok {
 			avRaise(e.class)
 		}
 		avRaise("OperationalError")
@@ -130,8 +130,8 @@ func avQuery(db *pyDB, sql string, args ...any) [][]any {
 
 // avOpenTrendsRO is facade._open_trends_db_readonly(timeout): a missing or
 // unopenable database raises.
-func avOpenTrendsRO(x *avCtx, timeout time.Duration) *pyDB {
-	db, ok := pyConnectRO(x.db.TrendsDB, timeout)
+func avOpenTrendsRO(x *avCtx, timeout time.Duration) *sqlDB {
+	db, ok := sqlConnectRO(x.db.TrendsDB, timeout)
 	if !ok {
 		avRaise("OperationalError")
 	}
@@ -181,7 +181,7 @@ type avActivity struct {
 	totalRequests int64
 }
 
-func avLedgerActivity(x *avCtx, db *pyDB, now time.Time, days int) avActivity {
+func avLedgerActivity(x *avCtx, db *sqlDB, now time.Time, days int) avActivity {
 	cutoff := avLocalDaysAgo(now, days).Format("2006-01-02")
 	today := now.In(time.Local).Format("2006-01-02")
 	cols := map[string]bool{}

@@ -77,7 +77,7 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 	// refresh path, whose uncertain parts are checked now.
 	job := &ptInvalidateJob{sid: sid, filePath: filePath}
 	dbPath := newPtStore(snap, sid).dbPath
-	if db, exists := pyConnectRO(dbPath, 50*time.Millisecond); exists {
+	if db, exists := sqlConnectRO(dbPath, 50*time.Millisecond); exists {
 		defer db.close()
 		row, err := db.queryRow("SELECT 1 FROM file_reads WHERE file_path = ?", filePath)
 		if err != nil {
@@ -133,7 +133,7 @@ func (j *ptInvalidateJob) run(r *ptRun) {
 	if v, present, err := s.getMeta("reset_epoch"); err == nil {
 		var n int64
 		if present && v != nil {
-			if x, ok := pyColInt(v); ok {
+			if x, ok := sqlColInt(v); ok {
 				n = x
 			}
 		}

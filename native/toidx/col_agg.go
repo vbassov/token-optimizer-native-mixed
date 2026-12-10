@@ -40,7 +40,7 @@ func colSafeJSONDict(raw any) jsonObj {
 
 // colRebuildAggregateTables is _rebuild_aggregate_tables(conn). It never
 // commits (the caller's next commit is the only one: atomicity invariant).
-func colRebuildAggregateTables(db *pyDB) {
+func colRebuildAggregateTables(db *sqlDB) {
 	colDepEnsureActivitySchema(db)
 	for _, t := range []string{"daily_stats", "model_daily", "skill_daily", "subagent_daily"} {
 		_, err := db.exec("DELETE FROM " + t)
@@ -103,7 +103,7 @@ func colRebuildAggregateTables(db *pyDB) {
 
 // colUserVersionBelow is _needs_model_daily_rebuild (v=2) /
 // _needs_streaming_dedup_rebuild (v=3).
-func colUserVersionBelow(db *pyDB, v int64) bool {
+func colUserVersionBelow(db *sqlDB, v int64) bool {
 	row, err := db.queryRow("PRAGMA user_version")
 	if err != nil {
 		if colDBErr(err) != nil {
@@ -111,14 +111,14 @@ func colUserVersionBelow(db *pyDB, v int64) bool {
 		}
 		panic(err)
 	}
-	n, _ := pyColInt(row[0])
+	n, _ := sqlColInt(row[0])
 	return n < v
 }
 
 // colMigrateModelDaily is _migrate_model_daily(conn, quiet). The non-quiet
 // message prints _hint(...) (a resolved command line, not ported): the caller
 // hands off before anything is written in that case.
-func colMigrateModelDaily(e *colEnv, db *pyDB) {
+func colMigrateModelDaily(e *colEnv, db *sqlDB) {
 	err := func() error {
 		if _, err := db.exec("PRAGMA user_version = 3"); err != nil {
 			return err
@@ -177,7 +177,7 @@ func colMeasureHint(text string) string {
 // stays, the lowest id (colDedupeExactRows). counted_reread is keyed by
 // event_key and cannot hold an exact duplicate; its rows for a removed event
 // go with it.
-func colMigrateStreamingDedup(e *colEnv, db *pyDB) {
+func colMigrateStreamingDedup(e *colEnv, db *sqlDB) {
 	err := func() error {
 		if _, err := db.exec("PRAGMA user_version = 3"); err != nil {
 			return err
@@ -220,7 +220,7 @@ func colMigrateStreamingDedup(e *colEnv, db *pyDB) {
 // column but the primary key (NULLs equal, as GROUP BY has it), keeping the
 // lowest rowid, and the counted_reread rows keyed keyPrefix+<removed id>.
 // Idempotent: a second run finds nothing to delete. No commit.
-func colDedupeExactRows(db *pyDB, table, keyPrefix string) error {
+func colDedupeExactRows(db *sqlDB, table, keyPrefix string) error {
 	info, err := db.query("PRAGMA table_info(" + table + ")")
 	if err != nil {
 		return err
@@ -231,7 +231,7 @@ func colDedupeExactRows(db *pyDB, table, keyPrefix string) error {
 		if !ok {
 			continue
 		}
-		if pk, _ := pyColInt(r[5]); pk != 0 {
+		if pk, _ := sqlColInt(r[5]); pk != 0 {
 			continue // id: the rowid every row differs in
 		}
 		cols = append(cols, `"`+strings.ReplaceAll(name, `"`, `""`)+`"`)
@@ -275,7 +275,7 @@ func (a colRank) cmp(b colRank) int {
 
 // colDedupeSessionRows is _dedupe_session_rows(conn): the number of rows
 // retired; 0 when a sqlite3.Error stops it.
-func colDedupeSessionRows(db *pyDB) int {
+func colDedupeSessionRows(db *sqlDB) int {
 	rows, err := db.query(`SELECT id, session_uuid, message_count, input_tokens, output_tokens, jsonl_path, collected_at
                FROM session_log
                WHERE session_uuid IN (

@@ -158,7 +158,7 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 	if !ready {
 		return writes
 	}
-	db, ok := pyConnectRO(dbPath, 5*time.Second)
+	db, ok := sqlConnectRO(dbPath, 5*time.Second)
 	if !ok {
 		return writes
 	}
@@ -250,7 +250,7 @@ func exPlanFullFetch(sdName, id, response string) func() {
 	}
 	tokens := ptEstimateTokens(response)
 	return func() {
-		db, err := pyConnect(dbPath, 5*time.Second, false)
+		db, err := sqlConnect(dbPath, 5*time.Second, false)
 		if err != nil {
 			return
 		}

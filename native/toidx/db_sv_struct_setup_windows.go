@@ -431,7 +431,7 @@ func dbSvStructJSONScalars(vals ...any) string {
 
 // dbSvStructBudgetEvaluate is setup_budget_monitor.evaluate(conn, estimate_tokens, card_fn,
 // window_start, window_end)["candidates"] (window bounds as epochs); none when the query raises.
-func dbSvStructBudgetEvaluate(db *pyDB, cards *dbSvStructCards, start, end float64) []*dbSvStructBudgetCand {
+func dbSvStructBudgetEvaluate(db *sqlDB, cards *dbSvStructCards, start, end float64) []*dbSvStructBudgetCand {
 	rows, err := db.query("SELECT session_id,project,transcript_path,budget,observed_at FROM setup_budget_observations")
 	if err != nil {
 		return nil
@@ -548,7 +548,7 @@ func dbSvStructBudgetEvaluate(db *pyDB, cards *dbSvStructCards, start, end float
 
 // dbSvStructConnectorActions is the action loop of setup_connector_ledger.measured_values over
 // the owner-confirmed rows (window bounds as epochs): the total dict.
-func dbSvStructConnectorActions(db *pyDB, rows [][]any, cards *dbSvStructCards, start, end float64) jsonObj {
+func dbSvStructConnectorActions(db *sqlDB, rows [][]any, cards *dbSvStructCards, start, end float64) jsonObj {
 	var total dbSvStructAttPart
 	var tokensSaved, missing int64
 	actions := []any{}

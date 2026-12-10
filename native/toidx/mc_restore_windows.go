@@ -262,7 +262,7 @@ func mcRecentSubagents(c *ssCtx) bool {
 	if !ptQExists(path) || !c.env.trendsReadyOr("trends.db that _init_trends_db cannot ready natively", trendsAnyErr) {
 		return false
 	}
-	db, ok := pyConnectRO(path, 3*time.Second)
+	db, ok := sqlConnectRO(path, 3*time.Second)
 	if !ok {
 		return false
 	}

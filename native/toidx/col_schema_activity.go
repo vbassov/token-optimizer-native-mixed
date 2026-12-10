@@ -30,7 +30,7 @@ var colActivityAggregateTables = []string{"daily_stats", "model_daily", "skill_d
 
 // colEnsureActivitySchema is ensure_activity_schema(conn). Python lets every
 // error propagate (no try around the call in _init_trends_db).
-func colEnsureActivitySchema(db *pyDB) error {
+func colEnsureActivitySchema(db *sqlDB) error {
 	cols, err := colTableColumns(db, "session_log")
 	if err != nil {
 		return err
@@ -71,7 +71,7 @@ func colEnsureActivitySchema(db *pyDB) error {
 
 // colEnsureActivityView is ensure_activity_view(conn): the connection-local
 // session_activity projection.
-func colEnsureActivityView(db *pyDB) error {
+func colEnsureActivityView(db *sqlDB) error {
 	row, err := db.queryRow("SELECT 1 FROM sqlite_temp_master WHERE type='view' AND name='session_activity'")
 	if err != nil {
 		return err
@@ -86,7 +86,7 @@ func colEnsureActivityView(db *pyDB) error {
 	return colExecView(db, colActivityViewSQL(columns))
 }
 
-func colExecView(db *pyDB, sql string) error {
+func colExecView(db *sqlDB, sql string) error {
 	_, err := db.exec(sql)
 	return err
 }
@@ -223,7 +223,7 @@ func colActivityDays(usage jsonObj) []string {
 
 // colRepairActivityDates is repair_activity_dates(conn). It opens BEGIN
 // IMMEDIATE and leaves the transaction open when it returns true.
-func colRepairActivityDates(db *pyDB) (bool, error) {
+func colRepairActivityDates(db *sqlDB) (bool, error) {
 	row, err := db.queryRow("SELECT 1 FROM schema_migrations WHERE name='activity_dating_v1'")
 	if err != nil {
 		return false, err
@@ -338,7 +338,7 @@ func colRepairActivityDates(db *pyDB) (bool, error) {
 }
 
 // colSnapshotActivityDatingPrestate is _snapshot_activity_dating_prestate(conn, old_rows).
-func colSnapshotActivityDatingPrestate(db *pyDB, oldRows [][]any) error {
+func colSnapshotActivityDatingPrestate(db *sqlDB, oldRows [][]any) error {
 	if _, err := db.exec("DROP TABLE IF EXISTS " + colActivityDatingJournal); err != nil {
 		return err
 	}

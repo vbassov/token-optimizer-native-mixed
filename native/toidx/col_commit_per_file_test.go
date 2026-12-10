@@ -29,7 +29,7 @@ func TestCollectReleasesTheWriteLockBetweenTranscripts(t *testing.T) {
 		// with the 50 ms busy wait hooks use.
 		if path == files[1].Path {
 			hookRan = true
-			hook, err := pyConnect(e.TrendsPath, 50*time.Millisecond, false)
+			hook, err := sqlConnect(e.TrendsPath, 50*time.Millisecond, false)
 			if err != nil {
 				hookErr = err
 				return nil
@@ -43,7 +43,7 @@ func TestCollectReleasesTheWriteLockBetweenTranscripts(t *testing.T) {
 		return nil
 	}
 
-	db, err := pyConnect(e.TrendsPath, 5*time.Second, false)
+	db, err := sqlConnect(e.TrendsPath, 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}

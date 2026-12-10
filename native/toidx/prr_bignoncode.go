@@ -1683,7 +1683,7 @@ type prrBig struct {
 // prrWasFileEdited is SessionStore.was_file_edited(path) on the store as the
 // plan sees it (a missing store has no edits).
 func prrWasFileEdited(snap, sid, filePath string) (bool, bool) {
-	db, exists := pyConnectRO(newPtStore(snap, sid).dbPath, 50*time.Millisecond)
+	db, exists := sqlConnectRO(newPtStore(snap, sid).dbPath, 50*time.Millisecond)
 	if !exists {
 		return false, true
 	}
@@ -1827,7 +1827,7 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 
 // run archives the original and, when the preview is planned, serves it in
 // Python's order. true = the read was answered (the caller stops).
-func (b *prrBig) run(j *prrJob, db *pyDB, stdout io.Writer) bool {
+func (b *prrBig) run(j *prrJob, db *sqlDB, stdout io.Writer) bool {
 	if !prrArchiveRead(j.snap, j.sid, b.key, b.safeContent, b.origChars, b.safePath, b.kind) || b.res == nil {
 		return false
 	}

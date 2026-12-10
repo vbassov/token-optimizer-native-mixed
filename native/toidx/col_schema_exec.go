@@ -32,31 +32,31 @@ var colSchSleep = time.Sleep
 // colSchExecManyRaw is sqlite3.Connection.executemany(sql, rows) of the base class:
 // the legacy implicit BEGIN before a DML statement (even with no rows), then
 // one prepared statement stepped once per row. Returns the summed rowcount.
-func colSchExecManyRaw(db *pyDB, sql string, rows [][]any) (int64, error) {
+func colSchExecManyRaw(db *sqlDB, sql string, rows [][]any) (int64, error) {
 	if isDML(sql) && !db.inTransaction() {
 		if err := db.c.Exec("BEGIN "); err != nil {
-			return 0, pyErr(err)
+			return 0, sqlErr(err)
 		}
 	}
 	st, _, err := db.c.Prepare(sql)
 	if err != nil {
-		return 0, pyErr(err)
+		return 0, sqlErr(err)
 	}
 	defer st.Close()
 	var total int64
 	for _, args := range rows {
 		if err := bindAll(st, args); err != nil {
-			return total, &pyDBError{class: "ProgrammingError", msg: err.Error(), err: err}
+			return total, &sqlError{class: "ProgrammingError", msg: err.Error(), err: err}
 		}
 		for st.Step() {
 		}
 		if err := st.Err(); err != nil {
 			_ = st.Reset()
-			return total, pyErr(err)
+			return total, sqlErr(err)
 		}
 		total += db.c.Changes()
 		if err := st.Reset(); err != nil {
-			return total, pyErr(err)
+			return total, sqlErr(err)
 		}
 	}
 	return total, nil
@@ -66,12 +66,12 @@ func colSchExecManyRaw(db *pyDB, sql string, rows [][]any) (int64, error) {
 // many=...): many == nil runs sql once with args, otherwise once per row of
 // many inside a savepoint. ok=false is Python's None (still locked when the
 // budget ran out); err is an exception Python raises (a non-lock sqlite error).
-func colSessionWriteErr(db *pyDB, sql string, args []any, many [][]any, budget time.Duration) (n int64, ok bool, err error) {
+func colSessionWriteErr(db *sqlDB, sql string, args []any, many [][]any, budget time.Duration) (n int64, ok bool, err error) {
 	row, err := db.queryRow("PRAGMA busy_timeout")
 	if err != nil {
 		return 0, false, err
 	}
-	previous, _ := pyColInt(row[0])
+	previous, _ := sqlColInt(row[0])
 	deadline := time.Now().Add(budget)
 	if _, err := db.exec("PRAGMA busy_timeout=50"); err != nil {
 		return 0, false, err
@@ -91,7 +91,7 @@ func colSessionWriteErr(db *pyDB, sql string, args []any, many [][]any, budget t
 		if werr == nil {
 			return n, true, nil
 		}
-		var pe *pyDBError
+		var pe *sqlError
 		if !errors.As(werr, &pe) || pe.class != "OperationalError" || !pe.lockedOrBusy() {
 			return 0, false, werr
 		}
@@ -106,7 +106,7 @@ func colSessionWriteErr(db *pyDB, sql string, args []any, many [][]any, budget t
 
 // colSessionWriteMany is the many=True attempt: BEGIN when no transaction is
 // open, SAVEPOINT, executemany, RELEASE (ROLLBACK TO + RELEASE on error).
-func colSessionWriteMany(db *pyDB, sql string, rows [][]any) (int64, error) {
+func colSessionWriteMany(db *sqlDB, sql string, rows [][]any) (int64, error) {
 	if !db.inTransaction() {
 		if _, err := db.exec("BEGIN"); err != nil {
 			return 0, err
@@ -134,7 +134,7 @@ func colSessionWriteMany(db *pyDB, sql string, rows [][]any) (int64, error) {
 // colSessionWrite is upgrade_drain_control.session_write with the default
 // budget (the contract of the common brief). ok=false is Python's None. A
 // non-lock sqlite error, which Python raises, panics with colDBFail.
-func colSessionWrite(db *pyDB, sql string, args []any, many [][]any) (rowsAffected int64, ok bool) {
+func colSessionWrite(db *sqlDB, sql string, args []any, many [][]any) (rowsAffected int64, ok bool) {
 	n, ok, err := colSessionWriteErr(db, sql, args, many, colSessionWriteBudget)
 	if err != nil {
 		colDBFail(err)
@@ -145,12 +145,12 @@ func colSessionWrite(db *pyDB, sql string, args []any, many [][]any) (rowsAffect
 // colErrSessionDeferred is the OperationalError SessionLogConnection raises
 // when session_write returned None.
 func colErrSessionDeferred() error {
-	return &pyDBError{class: "OperationalError", msg: "session_log write deferred: database is locked"}
+	return &sqlError{class: "OperationalError", msg: "session_log write deferred: database is locked"}
 }
 
 // colSchExecis SessionLogConnection.execute(sql, args): a session_log write
 // goes through session_write, anything else is a plain execute.
-func colSchExec(db *pyDB, sql string, args ...any) (int64, error) {
+func colSchExec(db *sqlDB, sql string, args ...any) (int64, error) {
 	if pyMatch(colSessionWriteRe(), sql) != nil {
 		if args == nil {
 			args = []any{}
@@ -168,7 +168,7 @@ func colSchExec(db *pyDB, sql string, args ...any) (int64, error) {
 }
 
 // colExecMany is SessionLogConnection.executemany(sql, rows).
-func colExecMany(db *pyDB, sql string, rows [][]any) (int64, error) {
+func colExecMany(db *sqlDB, sql string, rows [][]any) (int64, error) {
 	if pyMatch(colSessionWriteRe(), sql) != nil {
 		if rows == nil {
 			rows = [][]any{}
@@ -189,7 +189,7 @@ func colExecMany(db *pyDB, sql string, rows [][]any) (int64, error) {
 // races ("duplicate column", "already exists") stay silent.
 func colLogMigrationError(e *colEnv, step string, err error) {
 	msg := err.Error()
-	var pe *pyDBError
+	var pe *sqlError
 	if errors.As(err, &pe) {
 		msg = pe.msg // str(sqlite3.Error) is the message alone
 	}
@@ -200,7 +200,7 @@ func colLogMigrationError(e *colEnv, step string, err error) {
 }
 
 // colTableColumns is {r[1] for r in PRAGMA table_info(table)}.
-func colTableColumns(db *pyDB, table string) (map[string]bool, error) {
+func colTableColumns(db *sqlDB, table string) (map[string]bool, error) {
 	rows, err := db.query("PRAGMA table_info(" + table + ")")
 	if err != nil {
 		return nil, err

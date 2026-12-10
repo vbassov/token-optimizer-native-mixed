@@ -130,7 +130,7 @@ func dbSvRouteWindowEnd(path, we string, endUS int64) string {
 }
 
 // dbSvRouteActivityPrice is weekly_activity.price(facade, conn, start, end, tier) (nil = None).
-func dbSvRouteActivityPrice(c *dbCtx, db *pyDB, w *dbSvRouteActWin) jsonObj {
+func dbSvRouteActivityPrice(c *dbCtx, db *sqlDB, w *dbSvRouteActWin) jsonObj {
 	env := dbDetectColEnv(c)
 	type entry struct{ name, date, last, cost any }
 	var paths []entry

@@ -56,7 +56,7 @@ func dbPricingNullable(s string) any {
 }
 
 // dbPricingColumns is {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}.
-func dbPricingColumns(db *pyDB, table string) (map[string]bool, error) {
+func dbPricingColumns(db *sqlDB, table string) (map[string]bool, error) {
 	rows, err := db.query("PRAGMA table_info(" + table + ")")
 	if err != nil {
 		return nil, err
@@ -202,7 +202,7 @@ func dbPricingRepriceSQL(table string, hasMU, hasAMU, byDay, scoped, hasModel bo
 // dbPricingSessionModelReprice mirrors pricing._session_model_reprice(conn, cutoff,
 // session_uuid=None, by_day=None, unpriced_out=None) on the caller's connection
 // (sessionUUID nil = None; the unpriced_out dict is the result's Unpriced/HasUnpriced).
-func dbPricingSessionModelReprice(c *dbCtx, db *pyDB, cutoff string, sessionUUID *string, byDay bool) dbPricingReprice {
+func dbPricingSessionModelReprice(c *dbCtx, db *sqlDB, cutoff string, sessionUUID *string, byDay bool) dbPricingReprice {
 	defer dbPricingGuard()
 	out := dbPricingReprice{Unpriced: pyI(0)}
 	seCols, err := dbPricingColumns(db, "savings_events")

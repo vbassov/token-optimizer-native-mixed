@@ -103,7 +103,7 @@ func prrPlanGone(job *prrJob, view *prrView, mode, language string, saveCtx bool
 
 // prrDeleteEntry is SessionStore.delete_file_entry; false when the DELETE or the
 // commit failed (Python lets that exception end the call before the decision line).
-func prrDeleteEntry(db *pyDB, path string) bool {
+func prrDeleteEntry(db *sqlDB, path string) bool {
 	if _, err := db.exec("DELETE FROM file_reads WHERE file_path = ?", path); err != nil {
 		_ = db.rollback()
 		return false

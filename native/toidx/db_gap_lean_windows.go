@@ -510,7 +510,7 @@ type dbGapLeanSessionRow struct {
 	start any // str or nil
 }
 
-func dbGapLeanSessionRows(db *pyDB) []dbGapLeanSessionRow {
+func dbGapLeanSessionRows(db *sqlDB) []dbGapLeanSessionRow {
 	cols := colTBColumns(db, "session_log")
 	var days []string
 	for _, c := range []string{"first_activity_day", "date"} {

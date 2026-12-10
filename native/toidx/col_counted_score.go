@@ -487,7 +487,7 @@ type colCtdModFeature struct {
 }
 
 // colCtdModFeatures is mod_compaction_booking.event_features(conn): {} on any error.
-func colCtdModFeatures(db *pyDB) map[string]colCtdModFeature {
+func colCtdModFeatures(db *sqlDB) map[string]colCtdModFeature {
 	has, err := db.queryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mod_action_receipts'")
 	if err != nil {
 		return map[string]colCtdModFeature{}

@@ -82,7 +82,7 @@ func dbSvRouteStr(v any, why string) string {
 // ("sqlite"). baseline marks a window before install, where stored message counts stand
 // (col_msgs.go); the current side counts an unstamped row as having no messages. Only billed
 // row-days count as sessions.
-func dbSvRoutePriceWindow(c *dbCtx, db *pyDB, baseline bool, where string, params ...any) jsonObj {
+func dbSvRoutePriceWindow(c *dbCtx, db *sqlDB, baseline bool, where string, params ...any) jsonObj {
 	if colEnsureActivityView(db) != nil {
 		dbSvRouteThrow("sqlite")
 	}
@@ -131,7 +131,7 @@ func dbSvRoutePinned(c *dbCtx) (jsonObj, string, bool) {
 // dbSvRouteWorkloadAnchor is install_baseline.workload_anchor(f, conn, tier): the frozen window
 // priced, ok=false for None. Its except (OSError, ValueError, TypeError) gives None, and so does
 // the pool after it (has_install_anchor is then true), so a raise inside is left to the pool.
-func dbSvRouteWorkloadAnchor(c *dbCtx, db *pyDB) (jsonObj, string, bool) {
+func dbSvRouteWorkloadAnchor(c *dbCtx, db *sqlDB) (jsonObj, string, bool) {
 	v, ok := colTailReadJSON(filepath.Join(c.SnapshotDir, "baseline_state.json"), "db_sv_route_anchor_json")
 	if !ok {
 		return nil, "", false
@@ -677,7 +677,7 @@ func dbSvRouteLoc(c *dbCtx) *time.Location {
 // rule the current arm uses. In memory, no rescan. An aged-out window keeps its larger count,
 // which can only understate a saving, and a complete baseline is never traded for one that
 // is not.
-func dbSvRouteLendMessages(db *pyDB, frozen jsonObj, start, end string) jsonObj {
+func dbSvRouteLendMessages(db *sqlDB, frozen jsonObj, start, end string) jsonObj {
 	if colCtdJSONEqInt(colGet(frozen, "messages_basis"), colMessagesBasis) {
 		return frozen
 	}
@@ -693,7 +693,7 @@ func dbSvRouteLendMessages(db *pyDB, frozen jsonObj, start, end string) jsonObj 
 	if err != nil || row == nil {
 		return frozen
 	}
-	messages, _ := pyColInt(row[0])
+	messages, _ := sqlColInt(row[0])
 	tokens, _ := pyFloatAny(row[1])
 	unmessaged, _ := pyFloatAny(row[2])
 	old, ok := colTailNum(colGet(frozen, "tokens"), "lend_messages_tokens")

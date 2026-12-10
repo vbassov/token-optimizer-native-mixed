@@ -150,7 +150,7 @@ func dbTrendsFromDB(c *dbCtx, days int) jsonObj {
 	}
 	e := *dbDetectColEnv(c)
 	e.DB = nil
-	var db *pyDB
+	var db *sqlDB
 	switch cls := dbTrendsTry(func() { db = colInitTrendsDB(&e) }); cls {
 	case "":
 	case "sqlite3.Error":
@@ -182,7 +182,7 @@ func dbTrendsFromDB(c *dbCtx, days int) jsonObj {
 
 // dbTrendsUpkeep is sessions._read_path_upkeep(conn, days). The backfills read datetime.now()
 // through colBfWallNow, pointed at this build's clock while they run.
-func dbTrendsUpkeep(c *dbCtx, e *colEnv, db *pyDB, days int) {
+func dbTrendsUpkeep(c *dbCtx, e *colEnv, db *sqlDB, days int) {
 	if _, err := db.query("PRAGMA busy_timeout=200"); err != nil {
 		dbTrendsThrow("sqlite3.Error")
 	}
@@ -221,7 +221,7 @@ func dbTrendsUpkeep(c *dbCtx, e *colEnv, db *pyDB, days int) {
 func dbTrendsFromJSONL(c *dbCtx, days int) jsonObj {
 	e := *dbDetectColEnv(c)
 	e.DB = nil
-	db, err := pyConnect(":memory:", 5*time.Second, false)
+	db, err := sqlConnect(":memory:", 5*time.Second, false)
 	if err != nil {
 		colDBFail(err)
 	}

@@ -168,7 +168,7 @@ func ptRefreshPlan(filePath string) (*ptRefreshJob, bool) {
 
 // run is the refresh after get_file_entry returned a row; epoch is what
 // snapshot_reset_epoch returned (nil = "unavailable").
-func (j *ptRefreshJob) run(s *ptStore, db *pyDB, filePath string, row map[string]any, epoch *int64) {
+func (j *ptRefreshJob) run(s *ptStore, db *sqlDB, filePath string, row map[string]any, epoch *int64) {
 	purge := func() {
 		_, _ = db.exec("DELETE FROM file_reads WHERE file_path = ?", filePath)
 		_ = db.commit()
@@ -246,7 +246,7 @@ func (j *ptRefreshJob) run(s *ptStore, db *pyDB, filePath string, row map[string
 			_ = db.commit()
 		}
 	}
-	readCount, ok := pyColInt(row["read_count"])
+	readCount, ok := sqlColInt(row["read_count"])
 	if !ok {
 		purge()
 		return
@@ -265,7 +265,7 @@ func (j *ptRefreshJob) run(s *ptStore, db *pyDB, filePath string, row map[string
 	}
 	var current int64
 	if cur != nil && cur[0] != nil {
-		n, ok := pyColInt(cur[0])
+		n, ok := sqlColInt(cur[0])
 		if !ok {
 			_ = db.rollback()
 			return

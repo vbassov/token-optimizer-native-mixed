@@ -32,7 +32,7 @@ func rpKWVerifiedKeys(c *dbCtx) (keys map[string]bool, errMsg string) {
 	if _, err := os.Stat(c.TrendsDB); err != nil && os.IsNotExist(err) {
 		return nil, rpKWDBMissing
 	}
-	db, ok := pyConnectRO(c.TrendsDB, 150*time.Millisecond)
+	db, ok := sqlConnectRO(c.TrendsDB, 150*time.Millisecond)
 	if !ok {
 		ptQFail("trends.db that does not open read-only")
 	}

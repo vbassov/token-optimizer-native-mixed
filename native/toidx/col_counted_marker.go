@@ -85,14 +85,14 @@ func colCountedBackfillAll(e *colEnv) (pendingSessions int, markerDone bool) {
 }
 
 // colCtdCommitMarkerCursor is upgrade_drain_control.commit_marker_cursor(conn, key, cursor).
-func colCtdCommitMarkerCursor(db *pyDB, cursor string) {
+func colCtdCommitMarkerCursor(db *sqlDB, cursor string) {
 	colCtdExec(db, "INSERT INTO token_optimizer_meta (key, value) VALUES (?, ?) "+
 		"ON CONFLICT(key) DO UPDATE SET value=excluded.value "+
 		"WHERE token_optimizer_meta.value < excluded.value", colCtdMetaMarkerCursor, cursor)
 	colCtdCommit(db)
 }
 
-func colCtdMarkerPass(e *colEnv, db *pyDB, maxFiles int, deadline float64, st *colCtdMarkStats) {
+func colCtdMarkerPass(e *colEnv, db *sqlDB, maxFiles int, deadline float64, st *colCtdMarkStats) {
 	if maxFiles == colMarkerDefault {
 		maxFiles = colCtdMarkerFilesPerPass
 	}
@@ -214,7 +214,7 @@ func colCtdMarkerPass(e *colEnv, db *pyDB, maxFiles int, deadline float64, st *c
 }
 
 // colCtdMarkerFile is the body of the marker backfill's per-file loop.
-func colCtdMarkerFile(db *pyDB, sp string, oldBySession map[string][]colCtdRow, stored map[string]colCtdRow,
+func colCtdMarkerFile(db *sqlDB, sp string, oldBySession map[string][]colCtdRow, stored map[string]colCtdRow,
 	eraEpoch float64, tables upsPriceTables, st *colCtdMarkStats) {
 	sid := pyStem(sp)
 	oldRows := oldBySession[sid]

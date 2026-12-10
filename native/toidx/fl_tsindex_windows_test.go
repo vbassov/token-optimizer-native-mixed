@@ -27,7 +27,7 @@ func TestFlPruneTranscriptIndex(t *testing.T) {
 	relative := filepath.Join("projects", "C--proj", "relative.jsonl") // never judged
 
 	dbPath := filepath.Join(root, "transcript-index.db")
-	db, err := pyConnect(dbPath, time.Second, false)
+	db, err := sqlConnect(dbPath, time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestFlPruneTranscriptIndex(t *testing.T) {
 		t.Errorf("index %d bytes after the prune, %d before: the space was not given back", after.Size(), before.Size())
 	}
 
-	db, err = pyConnect(dbPath, time.Second, false)
+	db, err = sqlConnect(dbPath, time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestFlPruneTranscriptIndex(t *testing.T) {
 		if err != nil || row == nil {
 			t.Fatalf("%s: %v", q, err)
 		}
-		n, _ := pyColInt(row[0])
+		n, _ := sqlColInt(row[0])
 		return n
 	}
 	for path, want := range map[string]int64{live: 10, gone: 0, unmounted: 3, orphan: 0, relative: 3} {

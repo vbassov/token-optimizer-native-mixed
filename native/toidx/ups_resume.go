@@ -304,7 +304,7 @@ func (e *ptQEnv) upsSessionLogRow(sidSafe string) map[string]any {
 	if !ptQExists(path) {
 		return nil
 	}
-	db, ok := pyConnectRO(path, 5*time.Second)
+	db, ok := sqlConnectRO(path, 5*time.Second)
 	if !ok {
 		ptQFail("trends.db this port cannot open")
 	}

@@ -217,7 +217,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	store := newPtStore(snap, storeID)
 	var rawCursor any
 	haveCursor := false
-	db, exists := pyConnectRO(store.dbPath, 50*time.Millisecond)
+	db, exists := sqlConnectRO(store.dbPath, 50*time.Millisecond)
 	if exists {
 		defer db.close()
 		if row, err := db.queryRow("SELECT value FROM session_meta WHERE key = ?", "compact_scan_cursor"); err == nil && row != nil {
@@ -268,7 +268,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	if !proves {
 		readCount := int64(0)
 		if entry != nil {
-			n, ok := pyColInt(entry["read_count"])
+			n, ok := sqlColInt(entry["read_count"])
 			if entry["read_count"] != nil && !ok {
 				return nil, false, false
 			}
@@ -328,7 +328,7 @@ func ptCatEntryProves(entry map[string]any, st os.FileInfo, tuid string, now flo
 		if v == nil {
 			return 0, true
 		}
-		return pyColInt(v)
+		return sqlColInt(v)
 	}
 	mt, ok1 := num("mtime_ns")
 	sz, ok2 := num("size_bytes")

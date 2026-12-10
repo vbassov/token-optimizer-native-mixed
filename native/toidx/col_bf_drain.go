@@ -71,7 +71,7 @@ const colBfMetaTable = "CREATE TABLE IF NOT EXISTS token_optimizer_meta (key TEX
 
 // colUpgradeMetaGet is _upgrade_meta_get(conn, key): the stored value, nil
 // for None (no row, or any sqlite error).
-func colUpgradeMetaGet(db *pyDB, key string) any {
+func colUpgradeMetaGet(db *sqlDB, key string) any {
 	if _, err := db.exec(colBfMetaTable); err != nil {
 		return nil
 	}
@@ -83,7 +83,7 @@ func colUpgradeMetaGet(db *pyDB, key string) any {
 }
 
 // colUpgradeMetaSet is _upgrade_meta_set(conn, key, value) (sqlite errors ignored).
-func colUpgradeMetaSet(db *pyDB, key, value string) {
+func colUpgradeMetaSet(db *sqlDB, key, value string) {
 	if _, err := db.exec(colBfMetaTable); err != nil {
 		return
 	}
@@ -94,14 +94,14 @@ func colUpgradeMetaSet(db *pyDB, key, value string) {
 }
 
 // colUpgradeDrainMarkDone is _upgrade_drain_mark_done(conn).
-func colUpgradeDrainMarkDone(db *pyDB) {
+func colUpgradeDrainMarkDone(db *sqlDB) {
 	colUpgradeMetaSet(db, colBfDrainMeta, colUpgradeDrainKey())
 }
 
 // colUpgradeDrainAfterPass is _upgrade_drain_after_pass(conn, backlog): true
 // when a drain child was started. The steady state (the key already stored)
 // reads token_optimizer_meta and writes nothing.
-func colUpgradeDrainAfterPass(e *colEnv, db *pyDB, backlog bool) (started bool) {
+func colUpgradeDrainAfterPass(e *colEnv, db *sqlDB, backlog bool) (started bool) {
 	defer func() { // except Exception: return False (a sqlite error)
 		if r := recover(); r != nil {
 			if _, ok := r.(colDBError); ok {
@@ -688,7 +688,7 @@ func colBfEarliestSessionDay(e *colEnv) (d time.Time, ok bool) {
 
 // colBfFirstEventDay is baseline_provenance._first_event_day(facade).
 func colBfFirstEventDay(e *colEnv) (time.Time, bool) {
-	db, ok := pyConnectRO(e.TrendsPath, time.Second)
+	db, ok := sqlConnectRO(e.TrendsPath, time.Second)
 	if !ok {
 		return time.Time{}, false
 	}

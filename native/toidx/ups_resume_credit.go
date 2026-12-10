@@ -39,7 +39,7 @@ func (e *ptQEnv) upsResumeAlreadyCredited(sidSafe string) (credited, haveDB bool
 	if !e.trendsReadyOr("trends.db that _init_trends_db would still migrate", trendsSQLite|trendsOSError) {
 		return false, true
 	}
-	db, ok := pyConnectRO(path, 5*time.Second)
+	db, ok := sqlConnectRO(path, 5*time.Second)
 	if !ok {
 		ptQFail("trends.db this port cannot open")
 	}
@@ -248,7 +248,7 @@ func (e *ptQEnv) upsStoreActiveReadTokens(sidSafe string) int64 {
 		}
 		return 0
 	}
-	db, ok := pyConnectRO(path, time.Second)
+	db, ok := sqlConnectRO(path, time.Second)
 	if !ok {
 		ptQFail("session store this port cannot open")
 	}

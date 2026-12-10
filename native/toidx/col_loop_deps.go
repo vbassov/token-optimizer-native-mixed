@@ -10,7 +10,7 @@ var (
 	colDepSessionWrite = colSessionWrite
 
 	// P1 session_activity.ensure_activity_schema(conn) (errors propagate).
-	colDepEnsureActivitySchema = func(db *pyDB) { colMust(colEnsureActivitySchema(db)) }
+	colDepEnsureActivitySchema = func(db *sqlDB) { colMust(colEnsureActivitySchema(db)) }
 
 	// P1 runtime_env.run_origin().
 	colDepRunOrigin = colRunOrigin

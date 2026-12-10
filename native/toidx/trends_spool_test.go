@@ -27,9 +27,9 @@ func spoolPending(t *testing.T, snap string) []string {
 	return out
 }
 
-func spoolDB(t *testing.T, snap string) *pyDB {
+func spoolDB(t *testing.T, snap string) *sqlDB {
 	t.Helper()
-	db, err := pyConnect(filepath.Join(snap, "trends.db"), 5*time.Second, false)
+	db, err := sqlConnect(filepath.Join(snap, "trends.db"), 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestHookWritesSpoolWhileLockedAndDrainOnce(t *testing.T) {
 	db := spoolDB(t, snap)
 
 	// Another connection holds the write lock, as collect does while it commits.
-	holder, err := pyConnect(filepath.Join(snap, "trends.db"), time.Second, false)
+	holder, err := sqlConnect(filepath.Join(snap, "trends.db"), time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestHookWritesSpoolWhileLockedAndDrainOnce(t *testing.T) {
 	if err != nil || row == nil {
 		t.Fatalf("tool_archive row: %v", err)
 	}
-	if n, _ := pyColInt(row[0]); n != 3000 || row[1] != "real" || row[2] != nil || row[3] != "local" {
+	if n, _ := sqlColInt(row[0]); n != 3000 || row[1] != "real" || row[2] != nil || row[3] != "local" {
 		t.Errorf("tool_archive row = %v", row)
 	}
 	if v := fxScalar(t, db, "SELECT session_uuid FROM savings_events WHERE event_type = 'read_dedup'"); v != fxUUID1 {
@@ -235,7 +235,7 @@ func TestSpoolResumeLeanGuard(t *testing.T) {
 		t.Fatal("unlocked guarded write failed")
 	}
 
-	holder, err := pyConnect(path, time.Second, false)
+	holder, err := sqlConnect(path, time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}

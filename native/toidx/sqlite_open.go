@@ -8,7 +8,7 @@ package main
 //
 //   - wal: journal_mode=WAL, best effort (sqlTryWAL). Every database tokopt
 //     writes runs in WAL: trends.db, transcript-index.db, the session stores,
-//     the code-map index, the fleet database (all through pyConnect) and the
+//     the code-map index, the fleet database (all through sqlConnect) and the
 //     cache databases. Many short hook processes, the dashboard build and the
 //     daemon use them at once; in WAL readers never wait for a writer.
 //   - syncNormal: synchronous=NORMAL (a commit does not wait for the disk;

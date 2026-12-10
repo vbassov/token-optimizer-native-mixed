@@ -464,7 +464,7 @@ func (c *dkModCtx) existingReceipt(ev jsonObj) (canon any) {
 	if b == nil {
 		return nil
 	}
-	db, ok := pyConnectRO(c.e.TrendsPath, time.Second)
+	db, ok := sqlConnectRO(c.e.TrendsPath, time.Second)
 	if !ok {
 		return nil
 	}

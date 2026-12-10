@@ -124,7 +124,7 @@ func ssBudgetRecord(e *ptQEnv, dbPath string, sidAny any, project, transcript, o
 		Cols: []string{"event_id", "session_id", "project", "transcript_path", "budget", "observed_at"},
 		Vals: []any{eventID, sid, project, transcript, budget, observedAt}}
 	snap := filepath.Dir(dbPath)
-	db, err := pyConnect(dbPath, 50*time.Millisecond, false)
+	db, err := sqlConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
 		trendsSpoolOnBusy(snap, err, row)
 		return

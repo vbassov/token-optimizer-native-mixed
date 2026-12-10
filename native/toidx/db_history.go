@@ -58,7 +58,7 @@ func dbAllDays(c *dbCtx) int {
 		}
 		return false
 	}
-	if db, ok := pyConnectRO(c.TrendsDB, 5*time.Second); ok {
+	if db, ok := sqlConnectRO(c.TrendsDB, 5*time.Second); ok {
 		defer db.close()
 		dbScanActivityDays(db, note)
 	}
@@ -70,7 +70,7 @@ func dbAllDays(c *dbCtx) int {
 }
 
 // dbScanActivityDays stops at the first error Python's outer except would catch.
-func dbScanActivityDays(db *pyDB, note func(string) bool) {
+func dbScanActivityDays(db *sqlDB, note func(string) bool) {
 	info, err := db.query("PRAGMA table_info(session_log)")
 	if err != nil {
 		return

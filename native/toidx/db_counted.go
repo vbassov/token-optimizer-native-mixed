@@ -306,7 +306,7 @@ type dbCountedSel struct {
 }
 
 // dbCountedSelectedRows mirrors counted_closes.selected_rows(facade, conn).
-func dbCountedSelectedRows(db *pyDB) dbCountedSel {
+func dbCountedSelectedRows(db *sqlDB) dbCountedSel {
 	if !colEnsureCountedViews(db) {
 		// Python's own connection creates the TEMP views; a failure here would only be
 		// this read-only connection's and would silently switch to the raw tables.
@@ -365,7 +365,7 @@ func dbCountedKey(row colCtdRow) string {
 }
 
 // dbCountedOrphanedKeys mirrors counted_pricing_v5.orphaned_keys(stored, candidate_keys, conn).
-func dbCountedOrphanedKeys(db *pyDB, list []colCtdRow, candidates map[string]bool) map[string]bool {
+func dbCountedOrphanedKeys(db *sqlDB, list []colCtdRow, candidates map[string]bool) map[string]bool {
 	present := map[string]bool{}
 	for _, t := range [][2]string{{"se", "savings_events"}, {"ce", "compression_events"}} {
 		rs, err := db.query("SELECT id FROM main." + t[1])

@@ -880,7 +880,7 @@ type colVSMeta struct {
 
 // colVSStudy is verbosity_study(conn, start, end, tier_data, path_for, deadline,
 // cache_dir=cache_dir) (deadline < 0: None).
-func colVSStudy(e *colEnv, db *pyDB, startUS, endUS int64, tables upsPriceTables, deadline float64, cacheDir string) jsonObj {
+func colVSStudy(e *colEnv, db *sqlDB, startUS, endUS int64, tables upsPriceTables, deadline float64, cacheDir string) jsonObj {
 	check := func() {
 		if deadline >= 0 && e.monotonic() > deadline {
 			colVSAbort() // StudyDeadline

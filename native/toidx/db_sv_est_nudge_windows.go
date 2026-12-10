@@ -124,7 +124,7 @@ func dbSvEstNudgeClass(err error) string {
 	return ssMisc2PyErrName(err)
 }
 
-func (n *dbSvEstNudge) run(conn *pyDB) {
+func (n *dbSvEstNudge) run(conn *sqlDB) {
 	_, err := conn.exec(trendsNudgeEventsSQL)
 	dbSvEstNudgeCheck(err)
 	dbSvEstNudgeCheck(conn.commit())
@@ -312,7 +312,7 @@ func (n *dbSvEstNudge) run(conn *pyDB) {
 // revalidate checks once, under the current rule, every credit booked under an older one:
 // a credit whose action was an automatic compaction is deleted and its nudge marked
 // ignored. A credit whose transcript cannot be read is kept (nothing proves it wrong).
-func (n *dbSvEstNudge) revalidate(conn *pyDB) {
+func (n *dbSvEstNudge) revalidate(conn *sqlDB) {
 	cols, err := conn.query("SELECT name FROM pragma_table_info('nudge_events')")
 	dbSvEstNudgeCheck(err)
 	hasRule := false
@@ -405,7 +405,7 @@ func (n *dbSvEstNudge) priced(model any) bool {
 
 // oldCredit runs the "existing compaction credits take precedence" check: "credited" when a
 // credit lies within 120 s of the action, skip=true with the exception class when it raises.
-func (n *dbSvEstNudge) oldCredit(conn *pyDB, sid, action any) (string, bool) {
+func (n *dbSvEstNudge) oldCredit(conn *sqlDB, sid, action any) (string, bool) {
 	var actionEp *float64 // _epoch(action) or 0, evaluated only when a row is compared
 	arg := dbSvEstSQLArg(sid)
 	for _, q := range []string{

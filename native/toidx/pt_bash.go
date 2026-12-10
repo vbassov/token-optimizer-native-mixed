@@ -192,7 +192,7 @@ func ptCoverageFull(snap, gate, reason, pattern, text string, removed int64, ses
 		Cols: []string{"timestamp", "session_uuid", "gate", "reason", "pattern", "tokens", "removed_tokens"},
 		Vals: []any{ptPyNowISO(now), sess, gate, reason, pat, ptTokensOf(text), max(0, removed)}}
 	dbPath := filepath.Join(snap, "trends.db")
-	db, err := pyConnect(dbPath, 50*time.Millisecond, false)
+	db, err := sqlConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
 		trendsSpoolOnBusy(snap, err, row)
 		return

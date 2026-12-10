@@ -22,7 +22,7 @@ type colRevSession struct {
 	path any    // jsonl_path as stored
 }
 
-func colCtdReconcile(e *colEnv, db *pyDB) {
+func colCtdReconcile(e *colEnv, db *sqlDB) {
 	path := filepath.Join(e.SnapDir, "diagnostics", "first_read_pending.jsonl")
 	if !colIsFile(path) {
 		return
@@ -116,7 +116,7 @@ const (
 )
 
 // colRevConfirm is the per-row body of reconcile (lines 101-127).
-func colRevConfirm(db *pyDB, row jsonObj, ident string, m colRevSession) int {
+func colRevConfirm(db *sqlDB, row jsonObj, ident string, m colRevSession) int {
 	transcript, ok := m.path.(string)
 	if !ok {
 		colFail("counted_first_read_path_type")

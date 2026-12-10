@@ -237,7 +237,7 @@ func fxBuild(t *testing.T, e *colEnv, ddl string, version int, seed ...string) {
 	if err := pyMkdir(e.SnapDir, 0o777); err != nil {
 		t.Fatal(err)
 	}
-	db, err := pyConnect(e.TrendsPath, 5*time.Second, false)
+	db, err := sqlConnect(e.TrendsPath, 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,9 +273,9 @@ func fxInit(t *testing.T, e *colEnv) {
 	e.DB = nil
 }
 
-func fxOpen(t *testing.T, e *colEnv) *pyDB {
+func fxOpen(t *testing.T, e *colEnv) *sqlDB {
 	t.Helper()
-	db, err := pyConnect(e.TrendsPath, 5*time.Second, false)
+	db, err := sqlConnect(e.TrendsPath, 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func fxOpen(t *testing.T, e *colEnv) *pyDB {
 	return db
 }
 
-func fxScalar(t *testing.T, db *pyDB, q string) any {
+func fxScalar(t *testing.T, db *sqlDB, q string) any {
 	t.Helper()
 	row, err := db.queryRow(q)
 	if err != nil || row == nil {
@@ -292,14 +292,14 @@ func fxScalar(t *testing.T, db *pyDB, q string) any {
 	return row[0]
 }
 
-func fxInt(t *testing.T, db *pyDB, q string) int64 {
+func fxInt(t *testing.T, db *sqlDB, q string) int64 {
 	t.Helper()
-	n, _ := pyColInt(fxScalar(t, db, q))
+	n, _ := sqlColInt(fxScalar(t, db, q))
 	return n
 }
 
 // fxMaster is the schema as sqlite_master holds it, sorted.
-func fxMaster(t *testing.T, db *pyDB) string {
+func fxMaster(t *testing.T, db *sqlDB) string {
 	t.Helper()
 	rows, err := db.query("SELECT type, name, COALESCE(sql, '') FROM sqlite_master ORDER BY type, name")
 	if err != nil {
@@ -313,7 +313,7 @@ func fxMaster(t *testing.T, db *pyDB) string {
 }
 
 // fxColumns is table -> sorted column names, for every table.
-func fxColumns(t *testing.T, db *pyDB) map[string][]string {
+func fxColumns(t *testing.T, db *sqlDB) map[string][]string {
 	t.Helper()
 	rows, err := db.query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
 	if err != nil {
@@ -368,7 +368,7 @@ func fxWantSchema(t *testing.T, got, want map[string][]string, skip ...string) {
 }
 
 // fxCounts is the row count of each table.
-func fxCounts(t *testing.T, db *pyDB, tables ...string) map[string]int64 {
+func fxCounts(t *testing.T, db *sqlDB, tables ...string) map[string]int64 {
 	t.Helper()
 	out := map[string]int64{}
 	for _, table := range tables {
@@ -591,7 +591,7 @@ func TestTrendsFixture5xInit(t *testing.T) {
 // A table a hook creates first has the columns collect gives it.
 func TestTrendsHookTablesMatchCollect(t *testing.T) {
 	want := fxCurrentColumns(t)
-	db, err := pyConnect(filepath.Join(t.TempDir(), "trends.db"), time.Second, false)
+	db, err := sqlConnect(filepath.Join(t.TempDir(), "trends.db"), time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}

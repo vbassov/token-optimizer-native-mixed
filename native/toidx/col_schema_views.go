@@ -156,7 +156,7 @@ func colCountedMediaCandidateStatement() string {
 
 // colEnsureCountedViews is _ensure_counted_views(conn): true when the TEMP
 // views counted_savings_events / counted_compression_events are usable.
-func colEnsureCountedViews(db *pyDB) bool {
+func colEnsureCountedViews(db *sqlDB) bool {
 	ok, err := colEnsureCountedViewsErr(db)
 	if err != nil {
 		if !colSchIsDBErr(err) {
@@ -169,9 +169,9 @@ func colEnsureCountedViews(db *pyDB) bool {
 	return ok
 }
 
-func colEnsureCountedViewsErr(db *pyDB) (bool, error) {
+func colEnsureCountedViewsErr(db *sqlDB) (bool, error) {
 	if err := db.c.CreateFunction("to_transcript_has_usage", 1, 0, colSQLHasUsage); err != nil {
-		return false, pyErr(err)
+		return false, sqlErr(err)
 	}
 	rows, err := db.query("SELECT name FROM sqlite_temp_master WHERE type='view'")
 	if err != nil {
@@ -195,7 +195,7 @@ func colEnsureCountedViewsErr(db *pyDB) (bool, error) {
 		return false, err
 	} else if ok {
 		if err := db.c.CreateFunction("archive_proof_current", 5, 0, colSQLProofCurrent); err != nil {
-			return false, pyErr(err)
+			return false, sqlErr(err)
 		}
 		st[0] += " AND NOT EXISTS (SELECT 1 FROM main.archive_void_evidence_v2 v WHERE v.event_id=e.id AND archive_proof_current(v.path,v.size,v.mtime_ns,v.parent,v.fingerprint)=1)"
 	}
@@ -223,7 +223,7 @@ func colEnsureCountedViewsErr(db *pyDB) (bool, error) {
 }
 
 // colCountedTable is _counted_table(conn, table).
-func colCountedTable(db *pyDB, table string) string {
+func colCountedTable(db *sqlDB, table string) string {
 	if colEnsureCountedViews(db) {
 		return colCountedSources[table][0]
 	}

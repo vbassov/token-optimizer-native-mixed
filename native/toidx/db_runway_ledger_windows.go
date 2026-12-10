@@ -33,7 +33,7 @@ var dbRunwayEstimatedTypes = map[string]bool{
 }
 
 // dbRunwayQuery is conn.execute(q, args).fetchall(); a sqlite3.Error is raised.
-func dbRunwayQuery(db *pyDB, q string, args ...any) [][]any {
+func dbRunwayQuery(db *sqlDB, q string, args ...any) [][]any {
 	rows, err := db.query(q, args...)
 	if err != nil {
 		if colDBErr(err) != nil {
@@ -45,7 +45,7 @@ func dbRunwayQuery(db *pyDB, q string, args ...any) [][]any {
 }
 
 // dbRunwayColumns is {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}.
-func dbRunwayColumns(db *pyDB, table string) map[string]bool {
+func dbRunwayColumns(db *sqlDB, table string) map[string]bool {
 	cols, err := dbPricingColumns(db, table)
 	if err != nil {
 		if colDBErr(err) != nil {
@@ -77,7 +77,7 @@ func dbRunwayLoads(v any) (any, bool) {
 
 // dbRunwayParentColumns are the parent usage column and the sidechain filter of
 // extra_work / plan_limits_summary.
-func dbRunwayParentColumns(db *pyDB) (string, string) {
+func dbRunwayParentColumns(db *sqlDB) (string, string) {
 	cols := dbRunwayColumns(db, "session_log")
 	parent, side := "daily_usage_json", "1=1"
 	if cols["parent_daily_usage_json"] {
@@ -111,7 +111,7 @@ func dbRunwayLedger(c *dbCtx) (tr dbRunwayTraffic, saved int64, ok bool) {
 }
 
 // dbRunwayInputTraffic is headline.input_traffic(conn, start, end).
-func dbRunwayInputTraffic(db *pyDB, start, end string) dbRunwayTraffic {
+func dbRunwayInputTraffic(db *sqlDB, start, end string) dbRunwayTraffic {
 	cols := dbRunwayColumns(db, "session_log")
 	parent, daily, side := "NULL", "NULL", "0"
 	if cols["parent_daily_usage_json"] {
@@ -168,7 +168,7 @@ type dbRunwayEventTotal struct {
 }
 
 // dbRunwaySavedTokens is _runway_saved_tokens(conn, cutoff).
-func dbRunwaySavedTokens(db *pyDB, cutoff string) int64 {
+func dbRunwaySavedTokens(db *sqlDB, cutoff string) int64 {
 	table := colCountedTable(db, "savings_events")
 	expr := dbPricingReexpandType("")
 	if !dbRunwayColumns(db, table)["detail"] {

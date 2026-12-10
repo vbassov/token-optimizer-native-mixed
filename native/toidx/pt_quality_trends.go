@@ -60,7 +60,7 @@ func (e *ptQEnv) trendsCurrent() bool {
 	if _, err := os.Stat(path); err != nil {
 		return false // _init_trends_db would create everything
 	}
-	db, ok := pyConnectRO(path, 500*time.Millisecond)
+	db, ok := sqlConnectRO(path, 500*time.Millisecond)
 	if !ok {
 		return false
 	}
@@ -241,7 +241,7 @@ func (e *ptQEnv) trendsSessionModel() string {
 		trendsSQLite|trendsOSError) {
 		return ""
 	}
-	db, ok := pyConnectRO(path, 5*time.Second)
+	db, ok := sqlConnectRO(path, 5*time.Second)
 	if !ok {
 		return ""
 	}

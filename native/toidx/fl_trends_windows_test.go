@@ -27,7 +27,7 @@ func TestFlTrendsInvalidRetentionDaysDeletesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(snap, "trends.db")
-	db, err := pyConnect(path, time.Second, false)
+	db, err := sqlConnect(path, time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestFlTrendsInvalidRetentionDaysDeletesNothing(t *testing.T) {
 		(&flCtx{snap: snap}).trends()
 	}
 
-	db, err = pyConnect(path, time.Second, false)
+	db, err = sqlConnect(path, time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}

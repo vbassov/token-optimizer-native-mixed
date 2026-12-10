@@ -377,7 +377,7 @@ func colIntOr(v any) int64 {
 	if !ptColTruthy(v) {
 		return 0
 	}
-	n, _ := pyColInt(v)
+	n, _ := sqlColInt(v)
 	return n
 }
 
@@ -385,7 +385,7 @@ func colIntOrNone(v any) *int64 {
 	if v == nil {
 		return nil
 	}
-	n, _ := pyColInt(v)
+	n, _ := sqlColInt(v)
 	return &n
 }
 

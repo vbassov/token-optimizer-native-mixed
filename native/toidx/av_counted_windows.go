@@ -21,7 +21,7 @@ func runCountedTotal(args []string) int {
 			}
 			asJSON = true
 		}
-		db, ok := pyConnectRO(x.db.TrendsDB, 100*time.Millisecond)
+		db, ok := sqlConnectRO(x.db.TrendsDB, 100*time.Millisecond)
 		overall, changes := jsonObj{}, []any{}
 		if ok {
 			defer db.close()

@@ -157,7 +157,7 @@ func (e *ptQEnv) upsExactRate(sidSafe, family, rateKey string, t upsPriceTables)
 	if !ok {
 		return 0
 	}
-	db, ok := pyConnectRO(path, time.Second)
+	db, ok := sqlConnectRO(path, time.Second)
 	if !ok {
 		return 0 // _open_trends_db_readonly raised: the family card stays
 	}

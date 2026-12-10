@@ -101,7 +101,7 @@ var errTrendsUnknownTable = errors.New("trends: not a hook-written table")
 // no late columns (nothing was read). An ALTER that fails stops there: cols
 // then holds what the table has and err says why (a locked database, say), so
 // a fail-open caller can still write the columns that exist.
-func trendsEnsureTable(db *pyDB, table string) (cols map[string]bool, err error) {
+func trendsEnsureTable(db *sqlDB, table string) (cols map[string]bool, err error) {
 	t, ok := trendsTables[table]
 	if !ok {
 		return nil, errTrendsUnknownTable
@@ -121,7 +121,7 @@ func trendsEnsureTable(db *pyDB, table string) (cols map[string]bool, err error)
 
 // trendsAddLateColumns adds each missing column of late to table, recording it
 // in cols.
-func trendsAddLateColumns(db *pyDB, table string, late [][2]string, cols map[string]bool) error {
+func trendsAddLateColumns(db *sqlDB, table string, late [][2]string, cols map[string]bool) error {
 	for _, c := range late {
 		if cols[c[0]] {
 			continue

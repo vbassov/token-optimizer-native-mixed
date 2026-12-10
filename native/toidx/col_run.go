@@ -135,12 +135,12 @@ func colCollectSessions(e *colEnv) int {
 // colTotalSessions is sessions.conn_total_sessions: COUNT(*) of session_log,
 // 0 on any sqlite or OS error.
 func colTotalSessions(e *colEnv) int {
-	db, err := pyConnect(e.TrendsPath, 5*time.Second, false)
+	db, err := sqlConnect(e.TrendsPath, 5*time.Second, false)
 	if err != nil {
 		return 0
 	}
 	defer db.close()
-	for _, p := range []string{"PRAGMA busy_timeout=5000", // WAL: pyConnect
+	for _, p := range []string{"PRAGMA busy_timeout=5000", // WAL: sqlConnect
 		"PRAGMA wal_autocheckpoint=1000", "PRAGMA journal_size_limit=67108864"} {
 		if _, err := db.query(p); err != nil {
 			return 0
@@ -150,7 +150,7 @@ func colTotalSessions(e *colEnv) int {
 	if err != nil || row == nil {
 		return 0
 	}
-	n, ok := pyColInt(row[0])
+	n, ok := sqlColInt(row[0])
 	if !ok {
 		return 0
 	}
@@ -193,7 +193,7 @@ func colDispatchRun(logf func(string), f func()) (ok bool) {
 			logf("collect handoff: db error: " + x.err.Error())
 			ok = false
 		default:
-			var pe *pyDBError
+			var pe *sqlError
 			if err, isErr := r.(error); isErr && errors.As(err, &pe) {
 				logf("collect handoff: " + pe.Error())
 				ok = false

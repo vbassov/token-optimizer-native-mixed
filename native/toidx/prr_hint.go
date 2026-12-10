@@ -28,7 +28,7 @@ type prrHintClaim struct {
 // file (the normalized path or the raw one). anyRow is the caller's cheap
 // "is any row uncredited and fresh" probe: without one, nothing is looked up
 // and no path is normalized. ok=false hands the read off.
-func prrHintMatch(db *pyDB, filePath string, anyRow bool) (hit bool, keys []string, ok bool) {
+func prrHintMatch(db *sqlDB, filePath string, anyRow bool) (hit bool, keys []string, ok bool) {
 	if !anyRow {
 		return false, nil, true
 	}
@@ -57,7 +57,7 @@ func prrPlanHint(job *prrJob, view *prrView, filePath string) bool {
 
 // run is claim_hint_follow plus the savings row; every failure is swallowed
 // (the caller wraps it in try/except Exception: pass).
-func (h *prrHintClaim) run(snap string, db *pyDB) {
+func (h *prrHintClaim) run(snap string, db *sqlDB) {
 	if h == nil {
 		return
 	}

@@ -414,7 +414,7 @@ func dbSvStoryStrongestTry(c *dbCtx, routing jsonObj, expected float64, d string
 
 // dbSvStoryStrongest mirrors routing_period.strongest(conn, facade, expected, start_date,
 // shares={"opus": opus, "sonnet": sonnet}); nil is None.
-func dbSvStoryStrongest(c *dbCtx, db *pyDB, expected float64, start string, opus, sonnet float64) any {
+func dbSvStoryStrongest(c *dbCtx, db *sqlDB, expected float64, start string, opus, sonnet float64) any {
 	type share struct {
 		fam string
 		w   float64

@@ -119,7 +119,7 @@ func dbSvCoreSummaryCompute(c *dbCtx, days int64, since string) dbSvCoreSum {
 
 // dbSvCoreSavingsRows is the summary's savings_events aggregate (counted view, re-expand
 // split when the table has a detail column). A sqlite3 error is thrown.
-func dbSvCoreSavingsRows(db *pyDB, cutoff string) []dbSvCoreRow {
+func dbSvCoreSavingsRows(db *sqlDB, cutoff string) []dbSvCoreRow {
 	table := colCountedTable(db, "savings_events")
 	cols, err := dbPricingColumns(db, table)
 	if err != nil {

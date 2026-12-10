@@ -201,7 +201,7 @@ func dbFHWhere(column string, names []string, prefix bool) (string, []any) {
 }
 
 // dbFHActiveDays is len(_active_days(conn, tables, start, end)).
-func dbFHActiveDays(db *pyDB, tables map[string]bool, start, end string) int {
+func dbFHActiveDays(db *sqlDB, tables map[string]bool, start, end string) int {
 	var queries []string
 	if tables["session_log"] {
 		queries = append(queries, "SELECT DISTINCT substr(date, 1, 10) FROM session_log WHERE date >= ? AND date < ?")
@@ -269,7 +269,7 @@ type dbFHKept struct {
 }
 
 // dbFHWithoutTwins is _without_twins(...); ok=false is its None.
-func dbFHWithoutTwins(db *pyDB, table, column string, names []string, twinName string, seconds float64,
+func dbFHWithoutTwins(db *sqlDB, table, column string, names []string, twinName string, seconds float64,
 	since, recentStart string) (dbFHKept, bool) {
 	cols, err := db.query("PRAGMA table_info(" + table + ")")
 	if err != nil {

@@ -412,7 +412,7 @@ func prrNoTable(err error) bool { return err != nil && strings.Contains(err.Erro
 // prrReadView looks at the session store without creating or changing it.
 func prrReadView(path, filePath string) (*prrView, bool) {
 	v := &prrView{}
-	db, exists := pyConnectRO(path, 50*time.Millisecond)
+	db, exists := sqlConnectRO(path, 50*time.Millisecond)
 	if !exists {
 		return v, !isFileFollow(path)
 	}

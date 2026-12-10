@@ -276,7 +276,7 @@ func (e *ptQEnv) checkpointRestoreCreditedRecently(sessionID string) bool {
 	if !ok || !ptQExists(path) {
 		return false
 	}
-	db, ok := pyConnectRO(path, 5*time.Second)
+	db, ok := sqlConnectRO(path, 5*time.Second)
 	if !ok {
 		return false
 	}

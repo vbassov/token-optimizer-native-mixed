@@ -124,7 +124,7 @@ func ptPlanMarker(raw any, language func() (string, bool)) (ptMarkerOutcome, boo
 }
 
 // resolveMarkers runs the planned markers in Python's order.
-func (j *ptInvalidateJob) resolveMarkers(r *ptRun, s *ptStore, db *pyDB) {
+func (j *ptInvalidateJob) resolveMarkers(r *ptRun, s *ptStore, db *sqlDB) {
 	for _, m := range j.markers {
 		v, _, err := s.getMeta(m.key)
 		if err != nil {
@@ -148,7 +148,7 @@ func (j *ptInvalidateJob) resolveMarkers(r *ptRun, s *ptStore, db *pyDB) {
 }
 
 // ptSetMeta is SessionStore.set_meta: INSERT OR REPLACE (a new rowid) + commit.
-func ptSetMeta(db *pyDB, key, value string) {
+func ptSetMeta(db *sqlDB, key, value string) {
 	if _, err := db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", key, value); err != nil {
 		_ = db.rollback()
 		return

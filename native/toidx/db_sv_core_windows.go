@@ -165,7 +165,7 @@ func dbSvCoreCutoffDate(c *dbCtx, days int64) string {
 
 // dbSvCoreDB is _init_trends_db() for a reader: trends.db created or migrated, then the
 // build's read-only connection.
-func dbSvCoreDB(c *dbCtx) *pyDB {
+func dbSvCoreDB(c *dbCtx) *sqlDB {
 	dbCountedInitDB(c)
 	db, err := c.DB()
 	if err != nil {

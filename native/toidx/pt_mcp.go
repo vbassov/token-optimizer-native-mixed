@@ -312,7 +312,7 @@ type ptTripwireDemotion struct {
 
 // ptPlanTripwire is decide(): (demotion to insert or nil, demoted, ok).
 func ptPlanTripwire(snap, tool string, now float64) (*ptTripwireDemotion, bool, bool) {
-	db, exists := pyConnectRO(filepath.Join(snap, "trends.db"), 50*time.Millisecond)
+	db, exists := sqlConnectRO(filepath.Join(snap, "trends.db"), 50*time.Millisecond)
 	if !exists {
 		if _, err := os.Lstat(filepath.Join(snap, "trends.db")); err == nil {
 			return nil, false, false
@@ -409,7 +409,7 @@ func ptPlanTripwire(snap, tool string, now float64) (*ptTripwireDemotion, bool, 
 
 // ptTripwireExec runs decide's or record's writes: the tables, then stmt.
 func ptTripwireExec(snap, stmt string, args ...any) {
-	db, err := pyConnect(filepath.Join(snap, "trends.db"), 50*time.Millisecond, false)
+	db, err := sqlConnect(filepath.Join(snap, "trends.db"), 50*time.Millisecond, false)
 	if err != nil {
 		return
 	}

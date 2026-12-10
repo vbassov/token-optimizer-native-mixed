@@ -47,7 +47,7 @@ func dbCountedAdd(a *int64, b int64) { *a = pyAddN(pyI(*a), pyI(b)).i }
 
 // dbCountedRollup mirrors _counted_rollup_rows(rows, conn, mix_memo) (for_close=False);
 // the coverage totals are derived when the result is laid out.
-func dbCountedRollup(c *dbCtx, db *pyDB, rows []colCtdRow, memo dbCountedMixMemo) *dbCountedTotals {
+func dbCountedRollup(c *dbCtx, db *sqlDB, rows []colCtdRow, memo dbCountedMixMemo) *dbCountedTotals {
 	r := &dbCountedTotals{}
 	for _, row := range rows {
 		r.events++
@@ -317,7 +317,7 @@ type dbCountedMixMemo map[string]dbCountedMix
 
 // terms mirrors _counted_session_cache_mix(conn, session_uuid, tier_data, memo, rate_key):
 // nil is None.
-func (m dbCountedMixMemo) terms(c *dbCtx, db *pyDB, uuid any, rateKey string) []dbCountedTerm {
+func (m dbCountedMixMemo) terms(c *dbCtx, db *sqlDB, uuid any, rateKey string) []dbCountedTerm {
 	key := "\x00none"
 	switch x := uuid.(type) {
 	case nil:

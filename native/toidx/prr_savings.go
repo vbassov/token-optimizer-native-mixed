@@ -96,7 +96,7 @@ func prrTrendsModel() (string, bool) {
 		if !e.trendsReadyOr("trends model: _init_trends_db", trendsSQLite|trendsOSError) {
 			return "sonnet"
 		}
-		db, ok := pyConnectRO(path, 5*time.Second)
+		db, ok := sqlConnectRO(path, 5*time.Second)
 		if !ok {
 			ptQFail("trends model: trends.db unreadable")
 		}
@@ -343,7 +343,7 @@ func (s *prrSavings) write(snap string) bool {
 	}
 	row := ptSavingsRow(s.eventType, s.tokens, s.cost, s.sessionID, s.uuid, s.detail, s.model, s.unjoinable,
 		ptRunOrigin())
-	db, err := pyConnect(filepath.Join(snap, "trends.db"), prrSavingsBusy, false)
+	db, err := sqlConnect(filepath.Join(snap, "trends.db"), prrSavingsBusy, false)
 	if err != nil {
 		return trendsSpoolOnBusy(snap, err, row)
 	}

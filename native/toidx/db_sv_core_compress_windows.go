@@ -231,7 +231,7 @@ func dbSvCoreRateCoverage(c *dbCtx, model, sessionUUID any, rates map[string][]d
 
 // dbSvCoreSessionRates mirrors trends._compression_session_rates(conn, session_uuids): each
 // session's known input rates, weighted by its own model mix ({} on a sqlite3 error).
-func dbSvCoreSessionRates(c *dbCtx, db *pyDB, uuids []any) map[string][]dbSvCoreTerm {
+func dbSvCoreSessionRates(c *dbCtx, db *sqlDB, uuids []any) map[string][]dbSvCoreTerm {
 	out := map[string][]dbSvCoreTerm{}
 	seen := map[string]bool{}
 	var ids []string

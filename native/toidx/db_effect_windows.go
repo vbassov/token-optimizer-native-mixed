@@ -93,7 +93,7 @@ func dbEffectDBFail(err error) {
 	ptQFail("db_effect_db_error")
 }
 
-func dbEffectQuery(db *pyDB, q string, args ...any) [][]any {
+func dbEffectQuery(db *sqlDB, q string, args ...any) [][]any {
 	rows, err := db.query(q, args...)
 	if err != nil {
 		dbEffectDBFail(err)
@@ -140,7 +140,7 @@ func dbEffectSummary(c *dbCtx, days int) jsonObj {
 	}
 	e := *dbDetectColEnv(c)
 	e.DB = nil
-	var db *pyDB
+	var db *sqlDB
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -289,7 +289,7 @@ type dbEffectSession struct {
 
 // dbEffectCompute mirrors session_effect.compute(conn, start_ts, end_ts, scan_budget_s,
 // price=_cost_from_model_breakdown, facade).
-func dbEffectCompute(c *dbCtx, e *colEnv, db *pyDB, startTS, endTS string, budget float64) jsonObj {
+func dbEffectCompute(c *dbCtx, e *colEnv, db *sqlDB, startTS, endTS string, budget float64) jsonObj {
 	startDay, endDay := startTS[:10], endTS[:10]
 	names := map[string]bool{}
 	for _, r := range dbEffectQuery(db, "SELECT name FROM sqlite_master WHERE type='table'") {
@@ -638,7 +638,7 @@ func dbEffectCompute(c *dbCtx, e *colEnv, db *pyDB, startTS, endTS string, budge
 }
 
 // dbEffectColumns is {row[1] for row in PRAGMA table_info(table)}.
-func dbEffectColumns(db *pyDB, table string) map[string]bool {
+func dbEffectColumns(db *sqlDB, table string) map[string]bool {
 	out := map[string]bool{}
 	for _, r := range dbEffectQuery(db, "PRAGMA table_info("+table+")") {
 		if s, ok := r[1].(string); ok {
@@ -650,7 +650,7 @@ func dbEffectColumns(db *pyDB, table string) map[string]bool {
 
 // dbEffectExcluded is _counted_excluded(conn, facade): event keys the counted views drop
 // (whatever was read before an exception stays).
-func dbEffectExcluded(db *pyDB) map[string]bool {
+func dbEffectExcluded(db *sqlDB) map[string]bool {
 	out := map[string]bool{}
 	if !colEnsureCountedViews(db) {
 		return out
@@ -754,7 +754,7 @@ func dbEffectOverhead(ev *dbEffectEv, startDay, endDay string) (inj, rr, exp, ex
 
 // dbEffectVerifiedBest mirrors session_best.verified_best(conn, facade, ranked); ranked is
 // already sorted best first.
-func dbEffectVerifiedBest(e *colEnv, db *pyDB, ranked []string, shares []float64) any {
+func dbEffectVerifiedBest(e *colEnv, db *sqlDB, ranked []string, shares []float64) any {
 	filtered := false
 	for i, su := range ranked {
 		path, ok := colCtdSessionPath(e, db, su)
@@ -793,7 +793,7 @@ type dbEffectEv struct {
 
 // dbEffectEvidence mirrors _evidence(conn, paths, budget_s): cached rows per (size, mtime,
 // scanner version), new or changed transcripts scanned until the budget runs out.
-func dbEffectEvidence(c *dbCtx, e *colEnv, db *pyDB, paths []string, budget float64) map[string]*dbEffectEv {
+func dbEffectEvidence(c *dbCtx, e *colEnv, db *sqlDB, paths []string, budget float64) map[string]*dbEffectEv {
 	cached := map[string][]any{}
 	_, err := db.exec("CREATE TABLE IF NOT EXISTS to_session_evidence (" +
 		"jsonl_path TEXT PRIMARY KEY, size INTEGER, mtime REAL, " +

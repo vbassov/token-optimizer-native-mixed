@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-func claimsDayIndexDB(t *testing.T) *pyDB {
+func claimsDayIndexDB(t *testing.T) *sqlDB {
 	t.Helper()
-	db, err := pyConnect(filepath.Join(t.TempDir(), "trends.db"), 5*time.Second, false)
+	db, err := sqlConnect(filepath.Join(t.TempDir(), "trends.db"), 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -18,7 +18,7 @@ func claimsDayIndexDB(t *testing.T) *pyDB {
 	return db
 }
 
-func claimsDayIndexPlan(t *testing.T, db *pyDB) string {
+func claimsDayIndexPlan(t *testing.T, db *sqlDB) string {
 	t.Helper()
 	rows, err := db.query("EXPLAIN QUERY PLAN SELECT owner_hash, day, model, calls, cr, cc, cc_1h, cc_5m, inp "+
 		"FROM usage_request_claims WHERE day >= ? AND day <= ?", "2031-01-01", "2031-01-31")
@@ -80,7 +80,7 @@ func TestClaimsDayIndexOnAnOldLayout(t *testing.T) {
 	if err != nil || row == nil {
 		t.Fatalf("count: %v", err)
 	}
-	if n, _ := pyColInt(row[0]); n != 1 {
+	if n, _ := sqlColInt(row[0]); n != 1 {
 		t.Fatalf("rows after migration = %d, want 1", n)
 	}
 	if plan := claimsDayIndexPlan(t, db); !strings.Contains(plan, "idx_usage_request_claims_day") {

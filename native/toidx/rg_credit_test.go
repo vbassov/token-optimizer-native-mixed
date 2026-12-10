@@ -28,7 +28,7 @@ func rcLedger(t *testing.T, pointer int64, verdict string) string {
 	if pointer < 0 {
 		return snap
 	}
-	db, err := pyConnect(filepath.Join(snap, "trends.db"), 5*time.Second, false)
+	db, err := sqlConnect(filepath.Join(snap, "trends.db"), 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}

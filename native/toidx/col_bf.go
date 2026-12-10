@@ -36,7 +36,7 @@ var (
 	colBfScore         = func(e *colEnv, parsed jsonObj) (score, grade any) { return e.colScoreSessionQuality(parsed) }
 	colBfLiveOwners    = colLiveUsageOwners
 	colBfCanonicalUUID = colCanonicalSessionUUID
-	colBfEvidence      = func(e *colEnv, path string, db *pyDB, live map[int64]bool) *colEvidence {
+	colBfEvidence      = func(e *colEnv, path string, db *sqlDB, live map[int64]bool) *colEvidence {
 		return colSessionActivityEvidence(e, path, nil, nil, false, db, live)
 	}
 	colBfSleep   = time.Sleep
@@ -145,7 +145,7 @@ const colBfDailyUpdate = "UPDATE session_log SET daily_usage_json=?, session_uui
 // colBfDailyUpdates is upgrade_drain_control.DailyUpdates: one commit per
 // session in the full drain, one batch on the other passes.
 type colBfDailyUpdates struct {
-	db        *pyDB
+	db        *sqlDB
 	pending   [][]any
 	count     int
 	immediate bool
@@ -154,7 +154,7 @@ type colBfDailyUpdates struct {
 func (u *colBfDailyUpdates) append(row []any) {
 	u.pending = append(u.pending, row)
 	if u.immediate && !colBfRetry(u.flush) {
-		colDBFail(&pyDBError{class: "OperationalError", msg: "daily backfill remained locked"})
+		colDBFail(&sqlError{class: "OperationalError", msg: "daily backfill remained locked"})
 	}
 }
 
@@ -165,7 +165,7 @@ func (u *colBfDailyUpdates) flush() error {
 		return err
 	}
 	if !ok {
-		return &pyDBError{class: "OperationalError", msg: "database is locked"}
+		return &sqlError{class: "OperationalError", msg: "database is locked"}
 	}
 	if err := u.db.commit(); err != nil {
 		return err
@@ -177,7 +177,7 @@ func (u *colBfDailyUpdates) flush() error {
 
 // colBfSafeEvidence is `try: _session_activity_evidence(...) except Exception: None`
 // (a sqlite error inside counts as None; a hand-off still hands off).
-func colBfSafeEvidence(e *colEnv, path string, db *pyDB, live map[int64]bool) (ev *colEvidence) {
+func colBfSafeEvidence(e *colEnv, path string, db *sqlDB, live map[int64]bool) (ev *colEvidence) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(colDBError); ok {
@@ -243,7 +243,7 @@ func colBackfillDailyUsage(e *colEnv, days int, budgetSeconds float64) int {
 			colBfDumpObj(ev.ParentUsage), colBfDumpObj(ev.Calls), colBfDumpObj(ev.Metrics), path})
 	}
 	if len(u.pending) > 0 && !colBfRetry(u.flush) {
-		colDBFail(&pyDBError{class: "OperationalError", msg: "database is locked"})
+		colDBFail(&sqlError{class: "OperationalError", msg: "database is locked"})
 	}
 	return u.count
 }

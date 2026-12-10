@@ -182,7 +182,7 @@ func ssCodemapCompleteAny(db string) (complete, ok bool) {
 	if _, err := os.Stat(db); err != nil {
 		return false, os.IsNotExist(err)
 	}
-	conn, opened := pyConnectRO(db, time.Second)
+	conn, opened := sqlConnectRO(db, time.Second)
 	if !opened {
 		return false, false
 	}

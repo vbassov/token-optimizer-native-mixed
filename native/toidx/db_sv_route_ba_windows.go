@@ -39,7 +39,7 @@ func dbSvRouteR4(f float64) float64 { return pyRoundN(pyFl(f), 4).f }
 func dbSvRouteFinite(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) }
 
 // dbSvRouteActivityDB is _init_trends_db() + ensure_activity_view(conn).
-func dbSvRouteActivityDB(c *dbCtx) *pyDB {
+func dbSvRouteActivityDB(c *dbCtx) *sqlDB {
 	db := dbSvCoreDB(c)
 	if colEnsureActivityView(db) != nil {
 		dbSvRouteThrow("sqlite")
@@ -47,7 +47,7 @@ func dbSvRouteActivityDB(c *dbCtx) *pyDB {
 	return db
 }
 
-func dbSvRouteQuery(db *pyDB, sql string, args ...any) [][]any {
+func dbSvRouteQuery(db *sqlDB, sql string, args ...any) [][]any {
 	rows, err := db.query(sql, args...)
 	if err != nil {
 		dbSvRouteThrow("sqlite")

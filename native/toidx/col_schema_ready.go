@@ -95,7 +95,7 @@ var colSchUncaught = map[string]struct {
 // colSchRaised classifies a database error: a sqlite3.Error subclass, or
 // unsure (MemoryError, or an error the wrapper did not classify).
 func colSchRaised(err error) (trendsRaise, string) {
-	var pe *pyDBError
+	var pe *sqlError
 	if errors.As(err, &pe) && pe.class != "MemoryError" {
 		return trendsSQLite, pe.class
 	}

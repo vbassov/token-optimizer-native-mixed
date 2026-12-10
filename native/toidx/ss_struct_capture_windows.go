@@ -280,7 +280,7 @@ func ssStructIsDay(day string) bool {
 }
 
 // ssStructActivityCoverage is session_activity.activity_coverage(conn).
-func ssStructActivityCoverage(db *pyDB) (jsonObj, error) {
+func ssStructActivityCoverage(db *sqlDB) (jsonObj, error) {
 	info, err := db.query("PRAGMA table_info(session_log)")
 	if err != nil {
 		return nil, err
@@ -350,7 +350,7 @@ func ssStructModelMix(c *ssCtx, days int) jsonObj {
 		trendsSQLite|trendsOSError) {
 		return out // except (sqlite3.Error, OSError): pass
 	}
-	db, ok := pyConnectRO(path, 5*time.Second)
+	db, ok := sqlConnectRO(path, 5*time.Second)
 	if !ok {
 		ptQFail("trends.db unreadable")
 	}

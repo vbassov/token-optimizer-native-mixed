@@ -252,7 +252,7 @@ func dbSvStructLogError(c *dbCtx, class, msg string) {
 }
 
 // dbSvStructSQLRaise is a sqlite3 exception with its exact class and message.
-type dbSvStructSQLRaise struct{ pe *pyDBError }
+type dbSvStructSQLRaise struct{ pe *sqlError }
 
 // dbSvStructSQLThrow raises err as the sqlite3 exception it is.
 func dbSvStructSQLThrow(err error) {
@@ -630,7 +630,7 @@ func dbSvStructOverlaps(trims []jsonObj, match func(any) bool, start, end float6
 
 // dbSvStructBudget is setup_budget_monitor.measured_values(conn, trims, estimate_tokens,
 // card_fn, ...) over the window [start, end] (epochs).
-func dbSvStructBudget(db *pyDB, trims []jsonObj, start, end float64, cards *dbSvStructCards) jsonObj {
+func dbSvStructBudget(db *sqlDB, trims []jsonObj, start, end float64, cards *dbSvStructCards) jsonObj {
 	zero := func(overlap bool) jsonObj {
 		return jsonObj{{"calls", int64(0)}, {"tokens_saved", int64(0)}, {"usd", 0.0}, {"read_usd", 0.0},
 			{"write_1h_usd", 0.0}, {"write_5m_usd", 0.0}, {"overlap_suppressed", overlap},
@@ -674,7 +674,7 @@ func dbSvStructBudgetEpoch(v any) (float64, bool) {
 
 // dbSvStructConnector is setup_connector_ledger.measured_values(conn, trims, estimate_tokens,
 // card_fn, ...) over the window [start, end] (epochs).
-func dbSvStructConnector(db *pyDB, trims []jsonObj, start, end float64, cards *dbSvStructCards) jsonObj {
+func dbSvStructConnector(db *sqlDB, trims []jsonObj, start, end float64, cards *dbSvStructCards) jsonObj {
 	zero := func(overlap bool) jsonObj {
 		return jsonObj{{"calls", int64(0)}, {"tokens_saved", int64(0)}, {"usd", 0.0}, {"read_usd", 0.0},
 			{"write_1h_usd", 0.0}, {"write_5m_usd", 0.0}, {"overlap_suppressed", overlap},

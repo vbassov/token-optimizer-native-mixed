@@ -290,7 +290,7 @@ func (e *ptQEnv) ssCheckpointRestoreCredited(sid string) bool {
 		trendsSQLite|trendsOSError) {
 		return false // except (sqlite3.Error, OSError): return False
 	}
-	db, ok := pyConnectRO(path, 5*time.Second)
+	db, ok := sqlConnectRO(path, 5*time.Second)
 	if !ok {
 		return false // sqlite3.Error / OSError
 	}

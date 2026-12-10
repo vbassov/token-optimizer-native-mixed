@@ -217,7 +217,7 @@ func (j *prrJob) runStore(stdout io.Writer) {
 }
 
 // prrUpsertCached is SessionStore.upsert_cached_content.
-func prrUpsertCached(s *ptStore, db *pyDB, path, content, hash string) {
+func prrUpsertCached(s *ptStore, db *sqlDB, path, content, hash string) {
 	if s.overSizeCap() {
 		return
 	}
@@ -235,7 +235,7 @@ func prrUpsertCached(s *ptStore, db *pyDB, path, content, hash string) {
 }
 
 // prrDeleteCached is SessionStore.delete_cached_content.
-func prrDeleteCached(db *pyDB, path string) {
+func prrDeleteCached(db *sqlDB, path string) {
 	if _, err := db.exec("DELETE FROM cached_content WHERE file_path = ?", path); err != nil {
 		_ = db.rollback()
 		return
@@ -246,7 +246,7 @@ func prrDeleteCached(db *pyDB, path string) {
 // prrUpsertEntry is SessionStore.upsert_file_entry(path, entry,
 // expected_reset_epoch=epoch): one IMMEDIATE transaction that drops the write
 // when a reset landed since the epoch was read.
-func prrUpsertEntry(db *pyDB, path string, e *prrEntry, epoch int64) {
+func prrUpsertEntry(db *sqlDB, path string, e *prrEntry, epoch int64) {
 	if err := db.begin("BEGIN IMMEDIATE"); err != nil {
 		_ = db.rollback()
 		return
@@ -258,7 +258,7 @@ func prrUpsertEntry(db *pyDB, path string, e *prrEntry, epoch int64) {
 	}
 	var current int64
 	if cur != nil && cur[0] != nil {
-		n, ok := pyColInt(cur[0])
+		n, ok := sqlColInt(cur[0])
 		if s, isStr := cur[0].(string); isStr {
 			n, ok = pyParseIntStr(s)
 		}

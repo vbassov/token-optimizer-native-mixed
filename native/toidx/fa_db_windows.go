@@ -4,7 +4,7 @@ package main
 
 // fa_db_windows.go: fleet.db (fleet.py _FLEET_SCHEMA, _init_fleet_db,
 // _insert_run, _insert_waste, _update_daily_aggregates; shared.init_sqlite_db)
-// over the package's sqlite driver (pyDB keeps CPython's legacy transaction
+// over the package's sqlite driver (sqlDB keeps CPython's legacy transaction
 // behaviour). The CREATE statements are byte-for-byte fleet.py's, so
 // sqlite_master holds the same schema text whichever side created the file.
 //
@@ -87,7 +87,7 @@ const faDBTimeout = 5 * time.Second
 // does not exist; tables lists what is there (Python's init would create the
 // rest empty).
 type faRO struct {
-	db     *pyDB
+	db     *sqlDB
 	tables map[string]bool
 }
 
@@ -98,7 +98,7 @@ func (e *faEnv) faOpenRO() *faRO {
 	if !ssStructExists(e.dbPath) {
 		return ro
 	}
-	db, ok := pyConnectRO(e.dbPath, faDBTimeout)
+	db, ok := sqlConnectRO(e.dbPath, faDBTimeout)
 	if !ok {
 		ptQFail("fleet.db this port cannot open read-only")
 	}
@@ -145,15 +145,15 @@ func (ro *faRO) collected() faCollectedDB {
 
 // faInitDB is _init_fleet_db() (init_sqlite_db with WAL, busy_timeout, the
 // schema, schema_version, the token_source migration).
-func (e *faEnv) faInitDB() (*pyDB, error) {
+func (e *faEnv) faInitDB() (*sqlDB, error) {
 	if err := os.MkdirAll(e.dbDir, 0o777); err != nil {
 		return nil, err
 	}
-	db, err := pyConnect(e.dbPath, faDBTimeout, false)
+	db, err := sqlConnect(e.dbPath, faDBTimeout, false)
 	if err != nil {
 		return nil, err
 	}
-	fail := func(err error) (*pyDB, error) {
+	fail := func(err error) (*sqlDB, error) {
 		db.close()
 		return nil, err
 	}
@@ -197,14 +197,14 @@ func (e *faEnv) faInitDB() (*pyDB, error) {
 }
 
 // faIsCollected is _is_run_collected on the write connection.
-func faIsCollected(db *pyDB, system, source, sid string) (bool, error) {
+func faIsCollected(db *sqlDB, system, source, sid string) (bool, error) {
 	row, err := db.queryRow("SELECT 1 FROM fleet_runs WHERE system = ? AND source_path = ? AND session_id = ?",
 		system, source, sid)
 	return row != nil, err
 }
 
 // faInsertRun is _insert_run(conn, run).
-func faInsertRun(db *pyDB, r *faRun) error {
+func faInsertRun(db *sqlDB, r *faRun) error {
 	_, err := db.exec(`INSERT OR IGNORE INTO fleet_runs
         (source_path, system, session_id, date, agent_name, project,
          duration_seconds, input_tokens, output_tokens, cache_read_tokens,
@@ -221,7 +221,7 @@ func faInsertRun(db *pyDB, r *faRun) error {
 }
 
 // faInsertWaste is _insert_waste(conn, finding).
-func faInsertWaste(db *pyDB, f *faFinding) error {
+func faInsertWaste(db *sqlDB, f *faFinding) error {
 	var evidence any
 	if len(f.evidence) > 0 {
 		evidence = jsonDumps(f.evidence, true, false)
@@ -238,7 +238,7 @@ func faInsertWaste(db *pyDB, f *faFinding) error {
 }
 
 // faUpdateDaily is _update_daily_aggregates(conn).
-func faUpdateDaily(db *pyDB) error {
+func faUpdateDaily(db *sqlDB) error {
 	if _, err := db.exec("DELETE FROM fleet_daily"); err != nil {
 		return err
 	}

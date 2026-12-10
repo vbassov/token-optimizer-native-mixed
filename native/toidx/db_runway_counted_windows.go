@@ -54,7 +54,7 @@ func (w dbRunwayCounted) pricing() jsonObj {
 
 // dbRunwayCountedWindow is _counted_window_summary(conn, start, end) for naive UTC
 // microseconds (startOK=false: the start is None, so .tzinfo raises AttributeError).
-func dbRunwayCountedWindow(c *dbCtx, db *pyDB, startUS int64, startOK bool, endUS int64) (out dbRunwayCounted) {
+func dbRunwayCountedWindow(c *dbCtx, db *sqlDB, startUS int64, startOK bool, endUS int64) (out dbRunwayCounted) {
 	defer func() {
 		r := recover()
 		if r == nil {
@@ -179,7 +179,7 @@ func dbRunwayUUIDKey(uuid any) string {
 // dbRunwayWindowEvents is counted_orphans.window_events(facade, conn, events): the events,
 // with an unjoined one taking its stored session when the stored transcript prefix still
 // matches, and the proven transcript path of each such event.
-func dbRunwayWindowEvents(e *colEnv, db *pyDB, events []colCtdEvent) ([]colCtdEvent, map[string]string) {
+func dbRunwayWindowEvents(e *colEnv, db *sqlDB, events []colCtdEvent) ([]colCtdEvent, map[string]string) {
 	rows, err := db.query("SELECT event_key, session_uuid, event_ts, tokens, pricing_detail FROM counted_reread")
 	if err != nil {
 		if colDBErr(err) != nil {
@@ -218,7 +218,7 @@ func dbRunwayWindowEvents(e *colEnv, db *pyDB, events []colCtdEvent) ([]colCtdEv
 // dbRunwayProvenPath is window_events' try block for one stored row: the transcript whose
 // old prefix still hashes to the stored file_sha256; ok=false where the block raises one of
 // the caught OSError / ValueError / TypeError / KeyError.
-func dbRunwayProvenPath(e *colEnv, db *pyDB, row []any, proofs map[string]*colCtdProof) (string, bool) {
+func dbRunwayProvenPath(e *colEnv, db *sqlDB, row []any, proofs map[string]*colCtdProof) (string, bool) {
 	src := row[3]
 	if !dbPricingSQLTruthy(src) {
 		src = "{}"

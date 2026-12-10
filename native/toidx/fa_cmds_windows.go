@@ -18,7 +18,7 @@ import (
 )
 
 // faDBFail rolls back what is not committed and hands off.
-func faDBFail(db *pyDB, err error) {
+func faDBFail(db *sqlDB, err error) {
 	if db != nil {
 		_ = db.rollback()
 		db.close()
@@ -27,7 +27,7 @@ func faDBFail(db *pyDB, err error) {
 }
 
 // faAfterCommitFail is the result of a database error once rows are committed.
-func faAfterCommitFail(db *pyDB, err error) *faResult {
+func faAfterCommitFail(db *sqlDB, err error) *faResult {
 	if db != nil {
 		_ = db.rollback()
 		db.close()

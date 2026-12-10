@@ -171,7 +171,7 @@ func (n *prrCodemapNote) run(snap string) {
 	if err := pyMkdir(snap, 0o777); err != nil {
 		return
 	}
-	db, err := pyConnect(filepath.Join(snap, "trends.db"), 3*time.Second, false)
+	db, err := sqlConnect(filepath.Join(snap, "trends.db"), 3*time.Second, false)
 	if err != nil {
 		return
 	}

@@ -152,7 +152,7 @@ const (
 // colSharesNothing is upgrade_drain_control._shares_nothing(conn, owner): whether
 // the claims prove the owner shares no request (no claim proves nothing), and
 // the claims read.
-func colSharesNothing(db *pyDB, owner int64) (bool, int, error) {
+func colSharesNothing(db *sqlDB, owner int64) (bool, int, error) {
 	rows, err := db.query("SELECT EXISTS(SELECT 1 FROM usage_request_claims b WHERE b.request_hash=a.request_hash "+
 		"AND b.owner_hash<>a.owner_hash) FROM usage_request_claims a WHERE a.owner_hash=?", owner)
 	if err != nil {
@@ -174,7 +174,7 @@ func colSharesNothing(db *pyDB, owner int64) (bool, int, error) {
 // hook pass reads at most colMsgStampRows rows and colMsgStampClaims claims;
 // a drain runs to the end. The once marker is set only when no row is left.
 // Returns the number stamped; a database error stops it quietly.
-func colStampUnsharedMessages(e *colEnv, db *pyDB) int {
+func colStampUnsharedMessages(e *colEnv, db *sqlDB) int {
 	total := 0
 	if _, err := db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)"); err != nil {
 		return 0
@@ -211,8 +211,8 @@ func colStampUnsharedMessages(e *colEnv, db *pyDB) int {
 			}
 			last = colPyInt(r[0])
 			path, isStr := r[1].(string)
-			parser, parsed := pyColInt(r[2])
-			stamped, _ := pyColInt(r[3])
+			parser, parsed := sqlColInt(r[2])
+			stamped, _ := sqlColInt(r[3])
 			day := ptQStr(r[4])
 			if !isStr || path == "" || !parsed || parser < colUsageParserVersion || stamped >= colMessagesVersion ||
 				(hasWindow && r[4] != nil && day != "" && pyHead(day, 10) <= windowEnd) {

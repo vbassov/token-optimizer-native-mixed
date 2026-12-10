@@ -32,18 +32,18 @@ var colSchemaParseSession = func(e *colEnv, path string) jsonObj {
 	return nil
 }
 
-func colSchMetaTable(db *pyDB) error {
+func colSchMetaTable(db *sqlDB) error {
 	_, err := db.exec("CREATE TABLE IF NOT EXISTS token_optimizer_meta (key TEXT PRIMARY KEY, value TEXT)")
 	return err
 }
 
 // colSchCursor reads the int cursor of a batched backfill (0 when absent).
-func colSchCursor(db *pyDB, key string) (int64, error) {
+func colSchCursor(db *sqlDB, key string) (int64, error) {
 	row, err := db.queryRow("SELECT value FROM token_optimizer_meta WHERE key = '" + key + "'")
 	if err != nil || row == nil {
 		return 0, err
 	}
-	n, ok := pyColInt(row[0])
+	n, ok := sqlColInt(row[0])
 	if !ok {
 		colFail("schema_backfill_cursor_not_int") // int(value) raises ValueError, uncaught in Python
 	}
@@ -51,7 +51,7 @@ func colSchCursor(db *pyDB, key string) (int64, error) {
 }
 
 // colSchFinishBackfill writes the done marker and drops the cursor.
-func colSchFinishBackfill(db *pyDB, done, cursor string) error {
+func colSchFinishBackfill(db *sqlDB, done, cursor string) error {
 	if _, err := db.exec("INSERT OR REPLACE INTO token_optimizer_meta (key, value) VALUES ('" + done + "', datetime('now'))"); err != nil {
 		return err
 	}
@@ -61,7 +61,7 @@ func colSchFinishBackfill(db *pyDB, done, cursor string) error {
 
 // colBackfillIsSidechain is _backfill_is_sidechain(conn, batch_limit=500):
 // (rows updated, transcripts missing).
-func colBackfillIsSidechain(db *pyDB) (changed, missing int, err error) {
+func colBackfillIsSidechain(db *sqlDB) (changed, missing int, err error) {
 	if err := colSchMetaTable(db); err != nil {
 		return 0, 0, err
 	}
@@ -340,7 +340,7 @@ func colSchEachLine(r io.Reader, fn func(string) bool) error {
 }
 
 // colBackfillReportedTokenUsage is _backfill_reported_token_usage(conn, batch_limit=500).
-func colBackfillReportedTokenUsage(e *colEnv, db *pyDB) (int, error) {
+func colBackfillReportedTokenUsage(e *colEnv, db *sqlDB) (int, error) {
 	if err := colSchMetaTable(db); err != nil {
 		return 0, err
 	}

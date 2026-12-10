@@ -84,7 +84,7 @@ func colTSKey(path string) (string, bool) {
 }
 
 // colTSConnect is transcript_stream._connect().
-func colTSConnect() (*pyDB, error) {
+func colTSConnect() (*sqlDB, error) {
 	snap, ok := ptSnapshotDir()
 	if !ok {
 		colFail("transcript_index_snapshot_dir")
@@ -92,7 +92,7 @@ func colTSConnect() (*pyDB, error) {
 	if err := os.MkdirAll(snap, 0o777); err != nil {
 		return nil, err
 	}
-	db, err := pyConnect(filepath.Join(snap, "transcript-index.db"), 100*time.Millisecond, false)
+	db, err := sqlConnect(filepath.Join(snap, "transcript-index.db"), 100*time.Millisecond, false)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +129,7 @@ func colTSOpenIndexed(path string) (io.ReadCloser, error) {
 			if !ok {
 				colFail("transcript_index_snapshot_dir")
 			}
-			if db, ok := pyConnectRO(filepath.Join(snap, "transcript-index.db"), 100*time.Millisecond); ok {
+			if db, ok := sqlConnectRO(filepath.Join(snap, "transcript-index.db"), 100*time.Millisecond); ok {
 				if r, err := colTSRows(db, key); err == nil {
 					return r, nil
 				}
@@ -158,7 +158,7 @@ func colTSOpenIndexed(path string) (io.ReadCloser, error) {
 
 // colTSRecordsPass is the indexing half of records(path): it returns the open
 // connection (the cursor runs on it) and info's indexed/source bytes.
-func colTSRecordsPass(key string) (db *pyDB, indexed, source int64, err error) {
+func colTSRecordsPass(key string) (db *sqlDB, indexed, source int64, err error) {
 	db, err = colTSConnect()
 	if err != nil {
 		return nil, 0, 0, err
@@ -218,25 +218,25 @@ func colTSRecordsPass(key string) (db *pyDB, indexed, source int64, err error) {
 	}
 	ins, _, err := db.c.Prepare("INSERT OR REPLACE INTO records VALUES (?,?,?)")
 	if err != nil {
-		return nil, 0, 0, pyErr(err)
+		return nil, 0, 0, sqlErr(err)
 	}
 	defer ins.Close()
 	insert := func(start int64, data string) error {
 		if err := ins.BindText(1, key); err != nil {
-			return pyErr(err)
+			return sqlErr(err)
 		}
 		if err := ins.BindInt64(2, start); err != nil {
-			return pyErr(err)
+			return sqlErr(err)
 		}
 		if err := ins.BindText(3, data); err != nil {
-			return pyErr(err)
+			return sqlErr(err)
 		}
 		ins.Step()
 		err := ins.Err()
 		if rerr := ins.Reset(); err == nil && rerr != nil {
 			err = rerr
 		}
-		return pyErr(err)
+		return sqlErr(err)
 	}
 
 	lr := &colTSLineReader{f: f, pos: offset}
@@ -334,7 +334,7 @@ func colTSRecordsPass(key string) (db *pyDB, indexed, source int64, err error) {
 // and says where a pass resumes: restart when there is no row or it no longer
 // describes this file (another identity, a shorter file, another anchor, a
 // rewrite of the same size). identity comes back as the row spells it.
-func colTSResumePoint(db *pyDB, f *os.File, key, identity string, size, mtime int64) (offset, skipped int64, id string, restart bool, err error) {
+func colTSResumePoint(db *sqlDB, f *os.File, key, identity string, size, mtime int64) (offset, skipped int64, id string, restart bool, err error) {
 	row, err := db.queryRow("SELECT identity,offset,size,mtime,anchor,skipped FROM files WHERE path=?", key)
 	if err != nil {
 		return 0, 0, identity, false, err
@@ -598,7 +598,7 @@ func colTSHasSurrogate(v any) bool {
 // each row as its _indexed_lines line (raw: the stored text as it is, as
 // binary_lines yields it).
 type colTSReader struct {
-	db   *pyDB
+	db   *sqlDB
 	st   *sqlite3.Stmt
 	line []byte
 	off  int
@@ -626,16 +626,16 @@ func colTSOpenRaw(path string) (io.ReadCloser, error) {
 	return r, nil
 }
 
-func colTSRows(db *pyDB, key string) (io.ReadCloser, error) {
+func colTSRows(db *sqlDB, key string) (io.ReadCloser, error) {
 	st, _, err := db.c.Prepare("SELECT data FROM records WHERE path=? ORDER BY offset")
 	if err != nil {
 		db.close()
-		return nil, pyErr(err)
+		return nil, sqlErr(err)
 	}
 	if err := st.BindText(1, key); err != nil {
 		st.Close()
 		db.close()
-		return nil, pyErr(err)
+		return nil, sqlErr(err)
 	}
 	return &colTSReader{db: db, st: st}, nil
 }

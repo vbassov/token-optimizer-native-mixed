@@ -266,7 +266,7 @@ func (e *ptQEnv) upsCalibrate(rawSID, filepath string, outputs func() ([]int64, 
 	if !ok {
 		ptQFail("snapshot dir this port cannot resolve")
 	}
-	db, ok := pyConnectRO(path, 5*time.Second)
+	db, ok := sqlConnectRO(path, 5*time.Second)
 	if !ok {
 		ptQFail("trends.db this port cannot open")
 	}

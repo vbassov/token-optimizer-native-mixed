@@ -190,7 +190,7 @@ func (c *flCtx) trends() {
 // flPruneTrends deletes source rows older than the cutoff; daily closes and
 // corrections stay. Any failure leaves the transaction uncommitted.
 func flPruneTrends(path, iso string) {
-	db, err := pyConnect(path, 5*time.Second, false)
+	db, err := sqlConnect(path, 5*time.Second, false)
 	if err != nil {
 		return
 	}

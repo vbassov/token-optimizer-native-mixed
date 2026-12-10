@@ -85,13 +85,13 @@ func colCtdGuard(body func()) {
 }
 
 // colCtdExec is conn.execute(...) whose sqlite3.Error ends the pass.
-func colCtdExec(db *pyDB, sql string, args ...any) {
+func colCtdExec(db *sqlDB, sql string, args ...any) {
 	if _, err := db.exec(sql, args...); err != nil {
 		colCtdRaise()
 	}
 }
 
-func colCtdQueryRow(db *pyDB, sql string, args ...any) []any {
+func colCtdQueryRow(db *sqlDB, sql string, args ...any) []any {
 	row, err := db.queryRow(sql, args...)
 	if err != nil {
 		colCtdRaise()
@@ -99,7 +99,7 @@ func colCtdQueryRow(db *pyDB, sql string, args ...any) []any {
 	return row
 }
 
-func colCtdCommit(db *pyDB) {
+func colCtdCommit(db *sqlDB) {
 	if err := db.commit(); err != nil {
 		colCtdRaise()
 	}
@@ -258,7 +258,7 @@ func colCtdFloatOr0(v any) float64 {
 type colCtdRow map[string]any
 
 // colCtdStoredRows is _counted_stored_rows(conn): rows in table order, by key.
-func colCtdStoredRows(db *pyDB) ([]colCtdRow, map[string]colCtdRow) {
+func colCtdStoredRows(db *sqlDB) ([]colCtdRow, map[string]colCtdRow) {
 	st, _, err := db.c.Prepare("SELECT * FROM counted_reread")
 	if err != nil {
 		colCtdRaise()
@@ -355,7 +355,7 @@ func colCtdSet(o jsonObj, k string, v any) jsonObj {
 // ---- schema / meta ----------------------------------------------------------------
 
 // colCtdReprice is _reprice_counted_rows_once(conn) (sqlite3.Error -> False).
-func colCtdReprice(db *pyDB) {
+func colCtdReprice(db *sqlDB) {
 	run := func() error {
 		cols, err := db.query("PRAGMA table_info(counted_reread)")
 		if err != nil {
@@ -396,7 +396,7 @@ func colCtdReprice(db *pyDB) {
 }
 
 // colCtdCandidates is _counted_candidate_events(conn).
-func colCtdCandidates(db *pyDB) []colCtdEvent {
+func colCtdCandidates(db *sqlDB) []colCtdEvent {
 	seT := colCountedTable(db, "savings_events")
 	ceT := colCountedTable(db, "compression_events")
 	sql := "SELECT 'se:'||id, session_uuid, timestamp, " +
@@ -440,7 +440,7 @@ func colCtdCandidates(db *pyDB) []colCtdEvent {
 }
 
 // colCtdSessionPath is _counted_session_path(conn, session_uuid): ok=false is None.
-func colCtdSessionPath(e *colEnv, db *pyDB, uuid any) (string, bool) {
+func colCtdSessionPath(e *colEnv, db *sqlDB, uuid any) (string, bool) {
 	row, err := db.queryRow("SELECT jsonl_path FROM session_log WHERE session_uuid = ? ORDER BY id DESC LIMIT 1", colBind(uuid))
 	if err != nil && colDBErr(err) == nil {
 		panic(err)
@@ -625,7 +625,7 @@ func colCtdPrefixMatches(p *colCtdProof, size, sha any) bool {
 }
 
 // colCtdMarkIncomplete is _counted_mark_incomplete(conn, key, detail, proof).
-func colCtdMarkIncomplete(db *pyDB, key string, detail jsonObj, proof *colCtdProof) {
+func colCtdMarkIncomplete(db *sqlDB, key string, detail jsonObj, proof *colCtdProof) {
 	d := colCopyObj(detail)
 	d = colCtdSet(d, "refresh_incomplete", true)
 	d = colCtdSet(d, "attempted_version", colCtdPricingVersion)
@@ -647,7 +647,7 @@ func colCtdCanRelocate(old colCtdRow, key, source string, ts any, tokens int64, 
 }
 
 // colCtdStoreScore is _counted_store_score(...).
-func colCtdStoreScore(db *pyDB, key, source string, uuid, ts any, tokens int64, score colCtdScore, mtime float64,
+func colCtdStoreScore(db *sqlDB, key, source string, uuid, ts any, tokens int64, score colCtdScore, mtime float64,
 	proof *colCtdProof, old colCtdRow, basis string, allowUnobserved bool, appendCheck func(colCtdRow) bool,
 	identityVerified bool) bool {
 	detail := jsonObj{}
@@ -759,7 +759,7 @@ func colCountedUpdate(e *colEnv, maxSessions int, deadlineSeconds float64) (pend
 	return st.pending
 }
 
-func colCtdUpdate(e *colEnv, db *pyDB, maxSessions int, deadline float64, st *colCtdUpdStats) {
+func colCtdUpdate(e *colEnv, db *sqlDB, maxSessions int, deadline float64, st *colCtdUpdStats) {
 	started := e.monotonic()
 	colCtdReprice(db)
 	colCtdCommit(db) // the event grouping below reads transcripts' paths: not under the write lock
@@ -858,7 +858,7 @@ func colCtdFreshEvent(stored map[string]colCtdRow, direct map[string]string, key
 }
 
 // colCtdSession is one session of the todo loop.
-func colCtdSession(e *colEnv, db *pyDB, t colCtdTodo, stored map[string]colCtdRow, direct map[string]string,
+func colCtdSession(e *colEnv, db *sqlDB, t colCtdTodo, stored map[string]colCtdRow, direct map[string]string,
 	mod map[string]colCtdModFeature, tables upsPriceTables, st *colCtdUpdStats) {
 	path, evs := t.path, t.grp.evs
 	var proof *colCtdProof

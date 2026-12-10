@@ -73,7 +73,7 @@ func upsPlanServe(snap, sidSafe string, files []string) *upsServe {
 	s := newPtStore(snap, sidSafe)
 	epoch := int64(0)
 	if isFileFollow(s.dbPath) {
-		db, ok := pyConnectRO(s.dbPath, 25*time.Millisecond)
+		db, ok := sqlConnectRO(s.dbPath, 25*time.Millisecond)
 		if !ok {
 			ptQFail("session store that hint_epoch cannot read")
 		}
@@ -83,7 +83,7 @@ func upsPlanServe(snap, sidSafe string, files []string) *upsServe {
 			ptQFail("hint_epoch query failed")
 		}
 		if row != nil {
-			n, ok := pyColInt(row[0])
+			n, ok := sqlColInt(row[0])
 			if !ok {
 				ptQFail("reset_epoch that int() refuses")
 			}

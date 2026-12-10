@@ -495,7 +495,7 @@ func avPilotNudges(path string) jsonObj {
 	if !ssStructExists(path) {
 		return counts(int64(0), int64(0))
 	}
-	db, ok := pyConnectRO(path, time.Second)
+	db, ok := sqlConnectRO(path, time.Second)
 	if !ok {
 		return counts(nil, nil)
 	}

@@ -296,7 +296,7 @@ func rpNoneStr(s string) any {
 // ---- trends.db -----------------------------------------------------------------------------
 
 // rpSCOpen is _session_cost_open_db(db_path); a failure hands off (its message is SQLite's).
-func rpSCOpen(dbPath string) (*pyDB, string) {
+func rpSCOpen(dbPath string) (*sqlDB, string) {
 	p := cmResolve(dbPath)
 	live, shmOK := false, false
 	if st, err := os.Stat(p + "-wal"); err == nil {
@@ -316,7 +316,7 @@ func rpSCOpen(dbPath string) (*pyDB, string) {
 		attempts = []attempt{{"snapshot", "?mode=ro&immutable=1"}}
 	}
 	for _, a := range attempts {
-		db, err := pyConnectURI(cmFileURI(p, a.query), 1500*time.Millisecond)
+		db, err := sqlConnectURI(cmFileURI(p, a.query), 1500*time.Millisecond)
 		if err != nil {
 			continue
 		}

@@ -365,7 +365,7 @@ func dbSvCoreDetail(v any) (string, bool) {
 
 // dbSvCoreFullBashFetchTotals mirrors savings_story.full_bash_fetch_totals(conn, cutoff,
 // legacy_rows, _is_fixture_session_id, SNAPSHOT_DIR) -> (count, tokens).
-func dbSvCoreFullBashFetchTotals(c *dbCtx, db *pyDB, cutoff string, legacyRows [][]any) (int64, int64) {
+func dbSvCoreFullBashFetchTotals(c *dbCtx, db *sqlDB, cutoff string, legacyRows [][]any) (int64, int64) {
 	exists, err := db.queryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='archive_full_fetches'")
 	if err != nil {
 		dbSvCoreThrow("sqlite3.Error")

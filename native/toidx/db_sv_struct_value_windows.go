@@ -103,7 +103,7 @@ func dbSvStructHash63(v any) int64 {
 
 // dbSvStructCloud is structural_value.cloud_sessions(conn): the session uuids
 // rebuilt from a transcript backfill (any error ends the scan with what it has).
-func dbSvStructCloud(db *pyDB) map[string]bool {
+func dbSvStructCloud(db *sqlDB) map[string]bool {
 	out := map[string]bool{}
 	rows, err := db.query("SELECT name FROM sqlite_master WHERE type='table'")
 	if err != nil {
@@ -179,7 +179,7 @@ type dbSvStructCanon struct {
 }
 
 // dbSvStructFirstRequests is structural_dedupe._first_requests(conn).
-func dbSvStructFirstRequests(db *pyDB) map[int64]any {
+func dbSvStructFirstRequests(db *sqlDB) map[int64]any {
 	rows, err := db.query("SELECT owner_hash, request_hash, day FROM usage_request_claims")
 	if err != nil {
 		return map[int64]any{}
@@ -228,7 +228,7 @@ func dbSvStructFirstRequests(db *pyDB) map[int64]any {
 }
 
 // dbSvStructCanonical is structural_dedupe.canonical_sessions(conn, proven_foreign over cloud_sessions).
-func dbSvStructCanonical(db *pyDB) *dbSvStructCanon {
+func dbSvStructCanonical(db *sqlDB) *dbSvStructCanon {
 	cloud := dbSvStructCloud(db)
 	rows, err := db.query("SELECT id, session_uuid, jsonl_path, project, daily_metrics_json, first_activity_day, date, " +
 		"api_calls, message_count, COALESCE(input_tokens,0) + COALESCE(output_tokens,0) FROM session_log")
@@ -499,7 +499,7 @@ type dbSvStructClaim struct {
 }
 
 // dbSvStructLoadRequests is structural_value.load_requests(conn, start, end) ([] on any error).
-func dbSvStructLoadRequests(db *pyDB, start, end string) []dbSvStructClaim {
+func dbSvStructLoadRequests(db *sqlDB, start, end string) []dbSvStructClaim {
 	rows, err := db.query("SELECT owner_hash, day, model, calls, cr, cc, cc_1h, cc_5m, inp FROM usage_request_claims "+
 		"WHERE day >= ? AND day <= ?", start, end)
 	if err != nil {
@@ -549,7 +549,7 @@ func (v *dbSvStructValued) trim(t jsonObj) jsonObj {
 
 // dbSvStructValueTrims is structural_value.value_trims(conn, trims, start, end, card_fn, home,
 // projected, sessions).
-func dbSvStructValueTrims(c *dbCtx, db *pyDB, trims []jsonObj, start, end string, cards *dbSvStructCards,
+func dbSvStructValueTrims(c *dbCtx, db *sqlDB, trims []jsonObj, start, end string, cards *dbSvStructCards,
 	projected bool, sessions map[int64]dbSvStructSess) *dbSvStructValued {
 	rows := dbSvStructLoadRequests(db, start, end)
 	res := &dbSvStructValued{per: map[string]*dbSvStructAcc{}}
@@ -695,7 +695,7 @@ func dbSvStructEpoch(t jsonObj, k string) float64 {
 }
 
 // dbSvStructCoverage is structural_value.call_coverage(conn, start).
-func dbSvStructCoverage(db *pyDB, start string) jsonObj {
+func dbSvStructCoverage(db *sqlDB, start string) jsonObj {
 	unknown := int64(0)
 	if colEnsureActivityView(db) == nil {
 		if row, err := db.queryRow("SELECT COALESCE(SUM(CASE WHEN COALESCE(api_calls_known,0)=0 THEN 1 ELSE 0 END),0) "+

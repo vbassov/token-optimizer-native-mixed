@@ -13,7 +13,7 @@ import (
 func TestCollectedSnapshotMatchesLiveLookup(t *testing.T) {
 	e := fxEnv(t)
 	fxInit(t, e)
-	db, err := pyConnect(e.TrendsPath, 5*time.Second, false)
+	db, err := sqlConnect(e.TrendsPath, 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}

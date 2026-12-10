@@ -236,7 +236,7 @@ func (f dbSvEstFix) obj() jsonObj {
 
 // dbSvEstResumeFix mirrors resume_lean_reprice(conn, _counted_table(conn, "savings_events"),
 // cutoff, exact_card) with the summary's exact card (_counted_exact_card on the active tier).
-func dbSvEstResumeFix(c *dbCtx, db *pyDB, cutoff string) dbSvEstFix {
+func dbSvEstResumeFix(c *dbCtx, db *sqlDB, cutoff string) dbSvEstFix {
 	var out dbSvEstFix
 	var rows [][]any
 	if dbSvCoreTry(func() {

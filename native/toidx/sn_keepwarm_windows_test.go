@@ -63,7 +63,7 @@ func (k *snKw) config(t *testing.T, doc string) {
 // trendsDB creates the one table the verified-spend summary reads.
 func (k *snKw) trendsDB(t *testing.T) {
 	t.Helper()
-	db, err := pyConnect(k.e.TrendsPath, time.Second, false)
+	db, err := sqlConnect(k.e.TrendsPath, time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}

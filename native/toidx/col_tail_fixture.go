@@ -42,7 +42,7 @@ type colFVCall struct {
 
 // colTBFixtureVoid is compression_fixture_void.collect(conn, _counted_event_utc,
 // CLAUDE_DIR / "projects", deadline_seconds) (-1 = None).
-func colTBFixtureVoid(e *colEnv, db *pyDB, deadline float64) jsonObj {
+func colTBFixtureVoid(e *colEnv, db *sqlDB, deadline float64) jsonObj {
 	started := e.monotonic()
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS compression_fixture_verdicts (event_id INTEGER PRIMARY KEY, verdict TEXT NOT NULL)")
 	cand := colTBQuery(db, "SELECT c.id, c.timestamp, c.command_pattern FROM compression_events c "+
@@ -363,13 +363,13 @@ type colFVProof struct {
 }
 
 type colFVCheckpoint struct {
-	db         *pyDB
+	db         *sqlDB
 	generation string
 	proofs     []colFVProof
 	digests    map[string]string
 }
 
-func colFVNewCheckpoint(db *pyDB, commands map[string]bool) *colFVCheckpoint {
+func colFVNewCheckpoint(db *sqlDB, commands map[string]bool) *colFVCheckpoint {
 	keys := make([]string, 0, len(commands))
 	for k := range commands {
 		keys = append(keys, k)

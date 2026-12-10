@@ -393,7 +393,7 @@ func (c *dkModCtx) kwSpendSummary(rows []jsonObj, days int64, now float64) (int6
 
 // kwVerifiedSummary is keepwarm_economics.verified_summary(facade, days, now).
 func (c *dkModCtx) kwVerifiedSummary(days int64, now float64) (int64, float64) {
-	db, ok := pyConnectRO(c.e.TrendsPath, 150*time.Millisecond)
+	db, ok := sqlConnectRO(c.e.TrendsPath, 150*time.Millisecond)
 	if !ok {
 		dkModRaise("OperationalError")
 	}

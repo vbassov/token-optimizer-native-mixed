@@ -190,7 +190,7 @@ type ptStore struct {
 	sid      string
 	storeDir string
 	dbPath   string
-	db       *pyDB
+	db       *sqlDB
 	guard    *os.File
 	busyMS   int
 	// the .pending file enqueue just wrote, handed to the drain that follows
@@ -225,19 +225,19 @@ func pyMkdir(dir string, mode os.FileMode) error {
 	return nil
 }
 
-func (s *ptStore) connect() (*pyDB, error) {
+func (s *ptStore) connect() (*sqlDB, error) {
 	if s.db != nil {
 		return s.db, nil
 	}
 	if err := pyMkdir(s.storeDir, 0o700); err != nil {
-		return nil, &pyDBError{class: "OSError", msg: err.Error(), err: err}
+		return nil, &sqlError{class: "OSError", msg: err.Error(), err: err}
 	}
 	timeout := time.Duration(max(50, s.busyMS)) * time.Millisecond
 	guard, err := ptOpenGuard(s.dbPath, timeout)
 	if err != nil {
 		return nil, err
 	}
-	db, err := pyConnect(s.dbPath, timeout, true)
+	db, err := sqlConnect(s.dbPath, timeout, true)
 	if err != nil {
 		if guard != nil {
 			guard.Close()
@@ -304,7 +304,7 @@ func (s *ptStore) readSchemaVersion() (int64, bool) {
 			return n, true
 		}
 	case float64:
-		if n, ok := pyColInt(v); ok {
+		if n, ok := sqlColInt(v); ok {
 			return n, true
 		}
 	}
@@ -345,7 +345,7 @@ func (s *ptStore) ensureFTS(prior int64, hasPrior bool) error {
 	}
 	if ptFTS5Available == nil {
 		// Python probes with CREATE VIRTUAL TABLE _fts5_probe + DROP; this
-		// build registers fts5 on every store connection (pyConnect withFTS),
+		// build registers fts5 on every store connection (sqlConnect withFTS),
 		// so the probe would always succeed and leaves no row or schema
 		// behind. A busy database fails the statements below instead, with
 		// the same outcome (the index is left for a later call).
@@ -519,7 +519,7 @@ func pyArg(v any) (any, bool) {
 var errPyTypeValue = errors.New("python ValueError/KeyError/TypeError")
 
 // drain is session_store_spool.drain(store, conn) with its defaults.
-func (s *ptStore) drain(db *pyDB) error {
+func (s *ptStore) drain(db *sqlDB) error {
 	if db.inTransaction() {
 		return nil
 	}
@@ -603,7 +603,7 @@ func (s *ptStore) drain(db *pyDB) error {
 func isOSError(err error) bool {
 	var pe *fs.PathError
 	var le *os.LinkError
-	var pd *pyDBError
+	var pd *sqlError
 	if errors.As(err, &pd) {
 		return pd.class == "OSError"
 	}
@@ -612,7 +612,7 @@ func isOSError(err error) bool {
 
 // applyEvent handles one pending file: ("", nil) when skipped without
 // unlinking, (id, nil) when applied and unlinked.
-func (s *ptStore) applyEvent(db *pyDB, path string) (string, error) {
+func (s *ptStore) applyEvent(db *sqlDB, path string) (string, error) {
 	var raw []byte
 	if s.justWritten != nil && path == s.justWrittenPath {
 		raw = s.justWritten
@@ -694,14 +694,14 @@ func evArgs(data map[string]any, keys ...string) ([]any, error) {
 		}
 		a, ok := pyArg(v)
 		if !ok {
-			return nil, &pyDBError{class: "ProgrammingError", msg: "unsupported type"}
+			return nil, &sqlError{class: "ProgrammingError", msg: "unsupported type"}
 		}
 		out = append(out, a)
 	}
 	return out, nil
 }
 
-func (s *ptStore) applyKind(db *pyDB, kind string, data map[string]any) error {
+func (s *ptStore) applyKind(db *sqlDB, kind string, data map[string]any) error {
 	switch kind {
 	case "intel":
 		a, err := evArgs(data, "tool_name", "tool_use_id", "summary", "output_chars", "timestamp", "tool_use_id", "tool_use_id")
@@ -718,18 +718,18 @@ func (s *ptStore) applyKind(db *pyDB, kind string, data map[string]any) error {
 			return errPyTypeValue
 		}
 		if !ok {
-			return &pyDBError{class: "ProgrammingError", msg: "values"}
+			return &sqlError{class: "ProgrammingError", msg: "values"}
 		}
 		args := make([]any, 0, len(vals))
 		for _, v := range vals {
 			a, ok := pyArg(v)
 			if !ok {
-				return &pyDBError{class: "ProgrammingError", msg: "unsupported type"}
+				return &sqlError{class: "ProgrammingError", msg: "unsupported type"}
 			}
 			args = append(args, a)
 		}
 		if len(args) != 15 {
-			return &pyDBError{class: "ProgrammingError", msg: "Incorrect number of bindings supplied"}
+			return &sqlError{class: "ProgrammingError", msg: "Incorrect number of bindings supplied"}
 		}
 		_, err := db.exec("INSERT OR IGNORE INTO tool_outputs (tool_use_id, tool_name, tool_type, command_or_path, "+
 			"output_hash, output_chars, output_tokens_est, compressed_preview, timestamp, source_file_path, "+
@@ -775,7 +775,7 @@ func (s *ptStore) applyKind(db *pyDB, kind string, data map[string]any) error {
 		}
 		var current int64
 		if row != nil {
-			n, ok := pyColInt(row[0])
+			n, ok := sqlColInt(row[0])
 			if !ok {
 				return errPyTypeValue
 			}
@@ -807,12 +807,12 @@ func (s *ptStore) applyKind(db *pyDB, kind string, data map[string]any) error {
 		}
 		tsArg, ok := pyArg(ts)
 		if !ok {
-			return &pyDBError{class: "ProgrammingError", msg: "unsupported type"}
+			return &sqlError{class: "ProgrammingError", msg: "unsupported type"}
 		}
 		for _, p := range paths {
 			pa, ok := pyArg(p)
 			if !ok {
-				return &pyDBError{class: "ProgrammingError", msg: "unsupported type"}
+				return &sqlError{class: "ProgrammingError", msg: "unsupported type"}
 			}
 			if _, err := db.exec("INSERT INTO hint_serves (file_path, served_at, credited) VALUES (?, ?, 0) "+
 				"ON CONFLICT(file_path) DO NOTHING", pa, tsArg); err != nil {
@@ -897,7 +897,7 @@ func ptColTruthy(v any) bool {
 }
 
 // sweepReceipts is _sweep_stranded_receipts.
-func (s *ptStore) sweepReceipts(db *pyDB, dir string, already []string) error {
+func (s *ptStore) sweepReceipts(db *sqlDB, dir string, already []string) error {
 	toDelete := append([]string(nil), already...)
 	seen := map[string]bool{}
 	for _, id := range toDelete {

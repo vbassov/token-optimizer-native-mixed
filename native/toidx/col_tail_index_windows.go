@@ -53,7 +53,7 @@ func colTSIncomplete(path string) bool {
 	if os.MkdirAll(snap, 0o777) != nil {
 		return true
 	}
-	db, err := pyConnect(filepath.Join(snap, "transcript-index.db"), 100*time.Millisecond, false)
+	db, err := sqlConnect(filepath.Join(snap, "transcript-index.db"), 100*time.Millisecond, false)
 	if err != nil {
 		return true
 	}

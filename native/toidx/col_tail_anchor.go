@@ -284,7 +284,7 @@ func colTailWorkloadAnchor(e *colEnv) {
 
 // colTailPriceParentWindow is savings._price_parent_window(conn, "AND date LIKE ?",
 // (like,), tier, include_sidechains=True); ok=false is a sqlite3.Error.
-func colTailPriceParentWindow(e *colEnv, db *pyDB, like string) (jsonObj, bool) {
+func colTailPriceParentWindow(e *colEnv, db *sqlDB, like string) (jsonObj, bool) {
 	if colEnsureActivityView(db) != nil {
 		return nil, false
 	}

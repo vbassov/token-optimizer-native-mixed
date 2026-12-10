@@ -605,7 +605,7 @@ func ptWriteCompressionEvent(snap string, ev ptCompressionEvent) {
 		Vals: []any{ptPyNowISO(time.Now()), session, uuid, feature, cmd, ev.originalTokens, ev.compressedTokens, ratio,
 			b2i(ev.qualityPreserved), b2i(ev.verified), detail, model, tier, ptRunOrigin()}}
 	dbPath := filepath.Join(snap, "trends.db")
-	db, err := pyConnect(dbPath, 50*time.Millisecond, false)
+	db, err := sqlConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
 		trendsSpoolOnBusy(snap, err, row)
 		return

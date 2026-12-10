@@ -366,7 +366,7 @@ func chIndexComplete(db string) (complete, ok bool) {
 		ptHandOff("index_stat")
 		return false, false
 	}
-	conn, opened := pyConnectRO(db, time.Second)
+	conn, opened := sqlConnectRO(db, time.Second)
 	if !opened {
 		ptHandOff("index_open")
 		return false, false
@@ -405,7 +405,7 @@ func chHintText(db string) (string, bool) {
 		ptHandOff("script_path")
 		return "", false
 	}
-	conn, opened := pyConnectRO(db, time.Second)
+	conn, opened := sqlConnectRO(db, time.Second)
 	if !opened {
 		ptHandOff("index_open")
 		return "", false

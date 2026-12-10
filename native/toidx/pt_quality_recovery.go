@@ -179,7 +179,7 @@ func (e *ptQEnv) sessionRecoveryDBEvents(sid string, since *pyNum) []ptQDBEvent 
 	if !ok {
 		ptQFail("TRENDS_DB not resolved")
 	}
-	db, ok := pyConnectRO(path, 5*time.Second) // a plain path, no URI escaping needed
+	db, ok := sqlConnectRO(path, 5*time.Second) // a plain path, no URI escaping needed
 	if !ok {
 		return nil // missing or not openable
 	}

@@ -449,7 +449,7 @@ func ssRowsDecodable(rows [][]any) bool {
 
 // ssIntelDigest is the body of _print_intel_digest after the pressure gate:
 // the text it prints ("" when nothing, or when Python's except swallows).
-func ssIntelDigest(db *pyDB) string {
+func ssIntelDigest(db *sqlDB) string {
 	rows, err := db.query("SELECT tool_name, summary, output_chars, timestamp FROM context_intel_events "+
 		"ORDER BY timestamp DESC LIMIT ?", int64(5))
 	if err != nil || len(rows) == 0 || !ssRowsDecodable(rows) {
@@ -486,7 +486,7 @@ func ssIntelDigest(db *pyDB) string {
 
 // ssActiveReadTokens is _checkpoint_restore_recovery_tokens(sid, 0) on an
 // open store: min(cap, max(0, get_active_read_tokens())), 0 on any error.
-func ssActiveReadTokens(db *pyDB) int64 {
+func ssActiveReadTokens(db *sqlDB) int64 {
 	rows, err := db.query("SELECT COALESCE(tokens_est, 0) AS t FROM file_reads WHERE read_count >= ? "+
 		"ORDER BY last_access DESC LIMIT ?", int64(2), int64(25))
 	if err != nil || !ssRowsDecodable(rows) {

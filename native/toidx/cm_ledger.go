@@ -36,15 +36,15 @@ func cmSessionIDFromEnv() string {
 }
 
 // cmLedger is codemap_ledger._connect(): trends.db with the ledger tables.
-func cmLedger(snap string) (*pyDB, error) {
+func cmLedger(snap string) (*sqlDB, error) {
 	if err := pyMkdir(snap, 0o777); err != nil {
 		return nil, err
 	}
-	db, err := pyConnect(filepath.Join(snap, "trends.db"), 3*time.Second, false)
+	db, err := sqlConnect(filepath.Join(snap, "trends.db"), 3*time.Second, false)
 	if err != nil {
 		return nil, err
 	}
-	fail := func(err error) (*pyDB, error) {
+	fail := func(err error) (*sqlDB, error) {
 		db.close()
 		return nil, err
 	}

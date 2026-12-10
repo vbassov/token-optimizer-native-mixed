@@ -76,7 +76,7 @@ func ptHoldoutStored(snap, sid, decided string, share float64) (string, bool) {
 	if pyMkdir(snap, 0o700) != nil {
 		return "", false
 	}
-	db, err := pyConnect(filepath.Join(snap, "trends.db"), 50*time.Millisecond, false)
+	db, err := sqlConnect(filepath.Join(snap, "trends.db"), 50*time.Millisecond, false)
 	if err != nil {
 		return "", false
 	}
@@ -191,7 +191,7 @@ func ptHoldoutClaim(snap, sid, arm string, share float64) (ptHoldoutPick, bool) 
 }
 
 // ptHoldoutSweep reclaims aged candidates already committed to the ledger.
-func ptHoldoutSweep(snap string, db *pyDB) {
+func ptHoldoutSweep(snap string, db *sqlDB) {
 	root := filepath.Join(snap, ".holdout-pending")
 	if st, err := os.Stat(root); err != nil || !st.IsDir() {
 		return

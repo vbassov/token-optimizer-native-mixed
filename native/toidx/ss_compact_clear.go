@@ -209,7 +209,7 @@ func (p *ssClearPlan) run(c *ssCtx) {
 
 // ssExcText is str(exc) of a sqlite3 error.
 func ssExcText(err error) string {
-	var pe *pyDBError
+	var pe *sqlError
 	if errors.As(err, &pe) {
 		return pe.msg
 	}

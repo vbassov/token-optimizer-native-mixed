@@ -42,7 +42,7 @@ type colAVResult struct {
 
 // colTBArchiveVoid is archive_void_evidence.collect(conn, max_sessions,
 // deadline_seconds) (-1 = None).
-func colTBArchiveVoid(e *colEnv, db *pyDB, maxSessions int, deadline float64) jsonObj {
+func colTBArchiveVoid(e *colEnv, db *sqlDB, maxSessions int, deadline float64) jsonObj {
 	started := e.monotonic()
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS archive_void_evidence_v2 (event_id INTEGER, path TEXT, size INTEGER, mtime_ns INTEGER, parent TEXT, fingerprint TEXT, PRIMARY KEY(event_id,path,size,mtime_ns,fingerprint))")
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS "+colAVScans+" (session_id TEXT, parent TEXT, fingerprint TEXT, PRIMARY KEY(session_id,parent,fingerprint))")
@@ -441,7 +441,7 @@ type colLRPending struct {
 
 // colTBLeanReceivers is lean_resume_receivers.collect(conn, _counted_event_utc,
 // max_files, deadline_seconds) (-1 = None).
-func colTBLeanReceivers(e *colEnv, db *pyDB, maxFiles int, deadline float64) jsonObj {
+func colTBLeanReceivers(e *colEnv, db *sqlDB, maxFiles int, deadline float64) jsonObj {
 	started := e.monotonic()
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_candidates (event_id INTEGER, receiver TEXT, path TEXT, size INTEGER, mtime_ns INTEGER, PRIMARY KEY(event_id,receiver,path,size,mtime_ns))")
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_scans (path TEXT, size INTEGER, mtime_ns INTEGER, generation TEXT, PRIMARY KEY(path,size,mtime_ns,generation))")
@@ -709,7 +709,7 @@ func colLREpoch(stamp any) (float64, bool) {
 
 // colLRSessionRows is _session_rows(conn) folded into `sessions, starts`
 // dicts keyed by path (first-seen order, last row's values).
-func colLRSessionRows(db *pyDB) (order []string, receivers map[string]any, starts map[string]any) {
+func colLRSessionRows(db *sqlDB) (order []string, receivers map[string]any, starts map[string]any) {
 	cols := colTBColumns(db, "session_log")
 	var days []string
 	for _, c := range []string{"first_activity_day", "date"} {
@@ -756,7 +756,7 @@ func colLRSessionRows(db *pyDB) (order []string, receivers map[string]any, start
 }
 
 // colLRGeneration is _generation(conn, include_sessions): sha256 of the repr.
-func colLRGeneration(db *pyDB, includeSessions bool) string {
+func colLRGeneration(db *sqlDB, includeSessions bool) string {
 	events := colTBQuery(db, "SELECT id,timestamp,COALESCE(session_uuid,session_id),detail FROM savings_events WHERE event_type='resume_lean' ORDER BY id")
 	sessions := colTBQuery(db, "SELECT session_uuid,jsonl_path FROM session_log WHERE session_uuid IS NOT NULL AND jsonl_path IS NOT NULL ORDER BY id")
 	if !includeSessions {

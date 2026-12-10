@@ -262,7 +262,7 @@ func dbSvCloseDate(v any) time.Time {
 func dbSvCloseDays(a, b time.Time) int64 { return dbSvRouteDaysBetween(b, a) }
 
 // dbSvCloseExec is conn.execute for a statement on the refresh connection.
-func dbSvCloseExec(db *pyDB, sql string, args ...any) {
+func dbSvCloseExec(db *sqlDB, sql string, args ...any) {
 	if _, err := db.exec(sql, args...); err != nil {
 		if colDBErr(err) == nil {
 			panic(err)
@@ -271,7 +271,7 @@ func dbSvCloseExec(db *pyDB, sql string, args ...any) {
 	}
 }
 
-func dbSvCloseQuery(db *pyDB, sql string, args ...any) [][]any {
+func dbSvCloseQuery(db *sqlDB, sql string, args ...any) [][]any {
 	rows, err := db.query(sql, args...)
 	if err != nil {
 		if colDBErr(err) == nil {
@@ -320,7 +320,7 @@ func dbSvCloseRefresh(c *dbCtx, since jsonObj, estimate, window any) {
 	if _, err := os.Stat(c.TrendsDB); err != nil {
 		return // not TRENDS_DB.exists()
 	}
-	db, err := pyConnect(c.TrendsDB, 250*time.Millisecond, false)
+	db, err := sqlConnect(c.TrendsDB, 250*time.Millisecond, false)
 	if err != nil {
 		return // sqlite3.Error
 	}
@@ -387,7 +387,7 @@ func dbSvCloseRemovalDay(row colCtdRow) string {
 
 // dbSvCloseDayAmount is _counted_rollup_rows(rows, conn, memo, for_close=True): the
 // unrounded total_usd and removed + reread tokens of one day's rows.
-func dbSvCloseDayAmount(c *dbCtx, db *pyDB, rows []colCtdRow, memo dbCountedMixMemo) (float64, int64) {
+func dbSvCloseDayAmount(c *dbCtx, db *sqlDB, rows []colCtdRow, memo dbCountedMixMemo) (float64, int64) {
 	oneshot, reread := 0.0, 0.0
 	var removed, rereadTokens int64
 	for _, row := range rows {
@@ -460,7 +460,7 @@ func dbSvCloseStr(v any) string {
 	return ""
 }
 
-func dbSvCloseCorrection(db *pyDB, tier, day, stamp string, before, after any, reason []string) {
+func dbSvCloseCorrection(db *sqlDB, tier, day, stamp string, before, after any, reason []string) {
 	dbSvCloseExec(db, "INSERT INTO "+tier+`_corrections
         (day, applied_at, from_usd, to_usd, reason_code, reason_text)
         VALUES (?, ?, ?, ?, ?, ?)`, day, stamp, before, after, reason[0], reason[1])
@@ -468,7 +468,7 @@ func dbSvCloseCorrection(db *pyDB, tier, day, stamp string, before, after any, r
 
 // dbSvCloseCounted mirrors _refresh_counted(facade, conn, today, stamp, version): pending and
 // the stored days whose source rows are gone.
-func dbSvCloseCounted(c *dbCtx, db *pyDB, nowUS int64, version string) (bool, []string) {
+func dbSvCloseCounted(c *dbCtx, db *sqlDB, nowUS int64, version string) (bool, []string) {
 	today, _ := time.Parse("2006-01-02", colCtdISO(nowUS)[:10])
 	stamp := dbCountedISOUTC(nowUS)
 	sel := dbCountedSelectedRows(db)
@@ -621,7 +621,7 @@ func dbSvCloseDel(d jsonObj, key string) jsonObj {
 
 // dbSvCloseOverall mirrors _refresh_overall(facade, conn, since_install, monthly, now,
 // version, pending, missing).
-func dbSvCloseOverall(c *dbCtx, db *pyDB, since jsonObj, estimate, rolling any, nowUS int64,
+func dbSvCloseOverall(c *dbCtx, db *sqlDB, since jsonObj, estimate, rolling any, nowUS int64,
 	version string, pending bool, missing []string) {
 	allIn := dbSvStoryOrDictSafe(dbSvStoryGet(since, "all_in"))
 	total := dbSvStoryGet(allIn, "total_usd")
@@ -738,7 +738,7 @@ func dbSvCloseBind(v any) any {
 
 // dbSvCloseEvidence mirrors _overall_evidence(facade, conn, since, now, current, previous):
 // the debit and whether a source seen before is gone.
-func dbSvCloseEvidence(c *dbCtx, db *pyDB, since string, now, current float64, previous pyNum) (float64, bool) {
+func dbSvCloseEvidence(c *dbCtx, db *sqlDB, since string, now, current float64, previous pyNum) (float64, bool) {
 	prior := jsonObj{}
 	if rows := dbSvCloseQuery(db, "SELECT value FROM token_optimizer_meta WHERE key = ?", dbSvCloseEvidenceKey); len(rows) > 0 {
 		prior = dbSvCloseDecodeHeld(rows[0][0])
@@ -817,7 +817,7 @@ func dbSvCloseEvidence(c *dbCtx, db *pyDB, since string, now, current float64, p
 }
 
 // dbSvCloseRecordedCosts mirrors _recorded_costs(facade, conn, since, now).
-func dbSvCloseRecordedCosts(c *dbCtx, db *pyDB, since string, now float64) jsonObj {
+func dbSvCloseRecordedCosts(c *dbCtx, db *sqlDB, since string, now float64) jsonObj {
 	table := colCountedTable(db, "savings_events")
 	rows := dbSvCloseQuery(db, `SELECT COALESCE(-SUM(cost_saved_usd), 0)
         FROM `+table+` WHERE event_type = 'autocompact_window_estimated'
@@ -836,7 +836,7 @@ func dbSvCloseRecordedCosts(c *dbCtx, db *pyDB, since string, now float64) jsonO
 }
 
 // dbSvCloseSources mirrors _historical_sources(facade, conn, since, seen, recheck=).
-func dbSvCloseSources(c *dbCtx, db *pyDB, since string, seen map[string]bool, recheck bool) map[string]bool {
+func dbSvCloseSources(c *dbCtx, db *sqlDB, since string, seen map[string]bool, recheck bool) map[string]bool {
 	sources := map[string]bool{}
 	for _, r := range dbSvCloseQuery(db, `SELECT 'session:' || COALESCE(NULLIF(session_uuid, ''), id), jsonl_path
         FROM session_log WHERE date >= ? AND jsonl_path IS NOT NULL`, since) {
@@ -883,7 +883,7 @@ func dbSvCloseSources(c *dbCtx, db *pyDB, since string, seen map[string]bool, re
 // dbSvCloseHeadline mirrors counted_headline.build(facade) (overall=false) and
 // build_overall(facade): a fresh read-only connection; nil is None.
 func dbSvCloseHeadline(c *dbCtx, overall bool) any {
-	db, ok := pyConnectRO(c.TrendsDB, 100*time.Millisecond)
+	db, ok := sqlConnectRO(c.TrendsDB, 100*time.Millisecond)
 	if ok {
 		defer db.close()
 	}
@@ -931,7 +931,7 @@ func dbSvCloseCorrectionOf(stamp, before, after, reason, day any) any {
 
 // dbSvCloseCorrections mirrors counted_closes.corrections(conn, today): the
 // counted corrections of the last 90 days, newest first; empty on an SQL error.
-func dbSvCloseCorrections(db *pyDB, today string) []any {
+func dbSvCloseCorrections(db *sqlDB, today string) []any {
 	out := []any{}
 	rows, err := db.query(`SELECT applied_at, from_usd, to_usd, reason_text, day FROM counted_corrections
             WHERE substr(applied_at, 1, 10) BETWEEN date(?, '-90 days') AND ?
@@ -949,7 +949,7 @@ func dbSvCloseCorrections(db *pyDB, today string) []any {
 }
 
 // dbSvCloseTotal mirrors counted_closes.total(conn) (ok=false: conn is None).
-func dbSvCloseTotal(db *pyDB, ok bool) jsonObj {
+func dbSvCloseTotal(db *sqlDB, ok bool) jsonObj {
 	empty := jsonObj{{"usd", 0.0}, {"tokens", int64(0)}, {"since", nil}, {"held_days", int64(0)}, {"last_correction", nil}}
 	if !ok {
 		return empty
@@ -1010,7 +1010,7 @@ func dbSvCloseCatch(fn func()) (caught bool) {
 }
 
 // dbSvCloseTotalOverall mirrors counted_closes.total_overall(conn): nil is None.
-func dbSvCloseTotalOverall(db *pyDB) jsonObj {
+func dbSvCloseTotalOverall(db *sqlDB) jsonObj {
 	rows, err := db.query(`
             SELECT usd, since, held_since, estimated_usd, last_30d_usd, applied_at, from_usd, to_usd, reason_text
             FROM (SELECT * FROM overall_day_close ORDER BY day DESC LIMIT 1)

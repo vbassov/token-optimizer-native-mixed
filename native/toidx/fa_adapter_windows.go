@@ -188,7 +188,7 @@ func faSubagentFiles(path string) []string {
 
 // faCollectedDB is the connection _is_run_collected asks (read-only here);
 // nil db: no fleet.db or no fleet_runs table yet, so nothing is collected.
-type faCollectedDB struct{ db *pyDB }
+type faCollectedDB struct{ db *sqlDB }
 
 func (c faCollectedDB) has(system, source, sid string) bool {
 	if c.db == nil {

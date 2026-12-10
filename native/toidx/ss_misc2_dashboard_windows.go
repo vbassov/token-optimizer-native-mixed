@@ -59,7 +59,7 @@ func ssMisc2DashAllDays(c *ssCtx) int64 {
 	}
 	if path, ok := c.env.trendsDB(); !ok {
 		ptQFail("trends.db path this port cannot resolve")
-	} else if db, ok := pyConnectRO(path, 5*time.Second); ok {
+	} else if db, ok := sqlConnectRO(path, 5*time.Second); ok {
 		func() {
 			defer db.close()
 			defer func() {
@@ -92,7 +92,7 @@ func ssMisc2DashText(v string) string {
 }
 
 // ssMisc2DashScan is the body of resolve_days' `with sqlite3.connect(...)`.
-func ssMisc2DashScan(db *pyDB, see func(time.Time)) {
+func ssMisc2DashScan(db *sqlDB, see func(time.Time)) {
 	stop := func() { panic(ssMisc2Abort{}) }
 	info, err := db.query("PRAGMA table_info(session_log)")
 	if err != nil {

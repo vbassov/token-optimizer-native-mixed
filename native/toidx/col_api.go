@@ -105,7 +105,7 @@ type colEnv struct {
 
 	Out  io.Writer    // stdout (nothing is written when Quiet)
 	Warn func(string) // stderr diagnostics
-	DB   *pyDB        // the open trends.db connection once colStepInit has run
+	DB   *sqlDB       // the open trends.db connection once colStepInit has run
 	t0   time.Time    // monotonic origin for time.monotonic()
 
 	// Test hooks: unit tests replace what would spawn or touch the real machine.
@@ -196,7 +196,7 @@ type colLoopOut struct {
 // default hands the whole collect to Python.
 var (
 	// P1: _init_trends_db() -> the connection (WAL, schema, every migration done).
-	colStepInit = func(e *colEnv) *pyDB { colFail("unported_init_trends_db"); return nil }
+	colStepInit = func(e *colEnv) *sqlDB { colFail("unported_init_trends_db"); return nil }
 
 	// P5b: the weight-pool snapshot taken before anything refreshes (sessions.py:2238-2240):
 	// `if not rebuild and not (SNAPSHOT_DIR/"workload_anchor.json").exists(): _session_weight_pool_savings(cutoff)`.

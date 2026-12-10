@@ -657,7 +657,7 @@ func (cr *rpSavingsCredit) write(e *ptQEnv) {
 	if !ok {
 		return
 	}
-	db, err := pyConnect(path, 5*time.Second, false)
+	db, err := sqlConnect(path, 5*time.Second, false)
 	if err != nil {
 		return
 	}

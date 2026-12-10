@@ -429,7 +429,7 @@ func prrPlanReset(job *prrJob, view *prrView, in map[string]any) {
 
 // run executes the reset in one transaction (conn.__exit__ commits or rolls
 // back); false = the store refused it.
-func (r *prrResetPlan) run(db *pyDB, snap, sid string) bool {
+func (r *prrResetPlan) run(db *sqlDB, snap, sid string) bool {
 	stmts := []string{"DELETE FROM file_reads"}
 	if r.full {
 		stmts = append(stmts, "DELETE FROM cached_content", "DELETE FROM command_outputs", "DELETE FROM command_run_streaks",

@@ -114,7 +114,7 @@ type dbHoldoutArmRow struct {
 // dbHoldoutSessions is _sessions(db_path): present=false is its None (no
 // holdout table); ok=false is the (sqlite3.Error, OSError, ValueError) the
 // caller reports as an unreadable ledger.
-func dbHoldoutSessions(db *pyDB) (rows []dbHoldoutArmRow, present, ok bool) {
+func dbHoldoutSessions(db *sqlDB) (rows []dbHoldoutArmRow, present, ok bool) {
 	names, err := db.query("SELECT name FROM sqlite_master WHERE type='table'")
 	if err != nil {
 		return nil, false, false

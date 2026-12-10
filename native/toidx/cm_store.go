@@ -50,7 +50,7 @@ var errCmCapped = errors.New("capped sweep")
 // cmIndex is CodeIndex.
 type cmIndex struct {
 	root     string
-	db       *pyDB
+	db       *sqlDB
 	dbPath   string
 	complete bool
 	capped   bool
@@ -137,7 +137,7 @@ func cmReadText(path string) (string, error) {
 }
 
 func cmDBClass(err error) string {
-	var pe *pyDBError
+	var pe *sqlError
 	if errors.As(err, &pe) {
 		return pe.class
 	}
@@ -212,7 +212,7 @@ func cmOpen(root string, dbPath string) (*cmIndex, error) {
 }
 
 func cmOpenOnce(root, dbPath string) (*cmIndex, error) {
-	db, err := pyConnect(dbPath, 3*time.Second, false)
+	db, err := sqlConnect(dbPath, 3*time.Second, false)
 	if err != nil {
 		return nil, err
 	}
@@ -844,7 +844,7 @@ func cmOpenReadOnly(root, dbPath string, writeErr error) (*cmIndex, error) {
 		return &cmError{msg: "query failed at open/sync (SQLite " + cmSQLiteName(cause) + "; data dir " + dataDir + ")", cause: cause}
 	}
 	abs := cmResolve(dbPath)
-	open := func(extra string) (*pyDB, error) { return pyConnectURI(cmFileURI(abs, extra), 3*time.Second) }
+	open := func(extra string) (*sqlDB, error) { return sqlConnectURI(cmFileURI(abs, extra), 3*time.Second) }
 	immutable := false
 	db, err := open("?mode=ro")
 	if err == nil {
