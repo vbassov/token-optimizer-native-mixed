@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 // snToolResult is a user record holding one tool_result block.
@@ -236,6 +238,47 @@ func TestSnJsonlTrimReplaceFailureLeavesTranscriptAndBackupIntact(t *testing.T) 
 	}
 	if _, ok := snRead(t, strings.ReplaceAll(p, ".jsonl", ".trimmed.jsonl")); ok {
 		t.Error("a sidecar was left behind")
+	}
+	if tmps := snGlob(t, filepath.Join(filepath.Dir(p), "tmp*.jsonl")); len(tmps) != 0 {
+		t.Errorf("leftover temp files: %v", tmps)
+	}
+}
+
+// A sidecar from an earlier trim that exists but cannot be read (another
+// process holds it without read sharing) could not be restored after a failed
+// write, so the trim writes nothing: transcript and sidecar stay as they were.
+func TestSnJsonlTrimUnreadablePriorSidecarWritesNothing(t *testing.T) {
+	_, claudeDir := snIsolate(t)
+	big := strings.Repeat("x", 5000)
+	p := snTranscript(t, claudeDir, []string{snToolResult("toolu_big", big)})
+	before, _ := snRead(t, p)
+	sidecar := strings.ReplaceAll(p, ".jsonl", ".trimmed.jsonl")
+	const priorSide = `{"record_index": 0, "tool_use_id": "earlier"}` + "\n"
+	snWrite(t, sidecar, priorSide)
+	name, err := windows.UTF16PtrFromString(sidecar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Held with no read sharing: a read is refused, a write or delete is not.
+	h, err := windows.CreateFile(name, windows.FILE_WRITE_DATA, windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(sidecar); err == nil {
+		windows.CloseHandle(h)
+		t.Skip("the held sidecar is still readable on this machine")
+	}
+	out, _ := snCapture(t, func() { runJsonlTrim([]string{p, "--apply"}) })
+	windows.CloseHandle(h)
+	if !strings.Contains(out, "Trim failed") || !strings.Contains(out, "Original file is unchanged") {
+		t.Fatalf("expected the failure report, got:\n%s", out)
+	}
+	if after, _ := snRead(t, p); after != before {
+		t.Error("the transcript was rewritten although the prior sidecar could not be read")
+	}
+	if side, ok := snRead(t, sidecar); !ok || side != priorSide {
+		t.Errorf("the prior sidecar was changed or removed: ok=%v %q", ok, side)
 	}
 	if tmps := snGlob(t, filepath.Join(filepath.Dir(p), "tmp*.jsonl")); len(tmps) != 0 {
 		t.Errorf("leftover temp files: %v", tmps)

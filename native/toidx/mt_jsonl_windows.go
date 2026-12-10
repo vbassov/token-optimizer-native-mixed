@@ -30,7 +30,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -734,6 +736,11 @@ func mtTrimRewrite(path string, tmp *mtTemp, trimLines map[int64]bool, threshold
 	// The sidecar goes first: a failed sidecar write leaves the transcript as it
 	// was, and a failed replace puts the sidecar back as it was.
 	prior, priorErr := os.ReadFile(sidecar)
+	if priorErr != nil && !errors.Is(priorErr, fs.ErrNotExist) {
+		// A sidecar that exists but cannot be read now (another process holds
+		// it) could not be put back after a failed write: write nothing.
+		return 0, priorErr
+	}
 	restore := func() {
 		if priorErr == nil {
 			_ = os.WriteFile(sidecar, prior, 0o666)
