@@ -367,6 +367,7 @@ func colCore(e *colEnv) colLoopOut {
 	colDedupeSessionRows(db)
 
 	live := colLiveUsageOwners(db)
+	lv := &colLive{m: live, dv: colDataVersion(db)}
 	colStampUnsharedMessages(e, db)
 	stale := colStaleUsageRowPaths(db)
 	budgets := e.budgets()
@@ -397,7 +398,7 @@ func colCore(e *colEnv) colLoopOut {
 			out.ParseTruncated = true
 			break
 		}
-		counted := colIngest(e, db, f, &out, live, rebuild, opt)
+		counted := colIngest(e, db, f, &out, lv, rebuild, opt)
 		colCommitFile(db)
 		if !counted {
 			if out.ParseTruncated {
@@ -412,11 +413,58 @@ func colCore(e *colEnv) colLoopOut {
 }
 
 // colOwnerHasClaims says whether owner holds claims (true when it cannot
-// tell, so the DELETE still runs). A read: a new transcript, whose owner has
-// none, then costs no write transaction.
+// tell, so the DELETE still runs).
 func colOwnerHasClaims(db *pyDB, ownerHash int64) bool {
 	row, err := db.queryRow("SELECT 1 FROM usage_request_claims WHERE owner_hash = ? LIMIT 1", ownerHash)
 	return err != nil || row != nil
+}
+
+// colLive is the loop's live usage owners (colLiveUsageOwners) and the
+// PRAGMA data_version they were read at.
+type colLive struct {
+	m  map[int64]bool
+	dv int64
+}
+
+// colDataVersion is PRAGMA data_version: it changes when another connection
+// commits (-1 when it cannot be read, which forces the next refresh).
+func colDataVersion(db *pyDB) int64 {
+	row, err := db.queryRow("PRAGMA data_version")
+	if err != nil || row == nil {
+		return -1
+	}
+	n, ok := pyColInt(row[0])
+	if !ok {
+		return -1
+	}
+	return n
+}
+
+// refresh adds the owners another collect made live since lv was read (its
+// session rows are committed). False when nothing was committed since.
+func (lv *colLive) refresh(db *pyDB) bool {
+	dv := colDataVersion(db)
+	if dv == lv.dv && dv != -1 {
+		return false
+	}
+	for h := range colLiveUsageOwners(db) {
+		lv.m[h] = true
+	}
+	lv.dv = dv
+	return true
+}
+
+// colBeginWrite opens the write transaction in which a transcript's claims
+// are read and its rows written (BEGIN IMMEDIATE, so a concurrent collect
+// waits until this one commits and then reads its claims). Lock contention
+// is retried as a session_log write is; false when it outlasts that budget.
+func colBeginWrite(db *pyDB) bool {
+	colCommitFile(db)
+	_, ok, err := colSessionWriteErr(db, "BEGIN IMMEDIATE", nil, nil, colSessionWriteBudget)
+	if err != nil {
+		colDBFail(err)
+	}
+	return ok
 }
 
 // colCommitFile commits what collect wrote so far. A database error leaves the
@@ -433,7 +481,7 @@ type colLogCols struct{ origin, usageVersion, messagesVersion bool }
 
 // colIngest is one iteration of the loop after the budget checks; false when
 // the file was not counted (continue), with out.ParseTruncated set for a break.
-func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, live map[int64]bool, rebuild bool, opt colLogCols) bool {
+func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, lv *colLive, rebuild bool, opt colLogCols) bool {
 	path := f.Path
 	started := ptPyNowISO(time.Now())
 	raw := colParse(e, path)
@@ -481,6 +529,30 @@ func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, live map[int64]b
 	}
 
 	merged := colSessionMergedRequests(e, path, parsed, subs)
+	hasCopies := len(colDepSessionCopyFiles(e, path)) > 0
+	var dailyUsage pyObj
+	if merged == nil {
+		dailyUsage = colSessionDailyUsage(e, path, parsed, subs, true, nil, nil)
+	}
+	// What does not depend on the claims is read before the write lock is
+	// taken (the stale-waste scan reads the transcript: seconds on a large
+	// session). Netting changes none of the fields scoring reads.
+	score, grade := e.colScoreSessionQuality(parsed)
+	staleWaste := e.colSessionStaleWasteTokens(path)
+	platform := colGet(parsed, "runtime")
+	if !colTruthy(platform) {
+		platform = e.colDetectRuntime()
+	}
+
+	// From here to the caller's commit one write transaction: the claims are
+	// read, netted and written with no other collect writing in between, so
+	// two collects of a session and its fork cannot both find a shared
+	// request unclaimed.
+	if !colBeginWrite(db) {
+		colAbort(db, out)
+		return false
+	}
+	live := lv.m
 	var counted, own map[string]*colShare
 	var retained *colReqs
 	if merged != nil {
@@ -491,13 +563,13 @@ func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, live map[int64]b
 			if _, err := db.exec("DELETE FROM usage_request_claims WHERE owner_hash = ?", ownerHash); err != nil && colDBErr(err) == nil {
 				panic(err)
 			}
-			// Committed at once: the scoring and transcript reads below would
-			// otherwise run under the write lock (seconds on a large session).
-			// Alone it is a consistent state: the claims of an owner that is
-			// not live count for no session, and this file is collected again.
-			colCommitFile(db)
 		}
-		counted, own = colClaimState(db, owner, merged.keys, live)
+		var unknown bool
+		counted, own, unknown = colClaimStateUnknown(db, owner, merged.keys, live)
+		if unknown && lv.refresh(db) {
+			// A claim of an owner another collect ingested after live was read.
+			counted, own, _ = colClaimStateUnknown(db, owner, merged.keys, live)
+		}
 		if len(counted) > 0 || len(own) > 0 {
 			raw := colReqsOf(colGet(parsed, "request_usage"))
 			merged = colNetOfCounted(merged, counted, own)
@@ -510,13 +582,10 @@ func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, live map[int64]b
 			parsed = colParsedWithRequests(parsed, colMergeReqs(colReqsOf(colGet(parsed, "request_usage")), retained))
 		}
 	}
-	var dailyUsage pyObj
 	if merged != nil {
 		dailyUsage = colClaimDailyUsage(merged)
-	} else {
-		dailyUsage = colSessionDailyUsage(e, path, parsed, subs, true, nil, nil)
 	}
-	if len(subs) > 0 || len(counted) > 0 || retained.len() > 0 || len(own) > 0 || len(colDepSessionCopyFiles(e, path)) > 0 {
+	if len(subs) > 0 || len(counted) > 0 || retained.len() > 0 || len(own) > 0 || hasCopies {
 		if merged != nil {
 			var in, outTok, c1h, c5m int64
 			allMU = pyObj{}
@@ -595,13 +664,6 @@ func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, live map[int64]b
 			colStampUsageParserVersion(db, path)
 			return false
 		}
-	}
-
-	score, grade := e.colScoreSessionQuality(parsed)
-	staleWaste := e.colSessionStaleWasteTokens(path)
-	platform := colGet(parsed, "runtime")
-	if !colTruthy(platform) {
-		platform = e.colDetectRuntime()
 	}
 
 	oCol, oMark, oUpd := "", "", ""

@@ -156,6 +156,14 @@ func colLiveUsageOwners(db *pyDB) map[int64]bool {
 
 // colClaimState is _claim_state(conn, owner_id, keys, live_owners) -> (others, own).
 func colClaimState(db *pyDB, ownerID string, keys []string, live map[int64]bool) (map[string]*colShare, map[string]*colShare) {
+	others, own, _ := colClaimStateUnknown(db, ownerID, keys, live)
+	return others, own
+}
+
+// colClaimStateUnknown is colClaimState that also says whether a claim of
+// another owner was skipped because that owner is not in live (dead, or
+// ingested by another collect after live was read).
+func colClaimStateUnknown(db *pyDB, ownerID string, keys []string, live map[int64]bool) (others, own map[string]*colShare, unknown bool) {
 	me := colStableHash63(ownerID)
 	byHash := map[int64]string{}
 	var hashes []int64
@@ -168,7 +176,7 @@ func colClaimState(db *pyDB, ownerID string, keys []string, live map[int64]bool)
 			byHash[h] = base
 		}
 	}
-	others, own := map[string]*colShare{}, map[string]*colShare{}
+	others, own = map[string]*colShare{}, map[string]*colShare{}
 	for i := 0; i < len(hashes); i += 500 {
 		batch := hashes[i:min(i+500, len(hashes))]
 		args := make([]any, len(batch))
@@ -179,7 +187,7 @@ func colClaimState(db *pyDB, ownerID string, keys []string, live map[int64]bool)
 			"FROM usage_request_claims WHERE request_hash IN ("+strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")+")", args...)
 		if err != nil {
 			if colDBErr(err) != nil {
-				return map[string]*colShare{}, map[string]*colShare{}
+				return map[string]*colShare{}, map[string]*colShare{}, false
 			}
 			panic(err)
 		}
@@ -194,6 +202,7 @@ func colClaimState(db *pyDB, ownerID string, keys []string, live map[int64]bool)
 			case ok && live[oh]:
 				target = others
 			default:
+				unknown = true
 				continue
 			}
 			base, ok := byHash[rh]
@@ -214,7 +223,7 @@ func colClaimState(db *pyDB, ownerID string, keys []string, live map[int64]bool)
 			}
 		}
 	}
-	return others, own
+	return others, own, unknown
 }
 
 // colNetOfCounted is _net_of_counted(requests, counted, own).
