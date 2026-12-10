@@ -182,7 +182,7 @@ func TestDmNetworkMode(t *testing.T) {
 	for _, host := range []string{"lan.example", "evil.example:24842", "192.168.1.20:65536", "192.168.1.020",
 		"[1.2.3.4]", "ts.net", "x.ts.net.evil.example", "-x.ts.net", "localhost:", "localhost:12a"} {
 		dmWantError(t, e.do("GET", "/", map[string]string{"Host": host}, ""), 421, "Misdirected Request")
-		dmWantError(t, e.do("HEAD", "/", map[string]string{"Host": host}, ""), 421, "Misdirected Request")
+		dmWantStatus(t, e.do("HEAD", "/", map[string]string{"Host": host}, ""), 421) // HEAD has no body
 	}
 	if got := e.fake.callList(); len(got) != before {
 		t.Errorf("a refused Host started a refresh: %v", got[before:])
