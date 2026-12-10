@@ -736,6 +736,7 @@ func colCountedUpdate(e *colEnv, maxSessions int, deadlineSeconds float64) (pend
 func colCtdUpdate(e *colEnv, db *pyDB, maxSessions int, deadline float64, st *colCtdUpdStats) {
 	started := e.monotonic()
 	colCtdReprice(db)
+	colCtdCommit(db) // the event grouping below reads transcripts' paths: not under the write lock
 	events := colCtdCandidates(db)
 	mod := colCtdModFeatures(db)
 	if len(events) == 0 {

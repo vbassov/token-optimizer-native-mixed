@@ -411,6 +411,14 @@ func colCore(e *colEnv) colLoopOut {
 	return out
 }
 
+// colOwnerHasClaims says whether owner holds claims (true when it cannot
+// tell, so the DELETE still runs). A read: a new transcript, whose owner has
+// none, then costs no write transaction.
+func colOwnerHasClaims(db *pyDB, ownerHash int64) bool {
+	row, err := db.queryRow("SELECT 1 FROM usage_request_claims WHERE owner_hash = ? LIMIT 1", ownerHash)
+	return err != nil || row != nil
+}
+
 // colCommitFile commits what collect wrote so far. A database error leaves the
 // transaction to the next commit (the batch commit of the Python loop ignored
 // it the same way).
@@ -479,8 +487,15 @@ func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, live map[int64]b
 		ownerHash := colStableHash63(owner)
 		if live[ownerHash] {
 			retained = colRetainedRequests(db, owner, merged.keys)
-		} else if _, err := db.exec("DELETE FROM usage_request_claims WHERE owner_hash = ?", ownerHash); err != nil && colDBErr(err) == nil {
-			panic(err)
+		} else if colOwnerHasClaims(db, ownerHash) {
+			if _, err := db.exec("DELETE FROM usage_request_claims WHERE owner_hash = ?", ownerHash); err != nil && colDBErr(err) == nil {
+				panic(err)
+			}
+			// Committed at once: the scoring and transcript reads below would
+			// otherwise run under the write lock (seconds on a large session).
+			// Alone it is a consistent state: the claims of an owner that is
+			// not live count for no session, and this file is collected again.
+			colCommitFile(db)
 		}
 		counted, own = colClaimState(db, owner, merged.keys, live)
 		if len(counted) > 0 || len(own) > 0 {

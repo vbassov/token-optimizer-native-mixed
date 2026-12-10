@@ -97,6 +97,7 @@ func colCtdMarkerPass(e *colEnv, db *pyDB, maxFiles int, deadline float64, st *c
 		maxFiles = colCtdMarkerFilesPerPass
 	}
 	colCtdReprice(db)
+	colCtdCommit(db)
 	list, stored := colCtdStoredRows(db)
 	var mk []colCtdRow
 	oldBySession := map[string][]colCtdRow{}

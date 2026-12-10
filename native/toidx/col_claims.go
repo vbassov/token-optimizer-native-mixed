@@ -340,20 +340,28 @@ func colClaimRequests(db *pyDB, ownerID string, net *colReqs) {
 	const q = "INSERT OR REPLACE INTO usage_request_claims " +
 		"(request_hash, owner_hash, calls, inp, out, cr, cc, cc_1h, cc_5m, model, day) " +
 		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+	// One prepared statement for every row (collect holds the write lock while
+	// it runs). The rows before a container still go in, as before.
+	batch := make([][]any, 0, len(order))
 	for _, h := range order {
 		r := rows[h]
+		stop := false
 		for _, v := range r[9:] {
 			switch v.(type) {
 			case pyObj, []any, map[string]any:
-				return // binding a container raises a sqlite3.Error: swallowed
+				stop = true // binding a container raises a sqlite3.Error: swallowed
 			}
 		}
-		if _, err := db.exec(q, colBindAll(r)...); err != nil {
-			if colDBErr(err) != nil {
-				return
-			}
-			panic(err)
+		if stop {
+			break
 		}
+		batch = append(batch, colBindAll(r))
+	}
+	if len(batch) == 0 {
+		return
+	}
+	if _, err := colSchExecManyRaw(db, q, batch); err != nil && colDBErr(err) == nil {
+		panic(err)
 	}
 }
 
