@@ -17,7 +17,6 @@ import {
   BinaryMissingError,
   runMeasure,
   shouldReset,
-  transcriptClock,
   type DataIo,
 } from '../../hooks/data.ts'
 import { NO_BINARY_REASON, prepareHandoff } from '../../src/actions.ts'
@@ -26,15 +25,6 @@ import { createHash } from 'node:crypto'
 
 const HOME = '/home/me'
 
-test('transcript clock uses latest main request and latest detected write TTL', () => {
-  const rows = [
-    { type: 'assistant', timestamp: '2026-10-03T09:50:00Z', message: { usage: { cache_creation: { ephemeral_1h_input_tokens: 100 } } } },
-    { type: 'assistant', timestamp: '2026-10-03T09:55:00Z', message: { usage: { cache_read_input_tokens: 100 } } },
-    { type: 'assistant', isSidechain: true, timestamp: '2026-10-03T09:59:00Z', message: { usage: { cache_creation_input_tokens: 1 } } },
-  ]
-  assert.deepEqual(transcriptClock(rows.map(row => JSON.stringify(row)).join('\n') + '\n{'), { lastRequestEpoch: Date.parse('2026-10-03T09:55:00Z') / 1000, cacheLifetime: '1h' })
-  assert.deepEqual(transcriptClock('bad'), { lastRequestEpoch: null, cacheLifetime: null })
-})
 const NOW_MS = Date.parse('2026-10-03T10:00:00Z')
 const LEGACY_DIR = `${HOME}/.claude/token-optimizer`
 const DATA_DIR = `${HOME}/.claude/plugins/data/token-optimizer-alexgreensh-token-optimizer/token-optimizer`
@@ -394,6 +384,28 @@ test('the script install under the Claude folder runs its own binary', async () 
 
   const launched = w.runs.find(run => run.argv.includes('status-bar'))
   assert.deepEqual(launched?.argv, [exe, 'status-bar', '--session', 'sess-1', '--json', '--transcript', '/t/s.jsonl'])
+})
+
+test('a refresh without savings takes only the clock facts from the status command, never reading the transcript', async () => {
+  const w = withTokenOptimizer(world())
+  const io = fakeIo(w)
+  const reads: string[] = []
+  const s = await gather({ ...io, read: async path => (reads.push(path), io.read(path)) }, null, { transcript: '/t/s.jsonl' })
+
+  assert.ok(!reads.includes('/t/s.jsonl'))
+  const launched = w.runs.filter(run => run.argv.includes('status-bar'))
+  assert.equal(launched.length, 1)
+  assert.deepEqual(launched[0]?.argv, [EXE, 'status-bar', '--session', 'sess-1', '--json', '--transcript', '/t/s.jsonl'])
+  assert.equal(s.lastRequestEpoch, NOW_MS / 1000 - 30)
+  assert.equal(s.cacheLifetime, '1h')
+  // Savings and the checkpoint stay with the savings refreshes.
+  assert.equal(s.savings, null)
+  assert.equal(s.savingsState, 'unavailable')
+
+  // No transcript known: no status run, as before.
+  const bare = withTokenOptimizer(world())
+  await gather(fakeIo(bare), null, {})
+  assert.ok(bare.runs.every(run => run.argv[0] === 'git'))
 })
 
 test('a timed-out status command is run once', async () => {

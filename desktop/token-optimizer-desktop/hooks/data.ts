@@ -87,28 +87,6 @@ export type DataIo = {
   log?: (text: string) => Promise<void>
 }
 
-/** Recover the latest request and a cache-write TTL when the status command is unavailable. */
-export function transcriptClock(raw: string): { lastRequestEpoch: number | null; cacheLifetime: '1h' | '5m' | null } {
-  let lastRequestEpoch: number | null = null
-  let cacheLifetime: '1h' | '5m' | null = null
-  for (const line of raw.split('\n').reverse()) {
-    try {
-      const row = JSON.parse(line)
-      if (row.type !== 'assistant' || row.isSidechain || row.agentId || row.message?.model === '<synthetic>' || !row.message?.usage) continue
-      const usage = row.message.usage
-      const timestamp = Date.parse(row.timestamp) / 1000
-      if (lastRequestEpoch === null && Number.isFinite(timestamp) && timestamp > 0) lastRequestEpoch = timestamp
-      const creation = usage.cache_creation
-      const hour = Number(creation?.ephemeral_1h_input_tokens || usage.ephemeral_1h_input_tokens || 0)
-      const five = Number(creation?.ephemeral_5m_input_tokens || usage.ephemeral_5m_input_tokens || 0)
-      if (cacheLifetime === null && hour > five) cacheLifetime = '1h'
-      else if (cacheLifetime === null && five > hour) cacheLifetime = '5m'
-      if (lastRequestEpoch !== null && cacheLifetime !== null) break
-    } catch { /* Ignore incomplete transcript lines. */ }
-  }
-  return { lastRequestEpoch, cacheLifetime }
-}
-
 async function attempt<T>(work: () => Promise<T>, fallback: T): Promise<T> {
   try {
     return await work()
@@ -356,15 +334,22 @@ export async function gather(
   const sawLimits = Boolean(base?.sawLimits || reported.fiveHour || reported.week)
   const branch = await readBranch(io, cwd)
   const quality = await readQuality(io, home, sid, options.transcript)
-  const transcriptState = options.transcript ? transcriptClock(await attempt(() => io.read(options.transcript!), '')) : null
 
   let status: StatusBar | 'outdated' | 'nobinary' | null = null
   let notFound = false
+  // The clock facts (latest request, cache-write TTL) of a refresh that does not read savings.
+  // The status command reads them from the transcript's tail, so the band never reads the
+  // whole transcript itself; everything else it answers is left to the savings refreshes.
+  let transcriptState: { lastRequestEpoch: number | null; cacheLifetime: '1h' | '5m' | null } | null = null
 
   if (options.savings && sid) {
     const root = await findTokenOptimizerRoot(io, home)
     notFound = root === null
     status = root ? await readStatusBar(io, root, sid, options.transcript) : null
+  } else if (options.transcript && sid) {
+    const root = await attempt(() => findTokenOptimizerRoot(io, home), null)
+    const clock = root ? await readStatusBar(io, root, sid, options.transcript) : null
+    if (clock !== null && typeof clock === 'object') transcriptState = { lastRequestEpoch: clock.lastRequestEpoch, cacheLifetime: clock.cacheLifetime }
   }
 
   const kept = {
