@@ -456,25 +456,12 @@ func (s *ptStore) enqueueInner(data jsonObj) error {
 		return err
 	}
 	id := ptUUID4Hex()
-	tmp := filepath.Join(dir, id+"."+strconv.Itoa(os.Getpid())+".writing")
 	pending := filepath.Join(dir, id+".pending")
 	rec := append(append(jsonObj(nil), data...), jsonKV{"id", id})
 	payload := jsonDumps(rec, false, false)
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write([]byte(payload)); err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp, pending)
-	}
-	if err != nil {
-		_ = os.Remove(tmp)
+	// The temp keeps the <id>.<pid>.writing name the drain skips.
+	tmpName := func() string { return filepath.Join(dir, id+"."+strconv.Itoa(os.Getpid())+".writing") }
+	if err := writeFileAtomicVia(pending, tmpName, []byte(payload), 0o600, ptSyncStrict); err != nil {
 		return err
 	}
 	// drain reads this file back; it gets the bytes just written instead

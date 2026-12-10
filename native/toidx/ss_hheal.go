@@ -387,21 +387,10 @@ func ssHHealQueue(path, section, key string, entries jsonObj) bool {
 	if err := os.MkdirAll(qdir, 0o700); err != nil {
 		return false
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(qdir), ".hook_provenance-q-*.tmp")
-	if err != nil {
-		return false
-	}
-	tn := tmp.Name()
 	body := jsonDumps(jsonObj{{"section", section}, {"key", key}, {"entries", entries}}, true, false)
-	_, werr := tmp.WriteString(strings.ReplaceAll(body, "\n", "\r\n"))
-	serr := tmp.Sync()
-	cerr := tmp.Close()
 	// The temp stays outside the queue folder, which the merge lists.
-	if werr == nil && serr == nil && cerr == nil && replaceFile(tn, filepath.Join(qdir, name)) == nil {
-		return true
-	}
-	_ = os.Remove(tn)
-	return false
+	return writeFileAtomicVia(filepath.Join(qdir, name), tempNameLike(filepath.Dir(qdir), ".hook_provenance-q-*.tmp"),
+		[]byte(strings.ReplaceAll(body, "\n", "\r\n")), 0o600, ptSyncStrict) == nil
 }
 
 // ssHHealRecordEntries is _record_entries: "ok", "queued" or "failed".

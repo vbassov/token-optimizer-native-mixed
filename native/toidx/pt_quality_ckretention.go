@@ -46,22 +46,8 @@ func (e *ptQEnv) writeCheckpointAtomic(path, content string) bool {
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return false
 	}
-	f, err := os.CreateTemp(dir, ".checkpoint-*.md")
-	if err != nil {
-		return false
-	}
-	tmp := f.Name()
-	_, werr := f.WriteString(ptQCRLF(content))
-	if cerr := f.Close(); werr != nil || cerr != nil {
-		_ = os.Remove(tmp)
-		return false
-	}
 	// The temp keeps the .checkpoint-*.md name the hourly tmp_cleanup knows.
-	if err := replaceFile(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return false
-	}
-	return true
+	return writeFileAtomicVia(path, tempNameLike(dir, ".checkpoint-*.md"), []byte(ptQCRLF(content)), 0o600, ptSyncNone) == nil
 }
 
 // ---- listing and retention ---------------------------------------------------------------

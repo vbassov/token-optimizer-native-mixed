@@ -125,6 +125,63 @@ func TestWriteFileAtomicRemovesTempOnFailure(t *testing.T) {
 	}
 }
 
+// writeFileAtomicVia: the temp gets the caller's name (here mkstemp-like, in
+// another folder, as the queue writers do), the data lands, and the temp is
+// gone after success and after a failed replace.
+func TestWriteFileAtomicViaNamedTemp(t *testing.T) {
+	dir := t.TempDir()
+	tmpDir := filepath.Join(dir, "tmp")
+	qdir := filepath.Join(dir, "q")
+	for _, d := range []string{tmpDir, qdir} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var made []string
+	gen := tempNameLike(tmpDir, ".q-*.tmp")
+	name := func() string { n := gen(); made = append(made, n); return n }
+	dest := filepath.Join(qdir, "rec")
+	if err := writeFileAtomicVia(dest, name, []byte("one"), 0o600, ptSyncStrict); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(dest); string(got) != "one" {
+		t.Fatalf("dest = %q", got)
+	}
+	if len(made) != 1 || !strings.HasPrefix(filepath.Base(made[0]), ".q-") || filepath.Dir(made[0]) != tmpDir {
+		t.Fatalf("temp names %v", made)
+	}
+	// A clash with an existing name takes the next one.
+	clash := filepath.Join(tmpDir, ".q-clash.tmp")
+	if err := os.WriteFile(clash, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	clashFirst := func() string {
+		calls++
+		if calls == 1 {
+			return clash
+		}
+		return name()
+	}
+	if err := writeFileAtomicVia(dest, clashFirst, []byte("two"), 0o600, ptSyncNone); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(dest); string(got) != "two" {
+		t.Fatalf("dest after clash = %q", got)
+	}
+	_ = os.Remove(clash)
+	// A destination that is a non-empty directory: the replace fails, the temp goes.
+	if err := os.MkdirAll(filepath.Join(qdir, "busy", "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if writeFileAtomicVia(filepath.Join(qdir, "busy"), name, []byte("x"), 0o600, ptSyncLoose) == nil {
+		t.Fatal("replace over a directory succeeded")
+	}
+	if l := ptAtomicLeftovers(t, tmpDir); len(l) != 0 {
+		t.Fatalf("temp files left: %v", l)
+	}
+}
+
 // Concurrent writers and shared readers: every read and the final file are one
 // complete version, and no temp file is left.
 func TestWriteFileAtomicConcurrentWriters(t *testing.T) {

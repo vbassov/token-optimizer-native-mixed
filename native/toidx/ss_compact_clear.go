@@ -282,26 +282,12 @@ func ssPublishReset(marker string, now float64) (bool, error) {
 			now = max(now, f)
 		}
 	}
-	tmp := filepath.Join(dir, fmt.Sprintf(".context-reset-%d-%s.tmp", os.Getpid(), ptQRandHex(16)))
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
+	// The temp keeps the .context-reset-<pid>-<hex>.tmp name prrCleanResetTmp sweeps.
+	tmpName := func() string {
+		return filepath.Join(dir, fmt.Sprintf(".context-reset-%d-%s.tmp", os.Getpid(), ptQRandHex(16)))
+	}
+	if err := writeFileAtomicVia(marker, tmpName, []byte(pyRepr(now)), 0o600, ptSyncStrict); err != nil {
 		return false, err
-	}
-	_, werr := f.WriteString(pyRepr(now))
-	if werr == nil {
-		werr = f.Sync()
-	}
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr == nil {
-		werr = replaceFile(tmp, marker)
-	}
-	if rerr := os.Remove(tmp); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) && werr == nil {
-		werr = rerr
-	}
-	if werr != nil {
-		return false, werr
 	}
 	return true, nil
 }

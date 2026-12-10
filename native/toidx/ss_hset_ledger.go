@@ -341,22 +341,10 @@ func ssHSetQueue(path, section, key string, entries jsonObj) bool {
 	if err := os.MkdirAll(qdir, 0o700); err != nil {
 		return false
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(qdir), ".hook_provenance-q-*.tmp")
-	if err != nil {
-		return false
-	}
-	tn := tmp.Name()
-	_, werr := tmp.WriteString(jsonDumps(jsonObj{{"section", section}, {"key", key}, {"entries", entries}}, true, false))
-	serr := tmp.Sync()
-	cerr := tmp.Close()
-	if werr == nil && serr == nil && cerr == nil {
-		// The temp stays outside the queue folder, which the merge lists.
-		if err := replaceFile(tn, filepath.Join(qdir, name)); err == nil {
-			return true
-		}
-	}
-	_ = os.Remove(tn)
-	return false
+	body := jsonDumps(jsonObj{{"section", section}, {"key", key}, {"entries", entries}}, true, false)
+	// The temp stays outside the queue folder, which the merge lists.
+	return writeFileAtomicVia(filepath.Join(qdir, name), tempNameLike(filepath.Dir(qdir), ".hook_provenance-q-*.tmp"),
+		[]byte(body), 0o600, ptSyncStrict) == nil
 }
 
 // ssHSetDumpLedger is json.dumps(v, sort_keys=True, indent=1).

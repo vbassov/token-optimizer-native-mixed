@@ -484,25 +484,12 @@ func prrMarkContextReset(snap, sid string) {
 			now = max(now, prev)
 		}
 	}
-	tmp := filepath.Join(filepath.Dir(marker), ".context-reset-"+strconv.Itoa(os.Getpid())+"-"+ptUUID4Hex()+".tmp")
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
+	// The temp keeps the .context-reset-<pid>-<hex>.tmp name prrCleanResetTmp sweeps.
+	tmpName := func() string {
+		return filepath.Join(filepath.Dir(marker), ".context-reset-"+strconv.Itoa(os.Getpid())+"-"+ptUUID4Hex()+".tmp")
+	}
+	if err := writeFileAtomicVia(marker, tmpName, []byte(pyRepr(now)), 0o600, ptSyncStrict); err != nil {
 		fail(err.Error())
-		return
-	}
-	_, werr := f.WriteString(pyRepr(now))
-	if werr == nil {
-		werr = f.Sync()
-	}
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr == nil {
-		werr = replaceFile(tmp, marker)
-	}
-	_ = os.Remove(tmp) // finally: temporary.unlink(); gone after the rename
-	if werr != nil {
-		fail(werr.Error())
 	}
 }
 

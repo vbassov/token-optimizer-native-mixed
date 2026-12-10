@@ -15,6 +15,7 @@ package main
 import (
 	"errors"
 	"io/fs"
+	mrand "math/rand/v2"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -68,13 +69,23 @@ const (
 )
 
 func ptAtomicWrite(path string, data []byte, perm os.FileMode, sync ptSyncMode) error {
+	return writeFileAtomicVia(path, func() string { return ptAtomicTempName(path) }, data, perm, sync)
+}
+
+// writeFileAtomicVia is the atomic write with the temp file named by tmpName
+// (called again on a name clash), for the sites whose temp name a sweeper
+// knows (.checkpoint-*.md, .context-reset-*.tmp, ...) or whose temp must stay
+// outside the target's folder (a queue folder its reader lists). The temp is
+// created exclusively with perm, written, synced per sync, closed and
+// replaced over path with replaceFile's retry; it is removed on every failure.
+func writeFileAtomicVia(path string, tmpName func() string, data []byte, perm os.FileMode, sync ptSyncMode) error {
 	var (
 		f   *os.File
 		tmp string
 		err error
 	)
 	for range 3 { // a name clash needs the same pid and 32 random bits
-		tmp = ptAtomicTempName(path)
+		tmp = tmpName()
 		if f, err = os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm); !errors.Is(err, fs.ErrExist) {
 			break
 		}
@@ -99,6 +110,18 @@ func ptAtomicWrite(path string, data []byte, perm os.FileMode, sync ptSyncMode) 
 		_ = os.Remove(tmp)
 	}
 	return werr
+}
+
+// tempNameLike is os.CreateTemp's naming for dir and pattern: the last "*"
+// (or the end) replaced by a random decimal number.
+func tempNameLike(dir, pattern string) func() string {
+	prefix, suffix := pattern, ""
+	if i := strings.LastIndexByte(pattern, '*'); i >= 0 {
+		prefix, suffix = pattern[:i], pattern[i+1:]
+	}
+	return func() string {
+		return filepath.Join(dir, prefix+strconv.FormatUint(uint64(mrand.Uint32()), 10)+suffix)
+	}
 }
 
 // replaceFile renames src over dst (ptRenameReplace: POSIX semantics on

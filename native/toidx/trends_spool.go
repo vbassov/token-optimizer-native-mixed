@@ -323,23 +323,9 @@ func trendsSpool(snap string, r *trendsRow) bool {
 	if r.Guard != "" {
 		ext = trendsSpoolGuardedExt
 	}
-	tmp := filepath.Join(dir, rec.ID+"."+strconv.Itoa(os.Getpid())+".writing")
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return false
-	}
-	_, err = f.Write(payload)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp, filepath.Join(dir, rec.ID+ext))
-	}
-	if err != nil {
-		_ = os.Remove(tmp)
-		return false
-	}
-	return true
+	// The temp keeps the <id>.<pid>.writing name the drain skips.
+	tmpName := func() string { return filepath.Join(dir, rec.ID+"."+strconv.Itoa(os.Getpid())+".writing") }
+	return writeFileAtomicVia(filepath.Join(dir, rec.ID+ext), tmpName, payload, 0o600, ptSyncNone) == nil
 }
 
 func trendsSpoolEncode(v any) (trendsSpoolVal, bool) {

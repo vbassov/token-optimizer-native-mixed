@@ -419,19 +419,11 @@ func dbSBOwner(lock string) (string, int64) {
 
 func dbSBPublish(lock, token string) error {
 	pid := strconv.Itoa(os.Getpid())
-	tmp := filepath.Join(filepath.Dir(lock), ".status-refresh-owner-"+pid+"-"+dbSBHex()+".tmp")
-	defer os.Remove(tmp)
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
+	// The temp keeps the .status-refresh-owner-<pid>-<hex>.tmp name dbSBSweep knows.
+	tmpName := func() string {
+		return filepath.Join(filepath.Dir(lock), ".status-refresh-owner-"+pid+"-"+dbSBHex()+".tmp")
 	}
-	_, werr := f.WriteString(token + " " + pid)
-	serr := f.Sync()
-	cerr := f.Close()
-	if err := errors.Join(werr, serr, cerr); err != nil {
-		return err
-	}
-	return replaceFile(tmp, lock)
+	return writeFileAtomicVia(lock, tmpName, []byte(token+" "+pid), 0o600, ptSyncStrict)
 }
 
 // dbSBSweep removes day-old publish temps of dead processes, for at most 10 ms.

@@ -171,20 +171,12 @@ func ptHoldoutClaim(snap, sid, arm string, share float64) (ptHoldoutPick, bool) 
 		return found, true
 	}
 	pick := ptHoldoutPick{arm, share, ptPyNowISO(time.Now())}
-	tmp := filepath.Join(root, ".candidate-"+strconv.Itoa(os.Getpid())+"-"+ptUUID4Hex()+".tmp")
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return ptHoldoutPick{}, false
+	// The temp keeps the .candidate-<pid>-<hex>.tmp name ptHoldoutSweep knows.
+	tmpName := func() string {
+		return filepath.Join(root, ".candidate-"+strconv.Itoa(os.Getpid())+"-"+ptUUID4Hex()+".tmp")
 	}
-	defer os.Remove(tmp) // gone already after the rename
-	_, werr := f.WriteString(jsonDumps(jsonObj{{"arm", arm}, {"share", share}, {"assigned_at", pick.assignedAt}}, true, false))
-	if werr == nil {
-		werr = f.Sync()
-	}
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil || replaceFile(tmp, filepath.Join(root, sid+".json")) != nil {
+	body := jsonDumps(jsonObj{{"arm", arm}, {"share", share}, {"assigned_at", pick.assignedAt}}, true, false)
+	if writeFileAtomicVia(filepath.Join(root, sid+".json"), tmpName, []byte(body), 0o600, ptSyncStrict) != nil {
 		return ptHoldoutPick{}, false
 	}
 	return pick, true
