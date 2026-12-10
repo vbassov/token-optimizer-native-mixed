@@ -20,7 +20,7 @@ const (
 	ptQPricesFileMax         = 2 * 1024 * 1024
 )
 
-var ptQPriceKeyRe = mustPy(`^[a-z0-9][a-z0-9._-]{0,63}$`, 0)
+var ptQPriceKeyRe = lazyPy(`^[a-z0-9][a-z0-9._-]{0,63}$`, 0)
 
 // ptQRate is the three rates the economics read (USD per million tokens).
 type ptQRate struct{ in, cacheRead, cacheWrite float64 }
@@ -72,7 +72,7 @@ func (e *ptQEnv) priceCard(model, tier string) (rate ptQRate) {
 // _apply_bundled_prices; ok=false when Python would not keep the card.
 func ptQCleanCard(cards pyObj, key string) (map[string]float64, bool) {
 	raw, ok := ptQGet(cards, key, nil).(pyObj)
-	if !ok || pyMatch(ptQPriceKeyRe, key) == nil {
+	if !ok || pyMatch(ptQPriceKeyRe(), key) == nil {
 		return nil, false
 	}
 	out := map[string]float64{}

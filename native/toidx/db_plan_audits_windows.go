@@ -25,7 +25,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -523,14 +522,14 @@ var dbPlanSkipWalkDirs = map[string]bool{".git": true, "node_modules": true, ".v
 	".pytest_cache": true, ".next": true}
 
 // dbPlanDomainHeadingRe is _DOMAIN_HEADING_RE (IGNORECASE | MULTILINE; \s is str.isspace()).
-var dbPlanDomainHeadingRe = regexp.MustCompile(`(?im)^#{1,3}` + dbEffectUWS + `+.*\b(test|tests|testing|frontend|backend|ui|css|sql|` +
+var dbPlanDomainHeadingRe = lazyRe(`(?im)^#{1,3}` + dbEffectUWS + `+.*\b(test|tests|testing|frontend|backend|ui|css|sql|` +
 	`database|db|migration|docker|kubernetes|k8s|ci|cd|deploy|infra|terraform|mobile|ios|android|` +
 	`api|graphql|docs|documentation|python|typescript|rust|go|golang|scripts)\b`)
 
 // dbPlanDomainHits is _DOMAIN_HEADING_RE.findall(text) (text read in universal-newline mode).
 func dbPlanDomainHits(text string) []string {
 	var hits []string
-	for _, m := range dbPlanDomainHeadingRe.FindAllStringSubmatchIndex(text, -1) {
+	for _, m := range dbPlanDomainHeadingRe().FindAllStringSubmatchIndex(text, -1) {
 		s, e := m[2], m[3]
 		// Python's \b is Unicode-aware: a non-ASCII letter or digit next to the word is no boundary.
 		if s > 0 {

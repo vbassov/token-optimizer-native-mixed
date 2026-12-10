@@ -24,7 +24,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -107,7 +106,7 @@ const (
 		"  --json\n  --yes\n  --token TOKEN\n  --only ONLY\n  --undo UNDO\n  --list"
 )
 
-var avNegativeNumber = regexp.MustCompile(`^-(\d+|\d*\.\d+)$`)
+var avNegativeNumber = lazyRe(`^-(\d+|\d*\.\d+)$`)
 
 // avApplyArgs is the argparse parser: help is -h, problem the text argparse puts
 // after "error: ".
@@ -152,7 +151,7 @@ func avApplyArgs(args []string) (o avApplyOpts, help bool, problem string) {
 			}
 		case "token", "only", "undo":
 			if !hasVal {
-				if i+1 >= len(args) || (len(args[i+1]) > 1 && args[i+1][0] == '-' && !avNegativeNumber.MatchString(args[i+1])) {
+				if i+1 >= len(args) || (len(args[i+1]) > 1 && args[i+1][0] == '-' && !avNegativeNumber().MatchString(args[i+1])) {
 					return o, false, "argument --" + name + ": expected one argument"
 				}
 				i++

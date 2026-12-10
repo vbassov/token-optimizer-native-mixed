@@ -40,7 +40,7 @@ func dbSvEstColdMarkerNames(dir string) []string {
 	}
 	var out []string
 	for _, e := range entries {
-		if dbSvEstColdMarkerRe.MatchString(e.Name()) && e.Type().IsRegular() {
+		if dbSvEstColdMarkerRe().MatchString(e.Name()) && e.Type().IsRegular() {
 			out = append(out, e.Name())
 		}
 	}
@@ -344,7 +344,7 @@ func dbSvEstColdHandover(usage pyObj, model any) pyObj {
 // session that re-sent the held prompt inside the choice window, nil for none or two.
 func dbSvEstColdFresh(c *dbCtx, project, old string, block pyObj) pyObj {
 	fingerprint, isStr := ptQGet(block, "prompt_fingerprint", nil).(string)
-	if !isStr || !dbSvEstColdFingerprintRe.MatchString(fingerprint) {
+	if !isStr || !dbSvEstColdFingerprintRe().MatchString(fingerprint) {
 		return nil
 	}
 	salt, _, _ := strings.Cut(fingerprint, ":")
@@ -363,7 +363,7 @@ func dbSvEstColdFresh(c *dbCtx, project, old string, block pyObj) pyObj {
 	for _, e := range entries {
 		name := e.Name()
 		stem, isLog := strings.CutSuffix(strings.ToLower(name), ".jsonl")
-		if !isLog || strings.EqualFold(name, old) || e.Type()&os.ModeSymlink != 0 || !upsSessionIDRe.MatchString(stem) {
+		if !isLog || strings.EqualFold(name, old) || e.Type()&os.ModeSymlink != 0 || !upsSessionIDRe().MatchString(stem) {
 			continue
 		}
 		stem = name[:len(stem)]
@@ -415,7 +415,7 @@ func dbSvEstColdFresh(c *dbCtx, project, old string, block pyObj) pyObj {
 func dbSvEstColdChoice(c *dbCtx, project string, block pyObj) pyObj {
 	unknown := pyObj{{"choice", "unknown"}}
 	sid, isStr := ptQGet(block, "session_id", nil).(string)
-	if project == "" || !isStr || !upsSessionIDRe.MatchString(sid) {
+	if project == "" || !isStr || !upsSessionIDRe().MatchString(sid) {
 		return unknown
 	}
 	old := filepath.Join(project, sid+".jsonl")

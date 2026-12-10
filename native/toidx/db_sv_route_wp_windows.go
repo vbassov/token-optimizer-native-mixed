@@ -888,15 +888,15 @@ func dbSvRouteWeightPoolCaveat(anchor string, provenance any) string {
 // ---- baseline_provenance.transformation's work-unit anchor --------------------------------------
 
 var (
-	dbSvRouteMonthRe = mustPy(`(\d{4})-(\d{2})`, 0)
-	dbSvRouteDateRe  = mustPy(`\d{4}-\d{2}-\d{2}`, 0)
+	dbSvRouteMonthRe = lazyPy(`(\d{4})-(\d{2})`, 0)
+	dbSvRouteDateRe  = lazyPy(`\d{4}-\d{2}-\d{2}`, 0)
 )
 
 // dbSvRoutePoolAnchor is the `if weight_pool:` block of baseline_provenance.transformation:
 // (anchor, start, end, pending); ok=false where it raises (datetime() of a bad month).
 func dbSvRoutePoolAnchor(c *dbCtx, p *dbSvRoutePool, start, end any) (string, any, any, any, bool) {
 	label := p.anchorMonth
-	if m, _ := pyreFullmatchRunes(dbSvRouteMonthRe, []rune(label)); m != nil {
+	if m, _ := pyreFullmatchRunes(dbSvRouteMonthRe(), []rune(label)); m != nil {
 		ys, _ := ptQGroup(m, 1)
 		ms, _ := ptQGroup(m, 2)
 		if !ptQASCII(ys + ms) {
@@ -916,7 +916,7 @@ func dbSvRoutePoolAnchor(c *dbCtx, p *dbSvRoutePool, start, end any) (string, an
 		}
 		return "calendar_month", dbSvRouteISO(first), dbSvRouteISO(last), pending, true
 	}
-	if dates := pyFindAll(dbSvRouteDateRe, label); len(dates) == 2 {
+	if dates := pyFindAll(dbSvRouteDateRe(), label); len(dates) == 2 {
 		start, end = dates[0].String(), dates[1].String()
 	}
 	return "pinned_window", start, end, nil, true

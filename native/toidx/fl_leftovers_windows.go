@@ -35,7 +35,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -58,9 +57,9 @@ const (
 const flLeftoverUUID = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
 
 var (
-	flLeaseDebrisRe  = regexp.MustCompile(`^\.(.+\.q?lease)\.(candidate|reclaim|stale)-([0-9a-f]+)$`)
-	flPyTempRe       = regexp.MustCompile(`^tmp[a-z0-9_]{8}\.json$`)
-	flSessionStateRe = regexp.MustCompile(`^(?:once-[A-Za-z0-9_-]+-` + flLeftoverUUID + `\.json|quality-cache-` +
+	flLeaseDebrisRe  = lazyRe(`^\.(.+\.q?lease)\.(candidate|reclaim|stale)-([0-9a-f]+)$`)
+	flPyTempRe       = lazyRe(`^tmp[a-z0-9_]{8}\.json$`)
+	flSessionStateRe = lazyRe(`^(?:once-[A-Za-z0-9_-]+-` + flLeftoverUUID + `\.json|quality-cache-` +
 		flLeftoverUUID + `\.(?:json|qlease)|resumable-` + flLeftoverUUID + `\.json|\.quality-cache-throttle-` +
 		flLeftoverUUID + `)$`)
 )
@@ -158,7 +157,7 @@ func flLeftoverRule(dir, name string, rules int) *flLeftoverJudge {
 	if strings.HasSuffix(strings.ToLower(name), ".lock") {
 		return nil // an OS lock file: never
 	}
-	if m := flLeaseDebrisRe.FindStringSubmatch(name); m != nil {
+	if m := flLeaseDebrisRe().FindStringSubmatch(name); m != nil {
 		lease, kind, nonce := filepath.Join(dir, m[1]), m[2], m[3]
 		switch {
 		case kind == "candidate" && len(nonce) == 32:
@@ -174,10 +173,10 @@ func flLeftoverRule(dir, name string, rules int) *flLeftoverJudge {
 		return &flLeftoverJudge{minAge: flLeftoverDebrisAge}
 	}
 	if rules&flLeftoverConfig != 0 {
-		if flPyTempRe.MatchString(name) {
+		if flPyTempRe().MatchString(name) {
 			return &flLeftoverJudge{minAge: flLeftoverDebrisAge}
 		}
-		if flSessionStateRe.MatchString(name) {
+		if flSessionStateRe().MatchString(name) {
 			return &flLeftoverJudge{minAge: flLeftoverStateAge}
 		}
 	}

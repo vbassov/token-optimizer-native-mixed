@@ -8,7 +8,6 @@ package main
 // trends.db (read-only), at least DEFAULT_DAYS.
 
 import (
-	"regexp"
 	"time"
 	"unicode/utf8"
 )
@@ -18,16 +17,16 @@ import (
 type ssMisc2Abort struct{}
 
 var (
-	ssMisc2ISODateRe = regexp.MustCompile(`^([0-9]{4})-([0-9]{2})-([0-9]{2})$`)
+	ssMisc2ISODateRe = lazyRe(`^([0-9]{4})-([0-9]{2})-([0-9]{2})$`)
 	// The other shapes date.fromisoformat accepts since 3.11 (YYYYMMDD, ISO weeks).
-	ssMisc2ISOOtherRe = regexp.MustCompile(`^[0-9]{4}(?:[0-9]{4}|-?W[0-9]{2}(?:-?[0-9])?)$`)
+	ssMisc2ISOOtherRe = lazyRe(`^[0-9]{4}(?:[0-9]{4}|-?W[0-9]{2}(?:-?[0-9])?)$`)
 )
 
 // ssMisc2FromISO is date.fromisoformat(s) for a str: ok=false is ValueError.
 func ssMisc2FromISO(s string) (time.Time, bool) {
-	m := ssMisc2ISODateRe.FindStringSubmatch(s)
+	m := ssMisc2ISODateRe().FindStringSubmatch(s)
 	if m == nil {
-		if ssMisc2ISOOtherRe.MatchString(s) {
+		if ssMisc2ISOOtherRe().MatchString(s) {
 			ptQFail("date.fromisoformat of a compact or week date")
 		}
 		return time.Time{}, false

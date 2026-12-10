@@ -14,7 +14,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -183,7 +182,7 @@ func prrTrendsModel() (string, bool) {
 	})
 }
 
-var prrPriceKeyRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+var prrPriceKeyRe = lazyRe(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 // prrCostPerMtok is savings._estimate_compression_cost_per_mtok(model) for a
 // family name, under the anthropic tier priced from the bundled prices file.
@@ -241,7 +240,7 @@ func prrCostPerMtok(model string) (float64, bool) {
 		return 0, false
 	}
 	section, ok := doc["anthropic"].(map[string]any)
-	if !ok || !prrPriceKeyRe.MatchString(key) {
+	if !ok || !prrPriceKeyRe().MatchString(key) {
 		return 0, false
 	}
 	card, ok := section[key].(map[string]any)

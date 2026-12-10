@@ -44,12 +44,12 @@ var colTBPointerRX = lazyRe(`\[Full result archived \((?P<chars>` + colTBPointer
 
 var colTBUnsized = []struct {
 	name string
-	rx   *regexp.Regexp
+	rx   func() *regexp.Regexp
 }{
-	{"lines_omitted", regexp.MustCompile(`(?m)^\.\.\. \p{Nd}+ lines omitted(?: \(kept \p{Nd}+ error/warning lines\))? \.\.\.$`)},
-	{"crossturn_identical", regexp.MustCompile("\\A\\[Token Optimizer: identical to your previous `")},
-	{"crossturn_delta", regexp.MustCompile("\\A\\[Token Optimizer: same as your previous `")},
-	{"search_results", regexp.MustCompile(`\A\[Search results: \p{Nd}+ matches across \p{Nd}+ files\. `)},
+	{"lines_omitted", lazyRe(`(?m)^\.\.\. \p{Nd}+ lines omitted(?: \(kept \p{Nd}+ error/warning lines\))? \.\.\.$`)},
+	{"crossturn_identical", lazyRe("\\A\\[Token Optimizer: identical to your previous `")},
+	{"crossturn_delta", lazyRe("\\A\\[Token Optimizer: same as your previous `")},
+	{"search_results", lazyRe(`\A\[Search results: \p{Nd}+ matches across \p{Nd}+ files\. `)},
 }
 
 var (
@@ -638,7 +638,7 @@ func colTBScanLine(line string, toolUses map[string]colTBToolUse, out *colTBScan
 			continue
 		}
 		for _, u := range colTBUnsized {
-			if u.rx.MatchString(text) {
+			if u.rx().MatchString(text) {
 				out.unsized[u.name]++
 				break
 			}

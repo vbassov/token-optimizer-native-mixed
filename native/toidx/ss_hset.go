@@ -50,7 +50,7 @@ var ssHSetTOMarkers = [...]string{"measure.py", "read_cache.py", "token-optimize
 	"sessionstart_runner.py", "stop_runner.py", "userpromptsubmit_runner.py", "posttooluse_runner.py"}
 
 // ssHSetNulRe is the legacy cmd.exe null redirect _windows_hook_command_is_stale looks for.
-var ssHSetNulRe = mustPy(`>\s*NUL\b`, 0)
+var ssHSetNulRe = lazyPy(`>\s*NUL\b`, 0)
 
 // ssHSetHookHealScript is the script-install branch of the 24h hook heal:
 // the double-registration guard, then setup_all_hooks and its notice. now is
@@ -523,7 +523,7 @@ func ssHSetSetupAllHooks(c *ssCtx) (res ssHSetResult) {
 						ptQFail("hook_heal_command_unicode")
 					}
 					hasPath := strings.Contains(existing, ".py") || strings.Contains(rs, ".py")
-					winStale := existing != rs && pySearch(ssHSetNulRe, existing) != nil
+					winStale := existing != rs && pySearch(ssHSetNulRe(), existing) != nil
 					guardStale := strings.Contains(rs, "[ -r ") && !strings.Contains(existing, "[ -r ")
 					rootIn := strings.Contains(strings.ReplaceAll(existing, `\`, "/"), rootSlash)
 					if (!hasPath || rootIn) && !winStale && !guardStale {

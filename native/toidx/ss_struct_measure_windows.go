@@ -1006,7 +1006,7 @@ func (m *ssStructM) rules(comps *pyObj) {
 		{"path_scoped_tokens", scoped}, {"files", files}, {"always_loaded", alwaysN}})
 }
 
-var ssStructImportRe = mustPy(`^@(\S+\.(?:md|txt|yaml|yml|json))\s*$`, reM)
+var ssStructImportRe = lazyPy(`^@(\S+\.(?:md|txt|yaml|yml|json))\s*$`, reM)
 
 // ssStructDetectImports is audit._detect_imports(Path(path)).
 func ssStructDetectImports(path string) []any {
@@ -1020,7 +1020,7 @@ func ssStructDetectImports(path string) []any {
 	}
 	root := ssStructResolve(ssStructDirname(ssStructPathlib(path)))
 	rootKey := ssStructLower(root)
-	for _, mt := range pyFindAll(ssStructImportRe, content) {
+	for _, mt := range pyFindAll(ssStructImportRe(), content) {
 		imp, _, _, _ := pyreGroup(mt, 1)
 		var joined string
 		switch {

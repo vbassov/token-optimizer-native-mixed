@@ -28,7 +28,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -121,7 +120,7 @@ func rgDebugOn() bool {
 	return true
 }
 
-var rgIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+var rgIDRe = lazyRe(`^[A-Za-z0-9_-]+$`)
 
 // rgDecide is refetch_guard.refetch_guard() up to its output; ok=false hands
 // off.
@@ -172,7 +171,7 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 	if !isStr || pyStrip(sid) == "" {
 		return allow, true // `.strip()` of a non-str raises inside the try: allowed
 	}
-	if !rgIDRe.MatchString(sid) {
+	if !rgIDRe().MatchString(sid) {
 		return allow, true // sanitize_sid gives a random fallback dir that cannot exist
 	}
 	snap, ok := ptSnapshotDir()
@@ -245,7 +244,7 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 			continue
 		}
 		id, isStr := idv.(string)
-		if !isStr || !rgIDRe.MatchString(id) {
+		if !isStr || !rgIDRe().MatchString(id) {
 			ptHandOff("tool_use_id")
 			return nil, false
 		}
@@ -416,7 +415,7 @@ func rgContextResetAt(archiveDir string) (float64, bool) {
 			return 0, false
 		}
 	}
-	if ptCostRe.MatchString(s) {
+	if ptCostRe().MatchString(s) {
 		f, err := strconv.ParseFloat(s, 64)
 		if err != nil {
 			if ne, isNum := err.(*strconv.NumError); !isNum || ne.Err != strconv.ErrRange {

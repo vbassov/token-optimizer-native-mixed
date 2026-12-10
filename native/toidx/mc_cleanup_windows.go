@@ -21,7 +21,7 @@ import (
 
 // ---- managed blocks -----------------------------------------------------------
 
-var mcBlankRuns = regexp.MustCompile(`\n{3,}`)
+var mcBlankRuns = lazyRe(`\n{3,}`)
 
 // mcFindBlock reads path: found with the text that is left once the section's
 // block is cut out. It writes nothing and hands off where the removal could not
@@ -43,7 +43,7 @@ func mcFindBlock(path, section string) (fresh string, found bool) {
 	if !utf8.Valid(data) {
 		ptQFail("instruction file that is not UTF-8")
 	}
-	return mcBlankRuns.ReplaceAllString(text[:m[0]]+text[m[1]:], "\n\n"), true
+	return mcBlankRuns().ReplaceAllString(text[:m[0]]+text[m[1]:], "\n\n"), true
 }
 
 // mcRemoveBlock is injection.remove_managed_block(path, section): true when removed.

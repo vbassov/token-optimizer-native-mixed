@@ -39,7 +39,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -904,13 +903,13 @@ const dbEffectWS = `[ \t\n\r\f\v]` // \s of a bytes pattern
 const dbEffectUWS = `[\t\n\v\f\r \x1c-\x1f\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]`
 
 var (
-	dbEffectTSRe        = regexp.MustCompile(`"timestamp"` + dbEffectWS + `*:` + dbEffectWS + `*"([0-9]{4}-[0-9]{2}-[0-9]{2})`)
-	dbEffectRequestRe   = regexp.MustCompile(`"requestId"` + dbEffectWS + `*:` + dbEffectWS + `*"([^"]+)"`)
-	dbEffectMessageRe   = regexp.MustCompile(`"message"` + dbEffectWS + `*:` + dbEffectWS + `*\{[^{}]*?"id"` + dbEffectWS + `*:` + dbEffectWS + `*"([^"]+)"`)
-	dbEffectAssistantRe = regexp.MustCompile(`"type"` + dbEffectWS + `*:` + dbEffectWS + `*"assistant"`)
+	dbEffectTSRe        = lazyRe(`"timestamp"` + dbEffectWS + `*:` + dbEffectWS + `*"([0-9]{4}-[0-9]{2}-[0-9]{2})`)
+	dbEffectRequestRe   = lazyRe(`"requestId"` + dbEffectWS + `*:` + dbEffectWS + `*"([^"]+)"`)
+	dbEffectMessageRe   = lazyRe(`"message"` + dbEffectWS + `*:` + dbEffectWS + `*\{[^{}]*?"id"` + dbEffectWS + `*:` + dbEffectWS + `*"([^"]+)"`)
+	dbEffectAssistantRe = lazyRe(`"type"` + dbEffectWS + `*:` + dbEffectWS + `*"assistant"`)
 	// $ of the Python pattern also matches before a final "\n", which \s already covers.
 	// Python knows only measure.py; the binary's pointers count too.
-	dbEffectExpandRe = regexp.MustCompile(`(?:(?:^|[ /])measure\.py|(?:^|[ /\\"'])(?:tokopt|toidx)(?:\.exe)?)["']?` + dbEffectUWS + `+(?:--runtime` + dbEffectUWS +
+	dbEffectExpandRe = lazyRe(`(?:(?:^|[ /])measure\.py|(?:^|[ /\\"'])(?:tokopt|toidx)(?:\.exe)?)["']?` + dbEffectUWS + `+(?:--runtime` + dbEffectUWS +
 		`+[A-Za-z0-9_-]+` + dbEffectUWS + `+)?expand` + dbEffectUWS + `+[A-Za-z0-9_-]+(?:` + dbEffectUWS + `|\z)`)
 )
 
@@ -1015,7 +1014,7 @@ func dbEffectScanLine(line []byte, out *dbEffectScanOut, seen, expandSeen map[st
 		*activeP, *unseenP, *activeExpP, *unseenExpP = active, unseen, activeExp, unseenExp
 	}()
 	{
-		if m := dbEffectTSRe.FindSubmatch(line); m != nil {
+		if m := dbEffectTSRe().FindSubmatch(line); m != nil {
 			day = string(m[1])
 		}
 		switch {
@@ -1045,11 +1044,11 @@ func dbEffectScanLine(line []byte, out *dbEffectScanOut, seen, expandSeen map[st
 			unseen += tokens
 			out.add(day, 0, tokens)
 		default:
-			assistant := dbEffectAssistantRe.Match(line)
+			assistant := dbEffectAssistantRe().Match(line)
 			if assistant && active != 0 {
-				m := dbEffectRequestRe.FindSubmatch(line)
+				m := dbEffectRequestRe().FindSubmatch(line)
 				if m == nil {
-					m = dbEffectMessageRe.FindSubmatch(line)
+					m = dbEffectMessageRe().FindSubmatch(line)
 				}
 				if m != nil && !seen[string(m[1])] {
 					seen[string(m[1])] = true
@@ -1160,7 +1159,7 @@ func dbEffectExpand(line []byte, out *dbEffectScanOut, expandSeen map[string]boo
 		if !isStr {
 			return // re.search on a non-str: TypeError
 		}
-		if !dbEffectExpandRe.MatchString(cmd) {
+		if !dbEffectExpandRe().MatchString(cmd) {
 			continue
 		}
 		expandSeen[id] = true

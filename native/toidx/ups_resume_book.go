@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"math"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -35,8 +34,8 @@ func (e *ptQEnv) upsPriceTables(tier string) upsPriceTables {
 }
 
 var (
-	upsLegacyIDRe   = mustPy(`claude-(\d)(?:[-.](\d))?-(opus|sonnet|haiku)(?![a-z])`, 0)
-	upsGenerationRe = mustPy(`(fable|mythos|opus|sonnet|haiku)[-._]?(\d+)(?:[-._](\d{1,2}))?(?![0-9])`, 0)
+	upsLegacyIDRe   = lazyPy(`claude-(\d)(?:[-.](\d))?-(opus|sonnet|haiku)(?![a-z])`, 0)
+	upsGenerationRe = lazyPy(`(fable|mythos|opus|sonnet|haiku)[-._]?(\d+)(?:[-._](\d{1,2}))?(?![0-9])`, 0)
 )
 
 // upsClaudePriceKey is sessions._claude_price_key(model_id, claude_models) ("" for None).
@@ -45,7 +44,7 @@ func upsClaudePriceKey(model string, models map[string]map[string]float64) strin
 		return ""
 	}
 	lower := ptQLower(model)
-	if m := pySearch(upsLegacyIDRe, lower); m != nil {
+	if m := pySearch(upsLegacyIDRe(), lower); m != nil {
 		major, _ := ptQGroup(m, 1)
 		minor, _ := ptQGroup(m, 2)
 		family, _ := ptQGroup(m, 3)
@@ -60,7 +59,7 @@ func upsClaudePriceKey(model string, models map[string]map[string]float64) strin
 		}
 		return ptQNormalizeModelName(model)
 	}
-	if m := pySearch(upsGenerationRe, lower); m != nil {
+	if m := pySearch(upsGenerationRe(), lower); m != nil {
 		family, _ := ptQGroup(m, 1)
 		major, _ := ptQGroup(m, 2)
 		minor, _ := ptQGroup(m, 3)
@@ -93,9 +92,9 @@ func upsClaudePriceKey(model string, models map[string]map[string]float64) strin
 }
 
 var (
-	upsExactSuffixA = regexp.MustCompile(`(?:-v[0-9]+:[0-9]+|@[0-9]{8})$`)
-	upsExactSuffixB = regexp.MustCompile(`-(?:[0-9]{8}|[0-9]{4}-[0-9]{2}-[0-9]{2})$`)
-	upsExactLegacy  = regexp.MustCompile(`^([0-9]+)(?:[-.]([0-9]+))?-(opus|sonnet|haiku)$`)
+	upsExactSuffixA = lazyRe(`(?:-v[0-9]+:[0-9]+|@[0-9]{8})$`)
+	upsExactSuffixB = lazyRe(`-(?:[0-9]{8}|[0-9]{4}-[0-9]{2}-[0-9]{2})$`)
+	upsExactLegacy  = lazyRe(`^([0-9]+)(?:[-.]([0-9]+))?-(opus|sonnet|haiku)$`)
 )
 
 // upsExactCard is savings._counted_exact_card(model, tier_data, prompt_tokens):
@@ -106,8 +105,8 @@ func upsExactCard(model string, t upsPriceTables, prompt *int64) map[string]floa
 		return nil
 	}
 	value := ptStripProviderPrefixes(model)
-	value = upsExactSuffixA.ReplaceAllString(value, "")
-	value = upsExactSuffixB.ReplaceAllString(value, "")
+	value = upsExactSuffixA().ReplaceAllString(value, "")
+	value = upsExactSuffixB().ReplaceAllString(value, "")
 	value = strings.TrimPrefix(value, "claude-")
 	if value == "mythos" {
 		value = "fable"
@@ -134,7 +133,7 @@ func upsExactCard(model string, t upsPriceTables, prompt *int64) map[string]floa
 	if card, has := pick(key); has {
 		return card
 	}
-	if m := upsExactLegacy.FindStringSubmatch(value); m != nil {
+	if m := upsExactLegacy().FindStringSubmatch(value); m != nil {
 		major, minor, family := m[1], m[2], m[3]
 		k := family + "_" + major
 		if minor != "" {

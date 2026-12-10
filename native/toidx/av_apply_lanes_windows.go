@@ -16,7 +16,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,8 +43,8 @@ func avSettingsLock(c *ssCtx) (release func(), ok bool) {
 // ---- timestamps ------------------------------------------------------------------------------
 
 var (
-	avISOAwareRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-]\d{2}:\d{2}$`)
-	avISONaiveRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,6})?$`)
+	avISOAwareRe = lazyRe(`^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-]\d{2}:\d{2}$`)
+	avISONaiveRe = lazyRe(`^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,6})?$`)
 )
 
 // avParseAware parses an offset timestamp of the form avISOAwareRe accepts.
@@ -59,12 +58,12 @@ func avParseAware(s string) (time.Time, bool) {
 // callers skip. A shape this port does not read hands off.
 func avUTCNaiveUS(x *avCtx, s string) (int64, bool) {
 	s = strings.ReplaceAll(s, "Z", "+00:00")
-	if avISOAwareRe.MatchString(s) {
+	if avISOAwareRe().MatchString(s) {
 		if t, ok := avParseAware(s); ok {
 			return t.UnixMicro(), true
 		}
 	}
-	if avISONaiveRe.MatchString(s) {
+	if avISONaiveRe().MatchString(s) {
 		if t, err := time.Parse("2006-01-02T15:04:05.999999999", strings.Replace(s, " ", "T", 1)); err == nil {
 			return t.UnixMicro(), true
 		}

@@ -14,7 +14,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -611,8 +610,8 @@ func ptBuildBuiltinOutput(tool string, raw pyObj, ti map[string]any, footer stri
 	return nil, 0, 0, false, true
 }
 
-var ptSemverRe = regexp.MustCompile(`([0-9]+)\.([0-9]+)\.([0-9]+)`)
-var ptAIAgentRe = regexp.MustCompile(`claude-code[_-]([0-9]+)\.([0-9]+)\.([0-9]+)`)
+var ptSemverRe = lazyRe(`([0-9]+)\.([0-9]+)\.([0-9]+)`)
+var ptAIAgentRe = lazyRe(`claude-code[_-]([0-9]+)\.([0-9]+)\.([0-9]+)`)
 
 // ptVersionSupported is _is_version_supported; ok=false when a version
 // string is not plain ASCII (\d and int() accept other digits).
@@ -636,7 +635,7 @@ func ptVersionSupported(in map[string]any) (bool, bool) {
 		if !ptASCII(raw) {
 			return false, false
 		}
-		if m := ptSemverRe.FindStringSubmatch(raw); m != nil {
+		if m := ptSemverRe().FindStringSubmatch(raw); m != nil {
 			return cmp(m)
 		}
 	}
@@ -644,7 +643,7 @@ func ptVersionSupported(in map[string]any) (bool, bool) {
 		if !ptASCII(ag) {
 			return false, false
 		}
-		if m := ptAIAgentRe.FindStringSubmatch(ag); m != nil {
+		if m := ptAIAgentRe().FindStringSubmatch(ag); m != nil {
 			return cmp(m)
 		}
 	}
@@ -656,20 +655,20 @@ func ptVersionSupported(in map[string]any) (bool, bool) {
 		if !ptASCII(raw) {
 			return false, false
 		}
-		if m := ptSemverRe.FindStringSubmatch(raw); m != nil {
+		if m := ptSemverRe().FindStringSubmatch(raw); m != nil {
 			return cmp(m)
 		}
 	}
 	return true, true
 }
 
-var ptCostRe = regexp.MustCompile(`^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
+var ptCostRe = lazyRe(`^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
 
 // ptSavingsCostPerMtok is _estimate_savings_cost_per_mtok; ok=false when
 // float() or str.lower() might read the environment differently.
 func ptSavingsCostPerMtok() (float64, bool) {
 	if o := strings.TrimFunc(os.Getenv("TOKEN_OPTIMIZER_COST_PER_MTOK"), isPySpace); o != "" {
-		if !ptCostRe.MatchString(o) {
+		if !ptCostRe().MatchString(o) {
 			return 0, false
 		}
 		if v, err := strconv.ParseFloat(o, 64); err == nil && v > 0 && !math.IsInf(v, 0) {

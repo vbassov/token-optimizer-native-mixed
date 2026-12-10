@@ -24,7 +24,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -265,10 +264,10 @@ func ssDmnDecodeConsole(out []byte) string {
 const ssDmnPySpace = `[\t\n\x0b\f\r \x1c-\x1f]`
 
 var (
-	ssDmnCommandRe  = regexp.MustCompile(`(?is)<Command>(.*?)</Command>`)
-	ssDmnSettingsRe = regexp.MustCompile(`(?is)<Settings>(.*?)</Settings>`)
-	ssDmnEnabledRe  = regexp.MustCompile(`(?i)<Enabled>` + ssDmnPySpace + `*(true|false)` + ssDmnPySpace + `*</Enabled>`)
-	ssDmnDriveRe    = regexp.MustCompile(`^[A-Za-z]:[\\/]`)
+	ssDmnCommandRe  = lazyRe(`(?is)<Command>(.*?)</Command>`)
+	ssDmnSettingsRe = lazyRe(`(?is)<Settings>(.*?)</Settings>`)
+	ssDmnEnabledRe  = lazyRe(`(?i)<Enabled>` + ssDmnPySpace + `*(true|false)` + ssDmnPySpace + `*</Enabled>`)
+	ssDmnDriveRe    = lazyRe(`^[A-Za-z]:[\\/]`)
 )
 
 // ssDmnTaskAction is _windows_task_action_info()'s (command, enabled):
@@ -278,13 +277,13 @@ func ssDmnTaskAction() (command string, has bool, enabled int) {
 	if !ok {
 		return "", false, -1
 	}
-	m := ssDmnCommandRe.FindStringSubmatch(raw)
+	m := ssDmnCommandRe().FindStringSubmatch(raw)
 	if m == nil {
 		return "", false, -1
 	}
 	command, enabled = pyStrip(m[1]), -1
-	if s := ssDmnSettingsRe.FindStringSubmatch(raw); s != nil {
-		if en := ssDmnEnabledRe.FindStringSubmatch(s[1]); en != nil {
+	if s := ssDmnSettingsRe().FindStringSubmatch(raw); s != nil {
+		if en := ssDmnEnabledRe().FindStringSubmatch(s[1]); en != nil {
 			enabled = 0
 			if strings.ToLower(en[1]) == "true" {
 				enabled = 1
@@ -336,7 +335,7 @@ func ssDmnIsDeadPath(command string) bool {
 	if cmd == "" {
 		return false
 	}
-	if !ssDmnDriveRe.MatchString(cmd) && !strings.HasPrefix(cmd, `\\`) {
+	if !ssDmnDriveRe().MatchString(cmd) && !strings.HasPrefix(cmd, `\\`) {
 		return false
 	}
 	_, err := os.Stat(cmd)

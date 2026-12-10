@@ -20,7 +20,6 @@ package main
 
 import (
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -39,7 +38,7 @@ const (
 // replace it.
 var ssMisc2ClaudeVersion = ssMisc2ProbeClaudeVersion
 
-var ssMisc2SemverRe = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+`)
+var ssMisc2SemverRe = lazyRe(`[0-9]+\.[0-9]+\.[0-9]+`)
 
 func ssMisc2ProbeClaudeVersion(c *ssCtx) ([3]int64, bool) {
 	raw := ""
@@ -56,7 +55,7 @@ func ssMisc2ProbeClaudeVersion(c *ssCtx) ([3]int64, bool) {
 	if !ptASCII(raw) {
 		ptQFail("claude --version output with non-ASCII text") // \d and int() take Unicode digits
 	}
-	m := ssMisc2SemverRe.FindString(raw)
+	m := ssMisc2SemverRe().FindString(raw)
 	if m == "" {
 		return [3]int64{}, false
 	}

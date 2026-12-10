@@ -6,7 +6,6 @@ package main
 // checked the texts with pyUnicodeRisky / pyCaseRisky.
 
 import (
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,8 +25,8 @@ type ptEmitRe struct {
 var (
 	ptEGOnce sync.Once
 	ptEG     *ptEmitRe
-	ptAnsiEG = regexp.MustCompile("\x1b\\[[0-9;]*[A-Za-z]")
-	ptDigits = regexp.MustCompile(`[0-9]+`)
+	ptAnsiEG = lazyRe("\x1b\\[[0-9;]*[A-Za-z]")
+	ptDigits = lazyRe(`[0-9]+`)
 )
 
 func ptEmitGateRegex() *ptEmitRe {
@@ -213,7 +212,7 @@ func ptLineVisible(re *ptEmitRe, line string, ix *ptCompIndex, isSearch bool, fe
 		if i := strings.LastIndex(fname, "/"); i >= 0 {
 			fname = fname[i+1:]
 		}
-		nums := ptDigits.FindAllString(right, -1)
+		nums := ptDigits().FindAllString(right, -1)
 		if fname != "" && ix.tokens[fname] && (len(nums) == 0 || ix.tokens[nums[0]]) {
 			return true
 		}
@@ -353,7 +352,7 @@ func ptClassifyOutput(re *ptEmitRe, original, compressed, feature, tool, command
 	}
 	comp := compressed
 	if strings.Contains(compressed, "\x1b") {
-		comp = ptAnsiEG.ReplaceAllString(compressed, "")
+		comp = ptAnsiEG().ReplaceAllString(compressed, "")
 	}
 	compLow := pyLower(comp)
 	ix := ptBuildCompIndex(re, comp)
@@ -370,7 +369,7 @@ func ptClassifyOutput(re *ptEmitRe, original, compressed, feature, tool, command
 	for _, raw := range origLines {
 		line := raw
 		if hasANSI {
-			line = ptAnsiEG.ReplaceAllString(line, "")
+			line = ptAnsiEG().ReplaceAllString(line, "")
 		}
 		line = pyStrip(line)
 		if line == "" || ptLineVisible(re, line, ix, isSearch, feature) {

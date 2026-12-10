@@ -37,7 +37,6 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -59,7 +58,7 @@ const (
 	rpAcMaxExact    = int64(1) << 53 // int/float comparisons below are exact up to here
 )
 
-var rpAcCompactionRe = regexp.MustCompile(`compaction_id=([A-Za-z0-9._-]+)`)
+var rpAcCompactionRe = lazyRe(`compaction_id=([A-Za-z0-9._-]+)`)
 
 // rpAcApp is one _applications entry (times are naive UTC in microseconds).
 type rpAcApp struct {
@@ -428,11 +427,11 @@ func rpAcISO(x *avCtx, s string, loc *time.Location) int64 {
 	default:
 		ptQFail("autocompact timestamp this port does not judge")
 	}
-	if avISOAwareRe.MatchString(s) {
+	if avISOAwareRe().MatchString(s) {
 		if t, ok := avParseAware(s); ok {
 			return t.UnixMicro()
 		}
-	} else if avISONaiveRe.MatchString(s) {
+	} else if avISONaiveRe().MatchString(s) {
 		if t, err := time.ParseInLocation("2006-01-02T15:04:05.999999999", strings.Replace(s, " ", "T", 1), loc); err == nil {
 			return t.UnixMicro()
 		}
@@ -771,7 +770,7 @@ func rpAcManualOverlap(conn *pyDB, sid, uuid, boundaryID string) (overlap, ok bo
 			}
 			detail = s
 		}
-		m := rpAcCompactionRe.FindStringSubmatch(detail)
+		m := rpAcCompactionRe().FindStringSubmatch(detail)
 		if m == nil || boundaryID == "" || m[1] == boundaryID {
 			return true, true
 		}

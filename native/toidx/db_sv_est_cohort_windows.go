@@ -7,7 +7,6 @@ package main
 // db_sv_est_windows.go. Each is `try: ... except Exception: return zero` in Python.
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -178,7 +177,7 @@ func dbSvEstUncaptured(c *dbCtx, days int64, compression, savings pyObj) pyObj {
 // ---- _estimate_behavioral_savings ------------------------------------------------------------
 
 // re.search(r"count=(\d+)", ...): str patterns' \d is the Unicode Nd category.
-var dbSvEstCountRe = regexp.MustCompile(`count=(\p{Nd}+)`)
+var dbSvEstCountRe = lazyRe(`count=(\p{Nd}+)`)
 
 // dbSvEstBehavioral mirrors savings._estimate_behavioral_savings(days).
 func dbSvEstBehavioral(c *dbCtx, days int64) pyObj {
@@ -224,7 +223,7 @@ func dbSvEstBehavioral(c *dbCtx, days int64) pyObj {
 			}
 			text = ptQStr(r[0])
 		}
-		m := dbSvEstCountRe.FindStringSubmatch(text)
+		m := dbSvEstCountRe().FindStringSubmatch(text)
 		if m == nil {
 			continue
 		}

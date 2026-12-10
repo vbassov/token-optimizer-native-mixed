@@ -387,7 +387,7 @@ func fdPluginDataIdentity(claudeHome string) string {
 			continue
 		}
 		mkt := kv.k[len("token-optimizer@"):]
-		if !safeMarketplaceName.MatchString(mkt) {
+		if !safeMarketplaceName().MatchString(mkt) {
 			continue
 		}
 		cand := filepath.Join(base, "token-optimizer-"+mkt)

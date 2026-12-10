@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -23,8 +22,8 @@ const (
 )
 
 var (
-	dbSvEstColdMarkerRe      = regexp.MustCompile(`^[0-9a-f]{64}\.json$`)
-	dbSvEstColdFingerprintRe = regexp.MustCompile(`^[0-9a-f]{32}:[0-9a-f]{64}$`)
+	dbSvEstColdMarkerRe      = lazyRe(`^[0-9a-f]{64}\.json$`)
+	dbSvEstColdFingerprintRe = lazyRe(`^[0-9a-f]{32}:[0-9a-f]{64}$`)
 )
 
 // dbSvEstColdBlock is one block of cold_guard._blocks(marker) with its numeric told_at.
@@ -43,7 +42,7 @@ func dbSvEstColdMarkers(c *dbCtx) []pyObj {
 	}
 	var out []pyObj
 	for _, e := range entries {
-		if !dbSvEstColdMarkerRe.MatchString(e.Name()) || !e.Type().IsRegular() {
+		if !dbSvEstColdMarkerRe().MatchString(e.Name()) || !e.Type().IsRegular() {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
@@ -106,7 +105,7 @@ func dbSvEstColdGuard(c *dbCtx, days int64, since string, handover pyObj, modFre
 		for _, b := range dbSvEstColdBlocks(m) {
 			fp, isStr := ptQGet(b.o, "prompt_fingerprint", nil).(string)
 			if ptQGet(b.o, "choice", nil) == "fresh" && ptQTruthy(ptQGet(b.o, "fresh_session_id", nil)) &&
-				ptQTruthy(ptQGet(b.o, "session_id", nil)) && isStr && dbSvEstColdFingerprintRe.MatchString(fp) {
+				ptQTruthy(ptQGet(b.o, "session_id", nil)) && isStr && dbSvEstColdFingerprintRe().MatchString(fp) {
 				fresh = append(fresh, b)
 			}
 		}

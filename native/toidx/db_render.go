@@ -9,11 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"regexp"
 	"strings"
 )
 
-var dbIncludeRe = regexp.MustCompile(`/\*@include ([A-Za-z0-9_.-]+\.js)\*/`)
+var dbIncludeRe = lazyRe(`/\*@include ([A-Za-z0-9_.-]+\.js)\*/`)
 
 const (
 	dbFontsMarker     = "/*@fonts*/"
@@ -52,8 +51,8 @@ func dbFontFaces(assets fs.FS) string {
 
 // dbInline replaces the include and font markers; a missing module keeps its marker.
 func dbInline(template string, assets fs.FS) string {
-	out := dbIncludeRe.ReplaceAllStringFunc(template, func(m string) string {
-		src, err := dbReadText(assets, dbIncludeRe.FindStringSubmatch(m)[1])
+	out := dbIncludeRe().ReplaceAllStringFunc(template, func(m string) string {
+		src, err := dbReadText(assets, dbIncludeRe().FindStringSubmatch(m)[1])
 		if err != nil {
 			return m
 		}

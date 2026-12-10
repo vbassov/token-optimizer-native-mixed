@@ -8,7 +8,6 @@ package main
 
 import (
 	"math"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -117,7 +116,7 @@ type dayMetric struct {
 const pyWS = `[\t\n\v\f\r\x1c-\x20\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]`
 
 // slashCommandRE is measure._SLASH_COMMAND_RE.
-var slashCommandRE = regexp.MustCompile(
+var slashCommandRE = lazyRe(
 	`<command-name>` + pyWS + `*/?` + pyWS + `*([A-Za-z0-9:_+.-]+)` + pyWS + `*</command-name>`)
 
 // textOf is `block.get("text") or ""` for a text block; a truthy non-str
@@ -367,7 +366,7 @@ func computeSession(j *jobState, lines func(func(val) bool), job computeJob) []b
 		if recUser {
 			lead := pyLstrip(leadingUserText(rec))
 			if strings.HasPrefix(lead, "<command-name>") && strings.Contains(lead, "<command-args>") {
-				for _, m := range slashCommandRE.FindAllStringSubmatch(lead, -1) {
+				for _, m := range slashCommandRE().FindAllStringSubmatch(lead, -1) {
 					if sk, ok := j.ctx.resolveSkill(m[1]); ok {
 						skills.add(sk, 1)
 						delta["skills"][sk]++

@@ -10,7 +10,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -20,7 +19,7 @@ const (
 	mcPullNoMatch   = "No relevant checkpoint found."
 )
 
-var mcPullSidRe = regexp.MustCompile(`^([0-9a-fA-F-]{8,36})-[0-9]{8}-[0-9]{6}-`)
+var mcPullSidRe = lazyRe(`^([0-9a-fA-F-]{8,36})-[0-9]{8}-[0-9]{6}-`)
 
 const mcPullUsage = "usage: pull_checkpoint.py [-h] --prompt PROMPT [--cwd CWD]\n" +
 	"                          [--session-id SESSION_ID]\n"
@@ -36,7 +35,7 @@ const mcPullHelp = mcPullUsage + "\n" +
 	"                        Live session id (own-session checkpoints are\n" +
 	"                        excluded).\n"
 
-var mcPullNegNumRe = regexp.MustCompile(`^-\d+$|^-\d*\.\d+$`)
+var mcPullNegNumRe = lazyRe(`^-\d+$|^-\d*\.\d+$`)
 
 // mcPullArgs is build_parser().parse_args(args) for the forms people use:
 // --opt VALUE and --opt=VALUE, unique prefixes of the long options, -h/--help,
@@ -55,7 +54,7 @@ func mcPullArgs(args []string) (prompt, cwd, sid string, help bool, errMsg strin
 			extra = append(extra, args[i+1:]...)
 			break
 		}
-		if !strings.HasPrefix(a, "-") || a == "-" || mcPullNegNumRe.MatchString(a) {
+		if !strings.HasPrefix(a, "-") || a == "-" || mcPullNegNumRe().MatchString(a) {
 			extra = append(extra, a)
 			continue
 		}
@@ -82,7 +81,7 @@ func mcPullArgs(args []string) (prompt, cwd, sid string, help bool, errMsg strin
 			if i+1 < len(args) {
 				next = args[i+1]
 			}
-			if i+1 >= len(args) || (strings.HasPrefix(next, "-") && next != "-" && !mcPullNegNumRe.MatchString(next)) {
+			if i+1 >= len(args) || (strings.HasPrefix(next, "-") && next != "-" && !mcPullNegNumRe().MatchString(next)) {
 				return "", "", "", false, "argument " + match[0] + ": expected one argument"
 			}
 			i++
@@ -236,7 +235,7 @@ func mcPullScore(scorer *ssScorer, prompt string, cp ptQCheckpoint, cwd string) 
 
 func mcPullFormat(e *ptQEnv, cp ptQCheckpoint, score float64) string {
 	source := "cross-session"
-	if m := mcPullSidRe.FindStringSubmatch(cp.filename); m != nil {
+	if m := mcPullSidRe().FindStringSubmatch(cp.filename); m != nil {
 		source = "source session " + m[1][:8]
 	}
 	trigger := cp.trigger

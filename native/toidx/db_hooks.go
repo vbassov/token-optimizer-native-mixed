@@ -127,7 +127,7 @@ func dbHooksIsRunner(cmd, event string) bool {
 // _is_compaction_runner(cmd, "SessionEnd")`.
 func dbHooksIsSessionEndCmd(cmd string) bool {
 	dbHooksCheckCmd(cmd)
-	return pySearch(ssSessionEndCmdRe, cmd) != nil || dbHooksIsRunner(cmd, "SessionEnd")
+	return pySearch(ssSessionEndCmdRe(), cmd) != nil || dbHooksIsRunner(cmd, "SessionEnd")
 }
 
 // dbHooksPluginHookFiles is glob.glob(CLAUDE_DIR/plugins/cache/*/token-optimizer/*/hooks/hooks.json)

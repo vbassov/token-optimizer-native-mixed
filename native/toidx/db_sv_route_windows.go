@@ -49,7 +49,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -1508,7 +1507,7 @@ func dbSvRouteWellFormed(v any) (pyObj, bool) {
 	return d, isDict && len(shares) > 0
 }
 
-var dbSvRouteISODayRe = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+var dbSvRouteISODayRe = lazyRe(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 
 // dbSvRouteFromISO is datetime.fromisoformat(str(v)[:10]) (ValueError raised as "value").
 func dbSvRouteFromISO(v any) time.Time {
@@ -1516,7 +1515,7 @@ func dbSvRouteFromISO(v any) time.Time {
 		dbSvRouteThrow("value") // "None"
 	}
 	s := pyHead(dbPricingSQLStr(v), 10)
-	if !dbSvRouteISODayRe.MatchString(s) {
+	if !dbSvRouteISODayRe().MatchString(s) {
 		ptQFail("db_sv_route_iso_day_shape") // fromisoformat's other shapes are not reproduced
 	}
 	if !colActivityDay(s) {

@@ -21,7 +21,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -40,7 +39,7 @@ type dkKwValues struct {
 	asJSON     bool
 }
 
-var dkKwNegNumRe = regexp.MustCompile(`^-\d+$|^-\d*\.\d+$`)
+var dkKwNegNumRe = lazyRe(`^-\d+$|^-\d*\.\d+$`)
 
 // dkKwParseArgs is _parse_args(args) for the inputs argparse accepts the
 // same way: exact long option names, `--opt value` / `--opt=value`, a value
@@ -71,7 +70,7 @@ func dkKwParseArgs(args []string) dkKwValues {
 			}
 			i++
 			val = args[i]
-			if strings.HasPrefix(val, "-") && !dkKwNegNumRe.MatchString(val) {
+			if strings.HasPrefix(val, "-") && !dkKwNegNumRe().MatchString(val) {
 				ptQFail("argparse: a value that looks like an option")
 			}
 		}

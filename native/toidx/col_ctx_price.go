@@ -124,7 +124,7 @@ func colLoadPrices(e *colEnv) colPrices {
 
 const colPricesFileMax = 2 * 1024 * 1024
 
-var colPriceKeyRe = mustPy(`^[a-z0-9][a-z0-9._-]{0,63}$`, 0)
+var colPriceKeyRe = lazyPy(`^[a-z0-9][a-z0-9._-]{0,63}$`, 0)
 
 // colApplyBundledPrices is _apply_bundled_prices() over p.
 func colApplyBundledPrices(e *colEnv, p colPrices) {
@@ -280,7 +280,7 @@ func colCleanPriceCards(section any) map[string]colCard {
 	}
 	for _, kv := range sec {
 		card, ok := kv.v.(pyObj)
-		if !ok || pyMatch(colPriceKeyRe, kv.k) == nil {
+		if !ok || pyMatch(colPriceKeyRe(), kv.k) == nil {
 			continue
 		}
 		clean := colCard{}
@@ -339,9 +339,9 @@ func colPyLower(s string) string {
 }
 
 var (
-	colSonnetLegacyRe = mustPy(`(?:^|[^0-9])(?:4[-._]?6|4[-._]?5|4[-._]?0|4|3[-._]?7|3[-._]?5|3)(?:[^0-9]|$)`, 0)
-	colGenerationRe   = mustPy(`(fable|mythos|opus|sonnet|haiku)[-._]?(\d+)(?:[-._](\d{1,2}))?(?![0-9])`, 0)
-	colLegacyIDRe     = mustPy(`claude-(\d)(?:[-.](\d))?-(opus|sonnet|haiku)(?![a-z])`, 0)
+	colSonnetLegacyRe = lazyPy(`(?:^|[^0-9])(?:4[-._]?6|4[-._]?5|4[-._]?0|4|3[-._]?7|3[-._]?5|3)(?:[^0-9]|$)`, 0)
+	colGenerationRe   = lazyPy(`(fable|mythos|opus|sonnet|haiku)[-._]?(\d+)(?:[-._](\d{1,2}))?(?![0-9])`, 0)
+	colLegacyIDRe     = lazyPy(`claude-(\d)(?:[-.](\d))?-(opus|sonnet|haiku)(?![a-z])`, 0)
 )
 
 // colNormalizeModelName is _normalize_model_name(id); ok=false is None.
@@ -356,7 +356,7 @@ func colNormalizeModelName(id string) (string, bool) {
 	case strings.Contains(m, "opus"):
 		return "opus", true
 	case strings.Contains(m, "sonnet"):
-		if pySearch(colSonnetLegacyRe, m) != nil {
+		if pySearch(colSonnetLegacyRe(), m) != nil {
 			return "sonnet_legacy", true
 		}
 		return "sonnet", true
@@ -373,7 +373,7 @@ func colClaudePriceKey(model string, cards map[string]colCard) (string, bool) {
 	}
 	has := func(k string) bool { _, ok := cards[k]; return ok }
 	lower := colPyLower(model)
-	if m := pySearch(colLegacyIDRe, lower); m != nil {
+	if m := pySearch(colLegacyIDRe(), lower); m != nil {
 		major, _ := ptQGroup(m, 1)
 		minor, hasMinor := ptQGroup(m, 2)
 		family, _ := ptQGroup(m, 3)
@@ -388,7 +388,7 @@ func colClaudePriceKey(model string, cards map[string]colCard) (string, bool) {
 		}
 		return colNormalizeModelName(model)
 	}
-	if m := pySearch(colGenerationRe, lower); m != nil {
+	if m := pySearch(colGenerationRe(), lower); m != nil {
 		family, _ := ptQGroup(m, 1)
 		major, _ := ptQGroup(m, 2)
 		minor, hasMinor := ptQGroup(m, 3)

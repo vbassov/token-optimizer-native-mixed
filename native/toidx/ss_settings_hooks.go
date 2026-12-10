@@ -28,9 +28,9 @@ import (
 // ---- hook identity --------------------------------------------------------------
 
 var (
-	ssResolverRe   = mustPy(`D="\$\(ls -d [^()]*\)"`, 0)
-	ssPyNameRe     = mustPy(`([\w.-]+\.py)`, 0)
-	ssDoorRe       = mustPy(`(?:\$X" hook --root "\$D"|(?:/hooks/python-launcher\.sh"|\$L") "[^"]*/hooks/run\.py") +([^;]*)`, 0)
+	ssResolverRe   = lazyPy(`D="\$\(ls -d [^()]*\)"`, 0)
+	ssPyNameRe     = lazyPy(`([\w.-]+\.py)`, 0)
+	ssDoorRe       = lazyPy(`(?:\$X" hook --root "\$D"|(?:/hooks/python-launcher\.sh"|\$L") "[^"]*/hooks/run\.py") +([^;]*)`, 0)
 	ssCosmeticFlag = map[string]bool{"--quiet": true, "-q": true, "--warn": true, "--verbose": true, "-v": true}
 	ssShellNoise   = map[string]bool{"2>/dev/null": true, "||": true, "true": true, "&&": true, "|": true,
 		"sort": true, "tail": true, "-V": true, "-1": true, "-n": true, "head": true}
@@ -77,15 +77,15 @@ func ssHookCommandIdentity(cmd string) string {
 		ptQFail("hook_identity_unicode")
 	}
 	if strings.Contains(cmd, `D="$(ls -d `) {
-		cmd = pySub(ssResolverRe, cmd, func(*regexp2.Match) string { return `D=""` }, 0)
+		cmd = pySub(ssResolverRe(), cmd, func(*regexp2.Match) string { return `D=""` }, 0)
 	}
 	// A hooks.json command names its handler after the front door (toidx hook,
 	// or run.py in older releases); the shell text around it is not identity.
-	if m := pySearch(ssDoorRe, cmd); m != nil {
+	if m := pySearch(ssDoorRe(), cmd); m != nil {
 		cmd, _, _, _ = pyreGroup(m, 1)
 	}
 	if strings.Contains(cmd, "$(") || strings.Contains(cmd, "`") {
-		if m := pySearch(ssPyNameRe, cmd); m != nil {
+		if m := pySearch(ssPyNameRe(), cmd); m != nil {
 			script, _, _, _ := pyreGroup(m, 1)
 			rs := []rune(cmd)
 			cut := -1
@@ -396,7 +396,7 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 
 // ---- SessionEnd fossil probe -----------------------------------------------------------
 
-var ssSessionEndCmdRe = mustPy(`\bmeasure\.py['"]?\s+(?:collect|session-end-flush)(?![\w-])`, 0)
+var ssSessionEndCmdRe = lazyPy(`\bmeasure\.py['"]?\s+(?:collect|session-end-flush)(?![\w-])`, 0)
 
 func ssAnyStringMatches(v any, re func(string) bool) bool {
 	switch x := v.(type) {
@@ -424,7 +424,7 @@ func ssFossilProbe(c *ssCtx) { ssHHealReconcileFossils(c) }
 
 // ---- stale plugin paths ----------------------------------------------------------------
 
-var ssStaleRootRe = mustPy(`((?:[A-Za-z]:)?/[^"'\\]+/plugins/cache/[^/]+/token-optimizer/[^/]+)`, 0)
+var ssStaleRootRe = lazyPy(`((?:[A-Za-z]:)?/[^"'\\]+/plugins/cache/[^/]+/token-optimizer/[^/]+)`, 0)
 
 // ssFixStaleSettingsPaths is _fix_stale_settings_paths (Windows branch); the
 // rewrite, its write and hook_provenance.record_rewrites are in
@@ -449,9 +449,9 @@ func ssFixStaleSettingsPaths(c *ssCtx) int {
 // ---- statusLine ----------------------------------------------------------------------------
 
 var (
-	ssStatuslineJSRe   = mustPy(`(['"])([^'"]*statusline\.js)\1|([^\s'"]*statusline\.js)`, 0)
-	ssStatuslineSplit  = mustPy(`[\\/]`, 0)
-	ssStatuslineMigrRe = mustPy(`(?:[A-Za-z]:)?/[^"'\\]+/plugins/cache/[^/]+/token-optimizer/[^"'\\]*statusline\.js`, 0)
+	ssStatuslineJSRe   = lazyPy(`(['"])([^'"]*statusline\.js)\1|([^\s'"]*statusline\.js)`, 0)
+	ssStatuslineSplit  = lazyPy(`[\\/]`, 0)
+	ssStatuslineMigrRe = lazyPy(`(?:[A-Za-z]:)?/[^"'\\]+/plugins/cache/[^/]+/token-optimizer/[^"'\\]*statusline\.js`, 0)
 )
 
 // ssStatuslineJSInCommand is _statusline_js_in_command: rune offsets.
@@ -459,7 +459,7 @@ func ssStatuslineJSInCommand(cmd string) (start, end int, path string, ok bool) 
 	if pyUnicodeRisky(cmd) {
 		ptQFail("statusline_cmd_unicode")
 	}
-	m := pySearch(ssStatuslineJSRe, cmd)
+	m := pySearch(ssStatuslineJSRe(), cmd)
 	if m == nil {
 		return 0, 0, "", false
 	}
@@ -481,7 +481,7 @@ func ssStatuslineCmdIsOurs(v any) bool {
 		return true
 	}
 	var parts []string
-	for _, s := range pySplit(ssStatuslineSplit, ssPyLower(p)) {
+	for _, s := range pySplit(ssStatuslineSplit(), ssPyLower(p)) {
 		if s != "" {
 			parts = append(parts, s)
 		}
@@ -584,7 +584,7 @@ func ssMigrateStatuslineToStable(c *ssCtx) (bool, error) {
 	if pyUnicodeRisky(cmd) {
 		ptQFail("statusline_cmd_unicode")
 	}
-	m := pySearch(ssStatuslineMigrRe, strings.ReplaceAll(cmd, `\`, "/"))
+	m := pySearch(ssStatuslineMigrRe(), strings.ReplaceAll(cmd, `\`, "/"))
 	if m == nil {
 		return false, nil
 	}

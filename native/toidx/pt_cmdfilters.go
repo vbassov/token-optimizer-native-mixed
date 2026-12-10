@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 )
@@ -56,7 +55,7 @@ var (
 	ptShellStruct     = ptSet("if then else elif fi for while until do done case esac select coproc ! { } ( )")
 	ptPipeSeparators  = ptSet("| || & && ; ;; ;& ;;& |& ( ) { }")
 
-	ptVersionedInterpreterRe = regexp.MustCompile(`^(?:python\d+(?:\.\d+)*[a-z]*|pypy\d*(?:\.\d+)*(?:[-.][a-z0-9.]+)?|py)$`)
+	ptVersionedInterpreterRe = lazyRe(`^(?:python\d+(?:\.\d+)*[a-z]*|pypy\d*(?:\.\d+)*(?:[-.][a-z0-9.]+)?|py)$`)
 )
 
 const ptFilterPunct = "|&;<>(){}"
@@ -229,7 +228,7 @@ func ptSegmentDestructive(tokens []string) bool {
 		return true
 	}
 	cmd := ptNormCmd(word)
-	if ptNeverCompress[cmd] || ptVersionedInterpreterRe.MatchString(cmd) || ptShellStruct[tokens[0]] {
+	if ptNeverCompress[cmd] || ptVersionedInterpreterRe().MatchString(cmd) || ptShellStruct[tokens[0]] {
 		return true
 	}
 	switch cmd {
@@ -301,7 +300,7 @@ func ptSafeAdd(command, handler string) bool {
 		return false
 	}
 	if ptShellStruct[cmd] || ptGlobCanMatch(cmd, ptShellStruct) || ptNeverCompress[cmd] ||
-		ptVersionedInterpreterRe.MatchString(cmd) || ptGlobCanMatch(cmd, ptGlobNames()) {
+		ptVersionedInterpreterRe().MatchString(cmd) || ptGlobCanMatch(cmd, ptGlobNames()) {
 		return false
 	}
 	if cmd == "git" {

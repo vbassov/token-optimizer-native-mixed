@@ -13,7 +13,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,7 +24,7 @@ import (
 const colAVScans = "archive_void_scans_v3"
 
 // _ROW with Python's Unicode \S and \d.
-var colAVRowRX = regexp.MustCompile(`^replaced ([^` + colTBPyWS + `]+) \(([\p{Nd},]+) chars -> [\p{Nd},]+ chars\)`)
+var colAVRowRX = lazyRe(`^replaced ([^` + colTBPyWS + `]+) \(([\p{Nd},]+) chars -> [\p{Nd},]+ chars\)`)
 
 type colAVExpect struct {
 	id    int64
@@ -188,7 +187,7 @@ func colAVExpected(events [][]any) []colAVExpect {
 			}
 			detail = s
 		}
-		m := colAVRowRX.FindStringSubmatch(detail)
+		m := colAVRowRX().FindStringSubmatch(detail)
 		if m == nil || !strings.Contains(m[1], "__") {
 			continue // the timestamp parse can only `continue` here
 		}

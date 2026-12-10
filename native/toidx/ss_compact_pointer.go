@@ -21,7 +21,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -57,9 +56,9 @@ var ssScaffoldWords = upsSet("retainer", "deliverables", "deliverable", "clients
 	"utils", "util", "dist", "temp", "tmp", "cache")
 
 var (
-	ssSidecarTagRe       = regexp.MustCompile(`<[A-Za-z/][^<>]*>`)
+	ssSidecarTagRe       = lazyRe(`<[A-Za-z/][^<>]*>`)
 	ssSidecarSentinels   = []string{"task-notification", "system:", "scheduled task", "[token optimizer]"}
-	ssPointerFilenameRe  = mustPy(`^([0-9a-fA-F-]{8,36})-\d{8}-\d{6}-`, 0)
+	ssPointerFilenameRe  = lazyPy(`^([0-9a-fA-F-]{8,36})-\d{8}-\d{6}-`, 0)
 	ssOpeningGenericBase = []string{"Users", "home", ".claude", "projects", "src", "tests", "test", "scripts",
 		"memory", "assets", "skills", "commands", "docs", "node_modules", "dist", "lib"}
 )
@@ -165,7 +164,7 @@ func ssNewSessionPointer(c *ssCtx, sid string) string {
 			about = " (prior work on " + desc + ")"
 		}
 		short := ""
-		if m := pyMatch(ssPointerFilenameRe, cp.filename); m != nil {
+		if m := pyMatch(ssPointerFilenameRe(), cp.filename); m != nil {
 			g, _ := ptQGroup(m, 1)
 			short = pyHead(g, 8)
 		}
@@ -339,7 +338,7 @@ func ssPathWords(p any) []string {
 
 // ssSanitizeSidecar is _sanitize_sidecar_text(v) (limit 400).
 func ssSanitizeSidecar(v any) string {
-	text := ssSidecarTagRe.ReplaceAllString(upsScalarText(v), " ")
+	text := ssSidecarTagRe().ReplaceAllString(upsScalarText(v), " ")
 	for _, s := range ssSidecarSentinels {
 		text = strings.ReplaceAll(text, s, " ")
 	}

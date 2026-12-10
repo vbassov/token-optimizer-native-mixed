@@ -11,7 +11,6 @@ package main
 
 import (
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -69,12 +68,12 @@ func exSubtractRanges(ranges, covered [][2]int) [][2]int {
 	return exMergeRanges(out)
 }
 
-var exReexpandRangesRe = regexp.MustCompile(`\bchars ((?:[0-9]+-[0-9]+)(?:,[0-9]+-[0-9]+)*)\s*$`)
+var exReexpandRangesRe = lazyRe(`\bchars ((?:[0-9]+-[0-9]+)(?:,[0-9]+-[0-9]+)*)\s*$`)
 
 // exDetailRanges is _reexpand_detail_ranges; nil = the row covers everything
 // (no ranges, or none left after clamping).
 func exDetailRanges(detail string, total int) [][2]int {
-	m := exReexpandRangesRe.FindStringSubmatch(detail)
+	m := exReexpandRangesRe().FindStringSubmatch(detail)
 	if m == nil {
 		return nil
 	}

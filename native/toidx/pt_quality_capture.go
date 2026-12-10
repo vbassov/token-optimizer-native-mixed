@@ -22,7 +22,7 @@ import (
 	"unicode/utf8"
 )
 
-var ptQTriggerAllowedRe = mustPy(`^[a-z0-9][a-z0-9-]{0,31}$`, 0)
+var ptQTriggerAllowedRe = lazyPy(`^[a-z0-9][a-z0-9-]{0,31}$`, 0)
 
 type ptQCaptureArgs struct {
 	transcript   string
@@ -52,7 +52,7 @@ func (e *ptQEnv) inferredCaptureArgs(sid, trigger string) ptQCaptureArgs {
 
 // ptQSanitizeTrigger is _sanitize_trigger(trigger) for a str.
 func ptQSanitizeTrigger(trigger string) string {
-	if pyMatch(ptQTriggerAllowedRe, trigger) == nil {
+	if pyMatch(ptQTriggerAllowedRe(), trigger) == nil {
 		return "auto"
 	}
 	return trigger

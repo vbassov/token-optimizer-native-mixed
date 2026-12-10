@@ -290,7 +290,7 @@ var (
 		"awsCredentialExport": true, "otelHeadersHelper": true}
 	ssSafeKeys = map[string]bool{"hooks": true, "keybindings": true, "authors": true, "author": true}
 	ssMCPDrop  = map[string]bool{"env": true, "headers": true, "headersHelper": true, "apiKeyHelper": true}
-	ssSecretRe = mustPy(`token|secret|key|password|credential|auth`, reI)
+	ssSecretRe = lazyPy(`token|secret|key|password|credential|auth`, reI)
 )
 
 // ssScrubber carries one scrub's _Stats and the redaction state.
@@ -399,7 +399,7 @@ func ssScanForCredentials(text string) bool {
 }
 
 func (s *ssScrubber) secretName(name string) bool {
-	return !ssSafeKeys[name] && pySearch(ssSecretRe, name) != nil
+	return !ssSafeKeys[name] && pySearch(ssSecretRe(), name) != nil
 }
 
 func ssIsStr(v any) bool { _, ok := v.(string); return ok }

@@ -29,7 +29,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -352,7 +351,7 @@ func dbHealthSessions(c *dbCtx) []dbHealthSession {
 	return out
 }
 
-var dbHealthPSCreationRe = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})?$`)
+var dbHealthPSCreationRe = lazyRe(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})?$`)
 
 // dbHealthCreation is _windows_process_creation(pid): wmic, then PowerShell.
 func dbHealthCreation(c *dbCtx, pid uint32) (string, int64, bool) {
@@ -373,7 +372,7 @@ func dbHealthCreation(c *dbCtx, pid uint32) (string, int64, bool) {
 	if !ok || pyStrip(out) == "" {
 		return "", 0, false
 	}
-	m := dbHealthPSCreationRe.FindStringSubmatch(pyStrip(out))
+	m := dbHealthPSCreationRe().FindStringSubmatch(pyStrip(out))
 	if m == nil {
 		return "", 0, false
 	}
@@ -433,7 +432,7 @@ func dbHealthWMI(c *dbCtx, v string) (string, int64, bool) {
 
 // ---- session_activity.activity ---------------------------------------------------
 
-var dbHealthNonAlnumRe = regexp.MustCompile(`[^A-Za-z0-9]`)
+var dbHealthNonAlnumRe = lazyRe(`[^A-Za-z0-9]`)
 
 // dbHealthMs is session_activity._ms: epoch milliseconds to seconds, or ok=false (None).
 func dbHealthMs(v any) (float64, bool) {
@@ -527,7 +526,7 @@ func dbHealthActivity(c *dbCtx, pid uint32, elapsed int64, now float64) (act pyO
 		if strings.ContainsRune(sid, 0) || strings.ContainsRune(cwd, 0) {
 			ptQFail("db_health_activity_nul_path") // stat raises ValueError, not OSError
 		}
-		p := filepath.Join(base, "projects", dbHealthNonAlnumRe.ReplaceAllString(cwd, "-"), sid+".jsonl")
+		p := filepath.Join(base, "projects", dbHealthNonAlnumRe().ReplaceAllString(cwd, "-"), sid+".jsonl")
 		if st, err := os.Stat(p); err == nil {
 			stamps = append(stamps, colStatMtime(st))
 		}

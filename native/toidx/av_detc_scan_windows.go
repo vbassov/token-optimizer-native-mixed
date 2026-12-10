@@ -20,7 +20,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -36,8 +35,8 @@ const (
 const detcPySpaceClass = `[\t-\r\x1c- \x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]`
 
 var (
-	detcToolUseIDRe   = regexp.MustCompile(`"tool_use_id"` + detcPySpaceClass + `*:` + detcPySpaceClass + `*"([^"]+)"`)
-	detcIsErrorTrueRe = regexp.MustCompile(`"is_error"` + detcPySpaceClass + `*:` + detcPySpaceClass + `*true`)
+	detcToolUseIDRe   = lazyRe(`"tool_use_id"` + detcPySpaceClass + `*:` + detcPySpaceClass + `*"([^"]+)"`)
+	detcIsErrorTrueRe = lazyRe(`"is_error"` + detcPySpaceClass + `*:` + detcPySpaceClass + `*true`)
 )
 
 // detcCall is Call.
@@ -341,11 +340,11 @@ func (s *detcScan) extract(path string, deadline float64) (*detcTrace, int) {
 		line := cmDecodeUTF8Replace(raw)
 		if len(line) > detcBigLineChars && utf8.RuneCountInString(line) > detcBigLineChars &&
 			strings.Contains(pyHead(line, 2000), `"type":"user"`) && strings.Contains(line, `"tool_result"`) {
-			ids := detcToolUseIDRe.FindAllStringSubmatch(line, -1)
+			ids := detcToolUseIDRe().FindAllStringSubmatch(line, -1)
 			if len(ids) == 1 {
 				if call := callByID[ids[0][1]]; call != nil {
 					call.ok = 1
-					if detcIsErrorTrueRe.MatchString(line) {
+					if detcIsErrorTrueRe().MatchString(line) {
 						call.ok = -1
 					}
 				}

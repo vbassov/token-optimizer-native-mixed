@@ -30,7 +30,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -533,7 +532,7 @@ func ssStructuralLastEpoch(path string) (float64, bool, bool) {
 	return ssStructuralToEpoch(ts)
 }
 
-var ssISORe = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?(?:([+-])(\d{2}):(\d{2}))?$`)
+var ssISORe = lazyRe(`^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?(?:([+-])(\d{2}):(\d{2}))?$`)
 
 // ssStructuralToEpoch is structural_ledger.to_epoch(ts): (epoch, not None, ok).
 func ssStructuralToEpoch(ts any) (float64, bool, bool) {
@@ -544,7 +543,7 @@ func ssStructuralToEpoch(ts any) (float64, bool, bool) {
 		return 0, false, true // str(container) is no ISO date: ValueError -> None
 	case string:
 		s := strings.ReplaceAll(x, "Z", "+00:00")
-		m := ssISORe.FindStringSubmatch(s)
+		m := ssISORe().FindStringSubmatch(s)
 		if m == nil {
 			ptQFail("structural history ts this port does not parse")
 		}

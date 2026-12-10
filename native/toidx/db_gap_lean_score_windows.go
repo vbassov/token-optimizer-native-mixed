@@ -27,7 +27,7 @@ const (
 	dbGapLeanDayUS      = int64(86400) * 1_000_000
 )
 
-var dbGapLeanReceiverRe = mustPy(`(?:^|\s)receiver=([0-9a-fA-F-]{36})(?:\s|$)`, 0)
+var dbGapLeanReceiverRe = lazyPy(`(?:^|\s)receiver=([0-9a-fA-F-]{36})(?:\s|$)`, 0)
 
 // dbGapLeanScore is what verified_summary reads of a score.
 type dbGapLeanScore struct {
@@ -75,7 +75,7 @@ func dbGapLeanStamp(us int64) string {
 
 // receiverOf is the receiver= group of the detail ("" = no match).
 func dbGapLeanReceiverOf(detail string) string {
-	m := pySearch(dbGapLeanReceiverRe, detail)
+	m := pySearch(dbGapLeanReceiverRe(), detail)
 	if m == nil {
 		return ""
 	}

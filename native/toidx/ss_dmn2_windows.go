@@ -437,14 +437,14 @@ func ssDmn2CachedTaskXML() (string, bool) {
 }
 
 var (
-	ssDmn2TagRes = map[string]*regexp.Regexp{
-		"Command":          regexp.MustCompile(`(?is)<Command>(.*?)</Command>`),
-		"Arguments":        regexp.MustCompile(`(?is)<Arguments>(.*?)</Arguments>`),
-		"WorkingDirectory": regexp.MustCompile(`(?is)<WorkingDirectory>(.*?)</WorkingDirectory>`),
+	ssDmn2TagRes = map[string]func() *regexp.Regexp{
+		"Command":          lazyRe(`(?is)<Command>(.*?)</Command>`),
+		"Arguments":        lazyRe(`(?is)<Arguments>(.*?)</Arguments>`),
+		"WorkingDirectory": lazyRe(`(?is)<WorkingDirectory>(.*?)</WorkingDirectory>`),
 	}
-	ssDmn2SepRe    = regexp.MustCompile(`[\\/]`)
-	ssDmn2ArgTokRe = regexp.MustCompile(`"[^"]*"|[^\t\n\x0b\f\r \x1c-\x1f]+`)
-	ssDmn2AbsRe    = regexp.MustCompile(`^([A-Za-z]:[\\/]|[\\/])`)
+	ssDmn2SepRe    = lazyRe(`[\\/]`)
+	ssDmn2ArgTokRe = lazyRe(`"[^"]*"|[^\t\n\x0b\f\r \x1c-\x1f]+`)
+	ssDmn2AbsRe    = lazyRe(`^([A-Za-z]:[\\/]|[\\/])`)
 )
 
 // ssDmn2TaskJobPaths is _windows_task_job_paths() (cached).
@@ -455,20 +455,20 @@ func ssDmn2TaskJobPaths() []string {
 	}
 	var out []string
 	for _, tag := range []string{"Command", "Arguments", "WorkingDirectory"} {
-		m := ssDmn2TagRes[tag].FindStringSubmatch(raw)
+		m := ssDmn2TagRes[tag]().FindStringSubmatch(raw)
 		if m == nil {
 			continue
 		}
 		value := pyStrip(m[1])
 		switch tag {
 		case "Command":
-			segs := ssDmn2SepRe.Split(strings.Trim(value, `"`), -1)
+			segs := ssDmn2SepRe().Split(strings.Trim(value, `"`), -1)
 			if strings.HasPrefix(strings.ToLower(segs[len(segs)-1]), "python") {
 				continue
 			}
 			out = append(out, strings.Trim(value, `"`))
 		case "Arguments":
-			for _, tok := range ssDmn2ArgTokRe.FindAllString(value, -1) {
+			for _, tok := range ssDmn2ArgTokRe().FindAllString(value, -1) {
 				out = append(out, strings.Trim(tok, `"`))
 			}
 		default:
@@ -477,7 +477,7 @@ func ssDmn2TaskJobPaths() []string {
 	}
 	var abs []string
 	for _, p := range out {
-		if ssDmn2AbsRe.MatchString(p) {
+		if ssDmn2AbsRe().MatchString(p) {
 			abs = append(abs, p)
 		}
 	}
@@ -812,14 +812,14 @@ func ssDmn2HealTaskAction(c *ssCtx, stopFirst, throttle bool) bool {
 }
 
 // ssDmn2FloatEnv is _float_env(key, 2.0).
-var ssDmn2FloatRe = regexp.MustCompile(`^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$`)
+var ssDmn2FloatRe = lazyRe(`^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$`)
 
 func ssDmn2FloatEnv(c *ssCtx, key string, def float64, defRepr string) float64 {
 	raw := pyStrip(c.env.envOr(key))
 	if raw == "" {
 		return def
 	}
-	if ssDmn2FloatRe.MatchString(raw) {
+	if ssDmn2FloatRe().MatchString(raw) {
 		if f, err := strconv.ParseFloat(raw, 64); err == nil && f < 1e9 {
 			return f
 		}

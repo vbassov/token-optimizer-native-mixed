@@ -180,14 +180,14 @@ func dbSvCoreKnownModel(c *dbCtx, model any) bool {
 	low := colPyLower(m)
 	var family, major, minor string
 	var hasMinor bool
-	if g := pySearch(colLegacyIDRe, low); g != nil {
+	if g := pySearch(colLegacyIDRe(), low); g != nil {
 		major, _ = ptQGroup(g, 1)
 		minor, hasMinor = ptQGroup(g, 2)
 		family, _ = ptQGroup(g, 3)
 		if major == "3" && family == "sonnet" && (!hasMinor || minor == "5" || minor == "7") {
 			return true
 		}
-	} else if g := pySearch(colGenerationRe, low); g != nil {
+	} else if g := pySearch(colGenerationRe(), low); g != nil {
 		family, _ = ptQGroup(g, 1)
 		major, _ = ptQGroup(g, 2)
 		minor, hasMinor = ptQGroup(g, 3)

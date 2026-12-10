@@ -25,7 +25,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,8 +39,8 @@ var (
 	// measure._COUNTED_MARKER_RX and counted_subagents._POINTER_SIZE_RX. Both
 	// are ASCII-only in Go; the second uses \d in Python (any Unicode digit),
 	// see pointerWindowSafe.
-	countedMarkerRx  = regexp.MustCompile(`Full result archived(?: \(([0-9,]+) chars\))?`)
-	countedPointerRx = regexp.MustCompile(`\[Full result archived \(([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+) chars`)
+	countedMarkerRx  = lazyRe(`Full result archived(?: \(([0-9,]+) chars\))?`)
+	countedPointerRx = lazyRe(`\[Full result archived \(([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+) chars`)
 
 	tagArchived   = []byte("Full result archived")
 	tagAssistantQ = []byte(`"assistant"`)
@@ -305,7 +304,7 @@ func (w *countedWalk) marker(line []byte) {
 		ts = jsonStr(w.lastISO)
 	}
 	tok := jsonNull
-	if m := countedMarkerRx.FindSubmatchIndex(line); m != nil && m[2] >= 0 {
+	if m := countedMarkerRx().FindSubmatchIndex(line); m != nil && m[2] >= 0 {
 		ds := strings.ReplaceAll(string(line[m[2]:m[3]]), ",", "")
 		if ds == "" || len(ds) > 18 {
 			w.markersOK = false // int("") raises; very long sizes are not ported
@@ -561,7 +560,7 @@ func (x *countedIndex) record(rec val) {
 			if !pointerWindowSafe(window) {
 				fb("non-ASCII digit near an archive pointer")
 			}
-			if m := countedPointerRx.FindStringSubmatch(window); m != nil {
+			if m := countedPointerRx().FindStringSubmatch(window); m != nil {
 				ds := strings.ReplaceAll(m[1], ",", "")
 				if len(ds) > 18 {
 					fb("pointer size")

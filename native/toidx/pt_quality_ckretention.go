@@ -21,8 +21,8 @@ import (
 )
 
 var (
-	ptQCheckpointNameRe = mustPy(`^(?P<sid>.+)-\d{8}-\d{6}(?:-(?P<trigger>[^.]+))?\.md$`, 0)
-	ptQCheckpointTrigRe = mustPy(`-\d{8}-\d{6}-(?:u[0-9a-f]{16}(?:-(.+))?|(.+))\.md$`, 0)
+	ptQCheckpointNameRe = lazyPy(`^(?P<sid>.+)-\d{8}-\d{6}(?:-(?P<trigger>[^.]+))?\.md$`, 0)
+	ptQCheckpointTrigRe = lazyPy(`-\d{8}-\d{6}-(?:u[0-9a-f]{16}(?:-(.+))?|(.+))\.md$`, 0)
 )
 
 // ptQCRLF is the text-mode newline translation of a Windows write.
@@ -119,7 +119,7 @@ func (e *ptQEnv) listCheckpoints() []ptQCheckpoint {
 			continue
 		}
 		trigger := "auto"
-		if m := pySearch(ptQCheckpointTrigRe, name); m != nil {
+		if m := pySearch(ptQCheckpointTrigRe(), name); m != nil {
 			if g, ok := ptQGroup(m, 1); ok && g != "" {
 				trigger = g
 			} else if g, ok := ptQGroup(m, 2); ok && g != "" {
@@ -134,7 +134,7 @@ func (e *ptQEnv) listCheckpoints() []ptQCheckpoint {
 
 // checkpointSession is _checkpoint_session(filename).
 func ptQCheckpointSession(filename string) string {
-	if m := pyMatch(ptQCheckpointNameRe, filename); m != nil {
+	if m := pyMatch(ptQCheckpointNameRe(), filename); m != nil {
 		if g, ok := ptQGroup(m, 1); ok {
 			return g
 		}

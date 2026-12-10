@@ -16,7 +16,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -189,7 +188,7 @@ func colFVMtimeUS(st os.FileInfo) int64 {
 }
 
 // strptime(s, "%Y-%m-%dT%H:%M:%S") with _strptime's patterns (IGNORECASE).
-var colFVStrptimeRX = regexp.MustCompile(`^([0-9]{4})-(1[0-2]|0[1-9]|[1-9])-(3[01]|[12][0-9]|0[1-9]|[1-9]| [1-9])[Tt]` +
+var colFVStrptimeRX = lazyRe(`^([0-9]{4})-(1[0-2]|0[1-9]|[1-9])-(3[01]|[12][0-9]|0[1-9]|[1-9]| [1-9])[Tt]` +
 	`(2[0-3]|[0-1][0-9]|[0-9]):([0-5][0-9]|[0-9]):(6[0-1]|[0-5][0-9]|[0-9])$`)
 
 // colFVStrptime parses str(stamp)[:19]; ok=false is the ValueError / TypeError.
@@ -204,7 +203,7 @@ func colFVStrptime(stamp any) (int64, bool) {
 			colFail("fixture_void_first_ts_unicode") // \d matches Unicode digits
 		}
 	}
-	m := colFVStrptimeRX.FindStringSubmatch(s)
+	m := colFVStrptimeRX().FindStringSubmatch(s)
 	if m == nil {
 		return 0, false
 	}

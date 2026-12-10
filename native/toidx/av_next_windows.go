@@ -245,13 +245,13 @@ func avNextCachedPlan(x *avCtx, path string, now time.Time) (pyObj, any) {
 	}
 	var stamp time.Time
 	switch {
-	case avISOAwareRe.MatchString(s):
+	case avISOAwareRe().MatchString(s):
 		t, ok := avParseAware(s)
 		if !ok {
 			ptQFail("plan stamp this port does not judge")
 		}
 		stamp = t
-	case avISONaiveRe.MatchString(s):
+	case avISONaiveRe().MatchString(s):
 		return nil, nil // aware now minus a naive stamp: TypeError
 	default:
 		if _, st := x.c.env.isoEpoch(s, false); st == ptQISOInvalid {

@@ -6,7 +6,6 @@ package main
 // bash_compress._strip_ansi and visibility_rule.is_search_match_line.
 
 import (
-	"regexp"
 	"strings"
 	"sync"
 
@@ -14,14 +13,14 @@ import (
 )
 
 var (
-	ptAnsiOSC8 = regexp.MustCompile("\x1b\\]8;[^\x07]*\x07([^\x1b]*)\x1b\\]8;;\x07")
-	ptAnsiCSI  = regexp.MustCompile("\x1b\\[[0-9;]*[a-zA-Z]")
+	ptAnsiOSC8 = lazyRe("\x1b\\]8;[^\x07]*\x07([^\x1b]*)\x1b\\]8;;\x07")
+	ptAnsiCSI  = lazyRe("\x1b\\[[0-9;]*[a-zA-Z]")
 )
 
 // ptStripANSI is bash_compress._strip_ansi.
 func ptStripANSI(s string) string {
-	s = ptAnsiOSC8.ReplaceAllString(s, "${1}")
-	return ptAnsiCSI.ReplaceAllString(s, "")
+	s = ptAnsiOSC8().ReplaceAllString(s, "${1}")
+	return ptAnsiCSI().ReplaceAllString(s, "")
 }
 
 var (

@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-var ssHHealFlushRe = mustPy(`\bmeasure\.py['"]?\s+session-end-flush\b`, 0)
+var ssHHealFlushRe = lazyPy(`\bmeasure\.py['"]?\s+session-end-flush\b`, 0)
 
 // ssHHealRiskyCmd hands off where Python's \b / \w / \s may classify a
 // character differently.
@@ -36,7 +36,7 @@ func ssHHealIsFlush(cmd any) bool {
 		return false
 	}
 	ssHHealRiskyCmd(s)
-	return pySearch(ssHHealFlushRe, s) != nil
+	return pySearch(ssHHealFlushRe(), s) != nil
 }
 
 // ssHHealIsCollectFossil is _sessionend_cmd_is_collect_fossil(cmd).
@@ -45,7 +45,7 @@ func ssHHealIsCollectFossil(cmd any) bool {
 	if !ok || s == "" || ssHHealIsFlush(s) {
 		return false
 	}
-	return pySearch(ssSessionEndCmdRe, s) != nil
+	return pySearch(ssSessionEndCmdRe(), s) != nil
 }
 
 // ---- owned_hooks -----------------------------------------------------------------------

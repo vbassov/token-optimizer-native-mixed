@@ -181,7 +181,7 @@ func faBundledCards(path, section string) map[string]faCard {
 	}
 	for _, kv := range cards {
 		card, ok := kv.v.(pyObj)
-		if !ok || pyMatch(colPriceKeyRe, kv.k) == nil {
+		if !ok || pyMatch(colPriceKeyRe(), kv.k) == nil {
 			continue
 		}
 		rates := faCard{}
@@ -368,13 +368,13 @@ func faGenGroups(m string) (legacy bool, family, major, minor string, found bool
 	if pyUnicodeRisky(m) {
 		ptQFail("model id with characters newer than the Unicode tables")
 	}
-	if g := pySearch(colLegacyIDRe, m); g != nil {
+	if g := pySearch(colLegacyIDRe(), m); g != nil {
 		major, _ = ptQGroup(g, 1)
 		minor, _ = ptQGroup(g, 2)
 		family, _ = ptQGroup(g, 3)
 		return true, family, major, minor, true
 	}
-	if g := pySearch(colGenerationRe, m); g != nil {
+	if g := pySearch(colGenerationRe(), m); g != nil {
 		family, _ = ptQGroup(g, 1)
 		major, _ = ptQGroup(g, 2)
 		minor, _ = ptQGroup(g, 3)

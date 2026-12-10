@@ -13,7 +13,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -28,7 +27,7 @@ const (
 	ssSweepCandReadCap = 4096
 )
 
-var ssSweepCandidateRe = regexp.MustCompile(`^\.\.(?:archive-cleanup\.lease|cohort_tripwire\.lock\.lease)\.candidate-[0-9a-f]{32}$`)
+var ssSweepCandidateRe = lazyRe(`^\.\.(?:archive-cleanup\.lease|cohort_tripwire\.lock\.lease)\.candidate-[0-9a-f]{32}$`)
 
 // ssMiscOwnerIsGone is lease_candidate_cleanup.owner_is_gone (tests replace it).
 var ssMiscOwnerIsGone = ssWinOwnerIsGone
@@ -153,7 +152,7 @@ func ssSweepLeaseCandidates(dir string, now float64) int {
 		if index >= ssSweepMaxFiles {
 			break
 		}
-		if !ssSweepCandidateRe.MatchString(e.Name()) {
+		if !ssSweepCandidateRe().MatchString(e.Name()) {
 			continue
 		}
 		path := filepath.Join(dir, e.Name())

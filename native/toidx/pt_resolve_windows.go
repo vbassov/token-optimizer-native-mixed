@@ -6,13 +6,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"golang.org/x/sys/windows"
 )
 
-var ptGitBashDriveRe = regexp.MustCompile(`^/([A-Za-z])(/|$)`)
+var ptGitBashDriveRe = lazyRe(`^/([A-Za-z])(/|$)`)
 
 // ptResolveBashPath is pipe_file_compress._resolve_bash_path on Windows
 // (~ expanded, Git Bash /c/... drives, shell-root paths kept POSIX); ok=false
@@ -30,7 +29,7 @@ func ptResolveBashPath(target, cwd string) (string, bool, bool) {
 	if strings.HasPrefix(target, `\`) || strings.HasPrefix(target, "//") {
 		return "", false, false
 	}
-	if m := ptGitBashDriveRe.FindStringSubmatch(target); m != nil {
+	if m := ptGitBashDriveRe().FindStringSubmatch(target); m != nil {
 		target = m[1] + ":/" + target[min(3, len(target)):]
 	} else if strings.HasPrefix(target, "/") {
 		return path.Clean(target), true, true

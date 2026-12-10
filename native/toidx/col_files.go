@@ -18,7 +18,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -236,14 +235,14 @@ func colSessionSubagentFiles(e *colEnv, path string) []string {
 	return files
 }
 
-var colUsersPrefixRe = regexp.MustCompile(`^-Users-[^-]+-?`)
+var colUsersPrefixRe = lazyRe(`^-Users-[^-]+-?`)
 
 // colCleanProjectName is _clean_project_name(raw).
 func colCleanProjectName(raw string) string {
 	if raw == "" {
 		return "unknown"
 	}
-	cleaned := colUsersPrefixRe.ReplaceAllString(raw, "")
+	cleaned := colUsersPrefixRe().ReplaceAllString(raw, "")
 	if cleaned == "" {
 		return "home"
 	}

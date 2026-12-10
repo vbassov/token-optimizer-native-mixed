@@ -569,8 +569,8 @@ type colCtdMedia struct {
 }
 
 var (
-	colCtdMediaDimsRx = mustPy(`\b(\d{2,5})x(\d{2,5})\b`, 0)
-	colCtdMediaToolRx = mustPy(`^replaced (\S+) \(`, 0)
+	colCtdMediaDimsRx = lazyPy(`\b(\d{2,5})x(\d{2,5})\b`, 0)
+	colCtdMediaToolRx = lazyPy(`^replaced (\S+) \(`, 0)
 	colCtdMediaGlobs  = []string{"*claude-in-chrome__computer*", "*computer_use__*", "*[Ss]creenshot*"}
 )
 
@@ -705,7 +705,7 @@ func colCtdMediaResults(path string) []colCtdMedia {
 			joined := text.String()
 			r := colCtdMedia{us: tsUS, tool: tool, hasMedia: has, textChars: utf8.RuneCountInString(joined),
 				archived: strings.Contains(joined, "Full result archived")}
-			if m := pySearch(colCtdMediaDimsRx, joined); m != nil {
+			if m := pySearch(colCtdMediaDimsRx(), joined); m != nil {
 				g1, _, _, _ := pyreGroup(m, 1)
 				g2, _, _, _ := pyreGroup(m, 2)
 				w, ok1 := colCtdAtoiASCII(g1)
@@ -750,7 +750,7 @@ func colCtdMediaNetTokens(results []colCtdMedia, used map[int]bool, ev int64, de
 		colFail("counted_media_detail_type")
 	}
 	tool := ""
-	if m := pyMatch(colCtdMediaToolRx, text); m != nil {
+	if m := pyMatch(colCtdMediaToolRx(), text); m != nil {
 		tool, _, _, _ = pyreGroup(m, 1)
 	}
 	best, bestGap := -1, int64(0)

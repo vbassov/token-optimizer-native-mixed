@@ -7,7 +7,6 @@ package main
 
 import (
 	"math/big"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -267,7 +266,7 @@ func (t *exText) charWindow(start, length int64) (exWindow, error) {
 	return t.window(int(start), int(end), start > 0, end < total), nil
 }
 
-var exLineSpecRe = regexp.MustCompile(`^([0-9]+)(?:(?::([0-9]*))|(?:-([0-9]*)))?$`)
+var exLineSpecRe = lazyRe(`^([0-9]+)(?:(?::([0-9]*))|(?:-([0-9]*)))?$`)
 
 // exLineWindow is archive_window.line_window.
 func (t *exText) lineWindow(spec string) (exWindow, error) {
@@ -277,7 +276,7 @@ func (t *exText) lineWindow(spec string) (exWindow, error) {
 			ptQFail("--lines with a non-ASCII character (\\d matches other digits)")
 		}
 	}
-	m := exLineSpecRe.FindStringSubmatch(s)
+	m := exLineSpecRe().FindStringSubmatch(s)
 	if m == nil {
 		return exWindow{}, exSpecError{"--lines wants A, A:B or A-B (1-based; trailing B optional = to EOF)"}
 	}

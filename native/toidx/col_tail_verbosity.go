@@ -22,7 +22,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -749,7 +748,7 @@ func colVSInterval(groups []string, values []*pyNum) pyObj {
 // ---- verbosity_study ------------------------------------------------------------------
 
 // colVSWordRe is r"(\w+)=(\S+)" for ASCII text (Python's \s also holds \v and \x1c-\x1f).
-var colVSWordRe = regexp.MustCompile(`([0-9A-Za-z_]+)=([^ \t\n\r\f\v\x1c-\x1f]+)`)
+var colVSWordRe = lazyRe(`([0-9A-Za-z_]+)=([^ \t\n\r\f\v\x1c-\x1f]+)`)
 
 // colVSFields is _fields(detail): ok=false is the TypeError of a non-str detail.
 func colVSFields(detail any) (map[string]string, bool) {
@@ -766,7 +765,7 @@ func colVSFields(detail any) (map[string]string, bool) {
 		}
 	}
 	out := map[string]string{}
-	for _, m := range colVSWordRe.FindAllStringSubmatch(s, -1) {
+	for _, m := range colVSWordRe().FindAllStringSubmatch(s, -1) {
 		out[m[1]] = m[2]
 	}
 	return out, true

@@ -19,7 +19,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -86,7 +85,7 @@ var upsPromptFunctionWords = upsSet(
 var upsContinuationPhrases = []string{"continue where", "pick up", "carry on", "resume where", "left off", "where we left"}
 
 var (
-	upsCPSessionRe = regexp.MustCompile(`^([0-9a-fA-F-]{8,})-[0-9]{8}-[0-9]{6}-`)
+	upsCPSessionRe = lazyRe(`^([0-9a-fA-F-]{8,})-[0-9]{8}-[0-9]{6}-`)
 
 	upsRegexOnce      sync.Once
 	upsResumeIntentRe *regexp2.Regexp
@@ -370,7 +369,7 @@ func upsCheckpointSessionID(filename string) string {
 	if !ptQASCII(filename) {
 		ptQFail("checkpoint file name with non-ASCII characters")
 	}
-	if m := upsCPSessionRe.FindStringSubmatch(filename); m != nil {
+	if m := upsCPSessionRe().FindStringSubmatch(filename); m != nil {
 		return m[1]
 	}
 	if filename == "" {
@@ -594,7 +593,7 @@ func upsInProject(sidecar pyObj, cwd string) bool {
 	return false
 }
 
-var upsDriveRe = regexp.MustCompile(`^[A-Za-z]:/`)
+var upsDriveRe = lazyRe(`^[A-Za-z]:/`)
 
 // upsIsAbsolute is _is_absolute_path(p).
 func upsIsAbsolute(p string) bool {
@@ -602,7 +601,7 @@ func upsIsAbsolute(p string) bool {
 	if s == "" {
 		return false
 	}
-	return strings.HasPrefix(s, "/") || upsDriveRe.MatchString(s)
+	return strings.HasPrefix(s, "/") || upsDriveRe().MatchString(s)
 }
 
 // upsCrossProjectDrop is _cross_project_file_drop(p, cwd).
@@ -996,11 +995,11 @@ func upsWinParts(p string) []string {
 	return parts
 }
 
-var upsEncodeRe = regexp.MustCompile(`[^A-Za-z0-9]`)
+var upsEncodeRe = lazyRe(`[^A-Za-z0-9]`)
 
 // upsEncodeProjectDir is _encode_project_dir_name(path) for plain paths.
 func upsEncodeProjectDir(p string) string {
-	return upsEncodeRe.ReplaceAllString(p, "-")
+	return upsEncodeRe().ReplaceAllString(p, "-")
 }
 
 // run claims the once-per-session marker and returns the hint's stdout line.

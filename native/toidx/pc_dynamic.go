@@ -33,7 +33,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -621,7 +620,7 @@ func (j *pcDynamicJob) isProtected(fp string, readCount any, corpus, closedCorpu
 	return pcIntOr(readCount, 1) >= 2
 }
 
-var pcFloatRe = regexp.MustCompile(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
+var pcFloatRe = lazyRe(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
 
 // pcPyFloat is float(s): valid=false where Python raises ValueError.
 func pcPyFloat(s string) (f float64, valid bool) {
@@ -643,7 +642,7 @@ func pcPyFloat(s string) (f float64, valid bool) {
 		}
 	}
 	s = string(plain)
-	if pcFloatRe.MatchString(s) {
+	if pcFloatRe().MatchString(s) {
 		f, err := strconv.ParseFloat(s, 64)
 		if err != nil && !errors.Is(err, strconv.ErrRange) {
 			return 0, false

@@ -7,7 +7,6 @@ package main
 
 import (
 	"errors"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -17,7 +16,7 @@ type ptTomlScalar string
 
 var errToml = errors.New("invalid TOML")
 
-var ptTomlScalarRe = regexp.MustCompile(`^(?:true|false|[+-]?(?:inf|nan)|0x[0-9A-Fa-f_]+|0o[0-7_]+|0b[01_]+|` +
+var ptTomlScalarRe = lazyRe(`^(?:true|false|[+-]?(?:inf|nan)|0x[0-9A-Fa-f_]+|0o[0-7_]+|0b[01_]+|` +
 	`[+-]?(?:0|[1-9](?:_?[0-9])*)(?:\.[0-9](?:_?[0-9])*)?(?:[eE][+-]?[0-9](?:_?[0-9])*)?|` +
 	`\d{4}-\d{2}-\d{2}(?:[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}:\d{2})?)?|` +
 	`\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$`)
@@ -278,7 +277,7 @@ func (p *ptTomlParser) value(depth int) (any, error) {
 		p.i++
 	}
 	raw := strings.TrimRight(p.s[j:p.i], " \t")
-	if !ptTomlScalarRe.MatchString(raw) {
+	if !ptTomlScalarRe().MatchString(raw) {
 		return nil, errToml
 	}
 	return ptTomlScalar(raw), nil

@@ -39,9 +39,9 @@ const (
 )
 
 var (
-	upsCalibratesRe = mustPy(`calibrates_ts=(\S+)`, 0)
-	upsPreTurnsRe   = mustPy(`pre_turns=(\d+)`, 0)
-	upsPreAvgRe     = mustPy(`pre_avg_out=(\d+)`, 0)
+	upsCalibratesRe = lazyPy(`calibrates_ts=(\S+)`, 0)
+	upsPreTurnsRe   = lazyPy(`pre_turns=(\d+)`, 0)
+	upsPreAvgRe     = lazyPy(`pre_avg_out=(\d+)`, 0)
 )
 
 // upsSavingsRow is one trends._log_savings_event row.
@@ -293,7 +293,7 @@ func (e *ptQEnv) upsCalibrate(rawSID, filepath string, outputs func() ([]int64, 
 	}
 	calibrated := map[string]bool{}
 	for _, d := range done {
-		if m := pySearch(upsCalibratesRe, textOf(d[0])); m != nil {
+		if m := pySearch(upsCalibratesRe(), textOf(d[0])); m != nil {
 			g, _ := ptQGroup(m, 1)
 			calibrated[g] = true
 		}
@@ -329,8 +329,8 @@ func (e *ptQEnv) upsCalibrate(rawSID, filepath string, outputs func() ([]int64, 
 		}
 		return n, true
 	}
-	preTurns, ok1 := num(upsPreTurnsRe)
-	preAvg, ok2 := num(upsPreAvgRe)
+	preTurns, ok1 := num(upsPreTurnsRe())
+	preAvg, ok2 := num(upsPreAvgRe())
 	if !ok1 || !ok2 {
 		return nil
 	}

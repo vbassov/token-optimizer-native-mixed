@@ -195,7 +195,7 @@ func ptRegisteredPluginDataDirs(home string) ([]string, bool) {
 			continue
 		}
 		mkt := key[len("token-optimizer@"):]
-		if !safeMarketplaceName.MatchString(mkt) {
+		if !safeMarketplaceName().MatchString(mkt) {
 			continue
 		}
 		cand := filepath.Join(base, "token-optimizer-"+mkt)

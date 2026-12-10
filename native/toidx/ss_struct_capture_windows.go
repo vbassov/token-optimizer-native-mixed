@@ -15,7 +15,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -269,11 +268,11 @@ func ssStructUsageOf(line string) (int64, bool) {
 	return ptQContextTokenCount(ptQContextUsage(uo)), true
 }
 
-var ssStructISODateRe = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+var ssStructISODateRe = lazyRe(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 
 // ssStructIsDay is date.fromisoformat(day).isoformat() == day.
 func ssStructIsDay(day string) bool {
-	if !ssStructISODateRe.MatchString(day) {
+	if !ssStructISODateRe().MatchString(day) {
 		return false
 	}
 	t, err := time.Parse("2006-01-02", day)

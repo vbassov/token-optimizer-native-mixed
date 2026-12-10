@@ -19,7 +19,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -40,7 +39,7 @@ that the this to was were what which with`) {
 	return m
 }()
 
-var rpSCIDRe = regexp.MustCompile(`^[0-9a-fA-F]{8}[0-9a-fA-F-]*$`)
+var rpSCIDRe = lazyRe(`^[0-9a-fA-F]{8}[0-9a-fA-F-]*$`)
 
 const rpSCCols = "id, jsonl_path, date, project, duration_minutes, input_tokens, output_tokens, " +
 	"message_count, api_calls, cache_hit_rate, cache_create_1h_tokens, " +
@@ -266,7 +265,7 @@ func rpSCParse(argv []string, today time.Time) (o rpSCOpts, err string) {
 				}
 				continue
 			}
-			if rpSCIDRe.MatchString(w) && o.id == "" {
+			if rpSCIDRe().MatchString(w) && o.id == "" {
 				o.id = strings.ToLower(w)
 				continue
 			}
@@ -599,10 +598,10 @@ func rpSCNumCol(r rpSCRow, k string) any {
 
 // rpSCCollected is datetime.fromisoformat(str(collected)) for the partial check:
 // ok=false is the ValueError / TypeError (aware vs naive) the check swallows.
-var rpSCISORe = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{3}|\d{6}))?)?)?(Z|[+-]\d{2}:\d{2})?$`)
+var rpSCISORe = lazyRe(`^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{3}|\d{6}))?)?)?(Z|[+-]\d{2}:\d{2})?$`)
 
 func rpSCCollected(s string) (time.Time, bool) {
-	m := rpSCISORe.FindStringSubmatch(s)
+	m := rpSCISORe().FindStringSubmatch(s)
 	if m == nil {
 		ptQFail("collected_at that is not a plain isoformat() timestamp")
 	}

@@ -131,8 +131,8 @@ func (e *ptQEnv) isoEpoch(s string, allowZ bool) (float64, int) {
 // ---- trends.db --------------------------------------------------------------------------
 
 var (
-	ptQUUIDRe    = mustPy(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`, reI)
-	ptQRolloutRe = mustPy(`([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$`, reI)
+	ptQUUIDRe    = lazyPy(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`, reI)
+	ptQRolloutRe = lazyPy(`([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$`, reI)
 )
 
 // ptExtractSessionUUID is trends._extract_session_uuid(sid)[0] ("" for None).
@@ -142,12 +142,12 @@ func ptExtractSessionUUID(sid string) string {
 		return ""
 	}
 	if strings.HasPrefix(sid, "rollout-") {
-		if m := pySearch(ptQRolloutRe, sid); m != nil {
+		if m := pySearch(ptQRolloutRe(), sid); m != nil {
 			g, _ := ptQGroup(m, 1)
 			return g
 		}
 	}
-	if pyMatch(ptQUUIDRe, sid) != nil {
+	if pyMatch(ptQUUIDRe(), sid) != nil {
 		return sid
 	}
 	return ""

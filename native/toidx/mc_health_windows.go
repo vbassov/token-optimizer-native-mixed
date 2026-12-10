@@ -23,7 +23,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -323,7 +322,7 @@ func mcStartLabel(started time.Time) (string, int64) {
 	return started.Local().Format("Mon Jan 02 15:04:05 2006"), max(0, int64(time.Since(started).Seconds()))
 }
 
-var mcCreationRe = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?)(Z|[+-]\d{2}:\d{2})?$`)
+var mcCreationRe = lazyRe(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?)(Z|[+-]\d{2}:\d{2})?$`)
 
 // mcCreationFallback is _windows_process_creation: wmic, then PowerShell, for a
 // process whose start time cannot be read directly.
@@ -355,7 +354,7 @@ func mcCreationFallback(pid uint32) (string, int64, bool) {
 	if !ok {
 		return "", 0, false
 	}
-	m := mcCreationRe.FindStringSubmatch(pyStrip(out))
+	m := mcCreationRe().FindStringSubmatch(pyStrip(out))
 	if m == nil {
 		return "", 0, false
 	}
@@ -471,7 +470,7 @@ func mcMillis(v any) (float64, bool) {
 	return f / 1000, true
 }
 
-var mcNonAlnumRe = regexp.MustCompile(`[^A-Za-z0-9]`)
+var mcNonAlnumRe = lazyRe(`[^A-Za-z0-9]`)
 
 // mcActivity fills s.source/reason/status/idle from sessions/<pid>.json and
 // returns whether the record is verified as this very process's.
@@ -523,7 +522,7 @@ func mcActivity(claudeDir string, s *mcSession, now float64) (verified bool) {
 	sid, _ := ptQGet(record, "sessionId", nil).(string)
 	cwd, _ := ptQGet(record, "cwd", nil).(string)
 	if sid != "" && cwd != "" {
-		name := mcNonAlnumRe.ReplaceAllString(cwd, "-")
+		name := mcNonAlnumRe().ReplaceAllString(cwd, "-")
 		if st, err := os.Stat(filepath.Join(claudeDir, "projects", name, sid+".jsonl")); err == nil {
 			stamps = append(stamps, float64(st.ModTime().UnixNano())/1e9)
 		}

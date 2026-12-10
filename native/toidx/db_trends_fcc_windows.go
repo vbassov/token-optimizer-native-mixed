@@ -21,7 +21,7 @@ import (
 	"strings"
 )
 
-var dbTrendsRelevantType = mustPy(`"type"\s*:\s*"(?:assistant|user|attachment)"`, 0)
+var dbTrendsRelevantType = lazyPy(`"type"\s*:\s*"(?:assistant|user|attachment)"`, 0)
 
 // dbTrendsLazyCommands is _optimizer_commands() behind its lru_cache: read on first use only.
 func dbTrendsLazyCommands(c *dbCtx) func() map[string]bool {
@@ -117,7 +117,7 @@ func dbTrendsTranscript(path string) func(func(pyObj) bool) {
 			if len(raw) > 0 {
 				text, _ := ssStructDecode(raw)
 				for _, line := range strings.Split(text, "\r") {
-					if !strings.Contains(line, `\u`) && (!strings.Contains(line, `"type"`) || pySearch(dbTrendsRelevantType, line) == nil) {
+					if !strings.Contains(line, `\u`) && (!strings.Contains(line, `"type"`) || pySearch(dbTrendsRelevantType(), line) == nil) {
 						continue
 					}
 					if strings.HasPrefix(line, string(rune(0xFEFF))) {

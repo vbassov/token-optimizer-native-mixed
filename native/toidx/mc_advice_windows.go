@@ -14,7 +14,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,7 +41,7 @@ const (
 
 var (
 	mcAdviceCandidates = []int64{300_000, 400_000, 500_000, 650_000, 800_000}
-	mcAdviceDriveRe    = regexp.MustCompile(`^[A-Za-z]:/`)
+	mcAdviceDriveRe    = lazyRe(`^[A-Za-z]:/`)
 )
 
 // mcAdviceSession is what _advice_session_data keeps of one transcript.
@@ -75,7 +74,7 @@ func mcAdviceNormPath(v any) string {
 	if s == "." || s == "/" {
 		return ""
 	}
-	if mcAdviceDriveRe.MatchString(s) {
+	if mcAdviceDriveRe().MatchString(s) {
 		s = strings.ToLower(s)
 	}
 	return s

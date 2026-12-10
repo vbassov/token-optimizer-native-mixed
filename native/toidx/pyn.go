@@ -390,7 +390,7 @@ func pyIntStr(s string) (v int64, valid, sure bool) {
 	return n, true, true
 }
 
-var ptQFloatRe = mustPy(`^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$`, 0)
+var ptQFloatRe = lazyPy(`^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$`, 0)
 
 // pyParseFloatStr is float(s) for a str (valid=false: ValueError; sure=false:
 // non-ASCII or underscores, which this port does not judge).
@@ -413,7 +413,7 @@ func pyParseFloatStr(s string) (f float64, valid, sure bool) {
 			return math.NaN(), true, true
 		}
 	}
-	if pyMatch(ptQFloatRe, s) == nil {
+	if pyMatch(ptQFloatRe(), s) == nil {
 		return 0, false, true
 	}
 	v, err := strconv.ParseFloat(s, 64)

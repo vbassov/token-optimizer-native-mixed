@@ -26,7 +26,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -328,13 +327,13 @@ func dbSvStructSessionStart(c *dbCtx, metrics, firstDay any) (float64, bool) {
 	if pyStrLen(s) > 10 {
 		s = pyHead(s, 10)
 	}
-	if !dbSvStructDayRe.MatchString(s) {
+	if !dbSvStructDayRe().MatchString(s) {
 		ptQFail("db_sv_struct_first_day_format") // strptime ValueError or a lax match
 	}
 	return dbSvStructMidnight(c, s), true
 }
 
-var dbSvStructDayRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+var dbSvStructDayRe = lazyRe(`^\d{4}-\d{2}-\d{2}$`)
 
 // dbSvStructMetricsStart is the try block of _session_start: min of the "first"
 // values of daily_metrics_json (ok=false: nothing, or a caught ValueError /

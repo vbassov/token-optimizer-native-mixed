@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -467,7 +466,7 @@ type mcCandidate struct {
 	obj        pyObj
 }
 
-var mcCheckpointSIDRe = regexp.MustCompile(`^([0-9a-fA-F-]{8,})-\d{8}-\d{6}-`)
+var mcCheckpointSIDRe = lazyRe(`^([0-9a-fA-F-]{8,})-\d{8}-\d{6}-`)
 
 // mcCandidateRows is the session_log query of resume_lean_candidates; nil
 // (Python's rows = []) when the database does not open or the query fails.
@@ -515,7 +514,7 @@ func mcCandidates(e *ptQEnv, days int) []mcCandidate {
 	}
 	bySID := map[string][]ptQCheckpoint{}
 	for _, cp := range e.listCheckpoints() {
-		if m := mcCheckpointSIDRe.FindStringSubmatch(cp.filename); m != nil {
+		if m := mcCheckpointSIDRe().FindStringSubmatch(cp.filename); m != nil {
 			bySID[m[1]] = append(bySID[m[1]], cp)
 		}
 	}

@@ -21,7 +21,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -205,7 +204,7 @@ func claudeConfigDir() (dir string, ok bool) {
 // run.py's own checks (host disable switch, Cowork stand-down, consent, the
 // runtime override) are in fd_run.go.
 
-var safeMarketplaceName = regexp.MustCompile(`^[A-Za-z0-9._-]+\n?$`)
+var safeMarketplaceName = lazyRe(`^[A-Za-z0-9._-]+\n?$`)
 
 // isSafeSubdir is plugin_env._is_safe_subdir for link-free paths.
 func isSafeSubdir(candidate, base string) bool {
@@ -294,7 +293,7 @@ func claudePluginDataIdentity(home string) (string, bool) {
 			continue
 		}
 		mkt := key[len("token-optimizer@"):]
-		if !safeMarketplaceName.MatchString(mkt) {
+		if !safeMarketplaceName().MatchString(mkt) {
 			continue
 		}
 		cand := filepath.Join(base, "token-optimizer-"+mkt)

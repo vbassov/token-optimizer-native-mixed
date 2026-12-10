@@ -593,7 +593,7 @@ func colTopicFromReader(e *colEnv, f io.Reader) (string, bool) {
 // ---- topic ---------------------------------------------------------------------------
 
 var (
-	colANSIEscapeRe = mustPy(`\x1b\[[0-9;:<=>?]*[ -/]*[@-~]`+
+	colANSIEscapeRe = lazyPy(`\x1b\[[0-9;:<=>?]*[ -/]*[@-~]`+
 		`|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`+
 		`|\x1b[()][0-2A-Z]`+
 		`|\x1b[@-Z\\-_]`+
@@ -614,7 +614,7 @@ var (
 
 // colStripANSI is runtime._strip_ansi(text).
 func colStripANSI(s string) string {
-	s = pySub(colANSIEscapeRe, s, func(*regexp2.Match) string { return "" }, 0)
+	s = pySub(colANSIEscapeRe(), s, func(*regexp2.Match) string { return "" }, 0)
 	return strings.ReplaceAll(s, "\x07", "")
 }
 

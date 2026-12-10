@@ -190,7 +190,7 @@ func (e *ptQEnv) envOr(k string) string {
 	return v
 }
 
-var ptQSonnetLegacyRe = mustPy(`(?:^|[^0-9])(?:4[-._]?6|4[-._]?5|4[-._]?0|4|3[-._]?7|3[-._]?5|3)(?:[^0-9]|$)`, 0)
+var ptQSonnetLegacyRe = lazyPy(`(?:^|[^0-9])(?:4[-._]?6|4[-._]?5|4[-._]?0|4|3[-._]?7|3[-._]?5|3)(?:[^0-9]|$)`, 0)
 
 // ptQNormalizeModelName is sessions._normalize_model_name ("" for None).
 func ptQNormalizeModelName(v any) string {
@@ -205,7 +205,7 @@ func ptQNormalizeModelName(v any) string {
 	case strings.Contains(l, "opus"):
 		return "opus"
 	case strings.Contains(l, "sonnet"):
-		if pySearch(ptQSonnetLegacyRe, l) != nil {
+		if pySearch(ptQSonnetLegacyRe(), l) != nil {
 			return "sonnet_legacy"
 		}
 		return "sonnet"

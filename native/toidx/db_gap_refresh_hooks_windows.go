@@ -22,7 +22,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -91,8 +90,8 @@ func dbGapRfMustReplace(path, prefix, text string) {
 // ---- datetime.fromisoformat ------------------------------------------------------------------
 
 var (
-	dbGapRfAwareRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,6})?([+-]\d{2}:\d{2}|Z)$`)
-	dbGapRfNaiveRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}:\d{2}(\.\d{1,6})?)?$`)
+	dbGapRfAwareRe = lazyRe(`^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,6})?([+-]\d{2}:\d{2}|Z)$`)
+	dbGapRfNaiveRe = lazyRe(`^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}:\d{2}(\.\d{1,6})?)?$`)
 )
 
 // dbGapRfAware is datetime.fromisoformat(v) where only an aware result is usable: ok=false for
@@ -104,7 +103,7 @@ func dbGapRfAware(c *dbCtx, v any) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	switch {
-	case dbGapRfAwareRe.MatchString(s):
+	case dbGapRfAwareRe().MatchString(s):
 		if _, st := c.Env.isoEpoch(s, true); st != ptQISOOK {
 			if st == ptQISOInvalid {
 				return time.Time{}, false
@@ -116,7 +115,7 @@ func dbGapRfAware(c *dbCtx, v any) (time.Time, bool) {
 			ptQFail("db_gap_refresh_iso_parse")
 		}
 		return t, true
-	case dbGapRfNaiveRe.MatchString(s):
+	case dbGapRfNaiveRe().MatchString(s):
 		return time.Time{}, false // naive (TypeError) or a bad field (ValueError): caught alike
 	}
 	if _, st := c.Env.isoEpoch(s, true); st == ptQISOInvalid {

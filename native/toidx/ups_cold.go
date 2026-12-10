@@ -16,7 +16,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -30,8 +29,8 @@ const (
 )
 
 var (
-	upsSessionIDRe  = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	upsColdMarkerRe = regexp.MustCompile(`^[0-9a-f]{64}\.json$`)
+	upsSessionIDRe  = lazyRe(`^[A-Za-z0-9_-]+$`)
+	upsColdMarkerRe = lazyRe(`^[0-9a-f]{64}\.json$`)
 )
 
 // upsPyOr is `a or b or c`: the first truthy value, else the last.
@@ -73,7 +72,7 @@ func upsColdPrune(dir string, now time.Time) {
 	cutoff := float64(now.UnixNano())/1e9 - upsColdRetention
 	var stale []string
 	for _, en := range entries {
-		if !upsColdMarkerRe.MatchString(en.Name()) {
+		if !upsColdMarkerRe().MatchString(en.Name()) {
 			continue
 		}
 		path := filepath.Join(dir, en.Name())
@@ -186,7 +185,7 @@ func (e *ptQEnv) upsColdGuard(in map[string]any, now time.Time) *upsColdWarn {
 	if _, has := os.LookupEnv("TOKEN_OPTIMIZER_KEEPWARM_PING"); has {
 		return nil
 	}
-	if !sidIsStr || !upsSessionIDRe.MatchString(sid) {
+	if !sidIsStr || !upsSessionIDRe().MatchString(sid) {
 		return nil
 	}
 	mode := "warn"

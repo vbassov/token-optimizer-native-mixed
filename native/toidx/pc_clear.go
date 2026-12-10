@@ -20,11 +20,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 )
 
-var pcClearSafeID = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
+var pcClearSafeID = lazyRe(`[^a-zA-Z0-9_-]`)
 
 // pcClearJob is a decided clear.
 type pcClearJob struct {
@@ -93,7 +92,7 @@ func (j *pcClearJob) run() {
 	if !j.clearFileReads() {
 		return
 	}
-	safe := pcClearSafeID.ReplaceAllString(j.sid, "")
+	safe := pcClearSafeID().ReplaceAllString(j.sid, "")
 	if safe == "" {
 		safe = "unknown"
 	}

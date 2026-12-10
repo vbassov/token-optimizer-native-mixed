@@ -13,7 +13,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -98,7 +97,7 @@ func colTailFlatRatesEq(v any) bool {
 }
 
 // strptime(s, "%Y-%m-%d") with _strptime's patterns (ASCII digits only).
-var colTailYMDRX = regexp.MustCompile(`^([0-9]{4})-(1[0-2]|0[1-9]|[1-9])-(3[01]|[12][0-9]|0[1-9]|[1-9]| [1-9])$`)
+var colTailYMDRX = lazyRe(`^([0-9]{4})-(1[0-2]|0[1-9]|[1-9])-(3[01]|[12][0-9]|0[1-9]|[1-9]| [1-9])$`)
 
 func colTailStrptimeYMD(s string) bool {
 	for _, r := range s {
@@ -106,7 +105,7 @@ func colTailStrptimeYMD(s string) bool {
 			colFail("tail_strptime_unicode") // \d matches Unicode digits
 		}
 	}
-	m := colTailYMDRX.FindStringSubmatch(s)
+	m := colTailYMDRX().FindStringSubmatch(s)
 	if m == nil {
 		return false
 	}

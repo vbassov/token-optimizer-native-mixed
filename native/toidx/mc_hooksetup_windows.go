@@ -14,17 +14,17 @@ import (
 )
 
 var (
-	mcStartRunnerRe = mustPy(`(?:^|[\s"'/\\])sessionstart_runner\.py(?:$|[\s"';])`, 0)
-	mcStopRunnerRe  = mustPy(`(?:^|[\s"'/\\])stop_runner\.py(?:$|[\s"';])`, 0)
+	mcStartRunnerRe = lazyPy(`(?:^|[\s"'/\\])sessionstart_runner\.py(?:$|[\s"';])`, 0)
+	mcStopRunnerRe  = lazyPy(`(?:^|[\s"'/\\])stop_runner\.py(?:$|[\s"';])`, 0)
 )
 
 // mcCompactionRunner is _is_compaction_runner(cmd, event).
 func mcCompactionRunner(cmd, event string) bool {
 	switch event {
 	case "SessionStart":
-		return pySearch(mcStartRunnerRe, cmd) != nil
+		return pySearch(mcStartRunnerRe(), cmd) != nil
 	case "Stop", "SessionEnd":
-		return pySearch(mcStopRunnerRe, cmd) != nil
+		return pySearch(mcStopRunnerRe(), cmd) != nil
 	}
 	return false
 }
@@ -61,7 +61,7 @@ func mcOwnSessionEnd(c *ssCtx, settings any) []pyObj {
 }
 
 func mcSessionEndCommand(cmd string) bool {
-	return pySearch(ssSessionEndCmdRe, cmd) != nil || mcCompactionRunner(cmd, "SessionEnd")
+	return pySearch(ssSessionEndCmdRe(), cmd) != nil || mcCompactionRunner(cmd, "SessionEnd")
 }
 
 // mcRegularSettings reads settings.json (utf-8-sig); missing, unreadable or
@@ -216,7 +216,7 @@ func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 			owner := &ssHHealOwner{c: c, shapes: ssHHealSessionEndShapes}
 			kept, dropped, _ := ssHHealMapGroups(hooks, "SessionEnd", func(group, hook pyObj) (any, bool, bool) {
 				cmd, ok := ptQGet(hook, "command", "").(string)
-				drop := ok && pySearch(ssSessionEndCmdRe, cmd) != nil && owner.owns("SessionEnd", group, hook)
+				drop := ok && pySearch(ssSessionEndCmdRe(), cmd) != nil && owner.owns("SessionEnd", group, hook)
 				return hook, !drop, false
 			})
 			removed = dropped

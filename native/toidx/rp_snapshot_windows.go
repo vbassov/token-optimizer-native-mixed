@@ -18,13 +18,12 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 )
 
-var rpLabelRe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+var rpLabelRe = lazyRe(`^[a-zA-Z0-9_-]+$`)
 
 func runKeepwarmArm(args []string) int {
 	_, exit := rpGlobalArgs(args)
@@ -77,10 +76,10 @@ func runSnapshot(args []string) int {
 			return 0
 		}
 		label := args[0]
-		if strings.HasSuffix(label, "\n") && rpLabelRe.MatchString(label[:len(label)-1]) {
+		if strings.HasSuffix(label, "\n") && rpLabelRe().MatchString(label[:len(label)-1]) {
 			ptQFail("label with a trailing newline") // Python's "$" accepts it
 		}
-		if !rpLabelRe.MatchString(label) {
+		if !rpLabelRe().MatchString(label) {
 			o.P("[Error] Snapshot label must contain only letters, numbers, hyphens, underscores.")
 			return 1
 		}
@@ -410,7 +409,7 @@ func rpEq(v any, s string) bool {
 
 // ---- compare ---------------------------------------------------------------------------------
 
-var rpNaiveISORe = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{6})?$`)
+var rpNaiveISORe = lazyRe(`^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{6})?$`)
 
 func runCompare(args []string) int {
 	return rpMain(args, func(o *rpOut, _ []string) int {
@@ -447,7 +446,7 @@ func runCompare(args []string) int {
 			if !isStr {
 				ptQFail("snapshot timestamp that is not a str")
 			}
-			m := rpNaiveISORe.FindStringSubmatch(s)
+			m := rpNaiveISORe().FindStringSubmatch(s)
 			if m == nil {
 				ptQFail("snapshot timestamp this port does not parse")
 			}

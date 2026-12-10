@@ -7,7 +7,6 @@ package main
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"sync"
 
@@ -69,13 +68,13 @@ var ptLargeRegex = sync.OnceValue(func() *ptLargeRegexps {
 })
 
 // large_output_policy._ANSI_RE (narrower than bash_compress._strip_ansi).
-var ptLargeANSI = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`)
+var ptLargeANSI = lazyRe(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`)
 
 func ptLargeBinaryLike(text string) bool {
 	if strings.Contains(text, "\x00") {
 		return true
 	}
-	sample := ptLargeANSI.ReplaceAllString(pyHead(text, 4096), "")
+	sample := ptLargeANSI().ReplaceAllString(pyHead(text, 4096), "")
 	if sample == "" {
 		return false
 	}
@@ -221,7 +220,7 @@ func ptLargePlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	if ptLargeExcluded(re, command) {
 		return nil, true
 	}
-	cleaned := ptLargeANSI.ReplaceAllString(stdout, "")
+	cleaned := ptLargeANSI().ReplaceAllString(stdout, "")
 	key := ptSHA256Hex(sessionEnv + "|" + command + "|" + stdout)[:16]
 	preview := ptLargePreview(re, command, cleaned, key)
 	if preview == "" {

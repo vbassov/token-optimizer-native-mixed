@@ -29,7 +29,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -388,14 +387,14 @@ func chIndexComplete(db string) (complete, ok bool) {
 	return v == "1", true
 }
 
-var chShlexUnsafe = regexp.MustCompile(`[^A-Za-z0-9_@%+=:,./-]`)
+var chShlexUnsafe = lazyRe(`[^A-Za-z0-9_@%+=:,./-]`)
 
 // chShlexQuote is shlex.quote.
 func chShlexQuote(s string) string {
 	if s == "" {
 		return "''"
 	}
-	if !chShlexUnsafe.MatchString(s) {
+	if !chShlexUnsafe().MatchString(s) {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"

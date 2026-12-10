@@ -10,7 +10,6 @@ package main
 
 import (
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -181,13 +180,13 @@ func (m *ssStructM) pluginConfigPaths(skipped *[]any) []string {
 	return paths
 }
 
-var ssStructGitBashRe = regexp.MustCompile(`^/([A-Za-z])/(.*)$`)
+var ssStructGitBashRe = lazyRe(`^/([A-Za-z])/(.*)$`)
 
 // ssStructNormProjPath is count_mcp_tools_and_servers._norm_proj_path on Windows.
 func ssStructNormProjPath(text string) string {
 	t := strings.TrimRight(strings.ReplaceAll(text, `\`, "/"), "/")
 	if !strings.Contains(t, "\n") {
-		if g := ssStructGitBashRe.FindStringSubmatch(t); g != nil {
+		if g := ssStructGitBashRe().FindStringSubmatch(t); g != nil {
 			t = g[1] + ":/" + g[2]
 		}
 	} else {

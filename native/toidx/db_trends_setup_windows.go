@@ -665,8 +665,8 @@ func dbTrendsIsPermission(err error) bool {
 // ---- structural_archives.discover ------------------------------------------------------------
 
 var (
-	dbTrendsArchiveSuffix = mustPy(`\d{4}-?\d{2}-?\d{2}`, 0)
-	dbTrendsListingField  = mustPy(`^(name|description):\s*(.*)$`, 0)
+	dbTrendsArchiveSuffix = lazyPy(`\d{4}-?\d{2}-?\d{2}`, 0)
+	dbTrendsListingField  = lazyPy(`^(name|description):\s*(.*)$`, 0)
 )
 
 // dbTrendsListingText is structural_archives._listing_text(path): the name and description of a
@@ -687,7 +687,7 @@ func dbTrendsListingText(path string) string {
 		if pyStrip(line) == "---" {
 			break
 		}
-		if m := pyMatch(dbTrendsListingField, line); m != nil {
+		if m := pyMatch(dbTrendsListingField(), line); m != nil {
 			current = m.GroupByNumber(1).String()
 			fields = pyObjSet(fields, current, strings.Trim(m.GroupByNumber(2).String(), ` "'`))
 			continue
@@ -741,7 +741,7 @@ func dbTrendsDiscover(claude string, existing []dbTrendsTrim) []dbTrendsTrim {
 				suffix = name[len(pat[1]):]
 			}
 			p := filepath.Join(parent, name)
-			if !ssStructIsDir(p) || pyFullmatch(dbTrendsArchiveSuffix, suffix) == nil {
+			if !ssStructIsDir(p) || pyFullmatch(dbTrendsArchiveSuffix(), suffix) == nil {
 				continue
 			}
 			digits := strings.ReplaceAll(suffix, "-", "")

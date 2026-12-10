@@ -83,7 +83,7 @@ type upsLastTurn struct {
 	haveAge bool
 }
 
-var upsTurnTimeRe = mustPy(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$`, 0)
+var upsTurnTimeRe = lazyPy(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$`, 0)
 
 // upsLastTurnOf is _transcript_last_turn(sid_safe): the last non-sidechain
 // assistant row of the transcript's final 4 MB with a positive context.
@@ -180,7 +180,7 @@ func (e *ptQEnv) upsLastTurnOf(sidSafe string) (upsLastTurn, bool) {
 			}
 			if len(s) >= 19 && ptQASCII(s[:19]) {
 				head := s[:19]
-				if pyMatch(upsTurnTimeRe, head) == nil {
+				if pyMatch(upsTurnTimeRe(), head) == nil {
 					ptQFail("timestamp shape strptime may read differently")
 				}
 				// Transcript timestamps are UTC; an impossible date is a ValueError (no age).

@@ -35,7 +35,7 @@ const (
 )
 
 var (
-	ssStampRe = mustPy(`-(\d{8}-\d{6})`, 0)
+	ssStampRe = lazyPy(`-(\d{8}-\d{6})`, 0)
 
 	ssRoleOnce sync.Once
 	ssRoleRe   *regexp2.Regexp
@@ -355,7 +355,7 @@ func ssMergeEarlier(e *ptQEnv, primary ptQCheckpoint, older []ptQCheckpoint) str
 		stamp := "unknown-time"
 		if gen, isStr := ptQGet(side, "generated", nil).(string); isStr && pyStrip(gen) != "" {
 			stamp = pyHead(pyStrip(gen), 16)
-		} else if m := pySearch(ssStampRe, cp.filename); m != nil {
+		} else if m := pySearch(ssStampRe(), cp.filename); m != nil {
 			stamp, _ = ptQGroup(m, 1)
 		}
 		cts := ssTaskState(side)

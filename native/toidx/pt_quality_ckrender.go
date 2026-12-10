@@ -22,14 +22,14 @@ import (
 )
 
 var (
-	ptQAnsiEscapeRe = mustPy(`\x1b\[[0-9;:<=>?]*[ -/]*[@-~]`+
+	ptQAnsiEscapeRe = lazyPy(`\x1b\[[0-9;:<=>?]*[ -/]*[@-~]`+
 		`|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`+
 		`|\x1b[()][0-2A-Z]`+
 		`|\x1b[@-Z\\-_]`+
 		`|\x1b\]`+
 		`|\x1b\[[\x00-\x1f]*[ -/]*[@-~]`+
 		`|\x1b\[`, 0)
-	ptQBelRe = mustPy(`\x07`, 0)
+	ptQBelRe = lazyPy(`\x07`, 0)
 )
 
 const (
@@ -42,8 +42,8 @@ func ptQStripANSI(s string) string {
 	if !strings.ContainsRune(s, 0x1b) && !strings.ContainsRune(s, 7) {
 		return s
 	}
-	s = pySub(ptQAnsiEscapeRe, s, func(*regexp2.Match) string { return "" }, 0)
-	return pySub(ptQBelRe, s, func(*regexp2.Match) string { return "" }, 0)
+	s = pySub(ptQAnsiEscapeRe(), s, func(*regexp2.Match) string { return "" }, 0)
+	return pySub(ptQBelRe(), s, func(*regexp2.Match) string { return "" }, 0)
 }
 
 // ---- fill phrases -----------------------------------------------------------------------

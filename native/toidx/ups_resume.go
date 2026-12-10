@@ -221,7 +221,7 @@ func upsFilenameSession(filename string) string {
 	if !ptQASCII(filename) {
 		ptQFail("checkpoint file name with non-ASCII characters")
 	}
-	if m := upsCPSessionRe.FindStringSubmatch(filename); m != nil {
+	if m := upsCPSessionRe().FindStringSubmatch(filename); m != nil {
 		return m[1]
 	}
 	return ""

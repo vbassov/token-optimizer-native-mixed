@@ -26,7 +26,6 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -181,8 +180,8 @@ func colUpgradeDrainRetryReady(raw, key string, now float64) (bool, int64) {
 }
 
 var (
-	colBfIntLiteral   = regexp.MustCompile(`^[+-]?[0-9]+(_[0-9]+)*$`)
-	colBfFloatLiteral = regexp.MustCompile(`^[+-]?([0-9](_?[0-9])*\.([0-9](_?[0-9])*)?|\.?[0-9](_?[0-9])*)([eE][+-]?[0-9](_?[0-9])*)?$`)
+	colBfIntLiteral   = lazyRe(`^[+-]?[0-9]+(_[0-9]+)*$`)
+	colBfFloatLiteral = lazyRe(`^[+-]?([0-9](_?[0-9])*\.([0-9](_?[0-9])*)?|\.?[0-9](_?[0-9])*)([eE][+-]?[0-9](_?[0-9])*)?$`)
 )
 
 // colBfPyInt is int(s) for a str; a literal beyond int64 is clamped (Python's
@@ -192,7 +191,7 @@ func colBfPyInt(s string) (int64, bool) {
 		return n, true
 	}
 	t := pyStrip(s)
-	if !colBfIntLiteral.MatchString(t) {
+	if !colBfIntLiteral().MatchString(t) {
 		return 0, false
 	}
 	if strings.HasPrefix(t, "-") {
@@ -217,7 +216,7 @@ func colBfPyFloat(s string) (float64, bool) {
 		}
 		return math.Inf(1), true
 	}
-	if !colBfFloatLiteral.MatchString(t) {
+	if !colBfFloatLiteral().MatchString(t) {
 		return 0, false
 	}
 	f, err := strconv.ParseFloat(strings.ReplaceAll(t, "_", ""), 64)
@@ -552,7 +551,7 @@ func colUpgradeDrainDays(e *colEnv) int {
 	return max(90, min(3650, days+2))
 }
 
-var colBfDayRe = regexp.MustCompile(`^([0-9]{4})-(1[0-2]|0[1-9]|[1-9])-(3[01]|[12][0-9]|0[1-9]|[1-9]| [1-9])$`)
+var colBfDayRe = lazyRe(`^([0-9]{4})-(1[0-2]|0[1-9]|[1-9])-(3[01]|[12][0-9]|0[1-9]|[1-9]| [1-9])$`)
 
 // colBfDay is baseline_provenance._day(value) for a str (a naive date as UTC midnight).
 func colBfDay(v any) (time.Time, bool) {
@@ -560,7 +559,7 @@ func colBfDay(v any) (time.Time, bool) {
 	if !ok {
 		return time.Time{}, false
 	}
-	m := colBfDayRe.FindStringSubmatch(pyHead(s, 10))
+	m := colBfDayRe().FindStringSubmatch(pyHead(s, 10))
 	if m == nil {
 		return time.Time{}, false
 	}
