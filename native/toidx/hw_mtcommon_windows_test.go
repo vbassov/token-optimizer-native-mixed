@@ -17,6 +17,7 @@ func TestHwReadCacheSetupNoRoot(t *testing.T) {
 	}
 	saved := ptPluginRoot
 	defer func() { ptPluginRoot = saved }()
+	ptPluginRoot = "" // no plugin root found at process start
 	var got string
 	handed := func() (handed bool) {
 		defer func() {

@@ -96,7 +96,6 @@ func runModAction(args []string) (code int) {
 	if !ok {
 		return avNoPort(mcEnvWhy())
 	}
-	ptPluginRoot = exFindPluginRoot() // pricing/prices.json
 	c := &dkModCtx{e: e, snap: e.SnapDir}
 
 	var event any

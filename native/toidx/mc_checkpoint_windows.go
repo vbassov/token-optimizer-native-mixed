@@ -81,7 +81,6 @@ func mcRun(fn func(e *ptQEnv, out *strings.Builder) int) (code int) {
 			_, _ = io.WriteString(ptTextStdout(os.Stdout), out.String())
 		}
 	}()
-	ptPluginRoot = exFindPluginRoot()
 	e, ok := ptQualityEnvLive(time.Now())
 	if !ok {
 		return avNoPort(mcEnvWhy())

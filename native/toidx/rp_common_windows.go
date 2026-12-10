@@ -89,9 +89,6 @@ func rpMain(args []string, fn func(o *rpOut, args []string) int) (code int) {
 	if exit >= 0 {
 		return exit
 	}
-	if ptPluginRoot == "" {
-		ptPluginRoot = exFindPluginRoot()
-	}
 	return rpRun(func(o *rpOut) int { return fn(o, args) })
 }
 

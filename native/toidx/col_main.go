@@ -101,7 +101,6 @@ func runCollect(args []string) int {
 			defer func() { pprof.StopCPUProfile(); f.Close() }()
 		}
 	}
-	ptPluginRoot = exFindPluginRoot() // pricing/prices.json (col_ctx_price.go)
 	// _dispatch_collect arms a 20 s deadline only on the hook path without --rebuild.
 	if e.Drain == "" && !e.Rebuild && !e.Worker {
 		dl := time.AfterFunc(20*time.Second, func() { os.Exit(0) })

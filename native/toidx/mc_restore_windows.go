@@ -195,7 +195,6 @@ func runCheckpointTriggerCmd(args []string) (code int) {
 	if !exact {
 		return avNoPort("a payload session_id that is not a string")
 	}
-	ptPluginRoot = exFindPluginRoot()
 	j, ok := pfPlan(jsonObj{{"session_id", sid}}, milestone, time.Now())
 	if !ok {
 		return avNoPort(ptHandOffReason("a checkpoint this port cannot plan"))

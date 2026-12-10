@@ -143,7 +143,6 @@ func runConversation(args []string) (code int) {
 	if !ok {
 		return dmExitHandoff
 	}
-	ptPluginRoot = exFindPluginRoot() // pricing/prices.json
 	out := ptTextStdout(os.Stdout)
 	var path, missing string
 	if sid == "" {

@@ -105,6 +105,7 @@ func fdRunHook(args []string) (code int) {
 	if plan.kind == planExit {
 		return 0
 	}
+	ptPluginRoot = plan.root // the one plugin root of this hook process
 	switch {
 	case postToolEligible(scriptRel, scriptArgs):
 		runPostTool(plan) // posttool.go

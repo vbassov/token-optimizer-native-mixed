@@ -121,7 +121,6 @@ const faHelp = `
 
 // runFleet is fleet_cli(args).
 func runFleet(args []string) int {
-	ptPluginRoot = exFindPluginRoot()
 	res, ok := faGuard(func() *faResult {
 		e := faNewEnv()
 		if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {

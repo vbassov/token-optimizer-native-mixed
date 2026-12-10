@@ -51,7 +51,6 @@ func runUserPrompt(plan hookPlan) int {
 	}
 	in := readHookInput(stdin, upsPayloadCap, hookStdinSilence, hookStdinTotal)
 	now := time.Now()
-	ptPluginRoot = plan.root
 	upsWhy = ""
 	if upsNativeTo(upsReadPayload(in), now, ptTextStdout(os.Stdout), io.Discard) {
 		hookTrace("prompt-native")

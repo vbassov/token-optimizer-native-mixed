@@ -77,7 +77,6 @@ func exBestEffort(f func()) {
 }
 
 func runExpand(args []string) int {
-	ptPluginRoot = exFindPluginRoot()
 	res, why := exPlan(args)
 	if res == nil {
 		fmt.Fprintln(os.Stderr, "[Error] expand cannot read this result: "+strings.ReplaceAll(why, "\n", " "))

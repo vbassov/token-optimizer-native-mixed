@@ -97,7 +97,6 @@ func runPreRead(plan hookPlan) int {
 	}
 	in := readHookInput(stdin, prrStdinCap+1, hookStdinSilence, hookStdinTotal)
 	now := time.Now()
-	ptPluginRoot = plan.root
 	switch {
 	case !in.eof:
 		prrRecordHandOff("stdin", now) // no EOF in time

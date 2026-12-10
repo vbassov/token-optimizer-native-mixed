@@ -51,7 +51,6 @@ func runFanout(plan hookPlan, _ []string) int {
 	if in == nil {
 		return rgSkip("fanout", "no_stdin", now)
 	}
-	ptPluginRoot = plan.root
 	ptWhy = ""
 	if !in.eof {
 		return rgSkip("fanout", "stdin", now)

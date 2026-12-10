@@ -19,7 +19,6 @@ func runColUpgradeDrain(args []string) int {
 			quiet = true
 		}
 	}
-	ptPluginRoot = exFindPluginRoot() // prices.json
 	e, ok := newColEnvLive(time.Now())
 	if !ok {
 		if snap, ok := ptSnapshotDir(); ok {

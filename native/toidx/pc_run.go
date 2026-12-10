@@ -90,7 +90,6 @@ func runCompact(plan hookPlan, args []string) int {
 	if in == nil {
 		return rgSkip("compact", kind+":no_stdin", now)
 	}
-	ptPluginRoot = plan.root
 	ptWhy = ""
 	if !in.eof {
 		return rgSkip("compact", kind+":stdin", now)

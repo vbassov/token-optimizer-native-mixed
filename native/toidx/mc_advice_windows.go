@@ -747,7 +747,6 @@ func runCompactAdvice(args []string) (code int) {
 			days = int(max(1, n))
 		}
 	}
-	ptPluginRoot = exFindPluginRoot()
 	e, ok := newColEnvLive(time.Now())
 	if !ok {
 		return avNoPort(mcEnvWhy())

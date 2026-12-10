@@ -30,7 +30,6 @@ const mtStorePruneBudget = 5 * time.Second
 // either way (the Python file is deleted at cut-over), so it needs no plugin
 // root: the snapshot dir and the session stores do not depend on it.
 func mtReadCacheSetup() (snap string, present bool) {
-	ptPluginRoot = exFindPluginRoot()
 	if !ptLocalHost() {
 		ptQFail(avWhyRemoteHost)
 	}

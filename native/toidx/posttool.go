@@ -73,7 +73,6 @@ func runPostTool(plan hookPlan) int {
 		hookTrace("posttool")
 		return 0
 	}
-	ptPluginRoot = plan.root
 	now := time.Now()
 	switch {
 	case !in.eof:

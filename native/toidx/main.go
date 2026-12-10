@@ -409,6 +409,9 @@ func main() {
 	}
 	if len(os.Args) > 1 {
 		done := func(code int) { avExit(os.Args[1], code) }
+		if os.Args[1] != "hook" {
+			ptPluginRoot = exFindPluginRoot() // a hook takes its plan's root (fd_front.go)
+		}
 		switch os.Args[1] {
 		case "hook":
 			done(runHook(os.Args[2:]))
