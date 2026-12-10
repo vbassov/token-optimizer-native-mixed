@@ -468,15 +468,13 @@ func dshValidChoice(v any) bool {
 // dshRegenNative is the in-process rebuild: out is Python's bool(out), why is
 // set when this binary cannot handle the build.
 func dshRegenNative(choice any, save bool) (out bool, why string) {
-	defer func() {
-		if p := recover(); p != nil {
-			u, is := p.(ptQUnsure)
-			if !is {
-				panic(p)
-			}
-			out, why = false, u.why
-		}
-	}()
+	if err := catchSkip(func() { out, why = dshRegenNativeRaw(choice, save) }); err != nil {
+		return false, skipWhy(err)
+	}
+	return out, why
+}
+
+func dshRegenNativeRaw(choice any, save bool) (out bool, why string) {
 	c, why := dshContext()
 	if why != "" {
 		return false, why
@@ -731,14 +729,13 @@ func dshV5Msg(name, label string, ok, enabled bool) string {
 // dshV5Native toggles in this process; ok=false (nothing written) where the
 // port is unsure before the write.
 func dshV5Native(name string, feat *ssV5Feature, enabled bool) (code int, payload jsonObj, ok bool) {
-	defer func() {
-		if p := recover(); p != nil {
-			if _, is := p.(ptQUnsure); !is {
-				panic(p)
-			}
-			code, payload, ok = 0, nil, false
-		}
-	}()
+	if catchSkip(func() { code, payload, ok = dshV5NativeRaw(name, feat, enabled) }) != nil {
+		return 0, nil, false
+	}
+	return code, payload, ok
+}
+
+func dshV5NativeRaw(name string, feat *ssV5Feature, enabled bool) (code int, payload jsonObj, ok bool) {
 	e, live := ptQualityEnvLive(time.Now())
 	if !live {
 		return 0, nil, false
@@ -766,16 +763,12 @@ func dshV5Native(name string, feat *ssV5Feature, enabled bool) (code int, payloa
 
 // dshV5StatusAfter is the public status after a write; the `v5 status` command
 // gives it where this process is unsure.
-func dshV5StatusAfter(c *ssCtx) (status jsonObj) {
-	defer func() {
-		if p := recover(); p != nil {
-			if _, is := p.(ptQUnsure); !is {
-				panic(p)
-			}
-			status = dshV5Public(dshV5StatusChild())
-		}
-	}()
-	return dshV5Public(dmV5Status(c))
+func dshV5StatusAfter(c *ssCtx) jsonObj {
+	status, err := skipValue(func() jsonObj { return dshV5Public(dmV5Status(c)) })
+	if err != nil {
+		return dshV5Public(dshV5StatusChild())
+	}
+	return status
 }
 
 // dshV5Public drops env_var and config_key from each feature.

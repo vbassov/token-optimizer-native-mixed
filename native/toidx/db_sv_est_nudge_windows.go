@@ -368,16 +368,11 @@ func (n *dbSvEstNudge) revalidate(conn *sqlDB) {
 // rule stamped, instead of failing the savings summary on every build.
 func (n *dbSvEstNudge) revalidateRows(path string) (rows []jsonObj, err error) {
 	why := avWhy
-	defer func() {
-		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
-				panic(r)
-			}
-			avWhy = why
-			rows, err = nil, errDbSvEstNudgeUnsure
-		}
-	}()
-	return n.rows(path)
+	if catchSkip(func() { rows, err = n.rows(path) }) != nil {
+		avWhy = why
+		return nil, errDbSvEstNudgeUnsure
+	}
+	return rows, err
 }
 
 var errDbSvEstNudgeUnsure = errors.New("transcript not readable exactly")

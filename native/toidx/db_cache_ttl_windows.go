@@ -60,17 +60,12 @@ func dbCacheStateOf(c *dbCtx) *dbCacheState {
 
 // dbCacheFindFiles is `[fp for fp, _m, _p in _find_all_jsonl_files(days)]`, [] where it raises.
 func dbCacheFindFiles(e *colEnv, days int64) (files []string) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(colHandoff); ok {
-				files = nil
-				return
-			}
-			panic(r)
+	if _, raised := catchAs[colHandoff](func() {
+		for _, f := range colFindAllJSONLDays(e, int(days)) {
+			files = append(files, f.Path)
 		}
-	}()
-	for _, f := range colFindAllJSONLDays(e, int(days)) {
-		files = append(files, f.Path)
+	}); raised {
+		return nil
 	}
 	return files
 }

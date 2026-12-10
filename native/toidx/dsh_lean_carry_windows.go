@@ -77,14 +77,13 @@ func dshLeanCarryEvents(c *dbCtx, out jsonObj, rows [][]any) jsonObj {
 
 // carryScore is _score_event(row, m, tier_data); ok=false is an exception it lets escape.
 func (g *dbGapLean) carryScore(r []any, tier *colTier) (item jsonObj, it dshLeanItem, ok bool) {
-	defer func() {
-		if x := recover(); x != nil {
-			if _, raised := x.(dbGapLeanRaise); !raised {
-				panic(x)
-			}
-			item, it, ok = nil, dshLeanItem{}, false
-		}
-	}()
+	if _, raised := catchAs[dbGapLeanRaise](func() { item, it, ok = g.carryScoreRaw(r, tier) }); raised {
+		return nil, dshLeanItem{}, false
+	}
+	return item, it, ok
+}
+
+func (g *dbGapLean) carryScoreRaw(r []any, tier *colTier) (item jsonObj, it dshLeanItem, ok bool) {
 	row := dbGapLeanRow{id: r[0], ts: r[1], tokens: r[2], sessionID: r[4], sessionUUID: r[5], model: r[6], detail: r[7]}
 	sid := g.sidFor(row)
 	avoided := dbGapLeanInt(row.tokens)

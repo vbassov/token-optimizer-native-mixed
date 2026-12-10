@@ -44,17 +44,8 @@ func dbPlanThrow(what string) { panic(dbPlanRaise{what}) }
 
 // dbPlanTry runs fn; true when a Python exception escaped it.
 func dbPlanTry(fn func()) (raised bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(dbPlanRaise); ok {
-				raised = true
-				return
-			}
-			panic(r)
-		}
-	}()
-	fn()
-	return false
+	_, raised = catchAs[dbPlanRaise](fn)
+	return raised
 }
 
 // ---- small Python helpers ---------------------------------------------------------------

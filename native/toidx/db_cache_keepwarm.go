@@ -37,17 +37,8 @@ func dbCacheThrow(why string) { panic(dbCacheRaise{why}) }
 
 // dbCacheTry runs fn as a `try: ... except Exception:` block: raised reports a dbCacheRaise.
 func dbCacheTry(fn func()) (raised bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(dbCacheRaise); ok {
-				raised = true
-				return
-			}
-			panic(r)
-		}
-	}()
-	fn()
-	return false
+	_, raised = catchAs[dbCacheRaise](fn)
+	return raised
 }
 
 // dbCacheUniversalNewlines is text-mode reading's newline translation.

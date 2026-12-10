@@ -94,16 +94,10 @@ func dmCLICommand(name string, args []string, fn func(c *ssCtx, args []string) i
 }
 
 func dmCLIGuard(c *ssCtx, args []string, fn func(c *ssCtx, args []string) int) (code int, why string) {
-	defer func() {
-		if r := recover(); r != nil {
-			u, is := r.(ptQUnsure)
-			if !is {
-				panic(r)
-			}
-			why = u.why
-		}
-	}()
-	return fn(c, args), ""
+	if err := catchSkip(func() { code = fn(c, args) }); err != nil {
+		return 0, skipWhy(err)
+	}
+	return code, ""
 }
 
 // dmReviveArgv is the detached `daemon-revive` child of the SessionStart and

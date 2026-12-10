@@ -51,14 +51,13 @@ type dbMRAbort struct{}
 
 // dbSmallMemoryReview is the mr_data block; nil is None.
 func dbSmallMemoryReview(components any) (out any) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(dbMRAbort); !ok {
-				panic(r)
-			}
-			out = nil
-		}
-	}()
+	if _, aborted := catchAs[dbMRAbort](func() { out = dbSmallMemoryReviewRaw(components) }); aborted {
+		return nil
+	}
+	return out
+}
+
+func dbSmallMemoryReviewRaw(components any) (out any) {
 	comps, ok := components.(jsonObj)
 	if !ok {
 		panic(dbMRAbort{}) // components.get on a non-dict

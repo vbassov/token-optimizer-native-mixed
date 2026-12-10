@@ -63,14 +63,13 @@ func dbFHUnavailable() jsonObj {
 
 // dbSmallFeatureHealth is feature_health.collect(TRENDS_DB).
 func dbSmallFeatureHealth(c *dbCtx) (out jsonObj) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(dbFHAbort); !ok {
-				panic(r)
-			}
-			out = dbFHUnavailable()
-		}
-	}()
+	if _, aborted := catchAs[dbFHAbort](func() { out = dbSmallFeatureHealthRaw(c) }); aborted {
+		return dbFHUnavailable()
+	}
+	return out
+}
+
+func dbSmallFeatureHealthRaw(c *dbCtx) (out jsonObj) {
 	if !isFileFollow(c.TrendsDB) {
 		return dbFHUnavailable()
 	}

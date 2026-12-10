@@ -996,17 +996,8 @@ func dbSvCloseTotal(db *sqlDB, ok bool) jsonObj {
 
 // dbSvCloseCatch runs fn; caught=true when it raised dbSvCloseAbort.
 func dbSvCloseCatch(fn func()) (caught bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(dbSvCloseAbort); ok {
-				caught = true
-				return
-			}
-			panic(r)
-		}
-	}()
-	fn()
-	return false
+	_, caught = catchAs[dbSvCloseAbort](fn)
+	return caught
 }
 
 // dbSvCloseTotalOverall mirrors counted_closes.total_overall(conn): nil is None.

@@ -41,17 +41,8 @@ func dbSvStoryRaise(what string) { panic(dbSvStoryExc{what}) }
 
 // dbSvStoryCatch runs fn; caught=true when it raised a dbSvStoryExc.
 func dbSvStoryCatch(fn func()) (caught bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(dbSvStoryExc); ok {
-				caught = true
-				return
-			}
-			panic(r)
-		}
-	}()
-	fn()
-	return false
+	_, caught = catchAs[dbSvStoryExc](fn)
+	return caught
 }
 
 // dbSvStoryOrDict is `v or {}` for a value .get is called on (AttributeError raised).
@@ -124,17 +115,9 @@ func dbSvStorySinceInstallTry(c *dbCtx, d string, fresh bool) jsonObj {
 	// not read the figure, but the scan leaves the window in cache_health.json.
 	dbSvCoreCacheDropSavings(c, days)
 	var effect any = jsonObj{}
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				if _, ok := r.(dbEffectRaise); !ok {
-					panic(r)
-				}
-				effect = jsonObj{} // except Exception: {}
-			}
-		}()
-		effect = dbEffectSummary(c, int(days))
-	}()
+	if _, raised := catchAs[dbEffectRaise](func() { effect = dbEffectSummary(c, int(days)) }); raised {
+		effect = jsonObj{} // except Exception: {}
+	}
 	full = jsonObjSet(full, "session_effect", effect)
 
 	measured := float64(dbSvStoryFloatExc(ptQGet(full, "total_cost_usd", int64(0))) - dbSvStoryVerbosityLogged(full).float())

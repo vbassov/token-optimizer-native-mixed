@@ -177,14 +177,13 @@ func dmTurns(e *colEnv, path string) (any, bool) { return colTurns(e, path) }
 // a temporary file and computeTurns runs over that (no cache: the index may
 // still be catching up). What the index reader refuses is ok=false.
 func dmTurnsLarge(e *colEnv, path string) (v any, ok bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, is := r.(colHandoff); !is {
-				panic(r)
-			}
-			v, ok = nil, false
-		}
-	}()
+	if _, handed := catchAs[colHandoff](func() { v, ok = dmTurnsLargeRaw(e, path) }); handed {
+		return nil, false
+	}
+	return v, ok
+}
+
+func dmTurnsLargeRaw(e *colEnv, path string) (v any, ok bool) {
 	r, err := colTSOpenIndexed(path)
 	if err != nil {
 		return []any{}, true // except (PermissionError, OSError): no turns

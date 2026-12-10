@@ -132,17 +132,8 @@ type dbSbarRaise struct{ what string }
 
 // dbSbarTry runs fn; raised=true when a dbSbarRaise escaped it.
 func dbSbarTry(fn func()) (raised bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(dbSbarRaise); ok {
-				raised = true
-				return
-			}
-			panic(r)
-		}
-	}()
-	fn()
-	return false
+	_, raised = catchAs[dbSbarRaise](fn)
+	return raised
 }
 
 // dbSbarInt is int(v): ok=false for TypeError/ValueError; OverflowError (never in an
