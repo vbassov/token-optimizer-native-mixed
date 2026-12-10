@@ -312,6 +312,23 @@ func colAbort(db *pyDB, out *colLoopOut) {
 	out.ParseTruncated = true
 }
 
+// colRebuildWipe clears what `collect --rebuild` re-derives from transcripts.
+// Hook-recorded savings (savings_events, compression_events, counted_reread)
+// stay: no transcript can bring them back (upstream 98e1b125, R14).
+func colRebuildWipe(db *pyDB) {
+	// Mark the version first so a killed process does not trigger it again.
+	_, err := db.exec("PRAGMA user_version = 3")
+	colMust(err)
+	_, err = colSLExec(db, "DELETE FROM session_log", []any{}, nil)
+	colMust(err)
+	for _, t := range []string{"session_log_aliases", "usage_request_claims", "daily_stats", "model_daily",
+		"skill_daily", "subagent_daily"} {
+		_, err := db.exec("DELETE FROM " + t)
+		colMust(err)
+	}
+	colMust(db.commit())
+}
+
 // colCore is sessions.py:2232-2621: migrations, rebuild wipe, dedupe and the
 // per-file loop. Leaves the transaction open for the steps that follow.
 func colCore(e *colEnv) colLoopOut {
@@ -329,22 +346,15 @@ func colCore(e *colEnv) colLoopOut {
 		colMigrateStreamingDedup(e, db)
 		rebuild, out.Rebuild = true, true
 	}
-	if rebuild {
+	// A rebuild re-derives what the transcripts hold, so with no transcript it
+	// changes nothing (upstream R14).
+	files := colDepFindAllJSONL(e)
+	if rebuild && len(files) > 0 {
 		if !e.Quiet {
 			e.print("[Token Optimizer] Rebuilding trends DB (re-parsing all sessions)...")
 		}
-		_, err := db.exec("PRAGMA user_version = 3")
-		colMust(err)
-		_, err = colSLExec(db, "DELETE FROM session_log", []any{}, nil)
-		colMust(err)
-		for _, t := range []string{"session_log_aliases", "usage_request_claims", "daily_stats", "model_daily",
-			"skill_daily", "subagent_daily", "savings_events", "compression_events", "counted_reread"} {
-			_, err := db.exec("DELETE FROM " + t)
-			colMust(err)
-		}
-		colMust(db.commit())
+		colRebuildWipe(db)
 	}
-	files := colDepFindAllJSONL(e)
 	if len(files) == 0 {
 		out.NoFiles = true
 		return out
