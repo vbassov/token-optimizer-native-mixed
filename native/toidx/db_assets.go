@@ -16,7 +16,7 @@ var dbAssetsFS embed.FS
 // hashes *.go, go.mod and go.sum, so an asset-only change would not rebuild the
 // binary: changing an asset must change this line. The value is the sha256 of
 // each file's path, a NUL and its bytes (CRLF as LF, .woff2 as is), in path order.
-const dbAssetsDigest = "97c9ae9c7b69c8a8c29e68e84e6f6ed563031b0a8fbf4f83724d4304495356fa"
+const dbAssetsDigest = "65161e20ba63274e8c3d517c208b6a7ae1b75b893625d92da840a5075d08e502"
 
 func dbAssets() fs.FS {
 	sub, err := fs.Sub(dbAssetsFS, "dbassets")

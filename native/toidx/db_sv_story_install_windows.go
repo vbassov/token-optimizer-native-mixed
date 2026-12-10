@@ -256,6 +256,7 @@ func dbSvStoryAllIn(c *dbCtx, full, routing pyObj, source any, statedRouting flo
 		{"routing_measured_baseline_opus_share", dbSvStoryGet(routing, "measured_baseline_opus_share")},
 		{"routing_measured_baseline_realized_cost_usd", dbSvStoryGet(routing, "measured_baseline_realized_cost_usd")},
 		{"routing_pending", dbSvStoryGet(routing, "evidence") == "pending"},
+		{"routing_net_usd", dbSvRouteWindowNetValue(routing)}, {"routing_comparison", dbSvRouteComparison(routing)},
 		{"routing_pending_sessions", dbSvStoryIntExc(dbSvStoryGet(routing, "pending_sessions"))},
 		{"routing_unsplit_tokens", dbSvStoryIntExc(dbSvStoryGet(routing, "unsplit_tokens"))},
 		{"remeasuring", ptQTruthy(dbSvStoryGet(counted, "remeasuring"))},

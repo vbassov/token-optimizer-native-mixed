@@ -38,7 +38,7 @@ var dbSavingsKeys = []string{
 	"mod_compaction_actions", "cold_guard_estimated", "hint_followed", "nudge_followed",
 	"verbosity_steer", "resume_lean_estimated", "checkpoint_restore_estimated",
 	"verbosity_output_estimated", "cost_per_message_trend", "skill_listing_budget", "since_install",
-	"counted_cumulative", "counted_period", "token_type_breakdown", "token_headline",
+	"routing_window_note", "counted_cumulative", "counted_period", "token_type_breakdown", "token_headline",
 	"session_effect", "action_savings", "savings_headline", "counted_headline", "overall_headline",
 	"billing_mode", "capacity_gain",
 }

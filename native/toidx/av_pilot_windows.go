@@ -536,6 +536,15 @@ func avPilotCollect(x *avCtx) pyObj {
 			break
 		}
 	}
+	// Why the last 7 days can show more routing than since install.
+	routingNote := ""
+	if since.ok {
+		installed, _ := daysInstalled.(int64)
+		allIn := avPilotDict(ptQGet(avPilotDict(ptQGet(data, "since_install", nil)), "all_in", nil))
+		avCatch(func() {
+			routingNote = dbSvRouteWindowNote(avPilotDict(ptQGet(data7, "model_routing", nil)), 7, allIn, installed, since.route)
+		})
+	}
 
 	return pyObj{
 		{"version", version}, {"install_date", installDate}, {"install_source", installSource},
@@ -547,6 +556,7 @@ func avPilotCollect(x *avCtx) pyObj {
 		{"split", since.parts()},
 		{"split_7d", seven.parts()},
 		{"routing_basis", routingBasis},
+		{"routing_note", routingNote},
 		{"routing", routing},
 		{"setup_trims_applied", avPilotTrims(x.c.snap)},
 		{"nudges", avPilotNudges(x.db.TrendsDB)},
@@ -631,6 +641,8 @@ func avPilotRender(report pyObj) []string {
 	split("Last 7 days", "split_7d")
 	if !split("Since install", "split") {
 		lines = append(lines, "Since install split: not available yet")
+	} else if note, _ := get(report, "routing_note").(string); note != "" {
+		lines[len(lines)-1] += ". Less routing than the last 7 days: " + note
 	}
 
 	routing := obj("routing")

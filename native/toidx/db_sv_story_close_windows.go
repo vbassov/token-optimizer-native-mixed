@@ -53,7 +53,7 @@ import (
 func init() {
 	dbRegister(dbUnit{
 		ID:    "savings-closes",
-		Keys:  []string{"savings.since_install", "savings.counted_headline", "savings.overall_headline"},
+		Keys:  []string{"savings.since_install", "savings.routing_window_note", "savings.counted_headline", "savings.overall_headline"},
 		Deps:  []string{"savings-core", "savings-structural", "savings-counted", "savings-effect"},
 		Build: dbSvCloseBuild,
 	})
@@ -99,8 +99,11 @@ func dbSvCloseBuild(c *dbCtx) (out pyObj, err error) {
 	// keepwarm_auto.on_savings_refresh, next_actions.on_savings_refresh: they read none of the
 	// keys the two refreshes above change, so the pre-refresh payload is their summary.
 	dbGapRfWriters(c, s)
+	sinceFinal, _ := since.(pyObj)
+	note := dbSvRouteSinceInstallNote(avDictOr(ptQGet(s, "model_routing", nil)), c.savDays(), sinceFinal)
 	return pyObj{
 		{"savings.since_install", since},
+		{"savings.routing_window_note", note},
 		{"savings.counted_headline", counted},
 		{"savings.overall_headline", overall},
 	}, nil
