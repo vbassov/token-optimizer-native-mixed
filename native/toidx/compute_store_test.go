@@ -221,6 +221,83 @@ func TestComputeStoreMaintain(t *testing.T) {
 	}
 }
 
+// Prune deletes the rows of another version (any kind, either side of the
+// current one) through the (ver, kind) index, which a file made without it
+// gets at its first prune; current rows stay, and projections go at most
+// computePruneProjections per run.
+func TestComputeStorePrune(t *testing.T) {
+	s := computeTestStore(t, t.TempDir())
+	// A file from before the index.
+	if err := s.c.Exec("DROP INDEX results_ver; DROP INDEX projections_ver"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	old, recent := now.Unix()-2*3600, now.Unix()-60
+	ins := func(table, key, kind string, ver, used int64) {
+		t.Helper()
+		if err := s.c.Exec("INSERT INTO " + table + " VALUES ('" + key + "', '" + kind + "', " + itoa64(ver) +
+			", 'p', 1, 1, " + itoa64(used) + ", 1, x'', x'')"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]bool{} // results key -> kept
+	for _, k := range []string{"session", "turns", "product", "counted"} {
+		v := scanVersion(k)
+		ins("results", k+"-cur", k, v, old)
+		ins("results", k+"-lo", k, v-1, old)
+		ins("results", k+"-hi", k, v+1, old)
+		ins("results", k+"-hi-recent", k, v+1, recent) // another version may still be running
+		want[k+"-cur"], want[k+"-lo"], want[k+"-hi"], want[k+"-hi-recent"] = true, false, false, true
+	}
+	for _, k := range []string{"aaa", "zzz"} { // a kind this binary does not know
+		ins("results", k, k, scanVersion("session"), old)
+		want[k] = false
+	}
+	ins("results", "expired", "session", scanVersion("session"), now.Unix()-int64(computeCacheTTL/time.Second)-60)
+	want["expired"] = false
+	for i := range computePruneProjections + 30 {
+		ins("projections", "p"+itoa64(int64(i)), "session", int64(formatVersion)+1, old)
+	}
+	ins("projections", "cur", "session", int64(formatVersion), old)
+
+	if err := s.c.Exec("DELETE FROM meta WHERE k='pruned'"); err != nil {
+		t.Fatal(err)
+	}
+	s.prune(now)
+	for key, kept := range want {
+		if n := computeTestInt(t, s, "SELECT COUNT(*) FROM results WHERE key='"+key+"'"); (n == 1) != kept {
+			t.Errorf("results %s: kept=%v, want %v", key, n == 1, kept)
+		}
+	}
+	if n := computeTestInt(t, s, "SELECT COUNT(*) FROM projections"); n != 31 {
+		t.Errorf("%d projections left after one prune, want 31 (%d deleted at most)", n, computePruneProjections)
+	}
+	if n := computeTestInt(t, s, "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('results_ver','projections_ver')"); n != 2 {
+		t.Errorf("%d of 2 ver indexes after the prune", n)
+	}
+	if err := s.c.Exec("DELETE FROM meta WHERE k='pruned'"); err != nil {
+		t.Fatal(err)
+	}
+	s.prune(now)
+	if n := computeTestInt(t, s, "SELECT COUNT(*) FROM projections"); n != 1 {
+		t.Errorf("%d projections left after two prunes, want 1 (the current one)", n)
+	}
+
+	// No full scan of either table.
+	for _, table := range computeTables {
+		st, _, err := s.c.Prepare("EXPLAIN QUERY PLAN " + strings.TrimSuffix(computePruneSQL(table, now.Unix()), ";"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for st.Step() {
+			if d := st.ColumnText(3); strings.HasPrefix(d, "SCAN ") && strings.Contains(d, table) {
+				t.Errorf("%s prune plan scans the table: %s", table, d)
+			}
+		}
+		_ = st.Close()
+	}
+}
+
 // Free pages are given back to the disk once they are a large share of it.
 func TestComputeStoreVacuum(t *testing.T) {
 	root := t.TempDir()

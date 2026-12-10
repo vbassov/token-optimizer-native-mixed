@@ -34,6 +34,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -308,7 +309,7 @@ func (s *computeStore) schema() computeLayout {
 	ddl := "BEGIN IMMEDIATE;"
 	for _, t := range computeTables {
 		ddl += "CREATE TABLE IF NOT EXISTS " + t + tab +
-			"CREATE INDEX IF NOT EXISTS " + t + "_used ON " + t + "(used);"
+			"CREATE INDEX IF NOT EXISTS " + t + "_used ON " + t + "(used);" + computeVerIndex(t)
 	}
 	ddl += "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL);" +
 		"PRAGMA user_version=" + itoa64(computeSchema) + ";COMMIT"
@@ -337,17 +338,73 @@ func (s *computeStore) prepare() bool {
 	return true
 }
 
-// computeCurrentVersions is the SQL test that a row has its kind's current
-// version.
-func computeCurrentVersions(table string) string {
+// computeVerIndex is the DDL of the (ver, kind) index prune finds rows of
+// another version with. A file made before it existed gets it at its next
+// prune (IF NOT EXISTS: nothing else changes, no version bump).
+func computeVerIndex(table string) string {
+	return "CREATE INDEX IF NOT EXISTS " + table + "_ver ON " + table + "(ver, kind);"
+}
+
+// computeStaleRanges are WHERE terms, each one range of the (ver, kind)
+// index, that together match the rows whose version is not their kind's
+// current one: the gaps between the current (ver, kind) points.
+func computeStaleRanges(table string) []string {
 	if table == "projections" {
-		return "ver = " + strconv.Itoa(formatVersion)
+		f := strconv.Itoa(formatVersion)
+		return []string{"ver < " + f, "ver > " + f}
 	}
-	var parts []string
+	type point struct {
+		ver  int64
+		kind string
+	}
+	var pts []point
 	for _, k := range []string{"session", "turns", "product", "counted"} {
-		parts = append(parts, "(kind = '"+k+"' AND ver = "+itoa64(scanVersion(k))+")")
+		pts = append(pts, point{scanVersion(k), k})
 	}
-	return "(" + strings.Join(parts, " OR ") + ")"
+	// SQLite orders the index by ver, then kind in BINARY (byte) order.
+	sort.Slice(pts, func(i, j int) bool {
+		if pts[i].ver != pts[j].ver {
+			return pts[i].ver < pts[j].ver
+		}
+		return pts[i].kind < pts[j].kind
+	})
+	var out []string
+	after := ""
+	for _, p := range pts {
+		tuple := "(" + itoa64(p.ver) + ", '" + p.kind + "')"
+		before := "(ver, kind) < " + tuple
+		if after != "" {
+			before = after + " AND " + before
+		}
+		out = append(out, before)
+		after = "(ver, kind) > " + tuple
+	}
+	return append(out, after)
+}
+
+// Rows prune deletes per run and table: deleting a blob walks its pages while
+// the write lock is held, and prune runs in hooks too.
+const (
+	computePruneResults     = 500
+	computePruneProjections = 50
+)
+
+// computePruneSQL is the DELETE of one prune for table t: rows unused for ttl (the
+// used index) and rows of another version unused for computeStaleGrace (the
+// ver index; "+used" keeps the planner off the used index there, whose range
+// is nearly the whole table).
+func computePruneSQL(t string, n int64) string {
+	ttl, limit := computeCacheTTL, computePruneResults
+	if t == "projections" {
+		ttl, limit = projectionTTL, computePruneProjections
+	}
+	stale := itoa64(n - int64(computeStaleGrace/time.Second))
+	parts := []string{"SELECT key FROM " + t + " WHERE used < " + itoa64(n-int64(ttl/time.Second))}
+	for _, r := range computeStaleRanges(t) {
+		parts = append(parts, "SELECT key FROM "+t+" WHERE "+r+" AND +used < "+stale)
+	}
+	return "DELETE FROM " + t + " WHERE key IN (" + strings.Join(parts, " UNION ALL ") +
+		" LIMIT " + strconv.Itoa(limit) + ");"
 }
 
 // prune drops results unused for computeCacheTTL, projections unused for
@@ -362,18 +419,10 @@ func (s *computeStore) prune(now time.Time) {
 	if s.c.Exec("BEGIN IMMEDIATE") != nil {
 		return // another process writes: it or a later one prunes
 	}
-	// A bounded number of rows per prune: deleting a blob walks its pages while
-	// the write lock is held. What is left goes at the next prune.
-	stale := itoa64(n - int64(computeStaleGrace/time.Second))
+	// A bounded number of rows per prune; what is left goes at the next one.
 	sql := ""
 	for _, t := range computeTables {
-		ttl := computeCacheTTL
-		if t == "projections" {
-			ttl = projectionTTL
-		}
-		sql += "DELETE FROM " + t + " WHERE key IN (SELECT key FROM " + t + " WHERE used < " +
-			itoa64(n-int64(ttl/time.Second)) + " OR (used < " + stale + " AND NOT " + computeCurrentVersions(t) +
-			") LIMIT 500);"
+		sql += computeVerIndex(t) + computePruneSQL(t, n)
 	}
 	err := s.c.Exec(sql + "INSERT OR REPLACE INTO meta VALUES ('pruned', " + itoa64(n) + ")")
 	if err != nil || s.c.Exec("COMMIT") != nil {
