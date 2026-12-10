@@ -143,24 +143,82 @@ func flNativeCollect(days int64) bool {
 
 // ---- 5. dashboard -----------------------------------------------------------------------
 
-// dashboard: generate_standalone_dashboard(quiet=True) unless the lean
-// profile, the hook back-off or a running self-heal says no. The lean profile
-// never reaches the worker (blocker "not_local"). The rebuild is
-// `tokopt dashboard --quiet` as a child under the worker's budget: it runs as
-// a hook (TOKEN_OPTIMIZER_HOOK=1) with TOKEN_OPTIMIZER_DASHBOARD_HOOK_BUDGET =
-// the seconds left, so when the budget ends its HookDeadline arms the detached
-// self-heal and exits; this process ends at the same moment (ptDeadline,
-// checkBudget). Every failure is swallowed.
+// flDashRebuildEvery is the shortest gap between two dashboard rebuilds a
+// flush starts (counted from the last page write or the last spawn).
+const flDashRebuildEvery = 10 * time.Minute
+
+// flDashRebuildStamp is touched each time a flush starts a rebuild.
+const flDashRebuildStamp = "dashboard.flush-rebuild.stamp"
+
+// dashboard starts the detached dashboard rebuild (the self-heal child of
+// ssDashSpawnSelfheal: dashboard.selfheal.build.lock, the 600 s ceiling and
+// the 24 h backoff) when flDashRebuildDue says so. It never builds in this
+// process: a build takes longer than the whole flush budget. The hook back-off
+// still skips it. Every failure is swallowed.
 func (c *flCtx) dashboard() {
-	var skip bool
+	var sc *ssCtx
+	var due bool
 	if !flSure("dashboard", func() {
 		version := ssDmnVersion(&ssCtx{plan: hookPlan{root: c.root}})
-		skip = flDashHookBackoffActive(c.snap, version, ptNow()) || flDashSelfhealInflight(c.snap)
-	}) || skip {
+		if flDashHookBackoffActive(c.snap, version, ptNow()) {
+			return
+		}
+		e := flEnv()
+		if e.trendsDB == nil {
+			return
+		}
+		trends, ok := e.trendsDB()
+		if !ok {
+			return
+		}
+		now := time.Now()
+		due = flDashRebuildDue(now, flMtime(filepath.Join(c.snap, "dashboard.html")),
+			flMtime(filepath.Join(c.snap, flDashRebuildStamp)),
+			flLatest(flMtime(trends), flMtime(trends+"-wal")))
+		sc = &ssCtx{in: map[string]any{}, now: now, plan: hookPlan{root: c.root, env: flChildEnv()},
+			home: c.home, snap: c.snap, env: e}
+	}) || !due {
 		return
 	}
-	flNativeDashboard(c.end)
-	c.checkBudget()
+	flSwallow(func() {
+		if ssDashSpawnSelfheal(sc) {
+			_ = flTouch(filepath.Join(c.snap, flDashRebuildStamp))
+			flLog("dashboard: detached rebuild started")
+		}
+	})
+}
+
+// flDashRebuildDue decides whether a flush starts a dashboard rebuild: not
+// within flDashRebuildEvery of the last page write (built) or the last spawn
+// (spawned), and only when the data (changed: the newest trends.db / -wal
+// mtime) is newer than the page. No page at all counts as changed. A time in
+// the future (clock skew) counts as recent.
+func flDashRebuildDue(now, built, spawned, changed time.Time) bool {
+	for _, t := range []time.Time{built, spawned} {
+		if !t.IsZero() && now.Sub(t) < flDashRebuildEvery {
+			return false
+		}
+	}
+	if built.IsZero() {
+		return true
+	}
+	return changed.After(built)
+}
+
+// flMtime is the file's modification time, zero when it cannot be stat'ed.
+func flMtime(path string) time.Time {
+	st, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}
+	}
+	return st.ModTime()
+}
+
+func flLatest(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // flDashHookBackoffActive is lifecycle._dashboard_hook_backoff_active(): the
@@ -199,59 +257,6 @@ func flDashHookBackoffActive(snap, version string, now float64) bool {
 		}
 	}
 	return string(kept) == version
-}
-
-// flDashSelfhealInflight is lifecycle._dashboard_selfheal_inflight(): a
-// detached rebuild holds dashboard.selfheal.build.lock (the snapshot dir is
-// created first, as _dashboard_selfheal_build_lock does).
-func flDashSelfhealInflight(snap string) bool {
-	if err := os.MkdirAll(snap, 0o777); err != nil {
-		stLogSpawnFailure(snap, "dashboard self-heal lock failed: "+err.Error())
-		return false
-	}
-	return ssDashInflight(&ssCtx{snap: snap})
-}
-
-// flNativeDashboard runs `toidx dashboard --quiet` (TOKEN_OPTIMIZER_TOIDX or
-// this binary) bounded by the budget that ends at end. A child that cannot
-// start or exits non-zero is logged and otherwise ignored.
-func flNativeDashboard(end time.Time) {
-	bin := os.Getenv("TOKEN_OPTIMIZER_TOIDX")
-	if bin != "" {
-		if st, err := os.Stat(bin); err != nil || !st.Mode().IsRegular() {
-			flLog("dashboard: TOKEN_OPTIMIZER_TOIDX is not a file")
-			return
-		}
-	} else {
-		exe, err := os.Executable()
-		if err != nil {
-			flLog("dashboard: " + err.Error())
-			return
-		}
-		bin = exe
-	}
-	cmd := exec.Command(bin, "dashboard", "--quiet")
-	cmd.Env = flDashboardEnv(flChildEnv(), end, time.Now())
-	cmd.WaitDelay = time.Second // a grandchild (the self-heal) must not hold the worker
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: ptQCreateNoWindow}
-	if err := cmd.Run(); err != nil {
-		flLog("dashboard: " + err.Error())
-	}
-}
-
-// flDashboardEnv is the worker's environment for the dashboard child: a hook
-// run (bounded, quiet) with the budget that is left, never the interactive or
-// self-heal mode, which generate_standalone_dashboard inside the worker never
-// takes either.
-func flDashboardEnv(env []string, end, now time.Time) []string {
-	env = unsetEnv(env, "TOKEN_OPTIMIZER_INTERACTIVE")
-	env = unsetEnv(env, "TOKEN_OPTIMIZER_DASHBOARD_SELFHEAL")
-	env = setEnv(env, "TOKEN_OPTIMIZER_HOOK", "1")
-	if !end.IsZero() {
-		left := max(end.Sub(now).Seconds(), 1)
-		env = setEnv(env, "TOKEN_OPTIMIZER_DASHBOARD_HOOK_BUDGET", strconv.FormatFloat(left, 'f', 3, 64))
-	}
-	return env
 }
 
 // ---- 6. checkpoint ----------------------------------------------------------------------

@@ -15,10 +15,11 @@ package main
 //
 //  1. the flush singleton (session_flush_lock.acquire, fl_lock_windows.go);
 //     busy: hook-status "stop_flush" = "skipped: another refresh was already running"
-//  2. the 20 s budget (HookDeadline: at expiry the process exits 0, no status)
+//  2. the 20 s budget: at expiry "stop_flush" names the running step, exit 0
 //  3. the 2-minute throttle (_session_refresh_due); a young marker skips 4-6
 //  4. collect: deep-backfill markers, `tokopt collect --worker` as a child
-//  5. dashboard: `tokopt dashboard --quiet` as a child
+//  5. dashboard: no build here; at most every 10 minutes, and only when
+//     trends.db changed since the last page, the detached self-heal rebuild
 //  6. checkpoint (_flush_capture_checkpoint) with the compact_capture engine,
 //     then the retention cleanups (fl_steps_windows.go)
 //  7. hook-status "stop_flush" = "ran" / "skipped: ..."
@@ -32,8 +33,10 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 )
 
@@ -46,6 +49,7 @@ const (
 	flResultRan     = "ran"
 	flResultSkipped = "skipped: last refresh and checkpoint were under 2 minutes ago"
 	flResultBusy    = "skipped: another refresh was already running"
+	flResultBudget  = "budget: the 20 s budget ended during step "
 )
 
 // flCtx is one worker run.
@@ -136,8 +140,21 @@ func (c *flCtx) run() {
 		c.status("stop_flush", flResultBusy)
 		return
 	}
-	dl := startPtDeadline(flBudget, os.Stderr)
+	// The budget: at its end the status names the step that was running, then
+	// the process exits 0. finish decides once who writes the status.
+	var step atomic.Value
+	step.Store("start")
+	var finished atomic.Bool
+	finish := func() bool { return finished.CompareAndSwap(false, true) }
 	c.end = time.Now().Add(time.Duration(flBudget * float64(time.Second)))
+	dl := time.AfterFunc(time.Until(c.end), func() {
+		if !finish() {
+			return
+		}
+		c.status("stop_flush", flResultBudget+step.Load().(string))
+		_, _ = io.WriteString(os.Stderr, ptDeadlineNotice)
+		ptDeadlineExit()
+	})
 	result := flResultRan
 	func() {
 		defer func() {
@@ -149,29 +166,24 @@ func (c *flCtx) run() {
 			result = flResultSkipped
 			return
 		}
-		c.collect()
-		c.dashboard()
-		c.checkpoint()
-		c.qualityCache()
-		c.archives()
-		c.stores()
-		c.orphans()
-		c.leftovers()
-		c.events()
-		c.trends()
+		for _, s := range []struct {
+			name string
+			run  func()
+		}{
+			{"collect", c.collect}, {"dashboard", c.dashboard}, {"checkpoint", c.checkpoint},
+			{"quality-cache", c.qualityCache}, {"archives", c.archives}, {"stores", c.stores},
+			{"orphans", c.orphans}, {"leftovers", c.leftovers}, {"events", c.events}, {"trends", c.trends},
+		} {
+			step.Store(s.name)
+			s.run()
+		}
 	}()
-	lock.release()
-	dl.cancel()
-	c.status("stop_flush", result)
-}
-
-// checkBudget: a child that ran into the end of the budget was ended by its own
-// HookDeadline; this process ends the same moment (its own timer may be a few
-// milliseconds behind). Nothing more of the flush runs.
-func (c *flCtx) checkBudget() {
-	if !c.end.IsZero() && !time.Now().Before(c.end.Add(-50*time.Millisecond)) {
-		os.Exit(0)
+	if !finish() {
+		select {} // the budget ran out: its timer writes the status and exits
 	}
+	dl.Stop()
+	lock.release()
+	c.status("stop_flush", result)
 }
 
 func flPanicName(r any) string {

@@ -124,17 +124,17 @@ func ssSemverGreater(a, b [3]int64) bool {
 // ssDashSpawnSelfheal is _spawn_detached_dashboard_selfheal(force=True,
 // hook_timeout=False); the child is this binary. The argv and --days are
 // settled before the launch claim is taken (they only read), so a hand-off
-// never leaves a claim behind.
-func ssDashSpawnSelfheal(c *ssCtx) {
+// never leaves a claim behind. True when the child was started.
+func ssDashSpawnSelfheal(c *ssCtx) bool {
 	days := ssDashSelectedDays(c)
 	exe, err := os.Executable()
 	if err != nil {
 		stLogSpawnFailure(c.snap, "dashboard self-heal spawn failed: OSError: "+err.Error())
-		return
+		return false
 	}
 	argv := []string{exe, "dashboard", "--quiet", "--days", strconv.FormatInt(days, 10), "--force"}
 	if !ssDashClaim(c) {
-		return
+		return false
 	}
 	env := ssMiscBaseEnv(c)
 	env = setEnv(env, "TOKEN_OPTIMIZER_INTERACTIVE", "1")
@@ -148,9 +148,10 @@ func ssDashSpawnSelfheal(c *ssCtx) {
 			_ = os.Remove(marker)
 		}
 		stLogSpawnFailure(c.snap, "dashboard self-heal spawn failed: OSError: "+err.Error())
-		return
+		return false
 	}
 	ssDashReplacePid(marker, me, strconv.Itoa(pid))
+	return true
 }
 
 // ssDashSelectedDays is dashboard_history.selected_days(RUNTIME_DIR, TRENDS_DB).
