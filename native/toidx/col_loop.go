@@ -106,7 +106,67 @@ func colIsFileCollected(e *colEnv, db *pyDB, path string) bool {
 	if row == nil {
 		return false
 	}
-	collected, ok := e.colParseCollected(row[0])
+	return colCollectedSince(e, db, path, row[0], nil)
+}
+
+// colCollectedRows is session_log's and session_log_aliases' collected_at per
+// path (session_log first, as colIsFileCollected looks them up), read once
+// before the file loop. A path's collected_at only moves forward and a row
+// that leaves session_log becomes an alias with the same value, so a "yes"
+// from this snapshot is what the live lookup would answer; anything else is
+// asked live.
+type colCollectedRows struct {
+	at       map[string]any
+	observed map[string]any // session_log.transcript_mtime
+}
+
+func colLoadCollectedRows(db *pyDB) *colCollectedRows {
+	r := &colCollectedRows{at: map[string]any{}, observed: map[string]any{}}
+	rows, err := db.query("SELECT jsonl_path, collected_at FROM session_log_aliases")
+	if err != nil {
+		return nil
+	}
+	for _, row := range rows {
+		if p, ok := row[0].(string); ok {
+			r.at[p] = row[1]
+		}
+	}
+	rows, err = db.query("SELECT jsonl_path, collected_at, transcript_mtime FROM session_log")
+	if err != nil {
+		return nil
+	}
+	for _, row := range rows {
+		if p, ok := row[0].(string); ok {
+			r.at[p] = row[1] // session_log wins over an alias of the same path
+			r.observed[p] = row[2]
+		}
+	}
+	return r
+}
+
+// colIsFileCollectedFast answers from the snapshot when it says collected;
+// otherwise it asks colIsFileCollected.
+func colIsFileCollectedFast(e *colEnv, db *pyDB, rows *colCollectedRows, path string) bool {
+	if rows != nil {
+		if at, ok := rows.at[path]; ok {
+			obs, has := rows.observed[path]
+			var observed *any
+			if has {
+				observed = &obs
+			}
+			if colCollectedSince(e, db, path, at, observed) {
+				return true
+			}
+		}
+	}
+	return colIsFileCollected(e, db, path)
+}
+
+// colCollectedSince is the rest of _is_file_collected once the collected_at
+// of path is known: no file (or subagent file) changed after it. observed is
+// session_log.transcript_mtime when the caller has it (nil: queried).
+func colCollectedSince(e *colEnv, db *pyDB, path string, at any, observed *any) bool {
+	collected, ok := e.colParseCollected(at)
 	if !ok {
 		return false
 	}
@@ -115,9 +175,14 @@ func colIsFileCollected(e *colEnv, db *pyDB, path string) bool {
 		return false
 	}
 	if st.Size() > colLargeBytes {
-		obs, err := db.queryRow("SELECT transcript_mtime FROM session_log WHERE jsonl_path=?", path)
-		colMust(err)
-		if obs != nil && !colSameMtime(obs[0], colStatMtime(st)) {
+		if observed == nil {
+			obs, err := db.queryRow("SELECT transcript_mtime FROM session_log WHERE jsonl_path=?", path)
+			colMust(err)
+			if obs != nil {
+				observed = &obs[0]
+			}
+		}
+		if observed != nil && !colSameMtime(*observed, colStatMtime(st)) {
 			return false
 		}
 	}
@@ -384,10 +449,11 @@ func colCore(e *colEnv) colLoopOut {
 	// killed collect keeps the files it committed; the next run goes on with
 	// the rest (each file's writes are idempotent).
 	colCommitFile(db)
+	collected := colLoadCollectedRows(db) // two queries instead of two per transcript
 	newCount := int64(0)
 	for _, f := range files {
 		path := f.Path
-		if colIsFileCollected(e, db, path) && !stale[path] {
+		if colIsFileCollectedFast(e, db, collected, path) && !stale[path] {
 			continue
 		}
 		if budgets.CountCapped && maxPerRun != 0 && !rebuild && newCount >= maxPerRun {

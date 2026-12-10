@@ -466,12 +466,38 @@ func colCtdSessionPath(e *colEnv, db *pyDB, uuid any) (string, bool) {
 	if strings.ContainsAny(name, `*?[]/\`) {
 		colFail("counted_uuid_glob_chars")
 	}
+	// The glob over every project folder is memoized for the collect run: the
+	// counted tail asks it for every event of a session that has no row, which
+	// cost thousands of stat calls (seconds) on every flush.
+	if hit, ok := e.ctdGlobMemo[name]; ok {
+		return hit, hit != ""
+	}
 	base := filepath.Join(e.claudeDir, "projects")
 	if !colCtdExists(base) {
 		return "", false
 	}
+	if e.ctdGlobMemo == nil {
+		// Each project folder is listed once; a name then costs one map lookup
+		// and a stat per folder that holds it (names are case-insensitive, as
+		// the stat of <folder>/<name>.jsonl was).
+		e.ctdProjIndex = map[string][]string{}
+		for _, d := range colCtdGlobLevel([]string{base}, colCtdAny, true) {
+			ents, err := colListDir(d)
+			if err != nil {
+				continue
+			}
+			for _, en := range ents {
+				k := strings.ToLower(en.Name())
+				if strings.HasSuffix(k, ".jsonl") {
+					e.ctdProjIndex[k] = append(e.ctdProjIndex[k], d)
+				}
+			}
+		}
+		e.ctdGlobMemo = map[string]string{}
+	}
 	best, bestM := "", 0.0
-	for _, d := range colCtdGlobLevel([]string{base}, colCtdAny, true) {
+	defer func() { e.ctdGlobMemo[name] = best }()
+	for _, d := range e.ctdProjIndex[strings.ToLower(name+".jsonl")] {
 		p := filepath.Join(d, name+".jsonl")
 		st, err := os.Stat(p)
 		if err != nil {

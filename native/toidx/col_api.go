@@ -110,6 +110,12 @@ type colEnv struct {
 
 	// Test hooks: unit tests replace what would spawn or touch the real machine.
 	Spawn func(argv []string, env []string) bool
+
+	// colCtdSessionPath's glob fallback, memoized for the run: the project
+	// folders holding each lower-cased file name, and per session name the
+	// transcript found ("" = none).
+	ctdProjIndex map[string][]string
+	ctdGlobMemo  map[string]string
 }
 
 // monotonic is time.monotonic() in seconds.

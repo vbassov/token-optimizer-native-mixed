@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime/pprof"
 	"strconv"
 	"strings"
 	"time"
@@ -95,6 +96,11 @@ func runCollect(args []string) int {
 		}
 	}
 	e.Drain = colDrainMode(args, e)
+	if p := os.Getenv("TOKEN_OPTIMIZER_COLLECT_CPUPROFILE"); p != "" {
+		if f, err := os.Create(p); err == nil && pprof.StartCPUProfile(f) == nil {
+			defer func() { pprof.StopCPUProfile(); f.Close() }()
+		}
+	}
 	ptPluginRoot = exFindPluginRoot() // pricing/prices.json (col_ctx_price.go)
 	// _dispatch_collect arms a 20 s deadline only on the hook path without --rebuild.
 	if e.Drain == "" && !e.Rebuild && !e.Worker {
