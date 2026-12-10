@@ -117,6 +117,17 @@ func colTBQuery(db *pyDB, sql string, args ...any) [][]any {
 
 func colTBCommit(db *pyDB) { colTBCheck(db.commit()) }
 
+// colTBYield commits what an evidence pass wrote so far before it reads the
+// next transcript, so the trends.db write lock is never held across a read
+// (audit D1: up to a second per pass). Each session's or file's rows stand on
+// their own (INSERT OR IGNORE / REPLACE, re-derived when missing), as the
+// upgrade drain's per-session commits already relied on.
+func colTBYield(db *pyDB) {
+	if db.inTransaction() {
+		colTBCommit(db)
+	}
+}
+
 func colTBColumns(db *pyDB, table string) map[string]bool {
 	cols := map[string]bool{}
 	for _, r := range colTBQuery(db, "PRAGMA table_info("+table+")") {

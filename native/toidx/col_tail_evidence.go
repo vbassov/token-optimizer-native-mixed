@@ -94,6 +94,7 @@ func colTBArchiveVoid(e *colEnv, db *pyDB, maxSessions int, deadline float64) py
 		var order []int64
 		paths := map[int64][]string{}
 		aborted := false
+		colTBYield(db) // the previous session's rows: not held while these files are read
 		for i, path := range colAVSessionFiles(parent) {
 			ids, ok := colAVFullResultIDs(path, expected, i > 0)
 			if !ok {
@@ -563,6 +564,7 @@ func colTBLeanReceivers(e *colEnv, db *pyDB, maxFiles int, deadline float64) pyO
 			continue
 		}
 		scanned++
+		colTBYield(db) // what the loop wrote so far: not held while the transcript is read
 		found, ok := colLRScan(path, receiver, targets)
 		if !ok {
 			unavailable++
