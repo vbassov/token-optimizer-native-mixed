@@ -9,6 +9,7 @@ package main
 
 import (
 	"os"
+	"sort"
 	"strings"
 )
 
@@ -171,8 +172,11 @@ func colMeasureHint(text string) string {
 // savings"); upstream R14 (98e1b125) dropped that for the rebuild but not
 // here. The 5.4.9 streaming bug (cac1ddd8) was in transcript parsing: it kept
 // the first streamed chunk of a request's output instead of the last, and left
-// subagent output out of session_log. No hook writer was involved, so the
-// event tables hold no rows the bug produced and none to deduplicate.
+// subagent output out of session_log. The event tables are kept, but their
+// exact duplicates (equal in every column but the id) go: one row per event
+// stays, the lowest id (colDedupeExactRows). counted_reread is keyed by
+// event_key and cannot hold an exact duplicate; its rows for a removed event
+// go with it.
 func colMigrateStreamingDedup(e *colEnv, db *pyDB) {
 	err := func() error {
 		if _, err := db.exec("PRAGMA user_version = 3"); err != nil {
@@ -189,12 +193,17 @@ func colMigrateStreamingDedup(e *colEnv, db *pyDB) {
 				return err
 			}
 		}
+		for _, t := range []struct{ table, key string }{{"savings_events", "se:"}, {"compression_events", "ce:"}} {
+			if err := colDedupeExactRows(db, t.table, t.key); err != nil {
+				return err
+			}
+		}
 		if err := db.commit(); err != nil {
 			return err
 		}
 		if !e.Quiet {
 			e.print("[Token Optimizer] Migrated to v5.4.9 streaming-aware token counting.")
-			e.print("  Old session data cleared; recorded savings kept. Your next session will rebuild automatically.")
+			e.print("  Old session data cleared; recorded savings kept, duplicates removed. Your next session will rebuild automatically.")
 		}
 		return nil
 	}()
@@ -205,6 +214,43 @@ func colMigrateStreamingDedup(e *colEnv, db *pyDB) {
 		}
 		e.warn("  [Token Optimizer] migration failed: " + pe.msg + "\n")
 	}
+}
+
+// colDedupeExactRows deletes the rows of table equal to an older row in every
+// column but the primary key (NULLs equal, as GROUP BY has it), keeping the
+// lowest rowid, and the counted_reread rows keyed keyPrefix+<removed id>.
+// Idempotent: a second run finds nothing to delete. No commit.
+func colDedupeExactRows(db *pyDB, table, keyPrefix string) error {
+	info, err := db.query("PRAGMA table_info(" + table + ")")
+	if err != nil {
+		return err
+	}
+	var cols []string
+	for _, r := range info {
+		name, ok := r[1].(string)
+		if !ok {
+			continue
+		}
+		if pk, _ := pyColInt(r[5]); pk != 0 {
+			continue // id: the rowid every row differs in
+		}
+		cols = append(cols, `"`+strings.ReplaceAll(name, `"`, `""`)+`"`)
+	}
+	if len(cols) == 0 {
+		return nil
+	}
+	sort.Strings(cols)
+	dupes := "SELECT rowid AS rid FROM " + table + " WHERE rowid NOT IN (SELECT MIN(rowid) FROM " + table +
+		" GROUP BY " + strings.Join(cols, ", ") + ")"
+	if have, err := colTableColumns(db, "counted_reread"); err != nil {
+		return err
+	} else if have["event_key"] {
+		if _, err := db.exec("DELETE FROM counted_reread WHERE event_key IN (SELECT ? || rid FROM ("+dupes+"))", keyPrefix); err != nil {
+			return err
+		}
+	}
+	_, err = db.exec("DELETE FROM " + table + " WHERE rowid IN (" + dupes + ")")
+	return err
 }
 
 // colRank is _session_rank(message_count, input_tokens, output_tokens).

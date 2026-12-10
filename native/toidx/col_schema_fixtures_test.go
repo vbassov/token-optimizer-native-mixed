@@ -395,8 +395,7 @@ var fxV548Seed = []string{
 	`INSERT INTO model_daily VALUES ('2026-04-01', 'claude-sonnet-4', 1200)`,
 	`INSERT INTO skill_daily VALUES ('2026-04-01', 'x', 1, 2)`,
 	`INSERT INTO subagent_daily VALUES ('2026-04-01', 'Explore', 3)`,
-	// Two identical rows: nothing in the 5.4.8 writers or the streaming bug
-	// tells a duplicate from two real events, so both stay.
+	// Two identical rows: init keeps both; the v2 recount keeps one.
 	`INSERT INTO savings_events (timestamp, event_type, tokens_saved, cost_saved_usd, session_id, detail)
 	 VALUES ('2026-04-01T10:05:00', 'tool_archive', 5000, 0.015, '` + fxUUID1 + `', 'a')`,
 	`INSERT INTO savings_events (timestamp, event_type, tokens_saved, cost_saved_usd, session_id, detail)
@@ -458,16 +457,29 @@ func TestTrendsFixtureV2Init(t *testing.T) {
 }
 
 // The v2 -> v3 recount (colMigrateStreamingDedup, reached from colCore)
-// clears the session tables but keeps the hook-recorded savings, duplicates
-// included; a second collect changes nothing.
+// clears the session tables, keeps the hook-recorded savings and removes
+// their exact duplicates (the lowest id stays, with its counted row); a
+// second collect changes nothing.
 func TestTrendsFixtureV2RecountKeepsSavings(t *testing.T) {
 	e := fxEnv(t)
 	fxBuild(t, e, fxV548Schema, 2, fxV548Seed...)
 	fxInit(t, e)
 	seed := fxOpen(t, e)
-	if _, err := seed.exec("INSERT INTO counted_reread (event_key, source, session_uuid, tokens) VALUES ('se:1', 'se', '" +
-		fxUUID1 + "', 5000)"); err != nil {
-		t.Fatal(err)
+	for _, q := range []string{
+		// The counted rows of the kept row (id 1) and of its duplicate (id 2).
+		"INSERT INTO counted_reread (event_key, source, session_uuid, tokens) VALUES ('se:1', 'se', '" + fxUUID1 + "', 5000)",
+		"INSERT INTO counted_reread (event_key, source, session_uuid, tokens) VALUES ('se:2', 'se', '" + fxUUID1 + "', 5000)",
+		// Equal to the duplicates but for the detail: a distinct event.
+		"INSERT INTO savings_events (timestamp, event_type, tokens_saved, cost_saved_usd, session_id, session_uuid, detail) " +
+			"SELECT timestamp, event_type, tokens_saved, cost_saved_usd, session_id, session_uuid, 'b' FROM savings_events WHERE id = 1",
+		// An exact duplicate of compression row 1.
+		"INSERT INTO compression_events (timestamp, session_id, session_uuid, feature, command_pattern, original_tokens, " +
+			"compressed_tokens, compression_ratio) SELECT timestamp, session_id, session_uuid, feature, command_pattern, " +
+			"original_tokens, compressed_tokens, compression_ratio FROM compression_events WHERE id = 1",
+	} {
+		if _, err := seed.exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
 	}
 	if err := seed.commit(); err != nil {
 		t.Fatal(err)
@@ -488,6 +500,18 @@ func TestTrendsFixtureV2RecountKeepsSavings(t *testing.T) {
 			map[string]int64{"session_log": 0, "savings_events": 3, "compression_events": 2, "counted_reread": 1})
 		if n := fxInt(t, db, "SELECT SUM(tokens_saved) FROM savings_events"); n != 10700 {
 			t.Errorf("%s: savings tokens = %d, want 10700", stage, n)
+		}
+		if n := fxInt(t, db, "SELECT COUNT(*) FROM savings_events WHERE detail = 'a' AND id = 1"); n != 1 {
+			t.Errorf("%s: the lowest id of the duplicates is not the one kept", stage)
+		}
+		if n := fxInt(t, db, "SELECT COUNT(*) FROM savings_events WHERE detail = 'b'"); n != 1 {
+			t.Errorf("%s: %d rows of the distinct event, want 1", stage, n)
+		}
+		if v := fxScalar(t, db, "SELECT event_key FROM counted_reread"); v != "se:1" {
+			t.Errorf("%s: counted row kept = %v, want se:1", stage, v)
+		}
+		if n := fxInt(t, db, "SELECT SUM(original_tokens) FROM compression_events"); n != 4900 {
+			t.Errorf("%s: compression tokens = %d, want 4900", stage, n)
 		}
 		if v := fxInt(t, db, "PRAGMA user_version"); v != 3 {
 			t.Errorf("%s: user_version = %d, want 3", stage, v)
