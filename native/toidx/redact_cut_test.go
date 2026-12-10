@@ -124,8 +124,9 @@ func TestCutCleanTextIsByteIdentical(t *testing.T) {
 		}
 		collapsed := strings.Join(strings.Fields(text), " ")
 		for _, limit := range []int{12, 60, 200, 400} {
-			if got := upsSafeRecovered(text, limit); got != collapsed[:limit] {
-				t.Errorf("scalar of %d chars, limit %d: %q, want %q", len(text), limit, got, collapsed[:limit])
+			want := collapsed[:min(limit, len(collapsed))] // Python's slice stops at the end
+			if got := upsSafeRecovered(text, limit); got != want {
+				t.Errorf("scalar of %d chars, limit %d: %q, want %q", len(text), limit, got, want)
 			}
 		}
 	}
