@@ -72,22 +72,31 @@ func colCollectSessions(e *colEnv) int {
 	rebuild := e.Rebuild || out.Rebuild
 	drain := e.Drain
 
+	// Each step commits what it wrote before the next one starts, so the write
+	// lock is not held across their transcript reads (D1); every step's writes
+	// are idempotent and the next collect redoes what a killed one left.
 	colSwallow(func() { colStepBackfillMetrics(e) })
+	colCommitFile(db)
 
 	dailyTruncated := false
 	if colSwallow(func() { dailyTruncated = colStepBackfillDaily(e) }) {
 		dailyTruncated = true
 	}
+	colCommitFile(db)
 	colSwallow(func() { colStepPretoolAnchor(e) })
+	colCommitFile(db)
 
 	// The counted tail owns its own try/except (it returns max(1, partial) on error).
 	countedPending := colStepCountedTail(e)
+	colCommitFile(db)
 
 	if drain == "inline" || drain == "full" {
 		colSwallow(func() { colStepStudy(e) })
 	}
 
 	// ATOMICITY INVARIANT: the aggregate rebuild commits only on the next line.
+	// It is the one transaction kept whole: the DELETE-then-reINSERT of the
+	// aggregate tables must never be seen half done.
 	colStepAggregates(e)
 	if err := db.commit(); err != nil {
 		colDBFail(err)

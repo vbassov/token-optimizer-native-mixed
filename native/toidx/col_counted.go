@@ -782,6 +782,9 @@ func colCtdUpdate(e *colEnv, db *pyDB, maxSessions int, deadline float64, st *co
 		}
 		return todo[a].grp.uuid > todo[b].grp.uuid
 	})
+	// Commit before each transcript walk and after it, so hook writers never
+	// wait for a walk (each session's rows stand on their own).
+	colCtdCommit(db)
 	for i, t := range todo {
 		if i >= maxSessions {
 			break
@@ -790,6 +793,7 @@ func colCtdUpdate(e *colEnv, db *pyDB, maxSessions int, deadline float64, st *co
 			break
 		}
 		colCtdSession(e, db, t, stored, direct, mod, tables, st)
+		colCtdCommit(db)
 	}
 	colCtdCommit(db)
 	if !e.Quiet && st.rows > 0 {

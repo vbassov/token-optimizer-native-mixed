@@ -375,12 +375,14 @@ func colCore(e *colEnv) colLoopOut {
 	if hasDeadline {
 		deadline = e.monotonic() + budgets.ParseSeconds
 	}
-	commitBatch := int64(budgets.CommitBatch)
-	if commitBatch == 0 {
-		commitBatch = e.intEnv("TOKEN_OPTIMIZER_COLLECT_COMMIT_BATCH", colCollectCommitBatch)
-	}
 	maxPerRun := e.intEnv("TOKEN_OPTIMIZER_COLLECT_MAX_PER_RUN", colCollectMaxPerRun)
 
+	// Every transcript commits its own writes before the next one is parsed
+	// (Python committed every 200), so the trends.db write lock is never held
+	// across a parse and hook writers wait for one file's writes at most. A
+	// killed collect keeps the files it committed; the next run goes on with
+	// the rest (each file's writes are idempotent).
+	colCommitFile(db)
 	newCount := int64(0)
 	for _, f := range files {
 		path := f.Path
@@ -395,24 +397,27 @@ func colCore(e *colEnv) colLoopOut {
 			out.ParseTruncated = true
 			break
 		}
-		if !colIngest(e, db, f, &out, live, rebuild, opt) {
+		counted := colIngest(e, db, f, &out, live, rebuild, opt)
+		colCommitFile(db)
+		if !counted {
 			if out.ParseTruncated {
 				break
 			}
 			continue
 		}
 		newCount++
-		if commitBatch == 0 {
-			colFail("collect_commit_batch_zero") // ZeroDivisionError in Python
-		}
-		if newCount%commitBatch == 0 {
-			if err := db.commit(); err != nil && colDBErr(err) == nil {
-				panic(err)
-			}
-		}
 	}
 	out.NewCount = int(newCount)
 	return out
+}
+
+// colCommitFile commits what collect wrote so far. A database error leaves the
+// transaction to the next commit (the batch commit of the Python loop ignored
+// it the same way).
+func colCommitFile(db *pyDB) {
+	if err := db.commit(); err != nil && colDBErr(err) == nil {
+		panic(err)
+	}
 }
 
 // colLogCols says which optional session_log columns this database has.

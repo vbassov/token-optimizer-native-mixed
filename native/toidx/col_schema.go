@@ -201,8 +201,11 @@ func colConnectTrendsErr(path string) (*pyDB, error) {
 	if err != nil {
 		return nil, err
 	}
+	// synchronous=NORMAL: collect commits after every transcript, and in WAL
+	// mode NORMAL cannot corrupt the file; a power loss can only drop the last
+	// commits, which the next collect writes again.
 	for _, p := range []string{"PRAGMA busy_timeout=5000",
-		"PRAGMA wal_autocheckpoint=100", "PRAGMA journal_size_limit=67108864"} {
+		"PRAGMA wal_autocheckpoint=100", "PRAGMA journal_size_limit=67108864", "PRAGMA synchronous=NORMAL"} {
 		if _, err := db.exec(p); err != nil {
 			db.close()
 			return nil, err

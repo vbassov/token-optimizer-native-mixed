@@ -175,7 +175,10 @@ func colCtdMarkerPass(e *colEnv, db *pyDB, maxFiles int, deadline float64, st *c
 	processed := false
 	last, lastSet := cursor, cursorStr
 	for _, sp := range paths {
-		if processed && e.Drain == "full" {
+		// The full drain records its progress after every file; the other
+		// passes do it after a file that wrote, so the write lock is not held
+		// while the next transcript is walked.
+		if processed && (e.Drain == "full" || db.inTransaction()) {
 			colCtdCommitMarkerCursor(db, last)
 			processed = false
 		}

@@ -57,11 +57,11 @@ type colFile struct {
 	size    int64 // st_size: breaks mtime ties in the newest-first order
 }
 
-// colBudgets is one entry of measure._COLLECT_DRAIN_BUDGETS.
+// colBudgets is one entry of measure._COLLECT_DRAIN_BUDGETS (its commit_batch
+// is gone: the per-file loop commits after every transcript).
 type colBudgets struct {
 	CountCapped     bool
 	ParseSeconds    float64 // 0: no wall-clock limit (Python None)
-	CommitBatch     int     // 0: _COLLECT_COMMIT_BATCH (Python None)
 	DailySeconds    float64
 	CountedSessions int
 	CountedSeconds  float64 // 0: no deadline (Python None)
@@ -75,16 +75,15 @@ const (
 // colDrainBudgets: measure._COLLECT_DRAIN_BUDGETS. Key "" is Python's None
 // (the hook path), "inline" a user-run collect, "full" the upgrade drain.
 var colDrainBudgets = map[string]colBudgets{
-	"":       {true, 0, 0, 10.0, colCountedMaxSessionsPerPass, colCountedPassDeadline},
-	"inline": {false, 15.0, 20, 15.0, 1_000_000_000, 30.0},
-	"full":   {false, 0, 1, 3600.0, 1_000_000_000, 0},
+	"":       {true, 0, 10.0, colCountedMaxSessionsPerPass, colCountedPassDeadline},
+	"inline": {false, 15.0, 15.0, 1_000_000_000, 30.0},
+	"full":   {false, 0, 3600.0, 1_000_000_000, 0},
 }
 
 // Constants of measure.py (env-tunable there).
 const (
 	colUsageParserVersion  = 3 // measure._USAGE_PARSER_VERSION
 	colCollectMaxPerRun    = 150
-	colCollectCommitBatch  = 200
 	colInitialBackfillDays = 365
 	colInitialBackfillMax  = 5
 )
