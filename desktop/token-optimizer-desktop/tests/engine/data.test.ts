@@ -209,7 +209,11 @@ test('a status command that times out keeps the last savings and does not throw'
   const first = stored(w)
   expect(first?.savings?.sessionTokens).toBe(41_000)
   expect(first?.savings?.daily.length).toBe(30)
+  // The start's quick refresh asks for the clock and quality only; the savings refresh asks for everything.
   expect(w.runs.find(argv => argv.includes('status-bar'))).toEqual([
+    EXE, 'status-bar', '--session', 'sess-1', '--json', '--no-savings',
+  ])
+  expect(w.runs.find(argv => argv.includes('status-bar') && !argv.includes('--no-savings'))).toEqual([
     EXE, 'status-bar', '--session', 'sess-1', '--json',
   ])
 

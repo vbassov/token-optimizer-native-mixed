@@ -366,13 +366,15 @@ export function stub(on: On, patch: Partial<Omit<World, 'clock' | 'runs' | 'toas
     if (argv[0] === 'git') return ok('feat/band\n')
     if (argv.includes('status-bar')) {
       const s = w.status
+      // --no-savings (clock and quality refreshes): tokopt leaves savings out.
+      const lite = argv.includes('--no-savings')
       const answer = ok(
         JSON.stringify({
           schema: 1,
-          savings: s.savings ? { unit: 'tokens', ...s.savings } : null,
-          ...(s.savings_headline !== undefined ? { savings_headline: s.savings_headline } : {}),
-          savings_state: s.savings_state,
-          savings_reason: s.savings_reason,
+          savings: !lite && s.savings ? { unit: 'tokens', ...s.savings } : null,
+          ...(!lite && s.savings_headline !== undefined ? { savings_headline: s.savings_headline } : {}),
+          savings_state: lite ? 'unavailable' : s.savings_state,
+          savings_reason: lite ? 'savings not requested' : s.savings_reason,
           last_request_epoch: s.requestAgoS === null ? null : NOW_MS / 1000 - s.requestAgoS,
           cache_lifetime: s.cache_lifetime,
           last_checkpoint_epoch: NOW_MS / 1000 - 120,

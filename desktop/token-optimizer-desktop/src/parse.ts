@@ -31,8 +31,12 @@ export type StatusBar = {
   earlierCheckpoint: EarlierCheckpoint
   /** Compactions counted in the transcript; the quality cache can lag one. */
   compactions: number | null
-  /** The session's quality cache as status-bar found it; null when there is none (or an older install). */
-  quality: Quality | null
+  /**
+   * The session's quality cache as status-bar found it; null when there is none,
+   * undefined when the answer has no `quality` key (an older binary): the band
+   * then keeps what it knew.
+   */
+  quality: Quality | null | undefined
 }
 
 export type EarlierCheckpoint = { epoch: number; about: string | null } | null
@@ -280,7 +284,7 @@ export function parseStatusBar(json: unknown, nowEpoch: number = Date.now() / 10
       const n = num(out.compactions)
       return n !== null && n >= 0 ? Math.floor(n) : null
     })(),
-    quality: parseQualityCache(out.quality, nowEpoch),
+    quality: 'quality' in out ? parseQualityCache(out.quality, nowEpoch) : undefined,
   }
 }
 

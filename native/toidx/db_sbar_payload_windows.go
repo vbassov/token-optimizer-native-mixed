@@ -122,7 +122,13 @@ Options:
   --json           accepted for convention; output is always JSON
   --transcript P   read this transcript instead of looking it up by id
   --sync           compute savings now and rewrite the cache (the refresh child)
+  --no-savings     skip savings: no cache read, no background refresh; savings
+                   stays null with savings_reason "savings not requested"
+                   (the band's clock and quality refreshes)
 `
+
+// dbSbarNotRequested is savings_reason under --no-savings.
+const dbSbarNotRequested = "savings not requested"
 
 // ---- Python exceptions -----------------------------------------------------------------------
 
@@ -678,8 +684,9 @@ func dbSbarPrefixMatches(c *dbCtx, prefix string) []string {
 // ---- status_bar_payload ----------------------------------------------------------------------
 
 // dbSbarPayload mirrors status_bar_payload(session_id, transcript, sync). transcript nil
-// is None.
-func dbSbarPayload(c *dbCtx, session string, transcript *string, sync bool) jsonObj {
+// is None. noSavings (--no-savings) leaves out the savings block: nothing reads the
+// savings cache or starts the detached refresh.
+func dbSbarPayload(c *dbCtx, session string, transcript *string, sync, noSavings bool) jsonObj {
 	sid := ptSanitizeSessionID(session)
 	note := ""
 	prefix := dbSbarPrefix(session)
@@ -780,6 +787,9 @@ func dbSbarPayload(c *dbCtx, session string, transcript *string, sync bool) json
 	}
 	dbSbarTry(func() { out = jsonObjSet(out, "quality", dbSbarQuality(c, sid, raw)) })
 
+	if noSavings {
+		return jsonObjSet(out, "savings_reason", dbSbarNotRequested)
+	}
 	// Every key below exists already, so a raise half-way leaves the updates made so far
 	// in out, as in Python.
 	if dbSbarTry(func() { out = dbSbarSavingsBlock(c, sid, out, sync) }) {
@@ -963,7 +973,7 @@ func dbSbarChildEnv(token string) []string {
 // ---- the subcommand --------------------------------------------------------------------------
 
 // runStatusBar is `toidx status-bar --session <id> [--json] [--transcript P] [--sync
-// [--release-lock]]`: one JSON object, exit 0 (2 on bad usage). Exit 75 (dbExitFallback)
+// [--release-lock]] [--no-savings]`: one JSON object, exit 0 (2 on bad usage). Exit 75 (dbExitFallback)
 // when this binary cannot handle the call.
 func runStatusBar(args []string) int {
 	stdout, stderr := ptTextStdout(os.Stdout), ptTextStdout(os.Stderr)
@@ -999,7 +1009,9 @@ func runStatusBar(args []string) int {
 	defer c.close()
 	ptPluginRoot = c.PluginRoot // the reused ports read it (prices.json)
 
-	sync := slices.Contains(args, "--sync")
+	// --no-savings wins over --sync: a clock or quality read never computes savings.
+	noSavings := slices.Contains(args, "--no-savings")
+	sync := slices.Contains(args, "--sync") && !noSavings
 	child := sync && slices.Contains(args, "--release-lock")
 	sid := ptSanitizeSessionID(session)
 	token := ""
@@ -1041,7 +1053,7 @@ func runStatusBar(args []string) int {
 		if t, ok := opt("--transcript"); ok {
 			transcript = &t
 		}
-		payload = dbSbarPayload(c, session, transcript, sync)
+		payload = dbSbarPayload(c, session, transcript, sync, noSavings)
 	}()
 	if token != "" {
 		dbStatusBarRelease(c, token)

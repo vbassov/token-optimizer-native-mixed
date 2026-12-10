@@ -159,10 +159,23 @@ test('the quality cache comes from the status command: the band does no lookup o
   assert.equal(s.quality?.compactions, 3)
   assert.ok(!looked.some(path => path.includes('quality-cache')))
 
-  // A failed read keeps the last known quality; an answer without one clears it.
+  // A failed read keeps the last known quality, and so does an answer without the
+  // key (an older binary, on a savings refresh too); an explicit null clears it.
   w.status = 'timeout'
   assert.equal((await gather(io, s)).quality?.score, 81)
+  const keyless: DataIo = {
+    ...io,
+    run: async (argv, init) => {
+      const out = await io.run(argv, init)
+      if (!argv.includes('status-bar')) return out
+      const { quality: _dropped, ...rest } = JSON.parse(out.stdout)
+      return { ...out, stdout: JSON.stringify(rest) }
+    },
+  }
   w.status = 'ok'
+  delete w.files[`${DATA_DIR}/quality-cache-sess-1.json`]
+  assert.equal((await gather(keyless, s)).quality?.score, 81)
+  assert.equal((await gather(keyless, s, { savings: true })).quality?.score, 81)
   delete w.files[`${LEGACY_DIR}/quality-cache-sess-1.json`]
   delete w.files[`${DATA_DIR}/quality-cache-sess-1.json`]
   assert.equal((await gather(io, s)).quality, null)
@@ -383,7 +396,8 @@ test('a refresh without savings takes only the clock facts from the status comma
   assert.ok(!reads.includes('/t/s.jsonl'))
   const launched = w.runs.filter(run => run.argv.includes('status-bar'))
   assert.equal(launched.length, 1)
-  assert.deepEqual(launched[0]?.argv, [EXE, 'status-bar', '--session', 'sess-1', '--json', '--transcript', '/t/s.jsonl'])
+  // --no-savings: tokopt skips its savings cache and never starts the background savings refresh.
+  assert.deepEqual(launched[0]?.argv, [EXE, 'status-bar', '--session', 'sess-1', '--json', '--transcript', '/t/s.jsonl', '--no-savings'])
   assert.equal(s.lastRequestEpoch, NOW_MS / 1000 - 30)
   assert.equal(s.cacheLifetime, '1h')
   // Savings and the checkpoint stay with the savings refreshes.
@@ -393,6 +407,11 @@ test('a refresh without savings takes only the clock facts from the status comma
   // No transcript known: the status command looks it up by the session id.
   const bare = withTokenOptimizer(world())
   await gather(fakeIo(bare), null, {})
+  assert.deepEqual(bare.runs.find(run => run.argv.includes('status-bar'))?.argv, [EXE, 'status-bar', '--session', 'sess-1', '--json', '--no-savings'])
+
+  // A savings refresh asks for everything.
+  bare.runs = []
+  await gather(fakeIo(bare), null, { savings: true })
   assert.deepEqual(bare.runs.find(run => run.argv.includes('status-bar'))?.argv, [EXE, 'status-bar', '--session', 'sess-1', '--json'])
 })
 

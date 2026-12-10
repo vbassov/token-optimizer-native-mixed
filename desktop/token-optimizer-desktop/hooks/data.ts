@@ -166,9 +166,13 @@ function trimTwo(path: string): string {
   return parts.length > 2 ? parts.slice(0, -2).join('/') : ''
 }
 
-/** The arguments of `tokopt status-bar` for one session. */
-function statusBarArgs(sid: string, transcript?: string): string[] {
-  return ['status-bar', '--session', sid, '--json', ...(transcript ? ['--transcript', transcript] : [])]
+/**
+ * The arguments of `tokopt status-bar` for one session. Without savings the call
+ * passes `--no-savings`: the binary then skips its savings cache and never starts
+ * the background savings refresh (an older binary ignores the flag).
+ */
+function statusBarArgs(sid: string, transcript?: string, savings = true): string[] {
+  return ['status-bar', '--session', sid, '--json', ...(transcript ? ['--transcript', transcript] : []), ...(savings ? [] : ['--no-savings'])]
 }
 
 /**
@@ -192,15 +196,17 @@ export async function runMeasure(
 /**
  * `tokopt status-bar --json`; 'outdated' when the install has no
  * such command (it prints usage, not JSON), 'nobinary' before the download,
- * null when it fails, times out or prints something else.
+ * null when it fails, times out or prints something else. `savings: false`
+ * asks only for the clock and quality facts (`--no-savings`).
  */
 export async function readStatusBar(
   io: DataIo,
   root: TokenOptimizerRoot,
   sid: string,
   transcript?: string,
+  savings = true,
 ): Promise<StatusBar | 'outdated' | 'nobinary' | null> {
-  const args = statusBarArgs(sid, transcript)
+  const args = statusBarArgs(sid, transcript, savings)
   let result: { exitCode: number; stdout: string; stderr?: string }
   try {
     result = await runMeasure(io, root, args, { timeoutMs: STATUS_TIMEOUT_MS })
@@ -282,16 +288,18 @@ export async function gather(
   // The quality cache and the clock facts (latest request, cache-write TTL) come from the
   // status command on every refresh: it finds the session's cache and reads only the
   // transcript's tail, so the band never looks either up itself. A refresh that does not
-  // read savings takes only those; everything else it answers is left to the savings refreshes.
-  // A failed or timed-out read keeps the last known quality, as it keeps the last savings.
+  // read savings asks for only those (`--no-savings`: no savings cache read, no background
+  // savings refresh); everything else it answers is left to the savings refreshes.
+  // A failed or timed-out read keeps the last known quality, as it keeps the last savings,
+  // and so does an answer without a `quality` key (an older binary): only null clears it.
   let quality: Quality | null = base?.quality ?? null
   let transcriptState: { lastRequestEpoch: number | null; cacheLifetime: '1h' | '5m' | null } | null = null
 
   if (sid) {
     const root = options.savings ? await findTokenOptimizerRoot(io, home) : await attempt(() => findTokenOptimizerRoot(io, home), null)
-    const answer = root ? await readStatusBar(io, root, sid, options.transcript) : null
+    const answer = root ? await readStatusBar(io, root, sid, options.transcript, options.savings === true) : null
     const answered = answer !== null && typeof answer === 'object'
-    if (answered) quality = answer.quality
+    if (answered && answer.quality !== undefined) quality = answer.quality
     if (options.savings) {
       notFound = root === null
       status = answer

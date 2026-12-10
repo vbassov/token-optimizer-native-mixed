@@ -245,6 +245,12 @@ test('status bar: bad day entries count as zero, missing totals as null', () => 
   assert.equal(s?.savings?.last30Tokens, null)
 })
 
+test('status bar: quality is undefined without the key (an older binary), null when the key says none', () => {
+  assert.equal(parseStatusBar(STATUS)?.quality, undefined)
+  assert.equal(parseStatusBar({ ...STATUS, quality: null })?.quality, null)
+  assert.equal(parseStatusBar({ ...STATUS, quality: { resource_health: 81 } })?.quality?.score, 81)
+})
+
 test('status bar: output that is not a JSON object reads as nothing', () => {
   assert.equal(parseStatusBar(''), null)
   assert.equal(parseStatusBar('Traceback (most recent call last):'), null)
