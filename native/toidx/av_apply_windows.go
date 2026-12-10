@@ -73,23 +73,13 @@ func avApplySafe(x *avCtx, args []string) (code int) {
 func (r *avApplyRun) try(fn func()) (exc string) {
 	defer func() {
 		if p := recover(); p != nil {
-			switch e := p.(type) {
-			case avExc:
-				exc = e.name
-			case dbRunwayExc, dbSvStoryExc:
-				exc = "Exception"
-			case ssStructRaise:
-				exc = avExcClass(e.what)
-			default:
-				if !r.wrote {
-					panic(p)
-				}
-				exc = "RuntimeError"
+			if !r.wrote {
+				panic(p)
 			}
+			exc = "RuntimeError" // past the first write nothing hands off
 		}
 	}()
-	fn()
-	return ""
+	return avCatch(fn)
 }
 
 // ---- argparse ------------------------------------------------------------------------------
@@ -372,20 +362,7 @@ func (r *avApplyRun) appendReceipt(receipt jsonObj) {
 
 // receiptOK is `try: _append_receipt(...) except OSError:` (false when it raised).
 func (r *avApplyRun) receiptOK(receipt jsonObj) bool {
-	ok := true
-	func() {
-		defer func() {
-			if p := recover(); p != nil {
-				if e, is := p.(avExc); is && e.name == "OSError" {
-					ok = false
-					return
-				}
-				panic(p)
-			}
-		}()
-		r.appendReceipt(receipt)
-	}()
-	return ok
+	return avCatchOnly(func() { r.appendReceipt(receipt) }, "OSError") == ""
 }
 
 // avUUIDHex is uuid.uuid4().hex.
@@ -1378,17 +1355,7 @@ func (r *avApplyRun) undo(receiptID string) jsonObj {
 		}
 	}
 	var result jsonObj
-	failed := ""
-	func() {
-		defer func() {
-			if p := recover(); p != nil {
-				e, is := p.(avExc)
-				if !is || !(e.name == "OSError" || e.name == "ValueError" || e.name == "UnicodeDecodeError" || e.name == "TypeError") {
-					panic(p)
-				}
-				failed = e.name
-			}
-		}()
+	failed := avCatchOnly(func() {
 		formatOK := false
 		if allOK {
 			formatOK = r.restoreFormat(backup)
@@ -1396,7 +1363,7 @@ func (r *avApplyRun) undo(receiptID string) jsonObj {
 		result = jsonObj{{"receipt_id", avUUIDHex()}, {"undo_of", receiptID}, {"ts", avNowISO()},
 			{"items", results}, {"ok", allOK && formatOK}}
 		r.appendReceipt(result)
-	}()
+	}, "OSError", "ValueError", "UnicodeDecodeError", "TypeError")
 	if failed != "" {
 		return jsonObj{{"ok", false}, {"error", "Undo could not be fully recorded."}, {"items", results}}
 	}

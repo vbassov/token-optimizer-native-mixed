@@ -331,18 +331,13 @@ func rpKWFiles(e *colEnv, days int64) (files []string) {
 	if days > 1e14 || days < -1e14 {
 		ptQFail("--days beyond the replay's range")
 	}
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(colHandoff); ok {
-				files = nil
-				return
-			}
-			panic(r)
-		}
-	}()
 	now := float64(e.now.UnixNano()) / 1e9
-	for _, f := range colFindJSONLSince(e, now-float64(days*86400)) {
-		files = append(files, f.Path)
+	if _, failed := catchAs[colHandoff](func() {
+		for _, f := range colFindJSONLSince(e, now-float64(days*86400)) {
+			files = append(files, f.Path)
+		}
+	}); failed {
+		return nil
 	}
 	return files
 }

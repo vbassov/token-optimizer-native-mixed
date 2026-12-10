@@ -20,16 +20,7 @@ func mcHint(c *ssCtx, s string) string {
 
 // mcPastWrite runs a step that follows a settings write: a value this port
 // cannot judge skips the step, because handing off would be too late.
-func mcPastWrite(step func()) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(ptQUnsure); !ok {
-				panic(r)
-			}
-		}
-	}()
-	step()
-}
+func mcPastWrite(step func()) { _ = catchSkip(step) }
 
 // mcSettingsForWrite is _read_settings_for_write(allow_missing=True).
 func mcSettingsForWrite(c *ssCtx) (jsonObj, bool) {

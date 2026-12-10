@@ -80,16 +80,15 @@ func pgHomeDisplay(p string) string {
 	return q
 }
 
-func pgPurgeDiscover(c *ssCtx, force bool) (plan *pgPurgePlan, ok bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
-				panic(r)
-			}
-			plan, ok = nil, false
-		}
-	}()
-	plan = &pgPurgePlan{}
+// pgPurgeDiscover is the plan, ok=false where this port cannot judge a part
+// of it (the reason in avWhy).
+func pgPurgeDiscover(c *ssCtx, force bool) (*pgPurgePlan, bool) {
+	plan, err := skipValue(func() *pgPurgePlan { return pgPurgeFind(c, force) })
+	return plan, err == nil
+}
+
+func pgPurgeFind(c *ssCtx, force bool) *pgPurgePlan {
+	plan := &pgPurgePlan{}
 	home, found := claudeHome()
 	if !found {
 		ptQFail("claude home")
@@ -139,7 +138,7 @@ func pgPurgeDiscover(c *ssCtx, force bool) (plan *pgPurgePlan, ok bool) {
 		// tokopt (formerly toidx) is the native daemon; Python only knew its own two names.
 		plan.ours = strings.Contains(name, "python") || strings.Contains(name, "measure") || strings.Contains(name, "tokopt") || strings.Contains(name, "toidx")
 	}
-	return plan, true
+	return plan
 }
 
 // pgTerminate is os.kill(pid, signal.SIGTERM) on Windows: TerminateProcess(15).

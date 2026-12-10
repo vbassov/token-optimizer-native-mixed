@@ -179,16 +179,13 @@ func mcPullKnobs(e *ptQEnv) {
 // is the one-line no-match, as in Python (where the port cannot judge a value
 // Python would have scored, the candidate scores 0.0 or the line is the
 // no-match too).
-func mcPullCheckpoint(e *ptQEnv, prompt, cwd, sid string) (text string) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
-				panic(r)
-			}
-			avWhy = ""
-			text = mcPullNoMatch
-		}
-	}()
+func mcPullCheckpoint(e *ptQEnv, prompt, cwd, sid string) string {
+	return skipOr(mcPullNoMatch, func() string { return mcPullBest(e, prompt, cwd, sid) })
+}
+
+// mcPullBest is pull_checkpoint's search: the best candidate's block, or the
+// no-match line.
+func mcPullBest(e *ptQEnv, prompt, cwd, sid string) string {
 	sidSafe := ""
 	if sid != "" {
 		if sidSafe = ptSanitizeSessionID(sid); sidSafe == "unknown" {
@@ -220,17 +217,8 @@ func mcPullCheckpoint(e *ptQEnv, prompt, cwd, sid string) (text string) {
 }
 
 // mcPullScore is checkpoint_relevance_score inside `except Exception: s = 0.0`.
-func mcPullScore(scorer *ssScorer, prompt string, cp ptQCheckpoint, cwd string) (s float64) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
-				panic(r)
-			}
-			avWhy = ""
-			s = 0
-		}
-	}()
-	return scorer.score(prompt, cp, cwd)
+func mcPullScore(scorer *ssScorer, prompt string, cp ptQCheckpoint, cwd string) float64 {
+	return skipOr(0.0, func() float64 { return scorer.score(prompt, cp, cwd) })
 }
 
 func mcPullFormat(e *ptQEnv, cp ptQCheckpoint, score float64) string {
@@ -260,18 +248,7 @@ func mcPullFormat(e *ptQEnv, cp ptQCheckpoint, score float64) string {
 }
 
 // mcPullSafe is `try: ... except Exception: return ""`.
-func mcPullSafe(fn func() string) (s string) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
-				panic(r)
-			}
-			avWhy = ""
-			s = ""
-		}
-	}()
-	return fn()
-}
+func mcPullSafe(fn func() string) string { return skipOr("", fn) }
 
 // mcPullBody is _read_body(path): the checkpoint without its two header lines.
 func mcPullBody(e *ptQEnv, path string) string {

@@ -138,7 +138,11 @@ func (d *ucDoctor) print() {
 	ucOptional(func() {
 		items, _ := ptQGet(mcRecsBlock(d.x.sc), "items", nil).([]any)
 		for _, it := range items {
-			if line, ok := mcRecsItemLine(it); ok && line != "" {
+			line, ok, err := mcRecsItemLine(it)
+			if err != nil {
+				return
+			}
+			if ok && line != "" {
 				c.Print("        " + line)
 			}
 		}

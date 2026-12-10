@@ -338,17 +338,18 @@ func cmSuffixIsPython(p string) bool {
 	return s == ".py"
 }
 
-// indexFile is CodeIndex.index_file.
-func (x *cmIndex) indexFile(path string, st os.FileInfo) bool {
+// indexFile is CodeIndex.index_file. The error is the store's database error
+// (the index is left as it stood, uncommitted).
+func (x *cmIndex) indexFile(path string, st os.FileInfo) (bool, error) {
 	rel, ok := cmRel(x.root, path)
 	if !ok {
-		return false
+		return false, nil
 	}
 	if st == nil {
 		var err error
 		if st, err = os.Stat(path); err != nil {
 			_ = x.drop(rel)
-			return false
+			return false, nil
 		}
 	}
 	limit := int64(prrMaxJSBytes)
@@ -362,33 +363,14 @@ func (x *cmIndex) indexFile(path string, st os.FileInfo) bool {
 		src, err := cmReadText(path)
 		if err != nil {
 			_ = x.drop(rel)
-			return false
+			return false, nil
 		}
 		facts = cmParseFile(path, x.root, src)
 	}
 	if err := x.store(rel, st.ModTime().UnixNano(), st.Size(), facts); err != nil {
-		panic(cmPanic{err})
+		return false, err
 	}
-	return true
-}
-
-// cmPanic carries a database error out of the store helpers (they run inside
-// cmGuard, which turns it back into an error).
-type cmPanic struct{ err error }
-
-// cmGuard runs f and returns the database error it panicked with.
-func cmGuard(f func()) (err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			if p, ok := r.(cmPanic); ok {
-				err = p.err
-				return
-			}
-			panic(r)
-		}
-	}()
-	f()
-	return nil
+	return true, nil
 }
 
 // refreshFile is CodeIndex.refresh_file.
@@ -411,7 +393,7 @@ func (x *cmIndex) refreshFile(path string) (bool, error) {
 		return false, err
 	}
 	if row == nil || row[0] != st.ModTime().UnixNano() || row[1] != st.Size() {
-		if err := cmGuard(func() { x.indexFile(p, st) }); err != nil {
+		if _, err := x.indexFile(p, st); err != nil {
 			return false, err
 		}
 		if err := x.db.commit(); err != nil {
@@ -545,7 +527,7 @@ func (x *cmIndex) sync(budget time.Duration) (cmSyncStats, error) {
 			timedOut = true
 			return false
 		}
-		if err := cmGuard(func() { x.indexFile(p, st) }); err != nil {
+		if _, err := x.indexFile(p, st); err != nil {
 			innerErr = err
 			return false
 		}

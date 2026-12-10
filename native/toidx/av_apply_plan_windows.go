@@ -28,28 +28,34 @@ type avExc struct{ name string }
 
 func avRaise(name string) { panic(avExc{name}) }
 
+// avCaught is an emulated Python exception the apply lanes' `except
+// Exception` catches, by its class name: avExc, the runway and story
+// exceptions of the reused dashboard code, and ssStructRaise.
+type avCaught interface{ avClass() string }
+
+func (e avExc) avClass() string         { return e.name }
+func (dbRunwayExc) avClass() string     { return "Exception" }
+func (dbSvStoryExc) avClass() string    { return "Exception" }
+func (e ssStructRaise) avClass() string { return avExcClass(e.what) }
+
 // avCatch runs fn as `try: ... except Exception:`; name is the class of the
 // exception caught ("" when fn returned). Hand-offs (ptQFail, colFail) are
 // not exceptions and go on up.
-func avCatch(fn func()) (name string) {
-	defer func() {
-		if r := recover(); r != nil {
-			switch e := r.(type) {
-			case avExc:
-				name = e.name
-			case dbRunwayExc:
-				name = "Exception"
-			case dbSvStoryExc:
-				name = "Exception"
-			case ssStructRaise:
-				name = avExcClass(e.what)
-			default:
-				panic(r)
-			}
-		}
-	}()
-	fn()
+func avCatch(fn func()) string {
+	if e, caught := catchAs[avCaught](fn); caught {
+		return e.avClass()
+	}
 	return ""
+}
+
+// avCatchOnly is avCatch for `except (names...)` over avExc: any other
+// exception goes on as it was raised.
+func avCatchOnly(fn func(), names ...string) string {
+	e, caught := catchAs[avExc](fn)
+	if caught && !containsStr(names, e.name) {
+		panic(e)
+	}
+	return e.name
 }
 
 // avExcClass is the class name a "Class: detail" message starts with.

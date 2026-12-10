@@ -296,16 +296,8 @@ func dkKwRound6(f float64) float64 {
 
 // dkKwIntOr0 is `int(v)` with TypeError / ValueError read as 0.
 func dkKwIntOr0(v any) (n int64) {
-	defer func() {
-		if r := recover(); r != nil {
-			if x, ok := r.(dkModExc); ok && (x.class == "TypeError" || x.class == "ValueError") {
-				n = 0
-				return
-			}
-			panic(r)
-		}
-	}()
-	return dkModIntOf(v)
+	dkModTryOnly(func() { n = dkModIntOf(v) }, "TypeError", "ValueError")
+	return n
 }
 
 // kwPingCostEst is facade._keepwarm_ping_cost_est(prefix, model) for any
@@ -683,18 +675,22 @@ type dkKwIn struct {
 }
 
 // kwDecide is keepwarm_auto.decide(facade, ...).
-func (c *dkModCtx) kwDecide(in dkKwIn) (out jsonObj) {
-	out = jsonObj{{"action", "stop"}, {"reason", "error"}, {"p_return", 0.0}, {"ping_cost_usd", 0.0},
+func (c *dkModCtx) kwDecide(in dkKwIn) (res jsonObj) {
+	out := jsonObj{{"action", "stop"}, {"reason", "error"}, {"p_return", 0.0}, {"ping_cost_usd", 0.0},
 		{"avoided_usd", 0.0}, {"caps", dkKwCaps(0, 0, 0)}}
+	// except Exception: the result built so far, with reason "error"
+	if dkModTry(func() { res = c.kwDecideRun(in, &out) }) != "" {
+		return dkModSet(out, "reason", "error")
+	}
+	return res
+}
+
+// kwDecideRun is decide's try block; *outp is the result it builds (as it
+// stands when an exception escapes).
+func (c *dkModCtx) kwDecideRun(in dkKwIn, outp *jsonObj) jsonObj {
+	out := *outp
+	defer func() { *outp = out }()
 	stop := func(reason string) jsonObj { return dkModSet(out, "reason", reason) }
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(dkModExc); !ok {
-				panic(r)
-			}
-			out = stop("error")
-		}
-	}()
 	now := in.now
 	if in.headless {
 		if reason := c.kwHeadlessDisabled(); reason != "" {
@@ -797,24 +793,27 @@ func (c *dkModCtx) kwDecide(in dkKwIn) (out jsonObj) {
 // ---- health ----------------------------------------------------------------------
 
 // kwHealth is keepwarm_auto.health_block(facade).
-func (c *dkModCtx) kwHealth() (cfg jsonObj) {
-	cfg = jsonObj{{"state", "off"}, {"reason", "off"}, {"pings_7d", int64(0)}, {"proof_failed_7d", int64(0)},
+func (c *dkModCtx) kwHealth() jsonObj {
+	cfg := jsonObj{{"state", "off"}, {"reason", "off"}, {"pings_7d", int64(0)}, {"proof_failed_7d", int64(0)},
 		{"net_usd_7d", nil}, {"caps", dkKwCaps(0, 0, 0)}}
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(dkModExc); !ok {
-				panic(r)
-			}
-			state := ptQGet(cfg, "state", nil)
-			if dkModStrIs(state, "on") {
-				state = "stopped"
-			}
-			cfg = dkModSet(dkModSet(cfg, "reason", "accounting-unavailable"), "state", state)
-			if dkModStrIs(ptQGet(cfg, "headless_state", nil), "on") {
-				cfg = dkModSet(dkModSet(cfg, "headless_state", "stopped"), "headless_reason", "accounting-unavailable")
-			}
+	if dkModTry(func() { c.kwHealthRun(&cfg) }) != "" {
+		// except Exception: the block built so far, stopped for accounting
+		state := ptQGet(cfg, "state", nil)
+		if dkModStrIs(state, "on") {
+			state = "stopped"
 		}
-	}()
+		cfg = dkModSet(dkModSet(cfg, "reason", "accounting-unavailable"), "state", state)
+		if dkModStrIs(ptQGet(cfg, "headless_state", nil), "on") {
+			cfg = dkModSet(dkModSet(cfg, "headless_state", "stopped"), "headless_reason", "accounting-unavailable")
+		}
+	}
+	return cfg
+}
+
+// kwHealthRun is health_block's try block: it fills *cfgp.
+func (c *dkModCtx) kwHealthRun(cfgp *jsonObj) {
+	cfg := *cfgp
+	defer func() { *cfgp = cfg }()
 	enabled := c.kwEnabled()
 	headless := c.kwHeadlessDisabled()
 	state, reason := "off", "off"
@@ -848,5 +847,4 @@ func (c *dkModCtx) kwHealth() (cfg jsonObj) {
 			cfg = dkModSet(dkModSet(cfg, "headless_state", "stopped"), "headless_reason", trip)
 		}
 	}
-	return cfg
 }

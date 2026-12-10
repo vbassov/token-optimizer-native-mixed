@@ -54,6 +54,30 @@ type dkModExc struct{ class string }
 
 func dkModRaise(class string) { panic(dkModExc{class}) }
 
+// dkModTry runs fn as `try: ... except Exception as exc:`: the class of the
+// dkModExc fn raised, "" when it returned. Hand-offs and every other panic go on.
+func dkModTry(fn func()) string {
+	if x, raised := catchAs[dkModExc](fn); raised {
+		return x.class
+	}
+	return ""
+}
+
+// dkModTryOnly is dkModTry for `except (classes...)`: a dkModExc of another
+// class goes on as it was raised.
+func dkModTryOnly(fn func(), classes ...string) string {
+	return dkModTryIf(fn, func(class string) bool { return containsStr(classes, class) })
+}
+
+// dkModTryIf is dkModTry for the classes caught says it catches.
+func dkModTryIf(fn func(), caught func(class string) bool) string {
+	class := dkModTry(fn)
+	if class != "" && !caught(class) {
+		panic(dkModExc{class})
+	}
+	return class
+}
+
 // dkModCatch is `except Exception as exc: return {'ok': False, 'reason':
 // 'receipt-unavailable', 'exception_class': type(exc).__name__}` (deferred).
 func dkModCatch(res *jsonObj) {

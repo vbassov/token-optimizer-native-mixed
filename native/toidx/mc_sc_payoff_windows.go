@@ -69,15 +69,16 @@ type mcScGroupKey struct{ project, agent, model string }
 // mcScPayoff is subagent_cache_payoff(days, now, since_ts, time_budget,
 // max_files): budget < 0 is time_budget=None, maxFiles < 0 is max_files=None.
 func mcScPayoff(x *mcScEnv, days int64, now float64, since *float64, budget float64, maxFiles int) (res jsonObj) {
+	if _, raised := catchAs[ssMiscAbort](func() { res = mcScPayoffScan(x, days, now, since, budget, maxFiles) }); raised {
+		return mcScPayoffZero(days) // except Exception: return zero
+	}
+	return res
+}
+
+// mcScPayoffScan is subagent_cache_payoff's body; ssMiscAbort is the
+// exception its caller turns into the zero payoff.
+func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget float64, maxFiles int) jsonObj {
 	zero := mcScPayoffZero(days)
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(ssMiscAbort); !ok {
-				panic(r)
-			}
-			res = mcScPayoffZero(days) // except Exception: return zero
-		}
-	}()
 	var deadline time.Time
 	if budget >= 0 {
 		deadline = time.Now().Add(time.Duration(budget * float64(time.Second)))

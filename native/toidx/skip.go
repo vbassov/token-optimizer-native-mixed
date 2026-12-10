@@ -46,6 +46,32 @@ func catchAs[E any](fn func()) (exc E, caught bool) {
 	return exc, false
 }
 
+// catchWhere is catchAs for an except clause over several payload types:
+// a panic whose payload match accepts comes back as (payload, true); any other
+// panic goes on.
+func catchWhere(fn func(), match func(p any) bool) (exc any, caught bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			if !match(r) {
+				panic(r)
+			}
+			exc, caught = r, true
+		}
+	}()
+	fn()
+	return nil, false
+}
+
+// catchHandoff is catchSkip that also takes a colFail (colHandoff) of the
+// reused collect code: either comes back as a skipError.
+func catchHandoff(fn func()) error {
+	var err error
+	if h, caught := catchAs[colHandoff](func() { err = catchSkip(fn) }); caught {
+		return skipError{h.why}
+	}
+	return err
+}
+
 // colAsSkip is deferred where reused collect code runs inside a ptQFail unit:
 // a colFail (colHandoff) becomes ptQFail(prefix + why). It must be the
 // deferred call itself (recover only works there).
@@ -104,4 +130,16 @@ func skipValue[T any](fn func() T) (v T, err error) {
 		v = zero
 	}
 	return v, err
+}
+
+// skipOr is fn's result, or def where fn skipped: the port's
+// `try: ... except Exception: return def` around a case this port cannot
+// judge. The skip is fully absorbed (its reason is not left in avWhy).
+func skipOr[T any](def T, fn func() T) T {
+	v, err := skipValue(fn)
+	if err != nil {
+		avWhy = ""
+		return def
+	}
+	return v
 }

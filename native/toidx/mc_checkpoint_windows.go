@@ -36,8 +36,6 @@ func mcPanicWhy(r any) string {
 		return v.why
 	case mcBroken:
 		return v.why
-	case mcScExc:
-		return "a Python " + v.class + " this port does not word"
 	case dkModExc:
 		return "a Python " + v.class + " this port does not word"
 	case ssStructRaise:

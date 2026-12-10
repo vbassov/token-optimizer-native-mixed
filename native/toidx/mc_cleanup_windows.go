@@ -78,20 +78,11 @@ func mcRemoveBlocks(c *ssCtx, out *strings.Builder, section string) (failed bool
 	}
 	wrote := false
 	for _, path := range paths {
-		removed := false
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					if _, ok := r.(ptQUnsure); !ok || !wrote {
-						panic(r)
-					}
-					failed = true
-				}
-			}()
-			removed = mcRemoveBlock(path, section)
-		}()
-		if failed {
-			return
+		var removed bool
+		if !wrote {
+			removed = mcRemoveBlock(path, section) // a skip still hands off: nothing written yet
+		} else if catchSkip(func() { removed = mcRemoveBlock(path, section) }) != nil {
+			return true
 		}
 		if removed {
 			wrote = true

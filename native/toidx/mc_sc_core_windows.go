@@ -49,6 +49,13 @@ type mcScEnv struct {
 // mcScExc is a Python exception (its class name) escaping subagent_cache_status.
 type mcScExc struct{ class string }
 
+func (e mcScExc) Error() string { return e.class }
+
+// mcScStatusFailed is the status command's traceback line for exc.
+func mcScStatusFailed(exc mcScExc) string {
+	return "subagent-cache status failed (" + exc.class + " on a malformed marker or verdict value)"
+}
+
 func (x *mcScEnv) line(s string) { x.c.out.WriteString(s + "\n") }
 
 // mcScWith runs fn with the command context; every panic is a hand-off.
@@ -72,10 +79,6 @@ func mcScWith(args []string, fn func(x *mcScEnv, rest []string) int) (code int) 
 	defer func() {
 		if r := recover(); r != nil {
 			switch v := r.(type) {
-			case mcScExc: // a traceback in Python
-				_, _ = io.WriteString(ptTextStdout(os.Stderr), c.err.String()+
-					"[Token Optimizer] error: subagent-cache status failed ("+v.class+" on a malformed marker or verdict value)\n")
-				code = 1
 			case mcBroken:
 				_, _ = io.WriteString(ptTextStdout(os.Stderr), c.err.String()+"[Token Optimizer] error: "+v.why+"\n")
 				code = 1
@@ -333,34 +336,35 @@ var mcScStateReasons = map[string]string{
 	"removed":       "you removed it with subagent-cache disable; final",
 }
 
-// mcScPyFloatExc is float(v) inside status: its value, or the exception escapes.
-func mcScPyFloatExc(v any) float64 {
+// mcScPyFloatExc is float(v) inside status: its value, or the exception.
+func mcScPyFloatExc(v any) (float64, error) {
 	f, st := pyFloatAny(v)
 	switch st {
 	case pyFloatTypeError:
-		panic(mcScExc{"TypeError"})
+		return 0, mcScExc{"TypeError"}
 	case pyFloatValueError:
-		panic(mcScExc{"ValueError"})
+		return 0, mcScExc{"ValueError"}
 	}
-	return f
+	return f, nil
 }
 
 // mcScPyInt is int(f) for a float that Python accepts: NaN raises ValueError,
 // an infinity OverflowError; a value past int64 is not reproduced.
-func mcScPyInt(f float64) int64 {
+func mcScPyInt(f float64) (int64, error) {
 	switch {
 	case math.IsNaN(f):
-		panic(mcScExc{"ValueError"})
+		return 0, mcScExc{"ValueError"}
 	case math.IsInf(f, 0):
-		panic(mcScExc{"OverflowError"})
+		return 0, mcScExc{"OverflowError"}
 	case math.Abs(f) >= 9.2e18:
 		ptQFail("int() beyond int64")
 	}
-	return pyTruncInt(f)
+	return pyTruncInt(f), nil
 }
 
-// mcScStatus is subagent_cache_status(days=30, now, use_cache).
-func mcScStatus(x *mcScEnv, now float64, useCache bool) jsonObj {
+// mcScStatus is subagent_cache_status(days=30, now, use_cache). The error is
+// the mcScExc that escapes it.
+func mcScStatus(x *mcScEnv, now float64, useCache bool) (jsonObj, error) {
 	c := x.c
 	marker := ssSCReadMarker(c)
 	var current any
@@ -405,7 +409,10 @@ func mcScStatus(x *mcScEnv, now float64, useCache bool) jsonObj {
 		var want *float64
 		if state == "set" {
 			if v, _ := jsonObjGet(marker, "set_ts"); v != nil {
-				f := mcScPyFloatExc(v)
+				f, err := mcScPyFloatExc(v)
+				if err != nil {
+					return nil, err
+				}
 				want = &f
 			}
 		}
@@ -413,8 +420,15 @@ func mcScStatus(x *mcScEnv, now float64, useCache bool) jsonObj {
 		p, isObj := ptQGet(rec, "payoff", nil).(jsonObj)
 		if rec != nil && ptQTruthy(ptQGet(rec, "complete", nil)) && isObj {
 			payoff, source, haveJudge = p, "cached", true
-			ts := mcScPyFloatExc(ptQGet(rec, "ts", nil))
-			ageSet, age = true, max(0, mcScPyInt(now-ts))
+			ts, err := mcScPyFloatExc(ptQGet(rec, "ts", nil))
+			if err != nil {
+				return nil, err
+			}
+			n, err := mcScPyInt(now - ts)
+			if err != nil {
+				return nil, err
+			}
+			ageSet, age = true, max(0, n)
 		} else {
 			payoff, source = mcScPayoffZero(30), "none"
 		}
@@ -426,7 +440,11 @@ func mcScStatus(x *mcScEnv, now float64, useCache bool) jsonObj {
 	if state == "set" && source == "cached" {
 		if v, _ := jsonObjGet(marker, "set_ts"); ptQTruthy(v) {
 			if f, st := pyFloatAny(v); st == pyFloatOK && !math.IsNaN((now-f)/86400) {
-				n := max(1, mcScPyInt((now-f)/86400))
+				n, err := mcScPyInt((now - f) / 86400)
+				if err != nil {
+					return nil, err
+				}
+				n = max(1, n)
 				postDays = &n
 			}
 		}
@@ -462,7 +480,7 @@ func mcScStatus(x *mcScEnv, now float64, useCache bool) jsonObj {
 	if ageSet {
 		out = append(out, jsonKV{"payoff_age_seconds", age})
 	}
-	return out
+	return out, nil
 }
 
 // mcScStatusDecision is _subagent_cache_status_decision(state, marker,
@@ -497,28 +515,16 @@ func mcScStatusDecision(state string, marker, judgeWith jsonObj, forceOn bool, s
 // mcScJudgeStrict is _subagent_cache_judge_payoff(payoff) where its exception
 // escapes (a traceback in Python): a clear error here.
 func mcScJudgeStrict(payoff jsonObj) (res jsonObj) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(ssMiscAbort); ok {
-				mcFail("judging the subagent cache payoff failed on a malformed verdict value")
-			}
-			panic(r)
-		}
-	}()
-	return ssSCJudge(payoff)
+	if _, raised := catchAs[ssMiscAbort](func() { res = ssSCJudge(payoff) }); raised {
+		mcFail("judging the subagent cache payoff failed on a malformed verdict value")
+	}
+	return res
 }
 
 // mcScRecommendation is _subagent_cache_recommendation(state, current,
 // payoff, billing, post_enable_days) (nil: None; payoff nil: None).
 func mcScRecommendation(x *mcScEnv, state string, current any, payoff jsonObj, billing string, postDays *int64) (res jsonObj) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(ssMiscAbort); !ok {
-				panic(r)
-			}
-			res = nil // except Exception: return None
-		}
-	}()
+	defer swallowAs[ssMiscAbort]() // except Exception: return None
 	switch state {
 	case "platform-gap", "opted-out", "env-override", "external-setting", "unknown-settings":
 		return nil
@@ -702,7 +708,10 @@ func mcScCLI(x *mcScEnv, rest []string) int {
 			mcScIf(ptQTruthy(ptQGet(r, "changed", nil)), " (key removed)") + mcScWhy(r))
 		return 0
 	}
-	r := mcScStatus(x, mcScNow(), false)
+	r, err := mcScStatus(x, mcScNow(), false)
+	if exc, raised := err.(mcScExc); raised {
+		mcFail(mcScStatusFailed(exc)) // a traceback in Python
+	}
 	if asJSON {
 		x.line(jsonDumpsIndent(r, true))
 		return 0
@@ -747,13 +756,6 @@ func mcScCLI(x *mcScEnv, rest []string) int {
 // mcScStatusRecsLines is the status command's daily-record block, inside
 // its own try: a raise stops it after the lines already printed.
 func mcScStatusRecsLines(x *mcScEnv) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(mcRecsRaise); !ok {
-				panic(r)
-			}
-		}
-	}()
 	blk := mcRecsBlock(x)
 	items, _ := ptQGet(blk, "items", nil).([]any)
 	if !ptQTruthy(ptQGet(blk, "items", nil)) {
@@ -764,7 +766,11 @@ func mcScStatusRecsLines(x *mcScEnv) {
 	}
 	x.line("  usage recommendations (daily record):")
 	for _, it := range items {
-		if ln, ok := mcRecsItemLine(it); ok {
+		ln, ok, err := mcRecsItemLine(it)
+		if err != nil {
+			return
+		}
+		if ok {
 			x.line("    " + ln)
 		}
 	}

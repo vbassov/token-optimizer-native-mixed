@@ -46,24 +46,10 @@ const (
 
 var mcRecsLabels = map[string]string{"compact_window": "Compact window", "subagent_cache": "Subagent cache"}
 
-// mcRecsRaise is a Python exception inside a recs helper (caught, or not,
-// where Python's try is).
-type mcRecsRaise struct{}
-
-func mcRecsRaiseNow() { panic(mcRecsRaise{}) }
-
-// mcRecsStrict runs fn where Python has no try: the exception is a traceback.
-func mcRecsStrict(fn func()) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(mcRecsRaise); ok {
-				mcFail("a malformed recommendations record or history entry")
-			}
-			panic(r)
-		}
-	}()
-	fn()
-}
+// errRecsMalformed is the Python exception a recs helper raises on a record or
+// history entry of the wrong shape (AttributeError / TypeError). Where Python
+// has no try it is a traceback: the command fails with it (mcFail).
+var errRecsMalformed = errors.New("a malformed recommendations record or history entry")
 
 // ---- block / item line / covers ------------------------------------------------------
 
@@ -89,20 +75,20 @@ func mcRecsBlock(x *mcScEnv) jsonObj {
 }
 
 // mcRecsItemLine is _recs_item_line(it): ok=false for None. A Python
-// exception panics mcRecsRaise.
-func mcRecsItemLine(itV any) (string, bool) {
+// exception is errRecsMalformed.
+func mcRecsItemLine(itV any) (string, bool, error) {
 	it, isObj := itV.(jsonObj)
 	if !isObj {
-		mcRecsRaiseNow() // it.get: AttributeError
+		return "", false, errRecsMalformed // it.get: AttributeError
 	}
 	state, _ := ptQGet(it, "state", nil).(string)
 	if state == "not_applicable" {
-		return "", false
+		return "", false, nil
 	}
 	idV := ptQGet(it, "id", nil)
 	switch idV.(type) {
 	case []any, jsonObj:
-		mcRecsRaiseNow() // an unhashable dict key: TypeError
+		return "", false, errRecsMalformed // an unhashable dict key: TypeError
 	}
 	def := idV
 	if !ptQTruthy(def) {
@@ -123,30 +109,23 @@ func mcRecsItemLine(itV any) (string, bool) {
 	}
 	head, isStr := headV.(string)
 	if !isStr {
-		mcRecsRaiseNow() // .rstrip: AttributeError
+		return "", false, errRecsMalformed // .rstrip: AttributeError
 	}
 	head = strings.TrimRight(head, ".")
 	if cmd := ptQGet(it, "command", nil); state == "recommend" && ptQTruthy(cmd) {
-		return label + ": " + head + ". Run: `" + ptQStr(cmd) + "`", true
+		return label + ": " + head + ". Run: `" + ptQStr(cmd) + "`", true, nil
 	}
-	return label + ": " + head + ".", true
+	return label + ": " + head + ".", true, nil
 }
 
-// mcRecsCovers is _recs_covers(item_id).
-func mcRecsCovers(x *mcScEnv, id string) (res bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(mcRecsRaise); !ok {
-				panic(r)
-			}
-			res = false
-		}
-	}()
+// mcRecsCovers is _recs_covers(item_id): false where its `except Exception`
+// catches (an item that is not a dict).
+func mcRecsCovers(x *mcScEnv, id string) bool {
 	items, _ := ptQGet(mcRecsBlock(x), "items", nil).([]any)
 	for _, itV := range items {
 		it, isObj := itV.(jsonObj)
 		if !isObj {
-			mcRecsRaiseNow()
+			return false
 		}
 		if s, isStr := ptQGet(it, "id", nil).(string); isStr && s == id {
 			return true
@@ -273,17 +252,12 @@ func mcRecsCompactItem(x *mcScEnv) jsonObj {
 
 // mcRecsStatus is subagent_cache_status(now, use_cache=True): the class name
 // of the exception that escapes it, "" when it returned.
-func mcRecsStatus(x *mcScEnv, now float64) (st jsonObj, exc string) {
-	defer func() {
-		if r := recover(); r != nil {
-			e, ok := r.(mcScExc)
-			if !ok {
-				panic(r)
-			}
-			st, exc = nil, e.class
-		}
-	}()
-	return mcScStatus(x, now, true), ""
+func mcRecsStatus(x *mcScEnv, now float64) (jsonObj, string) {
+	st, err := mcScStatus(x, now, true)
+	if err != nil {
+		return nil, err.Error()
+	}
+	return st, ""
 }
 
 // mcRecsSubagentItem is _recs_subagent_item(now). A scan it runs is left in
@@ -693,8 +667,8 @@ func mcRecsKLabel(v any) string {
 }
 
 // mcRecsWins is _recs_wins(items, now) over the history lines. A Python
-// exception panics mcRecsRaise.
-func mcRecsWins(items []jsonObj, lines []any, now float64) []any {
+// exception is errRecsMalformed.
+func mcRecsWins(items []jsonObj, lines []any, now float64) ([]any, error) {
 	wins := []any{}
 	for _, it := range items {
 		iid, _ := ptQGet(it, "id", nil).(string)
@@ -704,13 +678,13 @@ func mcRecsWins(items []jsonObj, lines []any, now float64) []any {
 		for _, lnV := range lines {
 			ln, isObj := lnV.(jsonObj)
 			if !isObj {
-				mcRecsRaiseNow() // ln.get: AttributeError
+				return nil, errRecsMalformed // ln.get: AttributeError
 			}
 			var entries jsonObj
 			if v := ptQGet(ln, "items", nil); ptQTruthy(v) {
 				o, isObj := v.(jsonObj)
 				if !isObj {
-					mcRecsRaiseNow()
+					return nil, errRecsMalformed
 				}
 				entries = o
 			}
@@ -761,7 +735,7 @@ func mcRecsWins(items []jsonObj, lines []any, now float64) []any {
 			{"after", after}, {"improved", improved},
 			{"line", mcRecsWinLine(iid, recommended, before, after, improved, *adopted)}})
 	}
-	return wins
+	return wins, nil
 }
 
 // ---- refresh -------------------------------------------------------------------------
@@ -832,8 +806,10 @@ func mcRecsRefresh(x *mcScEnv) jsonObj {
 			{"measure", ptQGet(nums, "measure", nil)}})
 	}
 	plan := mcRecsPlanHistory(x, jsonObj{{"ts", now}, {"items", hist}})
-	var wins []any
-	mcRecsStrict(func() { wins = mcRecsWins(items, plan.after, now) })
+	wins, err := mcRecsWins(items, plan.after, now)
+	if err != nil {
+		mcFail(err.Error()) // no try: a traceback
+	}
 
 	// Write, in Python's order.
 	writing = true
@@ -847,18 +823,13 @@ func mcRecsRefresh(x *mcScEnv) jsonObj {
 		scan.commit(x)
 	}
 	plan.commit(x)
-	func() { // the wins read the history as it now is
-		defer func() {
-			if r := recover(); r != nil {
-				if _, ok := r.(mcRecsRaise); !ok {
-					if _, ok := r.(ptQUnsure); !ok {
-						panic(r)
-					}
-				}
-			}
-		}()
-		wins = mcRecsWins(items, mcRecsReadHistory(x), now)
-	}()
+	// The wins read the history as it now is; where that raises, or this port
+	// cannot judge it, the wins measured before the write stand.
+	_ = catchSkip(func() {
+		if w, err := mcRecsWins(items, mcRecsReadHistory(x), now); err == nil {
+			wins = w
+		}
+	})
 	itemsAny := make([]any, len(items))
 	for i, it := range items {
 		itemsAny[i] = it
@@ -913,32 +884,34 @@ func mcRecsCLI(x *mcScEnv, rest []string) int {
 	}
 	x.line("\n[Token Optimizer] usage recommendations (measured daily; estimates only)")
 	printed := false
-	mcRecsStrict(func() {
-		items, isList := ptQGet(blk, "items", nil).([]any)
-		if !isList {
-			ptQFail("record items that are not a list")
+	items, isList := ptQGet(blk, "items", nil).([]any)
+	if !isList {
+		ptQFail("record items that are not a list")
+	}
+	for _, it := range items {
+		ln, ok, err := mcRecsItemLine(it)
+		if err != nil {
+			mcFail(err.Error()) // no try: a traceback
 		}
-		for _, it := range items {
-			if ln, ok := mcRecsItemLine(it); ok {
-				x.line("  " + ln)
-				printed = true
-			}
+		if ok {
+			x.line("  " + ln)
+			printed = true
 		}
-		wins, isList := ptQGet(blk, "wins", nil).([]any)
-		if !isList {
-			ptQFail("record wins that are not a list")
+	}
+	wins, isList := ptQGet(blk, "wins", nil).([]any)
+	if !isList {
+		ptQFail("record wins that are not a list")
+	}
+	for _, wV := range wins {
+		w, isObj := wV.(jsonObj)
+		if !isObj {
+			mcFail(errRecsMalformed.Error()) // w.get: AttributeError
 		}
-		for _, wV := range wins {
-			w, isObj := wV.(jsonObj)
-			if !isObj {
-				mcRecsRaiseNow() // w.get: AttributeError
-			}
-			if l := ptQGet(w, "line", nil); ptQTruthy(l) {
-				x.line("  " + ptQStr(l))
-				printed = true
-			}
+		if l := ptQGet(w, "line", nil); ptQTruthy(l) {
+			x.line("  " + ptQStr(l))
+			printed = true
 		}
-	})
+	}
 	if !printed {
 		x.line("  no usage recommendations yet -- the daily measurement runs in the background")
 	}

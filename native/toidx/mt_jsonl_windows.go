@@ -669,18 +669,23 @@ func runJsonlTrim(args []string) int {
 // failure on either never leaves a rewritten transcript behind). A ptQFail or an
 // error Python raises here is an exception `except Exception` catches.
 func mtTrimRewrite(path string, tmp *mtTemp, trimLines map[int64]bool, threshold int64, sidecar string) (trimmed int64, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			switch x := r.(type) {
-			case ptQUnsure:
-				err = mtErr("exception: " + x.why)
-			case mcBroken:
-				err = mtErr(x.why)
-			default:
-				panic(r)
-			}
-		}
-	}()
+	var broke mcBroken
+	var raised bool
+	skip := catchSkip(func() {
+		broke, raised = catchAs[mcBroken](func() {
+			trimmed, err = mtTrimRewriteRun(path, tmp, trimLines, threshold, sidecar)
+		})
+	})
+	switch {
+	case skip != nil:
+		return 0, mtErr("exception: " + skipWhy(skip))
+	case raised:
+		return 0, mtErr(broke.why)
+	}
+	return trimmed, err
+}
+
+func mtTrimRewriteRun(path string, tmp *mtTemp, trimLines map[int64]bool, threshold int64, sidecar string) (trimmed int64, err error) {
 	var entries []string
 	var werr error
 	m := &surMasker{}

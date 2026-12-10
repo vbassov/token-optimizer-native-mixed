@@ -103,32 +103,17 @@ func runKeepwarmTick(args []string) int {
 func mcKwtRun(fn func()) (exc string, unsure bool) {
 	defer func() {
 		if r := recover(); r != nil {
-			if x, ok := r.(dkModExc); ok {
-				exc = x.class
-				return
-			}
 			avWhy = mcPanicWhy(r)
 			unsure = true
 		}
 	}()
-	fn()
-	return "", false
+	return dkModTry(fn), false
 }
 
 // mcKwtCatch is `try: fn() except (<classes caught>): hit = True`; any other
 // panic passes.
-func mcKwtCatch(fn func(), caught func(class string) bool) (hit bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if x, ok := r.(dkModExc); ok && caught(x.class) {
-				hit = true
-				return
-			}
-			panic(r)
-		}
-	}()
-	fn()
-	return false
+func mcKwtCatch(fn func(), caught func(class string) bool) bool {
+	return dkModTryIf(fn, caught) != ""
 }
 
 // mcKwTickMain is the cli.py branch.

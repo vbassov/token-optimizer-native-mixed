@@ -75,28 +75,15 @@ func dkKwCaught(class string) bool {
 
 // dkKwSafeBool runs f once spending may be under way: a value this port
 // cannot judge gives def instead of a hand-off. Python exceptions pass.
-func dkKwSafeBool(f func() bool, def bool) (v bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(ptQUnsure); !ok {
-				panic(r)
-			}
-			v = def
-		}
-	}()
-	return f()
-}
+func dkKwSafeBool(f func() bool, def bool) bool { return dkKwSafe(f, def) }
 
-func dkKwSafeStr(f func() string, def string) (v string) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(ptQUnsure); !ok {
-				panic(r)
-			}
-			v = def
-		}
-	}()
-	return f()
+func dkKwSafeStr(f func() string, def string) string { return dkKwSafe(f, def) }
+
+func dkKwSafe[T any](f func() T, def T) T {
+	if v, err := skipValue(f); err == nil {
+		return v
+	}
+	return def
 }
 
 // ---- desktop_headless_main -------------------------------------------------------
@@ -116,15 +103,14 @@ func (c *dkModCtx) kwHeadlessMain(args []string) string {
 }
 
 func (c *dkModCtx) kwHeadless(text string, args []string) (res jsonObj) {
-	defer func() {
-		if r := recover(); r != nil {
-			if x, ok := r.(dkModExc); ok && dkKwCaught(x.class) {
-				res = dkKwFail("snapshot-unavailable")
-				return
-			}
-			panic(r)
-		}
-	}()
+	if dkModTryIf(func() { res = c.kwHeadlessRun(text, args) }, dkKwCaught) != "" {
+		return dkKwFail("snapshot-unavailable")
+	}
+	return res
+}
+
+// kwHeadlessRun is desktop_headless_main's try block.
+func (c *dkModCtx) kwHeadlessRun(text string, args []string) jsonObj {
 	ev, jerr := jsonLoads(text)
 	if jerr == errPyJSONUnsure {
 		ptQFail("stdin JSON this port cannot judge")
@@ -350,16 +336,7 @@ func (c *dkModCtx) kwFireHeadless(record jsonObj, live func() bool, five, week a
 			}
 		}
 		if recorded && ptQGet(outcome, "proof", nil) == true {
-			func() {
-				defer func() {
-					if r := recover(); r != nil {
-						if _, ok := r.(ptQUnsure); !ok {
-							panic(r)
-						}
-					}
-				}()
-				c.kwTrackProvenPing(record, now)
-			}()
+			_ = catchSkip(func() { c.kwTrackProvenPing(record, now) })
 		}
 	}()
 	if !recorded {
@@ -371,18 +348,18 @@ func (c *dkModCtx) kwFireHeadless(record jsonObj, live func() bool, five, week a
 // kwReserve appends the firing row under the held writer lock, then cancels
 // it when the preference or the session changed (fire_headless's try block).
 func (c *dkModCtx) kwReserve(w *dkModWriter, latch string, common jsonObj, now, fallback float64, live func() bool) (res jsonObj) {
-	defer func() {
-		if r := recover(); r != nil {
-			x, ok := r.(dkModExc)
-			if !ok || !dkKwOSFamily(x.class) {
-				panic(r)
-			}
-			if err := os.Remove(latch); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				dkModRaiseOS(err, true)
-			}
-			res = dkKwFail("accounting-unavailable")
+	if dkModTryIf(func() { res = c.kwReserveRows(w, latch, common, now, fallback, live) }, dkKwOSFamily) != "" {
+		// except OSError: drop the latch (it may be gone already), no spend
+		if err := os.Remove(latch); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			dkModRaiseOS(err, true)
 		}
-	}()
+		return dkKwFail("accounting-unavailable")
+	}
+	return res
+}
+
+// kwReserveRows is kwReserve's try block.
+func (c *dkModCtx) kwReserveRows(w *dkModWriter, latch string, common jsonObj, now, fallback float64, live func() bool) jsonObj {
 	row := append(append(jsonObj(nil), common...), jsonKV{"status", "firing"}, jsonKV{"ts", now}, jsonKV{"est_cost_usd", fallback})
 	dkModAppend(c.ledgerPath(), row)
 	w.verifySpend()
@@ -959,20 +936,15 @@ func dkKwSamePause(existing, record jsonObj) (same bool) {
 	if hasE && hasR {
 		return dkModEq(et, rt)
 	}
-	defer func() {
-		if r := recover(); r != nil {
-			if x, ok := r.(dkModExc); ok && (x.class == "KeyError" || x.class == "TypeError" || x.class == "ValueError") {
-				same = false
-				return
-			}
-			panic(r)
+	// except (KeyError, TypeError, ValueError): False
+	dkModTryOnly(func() {
+		a := dkModFloat(dkModOr(ptQGet(existing, "transcript_mtime", nil), int64(0)))
+		if !(math.Abs(a-dkKwArith(dkKwGet(record, "transcript_mtime"))) < 0.001) {
+			return
 		}
-	}()
-	a := dkModFloat(dkModOr(ptQGet(existing, "transcript_mtime", nil), int64(0)))
-	if !(math.Abs(a-dkKwArith(dkKwGet(record, "transcript_mtime"))) < 0.001) {
-		return false
-	}
-	return dkModEq(dkModIntOf(dkKwGet(existing, "byte_size")), dkKwGet(record, "byte_size"))
+		same = dkModEq(dkModIntOf(dkKwGet(existing, "byte_size")), dkKwGet(record, "byte_size"))
+	}, "KeyError", "TypeError", "ValueError")
+	return same
 }
 
 // kwEndedSince is keepwarm_safety.ended_since(SNAPSHOT_DIR, sid, armed_at):
@@ -1078,18 +1050,8 @@ func (c *dkModCtx) kwStatusBarState(path string) (lifetime, model string) {
 			lastTS = c.e.keepwarmEpoch(ptQGet(rec, "timestamp", nil))
 		}
 		if lifetime == "" {
-			kind := func() (k string) {
-				defer func() {
-					if r := recover(); r != nil {
-						if x, ok := r.(dkModExc); ok && (x.class == "TypeError" || x.class == "ValueError" || x.class == "OverflowError") {
-							k = "unknown"
-							return
-						}
-						panic(r)
-					}
-				}()
-				return dkModTTL(u)
-			}()
+			kind := "unknown" // except (TypeError, ValueError, OverflowError)
+			dkModTryOnly(func() { kind = dkModTTL(u) }, "TypeError", "ValueError", "OverflowError")
 			if kind != "unknown" {
 				lifetime = kind
 			}

@@ -114,15 +114,8 @@ func dkKwParseArgs(args []string) dkKwValues {
 }
 
 func runKeepwarmDecide(args []string) (code int) {
-	printed := false
 	defer func() {
 		if r := recover(); r != nil {
-			if x, ok := r.(dkModExc); ok && !printed {
-				// poc_commands.run: `except Exception` prints the class and exits 1.
-				_, _ = io.WriteString(ptTextStdout(os.Stdout), "Token Optimizer: keepwarm-decide failed ("+x.class+").\n")
-				code = 1
-				return
-			}
 			code = avNoPort(mcPanicWhy(r)) // every hand-off panic, and anything unexpected
 		}
 	}()
@@ -131,8 +124,12 @@ func runKeepwarmDecide(args []string) (code int) {
 		return avNoPort(mcEnvWhy())
 	}
 	c := &dkModCtx{e: e, snap: e.SnapDir}
-	out, code := c.kwMain(args)
-	printed = true
+	var out string
+	if class := dkModTry(func() { out, code = c.kwMain(args) }); class != "" {
+		// poc_commands.run: `except Exception` prints the class and exits 1.
+		_, _ = io.WriteString(ptTextStdout(os.Stdout), "Token Optimizer: keepwarm-decide failed ("+class+").\n")
+		return 1
+	}
 	_, _ = io.WriteString(ptTextStdout(os.Stdout), out)
 	return code
 }

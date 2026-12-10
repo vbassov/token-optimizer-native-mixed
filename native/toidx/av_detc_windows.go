@@ -68,6 +68,8 @@ func detcMono() float64 {
 // detcExc is an exception Python's run() catches into a status "error" result.
 type detcExc struct{ name, msg string }
 
+func (e detcExc) Error() string { return e.name + ": " + e.msg }
+
 // detcScan holds what one run shares: the context, the pricing tier, the
 // redactor, the key maker and seen_ids.
 type detcScan struct {
@@ -313,19 +315,6 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 		{"runtime", runtime}, {"days", int64(days)}, {"basis", detcBasis}, {"tokens_note", detcUsedNotSavedNote},
 		{"partial", false}, {"candidates", []any{}}, {"runtime_support", detcRuntimeSupportTable()},
 	}
-	defer func() {
-		if r := recover(); r != nil {
-			exc, ok := r.(detcExc)
-			if !ok {
-				panic(r)
-			}
-			base = jsonObjSet(base, "status", "error")
-			base = jsonObjSet(base, "error", exc.name+": "+runeHead(exc.msg, 120))
-			base = jsonObjSet(base, "partial", true)
-			base = jsonObjSet(base, "sessions_scanned", int64(0))
-			base = jsonObjSet(base, "summary", detcErrorSummary)
-		}
-	}()
 	if runtime != "claude" {
 		nm := jsonObj{{"runtime", runtime}, {"measurable", false},
 			{"reason", "not measurable on " + runtime + ": " + detcNotMeasurableWhy}}
@@ -402,7 +391,15 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 		detcRedactStatus(x, red.firstAt)
 	}
 	if useCache {
-		detcCacheStore(x.c.snap, key, base, detcNow())
+		if err := detcCacheStore(x.c.snap, key, base, detcNow()); err != nil {
+			// run()'s `except Exception as exc`: an error result
+			exc := err.(detcExc)
+			base = jsonObjSet(base, "status", "error")
+			base = jsonObjSet(base, "error", exc.name+": "+runeHead(exc.msg, 120))
+			base = jsonObjSet(base, "partial", true)
+			base = jsonObjSet(base, "sessions_scanned", int64(0))
+			base = jsonObjSet(base, "summary", detcErrorSummary)
+		}
 	}
 	return base
 }
@@ -516,10 +513,11 @@ func detcTypeName(v any) string {
 	return ""
 }
 
-// detcCacheStore is cache_store(cache_dir, key, result, now) (its bool is unused).
-func detcCacheStore(dir, key string, result jsonObj, now float64) {
+// detcCacheStore is cache_store(cache_dir, key, result, now) (its bool is
+// unused). The error is the detcExc it lets escape.
+func detcCacheStore(dir, key string, result jsonObj, now float64) error {
 	if os.MkdirAll(dir, 0o777) != nil {
-		return
+		return nil
 	}
 	path := filepath.Join(dir, detcCacheName)
 	var entries jsonObj
@@ -541,11 +539,11 @@ func detcCacheStore(dir, key string, result jsonObj, now float64) {
 		for _, kv := range entries {
 			d, ok := kv.v.(jsonObj)
 			if !ok { // entries[k].get: AttributeError, which cache_store does not catch
-				panic(detcExc{"AttributeError", "'" + detcTypeName(kv.v) + "' object has no attribute 'get'"})
+				return detcExc{"AttributeError", "'" + detcTypeName(kv.v) + "' object has no attribute 'get'"}
 			}
 			t, st := pyFloatAny(detcOr(ptQGet(d, "saved_at", nil), int64(0)))
 			if st != pyFloatOK {
-				return // TypeError / ValueError: return False
+				return nil // TypeError / ValueError: return False
 			}
 			if t != t {
 				ptQFail("deterministic-candidates cache: NaN saved_at")
@@ -566,4 +564,5 @@ func detcCacheStore(dir, key string, result jsonObj, now float64) {
 		entries = kept
 	}
 	_ = writeStringAtomic(path, jsonDumps(jsonObj{{"entries", entries}}, true, false), 0o666)
+	return nil
 }

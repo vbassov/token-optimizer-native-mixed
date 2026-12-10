@@ -86,18 +86,14 @@ func faGuard(plan func() *faResult) (res *faResult, ok bool) {
 // that can raise (scan, audit): when the plan reproduces such a raise, the
 // schema set-up Python did first is done here too (its uncommitted rows are
 // gone with the crash, so there is nothing else to write).
-func (e *faEnv) faInitOnRaise(cmd func() *faResult) *faResult {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, raised := r.(mcBroken); raised {
-				if err := e.faInitOnly(); err != nil {
-					faDBFail(nil, err)
-				}
-			}
-			panic(r)
+func (e *faEnv) faInitOnRaise(cmd func() *faResult) (res *faResult) {
+	if broke, raised := catchAs[mcBroken](func() { res = cmd() }); raised {
+		if err := e.faInitOnly(); err != nil {
+			faDBFail(nil, err)
 		}
-	}()
-	return cmd()
+		panic(broke) // the raise goes on to faGuard
+	}
+	return res
 }
 
 const faHelp = `

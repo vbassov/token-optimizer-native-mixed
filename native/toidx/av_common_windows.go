@@ -77,23 +77,10 @@ func (x *avCtx) components() (comps jsonObj) {
 
 // subagentBlock is subagent_cache_block().
 func (x *avCtx) subagentBlock() jsonObj {
-	var st jsonObj
-	class := func() (class string) {
-		defer func() {
-			if r := recover(); r != nil {
-				exc, is := r.(mcScExc)
-				if !is {
-					panic(r)
-				}
-				class = exc.class
-			}
-		}()
-		st = mcScStatus(x.sc, mcScNow(), true)
-		return ""
-	}()
-	if class != "" {
+	st, err := mcScStatus(x.sc, mcScNow(), true)
+	if err != nil {
 		return jsonObj{{"state", "unknown"}, {"set_by", nil}, {"payoff", nil}, {"recommendation", nil},
-			{"hint", nil}, {"reason", "status unavailable: " + class}}
+			{"hint", nil}, {"reason", "status unavailable: " + err.Error()}}
 	}
 	for _, kv := range []jsonKV{{"estimate", true}, {"recommendation", nil}, {"hint", nil}} {
 		if _, has := jsonObjGet(st, kv.k); !has {
@@ -117,7 +104,11 @@ func (x *avCtx) recommendations() (lines []string, covered map[string]bool) {
 			covered[id] = true
 		}
 		if s, ok := ptQGet(it, "state", nil).(string); ok && s == "recommend" {
-			if line, ok := mcRecsItemLine(it); ok {
+			line, ok, err := mcRecsItemLine(it)
+			if err != nil {
+				ptQFail("usage recommendation item that does not word")
+			}
+			if ok {
 				lines = append(lines, line)
 			}
 		}

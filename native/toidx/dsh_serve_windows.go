@@ -548,21 +548,14 @@ func (s *dshServer) postSessionTurns(w http.ResponseWriter, r *http.Request, bod
 
 // dshTurns is parse_session_turns(path); ok=false where the port is unsure.
 func dshTurns(path string) (turns any, ok bool) {
-	defer func() {
-		if p := recover(); p != nil {
-			switch p.(type) {
-			case ptQUnsure, colHandoff:
-				turns, ok = nil, false
-			default:
-				panic(p)
-			}
+	if catchHandoff(func() {
+		if e, live := newColEnvLive(time.Now()); live {
+			turns, ok = colTurns(e, path)
 		}
-	}()
-	e, live := newColEnvLive(time.Now())
-	if !live {
+	}) != nil {
 		return nil, false
 	}
-	return colTurns(e, path)
+	return turns, ok
 }
 
 // dshOpensUnder reports whether the file Windows opens for p lies under the

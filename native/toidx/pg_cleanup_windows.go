@@ -305,15 +305,13 @@ func pgCleanupPrepare(c *ssCtx, only bool) *pgCleanupPre {
 // cannot judge prints the warning and leaves the rest of the step undone;
 // before it, the whole command still hands off.
 func pgStep(c *ssCtx, started bool, warning string, fn func()) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is || !started {
-				panic(r)
-			}
-			c.Print(warning)
-		}
-	}()
-	fn()
+	if !started {
+		fn()
+		return
+	}
+	if catchSkip(fn) != nil {
+		c.Print(warning)
+	}
 }
 
 func runCleanup(args []string) int {
@@ -542,18 +540,7 @@ func pgCleanupSettings(c *ssCtx, owner *pgCleanupOwner, dry bool) {
 // pgCleanupSubagent is cleanup's step 2b (not a dry run).
 func pgCleanupSubagent(c *ssCtx) {
 	var r jsonObj
-	unsure := false
-	func() {
-		defer func() {
-			if rec := recover(); rec != nil {
-				if _, is := rec.(ptQUnsure); !is {
-					panic(rec)
-				}
-				unsure = true
-			}
-		}()
-		r = mcScDisable(&mcScEnv{c: c}, mcScNow())
-	}()
+	unsure := catchSkip(func() { r = mcScDisable(&mcScEnv{c: c}, mcScNow()) }) != nil
 	switch {
 	case unsure && c.settings.osError:
 		c.Print("    Nothing to remove (write-refused)") // the refused write's state

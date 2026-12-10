@@ -131,18 +131,7 @@ func mcRestoreText(c *ssCtx, out *strings.Builder, newOnly, isCompact bool, sid,
 
 // mcAfterWrite runs fn, whose first step writes: a hand-off inside it becomes
 // exit 0 with nothing printed by fn.
-func mcAfterWrite(fn func() int) (code int) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
-				panic(r)
-			}
-			avWhy = ""
-			code = 0
-		}
-	}()
-	return fn()
-}
+func mcAfterWrite(fn func() int) int { return skipOr(0, fn) }
 
 func mcFlushWarnings(c *ssCtx) {
 	if c.err.Len() > 0 {
@@ -392,17 +381,8 @@ func mcReadInstallSettings(c *ssCtx) mcInstallSettings {
 // mcReadInstallSettingsAfterWrite is mcReadInstallSettings past a settings
 // write: what this port cannot judge reads as an unreadable file (the
 // instructions are then not written), never a hand-off.
-func mcReadInstallSettingsAfterWrite(c *ssCtx) (st mcInstallSettings) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
-				panic(r)
-			}
-			avWhy = ""
-			st = mcInstallSettings{}
-		}
-	}()
-	return mcReadInstallSettings(c)
+func mcReadInstallSettingsAfterWrite(c *ssCtx) mcInstallSettings {
+	return skipOr(mcInstallSettings{}, func() mcInstallSettings { return mcReadInstallSettings(c) })
 }
 
 // mcInstallInstructions is the install branch of generate_compact_instructions.

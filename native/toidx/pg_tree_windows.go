@@ -222,14 +222,9 @@ func pgWinErr(errno syscall.Errno) string {
 }
 
 // pgReprPath is repr(path) (a non-ASCII path is quoted plainly).
-func pgReprPath(p string) (s string) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
-				panic(r)
-			}
-			s = "'" + strings.ReplaceAll(p, `\`, `\\`) + "'"
-		}
-	}()
-	return pyReprStr(p)
+func pgReprPath(p string) string {
+	if s, err := skipValue(func() string { return pyReprStr(p) }); err == nil {
+		return s
+	}
+	return "'" + strings.ReplaceAll(p, `\`, `\\`) + "'"
 }

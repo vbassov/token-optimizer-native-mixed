@@ -270,6 +270,15 @@ func dkModSet(d jsonObj, k string, v any) jsonObj {
 // dkModSplat is [*v]: the items of a list, the characters of a str, the keys
 // of a dict; anything else raises TypeError.
 func dkModSplat(v any) []any {
+	out, ok := dkModItems(v)
+	if !ok {
+		dkModRaise("TypeError")
+	}
+	return out
+}
+
+// dkModItems is [*v], ok=false where it raises TypeError.
+func dkModItems(v any) ([]any, bool) {
 	var out []any
 	switch x := v.(type) {
 	case []any:
@@ -283,9 +292,9 @@ func dkModSplat(v any) []any {
 			out = append(out, kv.k)
 		}
 	default:
-		dkModRaise("TypeError")
+		return nil, false
 	}
-	return out
+	return out, true
 }
 
 // warmBook is the "warm" booking of mod_action_booking.record.
@@ -462,24 +471,16 @@ func (c *dkModCtx) warmBook(ev jsonObj, sid, ident string, when float64) jsonObj
 
 // dkModNewArm is the new sidecar arm record, or the class of the exception
 // building it raises.
-func dkModNewArm(snap jsonObj, sid, ident string, model, ttl any, pauseKey string, when any, flags jsonObj) (arm jsonObj, exc string) {
-	defer func() {
-		if r := recover(); r != nil {
-			x, ok := r.(dkModExc)
-			if !ok {
-				panic(r)
-			}
-			arm, exc = nil, x.class
-		}
-	}()
-	get := func(k string) any {
+func dkModNewArm(snap jsonObj, sid, ident string, model, ttl any, pauseKey string, when any, flags jsonObj) (jsonObj, string) {
+	var vals [5]any
+	for i, k := range [5]string{"path", "mtime", "byte_size", "prefix", "last_turn"} {
 		v, has := jsonObjGet(snap, k)
 		if !has {
-			dkModRaise("KeyError")
+			return nil, "KeyError"
 		}
-		return v
+		vals[i] = v
 	}
-	path, mtime, size, prefix, last := get("path"), get("mtime"), get("byte_size"), get("prefix"), get("last_turn")
+	path, mtime, size, prefix, last := vals[0], vals[1], vals[2], vals[3], vals[4]
 	auto, has := jsonObjGet(flags, "auto")
 	if !has {
 		auto = false
@@ -491,21 +492,16 @@ func dkModNewArm(snap jsonObj, sid, ident string, model, ttl any, pauseKey strin
 }
 
 // dkModRearm is dict(latest, auto_warm=True, pings_fired=[*latest['pings_fired'], when]).
-func dkModRearm(latest jsonObj, when any) (arm jsonObj, exc string) {
-	defer func() {
-		if r := recover(); r != nil {
-			x, ok := r.(dkModExc)
-			if !ok {
-				panic(r)
-			}
-			arm, exc = nil, x.class
-		}
-	}()
+func dkModRearm(latest jsonObj, when any) (jsonObj, string) {
 	pf, has := jsonObjGet(latest, "pings_fired")
 	if !has {
-		dkModRaise("KeyError")
+		return nil, "KeyError"
 	}
-	fired := append(dkModSplat(pf), when)
+	items, ok := dkModItems(pf)
+	if !ok {
+		return nil, "TypeError"
+	}
+	fired := append(items, when)
 	out := append(jsonObj(nil), latest...)
 	out = dkModSet(out, "auto_warm", true)
 	return dkModSet(out, "pings_fired", fired), ""

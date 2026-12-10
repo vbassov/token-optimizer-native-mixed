@@ -56,14 +56,7 @@ type dkModObs struct {
 }
 
 func (c *dkModCtx) observeInfo(ev jsonObj) (o dkModObs) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(dkModExc); !ok {
-				panic(r)
-			}
-			o = dkModObs{}
-		}
-	}()
+	defer swallowAs[dkModExc]() // except Exception: return False
 	tv, has := jsonObjGet(ev, "timestamp")
 	if !has {
 		return dkModObs{}
@@ -194,18 +187,7 @@ func dkModCompleteLines(data []byte) []string {
 }
 
 // dkModScanRaises reports whether fn raises a Python exception (dkModExc).
-func dkModScanRaises(fn func()) (raised bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(dkModExc); !ok {
-				panic(r)
-			}
-			raised = true
-		}
-	}()
-	fn()
-	return false
-}
+func dkModScanRaises(fn func()) bool { return dkModTry(fn) != "" }
 
 // scanBoundaries is _boundary's line loop.
 func (c *dkModCtx) scanBoundaries(lines []string, sid string, compactID any, started, finished float64) []dkModBoundary {
@@ -444,14 +426,7 @@ func (c *dkModCtx) cleanVerified(ev jsonObj) (res jsonObj) {
 
 // existingReceipt is _existing_receipt(facade, event) (nil: None).
 func (c *dkModCtx) existingReceipt(ev jsonObj) (canon any) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(dkModExc); !ok {
-				panic(r)
-			}
-			canon = nil
-		}
-	}()
+	defer swallowAs[dkModExc]() // except Exception: return None
 	sid, isS := ptQGet(ev, "session_id", nil).(string)
 	if !isS {
 		return nil // KeyError, (None, False) or AttributeError: None either way
