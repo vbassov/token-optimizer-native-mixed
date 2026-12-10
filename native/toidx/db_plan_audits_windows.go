@@ -1137,6 +1137,20 @@ func dbPlanBudget(v any) (int64, bool) {
 var dbPlanProductTags = [][]byte{[]byte(`"tool_use"`), []byte(`"skill_listing"`),
 	[]byte(`"deferred_tools_delta"`), []byte(`"mcp_instructions_delta"`)}
 
+// dbPlanTagUnder is the offset of the first '_' in each tag: dbPlanTagged jumps
+// from one '_' of the line to the next and checks only the tags that could
+// hold it there. Every tag has one (checked at start-up).
+var dbPlanTagUnder = func() []int {
+	out := make([]int, len(dbPlanProductTags))
+	for i, t := range dbPlanProductTags {
+		out[i] = bytes.IndexByte(t, '_')
+		if out[i] < 0 {
+			panic("dbPlanProductTags: every tag needs a '_' (dbPlanTagged anchors on it)")
+		}
+	}
+	return out
+}()
+
 // dbPlanAny copies a small decoded value out of the parser (which reuses its memory) in the
 // shapes the scan's helpers take: nil, bool, string, json.Number, []any and pyObj.
 func dbPlanAny(v val) any {
@@ -1233,13 +1247,25 @@ func dbPlanProductFile(path string, p *fastjson.Parser, buf []byte, fn func(val)
 	return buf, true
 }
 
+// dbPlanTagged says whether b contains one of dbPlanProductTags (the same answer
+// as a bytes.Contains per tag). One pass: the tags all start with '"', the most
+// common byte of a JSON line, so a per-tag search stops at every quote (about
+// 250 MB/s on real transcripts); '_' is rare and found with IndexByte, and the
+// pass runs at several GB/s.
 func dbPlanTagged(b []byte) bool {
-	for _, t := range dbPlanProductTags {
-		if bytes.Contains(b, t) {
-			return true
+	for i := 0; ; i++ {
+		k := bytes.IndexByte(b[i:], '_')
+		if k < 0 {
+			return false
+		}
+		i += k
+		for n, t := range dbPlanProductTags {
+			s := i - dbPlanTagUnder[n]
+			if s >= 0 && s+len(t) <= len(b) && b[s] == '"' && bytes.Equal(b[s:s+len(t)], t) {
+				return true
+			}
 		}
 	}
-	return false
 }
 
 // dbPlanListingMessage is transcript_product.listing_message(check).
