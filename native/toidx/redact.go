@@ -19,17 +19,15 @@ package main
 // labels hold none of those literals), and the []rune copy is only made when
 // a substitution actually runs.
 //
-// redactCredentials returns ok=false when this port cannot promise Python's
-// exact output for the input: invalid UTF-8 (Python never sees such a str),
-// U+0130 (str.lower() turns it into two characters, which changes Python's
-// anchor gates and switches _redact_assignments to its regex path), any
-// character pyUnicodeRisky flags (Unicode-version-dependent \w / \b / \d /
-// isalpha classification), a custom pattern state that failed to load
-// (Python raises RedactionConfigError: nothing redacted may be produced) or
-// that this port cannot load exactly (redact_custom.go: callers also hand off
-// when customRedactionInPlay() is true), or an internal error. Custom patterns
-// it does load run first, on the text between existing placeholders, as in
-// _redact_custom.
+// redactCredentials returns ok=false (fail closed) for invalid UTF-8, a custom
+// pattern state that failed to load (Python raises RedactionConfigError:
+// nothing redacted may be produced) or that this port cannot load exactly
+// (redact_custom.go: callers also hand off when customRedactionInPlay() is
+// true), or an internal error; redactCredentialsWhy names which. Text with a
+// letter or number newer than Unicode 15.0 is redacted twice, the second time
+// with such letters read as non-word characters (redact_mask.go), so a secret
+// glued to one is still found. Custom patterns it does load run first, on the
+// text between existing placeholders, as in _redact_custom.
 
 import (
 	"fmt"
@@ -256,18 +254,12 @@ func (t *rdText) str() string {
 	return t.s
 }
 
-// redactCredentials is credential_patterns.redact_credentials(text, command=command)
-// with no custom patterns. ok=false: hand the input to Python.
+// redactCredentials is credential_patterns.redact_credentials(text, command=command).
+// ok=false: nothing redacted may be stored; rdRefusalTag says why.
 func redactCredentials(text string, command bool) (string, bool) {
-	if pyUnicodeRisky(text) {
-		return "", false
-	}
-	e, err := rdEngineGet()
-	if err != nil {
-		return "", false
-	}
-	out, err := e.redact(text, command)
-	if err != nil {
+	out, why := redactCredentialsWhy(text, command)
+	if why != "" {
+		rdLastRefusal.Store(why)
 		return "", false
 	}
 	return out, true

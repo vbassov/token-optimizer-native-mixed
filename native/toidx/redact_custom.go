@@ -37,8 +37,8 @@ package main
 //   - rdWhyCustom: a state this port cannot reproduce exactly: a regex pyre
 //     refuses that Python may accept (inline (?a)/(?L), \N{...},
 //     empty-body repeats, case-insensitive backreferences, ... unless the
-//     ReDoS lint rejects the entry anyway), a label with a letter newer than
-//     CPython's tables, a JSON document or settings value this port does not
+//     ReDoS lint rejects the entry anyway), a label that is not valid UTF-8,
+//     a JSON document or settings value this port does not
 //     follow, an unusual path spelling, or an internal regex error.
 //
 // rdCustomProblem says which of these it was, for a clear error.
@@ -458,8 +458,10 @@ func rdCompileEntry(entry any) rdEntry {
 	return rdEntry{
 		pat: rdPattern{label: label, src: src, flags: flags, re: re,
 			keep: re.GroupNumberFromName("keep") >= 0},
-		// The label lands in the redacted text, which later steps classify.
-		labelUnsure: pyUnicodeRisky(label),
+		// The label lands in the redacted text: it must be valid UTF-8 (an
+		// unpaired surrogate is not). Letters newer than Unicode 15.0 are
+		// fine: the mask of redact_mask.go avoids every label's runes.
+		labelUnsure: !utf8.ValidString(label),
 	}
 }
 

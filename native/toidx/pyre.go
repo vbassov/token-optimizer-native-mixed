@@ -48,6 +48,7 @@ package main
 // (Unicode 17.0 in Go 1.27). CPython 3.12, the oracle, ships Unicode 15.0 and
 // classifies letters and numbers assigned since then differently;
 // pyUnicodeRisky(s) reports subjects holding one so callers can hand off.
+// Credential redaction does not hand off: it masks them (redact_mask.go).
 
 import (
 	"errors"

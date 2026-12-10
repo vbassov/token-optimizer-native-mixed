@@ -9,6 +9,7 @@ package main
 // pattern, so cutting first could show part of it.
 
 import (
+	"errors"
 	"io"
 	"math"
 	"strconv"
@@ -80,10 +81,16 @@ func rdRedactForCutStrict(text string, limit, margin int, redact func(string) (s
 // to the last space. The input is bounded because two patterns are quadratic
 // in the length of one line. Indices are code points, as in Python.
 func rdRedactForCutWhy(text string, limit, margin int, redact func(string) (string, bool)) (string, string) {
-	if redact == nil {
-		redact = rdRedacted
-	}
+	native := redact == nil
 	run := func(s string) (string, string) {
+		if native {
+			out, why := redactCredentialsWhy(s, false)
+			if why != "" {
+				rdLastRefusal.Store(why)
+				return "", "the redactor refused (" + why + ")"
+			}
+			return out, ""
+		}
 		out, ok := redact(s)
 		if !ok {
 			return "", "the redactor refused"
@@ -106,14 +113,24 @@ func rdRedactForCutWhy(text string, limit, margin int, redact func(string) (stri
 		return "", "custom redaction patterns unavailable"
 	}
 	if len(st.patterns) > 0 {
-		if pyUnicodeRisky(text) {
-			return "", "text with unusual Unicode"
-		}
 		e, err := rdEngineGet()
 		if err != nil {
-			return "", "the redactor refused"
+			return "", "the redactor refused (" + rdRefuseEngine + ")"
 		}
 		out, err := e.redactCustom(rs, st.patterns)
+		if err == nil && rdHasNewer(text) {
+			// As in redactCredentialsWhy: a second pass with newer letters
+			// read as non-word characters (redact_mask.go).
+			var s string
+			s, err = rdMaskedPass(string(out), rdLabelsOf(st), func(m string) (string, error) {
+				o, err := e.redactCustom([]rune(m), st.patterns)
+				return string(o), err
+			})
+			out = []rune(s)
+		}
+		if errors.Is(err, errRdMaskExhausted) {
+			return "", "the redactor refused (" + rdRefuseMask + ")"
+		}
 		if err != nil {
 			return "", "a custom redaction pattern failed"
 		}
