@@ -312,11 +312,22 @@ func colTailPriceRows(c *dbCtx, rows [][]any, apiCallsUnknown int64) pyObj {
 		return nil
 	}
 	def := dbPricingDefaultModel()
-	var usd, flat, tokens float64
-	var apiCalls, messages int64
+	var usd, flat, tokens, unmessaged float64
+	var apiCalls, messages, billed int64
 	classes := pyObj{{"input", 0.0}, {"output", 0.0}, {"cache_read", 0.0}, {"cache_write", 0.0}}
 	for _, r := range rows {
 		fi, cw, cr, out := colTailTokenVector(r[:5])
+		if fi+cw+cr+out <= 0 {
+			// No usage on this day: usually a resume, fork or teleport copy whose
+			// requests another transcript already counted, but it can also be a
+			// real prompt with no billed reply. Its dollars are absent, so its
+			// messages and calls stay out of the ratio too.
+			continue
+		}
+		billed++
+		if !colTruthy(r[8]) {
+			unmessaged += fi + cw + cr + out
+		}
 		tokens += fi + cw + cr + out
 		colLFLAdd(classes, "input", fi)
 		colLFLAdd(classes, "output", out)
@@ -324,7 +335,9 @@ func colTailPriceRows(c *dbCtx, rows [][]any, apiCallsUnknown int64) pyObj {
 		colLFLAdd(classes, "cache_write", cw)
 		flat += (fi*5.0 + out*25.0 + cr*0.50 + cw*6.25) / 1_000_000
 		apiCalls += colPyInt(r[7])
-		messages += colPyInt(r[8])
+		if colTruthy(r[8]) {
+			messages += colPyInt(r[8])
+		}
 		usage := colSafeJSONDict(r[5])
 		if len(usage) == 0 {
 			usage = colSafeJSONDict(r[6])
@@ -357,9 +370,22 @@ func colTailPriceRows(c *dbCtx, rows [][]any, apiCallsUnknown int64) pyObj {
 		}
 		usd += cost
 	}
-	return pyObj{{"sessions", int64(len(rows))}, {"usd", usd}, {"tokens", tokens}, {"flat_usd", flat},
+	return pyObj{{"sessions", billed}, {"usd", usd}, {"tokens", tokens}, {"flat_usd", flat},
 		{"api_calls", apiCalls}, {"messages", messages}, {"classes", classes},
+		{"unmessaged_tokens", unmessaged},
 		{"model_classes", colLFLRowsToModelClasses(rows)}, {"api_calls_unknown", apiCallsUnknown}}
+}
+
+// colMessagesComplete is own_price_card.messages_complete(arm): message counts
+// can carry a before/after figure when every session has at least one and at
+// most 5% of the arm's tokens sit on days with none recorded.
+func colMessagesComplete(arm pyObj) bool {
+	num := func(k string) float64 {
+		f, _ := colTailNum(colGet(arm, k), "messages_complete_number")
+		return f
+	}
+	messages := num("messages")
+	return messages > 0 && messages >= num("sessions") && num("unmessaged_tokens") <= 0.05*num("tokens")
 }
 
 // colTailPriceInt is int(v or 0) for a usage share (int("<digits>") is not reproduced).

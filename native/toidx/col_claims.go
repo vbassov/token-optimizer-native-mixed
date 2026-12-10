@@ -659,13 +659,26 @@ func colStaleUsageRowPaths(db *pyDB) map[string]bool {
 	for _, r := range rows {
 		out[ptQStr(r[0])] = true
 	}
+	// Rows counted before the message rule (col_msgs.go) are re-parsed too, within
+	// collect's per-pass caps; a row whose transcript is gone keeps its numbers.
+	if rows, err := db.query("SELECT jsonl_path FROM session_log WHERE jsonl_path IS NOT NULL "+
+		"AND COALESCE(messages_version, 0) < ?", int64(colMessagesVersion)); err == nil {
+		for _, r := range rows {
+			out[ptQStr(r[0])] = true
+		}
+	} else if colDBErr(err) == nil {
+		panic(err)
+	}
 	return out
 }
 
-// colStampUsageParserVersion is _stamp_usage_parser_version(conn, filepath).
+// colStampUsageParserVersion is _stamp_usage_parser_version(conn, filepath): the
+// usage parser and the message rule the row now follows.
 func colStampUsageParserVersion(db *pyDB, path string) {
 	colSW(db, "UPDATE session_log SET usage_parser_version = ? WHERE jsonl_path = ?",
 		[]any{int64(colUsageParserVersion), path}, nil)
+	colSW(db, "UPDATE session_log SET messages_version = ? WHERE jsonl_path = ?",
+		[]any{int64(colMessagesVersion), path}, nil)
 }
 
 // colSessionDailyMetrics is _session_daily_metrics(parsed, subagent_files).
@@ -814,6 +827,8 @@ func colSessionActivityEvidence(e *colEnv, path string, parsed pyObj, subs []str
 			if len(counted) > 0 || len(own) > 0 {
 				netMerged = colNetOfCounted(merged, counted, own)
 				parent = colParsedNetOfCounted(parsed, counted, own)
+				metrics = colNetReplayedMessages(metrics, colReqsOf(colGet(parsed, "request_usage")),
+					colReqsOf(colGet(parent, "request_usage")))
 			}
 			if live[colStableHash63(owner)] {
 				retained := colRetainedRequests(db, owner, merged.keys)

@@ -293,14 +293,14 @@ func colTailPriceParentWindow(e *colEnv, db *pyDB, like string) (pyObj, bool) {
 	args := []any{colTailUsageParserV, like}
 	rows, err := db.query("SELECT input_tokens, output_tokens, cache_create_5m_tokens, "+
 		"cache_create_1h_tokens, cache_hit_rate, model_usage_json, all_model_usage_json, "+
-		"COALESCE(api_calls, 0), COALESCE(message_count, 0), model_usage_breakdown_json "+
+		"COALESCE(api_calls, 0), "+colBaselineMessagesSQL+", model_usage_breakdown_json "+
 		"FROM session_activity WHERE input_tokens IS NOT NULL "+pop+where, args...)
 	if err != nil {
 		return nil, false
 	}
 	count := func(extra string) (any, bool) {
 		r, err := db.query("SELECT COUNT(DISTINCT id) FROM session_activity WHERE input_tokens IS NOT NULL "+
-			extra+pop+where, args...)
+			"AND input_tokens+output_tokens>0 "+extra+pop+where, args...)
 		if err != nil || len(r) == 0 {
 			return nil, false
 		}

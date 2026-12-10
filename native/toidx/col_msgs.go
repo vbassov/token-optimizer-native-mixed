@@ -1,0 +1,256 @@
+package main
+
+// col_msgs.go: message counts that follow the replay rule (upstream 39aba75d,
+// b58f17d9, 35c4e32c, 61d9f752).
+//
+// A resume, fork or teleport copy of a transcript repeats replies another
+// session already billed. Netting gives such a request zero calls; its reply
+// is then taken out of the day's message count too, so the copy adds neither
+// dollars nor messages. Rows stored before that rule carry no
+// messages_version stamp:
+//
+//   - current side (colMessagesSQL): an unstamped collector row counts as having
+//     no messages, because a replayed reply there makes today look cheaper per
+//     message and would raise a saving;
+//   - baseline side (colBaselineMessagesSQL): the stored count stands, because
+//     extra messages there make the past look cheaper and can only understate.
+//
+// Collect re-parses unstamped rows within its per-pass caps, and stamps at once
+// the rows whose claims prove they share no request with another session
+// (colStampUnsharedMessages).
+
+import "strconv"
+
+// colMessagesVersion changes when a stored row's message count changes meaning.
+// 1: replayed replies netted at collection.
+const colMessagesVersion = 1
+
+var (
+	colMessagesSQL = "CASE WHEN usage_parser_version IS NOT NULL AND COALESCE(messages_version,0)<" +
+		strconv.Itoa(colMessagesVersion) + " THEN 0 ELSE COALESCE(message_count,0) END"
+	colBaselineMessagesSQL = "COALESCE(message_count,0)"
+)
+
+// colReplayedReplies is session_activity.replayed_replies(before, after): {day:
+// replies} of requests another transcript already counted (their net usage has
+// zero calls). before/after are the request maps around netting.
+func colReplayedReplies(before, after *colReqs) map[string]int64 {
+	out := map[string]int64{}
+	if before == nil || after == nil {
+		return out
+	}
+	seen := map[string]bool{}
+	for _, k := range before.keys {
+		u := before.m[k]
+		base, ok := colRequestBaseKey(k)
+		if !ok || seen[base] || colTruthy(colGet(u, "advisor")) || !colTruthy(colGet(u, "day")) {
+			continue
+		}
+		net, has := after.m[k]
+		if !has {
+			continue
+		}
+		if n := colGetDef(net, "n", int64(1)); colTruthy(n) && colPyInt(n) > 0 {
+			continue
+		}
+		seen[base] = true
+		out[ptQStr(colGet(u, "day"))]++
+	}
+	return out
+}
+
+// colNetReplayedMessages is session_activity.net_replayed_messages: a copy of
+// per-day metrics without the replies a copy replayed.
+func colNetReplayedMessages(metrics pyObj, before, after *colReqs) pyObj {
+	replayed := colReplayedReplies(before, after)
+	if len(replayed) == 0 {
+		return metrics
+	}
+	out := make(pyObj, len(metrics))
+	for i, kv := range metrics {
+		out[i] = kv
+		row, isDict := kv.v.(pyObj)
+		n, hit := replayed[kv.k]
+		if !hit || !isDict {
+			continue
+		}
+		have := int64(0)
+		if v := colGet(row, "message_count"); colTruthy(v) {
+			have = colPyInt(v)
+		}
+		out[i].v = pyObjSet(colCopyObj(row), "message_count", max(0, have-n))
+	}
+	return out
+}
+
+// colBilledDays is session_activity.billed_days(requests): days on which a
+// request still bills tokens after deduplication.
+func colBilledDays(reqs *colReqs) map[string]bool {
+	out := map[string]bool{}
+	if reqs == nil {
+		return out
+	}
+	for _, k := range reqs.keys {
+		u := reqs.m[k]
+		if !colTruthy(colGet(u, "day")) {
+			continue
+		}
+		var sum int64
+		for _, f := range []string{"inp", "out", "cr", "cc"} {
+			if v := colGet(u, f); colTruthy(v) {
+				sum += colPyInt(v)
+			}
+		}
+		if sum > 0 {
+			out[ptQStr(colGet(u, "day"))] = true
+		}
+	}
+	return out
+}
+
+// colWindowMessages is session_activity.window_messages(parsed, before, after,
+// start, end): the messages on billed days inside [start, end], net of copies.
+// An undated count is kept only when every billed request falls on one day;
+// ok=false is a multiday one (missing, never the whole session).
+func colWindowMessages(parsed pyObj, before, after *colReqs, start, end string) (int64, bool) {
+	billed := colBilledDays(after)
+	daily, isDict := colGet(parsed, "daily_metrics").(pyObj)
+	if !isDict || len(daily) == 0 {
+		for d := range colBilledDays(colReqsOf(colGet(parsed, "request_usage"))) {
+			billed[d] = true
+		}
+		if len(billed) > 1 {
+			return 0, false
+		}
+		if v := colGet(parsed, "message_count"); colTruthy(v) {
+			return colPyInt(v), true
+		}
+		return 0, true
+	}
+	var sum int64
+	for _, kv := range colNetReplayedMessages(daily, before, after) {
+		if !billed[kv.k] || kv.k < start || kv.k > end {
+			continue
+		}
+		if row, ok := kv.v.(pyObj); ok {
+			if v := colGet(row, "message_count"); colTruthy(v) {
+				sum += colPyInt(v)
+			}
+		}
+	}
+	return sum, true
+}
+
+// Bounds of one hook pass of colStampUnsharedMessages.
+const (
+	colMsgStampRows   = 500
+	colMsgStampClaims = 20000
+	colMsgStampDone   = "messages_unshared_v1"
+	colMsgStampCursor = "messages_unshared_cursor"
+)
+
+// colSharesNothing is upgrade_drain_control._shares_nothing(conn, owner): whether
+// the claims prove the owner shares no request (no claim proves nothing), and
+// the claims read.
+func colSharesNothing(db *pyDB, owner int64) (bool, int, error) {
+	rows, err := db.query("SELECT EXISTS(SELECT 1 FROM usage_request_claims b WHERE b.request_hash=a.request_hash "+
+		"AND b.owner_hash<>a.owner_hash) FROM usage_request_claims a WHERE a.owner_hash=?", owner)
+	if err != nil {
+		return false, 0, err
+	}
+	for i, r := range rows {
+		if colTruthy(r[0]) {
+			return false, i + 1, nil
+		}
+	}
+	return len(rows) > 0, len(rows), nil
+}
+
+// colStampUnsharedMessages is upgrade_drain_control.stamp_unshared_messages: it
+// stamps rows counted before the replay rule whose claims prove they share no
+// request with another session (such a count already follows the rule,
+// transcript or not). Newest row first, resuming at a stored row id, and only
+// rows past the frozen baseline: the current side never reads the others. A
+// hook pass reads at most colMsgStampRows rows and colMsgStampClaims claims;
+// a drain runs to the end. The once marker is set only when no row is left.
+// Returns the number stamped; a database error stops it quietly.
+func colStampUnsharedMessages(e *colEnv, db *pyDB) int {
+	total := 0
+	if _, err := db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)"); err != nil {
+		return 0
+	}
+	if row, err := db.queryRow("SELECT 1 FROM schema_migrations WHERE name=?", colMsgStampDone); err != nil || row != nil {
+		return 0
+	}
+	if _, err := db.exec(colBfMetaTable); err != nil {
+		return 0
+	}
+	_, windowEnd, hasWindow := colTailPretoolWindow(e)
+	bounded := e.Drain == ""
+	for {
+		cursor := int64(1) << 62
+		if row, err := db.queryRow("SELECT value FROM token_optimizer_meta WHERE key=?", colMsgStampCursor); err != nil {
+			return total
+		} else if row != nil {
+			if n, err := strconv.ParseInt(ptQStr(row[0]), 10, 64); err == nil {
+				cursor = n
+			}
+		}
+		rows, err := db.query("SELECT rowid, jsonl_path, usage_parser_version, messages_version, "+
+			"COALESCE(last_activity_day, date) FROM session_log WHERE rowid < ? ORDER BY rowid DESC LIMIT ?",
+			cursor, colMsgStampRows)
+		if err != nil {
+			return total
+		}
+		var ids [][]any
+		claims, last, left := 0, int64(0), len(rows) == colMsgStampRows
+		for _, r := range rows {
+			if claims >= colMsgStampClaims {
+				left = true
+				break
+			}
+			last = colPyInt(r[0])
+			path, isStr := r[1].(string)
+			parser, parsed := pyColInt(r[2])
+			stamped, _ := pyColInt(r[3])
+			day := ptQStr(r[4])
+			if !isStr || path == "" || !parsed || parser < colUsageParserVersion || stamped >= colMessagesVersion ||
+				(hasWindow && r[4] != nil && day != "" && pyHead(day, 10) <= windowEnd) {
+				continue
+			}
+			proven, read, err := colSharesNothing(db, colStableHash63(colUsageOwnerID(path)))
+			if err != nil {
+				return total
+			}
+			claims += read
+			if proven {
+				ids = append(ids, []any{int64(colMessagesVersion), last})
+			}
+		}
+		if len(ids) > 0 {
+			if _, ok, err := colSW(db, "UPDATE session_log SET messages_version = ? WHERE rowid = ?", nil, ids); err != nil || !ok {
+				return total
+			}
+		}
+		if left {
+			if _, err := db.exec("INSERT OR REPLACE INTO token_optimizer_meta (key, value) VALUES (?, ?)",
+				colMsgStampCursor, strconv.FormatInt(last, 10)); err != nil {
+				return total
+			}
+		} else {
+			if _, err := db.exec("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", colMsgStampDone); err != nil {
+				return total
+			}
+			if _, err := db.exec("DELETE FROM token_optimizer_meta WHERE key=?", colMsgStampCursor); err != nil {
+				return total
+			}
+		}
+		if db.commit() != nil {
+			return total
+		}
+		total += len(ids)
+		if bounded || !left {
+			return total
+		}
+	}
+}

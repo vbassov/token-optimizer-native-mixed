@@ -37,7 +37,7 @@ func colEnsureActivitySchema(db *pyDB) error {
 	}
 	for _, c := range [][2]string{{"first_activity_day", "TEXT"}, {"last_activity_day", "TEXT"},
 		{"transcript_mtime", "REAL"}, {"parent_daily_usage_json", "TEXT"},
-		{"daily_calls_json", "TEXT"}, {"daily_metrics_json", "TEXT"}} {
+		{"daily_calls_json", "TEXT"}, {"daily_metrics_json", "TEXT"}, {"messages_version", "INTEGER"}} {
 		if cols[c[0]] {
 			continue
 		}
@@ -140,7 +140,7 @@ func colActivityViewSQL(columns map[string]bool) string {
 		set(name, "COALESCE(json_extract("+metricsCol+", '$.\"' || d.key || '\"."+key+"'), "+exprs[name]+")")
 	}
 	for _, name := range []string{"id", "jsonl_path", "project", "is_sidechain", "session_uuid", "slug", "topic",
-		"collected_at", "version", "usage_parser_version"} {
+		"collected_at", "version", "usage_parser_version", "messages_version"} {
 		def := "NULL"
 		if name == "id" {
 			def = "s.rowid"

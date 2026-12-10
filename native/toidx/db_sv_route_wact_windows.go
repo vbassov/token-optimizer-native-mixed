@@ -197,7 +197,17 @@ func dbSvRouteActivityPrice(c *dbCtx, db *pyDB, w *dbSvRouteActWin) pyObj {
 			continue
 		}
 		if len(parsed) > 0 {
+			raw := colReqsOf(colGet(parsed, "request_usage"))
 			parsed = colParsedNetOfLedger(parsed, ledger)
+			// A reply an earlier copy already billed leaves the message count too.
+			var replayed int64
+			for _, n := range colReplayedReplies(raw, colReqsOf(colGet(parsed, "request_usage"))) {
+				replayed += n
+			}
+			if replayed > 0 {
+				have := dbSvRouteKeyNum(parsed, "message_count")
+				parsed = pyObjSet(colCopyObj(parsed), "message_count", max(0, dbSvRouteTrunc(have)-replayed))
+			}
 		}
 		if len(parsed) == 0 {
 			parsed = pyObj{{"total_input_tokens", int64(0)}, {"total_output_tokens", int64(0)},
@@ -208,6 +218,16 @@ func dbSvRouteActivityPrice(c *dbCtx, db *pyDB, w *dbSvRouteActWin) pyObj {
 		inp, out := dbSvRouteKeyNum(parsed, "total_input_tokens"), dbSvRouteKeyNum(parsed, "total_output_tokens")
 		cw1, cw5 := dbSvRouteKeyNum(parsed, "total_cache_create_1h"), dbSvRouteKeyNum(parsed, "total_cache_create_5m")
 		childRead := pyI(0)
+		apiCalls, has := pyObjGet(parsed, "api_calls")
+		if !has {
+			dbSvRouteThrow("key")
+		}
+		// Billed child requests count as API calls, as in the baseline; messages
+		// stay the parent's own.
+		calls := pyI(0)
+		if ptQTruthy(apiCalls) {
+			calls = dbSvRouteNum(apiCalls)
+		}
 		usage := dbSvRouteMergeUsage(pyObj{}, colGet(parsed, "model_usage"))
 		breakdown := dbSvRouteMergeBreakdown(pyObj{}, colGet(parsed, "model_usage_breakdown"))
 		for _, child := range children {
@@ -221,14 +241,13 @@ func dbSvRouteActivityPrice(c *dbCtx, db *pyDB, w *dbSvRouteActWin) pyObj {
 			cw1 = pyAddN(cw1, dbSvRouteKeyNum(cp, "total_cache_create_1h"))
 			cw5 = pyAddN(cw5, dbSvRouteKeyNum(cp, "total_cache_create_5m"))
 			childRead = pyAddN(childRead, dbSvRouteKeyNum(cp, "total_cache_read"))
+			if v := colGet(cp, "api_calls"); ptQTruthy(v) {
+				calls = pyAddN(calls, dbSvRouteNum(v))
+			}
 			usage = dbSvRouteMergeUsage(usage, colGet(cp, "model_usage"))
 			breakdown = dbSvRouteMergeBreakdown(breakdown, colGet(cp, "model_usage_breakdown"))
 		}
-		apiCalls, has := pyObjGet(parsed, "api_calls")
-		if !has {
-			dbSvRouteThrow("key")
-		}
-		if !ptQTruthy(apiCalls) && !pyAddN(inp, out).truthy() {
+		if !calls.truthy() && !pyAddN(inp, out).truthy() {
 			continue
 		}
 		if p.cost == nil {
@@ -251,7 +270,7 @@ func dbSvRouteActivityPrice(c *dbCtx, db *pyDB, w *dbSvRouteActWin) pyObj {
 		}
 		rows = append(rows, []any{inp.value(), out.value(), cw5.value(), cw1.value(), hit,
 			pyDumps(mu, true, false), pyDumps(usage, true, false),
-			dbSvRouteNum(apiCalls).value(), dbSvRouteNum(msgs).value(), pyDumps(breakdown, true, false)})
+			calls.value(), dbSvRouteNum(msgs).value(), pyDumps(breakdown, true, false)})
 	}
 	total := int64(len(rows)) + missing
 	var costShare any

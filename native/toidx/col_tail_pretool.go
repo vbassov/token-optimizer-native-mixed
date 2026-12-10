@@ -14,14 +14,20 @@ import (
 )
 
 // own_price_card._ZERO keys.
-var colOPCZero = []string{"sessions", "usd", "tokens", "flat_usd", "api_calls", "messages"}
+var colOPCZero = []string{"sessions", "usd", "tokens", "flat_usd", "api_calls", "messages", "unmessaged_tokens"}
 
-// colTailBlank is own_price_card._blank().
+// colMessagesBasis is own_price_card.MESSAGES_BASIS: how a baseline counts
+// messages. 3: billed days only, undated multiday sessions missing. A baseline
+// frozen under an older basis is re-counted from the ledger while it still
+// holds the window (dbSvRouteLendMessages).
+const colMessagesBasis = 3
+
+// colTailBlank is own_price_card._blank() with the current messages_basis.
 func colTailBlank() pyObj {
 	return pyObj{{"sessions", int64(0)}, {"usd", 0.0}, {"tokens", 0.0}, {"flat_usd", 0.0},
-		{"api_calls", int64(0)}, {"messages", int64(0)},
+		{"api_calls", int64(0)}, {"messages", int64(0)}, {"unmessaged_tokens", 0.0},
 		{"classes", pyObj{{"input", 0.0}, {"output", 0.0}, {"cache_read", 0.0}, {"cache_write", 0.0}}},
-		{"model_classes", pyObj{}}}
+		{"model_classes", pyObj{}}, {"messages_basis", int64(colMessagesBasis)}}
 }
 
 // colTailLedger is the in-memory claims ledger of a walk (progress["requests"]),
@@ -116,14 +122,33 @@ func colTailPretoolRow(e *colEnv, fp, start, end string, ledger *colTailLedger) 
 			window.set(k, u)
 		}
 	}
-	p := colParsedWithRequests(parsed, ledger.netAndRecord(window))
+	// daily_metrics hold the parent's messages only, so only the parent's own
+	// replayed replies leave them; a replayed delegated request is not a message.
+	own := colReqsOf(colGet(parsed, "request_usage"))
+	raw := newColReqs()
+	for _, k := range window.keys {
+		if own == nil {
+			break
+		}
+		if _, mine := own.get(k); mine {
+			raw.set(k, window.m[k])
+		}
+	}
+	net := ledger.netAndRecord(window)
+	// Messages on billed days of the window, the rule the current period uses;
+	// nil (missing) for an undated multiday count.
+	var messages any
+	if n, ok := colWindowMessages(parsed, raw, net, start, end); ok {
+		messages = n
+	}
+	p := colParsedWithRequests(parsed, net)
 	if !colTruthy(colGet(p, "api_calls")) && !colTruthy(colGet(p, "total_input_tokens")) &&
 		!colTruthy(colGet(p, "total_output_tokens")) {
 		return nil
 	}
 	return []any{colGet(p, "total_input_tokens"), colGet(p, "total_output_tokens"),
 		colGet(p, "total_cache_create_5m"), colGet(p, "total_cache_create_1h"), colGet(p, "cache_hit_rate"),
-		colDumps(colGet(p, "model_usage")), nil, colGet(p, "api_calls"), colGet(p, "message_count"),
+		colDumps(colGet(p, "model_usage")), nil, colGet(p, "api_calls"), messages,
 		colDumps(colGet(p, "model_usage_breakdown"))}
 }
 
@@ -191,11 +216,16 @@ func colTailWalk(e *colEnv, c *dbCtx, progress pyObj, start, end string, budget 
 		}
 		priced := colTailPriceRows(c, [][]any{row}, 0)
 		for _, k := range colOPCZero {
-			cur, has := pyObjGet(metrics, k)
-			if !has {
-				colFail("pretool_metrics_key")
+			// (metrics.get(key) or 0) + (priced.get(key) or 0): a walk resumed from
+			// before unmessaged_tokens existed starts that key at zero.
+			cur, add := colGet(metrics, k), colGet(priced, k)
+			if !colTruthy(cur) {
+				cur = int64(0)
 			}
-			metrics = pyObjSet(metrics, k, colTailNumAdd(cur, colGet(priced, k), "pretool_metrics_add"))
+			if !colTruthy(add) {
+				add = int64(0)
+			}
+			metrics = pyObjSet(metrics, k, colTailNumAdd(cur, add, "pretool_metrics_add"))
 		}
 		classes, ok := colGet(metrics, "classes").(pyObj)
 		if !ok {

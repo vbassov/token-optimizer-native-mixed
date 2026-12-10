@@ -336,7 +336,7 @@ func colCore(e *colEnv) colLoopOut {
 	var out colLoopOut
 	cols, err := colTableColumns(db, "session_log")
 	colMust(err)
-	hasOrigin, hasUsageVersion := cols["origin"], cols["usage_parser_version"]
+	opt := colLogCols{cols["origin"], cols["usage_parser_version"], cols["messages_version"]}
 
 	rebuild := e.Rebuild
 	if colUserVersionBelow(db, 2) {
@@ -356,12 +356,14 @@ func colCore(e *colEnv) colLoopOut {
 		colRebuildWipe(db)
 	}
 	if len(files) == 0 {
+		colStampUnsharedMessages(e, db) // needs no transcript
 		out.NoFiles = true
 		return out
 	}
 	colDedupeSessionRows(db)
 
 	live := colLiveUsageOwners(db)
+	colStampUnsharedMessages(e, db)
 	stale := colStaleUsageRowPaths(db)
 	budgets := e.budgets()
 	hasDeadline := budgets.ParseSeconds != 0
@@ -389,7 +391,7 @@ func colCore(e *colEnv) colLoopOut {
 			out.ParseTruncated = true
 			break
 		}
-		if !colIngest(e, db, f, &out, live, rebuild, hasOrigin, hasUsageVersion) {
+		if !colIngest(e, db, f, &out, live, rebuild, opt) {
 			if out.ParseTruncated {
 				break
 			}
@@ -409,9 +411,12 @@ func colCore(e *colEnv) colLoopOut {
 	return out
 }
 
+// colLogCols says which optional session_log columns this database has.
+type colLogCols struct{ origin, usageVersion, messagesVersion bool }
+
 // colIngest is one iteration of the loop after the budget checks; false when
 // the file was not counted (continue), with out.ParseTruncated set for a break.
-func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, live map[int64]bool, rebuild, hasOrigin, hasUsageVersion bool) bool {
+func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, live map[int64]bool, rebuild bool, opt colLogCols) bool {
 	path := f.Path
 	started := ptPyNowISO(time.Now())
 	raw := colParse(e, path)
@@ -470,8 +475,11 @@ func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, live map[int64]b
 		}
 		counted, own = colClaimState(db, owner, merged.keys, live)
 		if len(counted) > 0 || len(own) > 0 {
+			raw := colReqsOf(colGet(parsed, "request_usage"))
 			merged = colNetOfCounted(merged, counted, own)
 			parsed = colParsedNetOfCounted(parsed, counted, own)
+			// A reply this copy replays leaves the day's messages with its dollars.
+			metrics = colNetReplayedMessages(metrics, raw, colReqsOf(colGet(parsed, "request_usage")))
 		}
 		if retained.len() > 0 {
 			merged = colMergeReqs(merged, retained)
@@ -574,17 +582,23 @@ func colIngest(e *colEnv, db *pyDB, f colFile, out *colLoopOut, live map[int64]b
 
 	oCol, oMark, oUpd := "", "", ""
 	var oVal []any
-	if hasOrigin {
+	if opt.origin {
 		oCol += ", origin"
 		oMark += ", ?"
 		oVal = append(oVal, rowOrigin)
 		oUpd += ",\n               origin=COALESCE(session_log.origin, excluded.origin)"
 	}
-	if hasUsageVersion {
+	if opt.usageVersion {
 		oCol += ", usage_parser_version"
 		oMark += ", ?"
 		oVal = append(oVal, int64(colUsageParserVersion))
 		oUpd += ",\n               usage_parser_version=excluded.usage_parser_version"
+	}
+	if opt.messagesVersion {
+		oCol += ", messages_version"
+		oMark += ", ?"
+		oVal = append(oVal, int64(colMessagesVersion))
+		oUpd += ",\n               messages_version=excluded.messages_version"
 	}
 	sidechain := int64(0)
 	if colTruthy(colGet(parsed, "is_sidechain")) {
