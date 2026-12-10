@@ -589,3 +589,12 @@ func dbHealthAutomatedTasks(c *dbCtx, now time.Time) []string {
 	}
 	return tasks
 }
+
+// dbHealthTasksForget drops the cached task list in snap: tokopt's own
+// schtasks /Create and /Delete call it, so the dashboard sees the change now,
+// not up to dbHealthTasksTTL later.
+func dbHealthTasksForget(snap string) {
+	if snap != "" {
+		_ = os.Remove(filepath.Join(snap, dbHealthTasksFile))
+	}
+}

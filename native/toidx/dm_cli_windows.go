@@ -375,6 +375,10 @@ func dmUninstallDaemon(c *ssCtx, only, dry bool) {
 	ssDmn2Schtasks([]string{"/End", "/TN", ptQDaemonTaskName}, 10*time.Second)
 	if p := ssDmn2Schtasks([]string{"/Delete", "/TN", ptQDaemonTaskName, "/F"}, 10*time.Second); p.err == nil && !p.missing && p.rc == 0 {
 		removed = append(removed, "Scheduled Task: "+ptQDaemonTaskName)
+		dbHealthTasksForget(c.snap)
+		for _, dir := range dirs {
+			dbHealthTasksForget(dir)
+		}
 	}
 	for _, dir := range dirs {
 		var items []string

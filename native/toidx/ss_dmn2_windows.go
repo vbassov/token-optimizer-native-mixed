@@ -699,6 +699,7 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 			"  creation, or schtasks.exe missing. Try manually with:",
 			`    schtasks /Create /XML "`+xmlPath+`" /TN `+ptQDaemonTaskName+` /F`)
 	}
+	dbHealthTasksForget(c.snap)
 	if p := ssDmn2Schtasks([]string{"/Run", "/TN", ptQDaemonTaskName}, 0); p.err != nil {
 		return false, p.err // not inside the FileNotFoundError guard: it raises
 	}
