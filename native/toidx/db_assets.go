@@ -15,7 +15,7 @@ var dbAssetsFS embed.FS
 // dbAssetsDigest pins the embedded files. native_index.source_digest() only
 // hashes *.go, go.mod and go.sum, so an asset-only change would not rebuild the
 // binary: changing an asset must change this line (the test prints the new value).
-const dbAssetsDigest = "d35579d875e135f6bf06ba68a9be2bbef905db9fec95b29d77b22df70f616f18"
+const dbAssetsDigest = "515675ae3ea436fcdc355e7da61f37ffb1ae743e9b299e237be76de1563d19ea"
 
 func dbAssets() fs.FS {
 	sub, err := fs.Sub(dbAssetsFS, "dbassets")

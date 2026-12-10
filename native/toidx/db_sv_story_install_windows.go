@@ -177,16 +177,57 @@ func dbSvStorySinceInstallTry(c *dbCtx, d string, fresh bool) pyObj {
 	if a, ok := allIn.(pyObj); ok {
 		total = dbSvStoryGet(a, "total_usd").(float64)
 	}
-	return pyObj{
+	out := pyObj{
 		{"install_date", d},
 		{"days", days},
+	}
+	out = append(out, dbSvStoryInstallSpend(c, d)...)
+	return append(out, pyObj{
 		{"excluded_usd", excluded},
 		{"measured_usd", pyRoundN(pyFl(measured), 2).f},
 		{"estimated_usd", pyRoundN(pyFl(estimated), 2).f},
 		{"total_usd", total},
 		{"all_in", allIn},
 		{"repriced_to_session_mix", ptQTruthy(dbSvStoryGet(full, "repriced_to_session_mix"))},
+	}...)
+}
+
+// dbSvStoryInstallSpendBasis is install_spend.BASIS.
+const dbSvStoryInstallSpendBasis = "reference card"
+
+// dbSvStoryInstallSpend mirrors install_spend.fields(facade, install_date): spend_usd and
+// spend_basis for every session dated on or after install, priced on the current reference
+// card (the "now" arm of the like-for-like pricing alone, parent and claim-disjoint
+// sidechain rows). The weekly limit card divides the since-install saving by it. Any
+// failure, no install date, or no usable value (volume, or price coverage under the usual
+// minimum) gives no keys, so the card hides itself. Never panics.
+func dbSvStoryInstallSpend(c *dbCtx, d string) (out pyObj) {
+	if d == "" {
+		return nil
 	}
+	why := avWhy
+	defer func() {
+		if r := recover(); r != nil {
+			out, avWhy = nil, why // except Exception: {}
+		}
+	}()
+	db, err := c.DB()
+	if err != nil || db == nil {
+		return nil
+	}
+	window := dbSvRoutePriceWindow(c, db, "AND date >= ?", d)
+	if window == nil {
+		return nil
+	}
+	valued := dbSvRouteUsableValue(c, window)
+	if valued == nil {
+		return nil
+	}
+	usd, _ := colGet(valued, "usd").(float64)
+	if !(usd > 0) || math.IsInf(usd, 0) {
+		return nil
+	}
+	return pyObj{{"spend_usd", pyRoundN(pyFl(usd), 2).f}, {"spend_basis", dbSvStoryInstallSpendBasis}}
 }
 
 // dbSvStoryAllIn is the all_in block of _savings_since_install.

@@ -325,6 +325,73 @@ func avPilotCapacityAlt(data pyObj, days int64) any {
 		{"window_days", days}}
 }
 
+// avPilotFiniteNum is _finite_num(value): float(value), 0.0 when that fails or is not finite.
+func avPilotFiniteNum(v any) float64 {
+	f := avPilotNum(v)
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return 0
+	}
+	return f
+}
+
+// avPilotJSRound is _js_round(value): JavaScript's Math.round, floor(x + 0.5).
+func avPilotJSRound(f float64) float64 { return math.Floor(f + 0.5) }
+
+// avPilotTidy is _tidy_number(value): an int when the value is whole, else the float.
+func avPilotTidy(f float64) any {
+	if f == math.Trunc(f) && math.Abs(f) < 1<<53 {
+		return int64(f)
+	}
+	return f
+}
+
+// avPilotTidyText is "%s" % _tidy_number(value).
+func avPilotTidyText(v any) string {
+	if n, ok := v.(int64); ok {
+		return strconv.FormatInt(n, 10)
+	}
+	return strconv.FormatFloat(v.(float64), 'f', -1, 64)
+}
+
+// avPilotWeeklyLimit is _weekly_limit(data): the dashboard weekly-limit card's figure
+// (weekly_limit_card.js) from the same savings payload, nil for None. Saved is the hero's
+// stored since-install balance (overall_headline.usd) when positive, else
+// since_install.total_usd; spend is since_install.spend_usd.
+func avPilotWeeklyLimit(data pyObj) any {
+	since := avPilotDict(ptQGet(data, "since_install", nil))
+	headline := avPilotDict(ptQGet(data, "overall_headline", nil))
+	saved := avPilotFiniteNum(ptQGet(headline, "usd", nil))
+	if saved <= 0 {
+		saved = avPilotFiniteNum(ptQGet(since, "total_usd", nil))
+	}
+	spend := avPilotFiniteNum(ptQGet(since, "spend_usd", nil))
+	if !(saved > 0 && spend > 0) {
+		return nil
+	}
+	more := saved / spend
+	hours := 168 * more
+	if hours < 1 || math.IsInf(hours, 0) || hours > 1e15 {
+		return nil
+	}
+	var amount any
+	unit := "hours"
+	if hours >= 36 {
+		amount = avPilotTidy(avPilotJSRound(hours/24*10) / 10)
+		unit = "days"
+		if n, ok := amount.(int64); ok && n == 1 {
+			unit = "day"
+		}
+	} else {
+		n := int64(avPilotJSRound(hours))
+		amount = n
+		if n == 1 {
+			unit = "hour"
+		}
+	}
+	return pyObj{{"hours", hours}, {"pct", avPilotTidy(avPilotJSRound(more*1000) / 10)},
+		{"label", "+" + avPilotTidyText(amount) + " " + unit}}
+}
+
 // avPilotSavings is the part of _dashboard_savings_data(days) the report reads.
 func avPilotSavings(x *avCtx, days int64) pyObj {
 	d, err := dbNewCtx(time.Now)
@@ -339,7 +406,7 @@ func avPilotSavings(x *avCtx, days int64) pyObj {
 		unit string
 		keys []string
 	}{
-		{"savings-closes", []string{"since_install"}},
+		{"savings-closes", []string{"since_install", "overall_headline"}},
 		{"savings-story", []string{"action_savings"}},
 		{"savings-routing", []string{"model_routing", "before_after"}},
 	} {
@@ -448,6 +515,7 @@ func avPilotCollect(x *avCtx) pyObj {
 	}
 
 	data := avPilotSavings(x, capacityDays)
+	weekly := avPilotWeeklyLimit(data)
 	pct, basis := avPilotCapacity(ptQGet(data, "before_after", nil))
 	var alt any
 	if pct == nil {
@@ -473,6 +541,7 @@ func avPilotCollect(x *avCtx) pyObj {
 		{"version", version}, {"install_date", installDate}, {"install_source", installSource},
 		{"days_installed", daysInstalled},
 		{"capacity_pct", pct}, {"capacity_basis", basis}, {"capacity_alt", alt},
+		{"weekly_limit", weekly},
 		{"saved_since_install_usd", since.value(since.saved)},
 		{"saved_7d_usd", seven.value(seven.saved)},
 		{"split", since.parts()},
@@ -515,6 +584,9 @@ func avPilotRender(report pyObj) []string {
 		days, _ := get(alt, "window_days").(int64)
 		lines = append(lines, "Capacity, last "+dbPlanItoa(days)+" days: "+signed(get(alt, "capacity_pct"))+
 			"% more work for the same budget ("+ptQStr(get(alt, "basis"))+")")
+	} else if weekly := obj("weekly_limit"); weekly != nil {
+		lines = append(lines, "Weekly limit since install: "+ptQStr(get(weekly, "label"))+
+			" of work in every weekly limit (about +"+avPilotTidyText(get(weekly, "pct"))+"% more work, estimated)")
 	} else {
 		lines = append(lines, "Capacity since install: not measured yet")
 	}

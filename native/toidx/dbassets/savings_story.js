@@ -295,7 +295,7 @@ function savingsStoryHtml(data, extras) {
           tipCard('st-tip-tokens', tok(totalTok) + ' tokens kept out of context', tipTokLines) +
           '<span class="st-mega__unit">tokens kept out of context in ' + days + ' days' + soFar(cp.remeasuring === true) + '</span></div>' : '') +
       '</div>' +
-      (s.capacity_gain ? '<div class="st-mega__row">' + savingsCapacityMega(s.capacity_gain) + '</div>' : '') +
+      (s.capacity_gain && !(typeof weeklyLimitShown === 'function' && weeklyLimitShown(data)) ? '<div class="st-mega__row">' + savingsCapacityMega(s.capacity_gain) + '</div>' : '') +
       (soFar30 || soFarAll ? '<p class="st-lead st-progress">Updating your history after an upgrade' + (left > 0 ? ' (' + count(left) + ' session' + (left === 1 ? '' : 's') + ' left)' : '') + '. These totals are in progress and will change when it finishes.</p>' : '') +
       f.fold('How this is calculated', method + (SIh && SIh.all > 0 ? savingsSinceInstallBody(data, SIh) : '') + savingsCountedSplit(s)) +
       '</div>';
@@ -568,6 +568,9 @@ function savingsLimitsHtml(data) {
   var rw = (data && data.runway) || null;
   var warm = typeof keepwarmNetHtml === 'function' ? keepwarmNetHtml(data) : '';
   var warmCard = warm ? '<div class="card st-card"><h2 class="st-h">Keep-warm and your limits</h2>' + warm + '</div>' : '';
+  // The since-install weekly limit card (weekly_limit_card.js) when its figures exist.
+  var weekly = typeof weeklyLimitCardHtml === 'function' ? weeklyLimitCardHtml(data, warm) : '';
+  if (weekly) return weekly;
   if (!rw || typeof rw !== 'object') return warmCard;
   var ba = ((data && data.savings) || {}).before_after || {};
   var actual = num(ba.actual_monthly_usd), before = num(ba.counterfactual_monthly_usd);
