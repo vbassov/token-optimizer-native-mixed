@@ -71,16 +71,7 @@ type ssMiscAbort struct{}
 func ssMiscAbortNow() { panic(ssMiscAbort{}) }
 
 // ssMiscGuard runs fn with ssMiscAbort turned into a silent return.
-func ssMiscGuard(fn func()) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(ssMiscAbort); !ok {
-				panic(r)
-			}
-		}
-	}()
-	fn()
-}
+func ssMiscGuard(fn func()) { catchAs[ssMiscAbort](fn) }
 
 func ssMiscNowS() float64 { return float64(ssMiscNow().UnixNano()) / 1e9 }
 

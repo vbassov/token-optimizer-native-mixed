@@ -1244,15 +1244,9 @@ func ptQOpenOf(v any, link func(any) *ptQCall) *ptQOpen {
 // returns the quality data, or reason != "" for a ParseFailure ("too_large",
 // "unreadable"); ok=false hands the tick to Python.
 func (e *ptQEnv) parseJSONLForQuality(path string, checkpoint any) (qd *ptQualityData, reason string, ok bool) {
-	defer func() {
-		if rec := recover(); rec != nil {
-			if _, is := rec.(ptQUnsure); !is {
-				panic(rec)
-			}
-			qd, reason, ok = nil, "", false
-		}
-	}()
-	qd, reason = e.parseJSONLForQualityRaw(path, checkpoint)
+	if catchSkip(func() { qd, reason = e.parseJSONLForQualityRaw(path, checkpoint) }) != nil {
+		return nil, "", false
+	}
 	return qd, reason, true
 }
 
@@ -1279,19 +1273,16 @@ func ptQReadTranscript(path string) (*ptQTranscript, bool) {
 // Python raises on such a str (Python's caller then returns 0). ok=false
 // hands off.
 func (e *ptQEnv) parseJSONLForQualityLenient(path string) (qd *ptQualityData, reason string, raised, ok bool) {
-	defer func() {
-		if rec := recover(); rec != nil {
-			switch rec.(type) {
-			case ptQUnsure:
-				qd, reason, raised, ok = nil, "", false, false
-			case ptQRaised:
-				qd, reason, raised, ok = nil, "", true, true
-			default:
-				panic(rec)
-			}
-		}
-	}()
-	qd, reason = e.parseJSONLForQualityWith(path, nil, &surMasker{})
+	var exc bool
+	err := catchSkip(func() {
+		_, exc = catchAs[ptQRaised](func() { qd, reason = e.parseJSONLForQualityWith(path, nil, &surMasker{}) })
+	})
+	switch {
+	case err != nil:
+		return nil, "", false, false
+	case exc:
+		return nil, "", true, true
+	}
 	return qd, reason, false, true
 }
 

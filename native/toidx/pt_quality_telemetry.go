@@ -19,16 +19,9 @@ import (
 const ptQTelemetryLine = 16 * 1024 * 1024
 
 // statusTelemetry is status_telemetry(path, previous); ok=false hands off.
-func (e *ptQEnv) statusTelemetry(path string, previous any) (res jsonObj, ok bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
-				panic(r)
-			}
-			res, ok = nil, false
-		}
-	}()
-	return e.statusTelemetryRaw(path, previous), true
+func (e *ptQEnv) statusTelemetry(path string, previous any) (jsonObj, bool) {
+	res, err := skipValue(func() jsonObj { return e.statusTelemetryRaw(path, previous) })
+	return res, err == nil
 }
 
 func (e *ptQEnv) statusTelemetryRaw(path string, previous any) jsonObj {

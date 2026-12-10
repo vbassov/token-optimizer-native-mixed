@@ -108,30 +108,29 @@ func pcNativeTo(kind string, data []byte, now time.Time, stdout, stderr io.Write
 		ptHandOff("payload")
 		return false
 	}
-	return rgSafe(func() (done bool) {
-		defer func() {
-			if r := recover(); r != nil {
-				u, is := r.(ptQUnsure)
-				if !is {
-					panic(r)
-				}
-				ptHandOff(kind + "_" + ptQWhyCode(u.why))
-				done = false
-			}
-		}()
-		switch kind {
-		case "clear":
-			return pcClearNativeTo(in, stdout, stderr)
-		case "post":
-			return pcPostNativeTo(in, now, stdout, stderr)
-		case "dynamic":
-			return pcDynamicNativeTo(in, now, stdout, stderr)
-		case "capture":
-			return pcCaptureNativeTo(in, "auto", now, stderr)
-		case "failure":
-			return pcCaptureNativeTo(in, "stop-failure", now, stderr)
+	return rgSafe(func() bool {
+		done, err := skipValue(func() bool { return pcNativeKind(kind, in, now, stdout, stderr) })
+		if err != nil {
+			ptHandOff(kind + "_" + ptQWhyCode(skipWhy(err)))
+			return false
 		}
-		ptHandOff("unknown_kind")
-		return false
+		return done
 	})
+}
+
+func pcNativeKind(kind string, in map[string]any, now time.Time, stdout, stderr io.Writer) bool {
+	switch kind {
+	case "clear":
+		return pcClearNativeTo(in, stdout, stderr)
+	case "post":
+		return pcPostNativeTo(in, now, stdout, stderr)
+	case "dynamic":
+		return pcDynamicNativeTo(in, now, stdout, stderr)
+	case "capture":
+		return pcCaptureNativeTo(in, "auto", now, stderr)
+	case "failure":
+		return pcCaptureNativeTo(in, "stop-failure", now, stderr)
+	}
+	ptHandOff("unknown_kind")
+	return false
 }

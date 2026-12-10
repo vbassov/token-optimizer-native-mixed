@@ -65,15 +65,13 @@ func smUnparse(n *smNode) (out string, ok bool) {
 	if n == nil {
 		return "", false
 	}
-	defer func() {
-		if r := recover(); r != nil {
-			if _, is := r.(smuFail); is {
-				out, ok = "", false
-				return
-			}
-			panic(r)
-		}
-	}()
+	if _, failed := catchAs[smuFail](func() { out, ok = smUnparseNode(n) }); failed {
+		return "", false
+	}
+	return out, ok
+}
+
+func smUnparseNode(n *smNode) (out string, ok bool) {
 	switch n.Kind {
 	case "Expression":
 		// no visit_Expression: NodeVisitor.generic_visit visits the body with a fresh output

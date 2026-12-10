@@ -33,16 +33,8 @@ func ssStructRaiseNow(what string) { panic(ssStructRaise{what}) }
 // ssStructCatch runs fn; raised reports an ssStructRaise (other panics,
 // ptQFail included, go on up).
 func ssStructCatch(fn func()) (raised bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(ssStructRaise); !ok {
-				panic(r)
-			}
-			raised = true
-		}
-	}()
-	fn()
-	return false
+	_, raised = catchAs[ssStructRaise](fn)
+	return raised
 }
 
 // ---- text files ------------------------------------------------------------------------

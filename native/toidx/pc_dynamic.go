@@ -59,9 +59,9 @@ var pcModeHints = map[string]string{
 	"general": "",
 }
 
-// pcPyExc stands for a Python exception that dynamic_compact_instructions'
+// errPcFallback stands for a Python exception that dynamic_compact_instructions'
 // outer `except Exception` turns into the static fallback.
-type pcPyExc struct{}
+var errPcFallback = errors.New("dynamic compact instructions: static fallback")
 
 type pcDynamicJob struct {
 	store  *ptStore
@@ -161,28 +161,20 @@ func (j *pcDynamicJob) plan(in map[string]any, now time.Time) bool {
 		return true
 	}
 	j.store.drainForRead(db, ptStoreReadDrainBudget) // publish queued decisions first
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				if _, is := r.(pcPyExc); !is {
-					panic(r)
-				}
-				j.text = pcStaticFallback
-			}
-		}()
-		j.build(db)
-	}()
+	if err := j.build(db); err != nil {
+		j.text = pcStaticFallback
+	}
 	return true
 }
 
 // ---- store reads -----------------------------------------------------------------------
 
-func (j *pcDynamicJob) rows(db *sqlDB, sql string, args ...any) [][]any {
+func (j *pcDynamicJob) rows(db *sqlDB, sql string, args ...any) ([][]any, error) {
 	rows, err := db.query(sql, args...)
 	if err != nil {
-		panic(pcPyExc{})
+		return nil, errPcFallback
 	}
-	return rows
+	return rows, nil
 }
 
 // metaErr is store.get_meta(key): the error is the caller's to swallow or not.
@@ -198,18 +190,19 @@ func (j *pcDynamicJob) metaErr(key string) (string, bool, error) {
 	return s, true, nil
 }
 
-func (j *pcDynamicJob) meta(key string) (string, bool) {
+// meta is store.get_meta(key) where an error ends the run in the fallback.
+func (j *pcDynamicJob) meta(key string) (string, bool, error) {
 	s, has, err := j.metaErr(key)
 	if err != nil {
-		panic(pcPyExc{})
+		return "", false, errPcFallback
 	}
-	return s, has
+	return s, has, nil
 }
 
-func (j *pcDynamicJob) wasFileEdited(fp string) bool {
+func (j *pcDynamicJob) wasFileEdited(fp string) (bool, error) {
 	sum := sha256.Sum256([]byte(fp))
-	v, has := j.meta("checkpoint_edit:" + hex.EncodeToString(sum[:]))
-	return has && v == "1"
+	v, has, err := j.meta("checkpoint_edit:" + hex.EncodeToString(sum[:]))
+	return has && v == "1", err
 }
 
 // ---- value helpers -----------------------------------------------------------------------
@@ -239,41 +232,41 @@ func pcPyStr(v any) string {
 }
 
 // pcIntOr is int(v or def): an exception ends the run in the fallback.
-func pcIntOr(v any, def int64) int64 {
+func pcIntOr(v any, def int64) (int64, error) {
 	switch x := v.(type) {
 	case nil:
-		return def
+		return def, nil
 	case int64:
 		if x == 0 {
-			return def
+			return def, nil
 		}
-		return x
+		return x, nil
 	case float64:
 		if x == 0 {
-			return def
+			return def, nil
 		}
 		if math.IsNaN(x) || math.IsInf(x, 0) {
-			panic(pcPyExc{})
+			return 0, errPcFallback
 		}
 		if x > 9.2e18 || x < -9.2e18 {
 			ptQFail("int() of a huge float")
 		}
-		return int64(x)
+		return int64(x), nil
 	case string:
 		if x == "" {
-			return def
+			return def, nil
 		}
 		n, valid, sure := pyIntStr(x)
 		if !sure {
 			ptQFail("int() of an unusual string")
 		}
 		if !valid {
-			panic(pcPyExc{})
+			return 0, errPcFallback
 		}
-		return n
+		return n, nil
 	}
 	ptQFail("int() of an unexpected type")
-	return 0
+	return 0, nil
 }
 
 func pcGet(o jsonObj, k string) any {
@@ -405,15 +398,19 @@ func pcNormpath(p string) string {
 
 // buildAnchor is _build_anchor_state(store, intel_events, active_files); it
 // records the JSON to persist and returns the decisions and errors.
-func (j *pcDynamicJob) buildAnchor(intel []string) (decisions, errs []string) {
+func (j *pcDynamicJob) buildAnchor(intel []string) (decisions, errs []string, err error) {
 	anchor := jsonObj{}
-	if raw, has := j.meta("compact_anchor"); has && raw != "" {
+	raw, has, err := j.meta("compact_anchor")
+	if err != nil {
+		return nil, nil, err
+	}
+	if has && raw != "" {
 		v, err := jsonLoads(raw)
 		switch {
 		case err == nil:
 			o, isObj := v.(jsonObj)
 			if !isObj {
-				panic(pcPyExc{}) // AttributeError: .get on a non-dict
+				return nil, nil, errPcFallback // AttributeError: .get on a non-dict
 			}
 			anchor = o
 		case errors.Is(err, errPyJSONDecode):
@@ -441,7 +438,7 @@ func (j *pcDynamicJob) buildAnchor(intel []string) (decisions, errs []string) {
 	decisions = append([]string(nil), pcLast(decisions, 5)...)
 	anchor = jsonObjSet(anchor, "decisions", pcAnys(decisions))
 	j.anchor = jsonDumps(anchor, false, false)
-	return decisions, errs
+	return decisions, errs, nil
 }
 
 // sessionDecisions reads session_decisions inside try/except: every entry, or
@@ -608,17 +605,22 @@ func pcMentions(fp, text string) bool {
 }
 
 // isProtected is _file_is_protected(fp, entry) for an entry with this read_count.
-func (j *pcDynamicJob) isProtected(fp string, readCount any, corpus, closedCorpus string) bool {
-	if j.wasFileEdited(fp) || j.protected[fp] || j.protNorm[pcNormpath(fp)] {
-		return true
+func (j *pcDynamicJob) isProtected(fp string, readCount any, corpus, closedCorpus string) (bool, error) {
+	edited, err := j.wasFileEdited(fp)
+	if err != nil {
+		return false, err
+	}
+	if edited || j.protected[fp] || j.protNorm[pcNormpath(fp)] {
+		return true, nil
 	}
 	if pcMentions(fp, corpus) {
-		return true
+		return true, nil
 	}
 	if pcMentions(fp, closedCorpus) {
-		return false
+		return false, nil
 	}
-	return pcIntOr(readCount, 1) >= 2
+	n, err := pcIntOr(readCount, 1)
+	return n >= 2, err
 }
 
 var pcFloatRe = lazyRe(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
@@ -679,24 +681,43 @@ type pcActive struct {
 	readCount any
 }
 
-func (j *pcDynamicJob) build(db *sqlDB) {
+// build composes the guidance into j.text; an error is the static fallback
+// (the anchor buildAnchor recorded stays).
+func (j *pcDynamicJob) build(db *sqlDB) error {
 	var active []pcActive
-	for _, r := range j.rows(db, "SELECT file_path, read_count, last_access FROM file_reads WHERE read_count >= ? ORDER BY last_access DESC LIMIT ?", int64(2), int64(8)) {
+	reads, err := j.rows(db, "SELECT file_path, read_count, last_access FROM file_reads WHERE read_count >= ? ORDER BY last_access DESC LIMIT ?", int64(2), int64(8))
+	if err != nil {
+		return err
+	}
+	for _, r := range reads {
 		active = append(active, pcActive{pcText(r[0]), r[1]})
 	}
-	high := j.rows(db, "SELECT tool_name, command_or_path, output_tokens_est FROM tool_outputs WHERE output_tokens_est >= ? ORDER BY output_tokens_est DESC LIMIT ?", int64(500), int64(5))
+	high, err := j.rows(db, "SELECT tool_name, command_or_path, output_tokens_est FROM tool_outputs WHERE output_tokens_est >= ? ORDER BY output_tokens_est DESC LIMIT ?", int64(500), int64(5))
+	if err != nil {
+		return err
+	}
 	var intel []string
-	for _, r := range j.rows(db, "SELECT tool_name, summary, output_chars, timestamp FROM context_intel_events ORDER BY timestamp DESC LIMIT ?", int64(10)) {
+	events, err := j.rows(db, "SELECT tool_name, summary, output_chars, timestamp FROM context_intel_events ORDER BY timestamp DESC LIMIT ?", int64(10))
+	if err != nil {
+		return err
+	}
+	for _, r := range events {
 		// get_intel_events: path_privacy.shown_rows(rows, "summary"), the stored row untouched
 		intel = append(intel, rdSafePath(pcPyStr(r[1])))
 	}
 	if len(active) == 0 && len(intel) == 0 && len(high) == 0 {
 		j.text = pcStaticFallback
-		return
+		return nil
 	}
 
-	decisions, errs := j.buildAnchor(intel)
-	mode, has := j.meta("current_mode")
+	decisions, errs, err := j.buildAnchor(intel)
+	if err != nil {
+		return err
+	}
+	mode, has, err := j.meta("current_mode")
+	if err != nil {
+		return err
+	}
 	if !has || mode == "" {
 		mode = "general"
 	}
@@ -744,7 +765,11 @@ func (j *pcDynamicJob) build(db *sqlDB) {
 	if len(active) > 0 {
 		var preserved []pcActive
 		for _, f := range active {
-			if j.isProtected(f.path, f.readCount, corpus, closedCorpus) {
+			prot, err := j.isProtected(f.path, f.readCount, corpus, closedCorpus)
+			if err != nil {
+				return err
+			}
+			if prot {
 				preserved = append(preserved, f)
 			}
 		}
@@ -784,11 +809,24 @@ func (j *pcDynamicJob) build(db *sqlDB) {
 	if all, err := db.query("SELECT file_path, tokens_est, read_count FROM file_reads"); err == nil { // swallowed on error
 		for _, r := range all {
 			fp := pcText(r[0])
-			tok := pcIntOr(r[1], 0)
-			if tok <= 200 || j.isProtected(fp, r[2], corpus, closedCorpus) || !pcMentions(fp, closedCorpus) {
+			tok, err := pcIntOr(r[1], 0)
+			if err != nil {
+				return err
+			}
+			if tok <= 200 {
 				continue
 			}
-			rc := pcIntOr(r[2], 1)
+			prot, err := j.isProtected(fp, r[2], corpus, closedCorpus)
+			if err != nil {
+				return err
+			}
+			if prot || !pcMentions(fp, closedCorpus) {
+				continue
+			}
+			rc, err := pcIntOr(r[2], 1)
+			if err != nil {
+				return err
+			}
 			short := strings.ReplaceAll(fp, home(), "~")
 			drops = append(drops, dropCand{-tok, "  - " + short + " (read " + strconv.FormatInt(rc, 10) + "x, ~" +
 				strconv.FormatInt(tok, 10) + " tokens) — safe to drop; re-read " + short + " if it turns out to matter"})
@@ -827,4 +865,5 @@ func (j *pcDynamicJob) build(db *sqlDB) {
 		text = runeHead(text, pcDynamicCap-3) + "..."
 	}
 	j.text = text
+	return nil
 }

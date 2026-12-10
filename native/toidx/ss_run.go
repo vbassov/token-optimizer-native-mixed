@@ -184,8 +184,7 @@ func (c *ssCtx) isContextReset() bool {
 type ssStep func(c *ssCtx)
 
 // isolate is _run_safely / a block's own try-except: a panic out of fn drops
-// what fn printed, logs why and lets the run go on. ssEHReturn is control flow
-// and passes through.
+// what fn printed, logs why and lets the run go on.
 func (c *ssCtx) isolate(name string, fn ssStep) {
 	printed := c.out.String()
 	booked := 0
@@ -196,9 +195,6 @@ func (c *ssCtx) isolate(name string, fn ssStep) {
 		r := recover()
 		if r == nil {
 			return
-		}
-		if _, ok := r.(ssEHReturn); ok {
-			panic(r)
 		}
 		why := fmt.Sprint(r)
 		if u, ok := r.(ptQUnsure); ok {
@@ -239,17 +235,17 @@ func ssRun(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Wr
 			dl = nil
 		}
 	}()
-	defer func() {
-		ptHeld = nil
-		if r := recover(); r != nil {
-			u, is := r.(ptQUnsure)
-			if !is {
-				panic(r)
-			}
-			ptHandOff(ptQWhyCode(u.why))
-			answer, ok = nil, false
-		}
-	}()
+	defer func() { ptHeld = nil }()
+	if err := catchSkip(func() { answer, dl, ok = ssRunBody(in, plan, now, stdout, stderr, &dl) }); err != nil {
+		ptHandOff(ptQWhyCode(skipWhy(err)))
+		return nil, dl, false
+	}
+	return answer, dl, ok
+}
+
+// ssRunBody is ssRun without the skip handling. It sets *dlOut as soon as the
+// deadline is armed, so a skip after that still cancels it.
+func ssRunBody(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Writer, dlOut **ptDeadline) (*ptAnswer, *ptDeadline, bool) {
 	if !ssEnabled() {
 		ptHandOff("not_ready")
 		return nil, nil, false
@@ -279,7 +275,7 @@ func ssRun(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Wr
 
 	c.answer = newPtAnswer(ssEnvelope)
 	c.dl = startPtAnswerDeadline(hookBudgetAfterStart(ssRunnerTotal), stderr, c.answer, stdout)
-	dl = c.dl // cancelled by the caller after deliver, or by the defer above on a skip
+	*dlOut = c.dl // cancelled by the caller after deliver, or by ssRun's defer on a skip
 
 	if !allowed {
 		// Bootstrap only: ensure-health writes the consent flags.

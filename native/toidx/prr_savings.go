@@ -20,16 +20,9 @@ import (
 )
 
 // prrTry runs f and reports false when it gave up through ptQFail.
-func prrTry[T any](f func() T) (v T, ok bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
-				panic(r)
-			}
-			ok = false
-		}
-	}()
-	return f(), true
+func prrTry[T any](f func() T) (T, bool) {
+	v, err := skipValue(f)
+	return v, err == nil
 }
 
 // prrSessionModel is pricing._resolve_session_model(session_id) for its first

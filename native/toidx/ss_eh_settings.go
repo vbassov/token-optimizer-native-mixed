@@ -26,14 +26,7 @@ func init() {
 
 // ssEHSelfHeal: `try: _maybe_self_heal_settings() except Exception: pass`.
 func ssEHSelfHeal(c *ssCtx) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(ssHealAbort); !ok {
-				panic(r)
-			}
-		}
-	}()
-	ssMaybeSelfHealSettings(c)
+	catchAs[ssHealAbort](func() { ssMaybeSelfHealSettings(c) })
 }
 
 // ssEHCleanupPeriod: cleanupPeriodDays=99999 when unset (not lean).

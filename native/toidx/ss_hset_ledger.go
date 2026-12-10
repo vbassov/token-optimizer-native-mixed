@@ -121,13 +121,7 @@ func ssHSetPrepareRecord(c *ssCtx) ssHSetRecord {
 // ssHSetRecordWritten is record_written(facade, before, after, commands,
 // "setup_all_hooks").
 func ssHSetRecordWritten(c *ssCtx, r ssHSetRecord, before map[string]int, after jsonObj, commands []any) {
-	defer func() {
-		if x := recover(); x != nil {
-			if _, ok := x.(ssHealAbort); !ok { // _settings_heal_log raising: swallowed
-				panic(x)
-			}
-		}
-	}()
+	defer swallowAs[ssHealAbort]() // _settings_heal_log raising: swallowed
 	wanted := map[string]bool{}
 	for _, cmd := range commands {
 		if s, ok := cmd.(string); ok {

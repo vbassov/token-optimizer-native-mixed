@@ -50,20 +50,17 @@ func smParsePython(source string) (root *smNode, err error) {
 		return nil, terr
 	}
 	p := &smpyParser{src: src, toks: toks, meta: meta}
-	defer func() {
-		if r := recover(); r != nil {
-			if e, ok := r.(*smpyError); ok {
-				root, err = nil, e
-				return
-			}
-			panic(r)
+	deep := false
+	if e, raised := catchAs[*smpyError](func() {
+		root = p.file()
+		if p.surr {
+			smpyFixSurrogatesTree(root)
 		}
-	}()
-	root = p.file()
-	if p.surr {
-		smpyFixSurrogatesTree(root)
+		deep = smpyDepth(root, 1) > smpyMaxASTDepth
+	}); raised {
+		return nil, e
 	}
-	if smpyDepth(root, 1) > smpyMaxASTDepth {
+	if deep {
 		return nil, &smpyError{Kind: "RecursionError", Msg: "maximum recursion depth exceeded during ast construction"}
 	}
 	return root, nil
@@ -268,18 +265,13 @@ func (p *smpyParser) nameNode(i int) *smNode {
 // the position (and the stack depth) and reports false.
 func (p *smpyParser) tryParse(f func() bool) (ok bool) {
 	save, saveLevel := p.pos, p.level
-	defer func() {
-		if r := recover(); r != nil {
-			if _, isErr := r.(*smpyError); !isErr {
-				panic(r)
-			}
-			ok = false
-		}
-		if !ok {
-			p.pos, p.level = save, saveLevel
-		}
-	}()
-	return f()
+	if _, raised := catchAs[*smpyError](func() { ok = f() }); raised {
+		ok = false
+	}
+	if !ok {
+		p.pos, p.level = save, saveLevel
+	}
+	return ok
 }
 
 // ---- statements -----------------------------------------------------------

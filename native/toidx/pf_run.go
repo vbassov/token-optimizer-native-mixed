@@ -107,16 +107,14 @@ func (j *pfJob) trigger() string { return "milestone-" + j.milestone }
 // pfPlan is checkpoint_trigger up to the capture, in a dry run of it. payload
 // is the hook's bytes, or the already decoded object of the command line.
 func pfPlan(payload any, milestone string, now time.Time) (j *pfJob, ok bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			u, is := r.(ptQUnsure)
-			if !is {
-				panic(r)
-			}
-			ptHandOff("capture_" + ptQWhyCode(u.why))
-			j, ok = nil, false
-		}
-	}()
+	if err := catchSkip(func() { j, ok = pfPlanRaw(payload, milestone, now) }); err != nil {
+		ptHandOff("capture_" + ptQWhyCode(skipWhy(err)))
+		return nil, false
+	}
+	return j, ok
+}
+
+func pfPlanRaw(payload any, milestone string, now time.Time) (j *pfJob, ok bool) {
 	var in map[string]any
 	parsed := true
 	switch p := payload.(type) {

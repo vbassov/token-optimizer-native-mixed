@@ -59,11 +59,6 @@ var ssEHOrder = []string{
 	"autoupdate_nudge",
 }
 
-// ssEHDone is raised by a block (via panic(ssEHReturn{})) where Python
-// `return`s out of run_ensure_health (the daemon auto-update with no writable
-// path): the remaining blocks do not run.
-type ssEHReturn struct{}
-
 func init() {
 	ssStepEnsureHealth = func(c *ssCtx) {
 		// _sub_ensure_health
@@ -73,18 +68,9 @@ func init() {
 			return
 		}
 		ssEHRun(c, "daemon_revive_first")
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					if _, ok := r.(ssEHReturn); !ok {
-						panic(r)
-					}
-				}
-			}()
-			for _, key := range ssEHOrder {
-				ssEHRun(c, key)
-			}
-		}()
+		for _, key := range ssEHOrder {
+			ssEHRun(c, key)
+		}
 	}
 }
 

@@ -403,15 +403,15 @@ func ssHSetHooksDict(current jsonObj) jsonObj {
 }
 
 // ssHSetSetupAllHooks is setup_all_hooks(dry_run=False, verbose=False).
-func ssHSetSetupAllHooks(c *ssCtx) (res ssHSetResult) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, ok := r.(ssHSetRaise); !ok {
-				panic(r)
-			}
-			res = ssHSetResult{failed: true}
-		}
-	}()
+func ssHSetSetupAllHooks(c *ssCtx) ssHSetResult {
+	var res ssHSetResult
+	if _, raised := catchAs[ssHSetRaise](func() { res = ssHSetSetupAllHooksRaw(c) }); raised {
+		return ssHSetResult{failed: true}
+	}
+	return res
+}
+
+func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 	failed := ssHSetResult{failed: true}
 	if ssHSetCloudKitOwnsHooks(c) {
 		return ssHSetResult{} // reason "cloud_kit", no error

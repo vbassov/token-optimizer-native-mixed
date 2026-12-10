@@ -120,16 +120,9 @@ type ptQDecision struct {
 }
 
 // computeQualityScore recovers the port's hand-off panics as ok=false.
-func (e *ptQEnv) computeQualityScore(qd *ptQualityData, sessionID string) (res jsonObj, ok bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
-				panic(r)
-			}
-			res, ok = nil, false
-		}
-	}()
-	return e.computeQualityScoreRaw(qd, sessionID), true
+func (e *ptQEnv) computeQualityScore(qd *ptQualityData, sessionID string) (jsonObj, bool) {
+	res, err := skipValue(func() jsonObj { return e.computeQualityScoreRaw(qd, sessionID) })
+	return res, err == nil
 }
 
 // ---- detectors -------------------------------------------------------------------------

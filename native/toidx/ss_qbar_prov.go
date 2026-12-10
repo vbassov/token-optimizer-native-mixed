@@ -136,13 +136,7 @@ func ssQBarPlanRecord(c *ssCtx, before map[string]int, after jsonObj, cmd string
 // ssQBarRecordWritten is hook_provenance.record_written after a landed
 // write. It never raises (an aborted heal-log line is swallowed).
 func ssQBarRecordWritten(c *ssCtx, r *ssQBarRecord) {
-	defer func() {
-		if x := recover(); x != nil {
-			if _, ok := x.(ssHealAbort); !ok {
-				panic(x)
-			}
-		}
-	}()
+	defer swallowAs[ssHealAbort]()
 	if r == nil {
 		return
 	}
@@ -450,14 +444,13 @@ func ssQBarAtomicText(dir, pattern, dest, text string) bool {
 // write, so a ledger this port cannot judge is "not written" (the caller then
 // queues the record), never a hand-off.
 func ssQBarLedgerUpdate(path string, mutate func(jsonObj) (jsonObj, bool)) (written, reset bool) {
-	defer func() {
-		if x := recover(); x != nil {
-			if _, ok := x.(ptQUnsure); !ok {
-				panic(x)
-			}
-			written, reset = false, false
-		}
-	}()
+	if catchSkip(func() { written, reset = ssQBarLedgerUpdateRaw(path, mutate) }) != nil {
+		return false, false
+	}
+	return written, reset
+}
+
+func ssQBarLedgerUpdateRaw(path string, mutate func(jsonObj) (jsonObj, bool)) (written, reset bool) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return false, false
 	}

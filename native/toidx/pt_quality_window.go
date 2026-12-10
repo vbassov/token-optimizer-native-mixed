@@ -436,16 +436,9 @@ func (e *ptQEnv) contextWindowForModelStr(model *string) *int64 {
 // modelContextWindow is _context_window_for_model_str(model) for callers
 // outside the scorer (the transcript parser's "model_context_window"):
 // ok=false when this port cannot be sure.
-func (e *ptQEnv) modelContextWindow(model *string) (w *int64, ok bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
-				panic(r)
-			}
-			w, ok = nil, false
-		}
-	}()
-	return e.contextWindowForModelStr(model), true
+func (e *ptQEnv) modelContextWindow(model *string) (*int64, bool) {
+	w, err := skipValue(func() *int64 { return e.contextWindowForModelStr(model) })
+	return w, err == nil
 }
 
 // detectContextWindow is detect_context_window() (module-cached).

@@ -239,15 +239,9 @@ func ptQTranscriptHash(p string) string {
 // would write. write=false: Python returns before writing anything. ok=false:
 // hand the tick to Python.
 func (e *ptQEnv) planQualityCache(transcriptPath any) (plan *ptQCachePlan, write, ok bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
-				panic(r)
-			}
-			plan, write, ok = nil, false, false
-		}
-	}()
-	plan, write = e.planQualityCacheRaw(transcriptPath)
+	if catchSkip(func() { plan, write = e.planQualityCacheRaw(transcriptPath) }) != nil {
+		return nil, false, false
+	}
 	return plan, write, true
 }
 

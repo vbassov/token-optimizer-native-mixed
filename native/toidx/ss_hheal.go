@@ -105,16 +105,6 @@ func ssHHealObj(o jsonObj, k string) jsonObj {
 	return x
 }
 
-// ssHHealRecoverAbort swallows what a Python `except Exception` around a heal
-// helper swallows (the heal log's UnicodeDecodeError, ssHealAbort).
-func ssHHealRecoverAbort() {
-	if r := recover(); r != nil {
-		if _, ok := r.(ssHealAbort); !ok {
-			panic(r)
-		}
-	}
-}
-
 // ---- entry contexts ------------------------------------------------------------------
 
 // ssHHealCtx is an entry context (event, matcher, hook type, command); typNone
@@ -443,7 +433,7 @@ func ssHHealContextsStatus(ledger, settingsPath string, contexts []ssHHealCtx, s
 
 // ssHHealRecordFailed is _record_failed (heal log, exceptions swallowed).
 func ssHHealRecordFailed(c *ssCtx, source string, count int, status, settings string) {
-	defer ssHHealRecoverAbort()
+	defer swallowAs[ssHealAbort]() // the heal log's UnicodeDecodeError: `except Exception` swallows it
 	reason := "not recorded; a later malformed copy will be kept, never removed"
 	if status == "queued" {
 		reason = "queued beside the ledger; lands with the next ledger write"
@@ -504,7 +494,7 @@ func ssHHealRewritesPlan(c *ssCtx, before, after jsonObj) (*ssHHealProv, []ssHHe
 
 // ssHHealRewritesCommit is the recording half of record_rewrites.
 func ssHHealRewritesCommit(c *ssCtx, p *ssHHealProv, ctxs []ssHHealCtx, source string) {
-	defer ssHHealRecoverAbort()
+	defer swallowAs[ssHealAbort]() // the heal log's UnicodeDecodeError: `except Exception` swallows it
 	if len(ctxs) == 0 {
 		return
 	}
@@ -911,7 +901,7 @@ func (p *ssHHealProv) prepare(unproven []ssHHealUnprovenEntry) {
 
 // finish is Provenance.finish(present, unproven, log=_settings_heal_log).
 func (p *ssHHealProv) finish(present []ssHHealCtx, unproven []ssHHealUnprovenEntry) {
-	defer ssHHealRecoverAbort()
+	defer swallowAs[ssHealAbort]() // the heal log's UnicodeDecodeError: `except Exception` swallows it
 	if p.status == "unreadable" {
 		return
 	}

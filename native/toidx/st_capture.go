@@ -60,16 +60,14 @@ func ptQResolveMissing(abs string) string {
 // live capture to run later, or nil when Python
 // would return None without writing (a transcript outside the projects dir).
 func stPlanCapture(transcript, sid string, now time.Time) (run func(), ok bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			u, is := r.(ptQUnsure)
-			if !is {
-				panic(r)
-			}
-			ptHandOff("capture_" + ptQWhyCode(u.why))
-			run, ok = nil, false
-		}
-	}()
+	if err := catchSkip(func() { run, ok = stPlanCaptureRaw(transcript, sid, now) }); err != nil {
+		ptHandOff("capture_" + ptQWhyCode(skipWhy(err)))
+		return nil, false
+	}
+	return run, ok
+}
+
+func stPlanCaptureRaw(transcript, sid string, now time.Time) (run func(), ok bool) {
 	e, live := ptQualityEnvLive(now)
 	if !live {
 		ptHandOff("capture_env")

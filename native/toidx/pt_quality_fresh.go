@@ -93,14 +93,7 @@ func (e *ptQEnv) pricingTierFromConfig() string {
 // priceCard is PRICING_TIERS[tier]["claude_models"].get(model, ...get("sonnet", {}))
 // reduced to in / cache_read / cache_write.
 func (e *ptQEnv) priceCard(model, tier string) (rate ptQRate) {
-	defer func() {
-		if r := recover(); r != nil {
-			if h, is := r.(colHandoff); is {
-				ptQFail("price table: " + h.why)
-			}
-			panic(r)
-		}
-	}()
+	defer colAsSkip("price table: ")
 	prices := colLoadPrices(&colEnv{ptQEnv: e}) // literals, prices.json and the TOKEN_OPTIMIZER_* overrides
 	t := prices[tier]
 	if t == nil {

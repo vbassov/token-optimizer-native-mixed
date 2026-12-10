@@ -47,17 +47,16 @@ func ptPlanQualityTick(in map[string]any, now time.Time) *ptQTickRun {
 }
 
 // ptPlanDueTick plans a tick whose marker is at least 120 s old at now.
-func ptPlanDueTick(in map[string]any, now time.Time) (run *ptQTickRun) {
-	defer func() {
-		if r := recover(); r != nil {
-			u, is := r.(ptQUnsure)
-			if !is {
-				panic(r)
-			}
-			ptHandOff("quality_due_" + ptQWhyCode(u.why))
-			run = nil
-		}
-	}()
+func ptPlanDueTick(in map[string]any, now time.Time) *ptQTickRun {
+	run, err := skipValue(func() *ptQTickRun { return ptPlanDueTickRaw(in, now) })
+	if err != nil {
+		ptHandOff("quality_due_" + ptQWhyCode(skipWhy(err)))
+		return nil
+	}
+	return run
+}
+
+func ptPlanDueTickRaw(in map[string]any, now time.Time) (run *ptQTickRun) {
 	e, ok := ptQualityEnvLive(now)
 	if !ok {
 		ptHandOff("quality_due_env")

@@ -197,17 +197,16 @@ func upsNativeTo(data []byte, now time.Time, stdout, stderr io.Writer) (done boo
 
 // upsPlan decides; nil means "hand off". An opted-out install is a plan with
 // nothing to do.
-func upsPlan(in map[string]any, now time.Time) (plan *upsPlanned) {
-	defer func() {
-		if r := recover(); r != nil {
-			u, is := r.(ptQUnsure)
-			if !is {
-				panic(r)
-			}
-			upsHandOff(ptQWhyCode(u.why))
-			plan = nil
-		}
-	}()
+func upsPlan(in map[string]any, now time.Time) *upsPlanned {
+	plan, err := skipValue(func() *upsPlanned { return upsPlanRaw(in, now) })
+	if err != nil {
+		upsHandOff(ptQWhyCode(skipWhy(err)))
+		return nil
+	}
+	return plan
+}
+
+func upsPlanRaw(in map[string]any, now time.Time) (plan *upsPlanned) {
 	allowed, sure := checkConsent()
 	if !sure {
 		upsHandOff("consent")

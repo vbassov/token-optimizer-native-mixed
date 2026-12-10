@@ -62,13 +62,7 @@ func ssMisc2DashAllDays(c *ssCtx) int64 {
 	} else if db, ok := sqlConnectRO(path, 5*time.Second); ok {
 		func() {
 			defer db.close()
-			defer func() {
-				if r := recover(); r != nil {
-					if _, ok := r.(ssMisc2Abort); !ok {
-						panic(r)
-					}
-				}
-			}()
+			defer swallowAs[ssMisc2Abort]()
 			ssMisc2DashScan(db, see)
 		}()
 	}

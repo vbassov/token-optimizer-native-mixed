@@ -140,14 +140,7 @@ func ptQTailRecords(path string, n int) (recs []any, ok bool) {
 // lines of the transcript index (a file over LARGE_BYTES is never read
 // directly). ok=false is an OSError.
 func ptQIndexedTail(path string, n int) (recs []any, ok bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			if h, is := r.(colHandoff); is {
-				ptQFail("transcript index: " + h.why)
-			}
-			panic(r)
-		}
-	}()
+	defer colAsSkip("transcript index: ")
 	src, err := colTSOpenIndexed(path)
 	if err != nil {
 		return nil, false
