@@ -8,6 +8,26 @@ import (
 	"time"
 )
 
+// ssTestCtx is a SessionStart context whose Claude dir, snapshot dir (config,
+// heal ledger) and plugin root are temp dirs. It returns the context and its
+// settings.json path.
+func ssTestCtx(t *testing.T, root string) (*ssCtx, string) {
+	t.Helper()
+	_, claudeDir := snIsolate(t)
+	snap := filepath.Join(t.TempDir(), "snap")
+	c := &ssCtx{plan: hookPlan{root: root}, home: claudeDir, snap: snap, now: time.Now(), env: &ptQEnv{
+		claudeDir: claudeDir,
+		now:       time.Now(),
+		lookup: func(k string) (string, bool) {
+			if k == "TOKEN_OPTIMIZER_SNAPSHOT_DIR" {
+				return snap, true
+			}
+			return "", false
+		},
+	}}
+	return c, filepath.Join(claudeDir, "settings.json")
+}
+
 // A user's own UserPromptSubmit hook whose script name contains the verb is
 // not our quality-cache hook; only a front-door `hook --root <root>
 // user-prompt-submit` line is.
@@ -35,20 +55,7 @@ func TestSsQualityCacheHookPresentVerbNeedsFrontDoor(t *testing.T) {
 // The quality_bar block must leave a custom statusLine alone when the only
 // UserPromptSubmit hook is the user's own script named like our verb.
 func TestSsEHQualityBarKeepsUserStatuslineBesideLookalikeHook(t *testing.T) {
-	_, claudeDir := snIsolate(t)
-	snap := filepath.Join(t.TempDir(), "snap")
-	root := filepath.Join(t.TempDir(), "plugin")
-	c := &ssCtx{plan: hookPlan{root: root}, home: claudeDir, snap: snap, now: time.Now(), env: &ptQEnv{
-		claudeDir: claudeDir,
-		now:       time.Now(),
-		lookup: func(k string) (string, bool) {
-			if k == "TOKEN_OPTIMIZER_SNAPSHOT_DIR" {
-				return snap, true
-			}
-			return "", false
-		},
-	}}
-	settings := filepath.Join(claudeDir, "settings.json")
+	c, settings := ssTestCtx(t, filepath.Join(t.TempDir(), "plugin"))
 	const body = `{
   "statusLine": {"type": "command", "command": "bash ~/.claude/my-statusline.sh"},
   "hooks": {

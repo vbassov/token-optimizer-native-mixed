@@ -522,7 +522,9 @@ func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 					if hookTextUnsure(existing) {
 						ptQFail("hook_heal_command_unicode")
 					}
-					hasPath := strings.Contains(existing, ".py") || strings.Contains(rs, ".py")
+					// a front-door verb line names its root, as a script path did
+					hasPath := strings.Contains(existing, ".py") || strings.Contains(rs, ".py") ||
+						strings.Contains(existing, "hook --root ") || strings.Contains(rs, "hook --root ")
 					winStale := existing != rs && reSearch(ssHSetNulRe(), existing) != nil
 					guardStale := strings.Contains(rs, "[ -r ") && !strings.Contains(existing, "[ -r ")
 					rootIn := strings.Contains(strings.ReplaceAll(existing, `\`, "/"), rootSlash)
