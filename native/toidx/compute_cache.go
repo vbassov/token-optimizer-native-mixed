@@ -50,11 +50,14 @@ var (
 )
 
 const (
-	computeCacheTTL   = 72 * time.Hour
-	projectionTTL     = 30 * 24 * time.Hour
-	computeCacheName  = "compute-cache.db"
-	computeCacheBusy  = 250 * time.Millisecond // hooks must not wait longer for a write
-	computePruneEvery = time.Hour
+	computeCacheTTL = 72 * time.Hour
+	projectionTTL   = 30 * 24 * time.Hour
+	// projectionCacheMax: a larger projection is rebuilt each time rather than
+	// held whole in SQLite (and copied whole out of it by every reader).
+	projectionCacheMax = 64 << 20
+	computeCacheName   = "compute-cache.db"
+	computeCacheBusy   = 250 * time.Millisecond // hooks must not wait longer for a write
+	computePruneEvery  = time.Hour
 	// computeSchema is the user_version of compute-cache.db.
 	computeSchema = 1
 )
@@ -142,6 +145,8 @@ func (s *computeStore) schema() bool {
 		return false
 	} else if v == computeSchema {
 		return true
+	} else if v != 0 {
+		return false // a newer tokopt's layout: leave it alone, run without the cache
 	}
 	const tab = ` (key TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime INTEGER NOT NULL,
 		used INTEGER NOT NULL, deps BLOB NOT NULL, data BLOB NOT NULL);`
@@ -168,8 +173,12 @@ func (s *computeStore) prune(now time.Time) {
 	if s.c.Exec("BEGIN IMMEDIATE") != nil {
 		return // another process writes: it or a later one prunes
 	}
-	err := s.c.Exec("DELETE FROM results WHERE used < " + itoa64(n-int64(computeCacheTTL/time.Second)) +
-		";DELETE FROM projections WHERE used < " + itoa64(n-int64(projectionTTL/time.Second)) +
+	// A bounded number of rows per prune: deleting a large blob walks its pages
+	// while the write lock is held. What is left goes at the next prune.
+	err := s.c.Exec("DELETE FROM results WHERE key IN (SELECT key FROM results WHERE used < " +
+		itoa64(n-int64(computeCacheTTL/time.Second)) + " LIMIT 500)" +
+		";DELETE FROM projections WHERE key IN (SELECT key FROM projections WHERE used < " +
+		itoa64(n-int64(projectionTTL/time.Second)) + " LIMIT 50)" +
 		";INSERT OR REPLACE INTO meta VALUES ('pruned', " + itoa64(n) + ")")
 	if err != nil || s.c.Exec("COMMIT") != nil {
 		_ = s.c.Exec("ROLLBACK")
@@ -280,7 +289,9 @@ func (s *computeStore) store(t, key string, size, mtime int64, deps, data []byte
 // mtime: cached, or built from the file and cached. changed: the file no
 // longer has that size and mtime (a running session appended), nothing built.
 func projectionOf(p profile, src string, size, mtime int64) (data []byte, changed bool, err error) {
-	key := p.name + "|" + src
+	// The format version is part of the key: a tokopt that projects differently
+	// bumps formatVersion and never reads an older projection.
+	key := p.name + "|v" + itoa64(int64(formatVersion)) + "|" + src
 	if _, b, ok := computeDB.lookup("projections", key, size, mtime); ok {
 		return b, false, nil
 	}
@@ -298,7 +309,9 @@ func projectionOf(p profile, src string, size, mtime int64) (data []byte, change
 	if st, err := os.Stat(src); err != nil || st.Size() != size || st.ModTime().UnixNano() != mtime {
 		return nil, true, nil
 	}
-	computeDB.store("projections", key, size, mtime, []byte{}, data)
+	if len(data) <= projectionCacheMax {
+		computeDB.store("projections", key, size, mtime, []byte{}, data)
+	}
 	return data, false, nil
 }
 

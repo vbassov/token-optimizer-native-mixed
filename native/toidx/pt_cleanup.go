@@ -293,6 +293,7 @@ func ptCleanupOldArchives(roots []string, skipSID string) {
 					}
 					l.release()
 					if gone {
+						ptRemoveSessionLockFile(root, name)
 						continue
 					}
 				}
@@ -333,15 +334,27 @@ func ptCleanupOldArchives(roots []string, skipSID string) {
 			l.release()
 			continue
 		}
+		gone := false
 		if !ptSessionActive(s.dir, ptNow()) {
 			_ = os.RemoveAll(s.dir)
 			if _, err := os.Lstat(s.dir); err != nil {
 				totalFiles -= s.files
 				totalBytes -= s.bytes
+				gone = true
 			}
 		}
 		l.release()
+		if gone {
+			ptRemoveSessionLockFile(s.root, filepath.Base(s.dir))
+		}
 	}
+}
+
+// ptRemoveSessionLockFile deletes the OS lock file of a removed session's
+// archive. Windows refuses while any process has it open (the lock file is
+// opened without delete sharing), so a holder or waiter keeps it.
+func ptRemoveSessionLockFile(root, sid string) {
+	_ = os.Remove(filepath.Join(root, ".locks", sid+".lease.lock"))
 }
 
 // ptArchiveRoots is _archive_roots().
