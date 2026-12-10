@@ -1004,7 +1004,9 @@ func upsEncodeProjectDir(p string) string {
 
 // run claims the once-per-session marker and returns the hint's stdout line.
 func (j *upsContJob) run(r *ptRun) string {
-	j.credit.run(j.env) // booked while the block is built, before the dedup claim
+	// Booked while the block is built, before the dedup claim; written once the
+	// hint reached the host, or at once when this prompt prints none (ptBook).
+	ptBook(func() { j.credit.run(j.env) })
 	if j.hint == "" {
 		return ""
 	}

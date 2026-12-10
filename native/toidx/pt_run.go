@@ -230,7 +230,7 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 }
 
 // ptDeadline is the runner's HookDeadline: at expiry the process writes the
-// notice and exits 0 (stdout not yet emitted is lost, as in Python).
+// notice, gives the late answer (startPtAnswerDeadline) and exits 0.
 type ptDeadline struct {
 	start time.Time
 	total float64
@@ -238,9 +238,19 @@ type ptDeadline struct {
 }
 
 func startPtDeadline(total float64, stderr io.Writer) *ptDeadline {
+	return startPtAnswerDeadline(total, stderr, nil, nil)
+}
+
+// startPtAnswerDeadline is startPtDeadline for a runner that buffers its
+// answer: at expiry what the finished handlers said is written to stdout
+// (ptAnswer.late) before the process exits.
+func startPtAnswerDeadline(total float64, stderr io.Writer, a *ptAnswer, stdout io.Writer) *ptDeadline {
 	d := &ptDeadline{start: time.Now(), total: total}
 	d.timer = time.AfterFunc(time.Duration(total*float64(time.Second)), func() {
 		_, _ = io.WriteString(stderr, ptDeadlineNotice)
+		if a != nil {
+			a.late(stdout)
+		}
 		ptDeadlineExit()
 	})
 	return d
@@ -297,13 +307,25 @@ func ptReportBudget(w io.Writer, name string, seconds float64, skipped bool) {
 // execute runs a plan with the runner's budgets (Windows semantics on every
 // OS: a handler runs to completion and an overrun is reported afterwards;
 // the native Bash path never has 100+ characters of stdout, so the skip-log
-// row is never due).
+// row is never due). The answer is printed once (pt_answer.go): at the end,
+// or by the deadline from the handlers that finished.
 func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 	rdCustomReset() // one process = one run in Python: the custom pattern state is loaded per run
 	r := &ptRun{snap: p.snap, stdout: stdout, stderr: stderr}
-	dl := startPtDeadline(ptRunnerTotal, stderr)
+	var answer *ptAnswer
+	if p.failure {
+		answer = newPtAnswer(func(parts []string) string { return strings.Join(parts, "") })
+	} else {
+		answer = newPtAnswer(func(parts []string) string {
+			var b strings.Builder
+			ptEmit(&b, stderr, parts)
+			return b.String()
+		})
+	}
+	dl := startPtAnswerDeadline(ptRunnerTotal, stderr, answer, stdout)
 	r.dl = dl
 	defer dl.cancel()
+	defer func() { ptHeld = nil }()
 	if p.failure {
 		budget := min(ptRunnerTotal, dl.remaining())
 		if budget < ptMinHandlerS {
@@ -311,8 +333,9 @@ func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 		}
 		if budget > 0 {
 			t0 := time.Now()
-			out := p.handlers[0].run(r)
-			_, _ = io.WriteString(stdout, out)
+			answer.start()
+			answer.finish(p.handlers[0].run(r))
+			answer.deliver(stdout)
 			if time.Since(t0).Seconds() >= budget {
 				ptReportBudget(stderr, "post-tool-use-failure", budget, false)
 			}
@@ -320,7 +343,6 @@ func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 		return
 	}
 	pending := len(p.handlers)
-	var outs []string
 	for _, h := range p.handlers {
 		pending--
 		budget := h.budget
@@ -337,15 +359,14 @@ func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 			continue
 		}
 		t0 := time.Now()
+		answer.start()
 		out := h.run(r)
+		answer.finish(out)
 		if time.Since(t0).Seconds() >= budget {
 			ptReportBudget(stderr, h.name, budget, false)
 		}
-		if out != "" {
-			outs = append(outs, out)
-		}
 	}
-	ptEmit(stdout, stderr, outs)
+	answer.deliver(stdout)
 }
 
 // ptEmit is _emit_post_tool_use_stdout: every handler's stdout as at most one

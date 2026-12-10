@@ -555,7 +555,7 @@ func (v *upsVerbosity) run() string {
 	if v.payload == "" {
 		return ""
 	}
-	v.steer.write(v.e)
+	ptBook(func() { v.steer.write(v.e) }) // booked once the nudge reached the host
 	if v.cacheJSON != "" {
 		_ = os.WriteFile(v.cachePath, []byte(v.cacheJSON), 0o666)
 	}

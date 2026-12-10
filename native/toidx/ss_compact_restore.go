@@ -129,7 +129,7 @@ func ssCompactRestore(c *ssCtx, sid string) string {
 	}
 	s.close()
 	out.WriteString(digest)
-	credit.write(e, est)
+	ptBook(func() { credit.write(e, est) }) // booked once the restored text reached the host
 	return out.String()
 }
 

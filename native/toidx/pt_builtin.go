@@ -711,11 +711,16 @@ CREATE TABLE IF NOT EXISTS savings_events (
 );
 `
 
-// ptLogSavingsEvent is archive_result._log_savings_event.
+// ptLogSavingsEvent is archive_result._log_savings_event; inside a runner the
+// row waits for the answer it is booked for (ptBook).
 func ptLogSavingsEvent(snap, eventType string, tokens int64, sid, detail string, costPerMtok float64) {
 	if tokens <= 0 {
 		return
 	}
+	ptBook(func() { ptWriteSavingsEvent(snap, eventType, tokens, sid, detail, costPerMtok) })
+}
+
+func ptWriteSavingsEvent(snap, eventType string, tokens int64, sid, detail string, costPerMtok float64) {
 	if pyMkdir(snap, 0o700) != nil || os.Chmod(snap, 0o700) != nil {
 		return
 	}
@@ -1171,10 +1176,15 @@ func ptRunVerify(snap, sid string, verdicts []ptVerdict) {
 }
 
 // ptRunVerifyRecord is archive_verify.record (transcript "" = falsy: no row).
+// It names the savings row just booked, so it waits with it (ptBook).
 func ptRunVerifyRecord(snap, sid, tuid, tool string, orig, rep int, transcript, detail string) {
 	if sid == "" || tuid == "" || transcript == "" {
 		return
 	}
+	ptBook(func() { ptWriteVerifyRecord(snap, sid, tuid, tool, orig, rep, transcript, detail) })
+}
+
+func ptWriteVerifyRecord(snap, sid, tuid, tool string, orig, rep int, transcript, detail string) {
 	db, err := pyConnect(filepath.Join(snap, "trends.db"), 500*time.Millisecond, false)
 	if err != nil {
 		return

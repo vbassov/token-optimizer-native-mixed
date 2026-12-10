@@ -77,15 +77,15 @@ func ssNativeTo(data []byte, plan hookPlan, now time.Time, stdout, stderr io.Wri
 		ptHandOff("payload")
 		return false
 	}
-	var text string
+	var answer *ptAnswer
 	if !rgSafe(func() bool {
 		var done bool
-		text, done = ssRun(in, plan, now, stderr)
+		answer, done = ssRun(in, plan, now, stdout, stderr)
 		return done
 	}) {
 		return false
 	}
-	_, _ = io.WriteString(stdout, text)
+	answer.deliver(stdout)
 	return true
 }
 
@@ -101,7 +101,7 @@ type ssCtx struct {
 	dl      *ptDeadline
 	stderr  io.Writer // the process's real stderr (only the deadline notice goes there)
 	pending int       // _SUBCOMMANDS_PENDING
-	wrapped []string  // _wrapped: every subcommand's stdout, in dispatch order
+	answer  *ptAnswer // _wrapped: every subcommand's stdout, in dispatch order, printed once (pt_answer.go)
 	lean    bool      // run_ensure_health's _lean (_remote_lean_profile), set by the "lean" block
 
 	out strings.Builder // stdout of the running subcommand (print / redirect_stdout)
@@ -185,6 +185,10 @@ type ssStep func(c *ssCtx)
 // and passes through.
 func (c *ssCtx) isolate(name string, fn ssStep) {
 	printed := c.out.String()
+	booked := 0
+	if c.answer != nil {
+		booked = c.answer.mark()
+	}
 	defer func() {
 		r := recover()
 		if r == nil {
@@ -199,6 +203,9 @@ func (c *ssCtx) isolate(name string, fn ssStep) {
 		}
 		c.out.Reset()
 		c.out.WriteString(printed)
+		if c.answer != nil {
+			c.answer.drop(booked) // what fn booked goes with what it printed
+		}
 		c.Warn("[Token Optimizer] skipped " + name + ": " + why + "\n")
 		rgRecordHandOff("sessionstart", "skip_"+ptQWhyCode(name)+":"+ptQWhyCode(why), c.now)
 		ptWhy = ""
@@ -211,62 +218,64 @@ func (c *ssCtx) isolate(name string, fn ssStep) {
 func (c *ssCtx) capture(name string, fn ssStep) {
 	c.out.Reset()
 	c.err.Reset()
+	c.answer.start()
 	c.isolate(name, fn)
-	if s := c.out.String(); s != "" {
-		c.wrapped = append(c.wrapped, s)
-	}
+	c.answer.finish(c.out.String())
 	if s := c.err.String(); s != "" {
 		ssWriteDiagnostics(c.snap, "--- "+name+" ---\n"+s)
 	}
 }
 
-// ssRun is main(): the envelope text to print (ok=false: skip).
-func ssRun(in map[string]any, plan hookPlan, now time.Time, stderr io.Writer) (text string, ok bool) {
+// ssRun is main(): the answer to print (ok=false: skip). stdout is for the
+// deadline's late answer only; the caller delivers the answer on time.
+func ssRun(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Writer) (answer *ptAnswer, ok bool) {
 	defer func() {
+		ptHeld = nil
 		if r := recover(); r != nil {
 			u, is := r.(ptQUnsure)
 			if !is {
 				panic(r)
 			}
 			ptHandOff(ptQWhyCode(u.why))
-			text, ok = "", false
+			answer, ok = nil, false
 		}
 	}()
 	if !ssEnabled() {
 		ptHandOff("not_ready")
-		return "", false
+		return nil, false
 	}
 	allowed, sure := checkConsent()
 	if !sure {
 		ptHandOff("consent")
-		return "", false
+		return nil, false
 	}
 	if !ptLocalHost() {
 		ptHandOff("not_local") // Cowork, cloud: other homes and paths
-		return "", false
+		return nil, false
 	}
 	e, live := ptQualityEnvLive(now)
 	if !live {
 		ptHandOff("env")
-		return "", false
+		return nil, false
 	}
 	snap, found := ptSnapshotDir()
 	if !found {
 		ptHandOff("snap_dir")
-		return "", false
+		return nil, false
 	}
 	c := &ssCtx{in: in, now: now, plan: plan, home: e.claudeDir, snap: snap, env: e, stderr: stderr}
 	isCompact, isReset := c.isCompactStart(), c.isContextReset()
 	rdCustomReset() // one process = one run in Python
 
-	c.dl = startPtDeadline(hookBudgetAfterStart(ssRunnerTotal), stderr)
+	c.answer = newPtAnswer(ssEnvelope)
+	c.dl = startPtAnswerDeadline(hookBudgetAfterStart(ssRunnerTotal), stderr, c.answer, stdout)
 	defer c.dl.cancel()
 
 	if !allowed {
 		// Bootstrap only: ensure-health writes the consent flags.
 		c.budget(8, 1)
 		c.capture("ensure-health", ssRequire("ensure-health", ssStepEnsureHealth))
-		return ssEnvelope(c.wrapped), true
+		return c.answer, true
 	}
 
 	pending := 3
@@ -291,7 +300,7 @@ func ssRun(in map[string]any, plan hookPlan, now time.Time, stderr io.Writer) (t
 	c.capture("codemap cleanup", ssRequire("codemap cleanup", ssStepCodemapCleanup))
 	c.capture("codemap hint", ssRequire("codemap hint", ssStepCodemapHint))
 	c.capture("routing-default", ssRequire("routing-default", ssStepRoutingDefault))
-	return ssEnvelope(c.wrapped), true
+	return c.answer, true
 }
 
 // ssEnabled: the native run is on (ssReady). The equivalence harness and the

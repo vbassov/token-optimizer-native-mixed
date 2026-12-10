@@ -263,32 +263,35 @@ func (p *upsPlanned) execute(stdout, stderr io.Writer) {
 	}
 	rdCustomReset() // one process = one run in Python
 	r := &ptRun{snap: p.snap, stdout: stdout, stderr: stderr}
-	dl := startPtDeadline(hookBudgetAfterStart(upsRunnerTotal), stderr)
+	// One answer (pt_answer.go): at the end, or by the deadline from the
+	// handlers that finished; bookings wait for the answer they are for.
+	answer := newPtAnswer(upsEnvelope)
+	dl := startPtAnswerDeadline(hookBudgetAfterStart(upsRunnerTotal), stderr, answer, stdout)
 	r.dl = dl
 	defer dl.cancel()
-	var bufs []string
+	defer func() { ptHeld = nil }()
 	if p.cold != nil {
-		bufs = append(bufs, p.cold.run(r))
+		answer.start()
+		answer.finish(p.cold.run(r))
 	}
 	if p.cont != nil {
-		bufs = append(bufs, p.cont.run(r))
+		answer.start()
+		answer.finish(p.cont.run(r))
 	}
 	if p.steer != nil {
-		if out := p.steer.run(); out != "" {
-			bufs = append(bufs, out)
-		}
+		answer.start()
+		answer.finish(p.steer.run())
 		if p.steer.diag != "" {
 			upsWriteDiagnostics(p.snap, "--- verbosity-steer ---\n"+p.steer.diag)
 		}
 	}
 	if p.tick != nil {
 		var diag strings.Builder
-		if out := p.tick.run(r, &diag); out != "" {
-			bufs = append(bufs, out)
-		}
+		answer.start()
+		answer.finish(p.tick.run(r, &diag))
 		if diag.Len() > 0 {
 			upsWriteDiagnostics(p.snap, "--- quality-cache --warn ---\n"+diag.String())
 		}
 	}
-	_, _ = io.WriteString(stdout, upsEnvelope(bufs))
+	answer.deliver(stdout)
 }

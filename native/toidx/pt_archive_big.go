@@ -578,8 +578,13 @@ CREATE TABLE IF NOT EXISTS compression_events (
 func ptCompressionLogSure() bool { return !customRedactionInPlay() && ptRedactStatusSure() }
 
 // ptLogCompressionEvent is compression_log.log_compression_event with
-// explicit token counts.
+// explicit token counts; inside a runner the row waits for the answer it is
+// booked for (ptBook).
 func ptLogCompressionEvent(snap string, ev ptCompressionEvent) {
+	ptBook(func() { ptWriteCompressionEvent(snap, ev) })
+}
+
+func ptWriteCompressionEvent(snap string, ev ptCompressionEvent) {
 	ratio := 0.0
 	if ev.originalTokens > 0 {
 		ratio, _ = strconv.ParseFloat(strconv.FormatFloat(1.0-float64(ev.compressedTokens)/float64(ev.originalTokens), 'f', 4, 64), 64)
