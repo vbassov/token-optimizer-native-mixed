@@ -21,6 +21,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -337,7 +338,7 @@ func (n *dbSvEstNudge) revalidate(conn *pyDB) {
 			continue
 		}
 		stamps := map[string]bool{}
-		if rows, err := n.rows(path); err == nil {
+		if rows, err := n.revalidateRows(path); err == nil {
 			for _, row := range rows {
 				if ts, ok := ptQGet(row, "timestamp", nil).(string); ok && dbSvEstNudgeAutoCompact(row) {
 					stamps[ts] = true
@@ -361,6 +362,25 @@ func (n *dbSvEstNudge) revalidate(conn *pyDB) {
 	}
 	dbSvEstNudgeCheck(conn.commit())
 }
+
+// revalidateRows is rows(path) for revalidate: a transcript the port cannot read exactly
+// (invalid UTF-8, an unsure JSON line) counts as unreadable, so its credit is kept and its
+// rule stamped, instead of failing the savings summary on every build.
+func (n *dbSvEstNudge) revalidateRows(path string) (rows []pyObj, err error) {
+	why := avWhy
+	defer func() {
+		if r := recover(); r != nil {
+			if _, is := r.(ptQUnsure); !is {
+				panic(r)
+			}
+			avWhy = why
+			rows, err = nil, errDbSvEstNudgeUnsure
+		}
+	}()
+	return n.rows(path)
+}
+
+var errDbSvEstNudgeUnsure = errors.New("transcript not readable exactly")
 
 // dbSvEstSQLArg is a decoded JSON value as sqlite3 binds it (a JSON number is an int or float).
 func dbSvEstSQLArg(v any) any {

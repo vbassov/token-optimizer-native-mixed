@@ -42,6 +42,12 @@ func TestNudgeRevalidateDeletesOnlyAutoCompactCredits(t *testing.T) {
 	if err := os.WriteFile(transcript, []byte(lines), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Invalid UTF-8 (rows() refuses it with ptQUnsure): treated as unreadable, not a failure.
+	badBytes := filepath.Join(dir, "bad.jsonl")
+	bad := []byte(`{"type":"system","subtype":"compact_boundary","timestamp":"2026-12-01T10:00:00.000Z","compactMetadata":{"trigger":"auto"},"x":"` + "\xff\xfe" + `"}` + "\n")
+	if err := os.WriteFile(badBytes, bad, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	conn, err := colConnectTrendsErr(filepath.Join(dir, "trends.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +56,7 @@ func TestNudgeRevalidateDeletesOnlyAutoCompactCredits(t *testing.T) {
 	for _, q := range []string{
 		`CREATE TABLE nudge_events (id INTEGER PRIMARY KEY, session_uuid TEXT NOT NULL, kind TEXT NOT NULL, ts TEXT NOT NULL, context_tokens INTEGER, model TEXT, transcript_path TEXT, status TEXT NOT NULL DEFAULT "pending", action_ts TEXT, savings_event_id INTEGER)`,
 		`CREATE TABLE savings_events (id INTEGER PRIMARY KEY, event_type TEXT, tokens_saved INTEGER)`,
-		`INSERT INTO savings_events VALUES (1,'nudge_followed',100),(2,'nudge_followed',100),(3,'nudge_followed',100),(4,'nudge_followed',100),(5,'checkpoint_restore',100)`,
+		`INSERT INTO savings_events VALUES (1,'nudge_followed',100),(2,'nudge_followed',100),(3,'nudge_followed',100),(4,'nudge_followed',100),(5,'checkpoint_restore',100),(6,'nudge_followed',100)`,
 	} {
 		if _, err := conn.exec(q); err != nil {
 			t.Fatal(q, err)
@@ -63,6 +69,7 @@ func TestNudgeRevalidateDeletesOnlyAutoCompactCredits(t *testing.T) {
 		{int64(2), transcript, "2026-12-01T11:00:00.000Z", int64(2)}, // manual: kept
 		{int64(3), transcript, "2026-12-01T12:00:00.000Z", int64(3)}, // /clear: kept
 		{int64(4), missing, "2026-12-01T10:00:00.000Z", int64(4)},    // unreadable: kept
+		{int64(6), badBytes, "2026-12-01T10:00:00.000Z", int64(6)},   // invalid UTF-8: kept
 	} {
 		if _, err := conn.exec(ins, a...); err != nil {
 			t.Fatal(err)
@@ -80,7 +87,7 @@ func TestNudgeRevalidateDeletesOnlyAutoCompactCredits(t *testing.T) {
 	for _, r := range left {
 		ids = append(ids, r[0].(int64))
 	}
-	if want := []int64{2, 3, 4, 5}; len(ids) != len(want) || ids[0] != 2 || ids[1] != 3 || ids[2] != 4 || ids[3] != 5 {
+	if want := []int64{2, 3, 4, 5, 6}; len(ids) != len(want) || ids[0] != 2 || ids[1] != 3 || ids[2] != 4 || ids[3] != 5 || ids[4] != 6 {
 		t.Fatalf("savings_events ids = %v, want %v", ids, want)
 	}
 	rows, err := conn.query("SELECT id,status,savings_event_id,rule FROM nudge_events ORDER BY id")
