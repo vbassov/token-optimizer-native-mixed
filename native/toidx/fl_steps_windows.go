@@ -106,8 +106,12 @@ func flReadAttempts(path string) int64 {
 
 // flNativeCollect is `tokopt collect ... --hook --worker` as a child (stdin
 // NUL, 1800 s timeout), true on exit 0 or a timeout. TOKEN_OPTIMIZER_TOIDX
-// picks the binary; otherwise it is this binary.
+// picks the binary; otherwise it is this binary. TOKEN_OPTIMIZER_NATIVE_INDEX=0
+// (caches off) skips it, as before.
 func flNativeCollect(days int64) bool {
+	if os.Getenv("TOKEN_OPTIMIZER_NATIVE_INDEX") == "0" {
+		return false
+	}
 	bin := os.Getenv("TOKEN_OPTIMIZER_TOIDX")
 	if bin != "" {
 		if st, err := os.Stat(bin); err != nil || !st.Mode().IsRegular() {
