@@ -21,7 +21,7 @@ const rpUsageText = `Usage:
   python3 measure.py dashboard                           # Standalone dashboard (Trends + Health)
   python3 measure.py dashboard --coord-path PATH         # Full dashboard (after audit)
   python3 measure.py dashboard --serve [--port 8080]     # Serve over HTTP (headless)
-  python3 measure.py dashboard --serve --host 0.0.0.0   # Serve on all interfaces (remote access)
+  python3 measure.py dashboard --serve --host 0.0.0.0   # Listen on all interfaces (the page opens only at localhost; a network proxy can still forward it)
   python3 measure.py dashboard --quiet                   # Regenerate silently (for hooks)
   python3 measure.py health               # Check running session health
   python3 measure.py trends               # Usage trends (last 30 days)

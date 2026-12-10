@@ -3,24 +3,27 @@
 package main
 
 // dsh_serve_windows.go: `toidx dashboard --serve [--host H] [--port P]`,
-// _measure/dashboard.py _serve_dashboard: one page over HTTP for headless or
-// remote access, single-threaded like socketserver.TCPServer (one request at
-// a time, HTTP/1.0-style: the connection closes after each response).
+// _measure/dashboard.py _serve_dashboard: one page over HTTP, served only at
+// localhost, single-threaded like socketserver.TCPServer (one request at a
+// time, HTTP/1.0-style: the connection closes after each response).
 //
 // The checks, in Python's order and no looser in any mode (--host 0.0.0.0
 // included):
-//   - GET /api/token: the client address is loopback (127.0.0.1 or ::1), the
-//     Origin is absent or starts with http://127.0.0.1:, http://localhost: or
-//     http://[::1]:, and the Host header is localhost, 127.0.0.1 or [::1]
-//     (any port); else 403. This is the only way the token leaves the machine
-//     process, so a foreign page or a LAN client never gets it.
+//   - GET /api/token: the client address is loopback (127.0.0.0/8, ::1 or an
+//     IPv4-mapped 127.0.0.0/8; else a 403 JSON "loopback-only"), the Origin is
+//     absent or exactly http://127.0.0.1:<digits>, http://localhost:<digits> or
+//     http://[::1]:<digits>, and the Host header is localhost, 127.0.0.1 or
+//     [::1] with an optional numeric port; else 403. This is the only way the
+//     token leaves the machine process, so a foreign page or a LAN client
+//     never gets it.
 //   - GET /api/savings and the page (GET/HEAD): Host must be localhost (421).
-//   - POST: a non-empty Origin with one of those three prefixes (403), a
+//   - POST: a loopback client (403 JSON), a local Origin as above (403), a
 //     localhost Host (421), then X-TO-Token equal to the per-install token in
 //     constant time (403; an empty token file refuses everything); then the
 //     64 KiB body cap (413).
-//   - Access-Control-Allow-Origin is only ever http://127.0.0.1:<port> or
-//     http://localhost:<port>, echoed when the Origin is exactly that.
+//   - Access-Control-Allow-Origin is only ever http://127.0.0.1:<port>,
+//     http://localhost:<port> or http://[::1]:<port>, echoed when the Origin is
+//     exactly that.
 //   - Every response carries nosniff, X-Frame-Options DENY, no-referrer and
 //     the dashboard CSP; only the page file itself is served (403 otherwise).
 //   - POST /api/session-turns reads only a file that Windows opens under
@@ -48,8 +51,8 @@ import (
 
 const dshMaxBody = 65536
 
-// dshOriginPrefixes are the Origin prefixes /api/token and POST accept.
-var dshOriginPrefixes = []string{"http://127.0.0.1:", "http://localhost:", "http://[::1]:"}
+// dshLocalOriginRe is _local_origin: the Origins /api/token and POST accept.
+var dshLocalOriginRe = lazyRe(`^http://(localhost|127\.0\.0\.1|\[::1\]):[0-9]+$`)
 
 type dshServer struct {
 	mu        sync.Mutex // TCPServer handles one request at a time
@@ -78,13 +81,14 @@ func dshServe(c *dbCtx, file string, port int64, host string) int {
 		return 1
 	}
 	display := host
-	if host == "127.0.0.1" {
+	if host == "127.0.0.1" || host == "0.0.0.0" {
 		display = "localhost"
 	}
 	dshPrint("\n  Serving dashboard at:")
 	dshPrint(fmt.Sprintf("    http://%s:%d/", display, s.port))
-	if host == "0.0.0.0" {
-		dshPrint("    (accessible from any machine on your network)")
+	if host != "127.0.0.1" && host != "localhost" {
+		dshPrint("    (the page opens only at localhost, but a proxy on your network can still forward it.\n" +
+			"     Use --host 127.0.0.1 to keep it on this machine; for another device use setup-daemon)")
 	}
 	dshPrint("\n  Press Ctrl+C to stop.\n")
 
@@ -169,10 +173,12 @@ func (s *dshServer) sendError(w http.ResponseWriter, r *http.Request, code int, 
 	}
 }
 
-// allowOrigin is the CORS echo of _json_response and do_OPTIONS.
+// allowOrigin is _send_allowed_origin, the CORS echo of _json_response and
+// do_OPTIONS.
 func (s *dshServer) allowOrigin(h http.Header, r *http.Request) {
-	origin := r.Header.Get("Origin")
-	if origin == "http://127.0.0.1:"+strconv.Itoa(s.port) || origin == "http://localhost:"+strconv.Itoa(s.port) {
+	origin, port := r.Header.Get("Origin"), strconv.Itoa(s.port)
+	switch origin {
+	case "http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port:
 		h.Set("Access-Control-Allow-Origin", origin)
 	}
 }
@@ -198,13 +204,15 @@ func (s *dshServer) doOptions(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-func dshOriginOK(origin string) bool {
-	for _, p := range dshOriginPrefixes {
-		if strings.HasPrefix(origin, p) {
-			return true
-		}
+func dshOriginOK(origin string) bool { return dshLocalOriginRe().MatchString(origin) }
+
+// requireLoopbackPeer: the token and every change are for this machine only.
+func (s *dshServer) requireLoopbackPeer(w http.ResponseWriter, r *http.Request) bool {
+	ok := dmIsLoopbackPeer(dmClientIP(r))
+	if !ok {
+		s.json(w, r, 403, pyObj{{"ok", false}, {"msg", "loopback-only"}})
 	}
-	return false
+	return ok
 }
 
 // readToken is _read_daemon_token(); a file that is not UTF-8 drops the request.
@@ -222,10 +230,10 @@ func (s *dshServer) doGet(w http.ResponseWriter, r *http.Request, path string) {
 		s.json(w, r, 200, pyObj{{"ok", true}, {"magic", dmMagic}})
 		return
 	case "/api/token":
-		origin := r.Header.Get("Origin")
-		ip := dmClientIP(r)
-		clientOK := ip == "127.0.0.1" || ip == "::1"
-		if !clientOK || !(origin == "" || dshOriginOK(origin)) || !dmIsLocalhostHost(r.Host) {
+		if !s.requireLoopbackPeer(w, r) {
+			return
+		}
+		if origin := r.Header.Get("Origin"); !(origin == "" || dshOriginOK(origin)) || !dmIsLocalhostHost(r.Host) {
 			s.sendError(w, r, 403, "Forbidden")
 			return
 		}
@@ -349,6 +357,9 @@ func dshLiveSavings() (out pyObj, ok bool) {
 // ---- POST ----------------------------------------------------------------------------------
 
 func (s *dshServer) doPost(w http.ResponseWriter, r *http.Request, path string) {
+	if !s.requireLoopbackPeer(w, r) {
+		return
+	}
 	if origin := r.Header.Get("Origin"); origin == "" || !dshOriginOK(origin) { // C-2
 		s.sendError(w, r, 403, "Forbidden: invalid origin")
 		return

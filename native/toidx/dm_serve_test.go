@@ -161,21 +161,110 @@ func TestDmOptionsAndMethods(t *testing.T) {
 	dmWantStatus(t, r, 501)
 }
 
+// Network mode: LAN clients may view the page at a viewable Host; the CORS
+// rule, the Host and Origin checks on changes and the token are those of
+// localhost mode.
 func TestDmNetworkMode(t *testing.T) {
 	e := newDmEnv(t, func(c *dmConfig) { c.NetworkMode = true })
-	// any Host is fine, no Origin needed, the token still is
-	r := e.do("GET", "/", map[string]string{"Host": "lan.example"}, "")
-	dmWantStatus(t, r, 200)
-	e.waitIdle()
-	r = e.do("GET", "/api/health", nil, "")
-	dmWantHeader(t, r, "Access-Control-Allow-Origin", "*")
-	dmWantHeader(t, r, "Access-Control-Allow-Credentials", "")
-	r = e.do("POST", "/api/regenerate", map[string]string{"Host": "lan.example", "X-TO-Token": "wrong"}, "{}")
-	dmWantError(t, r, 403, "Forbidden: invalid token")
+	e.child("dashboard --quiet", dmFakeChild{})
+	own, _ := os.Hostname()
+	label, _, _ := strings.Cut(strings.ToLower(own), ".")
+	for _, host := range []string{"localhost:24842", "192.168.1.20:24842", "192.168.1.20", "[fe80::1]:24842",
+		"[::ffff:10.0.0.1]", "box.tail1234.ts.net", "box.tail1234.ts.net:443", label, label + ".local:24842"} {
+		r := e.do("GET", "/", map[string]string{"Host": host}, "")
+		if r.Status != 200 {
+			t.Errorf("viewable Host %q: status %d", host, r.Status)
+		}
+		e.waitIdle()
+	}
+	// a rebound DNS name (or anything else) never gets the page, nor starts a refresh
+	before := len(e.fake.callList())
+	for _, host := range []string{"lan.example", "evil.example:24842", "192.168.1.20:65536", "192.168.1.020",
+		"[1.2.3.4]", "ts.net", "x.ts.net.evil.example", "-x.ts.net", "localhost:", "localhost:12a"} {
+		dmWantError(t, e.do("GET", "/", map[string]string{"Host": host}, ""), 421, "Misdirected Request")
+		dmWantError(t, e.do("HEAD", "/", map[string]string{"Host": host}, ""), 421, "Misdirected Request")
+	}
+	if got := e.fake.callList(); len(got) != before {
+		t.Errorf("a refused Host started a refresh: %v", got[before:])
+	}
+
+	// CORS names only a local origin, with credentials, as in localhost mode
+	r := e.do("GET", "/api/health", nil, "")
+	dmWantHeader(t, r, "Access-Control-Allow-Origin", "http://localhost:24842")
+	dmWantHeader(t, r, "Access-Control-Allow-Credentials", "true")
+	r = e.do("GET", "/api/health", map[string]string{"Origin": "http://lan.example"}, "")
+	dmWantHeader(t, r, "Access-Control-Allow-Origin", "http://localhost:24842")
 	r = e.do("OPTIONS", "/", map[string]string{"Origin": "http://lan.example"}, "")
-	dmWantHeader(t, r, "Access-Control-Allow-Origin", "http://lan.example")
-	r = e.do("OPTIONS", "/", nil, "")
-	dmWantHeader(t, r, "Access-Control-Allow-Origin", "*")
+	dmWantHeader(t, r, "Access-Control-Allow-Origin", "http://localhost:24842")
+	dmWantHeader(t, r, "Access-Control-Allow-Credentials", "true")
+	r = e.do("OPTIONS", "/", map[string]string{"Origin": "http://[::1]:24842"}, "")
+	dmWantHeader(t, r, "Access-Control-Allow-Origin", "http://[::1]:24842")
+
+	// a change needs a localhost Host and Origin before the token is even read
+	body := `{"name":"alpha","enabled":true}`
+	dmWantError(t, e.post("/api/v5/toggle", body, map[string]string{"Host": "lan.example"}), 421, "Misdirected Request")
+	dmWantError(t, e.post("/api/v5/toggle", body, map[string]string{"Host": "192.168.1.20:24842"}), 421, "Misdirected Request")
+	dmWantError(t, e.post("/api/v5/toggle", body, map[string]string{"Origin": ""}), 403, "Forbidden: invalid origin")
+	dmWantError(t, e.post("/api/v5/toggle", body, map[string]string{"Origin": "http://lan.example"}), 403, "Forbidden: invalid origin")
+	dmWantError(t, e.post("/api/regenerate", "{}", map[string]string{"X-TO-Token": "wrong"}), 403, "Forbidden: invalid token")
+	if got := e.fake.callList(); len(got) != before {
+		t.Errorf("a refused change ran a child: %v", got[before:])
+	}
+	e.child("v5 enable alpha --json", dmFakeChild{Stdout: `{"v5_features": {}}`})
+	dmWantStatus(t, e.post("/api/v5/toggle", body, nil), 200)
+
+	// a LAN client is refused every change, whatever headers it sends
+	for _, path := range []string{"/api/v5/toggle", "/api/regenerate", "/api/skill/archive"} {
+		req := httptest.NewRequest("POST", path, strings.NewReader(body))
+		req.RemoteAddr, req.Host = "192.0.2.7:5000", "localhost:24842"
+		req.Header.Set("Origin", "http://localhost:24842")
+		req.Header.Set("X-TO-Token", e.token)
+		rec := httptest.NewRecorder()
+		e.srv.ServeHTTP(rec, req)
+		if rec.Code != 403 || rec.Body.String() != `{"ok": false, "msg": "loopback-only"}` {
+			t.Errorf("LAN POST %s: status %d, body %q", path, rec.Code, rec.Body.String())
+		}
+	}
+	// outside network mode the peer is not checked (the bind is loopback already)
+	e2 := newDmEnv(t, nil)
+	req := httptest.NewRequest("POST", "/api/regenerate/status", strings.NewReader(`{"job_id":"x"}`))
+	req.RemoteAddr, req.Host = "192.0.2.7:5000", "localhost:24842"
+	req.Header.Set("Origin", "http://localhost:24842")
+	req.Header.Set("X-TO-Token", e2.token)
+	rec := httptest.NewRecorder()
+	e2.srv.ServeHTTP(rec, req)
+	if rec.Code != 404 {
+		t.Errorf("localhost mode, non-loopback peer: status %d, want the route's 404", rec.Code)
+	}
+}
+
+func TestDmHostOriginPeerRules(t *testing.T) {
+	for host, want := range map[string]bool{
+		"localhost": true, "LOCALHOST:24842": true, " 127.0.0.1:80 ": true, "[::1]": true, "[::1]:24842": true,
+		"": false, "localhost:": false, "localhost:8x": false, "localhost:-1": false, "127.0.0.1:80:90": false,
+		"localhost.evil.example": false, "127.0.0.2": false, "[::1]x": false, "[::2]": false, "evil.example": false,
+	} {
+		if got := dmIsLocalhostHost(host); got != want {
+			t.Errorf("dmIsLocalhostHost(%q) = %v, want %v", host, got, want)
+		}
+	}
+	for origin, want := range map[string]bool{
+		"http://localhost": true, "http://localhost:3000": true, "https://127.0.0.1/x": true, "http://[::1]:1/": true,
+		"file://": true, "": false, "null": false, "http://localhost:": false, "http://localhost:3000x": false,
+		"http://127.0.0.1.evil.example": false, "http://localhost@evil.example": false, "ftp://localhost": false,
+	} {
+		if got := dmIsLocalhostOrigin(origin); got != want {
+			t.Errorf("dmIsLocalhostOrigin(%q) = %v, want %v", origin, got, want)
+		}
+	}
+	for addr, want := range map[string]bool{
+		"127.0.0.1": true, "127.8.9.10": true, "::1": true, "::ffff:127.0.0.1": true,
+		"192.0.2.7": false, "::ffff:192.0.2.7": false, "fe80::1%12": false, "::1%1": false, "": false, "localhost": false,
+	} {
+		if got := dmIsLoopbackPeer(addr); got != want {
+			t.Errorf("dmIsLoopbackPeer(%q) = %v, want %v", addr, got, want)
+		}
+	}
 }
 
 // Network mode must not hand the token to whoever can reach it over loopback:

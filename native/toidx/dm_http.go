@@ -15,7 +15,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -141,53 +143,68 @@ func (s *dmServer) sendError(w http.ResponseWriter, r *http.Request, code int, m
 
 // ---- header checks ------------------------------------------------------------
 
-// _is_localhost_host
+var (
+	dmLocalhostHostRe   = lazyRe(`^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$`)
+	dmLocalhostOriginRe = lazyRe(`^https?://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/.*)?$`)
+	dmViewableHostRe    = lazyRe(`^(\[[0-9A-Fa-f:.]+\]|[0-9A-Za-z._-]+)(?::([0-9]{1,5}))?$`)
+	dmTailnetNameRe     = lazyRe(`^(?:[0-9a-z](?:[0-9a-z-]*[0-9a-z])?\.)+ts\.net$`)
+)
+
+// _is_localhost_host: localhost, 127.0.0.1 or [::1], with or without a port of
+// digits only. Any other name is refused (H-1, DNS rebinding).
 func dmIsLocalhostHost(host string) bool {
-	if host == "" {
-		return false
-	}
-	h := strings.ToLower(pyStrip(host))
-	if strings.HasPrefix(h, "[") {
-		return strings.HasPrefix(h, "[::1]") && (h == "[::1]" || strings.HasPrefix(h, "[::1]:"))
-	}
-	base := h
-	if i := strings.Index(h, ":"); i >= 0 {
-		base = h[:i]
-	}
-	return base == "localhost" || base == "127.0.0.1"
+	return dmLocalhostHostRe().MatchString(strings.ToLower(pyStrip(host)))
 }
 
-// _is_localhost_origin
+// _is_localhost_origin: http(s)://localhost|127.0.0.1|[::1], ending there or
+// followed by a numeric port and/or a path; or any file:// origin.
 func dmIsLocalhostOrigin(origin string) bool {
-	if origin == "" {
+	return dmLocalhostOriginRe().MatchString(origin) || strings.HasPrefix(origin, "file://")
+}
+
+// _is_loopback_peer: the client address is in 127.0.0.0/8, is ::1, or is an
+// IPv4-mapped 127.0.0.0/8 address. A zoned address is never loopback.
+func dmIsLoopbackPeer(addr string) bool {
+	if strings.Contains(addr, "%") {
 		return false
 	}
-	for _, prefix := range []string{"http://localhost", "http://127.0.0.1", "http://[::1]",
-		"https://localhost", "https://127.0.0.1", "https://[::1]"} {
-		if strings.HasPrefix(origin, prefix) {
-			tail := origin[len(prefix):]
-			if tail == "" || strings.HasPrefix(tail, ":") || strings.HasPrefix(tail, "/") {
-				return true
-			}
+	ip := net.ParseIP(addr)
+	return ip != nil && ip.IsLoopback()
+}
+
+// _is_viewable_host: the page in network mode is served when the Host is
+// localhost, an IP address, this machine's name (or <name>.local) or a *.ts.net
+// name, with an optional port up to 65535. Anything else (a rebound DNS name)
+// gets 421.
+func dmIsViewableHost(host string) bool {
+	m := dmViewableHostRe().FindStringSubmatch(host)
+	if m == nil {
+		return false
+	}
+	if m[2] != "" {
+		if p, err := strconv.Atoi(m[2]); err != nil || p > 65535 {
+			return false
 		}
 	}
-	return strings.HasPrefix(origin, "file://")
+	name := strings.ToLower(m[1])
+	if strings.HasPrefix(name, "[") {
+		a, err := netip.ParseAddr(name[1 : len(name)-1])
+		return err == nil && a.Is6() && a.Zone() == ""
+	}
+	if a, err := netip.ParseAddr(name); err == nil && a.Is4() {
+		return true
+	}
+	label := ""
+	if own, err := os.Hostname(); err == nil {
+		label, _, _ = strings.Cut(strings.ToLower(own), ".")
+	}
+	return name == "localhost" || (label != "" && (name == label || name == label+".local")) ||
+		dmTailnetNameRe().MatchString(name)
 }
 
-// allowedOrigin is the Access-Control-Allow-Origin value of _json_response and
-// do_OPTIONS.
-func (s *dmServer) allowedOrigin(r *http.Request) string {
-	if !s.cfg.NetworkMode {
-		return s.localOrigin(r)
-	}
-	if origin := r.Header.Get("Origin"); origin != "" {
-		return origin
-	}
-	return "*"
-}
-
-// localOrigin is the value outside network mode, and of the token in both modes:
-// it never names a foreign origin.
+// localOrigin is the Access-Control-Allow-Origin value of every response, in
+// both modes: the Origin when it is local, else the daemon's own localhost URL.
+// It never names a foreign origin.
 func (s *dmServer) localOrigin(r *http.Request) string {
 	if origin := r.Header.Get("Origin"); dmIsLocalhostOrigin(origin) {
 		return origin
@@ -214,21 +231,21 @@ func dmDecodeText(data []byte) string {
 	return dmUniversalNewlines(string(data))
 }
 
-// jsonResponse is _json_response(code, data).
-func (s *dmServer) jsonResponse(w http.ResponseWriter, r *http.Request, code int, data any) {
-	s.writeJSON(w, r, code, data, s.allowedOrigin(r))
+// sendAllowedOrigin is _send_allowed_origin: one rule for both modes, only a
+// local Origin is ever named.
+func (s *dmServer) sendAllowedOrigin(h http.Header, r *http.Request) {
+	h.Set("Access-Control-Allow-Origin", s.localOrigin(r))
+	h.Set("Access-Control-Allow-Credentials", "true")
 }
 
-func (s *dmServer) writeJSON(w http.ResponseWriter, r *http.Request, code int, data any, allowed string) {
+// jsonResponse is _json_response(code, data).
+func (s *dmServer) jsonResponse(w http.ResponseWriter, r *http.Request, code int, data any) {
 	body := pyDumps(data, true, false)
 	h := w.Header()
 	dmCommonHeaders(h)
 	h["Content-Type"] = []string{"application/json; charset=utf-8"}
 	h.Set("Content-Length", fmt.Sprint(len(body)))
-	h.Set("Access-Control-Allow-Origin", allowed)
-	if allowed != "*" {
-		h.Set("Access-Control-Allow-Credentials", "true")
-	}
+	s.sendAllowedOrigin(h, r)
 	w.WriteHeader(code)
 	if r.Method != http.MethodHead {
 		_, _ = io.WriteString(w, body)
@@ -260,15 +277,27 @@ func (s *dmServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// requireLocalhost is the H-1 Host rule for the page: localhost, or in network
+// mode a viewable Host (dmIsViewableHost). It runs before any refresh starts.
 func (s *dmServer) requireLocalhost(w http.ResponseWriter, r *http.Request) bool {
+	ok := dmIsLocalhostHost(r.Host)
 	if s.cfg.NetworkMode {
-		return true
+		ok = dmIsViewableHost(r.Host)
 	}
-	if !dmIsLocalhostHost(r.Host) {
+	if !ok {
 		s.sendError(w, r, 421, "Misdirected Request")
-		return false
 	}
-	return true
+	return ok
+}
+
+// requireLoopbackPeer: on a network bind, the token and every change are for
+// this machine only (a LAN client can view the page, never change anything).
+func (s *dmServer) requireLoopbackPeer(w http.ResponseWriter, r *http.Request) bool {
+	ok := !s.cfg.NetworkMode || dmIsLoopbackPeer(dmClientIP(r))
+	if !ok {
+		s.jsonResponse(w, r, 403, pyObj{{"ok", false}, {"msg", "loopback-only"}})
+	}
+	return ok
 }
 
 func dmClientIP(r *http.Request) string {
@@ -296,23 +325,19 @@ func (s *dmServer) serveOrRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if clean == "api/token" {
-		// The same browser-side checks in both modes (rebound DNS name, foreign
-		// page): a loopback client alone proves nothing, since a local browser
-		// or proxy connects from loopback for anyone. Network mode also refuses
-		// other clients.
-		if s.cfg.NetworkMode {
-			if ip := dmClientIP(r); ip != "127.0.0.1" && ip != "::1" {
-				s.jsonResponse(w, r, 403, pyObj{{"ok", false}, {"msg", "token endpoint is loopback-only"}})
-				return
-			}
+		// A loopback peer (network mode), then a localhost Host and no Origin
+		// or a localhost one, in both modes: a loopback client alone proves
+		// nothing, since a local browser or proxy connects from loopback for
+		// anyone (rebound DNS name, foreign page).
+		if !s.requireLoopbackPeer(w, r) {
+			return
 		}
 		origin := r.Header.Get("Origin")
-		originOK := origin == "" || dmIsLocalhostOrigin(origin)
-		if !originOK || !dmIsLocalhostHost(r.Host) {
+		if (origin != "" && !dmIsLocalhostOrigin(origin)) || !dmIsLocalhostHost(r.Host) {
 			s.sendError(w, r, 403, "Forbidden")
 			return
 		}
-		s.writeJSON(w, r, 200, pyObj{{"token", s.readToken()}}, s.localOrigin(r))
+		s.jsonResponse(w, r, 200, pyObj{{"token", s.readToken()}})
 		return
 	}
 	if !s.requireLocalhost(w, r) {
@@ -331,13 +356,9 @@ func (s *dmServer) serveOrRedirect(w http.ResponseWriter, r *http.Request) {
 func (s *dmServer) doOptions(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	dmCommonHeaders(h)
-	allowed := s.allowedOrigin(r)
-	h.Set("Access-Control-Allow-Origin", allowed)
+	s.sendAllowedOrigin(h, r)
 	h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 	h.Set("Access-Control-Allow-Headers", "Content-Type, X-TO-Token")
-	if allowed != "*" {
-		h.Set("Access-Control-Allow-Credentials", "true")
-	}
 	w.WriteHeader(200)
 }
 

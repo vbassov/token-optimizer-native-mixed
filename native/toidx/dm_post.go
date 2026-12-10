@@ -1,7 +1,8 @@
 package main
 
 // dm_post.go: Handler.do_POST of the generated dashboard-server.py. Layered
-// defence first (Host allowlist, Origin, per-install token), then the routes.
+// defence first (loopback peer, Host allowlist, Origin, per-install token),
+// then the routes.
 // Anything Python lets escape as an exception (a bad Content-Length outside a
 // try, a JSON body that is not an object, a name that is not a string) drops the
 // connection here too (dmAbort).
@@ -29,13 +30,17 @@ const (
 	dmDashboardTimeout = 180 * time.Second
 )
 
+// doPost: the same layered defence in both modes: a loopback peer (network
+// mode), a localhost Host, a localhost Origin, then the token.
 func (s *dmServer) doPost(w http.ResponseWriter, r *http.Request) {
-	if !s.cfg.NetworkMode && !dmIsLocalhostHost(r.Host) {
+	if !s.requireLoopbackPeer(w, r) {
+		return
+	}
+	if !dmIsLocalhostHost(r.Host) {
 		s.sendError(w, r, 421, "Misdirected Request")
 		return
 	}
-	origin := r.Header.Get("Origin")
-	if !s.cfg.NetworkMode && (origin == "" || !dmIsLocalhostOrigin(origin)) {
+	if origin := r.Header.Get("Origin"); origin == "" || !dmIsLocalhostOrigin(origin) {
 		s.sendError(w, r, 403, "Forbidden: invalid origin")
 		return
 	}

@@ -64,7 +64,7 @@ func runServe(args []string) int {
 	cfg.NetworkMode = host == "0.0.0.0"
 	if cfg.NetworkMode {
 		fmt.Fprintf(os.Stderr, "[Token Optimizer] Network mode: binding %s:%d\n", host, cfg.Port)
-		fmt.Fprintln(os.Stderr, "  Dashboard and toggle API accessible from LAN. Token auth required for mutations.")
+		fmt.Fprintln(os.Stderr, "  Dashboard viewable from LAN. Changes work only on this machine, at localhost.")
 	}
 	if host == "::1" {
 		return 0 // the script binds AF_INET: "::1" fails and the script exits 0
