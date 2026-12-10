@@ -54,5 +54,13 @@ func TestPricingTierCacheSeesConfigChanges(t *testing.T) {
 	if err := os.Remove(cfg); err != nil {
 		t.Fatal(err)
 	}
-	check("anthropic")
+	check("anthropic") // the absent file is cached...
+	ptTierCache.Lock()
+	absent := ptTierCache.have && ptTierCache.sig.absent
+	ptTierCache.Unlock()
+	if !absent {
+		t.Fatal("a missing config.json was not cached")
+	}
+	write(`{"pricing_tier":"bedrock"}`, time.Hour) // ...and creating it is seen
+	check("bedrock")
 }

@@ -7,7 +7,9 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -34,15 +36,23 @@ type ptQRate struct{ in, cacheRead, cacheWrite float64 }
 // per config file while its path, size and modification time are unchanged. A
 // file modified in the last two seconds is always read again (a same-size
 // rewrite within one timestamp tick would look unchanged), as is any file that
-// cannot be statted; so a change made while a long-running process lives is
-// seen at once.
+// cannot be statted for another reason than its absence. A missing file (the
+// usual case) is cached too, under its own signature. So a change made while
+// a long-running process lives, creating the file included, is seen at once.
 func (e *ptQEnv) pricingTier() string {
 	path := e.configPath()
 	st, err := os.Stat(path)
-	cacheable := err == nil && st.Mode().IsRegular() && time.Since(st.ModTime()) > 2*time.Second
 	var sig ptTierSig
-	if cacheable {
+	cacheable := false
+	switch {
+	case err == nil:
+		cacheable = st.Mode().IsRegular() && time.Since(st.ModTime()) > 2*time.Second
 		sig = ptTierSig{path: path, size: st.Size(), mtime: st.ModTime().UnixNano()}
+	case errors.Is(err, fs.ErrNotExist):
+		cacheable = true
+		sig = ptTierSig{path: path, absent: true}
+	}
+	if cacheable {
 		ptTierCache.Lock()
 		hit := ptTierCache.have && ptTierCache.sig == sig
 		tier := ptTierCache.tier
@@ -63,6 +73,7 @@ func (e *ptQEnv) pricingTier() string {
 type ptTierSig struct {
 	path        string
 	size, mtime int64
+	absent      bool
 }
 
 var ptTierCache struct {
