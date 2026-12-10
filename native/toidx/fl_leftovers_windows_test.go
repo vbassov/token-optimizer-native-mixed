@@ -93,6 +93,11 @@ func TestFlLeftoversDeletesOldDebris(t *testing.T) {
 	add(cfg, "quality-cache-"+flTestUUID+".qlease", 31*flTestDay)
 	add(cfg, "resumable-"+flTestUUID+".json", 31*flTestDay)
 	add(cfg, ".quality-cache-throttle-"+flTestUUID, 31*flTestDay)
+	add(cfg, "tmp1234567890.json", 2*time.Hour)                   // os.CreateTemp("tmp*.json")
+	add(cfg, "hook-status.json.25684.tmp", 2*time.Hour)           // the old hook-status writer
+	add(cfg, ".hook-status.json.25684.0a1b2c3d.tmp", 2*time.Hour) // writeFileAtomic
+	add(snap, "tmp42.json", 2*time.Hour)
+	add(snap, ".dashboard.html.7.deadbeef.tmp", 2*time.Hour)
 
 	// A candidate whose lease holds another nonce is not the owner.
 	add(cfg, "..config.lease.candidate-"+flTestNonce, 2*flTestDay)
@@ -159,11 +164,15 @@ func TestFlLeftoversKeepsYoungAndUnmatchedFiles(t *testing.T) {
 	add(cfg, "quality-cache-"+flTestUUID+".json", 29*flTestDay)
 	add(cfg, ".quality-cache-throttle-"+flTestUUID, 29*flTestDay)
 	add(cfg, "once-quality-"+flTestUUID+".json", -time.Hour) // dated in the future
+	add(cfg, "tmp1234567890.json", 50*time.Minute)
+	add(cfg, "hook-status.json.25684.tmp", 50*time.Minute)
+	add(snap, ".dashboard.html.7.deadbeef.tmp", 50*time.Minute)
 	// Old, but no rule matches. (Names differ from the ones above in more
 	// than case: the folders ignore case.)
 	old := 400 * flTestDay
 	for _, name := range []string{
-		"tmp123.json", "tmpABCDEFGX.json", "tmpabcdefghi.json", "tmpabcdefg.json", "tmpabcdefgh.json.bak",
+		"tmp.json", "tmp12a.json", "tmp123.json.bak", ".x.json.12.tmp.bak", "x.json.12a.tmp", ".x.1.0a1b2c3.tmp",
+		".x.1.0A1B2C3D.tmp", "x.1.0a1b2c3d.tmp", "tmpABCDEFGX.json", "tmpabcdefghi.json", "tmpabcdefg.json", "tmpabcdefgh.json.bak",
 		"xtmpabcdefgh.json", "tmpabcdefgh.tmp", "tmp-bcdefgh.json",
 		"once-audit-offer.json", "quality-cache-abc.json", "resumable-" + flTestUUID + ".json.tmp",
 		"resumable-" + strings.ToUpper(flTestUUID) + "x.json", ".quality-cache-throttle",
@@ -202,6 +211,23 @@ func TestFlLeftoversKeepsYoungAndUnmatchedFiles(t *testing.T) {
 		t.Errorf("removed %d files, want 0", n)
 	}
 	flTestKept(t, kept...)
+}
+
+// The temp-file names of tokopt's writers, and near misses.
+func TestFlLeftoversTempNames(t *testing.T) {
+	for name, want := range map[string]bool{
+		"tmp1.json": true, "tmp4294967295.json": true, "hook-status.json.1.tmp": true,
+		filepath.Base(ptAtomicTempName(`C:\x\quality-cache-` + flTestUUID + ".json")): true,
+		"tmp.json": false, "tmp1.jsonx": false, "xtmp1.json": false, "tmp-1.json": false,
+		"hook-status.json..tmp": false, "hook-status.json.1.tmpx": false, "hook-status.json.1": false,
+		".hook-status.json.1.0a1b2c3.tmp": false, "hook-status.json.1.0a1b2c3d.tmp": false,
+		"..x.lease.candidate-" + flTestNonce: false, "x.lock": false,
+	} {
+		j := flLeftoverRule(`C:\x`, name, flLeftoverData)
+		if got := j != nil && j.minAge == flLeftoverTempAge; got != want {
+			t.Errorf("%q: temp rule %v, want %v", name, got, want)
+		}
+	}
 }
 
 func TestFlLeftoversNeverFollowsLinks(t *testing.T) {

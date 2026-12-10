@@ -22,8 +22,12 @@ package main
 //	Python daemon files, data    dashboard-server.py, dashboard-launcher.cmd, a day old:
 //	                             the server and its task are tokopt now (a task still
 //	                             naming the launcher is re-registered by the self-heal).
-//	Python tempfiles, config     tmp + 8 of [a-z0-9_] + .json, a day old (tokopt's own
-//	                             tmp<digits>.json lives milliseconds).
+//	Python tempfiles, config     tmp + 8 of [a-z0-9_] + .json, a day old.
+//	tokopt tempfiles, both       an hour old: tmp<digits>.json (os.CreateTemp before
+//	                             writeFileAtomic), <name>.json.<pid>.tmp (the old
+//	                             hook-status writer), .<name>.<pid>.<8 hex>.tmp
+//	                             (writeFileAtomic). They live milliseconds; one left
+//	                             is a writer killed between create and rename.
 //	per-session state, config    once-<tag>-<uuid>.json, quality-cache-<uuid>.json,
 //	                             quality-cache-<uuid>.qlease, resumable-<uuid>.json,
 //	                             .quality-cache-throttle-<uuid>, not modified for 30 days.
@@ -45,6 +49,7 @@ const (
 	flLeftoverEvery      = 24 * time.Hour      // the sweep runs at most once a day
 	flLeftoverDebrisAge  = 24 * time.Hour      // crash debris and Python leftovers
 	flLeftoverStateAge   = 30 * 24 * time.Hour // per-session state
+	flLeftoverTempAge    = time.Hour           // tokopt's own temp files
 	flLeftoverBudget     = 2 * time.Second     // wall time of one sweep
 	flLeftoverMaxEntries = 5000                // entries read per folder
 	flLeftoverMarker     = ".leftover-sweep.last"
@@ -59,6 +64,7 @@ const flLeftoverUUID = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 var (
 	flLeaseDebrisRe  = lazyRe(`^\.(.+\.q?lease)\.(candidate|reclaim|stale)-([0-9a-f]+)$`)
 	flPyTempRe       = lazyRe(`^tmp[a-z0-9_]{8}\.json$`)
+	flGoTempRe       = lazyRe(`^(?:tmp[0-9]+\.json|.+\.json\.[0-9]+\.tmp)$`)
 	flSessionStateRe = lazyRe(`^(?:once-[A-Za-z0-9_-]+-` + flLeftoverUUID + `\.json|quality-cache-` +
 		flLeftoverUUID + `\.(?:json|qlease)|resumable-` + flLeftoverUUID + `\.json|\.quality-cache-throttle-` +
 		flLeftoverUUID + `)$`)
@@ -168,6 +174,9 @@ func flLeftoverRule(dir, name string, rules int) *flLeftoverJudge {
 			return &flLeftoverJudge{minAge: flLeftoverDebrisAge}
 		}
 		return nil
+	}
+	if flGoTempRe().MatchString(name) || isAtomicTempName(name) {
+		return &flLeftoverJudge{minAge: flLeftoverTempAge}
 	}
 	if rules&flLeftoverData != 0 && (name == ssDmnScriptName || name == ssDmnLauncherName) {
 		return &flLeftoverJudge{minAge: flLeftoverDebrisAge}
