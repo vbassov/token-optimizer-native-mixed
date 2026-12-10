@@ -9,6 +9,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -99,6 +100,19 @@ func snLines(s string) []string {
 		return nil
 	}
 	return strings.Split(s, "\n")
+}
+
+// snLinkDir makes link point at target: a symlink when the account may create
+// one, else a junction (no privilege needed). The test is skipped when
+// neither works.
+func snLinkDir(t *testing.T, link, target string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err == nil {
+		return
+	}
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+		t.Skipf("cannot create a link or junction: %v %s", err, out)
+	}
 }
 
 // snGlob returns the files matching a pattern.
