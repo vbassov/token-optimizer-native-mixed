@@ -6,6 +6,7 @@ package main
 import (
 	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"syscall"
 )
@@ -33,14 +34,35 @@ func hookResolveSoftErr(err error) bool {
 	return false
 }
 
+// errHookDanglingLink refuses a path with a link that does not resolve.
+var errHookDanglingLink = errors.New("a link in the path does not resolve")
+
+// hookDanglingLink reports a symlink or junction (a reparse point Go lists as
+// irregular) whose target does not open.
+func hookDanglingLink(p string) bool {
+	li, err := os.Lstat(p)
+	if err != nil || li.Mode()&(fs.ModeSymlink|fs.ModeIrregular) == 0 {
+		return false
+	}
+	_, err = os.Stat(p)
+	return err != nil
+}
+
 // hookResolveNonStrict is Path(abs).resolve() for an absolute path: symlinks
 // are resolved for the longest prefix that resolves, the rest is appended as
 // it is; a root that does not resolve either comes back unresolved. err is
-// the OSError Python raises for an error outside the allowed list.
+// the OSError Python raises for an error outside the allowed list. A
+// component that is a dangling link (symlink or junction) is followed
+// textually by Python and could land anywhere, while Go would keep it as a
+// plain name (EvalSymlinks does not follow a junction), so it is refused
+// (errHookDanglingLink), as ptQResolveMissing does.
 func hookResolveNonStrict(abs string) (string, error) {
 	var tail []string
 	cur := abs
 	for {
+		if hookDanglingLink(cur) {
+			return "", errHookDanglingLink
+		}
 		r, err := filepath.EvalSymlinks(cur)
 		if err == nil {
 			for i := len(tail) - 1; i >= 0; i-- {
