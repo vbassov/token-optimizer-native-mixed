@@ -428,15 +428,32 @@ func ssWriteSettingsLocked(c *ssCtx, data pyObj, report bool, expect *ssFileIden
 		ssNoteSettingsOSError(werr)
 		return false
 	}
-	if expect != nil && !ssSettingsFileIdentity(dest).equal(*expect) {
-		ssSettingsState.identityChanged = true
-		return false
-	}
-	if err := replaceFile(name, dest); err != nil {
-		ssNoteSettingsOSError(err)
+	if !ssReplaceSettings(name, dest, expect) {
 		return false
 	}
 	done = true
+	return true
+}
+
+// ssReplaceSettings renames tmp over dest while dest still has the identity
+// expect (nil: the identity it has now), checked again before every retry so
+// a busy settings.json that Claude Code rewrites meanwhile keeps its new
+// content. A changed identity sets identityChanged; other failures are noted.
+func ssReplaceSettings(tmp, dest string, expect *ssFileIdentity) bool {
+	want := expect
+	if want == nil {
+		id := ssSettingsFileIdentity(dest)
+		want = &id
+	}
+	err := replaceFileIf(tmp, dest, func() bool { return ssSettingsFileIdentity(dest).equal(*want) })
+	if errors.Is(err, errReplaceTargetChanged) {
+		ssSettingsState.identityChanged = true
+		return false
+	}
+	if err != nil {
+		ssNoteSettingsOSError(err)
+		return false
+	}
 	return true
 }
 

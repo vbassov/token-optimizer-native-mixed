@@ -21,6 +21,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -1076,19 +1077,25 @@ func (r *avApplyRun) restoreFormat(backup string) bool {
 	if cerr := tmp.Close(); werr != nil || serr != nil || cerr != nil {
 		avRaise("OSError")
 	}
-	again, ok := ptResolveExisting(settings)
-	if !ok {
-		avRaise("OSError") // resolve(strict=True): FileNotFoundError
+	// Checked again before every replace attempt: a retry must not land the
+	// original on top of a write that happened while the target was busy.
+	unchanged := func() bool {
+		again, ok := ptResolveExisting(settings)
+		if !ok {
+			avRaise("OSError") // resolve(strict=True): FileNotFoundError
+		}
+		if !strings.EqualFold(again, path) {
+			return false
+		}
+		now, err := os.ReadFile(path)
+		if err != nil {
+			avRaise("OSError")
+		}
+		return string(now) == string(current)
 	}
-	if !strings.EqualFold(again, path) {
+	if err := replaceFileIf(name, path, unchanged); errors.Is(err, errReplaceTargetChanged) {
 		return false
-	}
-	if now, err := os.ReadFile(path); err != nil {
-		avRaise("OSError")
-	} else if string(now) != string(current) {
-		return false
-	}
-	if replaceFile(name, path) != nil {
+	} else if err != nil {
 		avRaise("OSError")
 	}
 	return true

@@ -87,8 +87,23 @@ func ptAtomicWrite(path string, data []byte, perm os.FileMode, sync bool) error 
 // lock and access-denied errors, for at most ptAtomicReplaceWait. Any other
 // error returns at once.
 func replaceFile(src, dst string) error {
+	return replaceFileIf(src, dst, nil)
+}
+
+// errReplaceTargetChanged: replaceFileIf's check failed, dst was left alone.
+var errReplaceTargetChanged = errors.New("replace target changed")
+
+// replaceFileIf is replaceFile for a target another program may write (the
+// user's settings.json): check runs before every attempt, the first one
+// included, and when it reports false the replace stops with
+// errReplaceTargetChanged, so a retry never lands stale content on top of a
+// concurrent write. A nil check always passes.
+func replaceFileIf(src, dst string, check func() bool) error {
 	stop := time.Now().Add(ptAtomicReplaceWait)
 	for {
+		if check != nil && !check() {
+			return errReplaceTargetChanged
+		}
 		err := ptRenameReplace(src, dst)
 		if err == nil || !ptPermissionError(err) || !time.Now().Before(stop) {
 			return err

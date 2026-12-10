@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -181,6 +182,51 @@ func TestWriteFileAtomicConcurrentWriters(t *testing.T) {
 	}
 	if l := ptAtomicLeftovers(t, dir); len(l) != 0 {
 		t.Fatalf("temp files left: %v", l)
+	}
+}
+
+// A target rewritten by another program while the replace waits for it is
+// not overwritten: the check runs again before the retry and stops it.
+func TestReplaceFileIfRechecksBeforeRetry(t *testing.T) {
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(dest, []byte(`{"a":1}`), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(dir, ".settings-x.json")
+	if err := os.WriteFile(src, []byte(`{"stale":true}`), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	holder, err := os.Open(dest) // no FILE_SHARE_DELETE: the first rename fails
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Close()
+	want := ssSettingsFileIdentity(dest)
+	calls := 0
+	check := func() bool {
+		calls++
+		if calls == 2 { // the concurrent writer lands, then lets go of the file
+			if err := os.WriteFile(dest, []byte(`{"a":1,"user":"rule"}`), 0o666); err != nil {
+				t.Error(err)
+			}
+			_ = holder.Close()
+		}
+		return ssSettingsFileIdentity(dest).equal(want)
+	}
+	err = replaceFileIf(src, dest, check)
+	if !errors.Is(err, errReplaceTargetChanged) {
+		t.Fatalf("replace returned %v after %d checks, want errReplaceTargetChanged", err, calls)
+	}
+	if got, _ := os.ReadFile(dest); string(got) != `{"a":1,"user":"rule"}` {
+		t.Fatalf("concurrent write lost: %q", got)
+	}
+	// An unchanged target is replaced once the holder lets go.
+	if err := replaceFileIf(src, dest, func() bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(dest); string(got) != `{"stale":true}` {
+		t.Fatalf("contents %q", got)
 	}
 }
 
