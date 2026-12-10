@@ -94,6 +94,7 @@ something else: the previous published release, kept as the way back.)
 ## Specs
 
 The working notes from the port (`*-spec.md`, `handoffs/`, `CUTOVER-PLAN.md`,
-`PYTHON-REMOVAL-INVENTORY.md`, the dashboard contract and data shape) are in
-`docs/archive/native/`. They describe the Python code at the time and are not
-kept up to date; Go comments that name them mean that folder.
+`PYTHON-REMOVAL-INVENTORY.md`, the dashboard contract and data shape) were
+removed from the tree because installs copy the whole repo. They live in git
+history: `git show dc0a5264:docs/archive/native/<file>`. They describe the
+Python code at the time; Go comments that name them mean those files.
