@@ -2,7 +2,7 @@
 // Token Optimizer - Claude Code Status Line (two-row layout)
 //
 // Row 1: model | effort | project | context bar used% | Quality grade(score)
-// Row 2: savings headline | warnings | duration | Agents | limits
+// Row 2: savings headline | warnings | duration | Agents | prompt cache | limits
 //
 // Install: <plugin>/native/bin/tokopt.exe setup-quality-bar
 // The quality score is updated by a UserPromptSubmit hook every ~2 minutes.
@@ -521,6 +521,41 @@ function _reducedCompactWindow(modelId, modelWindow, settings) {
   }
 }
 
+// Same parsing as the desktop band's switchedOff() (src/switches.ts).
+function _switchedOff(name) {
+  return ['0', 'false', 'off', 'no'].includes(String(process.env[name] ?? '').trim().toLowerCase());
+}
+
+// ---- Prompt cache countdown ----
+// From the payload's prompt_cache (Claude Code v2.1.251+, main conversations).
+// Claude Code redraws this line on events and once at expires_at, not every
+// minute, so "42m" would sit frozen and wrong while a session idles. Minutes
+// are printed only when the user's statusLine has a refreshInterval of a minute
+// or less; otherwise the expiry clock time, which stays true while frozen.
+// Anything missing, malformed or contradictory renders nothing.
+// TOKEN_OPTIMIZER_STATUS_CACHE=0 (or off/false/no) turns the segment off.
+const CACHE_TTL_S = { '5m': 300, '1h': 3600 };
+function _cacheSegment(pc, settings, nowMs, slim, clock) {
+  if (_switchedOff('TOKEN_OPTIMIZER_STATUS_CACHE')) return null;
+  if (!pc || typeof pc !== 'object') return null;
+  const exp = pc.expires_at;
+  const ttl = Object.prototype.hasOwnProperty.call(CACHE_TTL_S, pc.ttl) ? CACHE_TTL_S[pc.ttl] : null;
+  if (typeof exp !== 'number' || !Number.isFinite(exp) || exp <= 0 || ttl === null) return null;
+  const left = exp - nowMs / 1000;
+  if (left > ttl + 5 || left < -86400) return null; // impossible (wrong unit) or ancient
+  if (left <= 0) return '\x1b[31mcache cold\x1b[0m';
+  if (pc.warm !== true) return null; // says cold or nothing, but expires later
+  if (slim && left >= 300) return null;
+  // "low" is under 10 minutes of a 1-hour cache, under 2 of a 5-minute one.
+  const low = left < (ttl === 3600 ? 600 : 120);
+  const color = low ? '\x1b[33m' : '\x1b[38;5;245m';
+  const every = settings && settings.statusLine && settings.statusLine.refreshInterval;
+  const text = typeof every === 'number' && every > 0 && every <= 60
+    ? (left < 60 ? '<1m' : `${Math.floor(left / 60)}m`)
+    : `until ${clock(exp)}`;
+  return `${color}cache ${text}\x1b[0m`;
+}
+
 // The transcript_hash the hooks store in a quality cache (Go ptQTranscriptHash):
 // separators as "/", ASCII letters lower-cased, SHA-256, first 32 hex digits.
 function _transcriptHash(p) {
@@ -605,8 +640,8 @@ process.stdin.on('end', () => {
         + (Number(cu.cache_read_input_tokens) || 0)
       : (hostUsed != null && modelWindow ? Math.round(hostUsed / 100 * modelWindow) : null);
     let used = hostUsed;
+    let settingsForWindow = null;  // also read by the prompt-cache segment
     try {
-      let settingsForWindow = null;
       const sp = path.join(CLAUDE_HOME, 'settings.json');
       if (fs.existsSync(sp)) settingsForWindow = JSON.parse(fs.readFileSync(sp, 'utf8'));
       const reduced = modelWindow
@@ -619,6 +654,9 @@ process.stdin.on('end', () => {
 
     // Sanitize session_id for safe use in filesystem paths
     const safeSessionId = sessionId ? sessionId.replace(/[^a-zA-Z0-9_-]/g, '') : null;
+    // TOKEN_OPTIMIZER_STATUS_BAR_SIZE=slim: one line with the most important
+    // fields (row 1), never wrapped, whatever COLUMNS says.
+    const _slim = (process.env.TOKEN_OPTIMIZER_STATUS_BAR_SIZE || '').trim().toLowerCase() === 'slim';
 
     if (used != null) {
       const clamped = Math.max(0, Math.min(100, used));
@@ -809,7 +847,7 @@ process.stdin.on('end', () => {
     const statusCache = _statusBarFreshestCache(sessionId);
     const savingsDisplay = _statusBarHeadlineDisplay(sessionId, statusCache);
     let savingsSeg = null;
-    if (savingsDisplay) {
+    if (savingsDisplay && !_switchedOff('TOKEN_OPTIMIZER_STATUS_BAR_SAVINGS')) {
       const label = `${savingsDisplay.short} ↗`;
       const url = typeof savingsDisplay.url === 'string' && savingsDisplay.url
         ? savingsDisplay.url : null;
@@ -931,18 +969,26 @@ process.stdin.on('end', () => {
         return hc === 'h23' || hc === 'h24';
       } catch (e) { return false; }
     })();
+    // Hours and minutes are floored, so a time never promises extra minutes.
+    const clock = (epochSec) => {
+      const d = new Date(epochSec * 1000);
+      let h = d.getHours();
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      if (use24h) return `${String(h).padStart(2, '0')}:${mm}`;
+      const ap = h >= 12 ? 'p' : 'a';
+      h = h % 12; if (h === 0) h = 12;
+      return `${h}:${mm}${ap}`;
+    };
     const fmtReset = (epochSec) => {
       if (typeof epochSec !== 'number' || epochSec <= 0) return '';
-      try {
-        const d = new Date(epochSec * 1000);
-        let h = d.getHours();
-        const mm = String(d.getMinutes()).padStart(2, '0');
-        if (use24h) return ` ↺${String(h).padStart(2, '0')}:${mm}`;
-        const ap = h >= 12 ? 'p' : 'a';
-        h = h % 12; if (h === 0) h = 12;
-        return ` ↺${h}:${mm}${ap}`;
-      } catch (e) { return ''; }
+      try { return ` ↺${clock(epochSec)}`; } catch (e) { return ''; }
     };
+
+    // Prompt cache: right before the limits, from the payload already in hand.
+    let cacheSeg = null;
+    try { cacheSeg = _cacheSegment(data.prompt_cache, settingsForWindow, Date.now(), _slim, clock); } catch (e) {}
+    if (cacheSeg) row2Parts.push(cacheSeg);
+
     const limitColor = (pct) =>
       pct >= 90 ? ALERT : pct >= 75 ? '\x1b[38;5;208m' : pct >= 50 ? '\x1b[33m' : '\x1b[32m';
     if (fiveHour) {
@@ -974,13 +1020,10 @@ process.stdin.on('end', () => {
     };
     const _cols = parseInt(process.env.COLUMNS, 10);
     const _width = Number.isFinite(_cols) && _cols > 4 ? _cols : null;
-    // TOKEN_OPTIMIZER_STATUS_BAR_SIZE=slim: one line with the most important
-    // fields (row 1), never wrapped, whatever COLUMNS says.
-    const _slim = (process.env.TOKEN_OPTIMIZER_STATUS_BAR_SIZE || '').trim().toLowerCase() === 'slim';
     if (_slim) {
-      // Slim prints row 1 only, so the savings pill is appended there or it
-      // would never be seen.
-      process.stdout.write(savingsSeg ? row1Segs.concat([savingsSeg]).join(SEP) : row1Segs.join(SEP));
+      // Slim prints row 1 only, so the savings pill (and the cache when cold or
+      // under 5 minutes) is appended there or it would never be seen.
+      process.stdout.write(row1Segs.concat([savingsSeg, cacheSeg].filter(Boolean)).join(SEP));
     } else if (_width) {
       const rows = [...packRows(row1Segs, _width), ...packRows(row2Parts, _width)];
       process.stdout.write(rows.join('\n'));
