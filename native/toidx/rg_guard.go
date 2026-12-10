@@ -86,13 +86,6 @@ func rgNativeTo(data []byte, now time.Time, stdout io.Writer) bool {
 		"archived on disk (id " + d.id + ") — re-fetching would re-inflate context with data " +
 		"you already have. Do NOT call " + d.tool + " again. Read the saved result by running this " +
 		"in Bash:\n    " + d.expand
-	if d.tokens > 0 {
-		// The denial goes back into the conversation, so the credit is net of it.
-		if credit := rgRefetchCredit(d.snap, d.sid, d.id, d.response, d.tokens, reason); credit > 0 {
-			ptLogSavingsEvent(d.snap, "tool_archive_refetch_block", credit, d.sid,
-				"blocked re-fetch of "+d.tool+" (archived "+d.id+")", d.cost)
-		}
-	}
 	out := pyDumps(pyObj{{"hookSpecificOutput", pyObj{
 		{"hookEventName", "PreToolUse"},
 		{"permissionDecision", "deny"},
@@ -101,9 +94,28 @@ func rgNativeTo(data []byte, now time.Time, stdout io.Writer) bool {
 	if rgDebugOn() { // refetch_guard._debug
 		_, _ = io.WriteString(os.Stderr, "[refetch_guard] denied re-fetch of "+d.tool+"; redirecting to expand "+d.id+"\r\n")
 	}
-	_, _ = io.WriteString(stdout, out+"\n")
+	// The deny is written first and the credit booked only once it reached the
+	// host (pt_answer.go's rule); the credit's transcript check then adds no
+	// delay before the answer. Its work stays bounded well inside the hook's
+	// 10 s hooks.json timeout.
+	if _, err := io.WriteString(stdout, out+"\n"); err != nil || d.tokens <= 0 {
+		return true
+	}
+	ptWithin(rgCreditBudget, func() bool {
+		defer func() { _ = recover() }() // off rgSafe's goroutine: a refused credit is no crash
+		// The denial goes back into the conversation, so the credit is net of it.
+		if credit := rgRefetchCredit(d.snap, d.sid, d.id, d.response, d.tokens, reason); credit > 0 {
+			ptLogSavingsEvent(d.snap, "tool_archive_refetch_block", credit, d.sid,
+				"blocked re-fetch of "+d.tool+" (archived "+d.id+")", d.cost)
+		}
+		return true
+	})
 	return true
 }
+
+// rgCreditBudget bounds the credit booked after a deny (transcript verify plus
+// one savings row).
+var rgCreditBudget = 3 * time.Second
 
 // rgDecision is the guard's verdict for one payload.
 type rgDecision struct {
