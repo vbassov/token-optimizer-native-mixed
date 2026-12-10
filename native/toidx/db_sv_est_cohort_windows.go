@@ -368,7 +368,7 @@ func dbSvEstHandover(c *dbCtx, days int64) pyObj {
 		if err != nil {
 			dbSvCoreThrow("sqlite3.Error")
 		}
-		sl, err = db.query("SELECT jsonl_path, COALESCE(stale_waste_tokens,0) FROM session_log WHERE date >= ?", cutoffDate)
+		sl, err = db.query("SELECT jsonl_path, COALESCE(stale_waste_tokens,0), date FROM session_log WHERE date >= ?", cutoffDate)
 		if err != nil {
 			dbSvCoreThrow("sqlite3.Error")
 		}
@@ -376,38 +376,110 @@ func dbSvEstHandover(c *dbCtx, days int64) pyObj {
 		return zero()
 	}
 	restoredIDs := dbSvEstIDs(restored, 0)
-	waste, order := dbSvEstWasteBySID(sl)
-	if len(waste) == 0 {
+	sessions := dbSvEstMonthWaste(sl)
+	if len(sessions) == 0 {
 		return zero()
 	}
-	var rVals, bVals []pyNum
-	for _, stem := range order {
-		if restoredIDs["s"+stem] {
-			rVals = append(rVals, pyI(waste[stem]))
-		} else {
-			bVals = append(bVals, pyI(waste[stem]))
+	total, nR, nB := dbSvEstSameEra(sessions, func(stem string) bool { return restoredIDs["s"+stem] }, dbSvEstCohortMin(c))
+	if nR == 0 {
+		var all int64
+		for _, s := range sessions {
+			if restoredIDs["s"+s.stem] {
+				all++
+			}
 		}
-	}
-	nR, nB := int64(len(rVals)), int64(len(bVals))
-	min := dbSvEstCohortMin(c)
-	if nR < min || nB < min {
 		z := zero()
-		z = pyObjSet(z, "restored_sessions", nR)
-		return pyObjSet(z, "baseline_sessions", nB)
+		z = pyObjSet(z, "restored_sessions", all)
+		return pyObjSet(z, "baseline_sessions", int64(len(sessions))-all)
 	}
-	avgR := pyDivN(pySumN(rVals...), pyI(nR))
-	avgB := pyDivN(pySumN(bVals...), pyI(nB))
-	delta := pyMaxN(pyFl(0.0), pySubN(avgB, avgR))
-	tokens := pyTruncInt(pyMulN(delta, pyI(nR)).f)
+	tokens := int64(max(0, total))
 	return pyObj{
 		{"tokens_saved", tokens},
 		{"cost_saved_usd", dbSvEstUSD(tokens, dbSvCoreWindowInputRate(c, days))},
 		{"restored_sessions", nR},
 		{"baseline_sessions", nB},
-		{"delta_tokens_per_session", pyTruncInt(delta.f)},
+		{"delta_tokens_per_session", tokens / nR},
 		{"confidence", dbSvEstConfidence(min64(nR, nB))},
 		{"evidence", "estimated"},
 	}
+}
+
+// dbSvEstSession is one session_log row of the handover comparison.
+type dbSvEstSession struct {
+	stem, month string
+	waste       int64
+}
+
+// dbSvEstMonthWaste is {Path(path).stem: (str(date)[:7], int(waste or 0))} over
+// session_log rows (jsonl_path, waste, date), in first-seen order; a later row
+// of the same stem replaces the earlier one in place.
+func dbSvEstMonthWaste(rows [][]any) []dbSvEstSession {
+	var out []dbSvEstSession
+	at := map[string]int{}
+	for _, r := range rows {
+		stem, ok := dbSvEstStem(r[0])
+		if !ok {
+			continue
+		}
+		n, ok := dbPricingIntOrSkip(r[1])
+		if !ok {
+			continue
+		}
+		s := dbSvEstSession{stem: stem, month: pyHead(ptQStr(r[2]), 7), waste: n}
+		if i, seen := at[stem]; seen {
+			out[i] = s
+			continue
+		}
+		at[stem] = len(out)
+		out = append(out, s)
+	}
+	return out
+}
+
+// dbSvEstSameEra compares treated and baseline sessions inside each month,
+// then pools the months (upstream _measure/same_era.pooled). A pooled
+// before/after comparison credits an era: if treated sessions cluster in
+// months when everyone did better, the gap is the calendar's. Each month's gap
+// (baseline mean minus treated mean) keeps its sign and is weighted by its
+// treated sessions; only months where both groups have at least minimum
+// sessions count. It returns the signed total and the sessions of the months
+// that counted; the caller floors only the total.
+func dbSvEstSameEra(sessions []dbSvEstSession, treated func(stem string) bool, minimum int64) (float64, int64, int64) {
+	type arms struct{ t, b []int64 }
+	var months []string
+	byMonth := map[string]*arms{}
+	for _, s := range sessions {
+		a := byMonth[s.month]
+		if a == nil {
+			a = &arms{}
+			byMonth[s.month] = a
+			months = append(months, s.month)
+		}
+		if treated(s.stem) {
+			a.t = append(a.t, s.waste)
+		} else {
+			a.b = append(a.b, s.waste)
+		}
+	}
+	mean := func(v []int64) float64 {
+		var sum float64
+		for _, x := range v {
+			sum += float64(x)
+		}
+		return sum / float64(len(v))
+	}
+	var total float64
+	var nT, nB int64
+	for _, m := range months {
+		a := byMonth[m]
+		if int64(len(a.t)) < minimum || int64(len(a.b)) < minimum || len(a.t) == 0 || len(a.b) == 0 {
+			continue
+		}
+		total += (mean(a.b) - mean(a.t)) * float64(len(a.t))
+		nT += int64(len(a.t))
+		nB += int64(len(a.b))
+	}
+	return total, nT, nB
 }
 
 // ---- _estimate_retrieval_serve_savings ------------------------------------------------------
