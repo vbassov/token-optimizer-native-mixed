@@ -91,6 +91,7 @@ something else: the previous published release, kept as the way back.)
 
 ## Specs
 
-The `*-spec.md`, `handoffs/`, `CUTOVER-PLAN.md` and
-`PYTHON-REMOVAL-INVENTORY.md` files in this folder are working notes from the
-port. They describe the Python code at the time and are not kept up to date.
+The working notes from the port (`*-spec.md`, `handoffs/`, `CUTOVER-PLAN.md`,
+`PYTHON-REMOVAL-INVENTORY.md`, the dashboard contract and data shape) are in
+`docs/archive/native/`. They describe the Python code at the time and are not
+kept up to date; Go comments that name them mean that folder.

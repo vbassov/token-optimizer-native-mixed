@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-Rehearse the plugin without Python (native/CUTOVER-PLAN.md, step 3). CI only.
+Rehearse the plugin without Python (docs/archive/native/CUTOVER-PLAN.md, step 3). CI only.
 
 .DESCRIPTION
 Copies the tracked plugin files into a temporary directory without any .py file,
