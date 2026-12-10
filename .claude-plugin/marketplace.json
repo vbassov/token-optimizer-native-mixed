@@ -13,7 +13,7 @@
       "name": "token-optimizer",
       "source": "./",
       "description": "Audit, fix, and monitor Claude Code context window usage. Windows-only Go port of alexgreensh/token-optimizer: one binary, no Python needed.",
-      "version": "6.0.1",
+      "version": "6.0.2",
       "author": {
         "name": "Alex Greenshpun (original), Bisho (native fork)",
         "url": "https://github.com/vbassov/token-optimizer-native-mixed"

@@ -1,5 +1,44 @@
 # Changelog
 
+## [6.0.2] - 2026-12-10
+
+### Honest savings
+
+- **A tip counts as followed only when you act on it**: a manual `/compact`, `/clear` or a new session. Claude Code's own automatic compactions no longer count. On one real history all 24 credited tips were automatic compactions, about 72M tokens, ten times every other saving together. Credits booked under the old rule are checked once and removed; a credit now covers at most 20 later requests instead of 50.
+- **Before/after figures are shown only when they can be confirmed.** The transformation card, the capacity line in `savings` and `pilot-report`, and the weekly limit card claim a saving or a loss only when message counts and API-call counts are both complete and agree within 10%. Otherwise they say they cannot tell yet. A reply replayed by a resumed or forked session no longer counts as a new message.
+- **A blocked re-fetch is credited the preview it replaced**, minus the notice shown instead, not the whole archived result.
+- **The handover estimate compares sessions within the same month**, so a change over time is not credited to checkpoint restores.
+- **Savings are booked only for output that reached Claude Code.** When a hook runs out of time, what the finished steps produced is still delivered, and nothing is counted for output that was dropped.
+- **Structure Map savings are measured by default** (`TOKEN_OPTIMIZER_STRUCTURE_MAP=0` turns the measurement off). The substitution always ran; its saving was not recorded.
+- `collect --rebuild` no longer deletes recorded savings, compression events or counted re-reads, which no transcript can rebuild.
+
+### Dashboard and reports
+
+- **Weekly limit card:** how much more work fits in each weekly limit, from the saving and the spend since install. `pilot-report` shows the same figure on young installs.
+- **`next` is one itemized list.** Changes that claim the same dollars are marked, and the total counts each dollar once.
+- Dashboard wording and layout from upstream: singular counts, rounding that adds up, a new hero layout, modeled re-reads labelled as modeled, and tokens counted even before a price exists.
+- A note explains when the last week shows more routing savings than the whole time since install.
+- The routing block written to `CLAUDE.md` describes effort as the effort level (low to max), not a thinking budget. `quick` no longer names models in its long-context advice.
+
+### Status bar
+
+- `TOKEN_OPTIMIZER_STATUS_BAR_SAVINGS=0` hides the savings figure in the desktop band and the terminal status line.
+- The terminal status line shows how long the prompt cache stays warm (`TOKEN_OPTIMIZER_STATUS_CACHE=0` hides it).
+- The quality score is shown only for its own transcript; a same-named transcript in another project can no longer lend its score.
+
+### Security and privacy
+
+- **The dashboard server in network mode is view-only from other machines.** The page is served only to recognised hosts (localhost, IP addresses, this machine's name, `.local` and Tailscale names); the token and every change need a request from this machine; CORS never answers `*` or a foreign origin.
+- A consent reset holds until `consent --grant`, and a failed write is reported.
+- The welcome text, dashboard and policies no longer say that nothing leaves the machine; they list the few network requests the plugin makes.
+
+### Storage
+
+- **Old per-session databases are removed after 48 hours on Windows** (`TOKEN_OPTIMIZER_CACHE_RETENTION_HOURS`, 1 to 720). A database in use, with unsaved changes or with queued events is kept. The cleanup runs in small steps after each session, so a large backlog goes away over a few sessions.
+- PreCompact and the post-compact digest read the session's queued events first, so the latest decisions are not missed.
+- A very large transcript record waits for the next collection pass instead of running past the time limit; an oversized record keeps its position.
+- Two copies of a session with the same modification time are collected in a fixed order.
+
 ## [6.0.1] - 2026-12-09
 
 ### Dashboard
