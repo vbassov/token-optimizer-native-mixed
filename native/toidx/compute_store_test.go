@@ -28,25 +28,74 @@ func computeTestInt(t *testing.T, s *computeStore, q string) int64 {
 	return v
 }
 
-// A layout-1 file (uncompressed, keyed on the exe hash) is deleted, with its
-// WAL, and made again empty in layout 2; a newer layout is left alone.
-func TestComputeStoreReplacesOldLayout(t *testing.T) {
-	root := t.TempDir()
-	path := filepath.Join(root, computeCacheName)
-	c := cacheDBOpen(path, computeCacheBusy)
+// computeTestV1 writes a layout-1 compute-cache.db under root.
+func computeTestV1(t *testing.T, root string, projections map[string]string) {
+	t.Helper()
+	c := cacheDBOpen(filepath.Join(root, computeCacheName), computeCacheBusy)
 	if c == nil {
 		t.Fatal("open")
 	}
-	if err := c.Exec("CREATE TABLE results (key TEXT PRIMARY KEY, data BLOB); INSERT INTO results VALUES ('k', x'00');" +
-		"PRAGMA user_version=1"); err != nil {
+	const tab = ` (key TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime INTEGER NOT NULL,
+		used INTEGER NOT NULL, deps BLOB NOT NULL, data BLOB NOT NULL);`
+	sql := "CREATE TABLE results" + tab + "CREATE TABLE projections" + tab +
+		"INSERT INTO results VALUES ('k', 1, 2, 3, x'', x'00');"
+	for k, v := range projections {
+		sql += "INSERT INTO projections VALUES ('" + k + "', 10, 20, 30, x'', CAST('" + v + "' AS BLOB));"
+	}
+	if err := c.Exec(sql + "PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	_ = c.Close()
-	if err := os.WriteFile(path+"-wal", nil, 0o600); err != nil { // a leftover WAL goes first
+}
+
+// A layout-1 file (uncompressed, keyed on the exe hash) is put aside and a
+// layout-2 file made; the dashboard's migration copies the old projections of
+// the current format (compressed) and deletes the old file. With a WAL still
+// there the old file is deleted outright, the WAL first. A newer layout is
+// left alone.
+func TestComputeStoreReplacesOldLayout(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, computeCacheName)
+	cur := "session|v" + itoa64(int64(formatVersion)) + `|c:\p\a.jsonl`
+	computeTestV1(t, root, map[string]string{cur: `{"x":1}` + "\n", `session|v0|c:\p\a.jsonl`: "old"})
+
+	s := computeTestStore(t, root)
+	if _, err := os.Stat(path + computeOldSuffix); err != nil {
+		t.Fatalf("old file not put aside: %v", err)
+	}
+	if n := s.migrateOld(path + computeOldSuffix); n != 1 {
+		t.Fatalf("migrated %d projections, want 1", n)
+	}
+	if _, got, ok := s.lookup("projections", cur, 10, 20); !ok || string(got) != `{"x":1}`+"\n" {
+		t.Fatalf("migrated projection: ok=%v %q", ok, got)
+	}
+	if v := computeTestInt(t, s, "SELECT COUNT(*) FROM projections WHERE path = 'c:\\p\\a.jsonl' AND ver = "+itoa64(int64(formatVersion))); v != 1 {
+		t.Fatalf("migrated row has %d matching path/ver", v)
+	}
+	if _, err := os.Stat(path + computeOldSuffix); !os.IsNotExist(err) {
+		t.Fatalf("old file kept after the migration: %v", err)
+	}
+	s.close()
+
+	// An old file already aside (its migration not run yet): the new old file
+	// is deleted, the one aside is left for the migration.
+	root = t.TempDir()
+	path = filepath.Join(root, computeCacheName)
+	computeTestV1(t, root, nil)
+	if err := os.WriteFile(path+computeOldSuffix, []byte("aside"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	s := computeTestStore(t, root)
+	s = computeTestStore(t, root)
+	if b, err := os.ReadFile(path + computeOldSuffix); err != nil || string(b) != "aside" {
+		t.Fatalf("the file aside changed: %q %v", b, err)
+	}
+	if n := s.migrateOld(path + computeOldSuffix); n != 0 {
+		t.Fatalf("migrated %d rows from a file that is not a database", n)
+	}
+	if _, err := os.Stat(path + computeOldSuffix); !os.IsNotExist(err) {
+		t.Fatalf("an unreadable file aside was kept: %v", err)
+	}
 	if v := computeTestInt(t, s, "PRAGMA user_version"); v != computeSchema {
 		t.Fatalf("user_version %d", v)
 	}
@@ -61,7 +110,7 @@ func TestComputeStoreReplacesOldLayout(t *testing.T) {
 	// A newer tokopt's layout: not opened, not deleted.
 	other := t.TempDir()
 	op := filepath.Join(other, computeCacheName)
-	c = cacheDBOpen(op, computeCacheBusy)
+	c := cacheDBOpen(op, computeCacheBusy)
 	if err := c.Exec("CREATE TABLE x (a); PRAGMA user_version=3"); err != nil {
 		t.Fatal(err)
 	}

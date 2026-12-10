@@ -62,8 +62,13 @@ func dbBuild(c *dbCtx, only []string) (*dbBuilt, error) {
 	// old file-per-entry caches takes (in the background, resumed next time
 	// when the process ends first).
 	legacyCacheOnce.Do(func() { go removeLegacyCacheDirs(filepath.Join(c.SnapshotDir, "toidx")) })
-	// The compute cache's maintenance (size cap, rows of deleted transcripts,
-	// free pages) runs here, never in a hook.
+	// The compute cache's migration from the old layout and its maintenance
+	// (size cap, rows of deleted transcripts, free pages) run here, never in a
+	// hook.
+	if start := time.Now(); computeMigrateOld(filepath.Join(c.SnapshotDir, "toidx")) > 0 &&
+		os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_TIMING") == "1" {
+		fmt.Fprintf(os.Stderr, "timing compute-cache-migrate %.2fs\n", time.Since(start).Seconds())
+	}
 	defer func() {
 		start := time.Now()
 		computeCacheMaintain()

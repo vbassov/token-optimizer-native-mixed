@@ -19,8 +19,9 @@ package main
 //   - bytes is the row's stored size, for the size cap;
 //   - auto_vacuum=INCREMENTAL, so freed pages can be given back to the disk.
 //
-// The layout-1 file (uncompressed, keyed on the exe hash) is deleted and made
-// again on first open. Cleanup:
+// The layout-1 file (uncompressed, keyed on the exe hash) is put aside on first
+// open and a layout-2 file made; the next dashboard build copies its
+// projections (still valid) and deletes it. Cleanup:
 //   - prune (any process, at most hourly): results unused for 3 days,
 //     projections unused for 30 days, rows of another version unused for an
 //     hour; bounded per run so the write lock stays short.
@@ -32,6 +33,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -78,11 +80,17 @@ var (
 // be made: nothing is stored, nothing is served).
 func computeZ() (*zstd.Encoder, *zstd.Decoder) {
 	computeZOnce.Do(func() {
-		enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedDefault))
+		// As many coders as a dashboard scan runs workers: each keeps its own
+		// window and tables, and twelve of each (GOMAXPROCS) added hundreds of
+		// MB to a build's peak.
+		n := max(1, min(4, runtime.GOMAXPROCS(0)))
+		enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedDefault),
+			zstd.WithEncoderConcurrency(n), zstd.WithLowerEncoderMem(true))
 		if err != nil {
 			return
 		}
-		dec, err := zstd.NewReader(nil, zstd.WithDecoderConcurrency(0), zstd.WithDecoderMaxMemory(2*projectionCacheMax))
+		dec, err := zstd.NewReader(nil, zstd.WithDecoderConcurrency(n), zstd.WithDecoderLowmem(true),
+			zstd.WithDecoderMaxMemory(2*projectionCacheMax))
 		if err != nil {
 			return
 		}
@@ -129,7 +137,7 @@ func openComputeStore(root string) *computeStore {
 			return s
 		case computeLayoutOld:
 			s.close()
-			if !computeRemoveFile(path) {
+			if !computeRetireOld(path) {
 				return nil // another process still has it open: no cache this time
 			}
 		default:
@@ -139,6 +147,120 @@ func openComputeStore(root string) *computeStore {
 	}
 	return nil
 }
+
+// computeOldSuffix names a layout-1 file put aside for computeMigrateOld.
+const computeOldSuffix = ".v1"
+
+// computeRetireOld puts the layout-1 file aside (renamed, for its projections:
+// they are still valid, and rebuilding them is a cold build) or, when one is
+// already aside or its WAL is still there, deletes it. False when it could not
+// be moved or deleted (another process has it open).
+func computeRetireOld(path string) bool {
+	old := path + computeOldSuffix
+	if _, err := os.Stat(old); os.IsNotExist(err) {
+		if _, err := os.Stat(path + "-wal"); os.IsNotExist(err) { // the last close folded it in
+			_ = os.Remove(path + "-shm")
+			if os.Rename(path, old) == nil {
+				return true
+			}
+		}
+	}
+	return computeRemoveFile(path)
+}
+
+// computeMigrateOld copies the projections of a layout-1 file put aside by
+// computeRetireOld into the store (compressed, most recently used first, up
+// to 90% of the size cap or computeMigrateBudget), then deletes the old file.
+// The dashboard build calls it before its units run; a hook never does.
+// Results are not copied: they were keyed on the old binary's hash.
+func computeMigrateOld(root string) int {
+	if root == "" || os.Getenv("TOIDX_COMPUTE_CACHE") == "0" {
+		return 0
+	}
+	old := filepath.Join(root, computeCacheName) + computeOldSuffix
+	if _, err := os.Stat(old); err != nil {
+		return 0
+	}
+	colComputeCacheOnce.Do(func() { initComputeCache(root) })
+	return computeDB.migrateOld(old)
+}
+
+// migrateOld is computeMigrateOld for the file old.
+func (s *computeStore) migrateOld(old string) (moved int) {
+	enc, _ := computeZ()
+	if s == nil || enc == nil {
+		return 0
+	}
+	c := cacheDBOpen(old, computeCacheBusy)
+	if c == nil {
+		computeRemoveFile(old)
+		return 0
+	}
+	keep := false // the store was busy: try again at the next build
+	defer func() {
+		_ = c.Close()
+		if !keep {
+			computeRemoveFile(old)
+		}
+	}()
+	if v, ok := cacheDBInt(c, "PRAGMA user_version"); !ok || v != computeSchemaOld {
+		return 0
+	}
+	src, _, err := c.Prepare("SELECT key, size, mtime, used, data FROM projections ORDER BY used DESC")
+	if err != nil {
+		return 0
+	}
+	defer func() { _ = src.Close() }()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.c == nil {
+		return 0
+	}
+	// A row stored since the old file was put aside is newer: it stays.
+	put, _, err := s.c.Prepare("INSERT OR IGNORE INTO projections" +
+		" (key, kind, ver, path, size, mtime, used, bytes, deps, data) VALUES (?,?,?,?,?,?,?,?,?,?)")
+	if err != nil {
+		return 0
+	}
+	defer func() { _ = put.Close() }()
+	if s.c.Exec("BEGIN IMMEDIATE") != nil {
+		keep = true
+		return 0
+	}
+	prefix := "|v" + itoa64(int64(formatVersion)) + "|"
+	budget := computeCacheMaxBytes() * 9 / 10
+	deadline := time.Now().Add(computeMigrateBudget)
+	var total int64
+	for src.Step() && time.Now().Before(deadline) && total < budget {
+		key := src.ColumnText(0)
+		profile, rest, ok := strings.Cut(key, prefix)
+		if !ok || profile == "" || rest == "" {
+			continue // another format version: never read again
+		}
+		z := enc.EncodeAll(src.ColumnRawBlob(4), nil)
+		stored := int64(len(z) + len(key) + len(rest) + 64)
+		if put.BindText(1, key) != nil || put.BindText(2, profile) != nil || put.BindInt64(3, int64(formatVersion)) != nil ||
+			put.BindText(4, rest) != nil || put.BindInt64(5, src.ColumnInt64(1)) != nil || put.BindInt64(6, src.ColumnInt64(2)) != nil ||
+			put.BindInt64(7, src.ColumnInt64(3)) != nil || put.BindInt64(8, stored) != nil ||
+			put.BindBlob(9, []byte{}) != nil || put.BindBlob(10, z) != nil || put.Exec() != nil {
+			_ = put.Reset()
+			_ = s.c.Exec("ROLLBACK")
+			return 0
+		}
+		_ = put.Reset()
+		total += stored
+		moved++
+	}
+	if s.c.Exec("COMMIT") != nil {
+		_ = s.c.Exec("ROLLBACK")
+		return 0
+	}
+	return moved
+}
+
+// computeMigrateBudget bounds computeMigrateOld (about 300 MB of projections
+// compress in a few seconds).
+const computeMigrateBudget = 30 * time.Second
 
 // computeRemoveFile deletes the database with its WAL and shared-memory files,
 // the WAL first: a new database must never meet an old WAL. False when any of
