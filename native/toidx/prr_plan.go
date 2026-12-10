@@ -890,7 +890,7 @@ func prrPlanFirst(job *prrJob, mode, language string, saveCtx bool, filePath str
 			}
 			safe, ok := redactCredentials(fc, false)
 			if !ok {
-				return prrNo("redact")
+				return prrNo(rdRefusalTag())
 			}
 			cachedContent = &safe
 			e.contentHash = ptSHA256Hex(safe)
@@ -976,7 +976,7 @@ func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language stri
 		}
 		safe, ok := redactCredentials(fc, false)
 		if !ok {
-			return prrNo("redact")
+			return prrNo(rdRefusalTag())
 		}
 		if newHash := ptSHA256Hex(safe); newHash != oldHash {
 			if len(safe) <= ptMaxContentCacheBytes {
@@ -1044,7 +1044,7 @@ func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language stri
 				}
 				safe, ok := redactCredentials(fc, false)
 				if !ok {
-					return prrNo("redact")
+					return prrNo(rdRefusalTag())
 				}
 				job.cacheOp, job.cacheText, job.cacheHash = prrCacheReread, safe, ptSHA256Hex(safe)
 				e.contentHash = job.cacheHash

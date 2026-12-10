@@ -202,7 +202,7 @@ func prrPlanPeriphery(job *prrJob, filePath, language, band, content, toolUseID 
 	for _, s := range shown {
 		safe, ok := redactCredentials(s, false)
 		if !ok {
-			prrHandOff("redact")
+			prrHandOff(rdRefusalTag())
 			return nil, false
 		}
 		p.keys = append(p.keys, "active_fr:"+safe)

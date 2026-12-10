@@ -122,11 +122,11 @@ func prrPlanShadow(job *prrJob, content *string, filePath, language string, size
 	safePath, ok1 := redactCredentials(filePath, false)
 	safeSkel, ok2 := redactCredentials(result.text, false)
 	if !ok1 || !ok2 {
-		prrHandOff("redact")
+		prrHandOff(rdRefusalTag())
 		return false
 	}
 	if _, ok := redactCredentials(language, false); !ok {
-		prrHandOff("redact")
+		prrHandOff(rdRefusalTag())
 		return false
 	}
 	roundedRatio := pyRoundN(pyFl(ratio), 4).value()
