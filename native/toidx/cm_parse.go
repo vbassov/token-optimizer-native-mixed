@@ -293,11 +293,11 @@ func cmParseJS(source, path, root string, f *cmFacts) {
 	seen := map[string]bool{}
 	raw := pySplitlines(source)
 	for i := 0; i < len(raw) && i < len(clean); i++ {
-		if pyMatch(re.imp, pyStrip(clean[i])) == nil {
+		if reMatch(re.imp, pyStrip(clean[i])) == nil {
 			continue
 		}
 		for _, rx := range []*regexp2.Regexp{re.fromSpec, re.sideEffectSpec} {
-			for _, m := range pyFindAll(rx, raw[i]) {
+			for _, m := range reFindAll(rx, raw[i]) {
 				spec, _ := smGroupN(m, 1)
 				if seen[spec] {
 					continue
@@ -321,7 +321,7 @@ func cmParseJS(source, path, root string, f *cmFacts) {
 		if !strings.Contains(line, "(") {
 			continue
 		}
-		for _, m := range pyFindAll(callRe, line) {
+		for _, m := range reFindAll(callRe, line) {
 			name, ok := smGroupN(m, 1)
 			if !ok || name == "" {
 				name, _ = smGroupN(m, 2)

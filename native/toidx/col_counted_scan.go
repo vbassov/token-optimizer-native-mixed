@@ -540,7 +540,7 @@ func colCtdNewScope(db *sqlDB, path string, events []colCtdEvTS) *colCtdScope {
 		var cands []colCtdScoped
 		switch {
 		case kind.kind == "tool_archive_reexpand":
-			if m := pySearch(colCtdToolUseIDRx(), detail); m != nil {
+			if m := reSearch(colCtdToolUseIDRx(), detail); m != nil {
 				g, _, _, _ := pyreGroup(m, 1)
 				if hit, in := byID[g]; in {
 					cands = []colCtdScoped{hit}
@@ -549,7 +549,7 @@ func colCtdNewScope(db *sqlDB, path string, events []colCtdEvTS) *colCtdScope {
 			s.place(ev.key, cands, evDT, used, true)
 			continue
 		case kind.kind == "tool_archive":
-			m := pySearch(colCtdArchiveDetail(), detail)
+			m := reSearch(colCtdArchiveDetail(), detail)
 			if m == nil {
 				continue
 			}

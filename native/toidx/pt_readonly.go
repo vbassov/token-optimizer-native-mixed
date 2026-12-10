@@ -402,10 +402,10 @@ func ptRewriteRegex() bool {
 	ptRewriteOnce.Do(func() {
 		word := `(?:'[^']*'|"(?:[^"\\]|\\.)*"|[^\s'";&|<>])+`
 		var errs [4]error
-		ptLeadAssignRe, errs[0] = pyCompile(`^(?:[A-Za-z_][A-Za-z0-9_]*=(?:`+word+`)?\s+)+`, 0)
-		ptGitCRe, errs[1] = pyCompile(`^git((?:\s+-C\s+`+word+`)+)(?=\s)`, 0)
-		ptGitCStartRe, errs[2] = pyCompile(`^git\s+-C\b`, 0)
-		ptPipeSplitRe, errs[3] = pyCompile(`\|&?`, 0)
+		ptLeadAssignRe, errs[0] = reCompile(`^(?:[A-Za-z_][A-Za-z0-9_]*=(?:`+word+`)?\s+)+`, 0)
+		ptGitCRe, errs[1] = reCompile(`^git((?:\s+-C\s+`+word+`)+)(?=\s)`, 0)
+		ptGitCStartRe, errs[2] = reCompile(`^git\s+-C\b`, 0)
+		ptPipeSplitRe, errs[3] = reCompile(`\|&?`, 0)
 		for _, e := range errs {
 			if e != nil && ptRewriteErr == nil {
 				ptRewriteErr = e
@@ -418,11 +418,11 @@ func ptRewriteRegex() bool {
 // ptRewriteEffective is _rewrite_effective ("" = None).
 func ptRewriteEffective(stmt string) string {
 	text := pyStrip(stmt)
-	if m := pyMatch(ptLeadAssignRe, text); m != nil {
+	if m := reMatch(ptLeadAssignRe, text); m != nil {
 		text = pySliceFrom(text, m.Index+m.Length)
 	}
-	if strings.HasPrefix(text, "git") && pyMatch(ptGitCStartRe, text) != nil {
-		m := pyMatch(ptGitCRe, text)
+	if strings.HasPrefix(text, "git") && reMatch(ptGitCStartRe, text) != nil {
+		m := reMatch(ptGitCRe, text)
 		if m == nil {
 			return ""
 		}
@@ -488,7 +488,7 @@ func ptEligibleEffective(command string) (string, bool) {
 		}
 	}
 	candidate := false
-	for _, stage := range pySplit(ptPipeSplitRe, eff) {
+	for _, stage := range reSplit(ptPipeSplitRe, eff) {
 		var words []string
 		for _, w := range strings.FieldsFunc(stage, isPySpace) {
 			if !ptIsAssign(w) {
@@ -726,7 +726,7 @@ func ptClassifyByShape(output, command string) (bool, bool) {
 			`(?:error: could not compile)`, `(?:Collecting\s)`, `(?:Downloading\s)`, `(?:Using cached\s)`,
 			`(?:Successfully installed)`, `(?:added \d+ package)`, `(?:removed \d+ package)`, `(?:^=== RUN\s+)`,
 			`(?:^--- (?:PASS|FAIL|SKIP):\s+)`, `(?:^test result:\s+)`}
-		ptShapeRe, _ = pyCompile(strings.Join(pats, "|"), 0)
+		ptShapeRe, _ = reCompile(strings.Join(pats, "|"), 0)
 	})
 	if ptShapeRe == nil {
 		return false, false
@@ -752,7 +752,7 @@ func ptClassifyByShape(output, command string) (bool, bool) {
 	}
 	n := 0
 	for _, l := range lines {
-		if pySearch(ptShapeRe, l) != nil {
+		if reSearch(ptShapeRe, l) != nil {
 			n++
 			if n >= 3 {
 				return true, true

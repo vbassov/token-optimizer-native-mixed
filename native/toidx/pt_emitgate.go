@@ -33,7 +33,7 @@ func ptEmitGateRegex() *ptEmitRe {
 	ptEGOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := pyCompile(p, fl)
+			re, err := reCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -111,7 +111,7 @@ func ptIsSearchContext(re *ptEmitRe, feature, tool, command, comp string) bool {
 	}
 	if tool == "Bash" && command != "" {
 		s := pyStrip(command)
-		if m := pyMatch(re.cdPrefix, s); m != nil {
+		if m := reMatch(re.cdPrefix, s); m != nil {
 			s = pySliceFrom(s, m.Index+m.Length)
 		}
 		words := strings.FieldsFunc(s, isPySpace)
@@ -138,7 +138,7 @@ func ptBuildCompIndex(re *ptEmitRe, comp string) *ptCompIndex {
 		if pyStrLen(s) > 80 {
 			ix.prefix80[pyHead(s, 80)] = true
 		}
-		for _, m := range pyFindAll(re.token, s) {
+		for _, m := range reFindAll(re.token, s) {
 			tok := m.String()
 			ix.tokens[tok] = true
 			if i := strings.LastIndex(tok, "/"); i >= 0 {
@@ -155,7 +155,7 @@ func ptBuildCompIndex(re *ptEmitRe, comp string) *ptCompIndex {
 			}
 		}
 		low := pyLower(s)
-		for _, m := range pyFindAll(re.linenoToken, s) {
+		for _, m := range reFindAll(re.linenoToken, s) {
 			l, _, _, ok1 := pyreGroup(m, 1)
 			if !ok1 || l == "" {
 				l, _, _, _ = pyreGroup(m, 2)
@@ -178,7 +178,7 @@ func ptLineVisible(re *ptEmitRe, line string, ix *ptCompIndex, isSearch bool, fe
 	if pyStrLen(line) > 80 && ix.prefix80[pyHead(line, 80)] {
 		return true
 	}
-	if pyMatch(re.searchMatchLine, line) != nil {
+	if reMatch(re.searchMatchLine, line) != nil {
 		parts := strings.SplitN(line, ":", 3)
 		if len(parts) == 3 {
 			fname, lno, body := parts[0], parts[1], pyStrip(parts[2])
@@ -203,7 +203,7 @@ func ptLineVisible(re *ptEmitRe, line string, ix *ptCompIndex, isSearch bool, fe
 	if i := strings.LastIndex(line, "/"); i >= 0 {
 		last = line[i+1:]
 	}
-	if (pyMatch(re.plainPath, line) != nil || (isSearch && strings.Contains(line, "/") && !strings.Contains(line, " ")) || feature == "cmd_git_ls") && ix.tokens[last] {
+	if (reMatch(re.plainPath, line) != nil || (isSearch && strings.Contains(line, "/") && !strings.Contains(line, " ")) || feature == "cmd_git_ls") && ix.tokens[last] {
 		return true
 	}
 	if feature == "cmd_git_diff_stat" && strings.Contains(line, "|") {
@@ -226,47 +226,47 @@ func ptCriticalReasons(re *ptEmitRe, line string, isSearch, isGhList, hasSearchS
 		return nil
 	}
 	if isSearch {
-		if pyMatch(re.plainPath, line) != nil {
+		if reMatch(re.plainPath, line) != nil {
 			return nil
 		}
-		if pyMatch(re.searchMatchLine, line) != nil {
-			if !hasSearchStrict || pySearch(re.critSearchStrict, line) == nil {
+		if reMatch(re.searchMatchLine, line) != nil {
+			if !hasSearchStrict || reSearch(re.critSearchStrict, line) == nil {
 				return nil
 			}
 			var rs []string
-			if pySearch(re.critTraceback, line) != nil {
+			if reSearch(re.critTraceback, line) != nil {
 				rs = append(rs, "hidden_traceback")
 			}
-			if pySearch(re.critExit, line) != nil {
+			if reSearch(re.critExit, line) != nil {
 				rs = append(rs, "hidden_exit_code")
 			}
-			if pySearch(re.critPanic, line) != nil {
+			if reSearch(re.critPanic, line) != nil {
 				rs = append(rs, "hidden_panic_fatal")
 			}
 			return rs
 		}
-		if !(pyMatch(re.searchDiag, line) != nil || (hasSearchStrict && pySearch(re.critSearchStrict, line) != nil) ||
-			pySearch(re.critNonError, line) != nil) {
+		if !(reMatch(re.searchDiag, line) != nil || (hasSearchStrict && reSearch(re.critSearchStrict, line) != nil) ||
+			reSearch(re.critNonError, line) != nil) {
 			return nil
 		}
 	}
 	var rs []string
-	if pySearch(re.critTraceback, line) != nil {
+	if reSearch(re.critTraceback, line) != nil {
 		rs = append(rs, "hidden_traceback")
 	}
-	if pySearch(re.critExit, line) != nil {
+	if reSearch(re.critExit, line) != nil {
 		rs = append(rs, "hidden_exit_code")
 	}
-	if pySearch(re.critFailTest, line) != nil {
+	if reSearch(re.critFailTest, line) != nil {
 		rs = append(rs, "hidden_failing_test")
 	}
-	if pySearch(re.critPanic, line) != nil {
+	if reSearch(re.critPanic, line) != nil {
 		rs = append(rs, "hidden_panic_fatal")
 	}
-	if len(rs) == 0 && pySearch(re.critNonError, line) != nil {
+	if len(rs) == 0 && reSearch(re.critNonError, line) != nil {
 		rs = append(rs, "hidden_error")
 	}
-	if len(rs) == 0 && pySearch(re.critError, line) != nil && pySearch(re.benignZero, line) == nil {
+	if len(rs) == 0 && reSearch(re.critError, line) != nil && reSearch(re.benignZero, line) == nil {
 		rs = append(rs, "hidden_error")
 	}
 	return rs
@@ -279,12 +279,12 @@ func ptCommaInt(s string) int {
 
 func ptCheckDeclaration(re *ptEmitRe, comp string, hiddenNonempty, hiddenRaw int, requireExpand bool) []string {
 	var rs []string
-	if requireExpand && pySearch(re.expandCmd, comp) == nil {
+	if requireExpand && reSearch(re.expandCmd, comp) == nil {
 		rs = append(rs, "missing_expand_cmd")
 	}
 	var counts []int
 	for _, rx := range re.declCount {
-		for _, m := range pyFindAll(rx, comp) {
+		for _, m := range reFindAll(rx, comp) {
 			g1, _, _, _ := pyreGroup(m, 1)
 			if g2, _, _, ok := pyreGroup(m, 2); ok && rx.GetGroupNumbers()[len(rx.GetGroupNumbers())-1] >= 2 {
 				counts = append(counts, max(0, ptCommaInt(g2)-ptCommaInt(g1)))
@@ -321,7 +321,7 @@ func ptCheckDeclaration(re *ptEmitRe, comp string, hiddenNonempty, hiddenRaw int
 			}
 		}
 	}
-	if pySearch(re.declPlace, comp) == nil {
+	if reSearch(re.declPlace, comp) == nil {
 		rs = append(rs, "missing_hidden_place")
 	}
 	return rs
@@ -361,7 +361,7 @@ func ptClassifyOutput(re *ptEmitRe, original, compressed, feature, tool, command
 	hasANSI := strings.Contains(original, "\x1b")
 	hasSearchStrict := true
 	if isSearch {
-		hasSearchStrict = pySearch(re.critSearchStrict, original) != nil
+		hasSearchStrict = reSearch(re.critSearchStrict, original) != nil
 	}
 	crit := map[string]bool{}
 	hidden := 0

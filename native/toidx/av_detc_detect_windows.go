@@ -318,7 +318,7 @@ func detcPolling(traces []*detcTrace) []*detcCand {
 				if len(loopCalls) == 0 {
 					var waiting []*detcCall
 					for _, c := range calls {
-						if pySearch(re.sleepSeg, c.lit) != nil {
+						if reSearch(re.sleepSeg, c.lit) != nil {
 							waiting = append(waiting, c)
 						}
 					}
@@ -494,7 +494,7 @@ func (st detcStats) obj() jsonObj {
 
 // detcFinishExample is _finish_example(text, redact).
 func detcFinishExample(text string, red *detcRedactor) string {
-	out := pyStrip(pySub(detcRe().ws, red.redact(text), detcConst(" "), 0))
+	out := pyStrip(reSub(detcRe().ws, red.redact(text), detcConst(" "), 0))
 	if pyStrLen(out) <= detcExampleCap {
 		return out
 	}

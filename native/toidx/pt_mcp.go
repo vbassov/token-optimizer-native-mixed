@@ -157,8 +157,8 @@ var (
 
 func ptMCPRegex() bool {
 	ptMCPOnce.Do(func() {
-		ptMCPHeadingRe, _ = pyCompile(`^#{1,6}\s+\S`, 0)
-		ptMCPKeyRe, _ = pyCompile(`^"([^"\\]{1,80})"\s*:`, 0)
+		ptMCPHeadingRe, _ = reCompile(`^#{1,6}\s+\S`, 0)
+		ptMCPKeyRe, _ = reCompile(`^"([^"\\]{1,80})"\s*:`, 0)
 	})
 	return ptMCPHeadingRe != nil && ptMCPKeyRe != nil
 }
@@ -198,11 +198,11 @@ func ptStructuredPreview(text string) string {
 	seen := map[string]bool{}
 	for _, line := range pySplitlines(string(rs[:min(131072, len(rs))])) {
 		line = pyStrip(line)
-		if pyMatch(ptMCPHeadingRe, line) != nil {
+		if reMatch(ptMCPHeadingRe, line) != nil {
 			h := pyHead(line, 120)
 			headings = append(headings, h)
 			seen[h] = true
-		} else if m := pyMatch(ptMCPKeyRe, line); m != nil {
+		} else if m := reMatch(ptMCPKeyRe, line); m != nil {
 			k, _, _, _ := pyreGroup(m, 1)
 			if !seen[k] {
 				headings = append(headings, k)

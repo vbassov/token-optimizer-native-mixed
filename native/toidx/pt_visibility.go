@@ -33,7 +33,7 @@ func ptVisRegex() *ptVisRegexps {
 	ptVisOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := pyCompile(p, fl)
+			re, err := reCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -122,7 +122,7 @@ func ptIsStrictCriticalLine(re *ptVisRegexps, line string) bool {
 	if ptBlank(line) {
 		return false
 	}
-	return pySearch(re.strictError, line) != nil || pySearch(re.nonzeroExit, line) != nil || pySearch(re.strictPanic, line) != nil
+	return reSearch(re.strictError, line) != nil || reSearch(re.nonzeroExit, line) != nil || reSearch(re.strictPanic, line) != nil
 }
 
 // ptIsErrorOrFailureLine is visibility_rule.is_error_or_failure_line.
@@ -130,17 +130,17 @@ func ptIsErrorOrFailureLine(re *ptVisRegexps, line string, strictOnly, includeFr
 	if ptBlank(line) {
 		return false
 	}
-	if !includeFrames && pyMatch(re.pyFrame, line) != nil {
+	if !includeFrames && reMatch(re.pyFrame, line) != nil {
 		return false
 	}
-	if pySearch(re.exceptionName, line) != nil || pySearch(re.nonzeroExit, line) != nil ||
-		pySearch(re.strictError, line) != nil || pySearch(re.nonErrorFailure, line) != nil {
+	if reSearch(re.exceptionName, line) != nil || reSearch(re.nonzeroExit, line) != nil ||
+		reSearch(re.strictError, line) != nil || reSearch(re.nonErrorFailure, line) != nil {
 		return true
 	}
-	if strictOnly || pySearch(re.benignZero, line) != nil {
+	if strictOnly || reSearch(re.benignZero, line) != nil {
 		return false
 	}
-	return pySearch(re.generalError, line) != nil
+	return reSearch(re.generalError, line) != nil
 }
 
 // ptFormatLineRange is format_line_range.
@@ -212,7 +212,7 @@ func ptFindMissingCritical(re *ptVisRegexps, raw, compressed string, isSearch, s
 	if raw == "" {
 		return nil
 	}
-	hasStrict := pySearch(re.fastStrict, raw) != nil
+	hasStrict := reSearch(re.fastStrict, raw) != nil
 	set := ptLineSet(compressed)
 	var missing []ptNumLine
 	for i, line := range pySplitlines(raw) {
@@ -277,7 +277,7 @@ func ptCompressGenericExact(re *ptVisRegexps, text string, headN, tailN int) str
 	var kept []string
 	var omitted []int
 	for _, it := range middle {
-		if ptIsErrorOrFailureLine(re, it.rendered, false, true) || pySearch(re.warnWord, it.rendered) != nil {
+		if ptIsErrorOrFailureLine(re, it.rendered, false, true) || reSearch(re.warnWord, it.rendered) != nil {
 			kept = append(kept, it.rendered)
 		} else {
 			for n := it.start; n <= it.end; n++ {
@@ -346,7 +346,7 @@ func ptEnforceVisibility(re *ptVisRegexps, raw, compressed string, isSearch, ski
 	}
 	exact := len(hidden)
 	ranges := ptFormatLineRanges(hidden)
-	if m := pySearch(re.genericOmit, result); m != nil {
+	if m := reSearch(re.genericOmit, result); m != nil {
 		g, _, _, _ := pyreGroup(m, 1)
 		declared, _ := strconv.Atoi(g)
 		whole := m.String()
@@ -359,7 +359,7 @@ func ptEnforceVisibility(re *ptVisRegexps, raw, compressed string, isSearch, ski
 		}
 		return result
 	}
-	if m := pySearch(re.diffMore, result); m != nil {
+	if m := reSearch(re.diffMore, result); m != nil {
 		g, _, _, _ := pyreGroup(m, 1)
 		declared, _ := strconv.Atoi(g)
 		stats, _, _, _ := pyreGroup(m, 2)
@@ -368,7 +368,7 @@ func ptEnforceVisibility(re *ptVisRegexps, raw, compressed string, isSearch, ski
 		}
 		return result
 	}
-	if pySearch(re.anyDeclaredHide, result) == nil {
+	if reSearch(re.anyDeclaredHide, result) == nil {
 		result += fmt.Sprintf("\n... %d lines omitted (%s) ...", exact, ranges)
 	}
 	return result
@@ -527,12 +527,12 @@ func ptFindPriorityLines(re *ptVisRegexps, text string, errPats []*regexp2.Regex
 		if isSearch && ptIsSearchMatchLine(line) {
 			continue
 		}
-		hit := pySearch(re.warningLine, line) != nil
+		hit := reSearch(re.warningLine, line) != nil
 		for _, p := range errPats {
 			if hit {
 				break
 			}
-			hit = pySearch(p, line) != nil
+			hit = reSearch(p, line) != nil
 		}
 		if hit || ptIsErrorOrFailureLine(re, line, false, true) {
 			out[i] = true

@@ -546,11 +546,11 @@ func prrJSOneHop(filePath, content string) ([]string, bool) {
 	var specs []string
 	for i := 0; i < len(rawLines) && i < len(cleanLines); i++ {
 		cs := pyStrip(cleanLines[i])
-		if cs == "" || pyMatch(re.imp, cs) == nil {
+		if cs == "" || reMatch(re.imp, cs) == nil {
 			continue
 		}
 		for _, rx := range []*regexp2.Regexp{re.fromSpec, re.sideEffectSpec} {
-			for _, m := range pyFindAll(rx, rawLines[i]) {
+			for _, m := range reFindAll(rx, rawLines[i]) {
 				spec, _ := smGroupN(m, 1)
 				if strings.HasPrefix(spec, ".") {
 					specs = append(specs, spec)
@@ -840,7 +840,7 @@ func prrNothingToHide(text string, budget *prrRelatedBudget) bool {
 		return true
 	}
 	blank := func(s string) string {
-		return pySub(re, s, func(*regexp2.Match) string { return "[]" }, 0)
+		return reSub(re, s, func(*regexp2.Match) string { return "[]" }, 0)
 	}
 	return blank(safe) == blank(text)
 }

@@ -29,7 +29,7 @@ func ptSearchRegex() *ptSearchRegexps {
 	ptSearchOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := pyCompile(p, fl)
+			re, err := reCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -82,7 +82,7 @@ func ptExplicitlyTargeted(re *ptSearchRegexps, command string) (map[string]bool,
 		for _, tok := range toks[1:] {
 			low := strings.ReplaceAll(pyLower(tok), `\`, "/")
 			var parts []string
-			for _, p := range pySplit(re.tokSplit, low) {
+			for _, p := range reSplit(re.tokSplit, low) {
 				if p != "" {
 					parts = append(parts, p)
 				}
@@ -140,7 +140,7 @@ func ptClassifyNoisyPath(re *ptSearchRegexps, fp string, folders map[string]bool
 		}
 		return parent + " (lockfiles)"
 	}
-	if pySearch(re.minified, baseLow) != nil {
+	if reSearch(re.minified, baseLow) != nil {
 		if minified {
 			return ""
 		}
@@ -165,7 +165,7 @@ type ptFoldBucket struct {
 func ptLineRangeSuffix(re *ptSearchRegexps, lines []string) (string, bool) {
 	var nums []int
 	for _, ln := range lines {
-		m := pyMatch(re.searchMatch, ln)
+		m := reMatch(re.searchMatch, ln)
 		if m == nil {
 			continue
 		}
@@ -318,7 +318,7 @@ func ptCompressSearchResults(re *ptSearchRegexps, vis *ptVisRegexps, output, com
 	index := map[string]int{}
 	var noFile []string
 	for _, ln := range lines {
-		m := pyMatch(re.fileLine, ln)
+		m := reMatch(re.fileLine, ln)
 		if m == nil {
 			noFile = append(noFile, ln)
 			continue
@@ -340,7 +340,7 @@ func ptCompressSearchResults(re *ptSearchRegexps, vis *ptVisRegexps, output, com
 
 // ptLooksLikeStackTrace is bash_compress._looks_like_stack_trace.
 func ptLooksLikeStackTrace(re *ptSearchRegexps, text string) bool {
-	return len(pySplitlines(text)) >= 15 && pySearch(re.stackMarkers, text) != nil
+	return len(pySplitlines(text)) >= 15 && reSearch(re.stackMarkers, text) != nil
 }
 
 // ptCompressStackTrace is bash_compress._compress_stack_trace.
@@ -358,7 +358,7 @@ func ptCompressStackTrace(re *ptSearchRegexps, output string) string {
 			exc = append(exc, line)
 			continue
 		}
-		isFrame := strings.HasPrefix(st, "File ") || strings.HasPrefix(st, "at ") || pyMatch(re.stackFrame, line) != nil
+		isFrame := strings.HasPrefix(st, "File ") || strings.HasPrefix(st, "at ") || reMatch(re.stackFrame, line) != nil
 		if in && !isFrame {
 			if st != "" && !strings.HasPrefix(st, "...") {
 				exc = append(exc, line)

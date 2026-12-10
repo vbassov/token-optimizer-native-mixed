@@ -60,7 +60,7 @@ func ptQSrc(kind string, id any) jsonObj {
 
 func ptQSentences(text string) []string {
 	var out []string
-	for _, s := range pySplit(ptQSentenceSplitRe(), text) {
+	for _, s := range reSplit(ptQSentenceSplitRe(), text) {
 		if t := pyStrip(s); t != "" {
 			out = append(out, t)
 		}
@@ -82,8 +82,8 @@ func ptQCheckOutcome(isError bool, text string) (string, bool) {
 		return "failed", false
 	}
 	t := pyTail(text, 1500)
-	fail := len(pyFindAll(ptQCkFailRe(), t))
-	pass := len(pyFindAll(ptQCkPassRe(), t))
+	fail := len(reFindAll(ptQCkFailRe(), t))
+	pass := len(reFindAll(ptQCkPassRe(), t))
 	if fail > 0 && fail >= pass {
 		return "failed", false
 	}
@@ -180,7 +180,7 @@ outer:
 	for _, in := range cinputs {
 		for _, sent := range ptQSentences(in.text) {
 			sent = strings.Join(strings.FieldsFunc(sent, isPySpace), " ")
-			cue := pySearch(ptQConstraintRe(), sent)
+			cue := reSearch(ptQConstraintRe(), sent)
 			if cue == nil {
 				continue
 			}
@@ -277,7 +277,7 @@ outer:
 	facts := []any{}
 	seenF := map[string]bool{}
 	for _, c := range checks {
-		if c.outcome != "completed" || !c.explicit || pySearch(ptQVerifyRe(), c.target) == nil {
+		if c.outcome != "completed" || !c.explicit || reSearch(ptQVerifyRe(), c.target) == nil {
 			continue
 		}
 		label := c.target
@@ -323,7 +323,7 @@ outer:
 assume:
 	for _, a := range assistants {
 		for _, sent := range ptQSentences(a.text) {
-			if pySearch(ptQAssumptionRe(), sent) == nil {
+			if reSearch(ptQAssumptionRe(), sent) == nil {
 				continue
 			}
 			clip := ptQClip(sent, 300)

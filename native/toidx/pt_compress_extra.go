@@ -29,7 +29,7 @@ func ptExtraRegex() *ptExtraRegexps {
 	ptExtraOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := pyCompile(p, fl)
+			re, err := reCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -86,9 +86,9 @@ func ptCompressGhRunLog(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps
 		var key, body string
 		if parts := strings.SplitN(ln, "\t", 3); len(parts) == 3 {
 			key = "s\x00" + parts[0] + "\t" + parts[1]
-			body = pySub(re.ghTS, parts[2], empty, 0)
+			body = reSub(re.ghTS, parts[2], empty, 0)
 		} else {
-			body = pySub(re.ghTS, ln, empty, 0)
+			body = reSub(re.ghTS, ln, empty, 0)
 			switch {
 			case strings.Contains(ln, "##[group]"):
 				group++
@@ -104,7 +104,7 @@ func ptCompressGhRunLog(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps
 			}
 		}
 		keys[idx] = key
-		if ptIsImportantLine(vis, gre, ln) || pySearch(re.ghFailBody, body) != nil {
+		if ptIsImportantLine(vis, gre, ln) || reSearch(re.ghFailBody, body) != nil {
 			failing[key] = true
 		}
 	}
@@ -122,7 +122,7 @@ func ptCompressGhRunLog(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps
 		case failing[keys[i]]:
 			flush()
 			out = append(out, ln)
-		case pySearch(re.ghNoise, ln) != nil:
+		case reSearch(re.ghNoise, ln) != nil:
 			if omitted == 0 {
 				oStart = idx
 			}
@@ -163,7 +163,7 @@ func ptCompressGhList(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, 
 	var alerts []string
 	var others []row
 	for i, ln := range lines[12:] {
-		if ptIsErrorOrFailureLine(vis, ln, false, true) || pySearch(re.ghAlert, ln) != nil || pySearch(gre.ghFailRow, ln) != nil {
+		if ptIsErrorOrFailureLine(vis, ln, false, true) || reSearch(re.ghAlert, ln) != nil || reSearch(gre.ghFailRow, ln) != nil {
 			alerts = append(alerts, ln)
 		} else {
 			others = append(others, row{i + 13, ln})
@@ -209,7 +209,7 @@ func ptCompressGhList(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, 
 // ptCompressTerraformPlan is compress_terraform_plan ("" = None).
 func ptCompressTerraformPlan(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, output string) string {
 	lines := pySplitlines(output)
-	if len(lines) < 20 || pySearch(re.tfDetect, output) == nil {
+	if len(lines) < 20 || reSearch(re.tfDetect, output) == nil {
 		return ""
 	}
 	var out []string
@@ -242,7 +242,7 @@ func ptCompressTerraformPlan(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRe
 	}
 	for i, ln := range lines {
 		idx := i + 1
-		if pyMatch(re.tfNoise, ln) != nil {
+		if reMatch(re.tfNoise, ln) != nil {
 			if noise == 0 {
 				nFirst = idx
 			}
@@ -250,13 +250,13 @@ func ptCompressTerraformPlan(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRe
 			noise++
 			continue
 		}
-		if pySearch(re.tfDiag, ln) != nil || ptIsImportantLine(vis, gre, ln) {
+		if reSearch(re.tfDiag, ln) != nil || ptIsImportantLine(vis, gre, ln) {
 			flush()
 			out = append(out, ln)
 			continue
 		}
 		st := pyStrip(ln)
-		if pyMatch(re.tfSummary, st) != nil {
+		if reMatch(re.tfSummary, st) != nil {
 			flush()
 			inRes = false
 			if strings.HasPrefix(st, "Changes to Outputs:") {
@@ -269,13 +269,13 @@ func ptCompressTerraformPlan(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRe
 			out = append(out, ln)
 			continue
 		}
-		if pyMatch(re.tfHdr, ln) != nil {
+		if reMatch(re.tfHdr, ln) != nil {
 			flush()
 			inRes, resIndent, kept = true, ptLeadingSpaces(ln), 0
 			out = append(out, ln)
 			continue
 		}
-		if pyMatch(re.tfBlock, ln) != nil {
+		if reMatch(re.tfBlock, ln) != nil {
 			inRes, resIndent, kept = true, ptLeadingSpaces(ln), 0
 			out = append(out, ln)
 			continue
@@ -333,7 +333,7 @@ func ptCompressMypy(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, ou
 		return ""
 	}
 	noteBody := func(ln string) (string, bool) {
-		m := pyMatch(re.mypyNote, ln)
+		m := reMatch(re.mypyNote, ln)
 		if m == nil {
 			return "", false
 		}
@@ -363,13 +363,13 @@ func ptCompressMypy(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, ou
 				}
 				return false
 			}
-			if pyMatch(re.mypyOverloadHdr, body) != nil && collapse(func(b, ln string) bool {
+			if reMatch(re.mypyOverloadHdr, body) != nil && collapse(func(b, ln string) bool {
 				return (strings.HasPrefix(b, " ") || strings.HasPrefix(b, "\t")) && !ptIsImportantLine(vis, gre, ln)
 			}) {
 				continue
 			}
-			if pyMatch(re.mypyOverloadItem, body) != nil && collapse(func(b, ln string) bool {
-				return pyMatch(re.mypyOverloadItem, b) != nil && !ptIsImportantLine(vis, gre, ln)
+			if reMatch(re.mypyOverloadItem, body) != nil && collapse(func(b, ln string) bool {
+				return reMatch(re.mypyOverloadItem, b) != nil && !ptIsImportantLine(vis, gre, ln)
 			}) {
 				continue
 			}

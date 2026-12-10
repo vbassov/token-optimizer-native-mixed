@@ -31,9 +31,9 @@ var (
 func ptExitRegex() bool {
 	ptExitReOnce.Do(func() {
 		var e1, e2, e3 error
-		ptExitRe, e1 = pyCompile(`^Error: Exit code (\d+)\s*\n?`, 0)
-		ptExitRePlain, e2 = pyCompile(`^Exit code (\d+)\s*\n?`, 0)
-		ptFailRe, e3 = pyCompile(`^Exit code (\d+)\n?(.*)$`, reS)
+		ptExitRe, e1 = reCompile(`^Error: Exit code (\d+)\s*\n?`, 0)
+		ptExitRePlain, e2 = reCompile(`^Exit code (\d+)\s*\n?`, 0)
+		ptFailRe, e3 = reCompile(`^Exit code (\d+)\n?(.*)$`, reS)
 		for _, e := range []error{e1, e2, e3} {
 			if e != nil && ptExitReErr == nil {
 				ptExitReErr = e
@@ -285,9 +285,9 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 		if pyUnicodeRisky(pyHead(r, 64)) {
 			return nil, false
 		}
-		m := pyMatch(ptExitRe, r)
+		m := reMatch(ptExitRe, r)
 		if m == nil {
-			m = pyMatch(ptExitRePlain, r)
+			m = reMatch(ptExitRePlain, r)
 		}
 		if m != nil {
 			digits, _, _, _ := pyreGroup(m, 1)
@@ -599,7 +599,7 @@ func ptPlanFailure(in map[string]any) *ptPlanned {
 	if pyUnicodeRisky(pyHead(msg, 64)) {
 		return nil
 	}
-	m := pyMatch(ptFailRe, msg)
+	m := reMatch(ptFailRe, msg)
 	if m == nil {
 		return none
 	}

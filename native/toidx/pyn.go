@@ -413,7 +413,7 @@ func pyParseFloatStr(s string) (f float64, valid, sure bool) {
 			return math.NaN(), true, true
 		}
 	}
-	if pyMatch(ptQFloatRe(), s) == nil {
+	if reMatch(ptQFloatRe(), s) == nil {
 		return 0, false, true
 	}
 	v, err := strconv.ParseFloat(s, 64)

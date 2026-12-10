@@ -650,7 +650,7 @@ var (
 )
 
 func ptEchoBoundary(stmts []string) (string, bool) {
-	ptEchoOnce.Do(func() { ptEchoRe, _ = pyCompile(`echo\s+[A-Za-z0-9_][A-Za-z0-9_.-]*`, 0) })
+	ptEchoOnce.Do(func() { ptEchoRe, _ = reCompile(`echo\s+[A-Za-z0-9_][A-Za-z0-9_.-]*`, 0) })
 	if ptEchoRe == nil {
 		return "", false
 	}
@@ -659,7 +659,7 @@ func ptEchoBoundary(stmts []string) (string, bool) {
 		if pyUnicodeRisky(s) {
 			return "", false
 		}
-		if pyFullmatch(ptEchoRe, s) != nil {
+		if reFullmatch(ptEchoRe, s) != nil {
 			echoes = append(echoes, s)
 		}
 	}

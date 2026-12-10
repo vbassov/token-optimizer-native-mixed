@@ -616,7 +616,7 @@ var (
 
 func dbDetectImperative() *regexp2.Regexp {
 	dbDetectImperativeOnce.Do(func() {
-		dbDetectImperativeRe, _ = pyCompile(`\b(add|create|update|fix|remove|delete|change|modify|implement|refactor|`+
+		dbDetectImperativeRe, _ = reCompile(`\b(add|create|update|fix|remove|delete|change|modify|implement|refactor|`+
 			`write|build|set up|configure|migrate|deploy|test|check|verify|ensure|`+
 			`move|rename|replace|install|run|convert|merge|split|extract)\b`, reI)
 	})
@@ -656,7 +656,7 @@ func (p *dbDetectPassResult) decomposition(content any) {
 		ptQFail("db_detect_imperative_unicode") // \b follows the Unicode tables
 	}
 	verbs := map[string]bool{}
-	for _, m := range pyFindAll(dbDetectImperative(), s) {
+	for _, m := range reFindAll(dbDetectImperative(), s) {
 		if g, _, _, ok := pyreGroup(m, 1); ok {
 			verbs[g] = true
 		}

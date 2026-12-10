@@ -374,7 +374,7 @@ func rdUngated(t *testing.T, text string) string {
 	for _, p := range e.pats {
 		ph := "[CREDENTIAL REDACTED: " + p.label + "]"
 		keep := p.keep
-		text = pySub(p.re, text, func(m *regexp2.Match) string {
+		text = reSub(p.re, text, func(m *regexp2.Match) string {
 			if keep {
 				if g := m.GroupByName("keep"); g != nil && len(g.Captures) > 0 {
 					return g.String() + ph

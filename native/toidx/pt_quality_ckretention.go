@@ -141,7 +141,7 @@ func (e *ptQEnv) listCheckpoints() []ptQCheckpoint {
 			st = s
 		}
 		trigger := "auto"
-		if m := pySearch(ptQCheckpointTrigRe(), name); m != nil {
+		if m := reSearch(ptQCheckpointTrigRe(), name); m != nil {
 			if g, ok := ptQGroup(m, 1); ok && g != "" {
 				trigger = g
 			} else if g, ok := ptQGroup(m, 2); ok && g != "" {
@@ -157,7 +157,7 @@ func (e *ptQEnv) listCheckpoints() []ptQCheckpoint {
 
 // checkpointSession is _checkpoint_session(filename).
 func ptQCheckpointSession(filename string) string {
-	if m := pyMatch(ptQCheckpointNameRe(), filename); m != nil {
+	if m := reMatch(ptQCheckpointNameRe(), filename); m != nil {
 		if g, ok := ptQGroup(m, 1); ok {
 			return g
 		}

@@ -75,7 +75,7 @@ func dbGapLeanStamp(us int64) string {
 
 // receiverOf is the receiver= group of the detail ("" = no match).
 func dbGapLeanReceiverOf(detail string) string {
-	m := pySearch(dbGapLeanReceiverRe(), detail)
+	m := reSearch(dbGapLeanReceiverRe(), detail)
 	if m == nil {
 		return ""
 	}

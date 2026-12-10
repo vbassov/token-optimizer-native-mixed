@@ -27,7 +27,7 @@ func ptGitRegex() *ptGitRegexps {
 	ptGitOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := pyCompile(p, fl)
+			re, err := reCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -192,7 +192,7 @@ func ptGitLogDate(re *ptGitRegexps, raw string) string {
 		return fail
 	}
 	tz := ""
-	if len(parts) > 5 && pyFullmatch(re.tz, parts[5]) != nil {
+	if len(parts) > 5 && reFullmatch(re.tz, parts[5]) != nil {
 		tz = parts[5]
 	}
 	out := fmt.Sprintf("%04d-%02d-%02d %02d:%02d", year, mon, day, h, mi)
@@ -225,7 +225,7 @@ type ptGitCommit struct {
 
 // ptCompressGitLog is _compress_git_log.
 func ptCompressGitLog(re *ptGitRegexps, output string) string {
-	if pySearch(re.ambiguous, output) != nil {
+	if reSearch(re.ambiguous, output) != nil {
 		return output
 	}
 	inputHashes := ptMatchStrs(re.allHashes, output, 1)
@@ -239,7 +239,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 		stream = stream[:len(stream)-1]
 	}
 	for _, line := range stream {
-		if m := pyMatch(re.commit, line); m != nil {
+		if m := reMatch(re.commit, line); m != nil {
 			h, _, _, _ := pyreGroup(m, 1)
 			d, _, _, ok := pyreGroup(m, 2)
 			cur = &ptGitCommit{hash: h, deco: d, hasDeco: ok, hdr: map[string]string{}}
@@ -253,7 +253,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 			continue
 		}
 		if !cur.inMsg {
-			if hm := pyMatch(re.header, line); hm != nil {
+			if hm := reMatch(re.header, line); hm != nil {
 				k, _, _, _ := pyreGroup(hm, 1)
 				v, _, _, _ := pyreGroup(hm, 2)
 				cur.hdr[k] = v
@@ -307,7 +307,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 		if !ok {
 			authorRaw = "?"
 		}
-		author := pyStrip(pySub(re.emailTail, authorRaw, func(*regexp2.Match) string { return "" }, 0))
+		author := pyStrip(reSub(re.emailTail, authorRaw, func(*regexp2.Match) string { return "" }, 0))
 		if author == "" {
 			author = "?"
 		}
@@ -333,7 +333,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 		for _, m := range msg {
 			if !ptBlank(m) {
 				rest = append(rest, m)
-				if pyMatch(re.trailer, pyStrip(m)) != nil {
+				if reMatch(re.trailer, pyStrip(m)) != nil {
 					trailers = append(trailers, m)
 				}
 			}
@@ -353,7 +353,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 		for _, t := range trailers {
 			if strings.HasPrefix(pyLower(pyStrip(t)), "co-authored-by") {
 				_, after, _ := strings.Cut(t, ":")
-				coauth = append(coauth, pyStrip(pySub(re.emailTail, after, func(*regexp2.Match) string { return "" }, 0)))
+				coauth = append(coauth, pyStrip(reSub(re.emailTail, after, func(*regexp2.Match) string { return "" }, 0)))
 			}
 		}
 		if len(coauth) > 0 {
@@ -397,7 +397,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 }
 
 func ptIsImportantLine(vis *ptVisRegexps, re *ptGitRegexps, ln string) bool {
-	return ptIsErrorOrFailureLine(vis, ln, false, true) || pySearch(re.importantLine, ln) != nil || pySearch(re.ghFailRow, ln) != nil
+	return ptIsErrorOrFailureLine(vis, ln, false, true) || reSearch(re.importantLine, ln) != nil || reSearch(re.ghFailRow, ln) != nil
 }
 
 func ptSplitStatDirBase(p string) (string, string) {
@@ -428,7 +428,7 @@ func ptCompressGitDiffStat(vis *ptVisRegexps, re *ptGitRegexps, output string) s
 	}
 	summary := -1
 	for i := len(lines) - 1; i > max(-1, len(lines)-6); i-- {
-		if pyMatch(re.statSummary, lines[i]) != nil {
+		if reMatch(re.statSummary, lines[i]) != nil {
 			summary = i
 			break
 		}
@@ -444,7 +444,7 @@ func ptCompressGitDiffStat(vis *ptVisRegexps, re *ptGitRegexps, output string) s
 	var entries []entry
 	for i, ln := range lines[:summary] {
 		lno := i + 1
-		if m := pyMatch(re.statLine, ln); m != nil {
+		if m := reMatch(re.statLine, ln); m != nil {
 			p, _, _, _ := pyreGroup(m, 1)
 			cnt := 0
 			if g, _, _, ok := pyreGroup(m, 2); ok && g != "" {
@@ -582,7 +582,7 @@ func ptCompressGitLs(re *ptGitRegexps, output, command string) string {
 	var paths []string
 	isTree := false
 	for _, ln := range lines {
-		if m := pyMatch(re.lsTree, ln); m != nil {
+		if m := reMatch(re.lsTree, ln); m != nil {
 			isTree = true
 			g, _, _, _ := pyreGroup(m, 1)
 			paths = append(paths, g)

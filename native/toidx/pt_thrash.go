@@ -38,7 +38,7 @@ func ptThrashRegex() *ptThrashRegexps {
 	ptThrashOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := pyCompile(p, fl)
+			re, err := reCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -75,13 +75,13 @@ type ptHeredoc struct {
 // ptFindHeredocs is thrash_guard._find_all_heredocs over runes.
 func ptFindHeredocs(re *ptThrashRegexps, command string) []ptHeredoc {
 	rs := []rune(command)
-	openers := pyFindAll(re.opener, command)
+	openers := reFindAll(re.opener, command)
 	if len(openers) == 0 {
 		return nil
 	}
 	type cl struct{ closePos, matchEnd int }
 	closing := map[string][]cl{}
-	for _, m := range pyFindAll(re.closing, command) {
+	for _, m := range reFindAll(re.closing, command) {
 		delim, _, _, _ := pyreGroup(m, 1)
 		after := m.Index + m.Length
 		end := after
@@ -260,11 +260,11 @@ func ptEndsWithTruncatingFilter(command string) bool {
 // ptTextHasFailure is _text_has_failure (anchored=False).
 func ptTextHasFailure(re *ptThrashRegexps, text string) bool {
 	for _, line := range pySplitlines(text) {
-		if pyMatch(re.numericErr, line) != nil {
+		if reMatch(re.numericErr, line) != nil {
 			continue
 		}
 		for _, p := range re.stderrPats {
-			if pySearch(p, line) != nil {
+			if reSearch(p, line) != nil {
 				return true
 			}
 		}

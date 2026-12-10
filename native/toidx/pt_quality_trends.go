@@ -205,7 +205,7 @@ func ptQNormalizeModelName(v any) string {
 	case strings.Contains(l, "opus"):
 		return "opus"
 	case strings.Contains(l, "sonnet"):
-		if pySearch(ptQSonnetLegacyRe(), l) != nil {
+		if reSearch(ptQSonnetLegacyRe(), l) != nil {
 			return "sonnet_legacy"
 		}
 		return "sonnet"

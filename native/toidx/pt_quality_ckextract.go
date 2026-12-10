@@ -287,7 +287,7 @@ func (e *ptQEnv) firstTaskUserMessage(path string) (text string, id any, found b
 	}
 }
 
-func ptQSplitSentenceBreaks(s string) []string { return pySplit(ptQSentenceBreakRe(), s) }
+func ptQSplitSentenceBreaks(s string) []string { return reSplit(ptQSentenceBreakRe(), s) }
 
 // ptQNeedStr is a value Python would pass to redact_credentials / slice as a
 // str: anything else crashes there, so it hands off.
@@ -375,7 +375,7 @@ func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 					}
 				}
 			}
-			if pySearch(ptQQuestionRe(), text) != nil {
+			if reSearch(ptQQuestionRe(), text) != nil {
 				snippet := pyStrip(pyHead(text, 200))
 				if snippet != "" && !hasStr(openQuestions, snippet) {
 					openQuestions = append(openQuestions, snippet)
@@ -399,9 +399,9 @@ func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 					case "text":
 						txt := redact(ptQNeedStr(ptQGet(block, "text", ""), "assistant text"))
 						assistantText += txt + " "
-						if pySearch(ptQExtractDecisionRe(), txt) != nil {
+						if reSearch(ptQExtractDecisionRe(), txt) != nil {
 							for _, sentence := range ptQSplitSentenceBreaks(txt) {
-								if pySearch(ptQExtractDecisionRe(), sentence) != nil {
+								if reSearch(ptQExtractDecisionRe(), sentence) != nil {
 									snippet := pyHead(pyStrip(sentence), 200)
 									if snippet != "" && !hasStr(decisions, snippet) {
 										decisions = append(decisions, snippet)
@@ -410,10 +410,10 @@ func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 								}
 							}
 						}
-						if pySearch(ptQQuestionRe(), txt) != nil {
+						if reSearch(ptQQuestionRe(), txt) != nil {
 							for _, sentence := range ptQSplitSentenceBreaks(txt) {
 								s := pyStrip(sentence)
-								if s != "" && (strings.Contains(s, "?") || pySearch(ptQTodoFixmeRe(), s) != nil) {
+								if s != "" && (strings.Contains(s, "?") || reSearch(ptQTodoFixmeRe(), s) != nil) {
 									if c := pyHead(s, 200); !hasStr(openQuestions, c) {
 										openQuestions = append(openQuestions, c)
 									}

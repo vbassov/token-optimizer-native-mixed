@@ -164,8 +164,8 @@ var (
 // its regexps are unavailable.
 func ptCompressProgress(output string) (string, bool) {
 	ptProgressOnce.Do(func() {
-		ptDockerProgRe, _ = pyCompile(`^#\d+\s+`, 0)
-		ptPullProgRe, _ = pyCompile(`^[a-f0-9]{12}:\s+(Pulling|Waiting|Already|Extracting|Download|Verifying)`, 0)
+		ptDockerProgRe, _ = reCompile(`^#\d+\s+`, 0)
+		ptPullProgRe, _ = reCompile(`^[a-f0-9]{12}:\s+(Pulling|Waiting|Already|Extracting|Download|Verifying)`, 0)
 	})
 	if ptDockerProgRe == nil || ptPullProgRe == nil {
 		return "", false
@@ -186,8 +186,8 @@ func ptCompressProgress(output string) (string, bool) {
 			continue
 		}
 		if ptHasPrefixAny(st, ptProgressNoisy) ||
-			(pyMatch(ptDockerProgRe, st) != nil && !strings.Contains(st, "DONE")) ||
-			pyMatch(ptPullProgRe, st) != nil {
+			(reMatch(ptDockerProgRe, st) != nil && !strings.Contains(st, "DONE")) ||
+			reMatch(ptPullProgRe, st) != nil {
 			dropped++
 			continue
 		}

@@ -27,7 +27,7 @@ func ptMiscRegex() *ptMiscRegexps {
 	ptMiscOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := pyCompile(p, fl)
+			re, err := reCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -73,7 +73,7 @@ func ptCompressLint(re *ptMiscRegexps, output string) string {
 		}
 		code := ""
 		for _, pat := range re.lintCodes {
-			for _, m := range pyFindAll(pat, st) {
+			for _, m := range reFindAll(pat, st) {
 				g, _, _, _ := pyreGroup(m, 1)
 				if ptHasPrefixAny(g, ptLintBlocklist) {
 					continue
@@ -92,7 +92,7 @@ func ptCompressLint(re *ptMiscRegexps, output string) string {
 			continue
 		}
 		counts[code]++
-		if fm := pyMatch(re.lintFile, st); fm != nil {
+		if fm := reMatch(re.lintFile, st); fm != nil {
 			g, _, _, _ := pyreGroup(fm, 1)
 			if head := pyStrip(g); head != "" && ptContainsAny(head, "/", `\`, ".") {
 				files[head] = true
@@ -253,7 +253,7 @@ func ptCompressKubectlDescribe(re *ptMiscRegexps, vis *ptVisRegexps, gre *ptGitR
 				isEnv := key == "Environment:"
 				var important []string
 				for _, b := range block[3:] {
-					if ptIsImportantLine(vis, gre, b) || (isEnv && pySearch(re.k8sEnv, b) != nil) {
+					if ptIsImportantLine(vis, gre, b) || (isEnv && reSearch(re.k8sEnv, b) != nil) {
 						important = append(important, b)
 					}
 				}
@@ -333,7 +333,7 @@ func ptCompressCloudCLI(re *ptMiscRegexps, output string) string {
 	middle := collapsed[15 : len(collapsed)-10]
 	var important []string
 	for _, ln := range middle {
-		if pySearch(re.genericImportant, ln) != nil {
+		if reSearch(re.genericImportant, ln) != nil {
 			important = append(important, ln)
 		}
 	}

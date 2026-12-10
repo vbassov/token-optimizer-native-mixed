@@ -37,7 +37,7 @@ var (
 func ptCoreRegex() bool {
 	ptCoreOnce.Do(func() {
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := pyCompile(p, fl)
+			re, err := reCompile(p, fl)
 			if err != nil && ptCoreErr == nil {
 				ptCoreErr = err
 			}
@@ -73,7 +73,7 @@ func ptFindPreservedLines(text string, isSearch bool) map[int]bool {
 	for i, line := range pySplitlines(text) {
 		hit := false
 		for _, p := range creds {
-			if pySearch(p, line) != nil {
+			if reSearch(p, line) != nil {
 				hit = true
 				break
 			}
@@ -86,14 +86,14 @@ func ptFindPreservedLines(text string, isSearch bool) map[int]bool {
 			continue
 		}
 		for _, p := range errPats {
-			if pySearch(p, line) != nil {
+			if reSearch(p, line) != nil {
 				hit = true
 				break
 			}
 		}
 		if !hit {
 			for _, p := range ptForeignPats {
-				if pySearch(p, line) != nil {
+				if reSearch(p, line) != nil {
 					hit = true
 					break
 				}
@@ -117,9 +117,9 @@ func ptFindDistinctiveLines(text string) map[int]bool {
 	df := map[string]int{}
 	for i, ln := range lines {
 		toks := map[string]bool{}
-		for _, m := range pyFindAll(ptDistinctiveRe, ln) {
+		for _, m := range reFindAll(ptDistinctiveRe, ln) {
 			t := m.String()
-			if pyMatch(ptBareNumRe, t) != nil {
+			if reMatch(ptBareNumRe, t) != nil {
 				continue
 			}
 			alpha := false

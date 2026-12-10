@@ -29,7 +29,7 @@ func ptIntelRegex() *ptIntelRegexps {
 	ptIntelOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := pyCompile(p, fl)
+			re, err := reCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -92,7 +92,7 @@ func pySplitlines(s string) []string {
 // ptMatchStrs is re.findall for a pattern with at most one group.
 func ptMatchStrs(re *regexp2.Regexp, s string, group int) []string {
 	var out []string
-	for _, m := range pyFindAll(re, s) {
+	for _, m := range reFindAll(re, s) {
 		if group == 0 {
 			out = append(out, m.String())
 			continue
@@ -135,7 +135,7 @@ func ptExtractPaths(re *ptIntelRegexps, text string) []string {
 
 func ptSanitizeSignal(re *ptIntelRegexps, line, prefix string) string {
 	typ := "unknown"
-	if m := pySearch(re.errType, line); m != nil {
+	if m := reSearch(re.errType, line); m != nil {
 		typ = m.String()
 	}
 	pathStr := ""
@@ -179,7 +179,7 @@ const (
 
 // ptSummarize is _summarize_output.
 func ptSummarize(re *ptIntelRegexps, toolName, output string) string {
-	tn := pyHead(pySub(re.safeTool, toolName, func(*regexp2.Match) string { return "" }, 0), 64)
+	tn := pyHead(reSub(re.safeTool, toolName, func(*regexp2.Match) string { return "" }, 0), 64)
 	lines := pySplitlines(output)
 	parts := []string{fmt.Sprintf("%s: %d lines, %d chars", tn, len(lines), pyStrLen(output))}
 	// Redact before extracting: the path pattern cuts long paths, and a cut key
@@ -225,11 +225,11 @@ func ptClassifyTool(re *ptIntelRegexps, tool, command string) string {
 	}
 	if tool == "Bash" {
 		switch {
-		case pySearch(re.infra, command) != nil:
+		case reSearch(re.infra, command) != nil:
 			return "bash_infra"
-		case pySearch(re.gitWrite, command) != nil:
+		case reSearch(re.gitWrite, command) != nil:
 			return "bash_git"
-		case pySearch(re.install, command) != nil:
+		case reSearch(re.install, command) != nil:
 			return "bash_install"
 		}
 		return "bash_other"
@@ -310,7 +310,7 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 			return nil, false
 		}
 		if pyStrLen(resp) >= 10 {
-			job.hasError = pySearch(re.errLine, pyHead(resp, 20_000)) != nil
+			job.hasError = reSearch(re.errLine, pyHead(resp, 20_000)) != nil
 		}
 		if pyStrLen(resp) > 500 {
 			job.decisions, job.redacts = ptExtractDecisions(re, resp)
@@ -342,7 +342,7 @@ func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, re
 		return nil, false
 	}
 	sample := pyHead(text, 5000)
-	if pySearch(re.decision, sample) == nil {
+	if reSearch(re.decision, sample) == nil {
 		return nil, false
 	}
 	// path_privacy.redact_for_cut(text, _DECISION_REDACT_WINDOW, strict=True):
@@ -357,12 +357,12 @@ func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, re
 		return nil, true
 	}
 	var out []string
-	for _, s := range pySplit(re.sentence, sample) {
+	for _, s := range reSplit(re.sentence, sample) {
 		st := pyStrip(s)
 		if n := pyStrLen(st); n < 20 || n > 200 {
 			continue
 		}
-		if pySearch(re.decision, st) != nil {
+		if reSearch(re.decision, st) != nil {
 			out = append(out, pyHead(pyStrip(st), 150))
 		}
 		if len(out) >= 3 {

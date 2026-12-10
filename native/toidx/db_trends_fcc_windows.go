@@ -117,7 +117,7 @@ func dbTrendsTranscript(path string) func(func(jsonObj) bool) {
 			if len(raw) > 0 {
 				text, _ := ssStructDecode(raw)
 				for _, line := range strings.Split(text, "\r") {
-					if !strings.Contains(line, `\u`) && (!strings.Contains(line, `"type"`) || pySearch(dbTrendsRelevantType(), line) == nil) {
+					if !strings.Contains(line, `\u`) && (!strings.Contains(line, `"type"`) || reSearch(dbTrendsRelevantType(), line) == nil) {
 						continue
 					}
 					if strings.HasPrefix(line, string(rune(0xFEFF))) {

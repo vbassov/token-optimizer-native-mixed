@@ -164,7 +164,7 @@ func ssNewSessionPointer(c *ssCtx, sid string) string {
 			about = " (prior work on " + desc + ")"
 		}
 		short := ""
-		if m := pyMatch(ssPointerFilenameRe(), cp.filename); m != nil {
+		if m := reMatch(ssPointerFilenameRe(), cp.filename); m != nil {
 			g, _ := ptQGroup(m, 1)
 			short = pyHead(g, 8)
 		}
@@ -450,7 +450,7 @@ func ssResumeIntent(text string) bool {
 			return true
 		}
 	}
-	return pySearch(intent, text) != nil || pySearch(pt, text) != nil
+	return reSearch(intent, text) != nil || reSearch(pt, text) != nil
 }
 
 // ssPySum is sum() of floats as CPython 3.12+ computes it (Neumaier

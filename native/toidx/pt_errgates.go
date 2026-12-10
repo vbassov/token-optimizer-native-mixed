@@ -35,9 +35,9 @@ func ptErrGateRegex() bool {
 			`(?i:\bfehler\s*:)`, `(?i:\berreur\s*:)`, `(?i:\berrore\s*:)`, `(?i:\bошибка\s*:)`,
 			`(?:错误\s*[:：])`, `(?:錯誤\s*[:：])`, `(?:エラー\s*[:：])`, `(?:오류\s*[:：])`}
 		var errs [3]error
-		ptCombinedErrRe, errs[0] = pyCompile(strings.Join(parts, "|"), 0)
-		ptSearchMatchRe, errs[1] = pyCompile(`^((?:[A-Za-z]:)?[^:\n]+):(\d+):(.*)$`, 0)
-		ptPyFrameRe, errs[2] = pyCompile(`^\s*File\s+"[^"]+",\s+line\s+\d+`, 0)
+		ptCombinedErrRe, errs[0] = reCompile(strings.Join(parts, "|"), 0)
+		ptSearchMatchRe, errs[1] = reCompile(`^((?:[A-Za-z]:)?[^:\n]+):(\d+):(.*)$`, 0)
+		ptPyFrameRe, errs[2] = reCompile(`^\s*File\s+"[^"]+",\s+line\s+\d+`, 0)
 		for _, e := range errs {
 			if e != nil && ptErrGateErr == nil {
 				ptErrGateErr = e
@@ -57,7 +57,7 @@ func ptLooksLikeFailureBC(exitCode *int64, exitNonZero bool, stderr string) bool
 	}
 	re := ptThrashRegex()
 	for _, p := range re.stderrPats {
-		if pySearch(p, stderr) != nil {
+		if reSearch(p, stderr) != nil {
 			return true
 		}
 	}
@@ -75,10 +75,10 @@ func ptIsSearchMatchLine(line string) bool {
 	if ptHasPrefixAny(low, ptSearchToolErrPrefixes) {
 		return false
 	}
-	if pyMatch(ptPyFrameRe, line) != nil {
+	if reMatch(ptPyFrameRe, line) != nil {
 		return false
 	}
-	m := pyMatch(ptSearchMatchRe, line)
+	m := reMatch(ptSearchMatchRe, line)
 	if m == nil {
 		return false
 	}
@@ -105,7 +105,7 @@ func ptStdoutHasErrorPatterns(stdout string, isSearch bool) bool {
 		if isSearch && ptIsSearchMatchLine(l) {
 			continue
 		}
-		if pySearch(ptCombinedErrRe, l) != nil {
+		if reSearch(ptCombinedErrRe, l) != nil {
 			n++
 			if n >= 3 && float64(n) > threshold {
 				return true

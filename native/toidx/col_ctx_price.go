@@ -280,7 +280,7 @@ func colCleanPriceCards(section any) map[string]colCard {
 	}
 	for _, kv := range sec {
 		card, ok := kv.v.(jsonObj)
-		if !ok || pyMatch(colPriceKeyRe(), kv.k) == nil {
+		if !ok || reMatch(colPriceKeyRe(), kv.k) == nil {
 			continue
 		}
 		clean := colCard{}
@@ -356,7 +356,7 @@ func colNormalizeModelName(id string) (string, bool) {
 	case strings.Contains(m, "opus"):
 		return "opus", true
 	case strings.Contains(m, "sonnet"):
-		if pySearch(colSonnetLegacyRe(), m) != nil {
+		if reSearch(colSonnetLegacyRe(), m) != nil {
 			return "sonnet_legacy", true
 		}
 		return "sonnet", true
@@ -373,7 +373,7 @@ func colClaudePriceKey(model string, cards map[string]colCard) (string, bool) {
 	}
 	has := func(k string) bool { _, ok := cards[k]; return ok }
 	lower := colPyLower(model)
-	if m := pySearch(colLegacyIDRe(), lower); m != nil {
+	if m := reSearch(colLegacyIDRe(), lower); m != nil {
 		major, _ := ptQGroup(m, 1)
 		minor, hasMinor := ptQGroup(m, 2)
 		family, _ := ptQGroup(m, 3)
@@ -388,7 +388,7 @@ func colClaudePriceKey(model string, cards map[string]colCard) (string, bool) {
 		}
 		return colNormalizeModelName(model)
 	}
-	if m := pySearch(colGenerationRe(), lower); m != nil {
+	if m := reSearch(colGenerationRe(), lower); m != nil {
 		family, _ := ptQGroup(m, 1)
 		major, _ := ptQGroup(m, 2)
 		minor, hasMinor := ptQGroup(m, 3)

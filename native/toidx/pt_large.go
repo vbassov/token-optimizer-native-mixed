@@ -22,7 +22,7 @@ type ptLargeRegexps struct {
 var ptLargeRegex = sync.OnceValue(func() *ptLargeRegexps {
 	var firstErr error
 	c := func(p string, fl int) *regexp2.Regexp {
-		re, err := pyCompile(p, fl)
+		re, err := reCompile(p, fl)
 		if err != nil && firstErr == nil {
 			firstErr = err
 		}
@@ -100,11 +100,11 @@ func ptLargeExcluded(re *ptLargeRegexps, command string) bool {
 		return true
 	}
 	for _, p := range re.excluded {
-		if pySearch(p, command) != nil {
+		if reSearch(p, command) != nil {
 			return true
 		}
 	}
-	for _, m := range pyFindAll(re.gitDiff, command) {
+	for _, m := range reFindAll(re.gitDiff, command) {
 		if args, _, _, _ := pyreGroup(m, 1); !strings.Contains(args, "--stat") {
 			return true
 		}
@@ -120,16 +120,16 @@ func ptLargePreview(re *ptLargeRegexps, command, cleaned, key string) string {
 	}
 	lines := pySplitlines(cleaned)
 	total := len(lines)
-	if total < 200 || pySearch(re.failure, cleaned) != nil {
+	if total < 200 || reSearch(re.failure, cleaned) != nil {
 		return ""
 	}
 	shapes := make([]string, total)
 	for i, line := range lines {
 		s := pyStrip(line)
-		s = pySub(re.timestamp, s, func(*regexp2.Match) string { return "<TS>" }, 0)
-		s = pySub(re.hexRun, s, func(*regexp2.Match) string { return "<HEX>" }, 0)
-		s = pySub(re.path, s, func(*regexp2.Match) string { return "<PATH>" }, 0)
-		s = pySub(re.numberRe, s, func(*regexp2.Match) string { return "<N>" }, 0)
+		s = reSub(re.timestamp, s, func(*regexp2.Match) string { return "<TS>" }, 0)
+		s = reSub(re.hexRun, s, func(*regexp2.Match) string { return "<HEX>" }, 0)
+		s = reSub(re.path, s, func(*regexp2.Match) string { return "<PATH>" }, 0)
+		s = reSub(re.numberRe, s, func(*regexp2.Match) string { return "<N>" }, 0)
 		shapes[i] = pyHead(s, 80)
 	}
 	type run struct{ from, to int }
@@ -150,7 +150,7 @@ func ptLargePreview(re *ptLargeRegexps, command, cleaned, key string) string {
 		return ""
 	}
 	markers := map[string]bool{}
-	for _, m := range pyFindAll(re.echo, command) {
+	for _, m := range reFindAll(re.echo, command) {
 		val := ""
 		for g := 1; g <= 3 && val == ""; g++ {
 			val, _, _, _ = pyreGroup(m, g)
@@ -165,7 +165,7 @@ func ptLargePreview(re *ptLargeRegexps, command, cleaned, key string) string {
 		kept[i] = i < 40 || i >= total-40
 		if !kept[i] {
 			s := pyStrip(lines[i])
-			kept[i] = s != "" && (markers[s] || pySearch(re.header, s) != nil)
+			kept[i] = s != "" && (markers[s] || reSearch(re.header, s) != nil)
 		}
 	}
 	hide := map[int]int{} // first hidden line -> last hidden line

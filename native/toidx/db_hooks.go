@@ -31,7 +31,7 @@ func init() {
 var dbHooksRunnerRe = sync.OnceValues(func() (map[string]*regexp2.Regexp, error) {
 	out := map[string]*regexp2.Regexp{}
 	for _, name := range []string{"sessionstart_runner", "stop_runner"} {
-		re, err := pyCompile(`(?:^|[\s\"'/\\])`+name+`\.py(?:$|[\s\"';])`, 0)
+		re, err := reCompile(`(?:^|[\s\"'/\\])`+name+`\.py(?:$|[\s\"';])`, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -121,14 +121,14 @@ func dbHooksIsRunner(cmd, event string) bool {
 	if err != nil {
 		ptQFail("db_hooks_runner_regex")
 	}
-	return pySearch(res[name], cmd) != nil
+	return reSearch(res[name], cmd) != nil
 }
 
 // dbHooksIsSessionEndCmd is `_TO_SESSION_END_CMD_RE.search(cmd) or
 // _is_compaction_runner(cmd, "SessionEnd")`.
 func dbHooksIsSessionEndCmd(cmd string) bool {
 	dbHooksCheckCmd(cmd)
-	return pySearch(ssSessionEndCmdRe(), cmd) != nil || dbHooksIsRunner(cmd, "SessionEnd")
+	return reSearch(ssSessionEndCmdRe(), cmd) != nil || dbHooksIsRunner(cmd, "SessionEnd")
 }
 
 // dbHooksPluginHookFiles is glob.glob(CLAUDE_DIR/plugins/cache/*/token-optimizer/*/hooks/hooks.json)

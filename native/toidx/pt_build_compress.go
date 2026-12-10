@@ -33,7 +33,7 @@ func ptBuildRegex() *ptBuildRegexps {
 		}
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := pyCompile(p, fl)
+			re, err := reCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -107,7 +107,7 @@ func ptBuildRegex() *ptBuildRegexps {
 
 func ptSearchAny(pats []*regexp2.Regexp, s string) bool {
 	for _, p := range pats {
-		if pySearch(p, s) != nil {
+		if reSearch(p, s) != nil {
 			return true
 		}
 	}
@@ -154,11 +154,11 @@ func ptCompressPackageInstall(br *ptBuildRegexps, vis *ptVisRegexps, gre *ptGitR
 				continue
 			}
 		}
-		if ptIsImportantLine(vis, gre, ln) || pySearch(br.pkgSummary, ln) != nil {
+		if ptIsImportantLine(vis, gre, ln) || reSearch(br.pkgSummary, ln) != nil {
 			kept = append(kept, ln)
 			continue
 		}
-		if pyMatch(br.pkgNoise, ln) != nil {
+		if reMatch(br.pkgNoise, ln) != nil {
 			if dropped == 0 {
 				first = idx
 			}
@@ -226,9 +226,9 @@ func ptCollapseNearIdenticalWarnings(br *ptBuildRegexps, lines []string) []strin
 	}
 	lit := func(s string) func(*regexp2.Match) string { return func(*regexp2.Match) string { return s } }
 	norm := func(ln string) string {
-		s := pySub(br.normalize, ln, lit("N:N"), 0)
-		s = pySub(br.bareNum, s, lit("N"), 0)
-		s = pySub(br.hex, s, lit("0xADDR"), 0)
+		s := reSub(br.normalize, ln, lit("N:N"), 0)
+		s = reSub(br.bareNum, s, lit("N"), 0)
+		s = reSub(br.hex, s, lit("0xADDR"), 0)
 		return pyStrip(s)
 	}
 	var out []string
@@ -266,10 +266,10 @@ func ptCollapseTracebackFrames(br *ptBuildRegexps, lines []string) []string {
 		header := lines[i]
 		i++
 		var frames [][]string
-		for i < n && pyMatch(br.tbFile, lines[i]) != nil {
+		for i < n && reMatch(br.tbFile, lines[i]) != nil {
 			frame := []string{lines[i]}
 			i++
-			for i < n && (strings.HasPrefix(lines[i], " ") || strings.HasPrefix(lines[i], "\t")) && pyMatch(br.tbFile, lines[i]) == nil {
+			for i < n && (strings.HasPrefix(lines[i], " ") || strings.HasPrefix(lines[i], "\t")) && reMatch(br.tbFile, lines[i]) == nil {
 				frame = append(frame, lines[i])
 				i++
 			}
@@ -476,8 +476,8 @@ var ptBuildSummaryKW = []string{"compiled successfully", "built in", "build fini
 // "build" pattern); ok=false when its regexps are unavailable.
 func ptCompressBuildPattern(output string) (string, bool) {
 	ptBuildHandlerOnce.Do(func() {
-		ptFoundNErrorsRe, _ = pyCompile(`^found\s+\d+\s+(error|warning|problem)s?`, reI)
-		ptErrHeaderRe, _ = pyCompile(`^(errors?\s+files?|errors?\s+warnings?)$`, reI)
+		ptFoundNErrorsRe, _ = reCompile(`^found\s+\d+\s+(error|warning|problem)s?`, reI)
+		ptErrHeaderRe, _ = reCompile(`^(errors?\s+files?|errors?\s+warnings?)$`, reI)
 	})
 	if ptFoundNErrorsRe == nil || ptErrHeaderRe == nil {
 		return "", false
@@ -493,7 +493,7 @@ func ptCompressBuildPattern(output string) (string, bool) {
 			continue
 		}
 		low := pyLower(st)
-		if ptHasPrefixAny(low, ptBuildCleanSummary) || pyMatch(ptFoundNErrorsRe, low) != nil || pyMatch(ptErrHeaderRe, low) != nil {
+		if ptHasPrefixAny(low, ptBuildCleanSummary) || reMatch(ptFoundNErrorsRe, low) != nil || reMatch(ptErrHeaderRe, low) != nil {
 			sums = append(sums, st)
 			continue
 		}

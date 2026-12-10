@@ -24,7 +24,7 @@ var (
 // runtime._strip_ansi).
 func dbDetectStripANSI(s string) string {
 	dbDetectANSIOnce.Do(func() {
-		dbDetectANSIRe, _ = pyCompile(`\x1b\[[0-9;:<=>?]*[ -/]*[@-~]`+
+		dbDetectANSIRe, _ = reCompile(`\x1b\[[0-9;:<=>?]*[ -/]*[@-~]`+
 			`|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`+
 			`|\x1b[()][0-2A-Z]`+
 			`|\x1b[@-Z\\-_]`, 0)
@@ -32,7 +32,7 @@ func dbDetectStripANSI(s string) string {
 	if dbDetectANSIRe == nil {
 		ptQFail("db_detect_ansi_regex")
 	}
-	return pySub(dbDetectANSIRe, s, func(*regexp2.Match) string { return "" }, 0)
+	return reSub(dbDetectANSIRe, s, func(*regexp2.Match) string { return "" }, 0)
 }
 
 // dbDetectModelUsage is session_data.get("model_usage", {}) for the model detectors: ok=false when

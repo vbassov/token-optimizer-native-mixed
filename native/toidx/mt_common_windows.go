@@ -54,7 +54,7 @@ func mtRe(pattern string, flags int) *regexp2.Regexp {
 	if v, ok := mtReCache.Load(key); ok {
 		return v.(*regexp2.Regexp)
 	}
-	re, err := pyCompile(pattern, flags)
+	re, err := reCompile(pattern, flags)
 	if err != nil {
 		ptQFail("regex translation: " + pattern)
 	}

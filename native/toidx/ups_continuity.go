@@ -99,7 +99,7 @@ const upsUUIDSrc = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 // failure hands off).
 func upsResumeRegexps() (*regexp2.Regexp, *regexp2.Regexp, *regexp2.Regexp) {
 	upsRegexOnce.Do(func() {
-		upsResumeIntentRe, _ = pyCompile(
+		upsResumeIntentRe, _ = reCompile(
 			`(?:continue\s+[\\/~.])|`+
 				`\b(last session|previous session|prior session|earlier session|last time|`+
 				`where we left off|pick(?:ing)? up where|`+
@@ -108,7 +108,7 @@ func upsResumeRegexps() (*regexp2.Regexp, *regexp2.Regexp, *regexp2.Regexp) {
 				`resume (?:our|that|this|work|the (?:work|session|project|task|conversation|thread|discussion))|`+
 				`recap (?:of )?(?:our|the|last)|`+
 				`yesterday we|earlier we|we were working on)\b`, reI)
-		upsPTResumeRe, _ = pyCompile(
+		upsPTResumeRe, _ = reCompile(
 			`(?<!\w)(?:`+
 				`[úu]ltima sess[ãa]o|sess[ãa]o anterior|da [úu]ltima vez|`+
 				`onde paramos|onde parei|`+
@@ -125,7 +125,7 @@ func upsResumeRegexps() (*regexp2.Regexp, *regexp2.Regexp, *regexp2.Regexp) {
 				`trabalhando|fazendo|vendo|mexendo|no meio d[oa]|`+
 				`n[oa] (?:sess[ãa]o|conversa|tarefa|trabalho|projeto|discuss[ãa]o))`+
 				`)(?!\w)`, reI)
-		upsSessionIDRe2, _ = pyCompile(
+		upsSessionIDRe2, _ = reCompile(
 			`\bsession(?:[\s_-]*id)?[\s:#]+(`+upsUUIDSrc+`|[0-9a-f]{8,40})\b|\b(`+upsUUIDSrc+`)\b`, reI)
 	})
 	if upsResumeIntentRe == nil || upsPTResumeRe == nil || upsSessionIDRe2 == nil {

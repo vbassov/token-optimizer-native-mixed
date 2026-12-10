@@ -217,7 +217,7 @@ func dbPricingRoutingCardExact(c *dbCtx, model string) bool {
 	}
 	has := func(k string) bool { _, ok := cards[k]; return ok }
 	low := colPyLower(model)
-	if m := pySearch(colLegacyIDRe(), low); m != nil {
+	if m := reSearch(colLegacyIDRe(), low); m != nil {
 		major, _ := ptQGroup(m, 1)
 		minor, hasMinor := ptQGroup(m, 2)
 		family, _ := ptQGroup(m, 3)
@@ -230,7 +230,7 @@ func dbPricingRoutingCardExact(c *dbCtx, model string) bool {
 		}
 		return has(key)
 	}
-	if m := pySearch(colGenerationRe(), low); m != nil {
+	if m := reSearch(colGenerationRe(), low); m != nil {
 		family, _ := ptQGroup(m, 1)
 		major, _ := ptQGroup(m, 2)
 		minor, hasMinor := ptQGroup(m, 3)
@@ -333,7 +333,7 @@ func dbPricingNewestGenerationModel(c *dbCtx, family string) string {
 	var best *gen
 	bestKey, tie := "", false
 	for _, key := range keys {
-		m := pyMatch(dbPricingGenerationKeyRe(), key)
+		m := reMatch(dbPricingGenerationKeyRe(), key)
 		if m == nil {
 			continue
 		}

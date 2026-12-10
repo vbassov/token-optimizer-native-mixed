@@ -52,7 +52,7 @@ func (e *ptQEnv) inferredCaptureArgs(sid, trigger string) ptQCaptureArgs {
 
 // ptQSanitizeTrigger is _sanitize_trigger(trigger) for a str.
 func ptQSanitizeTrigger(trigger string) string {
-	if pyMatch(ptQTriggerAllowedRe(), trigger) == nil {
+	if reMatch(ptQTriggerAllowedRe(), trigger) == nil {
 		return "auto"
 	}
 	return trigger

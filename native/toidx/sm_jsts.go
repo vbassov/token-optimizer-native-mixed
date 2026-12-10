@@ -3,7 +3,7 @@ package main
 // sm_js.go: structure_map.summarize_js_ts_source and its line scanner
 // (_collect_js_ts_structure, _strip_js_ts_comments_and_strings and the regex
 // matchers), the pieces codemap_index reuses for JS/TS. The regexes are CPython
-// `re` patterns compiled through pyCompile (pyre.go), so the semantics are the
+// `re` patterns compiled through reCompile (pyre.go), so the semantics are the
 // same engine rules, not a translation by hand.
 
 import (
@@ -207,7 +207,7 @@ func smSplitNames(body string) []string {
 func smCompressJSImport(compact string) string {
 	re := smJS()
 	module := ""
-	if m := pySearch(re.importModule, compact); m != nil {
+	if m := reSearch(re.importModule, compact); m != nil {
 		if g, ok := smGroupN(m, 1); ok {
 			module = " from " + g
 		}
@@ -219,7 +219,7 @@ func smCompressJSImport(compact string) string {
 		}
 		return left + module
 	}
-	if m := pyMatch(re.importBrace, compact); m != nil {
+	if m := reMatch(re.importBrace, compact); m != nil {
 		body, _ := smGroupByName(m, "body")
 		names := smSplitNames(body)
 		preview := strings.Join(names[:min(3, len(names))], ", ")
@@ -233,7 +233,7 @@ func smCompressJSImport(compact string) string {
 
 // smCompressJSExportList is _compress_js_ts_export_list.
 func smCompressJSExportList(compact string) string {
-	m := pyMatch(smJS().exportList, compact)
+	m := reMatch(smJS().exportList, compact)
 	if m == nil {
 		return compact
 	}
@@ -251,7 +251,7 @@ func smCompressJSExportList(compact string) string {
 }
 
 func smMatchJSClass(clean, raw string, lineno int) (smClassSum, bool) {
-	m := pyMatch(smJS().class, clean)
+	m := reMatch(smJS().class, clean)
 	if m == nil {
 		return smClassSum{}, false
 	}
@@ -266,7 +266,7 @@ func smMatchJSClass(clean, raw string, lineno int) (smClassSum, bool) {
 
 func smMatchJSFunction(clean, raw string, lineno int) (smFnSum, bool) {
 	re := smJS()
-	if m := pyMatch(re.function, clean); m != nil {
+	if m := reMatch(re.function, clean); m != nil {
 		prefix, _ := smGroupByName(m, "prefix")
 		name, _ := smGroupByName(m, "name")
 		_, isAsync := smGroupByName(m, "async")
@@ -277,7 +277,7 @@ func smMatchJSFunction(clean, raw string, lineno int) (smFnSum, bool) {
 		}
 		return smFnSum{name: name, signature: sig, lineno: lineno, isAsync: isAsync}, true
 	}
-	m := pyMatch(re.varFunction, clean)
+	m := reMatch(re.varFunction, clean)
 	if m == nil {
 		return smFnSum{}, false
 	}
@@ -310,7 +310,7 @@ func smMatchJSSymbol(clean, raw string, lineno int) (smSymSum, bool) {
 		re   *regexp2.Regexp
 		kind string
 	}{{re.iface, "interface"}, {re.typ, "type"}, {re.enum, "enum"}} {
-		if m := pyMatch(k.re, clean); m != nil {
+		if m := reMatch(k.re, clean); m != nil {
 			prefix, _ := smGroupByName(m, "prefix")
 			name, _ := smGroupByName(m, "name")
 			exported := pyStrip(prefix) != ""
@@ -321,11 +321,11 @@ func smMatchJSSymbol(clean, raw string, lineno int) (smSymSum, bool) {
 			return smSymSum{kind: k.kind, name: name, signature: sig, lineno: lineno, exported: exported}, true
 		}
 	}
-	if m := pyMatch(re.exportDefault, clean); m != nil {
+	if m := reMatch(re.exportDefault, clean); m != nil {
 		name, _ := smGroupByName(m, "name")
 		return smSymSum{kind: "export", name: name, signature: "export default " + name, lineno: lineno, exported: true}, true
 	}
-	if m := pyMatch(re.exportList, clean); m != nil {
+	if m := reMatch(re.exportList, clean); m != nil {
 		bodyRaw, _ := smGroupByName(m, "body")
 		names := smSplitNames(bodyRaw)
 		body := strings.Join(names, ", ")
@@ -339,14 +339,14 @@ func smMatchJSSymbol(clean, raw string, lineno int) (smSymSum, bool) {
 
 func smMatchJSMethod(clean, raw string, lineno int, owner string) (smFnSum, bool) {
 	re := smJS()
-	if m := pyMatch(re.method, clean); m != nil {
+	if m := reMatch(re.method, clean); m != nil {
 		name, _ := smGroupByName(m, "name")
 		if !smJSMethodSkip[name] {
 			return smFnSum{name: name, signature: owner + "." + smNormalizeJSSignature(raw, name+"(...)"), lineno: lineno,
 				isAsync: strings.Contains(clean, "async ")}, true
 		}
 	}
-	if m := pyMatch(re.propArrow, clean); m != nil {
+	if m := reMatch(re.propArrow, clean); m != nil {
 		name, _ := smGroupByName(m, "name")
 		if !smJSMethodSkip[name] {
 			return smFnSum{name: name, signature: owner + "." + name + " = (...) =>", lineno: lineno,
@@ -397,7 +397,7 @@ func smCollectJS(source string) smJSStructure {
 			continue
 		}
 		if depth == 0 {
-			if pyMatch(re.imp, clean) != nil {
+			if reMatch(re.imp, clean) != nil {
 				imports = append(imports, smNormalizeJSSignature(raw, ""))
 			} else if c, ok := smMatchJSClass(clean, raw, lineno); ok {
 				classes = append(classes, c)

@@ -106,7 +106,7 @@ func bnRegex() *bnRegexps {
 	bnReOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := pyCompile(p, fl)
+			re, err := reCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -158,7 +158,7 @@ func bnClassify(filePath string) (string, bool) {
 	if ext == ".map" {
 		return "minified", true
 	}
-	if ext == ".log" || pySearch(bnRegex().rotated, name) != nil {
+	if ext == ".log" || reSearch(bnRegex().rotated, name) != nil {
 		return "log", true
 	}
 	if bnSourceSuffixes[ext] {
@@ -362,7 +362,7 @@ func bnIsErrorLine(line string, strict bool) bool {
 	if strict {
 		return false
 	}
-	return pySearch(bnRegex().important, line) != nil
+	return reSearch(bnRegex().important, line) != nil
 }
 
 // bnHeadTail is _format_head_tail.
@@ -519,7 +519,7 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 			if pyStrip(ln) == "[[package]]" {
 				inPkg = true
 			} else if inPkg {
-				if m := pyMatch(bnRegex().cargoName, ln); m != nil {
+				if m := reMatch(bnRegex().cargoName, ln); m != nil {
 					g, _ := smGroupN(m, 1)
 					pkgNames = append(pkgNames, g)
 					inPkg = false
@@ -587,7 +587,7 @@ func bnPreviewLog(in *bnInput) (string, int, error) {
 	haveFirst := false
 	for i, ln := range in.lines {
 		idx := i + 1
-		if m := pySearch(re.level, ln); m != nil {
+		if m := reSearch(re.level, ln); m != nil {
 			lvl, _ := smGroupN(m, 1)
 			switch lvl {
 			case "WARNING":
@@ -598,7 +598,7 @@ func bnPreviewLog(in *bnInput) (string, int, error) {
 			levels.add(lvl)
 		}
 		if !haveFirst {
-			if m := pySearch(re.timestamp, ln); m != nil {
+			if m := reSearch(re.timestamp, ln); m != nil {
 				firstTS, haveFirst = m.String(), true
 			}
 		}
@@ -610,7 +610,7 @@ func bnPreviewLog(in *bnInput) (string, int, error) {
 		}
 	}
 	for i := len(in.lines) - 1; i >= 0; i-- {
-		if m := pySearch(re.timestamp, in.lines[i]); m != nil {
+		if m := reSearch(re.timestamp, in.lines[i]); m != nil {
 			lastTS = m.String()
 			break
 		}
@@ -897,7 +897,7 @@ func bnErrKeyMatch(k string) (bool, error) {
 		prrHandOff(bnHandOffUnicode)
 		return false, errBNUnsure
 	}
-	return pyMatch(bnRegex().errorKey, k) != nil, nil
+	return reMatch(bnRegex().errorKey, k) != nil, nil
 }
 
 func bnPreviewJSONL(in *bnInput) (string, int, error) {
@@ -1511,7 +1511,7 @@ func bnPreviewGenerated(in *bnInput) (string, int, error) {
 	case ".snap":
 		var exports []string
 		for _, ln := range in.lines {
-			if m := pyMatch(bnRegex().snapExport, ln); m != nil {
+			if m := reMatch(bnRegex().snapExport, ln); m != nil {
 				g, _ := smGroupN(m, 1)
 				exports = append(exports, g)
 			}

@@ -1020,7 +1020,7 @@ func ssStructDetectImports(path string) []any {
 	}
 	root := ssStructResolve(ssStructDirname(ssStructPathlib(path)))
 	rootKey := ssStructLower(root)
-	for _, mt := range pyFindAll(ssStructImportRe(), content) {
+	for _, mt := range reFindAll(ssStructImportRe(), content) {
 		imp, _, _, _ := pyreGroup(mt, 1)
 		var joined string
 		switch {

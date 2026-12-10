@@ -180,7 +180,7 @@ func (e *ptQEnv) upsLastTurnOf(sidSafe string) (upsLastTurn, bool) {
 			}
 			if len(s) >= 19 && ptQASCII(s[:19]) {
 				head := s[:19]
-				if pyMatch(upsTurnTimeRe(), head) == nil {
+				if reMatch(upsTurnTimeRe(), head) == nil {
 					ptQFail("timestamp shape strptime may read differently")
 				}
 				// Transcript timestamps are UTC; an impossible date is a ValueError (no age).

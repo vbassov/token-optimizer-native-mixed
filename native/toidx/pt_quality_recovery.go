@@ -142,12 +142,12 @@ func ptExtractSessionUUID(sid string) string {
 		return ""
 	}
 	if strings.HasPrefix(sid, "rollout-") {
-		if m := pySearch(ptQRolloutRe(), sid); m != nil {
+		if m := reSearch(ptQRolloutRe(), sid); m != nil {
 			g, _ := ptQGroup(m, 1)
 			return g
 		}
 	}
-	if pyMatch(ptQUUIDRe(), sid) != nil {
+	if reMatch(ptQUUIDRe(), sid) != nil {
 		return sid
 	}
 	return ""

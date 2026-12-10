@@ -2,7 +2,7 @@ package main
 
 // pyre: a small Python-`re`-compatible layer over github.com/dlclark/regexp2.
 //
-// pyCompile parses a CPython `re` pattern (str pattern, Python 3.9+ syntax)
+// reCompile parses a CPython `re` pattern (str pattern, Python 3.9+ syntax)
 // into a tree and writes it back out as a regexp2 (.NET dialect) pattern whose
 // matching is identical. Anything it cannot translate exactly is an error, so
 // nothing silently differs. What the translation pins down explicitly instead
@@ -26,7 +26,7 @@ package main
 //     off when the subject holds a character those equivalences touch.
 //   - Every capture group gets its Python number (unnamed groups are written
 //     as explicit (?<N>...), named ones keep their name and land on the same
-//     number; pyCompile verifies this), so Match.GroupByNumber(n) and
+//     number; reCompile verifies this), so Match.GroupByNumber(n) and
 //     Match.GroupByName(name) mean what m.group(n) / m.group(name) mean.
 //     An unmatched group has len(g.Captures) == 0 (Python: None).
 //   - A repeat whose body can match the empty string (other than ?, {0,1},
@@ -82,9 +82,9 @@ func pyreErr(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", errPyreUnsupported, fmt.Sprintf(format, args...))
 }
 
-// pyCompile compiles a Python re pattern (see the file comment for what is
+// reCompile compiles a Python re pattern (see the file comment for what is
 // translated and what is rejected).
-func pyCompile(pattern string, flags int) (*regexp2.Regexp, error) {
+func reCompile(pattern string, flags int) (*regexp2.Regexp, error) {
 	if flags&^(reI|reM|reS|reX) != 0 {
 		return nil, pyreErr("unsupported flags %#x", flags)
 	}
@@ -102,9 +102,9 @@ func pyCompile(pattern string, flags int) (*regexp2.Regexp, error) {
 	return re, nil
 }
 
-// mustPy is pyCompile that panics, for package-level variables.
+// mustPy is reCompile that panics, for package-level variables.
 func mustPy(pattern string, flags int) *regexp2.Regexp {
-	re, err := pyCompile(pattern, flags)
+	re, err := reCompile(pattern, flags)
 	if err != nil {
 		panic(err)
 	}
@@ -231,20 +231,20 @@ func pyreFullmatchRunes(re *regexp2.Regexp, rs []rune) (*regexp2.Match, error) {
 	return pyreFindAt(pyreVariant(re, pyreVarFull), rs, 0)
 }
 
-// pySearch is re.search: the first match, or nil.
-func pySearch(re *regexp2.Regexp, s string) *regexp2.Match {
+// reSearch is re.search: the first match, or nil.
+func reSearch(re *regexp2.Regexp, s string) *regexp2.Match {
 	m, _ := pyreFindAt(re, []rune(s), 0)
 	return m
 }
 
-// pyMatch is re.match: a match anchored at index 0, or nil.
-func pyMatch(re *regexp2.Regexp, s string) *regexp2.Match {
+// reMatch is re.match: a match anchored at index 0, or nil.
+func reMatch(re *regexp2.Regexp, s string) *regexp2.Match {
 	m, _ := pyreMatchAt(re, []rune(s), 0)
 	return m
 }
 
-// pyFullmatch is re.fullmatch, or nil.
-func pyFullmatch(re *regexp2.Regexp, s string) *regexp2.Match {
+// reFullmatch is re.fullmatch, or nil.
+func reFullmatch(re *regexp2.Regexp, s string) *regexp2.Match {
 	m, _ := pyreFullmatchRunes(re, []rune(s))
 	return m
 }
@@ -269,8 +269,8 @@ func pyreFindAllRunes(re *regexp2.Regexp, rs []rune) ([]*regexp2.Match, error) {
 	return out, nil
 }
 
-// pyFindAll returns every match like re.finditer (not re.findall's strings).
-func pyFindAll(re *regexp2.Regexp, s string) []*regexp2.Match {
+// reFindAll returns every match like re.finditer (not re.findall's strings).
+func reFindAll(re *regexp2.Regexp, s string) []*regexp2.Match {
 	ms, _ := pyreFindAllRunes(re, []rune(s))
 	return ms
 }
@@ -309,8 +309,8 @@ func pyreSubRunes(re *regexp2.Regexp, rs []rune, repl func(m *regexp2.Match) str
 	return append(out, rs[last:]...), nil
 }
 
-// pySub is re.sub(pattern, repl, s, count) with a callable repl.
-func pySub(re *regexp2.Regexp, s string, repl func(m *regexp2.Match) string, count int) string {
+// reSub is re.sub(pattern, repl, s, count) with a callable repl.
+func reSub(re *regexp2.Regexp, s string, repl func(m *regexp2.Match) string, count int) string {
 	rs := []rune(s)
 	out, _ := pyreSubRunes(re, rs, repl, count)
 	if len(out) == len(rs) && (len(rs) == 0 || &out[0] == &rs[0]) {
@@ -319,10 +319,10 @@ func pySub(re *regexp2.Regexp, s string, repl func(m *regexp2.Match) string, cou
 	return string(out)
 }
 
-// pySplit is re.split(pattern, s) (CPython 3.7+ rules, captured groups
+// reSplit is re.split(pattern, s) (CPython 3.7+ rules, captured groups
 // included). A group that did not take part in a match yields "" where Python
 // yields None.
-func pySplit(re *regexp2.Regexp, s string) []string {
+func reSplit(re *regexp2.Regexp, s string) []string {
 	rs := []rune(s)
 	ngroups := len(re.GetGroupNumbers()) - 1
 	var out []string

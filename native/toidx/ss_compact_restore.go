@@ -45,7 +45,7 @@ var (
 // _neutralize_recovered_body (compiled lazily: a translation failure hands off).
 func ssRoleLineRe() *regexp2.Regexp {
 	ssRoleOnce.Do(func() {
-		ssRoleRe, _ = pyCompile(`^(\s*)(system|assistant|user|human|developer|tool|instructions?)(\s*:)`, reI|reM)
+		ssRoleRe, _ = reCompile(`^(\s*)(system|assistant|user|human|developer|tool|instructions?)(\s*:)`, reI|reM)
 	})
 	if ssRoleRe == nil {
 		ptQFail("_neutralize_recovered_body regex this port cannot translate")
@@ -252,11 +252,11 @@ func ssNeutralize(text string, limit int) string {
 	}
 	text = b.String()
 	re1, _ := upsRecoveredRegexps()
-	text = pySub(re1, text, func(m *regexp2.Match) string {
+	text = reSub(re1, text, func(m *regexp2.Match) string {
 		g, _ := ptQGroup(m, 1)
 		return "(" + g
 	}, 0)
-	text = pySub(ssRoleLineRe(), text, func(m *regexp2.Match) string {
+	text = reSub(ssRoleLineRe(), text, func(m *regexp2.Match) string {
 		g1, _ := ptQGroup(m, 1)
 		g2, _ := ptQGroup(m, 2)
 		g3, _ := ptQGroup(m, 3)
@@ -356,7 +356,7 @@ func ssMergeEarlier(e *ptQEnv, primary ptQCheckpoint, older []ptQCheckpoint) str
 		stamp := "unknown-time"
 		if gen, isStr := ptQGet(side, "generated", nil).(string); isStr && pyStrip(gen) != "" {
 			stamp = pyHead(pyStrip(gen), 16)
-		} else if m := pySearch(ssStampRe(), cp.filename); m != nil {
+		} else if m := reSearch(ssStampRe(), cp.filename); m != nil {
 			stamp, _ = ptQGroup(m, 1)
 		}
 		cts := ssTaskState(side)

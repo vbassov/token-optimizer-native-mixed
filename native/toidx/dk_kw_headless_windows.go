@@ -254,7 +254,7 @@ func dkKwResolveStrict(p string) string {
 // dkKwValidArg is _keepwarm_valid_arg(value).
 func dkKwValidArg(v any) bool {
 	s, ok := v.(string)
-	return ok && pyMatch(dkKwArgRe(), s) != nil
+	return ok && reMatch(dkKwArgRe(), s) != nil
 }
 
 // kwFireHeadless is fire_headless(facade, record, now=..., live=live,
@@ -838,7 +838,7 @@ func (c *dkModCtx) kwRunPing(command []string, cwd string, env []string, ctxV an
 	fields := []any{ptQGet(data, "errors", nil), ptQGet(data, "result", nil), ptQGet(data, "error", nil),
 		dkKwDecodeReplace(res.stderr)}
 	for _, f := range fields {
-		if pySearch(dkKwRateRe(), dkModHead(dkKwPyStr(f), 4096)) != nil {
+		if reSearch(dkKwRateRe(), dkModHead(dkKwPyStr(f), 4096)) != nil {
 			return dkModSet(row, "reason", "rate-limited")
 		}
 	}

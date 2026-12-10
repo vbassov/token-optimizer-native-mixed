@@ -272,7 +272,7 @@ var (
 )
 
 func ptQDropDateSuffix(m string) string {
-	return pySub(ptQDateSuffixRe(), m, func(*regexp2.Match) string { return "" }, 0)
+	return reSub(ptQDateSuffixRe(), m, func(*regexp2.Match) string { return "" }, 0)
 }
 
 // ptQGroup is m.group(n) ("" and false for None).
@@ -338,9 +338,9 @@ func ptClaudeModelWindow(modelStr string) int64 {
 	oneM := strings.Contains(m, "[1m]") || strings.Contains(m, "1000k")
 	m = pyStrip(strings.ReplaceAll(m, "[1m]", ""))
 	m = pyStrip(ptQDropDateSuffix(m))
-	match := pyMatch(ptQModelIDRe(), m)
+	match := reMatch(ptQModelIDRe(), m)
 	if match == nil {
-		if pySearch(ptQLegacyIDRe(), m) != nil || pySearch(ptQOldClaudeRe(), m) != nil || strings.Contains(m, "instant") {
+		if reSearch(ptQLegacyIDRe(), m) != nil || reSearch(ptQOldClaudeRe(), m) != nil || strings.Contains(m, "instant") {
 			return 200_000
 		}
 		return 1_000_000
@@ -589,7 +589,7 @@ func ptPlain46Family(model *string) string {
 		return ""
 	}
 	m = pyStrip(ptQDropDateSuffix(m))
-	match := pyMatch(ptQModelIDRe(), m)
+	match := reMatch(ptQModelIDRe(), m)
 	if match == nil {
 		return ""
 	}
@@ -620,7 +620,7 @@ func (e *ptQEnv) promotePlain46Window(model *string, window int64, contextTokens
 	}
 	configured := e.configuredModelString()
 	if strings.Contains(configured, "[1m]") {
-		c := pyMatch(ptQModelIDRe(), ptQDropDateSuffix(pyStrip(strings.ReplaceAll(configured, "[1m]", ""))))
+		c := reMatch(ptQModelIDRe(), ptQDropDateSuffix(pyStrip(strings.ReplaceAll(configured, "[1m]", ""))))
 		if c != nil {
 			g1, _ := ptQGroup(c, 1)
 			g2, ok2 := ptQGroup(c, 2)
@@ -662,7 +662,7 @@ func ptQBigOfFloat(f float64) *big.Int {
 func ptHostParseInt(raw string) *big.Int {
 	text := pyStrip(raw)
 	if pyStrLen(text) <= 32 {
-		if pyMatch(ptQHostSciRe(), text) != nil {
+		if reMatch(ptQHostSciRe(), text) != nil {
 			f, err := strconv.ParseFloat(text, 64)
 			if err != nil {
 				if ne, ok := err.(*strconv.NumError); !ok || ne.Err != strconv.ErrRange {
@@ -674,8 +674,8 @@ func ptHostParseInt(raw string) *big.Int {
 			}
 			return ptQBigOfFloat(f)
 		}
-		if pyMatch(ptQHostGroupedRe(), text) != nil {
-			digits := pySub(ptQHostSeparatorRe(), text, func(*regexp2.Match) string { return "" }, 0)
+		if reMatch(ptQHostGroupedRe(), text) != nil {
+			digits := reSub(ptQHostSeparatorRe(), text, func(*regexp2.Match) string { return "" }, 0)
 			z, ok := new(big.Int).SetString(digits, 10)
 			if !ok {
 				ptQFail("grouped host number")
@@ -683,7 +683,7 @@ func ptHostParseInt(raw string) *big.Int {
 			return z
 		}
 	}
-	m := pyMatch(ptQHostIntPrefixRe(), text)
+	m := reMatch(ptQHostIntPrefixRe(), text)
 	if m == nil {
 		return nil
 	}
@@ -771,7 +771,7 @@ func ptModelSettingsWindow(model *string, modelSettings any) (any, string, bool)
 	raw := ptQLower(pyStrip(*model))
 	canon := ptCanonicalCompactModelID(*model)
 	family := ""
-	if fm := pyMatch(ptQModelIDRe(), canon); fm != nil {
+	if fm := reMatch(ptQModelIDRe(), canon); fm != nil {
 		family, _ = ptQGroup(fm, 1)
 	}
 	for _, matchFamily := range []bool{false, true} {
@@ -908,7 +908,7 @@ func (e *ptQEnv) resolveCompactWindow(model *string) ptQCompactWindow {
 	}
 
 	if hasPct {
-		if m := pyMatch(ptQHostFloatPrefixRe(), pyStrip(rawPct)); m != nil {
+		if m := reMatch(ptQHostFloatPrefixRe(), pyStrip(rawPct)); m != nil {
 			pct, err := strconv.ParseFloat(m.String(), 64)
 			if err != nil {
 				if ne, ok := err.(*strconv.NumError); !ok || ne.Err != strconv.ErrRange {

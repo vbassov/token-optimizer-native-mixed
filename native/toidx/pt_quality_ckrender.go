@@ -39,8 +39,8 @@ func ptQStripANSI(s string) string {
 	if !strings.ContainsRune(s, 0x1b) && !strings.ContainsRune(s, 7) {
 		return s
 	}
-	s = pySub(ptQAnsiEscapeRe(), s, func(*regexp2.Match) string { return "" }, 0)
-	return pySub(ptQBelRe(), s, func(*regexp2.Match) string { return "" }, 0)
+	s = reSub(ptQAnsiEscapeRe(), s, func(*regexp2.Match) string { return "" }, 0)
+	return reSub(ptQBelRe(), s, func(*regexp2.Match) string { return "" }, 0)
 }
 
 // ---- fill phrases -----------------------------------------------------------------------

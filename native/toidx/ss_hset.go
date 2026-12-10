@@ -523,7 +523,7 @@ func ssHSetSetupAllHooks(c *ssCtx) (res ssHSetResult) {
 						ptQFail("hook_heal_command_unicode")
 					}
 					hasPath := strings.Contains(existing, ".py") || strings.Contains(rs, ".py")
-					winStale := existing != rs && pySearch(ssHSetNulRe(), existing) != nil
+					winStale := existing != rs && reSearch(ssHSetNulRe(), existing) != nil
 					guardStale := strings.Contains(rs, "[ -r ") && !strings.Contains(existing, "[ -r ")
 					rootIn := strings.Contains(strings.ReplaceAll(existing, `\`, "/"), rootSlash)
 					if (!hasPath || rootIn) && !winStale && !guardStale {

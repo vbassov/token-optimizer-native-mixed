@@ -27,7 +27,7 @@ func ptFindRegex() *ptFindRegexps {
 	ptFindOnce.Do(func() {
 		var firstErr error
 		c := func(p string) *regexp2.Regexp {
-			re, err := pyCompile(p, 0)
+			re, err := reCompile(p, 0)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -61,14 +61,14 @@ func pyShlexQuote(re *ptFindRegexps, s string) string {
 	if s == "" {
 		return "''"
 	}
-	if pySearch(re.shlexUnsafe, s) == nil {
+	if reSearch(re.shlexUnsafe, s) == nil {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
 }
 
 func ptFindName(re *ptFindRegexps, name string) string {
-	if pySearch(re.needsQuote, name) != nil {
+	if reSearch(re.needsQuote, name) != nil {
 		return pyShlexQuote(re, name)
 	}
 	return name
@@ -156,7 +156,7 @@ func ptFindCommandScope(re *ptFindRegexps, command string) ([]string, bool) {
 	i := 0
 	for i < len(rest) {
 		t := rest[i]
-		if ptFindGlobalOpts[t] || pyFullmatch(re.optO, t) != nil {
+		if ptFindGlobalOpts[t] || reFullmatch(re.optO, t) != nil {
 			i++
 		} else if t == "-D" {
 			i += 2
@@ -223,7 +223,7 @@ func ptFindRecount(re *ptFindRegexps, text string, paths []string) bool {
 			if err != nil || len(t) < 2 {
 				return false
 			}
-			m := pyFullmatch(re.recount, t[1])
+			m := reFullmatch(re.recount, t[1])
 			if m == nil {
 				return false
 			}
@@ -266,7 +266,7 @@ func ptFindRecount(re *ptFindRegexps, text string, paths []string) bool {
 // ptCompressFind is bash_compress._compress_find; ok=false when this port
 // is not sure.
 func ptCompressFind(re *ptFindRegexps, gre *ptGitRegexps, output, command string) (string, bool) {
-	if pySearch(gre.ambiguous, output) != nil {
+	if reSearch(gre.ambiguous, output) != nil {
 		return output, true
 	}
 	var paths []string
@@ -286,8 +286,8 @@ func ptCompressFind(re *ptFindRegexps, gre *ptGitRegexps, output, command string
 		return output, true
 	}
 	for _, p := range paths {
-		if pyStrLen(p) > 1024 || p != pyStrip(p) || strings.HasPrefix(p, "find:") || pySearch(re.ctrl, p) != nil ||
-			strings.Contains(p, "//") || (pyStrLen(p) > 1 && strings.HasSuffix(p, "/")) || pyMatch(re.columns, p) != nil {
+		if pyStrLen(p) > 1024 || p != pyStrip(p) || strings.HasPrefix(p, "find:") || reSearch(re.ctrl, p) != nil ||
+			strings.Contains(p, "//") || (pyStrLen(p) > 1 && strings.HasSuffix(p, "/")) || reMatch(re.columns, p) != nil {
 			return output, true
 		}
 	}

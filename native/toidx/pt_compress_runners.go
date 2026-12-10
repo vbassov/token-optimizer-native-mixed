@@ -30,7 +30,7 @@ func ptRunnerRegex() *ptRunnerRegexps {
 	ptRunnerOnce.Do(func() {
 		var firstErr error
 		c := func(p string) *regexp2.Regexp {
-			re, err := pyCompile(p, 0)
+			re, err := reCompile(p, 0)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -76,7 +76,7 @@ func ptRunnerRegex() *ptRunnerRegexps {
 
 func ptMatches(s string, res ...*regexp2.Regexp) bool {
 	for _, re := range res {
-		if pyMatch(re, s) != nil {
+		if reMatch(re, s) != nil {
 			return true
 		}
 	}
@@ -175,18 +175,18 @@ func ptCompressGoTest(re *ptRunnerRegexps, output string) string {
 	}
 	for _, ln := range lines {
 		switch {
-		case pyMatch(re.goRun, ln) != nil:
+		case reMatch(re.goRun, ln) != nil:
 			if len(pendingLogs) > 0 {
 				flush(true)
 			}
 			pendingRun, hasRun, inLog = ln, true, false
-		case pyMatch(re.goPass, ln) != nil:
+		case reMatch(re.goPass, ln) != nil:
 			passed++
 			pendingRun, hasRun, pendingLogs, inLog = "", false, nil, false
-		case pyMatch(re.goSkip, ln) != nil:
+		case reMatch(re.goSkip, ln) != nil:
 			skipped++
 			pendingRun, hasRun, pendingLogs, inLog = "", false, nil, false
-		case pyMatch(re.goFail, ln) != nil:
+		case reMatch(re.goFail, ln) != nil:
 			failed++
 			flush(false)
 			kept = append(kept, ln)
@@ -203,8 +203,8 @@ func ptCompressGoTest(re *ptRunnerRegexps, output string) string {
 			} else {
 				pendingRun, hasRun, inLog = "", false, false
 			}
-		case hasRun && pySearch(re.goFailureSignal, ln) == nil &&
-			(pyMatch(re.goTestFileLine, ln) != nil ||
+		case hasRun && reSearch(re.goFailureSignal, ln) == nil &&
+			(reMatch(re.goTestFileLine, ln) != nil ||
 				(inLog && (strings.HasPrefix(ln, " ") || strings.HasPrefix(ln, "\t")) && pyStrip(ln) != "")):
 			pendingLogs = append(pendingLogs, ln)
 			inLog = true
@@ -254,7 +254,7 @@ func ptCompressCargoTest(re *ptRunnerRegexps, output string) string {
 	}
 	hasResult, hasRun := false, false
 	for _, ln := range lines {
-		if pyMatch(re.cargoResult, ln) != nil {
+		if reMatch(re.cargoResult, ln) != nil {
 			hasResult = true
 		}
 		if ptMatches(ln, re.cargoRunning, re.cargoOK, re.cargoFailed) {
@@ -273,18 +273,18 @@ func ptCompressCargoTest(re *ptRunnerRegexps, output string) string {
 			suite, suiteEmitted = pyStrip(ln), false
 			continue
 		}
-		if !inFailures && pyMatch(re.cargoRunning, ln) != nil {
+		if !inFailures && reMatch(re.cargoRunning, ln) != nil {
 			continue
 		}
-		if !inFailures && pyMatch(re.cargoOK, ln) != nil {
+		if !inFailures && reMatch(re.cargoOK, ln) != nil {
 			okCount++
 			continue
 		}
-		if !inFailures && pyMatch(re.cargoIgnored, ln) != nil {
+		if !inFailures && reMatch(re.cargoIgnored, ln) != nil {
 			ignored++
 			continue
 		}
-		if pyMatch(re.cargoFailed, ln) != nil {
+		if reMatch(re.cargoFailed, ln) != nil {
 			failedTests = append(failedTests, ln)
 			errSignal = true
 			continue
@@ -294,7 +294,7 @@ func ptCompressCargoTest(re *ptRunnerRegexps, output string) string {
 			kept = append(kept, ln)
 			continue
 		}
-		if pyMatch(re.cargoResult, ln) != nil {
+		if reMatch(re.cargoResult, ln) != nil {
 			inFailures, suiteEmitted = false, true
 			if strings.Contains(ln, "FAILED") {
 				errSignal = true
@@ -313,7 +313,7 @@ func ptCompressCargoTest(re *ptRunnerRegexps, output string) string {
 		if pyStrip(ln) == "" {
 			continue
 		}
-		if pySearch(re.cargoErrorSignal, ln) != nil {
+		if reSearch(re.cargoErrorSignal, ln) != nil {
 			errSignal = true
 			if suite != "" && !suiteEmitted {
 				kept = append(kept, "["+suite+"]")
@@ -359,7 +359,7 @@ func ptCompressNodeTest(re *ptRunnerRegexps, output string) string {
 	var summary []string
 	anyFail := false
 	for _, ln := range lines {
-		if pyMatch(re.nodeSummary, ln) != nil {
+		if reMatch(re.nodeSummary, ln) != nil {
 			summary = append(summary, ln)
 		}
 		if ptMatches(ln, re.nodeTapFail, re.nodeSpecFail) {
@@ -374,18 +374,18 @@ func ptCompressNodeTest(re *ptRunnerRegexps, output string) string {
 	n := len(lines)
 	for i := 0; i < n; {
 		ln := lines[i]
-		if pyMatch(re.nodeSummary, ln) != nil {
+		if reMatch(re.nodeSummary, ln) != nil {
 			i++
 			continue
 		}
-		if pyMatch(re.nodeTapOK, ln) != nil {
+		if reMatch(re.nodeTapOK, ln) != nil {
 			passed++
 			i++
 			if i < n && pyStrip(lines[i]) == "---" {
 				j := i + 1
 				yamlOnly := true
 				for j < n && pyStrip(lines[j]) != "..." {
-					if pyMatch(re.nodeYamlPassKey, lines[j]) == nil {
+					if reMatch(re.nodeYamlPassKey, lines[j]) == nil {
 						yamlOnly = false
 						break
 					}
@@ -397,7 +397,7 @@ func ptCompressNodeTest(re *ptRunnerRegexps, output string) string {
 			}
 			continue
 		}
-		if pyMatch(re.nodeSpecOK, ln) != nil {
+		if reMatch(re.nodeSpecOK, ln) != nil {
 			passed++
 			i++
 			continue
@@ -410,8 +410,8 @@ func ptCompressNodeTest(re *ptRunnerRegexps, output string) string {
 			i++
 			continue
 		}
-		if anyFail && pyMatch(re.nodeTapSubtest, ln) != nil {
-			if i+1 < n && pyMatch(re.nodeTapOK, lines[i+1]) != nil {
+		if anyFail && reMatch(re.nodeTapSubtest, ln) != nil {
+			if i+1 < n && reMatch(re.nodeTapOK, lines[i+1]) != nil {
 				i++
 				continue
 			}

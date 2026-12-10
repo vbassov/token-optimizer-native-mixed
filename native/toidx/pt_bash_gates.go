@@ -35,7 +35,7 @@ func ptGateRegex() *ptGateRegexps {
 	ptGateOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := pyCompile(p, fl)
+			re, err := reCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -343,7 +343,7 @@ func ptStageHasExplicitLimit(re *ptGateRegexps, tokens []string) bool {
 			if a == "-n" || (strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.Contains(a[1:], "n")) {
 				return true
 			}
-			if pySearch(re.sedRange, a) != nil {
+			if reSearch(re.sedRange, a) != nil {
 				return true
 			}
 		}
@@ -358,7 +358,7 @@ func ptHasExplicitOutputLimit(re *ptGateRegexps, command string) bool {
 	}
 	toks := ptTokenizeShell(command)
 	if toks == nil {
-		return pySearch(re.sedFallback, command) != nil || pySearch(re.headTailFallback, command) != nil
+		return reSearch(re.sedFallback, command) != nil || reSearch(re.headTailFallback, command) != nil
 	}
 	var stage []ptShTok
 	check := func() bool {
@@ -383,11 +383,11 @@ func ptIsDeliberateContentRead(re *ptGateRegexps, command string) bool {
 	if command == "" {
 		return false
 	}
-	if pySearch(re.jq, command) != nil || pySearch(re.inlineScript, command) != nil {
+	if reSearch(re.jq, command) != nil || reSearch(re.inlineScript, command) != nil {
 		return true
 	}
 	var segs []string
-	for _, s := range pySplit(re.chainSplit, pyStrip(command)) {
+	for _, s := range reSplit(re.chainSplit, pyStrip(command)) {
 		if t := pyStrip(s); t != "" {
 			segs = append(segs, t)
 		}
@@ -397,7 +397,7 @@ func ptIsDeliberateContentRead(re *ptGateRegexps, command string) bool {
 	}
 	anyCat := false
 	for _, s := range segs {
-		if pyMatch(re.catMatch, s) != nil {
+		if reMatch(re.catMatch, s) != nil {
 			anyCat = true
 			break
 		}
@@ -406,7 +406,7 @@ func ptIsDeliberateContentRead(re *ptGateRegexps, command string) bool {
 		return false
 	}
 	for _, s := range segs {
-		if pyMatch(re.catSeg, s) == nil || strings.Contains(s, "|") {
+		if reMatch(re.catSeg, s) == nil || strings.Contains(s, "|") {
 			return false
 		}
 	}

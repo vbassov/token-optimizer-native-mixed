@@ -44,7 +44,7 @@ func upsClaudePriceKey(model string, models map[string]map[string]float64) strin
 		return ""
 	}
 	lower := ptQLower(model)
-	if m := pySearch(upsLegacyIDRe(), lower); m != nil {
+	if m := reSearch(upsLegacyIDRe(), lower); m != nil {
 		major, _ := ptQGroup(m, 1)
 		minor, _ := ptQGroup(m, 2)
 		family, _ := ptQGroup(m, 3)
@@ -59,7 +59,7 @@ func upsClaudePriceKey(model string, models map[string]map[string]float64) strin
 		}
 		return ptQNormalizeModelName(model)
 	}
-	if m := pySearch(upsGenerationRe(), lower); m != nil {
+	if m := reSearch(upsGenerationRe(), lower); m != nil {
 		family, _ := ptQGroup(m, 1)
 		major, _ := ptQGroup(m, 2)
 		minor, _ := ptQGroup(m, 3)

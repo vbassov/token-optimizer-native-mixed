@@ -242,8 +242,8 @@ var (
 // breaking the whole binary at start-up).
 func upsRecoveredRegexps() (*regexp2.Regexp, *regexp2.Regexp) {
 	upsRecoveredOnce.Do(func() {
-		upsRecoveredRe1, _ = pyCompile(`\[(\s*/?\s*RECOVERED\b)`, reI)
-		upsRecoveredRe2, _ = pyCompile(`^(\s*)(system|assistant|user|human|developer|tool|instructions?)(\s*:)`, reI)
+		upsRecoveredRe1, _ = reCompile(`\[(\s*/?\s*RECOVERED\b)`, reI)
+		upsRecoveredRe2, _ = reCompile(`^(\s*)(system|assistant|user|human|developer|tool|instructions?)(\s*:)`, reI)
 	})
 	if upsRecoveredRe1 == nil || upsRecoveredRe2 == nil {
 		ptQFail("_safe_recovered_scalar regex this port cannot translate")
@@ -285,11 +285,11 @@ func upsSafeRecovered(value any, limit int) string {
 	}
 	text = b.String()
 	re1, re2 := upsRecoveredRegexps()
-	text = pySub(re1, text, func(m *regexp2.Match) string {
+	text = reSub(re1, text, func(m *regexp2.Match) string {
 		g, _ := ptQGroup(m, 1)
 		return "(" + g
 	}, 0)
-	text = pySub(re2, text, func(m *regexp2.Match) string {
+	text = reSub(re2, text, func(m *regexp2.Match) string {
 		g1, _ := ptQGroup(m, 1)
 		g2, _ := ptQGroup(m, 2)
 		g3, _ := ptQGroup(m, 3)

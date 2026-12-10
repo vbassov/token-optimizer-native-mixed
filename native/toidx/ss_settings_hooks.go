@@ -80,15 +80,15 @@ func ssHookCommandIdentity(cmd string) string {
 	// settings.json copy and the current line are still one hook.
 	cmd = hookCmdLegacy(cmd)
 	if strings.Contains(cmd, `D="$(ls -d `) {
-		cmd = pySub(ssResolverRe(), cmd, func(*regexp2.Match) string { return `D=""` }, 0)
+		cmd = reSub(ssResolverRe(), cmd, func(*regexp2.Match) string { return `D=""` }, 0)
 	}
 	// A hooks.json command names its handler after the front door (toidx hook,
 	// or run.py in older releases); the shell text around it is not identity.
-	if m := pySearch(ssDoorRe(), cmd); m != nil {
+	if m := reSearch(ssDoorRe(), cmd); m != nil {
 		cmd, _, _, _ = pyreGroup(m, 1)
 	}
 	if strings.Contains(cmd, "$(") || strings.Contains(cmd, "`") {
-		if m := pySearch(ssPyNameRe(), cmd); m != nil {
+		if m := reSearch(ssPyNameRe(), cmd); m != nil {
 			script, _, _, _ := pyreGroup(m, 1)
 			rs := []rune(cmd)
 			cut := -1
@@ -442,7 +442,7 @@ func ssStatuslineJSInCommand(cmd string) (start, end int, path string, ok bool) 
 	if pyUnicodeRisky(cmd) {
 		ptQFail("statusline_cmd_unicode")
 	}
-	m := pySearch(ssStatuslineJSRe(), cmd)
+	m := reSearch(ssStatuslineJSRe(), cmd)
 	if m == nil {
 		return 0, 0, "", false
 	}
@@ -464,7 +464,7 @@ func ssStatuslineCmdIsOurs(v any) bool {
 		return true
 	}
 	var parts []string
-	for _, s := range pySplit(ssStatuslineSplit(), ssPyLower(p)) {
+	for _, s := range reSplit(ssStatuslineSplit(), ssPyLower(p)) {
 		if s != "" {
 			parts = append(parts, s)
 		}
@@ -567,7 +567,7 @@ func ssMigrateStatuslineToStable(c *ssCtx) (bool, error) {
 	if pyUnicodeRisky(cmd) {
 		ptQFail("statusline_cmd_unicode")
 	}
-	m := pySearch(ssStatuslineMigrRe(), strings.ReplaceAll(cmd, `\`, "/"))
+	m := reSearch(ssStatuslineMigrRe(), strings.ReplaceAll(cmd, `\`, "/"))
 	if m == nil {
 		return false, nil
 	}

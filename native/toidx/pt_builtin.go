@@ -41,7 +41,7 @@ func ptBuiltinRegex() *ptBuiltinRegexps {
 	ptBuiltinOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := pyCompile(p, fl)
+			re, err := reCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -155,7 +155,7 @@ func (b *ptBuiltinRegexps) isErrorOrWarning(vis *ptVisRegexps, line string) bool
 	if ptHasPrefixAny(st, []string{"rg:", "grep:", "Error:", "Warning:", "FATAL:", "ERROR:"}) {
 		return true
 	}
-	return ptIsErrorOrFailureLine(vis, st, false, true) || pySearch(b.errWarn, st) != nil
+	return ptIsErrorOrFailureLine(vis, st, false, true) || reSearch(b.errWarn, st) != nil
 }
 
 func (b *ptBuiltinRegexps) trimMatch(vis *ptVisRegexps, body string) string {
@@ -224,7 +224,7 @@ func ptCompressGrepContent(b *ptBuiltinRegexps, vis *ptVisRegexps, text string, 
 			errs = append(errs, ln)
 			continue
 		}
-		m := pyMatch(b.contentLine, ln)
+		m := reMatch(b.contentLine, ln)
 		if m == nil {
 			return "", true
 		}
@@ -325,7 +325,7 @@ func ptCompressGrepCount(b *ptBuiltinRegexps, text string) (string, bool) {
 			errs = append(errs, ln)
 			continue
 		}
-		m := pyMatch(b.countLine, ln)
+		m := reMatch(b.countLine, ln)
 		if m == nil {
 			return "", true
 		}

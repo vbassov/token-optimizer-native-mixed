@@ -70,10 +70,10 @@ func upsResumeCuesOf(text string) upsCues {
 			c.intent = true
 		}
 	}
-	if pySearch(intent, text) != nil || pySearch(pt, text) != nil {
+	if reSearch(intent, text) != nil || reSearch(pt, text) != nil {
 		c.intent = true
 	}
-	if m := pySearch(sessionRe, text); m != nil {
+	if m := reSearch(sessionRe, text); m != nil {
 		g1, _ := ptQGroup(m, 1)
 		g2, _ := ptQGroup(m, 2)
 		id := g1
@@ -234,8 +234,8 @@ func upsFilenameSession(filename string) string {
 func (e *ptQEnv) upsResumeTopicScore(text, path string) float64 {
 	intent, pt, _ := upsResumeRegexps()
 	blank := func(*regexp2.Match) string { return " " }
-	residual := pySub(intent, upsLower(text), blank, 0)
-	residual = pySub(pt, residual, blank, 0)
+	residual := reSub(intent, upsLower(text), blank, 0)
+	residual = reSub(pt, residual, blank, 0)
 	topic := upsTopicTokens(residual, upsResumeTopicStopwords)
 	if len(topic) == 0 {
 		return 0.0

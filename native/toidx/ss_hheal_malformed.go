@@ -167,7 +167,7 @@ func ssHHealFixMalformed(c *ssCtx) int {
 // the running root with forward slashes.
 func ssHHealStaleRewrite(c *ssCtx, settings jsonObj, text, norm, current string) int {
 	stale := map[string]bool{}
-	for _, m := range pyFindAll(ssStaleRootRe(), norm) {
+	for _, m := range reFindAll(ssStaleRootRe(), norm) {
 		root, _, _, _ := pyreGroup(m, 1)
 		if root != current {
 			stale[root] = true

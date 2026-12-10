@@ -57,7 +57,7 @@ func detcRe() *detcRegexps {
 	detcReOnce.Do(func() {
 		r := &detcRegexps{}
 		c := func(dst **regexp2.Regexp, src string, flags int) {
-			re, err := pyCompile(src, flags)
+			re, err := reCompile(src, flags)
 			if err != nil && detcReErr == "" {
 				detcReErr = src
 			}
@@ -184,7 +184,7 @@ func detcCaseIgnorable(r rune) bool {
 
 // detcLastSplit is re.split(pattern, s)[-1].
 func detcLastSplit(re *regexp2.Regexp, s string) string {
-	parts := pySplit(re, s)
+	parts := reSplit(re, s)
 	return parts[len(parts)-1]
 }
 
@@ -244,7 +244,7 @@ func detcScrubSyntax(text string) string {
 // detcScrubSecrets is scrub_command_secrets(text).
 func detcScrubSecrets(text string) string {
 	text = detcScrubSyntax(text)
-	return pySub(detcRe().email, text, detcConst("<email>"), 0)
+	return reSub(detcRe().email, text, detcConst("<email>"), 0)
 }
 
 // detcPathPlaceholder is _path_to_placeholder(match).
@@ -264,31 +264,31 @@ func detcPathPlaceholder(m *regexp2.Match) string {
 func detcBlankLiterals(text string, maxChars int) string {
 	re := detcRe()
 	text = pyHead(text, maxChars*4)
-	text = pyStrip(pySub(re.ws, text, detcConst(" "), 0))
-	text = pySub(re.envSecret, text, func(m *regexp2.Match) string { return detcGroup(m, 1) + "=<secret>" }, 0)
+	text = pyStrip(reSub(re.ws, text, detcConst(" "), 0))
+	text = reSub(re.envSecret, text, func(m *regexp2.Match) string { return detcGroup(m, 1) + "=<secret>" }, 0)
 	text = detcScrubSecrets(text)
-	text = pySub(re.quoted, text, func(m *regexp2.Match) string {
+	text = reSub(re.quoted, text, func(m *regexp2.Match) string {
 		if m.Length > 80 {
 			return "<str:long>"
 		}
 		return "<str>"
 	}, 0)
-	text = pySub(re.winPath, text, detcPathPlaceholder, 0)
-	text = pySub(re.posixPath, text, detcPathPlaceholder, 0)
-	text = pySub(re.uuid, text, detcConst("<uuid>"), 0)
-	text = pySub(re.datetime, text, detcConst("<date>"), 0)
-	text = pySub(re.clock, text, detcConst("<time>"), 0)
-	text = pySub(re.hash, text, detcConst("<hash>"), 0)
-	text = pySub(re.token, text, detcConst("<token>"), 0)
-	text = pySub(re.number, text, detcConst("<n>"), 0)
-	text = pySub(re.cdPrefix, text, detcConst(""), 0)
+	text = reSub(re.winPath, text, detcPathPlaceholder, 0)
+	text = reSub(re.posixPath, text, detcPathPlaceholder, 0)
+	text = reSub(re.uuid, text, detcConst("<uuid>"), 0)
+	text = reSub(re.datetime, text, detcConst("<date>"), 0)
+	text = reSub(re.clock, text, detcConst("<time>"), 0)
+	text = reSub(re.hash, text, detcConst("<hash>"), 0)
+	text = reSub(re.token, text, detcConst("<token>"), 0)
+	text = reSub(re.number, text, detcConst("<n>"), 0)
+	text = reSub(re.cdPrefix, text, detcConst(""), 0)
 	return pyHead(text, maxChars)
 }
 
 // detcNormalise is normalise_command(text, max_chars=maxChars) for a str.
 func detcNormalise(text string, maxChars int) string {
 	text = pyHead(text, maxChars*4)
-	if m := pySearch(detcRe().heredoc, text); m != nil && m.Index > 0 {
+	if m := reSearch(detcRe().heredoc, text); m != nil && m.Index > 0 {
 		text = runeSlice(text, 0, m.Index)
 	}
 	return detcBlankLiterals(text, maxChars)
@@ -314,8 +314,8 @@ func detcInterpFamily(word string) string {
 	if strings.HasSuffix(base, ".exe") {
 		base = base[:len(base)-4]
 	}
-	if pyMatch(re.pyFamily, base) != nil {
-		base = pySub(re.trailingDigits, base, detcConst(""), 0)
+	if reMatch(re.pyFamily, base) != nil {
+		base = reSub(re.trailingDigits, base, detcConst(""), 0)
 	}
 	if detcInterpreters[base] {
 		return base
@@ -329,9 +329,9 @@ func detcInlineFlag(family, flag string) bool {
 	low := detcLower(flag)
 	switch family {
 	case "node", "nodejs":
-		return low == "--eval" || low == "--print" || pyFullmatch(re.nodeFlag, flag) != nil
+		return low == "--eval" || low == "--print" || reFullmatch(re.nodeFlag, flag) != nil
 	case "ruby", "perl":
-		return pyFullmatch(re.rubyFlag, flag) != nil
+		return reFullmatch(re.rubyFlag, flag) != nil
 	case "php":
 		return flag == "-r"
 	case "rscript":
@@ -341,14 +341,14 @@ func detcInlineFlag(family, flag string) bool {
 	case "deno", "bun":
 		return false
 	}
-	return pyFullmatch(re.shellFlag, flag) != nil
+	return reFullmatch(re.shellFlag, flag) != nil
 }
 
 // detcLauncherOfSegment is _launcher_of_segment(segment).
 func detcLauncherOfSegment(segment string) string {
 	re := detcRe()
 	for _, tok := range strings.FieldsFunc(segment, isPySpace) {
-		if pyMatch(re.envAssign, tok) != nil || detcLaunchWrappers[detcLower(tok)] || strings.HasPrefix(tok, "-") {
+		if reMatch(re.envAssign, tok) != nil || detcLaunchWrappers[detcLower(tok)] || strings.HasPrefix(tok, "-") {
 			continue
 		}
 		return detcInterpFamily(tok)
@@ -465,7 +465,7 @@ func detcScriptFingerprint(body string) string {
 
 // detcScriptSnippet is inline_script_snippet(body).
 func detcScriptSnippet(body string) string {
-	flat := detcScrubSecrets(pyStrip(pySub(detcRe().ws, body, detcConst(" "), 0)))
+	flat := detcScrubSecrets(pyStrip(reSub(detcRe().ws, body, detcConst(" "), 0)))
 	if pyStrLen(flat) <= detcInlineSnippetChars {
 		return flat
 	}
@@ -491,7 +491,7 @@ func detcIsCheckSegment(seg string) bool {
 	re := detcRe()
 	seg = pyStrip(seg)
 	for {
-		n := pySub(re.trailingRedirect, seg, detcConst(""), 0)
+		n := reSub(re.trailingRedirect, seg, detcConst(""), 0)
 		if n == seg {
 			break
 		}
@@ -500,7 +500,7 @@ func detcIsCheckSegment(seg string) bool {
 	if seg == "" {
 		return false
 	}
-	if mk := pyMatch(re.makeRe, seg); mk != nil {
+	if mk := reMatch(re.makeRe, seg); mk != nil {
 		rest := ""
 		if g := mk.GroupByName("rest"); g != nil && len(g.Captures) > 0 {
 			rest = g.String()
@@ -510,7 +510,7 @@ func detcIsCheckSegment(seg string) bool {
 				continue
 			}
 			hit := false
-			for _, part := range pySplit(re.makeWordSplit, detcLower(w)) {
+			for _, part := range reSplit(re.makeWordSplit, detcLower(w)) {
 				if detcMakeOKWords[part] {
 					hit = true
 					break
@@ -522,11 +522,11 @@ func detcIsCheckSegment(seg string) bool {
 		}
 		return true
 	}
-	if pyMatch(re.formatCheck, seg) != nil {
-		return pySearch(re.nonMutating, seg) != nil && pySearch(re.mutating, seg) == nil
+	if reMatch(re.formatCheck, seg) != nil {
+		return reSearch(re.nonMutating, seg) != nil && reSearch(re.mutating, seg) == nil
 	}
-	if pyMatch(re.check, seg) != nil {
-		return pySearch(re.mutating, seg) == nil
+	if reMatch(re.check, seg) != nil {
+		return reSearch(re.mutating, seg) == nil
 	}
 	return false
 }
@@ -534,13 +534,13 @@ func detcIsCheckSegment(seg string) bool {
 // detcIsCheckCommand is is_check_command(cmd).
 func detcIsCheckCommand(cmd string) bool {
 	re := detcRe()
-	norm := pySub(re.cdPrefix, pyStrip(pySub(re.ws, cmd, detcConst(" "), 0)), detcConst(""), 0)
+	norm := reSub(re.cdPrefix, pyStrip(reSub(re.ws, cmd, detcConst(" "), 0)), detcConst(""), 0)
 	if norm == "" {
 		return false
 	}
 	found := false
-	for _, chunk := range pySplit(re.chunkSplit, norm) {
-		parts := pySplit(re.pipeSplit, chunk)
+	for _, chunk := range reSplit(re.chunkSplit, norm) {
+		parts := reSplit(re.pipeSplit, chunk)
 		for i := range parts {
 			parts[i] = pyStrip(parts[i])
 		}
@@ -688,7 +688,7 @@ func (k *detcKeys) command(raw string) detcCmdHit {
 		norm := detcNormalise(clean, 600)
 		key, shape = "B:"+norm, "Bash: "+norm
 	}
-	lit := pySub(re.cdPrefix, pyStrip(pySub(re.ws, clean, detcConst(" "), 0)), detcConst(""), 0)
+	lit := reSub(re.cdPrefix, pyStrip(reSub(re.ws, clean, detcConst(" "), 0)), detcConst(""), 0)
 	hit := detcCmdHit{key, shape, detcIsCheckCommand(clean), lit}
 	if len(k.memo) < detcCmdMemoMax {
 		k.memo[raw] = hit

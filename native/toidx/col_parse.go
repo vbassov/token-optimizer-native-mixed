@@ -614,7 +614,7 @@ var (
 
 // colStripANSI is runtime._strip_ansi(text).
 func colStripANSI(s string) string {
-	s = pySub(colANSIEscapeRe(), s, func(*regexp2.Match) string { return "" }, 0)
+	s = reSub(colANSIEscapeRe(), s, func(*regexp2.Match) string { return "" }, 0)
 	return strings.ReplaceAll(s, "\x07", "")
 }
 
@@ -725,7 +725,7 @@ func colCommandTaskText(e *colEnv, text string) string {
 		fields[name] = text[tagEnd : tagEnd+rel]
 		pos = tagEnd + rel + len(closeTag)
 	}
-	m := pyFullmatch(ptQSlashCommandRe(), "<command-name>"+fields["name"]+"</command-name>")
+	m := reFullmatch(ptQSlashCommandRe(), "<command-name>"+fields["name"]+"</command-name>")
 	if m == nil {
 		return ""
 	}

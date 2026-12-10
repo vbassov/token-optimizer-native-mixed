@@ -36,7 +36,7 @@ func ssHHealIsFlush(cmd any) bool {
 		return false
 	}
 	ssHHealRiskyCmd(s)
-	return pySearch(ssHHealFlushRe(), s) != nil
+	return reSearch(ssHHealFlushRe(), s) != nil
 }
 
 // ssHHealIsCollectFossil is _sessionend_cmd_is_collect_fossil(cmd).
@@ -45,7 +45,7 @@ func ssHHealIsCollectFossil(cmd any) bool {
 	if !ok || s == "" || ssHHealIsFlush(s) {
 		return false
 	}
-	return pySearch(ssSessionEndCmdRe(), s) != nil
+	return reSearch(ssSessionEndCmdRe(), s) != nil
 }
 
 // ---- owned_hooks -----------------------------------------------------------------------

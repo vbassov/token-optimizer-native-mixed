@@ -151,7 +151,7 @@ func colErrSessionDeferred() error {
 // colSchExecis SessionLogConnection.execute(sql, args): a session_log write
 // goes through session_write, anything else is a plain execute.
 func colSchExec(db *sqlDB, sql string, args ...any) (int64, error) {
-	if pyMatch(colSessionWriteRe(), sql) != nil {
+	if reMatch(colSessionWriteRe(), sql) != nil {
 		if args == nil {
 			args = []any{}
 		}
@@ -169,7 +169,7 @@ func colSchExec(db *sqlDB, sql string, args ...any) (int64, error) {
 
 // colExecMany is SessionLogConnection.executemany(sql, rows).
 func colExecMany(db *sqlDB, sql string, rows [][]any) (int64, error) {
-	if pyMatch(colSessionWriteRe(), sql) != nil {
+	if reMatch(colSessionWriteRe(), sql) != nil {
 		if rows == nil {
 			rows = [][]any{}
 		}

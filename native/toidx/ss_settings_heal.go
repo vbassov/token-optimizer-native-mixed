@@ -324,7 +324,7 @@ func ssBuiltinFlagged(text string) bool {
 		return true
 	}
 	for i := range e.pats {
-		if pySearch(e.pats[i].re, text) != nil {
+		if reSearch(e.pats[i].re, text) != nil {
 			return true
 		}
 	}
@@ -345,7 +345,7 @@ func ssScanForCredentials(text string) bool {
 	ordered := append(append([]rdPattern{}, custom.patterns...), e.pats...)
 	hit := func(seg string) bool {
 		for i := range ordered {
-			if pySearch(ordered[i].re, seg) != nil {
+			if reSearch(ordered[i].re, seg) != nil {
 				return true
 			}
 		}
@@ -366,7 +366,7 @@ func ssScanForCredentials(text string) bool {
 			ph := m.String()
 			interior := ph[len(rdPlaceholderOpen) : len(ph)-1]
 			for i := range ordered {
-				if m2 := pySearch(ordered[i].re, interior); m2 != nil &&
+				if m2 := reSearch(ordered[i].re, interior); m2 != nil &&
 					!(ordered[i].label == interior && m2.String() == interior) {
 					return true
 				}
@@ -386,7 +386,7 @@ func ssScanForCredentials(text string) bool {
 }
 
 func (s *ssScrubber) secretName(name string) bool {
-	return !ssSafeKeys[name] && pySearch(ssSecretRe(), name) != nil
+	return !ssSafeKeys[name] && reSearch(ssSecretRe(), name) != nil
 }
 
 func ssIsStr(v any) bool { _, ok := v.(string); return ok }

@@ -23,7 +23,7 @@ const dbMRLineLimit = 200
 // dbMRLinkRe is measure._MR_LINK_RE (compiled on first use: a translation
 // problem hands off instead of failing at start-up).
 var dbMRLinkRe = sync.OnceValues(func() (*regexp2.Regexp, error) {
-	return pyCompile(`\[([^\]]*)\]\((?!https?://)([^)]+\.md)\)`, 0)
+	return reCompile(`\[([^\]]*)\]\((?!https?://)([^)]+\.md)\)`, 0)
 })
 
 func init() {

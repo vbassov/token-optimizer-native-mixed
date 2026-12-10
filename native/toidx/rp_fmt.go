@@ -425,7 +425,7 @@ var rpWordsep struct {
 
 // rpWrap is textwrap.wrap(text, width) with the default options.
 func rpWrap(text string, width int) []string {
-	rpWordsep.once.Do(func() { rpWordsep.re, _ = pyCompile(rpWordsepRe, 0) })
+	rpWordsep.once.Do(func() { rpWordsep.re, _ = reCompile(rpWordsepRe, 0) })
 	if rpWordsep.re == nil {
 		ptQFail("textwrap word separator pattern")
 	}
@@ -444,7 +444,7 @@ func rpWrap(text string, width int) []string {
 		return r
 	}, text)
 	var chunks []string
-	for _, c := range pySplit(rpWordsep.re, text) {
+	for _, c := range reSplit(rpWordsep.re, text) {
 		if c != "" {
 			chunks = append(chunks, c)
 		}

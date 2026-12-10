@@ -108,7 +108,7 @@ func (e *ptQEnv) commandTaskText(text string) string {
 		fields[name] = text[tagEnd:end]
 		pos = end + len(closeTag)
 	}
-	m := pyFullmatch(ptQSlashCommandRe(), "<command-name>"+fields["name"]+"</command-name>")
+	m := reFullmatch(ptQSlashCommandRe(), "<command-name>"+fields["name"]+"</command-name>")
 	if m == nil {
 		return ""
 	}
@@ -330,13 +330,13 @@ func (e *ptQEnv) directionScan(path string) (direction []any, constraints []any)
 		}
 		text := pyStrip(ptQRedactIngest(raw))
 		ident := ptQGet(rec, "uuid", nil)
-		if len(recent) < 3 && pyFullmatch(ptQDirPingRe(), text) == nil && ptQWordCount(text) >= 2 {
+		if len(recent) < 3 && reFullmatch(ptQDirPingRe(), text) == nil && ptQWordCount(text) >= 2 {
 			recent = append(recent, jsonObj{{"text", pyHead(text, 400)}, {"source", jsonObj{{"kind", "user_message"}, {"id", ident}}}})
 		}
 		sents := ptQSentences(text)
 		for i := len(sents) - 1; i >= 0; i-- {
 			sentence := sents[i]
-			cue := pySearch(ptQDirRuleRe(), sentence)
+			cue := reSearch(ptQDirRuleRe(), sentence)
 			if cue == nil || strings.HasSuffix(strings.TrimRightFunc(sentence, isPySpace), "?") {
 				continue
 			}

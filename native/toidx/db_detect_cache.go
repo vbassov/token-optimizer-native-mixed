@@ -46,13 +46,13 @@ func dbDetectCIRegexps() ([]*regexp2.Regexp, *regexp2.Regexp) {
 		}
 		var res []*regexp2.Regexp
 		for _, p := range pats {
-			re, err := pyCompile(p, 0)
+			re, err := reCompile(p, 0)
 			if err != nil {
 				return
 			}
 			res = append(res, re)
 		}
-		imp, err := pyCompile(`@import\s+["']([^"']+)["']`, 0)
+		imp, err := reCompile(`@import\s+["']([^"']+)["']`, 0)
 		if err != nil {
 			return
 		}
@@ -72,7 +72,7 @@ func dbDetectHasTimestamp(text string) bool {
 	}
 	pats, _ := dbDetectCIRegexps()
 	for _, re := range pats {
-		if pySearch(re, text) != nil {
+		if reSearch(re, text) != nil {
 			return true
 		}
 	}
@@ -182,7 +182,7 @@ func dbDetectCacheInstability(c *dbCtx, session jsonObj) ([]any, string) {
 			if pyUnicodeRisky(line) {
 				ptQFail("db_detect_import_unicode") // \s follows the Unicode tables
 			}
-			m := pySearch(imp, line)
+			m := reSearch(imp, line)
 			if m == nil {
 				continue
 			}

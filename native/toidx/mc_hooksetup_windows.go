@@ -23,9 +23,9 @@ func mcCompactionRunner(cmd, event string) bool {
 	cmd = hookCmdLegacy(cmd)
 	switch event {
 	case "SessionStart":
-		return pySearch(mcStartRunnerRe(), cmd) != nil
+		return reSearch(mcStartRunnerRe(), cmd) != nil
 	case "Stop", "SessionEnd":
-		return pySearch(mcStopRunnerRe(), cmd) != nil
+		return reSearch(mcStopRunnerRe(), cmd) != nil
 	}
 	return false
 }
@@ -62,7 +62,7 @@ func mcOwnSessionEnd(c *ssCtx, settings any) []jsonObj {
 }
 
 func mcSessionEndCommand(cmd string) bool {
-	return pySearch(ssSessionEndCmdRe(), cmd) != nil || mcCompactionRunner(cmd, "SessionEnd")
+	return reSearch(ssSessionEndCmdRe(), cmd) != nil || mcCompactionRunner(cmd, "SessionEnd")
 }
 
 // mcRegularSettings reads settings.json (utf-8-sig); missing, unreadable or
@@ -217,7 +217,7 @@ func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 			owner := &ssHHealOwner{c: c, shapes: ssHHealSessionEndShapes}
 			kept, dropped, _ := ssHHealMapGroups(hooks, "SessionEnd", func(group, hook jsonObj) (any, bool, bool) {
 				cmd, ok := ptQGet(hook, "command", "").(string)
-				drop := ok && pySearch(ssSessionEndCmdRe(), cmd) != nil && owner.owns("SessionEnd", group, hook)
+				drop := ok && reSearch(ssSessionEndCmdRe(), cmd) != nil && owner.owns("SessionEnd", group, hook)
 				return hook, !drop, false
 			})
 			removed = dropped

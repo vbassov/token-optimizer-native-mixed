@@ -433,10 +433,10 @@ func ptQToolResultLooksFailed(block jsonObj, text string) bool {
 	if t == "" {
 		return false
 	}
-	if pySearch(ptQToolSuccessCountRe(), t) != nil && pySearch(ptQToolNonzeroFailRe(), t) == nil {
+	if reSearch(ptQToolSuccessCountRe(), t) != nil && reSearch(ptQToolNonzeroFailRe(), t) == nil {
 		return false
 	}
-	return pySearch(ptQToolFailureRe(), pyHead(t, 2000)) != nil
+	return reSearch(ptQToolFailureRe(), pyHead(t, 2000)) != nil
 }
 
 // ptQHookPayloadText is _hook_payload_text(node, depth).
@@ -748,10 +748,10 @@ func (r *ptQRec) trackToolUse(block jsonObj, idx int64, ts any, cwd string) {
 		return 0
 	}
 	call := &ptQCall{id: tid, line: idx, seg: r.seg, ts: ts, name: name, sig: sig, editVersion: editVersion,
-		testRunner: pySearch(ptQTestRunnerRe(), cmd) != nil,
+		testRunner: reSearch(ptQTestRunnerRe(), cmd) != nil,
 		read:       b2i(isread), reread: b2i(reread), rereadUnchanged: b2i(unchanged), repeat: b2i(repeat),
 		repeatAfterError: b2i(repeat && prev != nil && prev.errorN != 0 && prev.editVersion == editVersion),
-		expand:           b2i(pySearch(ptQExpandRe(), cmd) != nil)}
+		expand:           b2i(reSearch(ptQExpandRe(), cmd) != nil)}
 	r.pending.set(tid, call)
 	r.segIssued++
 	r.recentSigs = append(r.recentSigs, sig)
@@ -782,7 +782,7 @@ func (r *ptQRec) trackToolResult(block jsonObj, text string, idx int64, ts any) 
 		call.errorN = 1
 	}
 	call.shellNonzero = 0
-	if pySearch(ptQExitCodeRe(), pyHead(text, 4000)) != nil {
+	if reSearch(ptQExitCodeRe(), pyHead(text, 4000)) != nil {
 		call.shellNonzero = 1
 	}
 	r.completed = append(r.completed, call)
@@ -1469,10 +1469,10 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 		if !isSide && (recType == "attachment" || recType == "system" || recType == "progress") &&
 			strings.Contains(line, "[Token Optimizer]") {
 			if text := ptQHookPayloadText(record, 0); text != "" {
-				if pySearch(ptQLoopNoticeRe(), text) != nil && rec.hookAdd([]any{"loop", rec.seg, idx}) {
+				if reSearch(ptQLoopNoticeRe(), text) != nil && rec.hookAdd([]any{"loop", rec.seg, idx}) {
 					rec.notices = append(rec.notices, ptQNotice{rec.seg, "loop", idx})
 				}
-				if pySearch(ptQRestoreNoticeRe(), text) != nil {
+				if reSearch(ptQRestoreNoticeRe(), text) != nil {
 					if rec.hookAdd([]any{"restore", rec.seg}) {
 						rec.notices = append(rec.notices, ptQNotice{rec.seg, "restore", idx})
 					}
@@ -1481,7 +1481,7 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 						rec.open.restoreLine = idx
 					}
 				}
-				if rec.open != nil && rec.seg == rec.open.ordinal && pySearch(ptQCaptureNoticeRe(), text) != nil {
+				if rec.open != nil && rec.seg == rec.open.ordinal && reSearch(ptQCaptureNoticeRe(), text) != nil {
 					rec.open.captureNotice = true
 				}
 			}
@@ -1540,7 +1540,7 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 						if ptQWordCount(txt) > 20 {
 							substantive = true
 						}
-						if pySearch(ptQDecisionRe(), txt) != nil {
+						if reSearch(ptQDecisionRe(), txt) != nil {
 							qd.Decisions = append(qd.Decisions, ptQDecision{idx, pyStrip(pyHead(txt, 200))})
 						}
 					case "tool_use":

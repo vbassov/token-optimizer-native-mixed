@@ -290,7 +290,7 @@ func (e *ptQEnv) upsCalibrate(rawSID, filepath string, outputs func() ([]int64, 
 	}
 	calibrated := map[string]bool{}
 	for _, d := range done {
-		if m := pySearch(upsCalibratesRe(), textOf(d[0])); m != nil {
+		if m := reSearch(upsCalibratesRe(), textOf(d[0])); m != nil {
 			g, _ := ptQGroup(m, 1)
 			calibrated[g] = true
 		}
@@ -312,7 +312,7 @@ func (e *ptQEnv) upsCalibrate(rawSID, filepath string, outputs func() ([]int64, 
 		return nil
 	}
 	num := func(re *regexp2.Regexp) (int64, bool) {
-		m := pySearch(re, srcDetail)
+		m := reSearch(re, srcDetail)
 		if m == nil {
 			return 0, false
 		}

@@ -43,7 +43,7 @@ package main
 //
 // rdCustomProblem says which of these it was, for a clear error.
 //
-// A custom pattern is only accepted when pyCompile's translation is exact (see
+// A custom pattern is only accepted when reCompile's translation is exact (see
 // pyre.go). Lookarounds, backreferences, named groups and the
 // `keep` group are translated by pyre; possessive quantifiers and atomic
 // groups are Python 3.11+ syntax pyre either translates exactly or refuses.

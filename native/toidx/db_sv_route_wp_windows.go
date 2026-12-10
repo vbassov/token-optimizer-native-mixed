@@ -1122,7 +1122,7 @@ func dbSvRoutePoolAnchor(c *dbCtx, p *dbSvRoutePool, start, end any) (string, an
 		}
 		return "calendar_month", dbSvRouteISO(first), dbSvRouteISO(last), pending, true
 	}
-	if dates := pyFindAll(dbSvRouteDateRe(), label); len(dates) == 2 {
+	if dates := reFindAll(dbSvRouteDateRe(), label); len(dates) == 2 {
 		start, end = dates[0].String(), dates[1].String()
 	}
 	return "pinned_window", start, end, nil, true

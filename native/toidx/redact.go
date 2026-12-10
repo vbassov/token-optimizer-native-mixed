@@ -187,7 +187,7 @@ func rdBuild() (*rdEngine, error) {
 	e := &rdEngine{}
 	var firstErr error
 	c := func(src string, flags int) *regexp2.Regexp {
-		re, err := pyCompile(src, flags)
+		re, err := reCompile(src, flags)
 		if err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("%q: %w", src, err)
 		}
