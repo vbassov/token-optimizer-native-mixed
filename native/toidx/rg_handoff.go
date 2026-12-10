@@ -43,7 +43,10 @@ func nativeHookFor(scriptRel string, scriptArgs []string) nativeHookRun {
 	return nil
 }
 
-// rgRecordHandOff appends one "HH:MM:SS reason" line to the day file of kind.
+// rgRecordHandOff appends one "HH:MM:SS reason" line to the day file of kind
+// (posttool, preread, prompt, guard, codemap, stop, sessionstart, flush, ...):
+// the one hand-off log writer. Best effort, never fails the hook; a day
+// file's first line prunes that kind's files older than ptHandOffKeepDays.
 func rgRecordHandOff(kind, reason string, now time.Time) {
 	dir, ok := hookStateDir()
 	if !ok {

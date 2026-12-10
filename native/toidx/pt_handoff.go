@@ -15,12 +15,7 @@ package main
 // Recording never blocks and never fails the hook: every error is ignored.
 // Day files older than 30 days are removed when a new day's file starts.
 
-import (
-	"os"
-	"path/filepath"
-	"strings"
-	"time"
-)
+import "time"
 
 const ptHandOffKeepDays = 30
 
@@ -42,44 +37,6 @@ func ptHandOffReason(fallback string) string {
 	return fallback
 }
 
-// ptRecordHandOff appends one line for this hand-off (best effort).
-func ptRecordHandOff(reason string, now time.Time) {
-	dir, ok := hookStateDir()
-	if !ok {
-		return
-	}
-	day := now.Format("2006-01-02")
-	path := filepath.Join(dir, "posttool-handoffs-"+day+".log")
-	line := now.Format("15:04:05") + " " + strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\r' {
-			return '_'
-		}
-		return r
-	}, reason) + "\n"
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return
-		}
-		f, err = os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE|os.O_EXCL, 0o600)
-		if err == nil {
-			ptPruneHandOffLogs(dir, now)
-		} else if f, err = os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600); err != nil {
-			return // another hook created it a moment ago and it is gone again: skip
-		}
-	}
-	_, _ = f.WriteString(line)
-	_ = f.Close()
-}
-
-// ptPruneHandOffLogs removes day files older than ptHandOffKeepDays.
-func ptPruneHandOffLogs(dir string, now time.Time) {
-	matches, _ := filepath.Glob(filepath.Join(dir, "posttool-handoffs-*.log"))
-	cutoff := now.AddDate(0, 0, -ptHandOffKeepDays).Format("2006-01-02")
-	for _, m := range matches {
-		day := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(m), "posttool-handoffs-"), ".log")
-		if len(day) == len("2006-01-02") && day < cutoff {
-			_ = os.Remove(m)
-		}
-	}
-}
+// ptRecordHandOff appends one line for this hand-off through the one
+// hand-off log writer, rgRecordHandOff (rg_handoff.go).
+func ptRecordHandOff(reason string, now time.Time) { rgRecordHandOff("posttool", reason, now) }

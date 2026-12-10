@@ -15,8 +15,6 @@ package main
 
 import (
 	"os"
-	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -51,42 +49,9 @@ func prrHandOffReason(fallback string) string {
 }
 
 // prrRecordHandOff appends one "HH:MM:SS reason" line to
-// ~/.cache/token-optimizer/native-hook/preread-handoffs-YYYY-MM-DD.log
-// (best effort, never fails the hook; day files older than 30 days go).
+// ~/.cache/token-optimizer/native-hook/preread-handoffs-YYYY-MM-DD.log.
 func prrRecordHandOff(reason string, now time.Time) {
-	dir, ok := hookStateDir()
-	if !ok {
-		return
-	}
-	const prefix = "preread-handoffs-"
-	path := filepath.Join(dir, prefix+now.Format("2006-01-02")+".log")
-	line := now.Format("15:04:05") + " " + strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\r' {
-			return '_'
-		}
-		return r
-	}, reason) + "\n"
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return
-		}
-		f, err = os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE|os.O_EXCL, 0o600)
-		if err == nil {
-			matches, _ := filepath.Glob(filepath.Join(dir, prefix+"*.log"))
-			cutoff := now.AddDate(0, 0, -ptHandOffKeepDays).Format("2006-01-02")
-			for _, m := range matches {
-				day := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(m), prefix), ".log")
-				if len(day) == len("2006-01-02") && day < cutoff {
-					_ = os.Remove(m)
-				}
-			}
-		} else if f, err = os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600); err != nil {
-			return
-		}
-	}
-	_, _ = f.WriteString(line)
-	_ = f.Close()
+	rgRecordHandOff("preread", reason, now)
 }
 
 // runPreRead is the Read hook.
