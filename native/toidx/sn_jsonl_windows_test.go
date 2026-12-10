@@ -175,6 +175,29 @@ func TestSnJsonlTrim(t *testing.T) {
 	})
 }
 
+// BUG (inherited from the Python original): the sidecar path is the whole
+// transcript path with every ".jsonl" replaced, so a ".jsonl" in a folder name
+// points the sidecar into a folder that does not exist. The sidecar write then
+// fails AFTER the transcript was already replaced, and the command prints
+// "Original file is unchanged" although it is not. Run with SN_RUN_BUGS=1 to
+// see it fail.
+func TestSnJsonlTrimSidecarFailureLeavesTranscriptUnchanged(t *testing.T) {
+	if os.Getenv("SN_RUN_BUGS") == "" {
+		t.Skip("BUG: jsonl-trim --apply replaces the transcript before it writes the sidecar; a '.jsonl' in a folder name makes the sidecar write fail and the message 'Original file is unchanged' is false")
+	}
+	_, claudeDir := snIsolate(t)
+	big := strings.Repeat("x", 5000)
+	p := filepath.Join(claudeDir, "projects", "p.jsonl.d", "sess-0001.jsonl")
+	snWrite(t, p, snToolResult("toolu_big", big)+"\n")
+	before, _ := snRead(t, p)
+	out, _ := snCapture(t, func() { runJsonlTrim([]string{p, "--apply"}) })
+	if strings.Contains(out, "Trim failed") {
+		if after, _ := snRead(t, p); after != before {
+			t.Errorf("the command says the original is unchanged, but it was rewritten:\n%s", out)
+		}
+	}
+}
+
 func TestSnJsonlDedup(t *testing.T) {
 	r1 := snReminder("first")
 	r2 := snReminder("second")
