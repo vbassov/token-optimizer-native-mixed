@@ -144,9 +144,12 @@ func ssIsPluginInstalled(c *ssCtx) bool {
 	return ok
 }
 
-// ssQualityCacheMarkers is measure._QUALITY_CACHE_HOOK_MARKERS, plus the
-// UserPromptSubmit verb hooks.json names now (hk_targets.go).
-var ssQualityCacheMarkers = [...]string{"quality-cache", "userpromptsubmit_runner.py", "user-prompt-submit"}
+// ssQualityCacheMarkers is measure._QUALITY_CACHE_HOOK_MARKERS. The
+// UserPromptSubmit verb hooks.json names now is not a marker of its own: a
+// bare "user-prompt-submit" also occurs in a user's own hook script name.
+// ssStrHasMarker reads a string through hookCmdLegacy instead, so only a real
+// `hook --root <root> user-prompt-submit` line counts (as its script path).
+var ssQualityCacheMarkers = [...]string{"quality-cache", "userpromptsubmit_runner.py"}
 
 var errSsNotIterable = errors.New("object is not iterable")
 
@@ -158,6 +161,7 @@ var errSsNotIterable = errors.New("object is not iterable")
 func ssStrHasMarker(v any) bool {
 	switch x := v.(type) {
 	case string:
+		x = hookCmdLegacy(x) // a hooks.json verb reads as its script path
 		for _, m := range ssQualityCacheMarkers {
 			if strings.Contains(x, m) {
 				return true
