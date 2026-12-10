@@ -20,8 +20,6 @@ package main
 // the engine itself writes.
 
 import (
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -30,10 +28,12 @@ import (
 
 // ptQResolveMissing is Path(abs).resolve() for a path whose leaf does not
 // exist (ntpath.realpath, strict=False): the longest existing ancestor,
-// resolved, followed by the components that are missing. A missing component
+// resolved, followed by the components that are missing; a root that does not
+// resolve either comes back as it is. ok=false is the OSError realpath raises
+// for an error outside its allowed list (hook_path.go). A missing component
 // that is a dangling symlink resolves differently in Python (the link is
 // followed textually), so it is refused.
-func ptQResolveMissing(abs string) string {
+func ptQResolveMissing(abs string) (string, bool) {
 	var tail []string
 	cur := abs
 	for {
@@ -42,16 +42,16 @@ func ptQResolveMissing(abs string) string {
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
-			ptQFail("transcript path with no existing ancestor")
+			return filepath.Clean(abs), true
 		}
 		tail = append([]string{filepath.Base(cur)}, tail...)
 		cur = parent
 		r, err := filepath.EvalSymlinks(cur)
 		if err == nil {
-			return filepath.Join(append([]string{r}, tail...)...)
+			return filepath.Join(append([]string{r}, tail...)...), true
 		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			ptQFail("transcript path that does not resolve")
+		if !hookResolveSoftErr(err) {
+			return "", false
 		}
 	}
 }

@@ -11,9 +11,7 @@ package main
 // spawn, the cleanups and the event.
 
 import (
-	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -76,18 +74,19 @@ func (e *ptQEnv) confineTranscriptPathOpt(p string, missingOK bool) (string, boo
 	}
 	resolved, err := filepath.EvalSymlinks(abs)
 	if err != nil {
-		if !missingOK || !errors.Is(err, fs.ErrNotExist) {
-			ptQFail("transcript path that does not resolve")
+		if !hookResolveSoftErr(err) {
+			return "", false // OSError in resolve(): None
 		}
-		resolved = ptQResolveMissing(abs)
+		if !missingOK {
+			ptQFail("transcript path that does not exist yet")
+		}
+		if resolved, ok = ptQResolveMissing(abs); !ok {
+			return "", false
+		}
 	}
-	root, err := filepath.EvalSymlinks(filepath.Join(e.claudeDir, "projects"))
+	root, err := hookResolveNonStrict(filepath.Join(e.claudeDir, "projects"))
 	if err != nil {
-		if !os.IsNotExist(err) {
-			ptQFail("projects directory that does not resolve")
-		}
-		// Path.resolve() of a missing directory is the normalised path.
-		root = filepath.Join(e.claudeDir, "projects")
+		ptQFail("projects directory that does not resolve") // an OSError Python does not catch
 	}
 	rel, err := filepath.Rel(root, resolved)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {

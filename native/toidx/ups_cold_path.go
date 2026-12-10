@@ -11,27 +11,11 @@ import (
 	"strings"
 )
 
-// upsResolveNonStrict is Path.resolve(strict=False) for an absolute path:
-// symlinks are resolved for the longest existing prefix, the rest is appended.
+// upsResolveNonStrict is Path.resolve(strict=False) for an absolute path
+// (hook_path.go); ok=false is the OSError it raises.
 func upsResolveNonStrict(abs string) (string, bool) {
-	var tail []string
-	cur := abs
-	for {
-		if r, err := filepath.EvalSymlinks(cur); err == nil {
-			for i := len(tail) - 1; i >= 0; i-- {
-				r = filepath.Join(r, tail[i])
-			}
-			return r, true
-		} else if !os.IsNotExist(err) {
-			return "", false
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return "", false
-		}
-		tail = append(tail, filepath.Base(cur))
-		cur = parent
-	}
+	r, err := hookResolveNonStrict(abs)
+	return r, err == nil
 }
 
 // upsConfineTranscript is _confine_transcript_path(path): the resolved path,
@@ -50,12 +34,11 @@ func (e *ptQEnv) upsConfineTranscript(p string) (string, bool) {
 	}
 	resolved, ok := upsResolveNonStrict(abs)
 	if !ok {
-		ptQFail("transcript path that does not resolve")
+		return "", false // OSError in resolve(): None
 	}
-	rootRaw := filepath.Join(e.claudeDir, "projects")
-	root, ok := upsResolveNonStrict(rootRaw)
+	root, ok := upsResolveNonStrict(filepath.Join(e.claudeDir, "projects"))
 	if !ok {
-		ptQFail("projects directory that does not resolve")
+		ptQFail("projects directory that does not resolve") // an OSError Python does not catch
 	}
 	rel, err := filepath.Rel(root, resolved)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
