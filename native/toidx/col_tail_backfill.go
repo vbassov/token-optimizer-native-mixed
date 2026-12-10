@@ -235,6 +235,7 @@ func colTBRunBody(e *colEnv, db *pyDB, since string, maxFiles int, deadline floa
 	}
 	cursor := colTBCursor(db)
 	local := colTBLocalEventSessions(db)
+	spool := newTrendsSpoolIndex(e.SnapDir)
 	started := e.monotonic()
 	uuids, paths := colTBCandidates(db, since)
 	for i, uuid := range uuids {
@@ -269,18 +270,29 @@ func colTBRunBody(e *colEnv, db *pyDB, since string, maxFiles int, deadline floa
 			continue
 		}
 		ran := scan.pointerResults > 0 || len(scan.traces) > 0
-		if ran && local[uuid] {
+		isLocal := local[uuid]
+		if ran && len(scan.sized) > 0 {
+			// Checked after the read: a marker in it has its hook row queued
+			// or, drained since `local` was read, in trends.db.
+			if spool.queued(uuid) {
+				// Scanned again (the cursor stays) once a drain wrote the row.
+				st.pending++
+				continue
+			}
+			isLocal = isLocal || colTBSessionHasLocal(db, uuid)
+		}
+		if ran && isLocal {
 			st.mixed++
 		}
 		if ran {
-			if !local[uuid] {
+			if !isLocal {
 				st.toRanLedgerEmpty++
 			}
 			st.sizedMarkers += len(scan.sized)
 			for _, n := range scan.unsized {
 				st.unsizedMarkers += n
 			}
-			if local[uuid] {
+			if isLocal {
 				scan.sized = colTBUnmatched(db, uuid, scan.sized)
 			}
 			ce, se := colTBBuildRows(uuid, scan.sized, inputRate)
@@ -370,6 +382,18 @@ func colTBLocalEventSessions(db *pyDB) map[string]bool {
 		}
 	}
 	return found
+}
+
+// colTBSessionHasLocal is local_event_sessions(conn) for one session, read
+// now: a hook row a drain wrote after the pass began counts.
+func colTBSessionHasLocal(db *pyDB, uuid string) bool {
+	for _, table := range []string{"savings_events", "compression_events"} {
+		if len(colTBQuery(db, "SELECT 1 FROM "+table+" WHERE (session_uuid = ? OR session_id = ?) "+
+			"AND (origin IS NULL OR origin != ?) LIMIT 1", uuid, uuid, colTBOrigin)) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // colTBCandidates is candidate_sessions(conn, since_date, _is_fixture_session_id):

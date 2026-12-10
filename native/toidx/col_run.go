@@ -92,6 +92,11 @@ func colCollectSessions(e *colEnv) int {
 	colSwallow(func() { colStepPretoolAnchor(e) })
 	colCommitFile(db)
 
+	// Hook rows queued while the steps above held the lock go in before the
+	// transcript backfill looks for their markers (it skips a session whose
+	// row is still queued, so the next collect counts it once).
+	trendsSpoolDrain(db, e.SnapDir, trendsSpoolDrainBudget)
+
 	// The counted tail owns its own try/except (it returns max(1, partial) on error).
 	countedPending := colStepCountedTail(e)
 	colCommitFile(db)

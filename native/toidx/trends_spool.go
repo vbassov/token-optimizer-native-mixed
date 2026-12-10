@@ -297,6 +297,62 @@ func trendsSpoolRead(path string) (rec trendsSpoolRec, row *trendsRow, ok bool, 
 	return rec, row, row.valid(), nil
 }
 
+// trendsSpoolIndex says which sessions have a savings or compression row
+// still queued. The transcript backfill asks it after it has read a
+// transcript: a hook queues its row before its marker reaches the transcript,
+// so a marker read has its row either here or, once drained, in trends.db.
+// Such a session waits for a later collect, so a row the hook wrote is never
+// stood in for by a backfill row as well.
+type trendsSpoolIndex struct {
+	snap   string
+	byName map[string][]string // .pending name -> its session_id / session_uuid values
+}
+
+func newTrendsSpoolIndex(snap string) *trendsSpoolIndex {
+	return &trendsSpoolIndex{snap: snap, byName: map[string][]string{}}
+}
+
+// queued reports whether session has a queued event row now; true too when a
+// queued file cannot be read (it may be that session's).
+func (x *trendsSpoolIndex) queued(session string) bool {
+	dir := trendsSpoolDir(x.snap)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false // no queue
+	}
+	for _, en := range entries {
+		name := en.Name()
+		if !strings.HasSuffix(name, ".pending") || !en.Type().IsRegular() {
+			continue
+		}
+		ids, seen := x.byName[name]
+		if !seen {
+			_, row, valid, err := trendsSpoolRead(filepath.Join(dir, name))
+			if errors.Is(err, fs.ErrNotExist) {
+				continue // drained meanwhile: the row is in trends.db
+			}
+			if err != nil {
+				return true
+			}
+			ids = []string{}
+			if valid && (row.Table == "savings_events" || row.Table == "compression_events") {
+				for i, c := range row.Cols {
+					if s, ok := row.Vals[i].(string); ok && s != "" && (c == "session_id" || c == "session_uuid") {
+						ids = append(ids, s)
+					}
+				}
+			}
+			x.byName[name] = ids // a file's content never changes (written once, renamed in)
+		}
+		for _, id := range ids {
+			if id == session {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // trendsSpoolDrain replays the queue into db (collect's connection, no
 // transaction open), within budget. It returns the number of rows written.
 // Errors end it quietly: what is left stays queued for the next collect.
