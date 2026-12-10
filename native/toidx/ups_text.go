@@ -2,9 +2,8 @@ package main
 
 // ups_text.go: the Python text primitives the continuity hint needs
 // (continuity.py _topic_tokens / _topic_token_kept, _safe_recovered_scalar,
-// _recover_item_tokens, repr of a str). Anything whose Python result depends
-// on Unicode tables or case rules this port does not follow exactly hands off
-// (ptQFail), as the rest of the port does.
+// _recover_item_tokens, repr of a str). Case rules and Unicode classes follow
+// Go's tables (hook_text.go).
 
 import (
 	"strings"
@@ -15,21 +14,11 @@ import (
 	"github.com/dlclark/regexp2"
 )
 
-// upsLower is str.lower().
-func upsLower(s string) string {
-	if pyUnicodeRisky(s) {
-		ptQFail("str.lower() of text newer than Python's Unicode tables, or not UTF-8")
-	}
-	return pyLower(s)
-}
+// upsLower is str.lower() (hook_text.go).
+func upsLower(s string) string { return hookLower(s) }
 
-// upsCasefold is str.casefold() as a comparison key (ups_casefold.go).
-func upsCasefold(s string) string {
-	if !ptQASCII(s) {
-		return upsCasefoldNonASCII(s)
-	}
-	return strings.ToLower(s)
-}
+// upsCasefold is str.casefold() (hook_text.go).
+func upsCasefold(s string) string { return hookCasefold(s) }
 
 // ---- the topic tokenizer ---------------------------------------------------------
 
@@ -174,18 +163,23 @@ func upsRecoverTokens(text string) map[string]bool {
 
 // ---- repr / scalars ------------------------------------------------------------------
 
-// upsRepr is repr(s) for a str, with Python's quote choice and escapes.
+// upsRepr is repr(s) for a str, with Python's quote choice and escapes. A
+// byte that is not valid UTF-8 is what os.fsdecode's surrogateescape keeps as
+// U+DC80..U+DCFF, so it prints as \udcXX.
 func upsRepr(s string) string {
-	if !utf8.ValidString(s) {
-		ptQFail("repr of invalid UTF-8")
-	}
 	q := '\''
 	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
 		q = '"'
 	}
 	var b strings.Builder
 	b.WriteRune(q)
-	for _, r := range s {
+	for i, r := range s {
+		if r == utf8.RuneError {
+			if _, n := utf8.DecodeRuneInString(s[i:]); n == 1 {
+				b.WriteString(`\udc` + hex2(int(s[i])))
+				continue
+			}
+		}
 		switch {
 		case r == q || r == '\\':
 			b.WriteByte('\\')
@@ -201,9 +195,6 @@ func upsRepr(s string) string {
 		case r < 0x7f:
 			b.WriteRune(r)
 		default:
-			if pyreVersionRiskyRune(r) {
-				ptQFail("repr of a character whose isprintable() may differ")
-			}
 			if unicode.IsPrint(r) {
 				b.WriteRune(r)
 			} else if r < 0x100 {
@@ -264,12 +255,11 @@ func upsScalarText(v any) string {
 
 // upsSafeRecovered is _safe_recovered_scalar(value, limit); limit rdNoCut is
 // limit=None (no cut). Redacted BEFORE the cut and the whitespace collapse; no
-// redactor, no text (fail closed, one trace line).
+// redactor, no text (fail closed, one trace line). That covers text the
+// redactor is unsure of (rdRedactForCut refuses it), so no guard is needed
+// here.
 func upsSafeRecovered(value any, limit int) string {
 	raw := upsScalarText(value)
-	if pyUnicodeRisky(raw) {
-		ptQFail("_safe_recovered_scalar of text with unusual Unicode")
-	}
 	red, ok := rdRedactForCut(raw, limit, rdCutMargin, nil)
 	if !ok {
 		return ""

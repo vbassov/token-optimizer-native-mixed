@@ -61,8 +61,8 @@ func upsResumeCuesOf(text string) upsCues {
 	intent, pt, sessionRe := upsResumeRegexps()
 	// No case guard: the patterns' only non-ASCII letters (ú ã á) have plain
 	// two-way case pairs.
-	if pyUnicodeRisky(text) {
-		ptQFail("prompt text the resume-cue regexes may read differently")
+	if hookTextUnsure(text) {
+		ptQFail("prompt text that is not UTF-8")
 	}
 	var c upsCues
 	for _, cue := range []string{"继续", "이어서", "계속", "続ける"} {

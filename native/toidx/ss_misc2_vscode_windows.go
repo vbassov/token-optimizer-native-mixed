@@ -23,15 +23,12 @@ import (
 const ssMisc2VSCodeExtID = "alexgreensh.token-optimizer-statusline"
 
 // ssMisc2VSCodeCLI is _detect_vscode_family_cli(): (label, cli name), "" when
-// none. ssEHVSCode has already run the same detection (and its str.lower()
-// hand-off), so it only repeats it for the label and the name.
+// none. ssEHVSCode has already run the same detection, so it only repeats it
+// for the label and the name.
 func ssMisc2VSCodeCLI(c *ssCtx) (string, string) {
 	lower := func(k string) string {
 		v, _ := c.env.env(k)
-		if strings.ContainsAny(v, "İK") {
-			ptQFail("str.lower() of an editor marker that lowers into ASCII")
-		}
-		return strings.ToLower(v)
+		return hookLower(v)
 	}
 	bundle := lower("__CFBundleIdentifier")
 	ipc := lower("VSCODE_IPC_HOOK") + lower("VSCODE_GIT_ASKPASS_MAIN")

@@ -87,19 +87,8 @@ func ssPyTypeName(v any) string {
 	}
 }
 
-// ssPyLowerContains is `needle in s.lower()` for an ASCII needle. Python's
-// str.lower uses the full case mapping: only U+0130 lowers to two code
-// points there, which can break (or not make) an ASCII match Go's simple
-// mapping would see.
-func ssPyLowerContains(s, needle string) bool {
-	if ptQASCII(s) {
-		return strings.Contains(strings.ToLower(s), needle)
-	}
-	if strings.ContainsRune(s, 0x130) {
-		ptQFail("str_lower_dotted_capital_i")
-	}
-	return strings.Contains(strings.ToLower(s), needle)
-}
+// ssPyLowerContains is `needle in s.lower()` (hook_text.go).
+func ssPyLowerContains(s, needle string) bool { return strings.Contains(hookLower(s), needle) }
 
 // ssPluginInstalled is _is_plugin_installed: (installed, the exception it
 // raises). json.JSONDecodeError and OSError are caught there; a

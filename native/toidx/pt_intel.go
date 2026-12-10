@@ -297,7 +297,7 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 			// default {} -> no command
 		}
 	}
-	if tool == "Bash" && pyUnicodeRisky(command) {
+	if tool == "Bash" && hookTextUnsure(command) {
 		return nil, false
 	}
 	job.bucket = ptClassifyTool(re, tool, command)
@@ -306,7 +306,7 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 		resp, respIsStr = "", true // .get("tool_response", "")
 	}
 	if respIsStr {
-		if pyUnicodeRisky(runeHead(resp, 50_000)) || pyUnicodeRisky(runeHead(resp, 6000)) {
+		if hookTextUnsure(runeHead(resp, 50_000)) || hookTextUnsure(runeHead(resp, 6000)) {
 			return nil, false
 		}
 		if runeLen(resp) >= 10 {
@@ -353,7 +353,7 @@ func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, re
 		return nil, ptRedactStatusSure()
 	}
 	sample = runeHead(red, 5000)
-	if pyUnicodeRisky(sample) {
+	if hookTextUnsure(sample) {
 		return nil, true
 	}
 	var out []string

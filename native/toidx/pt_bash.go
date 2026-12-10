@@ -282,7 +282,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 	exitNonZero := false
 	switch r := resp.(type) {
 	case string:
-		if pyUnicodeRisky(runeHead(r, 64)) {
+		if hookTextUnsure(runeHead(r, 64)) {
 			return nil, false
 		}
 		m := reMatch(ptExitRe, r)
@@ -596,7 +596,7 @@ func ptPlanFailure(in map[string]any) *ptPlanned {
 	if !exact {
 		return nil
 	}
-	if pyUnicodeRisky(runeHead(msg, 64)) {
+	if hookTextUnsure(runeHead(msg, 64)) {
 		return nil
 	}
 	m := reMatch(ptFailRe, msg)

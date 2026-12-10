@@ -428,12 +428,7 @@ func ssVSCodeCLIPresent(c *ssCtx) bool {
 	}
 	lower := func(k string) string {
 		v, _ := c.env.env(k)
-		// Only ASCII substrings are tested afterwards; U+0130 and U+212A are
-		// the two characters whose lower case is (or starts with) ASCII.
-		if strings.ContainsAny(v, "İK") {
-			ptQFail("str.lower() of an editor marker that lowers into ASCII")
-		}
-		return strings.ToLower(v)
+		return hookLower(v)
 	}
 	bundle := lower("__CFBundleIdentifier")
 	ipc := lower("VSCODE_IPC_HOOK") + lower("VSCODE_GIT_ASKPASS_MAIN")

@@ -156,7 +156,7 @@ func ssHHealIsWordAt(s string, i int) bool {
 		return false
 	}
 	r, n := utf8.DecodeRuneInString(s[i:])
-	if r >= 0x80 && pyUnicodeRisky(s[i:i+n]) {
+	if r >= 0x80 && hookTextUnsure(s[i:i+n]) {
 		ptQFail("evidence_scan_unicode")
 	}
 	return r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r)

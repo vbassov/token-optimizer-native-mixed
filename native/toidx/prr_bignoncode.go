@@ -128,16 +128,15 @@ func bnRegex() *bnRegexps {
 	return bnRe
 }
 
-// bnLower is str.lower(); ok is always true.
-func bnLower(s string) (string, bool) {
-	return pyLower(s), true
-}
+// bnLower and bnUpper are str.lower() and str.upper() (hook_text.go).
+func bnLower(s string) string { return hookLower(s) }
+func bnUpper(s string) string { return hookUpper(s) }
 
 // bnClassify is classify_big_noncode_file ("" = never intercepted);
 // ok=false: hand off.
 func bnClassify(filePath string) (string, bool) {
-	name, ok := bnLower(prrBaseName(filePath))
-	if !ok || pyUnicodeRisky(name) || bnRegex() == nil {
+	name := bnLower(prrBaseName(filePath))
+	if hookTextUnsure(name) || bnRegex() == nil {
 		return "", false
 	}
 	ext := ""
@@ -183,11 +182,7 @@ func bnClassify(filePath string) (string, bool) {
 			parts = parts[:len(parts)-1]
 		}
 		for _, p := range parts {
-			low, ok := bnLower(p)
-			if !ok {
-				return "", false
-			}
-			if bnConfigDirs[low] {
+			if bnConfigDirs[bnLower(p)] {
 				return "", true
 			}
 		}
@@ -893,7 +888,7 @@ func bnPreviewCSV(in *bnInput) (string, int, error) {
 
 // bnErrKeyMatch is _ERROR_KEY_RE.match(k) for a decoded key.
 func bnErrKeyMatch(k string) (bool, error) {
-	if pyUnicodeRisky(k) {
+	if hookTextUnsure(k) {
 		prrHandOff(bnHandOffUnicode)
 		return false, errBNUnsure
 	}
@@ -948,18 +943,9 @@ func bnPreviewJSONL(in *bnInput) (string, int, error) {
 				hasErr = true
 				break
 			}
-			lk, ok := bnLower(kv.k)
-			if !ok {
-				prrHandOff(bnHandOffUnicode)
-				return "", 0, errBNUnsure
-			}
-			if lk == "level" || lk == "severity" {
+			if lk := bnLower(kv.k); lk == "level" || lk == "severity" {
 				if v, isStr := kv.v.(string); isStr {
-					if !ptASCII(v) {
-						prrHandOff(bnHandOffUnicode) // str.upper() of non-ASCII text
-						return "", 0, errBNUnsure
-					}
-					switch strings.ToUpper(v) {
+					switch bnUpper(v) {
 					case "ERROR", "FATAL", "CRITICAL", "WARN", "WARNING":
 						hasErr = true
 					}
@@ -1411,11 +1397,7 @@ func bnPreviewSARIF(in *bnInput, out *[]string) error {
 	for _, r := range results {
 		lv, _ := bnGet(r, "level", "warning")
 		ls, _ := bnStr(lv)
-		lvl, ok := bnLower(ls)
-		if !ok {
-			prrHandOff(bnHandOffUnicode)
-			return errBNUnsure
-		}
+		lvl := bnLower(ls)
 		if lvl != "error" && lvl != "warning" {
 			continue
 		}
@@ -1570,7 +1552,7 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 	if kind != "minified" && kind != "json_data" && len(lines) < bnMinLines {
 		return nil, nil
 	}
-	if pyUnicodeRisky(content) {
+	if hookTextUnsure(content) {
 		prrHandOff(bnHandOffUnicode)
 		return nil, errBNUnsure
 	}
@@ -1582,16 +1564,7 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 	// name, and only the text it emits is redacted (upstream 4263a8eb).
 	bname := prrBaseName(filePath)
 	name := rdSafePath(bname)
-	lname, ok := bnLower(bname)
-	if !ok {
-		prrHandOff(bnHandOffUnicode)
-		return nil, errBNUnsure
-	}
-	shownLName, ok := bnLower(name)
-	if !ok {
-		prrHandOff(bnHandOffUnicode)
-		return nil, errBNUnsure
-	}
+	lname, shownLName := bnLower(bname), bnLower(name)
 	in := &bnInput{content: content, filePath: filePath, name: bname, lname: lname, shownName: name, shownLName: shownLName, lines: lines}
 	var body string
 	var next int
@@ -1647,7 +1620,7 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 	if runeLen(preview) > maxChars {
 		return nil, nil
 	}
-	if pyUnicodeRisky(preview) {
+	if hookTextUnsure(preview) {
 		prrHandOff(bnHandOffUnicode)
 		return nil, errBNUnsure
 	}

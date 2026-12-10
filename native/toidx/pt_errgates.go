@@ -122,14 +122,14 @@ func ptReadOnlyErrorGate(command, stdout, stderr string, exitCode *int64, exitNo
 	if !ptErrGateRegex() || ptThrashRegex() == nil {
 		return "", false
 	}
-	if pyUnicodeRisky(stderr) {
+	if hookTextUnsure(stderr) {
 		return "", false
 	}
 	if ptLooksLikeFailureBC(exitCode, exitNonZero, stderr) {
 		return "failed_command", true
 	}
 	cleaned := ptStripANSI(stdout)
-	if pyUnicodeRisky(cleaned) {
+	if hookTextUnsure(cleaned) {
 		return "", false
 	}
 	pattern, ok := ptDetectPattern(command)

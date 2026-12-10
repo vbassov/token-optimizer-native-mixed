@@ -656,7 +656,7 @@ func ptEchoBoundary(stmts []string) (string, bool) {
 	}
 	var echoes []string
 	for _, s := range stmts {
-		if pyUnicodeRisky(s) {
+		if hookTextUnsure(s) {
 			return "", false
 		}
 		if reFullmatch(ptEchoRe, s) != nil {

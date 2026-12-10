@@ -783,12 +783,12 @@ func prrRawMapShowsNone(removed []string, mapText string, budget *prrRelatedBudg
 	if !prrNothingToHide(mapText, budget) {
 		return false
 	}
-	if pyUnicodeRisky(mapText) {
+	if hookTextUnsure(mapText) {
 		return false
 	}
 	text := cases.Fold().String(mapText)
 	for _, r := range removed {
-		if pyUnicodeRisky(r) {
+		if hookTextUnsure(r) {
 			return false
 		}
 		piece := cases.Fold().String(r)

@@ -519,7 +519,7 @@ func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 						ptQFail("hook_heal_existing_command_non_str")
 					}
 					rs := resolved.(string)
-					if pyUnicodeRisky(existing) {
+					if hookTextUnsure(existing) {
 						ptQFail("hook_heal_command_unicode")
 					}
 					hasPath := strings.Contains(existing, ".py") || strings.Contains(rs, ".py")

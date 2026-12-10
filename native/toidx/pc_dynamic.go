@@ -338,52 +338,8 @@ func pcAnys(l []string) []any {
 	return out
 }
 
-// pcLower is str.lower(): Go's per-rune mapping, plus the two cases where
-// CPython differs (U+0130 gives two characters; a word-final U+03A3 gives ς).
-func pcLower(s string) string {
-	if ptQASCII(s) {
-		return strings.ToLower(s)
-	}
-	if !utf8.ValidString(s) {
-		ptQFail("str.lower() of invalid UTF-8")
-	}
-	rs := []rune(s)
-	var b strings.Builder
-	b.Grow(len(s))
-	for i, r := range rs {
-		switch {
-		case r == 'İ':
-			b.WriteString("i̇")
-		case r == 'Σ' && pcFinalSigma(rs, i):
-			b.WriteRune('ς')
-		default:
-			b.WriteRune(unicode.ToLower(r))
-		}
-	}
-	return b.String()
-}
-
-// pcFinalSigma is CPython's handle_capital_sigma: a cased character before
-// rs[i] and none after it, case-ignorable ones skipped.
-func pcFinalSigma(rs []rune, i int) bool {
-	cased := func(r rune) bool {
-		return unicode.In(r, unicode.Lu, unicode.Ll, unicode.Lt, unicode.Other_Uppercase, unicode.Other_Lowercase)
-	}
-	ignorable := func(r rune) bool {
-		return unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf, unicode.Lm, unicode.Sk) ||
-			strings.ContainsRune("'.:··՟״‘’․‧︓﹒﹕＇．：", r)
-	}
-	j := i - 1
-	for j >= 0 && ignorable(rs[j]) {
-		j--
-	}
-	if j < 0 || !cased(rs[j]) {
-		return false
-	}
-	for j = i + 1; j < len(rs) && ignorable(rs[j]); j++ {
-	}
-	return j == len(rs) || !cased(rs[j])
-}
+// pcLower is str.lower() (hook_text.go).
+func pcLower(s string) string { return hookLower(s) }
 
 // pcNormpath is os.path.normpath on Windows. Its results are only compared
 // with each other, so UNC and drive-relative paths need no exact ntpath form.

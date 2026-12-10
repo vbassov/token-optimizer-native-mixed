@@ -747,7 +747,7 @@ func ptClassifyByShape(output, command string) (bool, bool) {
 	if len(lines) < 25 {
 		return false, true
 	}
-	if pyUnicodeRisky(output) {
+	if hookTextUnsure(output) {
 		return false, false
 	}
 	n := 0

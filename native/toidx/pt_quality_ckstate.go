@@ -34,13 +34,8 @@ var (
 	ptQSentenceSplitRe = lazyPy(`(?<=[.!?])\s+|\n+`, 0)
 )
 
-// ptQPyLower is str.lower() (text newer than CPython's tables hands off).
-func ptQPyLower(s string) string {
-	if pyUnicodeRisky(s) {
-		ptQFail("str.lower() of text newer than CPython's tables")
-	}
-	return pyLower(s)
-}
+// ptQPyLower is str.lower() (hook_text.go).
+func ptQPyLower(s string) string { return hookLower(s) }
 
 // ptQClip is checkpoint_state._clip(text, limit) for a str.
 func ptQClip(s string, limit int) string {

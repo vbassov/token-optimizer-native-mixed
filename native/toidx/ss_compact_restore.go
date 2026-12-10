@@ -235,8 +235,8 @@ func ssNeutralize(text string, limit int) string {
 	if text == "" {
 		return ""
 	}
-	if pyUnicodeRisky(text) {
-		ptQFail("recovered body with Unicode the defanging regexes may read differently")
+	if hookTextUnsure(text) {
+		ptQFail("recovered body that is not UTF-8")
 	}
 	text, ok := rdRedactForCut(text, limit, rdCutMargin, nil)
 	if !ok {

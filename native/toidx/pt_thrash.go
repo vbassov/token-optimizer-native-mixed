@@ -295,7 +295,7 @@ func ptLooksLikeFailure(re *ptThrashRegexps, stdout, stderr string, exitCode *in
 		return false, true
 	}
 	check := func(t string) (bool, bool) {
-		if pyUnicodeRisky(t) {
+		if hookTextUnsure(t) {
 			return false, false
 		}
 		return ptTextHasFailure(re, t), true
@@ -348,7 +348,7 @@ func ptThrashPlan(command, output, stderr string, exitCode *int64, exitNonZero b
 		return nil, true
 	}
 	re := ptThrashRegex()
-	if re == nil || pyUnicodeRisky(command) {
+	if re == nil || hookTextUnsure(command) {
 		return nil, false
 	}
 	normalized := ptNormalizeCommand(re, command)

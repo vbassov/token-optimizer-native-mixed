@@ -420,7 +420,7 @@ func ptBashGateFull(command, stdout, stderr string, exitCode *int64, exitNonZero
 		return "already_compressed", "marker", true
 	}
 	re := ptGateRegex()
-	if re == nil || pyUnicodeRisky(command) {
+	if re == nil || hookTextUnsure(command) {
 		ptHandOff("bash_unicode")
 		return "", "", false
 	}

@@ -825,13 +825,8 @@ func ssHealDisabled(c *ssCtx) bool {
 	return false
 }
 
-// ssPyLower is str.lower() where Go's mapping agrees (U+0130 hands off).
-func ssPyLower(s string) string {
-	if !ptQASCII(s) && strings.ContainsRune(s, 0x130) {
-		ptQFail("str_lower_dotted_capital_i")
-	}
-	return strings.ToLower(s)
-}
+// ssPyLower is str.lower() (hook_text.go).
+func ssPyLower(s string) string { return hookLower(s) }
 
 // ssMaybeSelfHealSettings is _maybe_self_heal_settings (its blanket except:
 // ssHealAbort is recovered by the caller).

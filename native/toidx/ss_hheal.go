@@ -35,14 +35,8 @@ import (
 
 // ---- Python str helpers ------------------------------------------------------------
 
-// ssHHealPyLower is str.lower(). Only characters whose class may differ between
-// Go's and CPython's Unicode tables hand off.
-func ssHHealPyLower(s string) string {
-	if pyUnicodeRisky(s) {
-		ptQFail("str_lower_unicode")
-	}
-	return pyLower(s)
-}
+// ssHHealPyLower is str.lower() (hook_text.go).
+func ssHHealPyLower(s string) string { return hookLower(s) }
 
 // ssHHealDumpSorted1 is json.dumps(v, sort_keys=True, indent=1) (ensure_ascii).
 func ssHHealDumpSorted1(v any) string {

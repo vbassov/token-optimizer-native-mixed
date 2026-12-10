@@ -257,17 +257,8 @@ func ssStructListDir(dir string) ([]string, bool) {
 
 // ---- strings -------------------------------------------------------------------------------
 
-// ssStructLower is str.lower() (Final_Sigma and U+0130 are not reproduced:
-// such strings hand off).
-func ssStructLower(s string) string {
-	if ptQASCII(s) {
-		return strings.ToLower(s)
-	}
-	if strings.ContainsRune(s, 0x130) || strings.ContainsRune(s, 0x3A3) {
-		ptQFail("str.lower() of a string with U+0130 or a capital sigma")
-	}
-	return strings.ToLower(s)
-}
+// ssStructLower is str.lower() (hook_text.go).
+func ssStructLower(s string) string { return hookLower(s) }
 
 // ssStructSortNames is sorted(dir.iterdir()) for children of one directory
 // (WindowsPath order: the case-folded names; equal ones keep scandir order).

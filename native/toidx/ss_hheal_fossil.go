@@ -24,7 +24,7 @@ var ssHHealFlushRe = lazyPy(`\bmeasure\.py['"]?\s+session-end-flush\b`, 0)
 // ssHHealRiskyCmd hands off where Python's \b / \w / \s may classify a
 // character differently.
 func ssHHealRiskyCmd(cmd string) {
-	if pyUnicodeRisky(cmd) {
+	if hookTextUnsure(cmd) {
 		ptQFail("fossil_command_unicode")
 	}
 }

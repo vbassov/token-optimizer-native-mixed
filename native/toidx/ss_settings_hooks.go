@@ -73,7 +73,7 @@ func ssHookCommandIdentity(cmd string) string {
 	if cmd == "" {
 		return ""
 	}
-	if pyUnicodeRisky(cmd) {
+	if hookTextUnsure(cmd) {
 		ptQFail("hook_identity_unicode")
 	}
 	// A hooks.json verb has the identity of the script it replaced, so an old
@@ -439,7 +439,7 @@ var (
 
 // ssStatuslineJSInCommand is _statusline_js_in_command: rune offsets.
 func ssStatuslineJSInCommand(cmd string) (start, end int, path string, ok bool) {
-	if pyUnicodeRisky(cmd) {
+	if hookTextUnsure(cmd) {
 		ptQFail("statusline_cmd_unicode")
 	}
 	m := reSearch(ssStatuslineJSRe(), cmd)
@@ -564,7 +564,7 @@ func ssMigrateStatuslineToStable(c *ssCtx) (bool, error) {
 	if cmd == "" || !strings.Contains(cmd, "statusline.js") || !strings.Contains(cmd, "token-optimizer") {
 		return false, nil
 	}
-	if pyUnicodeRisky(cmd) {
+	if hookTextUnsure(cmd) {
 		ptQFail("statusline_cmd_unicode")
 	}
 	m := reSearch(ssStatuslineMigrRe(), strings.ReplaceAll(cmd, `\`, "/"))

@@ -552,7 +552,7 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 		return nil, false
 	}
 	cleaned := ptStripANSI(stdout)
-	if pyUnicodeRisky(cleaned) {
+	if hookTextUnsure(cleaned) {
 		return nil, false
 	}
 	j := &ptBuildJob{cleaned: cleaned, stdout: stdout}

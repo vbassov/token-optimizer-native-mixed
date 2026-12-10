@@ -99,10 +99,7 @@ func ptQSafeNoteText(text any, extra string, limit int) string {
 			ptQFail("_safe_note_text of a non-str")
 		}
 	}
-	if pyUnicodeRisky(s) {
-		ptQFail("_safe_note_text of text with unassigned code points")
-	}
-	var b strings.Builder
+	var b strings.Builder // a byte that is not UTF-8 is neither a letter nor a number: dropped, as a surrogate is
 	for _, c := range s {
 		if unicode.IsLetter(c) || unicode.IsNumber(c) || strings.ContainsRune(" _-:/+"+extra, c) {
 			b.WriteRune(c)

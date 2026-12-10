@@ -1015,8 +1015,8 @@ func ssStructDetectImports(path string) []any {
 	if !ok {
 		return out
 	}
-	if (strings.HasPrefix(content, "@") || strings.Contains(content, "\n@")) && pyUnicodeRisky(content) {
-		ptQFail("import scan of text with characters whose class may differ")
+	if (strings.HasPrefix(content, "@") || strings.Contains(content, "\n@")) && hookTextUnsure(content) {
+		ptQFail("import scan of text that is not UTF-8")
 	}
 	root := resolveLoose(ssStructDirname(ssStructPathlib(path)))
 	rootKey := ssStructLower(root)
