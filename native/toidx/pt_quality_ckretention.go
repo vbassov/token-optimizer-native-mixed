@@ -72,6 +72,7 @@ type ptQCheckpoint struct {
 	created  time.Time // naive local wall time, as a UTC-zoned value
 	trigger  string
 	mtime    time.Time // the file's modification time (created.timestamp() is its epoch)
+	size     int64     // bytes of the .md and its .json sidecar, from the directory listing
 }
 
 // ptQLocalNaive is datetime.fromtimestamp(t) (naive local time) as a UTC value
@@ -103,9 +104,15 @@ func (e *ptQEnv) listCheckpoints() []ptQCheckpoint {
 	}
 	names := make([]string, 0, len(entries))
 	plain := make(map[string]bool, len(entries))
+	sizes := make(map[string]int64, len(entries))
 	for _, en := range entries {
 		names = append(names, en.Name())
 		plain[en.Name()] = en.Type().IsRegular()
+		if en.Type().IsRegular() {
+			if info, err := en.Info(); err == nil { // the listing's own data on Windows: no syscall
+				sizes[en.Name()] = info.Size()
+			}
+		}
 	}
 	sort.Slice(names, func(i, j int) bool { return strings.ToLower(names[i]) < strings.ToLower(names[j]) })
 	var out []ptQCheckpoint
@@ -141,7 +148,8 @@ func (e *ptQEnv) listCheckpoints() []ptQCheckpoint {
 				trigger = g
 			}
 		}
-		out = append(out, ptQCheckpoint{path, name, e.localNaive(st.ModTime()), trigger, st.ModTime()})
+		size := st.Size() + sizes[name[:len(name)-3]+".json"]
+		out = append(out, ptQCheckpoint{path, name, e.localNaive(st.ModTime()), trigger, st.ModTime(), size})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].created.After(out[j].created) })
 	return out
@@ -260,7 +268,23 @@ func (e *ptQEnv) readCheckpointSidecar(path string) pyObj {
 
 func utf8Valid(b []byte) bool { return utf8.Valid(b) }
 
-// cleanupCheckpoints is _cleanup_checkpoints() (dry: decide only).
+// Checkpoint limits past _cleanup_checkpoints' (audit D7): the newest
+// checkpoint of a session is kept past the retention window only so long, and
+// the folder has a size cap.
+const (
+	ptQCheckpointLatestDays = 30  // TOKEN_OPTIMIZER_CHECKPOINT_LATEST_DAYS (0 or less: forever)
+	ptQCheckpointMaxMB      = 256 // TOKEN_OPTIMIZER_CHECKPOINT_MAX_MB (0 or less: no cap)
+	ptQCheckpointFresh      = 24 * time.Hour
+)
+
+// cleanupCheckpoints is _cleanup_checkpoints() (dry: decide only), with two
+// limits of its own:
+//   - a session's newest (restorable) checkpoint outlives the retention window
+//     for TOKEN_OPTIMIZER_CHECKPOINT_LATEST_DAYS (30) days, not forever: it is
+//     what resuming that session restores, and resuming after a month is rare;
+//   - past TOKEN_OPTIMIZER_CHECKPOINT_MAX_MB (256) of .md + .json, the oldest
+//     checkpoints go first, never one written in the last 24 h (the new-session
+//     pointer and compact restore read those).
 func (e *ptQEnv) cleanupCheckpoints(dry bool) {
 	if !ptQExists(e.checkpointDir()) {
 		return
@@ -269,11 +293,64 @@ func (e *ptQEnv) cleanupCheckpoints(dry bool) {
 	if len(cps) == 0 {
 		return
 	}
-	prune := e.checkpointsToPrune(cps)
-	if len(prune) == 0 {
+	gone := e.checkpointsToRemove(cps)
+	if dry || len(gone) == 0 {
 		return
 	}
-	// checkpoint_retention.exclude_latest
+	for _, cp := range cps {
+		if !gone[cp.filename] {
+			continue
+		}
+		if err := os.Remove(cp.path); err != nil {
+			continue
+		}
+		_ = os.Remove(strings.TrimSuffix(cp.path, filepath.Ext(cp.path)) + ".json")
+	}
+}
+
+// checkpointsToRemove is the set (by filename) cleanupCheckpoints deletes.
+func (e *ptQEnv) checkpointsToRemove(cps []ptQCheckpoint) map[string]bool {
+	gone := map[string]bool{}
+	if prune := e.checkpointsToPrune(cps); len(prune) > 0 {
+		keep := e.checkpointsLatestKept(cps, prune)
+		for _, cp := range prune {
+			if !keep[cp.filename] {
+				gone[cp.filename] = true
+			}
+		}
+	}
+	maxMB := e.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_MAX_MB", ptQCheckpointMaxMB)
+	if maxMB <= 0 {
+		return gone
+	}
+	limit := min(maxMB, 1<<30) << 20
+	var total int64
+	for _, cp := range cps {
+		if !gone[cp.filename] {
+			total += cp.size
+		}
+	}
+	fresh := e.localNaive(e.now).Add(-ptQCheckpointFresh)
+	for i := len(cps) - 1; i >= 0 && total > limit; i-- { // oldest first
+		cp := cps[i]
+		if gone[cp.filename] || !cp.created.Before(fresh) {
+			continue
+		}
+		gone[cp.filename] = true
+		total -= cp.size
+	}
+	return gone
+}
+
+// checkpointsLatestKept is checkpoint_retention.exclude_latest: of the pruned
+// sessions, the newest checkpoint (or the newest restorable one when it is
+// not) is kept, while it is younger than TOKEN_OPTIMIZER_CHECKPOINT_LATEST_DAYS.
+func (e *ptQEnv) checkpointsLatestKept(cps, prune []ptQCheckpoint) map[string]bool {
+	expired := func(ptQCheckpoint) bool { return false }
+	if days := e.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_LATEST_DAYS", ptQCheckpointLatestDays); days > 0 {
+		cutoff := e.localNaive(e.now).AddDate(0, 0, -int(min(days, 700000)))
+		expired = func(cp ptQCheckpoint) bool { return cp.created.Before(cutoff) }
+	}
 	candidates := map[string]bool{}
 	for _, cp := range prune {
 		candidates[ptQCheckpointSession(cp.filename)] = true
@@ -293,6 +370,9 @@ func (e *ptQEnv) cleanupCheckpoints(dry bool) {
 	missing := map[string]bool{}
 	for _, sid := range newestOrder {
 		cp := newest[sid]
+		if expired(cp) {
+			continue // every older one is too
+		}
 		keep[cp.filename] = true
 		if !e.checkpointRestorable(cp.path) {
 			missing[sid] = true
@@ -300,23 +380,12 @@ func (e *ptQEnv) cleanupCheckpoints(dry bool) {
 	}
 	for _, cp := range cps {
 		sid := ptQCheckpointSession(cp.filename)
-		if missing[sid] && e.checkpointRestorable(cp.path) {
+		if missing[sid] && !expired(cp) && e.checkpointRestorable(cp.path) {
 			keep[cp.filename] = true
 			delete(missing, sid)
 		}
 	}
-	if dry {
-		return
-	}
-	for _, cp := range prune {
-		if keep[cp.filename] {
-			continue
-		}
-		if err := os.Remove(cp.path); err != nil {
-			continue
-		}
-		_ = os.Remove(strings.TrimSuffix(cp.path, filepath.Ext(cp.path)) + ".json")
-	}
+	return keep
 }
 
 // cleanupQualityCache is _cleanup_quality_cache().
