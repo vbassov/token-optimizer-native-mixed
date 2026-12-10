@@ -11,7 +11,9 @@ package main
 //	    result's `expand` command                                       deny
 //
 // and, on a deny, writes one savings_events row (event_type
-// tool_archive_refetch_block). The decision is a pure read: the session's
+// tool_archive_refetch_block) for the preview the denial displaced, net of the
+// denial (rgRefetchCredit), and nothing when that is zero. The decision is a
+// pure read: the session's
 // archive manifest (<snap>/tool-archive/<sid>/manifest.jsonl, newest entries
 // first) is searched for an earlier call with the same tool name and
 // args_hash (refetch_fingerprint.tool_fingerprint), younger than the window
@@ -80,14 +82,17 @@ func rgNativeTo(data []byte, now time.Time, stdout io.Writer) bool {
 		_, _ = io.WriteString(stdout, rgNeutral+"\n")
 		return true
 	}
-	if d.tokens > 0 {
-		ptLogSavingsEvent(d.snap, "tool_archive_refetch_block", d.tokens, d.sid,
-			"blocked re-fetch of "+d.tool+" (archived "+d.id+")", d.cost)
-	}
 	reason := "Token Optimizer: this exact " + d.tool + " call already ran and its full result is " +
 		"archived on disk (id " + d.id + ") — re-fetching would re-inflate context with data " +
 		"you already have. Do NOT call " + d.tool + " again. Read the saved result by running this " +
 		"in Bash:\n    " + d.expand
+	if d.tokens > 0 {
+		// The denial goes back into the conversation, so the credit is net of it.
+		if credit := rgRefetchCredit(d.snap, d.sid, d.id, d.response, d.tokens, reason); credit > 0 {
+			ptLogSavingsEvent(d.snap, "tool_archive_refetch_block", credit, d.sid,
+				"blocked re-fetch of "+d.tool+" (archived "+d.id+")", d.cost)
+		}
+	}
 	out := pyDumps(pyObj{{"hookSpecificOutput", pyObj{
 		{"hookEventName", "PreToolUse"},
 		{"permissionDecision", "deny"},
@@ -104,12 +109,14 @@ func rgNativeTo(data []byte, now time.Time, stdout io.Writer) bool {
 type rgDecision struct {
 	deny   bool
 	id     string
-	tokens int64
+	tokens int64  // the archived size (manifest tokens_est)
 	sid    string // the payload's session_id (savings_events.session_id)
 	tool   string
 	snap   string
 	cost   float64
 	expand string
+	// response is the archived text, for rebuilding the displaced preview.
+	response string
 }
 
 func rgDebugOn() bool {
@@ -248,7 +255,7 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 			ptHandOff("tool_use_id")
 			return nil, false
 		}
-		renderable, ok := rgEntryRenderable(archiveDir, id)
+		renderable, response, ok := rgEntryRenderable(archiveDir, id)
 		if !ok {
 			return nil, false
 		}
@@ -264,7 +271,7 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		case rgReadRaises:
 			return allow, true // int(...) raised: caught by the lookup's except
 		}
-		d := &rgDecision{deny: true, id: id, tokens: tokens, sid: sid, tool: tool, snap: snap}
+		d := &rgDecision{deny: true, id: id, tokens: tokens, sid: sid, tool: tool, snap: snap, response: response}
 		if tokens > 0 {
 			if d.cost, ok = ptSavingsCostPerMtok(); !ok {
 				ptHandOff("cost")
@@ -577,65 +584,125 @@ func rgISOEpoch(s string) (float64, int) {
 	return float64(us) / 1e6, rgTSOK
 }
 
-// rgEntryRenderable is _entry_is_renderable for a plain id.
-func rgEntryRenderable(archiveDir, id string) (bool, bool) {
+// rgEntryRenderable is _entry_is_renderable for a plain id; response is the
+// archived text when renderable.
+func rgEntryRenderable(archiveDir, id string) (renderable bool, response string, ok bool) {
 	p := filepath.Join(archiveDir, id+".json")
 	st, err := os.Lstat(p)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return false, true
+			return false, "", true
 		}
 		ptHandOff("entry_stat")
-		return false, false
+		return false, "", false
 	}
 	if st.Mode()&os.ModeSymlink != 0 || st.IsDir() {
-		return false, true
+		return false, "", true
 	}
 	if !st.Mode().IsRegular() {
 		ptHandOff("entry_irregular")
-		return false, false
+		return false, "", false
 	}
 	if st.Size() > rgEntryMax {
 		ptHandOff("entry_big")
-		return false, false
+		return false, "", false
 	}
 	raw, err := os.ReadFile(p)
 	if err != nil {
-		return false, true
+		return false, "", true
 	}
 	if len(raw) == 0 {
-		return false, true
+		return false, "", true
 	}
 	// json.loads(bytes) sniffs a BOM and UTF-16/32 by the NUL pattern.
 	if raw[0] == 0 || (len(raw) > 1 && raw[1] == 0) || (len(raw) > 1 && (raw[0] == 0xFF || raw[0] == 0xFE)) ||
 		(len(raw) > 2 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF) {
 		ptHandOff("entry_encoding")
-		return false, false
+		return false, "", false
 	}
 	if !utf8.Valid(raw) {
 		for i := 0; i+1 < len(raw); i++ {
 			if raw[i] == 0xED && raw[i+1] >= 0xA0 {
 				ptHandOff("entry_surrogate") // surrogatepass decodes it
-				return false, false
+				return false, "", false
 			}
 		}
-		return false, true // UnicodeDecodeError
+		return false, "", true // UnicodeDecodeError
 	}
 	v, err := pyJSONLoads(string(raw))
 	if err == errPyJSONUnsure {
 		ptHandOff("entry_json")
-		return false, false
+		return false, "", false
 	}
 	if err != nil {
-		return false, true
+		return false, "", true
 	}
 	obj, isObj := v.(pyObj)
 	if !isObj {
-		return false, true
+		return false, "", true
 	}
 	resp, _ := pyObjGet(obj, "response")
 	s, isStr := resp.(string)
-	return isStr && s != "", true
+	if !isStr || s == "" {
+		return false, "", true
+	}
+	return true, s, true
+}
+
+// ---- credit -----------------------------------------------------------------------
+
+// rgRefetchCredit is the saving one blocked re-fetch is credited (upstream
+// _measure/refetch_credit.credit). The archive hook had already replaced the
+// earlier result with a preview, so a repeat call would have put that preview
+// back in context, not the full result: the preview is the saving, capped at
+// the archived size. Only when the transcript shows the host ignored the
+// replacement (archive_verifications verdict 'full') does the full result
+// count. The denial the model reads instead comes off; never below zero.
+func rgRefetchCredit(snap, sid, id, response string, full int64, denial string) int64 {
+	pointer, verdict := rgVerifiedReplacement(snap, sid, id)
+	kept := full
+	if verdict != "full" {
+		chars := pointer
+		if chars <= 0 {
+			chars = rgRebuiltPreviewChars(response, id)
+		}
+		kept = min(full, int64(float64(chars)/ptCodeCharsPerTok))
+	}
+	return max(0, kept-int64(float64(pyStrLen(denial))/ptCodeCharsPerTok))
+}
+
+// rgVerifiedReplacement judges the session's pending replacements against the
+// transcript (archive_verify.verify, as the archive hook does) and returns
+// the recorded replacement size and verdict for id; 0 and "" when there is no
+// record or the ledger cannot be read.
+func rgVerifiedReplacement(snap, sid, id string) (int64, string) {
+	if verdicts, _, ok := ptPlanVerify(snap, sid); ok && len(verdicts) > 0 {
+		ptRunVerify(snap, sid, verdicts)
+	}
+	db, exists := pyConnectRO(filepath.Join(snap, "trends.db"), 500*time.Millisecond)
+	if !exists {
+		return 0, ""
+	}
+	defer db.close()
+	row, err := db.queryRow("SELECT pointer_chars, verdict FROM archive_verifications WHERE session_id=? AND tool_use_id=?", sid, id)
+	if err != nil || row == nil {
+		return 0, ""
+	}
+	pointer, _ := row[0].(int64)
+	verdict, _ := row[1].(string)
+	return pointer, verdict
+}
+
+// rgRebuiltPreviewChars is the size of the preview the archive hook would have
+// shown for response when no record of it exists: the structured preview and
+// a short footer (the real footer is a little longer, so this errs low).
+func rgRebuiltPreviewChars(response, id string) int64 {
+	if !ptMCPRegex() {
+		return 0
+	}
+	expand, _ := ptExpandCommand(id)
+	footer := "\n\n[Full result archived: saved to disk, not lost.\n" + expand + "\n]"
+	return int64(pyStrLen(ptStructuredPreview(response)) + pyStrLen(footer))
 }
 
 // rgTokens is int(entry.get("tokens_est") or 0).
