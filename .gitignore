@@ -42,6 +42,8 @@ tr-probe-out/
 
 # Local scratch folders from test and review runs
 .scratch*/
+# Output of a /token-optimizer audit run in this folder
+.token-optimizer-audit-*/
 
 # Local tokopt builds; users get release binaries (native/tokopt.lock.json)
 native/bin/
