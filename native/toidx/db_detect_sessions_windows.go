@@ -44,7 +44,7 @@ func dbDetectColEnv(c *dbCtx) *colEnv {
 // "components"). It returns the triaged findings (each a run_all_detectors dict), the number of
 // messages scanned and the transcripts it read.
 func dbDetectRecentSessions(c *dbCtx, components any) (res dbDetectSessionsResult) {
-	defer dbDetectGuard()
+	defer dbGuard(dbDetectGuard)
 	e := dbDetectColEnv(c)
 	files := colFindAllJSONLDays(e, 7)
 	if len(files) > 10 {

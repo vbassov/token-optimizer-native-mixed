@@ -54,28 +54,13 @@ const (
 )
 
 func dbEffectBuild(c *dbCtx) (jsonObj, error) {
-	defer dbEffectGuard()
+	defer dbGuard(dbEffectGuard)
 	// _dashboard_savings_data computes the merged view first, and its keep-warm detector books
 	// savings_events rows that put their sessions in the logged_no_ledger class.
 	if ssStructExists(c.TrendsDB) {
 		dbSvEstMerged(c, c.savDays(), "")
 	}
 	return jsonObj{{"savings.session_effect", dbEffectAttach(c, int(c.savDays()))}}, nil
-}
-
-// dbEffectGuard turns a hand-off of the reused collect code into ptQFail.
-func dbEffectGuard() {
-	switch r := recover().(type) {
-	case nil:
-	case colHandoff:
-		ptQFail("db_effect_" + colReasonSlug(r.why))
-	case fallbackErr:
-		ptQFail("db_effect_" + colReasonSlug(r.reason))
-	case colDBError:
-		ptQFail("db_effect_db_error")
-	default:
-		panic(r)
-	}
 }
 
 // ---- Python exceptions ------------------------------------------------------------------

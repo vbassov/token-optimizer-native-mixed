@@ -31,7 +31,7 @@ func init() {
 }
 
 func dbSvCapBuild(c *dbCtx) (out jsonObj, err error) {
-	defer dbSvStoryGuard()
+	defer dbGuard(dbSvStoryGuard)
 	s := jsonObj{}
 	for _, dep := range []string{"savings-core", "savings-routing", "savings-story", "savings-closes"} {
 		res, err := c.Result(dep)

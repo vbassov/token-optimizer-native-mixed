@@ -66,7 +66,7 @@ const (
 )
 
 func dbSvCloseBuild(c *dbCtx) (out jsonObj, err error) {
-	defer dbSvStoryGuard()
+	defer dbGuard(dbSvStoryGuard)
 	if _, done := c.memo["db_sv_est.cold_refresh"]; done {
 		ptQFail("db_sv_story_cold_resolved_first") // the markers the closes read are gone
 	}

@@ -65,7 +65,7 @@ func init() {
 }
 
 func dbSvRouteBuild(c *dbCtx) (out jsonObj, err error) {
-	defer dbSvRouteGuard()
+	defer dbGuard(dbSvRouteGuard)
 	// The merged view fails as a whole: without its other parts there is nothing to add to.
 	for _, dep := range []string{"savings-core", "savings-estimators"} {
 		if _, err := c.Result(dep); err != nil {
@@ -113,30 +113,6 @@ func dbSvRouteCatch(fn func(), kinds ...string) (caught bool) {
 	}()
 	fn()
 	return false
-}
-
-// dbSvRouteGuard turns a hand-off of the reused code, or a raise no except clause takes,
-// into ptQFail.
-func dbSvRouteGuard() {
-	switch r := recover().(type) {
-	case nil:
-	case colHandoff:
-		ptQFail("db_sv_route_" + colReasonSlug(r.why))
-	case colDBError:
-		ptQFail("db_sv_route_db_error")
-	case fallbackErr:
-		ptQFail("db_sv_route_" + colReasonSlug(r.reason))
-	case dbSvCoreRaise:
-		ptQFail("db_sv_route_uncaught_" + colReasonSlug(r.what))
-	case dbCacheRaise:
-		ptQFail("db_sv_route_uncaught_" + colReasonSlug(r.why))
-	case dbSvRouteRaise:
-		// _merged_savings_uncached raised: _dashboard_savings_data falls back to the bare
-		// savings summary.
-		ptQFail("db_sv_route_uncaught_" + r.kind)
-	default:
-		panic(r)
-	}
 }
 
 // ---- value helpers -------------------------------------------------------------------------
@@ -230,7 +206,7 @@ var dbSvRouteRoutingClasses = []string{"fresh_input", "cache_create_5m", "cache_
 // dbSvRouteMerged is model_routing and before_after of _get_merged_savings(days, since),
 // memoized per build.
 func dbSvRouteMerged(c *dbCtx, days int64, since string) jsonObj {
-	defer dbSvRouteGuard()
+	defer dbGuard(dbSvRouteGuard)
 	key := "db_sv_route.merged:" + strconv.FormatInt(days, 10) + ":" + since
 	return c.Memo(key, func() any { return dbSvRouteMergedCompute(c, days, since) }).(jsonObj)
 }
@@ -263,7 +239,7 @@ func dbSvRouteMergedCompute(c *dbCtx, days int64, since string) jsonObj {
 
 // dbSvRouteRecipe is _routing_recipe(days, since) (memoized; "" since is None).
 func dbSvRouteRecipe(c *dbCtx, days int64, since string) jsonObj {
-	defer dbSvRouteGuard()
+	defer dbGuard(dbSvRouteGuard)
 	key := "db_sv_route.recipe:" + strconv.FormatInt(days, 10) + ":" + since
 	return c.Memo(key, func() any { return dbSvRouteUnrestricted(c, days, since) }).(jsonObj)
 }

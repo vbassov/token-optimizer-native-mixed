@@ -28,7 +28,7 @@ type dbSvCoreSum struct {
 
 // dbSvCoreSavingsSummary is _get_savings_summary(days, since), memoized per build.
 func dbSvCoreSavingsSummary(c *dbCtx, days int64, since string) dbSvCoreSum {
-	defer dbSvCoreGuard()
+	defer dbGuard(dbSvCoreGuard)
 	key := "db_sv_core.summary:" + strconv.FormatInt(days, 10) + ":" + since
 	s := c.Memo(key, func() any { return dbSvCoreSummaryCompute(c, days, since) }).(dbSvCoreSum)
 	s.Out = dbCopy(s.Out).(jsonObj)

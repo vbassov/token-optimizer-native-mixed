@@ -37,22 +37,6 @@ import (
 	"strings"
 )
 
-// dbPricingGuard turns a hand-off of the reused collect / compute pricing code into
-// ptQFail. Every exported entry point defers it.
-func dbPricingGuard() {
-	switch r := recover().(type) {
-	case nil:
-	case colHandoff:
-		ptQFail("db_pricing_" + colReasonSlug(r.why))
-	case colDBError:
-		ptQFail("db_pricing_db_error")
-	case fallbackErr:
-		ptQFail("db_pricing_" + colReasonSlug(r.reason))
-	default:
-		panic(r)
-	}
-}
-
 // dbPricingTables is measure.PRICING_TIERS after import (literals, Sonnet card,
 // prices.json), built once per build from the environment the build sees. prices.json is
 // read from the build's plugin root (Python: next to measure.py); without one the
@@ -88,7 +72,7 @@ func dbPricingTierOr(c *dbCtx, tier string) string {
 // dbPricingTierData mirrors PRICING_TIERS.get(tier, PRICING_TIERS["anthropic"]) (tier "" = the
 // configured tier): its claude_models and claude_models_lc tables. Read only.
 func dbPricingTierData(c *dbCtx, tier string) *colTier {
-	defer dbPricingGuard()
+	defer dbGuard(dbPricingGuard)
 	return dbPricingTables(c).tier(dbPricingTierOr(c, tier))
 }
 
@@ -99,7 +83,7 @@ func dbPricingTierData(c *dbCtx, tier string) *colTier {
 // token counts -> float USD (0.0 for a model with no card). cc1h / cc5m nil are None (the
 // TTL split applies only when both are given).
 func dbPricingModelCost(c *dbCtx, model string, inp, out, cr, cc int64, tier string, cc1h, cc5m *int64, perRequest bool) float64 {
-	defer dbPricingGuard()
+	defer dbGuard(dbPricingGuard)
 	card := dbPricingTables(c).card(model, dbPricingTierOr(c, tier))
 	split := cc1h != nil && cc5m != nil
 	b := buckets{inp: inp, out: out, cr: cr, cc: cc}
@@ -112,7 +96,7 @@ func dbPricingModelCost(c *dbCtx, model string, inp, out, cr, cc int64, tier str
 // dbPricingModelCostN is dbPricingModelCost for Python numbers (an int or float token
 // count, as callers that scale tokens pass them). All-int calls take the int path.
 func dbPricingModelCostN(c *dbCtx, model string, inp, out, cr, cc pyNum, tier string, cc1h, cc5m *pyNum, perRequest bool) float64 {
-	defer dbPricingGuard()
+	defer dbGuard(dbPricingGuard)
 	split := cc1h != nil && cc5m != nil
 	if !inp.isF && !out.isF && !cr.isF && !cc.isF && (!split || (!cc1h.isF && !cc5m.isF)) {
 		var h, m *int64
@@ -163,14 +147,14 @@ func dbPricingIntN(n pyNum) int64 {
 // dbPricingIsPriced mirrors pricing._is_priced_model(model, tier=None) -> bool: the
 // tier has an exact rate card for the model id.
 func dbPricingIsPriced(c *dbCtx, model, tier string) bool {
-	defer dbPricingGuard()
+	defer dbGuard(dbPricingGuard)
 	return dbPricingTables(c).card(model, dbPricingTierOr(c, tier)).Priced
 }
 
 // dbPricingClaudeRates mirrors cache_policy._claude_rates_for_model(model, tier_data) ->
 // dict | None: the card _claude_price_key resolves in the tier, nil when unknown. Read only.
 func dbPricingClaudeRates(c *dbCtx, model, tier string) map[string]float64 {
-	defer dbPricingGuard()
+	defer dbGuard(dbPricingGuard)
 	if model == "" {
 		return nil
 	}
@@ -184,7 +168,7 @@ func dbPricingClaudeRates(c *dbCtx, model, tier string) map[string]float64 {
 // dbPricingExactCard mirrors savings._counted_exact_card(model, tier_data, prompt_tokens) ->
 // dict | None (prompt nil = None: a card with a long-context twin is then unresolved).
 func dbPricingExactCard(c *dbCtx, model, tier string, prompt *int64) map[string]float64 {
-	defer dbPricingGuard()
+	defer dbGuard(dbPricingGuard)
 	td := dbPricingTables(c).tier(dbPricingTierOr(c, tier))
 	return upsExactCard(model, upsPriceTables{models: td.models, lc: td.lc}, prompt)
 }
@@ -201,7 +185,7 @@ func dbPricingModelOutputRatePerMtok(c *dbCtx, model string) float64 {
 // a generation (or a bare family label) whose own card exists in the anthropic tier merged
 // with the configured tier.
 func dbPricingRoutingCardExact(c *dbCtx, model string) bool {
-	defer dbPricingGuard()
+	defer dbGuard(dbPricingGuard)
 	if model == "" {
 		return false
 	}
@@ -457,7 +441,7 @@ func dbPricingCacheProfile(key string) jsonObj {
 // dbPricingResolveCacheProfile mirrors pricing._resolve_cache_profile(model, runtime) ->
 // (profile_key, profile_dict).
 func dbPricingResolveCacheProfile(model, runtime string) (string, jsonObj) {
-	defer dbPricingGuard()
+	defer dbGuard(dbPricingGuard)
 	if n, ok := colNormalizeModelName(model); ok {
 		switch n {
 		case "fable", "opus", "sonnet", "haiku":
@@ -502,7 +486,7 @@ func dbPricingResolveSessionModel(c *dbCtx, sessionID string) string {
 }
 
 func dbPricingResolveSessionModelUncached(c *dbCtx, sessionID string) string {
-	defer dbPricingGuard()
+	defer dbGuard(dbPricingGuard)
 	result := ""
 	if sessionID != "" {
 		sid := ptSanitizeSessionID(sessionID)
@@ -648,7 +632,7 @@ var dbPricingBreakdownKeys = []string{"fresh_input", "cache_read", "output", "ca
 // tier=None, cache_create_1h=None, cache_create_5m=None) -> float for a decoded
 // {model: {fresh_input, ..., requests?}} dict (cc1h / cc5m: raw values, nil = None).
 func dbPricingCostFromBreakdown(c *dbCtx, breakdown any, tier string, cc1h, cc5m any) float64 {
-	defer dbPricingGuard()
+	defer dbGuard(dbPricingGuard)
 	return dbPricingBreakdown(c, breakdown, tier, cc1h, cc5m)
 }
 

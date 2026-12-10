@@ -16,7 +16,7 @@ import (
 
 // dbSvCoreCompressionSummary is trends._get_compression_summary(days, since), memoized per build.
 func dbSvCoreCompressionSummary(c *dbCtx, days int64, since string) jsonObj {
-	defer dbSvCoreGuard()
+	defer dbGuard(dbSvCoreGuard)
 	key := "db_sv_core.compression:" + strconv.FormatInt(days, 10) + ":" + since
 	return c.Memo(key, func() any { return dbSvCoreCompressionCompute(c, days, since) }).(jsonObj)
 }

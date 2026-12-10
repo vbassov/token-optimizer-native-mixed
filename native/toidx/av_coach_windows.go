@@ -48,7 +48,7 @@ func avCoachData(x *avCtx, focus any) jsonObj {
 	window, _ := x.c.env.detectContextWindow()
 	var base jsonObj
 	func() {
-		defer dbCoachGuard()
+		defer dbGuard(dbCoachGuard)
 		base = dbCoachGenerate(x.db, comps, ssStructTotals(comps), window, dbCoachRecollectTrends(x.db))
 	}()
 	extra := []jsonKV{{"deterministic_candidates",

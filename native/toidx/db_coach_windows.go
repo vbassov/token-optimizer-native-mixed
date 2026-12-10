@@ -45,7 +45,7 @@ func init() {
 }
 
 func dbCoachBuild(c *dbCtx) (jsonObj, error) {
-	defer dbCoachGuard()
+	defer dbGuard(dbCoachGuard)
 	res, err := c.Result("snapshot")
 	if err != nil {
 		return nil, err
@@ -70,29 +70,10 @@ func dbCoachBuild(c *dbCtx) (jsonObj, error) {
 	return jsonObj{{"coach", dbCoachGenerate(c, comps, totals, cwRaw, trends)}}, nil
 }
 
-// dbCoachGuard turns a hand-off of the reused collect / compute code into ptQFail.
-func dbCoachGuard() {
-	switch r := recover().(type) {
-	case nil:
-	case colHandoff:
-		ptQFail("db_coach_" + colReasonSlug(r.why))
-	case colDBError:
-		ptQFail("db_coach_db_error")
-	case fallbackErr:
-		ptQFail("db_coach_" + colReasonSlug(r.reason))
-	case ssMiscAbort:
-		ptQFail("db_coach_uncaught_exception") // e.g. _extract_agent_type's UnicodeDecodeError
-	case dbPlanRaise, ssStructRaise:
-		ptQFail("db_coach_uncaught_exception")
-	default:
-		panic(r)
-	}
-}
-
 // dbCoachRecollectTrends is generate_coach_data's `if trends is None: try: trends =
 // _collect_trends_data(days=30) except Exception: pass`.
 func dbCoachRecollectTrends(c *dbCtx) (trends any) {
-	defer dbTrendsGuard()
+	defer dbGuard(dbTrendsGuard)
 	if dbTrendsTry(func() { trends = dbTrendsCollectData(c, 30) }) != "" {
 		trends = nil
 	}

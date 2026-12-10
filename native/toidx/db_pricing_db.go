@@ -203,7 +203,7 @@ func dbPricingRepriceSQL(table string, hasMU, hasAMU, byDay, scoped, hasModel bo
 // session_uuid=None, by_day=None, unpriced_out=None) on the caller's connection
 // (sessionUUID nil = None; the unpriced_out dict is the result's Unpriced/HasUnpriced).
 func dbPricingSessionModelReprice(c *dbCtx, db *sqlDB, cutoff string, sessionUUID *string, byDay bool) dbPricingReprice {
-	defer dbPricingGuard()
+	defer dbGuard(dbPricingGuard)
 	out := dbPricingReprice{Unpriced: pyI(0)}
 	seCols, err := dbPricingColumns(db, "savings_events")
 	if err != nil {
@@ -301,7 +301,7 @@ func dbPricingSessionModelReprice(c *dbCtx, db *sqlDB, cutoff string, sessionUUI
 // {"shares": {model: share}, "total_tokens": int, "days": days[, "activity_coverage": {...}]}
 // (since / until "" = None).
 func dbPricingModelMixShares(c *dbCtx, days int, since, until string) jsonObj {
-	defer dbPricingGuard()
+	defer dbGuard(dbPricingGuard)
 	out := jsonObj{{"shares", jsonObj{}}, {"total_tokens", int64(0)}, {"days", int64(days)}}
 	cutoff := dbPricingCutoff(c, days, since)
 	db, err := c.DB()
@@ -351,7 +351,7 @@ func dbPricingShares(rows [][]any) (jsonObj, int64, bool) {
 // dbPricingEarliestModelMix mirrors pricing._earliest_model_mix(lookback_days=14) ->
 // {"shares": {...}, "first_date": str} | None (ok=false).
 func dbPricingEarliestModelMix(c *dbCtx, lookbackDays int) (jsonObj, bool) {
-	defer dbPricingGuard()
+	defer dbGuard(dbPricingGuard)
 	db, err := c.DB()
 	if err != nil {
 		return nil, false
@@ -519,7 +519,7 @@ func dbPricingNormalizes(model string) bool {
 // dbPricingRoutingUsageByModel mirrors pricing._routing_usage_by_model(days=30, since=None, *,
 // until=None) -> {model_id: {class: tokens}} (since / until "" = None); {} on a database error.
 func dbPricingRoutingUsageByModel(c *dbCtx, days int, since, until string) jsonObj {
-	defer dbPricingGuard()
+	defer dbGuard(dbPricingGuard)
 	cutoff := dbPricingCutoff(c, days, since)
 	db, err := c.DB()
 	if err != nil {
@@ -637,7 +637,7 @@ func dbPricingBillable(d jsonObj) int64 {
 
 // dbPricingSafeJSONDict mirrors sessions._safe_json_dict(raw) for a SQL cell.
 func dbPricingSafeJSONDict(raw any) jsonObj {
-	defer dbPricingGuard()
+	defer dbGuard(dbPricingGuard)
 	return colSafeJSONDict(raw)
 }
 
@@ -645,7 +645,7 @@ func dbPricingSafeJSONDict(raw any) jsonObj {
 // *, until=None) -> int: window sessions whose transcript is on disk and whose usage collect
 // has still to (re)read; 0 on error.
 func dbPricingRoutingPendingSessions(c *dbCtx, days int, since, until string) int64 {
-	defer dbPricingGuard()
+	defer dbGuard(dbPricingGuard)
 	cutoff := dbPricingCutoff(c, days, since)
 	db, err := c.DB()
 	if err != nil {

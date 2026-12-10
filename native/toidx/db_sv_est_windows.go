@@ -76,7 +76,7 @@ func init() {
 const dbSvEstAutocompactLabel = "Earlier auto-compact"
 
 func dbSvEstBuild(c *dbCtx) (out jsonObj, err error) {
-	defer dbSvEstGuard()
+	defer dbGuard(dbSvEstGuard)
 	// The merged view fails as a whole: without savings-core there is nothing to add to.
 	if _, err := c.Result("savings-core"); err != nil {
 		return nil, err
@@ -90,28 +90,9 @@ func dbSvEstBuild(c *dbCtx) (out jsonObj, err error) {
 	return out, nil
 }
 
-// dbSvEstGuard turns a hand-off of the reused collect / pricing / core code into ptQFail.
-func dbSvEstGuard() {
-	switch r := recover().(type) {
-	case nil:
-	case colHandoff:
-		ptQFail("db_sv_est_" + colReasonSlug(r.why))
-	case colDBError:
-		ptQFail("db_sv_est_db_error")
-	case fallbackErr:
-		ptQFail("db_sv_est_" + colReasonSlug(r.reason))
-	case dbSvCoreRaise:
-		ptQFail("db_sv_est_uncaught_" + colReasonSlug(r.what))
-	case dbCacheRaise:
-		ptQFail("db_sv_est_uncaught_" + colReasonSlug(r.why))
-	default:
-		panic(r)
-	}
-}
-
 // dbSvEstMerged is the estimator keys of _get_merged_savings(days, since), memoized per build.
 func dbSvEstMerged(c *dbCtx, days int64, since string) jsonObj {
-	defer dbSvEstGuard()
+	defer dbGuard(dbSvEstGuard)
 	key := "db_sv_est.merged:" + strconv.FormatInt(days, 10) + ":" + since
 	return c.Memo(key, func() any { return dbSvEstMergedCompute(c, days, since) }).(jsonObj)
 }
@@ -154,7 +135,7 @@ func dbSvEstMergedCompute(c *dbCtx, days int64, since string) jsonObj {
 // dbSvEstSummaryParts is the estimator keys of _get_savings_summary(days, since) in the
 // summary's order (memoized with it): every value None on the except branch.
 func dbSvEstSummaryParts(c *dbCtx, days int64, since string) jsonObj {
-	defer dbSvEstGuard()
+	defer dbGuard(dbSvEstGuard)
 	key := "db_sv_est.summary:" + strconv.FormatInt(days, 10) + ":" + since
 	return c.Memo(key, func() any { return dbSvEstSummaryCompute(c, days, since) }).(jsonObj)
 }

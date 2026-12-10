@@ -253,7 +253,7 @@ func dbSvCoreStaleReads(c *dbCtx, days int64) jsonObj {
 // dbSvCoreWindowInputRate mirrors savings._window_input_rate_per_mtok(days): the fresh-input
 // rate weighted by each priced model's share of the window's usage, else the session-model rate.
 func dbSvCoreWindowInputRate(c *dbCtx, days int64) float64 {
-	defer dbSvCoreGuard()
+	defer dbGuard(dbSvCoreGuard)
 	models := dbPricingTierData(c, "").models
 	shares, _ := ptQGet(dbPricingModelMixShares(c, int(days), "", ""), "shares", nil).(jsonObj)
 	weighted, priced := 0.0, 0.0
@@ -282,7 +282,7 @@ func dbSvCoreWindowInputRate(c *dbCtx, days int64) float64 {
 // dbSvCoreCompressionCostPerMtok mirrors savings._estimate_compression_cost_per_mtok(None): the
 // session model's input rate, else Sonnet's, else 3.0.
 func dbSvCoreCompressionCostPerMtok(c *dbCtx) float64 {
-	defer dbSvCoreGuard()
+	defer dbGuard(dbSvCoreGuard)
 	models := dbPricingTierData(c, "").models
 	card := models[dbPricingResolveSessionModel(c, "")]
 	if len(card) == 0 {

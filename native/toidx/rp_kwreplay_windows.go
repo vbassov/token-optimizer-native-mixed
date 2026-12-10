@@ -521,7 +521,7 @@ func runKeepwarmBackfill(args []string) int {
 		now := dbEpoch(time.Now())
 		var result jsonObj
 		func() {
-			defer dbCacheGuard()
+			defer dbGuard(dbCacheGuard)
 			result = rpKWBackfill(c, e, days, now)
 		}()
 		reconcile := rpKWReconcile(result)
@@ -581,7 +581,7 @@ func runKeepwarmForecast(args []string) int {
 		now := dbEpoch(time.Now())
 		var result jsonObj
 		func() {
-			defer dbCacheGuard()
+			defer dbGuard(dbCacheGuard)
 			result = rpKWBackfill(c, e, days, now)
 		}()
 		probe := rpIdx(rpIdx(result, "modes"), "probe-only")

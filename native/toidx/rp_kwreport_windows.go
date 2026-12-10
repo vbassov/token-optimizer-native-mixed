@@ -306,7 +306,7 @@ func runKeepwarmReport(args []string) int {
 		var rep jsonObj
 		var errMsg string
 		func() {
-			defer dbCacheGuard()
+			defer dbGuard(dbCacheGuard)
 			rep, errMsg = rpKWReport(c, kw, dbEpoch(time.Now()))
 		}()
 		if errMsg != "" {

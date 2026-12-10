@@ -92,34 +92,6 @@ func dbSbarCatchSQL(fn func()) (pe *sqlError) {
 	return nil
 }
 
-// dbSbarGuard turns a raise of the reused savings code into a hand-off: sync would catch it
-// and log its text.
-func dbSbarGuard() {
-	switch r := recover().(type) {
-	case nil:
-	case colHandoff:
-		ptQFail("db_sbar_" + colReasonSlug(r.why))
-	case colDBError:
-		ptQFail("db_sbar_db_error")
-	case fallbackErr:
-		ptQFail("db_sbar_" + colReasonSlug(r.reason))
-	case dbSvCoreRaise:
-		ptQFail("db_sbar_uncaught_" + colReasonSlug(r.what))
-	case dbCacheRaise:
-		ptQFail("db_sbar_uncaught_" + colReasonSlug(r.why))
-	case dbSvRouteRaise:
-		ptQFail("db_sbar_uncaught_" + colReasonSlug(r.kind))
-	case dbSvStoryExc:
-		ptQFail("db_sbar_uncaught_" + colReasonSlug(r.what))
-	case dkModExc:
-		ptQFail("db_sbar_uncaught_" + colReasonSlug(r.class))
-	case colCtdAbort:
-		ptQFail("db_sbar_uncaught_counted")
-	default:
-		panic(r)
-	}
-}
-
 // ---- _realized_savings_buckets ---------------------------------------------------------------
 
 // dbSbarBucketKey is `bucket or ""` of a bucket cell (a local day, or the empty string).
@@ -343,7 +315,7 @@ func dbSbarReadBuckets(c *dbCtx, cutoff, sid string) (r dbSbarRead, pe *sqlError
 // dbSbarSavingsOrReason mirrors _status_bar_savings_or_reason(session_id): the savings
 // object, or nil and the reason.
 func dbSbarSavingsOrReason(c *dbCtx, sid string) (jsonObj, string) {
-	defer dbSbarGuard()
+	defer dbGuard(dbSbarGuard)
 	return dbSbarSavingsAttempt(c, sid, false)
 }
 

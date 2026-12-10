@@ -53,7 +53,7 @@ func init() {
 }
 
 func dbSvStoryBuild(c *dbCtx) (out jsonObj, err error) {
-	defer dbSvStoryGuard()
+	defer dbGuard(dbSvStoryGuard)
 	s, err := dbSvStorySummary(c)
 	if err != nil {
 		return nil, err
@@ -71,27 +71,6 @@ func dbSvStoryBuild(c *dbCtx) (out jsonObj, err error) {
 		{"savings.savings_headline", dbSvStoryHeadline(s)},
 		{"savings.billing_mode", dbSvStoryBillingMode(c)},
 	}, nil
-}
-
-// dbSvStoryGuard turns a hand-off of the reused code into ptQFail.
-func dbSvStoryGuard() {
-	switch r := recover().(type) {
-	case nil:
-	case colHandoff:
-		ptQFail("db_sv_story_" + colReasonSlug(r.why))
-	case colDBError:
-		ptQFail("db_sv_story_db_error")
-	case fallbackErr:
-		ptQFail("db_sv_story_" + colReasonSlug(r.reason))
-	case dbSvCoreRaise:
-		ptQFail("db_sv_story_uncaught_" + colReasonSlug(r.what))
-	case dbCacheRaise:
-		ptQFail("db_sv_story_uncaught_" + colReasonSlug(r.why))
-	case dbSvRouteRaise:
-		ptQFail("db_sv_story_uncaught_" + r.kind)
-	default:
-		panic(r)
-	}
 }
 
 // dbSvStorySummary is the 30-day savings payload as the earlier units built it, in

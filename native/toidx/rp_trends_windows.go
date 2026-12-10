@@ -525,7 +525,7 @@ func runCacheReport(args []string) int {
 		defer c.close()
 		var report jsonObj
 		func() {
-			defer dbCacheGuard()
+			defer dbGuard(dbCacheGuard)
 			if verbose {
 				// --verbose: always fresh, never through the sidecar.
 				report = dbCacheTTLWasteDetail(c, days, true)

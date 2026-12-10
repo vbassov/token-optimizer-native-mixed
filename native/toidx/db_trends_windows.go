@@ -40,7 +40,7 @@ func init() {
 }
 
 func dbTrendsBuild(c *dbCtx) (out jsonObj, err error) {
-	defer dbTrendsGuard()
+	defer dbGuard(dbTrendsGuard)
 	if c.Days <= 0 {
 		ptQFail("db_trends_days_unresolved")
 	}
@@ -49,21 +49,6 @@ func dbTrendsBuild(c *dbCtx) (out jsonObj, err error) {
 		res = nil // except Exception: trends = None
 	}
 	return jsonObj{{"trends", res}}, nil
-}
-
-// dbTrendsGuard turns a hand-off of the reused collect code into ptQFail.
-func dbTrendsGuard() {
-	switch r := recover().(type) {
-	case nil:
-	case colHandoff:
-		ptQFail("db_trends_" + colReasonSlug(r.why))
-	case fallbackErr:
-		ptQFail("db_trends_" + colReasonSlug(r.reason))
-	case dbTrendsRaise, ssStructRaise, colDBError:
-		ptQFail("db_trends_uncaught_exception") // never escapes a dbTrendsTry; kept as a guard
-	default:
-		panic(r)
-	}
 }
 
 // ---- Python exceptions ----------------------------------------------------------------------

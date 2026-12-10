@@ -21,7 +21,7 @@ func init() {
 }
 
 func dbSmallTTLBuild(c *dbCtx) (out jsonObj, err error) {
-	defer dbTrendsGuard()
+	defer dbGuard(dbTrendsGuard)
 	var list []any
 	for _, period := range []int{7, 30} {
 		var summary jsonObj

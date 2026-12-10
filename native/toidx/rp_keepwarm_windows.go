@@ -343,7 +343,7 @@ func runKeepwarmQuotaValue(args []string) int {
 		defer c.close()
 		var qv jsonObj
 		func() {
-			defer dbCacheGuard()
+			defer dbGuard(dbCacheGuard)
 			qv = rpKWQuotaValue(c, 7, dbEpoch(time.Now()))
 		}()
 		if asJSON {

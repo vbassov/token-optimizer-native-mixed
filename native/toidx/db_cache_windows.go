@@ -41,7 +41,7 @@ func init() {
 const dbCacheSidecarTTL = 900
 
 func dbCacheBuild(c *dbCtx) (jsonObj, error) {
-	defer dbCacheGuard()
+	defer dbGuard(dbCacheGuard)
 	dbCacheDropCall(c, 30)
 	var ch jsonObj
 	if dbCacheTry(func() { ch = dbCacheTTLWasteCached(c, 30, false) }) {
@@ -51,21 +51,6 @@ func dbCacheBuild(c *dbCtx) (jsonObj, error) {
 	dbPricingSetKey(&ch, "keepwarm", dbCacheKeepwarmBlock())
 	dbPricingSetKey(&ch, "keepwarm_auto", dbCacheKeepwarmAuto(c))
 	return jsonObj{{"cache_health", ch}}, nil
-}
-
-// dbCacheGuard turns a hand-off of the reused collect / compute code into ptQFail.
-func dbCacheGuard() {
-	switch r := recover().(type) {
-	case nil:
-	case colHandoff:
-		ptQFail("db_cache_" + colReasonSlug(r.why))
-	case colDBError:
-		ptQFail("db_cache_db_error")
-	case fallbackErr:
-		ptQFail("db_cache_" + colReasonSlug(r.reason))
-	default:
-		panic(r)
-	}
 }
 
 // dbCacheDrop is the memoized result of dbCacheDropCall.

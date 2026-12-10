@@ -45,22 +45,6 @@ var dbDetectTranscriptNames = []string{"retry_churn", "tool_cascade", "looping",
 
 const dbDetectTriageMinTokens = 5000 // registry._TRIAGE_MIN_TOKENS
 
-// dbDetectGuard turns a hand-off of the reused collect / compute code (colFail, colDBFail, fb)
-// into ptQFail. Every entry point that reaches that code defers it.
-func dbDetectGuard() {
-	switch r := recover().(type) {
-	case nil:
-	case colHandoff:
-		ptQFail("db_detect_" + colReasonSlug(r.why))
-	case colDBError:
-		ptQFail("db_detect_db_error")
-	case fallbackErr:
-		ptQFail("db_detect_" + colReasonSlug(r.reason))
-	default:
-		panic(r)
-	}
-}
-
 // dbDetectRunAll mirrors detectors.registry.run_all_detectors(session_data) -> list[dict] for one
 // session dict (a _parse_session_jsonl result plus "jsonl_path", "claude_md_content" and "turns",
 // as generate_coach_data builds it): the findings with always_show or confidence > 0.3, sorted by

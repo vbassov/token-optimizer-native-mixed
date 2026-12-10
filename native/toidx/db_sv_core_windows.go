@@ -82,7 +82,7 @@ func init() {
 }
 
 func dbSvCoreBuild(c *dbCtx) (out jsonObj, err error) {
-	defer dbSvCoreGuard()
+	defer dbGuard(dbSvCoreGuard)
 	// _get_merged_savings runs (and opens trends.db through _init_trends_db) before the
 	// counted summaries.
 	dbCountedInitDB(c)
@@ -124,23 +124,6 @@ func dbSvCoreTry(fn func()) (raised bool) {
 	}()
 	fn()
 	return false
-}
-
-// dbSvCoreGuard turns a hand-off of the reused collect / pricing code into ptQFail.
-func dbSvCoreGuard() {
-	switch r := recover().(type) {
-	case nil:
-	case colHandoff:
-		ptQFail("db_sv_core_" + colReasonSlug(r.why))
-	case colDBError:
-		ptQFail("db_sv_core_db_error")
-	case fallbackErr:
-		ptQFail("db_sv_core_" + colReasonSlug(r.reason))
-	case dbSvCoreRaise:
-		ptQFail("db_sv_core_uncaught_" + r.what) // never escapes a dbSvCoreTry; kept as a guard
-	default:
-		panic(r)
-	}
 }
 
 // ---- shared helpers ------------------------------------------------------------------------
@@ -219,7 +202,7 @@ func dbSvCoreDictGet(v any, key string, def any) any {
 // dbSvCoreMerged is _get_merged_savings(days, since) for this unit's keys (see the file
 // comment), memoized per build.
 func dbSvCoreMerged(c *dbCtx, days int64, since string) jsonObj {
-	defer dbSvCoreGuard()
+	defer dbGuard(dbSvCoreGuard)
 	key := "db_sv_core.merged:" + strconv.FormatInt(days, 10) + ":" + since
 	return c.Memo(key, func() any { return dbSvCoreMergedCompute(c, days, since) }).(jsonObj)
 }

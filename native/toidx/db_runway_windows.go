@@ -77,7 +77,7 @@ const dbRunwayProxy = "Your window usage is measured; the “without” " +
 	"from the throughput multipliers."
 
 func dbRunwayBuild(c *dbCtx) (out jsonObj, err error) {
-	defer dbRunwayGuard()
+	defer dbGuard(dbRunwayGuard)
 	var story any
 	for _, dep := range dbRunwayDeps {
 		res, err := c.Result(dep)
@@ -122,35 +122,6 @@ func dbRunwayCatch(fn func()) (caught bool) {
 	}()
 	fn()
 	return false
-}
-
-// dbRunwayGuard turns a hand-off of the reused code into ptQFail.
-func dbRunwayGuard() {
-	switch r := recover().(type) {
-	case nil:
-	case colHandoff:
-		ptQFail("db_runway_" + colReasonSlug(r.why))
-	case colDBError:
-		ptQFail("db_runway_db_error")
-	case fallbackErr:
-		ptQFail("db_runway_" + colReasonSlug(r.reason))
-	case dbSvCoreRaise:
-		ptQFail("db_runway_uncaught_" + colReasonSlug(r.what))
-	case dbCacheRaise:
-		ptQFail("db_runway_uncaught_" + colReasonSlug(r.why))
-	case dbSvRouteRaise:
-		ptQFail("db_runway_uncaught_" + r.kind)
-	case dbEffectRaise:
-		ptQFail("db_runway_uncaught_" + colReasonSlug(r.class))
-	case colCtdAbort:
-		ptQFail("db_runway_uncaught_counted")
-	case dbRunwayExc:
-		ptQFail("db_runway_uncaught_" + r.what) // never escapes a dbRunwayCatch; kept as a guard
-	case dbSvStoryExc:
-		ptQFail("db_runway_uncaught_" + r.what)
-	default:
-		panic(r)
-	}
 }
 
 // ---- value helpers -------------------------------------------------------------------------
