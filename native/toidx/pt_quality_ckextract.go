@@ -295,7 +295,12 @@ func ptQNeedStr(v any, what string) string {
 func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 	const tailLines = 500
 	maxFiles := e.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_FILES", 10)
-	redact := ptQRedactIngest
+	refused := false
+	redact := func(s string) string {
+		out, ok := ptQRedactIngest(s)
+		refused = refused || !ok
+		return out
+	}
 
 	records, readOK := ptQTailRecords(path, tailLines)
 	if !readOK || len(records) == 0 {
@@ -524,7 +529,8 @@ func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 	if objText, objID, found := e.firstTaskUserMessage(path); found {
 		objective = jsonObj{{"text", redact(objText)}, {"source", jsonObj{{"kind", "user_message"}, {"id", objID}}}}
 	}
-	direction, constraints := e.directionScan(path)
+	direction, constraints, dirOK := e.directionScan(path)
+	refused = refused || !dirOK
 
 	var changed []ptQChanged
 	for _, f := range activeFiles {
@@ -546,6 +552,9 @@ func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 	}
 	if todos == nil {
 		todos = []any{}
+	}
+	if refused {
+		return nil, false // the redactor refused a text: nothing is stored (fail closed)
 	}
 	return jsonObj{
 		{"active_files", tail(activeFiles, maxFiles)},

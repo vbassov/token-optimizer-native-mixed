@@ -97,13 +97,16 @@ func (e *ptQEnv) confineTranscriptPathOpt(p string, missingOK bool) (string, boo
 
 // ptQRedactDeep is credential_patterns.redact_credentials_deep(value): every
 // string redacted once per call, dict keys included, containers rebuilt.
-func ptQRedactDeep(v any) any {
+// ok=false: the redactor refused a string, and the caller stores nothing.
+func ptQRedactDeep(v any) (any, bool) {
 	memo := map[string]string{}
+	refused := false
 	red := func(s string) string {
 		if r, ok := memo[s]; ok {
 			return r
 		}
-		r := ptQRedactIngest(s)
+		r, ok := ptQRedactIngest(s)
+		refused = refused || !ok
 		memo[s] = r
 		return r
 	}
@@ -135,7 +138,11 @@ func ptQRedactDeep(v any) any {
 		}
 		return x
 	}
-	return walk(v)
+	out := walk(v)
+	if refused {
+		return nil, false
+	}
+	return out, true
 }
 
 // ptQJSONVal normalises a value for json output (pyNum -> int/float).
@@ -288,7 +295,11 @@ func (e *ptQEnv) compactCapture(a ptQCaptureArgs, dry bool) string {
 		task = jsonObjSet(task, "current_direction", ptQOr(ptQGet(prevTask, "current_direction", nil), []any{}))
 	}
 	state = jsonObjSet(state, "task_state", task)
-	state = ptQRedactDeep(state).(jsonObj)
+	rs, ok := ptQRedactDeep(state)
+	if !ok {
+		return "" // fail closed: no checkpoint
+	}
+	state = rs.(jsonObj)
 
 	sid := ptSanitizeSessionID(sidSrc)
 
@@ -335,7 +346,11 @@ func (e *ptQEnv) compactCapture(a ptQCaptureArgs, dry bool) string {
 		qs = nil // an AttributeError in Python's try block
 	}
 	if len(qs) > 0 {
-		qs = ptQRedactDeep(qs).(jsonObj)
+		rq, ok := ptQRedactDeep(qs)
+		if !ok {
+			return ""
+		}
+		qs = rq.(jsonObj)
 	}
 
 	var gitBranch, gitSHA *string
@@ -363,7 +378,11 @@ func (e *ptQEnv) compactCapture(a ptQCaptureArgs, dry bool) string {
 	for _, en := range last {
 		pointers = append(pointers, ptQStr(ptQGet(en, "tool_name", "?"))+":"+ptQStr(ptQGet(en, "tool_use_id", "?")))
 	}
-	pointers = ptQListOrEmpty(ptQRedactDeep(pointers).([]any))
+	rp, ok := ptQRedactDeep(pointers)
+	if !ok {
+		return ""
+	}
+	pointers = ptQListOrEmpty(rp.([]any))
 	if ts2, ok := ptQGet(state, "task_state", nil).(jsonObj); ok {
 		state = jsonObjSet(state, "task_state", jsonObjSet(ts2, "archive_pointers", pointers))
 	}

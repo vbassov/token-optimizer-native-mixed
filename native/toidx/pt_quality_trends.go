@@ -398,10 +398,14 @@ type ptQPlannedEvent struct {
 
 // planCompressionEvent resolves everything _log_compression_event computes
 // before the INSERT (read-only). nil: _init_trends_db raises, which the
-// function's own `except Exception` swallows (no row).
+// function's own `except Exception` swallows (no row). nil too when the
+// credential redactor cannot run or refuses a field: the row is not stored
+// (fail closed), the hook goes on.
 func (e *ptQEnv) planCompressionEvent(ev ptQCompressionEvent) *ptQPlannedEvent {
+	const refusedWhy = "the credential redactor cannot vouch for a compression event; the row is not stored"
 	if !ptCompressionLogSure() {
-		ptQFail("credential redaction this port cannot judge")
+		rdTrace(refusedWhy)
+		return nil
 	}
 	if !e.trendsReadyOr("trends.db that _init_trends_db would still migrate", trendsAnyErr) {
 		return nil
@@ -411,11 +415,10 @@ func (e *ptQEnv) planCompressionEvent(ev ptQCompressionEvent) *ptQPlannedEvent {
 	if orig > 0 {
 		ratio = pyRoundN(pyFl(1.0-float64(comp)/float64(orig)), 4).value()
 	}
+	refused := false
 	red := func(s string) string {
 		r, ok := redactCredentials(s, false)
-		if !ok {
-			ptQFail("credential redaction this port cannot judge")
-		}
+		refused = refused || !ok
 		return r
 	}
 	p := &ptQPlannedEvent{original: orig, compressed: comp, ratio: ratio}
@@ -427,6 +430,10 @@ func (e *ptQEnv) planCompressionEvent(ev ptQCompressionEvent) *ptQPlannedEvent {
 	}
 	if ev.detail != "" {
 		p.detail = red(ev.detail)
+	}
+	if refused {
+		rdTrace(refusedWhy)
+		return nil
 	}
 	if u := ptExtractSessionUUID(sid); u != "" {
 		p.sessionUUID = u

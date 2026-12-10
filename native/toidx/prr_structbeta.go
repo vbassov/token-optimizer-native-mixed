@@ -37,7 +37,8 @@ func prrPlanStructBeta(sid string, tokens int64, summary *prrSummary, name, lang
 		})
 		cmd, ok := redactCredentials("Read:"+name, false)
 		if !ok {
-			ptQFail("credential redaction this port cannot judge")
+			rdTrace("the credential redactor refused a file name; no structure-map telemetry row is written")
+			return nil // fail closed: the row is not stored, the Read is still answered
 		}
 		return &prrStructBeta{e: e, ev: ev, cmd: cmd}
 	})

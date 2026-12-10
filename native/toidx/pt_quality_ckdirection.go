@@ -196,13 +196,14 @@ func (e *ptQEnv) taskUserText(rec jsonObj) string {
 }
 
 // ptQRedactIngest is credential_patterns.redact_credentials(text) (no custom
-// patterns: the callers check customRedactionInPlay once).
-func ptQRedactIngest(text string) string {
+// patterns: the callers check customRedactionInPlay once). ok=false: the
+// redactor refused the text, and the caller stores nothing (fail closed).
+func ptQRedactIngest(text string) (string, bool) {
 	out, ok := redactCredentials(text, false)
 	if !ok {
-		ptQFail("redact_credentials hand-off")
+		rdTrace("the credential redactor refused a transcript text; no checkpoint is written")
 	}
-	return out
+	return out, ok
 }
 
 // ptQLineRecord is json.loads(line) on a bytes line, False for a line Python
@@ -311,10 +312,12 @@ func ptQMergeConstraints(recent, cached any) []any {
 // user directions and the (up to 8) constraints, both oldest first. ok=false
 // is an OSError before the first line (Python still returns what it had
 // collected, so a read error mid-way is not distinguishable here: the whole
-// file is read at once).
-func (e *ptQEnv) directionScan(path string) (direction []any, constraints []any) {
+// file is read at once). ok=false: the redactor refused a message (nothing
+// may be stored).
+func (e *ptQEnv) directionScan(path string) (direction []any, constraints []any, ok bool) {
 	var recent, cons []any
 	seen := map[string]bool{}
+	refused := false
 	ptQReverseLines(path, func(line []byte) bool {
 		if len(line) > ptQMaxJSONLChars || !bytes.Contains(line, []byte(`"user"`)) {
 			return true
@@ -331,7 +334,12 @@ func (e *ptQEnv) directionScan(path string) (direction []any, constraints []any)
 		if stripSpace(raw) == "" {
 			return true
 		}
-		text := stripSpace(ptQRedactIngest(raw))
+		red, redOK := ptQRedactIngest(raw)
+		if !redOK {
+			refused = true
+			return false
+		}
+		text := stripSpace(red)
 		ident := ptQGet(rec, "uuid", nil)
 		if len(recent) < 3 && reFullmatch(ptQDirPingRe(), text) == nil && ptQWordCount(text) >= 2 {
 			recent = append(recent, jsonObj{{"text", runeHead(text, 400)}, {"source", jsonObj{{"kind", "user_message"}, {"id", ident}}}})
@@ -360,6 +368,9 @@ func (e *ptQEnv) directionScan(path string) (direction []any, constraints []any)
 		}
 		return !(len(recent) == 3 && len(cons) == 8)
 	})
+	if refused {
+		return nil, nil, false
+	}
 	rev := func(l []any) []any {
 		out := make([]any, len(l))
 		for i, v := range l {
@@ -367,7 +378,7 @@ func (e *ptQEnv) directionScan(path string) (direction []any, constraints []any)
 		}
 		return out
 	}
-	return rev(recent), ptQMergeConstraints(rev(cons), nil)
+	return rev(recent), ptQMergeConstraints(rev(cons), nil), true
 }
 
 // ptQPreviousTaskState is checkpoint_direction.previous_state(directory, sid):
