@@ -9,7 +9,6 @@ package main
 // treated as damaged: logged and started over.
 
 import (
-	"os"
 	"path/filepath"
 	"time"
 	"unicode/utf8"
@@ -24,7 +23,7 @@ func (c *flCtx) status(key, result string) {
 func flWriteStatus(home, key, result string, now time.Time) {
 	path := filepath.Join(home, "token-optimizer", "hook-status.json")
 	data := pyObj{}
-	if raw, err := os.ReadFile(path); err == nil && utf8.Valid(raw) {
+	if raw, err := readFileShared(path); err == nil && utf8.Valid(raw) {
 		v, err := pyJSONLoads(flUniversalNewlines(string(raw)))
 		switch {
 		case err == errPyJSONUnsure:

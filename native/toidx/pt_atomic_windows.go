@@ -1,0 +1,115 @@
+//go:build windows
+
+package main
+
+// pt_atomic_windows.go: replaces and reads that do not block each other.
+//
+// Go's os.Open shares read and write but not delete, so a rename over the file
+// fails while it is open; openFileShared/readFileShared add FILE_SHARE_DELETE.
+// A replace meanwhile leaves the open handle on the old contents, as on POSIX.
+//
+// MoveFileEx (os.Rename) cannot replace a target that is open at all, even
+// with FILE_SHARE_DELETE, so the replace is a POSIX-semantics rename
+// (FileRenameInfoEx, Windows 10 1809+ on NTFS): it succeeds while every open
+// handle on the target shares delete. Where the volume refuses it (FAT, some
+// network shares) os.Rename runs instead.
+
+import (
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+const (
+	ptRenameReplaceIfExists = 0x1 // FILE_RENAME_FLAG_REPLACE_IF_EXISTS
+	ptRenamePosixSemantics  = 0x2 // FILE_RENAME_FLAG_POSIX_SEMANTICS
+)
+
+// ptRenameReplace renames src over dst (the entry itself, never a link
+// target), as os.Rename does but with POSIX semantics.
+func ptRenameReplace(src, dst string) error {
+	err := ptRenamePosix(src, dst)
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) || errors.Is(err, windows.ERROR_NOT_SUPPORTED) ||
+		errors.Is(err, windows.ERROR_INVALID_FUNCTION) {
+		return os.Rename(src, dst)
+	}
+	return err
+}
+
+func ptRenamePosix(src, dst string) error {
+	wrap := func(err error) error { return &os.LinkError{Op: "rename", Old: src, New: dst, Err: err} }
+	nt, err := ptNTPath(dst)
+	if err != nil {
+		return wrap(err)
+	}
+	from, err := windows.UTF16PtrFromString(src)
+	if err != nil {
+		return wrap(err)
+	}
+	h, err := windows.CreateFile(from, windows.DELETE|windows.SYNCHRONIZE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return wrap(err)
+	}
+	defer windows.CloseHandle(h)
+	name := windows.StringToUTF16(nt) // with the trailing NUL
+	// FILE_RENAME_INFO: Flags (4) + pad (4), RootDirectory (8),
+	// FileNameLength (4), FileName; 8-byte aligned storage.
+	const nameOff = 20
+	size := nameOff + len(name)*2
+	buf := make([]uint64, (size+7)/8)
+	p := unsafe.Pointer(&buf[0])
+	*(*uint32)(p) = ptRenameReplaceIfExists | ptRenamePosixSemantics
+	*(*uint32)(unsafe.Add(p, 16)) = uint32((len(name) - 1) * 2)
+	copy(unsafe.Slice((*uint16)(unsafe.Add(p, nameOff)), len(name)), name)
+	if err := windows.SetFileInformationByHandle(h, windows.FileRenameInfoEx, (*byte)(p), uint32(size)); err != nil {
+		return wrap(err)
+	}
+	return nil
+}
+
+// ptNTPath is path as an NT object path (\??\C:\..., \??\UNC\server\...).
+func ptNTPath(path string) (string, error) {
+	if strings.HasPrefix(path, `\\?\`) {
+		return `\??\` + path[4:], nil
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	if strings.HasPrefix(abs, `\\`) {
+		return `\??\UNC\` + abs[2:], nil
+	}
+	return `\??\` + abs, nil
+}
+
+// openFileShared is os.Open with FILE_SHARE_DELETE added.
+func openFileShared(path string) (*os.File, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	h, err := windows.CreateFile(name, windows.GENERIC_READ,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
+		windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL|windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	return os.NewFile(uintptr(h), path), nil
+}
+
+// readFileShared is os.ReadFile through openFileShared.
+func readFileShared(path string) ([]byte, error) {
+	f, err := openFileShared(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(f)
+}

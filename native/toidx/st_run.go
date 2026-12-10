@@ -187,7 +187,7 @@ func stPlanStatus(home string, in map[string]any, now time.Time) (string, string
 	}
 	result := "stdin fields: " + strconv.Itoa(len(in)) + "; session_id=" + has("session_id") + "; transcript_path=" + has("transcript_path")
 	data := pyObj{}
-	if raw, err := os.ReadFile(path); err == nil && utf8.Valid(raw) {
+	if raw, err := readFileShared(path); err == nil && utf8.Valid(raw) {
 		text := strings.ReplaceAll(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\r", "\n")
 		v, err := pyJSONLoads(text)
 		switch {

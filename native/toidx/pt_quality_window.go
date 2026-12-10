@@ -130,7 +130,7 @@ func ptQReadJSON(path string, sig bool) ptQJSONFile {
 	if st.Size() > ptQMaxJSONFile {
 		ptQFail("JSON file too large")
 	}
-	data, err := os.ReadFile(path)
+	data, err := readFileShared(path) // never blocks a writer's replace
 	if err != nil {
 		return ptQJSONFile{state: ptQFileReadError}
 	}

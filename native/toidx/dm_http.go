@@ -366,7 +366,8 @@ func (s *dmServer) doOptions(w http.ResponseWriter, r *http.Request) {
 // page: 404 when it cannot be opened, 304 for a fresh If-Modified-Since,
 // otherwise the bytes with Content-type, Content-Length and Last-Modified.
 func (s *dmServer) serveDashboardFile(w http.ResponseWriter, r *http.Request) {
-	f, err := os.Open(dmJoin(dmDir(s.cfg.Dashboard), dmBase(s.cfg.Dashboard)))
+	// Shared delete: a rebuild can replace the page while it is being sent.
+	f, err := openFileShared(dmJoin(dmDir(s.cfg.Dashboard), dmBase(s.cfg.Dashboard)))
 	if err != nil {
 		s.sendError(w, r, 404, "File not found")
 		return

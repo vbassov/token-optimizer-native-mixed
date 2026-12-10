@@ -1,0 +1,197 @@
+//go:build windows
+
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func ptAtomicLeftovers(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".tmp") {
+			out = append(out, e.Name())
+		}
+	}
+	return out
+}
+
+// A reader that opened the target with openFileShared never blocks the
+// replace, and keeps reading the old contents.
+func TestWriteFileAtomicReplacesSharedReader(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "status.json")
+	if err := os.WriteFile(p, []byte("old"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	f, err := openFileShared(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	start := time.Now()
+	if err := writeFileAtomic(p, []byte("new"), 0o666); err != nil {
+		t.Fatalf("replace under a shared reader: %v", err)
+	}
+	if d := time.Since(start); d >= ptAtomicReplaceWait {
+		t.Fatalf("replace waited %v for a shared reader", d)
+	}
+	old := make([]byte, 8)
+	n, _ := f.Read(old)
+	if string(old[:n]) != "old" {
+		t.Fatalf("open handle reads %q, want the old contents", old[:n])
+	}
+	got, err := readFileShared(p)
+	if err != nil || string(got) != "new" {
+		t.Fatalf("after replace: %q, %v", got, err)
+	}
+	if l := ptAtomicLeftovers(t, dir); len(l) != 0 {
+		t.Fatalf("temp files left: %v", l)
+	}
+}
+
+// A plain os.Open reader that lets go within the wait no longer drops the write.
+func TestWriteFileAtomicRetriesBriefPlainReader(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "cache.json")
+	if err := os.WriteFile(p, []byte("old"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(40 * time.Millisecond)
+		_ = f.Close()
+	}()
+	if err := writeFileAtomicSync(p, []byte("new"), 0o600); err != nil {
+		t.Fatalf("replace after a brief reader: %v", err)
+	}
+	if got, _ := os.ReadFile(p); string(got) != "new" {
+		t.Fatalf("contents %q", got)
+	}
+}
+
+// Every failure path removes the temp file and leaves the target alone.
+func TestWriteFileAtomicRemovesTempOnFailure(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "held.json")
+	if err := os.WriteFile(p, []byte("old"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(p) // held past the wait
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	err = writeFileAtomic(p, []byte("new"), 0o666)
+	d := time.Since(start)
+	_ = f.Close()
+	if err == nil {
+		t.Fatal("replace over a held file succeeded")
+	}
+	if d > ptAtomicReplaceWait+100*time.Millisecond {
+		t.Fatalf("waited %v, budget %v", d, ptAtomicReplaceWait)
+	}
+	if got, _ := os.ReadFile(p); string(got) != "old" {
+		t.Fatalf("target changed to %q", got)
+	}
+	// A target that is a non-empty directory: the rename fails.
+	sub := filepath.Join(dir, "sub")
+	if err := os.MkdirAll(filepath.Join(sub, "x"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if writeFileAtomic(sub, []byte("x"), 0o666) == nil {
+		t.Fatal("replace over a directory succeeded")
+	}
+	// A missing parent: the temp cannot even be created.
+	if writeFileAtomic(filepath.Join(dir, "missing", "a.json"), []byte("x"), 0o666) == nil {
+		t.Fatal("write into a missing folder succeeded")
+	}
+	if l := ptAtomicLeftovers(t, dir); len(l) != 0 {
+		t.Fatalf("temp files left: %v", l)
+	}
+}
+
+// Concurrent writers and shared readers: every read and the final file are one
+// complete version, and no temp file is left.
+func TestWriteFileAtomicConcurrentWriters(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "hook-status.json")
+	versions := map[string]bool{}
+	for w := range 6 {
+		versions[strings.Repeat(string(rune('a'+w)), 64<<10)] = true
+	}
+	if err := os.WriteFile(p, []byte(strings.Repeat("z", 64<<10)), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	versions[strings.Repeat("z", 64<<10)] = true
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	var bad sync.Map
+	for r := 0; r < 2; r++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				if got, err := readFileShared(p); err == nil && !versions[string(got)] {
+					bad.Store(len(got), true)
+				}
+			}
+		}()
+	}
+	var writers sync.WaitGroup
+	for w := range 6 {
+		writers.Add(1)
+		go func() {
+			defer writers.Done()
+			body := []byte(strings.Repeat(string(rune('a'+w)), 64<<10))
+			for range 20 {
+				_ = writeFileAtomic(p, body, 0o666)
+			}
+		}()
+	}
+	writers.Wait()
+	close(stop)
+	wg.Wait()
+	bad.Range(func(k, _ any) bool {
+		t.Errorf("a reader saw a partial file of %v bytes", k)
+		return true
+	})
+	got, err := os.ReadFile(p)
+	if err != nil || !versions[string(got)] || bytes.Equal(got, []byte(strings.Repeat("z", 64<<10))) {
+		t.Fatalf("final file is not a complete written version (%d bytes, %v)", len(got), err)
+	}
+	if l := ptAtomicLeftovers(t, dir); len(l) != 0 {
+		t.Fatalf("temp files left: %v", l)
+	}
+}
+
+func TestAtomicTempName(t *testing.T) {
+	name := filepath.Base(ptAtomicTempName(`C:\x\hook-status.json`))
+	if !isAtomicTempName(name) {
+		t.Fatalf("%q not recognised", name)
+	}
+	for _, n := range []string{"hook-status.json", ".hook-status.json.12.abc.tmp", "hook-status.json.12.0123abcd.tmp", ".a.12.0123abcd.tmpx"} {
+		if isAtomicTempName(n) {
+			t.Errorf("%q recognised", n)
+		}
+	}
+}
