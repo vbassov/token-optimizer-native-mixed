@@ -429,6 +429,16 @@ func colMigrateSessionLogColumns(db *pyDB) error {
 const colClaimsDayIndexSQL = "CREATE INDEX IF NOT EXISTS idx_usage_request_claims_day ON usage_request_claims(day)"
 
 // colMigrateClaims is trends.py:864-875, plus the day index.
+//
+// A claims table without `inp` is the first layout (51aec921, 5.13.60, one
+// day before e2853f00): (request_hash PRIMARY KEY, owner_hash), "this session
+// counted this request first", with no amounts. Its rows cannot be carried
+// into the share layout: a share row with zero amounts would say the owner
+// counted nothing. Nothing is lost by recreating it: the session_log rows of
+// that release carry usage_parser_version < colUsageParserVersion, so the
+// next collect re-parses their transcripts and writes the claims again; a
+// session whose transcript is gone keeps its session_log totals, and its old
+// claim rows had no figures to keep.
 func colMigrateClaims(db *pyDB) error {
 	cols, err := colTableColumns(db, "usage_request_claims")
 	if err != nil {

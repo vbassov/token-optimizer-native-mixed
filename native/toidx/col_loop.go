@@ -312,17 +312,21 @@ func colAbort(db *pyDB, out *colLoopOut) {
 	out.ParseTruncated = true
 }
 
+// colRederivedTables are the tables besides session_log that a re-parse of
+// the transcripts fills again. Hook-recorded savings (savings_events,
+// compression_events, counted_reread) are not among them: no transcript can
+// bring them back (upstream 98e1b125, R14).
+var colRederivedTables = []string{"session_log_aliases", "usage_request_claims", "daily_stats", "model_daily",
+	"skill_daily", "subagent_daily"}
+
 // colRebuildWipe clears what `collect --rebuild` re-derives from transcripts.
-// Hook-recorded savings (savings_events, compression_events, counted_reread)
-// stay: no transcript can bring them back (upstream 98e1b125, R14).
 func colRebuildWipe(db *pyDB) {
 	// Mark the version first so a killed process does not trigger it again.
 	_, err := db.exec("PRAGMA user_version = 3")
 	colMust(err)
 	_, err = colSLExec(db, "DELETE FROM session_log", []any{}, nil)
 	colMust(err)
-	for _, t := range []string{"session_log_aliases", "usage_request_claims", "daily_stats", "model_daily",
-		"skill_daily", "subagent_daily"} {
+	for _, t := range colRederivedTables {
 		_, err := db.exec("DELETE FROM " + t)
 		colMust(err)
 	}

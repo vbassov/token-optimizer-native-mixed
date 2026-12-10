@@ -162,7 +162,17 @@ func colMeasureHint(text string) string {
 	return strings.ReplaceAll(text, "python3 measure.py", cli)
 }
 
-// colMigrateStreamingDedup is _migrate_streaming_dedup(conn, quiet).
+// colMigrateStreamingDedup is _migrate_streaming_dedup(conn, quiet): the
+// one-time recount of a pre-5.4.9 database (user_version < 3).
+//
+// It clears what the transcripts re-derive (colRederivedTables) and keeps the
+// hook-recorded savings: savings_events, compression_events, counted_reread.
+// Python also deleted those (aa4567d1, "orphaned references inflate
+// savings"); upstream R14 (98e1b125) dropped that for the rebuild but not
+// here. The 5.4.9 streaming bug (cac1ddd8) was in transcript parsing: it kept
+// the first streamed chunk of a request's output instead of the last, and left
+// subagent output out of session_log. No hook writer was involved, so the
+// event tables hold no rows the bug produced and none to deduplicate.
 func colMigrateStreamingDedup(e *colEnv, db *pyDB) {
 	err := func() error {
 		if _, err := db.exec("PRAGMA user_version = 3"); err != nil {
@@ -174,8 +184,7 @@ func colMigrateStreamingDedup(e *colEnv, db *pyDB) {
 		if _, err := colSLExec(db, "DELETE FROM session_log", []any{}, nil); err != nil {
 			return err
 		}
-		for _, t := range []string{"session_log_aliases", "usage_request_claims", "daily_stats", "model_daily",
-			"skill_daily", "subagent_daily", "savings_events", "compression_events", "counted_reread"} {
+		for _, t := range colRederivedTables {
 			if _, err := db.exec("DELETE FROM " + t); err != nil {
 				return err
 			}
@@ -185,7 +194,7 @@ func colMigrateStreamingDedup(e *colEnv, db *pyDB) {
 		}
 		if !e.Quiet {
 			e.print("[Token Optimizer] Migrated to v5.4.9 streaming-aware token counting.")
-			e.print("  Old data cleared. Your next session will rebuild automatically.")
+			e.print("  Old session data cleared; recorded savings kept. Your next session will rebuild automatically.")
 		}
 		return nil
 	}()

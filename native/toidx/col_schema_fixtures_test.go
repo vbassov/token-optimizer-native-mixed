@@ -457,6 +457,45 @@ func TestTrendsFixtureV2Init(t *testing.T) {
 	}
 }
 
+// The v2 -> v3 recount (colMigrateStreamingDedup, reached from colCore)
+// clears the session tables but keeps the hook-recorded savings, duplicates
+// included; a second collect changes nothing.
+func TestTrendsFixtureV2RecountKeepsSavings(t *testing.T) {
+	e := fxEnv(t)
+	fxBuild(t, e, fxV548Schema, 2, fxV548Seed...)
+	fxInit(t, e)
+	seed := fxOpen(t, e)
+	if _, err := seed.exec("INSERT INTO counted_reread (event_key, source, session_uuid, tokens) VALUES ('se:1', 'se', '" +
+		fxUUID1 + "', 5000)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.commit(); err != nil {
+		t.Fatal(err)
+	}
+	seed.close()
+
+	saved := colDepFindAllJSONL
+	colDepFindAllJSONL = func(*colEnv) []colFile { return nil }
+	t.Cleanup(func() { colDepFindAllJSONL = saved })
+
+	for run := 1; run <= 2; run++ {
+		db := fxOpen(t, e)
+		e.DB = db
+		colCore(e)
+		e.DB = nil
+		stage := fmt.Sprintf("collect %d", run)
+		fxWantCounts(t, stage, fxCounts(t, db, append([]string{"session_log"}, fxHookTables...)...),
+			map[string]int64{"session_log": 0, "savings_events": 3, "compression_events": 2, "counted_reread": 1})
+		if n := fxInt(t, db, "SELECT SUM(tokens_saved) FROM savings_events"); n != 10700 {
+			t.Errorf("%s: savings tokens = %d, want 10700", stage, n)
+		}
+		if v := fxInt(t, db, "PRAGMA user_version"); v != 3 {
+			t.Errorf("%s: user_version = %d, want 3", stage, v)
+		}
+		db.close()
+	}
+}
+
 var fxV51360Seed = []string{
 	`INSERT INTO session_log (jsonl_path, date, project, input_tokens, output_tokens, message_count, api_calls,
 	   version, collected_at, session_uuid, quality_score, quality_grade)
