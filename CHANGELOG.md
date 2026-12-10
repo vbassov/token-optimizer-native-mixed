@@ -1,5 +1,39 @@
 # Changelog
 
+## [6.0.1] - 2026-12-09
+
+### Dashboard
+
+- **The desktop Dashboard button opens the saved page at once** and rebuilds it in the background. The band says when a refresh is running; reload the page when it is done. With no saved page yet, the first build opens it when ready.
+- **Rebuilds are about 8 times faster:** 7 to 8 seconds instead of 60 to 75 on a real history. The first build after an update reads every transcript again and can still take a minute or more. What each transcript holds is kept in a new cache file, `dashboard-cache.db` in the data folder, and read again only when the transcript changes. Set `TOKEN_OPTIMIZER_DASHBOARD_CACHE=0` to turn it off.
+- **A long transcript no longer stops the dashboard.** With a transcript over the large-file size in the window, the build failed whenever the coach section was recomputed, and no page was written.
+- `TOKEN_OPTIMIZER_DASHBOARD_TIMING=1` prints how long each part of the build took; `TOKEN_OPTIMIZER_DASHBOARD_CPUPROFILE=<file>` writes a CPU profile.
+
+### Storage and locks
+
+- **One file instead of thousands.** Processed transcripts are kept in `compute-cache.db` in the cache folder instead of one file per entry. The old `compute`, `session`, `turns` and `product` cache folders are deleted once, by the first dashboard build.
+- **All of tokopt's SQLite databases use WAL** (readers and the writer no longer block each other), except on network drives, where they keep their current mode.
+- **A crashed process no longer leaves a lock held.** Archive, cold-guard, skill-management, keep-warm-history and daemon-install sections take a Windows file lock, which is released when a process dies. They still take the old lease file too, so sessions still running 6.0.0 keep out of the way; that part goes away in a later release. `<name>.lock` files of 0 bytes appear next to those leases.
+- **Leftover files are cleaned once a day** at session end: Python-era `dashboard-server.py` and `dashboard-launcher.cmd`, lease debris more than a day old, `tmp*.json` files, and per-session files more than 30 days old. A live lease, a `.lock` file, a link or a folder is never touched.
+- Hooks compile their patterns only when they use them: about 5 ms faster to start and 1 to 3 MB less memory each.
+
+### Privacy
+
+From upstream 5.13.86:
+
+- Text is redacted before it is shortened, everywhere it is cut: recovered context, outlines, candidates, archived results and context samples. A cut can no longer show part of a secret.
+- An archived tool result over 5 MB is redacted whole before it is cut. A result that is empty after redaction is not archived, and the original result stays.
+- A related file is redacted before its excerpt is picked.
+- File paths that are shown, logged or added to the context have credentials in them redacted.
+
+### Quality score
+
+From upstream 5.13.86 and 5.13.87:
+
+- The quality score shows after the first reply of a session, not the second.
+- Hooks count their time from when they started, so a slow start cannot push them past Claude Code's time limit.
+- `tokopt doctor` explains why no quality score is shown.
+
 ## [6.0.0] - 2026-12-08
 
 Token Optimizer is now one Go program, `tokopt`, and no longer needs Python. Hooks, slash commands, skills, the desktop status bar and the dashboard server all run it. Windows only.
