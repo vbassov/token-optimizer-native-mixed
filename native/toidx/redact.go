@@ -24,13 +24,14 @@ package main
 // nothing redacted may be produced) or that this port cannot load exactly
 // (redact_custom.go: callers also hand off when customRedactionInPlay() is
 // true), or an internal error; redactCredentialsWhy names which. Text with a
-// letter or number newer than Unicode 15.0 is redacted twice, the second time
-// with such letters read as non-word characters (redact_mask.go), so a secret
-// glued to one is still found. Custom patterns it does load run first, on the
-// text between existing placeholders, as in _redact_custom.
+// letter or number newer than Unicode 15.0 is read with such letters as word
+// and as non-word characters (redact_mask.go): the result keeps nothing either
+// reading removes, or the text is refused. Custom patterns it does load run
+// first, on the text between existing placeholders, as in _redact_custom.
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -227,24 +228,124 @@ func rdBuild() (*rdEngine, error) {
 }
 
 // rdText holds the working text as a string until a substitution needs runes.
+// A tracked pass (track) also keeps org: for each rune, its index in the text
+// the pass started from, or -1 for text the pass inserted (redact_mask.go
+// compares what two passes kept).
 type rdText struct {
-	s  string
-	rs []rune
+	s     string
+	rs    []rune
+	org   []int32
+	track bool
 }
 
 func (t *rdText) runes() []rune {
 	if t.rs == nil {
 		t.rs = []rune(t.s)
+		if t.track {
+			t.org = rdIota(len(t.rs))
+		}
 	}
 	return t.rs
 }
 
-func (t *rdText) set(rs []rune) {
+func (t *rdText) set(rs []rune, org []int32) {
 	if t.rs != nil && len(rs) == len(t.rs) && (len(rs) == 0 || &rs[0] == &t.rs[0]) {
 		return // unchanged
 	}
-	t.rs = rs
+	t.rs, t.org = rs, org
 	t.s = ""
+}
+
+// rdIota is the origin of an untouched text of n runes: 0, 1, ..., n-1.
+func rdIota(n int) []int32 {
+	o := make([]int32, n)
+	for i := range o {
+		o[i] = int32(i)
+	}
+	return o
+}
+
+// rdPiece is one part of a substitution's replacement: a literal (a < 0) or a
+// copy of the subject's runes [a, b).
+type rdPiece struct {
+	lit  string
+	a, b int
+}
+
+func rdLit(s string) rdPiece  { return rdPiece{lit: s, a: -1} }
+func rdSpan(a, b int) rdPiece { return rdPiece{a: a, b: b} }
+
+func rdWhole(m *regexp2.Match) rdPiece { return rdSpan(m.Index, m.Index+m.Length) }
+
+// rdGrp is m.group(n) as a copy of the subject ("" when it did not take part).
+func rdGrp(m *regexp2.Match, n int) rdPiece {
+	_, s, e, ok := pyreGroup(m, n)
+	if !ok {
+		return rdLit("")
+	}
+	return rdSpan(s, e)
+}
+
+// rdSub is pyreSubRunes (count 0) with the replacement given as pieces, so the
+// origin org (nil: not tracked) follows the runes. The text is the same as
+// pyreSubRunes with the pieces joined. Nothing matched: rs and org as they are.
+func rdSub(re *regexp2.Regexp, rs []rune, org []int32, repl func(m *regexp2.Match) []rdPiece) ([]rune, []int32, error) {
+	var out []rune
+	var oo []int32
+	last, pos, adv := 0, 0, false
+	for pos <= len(rs) {
+		m, err := pyreSearchFrom(re, rs, pos, adv)
+		if err != nil {
+			return rs, org, err
+		}
+		if m == nil {
+			break
+		}
+		if out == nil {
+			out = make([]rune, 0, len(rs)+64)
+			if org != nil {
+				oo = make([]int32, 0, len(rs)+64)
+			}
+		}
+		out = append(out, rs[last:m.Index]...)
+		if org != nil {
+			oo = append(oo, org[last:m.Index]...)
+		}
+		for _, p := range repl(m) {
+			if p.a < 0 {
+				for _, r := range p.lit {
+					out = append(out, r)
+					if org != nil {
+						oo = append(oo, -1)
+					}
+				}
+				continue
+			}
+			out = append(out, rs[p.a:p.b]...)
+			if org != nil {
+				oo = append(oo, org[p.a:p.b]...)
+			}
+		}
+		last = m.Index + m.Length
+		adv = m.Length == 0
+		pos = last
+	}
+	if out == nil {
+		return rs, org, nil
+	}
+	out = append(out, rs[last:]...)
+	if org != nil {
+		oo = append(oo, org[last:]...)
+	}
+	return out, oo, nil
+}
+
+// rdSlice is org[a:b], nil when org is (an untracked pass).
+func rdSlice(org []int32, a, b int) []int32 {
+	if org == nil {
+		return nil
+	}
+	return org[a:b]
 }
 
 func (t *rdText) str() string {
@@ -300,38 +401,55 @@ var errRdCustomUnsure = fmt.Errorf("custom redaction state not loaded exactly")
 // redactCustom is _redact_custom: every custom pattern in turn, each applied to
 // the segments between the placeholders already in the text.
 func (e *rdEngine) redactCustom(rs []rune, pats []rdPattern) ([]rune, error) {
+	out, _, err := e.redactCustomT(rs, nil, pats)
+	return out, err
+}
+
+// redactCustomT is redactCustom carrying the origin org along (nil: untracked).
+func (e *rdEngine) redactCustomT(rs []rune, org []int32, pats []rdPattern) ([]rune, []int32, error) {
 	for i := range pats {
 		p := &pats[i]
 		if !rdHasPlaceholder(rs) {
-			out, err := rdSubWithPlaceholder(p, rs)
+			out, oo, err := rdSubWithPlaceholder(p, rs, org)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
-			rs = out
+			rs, org = out, oo
 			continue
 		}
 		ms, err := pyreFindAllRunes(e.placeholder, rs)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		out := make([]rune, 0, len(rs)+64)
+		var oo []int32
+		if org != nil {
+			oo = make([]int32, 0, len(rs)+64)
+		}
 		last := 0
 		for _, m := range ms {
-			seg, err := rdSubWithPlaceholder(p, rs[last:m.Index])
+			seg, so, err := rdSubWithPlaceholder(p, rs[last:m.Index], rdSlice(org, last, m.Index))
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			out = append(out, seg...)
 			out = append(out, rs[m.Index:m.Index+m.Length]...)
+			if org != nil {
+				oo = append(oo, so...)
+				oo = append(oo, org[m.Index:m.Index+m.Length]...)
+			}
 			last = m.Index + m.Length
 		}
-		seg, err := rdSubWithPlaceholder(p, rs[last:])
+		seg, so, err := rdSubWithPlaceholder(p, rs[last:], rdSlice(org, last, len(rs)))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		rs = append(out, seg...)
+		if org != nil {
+			org = append(oo, so...)
+		}
 	}
-	return rs, nil
+	return rs, org, nil
 }
 
 // rdHasPlaceholder reports whether "[CREDENTIAL REDACTED:" occurs in rs.
@@ -340,38 +458,52 @@ func rdHasPlaceholder(rs []rune) bool {
 }
 
 func (e *rdEngine) redact(text string, command bool) (string, error) {
+	out, _, err := e.redactT(text, command, false)
+	return out, err
+}
+
+// redactT is redact; with track it also returns the origin of each rune of the
+// result (an index into text, or -1 for inserted text). The text returned is
+// the same either way.
+func (e *rdEngine) redactT(text string, command, track bool) (string, []int32, error) {
 	custom, why := rdCustomCached()
 	if why != "" {
-		return "", errRdCustomUnsure
+		return "", nil, errRdCustomUnsure
 	}
-	cur := &rdText{s: text}
+	cur := &rdText{s: text, track: track}
 	if len(custom.patterns) > 0 {
-		rs, err := e.redactCustom(cur.runes(), custom.patterns)
+		rs, org, err := e.redactCustomT(cur.runes(), cur.org, custom.patterns)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
-		cur.set(rs)
+		cur.set(rs, org)
 		text = cur.str()
 	}
 	sentinel := "\x00\x01REDACTED" + rdSentinelNonce(text) + "\x00\x01"
-	var placeholders []string
+	type phT struct {
+		rs  []rune
+		org []int32
+	}
+	var placeholders []phT
 	var ferr error
 	if strings.Contains(text, "[CREDENTIAL REDACTED:") {
-		rs, err := pyreSubRunes(e.placeholder, cur.runes(), func(m *regexp2.Match) string {
-			ph, err := e.cleanInterior(m.String(), custom.patterns)
+		src, srcOrg := cur.runes(), cur.org
+		rs, org, err := rdSub(e.placeholder, src, srcOrg, func(m *regexp2.Match) []rdPiece {
+			a, b := m.Index, m.Index+m.Length
+			ph, pho, err := e.cleanInteriorT(src[a:b], rdSlice(srcOrg, a, b), custom.patterns)
 			if err != nil && ferr == nil {
 				ferr = err
 			}
-			placeholders = append(placeholders, ph)
-			return sentinel
-		}, 0)
+			placeholders = append(placeholders, phT{ph, pho})
+			return []rdPiece{rdLit(sentinel)}
+		})
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		if ferr != nil {
-			return "", ferr
+			return "", nil, ferr
 		}
-		cur.set(rs)
+		cur.set(rs, org)
 	}
 	base := cur.str()
 	lowered := rdPyLower(base)
@@ -383,56 +515,77 @@ func (e *rdEngine) redact(text string, command bool) (string, error) {
 		if len(p.lits) > 0 && !rdContainsAny(base, p.lits) {
 			continue
 		}
-		rs, err := rdSubWithPlaceholder(p, cur.runes())
+		rs, org, err := rdSubWithPlaceholder(p, cur.runes(), cur.org)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
-		cur.set(rs)
+		cur.set(rs, org)
 	}
 	if command {
-		rs, err := e.scrubCommand(cur.runes())
+		rs, org, err := e.scrubCommand(cur.runes(), cur.org)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
-		cur.set(rs)
+		cur.set(rs, org)
 	}
-	if cur.rs == nil {
-		// Nothing changed: the keyword gate can use the lowered text as is.
-		if rdContainsAny(lowered, rdAssignKeywords) {
-			rs, err := e.assignments(cur.runes())
-			if err != nil {
-				return "", err
-			}
-			cur.set(rs)
-		}
-	} else {
-		rs, err := e.assignments(cur.runes())
+	// Nothing changed: the keyword gate can use the lowered text as is, unless
+	// it holds U+0130 (Python then searches the keywords with re.I, which the
+	// lowered text does not show: assignments).
+	if cur.rs != nil || rdContainsAny(lowered, rdAssignKeywords) || strings.ContainsRune(base, 0x130) {
+		rs, org, err := e.assignments(cur.runes(), cur.org)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
-		cur.set(rs)
+		cur.set(rs, org)
+	}
+	if track {
+		cur.runes()
 	}
 	out := cur.str()
 	if len(placeholders) == 0 {
-		return out, nil
+		return out, cur.org, nil
 	}
 	// Python: for ph in placeholders: text = text.replace(sentinel, ph, 1).
 	// The nonce occurs nowhere else, so every occurrence is one this call
 	// inserted, they never overlap, and sequential first-occurrence replacement
 	// fills them left to right.
+	if track {
+		rs, org := cur.runes(), cur.org
+		var ors []rune
+		var oo []int32
+		i, k := 0, 0
+		for {
+			j := rdFind(rs, sentinel, i)
+			if j < 0 {
+				break
+			}
+			ors, oo = append(ors, rs[i:j]...), append(oo, org[i:j]...)
+			if k < len(placeholders) {
+				ors, oo = append(ors, placeholders[k].rs...), append(oo, placeholders[k].org...)
+			} else {
+				for _, r := range sentinel {
+					ors, oo = append(ors, r), append(oo, -1)
+				}
+			}
+			k++
+			i = j + len(sentinel)
+		}
+		ors, oo = append(ors, rs[i:]...), append(oo, org[i:]...)
+		return string(ors), oo, nil
+	}
 	parts := strings.Split(out, sentinel)
 	var b strings.Builder
 	b.Grow(len(out) + 64*len(placeholders))
 	b.WriteString(parts[0])
 	for i := 1; i < len(parts); i++ {
 		if i-1 < len(placeholders) {
-			b.WriteString(placeholders[i-1])
+			b.WriteString(string(placeholders[i-1].rs))
 		} else {
 			b.WriteString(sentinel)
 		}
 		b.WriteString(parts[i])
 	}
-	return b.String(), nil
+	return b.String(), nil, nil
 }
 
 func rdContainsAny(s string, subs []string) bool {
@@ -444,71 +597,79 @@ func rdContainsAny(s string, subs []string) bool {
 	return false
 }
 
-// cleanInterior is redact_credentials._clean_interior; every pattern runs, the
-// custom ones first (ordered = custom + built-ins).
-func (e *rdEngine) cleanInterior(ph string, custom []rdPattern) (string, error) {
-	interior := ph[len(rdPlaceholderOpen) : len(ph)-1]
-	if rdMayContainCredentials(interior) {
-		rs := []rune(interior)
-		ordered := make([]*rdPattern, 0, len(custom)+len(e.pats))
-		for i := range custom {
-			ordered = append(ordered, &custom[i])
-		}
-		for i := range e.pats {
-			ordered = append(ordered, &e.pats[i])
-		}
-		for _, p := range ordered {
-			label := p.label
-			out, err := pyreSubRunes(p.re, rs, func(m *regexp2.Match) string {
-				if m.Length == 0 {
-					return m.String()
-				}
-				return label
-			}, 0)
-			if err != nil {
-				return "", err
-			}
-			rs = out
-		}
-		interior = string(rs)
+// cleanInteriorT is redact_credentials._clean_interior on the placeholder ph
+// (runes, origin pho or nil); every pattern runs, the custom ones first
+// (ordered = custom + built-ins).
+func (e *rdEngine) cleanInteriorT(ph []rune, pho []int32, custom []rdPattern) ([]rune, []int32, error) {
+	open := len(rdPlaceholderOpen) // ASCII: bytes are runes
+	interior, io := ph[open:len(ph)-1], rdSlice(pho, open, len(ph)-1)
+	if !rdMayContainCredentials(string(interior)) {
+		return ph, pho, nil
 	}
-	return rdPlaceholderOpen + interior + "]", nil
+	ordered := make([]*rdPattern, 0, len(custom)+len(e.pats))
+	for i := range custom {
+		ordered = append(ordered, &custom[i])
+	}
+	for i := range e.pats {
+		ordered = append(ordered, &e.pats[i])
+	}
+	for _, p := range ordered {
+		label := p.label
+		out, oo, err := rdSub(p.re, interior, io, func(m *regexp2.Match) []rdPiece {
+			if m.Length == 0 {
+				return []rdPiece{rdWhole(m)}
+			}
+			return []rdPiece{rdLit(label)}
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		interior, io = out, oo
+	}
+	rs := make([]rune, 0, open+len(interior)+1)
+	rs = append(append(append(rs, ph[:open]...), interior...), ph[len(ph)-1])
+	var org []int32
+	if pho != nil {
+		org = make([]int32, 0, len(rs))
+		org = append(append(append(org, pho[:open]...), io...), pho[len(ph)-1])
+	}
+	return rs, org, nil
 }
 
-// rdSubWithPlaceholder is _sub_with_placeholder.
-func rdSubWithPlaceholder(p *rdPattern, rs []rune) ([]rune, error) {
+// rdSubWithPlaceholder is _sub_with_placeholder (org: as rdSub).
+func rdSubWithPlaceholder(p *rdPattern, rs []rune, org []int32) ([]rune, []int32, error) {
 	placeholder := rdPlaceholderOpen + p.label + "]"
 	if !p.keep {
-		return pyreSubRunes(p.re, rs, func(m *regexp2.Match) string {
+		return rdSub(p.re, rs, org, func(m *regexp2.Match) []rdPiece {
 			if m.Length == 0 {
-				return m.String()
+				return []rdPiece{rdWhole(m)}
 			}
-			return placeholder
-		}, 0)
+			return []rdPiece{rdLit(placeholder)}
+		})
 	}
-	return pyreSubRunes(p.re, rs, func(m *regexp2.Match) string {
+	return rdSub(p.re, rs, org, func(m *regexp2.Match) []rdPiece {
 		ms, me := m.Index, m.Index+m.Length
 		g := m.GroupByName("keep")
 		if g == nil || len(g.Captures) == 0 {
 			if ms == me {
-				return m.String()
+				return []rdPiece{rdWhole(m)}
 			}
-			return placeholder
+			return []rdPiece{rdLit(placeholder)}
 		}
 		ks, ke := g.Index, g.Index+g.Length
 		if ks == ms && ke == me {
-			return m.String()
+			return []rdPiece{rdWhole(m)}
 		}
-		var b strings.Builder
+		out := make([]rdPiece, 0, 3)
 		if ks > ms {
-			b.WriteString(placeholder)
+			out = append(out, rdLit(placeholder))
 		}
-		b.WriteString(g.String())
+		out = append(out, rdSpan(ks, ke))
 		if ke < me {
-			b.WriteString(placeholder)
+			out = append(out, rdLit(placeholder))
 		}
-		return b.String()
-	}, 0)
+		return out
+	})
 }
 
 func rdGroupStr(m *regexp2.Match, n int) string {
@@ -516,8 +677,8 @@ func rdGroupStr(m *regexp2.Match, n int) string {
 	return s
 }
 
-// scrubCommand is scrub_command_syntax(text) with _REDACT_MARKS.
-func (e *rdEngine) scrubCommand(rs []rune) ([]rune, error) {
+// scrubCommand is scrub_command_syntax(text) with _REDACT_MARKS (org: as rdSub).
+func (e *rdEngine) scrubCommand(rs []rune, org []int32) ([]rune, []int32, error) {
 	const (
 		creds  = "[CREDENTIAL REDACTED: user:password]"
 		arg    = "[CREDENTIAL REDACTED: piped value]"
@@ -525,38 +686,38 @@ func (e *rdEngine) scrubCommand(rs []rune) ([]rune, error) {
 		usr    = "[CREDENTIAL REDACTED: Windows user]"
 	)
 	var err, innerErr error
-	step := func(re *regexp2.Regexp, repl func(m *regexp2.Match) string) {
+	step := func(re *regexp2.Regexp, repl func(m *regexp2.Match) []rdPiece) {
 		if err != nil || innerErr != nil {
 			return
 		}
-		rs, err = pyreSubRunes(re, rs, repl, 0)
+		rs, org, err = rdSub(re, rs, org, repl)
 	}
-	step(e.urlUserinfo, func(m *regexp2.Match) string { return rdGroupStr(m, 1) + creds + "@" })
-	step(e.pipedEcho, func(m *regexp2.Match) string {
-		return rdGroupStr(m, 1) + rdGroupStr(m, 2) + arg + rdGroupStr(m, 4) + "|"
+	step(e.urlUserinfo, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdLit(creds + "@")} })
+	step(e.pipedEcho, func(m *regexp2.Match) []rdPiece {
+		return []rdPiece{rdGrp(m, 1), rdGrp(m, 2), rdLit(arg), rdGrp(m, 4), rdLit("|")}
 	})
-	step(e.userFlag, func(m *regexp2.Match) string {
+	step(e.userFlag, func(m *regexp2.Match) []rdPiece {
 		value := strings.Trim(rdGroupStr(m, 3), "\"'")
 		if !strings.Contains(value, ":") {
-			return m.String()
+			return []rdPiece{rdWhole(m)}
 		}
 		if fm, ferr := pyreFullmatchRunes(e.uidGid, []rune(value)); ferr != nil {
 			innerErr = ferr
 		} else if fm != nil {
-			return m.String()
+			return []rdPiece{rdWhole(m)}
 		}
-		return rdGroupStr(m, 1) + rdGroupStr(m, 2) + creds
+		return []rdPiece{rdGrp(m, 1), rdGrp(m, 2), rdLit(creds)}
 	})
-	step(e.secretFlag, func(m *regexp2.Match) string { return rdGroupStr(m, 1) + rdGroupStr(m, 2) + secret })
-	step(e.netUseBefore, func(m *regexp2.Match) string { return rdGroupStr(m, 1) + secret })
-	step(e.netUseAfter, func(m *regexp2.Match) string { return rdGroupStr(m, 1) + secret })
-	step(e.winPass, func(m *regexp2.Match) string { return rdGroupStr(m, 1) + secret })
-	step(e.winUser, func(m *regexp2.Match) string { return rdGroupStr(m, 1) + usr })
-	step(e.bareUserinfo, func(m *regexp2.Match) string { return creds + "@" })
+	step(e.secretFlag, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdGrp(m, 2), rdLit(secret)} })
+	step(e.netUseBefore, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdLit(secret)} })
+	step(e.netUseAfter, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdLit(secret)} })
+	step(e.winPass, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdLit(secret)} })
+	step(e.winUser, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdLit(usr)} })
+	step(e.bareUserinfo, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdLit(creds + "@")} })
 	if err == nil {
 		err = innerErr
 	}
-	return rs, err
+	return rs, org, err
 }
 
 func rdLowerRunes(rs []rune) []rune {
@@ -594,29 +755,50 @@ func rdIsPyLower(r rune) bool {
 	return unicode.Is(unicode.Lower, r) || unicode.Is(unicode.Other_Lowercase, r)
 }
 
-// assignments is _redact_assignments (its str.find path: the caller has
-// ruled out U+0130, the only character whose lowercase changes the length).
-func (e *rdEngine) assignments(text []rune) ([]rune, error) {
+// assignments is _redact_assignments (org: as rdSub).
+//
+// Python finds the keywords with str.find on text.lower(), unless lowering
+// changes the length, which only U+0130 does: then it searches them with the
+// re.I regex, which also matches U+0131 for "i" and U+017F for "s" (CPython's
+// case fixes). low is lowered rune by rune, so its indices are text's either
+// way (U+0130 lowers to "i", as it matches under re.I); with U+0130 present
+// the search copy also folds U+0131 and U+017F. The "key" test is Python's;
+// the qualifier test may redact where Python does not (rdEndsWithQualifier).
+func (e *rdEngine) assignments(text []rune, org []int32) ([]rune, []int32, error) {
 	low := rdLowerRunes(text)
+	find := low
+	if slices.Contains(text, 0x130) {
+		find = make([]rune, len(low))
+		for i, r := range low {
+			switch r {
+			case 0x131:
+				r = 'i'
+			case 0x17F:
+				r = 's'
+			}
+			find[i] = r
+		}
+	}
 	nxt := make([]int, len(rdAssignKeywords))
 	found := false
 	for i, kw := range rdAssignKeywords {
-		nxt[i] = rdFind(low, kw, 0)
+		nxt[i] = rdFind(find, kw, 0)
 		if nxt[i] != -1 {
 			found = true
 		}
 	}
 	if !found {
-		return text, nil
+		return text, org, nil
 	}
 	var out []rune
+	var oo []int32
 	copied, pos, n := 0, 0, len(text)
 	for pos < n {
 		best := -1
 		for i, kw := range rdAssignKeywords {
 			at := nxt[i]
 			if at != -1 && at < pos {
-				at = rdFind(low, kw, pos)
+				at = rdFind(find, kw, pos)
 				nxt[i] = at
 			}
 			if at != -1 && (best == -1 || at < best) {
@@ -630,7 +812,7 @@ func (e *rdEngine) assignments(text []rune) ([]rune, error) {
 		pos = start + 1
 		m, err := pyreMatchAt(e.assign, text, start)
 		if err != nil {
-			return text, err
+			return text, org, err
 		}
 		if m == nil {
 			continue
@@ -639,7 +821,7 @@ func (e *rdEngine) assignments(text []rune) ([]rune, error) {
 		tail, _, _, _ := pyreGroup(m, 2)
 		fm, err := pyreFullmatchRunes(e.locatorSuffix, []rune(tail))
 		if err != nil {
-			return text, err
+			return text, org, err
 		}
 		if fm != nil {
 			continue
@@ -654,13 +836,22 @@ func (e *rdEngine) assignments(text []rune) ([]rune, error) {
 		}
 		out = append(out, text[copied:headEnd]...)
 		out = append(out, []rune(rdAssignPH)...)
+		if org != nil {
+			oo = append(oo, org[copied:headEnd]...)
+			for range len(rdAssignPH) {
+				oo = append(oo, -1)
+			}
+		}
 		copied = m.Index + m.Length
 		pos = copied
 	}
 	if out == nil {
-		return text, nil
+		return text, org, nil
 	}
-	return append(out, text[copied:]...), nil
+	if org != nil {
+		oo = append(oo, org[copied:]...)
+	}
+	return append(out, text[copied:]...), oo, nil
 }
 
 // rdKeyBeforeColonOK is _assign_key_before_colon_ok.
@@ -683,7 +874,9 @@ func rdKeyBeforeColonOK(text []rune, start int, head string) bool {
 }
 
 // rdEndsWithQualifier is text[:start].lower().endswith(_ASSIGN_QUALIFIERS)
-// given the lowered runes (lowering is per character here).
+// given the lowered runes (lowering is per character here). Python lowers
+// U+0130 to "i" + U+0307, so it sees no qualifier ending in that "i" where
+// this does: the value is then redacted, which only removes more.
 func rdEndsWithQualifier(low []rune) bool {
 	for _, q := range rdAssignQualifiers {
 		if len(low) >= len(q) && rdFind(low[len(low)-len(q):], q, 0) == 0 {

@@ -6,26 +6,33 @@ package main
 // Go's tables call such a character \w (and \d for a new decimal digit), so a
 // secret glued to one may lose the \b or (?<![\w-]) boundary its pattern needs
 // and survive. CPython 3.12 does not know the character and treats it as a
-// non-word character. Redaction must err toward removing more, so such text
-// gets two passes:
+// non-word character. Either reading can redact text the other keeps, and a
+// pass run on the other's output may no longer see a secret whose anchor (a
+// keyword, a prefix) the first pass consumed. So such text is read both ways,
+// each on the ORIGINAL text, and the result must remove everything either
+// reading removes, or nothing is stored:
 //
-//  1. the normal pass with Go's tables (a new letter is \w), exactly as for
-//     any other text;
-//  2. when the result still holds a new letter, a second pass over a masked
-//     copy of that result, where each distinct new letter is swapped for a
-//     distinct private-use code point (category Co: not \w, \d, \s, cased or a
-//     letter) that occurs nowhere in the text nor in any custom label. A
-//     boundary next to the letter now counts, as it does in CPython. The
-//     swap is one rune for one rune, and the pass output is made only of runes
-//     copied from its input plus placeholder labels (built-in ones are ASCII,
-//     custom ones hold none of the chosen code points), so mapping every
-//     chosen code point back restores exactly the text the pass kept.
+//	Py    = the pass over a masked copy of the text (each distinct new letter
+//	        swapped for a distinct private-use code point: category Co, not
+//	        \w, \d, \s, cased or a letter, found nowhere in the text nor in a
+//	        custom label), mapped back: CPython's reading;
+//	Go    = the pass over the text with Go's tables;
+//	Chain = the Go-table pass over Py.
 //
-// Every substitution only replaces matched text with a placeholder (plus the
-// kept groups, which are copies of matched text), so pass 2 never brings back
-// what pass 1 removed: the result is at least as redacted as pass 1, which is
-// the engine's normal behaviour. Text without such a letter gets pass 1 only,
-// so its output is byte-identical to what it was before this file existed.
+// The swap is one rune for one rune, and a pass output is made only of runes
+// copied from its input plus labels (built-in ones are ASCII, custom ones hold
+// none of the chosen code points), so mapping the code points back restores
+// exactly the runes the pass kept. Passes here are tracked (redactT): each
+// output rune carries its index in the pass input, or -1 for inserted text,
+// so the indices of the original text each result kept are known exactly.
+// Chain keeps only runes Py kept (it is a pass over Py). It is stored when it
+// equals Go, or when every rune it keeps Go keeps too; failing that, the Py
+// reading over Go's output (which keeps only runes Go kept) is stored when
+// every rune it keeps Py keeps too; failing that, nothing (rdRefuseDisagree).
+// Either way the stored text keeps no rune that either reading removed.
+//
+// Text without such a letter gets the single Go-table pass, so its output is
+// byte-identical to what it was before this file existed.
 
 import (
 	"errors"
@@ -36,13 +43,17 @@ import (
 
 // Why redactCredentialsWhy refused (also the suffix of rdRefusalTag).
 const (
-	rdRefuseUTF8   = "invalid_utf8"    // the text is not valid UTF-8: fail closed
-	rdRefuseCustom = "custom_patterns" // custom pattern state failed or is not loaded exactly
-	rdRefuseEngine = "engine_error"    // a built-in pattern did not compile or a match failed
-	rdRefuseMask   = "mask_exhausted"  // no free private-use code point left to mask with
+	rdRefuseUTF8     = "invalid_utf8"     // the text is not valid UTF-8: fail closed
+	rdRefuseCustom   = "custom_patterns"  // custom pattern state failed or is not loaded exactly
+	rdRefuseEngine   = "engine_error"     // a built-in pattern did not compile or a match failed
+	rdRefuseMask     = "mask_exhausted"   // no free private-use code point left to mask with
+	rdRefuseDisagree = "unicode_disagree" // the two readings of a newer letter redact text the other keeps
 )
 
-var errRdMaskExhausted = errors.New("redact: no free private-use code point to mask with")
+var (
+	errRdMaskExhausted = errors.New("redact: no free private-use code point to mask with")
+	errRdDisagree      = errors.New("redact: the readings of a newer letter disagree")
+)
 
 // rdMaskPools are the private-use ranges the mask draws from, in order.
 var rdMaskPools = [][2]rune{{0xF0000, 0xFFFFD}, {0x100000, 0x10FFFD}, {0xE000, 0xF8FF}}
@@ -119,26 +130,94 @@ func rdMask(s string, avoid []string) (string, map[rune]rune, error) {
 	return string(rs), back, nil
 }
 
-// rdMaskedPass is pass 2: pass run on the masked copy of s, mapped back. s
-// without a newer letter is returned as is.
-func rdMaskedPass(s string, avoid []string, pass func(string) (string, error)) (string, error) {
-	if !rdHasNewer(s) {
-		return s, nil
-	}
+// rdTrackedPass is a redaction pass that also returns, for each rune of its
+// result, the rune index in its input it was copied from (-1: inserted).
+type rdTrackedPass func(s string) (string, []int32, error)
+
+// rdMaskedPass is the Py reading: pass run on the masked copy of s, mapped
+// back. The origin indexes s (the mask keeps every rune in its place).
+func rdMaskedPass(s string, avoid []string, pass rdTrackedPass) (string, []int32, error) {
 	masked, back, err := rdMask(s, avoid)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	out, err := pass(masked)
+	out, org, err := pass(masked)
 	if err != nil {
-		return "", err
+		return "", nil, err
+	}
+	if len(back) == 0 {
+		return out, org, nil
 	}
 	return strings.Map(func(r rune) rune {
 		if o, ok := back[r]; ok {
 			return o
 		}
 		return r
-	}, out), nil
+	}, out), org, nil
+}
+
+// rdCompose is the origin of a pass over a pass: outer indexes the inner
+// result, inner indexes the original text.
+func rdCompose(outer, inner []int32) []int32 {
+	out := make([]int32, len(outer))
+	for i, o := range outer {
+		out[i] = -1
+		if o >= 0 {
+			out[i] = inner[o]
+		}
+	}
+	return out
+}
+
+// rdKept marks the runes of an n-rune text that a result with origin org kept.
+func rdKept(org []int32, n int) []bool {
+	kept := make([]bool, n)
+	for _, o := range org {
+		if o >= 0 {
+			kept[o] = true
+		}
+	}
+	return kept
+}
+
+// rdCovered reports whether every rune org keeps is one allowed keeps.
+func rdCovered(org []int32, allowed []bool) bool {
+	for _, o := range org {
+		if o >= 0 && !allowed[o] {
+			return false
+		}
+	}
+	return true
+}
+
+// rdBothReadings redacts text that holds a newer letter so that the result
+// keeps no rune either reading removes (file comment), or refuses with
+// errRdDisagree. pass must be tracked.
+func rdBothReadings(text string, avoid []string, pass rdTrackedPass) (string, error) {
+	n := utf8.RuneCountInString(text)
+	goOut, goOrg, err := pass(text)
+	if err != nil {
+		return "", err
+	}
+	py, pyOrg, err := rdMaskedPass(text, avoid, pass)
+	if err != nil {
+		return "", err
+	}
+	chain, chOrg, err := pass(py)
+	if err != nil {
+		return "", err
+	}
+	if chain == goOut || rdCovered(rdCompose(chOrg, pyOrg), rdKept(goOrg, n)) {
+		return chain, nil
+	}
+	rev, revOrg, err := rdMaskedPass(goOut, avoid, pass)
+	if err != nil {
+		return "", err
+	}
+	if rdCovered(rdCompose(revOrg, goOrg), rdKept(pyOrg, n)) {
+		return rev, nil
+	}
+	return "", errRdDisagree
 }
 
 // rdLabelsOf lists the custom labels a pass may insert (the mask avoids them).
@@ -163,22 +242,32 @@ func redactCredentialsWhy(text string, command bool) (string, string) {
 	if err != nil {
 		return "", rdRefuseEngine
 	}
-	out, err := e.redact(text, command)
-	if err == nil && rdHasNewer(text) {
+	var out string
+	if !rdHasNewer(text) {
+		out, err = e.redact(text, command)
+	} else {
 		st, _ := rdCustomCached()
-		out, err = rdMaskedPass(out, rdLabelsOf(st), func(s string) (string, error) {
-			return e.redact(s, command)
+		out, err = rdBothReadings(text, rdLabelsOf(st), func(s string) (string, []int32, error) {
+			return e.redactT(s, command, true)
 		})
 	}
-	switch {
-	case err == nil:
+	if err == nil {
 		return out, ""
-	case errors.Is(err, errRdCustomUnsure):
-		return "", rdRefuseCustom
-	case errors.Is(err, errRdMaskExhausted):
-		return "", rdRefuseMask
 	}
-	return "", rdRefuseEngine
+	return "", rdRefuseWhy(err)
+}
+
+// rdRefuseWhy names a redaction error (one of the rdRefuse* names).
+func rdRefuseWhy(err error) string {
+	switch {
+	case errors.Is(err, errRdCustomUnsure):
+		return rdRefuseCustom
+	case errors.Is(err, errRdMaskExhausted):
+		return rdRefuseMask
+	case errors.Is(err, errRdDisagree):
+		return rdRefuseDisagree
+	}
+	return rdRefuseEngine
 }
 
 // rdLastRefusal holds the reason of the latest refusal of redactCredentials in

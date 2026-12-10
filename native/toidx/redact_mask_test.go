@@ -1,9 +1,12 @@
 package main
 
 import (
+	"math/rand"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // rdNewerLetters are letters and numbers assigned after Unicode 15.0, from
@@ -124,23 +127,270 @@ func TestRedactNewerLetterGluedSecrets(t *testing.T) {
 	}
 }
 
-// TestRedactNewerLetterNeverLess: what the Go-table pass redacts stays
-// redacted (here a value a non-word reading would exclude as a number).
+// TestRedactNewerLetterNeverLess: what the Go-table reading redacts stays
+// redacted (a value the non-word reading excludes as a number; a user name
+// the Go-table reading takes whole and the non-word one only in part).
 func TestRedactNewerLetterNeverLess(t *testing.T) {
 	rdIsolateHome(t)
 	t.Cleanup(rdCustomReset)
 	for _, in := range []string{"password=1234Ɤabcdef", "user\U00010D70name:pw1234@host.example.com"} {
-		e, _ := rdEngineGet()
-		native, err := e.redact(in, true)
-		if err != nil {
-			t.Fatal(err)
+		py, native := rdTestReadings(t, in, true)
+		got, ok := redactCredentials(in, true)
+		if !ok {
+			t.Fatalf("redact(%q) refused: %s", in, rdRefusalTag())
 		}
-		if got := rdMust(t, in, true); got != native {
-			t.Errorf("redact(%q) = %q, want at least the Go-table result %q", in, got, native)
+		if got != native {
+			t.Errorf("redact(%q) = %q, want the Go-table result %q (non-word reading %q)", in, got, native, py)
 		}
 	}
 	if got := rdMust(t, "password=1234Ɤabcdef", false); strings.Contains(got, "1234") {
 		t.Errorf("numeric-looking value glued to a newer letter survived: %q", got)
+	}
+}
+
+// rdTestReadings returns the two readings of in: the pass over the masked text
+// (CPython's: newer letters are non-word) and the Go-table pass.
+func rdTestReadings(t *testing.T, in string, command bool) (py, native string) {
+	t.Helper()
+	e, err := rdEngineGet()
+	if err != nil {
+		t.Fatal(err)
+	}
+	py, _, err = rdMaskedPass(in, nil, func(s string) (string, []int32, error) { return e.redactT(s, command, true) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if native, err = e.redact(in, command); err != nil {
+		t.Fatal(err)
+	}
+	return py, native
+}
+
+// rdLeakedWindow returns a 6-character window of an ASCII run of secret that
+// out holds and one of refs does not (a reading redacted it), or "".
+func rdLeakedWindow(out string, refs []string, secret string) string {
+	for _, piece := range strings.FieldsFunc(secret, func(c rune) bool { return c >= 0x80 }) {
+		for i := 0; i+6 <= len(piece); i++ {
+			w := piece[i : i+6]
+			if !strings.Contains(out, w) {
+				continue
+			}
+			for _, ref := range refs {
+				if !strings.Contains(ref, w) {
+					return w
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// TestRedactNewerLetterAnchorConsumed: inputs where a pass over the other
+// reading's output lost the secret (its anchor or a longer match was used up
+// first) are redacted in full or refused, never stored with secret text.
+func TestRedactNewerLetterAnchorConsumed(t *testing.T) {
+	home := rdIsolateHome(t)
+	t.Cleanup(rdCustomReset)
+	cases := []struct {
+		in      string
+		secrets []string
+		command bool
+	}{
+		{"Authorization: Bearer abcdefghijklmnop.SECRETTAILqrstuvꟋ", []string{"abcdefghijklmnop.SECRETTAILqrstuv"}, false},
+		{"Authorization: Bearer abcdefghijklmnop/SECRETTAIL+xyzwQ9Ɤ rest", []string{"abcdefghijklmnop/SECRETTAIL+xyzwQ9"}, false},
+		{"Bearer AAAAAAAAAAAAAAAA-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\U00010D40", []string{"AAAAAAAAAAAAAAAA-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"}, false},
+		{"secret: tGUJTA08C7UeT3ugClfj38Ah+bearer R2iHlCmHrpkHp9wavH\U00010D50'", []string{"tGUJTA08C7UeT3ugClfj38Ah+bearer", "R2iHlCmHrpkHp9wavH"}, false},
+		{"sshpass -p 85K3a49M3xzN|7SHdkgqꟋwQwkzRGS6Dw-\U00010D70mysql -u r -pFfPAdmDq9", []string{"85K3a49M3xzN|7SHdkgq", "wQwkzRGS6Dw-", "FfPAdmDq9"}, true},
+		{"key=mXrFq7Lp2Zt9\U00010D40-Ɤnet use \\\\s\\x cPbjvkmbBYw6UuoK4Kx1m57i3B", []string{"mXrFq7Lp2Zt9", "cPbjvkmbBYw6UuoK4Kx1m57i3B"}, true},
+	}
+	check := func(in string, secrets []string, command bool) {
+		t.Helper()
+		py, native := rdTestReadings(t, in, command)
+		refs := []string{py, native}
+		hit := false
+		for _, s := range secrets {
+			hit = hit || rdLeakedWindow(in, refs, s) != ""
+		}
+		if !hit {
+			t.Errorf("%q: neither reading redacts the secrets (py %q, go %q): the case shows nothing", in, py, native)
+		}
+		out, why := redactCredentialsWhy(in, command)
+		if why != "" {
+			if why != rdRefuseDisagree {
+				t.Errorf("%q refused with %q", in, why)
+			}
+			return
+		}
+		for _, s := range secrets {
+			if w := rdLeakedWindow(out, refs, s); w != "" {
+				t.Errorf("redact(%q, %v) = %q keeps %q (py %q, go %q)", in, command, out, w, py, native)
+			}
+		}
+	}
+	for _, c := range cases {
+		check(c.in, c.secrets, c.command)
+	}
+
+	rdSeedPatterns(t, filepath.Join(home, ".claude"), `{"patterns": [{"regex": "\\bMYCO-[A-Za-z0-9.]{8,}\\b", "label": "myco"}]}`, "")
+	if st, why := rdCustomLoad(); why != "" || len(st.patterns) != 1 {
+		t.Fatalf("load: why=%q", why)
+	}
+	in := "x MYCO-abcdefgh.SECRETTAILzzꟋ y"
+	check(in, []string{"abcdefgh.SECRETTAILzz"}, false)
+	long := strings.Repeat("filler words here ", 4) + in + " and " + strings.Repeat("more text ", 10)
+	out, why := rdRedactForCutWhy(long, 20, 10, nil)
+	if strings.Contains(out, "SECRETTAIL") || (why != "" && why != "the redactor refused ("+rdRefuseDisagree+")") {
+		t.Errorf("rdRedactForCutWhy: %q %q", out, why)
+	}
+}
+
+// TestRedactNewerLetterFuzz: random text mixing secrets and newer letters is
+// never stored with a window of a secret either reading redacts. The tracked
+// pass gives the untracked text, and its origins point at equal runes, in order.
+func TestRedactNewerLetterFuzz(t *testing.T) {
+	rdIsolateHome(t)
+	t.Cleanup(rdCustomReset)
+	e, err := rdEngineGet()
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer := append([]string{"Ꟍ"}, rdNewerLetters...)
+	seps := []string{" ", ".", "-", "/", "=", ":", "@", "\n", "_", "+", "'", "\"", "&", "?", "|", "x", "Q", "9", "(", "$"}
+	heads := []string{"Bearer ", "bearer ", "Authorization: Bearer ", "password=", "API_KEY=", "token: ", "--password ", "--token ",
+		"-u ", "sshpass -p ", "mysql -u r -p", "PGPASSWORD=", "aws_secret_access_key=", "?access_token=", "https://", "postgres://u:",
+		"echo ", "net use \\\\s\\x ", "/pass:", "key=", "secret: ", "redis-cli -a ", "mariadb -p", "xapp-1-", "eyJ", "sk-", "ghp_", "AIza", "ya29.",
+		"[CREDENTIAL REDACTED: ", "İ "}
+	r := rand.New(rand.NewSource(20261210))
+	const alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	rnd := func(n int) string {
+		b := make([]byte, n)
+		for i := range b {
+			b[i] = alpha[r.Intn(len(alpha))]
+		}
+		return string(b)
+	}
+	const runs = 1500
+	refused := 0
+	for it := 0; it < runs; it++ {
+		var b strings.Builder
+		var secrets []string
+		for p := 1 + r.Intn(4); p > 0; p-- {
+			if r.Intn(2) == 0 {
+				b.WriteString(newer[r.Intn(len(newer))])
+			}
+			b.WriteString(heads[r.Intn(len(heads))])
+			sec := rnd(8 + r.Intn(40))
+			for k := r.Intn(3); k > 0; k-- {
+				ins := seps[r.Intn(len(seps))]
+				if r.Intn(2) == 0 {
+					ins = newer[r.Intn(len(newer))]
+				}
+				pos := r.Intn(len(sec))
+				for !utf8.RuneStart(sec[pos]) {
+					pos--
+				}
+				sec = sec[:pos] + ins + sec[pos:]
+			}
+			if r.Intn(3) == 0 {
+				sec += "@h" + rnd(4)
+			}
+			b.WriteString(sec)
+			secrets = append(secrets, sec)
+			if r.Intn(2) == 0 {
+				b.WriteString(newer[r.Intn(len(newer))])
+			}
+			b.WriteString(seps[r.Intn(len(seps))])
+		}
+		in := b.String()
+		command := r.Intn(2) == 0
+		py, native := rdTestReadings(t, in, command)
+		tr, org, err := e.redactT(in, command, true)
+		if err != nil || tr != native {
+			t.Fatalf("tracked pass on %q: %q %v, untracked %q", in, tr, err, native)
+		}
+		ir, tro, last := []rune(in), []rune(tr), int32(-1)
+		if len(org) != len(tro) {
+			t.Fatalf("tracked pass on %q: %d origins for %d runes", in, len(org), len(tro))
+		}
+		for i, o := range org {
+			if o < 0 {
+				continue
+			}
+			if o <= last || ir[o] != tro[i] {
+				t.Fatalf("tracked pass on %q: rune %d has origin %d (after %d)", in, i, o, last)
+			}
+			last = o
+		}
+		out, why := redactCredentialsWhy(in, command)
+		if why != "" {
+			if why != rdRefuseDisagree {
+				t.Fatalf("%q refused with %q", in, why)
+			}
+			refused++
+			continue
+		}
+		for _, s := range secrets {
+			if w := rdLeakedWindow(out, []string{py, native}, s); w != "" {
+				t.Errorf("LEAK %q, command=%v\n in  %q\n py  %q\n go  %q\n out %q", w, command, in, py, native, out)
+			}
+		}
+	}
+	t.Logf("%d runs, %d refused (%s)", runs, refused, unicodeDisagreePct(refused, runs))
+}
+
+func unicodeDisagreePct(n, of int) string {
+	return strconv.FormatFloat(100*float64(n)/float64(of), 'f', 1, 64) + "%"
+}
+
+// TestRedactNoNewerLetterUnchanged: text without a newer letter takes the one
+// Go-table pass, and the tracked pass gives the same text.
+func TestRedactNoNewerLetterUnchanged(t *testing.T) {
+	rdIsolateHome(t)
+	t.Cleanup(rdCustomReset)
+	e, err := rdEngineGet()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []bool{false, true} {
+		fams := rdMaskFamilies
+		if command {
+			fams = append(append(fams[:0:0], fams...), rdMaskCommandFamilies...)
+		}
+		for _, c := range fams {
+			in := "x " + c.text + " [CREDENTIAL REDACTED: Bearer abcdefghijklmnop1234] é"
+			want, err := e.redact(in, command)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := rdMust(t, in, command); got != want {
+				t.Errorf("redact(%q) = %q, want %q", in, got, want)
+			}
+			if tr, _, err := e.redactT(in, command, true); err != nil || tr != want {
+				t.Errorf("tracked redact(%q) = %q %v, want %q", in, tr, err, want)
+			}
+		}
+	}
+}
+
+// TestRedactDottedCapitalI: U+0130 (whose Python lowercase is two characters)
+// keeps the assignment search aligned with the text, and, as in Python (which
+// then searches the keywords with re.I), lets U+017F stand for "s" and U+0131
+// for "i" in a keyword. Without U+0130 Python's str.find path does not.
+func TestRedactDottedCapitalI(t *testing.T) {
+	rdIsolateHome(t)
+	t.Cleanup(rdCustomReset)
+	const ph = "[CREDENTIAL REDACTED: Secret assignment]"
+	for in, want := range map[string]string{
+		"İİİ token=FAKEtokVal7 İ":         "İİİ token=" + ph + " İ",
+		"İ paſſword=FAKEsecretVal9":       "İ paſſword=" + ph,
+		"İ credentıal: FAKEsecretVal9":    "İ credentıal: " + ph,
+		"credentİal=FAKEsecretVal9":       "credentİal=" + ph,
+		"İstanbul api_key=FAKEkeyVal5 ok": "İstanbul api_key=" + ph + " ok",
+		"paſſword=FAKEsecretVal9":         "paſſword=FAKEsecretVal9",
+	} {
+		if got := rdMust(t, in, false); got != want {
+			t.Errorf("redact(%q)\n got %q\nwant %q", in, got, want)
+		}
 	}
 }
 

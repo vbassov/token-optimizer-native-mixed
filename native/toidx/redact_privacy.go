@@ -117,19 +117,22 @@ func rdRedactForCutWhy(text string, limit, margin int, redact func(string) (stri
 		if err != nil {
 			return "", "the redactor refused (" + rdRefuseEngine + ")"
 		}
-		out, err := e.redactCustom(rs, st.patterns)
-		if err == nil && rdHasNewer(text) {
-			// As in redactCredentialsWhy: a second pass with newer letters
-			// read as non-word characters (redact_mask.go).
+		var out []rune
+		if !rdHasNewer(text) {
+			out, err = e.redactCustom(rs, st.patterns)
+		} else {
+			// As in redactCredentialsWhy: newer letters read both ways, the
+			// result keeps nothing either reading removes (redact_mask.go).
 			var s string
-			s, err = rdMaskedPass(string(out), rdLabelsOf(st), func(m string) (string, error) {
-				o, err := e.redactCustom([]rune(m), st.patterns)
-				return string(o), err
+			s, err = rdBothReadings(text, rdLabelsOf(st), func(m string) (string, []int32, error) {
+				mr := []rune(m)
+				o, org, err := e.redactCustomT(mr, rdIota(len(mr)), st.patterns)
+				return string(o), org, err
 			})
 			out = []rune(s)
 		}
-		if errors.Is(err, errRdMaskExhausted) {
-			return "", "the redactor refused (" + rdRefuseMask + ")"
+		if errors.Is(err, errRdMaskExhausted) || errors.Is(err, errRdDisagree) {
+			return "", "the redactor refused (" + rdRefuseWhy(err) + ")"
 		}
 		if err != nil {
 			return "", "a custom redaction pattern failed"
