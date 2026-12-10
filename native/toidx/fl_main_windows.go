@@ -61,6 +61,23 @@ type flCtx struct {
 	snap string // SNAPSHOT_DIR
 
 	end time.Time // wall-clock end of the budget (zero before it starts)
+
+	budget time.Duration // the budget; zero: flBudget (tests shorten it)
+	steps  []flStep      // the steps; nil: flCtx.defaultSteps (tests replace them)
+}
+
+// flStep is one named step of the flush.
+type flStep struct {
+	name string
+	run  func()
+}
+
+func (c *flCtx) defaultSteps() []flStep {
+	return []flStep{
+		{"collect", c.collect}, {"dashboard", c.dashboard}, {"checkpoint", c.checkpoint},
+		{"quality-cache", c.qualityCache}, {"archives", c.archives}, {"stores", c.stores},
+		{"orphans", c.orphans}, {"leftovers", c.leftovers}, {"events", c.events}, {"trends", c.trends},
+	}
 }
 
 // flLog notes why the worker or a step was skipped.
@@ -146,7 +163,15 @@ func (c *flCtx) run() {
 	step.Store("start")
 	var finished atomic.Bool
 	finish := func() bool { return finished.CompareAndSwap(false, true) }
-	c.end = time.Now().Add(time.Duration(flBudget * float64(time.Second)))
+	budget, steps := c.budget, c.steps
+	if budget <= 0 {
+		budget = time.Duration(flBudget * float64(time.Second))
+	}
+	if steps == nil {
+		steps = c.defaultSteps()
+	}
+	exited := make(chan struct{}) // closed only when ptDeadlineExit returns (a test)
+	c.end = time.Now().Add(budget)
 	dl := time.AfterFunc(time.Until(c.end), func() {
 		if !finish() {
 			return
@@ -154,6 +179,7 @@ func (c *flCtx) run() {
 		c.status("stop_flush", flResultBudget+step.Load().(string))
 		_, _ = io.WriteString(os.Stderr, ptDeadlineNotice)
 		ptDeadlineExit()
+		close(exited)
 	})
 	result := flResultRan
 	func() {
@@ -166,20 +192,17 @@ func (c *flCtx) run() {
 			result = flResultSkipped
 			return
 		}
-		for _, s := range []struct {
-			name string
-			run  func()
-		}{
-			{"collect", c.collect}, {"dashboard", c.dashboard}, {"checkpoint", c.checkpoint},
-			{"quality-cache", c.qualityCache}, {"archives", c.archives}, {"stores", c.stores},
-			{"orphans", c.orphans}, {"leftovers", c.leftovers}, {"events", c.events}, {"trends", c.trends},
-		} {
+		for _, s := range steps {
 			step.Store(s.name)
 			s.run()
 		}
 	}()
 	if !finish() {
-		select {} // the budget ran out: its timer writes the status and exits
+		// The budget ran out: its timer writes the status and exits the
+		// process; only a test's ptDeadlineExit returns and gets here.
+		<-exited
+		lock.release()
+		return
 	}
 	dl.Stop()
 	lock.release()
