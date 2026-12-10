@@ -298,6 +298,51 @@ func TestComputeStorePrune(t *testing.T) {
 	}
 }
 
+// dropMissing deletes the rows of every transcript that is gone, in both
+// tables, in one statement per table, and only those; a later pass reuses the
+// staging table without carrying its paths over.
+func TestComputeStoreDropMissing(t *testing.T) {
+	dir := t.TempDir()
+	live := filepath.Join(dir, "live.jsonl")
+	if err := os.WriteFile(live, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := computeTestStore(t, t.TempDir())
+	put := func(key, path string) {
+		s.store("results", computeRow{key: key, kind: "session", ver: scanVerSession, path: path}, 1, 1, nil, []byte("{}"))
+		s.store("projections", computeRow{key: key, kind: "session", ver: formatVersion, path: path}, 1, 1, nil, []byte("{}"))
+	}
+	put("live", live)
+	for _, name := range []string{"a", "b", "c"} {
+		put(name, filepath.Join(dir, name+".jsonl"))
+	}
+	if n := s.dropMissing(time.Now().Unix()); n != 3 {
+		t.Fatalf("dropMissing = %d, want 3", n)
+	}
+	for _, table := range computeTables {
+		if n := computeTestInt(t, s, "SELECT COUNT(*) FROM "+table); n != 1 {
+			t.Errorf("%s: %d rows left, want 1", table, n)
+		}
+		if _, _, ok := s.lookup(table, "live", 1, 1); !ok {
+			t.Errorf("%s: the live transcript's row was deleted", table)
+		}
+	}
+	if v := computeTestInt(t, s, "SELECT COUNT(*) FROM meta WHERE k='paths'"); v != 1 {
+		t.Error("a complete pass did not record its time")
+	}
+
+	put("d", filepath.Join(dir, "d.jsonl"))
+	if n := s.dropMissing(time.Now().Unix()); n != 1 {
+		t.Fatalf("second dropMissing = %d, want 1", n)
+	}
+	if n := computeTestInt(t, s, "SELECT COUNT(*) FROM temp.compute_missing"); n != 1 {
+		t.Errorf("staging table holds %d paths, want 1 (this pass's)", n)
+	}
+	if n := computeTestInt(t, s, "SELECT COUNT(*) FROM results"); n != 1 {
+		t.Errorf("results: %d rows left after the second pass, want 1", n)
+	}
+}
+
 // Free pages are given back to the disk once they are a large share of it.
 func TestComputeStoreVacuum(t *testing.T) {
 	root := t.TempDir()

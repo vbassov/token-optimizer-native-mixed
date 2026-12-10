@@ -589,23 +589,22 @@ func (s *computeStore) dropMissing(n int64) int {
 		}
 	}
 	_ = stmt.Close()
+	// path has no index: the missing paths go into a temp table first, so each
+	// table is scanned once under the write lock, not once per path.
+	if len(missing) > 0 && !s.stageMissing(missing) {
+		return 0
+	}
 	if s.c.Exec("BEGIN IMMEDIATE") != nil {
 		return 0
 	}
 	ok := true
-	for _, t := range computeTables {
-		del, _, err := s.c.Prepare("DELETE FROM " + t + " WHERE path = ?")
-		if err != nil {
-			ok = false
-			break
-		}
-		for _, p := range missing {
-			if del.BindText(1, p) != nil || del.Exec() != nil {
+	if len(missing) > 0 {
+		for _, t := range computeTables {
+			if s.c.Exec("DELETE FROM "+t+" WHERE path IN (SELECT path FROM temp.compute_missing)") != nil {
 				ok = false
+				break
 			}
-			_ = del.Reset()
 		}
-		_ = del.Close()
 	}
 	if ok && complete {
 		ok = s.c.Exec("INSERT OR REPLACE INTO meta VALUES ('paths', "+itoa64(n)+")") == nil
@@ -615,6 +614,38 @@ func (s *computeStore) dropMissing(n int64) int {
 		return 0
 	}
 	return len(missing)
+}
+
+// stageMissing fills temp.compute_missing (this connection's own temp
+// database: no lock on the shared file) with paths.
+func (s *computeStore) stageMissing(paths []string) bool {
+	if s.c.Exec("CREATE TEMP TABLE IF NOT EXISTS compute_missing (path TEXT PRIMARY KEY);"+
+		"BEGIN;DELETE FROM temp.compute_missing") != nil {
+		_ = s.c.Exec("ROLLBACK")
+		return false
+	}
+	ins, _, err := s.c.Prepare("INSERT OR IGNORE INTO temp.compute_missing VALUES (?)")
+	if err != nil {
+		_ = s.c.Exec("ROLLBACK")
+		return false
+	}
+	defer func() { _ = ins.Close() }()
+	for _, p := range paths {
+		err := ins.BindText(1, p)
+		if err == nil {
+			err = ins.Exec()
+		}
+		_ = ins.Reset()
+		if err != nil {
+			_ = s.c.Exec("ROLLBACK")
+			return false
+		}
+	}
+	if s.c.Exec("COMMIT") != nil {
+		_ = s.c.Exec("ROLLBACK")
+		return false
+	}
+	return true
 }
 
 // evict deletes the least recently used rows (projections before results of
