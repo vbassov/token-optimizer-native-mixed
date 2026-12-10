@@ -366,19 +366,35 @@ func dbRunwayWeeklySignal(c *dbCtx, resets any, now float64) bool {
 	}
 	startISO, endISO := dbCountedISOUTC(startUS), dbCountedISOUTC(endUS)
 	pool, keyErr := dbRunwayWeeklyPool(c, startISO, startUS, endUS)
-	if keyErr || pool == nil || !pool.verdict() {
-		return false // KeyError: caught; no pool; the two work-unit methods disagree
+	if keyErr || !pool.verdict() {
+		// KeyError: caught; no pool; the two work-unit methods are not both covered or
+		// disagree: the caller falls back to counted savings.
+		return false
 	}
 	saving := pyMaxN(pyFl(0.0), pyMinN(pyFl(pool.transformation), pyFl(pool.actual))).f
+	// The comparison covers only the days after the baseline; the subscription week
+	// (start/end, reset) is reported apart from what was compared.
+	compared := dbSvRouteActWin{startUS, endUS}
+	if pool.comparedFrom != "" {
+		if w, ok := dbSvRouteClipWindow(c, compared, pool.comparedFrom); ok {
+			compared = w
+		}
+	}
 	value := pyObj{
 		{"saved_usd", dbRunwayRound(saving, 2)}, {"start", startISO}, {"end", endISO},
+		{"resets_at", r},
+		{"compared_start", dbCountedISOUTC(compared.startUS)}, {"compared_end", dbCountedISOUTC(compared.endUS)},
 		{"method", "full workload"},
 		{"uncapped_usd", dbRunwayRound(pool.transformation, 2)},
 		{"actual_usd", dbRunwayRound(pool.actual, 2)},
 		{"counterfactual_usd", dbRunwayRound(pool.cf, 2)},
-		{"api_calls", pool.nUnits.value()}, {"anchor_month", pool.anchorMonth},
-		{"coverage", pool.coverage},
+		{"units", pool.nUnits.value()}, {"work_unit", pool.unit},
 	}
+	if pool.unit == "api_call" {
+		value = append(value, pyKV{"api_calls", pool.nUnits.value()})
+	}
+	value = append(value, pyKV{"anchor_month", pool.anchorMonth}, pyKV{"coverage", pool.coverage},
+		pyKV{"other_units", pool.otherUnitsList()})
 	var stamp any
 	if st, err := os.Stat(filepath.Join(c.SnapshotDir, "workload_anchor.json")); err == nil {
 		stamp = st.ModTime().UnixNano()
@@ -389,7 +405,7 @@ func dbRunwayWeeklySignal(c *dbCtx, resets any, now float64) bool {
 	}
 	_ = colTailWriteBaselineState(cachePath, pyObj{ // except OSError: pass
 		{"computed_at", float64(endUS) / 1e6}, {"start", startISO}, {"anchor_stamp", stamp},
-		{"activity_basis", int64(2)}, {"version", version}, {"value", value},
+		{"activity_basis", int64(3)}, {"version", version}, {"value", value},
 	})
 	return dbRunwayPositive(value)
 }
@@ -451,7 +467,8 @@ func dbRunwayWeeklyCache(c *dbCtx, path string, endUS int64, startISO string, an
 	} else if !colCtdJSONEqInt(stamp, anchor.(int64)) {
 		return false, nil
 	}
-	if !colCtdJSONEqInt(dbRunwayGet(cached, "activity_basis"), 2) {
+	// 3: the agreement rule and the compared interval; older entries are recomputed.
+	if !colCtdJSONEqInt(dbRunwayGet(cached, "activity_basis"), 3) {
 		return false, nil
 	}
 	version, has := pyObjGet(cached, "version")

@@ -77,21 +77,29 @@ func dbSvRouteStr(v any, why string) string {
 
 // ---- _price_parent_window --------------------------------------------------------------------
 
-// dbSvRoutePriceWindow is _price_parent_window(conn, where, params, tier, include_sidechains=True)
-// with the configured tier: nil for an empty window; a database error raises ("sqlite").
-func dbSvRoutePriceWindow(c *dbCtx, db *pyDB, where string, params ...any) pyObj {
+// dbSvRoutePriceWindow is _price_parent_window(conn, where, params, tier, include_sidechains=True,
+// baseline) with the configured tier: nil for an empty window; a database error raises
+// ("sqlite"). baseline marks a window before install, where stored message counts stand
+// (col_msgs.go); the current side counts an unstamped row as having no messages. Only billed
+// row-days count as sessions.
+func dbSvRoutePriceWindow(c *dbCtx, db *pyDB, baseline bool, where string, params ...any) pyObj {
 	if colEnsureActivityView(db) != nil {
 		dbSvRouteThrow("sqlite")
 	}
+	messages := colMessagesSQL
+	if baseline {
+		messages = colBaselineMessagesSQL
+	}
 	const pop = "AND (COALESCE(is_sidechain, 0) = 0 OR COALESCE(usage_parser_version, 0) >= ?) "
+	const billed = "AND input_tokens+output_tokens>0 "
 	args := append([]any{int64(dbPricingUsageParserVer)}, params...)
 	rows := dbSvRouteQuery(db, "SELECT input_tokens, output_tokens, cache_create_5m_tokens, "+
 		"cache_create_1h_tokens, cache_hit_rate, model_usage_json, all_model_usage_json, "+
-		"COALESCE(api_calls, 0), COALESCE(message_count, 0), model_usage_breakdown_json "+
+		"COALESCE(api_calls, 0), "+messages+", model_usage_breakdown_json "+
 		"FROM session_activity WHERE input_tokens IS NOT NULL "+pop+where, args...)
 	count := func(extra string) any {
 		r := dbSvRouteQuery(db, "SELECT COUNT(DISTINCT id) FROM session_activity WHERE input_tokens IS NOT NULL "+
-			extra+pop+where, args...)
+			billed+extra+pop+where, args...)
 		return r[0][0]
 	}
 	unknown := count("AND COALESCE(api_calls_known,0)=0 ")
@@ -145,7 +153,7 @@ func dbSvRouteWorkloadAnchor(c *dbCtx, db *pyDB) (pyObj, string, bool) {
 	if !okS || !okE {
 		ptQFail("db_sv_route_anchor_window_type")
 	}
-	metrics := dbSvRoutePriceWindow(c, db, "AND date >= ? AND date <= ?", s, e)
+	metrics := dbSvRoutePriceWindow(c, db, true, "AND date >= ? AND date <= ?", s, e)
 	if len(metrics) == 0 {
 		return nil, "", false
 	}
@@ -499,6 +507,8 @@ type dbSvRoutePool struct {
 	sidechain                          int64
 	actual, cf, transformation         float64
 	cross                              *dbSvRouteCross
+	otherUnits                         []any  // other_units: the same arms per every other unit
+	comparedFrom                       string // "" = None: the current arm starts after the baseline
 	coverage                           any
 	engineT, engineActual, drift       float64
 	priceCard, priceDetail             pyObj // nil = None
@@ -538,11 +548,14 @@ func dbSvRouteWeightPoolTry(c *dbCtx, cutoff string, days int64, win *dbSvRouteA
 		}
 	}
 	metrics, label, pinned := dbSvRoutePinned(c)
-	if pinned && !ptQTruthy(colGet(metrics, "model_classes")) {
-		// An anchor pinned before per-model evidence: lend the classes in memory (no write).
+	if pinned {
 		if s, e, ok := colTailPretoolWindow(dbDetectColEnv(c)); ok {
-			fresh := dbSvRoutePriceWindow(c, db, "AND date BETWEEN ? AND ?", s, e)
-			metrics, _ = dbSvRouteLendClasses(metrics, fresh)
+			if !ptQTruthy(colGet(metrics, "model_classes")) {
+				// An anchor pinned before per-model evidence: lend the classes in memory (no write).
+				fresh := dbSvRoutePriceWindow(c, db, true, "AND date BETWEEN ? AND ?", s, e)
+				metrics, _ = dbSvRouteLendClasses(metrics, fresh)
+			}
+			metrics = dbSvRouteLendMessages(db, metrics, s, e)
 		}
 	}
 	if !pinned {
@@ -581,19 +594,117 @@ func dbSvRouteWeightPoolTry(c *dbCtx, cutoff string, days int64, win *dbSvRouteA
 		if anchorMonth == "" {
 			return nil
 		}
-		before = dbSvRoutePriceWindow(c, db, "AND date LIKE ?", anchorMonth+"%")
+		before = dbSvRoutePriceWindow(c, db, true, "AND date LIKE ?", anchorMonth+"%")
 		before, anchorMonth = dbSvRouteStableAnchor(c, before, anchorMonth)
+	}
+	// A baseline that reaches into the current window would be compared with itself:
+	// the current arm starts the day after the baseline ends.
+	opens := cutoff
+	if win != nil {
+		opens = time.UnixMicro(win.startUS).In(dbSvRouteLoc(c)).Format("2006-01-02")
+	}
+	comparedFrom := dbSvRouteStartAfterBaseline(anchorMonth, opens)
+	if comparedFrom != "" {
+		cutoff = comparedFrom
+		if win != nil {
+			clipped, ok := dbSvRouteClipWindow(c, *win, comparedFrom)
+			if !ok {
+				return nil
+			}
+			win = &clipped
+		}
 	}
 	var now pyObj
 	if win != nil {
 		now = dbSvRouteActivityPrice(c, db, win)
 	} else {
-		now = dbSvRoutePriceWindow(c, db, "AND date >= ?", cutoff)
+		now = dbSvRoutePriceWindow(c, db, false, "AND date >= ?", cutoff)
 	}
 	if len(before) == 0 || len(now) == 0 {
 		return nil
 	}
-	return dbSvRoutePoolOf(c, before, now, anchorMonth, days)
+	pool := dbSvRoutePoolOf(c, before, now, anchorMonth, days)
+	if pool != nil {
+		pool.comparedFrom = comparedFrom
+	}
+	return pool
+}
+
+// dbSvRouteStartAfterBaseline is baseline_provenance.start_after_baseline(label, cutoff): the
+// first day after the baseline when it reaches into the window opening on firstDay (a local
+// YYYY-MM-DD), else "". label is YYYY-MM or ends with "(start to end)".
+func dbSvRouteStartAfterBaseline(label, firstDay string) string {
+	end := ""
+	if t, err := time.Parse("2006-01", label); err == nil && len(label) == 7 {
+		end = t.AddDate(0, 1, -1).Format("2006-01-02")
+	} else if m := dbSvRouteSpanEndRe().FindStringSubmatch(label); m != nil {
+		end = m[1]
+	}
+	if end == "" || pyHead(firstDay, 10) > end {
+		return ""
+	}
+	t, err := time.Parse("2006-01-02", end)
+	if err != nil {
+		return ""
+	}
+	return t.AddDate(0, 0, 1).Format("2006-01-02")
+}
+
+var dbSvRouteSpanEndRe = lazyRe(`to (\d{4}-\d{2}-\d{2})\)$`)
+
+// dbSvRouteClipWindow is baseline_provenance.clip_window(window, first_day): the window
+// starting no earlier than local midnight of firstDay; ok=false when nothing is left.
+func dbSvRouteClipWindow(c *dbCtx, w dbSvRouteActWin, firstDay string) (dbSvRouteActWin, bool) {
+	day, err := time.ParseInLocation("2006-01-02", firstDay, dbSvRouteLoc(c))
+	if err != nil {
+		return w, true
+	}
+	w.startUS = max(w.startUS, day.UnixMicro())
+	return w, w.startUS < w.endUS
+}
+
+// dbSvRouteLoc is the user's own calendar, the one activity rows are dated by.
+func dbSvRouteLoc(c *dbCtx) *time.Location {
+	if c.Loc != nil {
+		return c.Loc
+	}
+	return time.Local
+}
+
+// dbSvRouteLendMessages is own_price_card.lend_messages(frozen, conn, window, parser_version):
+// a pinned anchor counted whole sessions, not their in-window billed days. While the ledger
+// still holds the same window (tokens agree within 2%), its message count is used instead, the
+// rule the current arm uses. In memory, no rescan. An aged-out window keeps its larger count,
+// which can only understate a saving, and a complete baseline is never traded for one that
+// is not.
+func dbSvRouteLendMessages(db *pyDB, frozen pyObj, start, end string) pyObj {
+	if colCtdJSONEqInt(colGet(frozen, "messages_basis"), colMessagesBasis) {
+		return frozen
+	}
+	if colEnsureActivityView(db) != nil {
+		return frozen
+	}
+	sql := colBaselineMessagesSQL
+	row, err := db.queryRow("SELECT SUM("+sql+"), SUM(input_tokens+output_tokens), "+
+		"SUM(CASE WHEN ("+sql+")=0 THEN input_tokens+output_tokens ELSE 0 END) "+
+		"FROM session_activity WHERE input_tokens IS NOT NULL AND date BETWEEN ? AND ? "+
+		"AND (COALESCE(is_sidechain,0)=0 OR COALESCE(usage_parser_version,0)>=?) "+
+		"AND input_tokens+output_tokens>0", start, end, int64(dbPricingUsageParserVer))
+	if err != nil || row == nil {
+		return frozen
+	}
+	messages, _ := pyColInt(row[0])
+	tokens, _ := pyFloatAny(row[1])
+	unmessaged, _ := pyFloatAny(row[2])
+	old, ok := colTailNum(colGet(frozen, "tokens"), "lend_messages_tokens")
+	if !ok || messages <= 0 || old <= 0 || math.Abs(tokens-old) > dbSvRouteRebuildTol*old {
+		return frozen
+	}
+	lent := pyObjSet(pyObjSet(colCopyObj(frozen), "messages", messages), "unmessaged_tokens", unmessaged)
+	if _, has := pyObjGet(frozen, "sessions"); has && colMessagesComplete(frozen) && !colMessagesComplete(lent) {
+		return frozen
+	}
+	return lent
 }
 
 // dbSvRoutePoolOf is the pricing half of _session_weight_pool_savings (after the connection
@@ -613,15 +724,23 @@ func dbSvRoutePoolOf(c *dbCtx, before, now pyObj, anchorMonth string, days int64
 	}
 	bCalls, nCalls := dbSvRouteKeyNum(before, "api_calls"), dbSvRouteKeyNum(now, "api_calls")
 	bMsgs, nMsgs := dbSvRouteKeyNum(before, "messages"), dbSvRouteKeyNum(now, "messages")
+	// API calls need dated per-day call evidence for every session; older rows are
+	// only a lower bound. Messages need a count for every session and at most 5% of
+	// the tokens on days with none (colMessagesComplete).
 	complete := !ptQTruthy(colGet(before, "api_calls_unknown")) && !ptQTruthy(colGet(now, "api_calls_unknown"))
+	msgsComplete := colMessagesComplete(before) && colMessagesComplete(now)
 	zero := pyI(0)
 	var unit string
 	var bUnits, nUnits pyNum
 	switch {
+	// Messages lead when both eras recorded them; calls per message move with the
+	// share of delegated calls (workflow), so the API-call figure checks it.
+	case msgsComplete:
+		unit, bUnits, nUnits = "message", bMsgs, nMsgs
+	// API calls lead otherwise; with no covered second unit to check them against,
+	// nothing is headlined (verdict).
 	case pyGT(bCalls, zero) && pyGT(nCalls, zero) && complete:
 		unit, bUnits, nUnits = "api_call", bCalls, nCalls
-	case pyGT(bMsgs, zero) && pyGT(nMsgs, zero):
-		unit, bUnits, nUnits = "message", bMsgs, nMsgs
 	default:
 		return nil // no partitioning-invariant unit for one era
 	}
@@ -637,17 +756,13 @@ func dbSvRoutePoolOf(c *dbCtx, before, now pyObj, anchorMonth string, days int64
 	perUnit := func(b, n pyNum) float64 {
 		return float64(float64(dbSvRouteDiv(bFlat, b).f-dbSvRouteDiv(nFlat, n).f) * n.float())
 	}
-	if unit == "api_call" && pyGT(bMsgs, zero) && pyGT(nMsgs, zero) {
-		cross = &dbSvRouteCross{"message", perUnit(bMsgs, nMsgs)}
-	} else if unit == "message" && pyGT(bCalls, zero) && pyGT(nCalls, zero) && complete {
+	// The second unit needs the same coverage the leading one would. Under an API-call
+	// lead the messages are incomplete by construction, so there is no cross-check.
+	if unit == "message" && pyGT(bCalls, zero) && pyGT(nCalls, zero) && complete {
 		cross = &dbSvRouteCross{"api_call", perUnit(bCalls, nCalls)}
 	}
 	engine := float64(float64(dbSvRouteDiv(bUSD, bUnits).f-dbSvRouteDiv(nUSD, nUnits).f) * nu)
 	drift := float64(engine - transformation)
-	growth := 0.0
-	if bN.truthy() {
-		growth = dbSvRouteDiv(nN, bN).f
-	}
 	unitLabel, unitSingular := "messages", "message"
 	if unit == "api_call" {
 		unitLabel, unitSingular = "API calls", "API call"
@@ -655,9 +770,8 @@ func dbSvRoutePoolOf(c *dbCtx, before, now pyObj, anchorMonth string, days int64
 	capacity := "Work-normalized: your " + dbSvRouteCommaNum(nUnits) + " " + unitLabel + " this period priced at the " +
 		anchorMonth + " anchor's cost per " + unitSingular + ", at " + dbSvRoutePriceBasisLabel(basis) + ". " +
 		"Sessions are not a stable unit of work (you ran " + dbSvRouteCommaNum(nN) + " this period vs " +
-		dbSvRouteCommaNum(bN) + " in " + anchorMonth + ", " + ptQFmt1f(pyFl(growth)) + "x, at about the same total spend) -- " +
-		"that extra capacity is real, but it is capacity gained, not dollars saved, " +
-		"so it is not in the headline. Generation and vendor price drift worth about " +
+		dbSvRouteCommaNum(bN) + " in the baseline), so they are not in the headline. " +
+		"Generation and vendor price drift worth about " +
 		"$" + dbSvRouteComma0f(drift) + " this period is excluded: it would have happened without Token " +
 		"Optimizer. Movement between model families stays in the comparison because " +
 		"routing work is a real behavior change."
@@ -673,8 +787,9 @@ func dbSvRoutePoolOf(c *dbCtx, before, now pyObj, anchorMonth string, days int64
 		beforeTPS: tps(bTok, bN), nTPS: tps(nTok, nN),
 		sidechain: dbSvRouteInt(colGet(now, "sidechain_sessions")),
 		actual:    nFlat.float(), cf: counterfactual, transformation: transformation,
-		cross: cross, coverage: colGet(now, "coverage"),
-		engineT: engine, engineActual: nUSD.float(), drift: drift,
+		cross: cross, otherUnits: dbSvRouteOtherUnits(unit, before, now, bFlat.float(), nFlat.float(), msgsComplete, complete),
+		coverage: colGet(now, "coverage"),
+		engineT:  engine, engineActual: nUSD.float(), drift: drift,
 		priceCard: own, priceBasis: basis, priceDetail: detail, capacity: capacity,
 		unknownAnchor: dbSvRouteInt(colGet(before, "api_calls_unknown")),
 		unknownNow:    dbSvRouteInt(colGet(now, "api_calls_unknown")),
@@ -734,13 +849,70 @@ func dbSvRouteAgrees(a, b float64) (bool, any) {
 	return same && gap <= 0.10, pyRoundN(pyFl(float64(gap*100)), 1).f
 }
 
-// verdict is _crosscheck_verdict(pool).
+// verdict is _crosscheck_verdict(pool): a before/after direction (saving or regression) is
+// claimed only when both units of work have complete coverage and agree: finite, the same
+// sign and within 10% of the larger. No pool, or no covered second unit, is no verdict.
 func (p *dbSvRoutePool) verdict() bool {
-	if p.cross == nil {
-		return true
+	if p == nil || p.cross == nil {
+		return false
 	}
 	ok, _ := dbSvRouteAgrees(p.transformation, p.cross.t)
 	return ok
+}
+
+// dbSvRouteVerdictState is the before/after state the agreement rule leaves: "" when a
+// direction may be claimed, "methods_disagree" when both units are covered but do not agree,
+// "insufficient_coverage" when only one unit (or no work-unit pool at all) is covered.
+func dbSvRouteVerdictState(p *dbSvRoutePool) string {
+	switch {
+	case p.verdict():
+		return ""
+	case p != nil && p.cross != nil:
+		return "methods_disagree"
+	}
+	return "insufficient_coverage"
+}
+
+// dbSvRouteOtherUnits is own_price_card.other_units(unit, before, now, before_usd, now_usd):
+// the same two arms per every unit the headline does not use, for disclosure only. The
+// API-call row is listed even when its data is missing, so a gap is never hidden.
+func dbSvRouteOtherUnits(unit string, before, now pyObj, beforeUSD, nowUSD float64, msgsOK, callsOK bool) []any {
+	num := func(m pyObj, k string) float64 {
+		f, _ := colTailNum(colGet(m, k), "other_units_number")
+		return f
+	}
+	output := func(m pyObj) float64 {
+		if cl := dbSvRouteClassesOf(m); cl != nil {
+			return cl[1] // colOPCClasses order: input, output, cache_read, cache_write
+		}
+		return 0
+	}
+	out := []any{}
+	for _, cand := range []struct {
+		name   string
+		b, n   float64
+		usable bool
+	}{
+		{"message", num(before, "messages"), num(now, "messages"), msgsOK},
+		{"api_call", num(before, "api_calls"), num(now, "api_calls"), callsOK},
+		{"output_token", output(before), output(now), true},
+	} {
+		counted := cand.b > 0 && cand.n > 0 && beforeUSD > 0 && nowUSD > 0
+		if cand.name == unit || !(cand.usable && counted || cand.name == "api_call") {
+			continue
+		}
+		if !counted {
+			out = append(out, pyObj{{"unit", cand.name}, {"capacity_pct", nil}, {"missing", true}})
+			continue
+		}
+		pct := pyRoundN(pyFl(((beforeUSD/cand.b)/(nowUSD/cand.n)-1)*100), 1).f
+		row := pyObj{{"unit", cand.name}, {"capacity_pct", pct}}
+		if !cand.usable {
+			row = append(row, pyKV{"partial", true})
+		}
+		out = append(out, row)
+	}
+	return out
 }
 
 // flat is _crosscheck_flat(pool, counterfactual_usd).
@@ -754,6 +926,23 @@ func (p *dbSvRoutePool) flat(cf float64) bool {
 	}
 	band := float64(dbSvRouteFlatBand * cf)
 	return math.Abs(a) <= band && math.Abs(b) <= band
+}
+
+// otherUnitsList is a deep copy of other_units (callers may change their payload).
+func (p *dbSvRoutePool) otherUnitsList() []any {
+	out := make([]any, len(p.otherUnits))
+	for i, o := range p.otherUnits {
+		out[i] = dbCopy(o)
+	}
+	return out
+}
+
+// dbSvRouteNoneIfEmpty is s, or None for "".
+func dbSvRouteNoneIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }
 
 // payload is _weight_pool_payload(pool).
@@ -778,11 +967,13 @@ func (p *dbSvRoutePool) payload() pyObj {
 		{"after_tokens_per_session", pyTruncInt(p.nTPS)},
 		{"before_sessions", p.bN.value()},
 		{"sessions", p.nN.value()},
+		{"compared_from", dbSvRouteNoneIfEmpty(p.comparedFrom)},
 		{"sidechain_sessions", p.sidechain},
 		{"actual_usd", r(p.actual, 2)},
 		{"counterfactual_usd", r(p.cf, 2)},
 		{"transformation_usd", r(p.transformation, 2)},
 		{"crosscheck", cross},
+		{"other_units", p.otherUnitsList()},
 		{"engine_priced_transformation_usd", r(p.engineT, 2)},
 		{"engine_priced_actual_usd", r(p.engineActual, 2)},
 		{"price_mix_drift_usd", r(p.drift, 2)},
@@ -861,21 +1052,36 @@ func dbSvRouteMethodDisclosures(p *dbSvRoutePool, subActual, subCF, subDelta flo
 	}
 }
 
-// dbSvRouteWeightPoolCaveat is baseline_provenance.weight_pool_caveat(anchor_label, provenance).
-func dbSvRouteWeightPoolCaveat(anchor string, provenance any) string {
-	text := "Work-normalized counterfactual: every API call you dispatched this " +
-		"period, priced at the baseline's cost per call (" +
+// dbSvRouteUnitWord is the reader's word for a work unit: "message", "API call", "output
+// token", or def for anything else.
+func dbSvRouteUnitWord(unit, def string) string {
+	switch unit {
+	case "message":
+		return "message"
+	case "api_call":
+		return "API call"
+	case "output_token":
+		return "output token"
+	}
+	return def
+}
+
+// dbSvRouteWeightPoolCaveat is baseline_provenance.weight_pool_caveat(anchor_label, provenance,
+// unit).
+func dbSvRouteWeightPoolCaveat(anchor string, provenance any, unit string) string {
+	text := "Work-normalized comparison: every " + dbSvRouteUnitWord(unit, "unit of work") +
+		" this period, priced at the baseline's cost per unit (" +
 		anchor + "), at ONE constant rate card both eras -- so only how much " +
-		"context each call carries (and how often the cache serves it) moves " +
+		"context each unit carries (and how often the cache serves it) moves " +
 		"the number; model-price and mix changes between eras are excluded and " +
 		"disclosed separately, not claimed. Sessions are not used as the unit " +
 		"because the lighter workflow itself splits the same work into more, " +
 		"smaller sessions, which would count capacity gained as money saved. " +
-		"The delta includes every volume mechanism at once (context " +
-		"compression, lean output, loop prevention, continuity handovers), so " +
+		"The delta is a difference between two periods, not attributed to Token " +
+		"Optimizer. Whatever it does is inside that difference, so " +
 		"the metered and estimated pools are not added on top -- they would " +
 		"double-count; the directly-metered floor still shows in its own card. " +
-		"Delegated (subagent) work is excluded from this figure. The per-call delta " +
+		"Delegated (subagent) spend is included. The per-unit delta " +
 		"cannot separate Token Optimizer's effect from your own behaviour " +
 		"drift -- the metered floor is the part we can prove action by action."
 	prov, _ := provenance.(pyObj)

@@ -16,6 +16,11 @@ package main
 // attach catches every exception (the key stays unset); so does this unit, for the raises
 // these lines reproduce.
 
+import (
+	"math"
+	"time"
+)
+
 func init() {
 	dbRegister(dbUnit{
 		ID:    "savings-story-capacity",
@@ -79,19 +84,73 @@ func dbSvCapWindowDays(s pyObj) int64 {
 	return max(1, period)
 }
 
-// dbSvCapCompute mirrors capacity_gain.compute(savings): nil is None.
+// dbSvCapCompute mirrors capacity_gain.compute(savings): nil is None. A before/after figure
+// (only when the two units of work agree, transformation_state "ok") names its unit, the
+// other units that differ, and the itemized share as a floor under it; otherwise the
+// same-budget figure from what Token Optimizer itemized.
 func dbSvCapCompute(s pyObj) any {
 	days := dbSvCapWindowDays(s)
-	if pct, basis, ok := dbSvCapCapacity(dbSvStoryGet(s, "before_after")); ok && pct > 0 {
-		return pyObj{{"pct", pct}, {"basis", basis}, {"window_days", days}, {"kind", "before_after"}}
+	alt := dbSvCapAlt(s, days)
+	ba := dbSvStoryGet(s, "before_after")
+	if pct, basis, ok := dbSvCapCapacity(ba); ok && pct > 0 {
+		var floor any
+		if alt != nil {
+			if f := dbSvStoryGet(alt, "capacity_pct").(int64); f > 0 && f < pct {
+				floor = f
+			}
+		}
+		out := pyObj{{"pct", pct}, {"basis", basis}, {"window_days", days}, {"kind", "before_after"},
+			{"itemized_pct", floor}}
+		return append(out, dbSvCapUnitDisclosure(ba)...)
 	}
-	if alt := dbSvCapAlt(s, days); alt != nil {
+	if alt != nil {
 		if pct := dbSvStoryGet(alt, "capacity_pct").(int64); pct > 0 {
 			return pyObj{{"pct", pct}, {"basis", dbSvStoryGet(alt, "basis")}, {"window_days", days},
 				{"kind", "same_budget"}}
 		}
 	}
 	return nil
+}
+
+// dbSvCapUnitDisclosure mirrors pilot_report.unit_disclosure(before_after): what the headline
+// is measured per, and every other unit that differs from it by more than 10% or in
+// direction. The API-call row (or the message row, when API calls lead) is listed even when
+// it agrees. Empty when there is nothing to add.
+func dbSvCapUnitDisclosure(v any) pyObj {
+	ba, _ := v.(pyObj)
+	wp := dbSvStoryOrDict(dbSvStoryGet(ba, "session_weight_pool"))
+	pct, _, hasPct := dbSvCapCapacity(ba)
+	out := pyObj{}
+	if u, ok := dbSvStoryGet(wp, "work_unit").(string); ok && u != "" {
+		out = append(out, pyKV{"unit", u})
+	}
+	var differing []any
+	others, _ := dbSvStoryGet(wp, "other_units").([]any)
+	for _, x := range others {
+		other := dbSvStoryOrDict(x)
+		unit := dbSvStoryGet(other, "unit")
+		if ptQTruthy(dbSvStoryGet(other, "missing")) {
+			if hasPct {
+				differing = append(differing, pyObj{{"unit", unit}, {"capacity_pct", nil}, {"missing", true}})
+			}
+			continue
+		}
+		value := dbSvCapNum(dbSvStoryGet(other, "capacity_pct"))
+		p := float64(pct)
+		base := math.Max(math.Abs(value), math.Abs(p))
+		always := unit == "api_call" || unit == "message"
+		if hasPct && (always || base > 0 && ((value > 0) != (p > 0) || math.Abs(value-p)/base > 0.10)) {
+			row := pyObj{{"unit", unit}, {"capacity_pct", pyRound0(pyFl(value))}}
+			if ptQTruthy(dbSvStoryGet(other, "partial")) {
+				row = append(row, pyKV{"partial", true})
+			}
+			differing = append(differing, row)
+		}
+	}
+	if len(differing) > 0 {
+		out = append(out, pyKV{"other_units", differing})
+	}
+	return out
 }
 
 // dbSvCapCapacity mirrors pilot_report._capacity(before_after); ok=false is (None, None).
@@ -110,7 +169,10 @@ func dbSvCapCapacity(v any) (int64, string, bool) {
 	return pct, "your earliest tracked month (fallback window)", true
 }
 
-// dbSvCapAlt mirrors pilot_report._capacity_alt(data, days): nil is None.
+// dbSvCapAlt mirrors pilot_report._capacity_alt(data, days): nil is None. The window's
+// itemized saving over that same window's pooled spend, both as recorded: never scaled up to
+// 30 days. When the baseline ran into the window the spend covers only the compared days and
+// nothing says on which days the saving fell, so there is no share to show.
 func dbSvCapAlt(s pyObj, days int64) pyObj {
 	ba := dbSvStoryOrDict(dbSvStoryGet(s, "before_after"))
 	actual := dbSvCapNum(dbSvStoryGet(ba, "actual_monthly_usd"))
@@ -118,7 +180,9 @@ func dbSvCapAlt(s pyObj, days int64) pyObj {
 	if actual <= 0 || !has || saved <= 0 || days == 0 {
 		return nil
 	}
-	saved = float64(saved*30.0) / pyI(days).float()
+	if dbSvCapClipped(ba, days, time.Now()) {
+		return nil
+	}
 	denominator := float64(actual + saved)
 	if denominator <= 0 {
 		return nil
@@ -129,6 +193,21 @@ func dbSvCapAlt(s pyObj, days int64) pyObj {
 	}
 	pct := pyRound0(pyFl(float64(float64(1/(1-share)-1) * 100)))
 	return pyObj{{"capacity_pct", pct}, {"basis", "same budget, 1/(1-s) the work"}, {"window_days", days}}
+}
+
+// dbSvCapClipped: the before/after pool compared fewer days than the window (its
+// compared_from is later than the window's first day), or names a start that is not a date.
+func dbSvCapClipped(ba pyObj, days int64, now time.Time) bool {
+	start, _ := dbSvStoryGet(dbSvStoryOrDict(dbSvStoryGet(ba, "session_weight_pool")), "compared_from").(string)
+	if start == "" {
+		return false
+	}
+	t, err := time.ParseInLocation("2006-01-02", pyHead(start, 10), time.Local)
+	if err != nil {
+		return true
+	}
+	compared := int64(now.Sub(t)/(24*time.Hour)) + 1
+	return compared < days
 }
 
 // dbSvCapWindowSaved is _window_split(data)["saved_usd"]; has=false is None.

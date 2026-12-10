@@ -954,16 +954,20 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyObj) py
 			pyKV{"transformation_state", "flat"},
 			pyKV{"reason", "flat"})
 	}
+	// No direction (saving or regression) without two covered units of work that
+	// agree. Decided before net_negative, so units pointing in opposite directions
+	// read as "can't tell yet", never as a regression. Without a work-unit pool, or
+	// without a covered second unit, nothing was compared.
+	if state := dbSvRouteVerdictState(wp); state != "" {
+		return dbSvRouteWith(notHeadlined,
+			pyKV{"transformation_state", state},
+			pyKV{"reason", state})
+	}
 	if net < 0.01 {
 		return dbSvRouteWith(notHeadlined,
 			pyKV{"net_shortfall_usd", dbSvRouteR2(net)},
 			pyKV{"transformation_state", "net_negative"},
 			pyKV{"reason", "net_negative"})
-	}
-	if wp != nil && !wp.verdict() {
-		return dbSvRouteWith(notHeadlined,
-			pyKV{"transformation_state", "methods_disagree"},
-			pyKV{"reason", "methods_disagree"})
 	}
 
 	transformation := net
@@ -1045,7 +1049,7 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyObj) py
 		"per-session volume anchor is frozen, so workload size never inflates or zeroes " +
 		"the baseline."
 	if wp != nil {
-		caveat = dbSvRouteWeightPoolCaveat(wp.anchorMonth, provenance)
+		caveat = dbSvRouteWeightPoolCaveat(wp.anchorMonth, provenance, wp.unit)
 	}
 	beforeSessions, afterSessions := bn, recentN
 	if wp != nil {

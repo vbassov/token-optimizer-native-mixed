@@ -215,7 +215,7 @@ func dbSvStoryInstallSpend(c *dbCtx, d string) (out pyObj) {
 	if err != nil || db == nil {
 		return nil
 	}
-	window := dbSvRoutePriceWindow(c, db, "AND date >= ?", d)
+	window := dbSvRoutePriceWindow(c, db, false, "AND date >= ?", d)
 	if window == nil {
 		return nil
 	}

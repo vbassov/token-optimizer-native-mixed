@@ -1021,13 +1021,13 @@ func dbSvRouteTransformationCopy(cov pyObj) (string, string) {
 	switch state {
 	case "post_install":
 		note = "Token Optimizer was already running in that month (installed " + dbSvRoutePct(ptQGet(cov, "install_date", nil)) +
-			"), so this is the change since then. Your usage from before install is not on record, so the full " +
-			"before-and-after gap cannot be measured and this figure understates it."
+			"), so this is the change since then. Your usage from before install is not on record, so no " +
+			"before-and-after-install gap can be measured."
 	case "partial":
 		note = "Token Optimizer was installed on " + dbSvRoutePct(ptQGet(cov, "install_date", nil)) +
 			", inside that month (" + strconv.FormatInt(ptQGet(cov, "post_install_days", int64(0)).(int64), 10) +
 			" of its " + strconv.FormatInt(ptQGet(cov, "window_days", int64(0)).(int64), 10) +
-			" days came after install), so the true gap is larger and this figure understates it."
+			" days came after install), so part of the baseline is not from before install."
 	default:
 		note = "The install date is not on record, so it is not known whether Token Optimizer " +
 			"was already running in that month."
@@ -1066,7 +1066,7 @@ func dbSvRouteTransformationTry(c *dbCtx, baseline pyObj, wp *dbSvRoutePool) any
 	}
 	unit := "session"
 	if wp != nil {
-		unit = "request"
+		unit = dbSvRouteUnitWord(wp.unit, "request")
 	}
 	date, source := dbSvRouteInstallEvidence(c)
 	cov := dbSvRouteWindowCoverage(start, end, date, source)
