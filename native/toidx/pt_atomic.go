@@ -36,21 +36,38 @@ func ptAtomicTempName(path string) string {
 // perm) and a retried rename. No fsync: the caller's crash window is the same
 // as a plain write's, and a hook does not pay for a flush.
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	return ptAtomicWrite(path, data, perm, false)
+	return ptAtomicWrite(path, data, perm, ptSyncNone)
 }
 
 // writeFileAtomicSync is writeFileAtomic with an fsync of the temp file before
-// the rename, for the sites that synced before.
+// the rename, for the sites that synced before; a failed fsync fails the write.
 func writeFileAtomicSync(path string, data []byte, perm os.FileMode) error {
-	return ptAtomicWrite(path, data, perm, true)
+	return ptAtomicWrite(path, data, perm, ptSyncStrict)
+}
+
+// writeFileAtomicSyncLoose is writeFileAtomicSync for the sites that ignored a
+// failed fsync (`_ = tmp.Sync()`): some virtual and network file systems
+// refuse FlushFileBuffers, and the write must still land there.
+func writeFileAtomicSyncLoose(path string, data []byte, perm os.FileMode) error {
+	return ptAtomicWrite(path, data, perm, ptSyncLoose)
 }
 
 // writeStringAtomic is writeFileAtomic for text (no newline conversion).
 func writeStringAtomic(path, text string, perm os.FileMode) error {
-	return ptAtomicWrite(path, []byte(text), perm, false)
+	return ptAtomicWrite(path, []byte(text), perm, ptSyncNone)
 }
 
-func ptAtomicWrite(path string, data []byte, perm os.FileMode, sync bool) error {
+// ptSyncMode is whether ptAtomicWrite fsyncs the temp file, and whether a
+// failed fsync fails the write.
+type ptSyncMode int
+
+const (
+	ptSyncNone ptSyncMode = iota
+	ptSyncStrict
+	ptSyncLoose
+)
+
+func ptAtomicWrite(path string, data []byte, perm os.FileMode, sync ptSyncMode) error {
 	var (
 		f   *os.File
 		tmp string
@@ -66,8 +83,10 @@ func ptAtomicWrite(path string, data []byte, perm os.FileMode, sync bool) error 
 		return err
 	}
 	_, werr := f.Write(data)
-	if werr == nil && sync {
-		werr = f.Sync()
+	if werr == nil && sync != ptSyncNone {
+		if serr := f.Sync(); sync == ptSyncStrict {
+			werr = serr
+		}
 	}
 	cerr := f.Close()
 	if werr == nil {

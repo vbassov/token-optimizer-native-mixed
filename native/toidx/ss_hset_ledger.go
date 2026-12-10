@@ -332,7 +332,7 @@ func ssHSetLedgerUpdate(path string, mutate func(pyObj) (pyObj, bool)) bool {
 
 // ssHSetWriteLedger is _write_atomic(path, data).
 func ssHSetWriteLedger(path string, data pyObj) bool {
-	return writeFileAtomicSync(path, []byte(strings.ReplaceAll(ssHSetDumpLedger(data), "\n", "\r\n")), 0o600) == nil
+	return writeFileAtomicSyncLoose(path, []byte(strings.ReplaceAll(ssHSetDumpLedger(data), "\n", "\r\n")), 0o600) == nil
 }
 
 // ssHSetQueue is _queue(path, section, key, entries).

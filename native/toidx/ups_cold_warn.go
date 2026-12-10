@@ -210,7 +210,7 @@ func (w *upsColdWarn) publish() bool {
 	default:
 		return false
 	}
-	return writeFileAtomicSync(w.marker, []byte(state), 0o600) == nil
+	return writeFileAtomicSyncLoose(w.marker, []byte(state), 0o600) == nil
 }
 
 // run publishes the marker, logs the compression event and returns the

@@ -327,7 +327,7 @@ func ssHHealLoadLedger(path string) (pyObj, string) {
 
 // ssHHealWriteLedger is _write_atomic(path, data).
 func ssHHealWriteLedger(path string, data pyObj) bool {
-	return writeFileAtomicSync(path, []byte(strings.ReplaceAll(ssHHealDumpSorted1(data), "\n", "\r\n")), 0o600) == nil
+	return writeFileAtomicSyncLoose(path, []byte(strings.ReplaceAll(ssHHealDumpSorted1(data), "\n", "\r\n")), 0o600) == nil
 }
 
 // ssHHealQueued is _queued(path): the queue's record file names, sorted.
