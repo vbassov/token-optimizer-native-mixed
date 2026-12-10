@@ -283,7 +283,8 @@ const (
 //     for TOKEN_OPTIMIZER_CHECKPOINT_LATEST_DAYS (30) days, not forever: it is
 //     what resuming that session restores, and resuming after a month is rare;
 //   - past TOKEN_OPTIMIZER_CHECKPOINT_MAX_MB (256) of .md + .json, the oldest
-//     checkpoints go first, never one written in the last 24 h (the new-session
+//     checkpoints go first, those a session has newer copies of before any
+//     session's latest, never one written in the last 24 h (the new-session
 //     pointer and compact restore read those).
 func (e *ptQEnv) cleanupCheckpoints(dry bool) {
 	if !ptQExists(e.checkpointDir()) {
@@ -330,16 +331,57 @@ func (e *ptQEnv) checkpointsToRemove(cps []ptQCheckpoint) map[string]bool {
 			total += cp.size
 		}
 	}
+	if total <= limit {
+		return gone
+	}
+	// Two passes, oldest first in each: the copies a session has newer ones of,
+	// and only then each session's latest (what resuming it restores), so one
+	// session's only checkpoint never goes while another's spare copies stay.
 	fresh := e.localNaive(e.now).Add(-ptQCheckpointFresh)
-	for i := len(cps) - 1; i >= 0 && total > limit; i-- { // oldest first
-		cp := cps[i]
-		if gone[cp.filename] || !cp.created.Before(fresh) {
-			continue
+	latest := e.checkpointsSessionLatest(cps, gone)
+	for pass := range 2 {
+		for i := len(cps) - 1; i >= 0 && total > limit; i-- {
+			cp := cps[i]
+			if gone[cp.filename] || !cp.created.Before(fresh) || latest[cp.filename] != (pass == 1) {
+				continue
+			}
+			gone[cp.filename] = true
+			total -= cp.size
 		}
-		gone[cp.filename] = true
-		total -= cp.size
 	}
 	return gone
+}
+
+// checkpointsSessionLatest is the set (by filename) of each session's newest
+// checkpoint among those not gone, and its newest restorable one when the
+// newest is not restorable.
+func (e *ptQEnv) checkpointsSessionLatest(cps []ptQCheckpoint, gone map[string]bool) map[string]bool {
+	const (
+		seenNewest = 1 // the newest is kept, a restorable one is still wanted
+		done       = 2
+	)
+	latest := map[string]bool{}
+	state := map[string]int{}
+	for _, cp := range cps { // newest first
+		if gone[cp.filename] {
+			continue
+		}
+		sid := ptQCheckpointSession(cp.filename)
+		switch state[sid] {
+		case 0:
+			latest[cp.filename] = true
+			state[sid] = seenNewest
+			if e.checkpointRestorable(cp.path) {
+				state[sid] = done
+			}
+		case seenNewest:
+			if e.checkpointRestorable(cp.path) {
+				latest[cp.filename] = true
+				state[sid] = done
+			}
+		}
+	}
+	return latest
 }
 
 // checkpointsLatestKept is checkpoint_retention.exclude_latest: of the pruned
