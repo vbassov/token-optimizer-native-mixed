@@ -606,9 +606,15 @@ func mcInstalledVersion(c *ssCtx) string {
 }
 
 func mcAutomatedTasks() []string {
+	found, _ := mcAutomatedTasksOK()
+	return found
+}
+
+// mcAutomatedTasksOK is mcAutomatedTasks; ok=false when schtasks did not answer.
+func mcAutomatedTasksOK() ([]string, bool) {
 	out, ok := mcHidden(10*time.Second, "schtasks", "/Query", "/FO", "CSV", "/NH")
 	if !ok {
-		return nil
+		return nil, false
 	}
 	r := csv.NewReader(strings.NewReader(out))
 	r.FieldsPerRecord, r.LazyQuotes = -1, true
@@ -616,7 +622,7 @@ func mcAutomatedTasks() []string {
 	for {
 		row, err := r.Read()
 		if err != nil {
-			return found
+			return found, true
 		}
 		if len(row) == 0 {
 			continue

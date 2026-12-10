@@ -138,7 +138,7 @@ func dbHealthCollect(c *dbCtx) pyObj {
 	}
 
 	automated := []any{}
-	for _, name := range mcAutomatedTasks() {
+	for _, name := range dbHealthAutomatedTasks(c, time.Now()) {
 		automated = append(automated, name)
 	}
 
@@ -551,4 +551,41 @@ func dbHealthActivity(c *dbCtx, pid uint32, elapsed int64, now float64) (act pyO
 	}
 	return pyObj{{"status", statusV}, {"last_active_ts", lastActive}, {"idle_seconds", idleV}, {"tmux", tmuxV},
 		{"source", "record"}, {"reason", "ok"}, {"verified", verified}}, "record", status, idle, hasIdle, tmux
+}
+
+// dbHealthTasksTTL is how long the dashboard reuses the scheduled-task list:
+// `schtasks /Query` takes 1-9 s, and the list changes only when the user (or
+// the daemon setup) adds or removes a task.
+const (
+	dbHealthTasksTTL  = time.Hour
+	dbHealthTasksFile = "health-schtasks.json"
+)
+
+type dbHealthTasksCache struct {
+	At    int64    `json:"at"` // unix seconds
+	Tasks []string `json:"tasks"`
+}
+
+// dbHealthAutomatedTasks is mcAutomatedTasks through a cache in the snapshot
+// dir, reused for dbHealthTasksTTL. A failed query is not cached.
+func dbHealthAutomatedTasks(c *dbCtx, now time.Time) []string {
+	path := ""
+	if c.SnapshotDir != "" {
+		path = filepath.Join(c.SnapshotDir, dbHealthTasksFile)
+		if b, err := os.ReadFile(path); err == nil {
+			var cached dbHealthTasksCache
+			if json.Unmarshal(b, &cached) == nil {
+				if age := now.Unix() - cached.At; age >= 0 && age < int64(dbHealthTasksTTL/time.Second) {
+					return cached.Tasks
+				}
+			}
+		}
+	}
+	tasks, ok := mcAutomatedTasksOK()
+	if ok && path != "" {
+		if b, err := json.Marshal(dbHealthTasksCache{At: now.Unix(), Tasks: tasks}); err == nil {
+			_ = writeFileAtomic(path, b, 0o600)
+		}
+	}
+	return tasks
 }
