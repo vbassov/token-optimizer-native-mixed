@@ -47,6 +47,13 @@ const (
 	colTSLineBytes   = 16 * 1024 * 1024 // LINE_BYTES
 	colTSPassSeconds = 1.0              // PASS_SECONDS
 	colTSVersion     = "2"              // VERSION
+	colTSChunkBytes  = 1024 * 1024      // CHUNK_BYTES: a read between two clock checks
+
+	// A record is parsed in one uninterruptible step. Past the first record of
+	// a pass, one this large starts only when a conservative parse rate says it
+	// ends before the deadline; otherwise it opens the next pass instead.
+	colTSDeferBytes          = 64 * 1024        // DEFER_BYTES
+	colTSParseBytesPerSecond = 32 * 1024 * 1024 // PARSE_BYTES_PER_SECOND
 )
 
 const colTSSchema = `
@@ -259,33 +266,66 @@ func colTSRecordsPass(key string) (db *pyDB, indexed, source int64, err error) {
 	}
 
 	lr := &colTSLineReader{f: f, pos: offset}
+	// A saved offset follows a line end, except inside an oversized record
+	// that a slow pass could not finish skipping: skipping resumes there.
+	draining := false
+	if offset > 0 {
+		var prev [1]byte
+		if _, err := f.ReadAt(prev[:], offset-1); err != nil {
+			return nil, 0, 0, err
+		}
+		draining = prev[0] != '\n'
+	}
 	stop := min(size, offset+colTSPassBytes)
 	deadline := time.Now().Add(time.Duration(colTSPassSeconds * float64(time.Second)))
 	progressed := false
 	for lr.pos < stop && (time.Now().Before(deadline) || !progressed) {
+		first := !progressed
 		progressed = true
 		start := lr.pos
-		line, err := lr.readline(colTSLineBytes + 1)
+		if draining {
+			// Already counted as skipped. The position reached is kept, so
+			// every pass advances however slow the storage is.
+			done, err := lr.drain(deadline)
+			if err != nil {
+				return nil, 0, 0, err
+			}
+			draining, offset = !done, lr.pos
+			if draining {
+				break
+			}
+			continue
+		}
+		lineDeadline := deadline
+		if first {
+			lineDeadline = time.Time{} // the first record of a pass always lands
+		}
+		line, err := lr.line(lineDeadline)
 		if err != nil {
 			return nil, 0, 0, err
 		}
 		if len(line) == 0 {
 			break
 		}
-		endsNL := func(b []byte) bool { return len(b) > 0 && b[len(b)-1] == '\n' }
+		endsNL := len(line) > 0 && line[len(line)-1] == '\n'
 		if len(line) > colTSLineBytes {
 			// A pathological single record is explicit missing coverage.
-			for len(line) > 0 && !endsNL(line) && time.Now().Before(deadline) {
-				if line, err = lr.readline(65536); err != nil {
-					return nil, 0, 0, err
-				}
+			skipped++
+			done, err := lr.drain(deadline)
+			if err != nil {
+				return nil, 0, 0, err
 			}
-			if !endsNL(line) {
-				lr.pos = start
+			draining, offset = !done, lr.pos
+			if draining {
 				break
 			}
-			skipped++
-		} else if !endsNL(line) {
+			continue
+		} else if !endsNL {
+			lr.pos = start
+			break
+		} else if !first && len(line) > colTSDeferBytes &&
+			time.Now().Add(time.Duration(float64(len(line))/colTSParseBytesPerSecond*float64(time.Second))).After(deadline) {
+			// Its parse would overrun the slice: it opens the next one instead.
 			lr.pos = start
 			break
 		} else {
@@ -363,6 +403,41 @@ func (r *colTSLineReader) readline(limit int) ([]byte, error) {
 		r.pos += int64(take)
 	}
 	return out, nil
+}
+
+// line is _line(handle, deadline): one line of at most LINE_BYTES + 1 bytes,
+// read in CHUNK_BYTES pieces. Past a non-zero deadline the read stops early
+// and the line comes back unended.
+func (r *colTSLineReader) line(deadline time.Time) ([]byte, error) {
+	var out []byte
+	for len(out) <= colTSLineBytes {
+		chunk, err := r.readline(min(colTSChunkBytes, colTSLineBytes+1-len(out)))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, chunk...)
+		if len(chunk) == 0 || chunk[len(chunk)-1] == '\n' || (!deadline.IsZero() && !time.Now().Before(deadline)) {
+			break
+		}
+	}
+	return out, nil
+}
+
+// drain is _drain(handle, deadline): skip to just past the next line end;
+// false when time or input ran out first.
+func (r *colTSLineReader) drain(deadline time.Time) (bool, error) {
+	for {
+		chunk, err := r.readline(65536)
+		if err != nil {
+			return false, err
+		}
+		if len(chunk) > 0 && chunk[len(chunk)-1] == '\n' {
+			return true, nil
+		}
+		if len(chunk) == 0 || !time.Now().Before(deadline) {
+			return false, nil
+		}
+	}
 }
 
 const (
