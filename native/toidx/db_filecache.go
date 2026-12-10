@@ -5,14 +5,14 @@ package main
 // the transcript keeps the same size and mtime. Each scan stores only what it
 // read from the file; anything that depends on the clock or on other files is
 // applied when the scan merges the entries, so an entry stays valid until the
-// transcript changes. An entry carries its scan's version: changing what a scan
-// extracts means bumping it. Entries unused for 30 days are dropped.
+// transcript changes. An entry carries its scan's version (scan_versions.go):
+// changing what a scan extracts means bumping it. Entries unused for 30 days
+// are dropped.
 //
 // The cache is best effort: any SQLite error turns it off for the rest of the
 // build, and the scan reads the transcript as if there were no cache.
 
 import (
-	"encoding/binary"
 	"os"
 	"path/filepath"
 	"sync"
@@ -26,16 +26,6 @@ import (
 // counted walk) use it through here. One SQLite file instead of a file per
 // entry: on Windows each file open costs about 2 ms.
 var dbBuildFileCache *dbFileCache
-
-// dbBinaryVersion is the entry version of scans that are not versioned by hand:
-// any other build of tokopt reads the file again. ok=false: the binary hash is
-// unknown (the compute cache is off), do not cache.
-func dbBinaryVersion() (int64, bool) {
-	if len(computeBinHash) < 8 {
-		return 0, false
-	}
-	return int64(binary.LittleEndian.Uint64(computeBinHash)), true
-}
 
 const (
 	dbFileCacheName = "dashboard-cache.db"

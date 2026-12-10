@@ -165,9 +165,9 @@ func dbGapLeanHistory(projects string, floor *float64) []dbGapLeanComp {
 // raises is not stored, so it raises again next time.
 func dbGapLeanScanCompactionsCached(path string) ([]dbGapLeanComp, bool) {
 	fc := dbBuildFileCache
-	version, versioned := dbBinaryVersion()
+	version := int64(scanVerGapLean)
 	size, mtime, statOK := dbFileStat(path)
-	if fc == nil || !versioned || !statOK {
+	if fc == nil || !statOK {
 		return dbGapLeanScanCompactions(path)
 	}
 	key := colPathKey(path)

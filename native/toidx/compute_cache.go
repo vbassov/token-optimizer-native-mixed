@@ -2,7 +2,7 @@ package main
 
 // Result cache for "toidx compute". A dashboard regen sends every transcript
 // of its window each time, and a job's result depends only on the job line,
-// this binary and the parts of the context file the job read. Each ok result
+// the scan's version (scan_versions.go) and the parts of the context file the job read. Each ok result
 // is a row of the results table of <cache>/compute-cache.db (key, size,
 // mtime_ns, last use, dependencies, result JSON), served again while the
 // source still has that size and mtime, the same rule as the projections
@@ -17,7 +17,7 @@ package main
 // at most computeCacheBusy for another one, and any SQLite error is a miss
 // (lookup) or a skipped store.
 //
-// key = sha256(binary, kind base, job line), where the kind base is what a
+// key = sha256(scan version, kind base, job line), where the kind base is what a
 // kind reads from the context file as a whole: nothing for "counted" and
 // "product", the format version for "turns", the version and the installed
 // skills for "session". The price cards and the time-zone table are not in
@@ -44,10 +44,7 @@ import (
 	"github.com/ncruces/go-sqlite3"
 )
 
-var (
-	computeDB      *computeStore // nil = cache off
-	computeBinHash []byte
-)
+var computeDB *computeStore // nil = cache off
 
 const (
 	computeCacheTTL = 72 * time.Hour
@@ -63,7 +60,7 @@ const (
 )
 
 // computeCacheFormat changes when the key or the entry layout does.
-const computeCacheFormat = "2"
+const computeCacheFormat = "3"
 
 // legacyCacheDirs held one file per entry before compute-cache.db.
 var (
@@ -75,16 +72,6 @@ func initComputeCache(cacheDir string) {
 	if os.Getenv("TOIDX_COMPUTE_CACHE") == "0" {
 		return
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		return
-	}
-	bin, err := os.ReadFile(exe)
-	if err != nil {
-		return
-	}
-	eh := sha256.Sum256(bin)
-	computeBinHash = eh[:]
 	start := time.Now()
 	computeDB = openComputeStore(cacheDir)
 	if os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_TIMING") == "1" {
@@ -340,9 +327,9 @@ func (c *computeCtx) prepare() {
 
 func computeCacheKey(c *computeCtx, j computeJob) string {
 	h := sha256.New()
-	h.Write(computeBinHash)
-	h.Write([]byte(computeCacheFormat))
-	h.Write([]byte{0})
+	// The scan's logical version (scan_versions.go) and the projection format
+	// it reads, not the binary: a release that leaves the scan alone keeps it.
+	fmt.Fprintf(h, "%s\x00%d\x00%d\x00", computeCacheFormat, scanVersion(j.kind), formatVersion)
 	if c != nil {
 		h.Write(c.keyBase[j.kind])
 	}

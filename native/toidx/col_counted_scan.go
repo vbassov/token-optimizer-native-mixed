@@ -99,11 +99,11 @@ func colCtdWalk(path string, sidechain bool) *colCtdData {
 		scan = "counted-sidechain"
 	}
 	fc := dbBuildFileCache
-	version, versioned := dbBinaryVersion()
+	version := int64(scanVerCounted)
 	size, mtime := st.Size(), st.ModTime().UnixNano()
 	var raw []byte
 	cached := false
-	if fc != nil && versioned {
+	if fc != nil {
 		raw, cached = fc.lookup(scan, version, colPathKey(path), size, mtime)
 	}
 	if !cached {
@@ -114,7 +114,7 @@ func colCtdWalk(path string, sidechain bool) *colCtdData {
 		var p fastjson.Parser
 		raw = computeCounted(f, sidechain, &p)
 		f.Close()
-		if fc != nil && versioned {
+		if fc != nil {
 			if s2, m2, ok := dbFileStat(path); ok && s2 == size && m2 == mtime {
 				fc.store(scan, version, colPathKey(path), size, mtime, raw)
 			}

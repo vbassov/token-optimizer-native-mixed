@@ -15,7 +15,8 @@ import (
 	"github.com/valyala/fastjson"
 )
 
-// dbPlanProductXVersion changes whenever what the extractor keeps changes.
+// dbPlanProductXVersion changes whenever what the extractor keeps changes
+// (scan_versions_test.go fails until it does).
 const dbPlanProductXVersion = 1
 
 // Record kinds, in the order the reader loop met them.
