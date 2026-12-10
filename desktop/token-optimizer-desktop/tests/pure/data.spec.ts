@@ -21,6 +21,8 @@ import {
   type DataIo,
 } from '../../hooks/data.ts'
 import { NO_BINARY_REASON, prepareHandoff } from '../../src/actions.ts'
+import { transcriptHash } from '../../src/parse.ts'
+import { createHash } from 'node:crypto'
 
 const HOME = '/home/me'
 
@@ -163,6 +165,34 @@ test('the newer quality cache wins across the two storage directories', async ()
 
   w.files[`${LEGACY_DIR}/quality-cache-sess-1.json`] = [9000, quality(40, 0)]
   assert.equal((await readQuality(io, HOME, 'sess-1'))?.score, 40)
+})
+
+test('a same-named transcript from another project is not used', async () => {
+  const w = world({ dataDirs: ['token-optimizer-alexgreensh-token-optimizer'] })
+  const mine = 'C:\\Users\\me\\.claude\\projects\\C--work-b\\abcdef-123.jsonl'
+  const other = 'C:\\Users\\me\\.claude\\projects\\C--work-a\\abcdef-123.jsonl'
+  const withHash = (path: string | null) =>
+    JSON.stringify({ ...JSON.parse(quality(66, 1)), ...(path === null ? {} : { transcript_hash: transcriptHash(path) }) })
+  const io = fakeIo(w)
+
+  w.files[`${DATA_DIR}/quality-cache-abcdef-123.json`] = [1, withHash(null)]
+  assert.equal(await readQuality(io, HOME, 'sess-1', mine), null)
+  w.files[`${DATA_DIR}/quality-cache-abcdef-123.json`] = [1, withHash(other)]
+  assert.equal(await readQuality(io, HOME, 'sess-1', mine), null)
+  // The writer may spell the same file with other separators or drive case.
+  w.files[`${DATA_DIR}/quality-cache-abcdef-123.json`] = [1, withHash('c:/users/ME/.claude/projects/C--work-b/abcdef-123.jsonl')]
+  assert.equal((await readQuality(io, HOME, 'sess-1', mine))?.score, 66)
+  // The session id's own file needs no hash.
+  w.files[`${DATA_DIR}/quality-cache-sess-1.json`] = [1, quality(55, 0)]
+  assert.equal((await readQuality(io, HOME, 'sess-1', mine))?.score, 55)
+})
+
+test('the transcript hash is SHA-256 of the folded path, as the hooks write it', () => {
+  for (const path of ['abc', 'C:\\Users\\Jörg\\.claude\\projects\\x\\😀.jsonl', 'x'.repeat(200)]) {
+    const folded = path.replace(/\\/g, '/').replace(/[A-Z]/g, c => c.toLowerCase())
+    assert.equal(transcriptHash(path), createHash('sha256').update(folded, 'utf8').digest('hex').slice(0, 32))
+  }
+  assert.equal(transcriptHash('abc'), 'ba7816bf8f01cfea414140de5dae2223')
 })
 
 test('a clear re-keys: the new session starts with nothing of the old one', async () => {

@@ -18,6 +18,8 @@ package main
 // which of two concurrent ticks wins (each write is a complete result).
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io/fs"
 	"math"
@@ -213,6 +215,26 @@ func ptQPathName(p string) string {
 	return p
 }
 
+// ptQTranscriptHash names one exact transcript without storing its path, so a
+// reader that finds a cache under the transcript's file name can tell it from a
+// same-named transcript in another project. The status line (statusline.js
+// transcriptHash) and the desktop band (src/parse.ts transcriptHash) hash the
+// path the host hands them the same way: separators as "/", ASCII letters in
+// lower case (Windows paths compare without case), SHA-256, first 32 hex digits.
+func ptQTranscriptHash(p string) string {
+	b := []byte(p)
+	for i, c := range b {
+		switch {
+		case c == '\\':
+			b[i] = '/'
+		case 'A' <= c && c <= 'Z':
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])[:32]
+}
+
 // planQualityCache is quality_cache(...) up to and including the result it
 // would write. write=false: Python returns before writing anything. ok=false:
 // hand the tick to Python.
@@ -346,6 +368,7 @@ func (e *ptQEnv) planQualityCacheBodyOpts(sj, cachePath string, postCompact bool
 	set("turns", turns)
 	set("timestamp", ptQUTCISO(now))
 	set("session_file", ptQPathName(sj))
+	set("transcript_hash", ptQTranscriptHash(sj))
 	if qd.Model != nil {
 		set("model", *qd.Model)
 	} else {

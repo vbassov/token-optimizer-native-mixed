@@ -521,6 +521,13 @@ function _reducedCompactWindow(modelId, modelWindow, settings) {
   }
 }
 
+// The transcript_hash the hooks store in a quality cache (Go ptQTranscriptHash):
+// separators as "/", ASCII letters lower-cased, SHA-256, first 32 hex digits.
+function _transcriptHash(p) {
+  const text = String(p || '').replace(/\\/g, '/').replace(/[A-Z]/g, c => c.toLowerCase());
+  return crypto.createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 32);
+}
+
 let input = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', chunk => input += chunk);
@@ -732,6 +739,10 @@ process.stdin.on('end', () => {
         }
         if (_best) {
           q = JSON.parse(fs.readFileSync(_best, 'utf8'));
+          // Found under the transcript's name, it must be this very transcript:
+          // two projects can hold transcripts of one name.
+          if (path.basename(_best) !== `quality-cache-${safeSessionId}.json` &&
+              (!q || q.transcript_hash !== _transcriptHash(data.transcript_path))) q = null;
         }
       }
     } catch (e) {}

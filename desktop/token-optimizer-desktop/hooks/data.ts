@@ -19,6 +19,7 @@ import {
   resolveTokenOptimizerRoot,
   smallerCompactWindow,
   tokenOptimizerRoot,
+  transcriptHash,
   type StatusBar,
   type TokenOptimizerRoot,
 } from '../src/parse.ts'
@@ -187,8 +188,11 @@ export async function readQuality(io: DataIo, home: string, sid: string, transcr
   const { path } = freshest
   const raw = await attempt(() => io.read(path), null)
   const nowMs = await attempt(() => io.now(), Date.now())
+  // Found under the transcript's name, it must be this very transcript: two
+  // projects can hold transcripts of one name.
+  const ownName = path.endsWith(`/quality-cache-${sid}.json`)
 
-  return raw === null ? null : parseQualityCache(raw, nowMs / 1000)
+  return raw === null ? null : parseQualityCache(raw, nowMs / 1000, ownName ? undefined : transcriptHash(transcript ?? ''))
 }
 
 /**
