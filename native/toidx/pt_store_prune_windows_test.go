@@ -218,6 +218,24 @@ func TestStorePruneFoldsAStaleWAL(t *testing.T) {
 	}
 }
 
+// The usual leftover of a killed session: an empty -wal and a -shm.
+func TestStorePruneFoldsAStaleEmptyWAL(t *testing.T) {
+	dir := t.TempDir()
+	old := time.Now().Add(-72 * time.Hour)
+	spStaleWAL(t, dir, "s", old)
+	spFile(t, filepath.Join(dir, "s.db-wal"), nil, old)
+	spFile(t, filepath.Join(dir, "s.db-shm"), make([]byte, 32768), old)
+
+	if n := spPrune(dir); n != 1 {
+		t.Fatalf("deleted %d stores, want 1", n)
+	}
+	for _, p := range []string{"s.db", "s.db-wal", "s.db-shm"} {
+		if spExists(filepath.Join(dir, p)) {
+			t.Errorf("%s was kept", p)
+		}
+	}
+}
+
 func TestStorePruneKeepsAFreshWAL(t *testing.T) {
 	dir := t.TempDir()
 	old := time.Now().Add(-72 * time.Hour)

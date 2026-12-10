@@ -238,7 +238,7 @@ func ptStoreDelete(path string, cutoff time.Time) bool {
 
 // ptStoreFoldStaleWAL folds the -wal a killed session left next to an old
 // store back into it, so the store can be pruned. Only when the -wal is a
-// plain file with a WAL header, not modified since cutoff, and the store can
+// plain file, empty or with a WAL header, not modified since cutoff, and the store can
 // be claimed (no process has it open). SQLite then opens the store,
 // checkpoints with TRUNCATE and closes; as the last connection it deletes the
 // -wal. The store's mtime goes back to its last real write (the later of the
@@ -280,13 +280,19 @@ func ptStoreFoldStaleWAL(base string, cutoff time.Time) bool {
 	return true
 }
 
-// ptStoreWALHeader: the file starts with a SQLite WAL magic number.
+// ptStoreWALHeader: the file is empty (a killed session's usual leftover:
+// nothing to replay) or starts with a SQLite WAL magic number.
 func ptStoreWALHeader(path string) bool {
 	f, err := os.Open(path)
 	if err != nil {
 		return false
 	}
 	defer f.Close()
+	if st, err := f.Stat(); err != nil {
+		return false
+	} else if st.Size() == 0 {
+		return true
+	}
 	head := make([]byte, 32)
 	if n, _ := f.ReadAt(head, 0); n != len(head) {
 		return false
