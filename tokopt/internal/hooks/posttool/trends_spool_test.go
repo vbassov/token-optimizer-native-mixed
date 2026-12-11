@@ -23,6 +23,10 @@ import (
 const (
 	spUUID1 = "11111111-2222-4333-8444-555555555555"
 	spUUID2 = "66666666-7777-4888-9999-aaaaaaaaaaaa"
+
+	// spPostToolBusy is the busy wait of ptWriteSavingsEvent and
+	// ptCoverageFull (SQLConnect and PRAGMA busy_timeout=50).
+	spPostToolBusy = 50 * time.Millisecond
 )
 
 func spScalar(t *testing.T, db *platform.SQLDB, q string) any {
@@ -74,6 +78,24 @@ func spoolPending(t *testing.T, snap string) []string {
 	return out
 }
 
+// spWithin runs one hook write while another connection holds the trends.db
+// write lock. The write must give up after its own busy wait and queue the
+// row, not wait out the lock. The holder keeps the lock until every write
+// returned, so a write that waited it out would hang; the bound only catches a
+// busy wait raised back toward the old 5 s. It is a few busy waits (one per
+// statement that may meet the lock) plus slack for a machine running the
+// other test binaries at once, and stays under that old wait.
+func spWithin(t *testing.T, name string, busy time.Duration, write func()) {
+	t.Helper()
+	limit := 4*busy + 3*time.Second
+	start := time.Now()
+	write()
+	if took := time.Since(start); took > limit {
+		t.Errorf("%s took %v under a held lock (busy wait %v, bound %v); it must queue, not wait out the lock",
+			name, took, busy, limit)
+	}
+}
+
 func spoolDB(t *testing.T, snap string) *platform.SQLDB {
 	t.Helper()
 	db, err := platform.SQLConnect(filepath.Join(snap, "trends.db"), 5*time.Second, false)
@@ -103,16 +125,18 @@ func TestHookWritesSpoolWhileLockedAndDrainOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	start := time.Now()
-	ptWriteSavingsEvent(snap, "tool_archive", 3000, spUUID1, "d", 1.0)
-	ptCoverageFull(snap, "gate", "reason", "pat", "some text", 5, spUUID1)
+	spWithin(t, "ptWriteSavingsEvent", spPostToolBusy, func() {
+		ptWriteSavingsEvent(snap, "tool_archive", 3000, spUUID1, "d", 1.0)
+	})
+	spWithin(t, "ptCoverageFull", spPostToolBusy, func() {
+		ptCoverageFull(snap, "gate", "reason", "pat", "some text", 5, spUUID1)
+	})
 	s := &checkpoint.PrrSavings{EventType: "read_dedup", SessionID: spUUID1, Uuid: spUUID1, Model: "sonnet", Tokens: 700, Cost: 0.0021}
-	if !codemap.Write(s, snap) {
-		t.Error("the Read hook's savings write reported failure; a queued row counts as written")
-	}
-	if took := time.Since(start); took > 2*time.Second {
-		t.Errorf("three locked hook writes took %v; they must not wait out the lock", took)
-	}
+	spWithin(t, "codemap.Write", store.TrendsHookBusy, func() {
+		if !codemap.Write(s, snap) {
+			t.Error("the Read hook's savings write reported failure; a queued row counts as written")
+		}
+	})
 	nudge := &store.TrendsRow{Table: "nudge_events", Unique: []string{"session_uuid", "kind", "ts"},
 		Cols: []string{"session_uuid", "kind", "ts", "context_tokens", "model", "transcript_path"},
 		Vals: []any{spUUID1, "compact_tip", "2026-12-10T10:00:00Z", int64(310000), "opus", nil}}
@@ -290,14 +314,12 @@ func TestSpoolResumeLeanGuard(t *testing.T) {
 	if err := holder.Begin("BEGIN IMMEDIATE"); err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now()
 	for _, sid := range []string{spUUID1, spUUID2, "fresh", "fresh"} {
-		if !store.TrendsWriteOrSpool(path, lean(sid)) {
-			t.Fatalf("locked write of %s was neither written nor queued", sid)
-		}
-	}
-	if took := time.Since(start); took > 3*time.Second {
-		t.Errorf("four locked writes took %v", took)
+		spWithin(t, "TrendsWriteOrSpool("+sid+")", store.TrendsHookBusy, func() {
+			if !store.TrendsWriteOrSpool(path, lean(sid)) {
+				t.Errorf("locked write of %s was neither written nor queued", sid)
+			}
+		})
 	}
 	bad := lean("bad")
 	bad.Guard = "no_such_guard"

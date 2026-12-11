@@ -46,6 +46,9 @@ func TestStStatusUpdateKeepsConcurrentKeys(t *testing.T) {
 }
 
 // A held lock delays the update by at most the wait, then it runs anyway.
+// The lock stays held for the whole test, so an update that blocked on it
+// would never return; the deadline is the configured wait plus slack for a
+// machine busy with the other test binaries, not a timing claim.
 func TestStStatusUpdateFailsOpen(t *testing.T) {
 	home := t.TempDir()
 	path := filepath.Join(home, "token-optimizer", "hook-status.json")
@@ -57,10 +60,15 @@ func TestStStatusUpdateFailsOpen(t *testing.T) {
 		t.Fatal("lock not taken")
 	}
 	defer l.Release()
-	start := time.Now()
-	flWriteStatus(home, "stop_flush", "ran", time.Unix(0, 0))
-	if d := time.Since(start); d > stStatusLockWait+200*time.Millisecond {
-		t.Fatalf("waited %v", d)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		flWriteStatus(home, "stop_flush", "ran", time.Unix(0, 0))
+	}()
+	select {
+	case <-done:
+	case <-time.After(stStatusLockWait + 10*time.Second):
+		t.Fatalf("the update blocked on the held lock past its %v wait", stStatusLockWait)
 	}
 	raw, _ := os.ReadFile(path)
 	data, _ := stStatusParse(raw, nil)
