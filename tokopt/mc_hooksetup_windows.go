@@ -357,11 +357,11 @@ func mcToidxCompactCommands(root string) []string {
 }
 
 // mcIsToidxCompact reports a hook command exactly as this install wrote it,
-// under the binary's current or former name (toidx). Only script installs
+// under the binary's current or former name (LegacyBinName). Only script installs
 // write these lines, so the folder is the same before and after the rename.
 func mcIsToidxCompact(root, cmd string) bool {
 	cmd = strings.TrimSuffix(cmd, " --new-session-only")
-	cmd = strings.ReplaceAll(cmd, "/native/bin/toidx.exe", "/native/bin/tokopt.exe")
+	cmd = strings.ReplaceAll(cmd, "/native/bin/"+LegacyBinName+".exe", "/native/bin/tokopt.exe")
 	return containsStr(mcToidxCompactCommands(root), cmd)
 }
 

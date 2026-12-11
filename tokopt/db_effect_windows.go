@@ -877,8 +877,9 @@ var (
 	dbEffectMessageRe   = lazyRe(`"message"` + dbEffectWS + `*:` + dbEffectWS + `*\{[^{}]*?"id"` + dbEffectWS + `*:` + dbEffectWS + `*"([^"]+)"`)
 	dbEffectAssistantRe = lazyRe(`"type"` + dbEffectWS + `*:` + dbEffectWS + `*"assistant"`)
 	// $ of the Python pattern also matches before a final "\n", which \s already covers.
-	// Python knows only measure.py; the binary's pointers count too.
-	dbEffectExpandRe = lazyRe(`(?:(?:^|[ /])measure\.py|(?:^|[ /\\"'])(?:tokopt|toidx)(?:\.exe)?)["']?` + dbEffectUWS + `+(?:--runtime` + dbEffectUWS +
+	// Python knows only measure.py; the binary's pointers count too, under its
+	// current or former name.
+	dbEffectExpandRe = lazyRe(`(?:(?:^|[ /])measure\.py|(?:^|[ /\\"'])(?:tokopt|` + LegacyBinName + `)(?:\.exe)?)["']?` + dbEffectUWS + `+(?:--runtime` + dbEffectUWS +
 		`+[A-Za-z0-9_-]+` + dbEffectUWS + `+)?expand` + dbEffectUWS + `+[A-Za-z0-9_-]+(?:` + dbEffectUWS + `|\z)`)
 )
 
@@ -1032,7 +1033,7 @@ func dbEffectScanLine(line []byte, out *dbEffectScanOut, seen, expandSeen map[st
 				}
 			}
 			if assistant && bytes.Contains(line, []byte("expand")) && (bytes.Contains(line, []byte("measure.py")) ||
-				bytes.Contains(line, []byte("tokopt")) || bytes.Contains(line, []byte("toidx"))) {
+				bytes.Contains(line, []byte("tokopt")) || bytes.Contains(line, []byte(LegacyBinName))) {
 				dbEffectExpand(line, out, expandSeen, day, &active, &unseen, &activeExp, &unseenExp)
 			}
 		}

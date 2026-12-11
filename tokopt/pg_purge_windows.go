@@ -2,7 +2,7 @@
 
 package main
 
-// pg_purge_windows.go: `toidx purge [--confirm] [--force]`, the port of
+// pg_purge_windows.go: `tokopt purge [--confirm] [--force]`, the port of
 // measure.py purge (quality_archive._purge_all_data): every Token Optimizer
 // data directory, listed by default, deleted with --confirm after the user
 // types PURGE. Transcripts, settings.json and hook registrations are never
@@ -38,7 +38,7 @@ type pgPurgeCand struct {
 type pgPurgePlan struct {
 	cands   []pgPurgeCand
 	running int64 // the live daemon PID (0: none)
-	ours    bool  // its image name says python, measure or toidx
+	ours    bool  // its image name says python, measure, tokopt or LegacyBinName
 	killCLI string
 }
 
@@ -135,8 +135,9 @@ func pgPurgeFind(c *ssCtx, force bool) *pgPurgePlan {
 		if list, err := snapshot(); err == nil {
 			name = mcProcessNames(list)[uint32(plan.running)].name
 		}
-		// tokopt (formerly toidx) is the native daemon; Python only knew its own two names.
-		plan.ours = strings.Contains(name, "python") || strings.Contains(name, "measure") || strings.Contains(name, "tokopt") || strings.Contains(name, "toidx")
+		// tokopt (formerly LegacyBinName) is the native daemon; Python only knew its own two names.
+		plan.ours = strings.Contains(name, "python") || strings.Contains(name, "measure") || strings.Contains(name, "tokopt") ||
+			strings.Contains(name, LegacyBinName)
 	}
 	return plan
 }

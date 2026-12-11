@@ -42,7 +42,7 @@ func TestHwCompactRecognisesFormerBinaryName(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, cmd := range mcToidxCompactCommands(root) {
-		old := strings.ReplaceAll(cmd, "/tokopt.exe", "/toidx.exe")
+		old := strings.ReplaceAll(cmd, "/tokopt.exe", "/"+LegacyBinName+".exe")
 		if old == cmd || !mcIsToidxCompact(root, old) {
 			t.Errorf("former line not recognised: %q", old)
 		}
