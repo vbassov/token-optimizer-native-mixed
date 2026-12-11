@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,6 +71,93 @@ func TestSsHealExeLayoutRepointsThisInstall(t *testing.T) {
 	}
 	if again, _ := testkit.ReadFile(t, settings); again != got {
 		t.Errorf("second run rewrote settings.json:\n%s", again)
+	}
+}
+
+// A root with non-ASCII characters is found in settings.json whatever its
+// case and separator (Windows paths), in a decoded string, not in JSON text
+// that escapes those characters; another folder's binary stays; a second run
+// writes nothing.
+func TestSsHealExeLayoutNonASCIIAndCase(t *testing.T) {
+	c, settings := ssTestCtx(t, filepath.Join(t.TempDir(), "Jörg", "plugin"))
+	root := c.Plan.Root
+	if err := os.MkdirAll(filepath.Join(root, quality.RpScriptsDirRel), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	realRoot, ok := platform.ResolveExisting(root)
+	if !ok {
+		t.Fatal("temp root does not resolve")
+	}
+	back := realRoot + `\` + filepath.FromSlash(platform.LegacyExeRel)
+	upper := strings.ToUpper(realRoot) + `\` + strings.ToUpper(filepath.FromSlash(platform.LegacyBinDirRel)) + `\TOKOPT.EXE`
+	fwd := strings.ReplaceAll(realRoot, `\`, "/") + "/" + platform.LegacyBinDirRel + "/" + platform.LegacyBinName + ".exe"
+	other := filepath.Join(t.TempDir(), "Jörgen", "plugin") + `\` + filepath.FromSlash(platform.LegacyExeRel)
+	settingsObj := map[string]any{
+		"hooks": map[string]any{"Stop": []any{map[string]any{"hooks": []any{
+			map[string]any{"type": "command", "command": `"` + back + `" hook stop`},
+			map[string]any{"type": "command", "command": `"` + upper + `" hook stop`},
+			map[string]any{"type": "command", "command": fwd + " hook stop"},
+			map[string]any{"type": "command", "command": other + " hook stop"},
+		}}}},
+		"statusLine": map[string]any{"type": "command", "command": `"` + back + `" statusline`},
+	}
+	raw, err := json.Marshal(settingsObj) // keeps "ö" raw
+	if err != nil {
+		t.Fatal(err)
+	}
+	testkit.WriteFile(t, settings, string(raw))
+
+	if n := SsHealExeLayout(c); n != 4 {
+		t.Fatalf("re-pointed %d paths, want 4", n)
+	}
+	got, _ := testkit.ReadFile(t, settings)
+	var dec struct {
+		Hooks struct {
+			Stop []struct {
+				Hooks []struct{ Command string }
+			}
+		}
+		StatusLine struct{ Command string }
+	}
+	if err := json.Unmarshal([]byte(got), &dec); err != nil || len(dec.Hooks.Stop) != 1 || len(dec.Hooks.Stop[0].Hooks) != 4 {
+		t.Fatalf("settings.json unreadable after the heal (%v):\n%s", err, got)
+	}
+	newRel := filepath.FromSlash(platform.PluginExeRel)
+	cmds := dec.Hooks.Stop[0].Hooks
+	for i, want := range []string{
+		`"` + realRoot + `\` + newRel + `" hook stop`,
+		`"` + strings.ToUpper(realRoot) + `\` + newRel + `" hook stop`,
+		strings.ReplaceAll(realRoot, `\`, "/") + "/" + platform.PluginExeRel + " hook stop",
+		other + " hook stop",
+	} {
+		if cmds[i].Command != want {
+			t.Errorf("hook %d = %q, want %q", i, cmds[i].Command, want)
+		}
+	}
+	if want := `"` + realRoot + `\` + newRel + `" statusline`; dec.StatusLine.Command != want {
+		t.Errorf("statusLine = %q, want %q", dec.StatusLine.Command, want)
+	}
+
+	if n := SsHealExeLayout(c); n != 0 {
+		t.Errorf("second run re-pointed %d paths", n)
+	}
+	if again, _ := testkit.ReadFile(t, settings); again != got {
+		t.Errorf("second run rewrote settings.json:\n%s", again)
+	}
+}
+
+// Roots where one is a prefix of the other both match, in any case and either
+// separator, and a path that only shares a root's leading characters ("C:\px")
+// is left alone.
+func TestSsExeLayoutRewriteStrLongestRoot(t *testing.T) {
+	pats := ssExeLayoutPats([]string{`C:\p`, `C:\p\inner`})
+	old := `\` + filepath.FromSlash(platform.LegacyExeRel)
+	newRel := `\` + filepath.FromSlash(platform.PluginExeRel)
+	in := `C:\p\inner` + old + ` & c:/P` + strings.ReplaceAll(old, `\`, "/") + ` & C:\px` + old
+	want := `C:\p\inner` + newRel + ` & c:/P/` + platform.PluginExeRel + ` & C:\px` + old
+	got, n := ssExeLayoutRewriteStr(in, pats)
+	if got != want || n != 2 {
+		t.Errorf("got %q (%d), want %q (2)", got, n, want)
 	}
 }
 

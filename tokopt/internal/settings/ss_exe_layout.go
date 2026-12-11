@@ -19,6 +19,7 @@ package settings
 import (
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -47,8 +48,8 @@ func ssExeLayoutRoots(c *SsCtx) []string {
 		}
 		for _, s := range spellings {
 			s = strings.TrimRight(s, `\/`)
-			if s != "" && !seen[s] {
-				seen[s] = true
+			if key := strings.ToLower(s); s != "" && !seen[key] {
+				seen[key] = true
 				roots = append(roots, s)
 			}
 		}
@@ -56,30 +57,120 @@ func ssExeLayoutRoots(c *SsCtx) []string {
 	return roots
 }
 
-// ssExeLayoutRewrite re-points, in the JSON text of settings.json, every path
-// below one of roots that names the binary in platform.LegacyBinDirRel (under its
-// current or former name) to platform.PluginExeRel, keeping the path's separator: "\\"
-// (an escaped backslash) or "/". It returns the new text and the count.
-func ssExeLayoutRewrite(text string, roots []string) (string, int) {
-	// Longest first: a root that is a prefix of another never cuts into it.
+// ssExeLayoutPat is one old binary path below a root: the root, a separator,
+// then tail (platform.LegacyBinDirRel and the binary's current or former name).
+type ssExeLayoutPat struct{ root, tail string }
+
+// ssExeLayoutPats are the old binary paths below roots, longest root first so
+// a root that is a prefix of another never cuts into it.
+func ssExeLayoutPats(roots []string) []ssExeLayoutPat {
 	sorted := append([]string(nil), roots...)
 	sort.SliceStable(sorted, func(i, j int) bool { return len(sorted[i]) > len(sorted[j]) })
-	n := 0
+	var pats []ssExeLayoutPat
 	for _, root := range sorted {
-		for _, sep := range []string{`\\`, "/"} {
-			base := strings.NewReplacer(`\`, sep, "/", sep).Replace(root) + sep
-			to := base + strings.ReplaceAll(platform.PluginExeRel, "/", sep)
-			dir := base + strings.ReplaceAll(platform.LegacyBinDirRel, "/", sep) + sep
-			for _, name := range []string{"tokopt.exe", platform.LegacyBinName + ".exe"} {
-				from := dir + name
-				if k := strings.Count(text, from); k > 0 {
-					n += k
-					text = strings.ReplaceAll(text, from, to)
-				}
-			}
+		for _, name := range []string{"tokopt.exe", platform.LegacyBinName + ".exe"} {
+			pats = append(pats, ssExeLayoutPat{root, platform.LegacyBinDirRel + "/" + name})
 		}
 	}
-	return text, n
+	return pats
+}
+
+// ssPathRuneEq compares two path characters as Windows does: "\" and "/"
+// alike, letters without regard to case.
+func ssPathRuneEq(a, b rune) bool {
+	if a == b {
+		return true
+	}
+	if (a == '\\' || a == '/') && (b == '\\' || b == '/') {
+		return true
+	}
+	return strings.EqualFold(string(a), string(b))
+}
+
+// ssPathPrefix reports whether s starts with pat under ssPathRuneEq, and the
+// length in bytes of s that matched.
+func ssPathPrefix(s, pat string) (int, bool) {
+	i := 0
+	for _, pr := range pat {
+		if i >= len(s) {
+			return 0, false
+		}
+		sr, w := utf8.DecodeRuneInString(s[i:])
+		if !ssPathRuneEq(sr, pr) {
+			return 0, false
+		}
+		i += w
+	}
+	return i, true
+}
+
+// ssExeLayoutRewriteStr re-points, in one decoded settings.json string, every
+// path in pats to platform.PluginExeRel. The root keeps its spelling as found
+// and the new part takes the separator that follows the root. It returns the
+// new string and the count.
+func ssExeLayoutRewriteStr(s string, pats []ssExeLayoutPat) (string, int) {
+	var b strings.Builder
+	n, last := 0, 0
+	for i := 0; i < len(s); {
+		matched := false
+		for _, p := range pats {
+			rn, ok := ssPathPrefix(s[i:], p.root)
+			if !ok || i+rn >= len(s) || (s[i+rn] != '\\' && s[i+rn] != '/') {
+				continue
+			}
+			sep := s[i+rn : i+rn+1]
+			tn, ok := ssPathPrefix(s[i+rn+1:], p.tail)
+			if !ok {
+				continue
+			}
+			b.WriteString(s[last : i+rn+1])
+			b.WriteString(strings.ReplaceAll(platform.PluginExeRel, "/", sep))
+			i += rn + 1 + tn
+			last = i
+			n++
+			matched = true
+			break
+		}
+		if !matched {
+			_, w := utf8.DecodeRuneInString(s[i:])
+			i += w
+		}
+	}
+	if n == 0 {
+		return s, 0
+	}
+	b.WriteString(s[last:])
+	return b.String(), n
+}
+
+// ssExeLayoutRewrite re-points every string of the decoded settings value v
+// (object keys included) with ssExeLayoutRewriteStr. It returns a copy and
+// the count; v is not changed.
+func ssExeLayoutRewrite(v any, pats []ssExeLayoutPat) (any, int) {
+	switch x := v.(type) {
+	case string:
+		return ssExeLayoutRewriteStr(x, pats)
+	case []any:
+		out := make([]any, len(x))
+		n := 0
+		for i, e := range x {
+			var k int
+			out[i], k = ssExeLayoutRewrite(e, pats)
+			n += k
+		}
+		return out, n
+	case pyx.Dict:
+		out := make(pyx.Dict, len(x))
+		n := 0
+		for i, it := range x {
+			key, kn := ssExeLayoutRewriteStr(it.K, pats)
+			val, vn := ssExeLayoutRewrite(it.V, pats)
+			out[i] = pyx.DictItem{K: key, V: val}
+			n += kn + vn
+		}
+		return out, n
+	}
+	return v, 0
 }
 
 // SsHealExeLayout rewrites settings.json once there is something to re-point;
@@ -89,16 +180,8 @@ func SsHealExeLayout(c *SsCtx) int {
 	if !ok || len(settings) == 0 {
 		return 0
 	}
-	text := pyx.Dumps(settings, true, false)
-	if !strings.Contains(strings.ReplaceAll(text, `\\`, "/"), "/"+platform.LegacyBinDirRel+"/") {
-		return 0
-	}
-	newText, n := ssExeLayoutRewrite(text, ssExeLayoutRoots(c))
+	v, n := ssExeLayoutRewrite(settings, ssExeLayoutPats(ssExeLayoutRoots(c)))
 	if n == 0 {
-		return 0
-	}
-	v, ok := ssJSONLoads(newText)
-	if !ok {
 		return 0
 	}
 	ns, isObj := v.(pyx.Dict)
