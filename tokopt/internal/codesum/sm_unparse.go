@@ -1,4 +1,4 @@
-package main
+package codesum
 
 // sm_unparse.go: ast.unparse, a port of CPython 3.12's ast._Unparser
 // (Lib/ast.py). The precedence that _Unparser keeps in a node-keyed dict
@@ -63,7 +63,7 @@ type smuW struct {
 
 // smUnparse is ast.unparse(node). ok=false where CPython's unparse raises
 // (the caller then uses its own fallback renderer, as structure_map._render_expr does).
-func smUnparse(n *smNode) (out string, ok bool) {
+func smUnparse(n *SmNode) (out string, ok bool) {
 	if n == nil {
 		return "", false
 	}
@@ -73,14 +73,14 @@ func smUnparse(n *smNode) (out string, ok bool) {
 	return out, ok
 }
 
-func smUnparseNode(n *smNode) (out string, ok bool) {
+func smUnparseNode(n *SmNode) (out string, ok bool) {
 	switch n.Kind {
 	case "Expression":
 		// no visit_Expression: NodeVisitor.generic_visit visits the body with a fresh output
-		return smUnparse(n.node("body"))
+		return smUnparse(n.Node("body"))
 	case "Interactive":
 		// generic_visit: each statement restarts the output, the last one remains
-		body := n.list("body")
+		body := n.List("body")
 		if len(body) == 0 {
 			return "", true
 		}
@@ -97,7 +97,7 @@ func smUnparseNode(n *smNode) (out string, ok bool) {
 }
 
 // smuUnparseAt is a fresh _Unparser visiting n with precedence p preset.
-func smuUnparseAt(n *smNode, p smuPrec) string {
+func smuUnparseAt(n *SmNode, p smuPrec) string {
 	w := &smuW{}
 	w.traverse(n, p)
 	return w.b.String()
@@ -138,7 +138,7 @@ func (w *smuW) close(cond bool) {
 }
 
 // block is _Unparser.block: ":" + extra, then the statements one level deeper.
-func (w *smuW) block(extra string, body []*smNode) {
+func (w *smuW) block(extra string, body []*SmNode) {
 	w.write(":")
 	if extra != "" {
 		w.write(extra)
@@ -148,14 +148,14 @@ func (w *smuW) block(extra string, body []*smNode) {
 	w.indent--
 }
 
-func (w *smuW) stmts(list []*smNode) {
+func (w *smuW) stmts(list []*SmNode) {
 	for _, s := range list {
 		w.traverse(s, smuPTest)
 	}
 }
 
 // commaList is interleave(", ", traverse, nodes) at the default precedence.
-func (w *smuW) commaList(list []*smNode) {
+func (w *smuW) commaList(list []*SmNode) {
 	for i, x := range list {
 		if i > 0 {
 			w.write(", ")
@@ -165,7 +165,7 @@ func (w *smuW) commaList(list []*smNode) {
 }
 
 // itemsView is _Unparser.items_view: a single item gets a trailing comma.
-func (w *smuW) itemsView(list []*smNode) {
+func (w *smuW) itemsView(list []*SmNode) {
 	if len(list) == 1 {
 		w.traverse(list[0], smuPTest)
 		w.write(",")
@@ -175,7 +175,7 @@ func (w *smuW) itemsView(list []*smNode) {
 }
 
 // typeComment is get_type_comment ("" for None).
-func (w *smuW) typeComment(n *smNode) string {
+func (w *smuW) typeComment(n *SmNode) string {
 	if c, ok := w.ignores[n.Lineno]; ok && c != "" {
 		return " # type: " + c
 	}
@@ -190,7 +190,7 @@ func (w *smuW) typeComment(n *smNode) string {
 // ---- dispatch ------------------------------------------------------------------
 
 // traverse visits n; p is the precedence its parent set (TEST when none).
-func (w *smuW) traverse(n *smNode, p smuPrec) {
+func (w *smuW) traverse(n *SmNode, p smuPrec) {
 	if n == nil {
 		smuRaise("None node")
 	}
@@ -200,56 +200,56 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		w.module(n)
 	case "FunctionType":
 		w.write("(")
-		w.commaList(n.list("argtypes"))
+		w.commaList(n.List("argtypes"))
 		w.write(")")
 		w.write(" -> ")
-		w.traverse(n.node("returns"), smuPTest)
+		w.traverse(n.Node("returns"), smuPTest)
 	case "Expr":
 		w.fill("")
-		w.traverse(n.node("value"), smuPYield)
+		w.traverse(n.Node("value"), smuPYield)
 	case "Import":
 		w.fill("import ")
-		w.commaList(n.list("names"))
+		w.commaList(n.List("names"))
 	case "ImportFrom":
 		w.fill("from ")
-		w.write(strings.Repeat(".", int(max(n.integer("level"), 0))))
-		if m := n.str("module"); m != "" {
+		w.write(strings.Repeat(".", int(max(n.Integer("level"), 0))))
+		if m := n.Str("module"); m != "" {
 			w.write(m)
 		}
 		w.write(" import ")
-		w.commaList(n.list("names"))
+		w.commaList(n.List("names"))
 	case "Assign":
 		w.fill("")
-		for _, t := range n.list("targets") {
+		for _, t := range n.List("targets") {
 			w.traverse(t, smuPTuple)
 			w.write(" = ")
 		}
-		w.traverse(n.node("value"), smuPTest)
+		w.traverse(n.Node("value"), smuPTest)
 		if tc := w.typeComment(n); tc != "" {
 			w.write(tc)
 		}
 	case "AugAssign":
 		w.fill("")
-		w.traverse(n.node("target"), smuPTest)
-		op, _ := smuBinop(n.node("op"))
+		w.traverse(n.Node("target"), smuPTest)
+		op, _ := smuBinop(n.Node("op"))
 		w.write(" " + op + "= ")
-		w.traverse(n.node("value"), smuPTest)
+		w.traverse(n.Node("value"), smuPTest)
 	case "AnnAssign":
 		w.fill("")
-		t := n.node("target")
-		paren := n.integer("simple") == 0 && t != nil && t.Kind == "Name"
+		t := n.Node("target")
+		paren := n.Integer("simple") == 0 && t != nil && t.Kind == "Name"
 		w.open(paren)
 		w.traverse(t, smuPTest)
 		w.close(paren)
 		w.write(": ")
-		w.traverse(n.node("annotation"), smuPTest)
-		if v := n.node("value"); v != nil {
+		w.traverse(n.Node("annotation"), smuPTest)
+		if v := n.Node("value"); v != nil {
 			w.write(" = ")
 			w.traverse(v, smuPTest)
 		}
 	case "Return":
 		w.fill("return")
-		if v := n.node("value"); v != nil {
+		if v := n.Node("value"); v != nil {
 			w.write(" ")
 			w.traverse(v, smuPTest)
 		}
@@ -261,11 +261,11 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		w.fill("continue")
 	case "Delete":
 		w.fill("del ")
-		w.commaList(n.list("targets"))
+		w.commaList(n.List("targets"))
 	case "Assert":
 		w.fill("assert ")
-		w.traverse(n.node("test"), smuPTest)
-		if m := n.node("msg"); m != nil {
+		w.traverse(n.Node("test"), smuPTest)
+		if m := n.Node("msg"); m != nil {
 			w.write(", ")
 			w.traverse(m, smuPTest)
 		}
@@ -282,7 +282,7 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		w.write(strings.Join(names, ", "))
 	case "Raise":
 		w.fill("raise")
-		exc, cause := n.node("exc"), n.node("cause")
+		exc, cause := n.Node("exc"), n.Node("cause")
 		if exc == nil {
 			if cause != nil {
 				smuRaise("Node can't use cause without an exception.")
@@ -299,15 +299,15 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		prev := w.inTryStar
 		w.inTryStar = n.Kind == "TryStar"
 		w.fill("try")
-		w.block("", n.list("body"))
-		for _, h := range n.list("handlers") {
+		w.block("", n.List("body"))
+		for _, h := range n.List("handlers") {
 			w.traverse(h, smuPTest)
 		}
-		if orelse := n.list("orelse"); len(orelse) > 0 {
+		if orelse := n.List("orelse"); len(orelse) > 0 {
 			w.fill("else")
 			w.block("", orelse)
 		}
-		if fin := n.list("finalbody"); len(fin) > 0 {
+		if fin := n.List("finalbody"); len(fin) > 0 {
 			w.fill("finally")
 			w.block("", fin)
 		}
@@ -318,24 +318,24 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		} else {
 			w.fill("except")
 		}
-		if t := n.node("type"); t != nil {
+		if t := n.Node("type"); t != nil {
 			w.write(" ")
 			w.traverse(t, smuPTest)
 		}
-		if name := n.str("name"); name != "" {
+		if name := n.Str("name"); name != "" {
 			w.write(" as ")
 			w.write(name)
 		}
-		w.block("", n.list("body"))
+		w.block("", n.List("body"))
 	case "ClassDef":
 		w.maybeNewline()
-		for _, d := range n.list("decorator_list") {
+		for _, d := range n.List("decorator_list") {
 			w.fill("@")
 			w.traverse(d, smuPTest)
 		}
-		w.fill("class " + n.str("name"))
-		w.typeParams(n.list("type_params"))
-		bases, kws := n.list("bases"), n.list("keywords")
+		w.fill("class " + n.Str("name"))
+		w.typeParams(n.List("type_params"))
+		bases, kws := n.List("bases"), n.List("keywords")
 		paren := len(bases) > 0 || len(kws) > 0
 		w.open(paren)
 		w.commaList(bases)
@@ -350,20 +350,20 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		w.indent--
 	case "FunctionDef", "AsyncFunctionDef":
 		w.maybeNewline()
-		for _, d := range n.list("decorator_list") {
+		for _, d := range n.List("decorator_list") {
 			w.fill("@")
 			w.traverse(d, smuPTest)
 		}
 		if n.Kind == "FunctionDef" {
-			w.fill("def " + n.str("name"))
+			w.fill("def " + n.Str("name"))
 		} else {
-			w.fill("async def " + n.str("name"))
+			w.fill("async def " + n.Str("name"))
 		}
-		w.typeParams(n.list("type_params"))
+		w.typeParams(n.List("type_params"))
 		w.write("(")
-		w.traverse(n.node("args"), smuPTest)
+		w.traverse(n.Node("args"), smuPTest)
 		w.write(")")
-		if r := n.node("returns"); r != nil {
+		if r := n.Node("returns"); r != nil {
 			w.write(" -> ")
 			w.traverse(r, smuPTest)
 		}
@@ -375,59 +375,59 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		w.docstringAndBody(n)
 		w.indent--
 	case "TypeVar":
-		w.write(n.str("name"))
-		if b := n.node("bound"); b != nil {
+		w.write(n.Str("name"))
+		if b := n.Node("bound"); b != nil {
 			w.write(": ")
 			w.traverse(b, smuPTest)
 		}
 	case "TypeVarTuple":
-		w.write("*" + n.str("name"))
+		w.write("*" + n.Str("name"))
 	case "ParamSpec":
-		w.write("**" + n.str("name"))
+		w.write("**" + n.Str("name"))
 	case "TypeAlias":
 		w.fill("type ")
-		w.traverse(n.node("name"), smuPTest)
-		w.typeParams(n.list("type_params"))
+		w.traverse(n.Node("name"), smuPTest)
+		w.typeParams(n.List("type_params"))
 		w.write(" = ")
-		w.traverse(n.node("value"), smuPTest)
+		w.traverse(n.Node("value"), smuPTest)
 	case "For", "AsyncFor":
 		if n.Kind == "For" {
 			w.fill("for ")
 		} else {
 			w.fill("async for ")
 		}
-		w.traverse(n.node("target"), smuPTuple)
+		w.traverse(n.Node("target"), smuPTuple)
 		w.write(" in ")
-		w.traverse(n.node("iter"), smuPTest)
-		w.block(w.typeComment(n), n.list("body"))
-		if orelse := n.list("orelse"); len(orelse) > 0 {
+		w.traverse(n.Node("iter"), smuPTest)
+		w.block(w.typeComment(n), n.List("body"))
+		if orelse := n.List("orelse"); len(orelse) > 0 {
 			w.fill("else")
 			w.block("", orelse)
 		}
 	case "If":
 		w.fill("if ")
-		w.traverse(n.node("test"), smuPTest)
-		w.block("", n.list("body"))
+		w.traverse(n.Node("test"), smuPTest)
+		w.block("", n.List("body"))
 		node := n
 		for {
-			orelse := node.list("orelse")
+			orelse := node.List("orelse")
 			if len(orelse) != 1 || orelse[0] == nil || orelse[0].Kind != "If" {
 				break
 			}
 			node = orelse[0]
 			w.fill("elif ")
-			w.traverse(node.node("test"), smuPTest)
-			w.block("", node.list("body"))
+			w.traverse(node.Node("test"), smuPTest)
+			w.block("", node.List("body"))
 		}
-		if orelse := node.list("orelse"); len(orelse) > 0 {
+		if orelse := node.List("orelse"); len(orelse) > 0 {
 			w.fill("else")
 			w.block("", orelse)
 		}
 	case "While":
 		w.fill("while ")
-		w.traverse(n.node("test"), smuPTest)
-		w.block("", n.list("body"))
-		if orelse := n.list("orelse"); len(orelse) > 0 {
+		w.traverse(n.Node("test"), smuPTest)
+		w.block("", n.List("body"))
+		if orelse := n.List("orelse"); len(orelse) > 0 {
 			w.fill("else")
 			w.block("", orelse)
 		}
@@ -437,14 +437,14 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		} else {
 			w.fill("async with ")
 		}
-		w.commaList(n.list("items"))
-		w.block(w.typeComment(n), n.list("body"))
+		w.commaList(n.List("items"))
+		w.block(w.typeComment(n), n.List("body"))
 	case "Match":
 		w.fill("match ")
-		w.traverse(n.node("subject"), smuPTest)
+		w.traverse(n.Node("subject"), smuPTest)
 		w.write(":")
 		w.indent++
-		for _, c := range n.list("cases") {
+		for _, c := range n.List("cases") {
 			w.traverse(c, smuPTest)
 		}
 		w.indent--
@@ -453,9 +453,9 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 	case "NamedExpr":
 		paren := p > smuPNamedExpr
 		w.open(paren)
-		w.traverse(n.node("target"), smuPAtom)
+		w.traverse(n.Node("target"), smuPAtom)
 		w.write(" := ")
-		w.traverse(n.node("value"), smuPAtom)
+		w.traverse(n.Node("value"), smuPAtom)
 		w.close(paren)
 	case "Await", "Yield":
 		limit, word := smuPAwait, "await"
@@ -465,7 +465,7 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		paren := p > limit
 		w.open(paren)
 		w.write(word)
-		if v := n.node("value"); v != nil {
+		if v := n.Node("value"); v != nil {
 			w.write(" ")
 			w.traverse(v, smuPAtom)
 		}
@@ -474,7 +474,7 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		paren := p > smuPYield
 		w.open(paren)
 		w.write("yield from ")
-		v := n.node("value")
+		v := n.Node("value")
 		if v == nil {
 			smuRaise("Node can't be used without a value attribute.")
 		}
@@ -485,7 +485,7 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 	case "FormattedValue":
 		w.formattedValue(n)
 	case "Name":
-		w.write(n.str("id"))
+		w.write(n.Str("id"))
 	case "Constant":
 		c, ok := n.constVal()
 		if !ok {
@@ -495,13 +495,13 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 			w.write("...")
 			return
 		}
-		if n.str("kind") == "u" {
+		if n.Str("kind") == "u" {
 			w.write("u")
 		}
 		w.constant(c)
 	case "List":
 		w.write("[")
-		w.commaList(n.list("elts"))
+		w.commaList(n.List("elts"))
 		w.write("]")
 	case "ListComp", "GeneratorExp", "SetComp":
 		open, close := "[", "]"
@@ -511,44 +511,44 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 			open, close = "{", "}"
 		}
 		w.write(open)
-		w.traverse(n.node("elt"), smuPTest)
-		for _, g := range n.list("generators") {
+		w.traverse(n.Node("elt"), smuPTest)
+		for _, g := range n.List("generators") {
 			w.traverse(g, smuPTest)
 		}
 		w.write(close)
 	case "DictComp":
 		w.write("{")
-		w.traverse(n.node("key"), smuPTest)
+		w.traverse(n.Node("key"), smuPTest)
 		w.write(": ")
-		w.traverse(n.node("value"), smuPTest)
-		for _, g := range n.list("generators") {
+		w.traverse(n.Node("value"), smuPTest)
+		for _, g := range n.List("generators") {
 			w.traverse(g, smuPTest)
 		}
 		w.write("}")
 	case "comprehension":
-		if n.integer("is_async") != 0 {
+		if n.Integer("is_async") != 0 {
 			w.write(" async for ")
 		} else {
 			w.write(" for ")
 		}
-		w.traverse(n.node("target"), smuPTuple)
+		w.traverse(n.Node("target"), smuPTuple)
 		w.write(" in ")
-		w.traverse(n.node("iter"), smuPOr)
-		for _, c := range n.list("ifs") {
+		w.traverse(n.Node("iter"), smuPOr)
+		for _, c := range n.List("ifs") {
 			w.write(" if ")
 			w.traverse(c, smuPOr)
 		}
 	case "IfExp":
 		paren := p > smuPTest
 		w.open(paren)
-		w.traverse(n.node("body"), smuPOr)
+		w.traverse(n.Node("body"), smuPOr)
 		w.write(" if ")
-		w.traverse(n.node("test"), smuPOr)
+		w.traverse(n.Node("test"), smuPOr)
 		w.write(" else ")
-		w.traverse(n.node("orelse"), smuPTest)
+		w.traverse(n.Node("orelse"), smuPTest)
 		w.close(paren)
 	case "Set":
-		if elts := n.list("elts"); len(elts) > 0 {
+		if elts := n.List("elts"); len(elts) > 0 {
 			w.write("{")
 			w.commaList(elts)
 			w.write("}")
@@ -556,7 +556,7 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 			w.write("{*()}")
 		}
 	case "Dict":
-		keys, values := n.list("keys"), n.list("values")
+		keys, values := n.List("keys"), n.List("values")
 		w.write("{")
 		for i := 0; i < len(keys) && i < len(values); i++ {
 			if i > 0 {
@@ -573,7 +573,7 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		}
 		w.write("}")
 	case "Tuple":
-		elts := n.list("elts")
+		elts := n.List("elts")
 		paren := len(elts) == 0 || p > smuPTuple
 		w.open(paren)
 		w.itemsView(elts)
@@ -581,7 +581,7 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 	case "UnaryOp":
 		var op string
 		opPrec := smuPFactor
-		switch k := smuOpKind(n.node("op")); k {
+		switch k := smuOpKind(n.Node("op")); k {
 		case "Invert":
 			op = "~"
 		case "Not":
@@ -599,25 +599,25 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		if opPrec != smuPFactor {
 			w.write(" ")
 		}
-		w.traverse(n.node("operand"), opPrec)
+		w.traverse(n.Node("operand"), opPrec)
 		w.close(paren)
 	case "BinOp":
-		op, opPrec := smuBinop(n.node("op"))
+		op, opPrec := smuBinop(n.Node("op"))
 		paren := p > opPrec
 		w.open(paren)
 		left, right := opPrec, opPrec.next()
 		if op == "**" {
 			left, right = opPrec.next(), opPrec
 		}
-		w.traverse(n.node("left"), left)
+		w.traverse(n.Node("left"), left)
 		w.write(" " + op + " ")
-		w.traverse(n.node("right"), right)
+		w.traverse(n.Node("right"), right)
 		w.close(paren)
 	case "Compare":
 		paren := p > smuPCmp
 		w.open(paren)
-		w.traverse(n.node("left"), smuPExpr)
-		ops, comps := n.list("ops"), n.list("comparators")
+		w.traverse(n.Node("left"), smuPExpr)
+		ops, comps := n.List("ops"), n.List("comparators")
 		for i := 0; i < len(ops) && i < len(comps); i++ {
 			w.write(" " + smuCmpop(ops[i]) + " ")
 			w.traverse(comps[i], smuPExpr)
@@ -626,7 +626,7 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 	case "BoolOp":
 		var op string
 		var opPrec smuPrec
-		switch k := smuOpKind(n.node("op")); k {
+		switch k := smuOpKind(n.Node("op")); k {
 		case "And":
 			op, opPrec = " and ", smuPAnd
 		case "Or":
@@ -636,7 +636,7 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		}
 		paren := p > opPrec
 		w.open(paren)
-		for i, v := range n.list("values") {
+		for i, v := range n.List("values") {
 			if i > 0 {
 				w.write(op)
 			}
@@ -645,7 +645,7 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		}
 		w.close(paren)
 	case "Attribute":
-		v := n.node("value")
+		v := n.Node("value")
 		w.traverse(v, smuPAtom)
 		if v != nil && v.Kind == "Constant" {
 			if c, ok := v.constVal(); ok && (c.T == "int" || c.T == "bool") {
@@ -653,11 +653,11 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 			}
 		}
 		w.write(".")
-		w.write(n.str("attr"))
+		w.write(n.Str("attr"))
 	case "Call":
-		w.traverse(n.node("func"), smuPAtom)
+		w.traverse(n.Node("func"), smuPAtom)
 		w.write("(")
-		args, kws := n.list("args"), n.list("keywords")
+		args, kws := n.List("args"), n.List("keywords")
 		w.commaList(args)
 		if len(args) > 0 && len(kws) > 0 {
 			w.write(", ")
@@ -665,27 +665,27 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		w.commaList(kws)
 		w.write(")")
 	case "Subscript":
-		w.traverse(n.node("value"), smuPAtom)
+		w.traverse(n.Node("value"), smuPAtom)
 		w.write("[")
-		s := n.node("slice")
-		if s != nil && s.Kind == "Tuple" && len(s.list("elts")) > 0 {
-			w.itemsView(s.list("elts"))
+		s := n.Node("slice")
+		if s != nil && s.Kind == "Tuple" && len(s.List("elts")) > 0 {
+			w.itemsView(s.List("elts"))
 		} else {
 			w.traverse(s, smuPTest)
 		}
 		w.write("]")
 	case "Starred":
 		w.write("*")
-		w.traverse(n.node("value"), smuPExpr)
+		w.traverse(n.Node("value"), smuPExpr)
 	case "Slice":
-		if lo := n.node("lower"); lo != nil {
+		if lo := n.Node("lower"); lo != nil {
 			w.traverse(lo, smuPTest)
 		}
 		w.write(":")
-		if up := n.node("upper"); up != nil {
+		if up := n.Node("upper"); up != nil {
 			w.traverse(up, smuPTest)
 		}
-		if st := n.node("step"); st != nil {
+		if st := n.Node("step"); st != nil {
 			w.write(":")
 			w.traverse(st, smuPTest)
 		}
@@ -693,20 +693,20 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		paren := p > smuPTest
 		w.open(paren)
 		w.write("lambda")
-		if a := n.node("args"); a != nil && smuArgsNonEmpty(a) {
+		if a := n.Node("args"); a != nil && smuArgsNonEmpty(a) {
 			w.write(" ")
 			w.traverse(a, smuPTest)
 		} else if a == nil {
 			smuRaise("Lambda without arguments")
 		}
 		w.write(": ")
-		w.traverse(n.node("body"), smuPTest)
+		w.traverse(n.Node("body"), smuPTest)
 		w.close(paren)
 
 	// -- helper nodes
 	case "arg":
-		w.write(n.str("arg"))
-		if a := n.node("annotation"); a != nil {
+		w.write(n.Str("arg"))
+		if a := n.Node("annotation"); a != nil {
 			w.write(": ")
 			w.traverse(a, smuPTest)
 		}
@@ -716,18 +716,18 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		if n.isNoneStr("arg") {
 			w.write("**")
 		} else {
-			w.write(n.str("arg"))
+			w.write(n.Str("arg"))
 			w.write("=")
 		}
-		w.traverse(n.node("value"), smuPTest)
+		w.traverse(n.Node("value"), smuPTest)
 	case "alias":
-		w.write(n.str("name"))
-		if as := n.str("asname"); as != "" {
+		w.write(n.Str("name"))
+		if as := n.Str("asname"); as != "" {
 			w.write(" as " + as)
 		}
 	case "withitem":
-		w.traverse(n.node("context_expr"), smuPTest)
-		if v := n.node("optional_vars"); v != nil {
+		w.traverse(n.Node("context_expr"), smuPTest)
+		if v := n.Node("optional_vars"); v != nil {
 			w.write(" as ")
 			w.traverse(v, smuPTest)
 		}
@@ -735,14 +735,14 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 	// -- match statement
 	case "match_case":
 		w.fill("case ")
-		w.traverse(n.node("pattern"), smuPTest)
-		if g := n.node("guard"); g != nil {
+		w.traverse(n.Node("pattern"), smuPTest)
+		if g := n.Node("guard"); g != nil {
 			w.write(" if ")
 			w.traverse(g, smuPTest)
 		}
-		w.block("", n.list("body"))
+		w.block("", n.List("body"))
 	case "MatchValue":
-		w.traverse(n.node("value"), smuPTest)
+		w.traverse(n.Node("value"), smuPTest)
 	case "MatchSingleton":
 		f := n.field("value")
 		var v any
@@ -765,16 +765,16 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		}
 	case "MatchSequence":
 		w.write("[")
-		w.commaList(n.list("patterns"))
+		w.commaList(n.List("patterns"))
 		w.write("]")
 	case "MatchStar":
-		name := n.str("name")
+		name := n.Str("name")
 		if n.isNoneStr("name") {
 			name = "_"
 		}
 		w.write("*" + name)
 	case "MatchMapping":
-		keys, pats := n.list("keys"), n.list("patterns")
+		keys, pats := n.List("keys"), n.List("patterns")
 		if len(keys) != len(pats) {
 			smuRaise("zip() strict: MatchMapping keys/patterns")
 		}
@@ -791,20 +791,20 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 			if len(keys) > 0 {
 				w.write(", ")
 			}
-			w.write("**" + n.str("rest"))
+			w.write("**" + n.Str("rest"))
 		}
 		w.write("}")
 	case "MatchClass":
-		w.traverse(n.node("cls"), smuPAtom)
+		w.traverse(n.Node("cls"), smuPAtom)
 		w.write("(")
-		pats := n.list("patterns")
+		pats := n.List("patterns")
 		w.commaList(pats)
 		var attrs []string
 		if f := n.field("kwd_attrs"); f != nil {
 			attrs, _ = f.Val.([]string)
 		}
 		if len(attrs) > 0 {
-			kp := n.list("kwd_patterns")
+			kp := n.List("kwd_patterns")
 			if len(kp) != len(attrs) {
 				smuRaise("zip() strict: MatchClass kwd_attrs/kwd_patterns")
 			}
@@ -821,23 +821,23 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 		}
 		w.write(")")
 	case "MatchAs":
-		pat := n.node("pattern")
+		pat := n.Node("pattern")
 		switch {
 		case n.isNoneStr("name"):
 			w.write("_")
 		case pat == nil:
-			w.write(n.str("name"))
+			w.write(n.Str("name"))
 		default:
 			paren := p > smuPTest
 			w.open(paren)
 			w.traverse(pat, smuPBor)
-			w.write(" as " + n.str("name"))
+			w.write(" as " + n.Str("name"))
 			w.close(paren)
 		}
 	case "MatchOr":
 		paren := p > smuPBor
 		w.open(paren)
-		for i, x := range n.list("patterns") {
+		for i, x := range n.List("patterns") {
 			if i > 0 {
 				w.write(" | ")
 			}
@@ -851,11 +851,11 @@ func (w *smuW) traverse(n *smNode, p smuPrec) {
 
 // ---- statement helpers ---------------------------------------------------------
 
-func (w *smuW) module(n *smNode) {
+func (w *smuW) module(n *SmNode) {
 	w.ignores = map[int]string{}
-	for _, ig := range n.list("type_ignores") {
+	for _, ig := range n.List("type_ignores") {
 		if ig != nil {
-			w.ignores[ig.Lineno] = "ignore" + ig.str("tag")
+			w.ignores[ig.Lineno] = "ignore" + ig.Str("tag")
 		}
 	}
 	w.docstringAndBody(n)
@@ -863,14 +863,14 @@ func (w *smuW) module(n *smNode) {
 }
 
 // docstringAndBody is _write_docstring_and_traverse_body.
-func (w *smuW) docstringAndBody(n *smNode) {
-	body := n.list("body")
+func (w *smuW) docstringAndBody(n *SmNode) {
+	body := n.List("body")
 	if len(body) > 0 && body[0] != nil && body[0].Kind == "Expr" {
-		if v := body[0].node("value"); v != nil && v.Kind == "Constant" {
+		if v := body[0].Node("value"); v != nil && v.Kind == "Constant" {
 			if c, ok := v.constVal(); ok && c.T == "str" {
 				// _write_docstring
 				w.fill("")
-				if v.str("kind") == "u" {
+				if v.Str("kind") == "u" {
 					w.write("u")
 				}
 				s, quotes := smuStrLiteral(c.S, smuQuotesMulti, false)
@@ -883,7 +883,7 @@ func (w *smuW) docstringAndBody(n *smNode) {
 	w.stmts(body)
 }
 
-func (w *smuW) typeParams(list []*smNode) {
+func (w *smuW) typeParams(list []*SmNode) {
 	if len(list) == 0 {
 		return
 	}
@@ -893,12 +893,12 @@ func (w *smuW) typeParams(list []*smNode) {
 }
 
 // smuArgsNonEmpty reports whether visit_arguments writes anything.
-func smuArgsNonEmpty(a *smNode) bool {
-	return len(a.list("posonlyargs")) > 0 || len(a.list("args")) > 0 || len(a.list("kwonlyargs")) > 0 ||
-		a.node("vararg") != nil || a.node("kwarg") != nil
+func smuArgsNonEmpty(a *SmNode) bool {
+	return len(a.List("posonlyargs")) > 0 || len(a.List("args")) > 0 || len(a.List("kwonlyargs")) > 0 ||
+		a.Node("vararg") != nil || a.Node("kwarg") != nil
 }
 
-func (w *smuW) arguments(n *smNode) {
+func (w *smuW) arguments(n *SmNode) {
 	first := true
 	sep := func() {
 		if first {
@@ -907,10 +907,10 @@ func (w *smuW) arguments(n *smNode) {
 			w.write(", ")
 		}
 	}
-	posonly, args := n.list("posonlyargs"), n.list("args")
-	all := make([]*smNode, 0, len(posonly)+len(args))
+	posonly, args := n.List("posonlyargs"), n.List("args")
+	all := make([]*SmNode, 0, len(posonly)+len(args))
 	all = append(append(all, posonly...), args...)
-	defaults := n.list("defaults")
+	defaults := n.List("defaults")
 	off := len(all) - len(defaults)
 	if off < 0 {
 		all = nil // zip() over [None] * negative + defaults: Python pairs nothing sensible; never parsed
@@ -926,20 +926,20 @@ func (w *smuW) arguments(n *smNode) {
 			w.write(", /")
 		}
 	}
-	vararg := n.node("vararg")
-	kwonly := n.list("kwonlyargs")
+	vararg := n.Node("vararg")
+	kwonly := n.List("kwonlyargs")
 	if vararg != nil || len(kwonly) > 0 {
 		sep()
 		w.write("*")
 		if vararg != nil {
-			w.write(vararg.str("arg"))
-			if ann := vararg.node("annotation"); ann != nil {
+			w.write(vararg.Str("arg"))
+			if ann := vararg.Node("annotation"); ann != nil {
 				w.write(": ")
 				w.traverse(ann, smuPTest)
 			}
 		}
 	}
-	kwd := n.list("kw_defaults")
+	kwd := n.List("kw_defaults")
 	for i, a := range kwonly {
 		if i >= len(kwd) {
 			break
@@ -951,10 +951,10 @@ func (w *smuW) arguments(n *smNode) {
 			w.traverse(d, smuPTest)
 		}
 	}
-	if kwarg := n.node("kwarg"); kwarg != nil {
+	if kwarg := n.Node("kwarg"); kwarg != nil {
 		sep()
-		w.write("**" + kwarg.str("arg"))
-		if ann := kwarg.node("annotation"); ann != nil {
+		w.write("**" + kwarg.Str("arg"))
+		if ann := kwarg.Node("annotation"); ann != nil {
 			w.write(": ")
 			w.traverse(ann, smuPTest)
 		}
@@ -963,7 +963,7 @@ func (w *smuW) arguments(n *smNode) {
 
 // ---- operators -----------------------------------------------------------------
 
-func smuOpKind(op *smNode) string {
+func smuOpKind(op *SmNode) string {
 	if op == nil {
 		return ""
 	}
@@ -971,7 +971,7 @@ func smuOpKind(op *smNode) string {
 }
 
 // smuBinop is the binop / binop_precedence tables.
-func smuBinop(op *smNode) (string, smuPrec) {
+func smuBinop(op *SmNode) (string, smuPrec) {
 	switch k := smuOpKind(op); k {
 	case "Add":
 		return "+", smuPArith
@@ -1005,7 +1005,7 @@ func smuBinop(op *smNode) (string, smuPrec) {
 	return "", 0
 }
 
-func smuCmpop(op *smNode) string {
+func smuCmpop(op *SmNode) string {
 	switch k := smuOpKind(op); k {
 	case "Eq":
 		return "=="
@@ -1068,9 +1068,9 @@ func (w *smuW) constant(c smConst) {
 }
 
 // joinedStr is visit_JoinedStr (3.12, PEP 701 quote selection).
-func (w *smuW) joinedStr(n *smNode) {
+func (w *smuW) joinedStr(n *SmNode) {
 	w.write("f")
-	values := n.list("values")
+	values := n.List("values")
 	type part struct {
 		text    string
 		isConst bool
@@ -1154,13 +1154,13 @@ func smuDisjoint(a, b []string) bool {
 }
 
 // fstringInner is _write_fstring_inner.
-func (w *smuW) fstringInner(n *smNode, isFormatSpec bool) {
+func (w *smuW) fstringInner(n *SmNode, isFormatSpec bool) {
 	if n == nil {
 		smuRaise("Unexpected node inside JoinedStr, None")
 	}
 	switch n.Kind {
 	case "JoinedStr":
-		for _, v := range n.list("values") {
+		for _, v := range n.List("values") {
 			w.fstringInner(v, isFormatSpec)
 		}
 		return
@@ -1189,17 +1189,17 @@ func (w *smuW) fstringInner(n *smNode, isFormatSpec bool) {
 
 // formattedValue is visit_FormattedValue: the value is unparsed by a fresh
 // _Unparser at precedence TEST.next().
-func (w *smuW) formattedValue(n *smNode) {
+func (w *smuW) formattedValue(n *SmNode) {
 	w.write("{")
-	expr := smuUnparseAt(n.node("value"), smuPTest.next())
+	expr := smuUnparseAt(n.Node("value"), smuPTest.next())
 	if strings.HasPrefix(expr, "{") {
 		w.write(" ")
 	}
 	w.write(expr)
-	if conv := n.integer("conversion"); conv != -1 {
+	if conv := n.Integer("conversion"); conv != -1 {
 		w.write("!" + string(rune(conv)))
 	}
-	if spec := n.node("format_spec"); spec != nil {
+	if spec := n.Node("format_spec"); spec != nil {
 		w.write(":")
 		w.fstringInner(spec, true)
 	}

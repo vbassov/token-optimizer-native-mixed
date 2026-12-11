@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -12,8 +14,8 @@ func TestPtRedactDeepRedactsKeys(t *testing.T) {
 	// Not CLAUDE_CONFIG_DIR: CI temp paths use 8.3 names, which redaction does
 	// not accept there.
 	rdIsolateHome(t)
-	rdCustomReset()
-	t.Cleanup(rdCustomReset)
+	redact.RdCustomReset()
+	t.Cleanup(redact.RdCustomReset)
 	key := "ghp_" + strings.Repeat("B", 36)
 	v, redOK := ptQRedactDeep(pyx.JsonObj{{K: key, V: "v"}})
 	got, ok := v.(pyx.JsonObj)

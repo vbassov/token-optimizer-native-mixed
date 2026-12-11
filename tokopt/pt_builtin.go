@@ -21,6 +21,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -420,7 +422,7 @@ func ptBuildBuiltinOutput(tool string, raw pyx.JsonObj, ti map[string]any, foote
 	if b == nil || vis == nil || eg == nil {
 		return nil, 0, 0, false, false
 	}
-	redact := func(s string) (string, bool) { return redactCredentials(s, false) }
+	redact := func(s string) (string, bool) { return redact.RedactCredentials(s, false) }
 	names := func(v any) ([]string, []string, bool) {
 		list, _ := v.([]any)
 		var orig, safe []string

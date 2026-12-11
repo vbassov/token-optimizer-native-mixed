@@ -32,6 +32,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -498,7 +500,7 @@ func ssHHealRewritesCommit(c *ssCtx, p *ssHHealProv, ctxs []ssHHealCtx, source s
 func ssHHealEchoCommand(c *ssCtx, cmd string, limit int) string {
 	ssQRedactOnce(c.env)
 	c.env.RedactStatus()
-	shown, ok := redactCredentials(cmd, true)
+	shown, ok := redact.RedactCredentials(cmd, true)
 	if !ok {
 		return "(command not shown)"
 	}

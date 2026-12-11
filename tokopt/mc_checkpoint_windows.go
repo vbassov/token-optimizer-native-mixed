@@ -18,6 +18,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -211,7 +213,7 @@ func mcPlanCapture(e *platform.Env, in map[string]any, trigger string) *pcCaptur
 		return nil
 	}
 	var once sync.Once
-	e.RedactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
+	e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
 	j := &pcCaptureJob{e: e}
 	if transcript == "" {
 		j.args = inferredCaptureArgs(e, sid, trigger)
@@ -239,7 +241,7 @@ func mcPlanCapture(e *platform.Env, in map[string]any, trigger string) *pcCaptur
 // nothing is handed off: cli.py swallows every error and exits 0.
 func mcCapture(j *pcCaptureJob, budget float64) (path string) {
 	defer func() { _ = recover() }()
-	rdCustomReset()
+	redact.RdCustomReset()
 	var once sync.Once
 	status := j.e.RedactStatus
 	if status != nil {

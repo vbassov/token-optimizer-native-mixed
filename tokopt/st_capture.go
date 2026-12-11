@@ -25,6 +25,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -92,7 +94,7 @@ func stPlanCaptureRaw(transcript, sid string, now time.Time) (run func(), ok boo
 	}
 	compactCapture(e, args, true)
 	var once sync.Once
-	e.RedactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
+	e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
 	return func() {
 		defer func() { _ = recover() }() // _run_safely: a failing capture never stops the flush
 		compactCapture(e, args, false)

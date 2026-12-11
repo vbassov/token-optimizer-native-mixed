@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -137,12 +140,12 @@ func TestCutCleanTextIsByteIdentical(t *testing.T) {
 func TestCutWithoutALimitIsWholeAndRedacted(t *testing.T) {
 	rdIsolateHome(t)
 	clean := strings.Repeat("line of text\n", 1000)
-	if got := ssNeutralize(clean, rdNoCut); got != clean {
+	if got := ssNeutralize(clean, redact.RdNoCut); got != clean {
 		t.Errorf("no limit: the clean body changed (%d chars, want %d)", len(got), len(clean))
 	}
-	rcAbsent(t, "no limit", ssNeutralize(clean+rcToken, rdNoCut), rcToken)
+	rcAbsent(t, "no limit", ssNeutralize(clean+rcToken, redact.RdNoCut), rcToken)
 	scalar := strings.Repeat("a  b ", 3000)
-	if got := upsSafeRecovered(scalar, rdNoCut); got != strings.Join(strings.Fields(scalar), " ") {
+	if got := upsSafeRecovered(scalar, redact.RdNoCut); got != strings.Join(strings.Fields(scalar), " ") {
 		t.Errorf("no limit: the scalar was cut (%d chars)", len(got))
 	}
 }
@@ -152,9 +155,9 @@ func TestCutRedactorNeverGetsAnUnboundedText(t *testing.T) {
 	var sizes []int
 	record := func(s string) (string, bool) {
 		sizes = append(sizes, len(s))
-		return rdRedacted(s)
+		return redact.RdRedacted(s)
 	}
-	if _, ok := rdRedactForCut(strings.Repeat("w ", 500000), 4000, rcEdge, record); !ok {
+	if _, ok := redact.RdRedactForCut(strings.Repeat("w ", 500000), 4000, rcEdge, record); !ok {
 		t.Fatal("redact_for_cut failed on clean text")
 	}
 	if len(sizes) == 0 {
@@ -170,17 +173,17 @@ func TestCutRedactorNeverGetsAnUnboundedText(t *testing.T) {
 func TestCutFailureLeavesOneTraceWithoutTheText(t *testing.T) {
 	rdIsolateHome(t)
 	var warn bytes.Buffer
-	rdWarnOut = &warn
-	t.Cleanup(func() { rdWarnOut = os.Stderr })
-	rdTraced.Range(func(k, _ any) bool { rdTraced.Delete(k); return true })
-	t.Cleanup(func() { rdTraced.Range(func(k, _ any) bool { rdTraced.Delete(k); return true }) })
+	redact.RdWarnOut = &warn
+	t.Cleanup(func() { redact.RdWarnOut = os.Stderr })
+	redact.RdTraced.Range(func(k, _ any) bool { redact.RdTraced.Delete(k); return true })
+	t.Cleanup(func() { redact.RdTraced.Range(func(k, _ any) bool { redact.RdTraced.Delete(k); return true }) })
 	refuse := func(string) (string, bool) { return "", false }
 	for i := 0; i < 2; i++ {
-		if out, ok := rdRedactForCut("private words", 100, rcEdge, refuse); ok || out != "" {
+		if out, ok := redact.RdRedactForCut("private words", 100, rcEdge, refuse); ok || out != "" {
 			t.Fatalf("a refusing redactor gave %q, %v", out, ok)
 		}
 	}
-	if _, ok := rdRedactForCutStrict("private words", 100, rcEdge, refuse); ok {
+	if _, ok := redact.RdRedactForCutStrict("private words", 100, rcEdge, refuse); ok {
 		t.Fatal("strict: a refusing redactor succeeded")
 	}
 	got := warn.String()
@@ -188,7 +191,7 @@ func TestCutFailureLeavesOneTraceWithoutTheText(t *testing.T) {
 		t.Errorf("trace = %q, want one line without the text", got)
 	}
 	// The callers withhold the whole text.
-	t.Setenv(rdCustomEnv, "relative-patterns.json")
+	t.Setenv(redact.RdCustomEnv, "relative-patterns.json")
 	if out := ssNeutralize("private words", 100); out != "" {
 		t.Errorf("body without a redactor = %q", out)
 	}
@@ -200,7 +203,7 @@ func TestCutFailureLeavesOneTraceWithoutTheText(t *testing.T) {
 func TestCutOneLongLineKeepsTextAfterARedaction(t *testing.T) {
 	rdIsolateHome(t)
 	line := "start " + rcToken + " " + strings.Repeat("edited parser; ", 4000)
-	out, ok := rdRedactForCut(line, 4000, rcEdge, nil)
+	out, ok := redact.RdRedactForCut(line, 4000, rcEdge, nil)
 	if !ok {
 		t.Fatal("redact_for_cut failed")
 	}
@@ -211,17 +214,17 @@ func TestCutOneLongLineKeepsTextAfterARedaction(t *testing.T) {
 
 func TestCutTextSites(t *testing.T) {
 	rdIsolateHome(t)
-	rcAbsent(t, "docstring", smShortDocstring(rcAt(119)), rcPart)
+	rcAbsent(t, "docstring", codesum.SmShortDocstring(rcAt(119)), rcPart)
 	doc := strings.Repeat("word\n\n   ", 10) + strings.Repeat(" ", 40) + strings.Repeat("x", 40) + " " + rcToken + strings.Repeat(" tail ", 30)
-	rcAbsent(t, "docstring split by the collapse", smShortDocstring(doc), rcPart)
-	rcAbsent(t, "js signature", smNormalizeJSSignature("function f(a = '"+rcAt(119)[16:]+"')", ""), rcPart)
+	rcAbsent(t, "docstring split by the collapse", codesum.SmShortDocstring(doc), rcPart)
+	rcAbsent(t, "js signature", codesum.SmNormalizeJSSignature("function f(a = '"+rcAt(119)[16:]+"')", ""), rcPart)
 
 	md := "# " + rcAt(100) + "\n\ntext\n"
-	s, ok := prrSummarizeNonCode("a.md", ".md", md, 0, int64(len(md)))
+	s, ok := codesum.PrrSummarizeNonCode("a.md", ".md", md, 0, int64(len(md)))
 	if !ok || s == nil {
 		t.Fatal("markdown outline: no summary")
 	}
-	rcAbsent(t, "markdown heading", s.text, rcPart)
+	rcAbsent(t, "markdown heading", s.Text, rcPart)
 
 	// The whole-outline cap lands 20 characters into the token.
 	var b strings.Builder
@@ -229,46 +232,46 @@ func TestCutTextSites(t *testing.T) {
 		b.WriteString("# h" + strings.Repeat("w", 90) + "\n")
 	}
 	b.WriteString("# z " + rcToken + "\n")
-	saved := prrNonCodeCap["outline"]
-	t.Cleanup(func() { prrNonCodeCap["outline"] = saved })
-	prrNonCodeCap["outline"] = 1_000_000
-	s, _ = prrSummarizeNonCode("a.md", ".md", b.String(), 0, int64(b.Len()))
-	at := strings.Index(s.text, rcToken)
+	saved := codesum.PrrNonCodeCap["outline"]
+	t.Cleanup(func() { codesum.PrrNonCodeCap["outline"] = saved })
+	codesum.PrrNonCodeCap["outline"] = 1_000_000
+	s, _ = codesum.PrrSummarizeNonCode("a.md", ".md", b.String(), 0, int64(b.Len()))
+	at := strings.Index(s.Text, rcToken)
 	if at < 0 {
-		t.Fatalf("markdown outline without a cap lacks the token: %q", s.text)
+		t.Fatalf("markdown outline without a cap lacks the token: %q", s.Text)
 	}
-	prrNonCodeCap["outline"] = at + 20
-	s, _ = prrSummarizeNonCode("a.md", ".md", b.String(), 0, int64(b.Len()))
-	rcAbsent(t, "markdown outline cap", s.text, rcPart)
+	codesum.PrrNonCodeCap["outline"] = at + 20
+	s, _ = codesum.PrrSummarizeNonCode("a.md", ".md", b.String(), 0, int64(b.Len()))
+	rcAbsent(t, "markdown outline cap", s.Text, rcPart)
 
 	src := rcAt(160) + "\nx\n"
-	rcAbsent(t, "digest line", prrRenderDigest(src, "a.unknown", 2), rcPart)
+	rcAbsent(t, "digest line", codesum.PrrRenderDigest(src, "a.unknown", 2), rcPart)
 	key := "-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("MIIEhG7x\n", 40) + "-----END PRIVATE KEY-----\n"
-	rcAbsent(t, "digest of a key file", prrRenderDigest(key, "a.unknown", 42), "MIIEhG7x")
+	rcAbsent(t, "digest of a key file", codesum.PrrRenderDigest(key, "a.unknown", 42), "MIIEhG7x")
 }
 
 func TestCutTextSitesKeepCleanText(t *testing.T) {
 	rdIsolateHome(t)
 	long := strings.Repeat("edited parser, ran 12 tests; ", 60)
 	collapsed := strings.Join(strings.Fields(long), " ")
-	if got := smShortDocstring(long); got != collapsed[:119]+"…" {
+	if got := codesum.SmShortDocstring(long); got != collapsed[:119]+"…" {
 		t.Errorf("docstring = %q", got)
 	}
-	if got := smShortDocstring("short"); got != "short" {
+	if got := codesum.SmShortDocstring("short"); got != "short" {
 		t.Errorf("short docstring = %q", got)
 	}
-	if got := prrRenderDigest(long+"\nx\n", "a.unknown", 2); !strings.Contains(got, "- "+long[:160]) {
+	if got := codesum.PrrRenderDigest(long+"\nx\n", "a.unknown", 2); !strings.Contains(got, "- "+long[:160]) {
 		t.Errorf("digest line was changed: %q", got)
 	}
 	md := "# " + strings.TrimSpace(long) + "\n"
-	s, ok := prrSummarizeNonCode("a.md", ".md", md, 0, int64(len(md)))
-	if !ok || s == nil || !strings.Contains(s.text, strings.TrimSpace(long[:100])) {
+	s, ok := codesum.PrrSummarizeNonCode("a.md", ".md", md, 0, int64(len(md)))
+	if !ok || s == nil || !strings.Contains(s.Text, strings.TrimSpace(long[:100])) {
 		t.Errorf("markdown heading was changed")
 	}
-	if got := rdCutText("short", 10, "..."); got != "short" {
+	if got := redact.RdCutText("short", 10, "..."); got != "short" {
 		t.Errorf("cut_text of a text that fits = %q", got)
 	}
-	if got := rdCutText(long, 20, "..."); got != long[:20]+"..." {
+	if got := redact.RdCutText(long, 20, "..."); got != long[:20]+"..." {
 		t.Errorf("cut_text = %q", got)
 	}
 }
@@ -302,9 +305,9 @@ func TestCutIntelSummary(t *testing.T) {
 	}
 
 	var warn bytes.Buffer
-	rdWarnOut = &warn
-	t.Cleanup(func() { rdWarnOut = os.Stderr })
-	t.Setenv(rdCustomEnv, "relative-patterns.json")
+	redact.RdWarnOut = &warn
+	t.Cleanup(func() { redact.RdWarnOut = os.Stderr })
+	t.Setenv(redact.RdCustomEnv, "relative-patterns.json")
 	out := ptSummarize(re, "Bash", plain)
 	if strings.Contains(out, ppNormal) || !strings.HasPrefix(out, "Bash: 402 lines") {
 		t.Errorf("no redactor: %q, want the counts only", out)

@@ -35,6 +35,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -416,11 +418,11 @@ func detcNow() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 // after what was on stderr when the first redaction ran.
 func detcRedactStatus(x *avCtx, at int) {
 	var buf strings.Builder
-	prev := rdWarnOut
-	rdWarnOut = &buf
+	prev := redact.RdWarnOut
+	redact.RdWarnOut = &buf
 	func() {
-		defer func() { rdWarnOut = prev }()
-		colRedactStatusOnce.Do(func() { writeRedactStatus(time.Now()) })
+		defer func() { redact.RdWarnOut = prev }()
+		colRedactStatusOnce.Do(func() { redact.WriteRedactStatus(time.Now()) })
 	}()
 	if buf.Len() == 0 {
 		return

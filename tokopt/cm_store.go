@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -221,7 +223,7 @@ func (x *cmIndex) store(rel string, mtimeNS, size int64, f *cmFacts) error {
 		parseOK = 1
 	}
 	if _, err := x.db.Exec("INSERT INTO files (path, mtime_ns, size, lang, tokens, lines, parse_ok) VALUES (?,?,?,?,?,?,?)",
-		rel, mtimeNS, size, smLanguage(rel), ptTokensFromBytes(size), int64(f.lines), int64(parseOK)); err != nil {
+		rel, mtimeNS, size, codesum.SmLanguage(rel), ptTokensFromBytes(size), int64(f.lines), int64(parseOK)); err != nil {
 		return err
 	}
 	row, err := x.db.QueryRow("SELECT last_insert_rowid()")
@@ -231,7 +233,7 @@ func (x *cmIndex) store(rel string, mtimeNS, size int64, f *cmFacts) error {
 	fid := row[0]
 	for _, d := range f.defs {
 		if _, err := x.db.Exec("INSERT INTO defs VALUES (?,?,?,?,?,?,?)", d.name, d.qual, d.kind, fid, int64(d.line), int64(d.end),
-			prrRuneHead(d.sig, 240)); err != nil {
+			codesum.PrrRuneHead(d.sig, 240)); err != nil {
 			return err
 		}
 	}
@@ -240,7 +242,7 @@ func (x *cmIndex) store(rel string, mtimeNS, size int64, f *cmFacts) error {
 		if im.hasTgt {
 			target = im.target
 		}
-		if _, err := x.db.Exec("INSERT INTO imports VALUES (?,?,?)", fid, prrRuneHead(im.module, 200), target); err != nil {
+		if _, err := x.db.Exec("INSERT INTO imports VALUES (?,?,?)", fid, codesum.PrrRuneHead(im.module, 200), target); err != nil {
 			return err
 		}
 	}
@@ -272,7 +274,7 @@ func (x *cmIndex) store(rel string, mtimeNS, size int64, f *cmFacts) error {
 }
 
 func cmSuffixIsPython(p string) bool {
-	s, _ := prrSuffix(p)
+	s, _ := codesum.PrrSuffix(p)
 	return s == ".py"
 }
 
@@ -290,9 +292,9 @@ func (x *cmIndex) indexFile(path string, st os.FileInfo) (bool, error) {
 			return false, nil
 		}
 	}
-	limit := int64(prrMaxJSBytes)
+	limit := int64(codesum.PrrMaxJSBytes)
 	if cmSuffixIsPython(path) {
-		limit = prrMaxASTBytes
+		limit = codesum.PrrMaxASTBytes
 	}
 	var facts *cmFacts
 	if st.Size() > limit {
@@ -315,7 +317,7 @@ func (x *cmIndex) indexFile(path string, st os.FileInfo) (bool, error) {
 func (x *cmIndex) refreshFile(path string) (bool, error) {
 	p := platform.ResolveLoose(path)
 	rel, ok := cmRel(x.root, p)
-	suffix, _ := prrSuffix(p)
+	suffix, _ := codesum.PrrSuffix(p)
 	if !ok || !(suffix == ".py" || isJSSuffix(suffix)) {
 		return false, nil
 	}
@@ -380,7 +382,7 @@ func cmWalkSources(root string, deadline time.Time, fn func(path string) bool) e
 		sort.Strings(keep)
 		sort.Strings(files)
 		for _, fn2 := range files {
-			suffix, ok := prrSuffix(fn2)
+			suffix, ok := codesum.PrrSuffix(fn2)
 			if !ok || !(suffix == ".py" || isJSSuffix(suffix)) {
 				continue
 			}
@@ -666,7 +668,7 @@ func (x *cmIndex) importsOf(rel string) ([]cmImportRow, error) {
 
 // importersOf is importers_of(rel, limit=60).
 func (x *cmIndex) importersOf(rel string) ([]string, error) {
-	stem := strings.TrimSuffix(filepath.Base(rel), func() string { s, _ := prrSuffix(rel); return s }())
+	stem := strings.TrimSuffix(filepath.Base(rel), func() string { s, _ := codesum.PrrSuffix(rel); return s }())
 	if stem == "__init__" || stem == "index" {
 		if p := filepath.Base(filepath.Dir(rel)); p != "." && p != "" {
 			stem = p

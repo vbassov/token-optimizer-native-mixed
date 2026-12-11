@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -161,7 +163,7 @@ func ptRefreshPlan(filePath string) (*ptRefreshJob, bool) {
 			return &ptRefreshJob{delta: delta}, true // gone: run() drops the row
 		}
 		if len(fc) <= ptMaxContentCacheBytes {
-			if _, ok := redactCredentials(fc, false); !ok {
+			if _, ok := redact.RedactCredentials(fc, false); !ok {
 				return nil, false
 			}
 		}
@@ -203,7 +205,7 @@ func (j *ptRefreshJob) run(s *ptStore, db *platform.SqlDB, filePath string, row 
 				} else {
 					st = fst
 					if len(fc) <= ptMaxContentCacheBytes {
-						if safe, ok := redactCredentials(fc, false); ok {
+						if safe, ok := redact.RedactCredentials(fc, false); ok {
 							newFC, newHash, haveNew = safe, ptSHA256Hex(safe), true
 						}
 					} else {

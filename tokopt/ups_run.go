@@ -27,6 +27,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -59,7 +61,7 @@ func runUserPrompt(plan hookPlan) int {
 		return 0
 	}
 	upsRecordHandOff(upsHandOffReason("plan"), now)
-	rdHandOffNotice(ptTextStdout(os.Stdout))
+	redact.RdHandOffNotice(ptTextStdout(os.Stdout))
 	return 0
 }
 
@@ -221,7 +223,7 @@ func (p *upsPlanned) execute(stdout, stderr io.Writer) {
 	if p.snap == "" && p.cont == nil && p.tick == nil {
 		return // opted out: the runner returns 0 before anything runs
 	}
-	rdCustomReset() // one process = one run in Python
+	redact.RdCustomReset() // one process = one run in Python
 	r := &ptRun{snap: p.snap, stdout: stdout, stderr: stderr}
 	// One answer (pt_answer.go): at the end, or by the deadline from the
 	// handlers that finished; bookings wait for the answer they are for.

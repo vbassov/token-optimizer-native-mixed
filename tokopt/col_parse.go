@@ -30,6 +30,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -686,20 +688,20 @@ func colExtractTopic(e *colEnv, text string) (string, bool) {
 // load (Python raises RedactionConfigError, and _extract_topic returns None)
 // or a custom setup this port cannot run exactly. Both give no topic, so no
 // text is ever stored that the user's patterns were not applied to; the
-// reason goes to stderr once (rdCustomProblem), and a failed load is recorded
+// reason goes to stderr once (redact.RdCustomProblem), and a failed load is recorded
 // in the status file as Python does.
 func colRedact(e *colEnv, text string) (string, bool) {
-	if customRedactionInPlay() || !ptRedactStatusSure() {
+	if redact.CustomRedactionInPlay() || !ptRedactStatusSure() {
 		colRedactProblemOnce.Do(func() {
-			writeRedactStatus(time.Now())
-			if msg, blocked := rdCustomProblem(); blocked {
+			redact.WriteRedactStatus(time.Now())
+			if msg, blocked := redact.RdCustomProblem(); blocked {
 				e.warn(msg + "\n")
 			}
 		})
 		return "", false
 	}
-	colRedactStatusOnce.Do(func() { writeRedactStatus(time.Now()) })
-	out, ok := redactCredentials(text, false)
+	colRedactStatusOnce.Do(func() { redact.WriteRedactStatus(time.Now()) })
+	out, ok := redact.RedactCredentials(text, false)
 	if !ok {
 		return "", false // text redaction cannot judge is withheld
 	}

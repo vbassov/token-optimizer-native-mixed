@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
@@ -59,7 +61,7 @@ type cmFacts struct {
 }
 
 // cmPyImportTargets is _py_import_targets.
-func cmPyImportTargets(node *smNode, path, root string) []cmImport {
+func cmPyImportTargets(node *codesum.SmNode, path, root string) []cmImport {
 	roots := []string{filepath.Dir(path), root}
 	for _, a := range cmParents(path) {
 		if filepath.Base(a) == "src" {
@@ -73,16 +75,16 @@ func cmPyImportTargets(node *smNode, path, root string) []cmImport {
 	}
 	switch node.Kind {
 	case "Import":
-		for _, alias := range node.list("names") {
+		for _, alias := range node.List("names") {
 			var cands []string
 			for _, r := range roots {
-				cands = append(cands, cmModuleCandidates(alias.str("name"), r)...)
+				cands = append(cands, cmModuleCandidates(alias.Str("name"), r)...)
 			}
-			add(alias.str("name"), cands)
+			add(alias.Str("name"), cands)
 		}
 	case "ImportFrom":
-		mod := node.str("module")
-		level := int(node.integer("level"))
+		mod := node.Str("module")
+		level := int(node.Integer("level"))
 		label := strings.Repeat(".", level) + mod
 		var bases []string
 		if level > 0 {
@@ -99,10 +101,10 @@ func cmPyImportTargets(node *smNode, path, root string) []cmImport {
 			if mod != "" {
 				cands = append(cands, cmModuleCandidates(mod, b)...)
 			}
-			for _, alias := range node.list("names") {
-				sub := alias.str("name")
+			for _, alias := range node.List("names") {
+				sub := alias.Str("name")
 				if mod != "" {
-					sub = mod + "." + alias.str("name")
+					sub = mod + "." + alias.Str("name")
 				}
 				cands = append(cands, cmModuleCandidates(sub, b)...)
 			}
@@ -115,7 +117,7 @@ func cmPyImportTargets(node *smNode, path, root string) []cmImport {
 	return out
 }
 
-func cmEndLine(n *smNode) int {
+func cmEndLine(n *codesum.SmNode) int {
 	if n.EndLineno != 0 {
 		return n.EndLineno
 	}
@@ -124,42 +126,42 @@ func cmEndLine(n *smNode) int {
 
 // cmParsePython is _parse_python.
 func cmParsePython(source, path, root string, f *cmFacts) {
-	tree, err := smParsePython(source)
+	tree, err := codesum.SmParsePython(source)
 	if err != nil {
 		f.parseOK = false
 		return
 	}
-	var visit func(node *smNode, scope []string)
-	calls := func(fn *smNode, caller string) {
-		stack := smChildren(fn)
+	var visit func(node *codesum.SmNode, scope []string)
+	calls := func(fn *codesum.SmNode, caller string) {
+		stack := codesum.SmChildren(fn)
 		for len(stack) > 0 {
 			n := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
-			if smIsDef(n) || n.Kind == "Lambda" {
+			if codesum.SmIsDef(n) || n.Kind == "Lambda" {
 				continue
 			}
 			if n.Kind == "Call" && len(f.refs) < cmMaxRefsPerFile {
-				if name := smCallTarget(n.node("func")); name != "" {
+				if name := codesum.SmCallTarget(n.Node("func")); name != "" {
 					f.refs = append(f.refs, cmRef{n.Lineno, caller, name})
 				}
 			}
-			stack = append(stack, smChildren(n)...)
+			stack = append(stack, codesum.SmChildren(n)...)
 		}
 	}
-	visit = func(node *smNode, scope []string) {
-		for _, child := range smChildren(node) {
+	visit = func(node *codesum.SmNode, scope []string) {
+		for _, child := range codesum.SmChildren(node) {
 			switch {
 			case child.Kind == "FunctionDef" || child.Kind == "AsyncFunctionDef":
 				owner := ""
 				if len(scope) > 0 && cmIsUpperFirst(scope[len(scope)-1]) {
 					owner = scope[len(scope)-1]
 				}
-				sig := smSummarizeFunction(child, owner).signature
+				sig := codesum.SmSummarizeFunction(child, owner).Signature
 				kind := "function"
 				if owner != "" {
 					kind = "method"
 				}
-				name := child.str("name")
+				name := child.Str("name")
 				qual := strings.Join(append(append([]string(nil), scope...), name), ".")
 				if len(f.defs) < cmMaxDefsPerFile {
 					f.defs = append(f.defs, cmDef{name, qual, kind, child.Lineno, cmEndLine(child), sig})
@@ -167,8 +169,8 @@ func cmParsePython(source, path, root string, f *cmFacts) {
 				calls(child, qual)
 				visit(child, append(append([]string(nil), scope...), name))
 			case child.Kind == "ClassDef":
-				sig := smSummarizeClass(child).signature
-				name := child.str("name")
+				sig := codesum.SmSummarizeClass(child).Signature
+				name := child.Str("name")
 				qual := strings.Join(append(append([]string(nil), scope...), name), ".")
 				if len(f.defs) < cmMaxDefsPerFile {
 					f.defs = append(f.defs, cmDef{name, qual, "class", child.Lineno, cmEndLine(child), sig})
@@ -177,14 +179,14 @@ func cmParsePython(source, path, root string, f *cmFacts) {
 			case (child.Kind == "Import" || child.Kind == "ImportFrom") && len(scope) == 0:
 				f.imports = append(f.imports, cmPyImportTargets(child, path, root)...)
 			case (child.Kind == "Assign" || child.Kind == "AnnAssign") && len(scope) == 0:
-				var targets []*smNode
+				var targets []*codesum.SmNode
 				if child.Kind == "Assign" {
-					targets = child.list("targets")
+					targets = child.List("targets")
 				} else {
-					targets = []*smNode{child.node("target")}
+					targets = []*codesum.SmNode{child.Node("target")}
 				}
 				for _, t := range targets {
-					for _, name := range smFlattenTargets(t) {
+					for _, name := range codesum.SmFlattenTargets(t) {
 						if name != "" && len(f.defs) < cmMaxDefsPerFile {
 							f.defs = append(f.defs, cmDef{name, name, "variable", child.Lineno, cmEndLine(child), name})
 						}
@@ -194,13 +196,13 @@ func cmParsePython(source, path, root string, f *cmFacts) {
 		}
 	}
 	visit(tree, nil)
-	for _, top := range tree.list("body") {
-		if smIsDef(top) {
+	for _, top := range tree.List("body") {
+		if codesum.SmIsDef(top) {
 			continue
 		}
-		smWalk(top, func(n *smNode) {
+		codesum.SmWalk(top, func(n *codesum.SmNode) {
 			if n.Kind == "Call" && len(f.refs) < cmMaxRefsPerFile {
-				if name := smCallTarget(n.node("func")); name != "" {
+				if name := codesum.SmCallTarget(n.Node("func")); name != "" {
 					f.refs = append(f.refs, cmRef{n.Lineno, "<module>", name})
 				}
 			}
@@ -211,7 +213,7 @@ func cmParsePython(source, path, root string, f *cmFacts) {
 // cmResolveJSSpec is _resolve_js_ts_spec(spec, base_dir).
 func cmResolveJSSpec(spec, baseDir string) []string {
 	target := filepath.Join(baseDir, filepath.FromSlash(spec))
-	if suffix, ok := prrSuffix(target); ok && isJSSuffix(suffix) {
+	if suffix, ok := codesum.PrrSuffix(target); ok && isJSSuffix(suffix) {
 		return []string{target}
 	}
 	var cands []string
@@ -239,30 +241,30 @@ var cmJSKeywords = map[string]bool{"if": true, "for": true, "while": true, "swit
 
 // cmParseJS is _parse_js_ts.
 func cmParseJS(source, path, root string, f *cmFacts) {
-	st := smCollectJS(source)
-	clean := pyx.SplitLines(smStripJS(source))
+	st := codesum.SmCollectJS(source)
+	clean := pyx.SplitLines(codesum.SmStripJS(source))
 	type start struct {
 		line int
 		qual string
 	}
 	var starts []start
-	for _, c := range st.classes {
-		f.defs = append(f.defs, cmDef{c.name, c.name, "class", c.lineno, c.lineno, c.signature})
-		starts = append(starts, start{c.lineno, c.name})
-		for _, m := range c.methods {
-			q := c.name + "." + m.name
-			f.defs = append(f.defs, cmDef{m.name, q, "method", m.lineno, m.lineno, m.signature})
-			starts = append(starts, start{m.lineno, q})
+	for _, c := range st.Classes {
+		f.defs = append(f.defs, cmDef{c.Name, c.Name, "class", c.Lineno, c.Lineno, c.Signature})
+		starts = append(starts, start{c.Lineno, c.Name})
+		for _, m := range c.Methods {
+			q := c.Name + "." + m.Name
+			f.defs = append(f.defs, cmDef{m.Name, q, "method", m.Lineno, m.Lineno, m.Signature})
+			starts = append(starts, start{m.Lineno, q})
 		}
 	}
-	for _, fn := range st.functions {
-		f.defs = append(f.defs, cmDef{fn.name, fn.name, "function", fn.lineno, fn.lineno, fn.signature})
-		starts = append(starts, start{fn.lineno, fn.name})
+	for _, fn := range st.Functions {
+		f.defs = append(f.defs, cmDef{fn.Name, fn.Name, "function", fn.Lineno, fn.Lineno, fn.Signature})
+		starts = append(starts, start{fn.Lineno, fn.Name})
 	}
-	for _, s := range st.symbols {
-		f.defs = append(f.defs, cmDef{s.name, s.name, s.kind, s.lineno, s.lineno, s.signature})
-		if s.kind == "const" || s.kind == "let" || s.kind == "var" {
-			starts = append(starts, start{s.lineno, s.name})
+	for _, s := range st.Symbols {
+		f.defs = append(f.defs, cmDef{s.Name, s.Name, s.Kind, s.Lineno, s.Lineno, s.Signature})
+		if s.Kind == "const" || s.Kind == "let" || s.Kind == "var" {
+			starts = append(starts, start{s.Lineno, s.Name})
 		}
 	}
 	if len(f.defs) > cmMaxDefsPerFile {
@@ -291,16 +293,16 @@ func cmParseJS(source, path, root string, f *cmFacts) {
 			f.defs[i].end = max(d.line, end)
 		}
 	}
-	re := smJS()
+	re := codesum.SmJS()
 	seen := map[string]bool{}
 	raw := pyx.SplitLines(source)
 	for i := 0; i < len(raw) && i < len(clean); i++ {
-		if pyx.ReMatch(re.imp, pyx.StripSpace(clean[i])) == nil {
+		if pyx.ReMatch(re.Imp, pyx.StripSpace(clean[i])) == nil {
 			continue
 		}
-		for _, rx := range []*regexp2.Regexp{re.fromSpec, re.sideEffectSpec} {
+		for _, rx := range []*regexp2.Regexp{re.FromSpec, re.SideEffectSpec} {
 			for _, m := range pyx.ReFindAll(rx, raw[i]) {
-				spec, _ := smGroupN(m, 1)
+				spec, _ := codesum.SmGroupN(m, 1)
 				if seen[spec] {
 					continue
 				}
@@ -324,9 +326,9 @@ func cmParseJS(source, path, root string, f *cmFacts) {
 			continue
 		}
 		for _, m := range pyx.ReFindAll(callRe, line) {
-			name, ok := smGroupN(m, 1)
+			name, ok := codesum.SmGroupN(m, 1)
 			if !ok || name == "" {
-				name, _ = smGroupN(m, 2)
+				name, _ = codesum.SmGroupN(m, 2)
 			}
 			if name == "" || cmJSKeywords[name] {
 				continue
@@ -362,7 +364,7 @@ func cmParseFile(path, root, source string) *cmFacts {
 	if source != "" && !strings.HasSuffix(source, "\n") {
 		f.lines++
 	}
-	suffix, _ := prrSuffix(path)
+	suffix, _ := codesum.PrrSuffix(path)
 	switch {
 	case suffix == ".py":
 		cmParsePython(source, path, root, f)

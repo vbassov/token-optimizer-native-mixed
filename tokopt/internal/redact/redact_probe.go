@@ -1,4 +1,4 @@
-package main
+package redact
 
 // redact_probe.go: the custom-pattern safety probe of credential_patterns
 // (_PROBE_STRINGS, _probe_pass, _probe_candidates, _cached_probe_verdicts,
@@ -18,7 +18,7 @@ package main
 // pass on one machine and time out on a slower one. They are kept per file
 // hash for the rest of the process (planning loads the state several times)
 // and written to redact-probe-cache.json, in Python's format, by
-// writeRedactStatus: the first point of a run where it can no longer hand
+// WriteRedactStatus: the first point of a run where it can no longer hand
 // off. Planning only reads.
 
 import (
@@ -37,10 +37,10 @@ import (
 )
 
 const (
-	rdProbePassBudget = 2 * time.Second // _CUSTOM_PROBE_TIMEOUT_SECONDS
-	rdProbeMaxPasses  = 3               // _CUSTOM_PROBE_MAX_PASSES
+	RdProbePassBudget = 2 * time.Second // _CUSTOM_PROBE_TIMEOUT_SECONDS
+	RdProbeMaxPasses  = 3               // _CUSTOM_PROBE_MAX_PASSES
 	rdProbeCacheMax   = 8               // "retain the newest few file hashes"
-	rdProbeTimedOut   = "safety probe timed out; pattern may backtrack catastrophically"
+	RdProbeTimedOut   = "safety probe timed out; pattern may backtrack catastrophically"
 	rdProbeIncomplete = "safety probe did not complete"
 )
 
@@ -202,17 +202,17 @@ func rdPyIntKey(k string) (int, bool) {
 func rdProbeCandidates(cands []rdCandidate) ([]rdVerdict, error) {
 	out := make([]rdVerdict, 0, len(cands))
 	pending := cands
-	for pass := 0; pass < rdProbeMaxPasses && len(pending) > 0; pass++ {
-		deadline := time.Now().Add(rdProbePassBudget)
+	for pass := 0; pass < RdProbeMaxPasses && len(pending) > 0; pass++ {
+		deadline := time.Now().Add(RdProbePassBudget)
 		var rest []rdCandidate
 		for k, c := range pending {
-			timedOut, err := rdProbeOne(c.pat.re.String(), deadline)
+			timedOut, err := rdProbeOne(c.pat.Re.String(), deadline)
 			if err != nil {
 				return nil, err
 			}
 			if timedOut {
 				// The in-flight pattern of a killed pass; the rest get another pass.
-				out = append(out, rdVerdict{c.index, rdProbeTimedOut})
+				out = append(out, rdVerdict{c.index, RdProbeTimedOut})
 				rest = pending[k+1:]
 				break
 			}
@@ -281,7 +281,7 @@ func rdCacheProbeVerdicts(dir, hash string, probed []rdVerdict, now time.Time) {
 		}
 		verdicts = append(verdicts, pyx.JsonKV{K: strconv.Itoa(v.index), V: val})
 	}
-	rec := pyx.JsonObj{{K: "verdicts", V: verdicts}, {K: "complete", V: true}, {K: "probed_at", V: rdPyISOUTC(now)}}
+	rec := pyx.JsonObj{{K: "verdicts", V: verdicts}, {K: "complete", V: true}, {K: "probed_at", V: RdPyISOUTC(now)}}
 	replaced := false
 	for i := range data {
 		if data[i].K == hash {

@@ -1,4 +1,4 @@
-package main
+package codesum
 
 // sm_pyparse_expr.go: expressions, assignment targets, call arguments,
 // comprehensions, lambda and def parameters (see sm_pyparse.go).
@@ -56,20 +56,20 @@ func (p *smpyParser) isForClause() bool {
 	return p.kw(smKwFor) || (p.kw(smKwAsync) && p.kwAt(p.pos+1, smKwFor))
 }
 
-func (p *smpyParser) tuple(elts []*smNode, s int) *smNode {
+func (p *smpyParser) tuple(elts []*SmNode, s int) *SmNode {
 	n := p.node("Tuple", 1)
 	n.F = append(n.F, smpyL("elts", elts))
 	return p.span(n, s)
 }
 
-func (p *smpyParser) starred(v *smNode, s int) *smNode {
+func (p *smpyParser) starred(v *SmNode, s int) *SmNode {
 	n := p.node("Starred", 1)
 	n.F = append(n.F, smpyF("value", v))
 	return p.span(n, s)
 }
 
 // star_expressions
-func (p *smpyParser) starExpressions() *smNode {
+func (p *smpyParser) starExpressions() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	s := p.pos
@@ -77,7 +77,7 @@ func (p *smpyParser) starExpressions() *smNode {
 	if !p.op(smOpComma) {
 		return e
 	}
-	elts := []*smNode{e}
+	elts := []*SmNode{e}
 	for p.op(smOpComma) {
 		p.pos++
 		if !p.startsStarExpr() {
@@ -89,7 +89,7 @@ func (p *smpyParser) starExpressions() *smNode {
 }
 
 // star_expression: '*' bitwise_or | expression
-func (p *smpyParser) starExpression() *smNode {
+func (p *smpyParser) starExpression() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	if p.op(smOpStar) {
@@ -101,7 +101,7 @@ func (p *smpyParser) starExpression() *smNode {
 }
 
 // star_named_expression: '*' bitwise_or | named_expression
-func (p *smpyParser) starNamedExpression() *smNode {
+func (p *smpyParser) starNamedExpression() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	if p.op(smOpStar) {
@@ -113,7 +113,7 @@ func (p *smpyParser) starNamedExpression() *smNode {
 }
 
 // named_expression: NAME ':=' expression | expression !':='
-func (p *smpyParser) namedExpression() *smNode {
+func (p *smpyParser) namedExpression() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	if p.name() && p.opAt(p.pos+1, smOpColonEqual) {
@@ -132,7 +132,7 @@ func (p *smpyParser) namedExpression() *smNode {
 	return e
 }
 
-func (p *smpyParser) expression() *smNode {
+func (p *smpyParser) expression() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	if p.kw(smKwLambda) {
@@ -152,13 +152,13 @@ func (p *smpyParser) expression() *smNode {
 	return p.span(n, s)
 }
 
-func (p *smpyParser) boolOp(op string, vals []*smNode, s int) *smNode {
+func (p *smpyParser) boolOp(op string, vals []*SmNode, s int) *SmNode {
 	n := p.node("BoolOp", 2)
 	n.F = append(n.F, smpyF("op", p.opNode(op)), smpyL("values", vals))
 	return p.span(n, s)
 }
 
-func (p *smpyParser) disjunction() *smNode {
+func (p *smpyParser) disjunction() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	s := p.pos
@@ -166,7 +166,7 @@ func (p *smpyParser) disjunction() *smNode {
 	if !p.kw(smKwOr) {
 		return a
 	}
-	vals := []*smNode{a}
+	vals := []*SmNode{a}
 	for p.kw(smKwOr) {
 		p.pos++
 		vals = append(vals, p.conjunction())
@@ -174,7 +174,7 @@ func (p *smpyParser) disjunction() *smNode {
 	return p.boolOp("Or", vals, s)
 }
 
-func (p *smpyParser) conjunction() *smNode {
+func (p *smpyParser) conjunction() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	s := p.pos
@@ -182,7 +182,7 @@ func (p *smpyParser) conjunction() *smNode {
 	if !p.kw(smKwAnd) {
 		return a
 	}
-	vals := []*smNode{a}
+	vals := []*SmNode{a}
 	for p.kw(smKwAnd) {
 		p.pos++
 		vals = append(vals, p.inversion())
@@ -190,13 +190,13 @@ func (p *smpyParser) conjunction() *smNode {
 	return p.boolOp("And", vals, s)
 }
 
-func (p *smpyParser) unary(op string, v *smNode, s int) *smNode {
+func (p *smpyParser) unary(op string, v *SmNode, s int) *SmNode {
 	n := p.node("UnaryOp", 2)
 	n.F = append(n.F, smpyF("op", p.opNode(op)), smpyF("operand", v))
 	return p.span(n, s)
 }
 
-func (p *smpyParser) inversion() *smNode {
+func (p *smpyParser) inversion() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	if p.kw(smKwNot) {
@@ -207,12 +207,12 @@ func (p *smpyParser) inversion() *smNode {
 	return p.comparison()
 }
 
-func (p *smpyParser) comparison() *smNode {
+func (p *smpyParser) comparison() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	s := p.pos
 	a := p.bitwiseOr()
-	var ops, comps []*smNode
+	var ops, comps []*SmNode
 	for {
 		t := p.t()
 		var op string
@@ -276,13 +276,13 @@ func (p *smpyParser) comparison() *smNode {
 	return p.span(n, s)
 }
 
-func (p *smpyParser) binop(a *smNode, op string, b *smNode, s int) *smNode {
+func (p *smpyParser) binop(a *SmNode, op string, b *SmNode, s int) *SmNode {
 	n := p.node("BinOp", 3)
 	n.F = append(n.F, smpyF("left", a), smpyF("op", p.opNode(op)), smpyF("right", b))
 	return p.span(n, s)
 }
 
-func (p *smpyParser) bitwiseOr() *smNode {
+func (p *smpyParser) bitwiseOr() *SmNode {
 	p.lv(2)
 	defer p.unlv(2)
 	s := p.pos
@@ -294,7 +294,7 @@ func (p *smpyParser) bitwiseOr() *smNode {
 	return a
 }
 
-func (p *smpyParser) bitwiseXor() *smNode {
+func (p *smpyParser) bitwiseXor() *SmNode {
 	p.lv(2)
 	defer p.unlv(2)
 	s := p.pos
@@ -306,7 +306,7 @@ func (p *smpyParser) bitwiseXor() *smNode {
 	return a
 }
 
-func (p *smpyParser) bitwiseAnd() *smNode {
+func (p *smpyParser) bitwiseAnd() *SmNode {
 	p.lv(2)
 	defer p.unlv(2)
 	s := p.pos
@@ -318,7 +318,7 @@ func (p *smpyParser) bitwiseAnd() *smNode {
 	return a
 }
 
-func (p *smpyParser) shiftExpr() *smNode {
+func (p *smpyParser) shiftExpr() *SmNode {
 	p.lv(2)
 	defer p.unlv(2)
 	s := p.pos
@@ -337,7 +337,7 @@ func (p *smpyParser) shiftExpr() *smNode {
 	}
 }
 
-func (p *smpyParser) sum() *smNode {
+func (p *smpyParser) sum() *SmNode {
 	p.lv(2)
 	defer p.unlv(2)
 	s := p.pos
@@ -356,7 +356,7 @@ func (p *smpyParser) sum() *smNode {
 	}
 }
 
-func (p *smpyParser) term() *smNode {
+func (p *smpyParser) term() *SmNode {
 	p.lv(2)
 	defer p.unlv(2)
 	s := p.pos
@@ -386,7 +386,7 @@ func (p *smpyParser) term() *smNode {
 	}
 }
 
-func (p *smpyParser) factor() *smNode {
+func (p *smpyParser) factor() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	t := p.t()
@@ -409,7 +409,7 @@ func (p *smpyParser) factor() *smNode {
 	return p.power()
 }
 
-func (p *smpyParser) power() *smNode {
+func (p *smpyParser) power() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	s := p.pos
@@ -421,7 +421,7 @@ func (p *smpyParser) power() *smNode {
 	return a
 }
 
-func (p *smpyParser) awaitPrimary() *smNode {
+func (p *smpyParser) awaitPrimary() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	if p.kw(smKwAwait) {
@@ -436,7 +436,7 @@ func (p *smpyParser) awaitPrimary() *smNode {
 }
 
 // primary: atom followed by attribute / call / subscript trailers.
-func (p *smpyParser) primary() *smNode {
+func (p *smpyParser) primary() *SmNode {
 	p.lv(2)
 	defer p.unlv(2)
 	s := p.pos
@@ -456,14 +456,14 @@ func (p *smpyParser) primary() *smNode {
 		case smOpLpar:
 			open := p.pos
 			p.pos++
-			var args, kws []*smNode
+			var args, kws []*SmNode
 			if p.op(smOpRpar) {
 				p.pos++
 			} else {
-				var gen *smNode
+				var gen *SmNode
 				args, kws, gen = p.callArgs(true, open)
 				if gen != nil {
-					args = []*smNode{gen}
+					args = []*SmNode{gen}
 				}
 			}
 			n := p.node("Call", 3)
@@ -485,7 +485,7 @@ func (p *smpyParser) primary() *smNode {
 // callArgs parses `arguments ')'` after the '(' (consumed). With genexp, a
 // lone generator argument `f(x for x in y)` is returned as gen (its
 // parentheses are the call's, starting at token open).
-func (p *smpyParser) callArgs(genexp bool, open int) (args, kws []*smNode, gen *smNode) {
+func (p *smpyParser) callArgs(genexp bool, open int) (args, kws []*SmNode, gen *SmNode) {
 	p.lv(2)
 	defer p.unlv(2)
 	state := 0 // 0 positional, 1 keywords, 2 after '**'
@@ -550,18 +550,18 @@ func (p *smpyParser) callArgs(genexp bool, open int) (args, kws []*smNode, gen *
 }
 
 // slices: slice !',' | ','.(slice | starred_expression)+ [',']
-func (p *smpyParser) slices() *smNode {
+func (p *smpyParser) slices() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	s := p.pos
 	first, isStar := p.sliceItem()
 	if !p.op(smOpComma) {
 		if isStar {
-			return p.tuple([]*smNode{first}, s)
+			return p.tuple([]*SmNode{first}, s)
 		}
 		return first
 	}
-	elts := []*smNode{first}
+	elts := []*SmNode{first}
 	for p.op(smOpComma) {
 		p.pos++
 		if p.op(smOpRsqb) {
@@ -573,7 +573,7 @@ func (p *smpyParser) slices() *smNode {
 	return p.tuple(elts, s)
 }
 
-func (p *smpyParser) sliceItem() (*smNode, bool) {
+func (p *smpyParser) sliceItem() (*SmNode, bool) {
 	p.lv(1)
 	defer p.unlv(1)
 	s := p.pos
@@ -584,7 +584,7 @@ func (p *smpyParser) sliceItem() (*smNode, bool) {
 	if p.name() && p.opAt(p.pos+1, smOpColonEqual) {
 		return p.namedExpression(), false
 	}
-	var lower, upper, step *smNode
+	var lower, upper, step *SmNode
 	if !p.op(smOpColon) {
 		lower = p.expression()
 		if !p.op(smOpColon) {
@@ -609,13 +609,13 @@ func (p *smpyParser) sliceItem() (*smNode, bool) {
 	return p.span(n, s), false
 }
 
-func (p *smpyParser) constNode(c smConst, i int) *smNode {
+func (p *smpyParser) constNode(c smConst, i int) *SmNode {
 	n := p.node("Constant", 2)
 	n.F = append(n.F, smpyV("value", c), smpyV("kind", nil))
 	return p.tokPos(n, i)
 }
 
-func (p *smpyParser) atom() *smNode {
+func (p *smpyParser) atom() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	t := p.t()
@@ -663,7 +663,7 @@ func (p *smpyParser) atom() *smNode {
 	return nil
 }
 
-func (p *smpyParser) comp(kind string, elt *smNode, s int) *smNode {
+func (p *smpyParser) comp(kind string, elt *SmNode, s int) *SmNode {
 	gens := p.forIfClauses()
 	n := p.node(kind, 2)
 	n.F = append(n.F, smpyF("elt", elt), smpyL("generators", gens))
@@ -671,7 +671,7 @@ func (p *smpyParser) comp(kind string, elt *smNode, s int) *smNode {
 }
 
 // parenAtom: tuple | group | genexp
-func (p *smpyParser) parenAtom() *smNode {
+func (p *smpyParser) parenAtom() *SmNode {
 	p.lv(2)
 	defer p.unlv(2)
 	s := p.pos
@@ -692,7 +692,7 @@ func (p *smpyParser) parenAtom() *smNode {
 		return p.span(n, s)
 	}
 	if p.op(smOpComma) {
-		elts := []*smNode{first}
+		elts := []*SmNode{first}
 		for p.op(smOpComma) {
 			p.pos++
 			if p.op(smOpRpar) {
@@ -710,12 +710,12 @@ func (p *smpyParser) parenAtom() *smNode {
 	return first
 }
 
-func (p *smpyParser) listAtom() *smNode {
+func (p *smpyParser) listAtom() *SmNode {
 	p.lv(2)
 	defer p.unlv(2)
 	s := p.pos
 	p.pos++
-	var elts []*smNode
+	var elts []*SmNode
 	if !p.op(smOpRsqb) {
 		first := p.starNamedExpression()
 		if first.Kind != "Starred" && p.isForClause() {
@@ -739,7 +739,7 @@ func (p *smpyParser) listAtom() *smNode {
 }
 
 // braceAtom: dict | set | dictcomp | setcomp
-func (p *smpyParser) braceAtom() *smNode {
+func (p *smpyParser) braceAtom() *SmNode {
 	p.lv(2)
 	defer p.unlv(2)
 	s := p.pos
@@ -750,7 +750,7 @@ func (p *smpyParser) braceAtom() *smNode {
 		n.F = append(n.F, smpyL("keys", nil), smpyL("values", nil))
 		return p.span(n, s)
 	}
-	var keys, vals []*smNode
+	var keys, vals []*SmNode
 	if p.op(smOpDoubleStar) {
 		p.pos++
 		keys = append(keys, nil)
@@ -779,7 +779,7 @@ func (p *smpyParser) braceAtom() *smNode {
 				p.expectOp(smOpRbrace)
 				return p.span(n, s)
 			}
-			elts := []*smNode{first}
+			elts := []*SmNode{first}
 			for p.op(smOpComma) {
 				p.pos++
 				if p.op(smOpRbrace) {
@@ -816,10 +816,10 @@ func (p *smpyParser) braceAtom() *smNode {
 }
 
 // for_if_clauses
-func (p *smpyParser) forIfClauses() []*smNode {
+func (p *smpyParser) forIfClauses() []*SmNode {
 	p.lv(2)
 	defer p.unlv(2)
-	var gens []*smNode
+	var gens []*SmNode
 	for p.isForClause() {
 		isAsync := int64(0)
 		if p.kw(smKwAsync) {
@@ -830,7 +830,7 @@ func (p *smpyParser) forIfClauses() []*smNode {
 		target := p.starTargets()
 		p.expectKw(smKwIn)
 		iter := p.disjunction()
-		var ifs []*smNode
+		var ifs []*SmNode
 		for p.kw(smKwIf) {
 			p.pos++
 			ifs = append(ifs, p.disjunction())
@@ -845,7 +845,7 @@ func (p *smpyParser) forIfClauses() []*smNode {
 	return gens
 }
 
-func (p *smpyParser) yieldExpr() *smNode {
+func (p *smpyParser) yieldExpr() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	s := p.pos
@@ -857,7 +857,7 @@ func (p *smpyParser) yieldExpr() *smNode {
 		n.F = append(n.F, smpyF("value", v))
 		return p.span(n, s)
 	}
-	var v *smNode
+	var v *SmNode
 	if p.startsStarExpr() {
 		v = p.starExpressions()
 	}
@@ -866,7 +866,7 @@ func (p *smpyParser) yieldExpr() *smNode {
 	return p.span(n, s)
 }
 
-func (p *smpyParser) lambdef() *smNode {
+func (p *smpyParser) lambdef() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	s := p.pos
@@ -879,10 +879,10 @@ func (p *smpyParser) lambdef() *smNode {
 	return p.span(n, s)
 }
 
-func (p *smpyParser) param(lambda, starAnn bool) *smNode {
+func (p *smpyParser) param(lambda, starAnn bool) *SmNode {
 	s := p.pos
 	name := p.expectName()
-	var ann *smNode
+	var ann *SmNode
 	if !lambda && p.op(smOpColon) {
 		p.pos++
 		if starAnn {
@@ -897,15 +897,15 @@ func (p *smpyParser) param(lambda, starAnn bool) *smNode {
 }
 
 // params parses def parameters (up to ')') or lambda parameters (up to ':').
-func (p *smpyParser) params(lambda bool) *smNode {
+func (p *smpyParser) params(lambda bool) *SmNode {
 	p.lv(2)
 	defer p.unlv(2)
 	term := smOpRpar
 	if lambda {
 		term = smOpColon
 	}
-	var posonly, args, kwonly, defaults, kwdefaults []*smNode
-	var vararg, kwarg *smNode
+	var posonly, args, kwonly, defaults, kwdefaults []*SmNode
+	var vararg, kwarg *SmNode
 	seenSlash, seenStar, bareStar, seenDefault := false, false, false, false
 	for !p.op(term) {
 		if kwarg != nil {
@@ -935,7 +935,7 @@ func (p *smpyParser) params(lambda bool) *smNode {
 			kwarg = p.param(lambda, false)
 		default:
 			a := p.param(lambda, false)
-			var def *smNode
+			var def *SmNode
 			if p.op(smOpEqual) {
 				p.pos++
 				def = p.expression()
@@ -973,7 +973,7 @@ func (p *smpyParser) params(lambda bool) *smNode {
 // ---- assignment targets ---------------------------------------------------
 
 // smpyValidTarget: the expression is a valid star_target (top: star_targets).
-func smpyValidTarget(n *smNode, allowStar bool) bool {
+func smpyValidTarget(n *SmNode, allowStar bool) bool {
 	switch n.Kind {
 	case "Name", "Attribute", "Subscript":
 		return true
@@ -981,10 +981,10 @@ func smpyValidTarget(n *smNode, allowStar bool) bool {
 		if !allowStar {
 			return false
 		}
-		v := n.node("value")
+		v := n.Node("value")
 		return v.Kind != "Starred" && smpyValidTarget(v, false)
 	case "Tuple", "List":
-		for _, e := range n.list("elts") {
+		for _, e := range n.List("elts") {
 			if !smpyValidTarget(e, true) {
 				return false
 			}
@@ -995,12 +995,12 @@ func smpyValidTarget(n *smNode, allowStar bool) bool {
 }
 
 // smpyValidDelTarget: the expression is a valid del_target.
-func smpyValidDelTarget(n *smNode) bool {
+func smpyValidDelTarget(n *SmNode) bool {
 	switch n.Kind {
 	case "Name", "Attribute", "Subscript":
 		return true
 	case "Tuple", "List":
-		for _, e := range n.list("elts") {
+		for _, e := range n.List("elts") {
 			if !smpyValidDelTarget(e) {
 				return false
 			}
@@ -1011,7 +1011,7 @@ func smpyValidDelTarget(n *smNode) bool {
 }
 
 // primaryTarget parses the t_primary / star_atom part of a target.
-func (p *smpyParser) primaryTarget() *smNode {
+func (p *smpyParser) primaryTarget() *SmNode {
 	if !p.startsAtom() {
 		p.fail("invalid syntax")
 	}
@@ -1019,7 +1019,7 @@ func (p *smpyParser) primaryTarget() *smNode {
 }
 
 // star_target
-func (p *smpyParser) starTarget() *smNode {
+func (p *smpyParser) starTarget() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	if p.op(smOpStar) {
@@ -1042,7 +1042,7 @@ func (p *smpyParser) starTarget() *smNode {
 }
 
 // star_targets
-func (p *smpyParser) starTargets() *smNode {
+func (p *smpyParser) starTargets() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	s := p.pos
@@ -1050,7 +1050,7 @@ func (p *smpyParser) starTargets() *smNode {
 	if !p.op(smOpComma) {
 		return first
 	}
-	elts := []*smNode{first}
+	elts := []*SmNode{first}
 	for p.op(smOpComma) {
 		p.pos++
 		if !p.startsTarget() {

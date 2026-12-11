@@ -10,6 +10,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -59,7 +61,7 @@ func prrNativeTo(data []byte, now time.Time, stdout, stderr io.Writer) bool {
 }
 
 func prrJobRun(j *prrJob, stdout, stderr io.Writer) {
-	rdCustomReset() // one process = one run in Python: the custom pattern state loads per run
+	redact.RdCustomReset() // one process = one run in Python: the custom pattern state loads per run
 	if budget := prrBudget(); budget > 0 {
 		timer := time.AfterFunc(time.Duration(budget*float64(time.Second)), func() { prrDeadlineExit() })
 		defer timer.Stop()
@@ -78,7 +80,7 @@ func prrJobRun(j *prrJob, stdout, stderr io.Writer) {
 		if j.decName != "" {
 			prrLogDecision(j.snap, j.decName, j.filePath, j.decReason, j.sessionID, j.decision)
 			if j.needStat {
-				writeRedactStatus(time.Now())
+				redact.WriteRedactStatus(time.Now())
 			}
 			_, _ = io.WriteString(stdout, j.stdoutJSON+"\n")
 		}
@@ -87,7 +89,7 @@ func prrJobRun(j *prrJob, stdout, stderr io.Writer) {
 		prrLogDecision(j.snap, j.decName, j.filePath, j.decReason, j.sessionID, j.decision)
 		write(j.savings, j.snap)
 		if j.needStat {
-			writeRedactStatus(time.Now())
+			redact.WriteRedactStatus(time.Now())
 		}
 		_, _ = io.WriteString(stdout, j.stdoutJSON+"\n")
 		finish(j.fun, j.snap)
@@ -112,7 +114,7 @@ func runStore(j *prrJob, stdout io.Writer) {
 		return
 	}
 	if j.needStat {
-		writeRedactStatus(time.Now())
+		redact.WriteRedactStatus(time.Now())
 	}
 	prrHintClaimRun(j.hint, j.snap, db) // claim_hint_follow and its savings row, before the compaction scan
 	// Python's order: the cursor first, then the reset (the rowid order of session_meta shows it).

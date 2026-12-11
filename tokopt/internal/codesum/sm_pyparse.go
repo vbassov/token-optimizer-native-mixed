@@ -1,4 +1,4 @@
-package main
+package codesum
 
 // sm_pyparse.go: ast.parse for Python source, a port of CPython 3.12's PEG
 // parser (Grammar/python.gram + Parser/action_helpers.c) on top of the
@@ -36,13 +36,13 @@ type smpyParser struct {
 	level  int
 	barry  bool
 	surr   bool // a decoded string holds surrogates (fixed up after the parse)
-	nodes  []smNode
+	nodes  []SmNode
 	fields []smField
 }
 
-// smParsePython is ast.parse(source): the Module node, or an error where CPython
+// SmParsePython is ast.parse(source): the Module node, or an error where CPython
 // raises SyntaxError / ValueError (null bytes) / RecursionError / MemoryError.
-func smParsePython(source string) (root *smNode, err error) {
+func SmParsePython(source string) (root *SmNode, err error) {
 	if strings.IndexByte(source, 0) >= 0 {
 		return nil, &smpyError{Kind: "SyntaxError", Msg: "source code string cannot contain null bytes", Line: 1}
 	}
@@ -70,7 +70,7 @@ func smParsePython(source string) (root *smNode, err error) {
 
 // smpyDepth is the deepest node chain (the root counts 1); it stops early once
 // past the limit.
-func smpyDepth(n *smNode, d int) int {
+func smpyDepth(n *SmNode, d int) int {
 	if d > smpyMaxASTDepth {
 		return d
 	}
@@ -103,9 +103,9 @@ func smpyDepth(n *smNode, d int) int {
 
 // ---- infrastructure -------------------------------------------------------
 
-func (p *smpyParser) node(kind string, nf int) *smNode {
+func (p *smpyParser) node(kind string, nf int) *SmNode {
 	if len(p.nodes) == 0 {
-		p.nodes = make([]smNode, 256)
+		p.nodes = make([]SmNode, 256)
 	}
 	n := &p.nodes[0]
 	p.nodes = p.nodes[1:]
@@ -121,13 +121,13 @@ func (p *smpyParser) node(kind string, nf int) *smNode {
 }
 
 // opNode is an operator leaf (Add, Not, Eq, ...).
-func (p *smpyParser) opNode(kind string) *smNode {
+func (p *smpyParser) opNode(kind string) *SmNode {
 	return p.node(kind, 0)
 }
 
-func smpyF(name string, n *smNode) smField { return smField{Name: name, Node: n} }
+func smpyF(name string, n *SmNode) smField { return smField{Name: name, Node: n} }
 
-func smpyL(name string, l []*smNode) smField { return smField{Name: name, List: l, IsList: true} }
+func smpyL(name string, l []*SmNode) smField { return smField{Name: name, List: l, IsList: true} }
 
 func smpyV(name string, v any) smField { return smField{Name: name, Val: v} }
 
@@ -144,7 +144,7 @@ func (p *smpyParser) lastTok() *smTok {
 
 // span sets n's position to EXTRA of a rule that started at token s and has
 // consumed everything up to p.pos.
-func (p *smpyParser) span(n *smNode, s int) *smNode {
+func (p *smpyParser) span(n *SmNode, s int) *SmNode {
 	st := &p.toks[s]
 	e := p.lastTok()
 	n.Lineno, n.Col = int(st.line), int(st.col)
@@ -152,7 +152,7 @@ func (p *smpyParser) span(n *smNode, s int) *smNode {
 	return n
 }
 
-func (p *smpyParser) tokPos(n *smNode, i int) *smNode {
+func (p *smpyParser) tokPos(n *SmNode, i int) *SmNode {
 	t := &p.toks[i]
 	n.Lineno, n.Col, n.EndLineno, n.EndCol = int(t.line), int(t.col), int(t.eline), int(t.ecol)
 	return n
@@ -257,7 +257,7 @@ func (p *smpyParser) expectName() string {
 	return s
 }
 
-func (p *smpyParser) nameNode(i int) *smNode {
+func (p *smpyParser) nameNode(i int) *SmNode {
 	n := p.node("Name", 1)
 	n.F = append(n.F, smpyV("id", p.ident(i)))
 	return p.tokPos(n, i)
@@ -278,8 +278,8 @@ func (p *smpyParser) tryParse(f func() bool) (ok bool) {
 
 // ---- statements -----------------------------------------------------------
 
-func (p *smpyParser) file() *smNode {
-	var body []*smNode
+func (p *smpyParser) file() *SmNode {
+	var body []*SmNode
 	for p.t().typ != smTokEnd {
 		body = p.statement(body)
 	}
@@ -288,7 +288,7 @@ func (p *smpyParser) file() *smNode {
 	return m
 }
 
-func (p *smpyParser) statement(out []*smNode) []*smNode {
+func (p *smpyParser) statement(out []*SmNode) []*SmNode {
 	p.lv(2)
 	defer func() { p.level -= 2 }()
 	t := p.t()
@@ -334,7 +334,7 @@ func (p *smpyParser) statement(out []*smNode) []*smNode {
 	return p.simpleStmts(out)
 }
 
-func (p *smpyParser) block() []*smNode {
+func (p *smpyParser) block() []*SmNode {
 	p.lv(1)
 	defer func() { p.level-- }()
 	if p.t().typ == smTokNewline {
@@ -343,7 +343,7 @@ func (p *smpyParser) block() []*smNode {
 			p.fail("expected an indented block")
 		}
 		p.pos++
-		var body []*smNode
+		var body []*SmNode
 		for p.t().typ != smTokDedent {
 			body = p.statement(body)
 		}
@@ -353,7 +353,7 @@ func (p *smpyParser) block() []*smNode {
 	return p.simpleStmts(nil)
 }
 
-func (p *smpyParser) simpleStmts(out []*smNode) []*smNode {
+func (p *smpyParser) simpleStmts(out []*SmNode) []*SmNode {
 	for {
 		out = append(out, p.simpleStmt())
 		if !p.op(smOpSemi) {
@@ -371,7 +371,7 @@ func (p *smpyParser) simpleStmts(out []*smNode) []*smNode {
 	return out
 }
 
-func (p *smpyParser) simpleStmt() *smNode {
+func (p *smpyParser) simpleStmt() *SmNode {
 	p.lv(2)
 	defer func() { p.level -= 2 }()
 	t := p.t()
@@ -380,7 +380,7 @@ func (p *smpyParser) simpleStmt() *smNode {
 		switch t.op {
 		case smKwReturn:
 			p.pos++
-			var v *smNode
+			var v *SmNode
 			if p.startsStarExpr() {
 				v = p.starExpressions()
 			}
@@ -393,7 +393,7 @@ func (p *smpyParser) simpleStmt() *smNode {
 			return p.importFrom()
 		case smKwRaise:
 			p.pos++
-			var exc, cause *smNode
+			var exc, cause *SmNode
 			if p.startsExpr() {
 				exc = p.expression()
 				if p.kw(smKwFrom) {
@@ -418,7 +418,7 @@ func (p *smpyParser) simpleStmt() *smNode {
 		case smKwAssert:
 			p.pos++
 			test := p.expression()
-			var msg *smNode
+			var msg *SmNode
 			if p.op(smOpComma) {
 				p.pos++
 				msg = p.expression()
@@ -459,7 +459,7 @@ var smpyAugOps = map[uint8]string{
 	smOpDoubleStarEqual: "Pow", smOpDoubleSlashEqual: "FloorDiv",
 }
 
-func (p *smpyParser) yieldOrStarExprs() *smNode {
+func (p *smpyParser) yieldOrStarExprs() *SmNode {
 	if p.kw(smKwYield) {
 		return p.yieldExpr()
 	}
@@ -467,7 +467,7 @@ func (p *smpyParser) yieldOrStarExprs() *smNode {
 }
 
 // smpySingleTarget: single_target (Name / Attribute / Subscript, maybe in parentheses).
-func smpySingleTarget(n *smNode) bool {
+func smpySingleTarget(n *SmNode) bool {
 	switch n.Kind {
 	case "Name", "Attribute", "Subscript":
 		return true
@@ -475,7 +475,7 @@ func smpySingleTarget(n *smNode) bool {
 	return false
 }
 
-func (p *smpyParser) exprStmt() *smNode {
+func (p *smpyParser) exprStmt() *SmNode {
 	s := p.pos
 	if p.kw(smKwYield) {
 		y := p.yieldExpr()
@@ -488,8 +488,8 @@ func (p *smpyParser) exprStmt() *smNode {
 	if t.typ == smTokOp {
 		switch t.op {
 		case smOpEqual:
-			targets := []*smNode{e}
-			var value *smNode
+			targets := []*SmNode{e}
+			var value *SmNode
 			for {
 				p.pos++
 				v := p.yieldOrStarExprs()
@@ -518,7 +518,7 @@ func (p *smpyParser) exprStmt() *smNode {
 			}
 			p.pos++
 			ann := p.expression()
-			var value *smNode
+			var value *SmNode
 			if p.op(smOpEqual) {
 				p.pos++
 				value = p.yieldOrStarExprs()
@@ -544,10 +544,10 @@ func (p *smpyParser) exprStmt() *smNode {
 	return p.span(n, s)
 }
 
-func (p *smpyParser) delStmt() *smNode {
+func (p *smpyParser) delStmt() *SmNode {
 	s := p.pos
 	p.pos++
-	var targets []*smNode
+	var targets []*SmNode
 	for {
 		e := p.primaryTarget()
 		if !smpyValidDelTarget(e) {
@@ -579,10 +579,10 @@ func (p *smpyParser) dottedName() string {
 	return name
 }
 
-func (p *smpyParser) importName() *smNode {
+func (p *smpyParser) importName() *SmNode {
 	s := p.pos
 	p.pos++
-	var names []*smNode
+	var names []*SmNode
 	for {
 		as := p.pos
 		name := p.dottedName()
@@ -604,7 +604,7 @@ func (p *smpyParser) importName() *smNode {
 	return p.span(n, s)
 }
 
-func (p *smpyParser) importFromAsName() *smNode {
+func (p *smpyParser) importFromAsName() *SmNode {
 	as := p.pos
 	name := p.expectName()
 	var asname any
@@ -617,7 +617,7 @@ func (p *smpyParser) importFromAsName() *smNode {
 	return p.span(a, as)
 }
 
-func (p *smpyParser) importFrom() *smNode {
+func (p *smpyParser) importFrom() *SmNode {
 	s := p.pos
 	p.pos++
 	level := int64(0)
@@ -636,7 +636,7 @@ func (p *smpyParser) importFrom() *smNode {
 		module = p.dottedName()
 	}
 	p.expectKw(smKwImport)
-	var names []*smNode
+	var names []*SmNode
 	switch {
 	case p.op(smOpStar):
 		a := p.node("alias", 2)
@@ -670,7 +670,7 @@ func (p *smpyParser) importFrom() *smNode {
 	}
 	if level == 0 && module == "__future__" {
 		for _, a := range names {
-			if a.str("name") == "barry_as_FLUFL" {
+			if a.Str("name") == "barry_as_FLUFL" {
 				p.barry = true
 			}
 		}
@@ -680,7 +680,7 @@ func (p *smpyParser) importFrom() *smNode {
 	return p.span(n, s)
 }
 
-func (p *smpyParser) typeAlias() *smNode {
+func (p *smpyParser) typeAlias() *SmNode {
 	s := p.pos
 	p.pos++ // type
 	nm := p.nameNode(p.pos)
@@ -694,15 +694,15 @@ func (p *smpyParser) typeAlias() *smNode {
 }
 
 // typeParamsOpt parses `[type_params]` (PEP 695) when present.
-func (p *smpyParser) typeParamsOpt() []*smNode {
+func (p *smpyParser) typeParamsOpt() []*SmNode {
 	if !p.op(smOpLsqb) {
 		return nil
 	}
 	p.pos++
-	var out []*smNode
+	var out []*SmNode
 	for {
 		s := p.pos
-		var n *smNode
+		var n *SmNode
 		switch {
 		case p.op(smOpStar):
 			p.pos++
@@ -722,7 +722,7 @@ func (p *smpyParser) typeParamsOpt() []*smNode {
 			n.F = append(n.F, smpyV("name", nm))
 		default:
 			nm := p.expectName()
-			var bound *smNode
+			var bound *SmNode
 			if p.op(smOpColon) {
 				p.pos++
 				bound = p.expression()
@@ -743,8 +743,8 @@ func (p *smpyParser) typeParamsOpt() []*smNode {
 	return out
 }
 
-func (p *smpyParser) decorated() *smNode {
-	var decs []*smNode
+func (p *smpyParser) decorated() *SmNode {
+	var decs []*SmNode
 	for p.op(smOpAt) {
 		p.pos++
 		decs = append(decs, p.namedExpression())
@@ -763,7 +763,7 @@ func (p *smpyParser) decorated() *smNode {
 	return nil
 }
 
-func (p *smpyParser) funcDef(decs []*smNode) *smNode {
+func (p *smpyParser) funcDef(decs []*SmNode) *SmNode {
 	p.lv(3)
 	defer func() { p.level -= 3 }()
 	s := p.pos
@@ -778,7 +778,7 @@ func (p *smpyParser) funcDef(decs []*smNode) *smNode {
 	p.expectOp(smOpLpar)
 	args := p.params(false)
 	p.expectOp(smOpRpar)
-	var returns *smNode
+	var returns *SmNode
 	if p.op(smOpRarrow) {
 		p.pos++
 		returns = p.expression()
@@ -791,14 +791,14 @@ func (p *smpyParser) funcDef(decs []*smNode) *smNode {
 	return p.span(n, s)
 }
 
-func (p *smpyParser) classDef(decs []*smNode) *smNode {
+func (p *smpyParser) classDef(decs []*SmNode) *SmNode {
 	p.lv(3)
 	defer func() { p.level -= 3 }()
 	s := p.pos
 	p.pos++ // class
 	name := p.expectName()
 	tps := p.typeParamsOpt()
-	var bases, kws []*smNode
+	var bases, kws []*SmNode
 	if p.op(smOpLpar) {
 		p.pos++
 		if !p.op(smOpRpar) {
@@ -815,7 +815,7 @@ func (p *smpyParser) classDef(decs []*smNode) *smNode {
 	return p.span(n, s)
 }
 
-func (p *smpyParser) elseBlock() []*smNode {
+func (p *smpyParser) elseBlock() []*SmNode {
 	if !p.kw(smKwElse) {
 		return nil
 	}
@@ -824,7 +824,7 @@ func (p *smpyParser) elseBlock() []*smNode {
 	return p.block()
 }
 
-func (p *smpyParser) ifStmt() *smNode {
+func (p *smpyParser) ifStmt() *SmNode {
 	p.lv(2)
 	defer func() { p.level -= 2 }()
 	s := p.pos
@@ -832,9 +832,9 @@ func (p *smpyParser) ifStmt() *smNode {
 	test := p.namedExpression()
 	p.expectOp(smOpColon)
 	body := p.block()
-	var orelse []*smNode
+	var orelse []*SmNode
 	if p.kw(smKwElif) {
-		orelse = []*smNode{p.ifStmt()}
+		orelse = []*SmNode{p.ifStmt()}
 	} else {
 		orelse = p.elseBlock()
 	}
@@ -843,7 +843,7 @@ func (p *smpyParser) ifStmt() *smNode {
 	return p.span(n, s)
 }
 
-func (p *smpyParser) whileStmt() *smNode {
+func (p *smpyParser) whileStmt() *SmNode {
 	p.lv(2)
 	defer func() { p.level -= 2 }()
 	s := p.pos
@@ -857,7 +857,7 @@ func (p *smpyParser) whileStmt() *smNode {
 	return p.span(n, s)
 }
 
-func (p *smpyParser) forStmt() *smNode {
+func (p *smpyParser) forStmt() *SmNode {
 	p.lv(2)
 	defer func() { p.level -= 2 }()
 	s := p.pos
@@ -879,9 +879,9 @@ func (p *smpyParser) forStmt() *smNode {
 	return p.span(n, s)
 }
 
-func (p *smpyParser) withItem() *smNode {
+func (p *smpyParser) withItem() *SmNode {
 	e := p.expression()
-	var t *smNode
+	var t *SmNode
 	if p.kw(smKwAs) {
 		p.pos++
 		t = p.starTarget()
@@ -894,7 +894,7 @@ func (p *smpyParser) withItem() *smNode {
 	return n
 }
 
-func (p *smpyParser) withStmt() *smNode {
+func (p *smpyParser) withStmt() *SmNode {
 	p.lv(2)
 	defer func() { p.level -= 2 }()
 	s := p.pos
@@ -904,9 +904,9 @@ func (p *smpyParser) withStmt() *smNode {
 		p.pos++
 	}
 	p.pos++ // with
-	var items []*smNode
+	var items []*SmNode
 	if p.op(smOpLpar) {
-		var got []*smNode
+		var got []*SmNode
 		if p.tryParse(func() bool {
 			p.pos++
 			got = append(got, p.withItem())
@@ -942,14 +942,14 @@ func (p *smpyParser) withStmt() *smNode {
 	return p.span(n, s)
 }
 
-func (p *smpyParser) tryStmt() *smNode {
+func (p *smpyParser) tryStmt() *SmNode {
 	p.lv(2)
 	defer func() { p.level -= 2 }()
 	s := p.pos
 	p.pos++
 	p.expectOp(smOpColon)
 	body := p.block()
-	var handlers, orelse, finalbody []*smNode
+	var handlers, orelse, finalbody []*SmNode
 	star := -1 // -1 unknown, 0 except, 1 except*
 	for p.kw(smKwExcept) {
 		hs := p.pos
@@ -964,14 +964,14 @@ func (p *smpyParser) tryStmt() *smNode {
 		} else if star != isStar {
 			p.fail("cannot have both 'except' and 'except*' on the same 'try'")
 		}
-		var typ *smNode
+		var typ *SmNode
 		var name any
 		if isStar == 1 || !p.op(smOpColon) {
 			ts := p.pos
 			typ = p.expression()
 			if p.op(smOpComma) {
 				// PEP 758 (3.14): `except A, B:` without parentheses (no `as`)
-				elts := []*smNode{typ}
+				elts := []*SmNode{typ}
 				for p.op(smOpComma) {
 					p.pos++
 					elts = append(elts, p.expression())

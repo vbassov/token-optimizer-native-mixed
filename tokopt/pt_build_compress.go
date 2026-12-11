@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
@@ -308,7 +310,7 @@ func ptBuildCompress(command, output string) (string, bool) {
 	if len(lines) < 25 {
 		return "", true
 	}
-	isCred := func(ln string) bool { return rdMayContainCredentials(ln) && ptSearchAny(creds, ln) }
+	isCred := func(ln string) bool { return redact.RdMayContainCredentials(ln) && ptSearchAny(creds, ln) }
 	structured, ok := ptCompressBuildCommand(br, vis, gre, eg, command, output)
 	if !ok {
 		return "", false
@@ -586,7 +588,7 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	if !ok {
 		return nil, false
 	}
-	if _, ok := redactCredentials(stdout, false); !ok {
+	if _, ok := redact.RedactCredentials(stdout, false); !ok {
 		return nil, false
 	}
 	withPointer := ptBuildArchivePointer(compressed, pyx.RuneLen(stdout), expand)
@@ -601,7 +603,7 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	if j.candidate == "" {
 		return j, true
 	}
-	red, ok := redactCredentials(command, false)
+	red, ok := redact.RedactCredentials(command, false)
 	if !ok {
 		return nil, false
 	}

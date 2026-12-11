@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
@@ -27,7 +29,7 @@ import (
 
 func rdMust(t *testing.T, text string, command bool) string {
 	t.Helper()
-	out, ok := redactCredentials(text, command)
+	out, ok := redact.RedactCredentials(text, command)
 	if !ok {
 		t.Fatalf("redactCredentials(%q, %v): ok=false", text, command)
 	}
@@ -167,7 +169,7 @@ func TestRedactExistingPatternsAndGitLab(t *testing.T) {
 			t.Errorf("benign %q changed: %q", benign, got)
 		}
 	}
-	if !rdMayContainCredentials("x glpat-" + body) {
+	if !redact.RdMayContainCredentials("x glpat-" + body) {
 		t.Error("prefilter missed glpat-")
 	}
 }
@@ -369,14 +371,14 @@ func TestRedactCommandText(t *testing.T) {
 // template substitution, no anchors, no placeholder protection.
 func rdUngated(t *testing.T, text string) string {
 	t.Helper()
-	e, err := rdEngineGet()
+	e, err := redact.RdEngineGet()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range e.pats {
-		ph := "[CREDENTIAL REDACTED: " + p.label + "]"
-		keep := p.keep
-		text = pyx.ReSub(p.re, text, func(m *regexp2.Match) string {
+	for _, p := range e.Pats {
+		ph := "[CREDENTIAL REDACTED: " + p.Label + "]"
+		keep := p.Keep
+		text = pyx.ReSub(p.Re, text, func(m *regexp2.Match) string {
 			if keep {
 				if g := m.GroupByName("keep"); g != nil && len(g.Captures) > 0 {
 					return g.String() + ph
@@ -547,17 +549,17 @@ func TestRedactHandOffCases(t *testing.T) {
 	// Invalid UTF-8 is refused; a letter newer than Unicode 15.0 (U+A7CB) is
 	// redacted (redact_mask.go).
 	for _, s := range []string{"a\xffb token=x", "Ɤ\xff key=abc"} {
-		if _, ok := redactCredentials(s, false); ok {
+		if _, ok := redact.RedactCredentials(s, false); ok {
 			t.Errorf("redactCredentials(%q) ok=true, want a hand-off", s)
 		}
 	}
 	for _, s := range []string{"Привет, 世界 é token=FAKEtokVal9", "İ token=FAKEtokVal9",
 		"\U00010400 token=FAKEtokVal9", "\U0001d400 token=FAKEtokVal9", "Ɤ token=FAKEtokVal9"} {
-		if out, ok := redactCredentials(s, false); !ok || strings.Contains(out, "FAKEtokVal9") {
+		if out, ok := redact.RedactCredentials(s, false); !ok || strings.Contains(out, "FAKEtokVal9") {
 			t.Errorf("non-ASCII text %q: %q %v", s, out, ok)
 		}
 	}
-	if out, ok := redactCredentials("", false); !ok || out != "" {
+	if out, ok := redact.RedactCredentials("", false); !ok || out != "" {
 		t.Errorf("empty: %q %v", out, ok)
 	}
 }
@@ -568,7 +570,7 @@ func rdIsolateHome(t *testing.T) string {
 	for _, k := range []string{"HOME", "USERPROFILE", "TEMP", "TMP"} {
 		t.Setenv(k, home)
 	}
-	for _, k := range []string{"HOMEDRIVE", "HOMEPATH", "CLAUDE_CONFIG_DIR", rdCustomEnv} {
+	for _, k := range []string{"HOMEDRIVE", "HOMEPATH", "CLAUDE_CONFIG_DIR", redact.RdCustomEnv} {
 		t.Setenv(k, "")
 	}
 	return home
@@ -576,15 +578,15 @@ func rdIsolateHome(t *testing.T) string {
 
 func TestCustomRedactionInPlay(t *testing.T) {
 	home := rdIsolateHome(t)
-	if customRedactionInPlay() {
+	if redact.CustomRedactionInPlay() {
 		t.Fatal("nothing configured, got true")
 	}
-	t.Setenv(rdCustomEnv, "/x/patterns.json")
-	if !customRedactionInPlay() {
+	t.Setenv(redact.RdCustomEnv, "/x/patterns.json")
+	if !redact.CustomRedactionInPlay() {
 		t.Error("env var set, got false")
 	}
-	t.Setenv(rdCustomEnv, "  ")
-	if customRedactionInPlay() {
+	t.Setenv(redact.RdCustomEnv, "  ")
+	if redact.CustomRedactionInPlay() {
 		t.Error("blank env var, got true")
 	}
 	claude := filepath.Join(home, ".claude")
@@ -595,13 +597,13 @@ func TestCustomRedactionInPlay(t *testing.T) {
 	if err := os.WriteFile(settings, []byte(`{"env": {"OTHER": "1"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if customRedactionInPlay() {
+	if redact.CustomRedactionInPlay() {
 		t.Error("unrelated settings, got true")
 	}
-	if err := os.WriteFile(settings, []byte(`{"env": {"`+rdCustomEnv+`": "/p.json"}}`), 0o644); err != nil {
+	if err := os.WriteFile(settings, []byte(`{"env": {"`+redact.RdCustomEnv+`": "/p.json"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if !customRedactionInPlay() {
+	if !redact.CustomRedactionInPlay() {
 		t.Error("settings env names the file, got false")
 	}
 	if err := os.Remove(settings); err != nil {
@@ -611,19 +613,19 @@ func TestCustomRedactionInPlay(t *testing.T) {
 	if err := os.WriteFile(pf, []byte(`{"patterns": []}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if customRedactionInPlay() {
+	if redact.CustomRedactionInPlay() {
 		t.Error("default pattern file with an empty list loads natively, got true")
 	}
 	if err := os.WriteFile(pf, []byte(`{"patterns": ["MYCO-[0-9]{8}"]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if customRedactionInPlay() {
+	if redact.CustomRedactionInPlay() {
 		t.Error("a pattern whose probe verdicts are not cached yet is probed natively, got true")
 	}
 	if err := os.WriteFile(pf, []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if !customRedactionInPlay() {
+	if !redact.CustomRedactionInPlay() {
 		t.Error("a pattern file without a patterns list is a failed load, got false")
 	}
 	other, err := filepath.EvalSymlinks(t.TempDir())
@@ -638,7 +640,7 @@ func TestCustomRedactionInPlay(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", other)
-	if !customRedactionInPlay() {
+	if !redact.CustomRedactionInPlay() {
 		t.Error("CLAUDE_CONFIG_DIR pattern file exists and is broken, got false")
 	}
 }
@@ -646,7 +648,7 @@ func TestCustomRedactionInPlay(t *testing.T) {
 func TestWriteRedactStatusNoConfig(t *testing.T) {
 	home := rdIsolateHome(t)
 	now := time.Date(2026, 11, 29, 10, 20, 30, 123456789, time.UTC)
-	if !writeRedactStatus(now) {
+	if !redact.WriteRedactStatus(now) {
 		t.Fatal("writeRedactStatus = false")
 	}
 	dir := filepath.Join(home, ".claude", "token-optimizer")
@@ -662,14 +664,14 @@ func TestWriteRedactStatusNoConfig(t *testing.T) {
 	if string(got) != want {
 		t.Errorf("status file\n got %q\nwant %q", got, want)
 	}
-	if rdPyISOUTC(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)) != "2026-01-02T03:04:05+00:00" {
+	if redact.RdPyISOUTC(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)) != "2026-01-02T03:04:05+00:00" {
 		t.Error("isoformat without microseconds")
 	}
 	// json.dumps (ensure_ascii=True): non-ASCII and DEL escaped. Escapes are
 	// spelled out so no tool can turn them into characters.
 	bs := `\`
 	wantJSON := `"` + bs + "u00e9" + bs + "ud83d" + bs + "ude00" + `\"\\\n` + bs + "u0001" + bs + "u007f" + `/"`
-	if got := rdPyJSONString("\xc3\xa9\xf0\x9f\x98\x80\"\\\n\x01\x7f/"); got != wantJSON {
+	if got := redact.RdPyJSONString("\xc3\xa9\xf0\x9f\x98\x80\"\\\n\x01\x7f/"); got != wantJSON {
 		t.Errorf("json.dumps = %s", got)
 	}
 	// CLAUDE_CONFIG_DIR: the status file goes to <dir>/token-optimizer.
@@ -678,14 +680,14 @@ func TestWriteRedactStatusNoConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
-	if !writeRedactStatus(now) {
+	if !redact.WriteRedactStatus(now) {
 		t.Fatal("CLAUDE_CONFIG_DIR set to a plain directory: writeRedactStatus = false")
 	}
 	if _, err := os.Stat(filepath.Join(cfg, "token-optimizer", "redact-patterns-status.json")); err != nil {
 		t.Errorf("status file under CLAUDE_CONFIG_DIR: %v", err)
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(cfg, "missing"))
-	if writeRedactStatus(now) {
+	if redact.WriteRedactStatus(now) {
 		t.Error("CLAUDE_CONFIG_DIR naming a missing directory: Python warns on stderr, want false")
 	}
 }

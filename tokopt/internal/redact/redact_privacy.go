@@ -1,10 +1,10 @@
-package main
+package redact
 
 // redact_privacy.go: path_privacy.py (upstream 302555b5, aa752244, 2fedbedd).
 // File paths and other texts on their way OUT of a lookup key: stored for
 // display, shown or injected. Key columns (file_reads, cached_content,
 // hint_serves, ...) keep the raw path, or a re-read would stop matching.
-// Every redaction here is redactCredentials'. rdRedactForCut and rdCutText
+// Every redaction here is RedactCredentials'. RdRedactForCut and RdCutText
 // redact a text before a caller cuts it: a secret cut at the edge matches no
 // pattern, so cutting first could show part of it.
 
@@ -20,59 +20,59 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-const rdPathWithheld = "[path withheld]" // path_privacy.WITHHELD
+const RdPathWithheld = "[path withheld]" // path_privacy.WITHHELD
 
 const (
-	rdCutMargin = 6000        // redact_for_cut's default margin
-	rdNoCut     = math.MinInt // limit=None: no cut, the whole text redacted
+	RdCutMargin = 6000        // redact_for_cut's default margin
+	RdNoCut     = math.MinInt // limit=None: no cut, the whole text redacted
 )
 
-// rdRedacted is path_privacy.redacted(text): the redacted copy, ok=false when
+// RdRedacted is path_privacy.redacted(text): the redacted copy, ok=false when
 // the redactor refuses (Python: None).
-func rdRedacted(text string) (string, bool) {
-	return redactCredentials(text, false)
+func RdRedacted(text string) (string, bool) {
+	return RedactCredentials(text, false)
 }
 
-// rdSafePath is path_privacy.safe_path(text): the redacted copy for display,
+// RdSafePath is path_privacy.safe_path(text): the redacted copy for display,
 // never the raw text.
-func rdSafePath(text string) string {
-	if safe, ok := rdRedacted(text); ok {
+func RdSafePath(text string) string {
+	if safe, ok := RdRedacted(text); ok {
 		return safe
 	}
-	return rdPathWithheld
+	return RdPathWithheld
 }
 
-// rdTraced holds the failures already reported: path_privacy._trace writes one
+// RdTraced holds the failures already reported: path_privacy._trace writes one
 // stderr line per failing place, saying what failed, never the text.
-var rdTraced sync.Map
+var RdTraced sync.Map
 
-func rdTrace(why string) {
-	if _, dup := rdTraced.LoadOrStore(why, true); !dup {
-		_, _ = io.WriteString(rdWarnOut, "[Token Optimizer] text withheld: "+why+"\n")
+func RdTrace(why string) {
+	if _, dup := RdTraced.LoadOrStore(why, true); !dup {
+		_, _ = io.WriteString(RdWarnOut, "[Token Optimizer] text withheld: "+why+"\n")
 	}
 }
 
-// rdRedactForCut is path_privacy.redact_for_cut(text, limit, margin, redact):
+// RdRedactForCut is path_privacy.redact_for_cut(text, limit, margin, redact):
 // the redacted text for a caller that keeps its first limit characters
-// (rdNoCut: no cut, the whole text redacted). redact nil is redactCredentials.
+// (RdNoCut: no cut, the whole text redacted). redact nil is RedactCredentials.
 // ok=false is Python's None, after one trace line.
-func rdRedactForCut(text string, limit, margin int, redact func(string) (string, bool)) (string, bool) {
-	out, why := rdRedactForCutWhy(text, limit, margin, redact)
+func RdRedactForCut(text string, limit, margin int, redact func(string) (string, bool)) (string, bool) {
+	out, why := RdRedactForCutWhy(text, limit, margin, redact)
 	if why != "" {
-		rdTrace(why)
+		RdTrace(why)
 		return "", false
 	}
 	return out, true
 }
 
-// rdRedactForCutStrict is redact_for_cut(..., strict=True): Python raises to
+// RdRedactForCutStrict is redact_for_cut(..., strict=True): Python raises to
 // the caller instead of tracing, so ok=false is the caller's to handle.
-func rdRedactForCutStrict(text string, limit, margin int, redact func(string) (string, bool)) (string, bool) {
-	out, why := rdRedactForCutWhy(text, limit, margin, redact)
+func RdRedactForCutStrict(text string, limit, margin int, redact func(string) (string, bool)) (string, bool) {
+	out, why := RdRedactForCutWhy(text, limit, margin, redact)
 	return out, why == ""
 }
 
-// rdRedactForCutWhy is the body of redact_for_cut; why != "" is a failure.
+// RdRedactForCutWhy is the body of redact_for_cut; why != "" is a failure.
 //
 // Redaction shrinks text, so a secret cut at the edge of a bounded input could
 // move into the kept part. The input therefore ends where no secret value can
@@ -82,11 +82,11 @@ func rdRedactForCutStrict(text string, limit, margin int, redact func(string) (s
 // kept: the part that is the same with either quote closed at the edge, back
 // to the last space. The input is bounded because two patterns are quadratic
 // in the length of one line. Indices are code points, as in Python.
-func rdRedactForCutWhy(text string, limit, margin int, redact func(string) (string, bool)) (string, string) {
+func RdRedactForCutWhy(text string, limit, margin int, redact func(string) (string, bool)) (string, string) {
 	native := redact == nil
 	run := func(s string) (string, string) {
 		if native {
-			out, why := redactCredentialsWhy(s, false)
+			out, why := RedactCredentialsWhy(s, false)
 			if why != "" {
 				rdLastRefusal.Store(why)
 				return "", "the redactor refused (" + why + ")"
@@ -99,7 +99,7 @@ func rdRedactForCutWhy(text string, limit, margin int, redact func(string) (stri
 		}
 		return out, ""
 	}
-	if limit == rdNoCut {
+	if limit == RdNoCut {
 		return run(text)
 	}
 	edge := max(0, limit) + margin
@@ -110,32 +110,32 @@ func rdRedactForCutWhy(text string, limit, margin int, redact func(string) (stri
 		return "", "text that is not UTF-8"
 	}
 	rs := []rune(text)
-	st, why := rdCustomCached()
+	st, why := RdCustomCached()
 	if why != "" {
 		return "", "custom redaction patterns unavailable"
 	}
-	if len(st.patterns) > 0 {
-		e, err := rdEngineGet()
+	if len(st.Patterns) > 0 {
+		e, err := RdEngineGet()
 		if err != nil {
 			return "", "the redactor refused (" + rdRefuseEngine + ")"
 		}
 		e = e.budgeted(len(text))
 		var out []rune
-		if !rdHasNewer(text) {
-			out, err = e.redactCustom(rs, st.patterns)
+		if !RdHasNewer(text) {
+			out, err = e.redactCustom(rs, st.Patterns)
 		} else {
-			// As in redactCredentialsWhy: newer letters read both ways, the
+			// As in RedactCredentialsWhy: newer letters read both ways, the
 			// result keeps nothing either reading removes (redact_mask.go).
 			var s string
 			s, err = rdBothReadings(text, rdLabelsOf(st), func(m string) (string, []int32, error) {
 				mr := []rune(m)
-				o, org, err := e.redactCustomT(mr, rdIota(len(mr)), st.patterns)
+				o, org, err := e.redactCustomT(mr, RdIota(len(mr)), st.Patterns)
 				return string(o), org, err
 			})
 			out = []rune(s)
 		}
 		if errors.Is(err, errRdMaskExhausted) || errors.Is(err, errRdDisagree) || errors.Is(err, pyx.ErrPyreTimeout) {
-			return "", "the redactor refused (" + rdRefuseWhy(err) + ")"
+			return "", "the redactor refused (" + RdRefuseWhy(err) + ")"
 		}
 		if err != nil {
 			return "", "a custom redaction pattern failed"
@@ -185,40 +185,40 @@ func rdCommonPrefix(a, b []rune) int {
 	return n
 }
 
-// rdCutText is path_privacy.cut_text(text, keep, mark): text when it fits,
+// RdCutText is path_privacy.cut_text(text, keep, mark): text when it fits,
 // else its first keep characters, redacted before the cut, plus mark; "" when
 // the redactor refuses.
-func rdCutText(text string, keep int, mark string) string {
+func RdCutText(text string, keep int, mark string) string {
 	if pyx.RuneLen(text) <= keep {
 		return text
 	}
-	safe, ok := rdRedactForCut(text, keep, rdCutMargin, nil)
+	safe, ok := RdRedactForCut(text, keep, RdCutMargin, nil)
 	if !ok {
 		return ""
 	}
 	return pyx.RuneHead(safe, keep) + mark
 }
 
-// rdShownPlace is path_privacy.shown_place(path): a file name for "... in
+// RdShownPlace is path_privacy.shown_place(path): a file name for "... in
 // <name>"; plain words when the name is hidden (emit_safety_gate needs a
 // place it can parse).
-func rdShownPlace(path string) string {
+func RdShownPlace(path string) string {
 	name := path
 	if i := strings.LastIndexAny(path, `\/`); i >= 0 {
 		name = path[i+1:]
 	}
-	if rdSafePath(name) == name {
+	if RdSafePath(name) == name {
 		return name
 	}
 	return "this file"
 }
 
-// rdReadHint is path_privacy.read_hint(path, offset): how to read the rest of
+// RdReadHint is path_privacy.read_hint(path, offset): how to read the rest of
 // a file. A hidden path is never offered as a Read argument; a visible one is
 // a real JSON string literal (json.dumps(ensure_ascii=False)), so quotes,
 // backslashes and line breaks in a name stay one argument.
-func rdReadHint(path string, offset int) string {
-	shown := rdSafePath(path)
+func RdReadHint(path string, offset int) string {
+	shown := RdSafePath(path)
 	off := strconv.Itoa(offset)
 	if shown != path {
 		return "For more lines: call Read on this file with offset=" + off + ", limit=200\n" +
@@ -229,11 +229,11 @@ func rdReadHint(path string, offset int) string {
 		"To load the entire file as-is, call Read(file_path=" + quoted + ") again."
 }
 
-// rdShownList is path_privacy.shown_list(paths).
-func rdShownList(paths []string) []string {
+// RdShownList is path_privacy.shown_list(paths).
+func RdShownList(paths []string) []string {
 	out := make([]string, len(paths))
 	for i, p := range paths {
-		out[i] = rdSafePath(p)
+		out[i] = RdSafePath(p)
 	}
 	return out
 }

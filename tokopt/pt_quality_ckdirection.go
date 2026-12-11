@@ -18,6 +18,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -199,12 +201,12 @@ func taskUserText(e *platform.Env, rec pyx.JsonObj) string {
 }
 
 // ptQRedactIngest is credential_patterns.redact_credentials(text) (no custom
-// patterns: the callers check customRedactionInPlay once). ok=false: the
+// patterns: the callers check redact.CustomRedactionInPlay once). ok=false: the
 // redactor refused the text, and the caller stores nothing (fail closed).
 func ptQRedactIngest(text string) (string, bool) {
-	out, ok := redactCredentials(text, false)
+	out, ok := redact.RedactCredentials(text, false)
 	if !ok {
-		rdTrace("the credential redactor refused a transcript text; no checkpoint is written")
+		redact.RdTrace("the credential redactor refused a transcript text; no checkpoint is written")
 	}
 	return out, ok
 }

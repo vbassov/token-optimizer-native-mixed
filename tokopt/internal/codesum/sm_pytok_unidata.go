@@ -1,4 +1,4 @@
-package main
+package codesum
 
 // sm_pytok_unidata.go: GENERATED from CPython 3.12.13 unicodedata (Unicode 15.0.0)
 // by gen_unidata.py (see the sm-parse notes). Do not edit.

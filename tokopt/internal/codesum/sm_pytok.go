@@ -1,7 +1,7 @@
-package main
+package codesum
 
 // sm_pytok.go: the CPython 3.12 tokenizer (Parser/tokenizer.c, string input,
-// exec mode) for smParsePython. It runs over the whole source up front and
+// exec mode) for SmParsePython. It runs over the whole source up front and
 // produces the token array the parser walks (pegen tokenizes lazily, but any
 // tokenizer error is an error of the whole parse either way).
 //

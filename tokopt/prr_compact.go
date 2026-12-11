@@ -30,6 +30,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -197,7 +199,7 @@ func prrCompactBoundaryID(line []byte, where string) (id string, sure bool) {
 	if typ == "system" && (sub == "compact_boundary" || sub == "microcompact_boundary") || ics == true {
 		uv, _ := pyx.JsonObjGet(row, "uuid")
 		if us, isStr := uv.(string); isStr && us != "" {
-			return "u:" + prrRuneHead(us, 80), true
+			return "u:" + codesum.PrrRuneHead(us, 80), true
 		}
 		buf := append(append([]byte(where), 0), bytes.Trim(line, " \t\n\r\v\f")...)
 		sum := sha1.Sum(buf)

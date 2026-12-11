@@ -25,6 +25,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -231,7 +233,7 @@ func ssSplitSection(body, title string) (section, rest string, found bool) {
 	return section, strings.Join(restLines, "\n"), true
 }
 
-// ssNeutralize is _neutralize_recovered_body(text, limit); limit rdNoCut is
+// ssNeutralize is _neutralize_recovered_body(text, limit); limit redact.RdNoCut is
 // limit=None (no cut). The text is redacted BEFORE the cut (a cut secret
 // matches no pattern); no redactor, no text (fail closed, one trace line).
 func ssNeutralize(text string, limit int) string {
@@ -241,7 +243,7 @@ func ssNeutralize(text string, limit int) string {
 	if pyx.HookTextUnsure(text) {
 		pyx.PtQFail("recovered body that is not UTF-8")
 	}
-	text, ok := rdRedactForCut(text, limit, rdCutMargin, nil)
+	text, ok := redact.RdRedactForCut(text, limit, redact.RdCutMargin, nil)
 	if !ok {
 		return ""
 	}
@@ -265,7 +267,7 @@ func ssNeutralize(text string, limit int) string {
 		g3, _ := pyx.PtQGroup(m, 3)
 		return g1 + "[" + g2 + "]" + g3
 	}, 0)
-	if limit != rdNoCut && pyx.RuneLen(text) > limit {
+	if limit != redact.RdNoCut && pyx.RuneLen(text) > limit {
 		text = pyx.RuneHead(text, limit) + "\n[... truncated]"
 	}
 	return text
@@ -468,7 +470,7 @@ func ssIntelDigest(db *platform.SqlDB) string {
 		case []byte:
 			pyx.PtQFail("intel summary stored as a blob (bytes in an f-string)")
 		default:
-			summary = rdSafePath(pcPyStr(x))
+			summary = redact.RdSafePath(pcPyStr(x))
 		}
 		lines := pyx.SplitLines(summary)
 		if len(lines) == 0 {

@@ -1,4 +1,4 @@
-package main
+package codesum
 
 // sm_ast.go: the Python syntax tree the structure map needs, in the shape of
 // CPython's `ast` module. Every node mirrors an `ast` class: Kind is the class
@@ -6,7 +6,7 @@ package main
 // Name/Attribute/Subscript/Starred/List/Tuple is left out: it is a constant per
 // position and nothing in the port reads it).
 //
-// Producers: smParsePython (sm_pyparse*.go: the equivalent of ast.parse) and the
+// Producers: SmParsePython (sm_pyparse*.go: the equivalent of ast.parse) and the
 // oracle loader in sm_ast_json_test.go. Consumers: smUnparse (sm_unparse*.go:
 // ast.unparse), the outline builder (sm_python.go) and the code-map indexer
 // (cm_index.go).
@@ -36,14 +36,14 @@ type smConst struct {
 // strings in Val as a []string (List stays nil).
 type smField struct {
 	Name   string
-	Node   *smNode
-	List   []*smNode
+	Node   *SmNode
+	List   []*SmNode
 	Val    any
 	IsList bool
 }
 
-// smNode is one ast node.
-type smNode struct {
+// SmNode is one ast node.
+type SmNode struct {
 	Kind      string
 	Lineno    int // 1-based; 0 for nodes that have no position (arguments, comprehension, withitem, ...)
 	EndLineno int
@@ -64,7 +64,7 @@ var smOperatorKinds = map[string]bool{
 }
 
 // field returns the named field (nil when the class has none).
-func (n *smNode) field(name string) *smField {
+func (n *SmNode) field(name string) *smField {
 	for i := range n.F {
 		if n.F[i].Name == name {
 			return &n.F[i]
@@ -74,7 +74,7 @@ func (n *smNode) field(name string) *smField {
 }
 
 // node is the child node of a field (nil for None or a missing field).
-func (n *smNode) node(name string) *smNode {
+func (n *SmNode) Node(name string) *SmNode {
 	if f := n.field(name); f != nil {
 		return f.Node
 	}
@@ -82,7 +82,7 @@ func (n *smNode) node(name string) *smNode {
 }
 
 // list is the node list of a field (nil for a missing field).
-func (n *smNode) list(name string) []*smNode {
+func (n *SmNode) List(name string) []*SmNode {
 	if f := n.field(name); f != nil {
 		return f.List
 	}
@@ -90,7 +90,7 @@ func (n *smNode) list(name string) []*smNode {
 }
 
 // str is the string scalar of a field ("" for None or a missing field).
-func (n *smNode) str(name string) string {
+func (n *SmNode) Str(name string) string {
 	if f := n.field(name); f != nil {
 		if s, ok := f.Val.(string); ok {
 			return s
@@ -100,13 +100,13 @@ func (n *smNode) str(name string) string {
 }
 
 // isNoneStr reports whether a string field is present and None.
-func (n *smNode) isNoneStr(name string) bool {
+func (n *SmNode) isNoneStr(name string) bool {
 	f := n.field(name)
 	return f != nil && f.Val == nil && f.Node == nil && !f.IsList
 }
 
 // integer is the int scalar of a field (0 for None or a missing field).
-func (n *smNode) integer(name string) int64 {
+func (n *SmNode) Integer(name string) int64 {
 	if f := n.field(name); f != nil {
 		if v, ok := f.Val.(int64); ok {
 			return v
@@ -116,7 +116,7 @@ func (n *smNode) integer(name string) int64 {
 }
 
 // constVal is Constant.value.
-func (n *smNode) constVal() (smConst, bool) {
+func (n *SmNode) constVal() (smConst, bool) {
 	if f := n.field("value"); f != nil {
 		c, ok := f.Val.(smConst)
 		return c, ok
@@ -124,10 +124,10 @@ func (n *smNode) constVal() (smConst, bool) {
 	return smConst{}, false
 }
 
-// smChildren is ast.iter_child_nodes (operators omitted: they are leaves that no
+// SmChildren is ast.iter_child_nodes (operators omitted: they are leaves that no
 // consumer inspects), fields in order, list items in order, None skipped.
-func smChildren(n *smNode) []*smNode {
-	var out []*smNode
+func SmChildren(n *SmNode) []*SmNode {
+	var out []*SmNode
 	for i := range n.F {
 		f := &n.F[i]
 		if f.IsList {
@@ -143,14 +143,14 @@ func smChildren(n *smNode) []*smNode {
 	return out
 }
 
-// smWalk is ast.walk: breadth-first through a deque, popleft then extend with the
+// SmWalk is ast.walk: breadth-first through a deque, popleft then extend with the
 // children (the order ast.walk yields).
-func smWalk(root *smNode, visit func(*smNode)) {
-	queue := []*smNode{root}
+func SmWalk(root *SmNode, visit func(*SmNode)) {
+	queue := []*SmNode{root}
 	for len(queue) > 0 {
 		n := queue[0]
 		queue = queue[1:]
-		queue = append(queue, smChildren(n)...)
+		queue = append(queue, SmChildren(n)...)
 		visit(n)
 	}
 }
@@ -158,8 +158,8 @@ func smWalk(root *smNode, visit func(*smNode)) {
 // smDocstring is ast.get_docstring(node, clean=False) for Module, ClassDef,
 // FunctionDef and AsyncFunctionDef: the value of a leading string-constant
 // expression statement.
-func smDocstring(n *smNode) (string, bool) {
-	body := n.list("body")
+func smDocstring(n *SmNode) (string, bool) {
+	body := n.List("body")
 	if len(body) == 0 {
 		return "", false
 	}
@@ -167,7 +167,7 @@ func smDocstring(n *smNode) (string, bool) {
 	if first.Kind != "Expr" {
 		return "", false
 	}
-	v := first.node("value")
+	v := first.Node("value")
 	if v == nil || v.Kind != "Constant" {
 		return "", false
 	}

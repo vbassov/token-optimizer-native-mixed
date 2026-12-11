@@ -1,4 +1,4 @@
-package main
+package redact
 
 // redact_custom.go: credential_patterns._custom_state() without Python.
 //
@@ -20,28 +20,28 @@ package main
 //     is skipped and recorded, the others load), the duplicate check, and the
 //     safety probe [_run_safety_probe]: verdicts cached for the file's hash are
 //     used, otherwise the probe runs in process under the same time budget
-//     (redact_probe.go) and its verdicts are cached by writeRedactStatus;
+//     (redact_probe.go) and its verdicts are cached by WriteRedactStatus;
 //   - the side effects of the first _custom_state() call of a process
 //     [_persist_custom_status, then one stderr line per error], done by
-//     writeRedactStatus, which also writes the probe cache when this process
+//     WriteRedactStatus, which also writes the probe cache when this process
 //     measured the verdicts [_cache_probe_verdicts].
 //
-// What still makes rdCustomLoad return a reason (callers hand off or withhold
+// What still makes RdCustomLoad return a reason (callers hand off or withhold
 // the write):
 //
-//   - rdWhyCustomFailed: a failed load, Python's RedactionConfigError (a
+//   - RdWhyCustomFailed: a failed load, Python's RedactionConfigError (a
 //     missing or unreadable explicit file, a stat error, a file over 1 MB,
 //     undecodable bytes, bad JSON, no "patterns" list, a relative path).
 //     Python withholds every redacted write then; the hand-off keeps that
 //     fail-closed (with no interpreter the hook does nothing at all);
-//   - rdWhyCustom: a state this port cannot reproduce exactly: a regex pyre
+//   - RdWhyCustom: a state this port cannot reproduce exactly: a regex pyre
 //     refuses that Python may accept (inline (?a)/(?L), \N{...},
 //     empty-body repeats, case-insensitive backreferences, ... unless the
 //     ReDoS lint rejects the entry anyway), a label that is not valid UTF-8,
 //     a JSON document or settings value this port does not
 //     follow, an unusual path spelling, or an internal regex error.
 //
-// rdCustomProblem says which of these it was, for a clear error.
+// RdCustomProblem says which of these it was, for a clear error.
 //
 // A custom pattern is only accepted when pyx.ReCompile's translation is exact (see
 // pyre.go). Lookarounds, backreferences, named groups and the
@@ -79,11 +79,11 @@ const (
 	rdStatusFile         = "redact-patterns-status.json"
 	rdProbeCacheFile     = "redact-probe-cache.json"
 
-	// Why rdCustomLoad cannot answer (also the hand-off reason names).
-	rdWhyHome         = "claude_config_dir"
-	rdWhyCustom       = "custom_redact"        // a state this port cannot reproduce exactly
-	rdWhyCustomFailed = "custom_redact_failed" // RedactionConfigError: fail closed
-	rdWhyStatus       = "redact_status"
+	// Why RdCustomLoad cannot answer (also the hand-off reason names).
+	RdWhyHome         = "claude_config_dir"
+	RdWhyCustom       = "custom_redact"        // a state this port cannot reproduce exactly
+	RdWhyCustomFailed = "custom_redact_failed" // RedactionConfigError: fail closed
+	RdWhyStatus       = "redact_status"
 
 	rdPyUnicodeFlag = 32 // re.UNICODE: set on every str pattern
 )
@@ -99,47 +99,47 @@ const rdBenignSample = "The quick brown fox jumps over the lazy dog while the se
 // rdCustomState is one load: where the status file goes, the compiled patterns
 // in Python's order, and what Python records about it.
 type rdCustomState struct {
-	dir        string // <claude home>/token-optimizer
-	source     string // str(path): the pattern file, whether or not it exists; "" = None
+	Dir        string // <claude home>/token-optimizer
+	Source     string // str(path): the pattern file, whether or not it exists; "" = None
 	failure    string // state.failure of a failed load (then patterns is empty); "" = None
-	sha        string // sha256 of the file bytes read; "" = None
-	patterns   []rdPattern
-	duplicates int
-	rejected   int
-	errors     []string    // state.errors, in Python's order
-	probed     []rdVerdict // verdicts this process measured (not in the cache file yet); nil = none
+	Sha        string // sha256 of the file bytes read; "" = None
+	Patterns   []RdPattern
+	Duplicates int
+	Rejected   int
+	Errors     []string    // state.errors, in Python's order
+	Probed     []rdVerdict // verdicts this process measured (not in the cache file yet); nil = none
 }
 
 // reject is _reject_entry.
 func (st *rdCustomState) reject(msg string) {
-	st.errors = append(st.errors, msg)
-	st.rejected++
+	st.Errors = append(st.Errors, msg)
+	st.Rejected++
 }
 
 // rdCandidate is one entry that compiled and is not a duplicate.
 type rdCandidate struct {
 	index       int // 1-based entry number
-	pat         rdPattern
+	pat         RdPattern
 	labelUnsure bool // the label is one this port cannot place exactly (matters only if loaded)
 }
 
-// rdCustomDetail says which entry made the last rdCustomLoad refuse.
+// rdCustomDetail says which entry made the last RdCustomLoad refuse.
 var rdCustomDetail string
 
-// rdCustomProblem is the clear error for callers that must keep a write
+// RdCustomProblem is the clear error for callers that must keep a write
 // withheld: blocked=true when the custom patterns cannot be applied.
-func rdCustomProblem() (msg string, blocked bool) {
-	_, why := rdCustomLoad()
+func RdCustomProblem() (msg string, blocked bool) {
+	_, why := RdCustomLoad()
 	if why == "" {
 		return "", false
 	}
 	what := "the custom redaction setup could not be read"
 	switch why {
-	case rdWhyCustomFailed:
+	case RdWhyCustomFailed:
 		what = "the custom redaction file failed to load"
-	case rdWhyCustom:
+	case RdWhyCustom:
 		what = "the custom redaction file uses something this version cannot run"
-	case rdWhyHome:
+	case RdWhyHome:
 		what = "CLAUDE_CONFIG_DIR could not be resolved"
 	}
 	if rdCustomDetail != "" {
@@ -152,32 +152,32 @@ func rdCustomProblem() (msg string, blocked bool) {
 // text Python appends to a stat, read or parse failure is reduced to the class.
 func (st *rdCustomState) fail(msg string) (*rdCustomState, string) {
 	st.failure = msg
-	st.errors = append(st.errors, msg)
-	return st, rdWhyCustomFailed
+	st.Errors = append(st.Errors, msg)
+	return st, RdWhyCustomFailed
 }
 
-// rdCustomLoad is _load_custom_patterns. why is "" when st is exact;
+// RdCustomLoad is _load_custom_patterns. why is "" when st is exact;
 // otherwise one of the rdWhy* names and the caller must not redact natively
-// (for rdWhyCustomFailed st holds the failure for the status file).
+// (for RdWhyCustomFailed st holds the failure for the status file).
 // It writes nothing (the safety probe, when it has to run, runs in memory).
-func rdCustomLoad() (st *rdCustomState, why string) {
+func RdCustomLoad() (st *rdCustomState, why string) {
 	rdCustomDetail = ""
-	home, why := rdClaudeHome()
+	home, why := RdClaudeHome()
 	if why != "" {
 		return nil, why
 	}
 	dir := filepath.Join(home, "token-optimizer")
-	path, explicit, why := rdCustomPath(home)
-	if why == rdWhyCustomFailed {
+	path, explicit, why := RdCustomPath(home)
+	if why == RdWhyCustomFailed {
 		// path is the setting as written here. state.source is only the
 		// environment variable, not a value read from settings.json.
-		st = &rdCustomState{dir: dir, source: pyx.StripSpace(os.Getenv(rdCustomEnv))}
-		return st.fail(rdCustomEnv + " must be an absolute path (after ~ and env expansion), got " + pyx.ReprStr(path))
+		st = &rdCustomState{Dir: dir, Source: pyx.StripSpace(os.Getenv(RdCustomEnv))}
+		return st.fail(RdCustomEnv + " must be an absolute path (after ~ and env expansion), got " + pyx.ReprStr(path))
 	}
 	if why != "" {
 		return nil, why
 	}
-	st = &rdCustomState{dir: dir, source: path}
+	st = &rdCustomState{Dir: dir, Source: path}
 	rdCustomDetail = path
 	fi, err := os.Stat(path)
 	switch {
@@ -186,11 +186,11 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 		if err != nil && !os.IsNotExist(err) {
 			return st.fail("could not stat file (OSError)")
 		}
-		return st.fail(rdCustomEnv + " points to a path that is missing or not a regular file")
+		return st.fail(RdCustomEnv + " points to a path that is missing or not a regular file")
 	case err == nil || os.IsNotExist(err): // is_file() is False: nothing to load
 		return st, ""
 	default:
-		return nil, rdWhyCustom // is_file() may swallow this error or raise it
+		return nil, RdWhyCustom // is_file() may swallow this error or raise it
 	}
 	if fi.Size() > rdCustomMaxFile {
 		return st.fail("file is larger than 1 MB; not loaded")
@@ -200,7 +200,7 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 		return st.fail("could not read file (OSError)")
 	}
 	sum := sha256.Sum256(raw)
-	st.sha = hex.EncodeToString(sum[:])
+	st.Sha = hex.EncodeToString(sum[:])
 	body := bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}) // decode("utf-8-sig")
 	if !utf8.Valid(body) {
 		return st.fail("could not parse file (UnicodeDecodeError)")
@@ -208,7 +208,7 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 	data, err := pyx.JsonLoads(string(body))
 	if err != nil {
 		if errors.Is(err, pyx.ErrPyJSONUnsure) {
-			return nil, rdWhyCustom
+			return nil, RdWhyCustom
 		}
 		return st.fail("could not parse file (JSONDecodeError)")
 	}
@@ -219,7 +219,7 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 		return st.fail(`top level must be an object with a "patterns" list`)
 	}
 	if len(entries) > rdCustomMaxPatterns {
-		st.errors = append(st.errors, fmt.Sprintf("%d patterns listed; only the first %d are used",
+		st.Errors = append(st.Errors, fmt.Sprintf("%d patterns listed; only the first %d are used",
 			len(entries), rdCustomMaxPatterns))
 		entries = entries[:rdCustomMaxPatterns]
 	}
@@ -229,8 +229,8 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 	}
 	seen := map[key]bool{}
 	builtin := map[key]bool{}
-	for _, b := range rdBuiltins {
-		builtin[key{b.src, rdPyUnicodeFlag | b.flags}] = true
+	for _, b := range RdBuiltins {
+		builtin[key{b.Src, rdPyUnicodeFlag | b.Flags}] = true
 	}
 	var cands []rdCandidate
 	for i, entry := range entries {
@@ -239,14 +239,14 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 		switch {
 		case r.unsure:
 			rdCustomDetail = where + " of " + path
-			return nil, rdWhyCustom
+			return nil, RdWhyCustom
 		case r.reject != "":
 			st.reject(where + ": " + r.reject)
 			continue
 		}
-		k := key{r.pat.src, r.pat.flags}
+		k := key{r.pat.Src, r.pat.Flags}
 		if builtin[k] || seen[k] {
-			st.duplicates++
+			st.Duplicates++
 			continue
 		}
 		seen[k] = true
@@ -256,11 +256,11 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 		return st, ""
 	}
 	// _run_safety_probe: cached verdicts for this content, else measure now.
-	verdicts, probed, ok := rdSafetyVerdicts(dir, st.sha, cands)
+	verdicts, probed, ok := rdSafetyVerdicts(dir, st.Sha, cands)
 	if !ok {
-		return nil, rdWhyCustom
+		return nil, RdWhyCustom
 	}
-	st.probed = probed
+	st.Probed = probed
 	for _, c := range cands {
 		v, present := verdicts[c.index]
 		msg, rejected := rdVerdictText(v, present)
@@ -270,43 +270,43 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 		}
 		if c.labelUnsure {
 			rdCustomDetail = "label of entry " + strconv.Itoa(c.index) + " of " + path
-			return nil, rdWhyCustom
+			return nil, RdWhyCustom
 		}
-		st.patterns = append(st.patterns, c.pat)
+		st.Patterns = append(st.Patterns, c.pat)
 	}
 	return st, ""
 }
 
-// rdClaudeHome is platform.ClaudeHome for redaction, which fails closed: a
+// RdClaudeHome is platform.ClaudeHome for redaction, which fails closed: a
 // CLAUDE_CONFIG_DIR that is set but not usable (where platform.ClaudeHome falls back
-// to ~/.claude) leaves the custom patterns unknown (rdWhyHome), and so does a
-// missing profile folder (rdWhyStatus).
-func rdClaudeHome() (home, why string) {
+// to ~/.claude) leaves the custom patterns unknown (RdWhyHome), and so does a
+// missing profile folder (RdWhyStatus).
+func RdClaudeHome() (home, why string) {
 	cfg, err := platform.ClaudeConfigDir()
 	if err != nil {
-		return "", rdWhyHome
+		return "", RdWhyHome
 	}
 	if cfg != "" {
 		return cfg, ""
 	}
 	h, ok := platform.UserHome()
 	if !ok {
-		return "", rdWhyStatus
+		return "", RdWhyStatus
 	}
 	return filepath.Join(h, ".claude"), ""
 }
 
-// rdCustomPath is _resolve_custom_patterns_path: the file and whether the user
-// named it. why is rdWhyCustomFailed when Python fails the load (a relative
-// path) and rdWhyCustom when the answer depends on something this port does
+// RdCustomPath is _resolve_custom_patterns_path: the file and whether the user
+// named it. why is RdWhyCustomFailed when Python fails the load (a relative
+// path) and RdWhyCustom when the answer depends on something this port does
 // not follow.
-func rdCustomPath(home string) (path string, explicit bool, why string) {
+func RdCustomPath(home string) (path string, explicit bool, why string) {
 	def := filepath.Join(home, "token-optimizer", rdPatternsFile)
-	raw := pyx.StripSpace(os.Getenv(rdCustomEnv))
+	raw := pyx.StripSpace(os.Getenv(RdCustomEnv))
 	if raw == "" {
-		v, sure := rdSettingsEnv(home, rdCustomEnv)
+		v, sure := rdSettingsEnv(home, RdCustomEnv)
 		if !sure {
-			return "", false, rdWhyCustom
+			return "", false, RdWhyCustom
 		}
 		raw = v
 	}
@@ -320,7 +320,7 @@ func rdCustomPath(home string) (path string, explicit bool, why string) {
 		return def, false, ""
 	}
 	p, why := rdExpandPath(raw)
-	if why == rdWhyCustomFailed {
+	if why == RdWhyCustomFailed {
 		return raw, true, why // the failure message quotes the setting
 	}
 	if why != "" {
@@ -389,7 +389,7 @@ func rdSettingsEnv(home, name string) (val string, sure bool) {
 
 // rdEntry is the outcome of _compile_custom_entry up to the duplicate check.
 type rdEntry struct {
-	pat         rdPattern
+	pat         RdPattern
 	reject      string // Python's rejection text after "entry N: "; "" = compiled
 	unsure      bool   // this port cannot tell what Python does with the entry
 	labelUnsure bool   // compiled, but the label is one this port cannot place exactly
@@ -459,8 +459,8 @@ func rdCompileEntry(entry any) rdEntry {
 		return rej(broad)
 	}
 	return rdEntry{
-		pat: rdPattern{label: label, src: src, flags: flags, re: re,
-			keep: re.GroupNumberFromName("keep") >= 0},
+		pat: RdPattern{Label: label, Src: src, Flags: flags, Re: re,
+			Keep: re.GroupNumberFromName("keep") >= 0},
 		// The label lands in the redacted text: it must be valid UTF-8 (an
 		// unpaired surrogate is not). Letters newer than Unicode 15.0 are
 		// fine: the mask of redact_mask.go avoids every label's runes.
@@ -641,13 +641,13 @@ func rdQuantifierAt(src string, i int) (int, bool) {
 }
 
 const (
-	rdLintNested = "nested unbounded quantifiers can backtrack exponentially " +
+	RdLintNested = "nested unbounded quantifiers can backtrack exponentially " +
 		"(a repeated group containing *, + or {n,})"
-	rdLintAlternation = "a repeated alternation with overlapping or empty branches can backtrack exponentially"
+	RdLintAlternation = "a repeated alternation with overlapping or empty branches can backtrack exponentially"
 )
 
-// rdRedosLint is _redos_lint != None: true when the lint rejects src.
-func rdRedosLint(src string) bool { return rdRedosLintMsg(src) != "" }
+// RdRedosLint is _redos_lint != None: true when the lint rejects src.
+func RdRedosLint(src string) bool { return rdRedosLintMsg(src) != "" }
 
 // rdRedosLintMsg is _redos_lint: the error text, "" = None. src is walked byte
 // by byte; a branch's first character is the whole rune.
@@ -759,13 +759,13 @@ func rdRedosLintMsg(src string) string {
 			}
 			if unbounded {
 				if done.inner {
-					return rdLintNested
+					return RdLintNested
 				}
 				firsts := map[string]bool{}
 				count := 0
 				for _, b := range done.branches {
 					if b.empty {
-						return rdLintAlternation
+						return RdLintAlternation
 					}
 					if b.first != "" {
 						count++
@@ -773,7 +773,7 @@ func rdRedosLintMsg(src string) string {
 					}
 				}
 				if len(firsts) != count {
-					return rdLintAlternation
+					return RdLintAlternation
 				}
 			}
 			parent := stack[len(stack)-1]
@@ -834,23 +834,23 @@ var rdCustomMemo struct {
 	set bool
 }
 
-// rdCustomCached is the process-wide _custom_state(): loaded once per
+// RdCustomCached is the process-wide _custom_state(): loaded once per
 // environment (a different environment, as in tests, loads again).
-func rdCustomCached() (*rdCustomState, string) {
-	sig := strings.Join([]string{os.Getenv(rdCustomEnv), os.Getenv("CLAUDE_CONFIG_DIR"),
+func RdCustomCached() (*rdCustomState, string) {
+	sig := strings.Join([]string{os.Getenv(RdCustomEnv), os.Getenv("CLAUDE_CONFIG_DIR"),
 		os.Getenv("USERPROFILE"), os.Getenv("HOME")}, "\x00")
 	m := &rdCustomMemo
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.set || m.sig != sig {
-		m.st, m.why = rdCustomLoad()
+		m.st, m.why = RdCustomLoad()
 		m.sig, m.set = sig, true
 	}
 	return m.st, m.why
 }
 
-// rdCustomReset forgets the loaded state (tests that rewrite the files).
-func rdCustomReset() {
+// RdCustomReset forgets the loaded state (tests that rewrite the files).
+func RdCustomReset() {
 	rdCustomMemo.mu.Lock()
 	rdCustomMemo.set = false
 	rdCustomMemo.mu.Unlock()
@@ -865,23 +865,23 @@ func rdStatusBody(st *rdCustomState, now time.Time) string {
 		if s == "" {
 			return "null"
 		}
-		return rdPyJSONString(s)
+		return RdPyJSONString(s)
 	}
 	var b strings.Builder
 	b.WriteString("{\n  \"source\": ")
-	b.WriteString(orNull(st.source))
+	b.WriteString(orNull(st.Source))
 	b.WriteString(",\n  \"sha256\": ")
-	b.WriteString(orNull(st.sha))
+	b.WriteString(orNull(st.Sha))
 	b.WriteString(",\n  \"active\": " + strconv.FormatBool(st.failure == ""))
 	b.WriteString(",\n  \"failure\": " + orNull(st.failure))
 	b.WriteString(",\n  \"patterns_loaded\": ")
-	b.WriteString(strconv.Itoa(len(st.patterns)))
+	b.WriteString(strconv.Itoa(len(st.Patterns)))
 	b.WriteString(",\n  \"entries_rejected\": ")
-	b.WriteString(strconv.Itoa(st.rejected))
+	b.WriteString(strconv.Itoa(st.Rejected))
 	b.WriteString(",\n  \"duplicates_skipped\": ")
-	b.WriteString(strconv.Itoa(st.duplicates))
+	b.WriteString(strconv.Itoa(st.Duplicates))
 	b.WriteString(",\n  \"errors\": ")
-	errs := st.errors
+	errs := st.Errors
 	if len(errs) > rdStatusMaxErrors {
 		errs = errs[:rdStatusMaxErrors]
 	}
@@ -894,12 +894,12 @@ func rdStatusBody(st *rdCustomState, now time.Time) string {
 				b.WriteString(",")
 			}
 			b.WriteString("\n    ")
-			b.WriteString(rdPyJSONString(e))
+			b.WriteString(RdPyJSONString(e))
 		}
 		b.WriteString("\n  ]")
 	}
 	b.WriteString(",\n  \"updated_at\": ")
-	b.WriteString(rdPyJSONString(rdPyISOUTC(now)))
+	b.WriteString(RdPyJSONString(RdPyISOUTC(now)))
 	b.WriteString("\n}")
 	return b.String()
 }
@@ -908,8 +908,8 @@ func rdStatusBody(st *rdCustomState, now time.Time) string {
 // custom redaction is off, once per pattern-file content ("" afterwards, or
 // when nothing is wrong). A pattern this port cannot run is told the same way.
 func rdPopWarning() string {
-	st, why := rdCustomLoad()
-	home, homeWhy := rdClaudeHome()
+	st, why := RdCustomLoad()
+	home, homeWhy := RdClaudeHome()
 	if why == "" || homeWhy != "" {
 		return "" // without a home there is nowhere to remember it was said
 	}
@@ -918,20 +918,20 @@ func rdPopWarning() string {
 		return hex.EncodeToString(h[:])
 	}
 	var msg, key string
-	if why == rdWhyCustomFailed {
-		source := st.source
+	if why == RdWhyCustomFailed {
+		source := st.Source
 		if source == "" {
 			source = "None"
 		}
 		msg = "[Token Optimizer] Custom credential redaction is INACTIVE: " + st.failure +
 			" (file: " + source + "). Tool outputs and file contents are not being written " +
 			"to local caches until the pattern file is fixed or removed."
-		if key = st.sha; key == "" {
+		if key = st.Sha; key == "" {
 			key = sum(source + "|" + st.failure)
 		}
 	} else {
-		msg, _ = rdCustomProblem()
-		path, _, _ := rdCustomPath(home)
+		msg, _ = RdCustomProblem()
+		path, _, _ := RdCustomPath(home)
 		raw, _ := os.ReadFile(path)
 		key = sum(why + "|" + string(raw))
 	}
@@ -946,34 +946,34 @@ func rdPopWarning() string {
 	return msg
 }
 
-// rdHandOffNotice runs where a hook skips a call: a broken redaction pattern
+// RdHandOffNotice runs where a hook skips a call: a broken redaction pattern
 // file is told to the user once, and then the notice is the hook's only output.
-func rdHandOffNotice(out io.Writer) {
+func RdHandOffNotice(out io.Writer) {
 	if msg := rdPopWarning(); msg != "" {
 		_, _ = io.WriteString(out, pyx.JsonDumps(pyx.JsonObj{{K: "systemMessage", V: msg}}, true, false)+"\n")
 	}
 }
 
-// rdWarnOut is where _warn prints (sys.stderr); tests replace it.
-var rdWarnOut io.Writer = os.Stderr
+// RdWarnOut is where _warn prints (sys.stderr); tests replace it.
+var RdWarnOut io.Writer = os.Stderr
 
-// writeRedactStatus mirrors the side effects of the first
+// WriteRedactStatus mirrors the side effects of the first
 // credential_patterns._custom_state() call of a process, in Python's order:
 // the probe cache when this process measured the verdicts
 // [_cache_probe_verdicts, inside _load_custom_patterns], the status file
 // <claude home>/token-optimizer/redact-patterns-status.json
 // [_persist_custom_status], then one stderr line per state.errors entry.
-// It returns false when rdCustomLoad gives a reason (the caller hands off or
+// It returns false when RdCustomLoad gives a reason (the caller hands off or
 // withholds the write); a failed load is still recorded, once per process.
 // Write errors are swallowed as in Python. The status file is written in text
 // mode (Path.write_text), so on Windows every "\n" becomes "\r\n".
-func writeRedactStatus(now time.Time) bool {
-	st, why := rdCustomLoad()
+func WriteRedactStatus(now time.Time) bool {
+	st, why := RdCustomLoad()
 	switch why {
 	case "":
 		rdReportLoad(st, now)
 		return true
-	case rdWhyCustomFailed:
+	case RdWhyCustomFailed:
 		rdFailedOnce.Do(func() { rdReportLoad(st, now) })
 	}
 	return false
@@ -982,24 +982,24 @@ func writeRedactStatus(now time.Time) bool {
 var rdFailedOnce sync.Once
 
 func rdReportLoad(st *rdCustomState, now time.Time) {
-	if st.probed != nil {
-		rdCacheProbeVerdicts(st.dir, st.sha, st.probed, now)
+	if st.Probed != nil {
+		rdCacheProbeVerdicts(st.Dir, st.Sha, st.Probed, now)
 	}
 	rdPersistStatus(st, now)
-	source := st.source
+	source := st.Source
 	if source == "" {
 		source = "None"
 	}
-	for _, e := range st.errors {
-		_, _ = io.WriteString(rdWarnOut, "[token-optimizer] custom redaction patterns ("+source+"): "+e+"\n")
+	for _, e := range st.Errors {
+		_, _ = io.WriteString(RdWarnOut, "[token-optimizer] custom redaction patterns ("+source+"): "+e+"\n")
 	}
 }
 
 // rdPersistStatus is _persist_custom_status (best effort).
 func rdPersistStatus(st *rdCustomState, now time.Time) {
 	body := strings.ReplaceAll(rdStatusBody(st, now), "\n", "\r\n")
-	if err := os.MkdirAll(st.dir, 0o777); err != nil {
+	if err := os.MkdirAll(st.Dir, 0o777); err != nil {
 		return
 	}
-	_ = platform.WriteStringAtomic(filepath.Join(st.dir, rdStatusFile), body, 0o666)
+	_ = platform.WriteStringAtomic(filepath.Join(st.Dir, rdStatusFile), body, 0o666)
 }

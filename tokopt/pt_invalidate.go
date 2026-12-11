@@ -12,6 +12,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -72,7 +74,7 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 	if !ptSessionIDOK(sid) {
 		return nil, false
 	}
-	red, ok := redactCredentials(filePath, false)
+	red, ok := redact.RedactCredentials(filePath, false)
 	if !ok {
 		return nil, false
 	}
@@ -112,7 +114,7 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 				return nil, false
 			}
 			if out.action != ptMarkerNothing {
-				if _, ok := redactCredentials(sid, false); !ok {
+				if _, ok := redact.RedactCredentials(sid, false); !ok {
 					platform.PtHandOff("edit_first_read_marker")
 					return nil, false
 				}

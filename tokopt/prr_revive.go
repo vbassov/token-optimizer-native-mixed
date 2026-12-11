@@ -23,6 +23,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -132,7 +135,7 @@ func prrReviveEnabled(snap, language, band string) (enabled, ok bool) {
 
 // prrPlanRevive plans serve(); false = hand off. job.revive stays nil when
 // serve() returns before archiving (the file changed since handle_read's stat).
-func prrPlanRevive(job *prrJob, result *prrSummary, filePath, language, band, content, toolUseID string) bool {
+func prrPlanRevive(job *prrJob, result *codesum.PrrSummary, filePath, language, band, content, toolUseID string) bool {
 	e := job.entry
 	fc, fst, ok := ptTextRead(filePath)
 	if !ok {
@@ -142,7 +145,7 @@ func prrPlanRevive(job *prrJob, result *prrSummary, filePath, language, band, co
 	if fst.ModTime().UnixNano() != e.mtimeNS || fst.Size() != e.sizeBytes {
 		return true
 	}
-	orig := result.fileTokens
+	orig := result.FileTokens
 	if orig == 0 {
 		orig = pyx.PtEstimateTokens(content)
 	}
@@ -151,8 +154,8 @@ func prrPlanRevive(job *prrJob, result *prrSummary, filePath, language, band, co
 		prrHandOff("first_read_revive_redact")
 		return false
 	}
-	safe, ok1 := redactCredentials(fc, false)
-	safePath, ok2 := redactCredentials(filePath, false)
+	safe, ok1 := redact.RedactCredentials(fc, false)
+	safePath, ok2 := redact.RedactCredentials(filePath, false)
 	if !ok1 || !ok2 {
 		prrHandOff("first_read_revive_redact")
 		return false
@@ -165,7 +168,7 @@ func prrPlanRevive(job *prrJob, result *prrSummary, filePath, language, band, co
 	}
 	r := &prrRevive{key: key, safeContent: safe, safePath: safePath, language: language, band: band, origChars: pyx.RuneLen(fc),
 		mtimeNS: e.mtimeNS, size: e.sizeBytes, origTokens: orig, toolUseID: toolUseID, parentSID: job.parentSID}
-	context := "[Token Optimizer] First-read code outline.\n" + ptBuildArchivePointer(result.text, pyx.RuneLen(fc), expand)
+	context := "[Token Optimizer] First-read code outline.\n" + ptBuildArchivePointer(result.Text, pyx.RuneLen(fc), expand)
 	limit := prrMaxAddlContext
 	if prrHookContextSaved() {
 		limit = prrStrictAddlContext

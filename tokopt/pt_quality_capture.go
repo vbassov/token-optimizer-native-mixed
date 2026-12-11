@@ -19,6 +19,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -276,7 +278,7 @@ func compactCapture(e *platform.Env, a ptQCaptureArgs, dry bool) string {
 		return cpPath
 	}
 
-	if !e.SkipRedactGuard && (customRedactionInPlay() || !ptRedactStatusSure()) {
+	if !e.SkipRedactGuard && (redact.CustomRedactionInPlay() || !ptRedactStatusSure()) {
 		pyx.PtQFail("custom redaction or an unwritable redaction status: " + ptRedactStatusWhy())
 	}
 	if !dry && e.RedactStatus != nil {

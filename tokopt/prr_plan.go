@@ -16,6 +16,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -316,7 +319,7 @@ func prrContextIgnored(filePath string) (hit, ok bool) {
 	if len(patterns) > 200 {
 		patterns = patterns[:200]
 	}
-	name := prrBaseName(filePath)
+	name := codesum.PrrBaseName(filePath)
 	for _, pat := range patterns {
 		m1, ok1 := ptFnmatch(filePath, pat)
 		if !ok1 {
@@ -377,7 +380,7 @@ func prrBinaryFinding(filePath, ext string, size int64) (msg string, tokens int6
 	if ext == ".pdf" {
 		suggestion = "Extract text first (`pdftotext`), read specific pages (pages: param), or summarize externally."
 	}
-	msg = "[Token Optimizer] " + rdSafePath(prrBaseName(filePath)) + " is a " + ext + " file (" +
+	msg = "[Token Optimizer] " + redact.RdSafePath(codesum.PrrBaseName(filePath)) + " is a " + ext + " file (" +
 		strconv.FormatFloat(sizeMB, 'f', 1, 64) + "MB, ~" + prrThousands(est) + " estimated tokens). " + suggestion
 	return msg, est, true
 }
@@ -692,7 +695,7 @@ func prrPlan(data []byte) *prrJob {
 	if !ok1 || !ok2 {
 		return prrNo("range")
 	}
-	ext, ok := prrSuffix(filePath)
+	ext, ok := codesum.PrrSuffix(filePath)
 	if !ok {
 		return prrNo("suffix")
 	}
@@ -713,7 +716,7 @@ func prrPlan(data []byte) *prrJob {
 		if st, err := os.Stat(filePath); err == nil {
 			tokens = ptTokensFromBytes(st.Size())
 		}
-		name := rdSafePath(prrBaseName(filePath))
+		name := redact.RdSafePath(codesum.PrrBaseName(filePath))
 		sv, ok := prrPlanSavings("contextignore_block", tokens, sid, name)
 		if !ok {
 			return nil
@@ -891,9 +894,9 @@ func prrPlanFirst(job *prrJob, mode, language string, saveCtx bool, filePath str
 			if !prrNeedRedaction(job) {
 				return nil
 			}
-			safe, ok := redactCredentials(fc, false)
+			safe, ok := redact.RedactCredentials(fc, false)
 			if !ok {
-				return prrNo(rdRefusalTag())
+				return prrNo(redact.RdRefusalTag())
 			}
 			cachedContent = &safe
 			e.contentHash = ptSHA256Hex(safe)
@@ -920,7 +923,7 @@ func prrPlanFirst(job *prrJob, mode, language string, saveCtx bool, filePath str
 		return prrNo("flag")
 	}
 	if shadow && offset == 0 && limit == 0 && size >= 16*1024 && size <= 2*1024*1024 {
-		supported, ok := prrStructureSupported(filePath)
+		supported, ok := codesum.PrrStructureSupported(filePath)
 		if !ok {
 			return prrNo("structure_support")
 		}
@@ -947,7 +950,7 @@ func prrPlanFirst(job *prrJob, mode, language string, saveCtx bool, filePath str
 // cached row is one the redactor leaves as it is. A legacy raw row (written
 // before rows were redacted) or one the redactor cannot check is not.
 func prrOldRowClean(oldContent string) bool {
-	safe, ok := redactCredentials(oldContent, false)
+	safe, ok := redact.RedactCredentials(oldContent, false)
 	return ok && safe == oldContent
 }
 
@@ -977,9 +980,9 @@ func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language stri
 		if !prrNeedRedaction(job) {
 			return nil
 		}
-		safe, ok := redactCredentials(fc, false)
+		safe, ok := redact.RedactCredentials(fc, false)
 		if !ok {
-			return prrNo(rdRefusalTag())
+			return prrNo(redact.RdRefusalTag())
 		}
 		if newHash := ptSHA256Hex(safe); newHash != oldHash {
 			if len(safe) <= ptMaxContentCacheBytes {
@@ -992,7 +995,7 @@ func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language stri
 			// legacy raw row (one the redactor would still change, or cannot
 			// check) is never diffed: the host does the full read.
 			if safe == fc && !strings.Contains(oldContent, "[CREDENTIAL REDACTED:") && prrOldRowClean(oldContent) {
-				name := rdSafePath(prrBaseName(filePath))
+				name := redact.RdSafePath(codesum.PrrBaseName(filePath))
 				if d := prrComputeDelta(oldContent, safe, name); d != nil {
 					oldTokens, deltaTokens := pyx.PtEstimateTokens(fc), pyx.PtEstimateTokens(d.text)
 					// a diff no smaller than the file would cost more than a full re-read
@@ -1045,9 +1048,9 @@ func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language stri
 				if !prrNeedRedaction(job) {
 					return nil
 				}
-				safe, ok := redactCredentials(fc, false)
+				safe, ok := redact.RedactCredentials(fc, false)
 				if !ok {
-					return prrNo(rdRefusalTag())
+					return prrNo(redact.RdRefusalTag())
 				}
 				job.cacheOp, job.cacheText, job.cacheHash = prrCacheReread, safe, ptSHA256Hex(safe)
 				e.contentHash = job.cacheHash
@@ -1059,7 +1062,7 @@ func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language stri
 		if !ptCompressionLogSure() {
 			return prrNo("redact")
 		}
-		name := rdSafePath(prrBaseName(filePath))
+		name := redact.RdSafePath(codesum.PrrBaseName(filePath))
 		debit := e.deltaDebit
 		e.deltaDebit = 0
 		sv, ok := prrPlanSavings("delta_read_reread", debit, job.sid, name+": full reread after delta")
@@ -1120,10 +1123,10 @@ func prrPlanRedundant(job *prrJob, e *prrEntry, mode, language string, saveCtx b
 	e.readCount++
 	e.lastAccess = now
 	tokens := e.tokensEst
-	var summary *prrSummary
+	var summary *codesum.PrrSummary
 	reason := "unsupported_language"
 	eligible := false
-	supported, ok := prrStructureSupported(filePath)
+	supported, ok := codesum.PrrStructureSupported(filePath)
 	if !ok {
 		return prrNo("structure_support")
 	}
@@ -1132,16 +1135,16 @@ func prrPlanRedundant(job *prrJob, e *prrEntry, mode, language string, saveCtx b
 		if !ok {
 			return prrNo("read")
 		}
-		summary, ok = prrSummarize(filePath, content, offset, limit, tokens, int64(len(content)))
+		summary, ok = codesum.PrrSummarize(filePath, content, offset, limit, tokens, int64(len(content)))
 		if !ok {
 			return prrNo("structure_parse")
 		}
-		reason = summary.reason
-		if summary.eligible {
+		reason = summary.Reason
+		if summary.Eligible {
 			switch {
-			case summary.confidence < 0.75:
+			case summary.Confidence < 0.75:
 				reason = "low_confidence"
-			case saveCtx && pyx.RuneLen(summary.text) > prrStrictCap(summary):
+			case saveCtx && pyx.RuneLen(summary.Text) > prrStrictCap(summary):
 				reason = "hook_context_cap"
 			default:
 				eligible = true // _summarize_redundant_read says "ok"
@@ -1149,7 +1152,7 @@ func prrPlanRedundant(job *prrJob, e *prrEntry, mode, language string, saveCtx b
 		}
 	}
 	structure(job.fun, eligible, reason)
-	name := rdSafePath(prrBaseName(filePath)) // shown and logged redacted
+	name := redact.RdSafePath(codesum.PrrBaseName(filePath)) // shown and logged redacted
 	readReason := "redundant_read_" + strconv.FormatInt(e.readCount, 10)
 	// codemap_reread.try_outline can serve an outline for a declined summary.
 	if !eligible {
@@ -1165,7 +1168,7 @@ func prrPlanRedundant(job *prrJob, e *prrEntry, mode, language string, saveCtx b
 	var replType, fp any
 	var replTokens int64
 	if summary != nil {
-		conf, replType, fp, replTokens = summary.confidence, summary.replacementType, summary.fingerprint, summary.tokens
+		conf, replType, fp, replTokens = summary.Confidence, summary.ReplacementType, summary.Fingerprint, summary.Tokens
 	}
 	switch {
 	case mode == "shadow" || mode == "warn" || (mode == "soft_block" && !eligible):
@@ -1223,7 +1226,7 @@ func prrPlanOutlineDeny(job *prrJob, e *prrEntry, served *cmServed, mode, langua
 
 // prrPlanStructureDeny is the eligible-structure branch: the re-read is denied
 // and answered with the structure map (a short reason alone from the second time).
-func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *prrSummary, mode, language string, saveCtx bool, filePath string,
+func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *codesum.PrrSummary, mode, language string, saveCtx bool, filePath string,
 	offset, limit, tokens int64, name, readReason string) *prrJob {
 	// the structure-map beta telemetry logs one more row (prr_structbeta.go).
 	// The flag is tri-state: a set env var decides alone, and only "beta" enables.
@@ -1240,18 +1243,18 @@ func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *prrSummary, mode, l
 	}
 	exit(job.fun, "structure_eligible")
 	repeat := int64(1)
-	if summary.fingerprint == e.fingerprint {
+	if summary.Fingerprint == e.fingerprint {
 		repeat = e.repeat + 1
 	}
-	e.fingerprint, e.replType, e.repeat, e.structReason, e.structConf = summary.fingerprint, summary.replacementType, repeat, "ok", summary.confidence
+	e.fingerprint, e.replType, e.repeat, e.structReason, e.structConf = summary.Fingerprint, summary.ReplacementType, repeat, "ok", summary.Confidence
 	var context string
 	replTokens := int64(10)
-	reason := name + " is unchanged and already in context; using " + summary.replacementType + " view."
+	reason := name + " is unchanged and already in context; using " + summary.ReplacementType + " view."
 	if repeat == 1 {
-		replTokens = summary.tokens
+		replTokens = summary.Tokens
 		context = "[Token Optimizer] " + name + " is unchanged (already read this session).\n" +
-			"Using " + summary.replacementType + " view (~" + prrThousands(max(0, tokens-summary.tokens)) + " tokens saved).\n" +
-			"You can still Edit this file directly, or Read a specific range (offset/limit) for full content.\n\n" + summary.text
+			"Using " + summary.ReplacementType + " view (~" + prrThousands(max(0, tokens-summary.Tokens)) + " tokens saved).\n" +
+			"You can still Edit this file directly, or Read a specific range (offset/limit) for full content.\n\n" + summary.Text
 		limitChars := 2600
 		if saveCtx {
 			limitChars = 1000
@@ -1263,7 +1266,7 @@ func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *prrSummary, mode, l
 		reason = "[Token Optimizer] " + name + " is unchanged, already in context, and was already summarized in this session. You can still Edit this file or Read a specific range."
 	}
 	netSaved := max(0, tokens-replTokens)
-	sv, ok := prrPlanSavings("structure_map", netSaved, job.sid, name+":"+summary.replacementType+":repeat="+strconv.FormatInt(repeat, 10))
+	sv, ok := prrPlanSavings("structure_map", netSaved, job.sid, name+":"+summary.ReplacementType+":repeat="+strconv.FormatInt(repeat, 10))
 	if !ok {
 		return nil
 	}
@@ -1278,9 +1281,9 @@ func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *prrSummary, mode, l
 	job.entry = e
 	job.savings = sv
 	job.decName, job.decReason = "block", readReason
-	conf := summary.confidence
+	conf := summary.Confidence
 	job.decision = prrDecisionExtra(mode, language, true, "structure_map_repeat_"+strconv.FormatInt(repeat, 10), offset, limit,
-		summary.replacementType, tokens, replTokens, netSaved, summary.fingerprint, repeat, saveCtx, &conf)
+		summary.ReplacementType, tokens, replTokens, netSaved, summary.Fingerprint, repeat, saveCtx, &conf)
 	job.decision = jsonObjSet(job.decision, "actual_substitution", true)
 	job.stdoutJSON = prrDenyJSON(reason, context)
 	if !prrNeedRedaction(job) {

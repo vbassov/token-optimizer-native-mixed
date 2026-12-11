@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -239,7 +241,7 @@ func colCtdParent(p string) string {
 
 // colCtdStoredCommand is counted_subagents._stored_command(command).
 func colCtdStoredCommand(cmd string) string {
-	red, ok := redactCredentials(cmd, false)
+	red, ok := redact.RedactCredentials(cmd, false)
 	if !ok {
 		colFail("counted_redact_command")
 	}

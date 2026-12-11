@@ -12,6 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -32,7 +35,7 @@ type cmCovered struct {
 func cmSessionIDFromEnv() string {
 	for _, k := range []string{"CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"} {
 		if v := pyx.StripSpace(os.Getenv(k)); v != "" {
-			return prrRuneHead(v, 80)
+			return codesum.PrrRuneHead(v, 80)
 		}
 	}
 	return "unknown"
@@ -87,7 +90,7 @@ func cmLogFailure(stage, code string) {
 	}
 	defer db.Close()
 	if _, err := db.Exec("INSERT INTO codemap_failures (ts_epoch, stage, code) VALUES (?, ?, ?)",
-		platform.PtNow(), prrRuneHead(stage, 32), prrRuneHead(code, 64)); err == nil {
+		platform.PtNow(), codesum.PrrRuneHead(stage, 32), codesum.PrrRuneHead(code, 64)); err == nil {
 		_ = db.Commit()
 	}
 }
@@ -217,7 +220,7 @@ func cmLogLookup(snap, command string, answerTokens int64, covered []cmCovered, 
 	var eventID int64
 	_, err = db.Exec("INSERT INTO codemap_events (timestamp, ts_epoch, session_id, kind, command, root_hash, "+
 		"answer_tokens, covered, status) VALUES (?,?,?,?,?,?,?,?,?)",
-		pyx.PtPyNowISO(time.Now()), now, sid, "lookup", prrRuneHead(command, 40), rootHash,
+		pyx.PtPyNowISO(time.Now()), now, sid, "lookup", codesum.PrrRuneHead(command, 40), rootHash,
 		answerTokens, pyx.JsonDumps(cov, true, false), "pending")
 	if err == nil {
 		if row, qerr := db.QueryRow("SELECT last_insert_rowid()"); qerr == nil && row != nil {
@@ -267,7 +270,7 @@ func cmLogLookup(snap, command string, answerTokens int64, covered []cmCovered, 
 func cmBookSavings(snap, eventType string, tokens int64, sessionID, detail string) bool {
 	s, ok := prrPlanSavings(eventType, tokens, sessionID, detail)
 	if !ok {
-		smNoteUnmatched(eventType, "savings_price")
+		codesum.SmNoteUnmatched(eventType, "savings_price")
 		return false
 	}
 	return write(s, snap)
@@ -380,6 +383,6 @@ func cmLogOutlineServed(snap, filePath string, fileTokens, outlineTokens int64, 
 		db.Close()
 	}
 	if net > 0 {
-		cmBookSavings(snap, "codemap_outline", net, sessionID, rdSafePath(prrBaseName(filePath))+":codemap_outline")
+		cmBookSavings(snap, "codemap_outline", net, sessionID, redact.RdSafePath(codesum.PrrBaseName(filePath))+":codemap_outline")
 	}
 }

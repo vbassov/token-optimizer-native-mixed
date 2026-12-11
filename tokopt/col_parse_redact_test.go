@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 )
 
 // TestColTopicWithheldWhenCustomRedactionFails: a custom pattern file that
@@ -13,7 +15,7 @@ import (
 func TestColTopicWithheldWhenCustomRedactionFails(t *testing.T) {
 	home := rdIsolateHome(t)
 	rdSeedPatterns(t, filepath.Join(home, ".claude"), `{"patterns": [`, "")
-	t.Cleanup(rdCustomReset)
+	t.Cleanup(redact.RdCustomReset)
 	colRedactProblemOnce = sync.Once{}
 	var warn strings.Builder
 	e := &colEnv{Warn: func(s string) { warn.WriteString(s) }}

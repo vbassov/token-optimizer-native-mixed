@@ -1,13 +1,13 @@
-package main
+package codesum
 
 // sm_pyparse_pat.go: the match statement (PEP 634) and its patterns.
 
 // matchStmt parses `match subject: NEWLINE INDENT case_block+ DEDENT`, or
 // returns nil (position unchanged) when the statement is not a match
 // statement ("match" is a soft keyword).
-func (p *smpyParser) matchStmt() *smNode {
+func (p *smpyParser) matchStmt() *SmNode {
 	s := p.pos
-	var subject *smNode
+	var subject *SmNode
 	if !p.tryParse(func() bool {
 		p.pos++ // match
 		subject = p.subjectExpr()
@@ -25,7 +25,7 @@ func (p *smpyParser) matchStmt() *smNode {
 		p.fail("expected an indented block")
 	}
 	p.pos++
-	var cases []*smNode
+	var cases []*SmNode
 	for p.soft("case") {
 		cases = append(cases, p.caseBlock())
 	}
@@ -39,7 +39,7 @@ func (p *smpyParser) matchStmt() *smNode {
 }
 
 // subject_expr: star_named_expression ',' star_named_expressions? | named_expression
-func (p *smpyParser) subjectExpr() *smNode {
+func (p *smpyParser) subjectExpr() *SmNode {
 	s := p.pos
 	first := p.starNamedExpression()
 	if !p.op(smOpComma) {
@@ -48,7 +48,7 @@ func (p *smpyParser) subjectExpr() *smNode {
 		}
 		return first
 	}
-	elts := []*smNode{first}
+	elts := []*SmNode{first}
 	for p.op(smOpComma) {
 		p.pos++
 		if !p.startsStarExpr() {
@@ -59,12 +59,12 @@ func (p *smpyParser) subjectExpr() *smNode {
 	return p.tuple(elts, s)
 }
 
-func (p *smpyParser) caseBlock() *smNode {
+func (p *smpyParser) caseBlock() *SmNode {
 	p.lv(2)
 	defer p.unlv(2)
 	p.pos++ // case
 	pat := p.patterns()
-	var guard *smNode
+	var guard *SmNode
 	if p.kw(smKwIf) {
 		p.pos++
 		guard = p.namedExpression()
@@ -97,11 +97,11 @@ func (p *smpyParser) startsPattern() bool {
 }
 
 // patterns: open_sequence_pattern | pattern
-func (p *smpyParser) patterns() *smNode {
+func (p *smpyParser) patterns() *SmNode {
 	s := p.pos
 	first := p.maybeStarPattern()
 	if p.op(smOpComma) {
-		pats := []*smNode{first}
+		pats := []*SmNode{first}
 		for p.op(smOpComma) {
 			p.pos++
 			if !p.startsPattern() {
@@ -119,7 +119,7 @@ func (p *smpyParser) patterns() *smNode {
 	return first
 }
 
-func (p *smpyParser) maybeStarPattern() *smNode {
+func (p *smpyParser) maybeStarPattern() *SmNode {
 	if p.op(smOpStar) {
 		s := p.pos
 		p.pos++
@@ -147,7 +147,7 @@ func (p *smpyParser) captureTargetName() string {
 }
 
 // pattern: as_pattern | or_pattern
-func (p *smpyParser) pattern() *smNode {
+func (p *smpyParser) pattern() *SmNode {
 	p.lv(2)
 	defer p.unlv(2)
 	s := p.pos
@@ -162,13 +162,13 @@ func (p *smpyParser) pattern() *smNode {
 	return or
 }
 
-func (p *smpyParser) orPattern() *smNode {
+func (p *smpyParser) orPattern() *SmNode {
 	s := p.pos
 	first := p.closedPattern()
 	if !p.op(smOpVbar) {
 		return first
 	}
-	pats := []*smNode{first}
+	pats := []*SmNode{first}
 	for p.op(smOpVbar) {
 		p.pos++
 		pats = append(pats, p.closedPattern())
@@ -178,14 +178,14 @@ func (p *smpyParser) orPattern() *smNode {
 	return p.span(n, s)
 }
 
-func (p *smpyParser) matchValue(v *smNode, s int) *smNode {
+func (p *smpyParser) matchValue(v *SmNode, s int) *SmNode {
 	n := p.node("MatchValue", 1)
 	n.F = append(n.F, smpyF("value", v))
 	return p.span(n, s)
 }
 
 // signedNumber: NUMBER | '-' NUMBER, plus the complex_number forms.
-func (p *smpyParser) numberPattern() *smNode {
+func (p *smpyParser) numberPattern() *SmNode {
 	s := p.pos
 	neg := false
 	if p.op(smOpMinus) {
@@ -223,12 +223,12 @@ func (p *smpyParser) numberPattern() *smNode {
 	return p.binop(v, op, im, s)
 }
 
-func (p *smpyParser) toksConst(i int) *smNode {
+func (p *smpyParser) toksConst(i int) *SmNode {
 	return p.constNode(p.numberValue(i), i)
 }
 
 // nameOrAttr: NAME ('.' NAME)*
-func (p *smpyParser) nameOrAttr() *smNode {
+func (p *smpyParser) nameOrAttr() *SmNode {
 	s := p.pos
 	e := p.nameNode(p.pos)
 	p.pos++
@@ -242,7 +242,7 @@ func (p *smpyParser) nameOrAttr() *smNode {
 	return e
 }
 
-func (p *smpyParser) closedPattern() *smNode {
+func (p *smpyParser) closedPattern() *SmNode {
 	p.lv(2)
 	defer p.unlv(2)
 	s := p.pos
@@ -303,7 +303,7 @@ func (p *smpyParser) closedPattern() *smNode {
 			}
 			first := p.maybeStarPattern()
 			if p.op(smOpComma) {
-				pats := []*smNode{first}
+				pats := []*SmNode{first}
 				for p.op(smOpComma) {
 					p.pos++
 					if p.op(smOpRpar) {
@@ -321,7 +321,7 @@ func (p *smpyParser) closedPattern() *smNode {
 			return first
 		case smOpLsqb:
 			p.pos++
-			var pats []*smNode
+			var pats []*SmNode
 			for !p.op(smOpRsqb) {
 				pats = append(pats, p.maybeStarPattern())
 				if !p.op(smOpComma) {
@@ -339,15 +339,15 @@ func (p *smpyParser) closedPattern() *smNode {
 	return nil
 }
 
-func (p *smpyParser) seqPattern(pats []*smNode, s int) *smNode {
+func (p *smpyParser) seqPattern(pats []*SmNode, s int) *SmNode {
 	n := p.node("MatchSequence", 1)
 	n.F = append(n.F, smpyL("patterns", pats))
 	return p.span(n, s)
 }
 
-func (p *smpyParser) classPattern(cls *smNode, s int) *smNode {
+func (p *smpyParser) classPattern(cls *SmNode, s int) *SmNode {
 	p.pos++ // '('
-	var pats, kwPats []*smNode
+	var pats, kwPats []*SmNode
 	var kwAttrs []string
 	for !p.op(smOpRpar) {
 		if p.name() && p.opAt(p.pos+1, smOpEqual) {
@@ -373,7 +373,7 @@ func (p *smpyParser) classPattern(cls *smNode, s int) *smNode {
 }
 
 // literalExprOrAttr: a mapping key (literal_expr | attr).
-func (p *smpyParser) mappingKey() *smNode {
+func (p *smpyParser) mappingKey() *SmNode {
 	s := p.pos
 	t := p.t()
 	switch t.typ {
@@ -410,10 +410,10 @@ func (p *smpyParser) mappingKey() *smNode {
 	return nil
 }
 
-func (p *smpyParser) mappingPattern() *smNode {
+func (p *smpyParser) mappingPattern() *SmNode {
 	s := p.pos
 	p.pos++ // '{'
-	var keys, pats []*smNode
+	var keys, pats []*SmNode
 	var rest any
 	for !p.op(smOpRbrace) {
 		if p.op(smOpDoubleStar) {

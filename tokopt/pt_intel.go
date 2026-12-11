@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -164,7 +166,7 @@ func ptSummarize(re *ptIntelRegexps, toolName, output string) string {
 	// Redact before extracting: the path pattern cuts long paths, and a cut key
 	// matches no pattern. The window runs past the 50,000-char sample for the
 	// same reason. No redactor: the counts only.
-	safe, ok := rdRedactForCut(output, 50_000+ptIntelRedactMargin, rdCutMargin, nil)
+	safe, ok := redact.RdRedactForCut(output, 50_000+ptIntelRedactMargin, redact.RdCutMargin, nil)
 	if !ok {
 		return strings.Join(parts, "\n")
 	}
@@ -327,7 +329,7 @@ func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, re
 	// path_privacy.redact_for_cut(text, _DECISION_REDACT_WINDOW, strict=True):
 	// redacted before the width cuts below. It reads up to ~18,000 characters
 	// (the whole text with custom patterns), past the plan's Unicode check.
-	red, ok := rdRedactForCutStrict(text, ptDecisionRedactWindow, rdCutMargin, nil)
+	red, ok := redact.RdRedactForCutStrict(text, ptDecisionRedactWindow, redact.RdCutMargin, nil)
 	if !ok {
 		return nil, ptRedactStatusSure()
 	}

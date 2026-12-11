@@ -17,6 +17,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -70,7 +72,7 @@ func rgNativeStdin(capBytes int) *hookInput {
 func rgSkip(kind, reason string, now time.Time) int {
 	platform.RgRecordHandOff(kind, reason, now)
 	if kind == "sessionstart" { // the others do not show a hook's systemMessage reliably
-		rdHandOffNotice(ptTextStdout(os.Stdout))
+		redact.RdHandOffNotice(ptTextStdout(os.Stdout))
 	}
 	return 0
 }

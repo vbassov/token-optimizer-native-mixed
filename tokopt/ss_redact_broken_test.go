@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -13,7 +15,7 @@ import (
 func TestSsRedactionBrokenPatternsHide(t *testing.T) {
 	home := rdIsolateHome(t)
 	rdSeedPatterns(t, filepath.Join(home, ".claude"), `{"patterns": `, "")
-	t.Cleanup(rdCustomReset)
+	t.Cleanup(redact.RdCustomReset)
 	secret := "AKIA" + strings.Repeat("A", 16)
 
 	c := &ssCtx{env: &platform.Env{}}

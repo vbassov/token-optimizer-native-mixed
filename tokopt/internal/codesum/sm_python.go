@@ -1,4 +1,4 @@
-package main
+package codesum
 
 // sm_python.go: structure_map.summarize_python_source and everything under it
 // (module structure collection, signature building, the four renderings, the
@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -21,14 +23,14 @@ import (
 const smPyRecursionBudget = 960
 
 // smRenderExpr is _render_expr: ast.unparse, else the fallback renderer.
-func smRenderExpr(n *smNode) string {
+func smRenderExpr(n *SmNode) string {
 	if s, ok := smUnparse(n); ok {
 		return s
 	}
 	return smFallbackRender(n)
 }
 
-func smRenderAll(nodes []*smNode) []string {
+func smRenderAll(nodes []*SmNode) []string {
 	out := make([]string, 0, len(nodes))
 	for _, n := range nodes {
 		out = append(out, smRenderExpr(n))
@@ -37,11 +39,11 @@ func smRenderAll(nodes []*smNode) []string {
 }
 
 // smFallbackRender is _fallback_render_expr (used only where ast.unparse raises).
-func smFallbackRender(n *smNode) string {
+func smFallbackRender(n *SmNode) string {
 	if n == nil {
 		return "NoneType"
 	}
-	join := func(items []*smNode) string {
+	join := func(items []*SmNode) string {
 		parts := make([]string, 0, len(items))
 		for _, it := range items {
 			parts = append(parts, smFallbackRender(it))
@@ -50,20 +52,20 @@ func smFallbackRender(n *smNode) string {
 	}
 	switch n.Kind {
 	case "Name":
-		return n.str("id")
+		return n.Str("id")
 	case "Attribute":
-		return smFallbackRender(n.node("value")) + "." + n.str("attr")
+		return smFallbackRender(n.Node("value")) + "." + n.Str("attr")
 	case "Constant":
 		c, _ := n.constVal()
 		return smConstRepr(c)
 	case "Subscript":
-		return smFallbackRender(n.node("value")) + "[" + smFallbackRender(n.node("slice")) + "]"
+		return smFallbackRender(n.Node("value")) + "[" + smFallbackRender(n.Node("slice")) + "]"
 	case "Tuple":
-		return join(n.list("elts"))
+		return join(n.List("elts"))
 	case "List":
-		return "[" + join(n.list("elts")) + "]"
+		return "[" + join(n.List("elts")) + "]"
 	case "Dict":
-		keys, vals := n.list("keys"), n.list("values")
+		keys, vals := n.List("keys"), n.List("values")
 		var pairs []string
 		for i := 0; i < len(keys) && i < len(vals); i++ {
 			if keys[i] == nil {
@@ -74,41 +76,41 @@ func smFallbackRender(n *smNode) string {
 		}
 		return "{" + strings.Join(pairs, ", ") + "}"
 	case "BinOp":
-		return smFallbackRender(n.node("left")) + " " + smFallbackOperator(n.node("op")) + " " + smFallbackRender(n.node("right"))
+		return smFallbackRender(n.Node("left")) + " " + smFallbackOperator(n.Node("op")) + " " + smFallbackRender(n.Node("right"))
 	case "UnaryOp":
-		return smFallbackUnary(n.node("op")) + smFallbackRender(n.node("operand"))
+		return smFallbackUnary(n.Node("op")) + smFallbackRender(n.Node("operand"))
 	case "Call":
 		var all []string
-		for _, a := range n.list("args") {
+		for _, a := range n.List("args") {
 			all = append(all, smFallbackRender(a))
 		}
-		for _, kw := range n.list("keywords") {
+		for _, kw := range n.List("keywords") {
 			if kw.isNoneStr("arg") {
-				all = append(all, "**"+smFallbackRender(kw.node("value")))
+				all = append(all, "**"+smFallbackRender(kw.Node("value")))
 			} else {
-				all = append(all, kw.str("arg")+"="+smFallbackRender(kw.node("value")))
+				all = append(all, kw.Str("arg")+"="+smFallbackRender(kw.Node("value")))
 			}
 		}
-		return smFallbackRender(n.node("func")) + "(" + strings.Join(all, ", ") + ")"
+		return smFallbackRender(n.Node("func")) + "(" + strings.Join(all, ", ") + ")"
 	case "JoinedStr":
 		var b strings.Builder
-		for _, v := range n.list("values") {
+		for _, v := range n.List("values") {
 			b.WriteString(smFallbackRender(v))
 		}
 		return "f" + pyx.ReprStr(b.String())
 	case "FormattedValue":
-		return "{" + smFallbackRender(n.node("value")) + "}"
+		return "{" + smFallbackRender(n.Node("value")) + "}"
 	}
-	if id := n.str("id"); id != "" {
+	if id := n.Str("id"); id != "" {
 		return id
 	}
-	if attr := n.str("attr"); attr != "" {
+	if attr := n.Str("attr"); attr != "" {
 		return attr
 	}
 	return n.Kind
 }
 
-func smFallbackOperator(op *smNode) string {
+func smFallbackOperator(op *SmNode) string {
 	if op == nil {
 		return "?"
 	}
@@ -147,7 +149,7 @@ func smFallbackOperator(op *smNode) string {
 	return "?"
 }
 
-func smFallbackUnary(op *smNode) string {
+func smFallbackUnary(op *SmNode) string {
 	if op == nil {
 		return ""
 	}
@@ -220,18 +222,18 @@ type smPyStructure struct {
 	assignments []string
 }
 
-func smCollectModule(tree *smNode) smPyStructure {
+func smCollectModule(tree *SmNode) smPyStructure {
 	var s smPyStructure
-	for _, node := range tree.list("body") {
+	for _, node := range tree.List("body") {
 		switch node.Kind {
 		case "Import":
 			s.imports = append(s.imports, smRenderImport(node))
 		case "ImportFrom":
 			s.imports = append(s.imports, smRenderImportFrom(node))
 		case "FunctionDef", "AsyncFunctionDef":
-			s.functions = append(s.functions, smSummarizeFunction(node, ""))
+			s.functions = append(s.functions, SmSummarizeFunction(node, ""))
 		case "ClassDef":
-			s.classes = append(s.classes, smSummarizeClass(node))
+			s.classes = append(s.classes, SmSummarizeClass(node))
 		case "Assign":
 			s.assignments = append(s.assignments, smSummarizeAssign(node)...)
 		case "AnnAssign":
@@ -241,44 +243,44 @@ func smCollectModule(tree *smNode) smPyStructure {
 	return s
 }
 
-func smAliasList(node *smNode) string {
+func smAliasList(node *SmNode) string {
 	var parts []string
-	for _, a := range node.list("names") {
-		if as := a.str("asname"); as != "" {
-			parts = append(parts, a.str("name")+" as "+as)
+	for _, a := range node.List("names") {
+		if as := a.Str("asname"); as != "" {
+			parts = append(parts, a.Str("name")+" as "+as)
 		} else {
-			parts = append(parts, a.str("name"))
+			parts = append(parts, a.Str("name"))
 		}
 	}
 	return strings.Join(parts, ", ")
 }
 
-func smRenderImport(node *smNode) string { return "import " + smAliasList(node) }
+func smRenderImport(node *SmNode) string { return "import " + smAliasList(node) }
 
-func smRenderImportFrom(node *smNode) string {
-	module := strings.Repeat(".", int(node.integer("level"))) + node.str("module")
+func smRenderImportFrom(node *SmNode) string {
+	module := strings.Repeat(".", int(node.Integer("level"))) + node.Str("module")
 	return "from " + module + " import " + smAliasList(node)
 }
 
-// smSummarizeClass is _summarize_class.
-func smSummarizeClass(node *smNode) smClassSum {
-	name := node.str("name")
-	bases := smShorten(smRenderAll(node.list("bases")), smMaxBases)
-	decos := smShorten(smRenderAll(node.list("decorator_list")), smMaxDecorators)
+// SmSummarizeClass is _summarize_class.
+func SmSummarizeClass(node *SmNode) smClassSum {
+	name := node.Str("name")
+	bases := smShorten(smRenderAll(node.List("bases")), smMaxBases)
+	decos := smShorten(smRenderAll(node.List("decorator_list")), smMaxDecorators)
 	var methods []smFnSum
-	for _, child := range node.list("body") {
+	for _, child := range node.List("body") {
 		if child.Kind == "FunctionDef" || child.Kind == "AsyncFunctionDef" {
-			methods = append(methods, smSummarizeFunction(child, name))
+			methods = append(methods, SmSummarizeFunction(child, name))
 		}
 	}
-	return smClassSum{name: name, signature: smBuildClassSignature(name, bases, decos), lineno: node.Lineno, decos: decos, methods: methods}
+	return smClassSum{Name: name, Signature: smBuildClassSignature(name, bases, decos), Lineno: node.Lineno, decos: decos, Methods: methods}
 }
 
-// smSummarizeFunction is _summarize_function.
-func smSummarizeFunction(node *smNode, owner string) smFnSum {
+// SmSummarizeFunction is _summarize_function.
+func SmSummarizeFunction(node *SmNode, owner string) smFnSum {
 	sig := smBuildFunctionSignature(node, owner)
-	decos := smShorten(smRenderAll(node.list("decorator_list")), smMaxDecorators)
-	return smFnSum{name: node.str("name"), signature: sig, lineno: node.Lineno, decos: decos, isAsync: node.Kind == "AsyncFunctionDef"}
+	decos := smShorten(smRenderAll(node.List("decorator_list")), smMaxDecorators)
+	return smFnSum{Name: node.Str("name"), Signature: sig, Lineno: node.Lineno, decos: decos, isAsync: node.Kind == "AsyncFunctionDef"}
 }
 
 func smBuildClassSignature(name string, bases, decos []string) string {
@@ -296,20 +298,20 @@ func smBuildClassSignature(name string, bases, decos []string) string {
 }
 
 // smBuildFunctionSignature is _build_function_signature.
-func smBuildFunctionSignature(node *smNode, owner string) string {
+func smBuildFunctionSignature(node *SmNode, owner string) string {
 	prefix := "def"
 	if node.Kind == "AsyncFunctionDef" {
 		prefix = "async def"
 	}
-	name := node.str("name")
+	name := node.Str("name")
 	if owner != "" {
 		name = owner + "." + name
 	}
-	sig := prefix + " " + name + "(" + smRenderArguments(node.node("args")) + ")"
-	if r := node.node("returns"); r != nil {
+	sig := prefix + " " + name + "(" + smRenderArguments(node.Node("args")) + ")"
+	if r := node.Node("returns"); r != nil {
 		sig += " -> " + smRenderExpr(r)
 	}
-	if dl := node.list("decorator_list"); len(dl) > 0 {
+	if dl := node.List("decorator_list"); len(dl) > 0 {
 		decos := smShorten(smRenderAll(dl), smMaxDecorators)
 		if len(decos) > 0 {
 			sig += " [decorators: " + strings.Join(decos, ", ") + "]"
@@ -319,14 +321,14 @@ func smBuildFunctionSignature(node *smNode, owner string) string {
 }
 
 // smRenderArguments is _render_arguments.
-func smRenderArguments(args *smNode) string {
+func smRenderArguments(args *SmNode) string {
 	if args == nil {
 		return ""
 	}
-	posonly, plain := args.list("posonlyargs"), args.list("args")
-	defaults := args.list("defaults")
+	posonly, plain := args.List("posonlyargs"), args.List("args")
+	defaults := args.List("defaults")
 	positional := len(posonly) + len(plain)
-	padded := make([]*smNode, 0, positional)
+	padded := make([]*SmNode, 0, positional)
 	for i := 0; i < positional-len(defaults); i++ {
 		padded = append(padded, nil)
 	}
@@ -342,21 +344,21 @@ func smRenderArguments(args *smNode) string {
 	for i, a := range plain {
 		rendered = append(rendered, smRenderSingleArg(a, smAt(padded, off+i)))
 	}
-	kwonly := args.list("kwonlyargs")
-	if v := args.node("vararg"); v != nil {
-		rendered = append(rendered, "*"+v.str("arg"))
+	kwonly := args.List("kwonlyargs")
+	if v := args.Node("vararg"); v != nil {
+		rendered = append(rendered, "*"+v.Str("arg"))
 	} else if len(kwonly) > 0 {
 		rendered = append(rendered, "*")
 	}
-	kwd := args.list("kw_defaults")
+	kwd := args.List("kw_defaults")
 	for i, a := range kwonly {
 		if i >= len(kwd) {
 			break // zip(args.kwonlyargs, args.kw_defaults)
 		}
 		rendered = append(rendered, smRenderSingleArg(a, kwd[i]))
 	}
-	if k := args.node("kwarg"); k != nil {
-		rendered = append(rendered, "**"+k.str("arg"))
+	if k := args.Node("kwarg"); k != nil {
+		rendered = append(rendered, "**"+k.Str("arg"))
 	}
 	var out []string
 	for _, p := range rendered {
@@ -367,16 +369,16 @@ func smRenderArguments(args *smNode) string {
 	return strings.Join(out, ", ")
 }
 
-func smAt(list []*smNode, i int) *smNode {
+func smAt(list []*SmNode, i int) *SmNode {
 	if i >= 0 && i < len(list) {
 		return list[i]
 	}
 	return nil
 }
 
-func smRenderSingleArg(arg, def *smNode) string {
-	r := arg.str("arg")
-	if ann := arg.node("annotation"); ann != nil {
+func smRenderSingleArg(arg, def *SmNode) string {
+	r := arg.Str("arg")
+	if ann := arg.Node("annotation"); ann != nil {
 		r += ": " + smRenderExpr(ann)
 	}
 	if def != nil {
@@ -385,15 +387,15 @@ func smRenderSingleArg(arg, def *smNode) string {
 	return r
 }
 
-// smFlattenTargets is _flatten_targets.
-func smFlattenTargets(node *smNode) []string {
+// SmFlattenTargets is _flatten_targets.
+func SmFlattenTargets(node *SmNode) []string {
 	switch node.Kind {
 	case "Name":
-		return []string{node.str("id")}
+		return []string{node.Str("id")}
 	case "Tuple", "List":
 		var names []string
-		for _, c := range node.list("elts") {
-			names = append(names, smFlattenTargets(c)...)
+		for _, c := range node.List("elts") {
+			names = append(names, SmFlattenTargets(c)...)
 		}
 		return names
 	case "Attribute":
@@ -405,14 +407,14 @@ func smFlattenTargets(node *smNode) []string {
 func smIsPublicSymbol(name string) bool { return name == "__all__" || !strings.HasPrefix(name, "_") }
 
 // smSummarizeAssign is _summarize_assign.
-func smSummarizeAssign(node *smNode) []string {
+func smSummarizeAssign(node *SmNode) []string {
 	var targets []string
-	for _, t := range node.list("targets") {
-		targets = append(targets, smFlattenTargets(t)...)
+	for _, t := range node.List("targets") {
+		targets = append(targets, SmFlattenTargets(t)...)
 	}
 	for _, t := range targets {
 		if t == "__all__" {
-			if names := smExtractAllNames(node.node("value")); len(names) > 0 {
+			if names := smExtractAllNames(node.Node("value")); len(names) > 0 {
 				return []string{"__all__ = " + strings.Join(names, ", ")}
 			}
 			return []string{"__all__"}
@@ -428,9 +430,9 @@ func smSummarizeAssign(node *smNode) []string {
 }
 
 // smSummarizeAnnAssign is _summarize_ann_assign.
-func smSummarizeAnnAssign(node *smNode) []string {
+func smSummarizeAnnAssign(node *SmNode) []string {
 	var out []string
-	for _, t := range smFlattenTargets(node.node("target")) {
+	for _, t := range SmFlattenTargets(node.Node("target")) {
 		if smIsPublicSymbol(t) {
 			out = append(out, t)
 		}
@@ -439,7 +441,7 @@ func smSummarizeAnnAssign(node *smNode) []string {
 }
 
 // smExtractAllNames is _extract_all_export_names.
-func smExtractAllNames(value *smNode) []string {
+func smExtractAllNames(value *SmNode) []string {
 	if value == nil {
 		return nil
 	}
@@ -449,7 +451,7 @@ func smExtractAllNames(value *smNode) []string {
 		return nil
 	}
 	var names []string
-	for _, item := range value.list("elts") {
+	for _, item := range value.List("elts") {
 		if item.Kind == "Constant" {
 			if c, ok := item.constVal(); ok && c.T == "str" {
 				names = append(names, c.S)
@@ -468,7 +470,7 @@ func smExtractAllNames(value *smNode) []string {
 
 // ---- rendering ----
 
-func smShortDocstring(doc string) string {
+func SmShortDocstring(doc string) string {
 	if doc == "" {
 		return ""
 	}
@@ -477,7 +479,7 @@ func smShortDocstring(doc string) string {
 		return compact
 	}
 	// Redacted before the whitespace collapse and the cut; no redactor, no text.
-	safe, _ := rdRedactForCut(pyx.StripSpace(doc), smMaxDocstringChars, rdCutMargin, nil)
+	safe, _ := redact.RdRedactForCut(pyx.StripSpace(doc), smMaxDocstringChars, redact.RdCutMargin, nil)
 	return pyx.RuneHead(strings.Join(pyx.SplitSpace(safe), " "), smMaxDocstringChars-1) + "…"
 }
 
@@ -492,7 +494,7 @@ type smRenderIn struct {
 // smRenderCandidate is _render_candidate.
 func smRenderCandidate(replType string, in smRenderIn) string {
 	sections := []string{"python " + replType, "lines: " + strconv.Itoa(in.lineCount)}
-	if doc := smShortDocstring(in.docstring); doc != "" {
+	if doc := SmShortDocstring(in.docstring); doc != "" {
 		sections = append(sections, "docstring: "+doc)
 	}
 	switch replType {
@@ -514,8 +516,8 @@ func smRenderCandidate(replType string, in smRenderIn) string {
 	return strings.Join(kept, "\n")
 }
 
-func smKeyClass(c smClassSum) (string, int) { return c.name, c.lineno }
-func smKeyFn(f smFnSum) (string, int)       { return f.name, f.lineno }
+func smKeyClass(c smClassSum) (string, int) { return c.Name, c.Lineno }
+func smKeyFn(f smFnSum) (string, int)       { return f.Name, f.Lineno }
 
 func smRenderSkeleton(in smRenderIn) []string {
 	var lines []string
@@ -530,12 +532,12 @@ func smRenderSkeleton(in smRenderIn) []string {
 		ranked := smRankSort(st.classes, in.ranking, smKeyClass)
 		lines = append(lines, "classes ("+strconv.Itoa(len(st.classes))+"):")
 		for _, cls := range smShorten(ranked, smMaxSkeletonClasses) {
-			lines = append(lines, "  - "+cls.signature+" @ L"+strconv.Itoa(cls.lineno))
-			if len(cls.methods) > 0 {
+			lines = append(lines, "  - "+cls.Signature+" @ L"+strconv.Itoa(cls.Lineno))
+			if len(cls.Methods) > 0 {
 				lines = append(lines, "    methods:")
-				rm := smRankSort(cls.methods, in.ranking, smKeyFn)
+				rm := smRankSort(cls.Methods, in.ranking, smKeyFn)
 				for _, m := range smShorten(rm, smMaxSkeletonMethodsPerClass) {
-					lines = append(lines, "      - "+smStripSignaturePrefix(m.signature)+" @ L"+strconv.Itoa(m.lineno))
+					lines = append(lines, "      - "+smStripSignaturePrefix(m.Signature)+" @ L"+strconv.Itoa(m.Lineno))
 				}
 			}
 		}
@@ -544,7 +546,7 @@ func smRenderSkeleton(in smRenderIn) []string {
 		rf := smRankSort(st.functions, in.ranking, smKeyFn)
 		lines = append(lines, "functions ("+strconv.Itoa(len(st.functions))+"):")
 		for _, f := range smShorten(rf, smMaxSkeletonTopLevelFunctions) {
-			lines = append(lines, "  - "+f.signature+" @ L"+strconv.Itoa(f.lineno))
+			lines = append(lines, "  - "+f.Signature+" @ L"+strconv.Itoa(f.Lineno))
 		}
 	}
 	if len(st.assignments) > 0 {
@@ -577,10 +579,10 @@ func smRenderTopLevel(in smRenderIn) []string {
 	}
 	var triples []smTriple
 	for _, c := range st.classes {
-		triples = append(triples, smTriple{c.signature + " @ L" + strconv.Itoa(c.lineno), c.name, c.lineno})
+		triples = append(triples, smTriple{c.Signature + " @ L" + strconv.Itoa(c.Lineno), c.Name, c.Lineno})
 	}
 	for _, f := range st.functions {
-		triples = append(triples, smTriple{f.signature + " @ L" + strconv.Itoa(f.lineno), f.name, f.lineno})
+		triples = append(triples, smTriple{f.Signature + " @ L" + strconv.Itoa(f.Lineno), f.Name, f.Lineno})
 	}
 	for _, a := range st.assignments {
 		triples = append(triples, smTriple{"assign " + a, a, 0})
@@ -606,13 +608,13 @@ func smRenderSignatures(in smRenderIn) []string {
 	}
 	var triples []smTriple
 	for _, c := range st.classes {
-		triples = append(triples, smTriple{c.signature + " @ L" + strconv.Itoa(c.lineno), c.name, c.lineno})
-		for _, m := range c.methods {
-			triples = append(triples, smTriple{smStripSignaturePrefix(m.signature) + " @ L" + strconv.Itoa(m.lineno), m.name, m.lineno})
+		triples = append(triples, smTriple{c.Signature + " @ L" + strconv.Itoa(c.Lineno), c.Name, c.Lineno})
+		for _, m := range c.Methods {
+			triples = append(triples, smTriple{smStripSignaturePrefix(m.Signature) + " @ L" + strconv.Itoa(m.Lineno), m.Name, m.Lineno})
 		}
 	}
 	for _, f := range st.functions {
-		triples = append(triples, smTriple{f.signature + " @ L" + strconv.Itoa(f.lineno), f.name, f.lineno})
+		triples = append(triples, smTriple{f.Signature + " @ L" + strconv.Itoa(f.Lineno), f.Name, f.Lineno})
 	}
 	for _, a := range st.assignments {
 		triples = append(triples, smTriple{"assign " + a, a, 0})
@@ -709,40 +711,40 @@ type smRefGraph struct {
 	edges [][2]string
 }
 
-func smIsDef(n *smNode) bool {
+func SmIsDef(n *SmNode) bool {
 	return n.Kind == "FunctionDef" || n.Kind == "AsyncFunctionDef" || n.Kind == "ClassDef"
 }
 
-func smCallTarget(fn *smNode) string {
+func SmCallTarget(fn *SmNode) string {
 	if fn == nil {
 		return ""
 	}
 	switch fn.Kind {
 	case "Name":
-		return fn.str("id")
+		return fn.Str("id")
 	case "Attribute":
-		return fn.str("attr")
+		return fn.Str("attr")
 	}
 	return ""
 }
 
 // smExtractRefGraph is _extract_python_reference_graph for an already parsed tree.
-func smExtractRefGraph(tree *smNode) smRefGraph {
+func smExtractRefGraph(tree *SmNode) smRefGraph {
 	defined := map[string]bool{}
-	var collectDefs func(n *smNode)
-	collectDefs = func(n *smNode) {
-		if smIsDef(n) {
-			defined[n.str("name")] = true
+	var collectDefs func(n *SmNode)
+	collectDefs = func(n *SmNode) {
+		if SmIsDef(n) {
+			defined[n.Str("name")] = true
 		}
-		for _, c := range smChildren(n) {
+		for _, c := range SmChildren(n) {
 			collectDefs(c)
 		}
 	}
 	collectDefs(tree)
 	var edges [][2]string
 	tooDeep := false
-	var direct func(node *smNode, caller string, depth int)
-	direct = func(node *smNode, caller string, depth int) {
+	var direct func(node *SmNode, caller string, depth int)
+	direct = func(node *SmNode, caller string, depth int) {
 		if tooDeep {
 			return
 		}
@@ -750,24 +752,24 @@ func smExtractRefGraph(tree *smNode) smRefGraph {
 			tooDeep = true
 			return
 		}
-		for _, child := range smChildren(node) {
-			if smIsDef(child) {
+		for _, child := range SmChildren(node) {
+			if SmIsDef(child) {
 				continue
 			}
 			if child.Kind == "Call" {
-				if name := smCallTarget(child.node("func")); name != "" && defined[name] {
+				if name := SmCallTarget(child.Node("func")); name != "" && defined[name] {
 					edges = append(edges, [2]string{caller, name})
 				}
 			}
 			direct(child, caller, depth+1)
 		}
 	}
-	var walkScopes func(node *smNode, caller string, depth int)
-	walkScopes = func(node *smNode, caller string, depth int) {
+	var walkScopes func(node *SmNode, caller string, depth int)
+	walkScopes = func(node *SmNode, caller string, depth int) {
 		direct(node, caller, depth+1)
-		for _, child := range smChildren(node) {
-			if smIsDef(child) {
-				walkScopes(child, child.str("name"), depth+1)
+		for _, child := range SmChildren(node) {
+			if SmIsDef(child) {
+				walkScopes(child, child.Str("name"), depth+1)
 			}
 		}
 	}
@@ -856,8 +858,8 @@ func smPageRank(g smRefGraph) map[string]float64 {
 // function stands on its own, exactly in Python's order).
 func smSummarizePython(source, path string, offset, limit, fileTokens, size int64) *smResult {
 	lineCount := smLineCount(source)
-	if suffix, ok := prrSuffix(path); !ok || suffix != ".py" {
-		return smFallback(path, smLanguage(path), source, "unsupported_language", 0.10, false, false, fileTokens, size)
+	if suffix, ok := PrrSuffix(path); !ok || suffix != ".py" {
+		return smFallback(path, SmLanguage(path), source, "unsupported_language", 0.10, false, false, fileTokens, size)
 	}
 	fb := func(reason string, conf float64, generated bool) *smResult {
 		return smFallback(path, "python", source, reason, conf, false, generated, fileTokens, size)
@@ -869,19 +871,19 @@ func smSummarizePython(source, path string, offset, limit, fileTokens, size int6
 		return fb("empty_file", 0.05, false)
 	case fileTokens < smMinTokensForStructure:
 		return fb("below_min_tokens", 0.18, false)
-	case size > prrMaxASTBytes || lineCount > prrMaxASTLines:
+	case size > PrrMaxASTBytes || lineCount > prrMaxASTLines:
 		return fb("over_ast_caps", 0.20, false)
 	}
 	gen, ok := prrLooksGenerated(source, true)
 	if !ok {
 		// str.lower() may differ from the ASCII lower() the port uses: not reproduced
-		smNoteUnmatched(path, "generated_lower_unicode")
+		SmNoteUnmatched(path, "generated_lower_unicode")
 		gen = false
 	}
 	if gen {
 		return fb("generated_like", 0.16, true)
 	}
-	tree, err := smParsePython(source)
+	tree, err := SmParsePython(source)
 	if err != nil {
 		return fb("ast_parse_failed", 0.14, false)
 	}
@@ -889,7 +891,7 @@ func smSummarizePython(source, path string, offset, limit, fileTokens, size int6
 	st := smCollectModule(tree)
 	totalMethods := 0
 	for _, c := range st.classes {
-		totalMethods += len(c.methods)
+		totalMethods += len(c.Methods)
 	}
 	replType := smChoosePyType(fileTokens, lineCount, len(st.classes), len(st.functions), len(st.assignments), totalMethods)
 	ranking := smPageRank(smExtractRefGraph(tree))

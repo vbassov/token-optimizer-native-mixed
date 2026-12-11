@@ -6,13 +6,17 @@ package main
 // calls simply wait for the set they need and get exactly what a sequential
 // compile would have produced.
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+)
 
 func ptWarmRegexps(in map[string]any) {
 	tool, _ := in["tool_name"].(string)
 	var sets []func()
 	add := func(fs ...func()) { sets = append(sets, fs...) }
-	redaction := func() { _, _ = rdEngineGet() }
+	redaction := func() { _, _ = redact.RdEngineGet() }
 	switch {
 	case strings.Contains(tool, "Bash"):
 		add(redaction, func() { ptThrashRegex() }, func() { ptExitRegex() }, func() { ptIntelRegex() })

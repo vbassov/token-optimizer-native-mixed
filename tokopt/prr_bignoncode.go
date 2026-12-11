@@ -29,6 +29,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -138,7 +141,7 @@ func bnUpper(s string) string { return pyx.HookUpper(s) }
 // bnClassify is classify_big_noncode_file ("" = never intercepted);
 // ok=false: hand off.
 func bnClassify(filePath string) (string, bool) {
-	name := bnLower(prrBaseName(filePath))
+	name := bnLower(codesum.PrrBaseName(filePath))
 	if pyx.HookTextUnsure(name) || bnRegex() == nil {
 		return "", false
 	}
@@ -518,7 +521,7 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 				inPkg = true
 			} else if inPkg {
 				if m := pyx.ReMatch(bnRegex().cargoName, ln); m != nil {
-					g, _ := smGroupN(m, 1)
+					g, _ := codesum.SmGroupN(m, 1)
 					pkgNames = append(pkgNames, g)
 					inPkg = false
 				}
@@ -554,7 +557,7 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 				if ln != "" && !pyx.IsPySpace([]rune(ln)[0]) {
 					break
 				}
-				if strings.HasPrefix(ln, "  ") && !strings.HasPrefix(ln, "   ") && strings.HasSuffix(prrPyRstrip(ln), ":") {
+				if strings.HasPrefix(ln, "  ") && !strings.HasPrefix(ln, "   ") && strings.HasSuffix(codesum.PrrPyRstrip(ln), ":") {
 					pkgNames = append(pkgNames, strings.Trim(strings.TrimRight(pyx.StripSpace(ln), ":"), `'"`))
 				}
 			}
@@ -586,7 +589,7 @@ func bnPreviewLog(in *bnInput) (string, int, error) {
 	for i, ln := range in.lines {
 		idx := i + 1
 		if m := pyx.ReSearch(re.level, ln); m != nil {
-			lvl, _ := smGroupN(m, 1)
+			lvl, _ := codesum.SmGroupN(m, 1)
 			switch lvl {
 			case "WARNING":
 				lvl = "WARN"
@@ -1196,7 +1199,7 @@ func bnPreviewMinified(in *bnInput) (string, int, error) {
 				if ns > 15 {
 					more = " (+" + prrThousands(int64(ns-15)) + " more)"
 				}
-				out = append(out, "Sources in "+rdShownPlace(in.filePath)+": "+strings.Join(strs, ", ")+more)
+				out = append(out, "Sources in "+redact.RdShownPlace(in.filePath)+": "+strings.Join(strs, ", ")+more)
 			}
 			return true, nil
 		}()
@@ -1497,7 +1500,7 @@ func bnPreviewGenerated(in *bnInput) (string, int, error) {
 		var exports []string
 		for _, ln := range in.lines {
 			if m := pyx.ReMatch(bnRegex().snapExport, ln); m != nil {
-				g, _ := smGroupN(m, 1)
+				g, _ := codesum.SmGroupN(m, 1)
 				exports = append(exports, g)
 			}
 		}
@@ -1565,8 +1568,8 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 	}
 	// The builder is handed the real file_path: its kind checks read the real
 	// name, and only the text it emits is redacted (upstream 4263a8eb).
-	bname := prrBaseName(filePath)
-	name := rdSafePath(bname)
+	bname := codesum.PrrBaseName(filePath)
+	name := redact.RdSafePath(bname)
 	lname, shownLName := bnLower(bname), bnLower(name)
 	in := &bnInput{content: content, filePath: filePath, name: bname, lname: lname, shownName: name, shownLName: shownLName, lines: lines}
 	var body string
@@ -1604,7 +1607,7 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 	sizeKB := strconv.FormatFloat(float64(rawBytes)/1024.0, 'f', 1, 64)
 	header := "[Token Optimizer] Structured preview of " + name + " (" + sizeKB + " KB, " + prrThousands(int64(len(lines))) +
 		" lines, ~" + prrThousands(orig) + " tokens, kind=" + kind + ")."
-	hint := rdReadHint(filePath, next)
+	hint := redact.RdReadHint(filePath, next)
 	preview := header + "\n" + body + "\n\n" + hint
 	if missing := ptFindMissingCritical(ptVisRegex(), content, preview, false, false); len(missing) > 0 {
 		crit := make([]string, len(missing))
@@ -1715,8 +1718,8 @@ func prrPlanBig(job *prrJob, e *prrEntry, mode string, saveCtx bool, filePath st
 		prrHandOff("big_noncode_redact")
 		return false
 	}
-	safe, ok1 := redactCredentials(content, false)
-	safePath, ok2 := redactCredentials(filePath, false)
+	safe, ok1 := redact.RedactCredentials(content, false)
+	safePath, ok2 := redact.RedactCredentials(filePath, false)
 	if !ok1 || !ok2 {
 		prrHandOff("big_noncode_redact")
 		return false
@@ -1730,7 +1733,7 @@ func prrPlanBig(job *prrJob, e *prrEntry, mode string, saveCtx bool, filePath st
 	if err != nil {
 		return false
 	}
-	name := rdSafePath(prrBaseName(filePath)) // the savings detail and the compression row
+	name := redact.RdSafePath(codesum.PrrBaseName(filePath)) // the savings detail and the compression row
 	b := &prrBig{kind: kind, key: key, safeContent: safe, safePath: safePath, name: name, origChars: pyx.RuneLen(content), size: size, res: res}
 	if res != nil {
 		net := max(0, res.origTokens-res.previewTokens)
@@ -1764,7 +1767,7 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 	}
 	meta := pyx.JsonObj{{K: "tool_name", V: "Read"}, {K: "tool_use_id", V: key}, {K: "args_hash", V: nil}, {K: "file_path", V: safePath}, {K: "language", V: language},
 		{K: "chars", V: pyx.RuneLen(safe)}, {K: "original_chars", V: origChars}, {K: "tokens_est", V: int64(float64(pyx.RuneLen(safe)) / ptCodeCharsPerTok)},
-		{K: "truncated", V: false}, {K: "timestamp", V: rdPyISOUTC(time.Now())}, {K: "archived_from", V: "compress_with_preservation"}}
+		{K: "truncated", V: false}, {K: "timestamp", V: redact.RdPyISOUTC(time.Now())}, {K: "archived_from", V: "compress_with_preservation"}}
 	written := func() bool {
 		defer lock.Release()
 		marker := filepath.Join(dir, ".active")

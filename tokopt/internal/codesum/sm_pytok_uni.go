@@ -1,4 +1,4 @@
-package main
+package codesum
 
 // sm_pytok_uni.go: the Unicode services the Python tokenizer/parser needs:
 // identifier validation (XID_Start / XID_Continue), NFKC normalisation of

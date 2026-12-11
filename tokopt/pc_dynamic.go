@@ -40,6 +40,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -662,7 +664,7 @@ func (j *pcDynamicJob) build(db *platform.SqlDB) error {
 	}
 	for _, r := range events {
 		// get_intel_events: path_privacy.shown_rows(rows, "summary"), the stored row untouched
-		intel = append(intel, rdSafePath(pcPyStr(r[1])))
+		intel = append(intel, redact.RdSafePath(pcPyStr(r[1])))
 	}
 	if len(active) == 0 && len(intel) == 0 && len(high) == 0 {
 		j.text = pcStaticFallback
@@ -816,7 +818,7 @@ func (j *pcDynamicJob) build(db *platform.SqlDB) error {
 		}
 	}
 	// path_privacy.redacted(...) or _STATIC_COMPACT_FALLBACK
-	text, ok := rdRedacted(strings.Join(parts, "\n"))
+	text, ok := redact.RdRedacted(strings.Join(parts, "\n"))
 	if !ok || text == "" {
 		text = pcStaticFallback
 	}

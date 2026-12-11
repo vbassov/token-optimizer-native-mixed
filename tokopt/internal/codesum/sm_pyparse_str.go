@@ -1,4 +1,4 @@
-package main
+package codesum
 
 // sm_pyparse_str.go: number and string literals, implicit concatenation and
 // f-strings (PEP 701), ported from Parser/action_helpers.c and
@@ -232,7 +232,7 @@ func smpyDecodeBytesEscapes(s string) ([]byte, bool) {
 }
 
 // stringConst is _PyPegen_constant_from_string for STRING token i.
-func (p *smpyParser) stringConst(i int) *smNode {
+func (p *smpyParser) stringConst(i int) *SmNode {
 	raw := p.text(i)
 	k := 0
 	bytesMode, rawMode := false, false
@@ -287,12 +287,12 @@ func (p *smpyParser) stringConst(i int) *smNode {
 	return p.tokPos(n, i)
 }
 
-func smpyConstOf(n *smNode) smConst {
+func smpyConstOf(n *SmNode) smConst {
 	c, _ := n.F[0].Val.(smConst)
 	return c
 }
 
-func (p *smpyParser) strConst(s string, kind any, line, col, eline, ecol int) *smNode {
+func (p *smpyParser) strConst(s string, kind any, line, col, eline, ecol int) *SmNode {
 	n := p.node("Constant", 2)
 	n.F = append(n.F, smpyV("value", smConst{T: "str", S: s}), smpyV("kind", kind))
 	n.Lineno, n.Col, n.EndLineno, n.EndCol = line, col, eline, ecol
@@ -300,11 +300,11 @@ func (p *smpyParser) strConst(s string, kind any, line, col, eline, ecol int) *s
 }
 
 // strings: (fstring | string)+ -> _PyPegen_concatenate_strings
-func (p *smpyParser) strings() *smNode {
+func (p *smpyParser) strings() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	s := p.pos
-	var parts []*smNode
+	var parts []*SmNode
 	for {
 		t := p.t()
 		if t.typ == smTokString {
@@ -321,7 +321,7 @@ func (p *smpyParser) strings() *smNode {
 }
 
 // concatStrings is _PyPegen_concatenate_strings.
-func (p *smpyParser) concatStrings(strs []*smNode, line, col, eline, ecol int) *smNode {
+func (p *smpyParser) concatStrings(strs []*SmNode, line, col, eline, ecol int) *SmNode {
 	fstr, uni, bytesFound := false, false, false
 	nflat := 0
 	for _, e := range strs {
@@ -360,7 +360,7 @@ func (p *smpyParser) concatStrings(strs []*smNode, line, col, eline, ecol int) *
 	if !fstr && len(strs) == 1 {
 		return strs[0]
 	}
-	flat := make([]*smNode, 0, nflat)
+	flat := make([]*SmNode, 0, nflat)
 	for _, e := range strs {
 		if e.Kind == "JoinedStr" {
 			flat = append(flat, e.F[0].List...)
@@ -368,7 +368,7 @@ func (p *smpyParser) concatStrings(strs []*smNode, line, col, eline, ecol int) *
 			flat = append(flat, e)
 		}
 	}
-	var values []*smNode
+	var values []*SmNode
 	for i := 0; i < len(flat); i++ {
 		e := flat[i]
 		if e.Kind == "Constant" {
@@ -400,7 +400,7 @@ func (p *smpyParser) concatStrings(strs []*smNode, line, col, eline, ecol int) *
 }
 
 // fstring: FSTRING_START fstring_middle* FSTRING_END -> _PyPegen_joined_str
-func (p *smpyParser) fstring() *smNode {
+func (p *smpyParser) fstring() *SmNode {
 	p.lv(1)
 	defer p.unlv(1)
 	a := p.pos
@@ -408,7 +408,7 @@ func (p *smpyParser) fstring() *smNode {
 		p.fail("template strings are not supported") // t-strings (3.14)
 	}
 	p.pos++
-	var items []*smNode
+	var items []*SmNode
 	for {
 		t := p.t()
 		if t.typ == smTokFMiddle {
@@ -428,7 +428,7 @@ func (p *smpyParser) fstring() *smNode {
 	b := p.pos
 	p.pos++
 	// unpack_top_level_joined_strs
-	var flat []*smNode
+	var flat []*SmNode
 	for _, it := range items {
 		if it.Kind == "JoinedStr" {
 			flat = append(flat, it.F[0].List...)
@@ -438,7 +438,7 @@ func (p *smpyParser) fstring() *smNode {
 	}
 	prefix := p.text(a)
 	isRaw := strings.ContainsAny(prefix, "rR")
-	var values []*smNode
+	var values []*SmNode
 	for _, it := range flat {
 		if it.Kind == "Constant" {
 			it = p.decodeFStringPart(isRaw, it)
@@ -456,7 +456,7 @@ func (p *smpyParser) fstring() *smNode {
 }
 
 // decodeFStringPart is _PyPegen_decode_fstring_part.
-func (p *smpyParser) decodeFStringPart(isRaw bool, c *smNode) *smNode {
+func (p *smpyParser) decodeFStringPart(isRaw bool, c *SmNode) *SmNode {
 	s := smpyConstOf(c).S
 	if s == "{{" || s == "}}" {
 		s = s[:1]
@@ -472,7 +472,7 @@ func (p *smpyParser) decodeFStringPart(isRaw bool, c *smNode) *smNode {
 }
 
 // replacementField: '{' (yield_expr | star_expressions) '='? [conversion] [format] '}'
-func (p *smpyParser) replacementField() *smNode {
+func (p *smpyParser) replacementField() *SmNode {
 	p.lv(2)
 	defer p.unlv(2)
 	s := p.pos
@@ -483,7 +483,7 @@ func (p *smpyParser) replacementField() *smNode {
 		debug = true
 		p.pos++
 	}
-	var conv *smNode
+	var conv *SmNode
 	convTok := -1
 	if p.op(smOpExclamation) {
 		convTok = p.pos
@@ -498,12 +498,12 @@ func (p *smpyParser) replacementField() *smNode {
 		conv = p.nameNode(p.pos)
 		p.pos++
 	}
-	var format *smNode
+	var format *SmNode
 	colonTok := -1
 	if p.op(smOpColon) {
 		colonTok = p.pos
 		p.pos++
-		var spec []*smNode
+		var spec []*SmNode
 		for {
 			t := p.t()
 			if t.typ == smTokFMiddle {
@@ -562,13 +562,13 @@ func (p *smpyParser) replacementField() *smNode {
 	}
 	dt := p.strConst(meta, nil, fv.Lineno, fv.Col+1, endLine, endCol-1)
 	js := p.node("JoinedStr", 1)
-	js.F = append(js.F, smpyL("values", []*smNode{dt, fv}))
+	js.F = append(js.F, smpyL("values", []*SmNode{dt, fv}))
 	js.Lineno, js.Col, js.EndLineno, js.EndCol = fv.Lineno, fv.Col, endLine, endCol
 	return js
 }
 
 // decodedMiddle is _PyPegen_decoded_constant_from_token (format specs: never raw).
-func (p *smpyParser) decodedMiddle(i int) *smNode {
+func (p *smpyParser) decodedMiddle(i int) *SmNode {
 	t := &p.toks[i]
 	s := p.text(i)
 	if strings.IndexByte(s, '\\') >= 0 {
@@ -583,8 +583,8 @@ func (p *smpyParser) decodedMiddle(i int) *smNode {
 }
 
 // fullFormatSpec is _PyPegen_setup_full_format_spec.
-func (p *smpyParser) fullFormatSpec(colon int, spec []*smNode) *smNode {
-	var kept []*smNode
+func (p *smpyParser) fullFormatSpec(colon int, spec []*SmNode) *SmNode {
+	var kept []*SmNode
 	for _, it := range spec {
 		if it.Kind == "Constant" && smpyConstOf(it).T == "str" && smpyConstOf(it).S == "" {
 			continue
@@ -607,9 +607,9 @@ func (p *smpyParser) fullFormatSpec(colon int, spec []*smNode) *smNode {
 // smpyFixSurrogatesTree rewrites str constants holding surrogates (kept as
 // WTF-8 while parsing) the way a JSON round trip of the Python str would read
 // in Go: a high+low pair becomes one code point, a lone surrogate U+FFFD.
-func smpyFixSurrogatesTree(root *smNode) {
-	var walk func(n *smNode)
-	walk = func(n *smNode) {
+func smpyFixSurrogatesTree(root *SmNode) {
+	var walk func(n *SmNode)
+	walk = func(n *SmNode) {
 		for i := range n.F {
 			f := &n.F[i]
 			if c, ok := f.Val.(smConst); ok && c.T == "str" && strings.IndexByte(c.S, 0xED) >= 0 {

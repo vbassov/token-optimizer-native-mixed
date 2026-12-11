@@ -41,6 +41,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -191,14 +193,14 @@ func stPlanStatus(home string, in map[string]any, now time.Time) (string, string
 		platform.PtHandOff("status_json")
 		return "", "", nil, false
 	}
-	entry := pyx.JsonObj{{K: "at", V: rdPyISOUTC(now.Truncate(time.Second))}, {K: "result", V: result}}
+	entry := pyx.JsonObj{{K: "at", V: redact.RdPyISOUTC(now.Truncate(time.Second))}, {K: "result", V: result}}
 	data = jsonObjSet(data, "stop_payload", entry)
 	return path, jsonDumpsIndent(data, true), entry, true
 }
 
 // run is main() after the plan: Python's order, with the runner deadline.
 func (j *stJob) run(stdout, stderr io.Writer) {
-	rdCustomReset()
+	redact.RdCustomReset()
 	// Merged again under the lock so a concurrent writer's key survives; a file
 	// that turned unjudgeable since the plan gets the planned content.
 	stStatusUpdate(j.statusPath, "stop_payload", j.statusEnt, func() (pyx.JsonObj, bool) {

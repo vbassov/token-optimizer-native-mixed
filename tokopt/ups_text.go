@@ -11,6 +11,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
@@ -255,14 +257,14 @@ func upsScalarText(v any) string {
 	return pyx.PtQStr(v)
 }
 
-// upsSafeRecovered is _safe_recovered_scalar(value, limit); limit rdNoCut is
+// upsSafeRecovered is _safe_recovered_scalar(value, limit); limit redact.RdNoCut is
 // limit=None (no cut). Redacted BEFORE the cut and the whitespace collapse; no
 // redactor, no text (fail closed, one trace line). That covers text the
-// redactor is unsure of (rdRedactForCut refuses it), so no guard is needed
+// redactor is unsure of (redact.RdRedactForCut refuses it), so no guard is needed
 // here.
 func upsSafeRecovered(value any, limit int) string {
 	raw := upsScalarText(value)
-	red, ok := rdRedactForCut(raw, limit, rdCutMargin, nil)
+	red, ok := redact.RdRedactForCut(raw, limit, redact.RdCutMargin, nil)
 	if !ok {
 		return ""
 	}
@@ -287,7 +289,7 @@ func upsSafeRecovered(value any, limit int) string {
 		g3, _ := pyx.PtQGroup(m, 3)
 		return g1 + "[" + g2 + "]" + g3
 	}, 0)
-	if limit == rdNoCut {
+	if limit == redact.RdNoCut {
 		return text
 	}
 	return pyx.RuneHead(text, max(0, limit))

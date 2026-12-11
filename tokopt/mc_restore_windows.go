@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -195,7 +197,7 @@ func runCheckpointTriggerCmd(args []string) (code int) {
 		return 0
 	}
 	defer func() { _ = recover() }() // past the plan nothing can be handed off
-	rdCustomReset()
+	redact.RdCustomReset()
 	if path := j.capture(); path != "" && !quiet {
 		_, _ = io.WriteString(ptTextStdout(os.Stdout),
 			"[Token Optimizer] Captured "+j.trigger()+" checkpoint: "+path+"\n")

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -119,7 +121,7 @@ func ptCompressPlan(command, compressCommand, stdout, stderr string, exitCode *i
 	if !ok {
 		return nil, false
 	}
-	if _, ok := redactCredentials(stdout, false); !ok {
+	if _, ok := redact.RedactCredentials(stdout, false); !ok {
 		return nil, false
 	}
 	withPointer := ptBuildArchivePointer(compressed, pyx.RuneLen(stdout), expand)
@@ -132,7 +134,7 @@ func ptCompressPlan(command, compressCommand, stdout, stderr string, exitCode *i
 		return j, true // under_10pct after the gates
 	}
 	j.candidate = cand
-	red, ok := redactCredentials(command, false)
+	red, ok := redact.RedactCredentials(command, false)
 	if !ok {
 		return nil, false
 	}
@@ -147,7 +149,7 @@ func ptCompressPlan(command, compressCommand, stdout, stderr string, exitCode *i
 // ptArchiveOriginal is archive_result.archive_original(content, sid, key,
 // "Bash") followed by archive_entry_exists.
 func ptArchiveOriginal(snap, sid, key, content string) bool {
-	safe, ok := redactCredentials(content, false)
+	safe, ok := redact.RedactCredentials(content, false)
 	if !ok {
 		return false
 	}
@@ -164,7 +166,7 @@ func ptArchiveOriginal(snap, sid, key, content string) bool {
 	}
 	meta := pyx.JsonObj{{K: "tool_name", V: "Bash"}, {K: "tool_use_id", V: key}, {K: "args_hash", V: nil}, {K: "file_path", V: nil}, {K: "language", V: nil},
 		{K: "chars", V: pyx.RuneLen(safe)}, {K: "original_chars", V: pyx.RuneLen(content)}, {K: "tokens_est", V: int64(float64(pyx.RuneLen(safe)) / ptCodeCharsPerTok)},
-		{K: "truncated", V: false}, {K: "timestamp", V: rdPyISOUTC(time.Now())}, {K: "archived_from", V: "compress_with_preservation"}}
+		{K: "truncated", V: false}, {K: "timestamp", V: redact.RdPyISOUTC(time.Now())}, {K: "archived_from", V: "compress_with_preservation"}}
 	written := func() bool {
 		defer lock.Release()
 		marker := filepath.Join(dir, ".active")

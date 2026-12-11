@@ -31,6 +31,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -201,7 +203,7 @@ func pfPlanRaw(payload any, milestone string, now time.Time) (j *pfJob, ok bool)
 		return nil, true // compact_capture returned None: nothing is recorded
 	}
 	var once sync.Once
-	e.RedactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
+	e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
 	return j, true
 }
 
@@ -233,7 +235,7 @@ func pfModelFill(result pyx.JsonObj) any {
 
 // run is the hook entry's rest of checkpoint_trigger, under its budget.
 func (j *pfJob) run() {
-	rdCustomReset()
+	redact.RdCustomReset()
 	if secs, on := pfBudgetSeconds(); on {
 		dl := startPtDeadline(secs, io.Discard) // the entry budget is silent (message=b"")
 		defer cancel(dl)

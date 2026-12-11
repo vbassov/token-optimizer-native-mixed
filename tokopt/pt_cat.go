@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -299,7 +301,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	if !ok {
 		return nil, false, false
 	}
-	if _, ok := redactCredentials(stdout, false); !ok {
+	if _, ok := redact.RedactCredentials(stdout, false); !ok {
 		return nil, false, false
 	}
 	wrapped := ptEnforceBaselineSafe(vis, ptBuildArchivePointer(note, pyx.RuneLen(stdout), expand), stdout, true,
@@ -308,7 +310,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	if j.candidate == "" {
 		return j, true, true
 	}
-	red, ok := redactCredentials(command, false)
+	red, ok := redact.RedactCredentials(command, false)
 	if !ok {
 		return nil, false, false
 	}

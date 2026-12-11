@@ -22,6 +22,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -407,7 +409,7 @@ type ptQPlannedEvent struct {
 func planCompressionEvent(e *platform.Env, ev ptQCompressionEvent) *ptQPlannedEvent {
 	const refusedWhy = "the credential redactor cannot vouch for a compression event; the row is not stored"
 	if !ptCompressionLogSure() {
-		rdTrace(refusedWhy)
+		redact.RdTrace(refusedWhy)
 		return nil
 	}
 	if !trendsReadyOr(e, "trends.db that _init_trends_db would still migrate", trendsAnyErr) {
@@ -420,7 +422,7 @@ func planCompressionEvent(e *platform.Env, ev ptQCompressionEvent) *ptQPlannedEv
 	}
 	refused := false
 	red := func(s string) string {
-		r, ok := redactCredentials(s, false)
+		r, ok := redact.RedactCredentials(s, false)
 		refused = refused || !ok
 		return r
 	}
@@ -435,7 +437,7 @@ func planCompressionEvent(e *platform.Env, ev ptQCompressionEvent) *ptQPlannedEv
 		p.detail = red(ev.detail)
 	}
 	if refused {
-		rdTrace(refusedWhy)
+		redact.RdTrace(refusedWhy)
 		return nil
 	}
 	if u := pyx.PtExtractSessionUUID(sid); u != "" {

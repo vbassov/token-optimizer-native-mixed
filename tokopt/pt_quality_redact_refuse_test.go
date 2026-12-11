@@ -4,6 +4,8 @@ import (
 	"io"
 	"testing"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -12,9 +14,9 @@ import (
 // UTF-8), the checkpoint code stores nothing and says so; it no longer panics
 // the whole hook into a skip.
 func TestQualityRedactRefusalStoresNothing(t *testing.T) {
-	old := rdWarnOut
-	rdWarnOut = io.Discard
-	defer func() { rdWarnOut = old }()
+	old := redact.RdWarnOut
+	redact.RdWarnOut = io.Discard
+	defer func() { redact.RdWarnOut = old }()
 
 	state := pyx.JsonObj{{K: "task_state", V: pyx.JsonObj{{K: "current_direction", V: []any{"use token sk-ant-api03-\xff here"}}}}}
 	var out any

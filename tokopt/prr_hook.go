@@ -17,6 +17,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -69,6 +71,6 @@ func runPreRead(plan hookPlan) int {
 	default:
 		platform.PrrRecordHandOff(prrHandOffReason("plan"), now)
 	}
-	rdHandOffNotice(ptTextStdout(os.Stdout))
+	redact.RdHandOffNotice(ptTextStdout(os.Stdout))
 	return 0
 }

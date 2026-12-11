@@ -33,6 +33,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -200,7 +202,7 @@ func (t *pcPost) planFollow() {
 
 // execute runs the plan with the hook's 8 s budget (_install_hook_budget(8)).
 func (t *pcPost) execute(stdout, stderr io.Writer) {
-	rdCustomReset() // one process = one run in Python
+	redact.RdCustomReset() // one process = one run in Python
 	r := &ptRun{stdout: stdout, stderr: stderr}
 	dl := startPtDeadline(pcPostBudgetS, stderr)
 	r.dl = dl

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 )
 
 // prr_hint.go: SessionStore.claim_hint_follow and the "hint->read" savings row
@@ -51,7 +53,7 @@ func prrHintMatch(db *platform.SqlDB, filePath string, anyRow bool) (hit bool, k
 
 // prrPlanHint plans the savings row of a matched claim; false = hand off.
 func prrPlanHint(job *prrJob, view *prrView, filePath string) bool {
-	sv, ok := prrPlanSavings("hint_followed", prrHintFollowAvoidedTk, job.sid, "hint->read: "+rdSafePath(prrBaseName(filePath)))
+	sv, ok := prrPlanSavings("hint_followed", prrHintFollowAvoidedTk, job.sid, "hint->read: "+redact.RdSafePath(codesum.PrrBaseName(filePath)))
 	if !ok {
 		return false
 	}

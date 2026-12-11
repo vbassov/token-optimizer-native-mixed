@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -28,32 +30,32 @@ func ucCustomRedaction() pyx.JsonObj {
 	labels, errs := []any{}, []any{}
 	var failure, source, sha any
 	var count, rejected, duplicates int64
-	st, why := rdCustomLoad()
+	st, why := redact.RdCustomLoad()
 	switch why {
 	case "":
-		if !writeRedactStatus(time.Now()) {
+		if !redact.WriteRedactStatus(time.Now()) {
 			pyx.PtQFail("redaction status")
 		}
-		for _, p := range st.patterns {
-			labels = append(labels, p.label)
+		for _, p := range st.Patterns {
+			labels = append(labels, p.Label)
 		}
-		for _, e := range st.errors {
+		for _, e := range st.Errors {
 			errs = append(errs, e)
 		}
-		source, count = st.source, int64(len(st.patterns))
-		rejected, duplicates = int64(st.rejected), int64(st.duplicates)
-		if st.sha != "" {
-			sha = st.sha
+		source, count = st.Source, int64(len(st.Patterns))
+		rejected, duplicates = int64(st.Rejected), int64(st.Duplicates)
+		if st.Sha != "" {
+			sha = st.Sha
 		}
-	case rdWhyCustomFailed:
+	case redact.RdWhyCustomFailed:
 		failure = "pattern file failed to load"
-		if home, w := rdClaudeHome(); w == "" {
-			if path, _, w := rdCustomPath(home); w == "" {
+		if home, w := redact.RdClaudeHome(); w == "" {
+			if path, _, w := redact.RdCustomPath(home); w == "" {
 				source = path
 			}
 		}
 	default:
-		failure, _ = rdCustomProblem()
+		failure, _ = redact.RdCustomProblem()
 	}
 	return pyx.JsonObj{{K: "active", V: why == ""}, {K: "failure", V: failure}, {K: "count", V: count}, {K: "labels", V: labels},
 		{K: "source", V: source}, {K: "sha256", V: sha}, {K: "errors", V: errs}, {K: "rejected", V: rejected},
@@ -102,9 +104,9 @@ func ucFileInfo(path string) pyx.JsonObj {
 
 func ucSecurityReport(c *ssCtx, asJSON bool) {
 	custom := ucCustomRedaction()
-	labels := make([]any, len(rdBuiltins))
-	for i, p := range rdBuiltins {
-		labels[i] = p.label
+	labels := make([]any, len(redact.RdBuiltins))
+	for i, p := range redact.RdBuiltins {
+		labels[i] = p.Label
 	}
 	state := filepath.Join(c.env.ClaudeDir, "token-optimizer")
 	tokenPath := filepath.Join(c.snap, ssDmn2TokenName)

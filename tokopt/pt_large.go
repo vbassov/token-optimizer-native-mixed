@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
@@ -245,10 +247,10 @@ func ptLargePlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	if !ptSessionIDOK(sid) {
 		return nil, true // no archive for a session id like this: leave the output alone
 	}
-	if _, ok := redactCredentials(stdout, false); !ok {
+	if _, ok := redact.RedactCredentials(stdout, false); !ok {
 		return nil, false
 	}
-	red, ok := redactCredentials(command, false)
+	red, ok := redact.RedactCredentials(command, false)
 	if !ok || !ptCompressionLogSure() {
 		return nil, false
 	}
@@ -282,7 +284,7 @@ func ptShadowPlan(command, effective, stdout, stderr string, exitCode *int64, ex
 	if compressed == "" || compressed == cleaned || orig == 0 || 1.0-float64(comp)/float64(orig) < 0.10 {
 		return nil, true
 	}
-	red, ok := redactCredentials(command, false)
+	red, ok := redact.RedactCredentials(command, false)
 	if !ok || !ptCompressionLogSure() {
 		return nil, false
 	}

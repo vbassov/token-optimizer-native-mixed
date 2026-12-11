@@ -1,4 +1,4 @@
-package main
+package codesum
 
 // sm_common.go: structure_map.py's shared pieces (the result record, the
 // fallback digest result, the size caps, the list helpers and the confidence
@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 )
 
 // smMaxReplacementChars is MAX_REPLACEMENT_CHARS.
@@ -54,43 +56,43 @@ type smResult struct {
 }
 
 // summary is the part of the result the Read hook logs.
-func (r *smResult) summary() *prrSummary {
-	return &prrSummary{
-		replacementType: r.replType,
-		text:            r.text,
-		tokens:          r.tokens,
-		fileTokens:      r.fileTokens,
-		fingerprint:     r.fingerprint,
-		confidence:      r.confidence,
-		eligible:        r.eligible,
-		reason:          r.reason,
+func (r *smResult) summary() *PrrSummary {
+	return &PrrSummary{
+		ReplacementType: r.replType,
+		Text:            r.text,
+		Tokens:          r.tokens,
+		FileTokens:      r.fileTokens,
+		Fingerprint:     r.fingerprint,
+		Confidence:      r.confidence,
+		Eligible:        r.eligible,
+		Reason:          r.reason,
 	}
 }
 
 // smFnSum is _FunctionSummary.
 type smFnSum struct {
-	name      string
-	signature string
-	lineno    int
+	Name      string
+	Signature string
+	Lineno    int
 	decos     []string
 	isAsync   bool
 }
 
 // smClassSum is _ClassSummary.
 type smClassSum struct {
-	name      string
-	signature string
-	lineno    int
+	Name      string
+	Signature string
+	Lineno    int
 	decos     []string
-	methods   []smFnSum
+	Methods   []smFnSum
 }
 
 // smSymSum is _JsTsSymbolSummary.
 type smSymSum struct {
-	kind      string
-	name      string
-	signature string
-	lineno    int
+	Kind      string
+	Name      string
+	Signature string
+	Lineno    int
 	exported  bool
 }
 
@@ -103,9 +105,9 @@ func smLineCount(source string) int {
 	return n
 }
 
-// smLanguage is detect_structure_language for the suffixes this port knows.
-func smLanguage(path string) string {
-	suffix, ok := prrSuffix(path)
+// SmLanguage is detect_structure_language for the suffixes this port knows.
+func SmLanguage(path string) string {
+	suffix, ok := PrrSuffix(path)
 	if !ok {
 		return "unknown"
 	}
@@ -132,8 +134,8 @@ func smLanguage(path string) string {
 func smFallback(path, language, source, reason string, confidence float64, parseOK, generated bool, fileTokens, size int64) *smResult {
 	fb := prrFallback(path, source, reason, confidence, size)
 	return &smResult{
-		filePath: path, language: language, replType: "digest", text: fb.text, tokens: fb.tokens,
-		confidence: fb.confidence, fingerprint: fb.fingerprint, eligible: false, reason: reason,
+		filePath: path, language: language, replType: "digest", text: fb.Text, tokens: fb.Tokens,
+		confidence: fb.Confidence, fingerprint: fb.Fingerprint, eligible: false, reason: reason,
 		generatedLike: generated, parseOK: parseOK, lineCount: smLineCount(source), fileTokens: fileTokens, fileSize: size,
 	}
 }
@@ -178,11 +180,11 @@ func smStripSignaturePrefix(sig string) string {
 
 // smDigestLines is _render_digest_lines.
 func smDigestLines(path string, lineCount int) []string {
-	name := prrBaseName(path)
+	name := PrrBaseName(path)
 	if name == "" {
 		name = path
 	}
-	return []string{"digest fallback for " + rdSafePath(name), "lines: " + strconv.Itoa(lineCount)}
+	return []string{"digest fallback for " + redact.RdSafePath(name), "lines: " + strconv.Itoa(lineCount)}
 }
 
 // smShrinkOrder is the preference order of _shrink_or_fallback.

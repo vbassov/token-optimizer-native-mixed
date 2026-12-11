@@ -24,6 +24,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -691,7 +693,7 @@ func computeQualityScoreRaw(e *platform.Env, qd *ptQualityData, sessionID string
 		hd = hostDisagreement
 	}
 	// path_privacy.shown_list(...): the counting keys stay raw, the shown paths are redacted
-	pathsOut := rdShownList(rereadPaths[:min(len(rereadPaths), 5)])
+	pathsOut := redact.RdShownList(rereadPaths[:min(len(rereadPaths), 5)])
 	densityRatioOut := any(int64(0))
 	densityDetail := "No messages"
 	if windowMsgCount > 0 {

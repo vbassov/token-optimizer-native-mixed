@@ -9,6 +9,8 @@ package main
 import (
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -87,7 +89,7 @@ func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero boo
 	if !ok {
 		return nil, false
 	}
-	if _, ok := redactCredentials(stdout, false); !ok {
+	if _, ok := redact.RedactCredentials(stdout, false); !ok {
 		return nil, false
 	}
 	wrapped := ptEnforceBaselineSafe(vis, ptBuildArchivePointer(comp, pyx.RuneLen(stdout), expand), stdout, true,
@@ -97,7 +99,7 @@ func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero boo
 		return j, true
 	}
 	j.cleaned = cleaned
-	red, ok := redactCredentials(command, false)
+	red, ok := redact.RedactCredentials(command, false)
 	if !ok {
 		return nil, false
 	}

@@ -1,13 +1,13 @@
-package main
+package redact
 
 // redact_path.go: the explicit pattern-file path of
 // credential_patterns._resolve_custom_patterns_path,
 // Path(os.path.expanduser(os.path.expandvars(raw))), for Windows (ntpath and
 // WindowsPath). "~" is platform.ExpandUser (paths.go). What it does not follow exactly
-// is a hand-off (rdWhyCustom): a "~" that cannot be expanded, a variable name
+// is a hand-off (RdWhyCustom): a "~" that cannot be expanded, a variable name
 // whose lookup may differ (non-ASCII, "=", NUL), UNC and device paths, ".."
 // components and the spellings rdPlainAbsPath refuses. A path pathlib does not call
-// absolute fails the load (rdWhyCustomFailed), as in Python.
+// absolute fails the load (RdWhyCustomFailed), as in Python.
 
 import (
 	"os"
@@ -19,21 +19,21 @@ import (
 
 // rdExpandPath turns the stripped, unquoted setting into str(path).
 func rdExpandPath(raw string) (string, string) {
-	p, ok := rdNtExpandVars(raw)
+	p, ok := RdNtExpandVars(raw)
 	if !ok {
-		return "", rdWhyCustom
+		return "", RdWhyCustom
 	}
 	if p, ok = platform.ExpandUser(p); !ok {
-		return "", rdWhyCustom
+		return "", RdWhyCustom
 	}
 	return rdWindowsPathStr(p)
 }
 
-// rdNtExpandVars is ntpath.expandvars for a str path: %VAR%, $VAR, ${VAR},
+// RdNtExpandVars is ntpath.expandvars for a str path: %VAR%, $VAR, ${VAR},
 // "%%" and "$$", nothing inside single quotes, unknown variables left as
 // written. ok=false when a variable name is one whose lookup this port does
 // not reproduce.
-func rdNtExpandVars(path string) (string, bool) {
+func RdNtExpandVars(path string) (string, bool) {
 	if !strings.ContainsAny(path, "$%") {
 		return path, true
 	}
@@ -150,23 +150,23 @@ func rdEnvironGet(name string) (val string, found, sure bool) {
 
 // rdWindowsPathStr is str(WindowsPath(p)) when is_absolute() holds: the
 // drive, one backslash, and the parts with "" and "." dropped. why is
-// rdWhyCustomFailed for a path pathlib does not call absolute.
+// RdWhyCustomFailed for a path pathlib does not call absolute.
 func rdWindowsPathStr(p string) (string, string) {
 	if !utf8.ValidString(p) || strings.ContainsRune(p, 0) {
-		return "", rdWhyCustom
+		return "", RdWhyCustom
 	}
 	sep := func(b byte) bool { return b == '\\' || b == '/' }
 	if len(p) >= 2 && sep(p[0]) && sep(p[1]) {
-		return "", rdWhyCustom // UNC and device paths: not followed
+		return "", RdWhyCustom // UNC and device paths: not followed
 	}
 	if len(p) < 2 || p[1] != ':' {
-		return "", rdWhyCustomFailed // no drive ("x", "\x"): not absolute
+		return "", RdWhyCustomFailed // no drive ("x", "\x"): not absolute
 	}
 	if len(p) < 3 || !sep(p[2]) {
-		return "", rdWhyCustomFailed // "C:x": drive-relative, not absolute
+		return "", RdWhyCustomFailed // "C:x": drive-relative, not absolute
 	}
 	if !(p[0] >= 'A' && p[0] <= 'Z' || p[0] >= 'a' && p[0] <= 'z') {
-		return "", rdWhyCustom
+		return "", RdWhyCustom
 	}
 	var parts []string
 	for _, part := range strings.FieldsFunc(p[3:], func(r rune) bool { return r == '\\' || r == '/' }) {
@@ -174,13 +174,13 @@ func rdWindowsPathStr(p string) (string, string) {
 		case ".":
 			continue
 		case "..":
-			return "", rdWhyCustom // pathlib keeps it; Go's long-path handling may not
+			return "", RdWhyCustom // pathlib keeps it; Go's long-path handling may not
 		}
 		parts = append(parts, part)
 	}
 	out := p[:2] + `\` + strings.Join(parts, `\`)
 	if !rdPlainAbsPath(out) {
-		return "", rdWhyCustom
+		return "", RdWhyCustom
 	}
 	return out, ""
 }

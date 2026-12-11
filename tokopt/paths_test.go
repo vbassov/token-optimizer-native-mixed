@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -99,14 +101,14 @@ func TestClaudeConfigDirRule(t *testing.T) {
 		}
 		// platform.ClaudeHome and the redaction reader agree with it.
 		ch, ok := platform.ClaudeHome()
-		rd, why := rdClaudeHome()
+		rd, why := redact.RdClaudeHome()
 		switch {
 		case c.err != nil:
 			if !ok || ch != filepath.Join(home, ".claude") {
 				t.Errorf("CLAUDE_CONFIG_DIR=%q: claudeHome = %q, %v; want the fallback", c.raw, ch, ok)
 			}
-			if why != rdWhyHome {
-				t.Errorf("CLAUDE_CONFIG_DIR=%q: redaction why = %q, want %q (fail closed)", c.raw, why, rdWhyHome)
+			if why != redact.RdWhyHome {
+				t.Errorf("CLAUDE_CONFIG_DIR=%q: redaction why = %q, want %q (fail closed)", c.raw, why, redact.RdWhyHome)
 			}
 		case c.want != "":
 			if ch != c.want || rd != c.want || why != "" {

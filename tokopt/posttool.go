@@ -33,6 +33,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -84,7 +86,7 @@ func runPostTool(plan hookPlan) int {
 	default:
 		platform.PtRecordHandOff(platform.PtHandOffReason("plan"), now)
 	}
-	rdHandOffNotice(ptTextStdout(os.Stdout))
+	redact.RdHandOffNotice(ptTextStdout(os.Stdout))
 	return 0
 }
 

@@ -22,6 +22,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -196,7 +198,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 	if !ok1 || !ok2 || !ptSessionIDOK(sid) {
 		return nil, false
 	}
-	if customRedactionInPlay() || !ptRedactStatusSure() {
+	if redact.CustomRedactionInPlay() || !ptRedactStatusSure() {
 		platform.PtHandOff(ptRedactStatusWhy())
 		return nil, false
 	}
@@ -240,9 +242,9 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 	tokenEst := int64(float64(charCount) / ptCodeCharsPerTok)
 	meta := pyx.JsonObj{{K: "tool_name", V: tool}, {K: "tool_use_id", V: key}, {K: "args_hash", V: argsHash}, {K: "chars", V: charCount},
 		{K: "original_chars", V: origChars}, {K: "tokens_est", V: tokenEst}, {K: "truncated", V: truncated},
-		{K: "timestamp", V: rdPyISOUTC(now)}, {K: "archived_from", V: "PostToolUse"}}
+		{K: "timestamp", V: redact.RdPyISOUTC(now)}, {K: "archived_from", V: "PostToolUse"}}
 	if key != tuid {
-		r, ok := redactCredentials(tuid, false)
+		r, ok := redact.RedactCredentials(tuid, false)
 		if !ok {
 			return nil, false
 		}
@@ -251,7 +253,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 	// Redacted WHOLE (stdin bounds it), so no secret can straddle the 5 MB cut
 	// made after it. Nothing useful in the part kept: the host result stays,
 	// with no archive, no replacement and no savings credit.
-	safe, ok := redactCredentials(text, false)
+	safe, ok := redact.RedactCredentials(text, false)
 	if !ok {
 		return nil, false
 	}
@@ -317,7 +319,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		}
 		cop = s
 	}
-	safeCop, ok := redactCredentials(cop, isCmd)
+	safeCop, ok := redact.RedactCredentials(cop, isCmd)
 	if !ok {
 		return nil, false
 	}
@@ -333,7 +335,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		if _, isStr := fv.(string); !isStr {
 			return nil, false
 		}
-		red, ok := redactCredentials(s, false)
+		red, ok := redact.RedactCredentials(s, false)
 		if !ok {
 			return nil, false
 		}
@@ -524,7 +526,7 @@ type ptCompressionEvent struct {
 
 // ptCompressionLogSure: the redactions inside log_compression_event are
 // certain (no custom patterns, status file path known).
-func ptCompressionLogSure() bool { return !customRedactionInPlay() && ptRedactStatusSure() }
+func ptCompressionLogSure() bool { return !redact.CustomRedactionInPlay() && ptRedactStatusSure() }
 
 // ptLogCompressionEvent is compression_log.log_compression_event with
 // explicit token counts; inside a runner the row waits for the answer it is
@@ -541,7 +543,7 @@ func ptWriteCompressionEvent(snap string, ev ptCompressionEvent) {
 	// session_id / command_pattern are always str in the callers ported here
 	// (possibly ""); detail is None when not given.
 	var feature, session, cmd, detail any = ev.feature, ev.sessionID, ev.commandPattern, nil
-	red := func(s string) (string, bool) { return redactCredentials(s, false) }
+	red := func(s string) (string, bool) { return redact.RedactCredentials(s, false) }
 	okAll := true
 	if ev.feature != "" {
 		f, ok := red(ev.feature)

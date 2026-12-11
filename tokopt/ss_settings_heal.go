@@ -24,6 +24,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -304,12 +306,12 @@ func (s *ssScrubber) flagged(text string) bool {
 		s.c.env.RedactStatus()
 		s.ready = true
 	}
-	red, ok := redactCredentials(text, false)
+	red, ok := redact.RedactCredentials(text, false)
 	if !ok {
 		// A broken pattern file: the built-in detectors only, as
 		// settings_backup does. Patterns or text this port cannot judge:
 		// withhold the value.
-		if _, why := rdCustomCached(); why == rdWhyCustomFailed && !pyx.UnicodeRisky(text) {
+		if _, why := redact.RdCustomCached(); why == redact.RdWhyCustomFailed && !pyx.UnicodeRisky(text) {
 			return ssBuiltinFlagged(text)
 		}
 		return true
@@ -317,17 +319,17 @@ func (s *ssScrubber) flagged(text string) bool {
 	if red != text {
 		return true
 	}
-	return rdMayContainCredentials(text) && ssScanForCredentials(text)
+	return redact.RdMayContainCredentials(text) && ssScanForCredentials(text)
 }
 
 // ssBuiltinFlagged searches text with the shipped detectors alone.
 func ssBuiltinFlagged(text string) bool {
-	e, err := rdEngineGet()
+	e, err := redact.RdEngineGet()
 	if err != nil {
 		return true
 	}
-	for i := range e.pats {
-		if pyx.ReSearch(e.pats[i].re, text) != nil {
+	for i := range e.Pats {
+		if pyx.ReSearch(e.Pats[i].Re, text) != nil {
 			return true
 		}
 	}
@@ -337,18 +339,18 @@ func ssBuiltinFlagged(text string) bool {
 // ssScanForCredentials is bool(credential_patterns.scan_for_credentials(text)).
 func ssScanForCredentials(text string) bool {
 	// A detector that cannot run counts as a hit: the value is withheld.
-	e, err := rdEngineGet()
+	e, err := redact.RdEngineGet()
 	if err != nil {
 		return true
 	}
-	custom, why := rdCustomCached()
+	custom, why := redact.RdCustomCached()
 	if why != "" {
 		return true
 	}
-	ordered := append(append([]rdPattern{}, custom.patterns...), e.pats...)
+	ordered := append(append([]redact.RdPattern{}, custom.Patterns...), e.Pats...)
 	hit := func(seg string) bool {
 		for i := range ordered {
-			if pyx.ReSearch(ordered[i].re, seg) != nil {
+			if pyx.ReSearch(ordered[i].Re, seg) != nil {
 				return true
 			}
 		}
@@ -356,7 +358,7 @@ func ssScanForCredentials(text string) bool {
 	}
 	for _, line := range pyx.SplitLines(text) {
 		rs := []rune(line)
-		ms, err := pyx.PyreFindAllRunes(e.placeholder, rs)
+		ms, err := pyx.PyreFindAllRunes(e.Placeholder, rs)
 		if err != nil {
 			return true
 		}
@@ -367,10 +369,10 @@ func ssScanForCredentials(text string) bool {
 				segments = append(segments, string(rs[last:m.Index]))
 			}
 			ph := m.String()
-			interior := ph[len(rdPlaceholderOpen) : len(ph)-1]
+			interior := ph[len(redact.RdPlaceholderOpen) : len(ph)-1]
 			for i := range ordered {
-				if m2 := pyx.ReSearch(ordered[i].re, interior); m2 != nil &&
-					!(ordered[i].label == interior && m2.String() == interior) {
+				if m2 := pyx.ReSearch(ordered[i].Re, interior); m2 != nil &&
+					!(ordered[i].Label == interior && m2.String() == interior) {
 					return true
 				}
 			}

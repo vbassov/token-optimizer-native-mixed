@@ -1,4 +1,4 @@
-package main
+package redact
 
 // redact.go: credential_patterns.redact_credentials(text, command=...) for the
 // built-in patterns (skills/token-optimizer/scripts/credential_patterns.py and
@@ -22,11 +22,11 @@ package main
 //
 // Each call has a time budget (rdBudgetFor): past it the call refuses.
 //
-// redactCredentials returns ok=false (fail closed) for invalid UTF-8, a custom
+// RedactCredentials returns ok=false (fail closed) for invalid UTF-8, a custom
 // pattern state that failed to load (Python raises RedactionConfigError:
 // nothing redacted may be produced) or that this port cannot load exactly
-// (redact_custom.go: callers also hand off when customRedactionInPlay() is
-// true), or an internal error; redactCredentialsWhy names which. Text with a
+// (redact_custom.go: callers also hand off when CustomRedactionInPlay() is
+// true), or an internal error; RedactCredentialsWhy names which. Text with a
 // letter or number newer than Unicode 15.0 is read with such letters as word
 // and as non-word characters (redact_mask.go): the result keeps nothing either
 // reading removes, or the text is refused. Custom patterns it does load run
@@ -45,94 +45,94 @@ import (
 	"github.com/dlclark/regexp2"
 )
 
-type rdPattern struct {
-	label   string
-	src     string
-	flags   int
+type RdPattern struct {
+	Label   string
+	Src     string
+	Flags   int
 	anchors []string // _PATTERN_ANCHORS (checked on the lowered text)
 	lits    []string // Go prefilter: one must occur (case-sensitive) or the pattern cannot match
-	re      *regexp2.Regexp
-	keep    bool
+	Re      *regexp2.Regexp
+	Keep    bool
 	// starts (Go only) finds where a line-scanning pattern can start, one
 	// capture group per alternative (rdLineSearch); skip is its compiled form.
 	starts string
-	skip   *regexp2.Regexp
+	Skip   *regexp2.Regexp
 }
 
 const (
-	rdPlaceholderOpen = "[CREDENTIAL REDACTED: "
+	RdPlaceholderOpen = "[CREDENTIAL REDACTED: "
 	rdAssignPH        = "[CREDENTIAL REDACTED: Secret assignment]"
 	rdArg             = `(?:\"[^\"]*\"|'[^']*'|[^\s\"']+)`
 )
 
-// rdBuiltins is CREDENTIAL_PATTERNS in order (URL_CREDENTIAL_PATTERNS spliced
+// RdBuiltins is CREDENTIAL_PATTERNS in order (URL_CREDENTIAL_PATTERNS spliced
 // in after "PEM private key"). Sources are the Python raw strings verbatim.
-var rdBuiltins = []rdPattern{
-	{label: "AWS access key", src: `AKIA[0-9A-Z]{16}`, lits: []string{"AKIA"}},
-	{label: "Anthropic key", src: `sk-ant-[a-zA-Z0-9_\-]{20,}`, lits: []string{"sk-ant-"}},
-	{label: "OpenAI/Anthropic key", src: `sk-[a-zA-Z0-9_\-]{20,}`, lits: []string{"sk-"}},
-	{label: "GitHub PAT classic", src: `ghp_[a-zA-Z0-9]{36}`, lits: []string{"ghp_"}},
-	{label: "GitHub OAuth token", src: `gho_[a-zA-Z0-9]{36}`, lits: []string{"gho_"}},
-	{label: "GitHub user-to-server token", src: `ghu_[a-zA-Z0-9]{36}`, lits: []string{"ghu_"}},
-	{label: "GitHub server token", src: `ghs_[a-zA-Z0-9]{36}`, lits: []string{"ghs_"}},
-	{label: "GitHub refresh token", src: `ghr_[a-zA-Z0-9]{36}`, lits: []string{"ghr_"}},
-	{label: "GitHub fine-grained PAT", src: `github_pat_[a-zA-Z0-9_]{20,}`, lits: []string{"github_pat_"}},
-	{label: "npm token", src: `npm_[a-zA-Z0-9]{36}`, lits: []string{"npm_"}},
-	{label: "Slack token", src: `xox[bpa]-[0-9A-Za-z\-]{20,}`, lits: []string{"xoxb-", "xoxp-", "xoxa-"}},
-	{label: "Slack app-level token", src: `xapp-\d-[A-Z0-9]+-\d+-[0-9a-f]+`, lits: []string{"xapp-"}},
-	{label: "Slack webhook URL", src: `https://hooks\.slack\.com/services/[A-Za-z0-9/_-]+`, lits: []string{"https://hooks.slack.com/services/"}},
-	{label: "Slack bot token", src: `xoxb-[0-9]+-[a-zA-Z0-9]+`, lits: []string{"xoxb-"}},
-	{label: "Slack user token", src: `xoxp-[0-9]+-[a-zA-Z0-9]+`, lits: []string{"xoxp-"}},
-	{label: "Slack app token", src: `xoxa-[0-9]+-[a-zA-Z0-9]+`, lits: []string{"xoxa-"}},
-	{label: "Stripe live key", src: `sk_live_[a-zA-Z0-9]{24,}`, lits: []string{"sk_live_"}},
-	{label: "Stripe test key", src: `sk_test_[a-zA-Z0-9]{24,}`, lits: []string{"sk_test_"}},
-	{label: "Stripe restricted key", src: `rk_live_[a-zA-Z0-9]{24,}`, lits: []string{"rk_live_"}},
-	{label: "HuggingFace token", src: `hf_[a-zA-Z0-9]{34}`, lits: []string{"hf_"}},
-	{label: "GitLab token", src: `gl(?:pat|dt|rt|cbt|ptt|ft|imt|agent|soat)-[a-zA-Z0-9_.\-]{20,}`,
+var RdBuiltins = []RdPattern{
+	{Label: "AWS access key", Src: `AKIA[0-9A-Z]{16}`, lits: []string{"AKIA"}},
+	{Label: "Anthropic key", Src: `sk-ant-[a-zA-Z0-9_\-]{20,}`, lits: []string{"sk-ant-"}},
+	{Label: "OpenAI/Anthropic key", Src: `sk-[a-zA-Z0-9_\-]{20,}`, lits: []string{"sk-"}},
+	{Label: "GitHub PAT classic", Src: `ghp_[a-zA-Z0-9]{36}`, lits: []string{"ghp_"}},
+	{Label: "GitHub OAuth token", Src: `gho_[a-zA-Z0-9]{36}`, lits: []string{"gho_"}},
+	{Label: "GitHub user-to-server token", Src: `ghu_[a-zA-Z0-9]{36}`, lits: []string{"ghu_"}},
+	{Label: "GitHub server token", Src: `ghs_[a-zA-Z0-9]{36}`, lits: []string{"ghs_"}},
+	{Label: "GitHub refresh token", Src: `ghr_[a-zA-Z0-9]{36}`, lits: []string{"ghr_"}},
+	{Label: "GitHub fine-grained PAT", Src: `github_pat_[a-zA-Z0-9_]{20,}`, lits: []string{"github_pat_"}},
+	{Label: "npm token", Src: `npm_[a-zA-Z0-9]{36}`, lits: []string{"npm_"}},
+	{Label: "Slack token", Src: `xox[bpa]-[0-9A-Za-z\-]{20,}`, lits: []string{"xoxb-", "xoxp-", "xoxa-"}},
+	{Label: "Slack app-level token", Src: `xapp-\d-[A-Z0-9]+-\d+-[0-9a-f]+`, lits: []string{"xapp-"}},
+	{Label: "Slack webhook URL", Src: `https://hooks\.slack\.com/services/[A-Za-z0-9/_-]+`, lits: []string{"https://hooks.slack.com/services/"}},
+	{Label: "Slack bot token", Src: `xoxb-[0-9]+-[a-zA-Z0-9]+`, lits: []string{"xoxb-"}},
+	{Label: "Slack user token", Src: `xoxp-[0-9]+-[a-zA-Z0-9]+`, lits: []string{"xoxp-"}},
+	{Label: "Slack app token", Src: `xoxa-[0-9]+-[a-zA-Z0-9]+`, lits: []string{"xoxa-"}},
+	{Label: "Stripe live key", Src: `sk_live_[a-zA-Z0-9]{24,}`, lits: []string{"sk_live_"}},
+	{Label: "Stripe test key", Src: `sk_test_[a-zA-Z0-9]{24,}`, lits: []string{"sk_test_"}},
+	{Label: "Stripe restricted key", Src: `rk_live_[a-zA-Z0-9]{24,}`, lits: []string{"rk_live_"}},
+	{Label: "HuggingFace token", Src: `hf_[a-zA-Z0-9]{34}`, lits: []string{"hf_"}},
+	{Label: "GitLab token", Src: `gl(?:pat|dt|rt|cbt|ptt|ft|imt|agent|soat)-[a-zA-Z0-9_.\-]{20,}`,
 		lits: []string{"glpat-", "gldt-", "glrt-", "glcbt-", "glptt-", "glft-", "glimt-", "glagent-", "glsoat-"}},
-	{label: "Bearer token", src: `\b(?i:bearer)\s+` +
+	{Label: "Bearer token", Src: `\b(?i:bearer)\s+` +
 		`(?=[A-Za-z0-9._~+/=-]*(?:[0-9._~+/=-]|[A-Za-z][A-Z])|[A-Za-z]{24})` +
 		`[A-Za-z0-9._~+/=-]{16,}\b`, anchors: []string{"bearer"}},
-	{label: "Google API key", src: `AIza[0-9A-Za-z_\-]{35}`, lits: []string{"AIza"}},
-	{label: "Google OAuth token", src: `ya29\.[0-9A-Za-z_\-]{20,}`, lits: []string{"ya29."}},
-	{label: "JWT", src: `eyJ(?:(?!eyJ)[A-Za-z0-9_\-]){10,}` +
+	{Label: "Google API key", Src: `AIza[0-9A-Za-z_\-]{35}`, lits: []string{"AIza"}},
+	{Label: "Google OAuth token", Src: `ya29\.[0-9A-Za-z_\-]{20,}`, lits: []string{"ya29."}},
+	{Label: "JWT", Src: `eyJ(?:(?!eyJ)[A-Za-z0-9_\-]){10,}` +
 		`\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}`, lits: []string{"eyJ"}},
-	{label: "PEM private key", src: `-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)`,
+	{Label: "PEM private key", Src: `-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)`,
 		lits: []string{"-----BEGIN "}},
 	// credential_url_patterns.URL_CREDENTIAL_PATTERNS
-	{label: "Database URI", src: `(?:postgres|postgresql|mysql|mongodb|mongodb\+srv|redis)://[^:\s/]+:[^@\s]+@`,
-		flags: pyx.ReI, anchors: []string{"://"}},
-	{label: "HTTP basic auth URL", src: `https?://[^:\s/@]+:[^@\s]+@`, flags: pyx.ReI, anchors: []string{"://"}},
-	{label: "HTTP token userinfo URL", src: `https?://[^:\s/@]{8,}@`, flags: pyx.ReI, anchors: []string{"://"}},
-	{label: "URL auth param", src: `(?P<keep>[?&#;](?:authorization|access[_-]?token|refresh[_-]?token|client[_-]?secret` +
+	{Label: "Database URI", Src: `(?:postgres|postgresql|mysql|mongodb|mongodb\+srv|redis)://[^:\s/]+:[^@\s]+@`,
+		Flags: pyx.ReI, anchors: []string{"://"}},
+	{Label: "HTTP basic auth URL", Src: `https?://[^:\s/@]+:[^@\s]+@`, Flags: pyx.ReI, anchors: []string{"://"}},
+	{Label: "HTTP token userinfo URL", Src: `https?://[^:\s/@]{8,}@`, Flags: pyx.ReI, anchors: []string{"://"}},
+	{Label: "URL auth param", Src: `(?P<keep>[?&#;](?:authorization|access[_-]?token|refresh[_-]?token|client[_-]?secret` +
 		`|session[_-]?token|id[_-]?token|api[_-]?key|sessionid|session|password|passwd|signature` +
 		`|secret|bearer|token|auth|sig|pwd|key|jwt)=)(?!\[CREDENTIAL REDACTED:)[^&#;\s\"'<>]+`,
-		flags: pyx.ReI, anchors: []string{"="}},
+		Flags: pyx.ReI, anchors: []string{"="}},
 	// back in credential_patterns
 	//
 	// Python has `\bmysql\s+.*?`. Here the \s+ is possessive, which matches the
 	// same: when .*? finds no -p from the end of the blank run, starting it on
 	// a blank instead reaches the same line end (or an earlier one) and a blank
 	// is never the "-" of -p. Backtracking into a long blank run was quadratic.
-	{label: "MySQL password flag", src: `(?P<keep>\bmysql\s++.*?(?<!\S)(?-i:-p)\s*)(?!-)(?!\[CREDENTIAL REDACTED:)` +
-		`(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)`, flags: pyx.ReI, anchors: []string{"mysql"},
+	{Label: "MySQL password flag", Src: `(?P<keep>\bmysql\s++.*?(?<!\S)(?-i:-p)\s*)(?!-)(?!\[CREDENTIAL REDACTED:)` +
+		`(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)`, Flags: pyx.ReI, anchors: []string{"mysql"},
 		starts: `(\bmysql\s+)`},
-	{label: "Database env password", src: `(?P<keep>\b(?:PGPASSWORD|MYSQL_PWD|REDIS_PASSWORD|MONGO_PASSWORD|DB_PASSWORD` +
+	{Label: "Database env password", Src: `(?P<keep>\b(?:PGPASSWORD|MYSQL_PWD|REDIS_PASSWORD|MONGO_PASSWORD|DB_PASSWORD` +
 		`|DATABASE_PASSWORD|PGPASSWD)=(?P<oq>[\"\'])?)(?!\[CREDENTIAL REDACTED:)` +
-		`(?(oq)(?:(?!(?P=oq))[^\n])+|[^\s\"'\n]+)`, flags: pyx.ReI,
+		`(?(oq)(?:(?!(?P=oq))[^\n])+|[^\s\"'\n]+)`, Flags: pyx.ReI,
 		anchors: []string{"password=", "pwd=", "passwd=", "password='", "password=\"", "pwd='", "pwd=\"", "passwd='", "passwd=\""}},
-	{label: "AWS secret key", src: `(?P<keep>\b(?:aws_secret_access_key|aws_secret|secret_access_key|SecretAccessKey)[\"\'\s:=]+)` +
-		`(?!\[CREDENTIAL REDACTED:)[A-Za-z0-9/+=]{40}`, flags: pyx.ReI,
+	{Label: "AWS secret key", Src: `(?P<keep>\b(?:aws_secret_access_key|aws_secret|secret_access_key|SecretAccessKey)[\"\'\s:=]+)` +
+		`(?!\[CREDENTIAL REDACTED:)[A-Za-z0-9/+=]{40}`, Flags: pyx.ReI,
 		anchors: []string{"aws_secret", "secret_access_key", "secretaccesskey"}},
-	{label: "CLI password flag (long)", src: `(?P<keep>(?:--password|--passwd|--passcode|--auth-token)(?![\w-])(?:\s*=\s*|\s+))` +
+	{Label: "CLI password flag (long)", Src: `(?P<keep>(?:--password|--passwd|--passcode|--auth-token)(?![\w-])(?:\s*=\s*|\s+))` +
 		`(?!-)(?!\[CREDENTIAL REDACTED:)` +
-		`(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)`, flags: pyx.ReI,
+		`(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)`, Flags: pyx.ReI,
 		anchors: []string{"--password", "--passwd", "--passcode", "--auth-token"}},
-	{label: "CLI password flag (short)", src: `(?P<keep>sshpass\b.*?(?<!\S)(?-i:-p)\s*` +
+	{Label: "CLI password flag (short)", Src: `(?P<keep>sshpass\b.*?(?<!\S)(?-i:-p)\s*` +
 		`|redis-cli\b.*?(?<!\S)(?-i:-a)\s+` +
 		`|mariadb\b.*?(?<!\S)(?-i:-p)\s*)` +
 		`(?!-)(?!\[CREDENTIAL REDACTED:)` +
-		`(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)`, flags: pyx.ReI,
+		`(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)`, Flags: pyx.ReI,
 		anchors: []string{"sshpass", "mariadb", "redis-cli"},
 		starts:  `(sshpass\b)|(redis-cli\b)|(mariadb\b)`},
 }
@@ -170,74 +170,74 @@ var rdAssignQualifiers = []string{
 	"encryption", "license", "ssh", "gpg", "jwt", "oauth", "service", "webhook",
 }
 
-type rdEngine struct {
-	pats          []rdPattern
-	placeholder   *regexp2.Regexp
+type RdEngine struct {
+	Pats          []RdPattern
+	Placeholder   *regexp2.Regexp
 	assign        *regexp2.Regexp
 	locatorSuffix *regexp2.Regexp
-	userFlag      *regexp2.Regexp
-	secretFlag    *regexp2.Regexp
-	urlUserinfo   *regexp2.Regexp
-	bareUserinfo  *regexp2.Regexp
-	pipedEcho     *regexp2.Regexp
-	netUseBefore  *regexp2.Regexp
-	netUseAfter   *regexp2.Regexp
-	winUser       *regexp2.Regexp
-	winPass       *regexp2.Regexp
-	uidGid        *regexp2.Regexp
+	UserFlag      *regexp2.Regexp
+	SecretFlag    *regexp2.Regexp
+	UrlUserinfo   *regexp2.Regexp
+	BareUserinfo  *regexp2.Regexp
+	PipedEcho     *regexp2.Regexp
+	NetUseBefore  *regexp2.Regexp
+	NetUseAfter   *regexp2.Regexp
+	WinUser       *regexp2.Regexp
+	WinPass       *regexp2.Regexp
+	UidGid        *regexp2.Regexp
 	// deadline is the time budget of one redaction call (zero: none): the
-	// shared engine has none, rdEngine.budgeted gives a call its own copy.
+	// shared engine has none, RdEngine.budgeted gives a call its own copy.
 	deadline time.Time
 }
 
-// The time budget of one redaction call: rdBudgetBase plus rdBudgetPerMB for
+// The time budget of one redaction call: RdBudgetBase plus RdBudgetPerMB for
 // each MiB of text, checked before every regex search; a single search is cut
 // at rdMatchTimeout (regexp2's MatchTimeout, ~100 ms clock). Past either the
-// call refuses (rdRefuseTimeout): nothing redacted is stored. 1.5 MB of dense
+// call refuses (RdRefuseTimeout): nothing redacted is stored. 1.5 MB of dense
 // secrets read both ways (newer letters) takes ~3-14 s, so realistic text
 // stays far inside; crafted text that backtracks badly is refused within
 // about budget + rdMatchTimeout.
 var (
-	rdBudgetBase   = 3 * time.Second
-	rdBudgetPerMB  = 12 * time.Second
+	RdBudgetBase   = 3 * time.Second
+	RdBudgetPerMB  = 12 * time.Second
 	rdMatchTimeout = 3 * time.Second
 )
 
-var errRdTimeout = fmt.Errorf("redact: time budget exhausted: %w", pyx.ErrPyreTimeout)
+var ErrRdTimeout = fmt.Errorf("redact: time budget exhausted: %w", pyx.ErrPyreTimeout)
 
 // rdBudgetFor is the budget of a call on n bytes of text.
 func rdBudgetFor(n int) time.Duration {
-	return rdBudgetBase + time.Duration(float64(rdBudgetPerMB)*float64(n)/(1<<20))
+	return RdBudgetBase + time.Duration(float64(RdBudgetPerMB)*float64(n)/(1<<20))
 }
 
 // budgeted is a copy of e whose searches stop at the budget of n bytes.
-func (e *rdEngine) budgeted(n int) *rdEngine {
+func (e *RdEngine) budgeted(n int) *RdEngine {
 	c := *e
 	c.deadline = time.Now().Add(rdBudgetFor(n))
 	return &c
 }
 
 // expired reports a spent budget.
-func (e *rdEngine) expired() error {
+func (e *RdEngine) expired() error {
 	if !e.deadline.IsZero() && time.Now().After(e.deadline) {
-		return errRdTimeout
+		return ErrRdTimeout
 	}
 	return nil
 }
 
 var (
 	rdOnce   sync.Once
-	rdEng    *rdEngine
+	rdEng    *RdEngine
 	rdEngErr error
 )
 
-func rdEngineGet() (*rdEngine, error) {
+func RdEngineGet() (*RdEngine, error) {
 	rdOnce.Do(func() { rdEng, rdEngErr = rdBuild() })
 	return rdEng, rdEngErr
 }
 
-func rdBuild() (*rdEngine, error) {
-	e := &rdEngine{}
+func rdBuild() (*RdEngine, error) {
+	e := &RdEngine{}
 	var firstErr error
 	c := func(src string, flags int) *regexp2.Regexp {
 		re, err := pyx.ReCompile(src, flags)
@@ -249,15 +249,15 @@ func rdBuild() (*rdEngine, error) {
 		}
 		return re
 	}
-	for _, p := range rdBuiltins {
-		p.re = c(p.src, p.flags)
-		p.keep = strings.Contains(p.src, "(?P<keep>")
+	for _, p := range RdBuiltins {
+		p.Re = c(p.Src, p.Flags)
+		p.Keep = strings.Contains(p.Src, "(?P<keep>")
 		if p.starts != "" {
-			p.skip = c(p.starts, p.flags)
+			p.Skip = c(p.starts, p.Flags)
 		}
-		e.pats = append(e.pats, p)
+		e.Pats = append(e.Pats, p)
 	}
-	e.placeholder = c(`\[CREDENTIAL REDACTED: [^\]]{1,256}\]`, 0)
+	e.Placeholder = c(`\[CREDENTIAL REDACTED: [^\]]{1,256}\]`, 0)
 	e.assign = c(`(?P<head>(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIAL)(?:e?s)?(?![A-Za-z])`+
 		`(?=(?P<tail>[A-Za-z0-9_.-]{0,80}))(?P=tail)[\"']?[ \t]*[=:][ \t]*(?=(?P<oq>[\"']?))(?P=oq))`+
 		`(?![=>:])(?!(?<=\")\"|(?<=')')(?!\"\"|'')`+
@@ -269,18 +269,18 @@ func rdBuild() (*rdEngine, error) {
 		`(?:(?<=\")[^\"\n]+(?=\")|(?<=')[^'\n]+(?=')|\S+)`, pyx.ReI)
 	e.locatorSuffix = c(`[_.\-]*(?:path|file|dir|url|uri|name|id|count|limit|max|min|size|length|len|`+
 		`ttl|expiry|expires|type|field|header|endpoint|regex|budget|label)s?`, pyx.ReI)
-	e.userFlag = c(`(?<![\w-])(-u|-U|--user|--proxy-user)(\s+|=)?(`+rdArg+`)`, 0)
-	e.secretFlag = c(`(?<![\w-])(--(?:password|passwd|pass|pwd|passphrase|secret|client-secret|token|auth-token|`+
+	e.UserFlag = c(`(?<![\w-])(-u|-U|--user|--proxy-user)(\s+|=)?(`+rdArg+`)`, 0)
+	e.SecretFlag = c(`(?<![\w-])(--(?:password|passwd|pass|pwd|passphrase|secret|client-secret|token|auth-token|`+
 		`access-token|api-key|apikey|api_key))(\s+|=)(?!-)(`+rdArg+`)`, pyx.ReI)
-	e.urlUserinfo = c(`(://)[^\s/\"':@]+:[^\s/\"']*@`, 0)
-	e.bareUserinfo = c(`(?<![\w/@.:+\\-])[\w.+-]+:[^\s/\\@\"':]+@(?!sha\d+:)(?=[A-Za-z0-9])`, 0)
-	e.pipedEcho = c(`(?<![\w/.-])(echo|printf)(\s+(?:-[A-Za-z]+\s+)*)`+
+	e.UrlUserinfo = c(`(://)[^\s/\"':@]+:[^\s/\"']*@`, 0)
+	e.BareUserinfo = c(`(?<![\w/@.:+\\-])[\w.+-]+:[^\s/\\@\"':]+@(?!sha\d+:)(?=[A-Za-z0-9])`, 0)
+	e.PipedEcho = c(`(?<![\w/.-])(echo|printf)(\s+(?:-[A-Za-z]+\s+)*)`+
 		`((?:\"[^\"]*\"|'[^']*'|[^|;&\n\"'])+?)(\s*)\|(?!\|)`, 0)
-	e.netUseBefore = c(`(\bnet\s+use\s+(?:[A-Za-z]:\s+|\*\s+)?\\\\\S+\s+)(?![/*-])(\S+)(?=\s|$)`, pyx.ReI)
-	e.netUseAfter = c(`(\bnet\s+use\b[^|;&\n]*?/user:\S+\s+)(?![/*-])(\S+)`, pyx.ReI)
-	e.winUser = c(`(/user:)\S+`, pyx.ReI)
-	e.winPass = c(`(/(?:pass|password|passwd|pwd):)\S+`, pyx.ReI)
-	e.uidGid = c(`\d+:\d+`, 0)
+	e.NetUseBefore = c(`(\bnet\s+use\s+(?:[A-Za-z]:\s+|\*\s+)?\\\\\S+\s+)(?![/*-])(\S+)(?=\s|$)`, pyx.ReI)
+	e.NetUseAfter = c(`(\bnet\s+use\b[^|;&\n]*?/user:\S+\s+)(?![/*-])(\S+)`, pyx.ReI)
+	e.WinUser = c(`(/user:)\S+`, pyx.ReI)
+	e.WinPass = c(`(/(?:pass|password|passwd|pwd):)\S+`, pyx.ReI)
+	e.UidGid = c(`\d+:\d+`, 0)
 	if firstErr != nil {
 		return nil, firstErr
 	}
@@ -302,7 +302,7 @@ func (t *rdText) runes() []rune {
 	if t.rs == nil {
 		t.rs = []rune(t.s)
 		if t.track {
-			t.org = rdIota(len(t.rs))
+			t.org = RdIota(len(t.rs))
 		}
 	}
 	return t.rs
@@ -316,8 +316,8 @@ func (t *rdText) set(rs []rune, org []int32) {
 	t.s = ""
 }
 
-// rdIota is the origin of an untouched text of n runes: 0, 1, ..., n-1.
-func rdIota(n int) []int32 {
+// RdIota is the origin of an untouched text of n runes: 0, 1, ..., n-1.
+func RdIota(n int) []int32 {
 	o := make([]int32, n)
 	for i := range o {
 		o[i] = int32(i)
@@ -364,7 +364,7 @@ func rdNewLineMemo(skip *regexp2.Regexp) *rdLineMemo {
 
 // search is pyx.PyreSearchFrom(re, rs, pos, adv) within e's budget; skip non-nil
 // is re's start finder (lineSearch), memo its findings so far on rs.
-func (e *rdEngine) search(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []rune, pos int, adv bool) (*regexp2.Match, error) {
+func (e *RdEngine) search(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []rune, pos int, adv bool) (*regexp2.Match, error) {
 	if err := e.expired(); err != nil {
 		return nil, err
 	}
@@ -385,7 +385,7 @@ func (e *rdEngine) search(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []rune,
 // kind whose .*? begins inside that span sees only those positions, so it
 // fails too and is not tried. The match returned is the backtracking one.
 // memo keeps the spans across the searches of one substitution (same rs).
-func (e *rdEngine) lineSearch(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []rune, pos int) (*regexp2.Match, error) {
+func (e *RdEngine) lineSearch(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []rune, pos int) (*regexp2.Match, error) {
 	kinds, lo, hi := len(memo.lo), memo.lo, memo.hi
 	for at := pos; at <= len(rs); {
 		if err := e.expired(); err != nil {
@@ -425,7 +425,7 @@ func (e *rdEngine) lineSearch(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []r
 // origin org (nil: not tracked) follows the runes. The text is the same as
 // pyx.PyreSubRunes with the pieces joined. Nothing matched: rs and org as they are.
 // skip: as search.
-func (e *rdEngine) sub(re, skip *regexp2.Regexp, rs []rune, org []int32, repl func(m *regexp2.Match) []rdPiece) ([]rune, []int32, error) {
+func (e *RdEngine) sub(re, skip *regexp2.Regexp, rs []rune, org []int32, repl func(m *regexp2.Match) []rdPiece) ([]rune, []int32, error) {
 	var out []rune
 	var oo []int32
 	memo := rdNewLineMemo(skip)
@@ -492,10 +492,10 @@ func (t *rdText) str() string {
 	return t.s
 }
 
-// redactCredentials is credential_patterns.redact_credentials(text, command=command).
-// ok=false: nothing redacted may be stored; rdRefusalTag says why.
-func redactCredentials(text string, command bool) (string, bool) {
-	out, why := redactCredentialsWhy(text, command)
+// RedactCredentials is credential_patterns.redact_credentials(text, command=command).
+// ok=false: nothing redacted may be stored; RdRefusalTag says why.
+func RedactCredentials(text string, command bool) (string, bool) {
+	out, why := RedactCredentialsWhy(text, command)
 	if why != "" {
 		rdLastRefusal.Store(why)
 		return "", false
@@ -505,8 +505,8 @@ func redactCredentials(text string, command bool) (string, bool) {
 
 func rdPyLower(s string) string { return pyx.Lower(s) }
 
-// rdMayContainCredentials is _text_may_contain_credentials.
-func rdMayContainCredentials(text string) bool {
+// RdMayContainCredentials is _text_may_contain_credentials.
+func RdMayContainCredentials(text string) bool {
 	for _, p := range rdCredentialPrefixes {
 		if strings.Contains(text, p) {
 			return true
@@ -521,11 +521,11 @@ func rdMayContainCredentials(text string) bool {
 	return false
 }
 
-// rdSentinelNonce picks the 16 hex digits of the sentinel so that they occur
+// RdSentinelNonce picks the 16 hex digits of the sentinel so that they occur
 // nowhere in text (Python draws them at random and retries on a collision;
 // any absent nonce yields the same output): the lowest %016x value that is
 // not a substring. One scan collects every run of 16 lowercase hex digits.
-func rdSentinelNonce(text string) string {
+func RdSentinelNonce(text string) string {
 	seen := map[uint64]bool{}
 	var v uint64
 	run := 0
@@ -557,17 +557,17 @@ var errRdCustomUnsure = fmt.Errorf("custom redaction state not loaded exactly")
 
 // redactCustom is _redact_custom: every custom pattern in turn, each applied to
 // the segments between the placeholders already in the text.
-func (e *rdEngine) redactCustom(rs []rune, pats []rdPattern) ([]rune, error) {
+func (e *RdEngine) redactCustom(rs []rune, pats []RdPattern) ([]rune, error) {
 	out, _, err := e.redactCustomT(rs, nil, pats)
 	return out, err
 }
 
 // redactCustomT is redactCustom carrying the origin org along (nil: untracked).
-func (e *rdEngine) redactCustomT(rs []rune, org []int32, pats []rdPattern) ([]rune, []int32, error) {
+func (e *RdEngine) redactCustomT(rs []rune, org []int32, pats []RdPattern) ([]rune, []int32, error) {
 	for i := range pats {
 		p := &pats[i]
 		if !rdHasPlaceholder(rs) {
-			out, oo, err := e.subWithPlaceholder(p, rs, org)
+			out, oo, err := e.SubWithPlaceholder(p, rs, org)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -577,7 +577,7 @@ func (e *rdEngine) redactCustomT(rs []rune, org []int32, pats []rdPattern) ([]ru
 		if err := e.expired(); err != nil {
 			return nil, nil, err
 		}
-		ms, err := pyx.PyreFindAllRunes(e.placeholder, rs)
+		ms, err := pyx.PyreFindAllRunes(e.Placeholder, rs)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -588,7 +588,7 @@ func (e *rdEngine) redactCustomT(rs []rune, org []int32, pats []rdPattern) ([]ru
 		}
 		last := 0
 		for _, m := range ms {
-			seg, so, err := e.subWithPlaceholder(p, rs[last:m.Index], rdSlice(org, last, m.Index))
+			seg, so, err := e.SubWithPlaceholder(p, rs[last:m.Index], rdSlice(org, last, m.Index))
 			if err != nil {
 				return nil, nil, err
 			}
@@ -600,7 +600,7 @@ func (e *rdEngine) redactCustomT(rs []rune, org []int32, pats []rdPattern) ([]ru
 			}
 			last = m.Index + m.Length
 		}
-		seg, so, err := e.subWithPlaceholder(p, rs[last:], rdSlice(org, last, len(rs)))
+		seg, so, err := e.SubWithPlaceholder(p, rs[last:], rdSlice(org, last, len(rs)))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -617,22 +617,22 @@ func rdHasPlaceholder(rs []rune) bool {
 	return rdFind(rs, "[CREDENTIAL REDACTED:", 0) >= 0
 }
 
-func (e *rdEngine) redact(text string, command bool) (string, error) {
-	out, _, err := e.redactT(text, command, false)
+func (e *RdEngine) Redact(text string, command bool) (string, error) {
+	out, _, err := e.RedactT(text, command, false)
 	return out, err
 }
 
 // redactT is redact; with track it also returns the origin of each rune of the
 // result (an index into text, or -1 for inserted text). The text returned is
 // the same either way.
-func (e *rdEngine) redactT(text string, command, track bool) (string, []int32, error) {
-	custom, why := rdCustomCached()
+func (e *RdEngine) RedactT(text string, command, track bool) (string, []int32, error) {
+	custom, why := RdCustomCached()
 	if why != "" {
 		return "", nil, errRdCustomUnsure
 	}
 	cur := &rdText{s: text, track: track}
-	if len(custom.patterns) > 0 {
-		rs, org, err := e.redactCustomT(cur.runes(), cur.org, custom.patterns)
+	if len(custom.Patterns) > 0 {
+		rs, org, err := e.redactCustomT(cur.runes(), cur.org, custom.Patterns)
 		if err != nil {
 			return "", nil, err
 		}
@@ -647,11 +647,11 @@ func (e *rdEngine) redactT(text string, command, track bool) (string, []int32, e
 	var ferr error
 	var sentinel string // only needed (and built) when a placeholder may occur
 	if strings.Contains(text, "[CREDENTIAL REDACTED:") {
-		sentinel = "\x00\x01REDACTED" + rdSentinelNonce(text) + "\x00\x01"
+		sentinel = "\x00\x01REDACTED" + RdSentinelNonce(text) + "\x00\x01"
 		src, srcOrg := cur.runes(), cur.org
-		rs, org, err := e.sub(e.placeholder, nil, src, srcOrg, func(m *regexp2.Match) []rdPiece {
+		rs, org, err := e.sub(e.Placeholder, nil, src, srcOrg, func(m *regexp2.Match) []rdPiece {
 			a, b := m.Index, m.Index+m.Length
-			ph, pho, err := e.cleanInteriorT(src[a:b], rdSlice(srcOrg, a, b), custom.patterns)
+			ph, pho, err := e.cleanInteriorT(src[a:b], rdSlice(srcOrg, a, b), custom.Patterns)
 			if err != nil && ferr == nil {
 				ferr = err
 			}
@@ -668,15 +668,15 @@ func (e *rdEngine) redactT(text string, command, track bool) (string, []int32, e
 	}
 	base := cur.str()
 	lowered := rdPyLower(base)
-	for i := range e.pats {
-		p := &e.pats[i]
-		if len(p.anchors) > 0 && !rdContainsAny(lowered, p.anchors) {
+	for i := range e.Pats {
+		p := &e.Pats[i]
+		if len(p.anchors) > 0 && !RdContainsAny(lowered, p.anchors) {
 			continue
 		}
-		if len(p.lits) > 0 && !rdContainsAny(base, p.lits) {
+		if len(p.lits) > 0 && !RdContainsAny(base, p.lits) {
 			continue
 		}
-		rs, org, err := e.subWithPlaceholder(p, cur.runes(), cur.org)
+		rs, org, err := e.SubWithPlaceholder(p, cur.runes(), cur.org)
 		if err != nil {
 			return "", nil, err
 		}
@@ -692,7 +692,7 @@ func (e *rdEngine) redactT(text string, command, track bool) (string, []int32, e
 	// Nothing changed: the keyword gate can use the lowered text as is, unless
 	// it holds U+0130 (Python then searches the keywords with re.I, which the
 	// lowered text does not show: assignments).
-	if cur.rs != nil || rdContainsAny(lowered, rdAssignKeywords) || strings.ContainsRune(base, 0x130) {
+	if cur.rs != nil || RdContainsAny(lowered, rdAssignKeywords) || strings.ContainsRune(base, 0x130) {
 		rs, org, err := e.assignments(cur.runes(), cur.org)
 		if err != nil {
 			return "", nil, err
@@ -749,7 +749,7 @@ func (e *rdEngine) redactT(text string, command, track bool) (string, []int32, e
 	return b.String(), nil, nil
 }
 
-func rdContainsAny(s string, subs []string) bool {
+func RdContainsAny(s string, subs []string) bool {
 	for _, x := range subs {
 		if strings.Contains(s, x) {
 			return true
@@ -761,22 +761,22 @@ func rdContainsAny(s string, subs []string) bool {
 // cleanInteriorT is redact_credentials._clean_interior on the placeholder ph
 // (runes, origin pho or nil); every pattern runs, the custom ones first
 // (ordered = custom + built-ins).
-func (e *rdEngine) cleanInteriorT(ph []rune, pho []int32, custom []rdPattern) ([]rune, []int32, error) {
-	open := len(rdPlaceholderOpen) // ASCII: bytes are runes
+func (e *RdEngine) cleanInteriorT(ph []rune, pho []int32, custom []RdPattern) ([]rune, []int32, error) {
+	open := len(RdPlaceholderOpen) // ASCII: bytes are runes
 	interior, io := ph[open:len(ph)-1], rdSlice(pho, open, len(ph)-1)
-	if !rdMayContainCredentials(string(interior)) {
+	if !RdMayContainCredentials(string(interior)) {
 		return ph, pho, nil
 	}
-	ordered := make([]*rdPattern, 0, len(custom)+len(e.pats))
+	ordered := make([]*RdPattern, 0, len(custom)+len(e.Pats))
 	for i := range custom {
 		ordered = append(ordered, &custom[i])
 	}
-	for i := range e.pats {
-		ordered = append(ordered, &e.pats[i])
+	for i := range e.Pats {
+		ordered = append(ordered, &e.Pats[i])
 	}
 	for _, p := range ordered {
-		label := p.label
-		out, oo, err := e.sub(p.re, p.skip, interior, io, func(m *regexp2.Match) []rdPiece {
+		label := p.Label
+		out, oo, err := e.sub(p.Re, p.Skip, interior, io, func(m *regexp2.Match) []rdPiece {
 			if m.Length == 0 {
 				return []rdPiece{rdWhole(m)}
 			}
@@ -798,17 +798,17 @@ func (e *rdEngine) cleanInteriorT(ph []rune, pho []int32, custom []rdPattern) ([
 }
 
 // subWithPlaceholder is _sub_with_placeholder (org: as sub).
-func (e *rdEngine) subWithPlaceholder(p *rdPattern, rs []rune, org []int32) ([]rune, []int32, error) {
-	placeholder := rdPlaceholderOpen + p.label + "]"
-	if !p.keep {
-		return e.sub(p.re, p.skip, rs, org, func(m *regexp2.Match) []rdPiece {
+func (e *RdEngine) SubWithPlaceholder(p *RdPattern, rs []rune, org []int32) ([]rune, []int32, error) {
+	placeholder := RdPlaceholderOpen + p.Label + "]"
+	if !p.Keep {
+		return e.sub(p.Re, p.Skip, rs, org, func(m *regexp2.Match) []rdPiece {
 			if m.Length == 0 {
 				return []rdPiece{rdWhole(m)}
 			}
 			return []rdPiece{rdLit(placeholder)}
 		})
 	}
-	return e.sub(p.re, p.skip, rs, org, func(m *regexp2.Match) []rdPiece {
+	return e.sub(p.Re, p.Skip, rs, org, func(m *regexp2.Match) []rdPiece {
 		ms, me := m.Index, m.Index+m.Length
 		g := m.GroupByName("keep")
 		if g == nil || len(g.Captures) == 0 {
@@ -839,7 +839,7 @@ func rdGroupStr(m *regexp2.Match, n int) string {
 }
 
 // scrubCommand is scrub_command_syntax(text) with _REDACT_MARKS (org: as sub).
-func (e *rdEngine) scrubCommand(rs []rune, org []int32) ([]rune, []int32, error) {
+func (e *RdEngine) scrubCommand(rs []rune, org []int32) ([]rune, []int32, error) {
 	const (
 		creds  = "[CREDENTIAL REDACTED: user:password]"
 		arg    = "[CREDENTIAL REDACTED: piped value]"
@@ -853,28 +853,28 @@ func (e *rdEngine) scrubCommand(rs []rune, org []int32) ([]rune, []int32, error)
 		}
 		rs, org, err = e.sub(re, nil, rs, org, repl)
 	}
-	step(e.urlUserinfo, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdLit(creds + "@")} })
-	step(e.pipedEcho, func(m *regexp2.Match) []rdPiece {
+	step(e.UrlUserinfo, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdLit(creds + "@")} })
+	step(e.PipedEcho, func(m *regexp2.Match) []rdPiece {
 		return []rdPiece{rdGrp(m, 1), rdGrp(m, 2), rdLit(arg), rdGrp(m, 4), rdLit("|")}
 	})
-	step(e.userFlag, func(m *regexp2.Match) []rdPiece {
+	step(e.UserFlag, func(m *regexp2.Match) []rdPiece {
 		value := strings.Trim(rdGroupStr(m, 3), "\"'")
 		if !strings.Contains(value, ":") {
 			return []rdPiece{rdWhole(m)}
 		}
-		if fm, ferr := pyx.PyreFullmatchRunes(e.uidGid, []rune(value)); ferr != nil {
+		if fm, ferr := pyx.PyreFullmatchRunes(e.UidGid, []rune(value)); ferr != nil {
 			innerErr = ferr
 		} else if fm != nil {
 			return []rdPiece{rdWhole(m)}
 		}
 		return []rdPiece{rdGrp(m, 1), rdGrp(m, 2), rdLit(creds)}
 	})
-	step(e.secretFlag, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdGrp(m, 2), rdLit(secret)} })
-	step(e.netUseBefore, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdLit(secret)} })
-	step(e.netUseAfter, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdLit(secret)} })
-	step(e.winPass, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdLit(secret)} })
-	step(e.winUser, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdLit(usr)} })
-	step(e.bareUserinfo, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdLit(creds + "@")} })
+	step(e.SecretFlag, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdGrp(m, 2), rdLit(secret)} })
+	step(e.NetUseBefore, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdLit(secret)} })
+	step(e.NetUseAfter, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdLit(secret)} })
+	step(e.WinPass, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdLit(secret)} })
+	step(e.WinUser, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdLit(usr)} })
+	step(e.BareUserinfo, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdLit(creds + "@")} })
 	if err == nil {
 		err = innerErr
 	}
@@ -925,7 +925,7 @@ func rdIsPyLower(r rune) bool {
 // way (U+0130 lowers to "i", as it matches under re.I); with U+0130 present
 // the search copy also folds U+0131 and U+017F. The "key" test is Python's;
 // the qualifier test may redact where Python does not (rdEndsWithQualifier).
-func (e *rdEngine) assignments(text []rune, org []int32) ([]rune, []int32, error) {
+func (e *RdEngine) assignments(text []rune, org []int32) ([]rune, []int32, error) {
 	low := rdLowerRunes(text)
 	find := low
 	if slices.Contains(text, 0x130) {
@@ -1052,9 +1052,9 @@ func rdEndsWithQualifier(low []rune) bool {
 
 // ---- custom pattern state ------------------------------------------------------
 
-const rdCustomEnv = "TOKEN_OPTIMIZER_REDACT_PATTERNS_FILE"
+const RdCustomEnv = "TOKEN_OPTIMIZER_REDACT_PATTERNS_FILE"
 
-// customRedactionInPlay reports whether the custom pattern state is one
+// CustomRedactionInPlay reports whether the custom pattern state is one
 // redaction must not run natively with (see redact_custom.go): a failed load
 // (Python's RedactionConfigError; handing off keeps every redacted write
 // withheld) or a state this port cannot reproduce exactly (a regex pyre
@@ -1062,30 +1062,30 @@ const rdCustomEnv = "TOKEN_OPTIMIZER_REDACT_PATTERNS_FILE"
 // that did not fail (no custom file, rejected entries skipped, the safety
 // probe run in process when its verdicts are not cached) is answered
 // natively and reports false.
-func customRedactionInPlay() bool {
-	_, why := rdCustomLoad()
-	rdNoteFailedLoad(why)
-	return why == rdWhyCustom || why == rdWhyCustomFailed
+func CustomRedactionInPlay() bool {
+	_, why := RdCustomLoad()
+	RdNoteFailedLoad(why)
+	return why == RdWhyCustom || why == RdWhyCustomFailed
 }
 
-// rdNoteFailedLoad says why a redacted write is withheld.
-func rdNoteFailedLoad(why string) {
+// RdNoteFailedLoad says why a redacted write is withheld.
+func RdNoteFailedLoad(why string) {
 	switch {
 	case why == "":
-	case why == rdWhyCustomFailed:
-		writeRedactStatus(time.Now())
+	case why == RdWhyCustomFailed:
+		WriteRedactStatus(time.Now())
 	default:
 		rdProblemOnce.Do(func() {
-			msg, _ := rdCustomProblem()
-			_, _ = fmt.Fprintln(rdWarnOut, msg)
+			msg, _ := RdCustomProblem()
+			_, _ = fmt.Fprintln(RdWarnOut, msg)
 		})
 	}
 }
 
 var rdProblemOnce sync.Once
 
-// rdPyISOUTC is datetime.now(timezone.utc).isoformat().
-func rdPyISOUTC(t time.Time) string {
+// RdPyISOUTC is datetime.now(timezone.utc).isoformat().
+func RdPyISOUTC(t time.Time) string {
 	t = t.UTC()
 	s := t.Format("2006-01-02T15:04:05")
 	if us := t.Nanosecond() / 1000; us != 0 {
@@ -1094,8 +1094,8 @@ func rdPyISOUTC(t time.Time) string {
 	return s + "+00:00"
 }
 
-// rdPyJSONString is json.dumps(s) (ensure_ascii=True).
-func rdPyJSONString(s string) string {
+// RdPyJSONString is json.dumps(s) (ensure_ascii=True).
+func RdPyJSONString(s string) string {
 	var b strings.Builder
 	b.WriteByte('"')
 	for _, r := range s {

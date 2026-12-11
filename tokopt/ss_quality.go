@@ -35,6 +35,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -122,7 +124,7 @@ func ssQRedactOnce(e *platform.Env) {
 		return
 	}
 	var once sync.Once
-	e.RedactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
+	e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
 }
 
 // ssQForce is quality_cache(force=True, quiet=True, warn=False), planned.

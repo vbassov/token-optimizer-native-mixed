@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -611,7 +613,7 @@ func cmMain(argv []string, stdout, stderr io.Writer) (code int) {
 			stage = "open/sync"
 		}
 		cmLogFailure(stage, errCode)
-		_, _ = io.WriteString(stdout, "codemap: "+prrRuneHead(message, 160)+". Use Grep/Read instead.\n")
+		_, _ = io.WriteString(stdout, "codemap: "+codesum.PrrRuneHead(message, 160)+". Use Grep/Read instead.\n")
 		return 0
 	}
 	defer func() {

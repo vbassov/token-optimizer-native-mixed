@@ -17,6 +17,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -28,8 +31,8 @@ var prrActiveCohorts = map[[2]string]bool{
 }
 
 // prrStrictCap is STRICT_CONTEXT_CAPS.get(type, len(text)).
-func prrStrictCap(s *prrSummary) int {
-	switch s.replacementType {
+func prrStrictCap(s *codesum.PrrSummary) int {
+	switch s.ReplacementType {
 	case "signatures":
 		return 350
 	case "top_level":
@@ -39,7 +42,7 @@ func prrStrictCap(s *prrSummary) int {
 	case "digest":
 		return 500
 	}
-	return pyx.RuneLen(s.text)
+	return pyx.RuneLen(s.Text)
 }
 
 // prrSizeBand is _first_read_size_band.
@@ -88,19 +91,19 @@ func prrPlanShadow(job *prrJob, content *string, filePath, language string, size
 		}
 		text = fc
 	}
-	result, ok := prrSummarize(filePath, text, 0, 0, pyx.PtEstimateTokens(text), size)
+	result, ok := codesum.PrrSummarize(filePath, text, 0, 0, pyx.PtEstimateTokens(text), size)
 	if !ok {
 		prrHandOff("first_read_structure")
 		return false
 	}
-	if !result.eligible {
+	if !result.Eligible {
 		return true
 	}
-	orig := result.fileTokens
+	orig := result.FileTokens
 	if orig == 0 {
 		orig = pyx.PtEstimateTokens(text)
 	}
-	skel := result.tokens
+	skel := result.Tokens
 	if orig <= 0 {
 		return true
 	}
@@ -122,14 +125,14 @@ func prrPlanShadow(job *prrJob, content *string, filePath, language string, size
 		prrHandOff("redact")
 		return false
 	}
-	safePath, ok1 := redactCredentials(filePath, false)
-	safeSkel, ok2 := redactCredentials(result.text, false)
+	safePath, ok1 := redact.RedactCredentials(filePath, false)
+	safeSkel, ok2 := redact.RedactCredentials(result.Text, false)
 	if !ok1 || !ok2 {
-		prrHandOff(rdRefusalTag())
+		prrHandOff(redact.RdRefusalTag())
 		return false
 	}
-	if _, ok := redactCredentials(language, false); !ok {
-		prrHandOff(rdRefusalTag())
+	if _, ok := redact.RedactCredentials(language, false); !ok {
+		prrHandOff(redact.RdRefusalTag())
 		return false
 	}
 	roundedRatio := pyx.RoundN(pyx.Fl(ratio), 4).Value()
@@ -140,11 +143,11 @@ func prrPlanShadow(job *prrJob, content *string, filePath, language string, size
 			detail: "shadow size_bytes=" + strconv.FormatInt(size, 10), originalTokens: orig, compressedTokens: skel, qualityPreserved: true},
 		language: language, band: band,
 	}
-	cutPath := prrRuneHead(safePath, 500)
+	cutPath := codesum.PrrRuneHead(safePath, 500)
 	id := "fr_shadow_" + prrHexSHA(job.sid + "|" + filePath)[:16]
-	hash := prrHexSHA(prrRuneHead(result.text, 10000))[:16]
+	hash := prrHexSHA(codesum.PrrRuneHead(result.Text, 10000))[:16]
 	index, idxTrunc := ptBoundIndex(safeSkel)
-	sh.toolOutput = []any{id, "Read", "read", cutPath, hash, int64(pyx.RuneLen(result.text)), skel, prrRuneHead(safeSkel, 1500),
+	sh.toolOutput = []any{id, "Read", "read", cutPath, hash, int64(pyx.RuneLen(result.Text)), skel, codesum.PrrRuneHead(safeSkel, 1500),
 		float64(0), cutPath, language, "first_read_skeleton", index, nil, idxTrunc}
 	job.shadow = sh
 	job.toolUseID = toolUseID

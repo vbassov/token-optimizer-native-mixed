@@ -1,4 +1,4 @@
-package main
+package codesum
 
 // prr_nocode.go: structure_map._summarize_non_code_source for the four
 // non-code kinds it knows (markdown, JSON, YAML, TOML): the heading outline,
@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -21,38 +23,38 @@ const (
 	prrMaxNonCodeKeys    = 30
 )
 
-// prrNonCodeCap is MAX_REPLACEMENT_CHARS_NON_CODE.
-var prrNonCodeCap = map[string]int{"outline": 800, "key_tree": 800, "section_list": 600}
+// PrrNonCodeCap is MAX_REPLACEMENT_CHARS_NON_CODE.
+var PrrNonCodeCap = map[string]int{"outline": 800, "key_tree": 800, "section_list": 600}
 
 // prrCut is cut_text(rendered, cap - 3, "...") for a rendering over the cap:
 // redacted before the cut.
 func prrCut(rendered, kind string) string {
-	cap := prrNonCodeCap[kind]
+	cap := PrrNonCodeCap[kind]
 	if pyx.RuneLen(rendered) > cap {
-		return rdCutText(rendered, cap-3, "...")
+		return redact.RdCutText(rendered, cap-3, "...")
 	}
 	return rendered
 }
 
-func prrOkResult(filePath, kind, rendered string, confidence float64, lineCount int, tokensEst, sizeBytes int64) *prrSummary {
-	return &prrSummary{
-		replacementType: kind, text: rendered, tokens: prrEstimateFallbackTokens(rendered), confidence: confidence,
-		fingerprint: prrFingerprint(filePath, kind, rendered, lineCount, sizeBytes), eligible: true, reason: "ok",
-		fileTokens: tokensEst,
+func prrOkResult(filePath, kind, rendered string, confidence float64, lineCount int, tokensEst, sizeBytes int64) *PrrSummary {
+	return &PrrSummary{
+		ReplacementType: kind, Text: rendered, Tokens: prrEstimateFallbackTokens(rendered), Confidence: confidence,
+		Fingerprint: prrFingerprint(filePath, kind, rendered, lineCount, sizeBytes), Eligible: true, Reason: "ok",
+		FileTokens: tokensEst,
 	}
 }
 
-// prrSummarizeNonCode is the part of _summarize_non_code_source after the
+// PrrSummarizeNonCode is the part of _summarize_non_code_source after the
 // partial-range and empty-file checks; ok is always true.
-func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes int64) (*prrSummary, bool) {
+func PrrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes int64) (*PrrSummary, bool) {
 	lineCount := strings.Count(source, "\n")
 	if source != "" {
 		lineCount++
 	}
-	name := rdSafePath(prrBaseName(filePath)) // safe_path(Path(file_path).name) in each heading
-	fb := func(reason string, conf float64) (*prrSummary, bool) {
+	name := redact.RdSafePath(PrrBaseName(filePath)) // safe_path(Path(file_path).name) in each heading
+	fb := func(reason string, conf float64) (*PrrSummary, bool) {
 		s := prrFallback(filePath, source, reason, conf, sizeBytes)
-		s.fileTokens = tokensEst
+		s.FileTokens = tokensEst
 		return s, true
 	}
 	switch suffix {
@@ -64,7 +66,7 @@ func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 				title := pyx.StripSpace(strings.TrimLeft(stripped, "#"))
 				level := len(stripped) - len(strings.TrimLeft(stripped, "#"))
 				if level >= 1 && level <= 4 && title != "" {
-					headings = append(headings, strings.Repeat("  ", level-1)+rdCutText(title, prrMaxMDHeadingChars, ""))
+					headings = append(headings, strings.Repeat("  ", level-1)+redact.RdCutText(title, prrMaxMDHeadingChars, ""))
 				}
 			}
 			if len(headings) >= prrMaxMDHeadings {
@@ -94,7 +96,7 @@ func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 		}
 		if len(keys) == 0 {
 			s := prrFallback(filePath, source, "no_keys", 0.15, sizeBytes)
-			s.fileTokens = tokensEst
+			s.FileTokens = tokensEst
 			return s, true
 		}
 		rendered := "JSON structure for " + name + ":\n" + strings.Join(keys, "\n")
@@ -112,7 +114,7 @@ func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 		}
 		var keys []string
 		for _, line := range lines {
-			stripped := prrPyRstrip(line)
+			stripped := PrrPyRstrip(line)
 			if stripped == "" || strings.HasPrefix(pyx.StripSpaceLeft(stripped), "#") {
 				continue
 			}

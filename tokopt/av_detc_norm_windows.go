@@ -20,6 +20,8 @@ import (
 	"sync"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
@@ -194,7 +196,7 @@ func detcLastSplit(re *regexp2.Regexp, s string) string {
 
 // detcScrubSyntax is credential_patterns.scrub_command_syntax(text, _SHAPE_MARKS).
 func detcScrubSyntax(text string) string {
-	e, err := rdEngineGet()
+	e, err := redact.RdEngineGet()
 	if err != nil {
 		pyx.PtQFail("deterministic_candidates: command-syntax patterns unavailable")
 	}
@@ -214,16 +216,16 @@ func detcScrubSyntax(text string) string {
 		}
 		rs = out
 	}
-	step(e.urlUserinfo, func(m *regexp2.Match) string { return detcGroup(m, 1) + creds + "@" })
-	step(e.pipedEcho, func(m *regexp2.Match) string {
+	step(e.UrlUserinfo, func(m *regexp2.Match) string { return detcGroup(m, 1) + creds + "@" })
+	step(e.PipedEcho, func(m *regexp2.Match) string {
 		return detcGroup(m, 1) + detcGroup(m, 2) + arg + detcGroup(m, 4) + "|"
 	})
-	step(e.userFlag, func(m *regexp2.Match) string {
+	step(e.UserFlag, func(m *regexp2.Match) string {
 		value := strings.Trim(detcGroup(m, 3), "\"'")
 		if !strings.Contains(value, ":") {
 			return m.String()
 		}
-		fm, ferr := pyx.PyreFullmatchRunes(e.uidGid, []rune(value))
+		fm, ferr := pyx.PyreFullmatchRunes(e.UidGid, []rune(value))
 		if ferr != nil {
 			failed = true
 		} else if fm != nil {
@@ -231,12 +233,12 @@ func detcScrubSyntax(text string) string {
 		}
 		return detcGroup(m, 1) + detcGroup(m, 2) + creds
 	})
-	step(e.secretFlag, func(m *regexp2.Match) string { return detcGroup(m, 1) + detcGroup(m, 2) + secret })
-	step(e.netUseBefore, func(m *regexp2.Match) string { return detcGroup(m, 1) + secret })
-	step(e.netUseAfter, func(m *regexp2.Match) string { return detcGroup(m, 1) + secret })
-	step(e.winPass, func(m *regexp2.Match) string { return detcGroup(m, 1) + secret })
-	step(e.winUser, func(m *regexp2.Match) string { return detcGroup(m, 1) + usr })
-	step(e.bareUserinfo, func(m *regexp2.Match) string { return creds + "@" })
+	step(e.SecretFlag, func(m *regexp2.Match) string { return detcGroup(m, 1) + detcGroup(m, 2) + secret })
+	step(e.NetUseBefore, func(m *regexp2.Match) string { return detcGroup(m, 1) + secret })
+	step(e.NetUseAfter, func(m *regexp2.Match) string { return detcGroup(m, 1) + secret })
+	step(e.WinPass, func(m *regexp2.Match) string { return detcGroup(m, 1) + secret })
+	step(e.WinUser, func(m *regexp2.Match) string { return detcGroup(m, 1) + usr })
+	step(e.BareUserinfo, func(m *regexp2.Match) string { return creds + "@" })
 	if failed {
 		pyx.PtQFail("deterministic_candidates: command-syntax scrub failed")
 	}
@@ -634,8 +636,8 @@ type detcRedactor struct {
 
 func (r *detcRedactor) redact(text string) string {
 	if !r.used {
-		if customRedactionInPlay() || !ptRedactStatusSure() {
-			msg, blocked := rdCustomProblem()
+		if redact.CustomRedactionInPlay() || !ptRedactStatusSure() {
+			msg, blocked := redact.RdCustomProblem()
 			if !blocked {
 				msg = "the redaction status file cannot be written"
 			}
@@ -644,7 +646,7 @@ func (r *detcRedactor) redact(text string) string {
 		r.used = true
 		r.firstAt = r.x.c.err.Len()
 	}
-	out, ok := redactCredentials(text, false)
+	out, ok := redact.RedactCredentials(text, false)
 	if !ok {
 		pyx.PtQFail("deterministic_candidates: redaction this port cannot reproduce")
 	}
@@ -655,7 +657,7 @@ func (r *detcRedactor) redact(text string) string {
 // redact=self.redact, strict=True): redacted before the caller's cut. A
 // failure raises (hands off), as redact itself does.
 func (r *detcRedactor) redactForCut(text string, limit, margin int) string {
-	out, ok := rdRedactForCutStrict(text, limit, margin, func(s string) (string, bool) { return r.redact(s), true })
+	out, ok := redact.RdRedactForCutStrict(text, limit, margin, func(s string) (string, bool) { return r.redact(s), true })
 	if !ok {
 		pyx.PtQFail("deterministic_candidates: redaction this port cannot reproduce")
 	}
@@ -680,7 +682,7 @@ func (k *detcKeys) command(raw string) detcCmdHit {
 		return hit
 	}
 	re := detcRe()
-	clean := pyx.RuneHead(k.red.redactForCut(raw, detcInlineReadChars, rdCutMargin), detcInlineReadChars)
+	clean := pyx.RuneHead(k.red.redactForCut(raw, detcInlineReadChars, redact.RdCutMargin), detcInlineReadChars)
 	var key, shape string
 	if head, body, ok := detcSplitInline(clean); ok {
 		norm := detcNormalise(head, 600)
@@ -700,7 +702,7 @@ func (k *detcKeys) command(raw string) detcCmdHit {
 
 // prompt is _KeyMaker.prompt(raw).
 func (k *detcKeys) prompt(raw string) string {
-	return detcNormalise(pyx.RuneHead(k.red.redactForCut(raw, 1500, rdCutMargin), 1500), detcPromptKeyChars)
+	return detcNormalise(pyx.RuneHead(k.red.redactForCut(raw, 1500, redact.RdCutMargin), 1500), detcPromptKeyChars)
 }
 
 // generic is _KeyMaker.generic(name, inp).

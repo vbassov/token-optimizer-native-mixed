@@ -12,6 +12,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -31,7 +33,7 @@ func cmErrorf(msg string) error { return &cmError{msg: msg} }
 func cmFlag(flag, env string, def bool) bool {
 	v, ok := ptV5Flag(flag, env, def)
 	if !ok {
-		smNoteUnmatched(flag, "flag_unsure")
+		codesum.SmNoteUnmatched(flag, "flag_unsure")
 		return false
 	}
 	return v
@@ -142,7 +144,7 @@ func cmFirstExisting(cands []string, root string) (string, bool) {
 func cmWithSuffix(p, suffix string) string {
 	name := filepath.Base(p)
 	dir := filepath.Dir(p)
-	old, _ := prrSuffix(name)
+	old, _ := codesum.PrrSuffix(name)
 	base := name
 	if old != "" {
 		base = name[:len(name)-len(old)]

@@ -19,6 +19,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -267,12 +269,12 @@ func (c *flCtx) checkpoint() {
 		}
 		compactCapture(e, args, true)
 		var once sync.Once
-		e.RedactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
+		e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
 		capture = func() string { return compactCapture(e, args, false) }
 	}) {
 		return
 	}
-	rdCustomReset()
+	redact.RdCustomReset()
 	path := ""
 	if flSwallow(func() { path = capture() }) {
 		return // compact_capture raised: no status line

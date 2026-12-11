@@ -9,6 +9,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -39,7 +42,7 @@ func cmSpan(line, end int64) string {
 func cmBuildOutline(filePath string, maxChars int) (out string) {
 	defer func() {
 		if r := recover(); r != nil {
-			smNoteUnmatched(filePath, "outline_panic")
+			codesum.SmNoteUnmatched(filePath, "outline_panic")
 			out = ""
 		}
 	}()
@@ -113,7 +116,7 @@ func cmBuildOutline(filePath string, maxChars int) (out string) {
 		n := pyx.RuneLen(text)
 		if size+n+1 > maxChars {
 			if n > 120 && size+125 <= maxChars {
-				kept = append(kept, prrRuneHead(text, 110)+" ...]")
+				kept = append(kept, codesum.PrrRuneHead(text, 110)+" ...]")
 			}
 			kept = append(kept, "  ...")
 			break
@@ -139,8 +142,8 @@ func cmTryOutline(filePath string, e *prrEntry, offset, limit, tokensEst int64, 
 	if !cmDeclinedReason(reasonCode) || tokensEst < cmMinFileTokens {
 		return nil
 	}
-	name := prrBaseName(filePath)
-	suffix, _ := prrSuffix(name)
+	name := codesum.PrrBaseName(filePath)
+	suffix, _ := codesum.PrrSuffix(name)
 	suffix = strings.ToLower(suffix)
 	seen := false
 	for _, r := range e.ranges {
@@ -158,7 +161,7 @@ func cmTryOutline(filePath string, e *prrEntry, offset, limit, tokensEst int64, 
 	if !cmRereadOutlineEnabled() {
 		return nil
 	}
-	name = rdSafePath(name) // shown: redacted (the suffix test above used the raw name)
+	name = redact.RdSafePath(name) // shown: redacted (the suffix test above used the raw name)
 	header := "[Token Optimizer] " + name + " is unchanged since your full Read earlier in this session " +
 		"(no compaction since), so its outline is shown instead of a second full copy. " +
 		"Read with offset/limit for exact lines, Edit it directly, or Read it again for the full file."

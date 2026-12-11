@@ -10,6 +10,8 @@ import (
 	"sync"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
@@ -18,13 +20,13 @@ import (
 // ptCredentialPatterns is credential_patterns.PATTERNS_ONLY (the built-ins,
 // compiled once by the redaction engine); nil when the engine is unavailable.
 func ptCredentialPatterns() []*regexp2.Regexp {
-	e, err := rdEngineGet()
+	e, err := redact.RdEngineGet()
 	if err != nil {
 		return nil
 	}
-	out := make([]*regexp2.Regexp, 0, len(e.pats))
-	for _, p := range e.pats {
-		out = append(out, p.re)
+	out := make([]*regexp2.Regexp, 0, len(e.Pats))
+	for _, p := range e.Pats {
+		out = append(out, p.Re)
 	}
 	return out
 }

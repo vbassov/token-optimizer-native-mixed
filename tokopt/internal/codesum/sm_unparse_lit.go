@@ -1,4 +1,4 @@
-package main
+package codesum
 
 // sm_unparse_lit.go: the literal side of ast.unparse (CPython 3.12): repr() of
 // str / bytes / int / float / complex, the unparser's quote-picking string writer

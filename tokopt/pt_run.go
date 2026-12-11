@@ -19,6 +19,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -43,24 +45,24 @@ type ptRun struct {
 // redactStatus is the first credential_patterns._custom_state() call of the
 // process (its status file write).
 func (r *ptRun) redactStatus() {
-	r.statusOnce.Do(func() { writeRedactStatus(time.Now()) })
+	r.statusOnce.Do(func() { redact.WriteRedactStatus(time.Now()) })
 }
 
-// ptRedactStatusSure: writeRedactStatus would write (it is certain of
+// ptRedactStatusSure: redact.WriteRedactStatus would write (it is certain of
 // Python's path and content, and of the custom pattern state redaction
 // uses), checked before any native run that redacts.
 func ptRedactStatusSure() bool {
-	_, why := rdCustomLoad()
-	rdNoteFailedLoad(why)
+	_, why := redact.RdCustomLoad()
+	redact.RdNoteFailedLoad(why)
 	return why == ""
 }
 
 // ptRedactStatusWhy names why ptRedactStatusSure said no.
 func ptRedactStatusWhy() string {
-	if _, why := rdCustomLoad(); why != "" {
+	if _, why := redact.RdCustomLoad(); why != "" {
 		return why
 	}
-	return rdWhyStatus
+	return redact.RdWhyStatus
 }
 
 func isAbsClean(p string) bool {
@@ -312,7 +314,7 @@ func ptReportBudget(w io.Writer, name string, seconds float64, skipped bool) {
 // row is never due). The answer is printed once (pt_answer.go): at the end,
 // or by the deadline from the handlers that finished.
 func (p *ptPlanned) execute(stdout, stderr io.Writer) {
-	rdCustomReset() // one process = one run in Python: the custom pattern state is loaded per run
+	redact.RdCustomReset() // one process = one run in Python: the custom pattern state is loaded per run
 	r := &ptRun{snap: p.snap, stdout: stdout, stderr: stderr}
 	var answer *ptAnswer
 	if p.failure {

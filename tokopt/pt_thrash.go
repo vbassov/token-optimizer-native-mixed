@@ -13,6 +13,8 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -286,7 +288,7 @@ func ptLooksLikeFailure(re *ptThrashRegexps, stdout, stderr string, exitCode *in
 	}
 	potential := false
 	for _, text := range []string{stderr, map[bool]string{true: stdout, false: ""}[redirected]} {
-		if text != "" && rdContainsAny(text, ptFailureHints) {
+		if text != "" && redact.RdContainsAny(text, ptFailureHints) {
 			potential = true
 			break
 		}
@@ -352,7 +354,7 @@ func ptThrashPlan(command, output, stderr string, exitCode *int64, exitNonZero b
 		return nil, false
 	}
 	normalized := ptNormalizeCommand(re, command)
-	safe, ok := redactCredentials(normalized, true)
+	safe, ok := redact.RedactCredentials(normalized, true)
 	if !ok {
 		return nil, false
 	}

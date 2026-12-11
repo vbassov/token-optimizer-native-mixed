@@ -12,6 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -23,7 +26,7 @@ type prrStructBeta struct {
 }
 
 // prrPlanStructBeta resolves the row read-only (false: hand off).
-func prrPlanStructBeta(sid string, tokens int64, summary *prrSummary, name, language string, repeat int64) (*prrStructBeta, bool) {
+func prrPlanStructBeta(sid string, tokens int64, summary *codesum.PrrSummary, name, language string, repeat int64) (*prrStructBeta, bool) {
 	return prrTry(func() *prrStructBeta {
 		e, live := ptQualityEnvLive(time.Now())
 		if !live {
@@ -32,15 +35,15 @@ func prrPlanStructBeta(sid string, tokens int64, summary *prrSummary, name, lang
 		ev := planCompressionEvent(e, ptQCompressionEvent{
 			feature:        "structure_map",
 			originalText:   strings.Repeat(" ", int(tokens*4)), // proxy
-			compressedText: summary.text,
+			compressedText: summary.Text,
 			sessionID:      sid,
-			detail: "type=" + summary.replacementType + " confidence=" + strconv.FormatFloat(summary.confidence, 'f', 2, 64) +
+			detail: "type=" + summary.ReplacementType + " confidence=" + strconv.FormatFloat(summary.Confidence, 'f', 2, 64) +
 				" repeat=" + strconv.FormatInt(repeat, 10) + " lang=" + language,
 			verified: false, // we don't know if AI would have used full file
 		})
-		cmd, ok := redactCredentials("Read:"+name, false)
+		cmd, ok := redact.RedactCredentials("Read:"+name, false)
 		if !ok {
-			rdTrace("the credential redactor refused a file name; no structure-map telemetry row is written")
+			redact.RdTrace("the credential redactor refused a file name; no structure-map telemetry row is written")
 			return nil // fail closed: the row is not stored, the Read is still answered
 		}
 		return &prrStructBeta{e: e, ev: ev, cmd: cmd}

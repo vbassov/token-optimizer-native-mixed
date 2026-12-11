@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -51,7 +53,7 @@ func prrSafeID(s string) string {
 // prrLogDecision is read_cache._log_decision: extra holds the keyword
 // arguments (the line sorts every key); the file is logged as safe_path(file).
 func prrLogDecision(snap, decision, filePath, reason, sessionID string, extra pyx.JsonObj) {
-	entry := pyx.JsonObj{{K: "ts", V: platform.PtNow()}, {K: "decision", V: decision}, {K: "file", V: rdSafePath(filePath)}, {K: "reason", V: reason}, {K: "session", V: sessionID}}
+	entry := pyx.JsonObj{{K: "ts", V: platform.PtNow()}, {K: "decision", V: decision}, {K: "file", V: redact.RdSafePath(filePath)}, {K: "reason", V: reason}, {K: "session", V: sessionID}}
 	for _, kv := range extra {
 		entry = jsonObjSet(entry, kv.K, kv.V)
 	}

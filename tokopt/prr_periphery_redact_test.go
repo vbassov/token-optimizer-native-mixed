@@ -6,6 +6,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 )
 
 // Ported from upstream tests/test_periphery_excerpt_redaction.py (00b6a653):
@@ -53,7 +56,7 @@ func TestPeripheryShortCredentialInRelatedHeaderIsRedacted(t *testing.T) {
 func TestPeripheryFileIsSkippedWhenRedactionFails(t *testing.T) {
 	rdIsolateHome(t)
 	p := ppxWrite(t, t.TempDir(), "settings.py", `GITHUB_TOKEN = "`+ppxToken+`"`+"\nDEBUG = True\n")
-	t.Setenv(rdCustomEnv, "relative-patterns.json") // a failed custom pattern load: no redactor
+	t.Setenv(redact.RdCustomEnv, "relative-patterns.json") // a failed custom pattern load: no redactor
 	block, shown, ok := prrPeripheryBlock([]string{p})
 	if !ok || block != "" || len(shown) != 0 {
 		t.Errorf("block %q, shown %q, ok %v; want nothing", block, shown, ok)
@@ -108,13 +111,13 @@ func TestPeripheryRawMapNeverShowsARedactedValue(t *testing.T) {
 	raw := `def connect(token="` + ppxToken + `"):` + "\n    return token\n\n" + ppxFuncs()
 	p := ppxWrite(t, dir, "big.py", raw)
 	safe := strings.Replace(raw, ppxToken, "[REDACTED]", 1)
-	fallback := &prrSummary{text: "fallback digest", replacementType: "digest"}
+	fallback := &codesum.PrrSummary{Text: "fallback digest", ReplacementType: "digest"}
 	out, ok := prrRawMapIfClean(p, raw, safe, fallback, nil)
 	if !ok {
 		t.Fatalf("hand-off: %q", prrWhy)
 	}
-	if strings.Contains(out.text, ppxToken[:10]) {
-		t.Errorf("the raw map shows the removed value: %q", out.text)
+	if strings.Contains(out.Text, ppxToken[:10]) {
+		t.Errorf("the raw map shows the removed value: %q", out.Text)
 	}
 	// Line counts that differ: the redacted digest stands.
 	if out, ok := prrRawMapIfClean(p, raw, safe+"\nextra", fallback, nil); !ok || out != fallback {

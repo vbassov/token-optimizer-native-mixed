@@ -31,6 +31,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -274,7 +276,7 @@ func ssRunBody(in map[string]any, plan hookPlan, now time.Time, stdout, stderr i
 	}
 	c := &ssCtx{in: in, now: now, plan: plan, home: e.ClaudeDir, snap: snap, env: e, stderr: stderr}
 	isCompact, isReset := isCompactStart(c), isContextReset(c)
-	rdCustomReset() // one process = one run in Python
+	redact.RdCustomReset() // one process = one run in Python
 
 	c.answer = newPtAnswer(ssEnvelope)
 	c.dl = startPtAnswerDeadline(hookBudgetAfterStart(ssRunnerTotal), stderr, c.answer, stdout)

@@ -32,6 +32,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -68,13 +71,13 @@ type prrPeriphery struct {
 // prrPlanActive is the active-cohort test and serve of _first_read_compress.
 // served=false: the cohort is not served actively and the shadow path runs.
 // ok=false: hand off (the reason is noted).
-func prrPlanActive(job *prrJob, result *prrSummary, filePath, language, band, content, toolUseID string) (served, ok bool) {
+func prrPlanActive(job *prrJob, result *codesum.PrrSummary, filePath, language, band, content, toolUseID string) (served, ok bool) {
 	active, ok := ptV5Flag("v5_first_read_active", "TOKEN_OPTIMIZER_FIRST_READ_ACTIVE", true)
 	if !ok {
 		prrHandOff("flag")
 		return false, false
 	}
-	if !active || result.text == "" {
+	if !active || result.Text == "" {
 		return false, true
 	}
 	demoted, all, ok := prrDemotedCohorts(job.snap)
@@ -183,11 +186,11 @@ func prrPlanPeriphery(job *prrJob, filePath, language, band, content, toolUseID 
 	if !ok {
 		return nil, false
 	}
-	block, ok = rdRedacted(block) // the outbound backstop; a refusal skips the block
+	block, ok = redact.RdRedacted(block) // the outbound backstop; a refusal skips the block
 	if !ok || block == "" {
 		return nil, true
 	}
-	text := "[Token Optimizer] Periphery skeletons for " + rdSafePath(prrBaseName(filePath)) +
+	text := "[Token Optimizer] Periphery skeletons for " + redact.RdSafePath(codesum.PrrBaseName(filePath)) +
 		" (one-hop relations: " + strconv.Itoa(len(related)) + "). The file you opened is served " +
 		"in full; these are bounded maps of related files." + "\n\n" + block
 	limit := prrMaxAddlContext
@@ -203,9 +206,9 @@ func prrPlanPeriphery(job *prrJob, filePath, language, band, content, toolUseID 
 	p := &prrPeriphery{shown: shown, language: language, band: band, toolUseID: toolUseID}
 	p.stdoutJSON = pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PreToolUse"}, {K: "additionalContext", V: text}}}}, true, false)
 	for _, s := range shown {
-		safe, ok := redactCredentials(s, false)
+		safe, ok := redact.RedactCredentials(s, false)
 		if !ok {
-			prrHandOff(rdRefusalTag())
+			prrHandOff(redact.RdRefusalTag())
 			return nil, false
 		}
 		p.keys = append(p.keys, "active_fr:"+safe)
@@ -359,7 +362,7 @@ func prrPeripheryEligible(cand, clean, real, targetReal string) (bool, bool) {
 	if strings.EqualFold(real, targetReal) { // PureWindowsPath compares lower()ed strings
 		return false, true
 	}
-	supported, ok := prrStructureSupported(cand)
+	supported, ok := codesum.PrrStructureSupported(cand)
 	if !ok {
 		prrHandOff("structure_support")
 		return false, false
@@ -367,7 +370,7 @@ func prrPeripheryEligible(cand, clean, real, targetReal string) (bool, bool) {
 	if !supported {
 		return false, true
 	}
-	return st.Size() <= prrMaxASTBytes, true
+	return st.Size() <= codesum.PrrMaxASTBytes, true
 }
 
 // prrPathJoin is str(base / part) for one plain component.
@@ -421,7 +424,7 @@ func prrPlainComponent(part string) bool {
 
 // prrPythonOneHop is _resolve_python_one_hop(target, content).
 func prrPythonOneHop(filePath, content string) ([]string, bool) {
-	tree, err := smParsePython(content)
+	tree, err := codesum.SmParsePython(content)
 	if err != nil {
 		return nil, true // SyntaxError, ValueError, RecursionError, MemoryError
 	}
@@ -438,19 +441,19 @@ func prrPythonOneHop(filePath, content string) ([]string, bool) {
 		out = append(out, cands...)
 		return true
 	}
-	for _, node := range tree.list("body") {
+	for _, node := range tree.List("body") {
 		switch node.Kind {
 		case "Import":
-			for _, alias := range node.list("names") {
+			for _, alias := range node.List("names") {
 				for _, root := range roots {
-					if !add(alias.str("name"), root) {
+					if !add(alias.Str("name"), root) {
 						return nil, false
 					}
 				}
 			}
 		case "ImportFrom":
-			module := node.str("module")
-			if level := node.integer("level"); level > 0 {
+			module := node.Str("module")
+			if level := node.Integer("level"); level > 0 {
 				base := filepath.Dir(filePath)
 				for i := int64(0); i < level-1; i++ {
 					base = filepath.Dir(base)
@@ -460,8 +463,8 @@ func prrPythonOneHop(filePath, content string) ([]string, bool) {
 						return nil, false
 					}
 				} else {
-					for _, alias := range node.list("names") {
-						if !add(alias.str("name"), base) {
+					for _, alias := range node.List("names") {
+						if !add(alias.Str("name"), base) {
 							return nil, false
 						}
 					}
@@ -543,18 +546,18 @@ func prrPythonSearchRoots(filePath string) ([]string, bool) {
 
 // prrJSOneHop is _resolve_js_ts_one_hop(target, content).
 func prrJSOneHop(filePath, content string) ([]string, bool) {
-	re := smJS()
+	re := codesum.SmJS()
 	rawLines := pyx.SplitLines(content)
-	cleanLines := pyx.SplitLines(smStripJS(content))
+	cleanLines := pyx.SplitLines(codesum.SmStripJS(content))
 	var specs []string
 	for i := 0; i < len(rawLines) && i < len(cleanLines); i++ {
 		cs := pyx.StripSpace(cleanLines[i])
-		if cs == "" || pyx.ReMatch(re.imp, cs) == nil {
+		if cs == "" || pyx.ReMatch(re.Imp, cs) == nil {
 			continue
 		}
-		for _, rx := range []*regexp2.Regexp{re.fromSpec, re.sideEffectSpec} {
+		for _, rx := range []*regexp2.Regexp{re.FromSpec, re.SideEffectSpec} {
 			for _, m := range pyx.ReFindAll(rx, rawLines[i]) {
-				spec, _ := smGroupN(m, 1)
+				spec, _ := codesum.SmGroupN(m, 1)
 				if strings.HasPrefix(spec, ".") {
 					specs = append(specs, spec)
 				}
@@ -586,7 +589,7 @@ func prrJSSpecCandidates(spec, base string) ([]string, bool) {
 		}
 		target = prrPathJoin(target, part)
 	}
-	suffix := prrNameSuffix(prrBaseName(target))
+	suffix := prrNameSuffix(codesum.PrrBaseName(target))
 	if !pyx.PtASCII(suffix) {
 		prrHandOff("periphery_spec")
 		return nil, false
@@ -629,10 +632,10 @@ func prrPeripheryBlock(related []string) (string, []string, bool) {
 		if !ok {
 			return "", nil, false
 		}
-		if s == nil || s.text == "" {
+		if s == nil || s.Text == "" {
 			continue
 		}
-		chunk := "# periphery: " + rdSafePath(prrBaseName(raw)) + " (" + s.replacementType + ")\n" + s.text
+		chunk := "# periphery: " + redact.RdSafePath(codesum.PrrBaseName(raw)) + " (" + s.ReplacementType + ")\n" + s.Text
 		n := pyx.RuneLen(chunk)
 		if total+n > prrPeripheryBudget {
 			break
@@ -676,7 +679,7 @@ func (b *prrRelatedBudget) spend(size int64) bool {
 // text and broke the summary, _raw_map_if_clean may keep the map of the raw
 // source. nil with ok=true: the file is skipped (unreadable, over the budget,
 // or no redactor). ok=false: hand off.
-func prrSummarizeFile(raw string, budget *prrRelatedBudget) (*prrSummary, bool) {
+func prrSummarizeFile(raw string, budget *prrRelatedBudget) (*codesum.PrrSummary, bool) {
 	f, err := os.Open(filepath.Clean(raw))
 	if err != nil {
 		return nil, true
@@ -691,7 +694,7 @@ func prrSummarizeFile(raw string, budget *prrRelatedBudget) (*prrSummary, bool) 
 		return nil, true
 	}
 	rawText := strings.ReplaceAll(strings.ReplaceAll(pyx.CmDecodeUTF8Replace(b), "\r\n", "\n"), "\r", "\n")
-	safe, ok := rdRedactForCut(rawText, rdNoCut, rdCutMargin, nil)
+	safe, ok := redact.RdRedactForCut(rawText, redact.RdNoCut, redact.RdCutMargin, nil)
 	if !ok {
 		return nil, true
 	}
@@ -699,15 +702,15 @@ func prrSummarizeFile(raw string, budget *prrRelatedBudget) (*prrSummary, bool) 
 	if !ok {
 		return nil, false
 	}
-	if safe != rawText && !s.eligible {
+	if safe != rawText && !s.Eligible {
 		return prrRawMapIfClean(raw, rawText, safe, s, budget)
 	}
 	return s, true
 }
 
 // prrSummarizeText is summarize_code_file(path, content=text).
-func prrSummarizeText(raw, text string) (*prrSummary, bool) {
-	s, ok := prrSummarize(raw, text, 0, 0, pyx.PtEstimateTokens(text), int64(len(text)))
+func prrSummarizeText(raw, text string) (*codesum.PrrSummary, bool) {
+	s, ok := codesum.PrrSummarize(raw, text, 0, 0, pyx.PtEstimateTokens(text), int64(len(text)))
 	if !ok {
 		prrHandOff("periphery_structure")
 		return nil, false
@@ -726,7 +729,7 @@ const prrRawMapWindow = 6
 // to change in it; otherwise the redacted digest (fallback) stands. The check
 // of the map spends from the read's budget (nil: no budget). Pieces and
 // windows count code points, as in Python.
-func prrRawMapIfClean(raw, rawText, safe string, fallback *prrSummary, budget *prrRelatedBudget) (*prrSummary, bool) {
+func prrRawMapIfClean(raw, rawText, safe string, fallback *codesum.PrrSummary, budget *prrRelatedBudget) (*codesum.PrrSummary, bool) {
 	removed, ok := prrRemovedSpans(rawText, safe)
 	if !ok {
 		return fallback, true
@@ -735,7 +738,7 @@ func prrRawMapIfClean(raw, rawText, safe string, fallback *prrSummary, budget *p
 	if !ok {
 		return nil, false
 	}
-	if !result.eligible || !prrRawMapShowsNone(removed, result.text, budget) {
+	if !result.Eligible || !prrRawMapShowsNone(removed, result.Text, budget) {
 		return fallback, true
 	}
 	return result, true
@@ -830,12 +833,12 @@ func prrNothingToHide(text string, budget *prrRelatedBudget) bool {
 	if budget != nil && !budget.spend(size) {
 		return false
 	}
-	safe, ok := rdRedactForCut(text, rdNoCut, rdCutMargin, nil)
+	safe, ok := redact.RdRedactForCut(text, redact.RdNoCut, redact.RdCutMargin, nil)
 	if !ok {
 		return false
 	}
 	for _, p := range held {
-		if s, ok := rdRedactForCut(p, rdNoCut, rdCutMargin, nil); !ok || s != p {
+		if s, ok := redact.RdRedactForCut(p, redact.RdNoCut, redact.RdCutMargin, nil); !ok || s != p {
 			return false
 		}
 	}

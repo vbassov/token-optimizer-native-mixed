@@ -15,6 +15,8 @@ import (
 	"errors"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -108,7 +110,7 @@ func ptPlanMarker(raw any, language func() (string, bool)) (ptMarkerOutcome, boo
 	}
 	// log_compression_event redacts the pattern; a refusal would turn the whole
 	// row into "unknown"/NULL columns, which the plan does not reproduce.
-	if _, ok := redactCredentials(pattern, false); !ok {
+	if _, ok := redact.RedactCredentials(pattern, false); !ok {
 		return ptMarkerOutcome{}, false
 	}
 	out := make(pyx.JsonObj, len(data), len(data)+1)

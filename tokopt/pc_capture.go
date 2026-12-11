@@ -29,6 +29,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -79,7 +81,7 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJ
 		return nil
 	}
 	var once sync.Once
-	e.RedactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
+	e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
 	j := &pcCaptureJob{e: e}
 	if transcript == "" {
 		j.args = inferredCaptureArgs(e, sid, trigger)
@@ -109,13 +111,13 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJ
 // It prints only when a custom pattern file is broken, and every such state is
 // handed off here.
 func (j *pcCaptureJob) noticeGuard() {
-	if customRedactionInPlay() || !ptRedactStatusSure() {
+	if redact.CustomRedactionInPlay() || !ptRedactStatusSure() {
 		pyx.PtQFail("redaction skip notice: " + ptRedactStatusWhy())
 	}
 }
 
 func (j *pcCaptureJob) run(stderr io.Writer) {
-	rdCustomReset() // one process = one run in Python
+	redact.RdCustomReset() // one process = one run in Python
 	dl := startPtDeadline(pcCaptureBudgetS, stderr)
 	defer cancel(dl)
 	if j.outside {
