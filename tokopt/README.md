@@ -8,15 +8,17 @@ hook, command and the dashboard server. No Python is needed.
 - Sources: `tokopt/` (this folder; Go module
   `github.com/vbassov/token-optimizer-native-mixed/tokopt`). `tokopt/pricerefresh`
   is a separate module: the CI price tool, not part of the binary.
-- Binary: `native/bin/tokopt.exe` in the plugin folder (git-ignored; the
-  folder exists only as the binary's install location).
+- Binary: `tokopt/bin/tokopt.exe` in the plugin folder (git-ignored; created
+  by the bootstrap or a local build). Releases up to 6.0.x installed it in
+  another folder (`legacy.go`); SessionStart re-points what they wrote
+  (`settings.json` lines, the daemon's Scheduled Task) to this one.
 - Built for the Windows GUI subsystem (`-H windowsgui`), so a hook never opens a
   console window. Run it from Git Bash, or pipe it in PowerShell
   (`| Out-Host`), or PowerShell does not wait for it.
 
 ## Hooks
 
-Each command in `hooks/hooks.json` runs `native/bin/tokopt.exe hook --root
+Each command in `hooks/hooks.json` runs `tokopt/bin/tokopt.exe hook --root
 <plugin root> <target> [args]` from Git Bash. The target is a verb
 (`session-start`, `post-tool-use`, `measure`, ...); `hk_targets.go` maps it to
 the path of the upstream script it replaced, which stays the internal key. That
@@ -33,7 +35,7 @@ When the binary is missing or out of date:
 | Situation | What the hook does |
 |---|---|
 | The host names a removed plugin version | uses the newest sibling version folder |
-| No `native/bin/tokopt.exe` | `hooks/tokopt-launch.sh` starts the bootstrap in the background and exits 0; the hook does no work this time |
+| No `tokopt/bin/tokopt.exe` | `hooks/tokopt-launch.sh` starts the bootstrap in the background and exits 0; the hook does no work this time |
 | Installed from other Go sources (`.digest` differs) | `tokopt` starts the bootstrap the same way and exits 0 without doing the hook's work |
 | Download fails, wrong hash, no network, no PowerShell, `TOKEN_OPTIMIZER_NATIVE_DOWNLOAD=0` | nothing is installed; every hook keeps exiting 0 and does nothing until a later attempt succeeds |
 | Neither binary nor launcher | exits 0 |
@@ -45,7 +47,7 @@ the hooks are inactive.
 
 No binary is committed: a file of several MB rebuilt on every Go change would
 bloat the git history of every install. The plugin ships a hash instead, and
-`native/bin/tokopt.exe` is one of:
+`tokopt/bin/tokopt.exe` is one of:
 
 - a local build (no `tokopt.exe.digest` next to it): always used, never replaced;
 - the release binary, installed by `hooks/tokopt-bootstrap.ps1`.
@@ -87,7 +89,7 @@ change first, wait for the lock commit, and only then bump the version in
 Requires the Go version in `tokopt/go.mod`. From the repo root:
 
 ```powershell
-cd tokopt; go build -trimpath -ldflags="-s -w -H windowsgui" -o ../native/bin/tokopt.exe .
+cd tokopt; go build -trimpath -ldflags="-s -w -H windowsgui" -o bin/tokopt.exe .
 ```
 
 A local build always wins over the release binary.

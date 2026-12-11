@@ -7,7 +7,7 @@ This document describes Token Optimizer's hook system for security reviewers and
 ```
 Host platform tool call
   -> Hook event (PreToolUse, PostToolUse, SessionStart, etc.)
-    -> one shell line in hooks.json (finds native/bin/tokopt.exe)
+    -> one shell line in hooks.json (finds tokopt/bin/tokopt.exe)
       -> tokopt hook --root <plugin> <handler>
         -> Consent check (fail-open, reads config.json)
           -> Handler inside the same binary
@@ -109,7 +109,7 @@ The plugin's `hooks/hooks.json` also names one hooks module under `modules`: `de
 
 ## Generating a Security Report
 
-`tokopt` is `native/bin/tokopt.exe` in the installed plugin folder.
+`tokopt` is `tokopt/bin/tokopt.exe` in the installed plugin folder.
 
 ```
 tokopt security-report         # human-readable report

@@ -2,7 +2,7 @@
 
 **Token Optimizer** is a source-available developer tool that runs entirely on your local machine. It optimizes AI coding assistant context windows in Claude Code (CLI, VS Code and desktop app), on Windows.
 
-Commands written as `tokopt <command>` mean `native\bin\tokopt.exe` in the installed plugin folder.
+Commands written as `tokopt <command>` mean `tokopt\bin\tokopt.exe` in the installed plugin folder.
 
 ## No External Data Transmission
 

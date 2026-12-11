@@ -36,7 +36,7 @@ The command is part of the plugin, so run it while the plugin is still
 installed. In PowerShell:
 
 ```powershell
-$X = (Get-ChildItem "$HOME\.claude\plugins\cache\*\token-optimizer\*\native\bin\tokopt.exe" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
+$X = (Get-ChildItem "$HOME\.claude\plugins\cache\*\token-optimizer\*\tokopt\bin\tokopt.exe" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
 ```
 
 ```powershell

@@ -148,7 +148,7 @@ Session quality uses context fill, stale reads, bloated results, decision densit
 
 ## Reproduce on your own data
 
-`tokopt` is `native\bin\tokopt.exe` in the installed plugin folder.
+`tokopt` is `tokopt\bin\tokopt.exe` in the installed plugin folder.
 
 ```bash
 # Dashboard and action components

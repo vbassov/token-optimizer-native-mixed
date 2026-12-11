@@ -153,11 +153,13 @@ See [PRIVACY.md](PRIVACY.md) and [tokopt/README.md](tokopt/README.md).
 ### Running `tokopt` yourself
 
 Slash commands and skills call it for you. The commands in this README written as
-`tokopt <command>` mean `native\bin\tokopt.exe` in the installed plugin folder.
+`tokopt <command>` mean `tokopt\bin\tokopt.exe` in the installed plugin folder
+(releases up to 6.0.x kept it in another folder: update scripts of your own
+that named the old path).
 It is not on your PATH; in PowerShell:
 
 ```powershell
-$X = (Get-ChildItem "$HOME\.claude\plugins\cache\*\token-optimizer\*\native\bin\tokopt.exe" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
+$X = (Get-ChildItem "$HOME\.claude\plugins\cache\*\token-optimizer\*\tokopt\bin\tokopt.exe" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
 ```
 
 ```powershell
@@ -184,7 +186,7 @@ installed, leaving your own hooks, config, and session data intact. Details in
 
 Token Optimizer is by [Alex Greenshpun](https://github.com/alexgreensh/token-optimizer)
 (Required Notice: Copyright Alex Greenshpun, https://linkedin.com/in/alexgreensh).
-This edition rewrites it in Go (sources in `native/`) and packages it for Claude Code only.
+This edition rewrites it in Go (sources in `tokopt/`) and packages it for Claude Code only.
 It is distributed under the original's license,
 [PolyForm Noncommercial 1.0.0](LICENSE) (with the
 [small-business permission](LICENSE-SMALL-BUSINESS.md)): free for noncommercial
