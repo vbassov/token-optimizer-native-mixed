@@ -6,7 +6,7 @@ Token Optimizer is a local-first developer tool that optimizes AI coding assista
 
 Token Optimizer **runs on your machine** and has no server (see PRIVACY.md for its network use). It is one Go binary, `tokopt`, invoked by Claude Code (CLI, VS Code, desktop app) on Windows during normal tool call lifecycle events. Commands written as `tokopt <command>` mean `native\bin\tokopt.exe` in the installed plugin folder.
 
-- **The data it collects stays on the machine.** No telemetry, no analytics, no crash reporting, no phone-home. The one download is the binary itself, checked against the SHA-256 in `native/tokopt.lock.json`; an open dashboard asks GitHub for the repository's star count, and the fleet dashboard loads Google Fonts.
+- **The data it collects stays on the machine.** No telemetry, no analytics, no crash reporting, no phone-home. The one download is the binary itself, checked against the SHA-256 in `tokopt/tokopt.lock.json`; an open dashboard asks GitHub for the repository's star count, and the fleet dashboard loads Google Fonts.
 - **Zero runtime dependencies.** One static binary. No packages, no node_modules.
 - **Single-user.** Designed for individual developer workstations, not multi-tenant servers.
 
@@ -121,7 +121,7 @@ The purge command does NOT delete host platform data (transcripts, settings.json
 
 - All releases are git-tagged with semantic versioning
 - Plugin distributed via Claude Code marketplace with automatic updates
-- Release binaries are pinned by SHA-256 in `native/tokopt.lock.json`
+- Release binaries are pinned by SHA-256 in `tokopt/tokopt.lock.json`
 - No hot-patching: all changes require a version bump and release
 
 ---

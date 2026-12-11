@@ -27,15 +27,15 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version-file: native/pricerefresh/go.mod
+          go-version-file: tokopt/pricerefresh/go.mod
           cache: false # standard library only: no go.sum
 
       # A broken tool must not write prices.
       - name: Check the price tool
         run: |
-          go vet -C native/pricerefresh ./...
-          go test -C native/pricerefresh -run '^TestRefresh' ./...
-          go build -C native/pricerefresh -o "$RUNNER_TEMP/pricerefresh" .
+          go vet -C tokopt/pricerefresh ./...
+          go test -C tokopt/pricerefresh -run '^TestRefresh' ./...
+          go build -C tokopt/pricerefresh -o "$RUNNER_TEMP/pricerefresh" .
 
       # Run the built binary: `go run` would turn exit 10 and 3 into 1.
       - name: Rebuild the price table
@@ -52,14 +52,14 @@ jobs:
             *)  echo "::error::pricerefresh failed ($code); nothing written."; exit "$code" ;;
           esac
 
-      # The new table: valid, and equal to the literals toidx falls back to. A
+      # The new table: valid, and equal to the literals tokopt falls back to. A
       # failure still opens the PR, which says so. The Python suite runs on the
       # review branch through tests.yml (dispatched below).
       - name: Check the new price table
         id: tests
         if: steps.refresh.outputs.code != '0'
         continue-on-error: true
-        run: go test -C native/pricerefresh -run '^TestShipped' ./...
+        run: go test -C tokopt/pricerefresh -run '^TestShipped' ./...
 
       - name: Open a review PR
         if: steps.refresh.outputs.code != '0'
@@ -78,7 +78,7 @@ jobs:
             echo "The daily price refresh found changes."
             echo
             if [ "${{ steps.tests.outcome }}" != "success" ]; then
-              echo "**The price check failed with the new prices.** Update the literals in native/toidx/col_ctx_price.go; see the workflow run log."
+              echo "**The price check failed with the new prices.** Update the literals in tokopt/col_ctx_price.go; see the workflow run log."
               echo
             fi
             echo "The full suite runs on this branch (Tests workflow); see the checks."

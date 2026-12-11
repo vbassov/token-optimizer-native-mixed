@@ -83,7 +83,7 @@ These are the only modifications to host platform configuration. All other write
 ## Attack Surface Analysis
 
 **Can hooks exfiltrate data?**
-The binary sends none of your data anywhere. Its own network code is the localhost-bound dashboard server and the requests to it. The one outbound request is `hooks/tokopt-launch.sh` downloading the release binary, checked against the SHA-256 in `native/tokopt.lock.json` (`TOKEN_OPTIMIZER_NATIVE_DOWNLOAD=0` turns it off).
+The binary sends none of your data anywhere. Its own network code is the localhost-bound dashboard server and the requests to it. The one outbound request is `hooks/tokopt-launch.sh` downloading the release binary, checked against the SHA-256 in `tokopt/tokopt.lock.json` (`TOKEN_OPTIMIZER_NATIVE_DOWNLOAD=0` turns it off).
 
 **Can hooks execute arbitrary code?**
 No. There is no dynamic code loading from external sources.

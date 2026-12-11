@@ -5,8 +5,11 @@ This edition is a Go rewrite of
 ("upstream" below) for Claude Code on Windows. One binary, `tokopt`, runs every
 hook, command and the dashboard server. No Python is needed.
 
-- Sources: `native/toidx` (the folder and module keep the binary's former name).
-- Binary: `native/bin/tokopt.exe` in the plugin folder (git-ignored).
+- Sources: `tokopt/` (this folder; Go module
+  `github.com/vbassov/token-optimizer-native-mixed/tokopt`). `tokopt/pricerefresh`
+  is a separate module: the CI price tool, not part of the binary.
+- Binary: `native/bin/tokopt.exe` in the plugin folder (git-ignored; the
+  folder exists only as the binary's install location).
 - Built for the Windows GUI subsystem (`-H windowsgui`), so a hook never opens a
   console window. Run it from Git Bash, or pipe it in PowerShell
   (`| Out-Host`), or PowerShell does not wait for it.
@@ -48,21 +51,30 @@ bloat the git history of every install. The plugin ships a hash instead, and
 - the release binary, installed by `hooks/tokopt-bootstrap.ps1`.
 
 The bootstrap (Windows PowerShell, started hidden) takes the release named in
-`native/tokopt.lock.json`, from `<plugin data>/tokopt/bin/<tag>/` or from
+`tokopt/tokopt.lock.json`, from `<plugin data>/tokopt/bin/<tag>/` or from
 `https://github.com/vbassov/token-optimizer-native-mixed/releases/download/<tag>/<asset>`.
 Nothing is installed unless its SHA-256 equals the committed one.
 
-The lock also holds a digest of the Go sources (`tokopt source-digest`:
-`native/toidx/*.go`, `go.mod`, `go.sum`, and the files under `dbassets/` that
-`//go:embed` takes, that is without names starting with `.` or `_` and without
-`desktop.ini`, `Thumbs.db` and `*~` backups; line endings normalized except in
-`.woff2` fonts; `native/source-digest.sh` computes the same). The binary is
-installed with that digest as its marker and used only while it matches the
-sources the plugin ships, so a binary built from other code never runs, even in
-the minutes between a Go change and its release.
+The lock also holds a digest of the Go sources (`tokopt source-digest <dir>`;
+`tokopt/source-digest.sh [<dir>]` computes the same):
+
+- every `*.go` file at any depth below `tokopt/`, plus `go.mod` and `go.sum`;
+- every file under a folder named `dbassets` (what `//go:embed dbassets`
+  takes), without `desktop.ini`, `Thumbs.db` and `*~` backups;
+- skipped at any depth: names starting with `.` or `_` (the go tool and
+  go:embed ignore them); outside `dbassets` also `testdata` folders and folders
+  with their own `go.mod` (`pricerefresh`);
+- line endings normalized except in `.woff2` fonts.
+
+`TestSourceDigestCoversBuild` checks that every file `go list` reports as
+compiled or embedded is in that set. The binary is installed with the digest as
+its marker and used only while it matches the sources the plugin ships
+(`<plugin>/tokopt`), so a binary built from other code never runs, even in the
+minutes between a Go change and its release.
 
 Releases are automatic: `.github/workflows/native-release.yml` runs when
-`native/toidx/**` changes on main. It names the release `tokopt-<digest[:12]>`,
+`tokopt/**` changes on main (not for `pricerefresh/`, the lock, this README or
+`rehearsal.ps1`). It names the release `tokopt-<digest[:12]>`,
 builds Windows amd64 and arm64, attaches them with `SHA256SUMS`, and commits the
 new lock file to main.
 
@@ -72,10 +84,10 @@ change first, wait for the lock commit, and only then bump the version in
 
 ## Build (local)
 
-Requires the Go version in `native/toidx/go.mod`. From the repo root:
+Requires the Go version in `tokopt/go.mod`. From the repo root:
 
 ```powershell
-cd native/toidx; go build -trimpath -ldflags="-s -w -H windowsgui" -o ../bin/tokopt.exe .
+cd tokopt; go build -trimpath -ldflags="-s -w -H windowsgui" -o ../native/bin/tokopt.exe .
 ```
 
 A local build always wins over the release binary.

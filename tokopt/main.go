@@ -597,7 +597,7 @@ func main() {
 			done(runMCPCommand(os.Args[2:]))
 		case "security-report":
 			done(runSecurityReport(os.Args[2:]))
-		case "source-digest": // toidx source-digest <native/toidx dir>
+		case "source-digest": // tokopt source-digest <tokopt dir>
 			if len(os.Args) == 3 {
 				if d, ok := sourceDigest(os.Args[2]); ok {
 					fmt.Println(d)

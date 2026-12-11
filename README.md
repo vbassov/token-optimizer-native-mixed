@@ -146,9 +146,9 @@ on a large history.
 The native binary needs no setup. The first time the plugin needs it, it
 downloads the one for your CPU (amd64 or arm64) from this repo's GitHub releases in the
 background and checks its SHA-256 against the hash committed in
-`native/tokopt.lock.json`; until then (or with
+`tokopt/tokopt.lock.json`; until then (or with
 `TOKEN_OPTIMIZER_NATIVE_DOWNLOAD=0`) the plugin does nothing.
-See [PRIVACY.md](PRIVACY.md) and [native/README.md](native/README.md).
+See [PRIVACY.md](PRIVACY.md) and [tokopt/README.md](tokopt/README.md).
 
 ### Running `tokopt` yourself
 
@@ -737,7 +737,7 @@ No Python. The plugin downloads one Go binary on first use. Its hooks and comman
 <details>
 <summary><b>🔐 How is the downloaded binary verified?</b></summary>
 
-Its SHA-256 must match the hash committed in `native/tokopt.lock.json`. A file that does not match is not installed.
+Its SHA-256 must match the hash committed in `tokopt/tokopt.lock.json`. A file that does not match is not installed.
 
 </details>
 

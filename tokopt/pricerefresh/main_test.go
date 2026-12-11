@@ -17,7 +17,7 @@ import (
 
 const (
 	shippedTable = "../../" + defaultPrices
-	goLiterals   = "../toidx/col_ctx_price.go"
+	goLiterals   = "../col_ctx_price.go"
 )
 
 const feedJSON = `{
@@ -214,9 +214,9 @@ func TestShippedTableIsValid(t *testing.T) {
 	}
 }
 
-// TestShippedTableMatchesToidxLiterals: toidx prices from its built-in literals
+// TestShippedTableMatchesGoLiterals: tokopt prices from its built-in literals
 // when the table cannot be read, so the two must agree.
-func TestShippedTableMatchesToidxLiterals(t *testing.T) {
+func TestShippedTableMatchesGoLiterals(t *testing.T) {
 	d, _, _ := shipped(t)
 	file, err := parser.ParseFile(token.NewFileSet(), goLiterals, nil, 0)
 	if err != nil {

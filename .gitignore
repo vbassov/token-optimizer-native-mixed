@@ -45,11 +45,11 @@ tr-probe-out/
 # Output of a /token-optimizer audit run in this folder
 .token-optimizer-audit-*/
 
-# Local tokopt builds; users get release binaries (native/tokopt.lock.json)
+# The installed binary (local build or the release named in
+# tokopt/tokopt.lock.json); runtime only, never tracked.
 native/bin/
-native/toidx/dist/
-# A plain `go build` in native/toidx
-native/toidx/toidx
-native/toidx/toidx.exe
-# Left by the removed golden record/replay runs
-native/toidx/testdata/.golden-run/
+# CI and release build output
+tokopt/dist/
+# A plain `go build` in tokopt/
+tokopt/tokopt
+tokopt/tokopt.exe

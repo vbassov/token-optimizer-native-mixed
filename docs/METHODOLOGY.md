@@ -8,7 +8,7 @@ benchmark pages. If code and this document disagree, one of them is a bug. Chang
 in the same commit.
 
 Function and test names are those of the original implementation; this fork's code is
-in `native/toidx`. The rules in section 1 are enforced by tests; a rule without a test
+in `tokopt/`. The rules in section 1 are enforced by tests; a rule without a test
 is a wish.
 
 ---

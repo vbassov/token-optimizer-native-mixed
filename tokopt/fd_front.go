@@ -13,7 +13,7 @@ package main
 //   - A binary that no longer matches the plugin's Go sources never runs. It
 //     starts hooks/tokopt-bootstrap.ps1 (at most once per ten minutes) and
 //     exits 0; the bootstrap downloads the binary the committed
-//     native/tokopt.lock.json names, verifies its SHA-256 and installs it.
+//     tokopt/tokopt.lock.json names, verifies its SHA-256 and installs it.
 
 import (
 	"os"

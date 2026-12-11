@@ -1,7 +1,7 @@
 package main
 
-// tokopt hook: the hook front door (Windows only; see native/README.md, "Hook
-// front door").
+// tokopt hook: the hook front door (Windows only; see tokopt/README.md,
+// "Hooks").
 //
 // hooks/hooks.json runs `tokopt hook --root <plugin root> <script_rel> [args...]`
 // directly (fd_front.go is the entry). planHook below decides what the hook
@@ -333,51 +333,88 @@ func planHook(root, scriptRel string, scriptArgs []string) hookPlan {
 }
 
 // sourceDigestInputs lists the files a release binary is built from, as paths
-// relative to dir with "/" separators: *.go, go.mod and go.sum by name, then
-// every file under dbassets/ that //go:embed dbassets embeds, by path. Like
-// go:embed it skips names starting with "." or "_" at any depth, and it also
-// skips OS and editor junk (sourceDigestJunk) that a scanner or Explorer may
-// drop into an installed copy: the binary never reads those, so they must not
-// make it look stale. The same set, order and rules live in
-// native/source-digest.sh; native.yml fails when the two disagree.
+// relative to dir (the module root) with "/" separators, in two sorted groups:
+//
+//   - code: every *.go file at any depth, plus go.mod and go.sum;
+//   - assets: every file under a directory named dbassets, which
+//     //go:embed dbassets embeds.
+//
+// The walk skips names starting with "." or "_" at any depth (the go tool and
+// go:embed ignore them), and outside dbassets also directories named testdata
+// and any subdirectory holding its own go.mod (a nested module such as
+// pricerefresh, which ./... leaves out too). Under dbassets it also skips OS
+// and editor junk (sourceDigestJunk) that a scanner or Explorer may drop into
+// an installed copy: the binary never reads those, so they must not make it
+// look stale. On a flat module this is exactly the set the rule had before
+// subdirectories existed. The same set, order and rules live in
+// tokopt/source-digest.sh; native.yml fails when the two disagree, and
+// TestSourceDigestCoversBuild checks the set against `go list`.
 func sourceDigestInputs(dir string) ([]string, bool) {
-	names, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	var code, assets []string
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == dir {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		name := d.Name()
+		if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		inAssets := sourceDigestUnderAssets(rel)
+		if d.IsDir() {
+			if inAssets {
+				return nil
+			}
+			if name == "testdata" {
+				return filepath.SkipDir
+			}
+			if _, err := os.Lstat(filepath.Join(p, "go.mod")); err == nil {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		switch {
+		case inAssets:
+			if !sourceDigestJunk(name) {
+				assets = append(assets, rel)
+			}
+		case strings.HasSuffix(name, ".go"):
+			code = append(code, rel)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, false
 	}
-	for i, n := range names {
-		names[i] = filepath.Base(n)
-	}
-	names = append(names, "go.mod", "go.sum")
-	sort.Strings(names)
-	var assets []string
-	root := filepath.Join(dir, "dbassets")
-	if st, err := os.Stat(root); err == nil && st.IsDir() {
-		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if p != root && (strings.HasPrefix(d.Name(), ".") || strings.HasPrefix(d.Name(), "_")) {
-				if d.IsDir() {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if d.Type().IsRegular() && !sourceDigestJunk(d.Name()) {
-				rel, rerr := filepath.Rel(dir, p)
-				if rerr != nil {
-					return rerr
-				}
-				assets = append(assets, filepath.ToSlash(rel))
-			}
-			return nil
-		})
-		if err != nil {
-			return nil, false
+	code = append(code, "go.mod", "go.sum")
+	sort.Strings(code)
+	sort.Strings(assets)
+	return append(code, assets...), true
+}
+
+// sourceDigestUnderAssets reports a path (relative, "/"-separated) that lies
+// inside a directory named dbassets.
+func sourceDigestUnderAssets(rel string) bool {
+	parts := strings.Split(rel, "/")
+	for _, part := range parts[:len(parts)-1] {
+		if part == "dbassets" {
+			return true
 		}
 	}
-	sort.Strings(assets)
-	return append(names, assets...), true
+	return false
 }
 
 // sourceDigestJunk reports an asset name that is OS or editor junk, never a
@@ -413,8 +450,10 @@ func sourceDigest(dir string) (string, bool) {
 
 // binaryMatchesSources: a release copy installed by hooks/tokopt-bootstrap.ps1
 // carries a "<exe>.digest" marker (the source digest the committed
-// native/tokopt.lock.json names); it may only run while the plugin's Go sources
-// are the ones it was built from. A local build has no marker.
+// tokopt/tokopt.lock.json names); it may only run while the plugin's Go sources
+// are the ones it was built from. A local build has no marker. The binary is
+// installed at <plugin>/native/bin/tokopt.exe and the sources are
+// <plugin>/tokopt.
 func binaryMatchesSources() bool {
 	exe, err := os.Executable()
 	if err != nil {
@@ -424,12 +463,12 @@ func binaryMatchesSources() bool {
 	if err != nil {
 		return os.IsNotExist(err)
 	}
-	got, ok := cachedSourceDigest(filepath.Join(filepath.Dir(exe), "..", "toidx"))
+	got, ok := cachedSourceDigest(filepath.Join(filepath.Dir(exe), "..", "..", "tokopt"))
 	hookCacheSave()
 	return ok && strings.TrimSpace(string(want)) == got
 }
 
-// hookTrace is a test hook (native/tests/hook_equivalence.py): it records
+// hookTrace is a test hook (tokopt/rehearsal.ps1): it records
 // which path was taken.
 func hookTrace(kind string) {
 	if trace := os.Getenv("TOIDX_HOOK_TRACE"); trace != "" {

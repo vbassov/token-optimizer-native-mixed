@@ -8,7 +8,10 @@ Copies the tracked plugin files into a temporary directory without any .py file,
 puts the given tokopt.exe at native\bin, takes Python off PATH, then runs every
 hook line of hooks/hooks.json, every commands/*.md bash block and every
 user-facing tokopt command against a throwaway home. It also lists callers
-(commands, skills, desktop mod) that still name a Python script.
+(commands, skills, desktop mod) that still name a Python script, and runs one
+hook as a release copy (a tokopt.exe.digest marker next to the binary): it must
+run while the marker matches the shipped tokopt\ sources, and stand down as
+stale after a .go file or a dbassets file changed.
 
 Two passes, each in a fresh home:
   bare    no Python anywhere: shows what silently stops working.
@@ -30,7 +33,7 @@ started directly by this script, are ever stopped.
 Exit code: 0 all cases passed, 1 some failed, 2 the rehearsal could not run.
 
 .EXAMPLE
-pwsh -File native/rehearsal.ps1 -Exe native/toidx/dist/tokopt.exe
+pwsh -File tokopt/rehearsal.ps1 -Exe tokopt/dist/tokopt.exe
 #>
 [CmdletBinding()]
 param(
@@ -478,7 +481,8 @@ function Wait-Detached($Sandbox) {
 function New-Case([hashtable]$Set) {
     $case = @{
         Name = ''; Kind = 'cmd'; Args = @(); Stdin = ''; Exit = @(0); Writes = @(); Says = ''
-        Env = @{}; Script = ''; Timeout = 180; Budget = 0; Setup = $null; Fixed = ''
+        Env = @{}; Script = ''; Timeout = 180; Budget = 0; Setup = $null; Teardown = $null; Fixed = ''
+        Trace = ''  # for a hook: the front door's expected answer, when not the normal one
     }
     foreach ($key in $Set.Keys) { $case[$key] = $Set[$key] }
     $case
@@ -583,6 +587,69 @@ function Get-HookCases($Sandbox, [object[]]$Lines) {
     foreach ($line in $Lines | Where-Object { -not $_.Used }) {
         New-Case @{ Name = "hook: $($line.Event) [$($line.Target)]"; Kind = 'static'; Fixed = 'no rehearsal payload for this hooks.json line' }
     }
+}
+
+# A release copy: the bootstrap installs the binary with a tokopt.exe.digest
+# marker, and the front door (binaryMatchesSources) runs it only while the
+# marker equals the digest of the shipped sources, <plugin>\tokopt. The other
+# cases run a local build (no marker), so they never reach that check.
+function Set-ReleaseMarker($Sandbox) {
+    $sources = Join-Path $Sandbox.Plugin 'tokopt'
+    $run = Invoke-Proc $Sandbox.Exe @('source-digest', $sources) '' $Sandbox.Env $Sandbox.Project 60
+    $digest = $run.Out.Trim()
+    if ($run.Code -ne 0 -or $digest -notmatch '^[0-9a-f]{64}$') { throw "source-digest $sources failed (exit $($run.Code))" }
+    Write-Text "$($Sandbox.Exe).digest" "$digest`n"
+}
+
+# The shipped file a case changes: 'go' is tokopt\main.go, 'asset' a file of
+# the first dbassets folder below tokopt\.
+function Get-ReleaseFile($Sandbox, [string]$Kind) {
+    $sources = Join-Path $Sandbox.Plugin 'tokopt'
+    if ($Kind -eq 'go') { return Join-Path $sources 'main.go' }
+    $assets = Get-ChildItem -LiteralPath $sources -Recurse -Directory -Filter 'dbassets' | Select-Object -First 1
+    if (-not $assets) { throw "no dbassets folder below $sources" }
+    (Get-ChildItem -LiteralPath $assets.FullName -File -Filter '*.js' | Select-Object -First 1).FullName
+}
+
+function Edit-ReleaseFile($Sandbox, [string]$Kind) {
+    $file = Get-ReleaseFile $Sandbox $Kind
+    [IO.File]::Copy($file, (Join-Path $Sandbox.Work "release-$Kind.orig"), $true)
+    [IO.File]::AppendAllText($file, "`n// rehearsal: a changed source`n", $Utf8)
+}
+
+function Reset-ReleaseCopy($Sandbox, [string]$Kind) {
+    if ($Kind) {
+        $saved = Join-Path $Sandbox.Work "release-$Kind.orig"
+        if (Test-Path -LiteralPath $saved) {
+            [IO.File]::Copy($saved, (Get-ReleaseFile $Sandbox $Kind), $true)
+            Remove-Item -LiteralPath $saved -Force
+        }
+    }
+    Remove-Item -LiteralPath "$($Sandbox.Exe).digest" -Force -ErrorAction SilentlyContinue
+}
+
+function Get-ReleaseCopyCases($Sandbox, [object[]]$Lines) {
+    $found = @($Lines | Where-Object { $_.Event -eq 'CwdChanged' -and $_.Target -match 'read-cache.*--clear' })
+    if ($found.Count -ne 1) {
+        New-Case @{ Name = 'release copy'; Kind = 'static'; Fixed = "hooks.json has $($found.Count) CwdChanged read-cache lines (expected 1)" }
+        return
+    }
+    $line = $found[0]
+    $script = Join-Path $Sandbox.Work 'release-copy.sh'
+    Write-Text $script ($line.Command + "`n")
+    $sid = $ProjectSessions.one
+    $payload = ConvertTo-Line @{ session_id = $sid; transcript_path = (Join-Path $Sandbox.Transcripts "$sid.jsonl"); cwd = $Sandbox.Project
+        hook_event_name = 'CwdChanged'; old_cwd = $Sandbox.Project; new_cwd = $Sandbox.Project }
+    $common = @{ Kind = 'hook'; Script = $script; Stdin = $payload; Budget = $line.Timeout; Timeout = $line.Timeout + 30 }
+    New-Case (@{ Name = 'release copy: marker matches the sources'; Trace = 'fast'
+            Setup = { param($sandbox) Set-ReleaseMarker $sandbox }
+            Teardown = { param($sandbox) Reset-ReleaseCopy $sandbox '' } } + $common)
+    New-Case (@{ Name = 'release copy: a changed .go file makes it stale'; Trace = 'stale'
+            Setup = { param($sandbox) Set-ReleaseMarker $sandbox; Edit-ReleaseFile $sandbox 'go' }
+            Teardown = { param($sandbox) Reset-ReleaseCopy $sandbox 'go' } } + $common)
+    New-Case (@{ Name = 'release copy: a changed dbassets file makes it stale'; Trace = 'stale'
+            Setup = { param($sandbox) Set-ReleaseMarker $sandbox; Edit-ReleaseFile $sandbox 'asset' }
+            Teardown = { param($sandbox) Reset-ReleaseCopy $sandbox 'asset' } } + $common)
 }
 
 # The first bash block of each slash command, exactly as the model runs it.
@@ -818,6 +885,8 @@ function Invoke-Case($Sandbox, $Case) {
     $leftover = Wait-Detached $Sandbox
     $after = Get-State $Sandbox
     $changed = @(Get-Changed $before $after)
+    $bootstrapped = Test-Path -LiteralPath $marker
+    if ($Case.Teardown) { & $Case.Teardown $Sandbox }
 
     if ($Case.Kind -eq 'serve') {
         if (-not $run.Listening) { $why.Add("server never listened (exit $($run.Code))") }
@@ -867,12 +936,15 @@ function Invoke-Case($Sandbox, $Case) {
     if ($Case.Kind -eq 'hook') {
         $path = if (Test-Path -LiteralPath $trace) { (Read-Shared $trace).Trim() } else { '' }
         if (-not $path) { $why.Add('tokopt did not dispatch the hook') }
+        elseif ($Case.Trace) { if ($path -ne $Case.Trace) { $why.Add("hook front door answered '$path', expected '$($Case.Trace)'") } }
         elseif ($path -in 'stale', 'exit', 'python') { $why.Add("hook front door answered '$path' and did nothing natively") }
         if ($run.Out.TrimStart().StartsWith('{')) {
             try { $null = $run.Out | ConvertFrom-Json -ErrorAction Stop } catch { $why.Add('stdout starts like JSON but does not parse') }
         }
     }
-    if (Test-Path -LiteralPath $marker) { $why.Add('the binary was treated as missing or stale (bootstrap started)') }
+    if ($Case.Trace -eq 'stale') {
+        if (-not $bootstrapped) { $why.Add('a stale release copy did not start the bootstrap') }
+    } elseif ($bootstrapped) { $why.Add('the binary was treated as missing or stale (bootstrap started)') }
     [pscustomobject]@{ Why = $why; Out = $run.Out; Err = $run.Err }
 }
 
@@ -905,8 +977,9 @@ try {
 
         $lines = @(Get-HookLines $sandbox.Plugin)
         # Commands before slash commands: /apply-safe reads what `collect` writes.
+        # The release-copy cases last: they change shipped files (and undo it).
         $cases = @(Get-HookCases $sandbox $lines) + @(Get-CommandCases $sandbox) +
-        @(Get-MarkdownCases $sandbox) + @(Get-CallerCases $sandbox)
+        @(Get-MarkdownCases $sandbox) + @(Get-CallerCases $sandbox) + @(Get-ReleaseCopyCases $sandbox $lines)
         foreach ($case in $cases | Where-Object { $_.Name -like $Only }) {
             try { $result = Invoke-Case $sandbox $case }
             catch {

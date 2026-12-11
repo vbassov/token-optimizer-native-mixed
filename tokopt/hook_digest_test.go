@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -32,6 +35,11 @@ func digestTreeFiles() map[string]string {
 		"dbassets/a/b.js":            "var b = 2;\n",
 		"dbassets/fonts/f.woff2":     "\x00\r\n\x01wOF2\r\n",
 		"dbassets/fonts/OFL-One.txt": "licence\r\nno final newline",
+		// Packages below the module root and an asset folder that moved with one.
+		"internal/x/c.go":            "package x\n",
+		"internal/x/c_test.go":       "package x\r\n",
+		"internal/y/dbassets/z.js":   "var z = 3;\n",
+		"internal/y/dbassets/b/w.js": "var w = 4;\r\n",
 	}
 }
 
@@ -50,6 +58,25 @@ func digestJunkFiles() map[string]string {
 		"dbassets/.git/config":          "x\n",
 		"dbassets/_old/kept-out.js":     "x\n",
 		"dbassets/a/_tmp/deeper/one.js": "x\n",
+		"internal/y/dbassets/Thumbs.db": "\x00",
+		"internal/y/dbassets/_old.js":   "x\n",
+		// Not part of the build: a nested module, testdata, names the go tool
+		// ignores, and files that are neither Go nor under dbassets.
+		"pricerefresh/go.mod":         "module p\n",
+		"pricerefresh/main.go":        "package main\n",
+		"pricerefresh/sub/more.go":    "package sub\n",
+		"testdata/t.go":               "package main\n",
+		"internal/x/testdata/t.go":    "package x\n",
+		"_x/x.go":                     "package x\n",
+		".git/hooks/h.go":             "package h\n",
+		"internal/_y/y.go":            "package y\n",
+		"internal/x/.z.go":            "package x\n",
+		"_skip.go":                    "package main\n",
+		"README.md":                   "readme\n",
+		"tokopt.lock.json":            "{}\n",
+		"dist/tokopt.exe":             "MZ\n",
+		"internal/x/notes.txt":        "notes\n",
+		"internal/x/assets/style.css": "x\n",
 	}
 }
 
@@ -62,7 +89,8 @@ func TestSourceDigestCoversDashboardAssets(t *testing.T) {
 	if !ok {
 		t.Fatal("sourceDigest failed")
 	}
-	for _, name := range []string{"dbassets/dashboard.html", "dbassets/fonts/f.woff2", "dbassets/a/b.js"} {
+	for _, name := range []string{"dbassets/dashboard.html", "dbassets/fonts/f.woff2", "dbassets/a/b.js",
+		"a.go", "go.sum", "internal/x/c.go", "internal/x/c_test.go", "internal/y/dbassets/z.js", "internal/y/dbassets/b/w.js"} {
 		writeDigestTree(t, dir, map[string]string{name: "changed\n"})
 		got, ok := sourceDigest(dir)
 		if !ok || got == base {
@@ -72,6 +100,13 @@ func TestSourceDigestCoversDashboardAssets(t *testing.T) {
 		if again, _ := sourceDigest(dir); again != base {
 			t.Fatalf("restoring %s did not restore the digest", name)
 		}
+	}
+	writeDigestTree(t, dir, map[string]string{"internal/z/new.go": "package z\n"})
+	if got, _ := sourceDigest(dir); got == base {
+		t.Fatal("adding a Go file in a subdirectory did not change the digest")
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "internal", "z")); err != nil {
+		t.Fatal(err)
 	}
 	writeDigestTree(t, dir, map[string]string{"dbassets/new.js": "x\n"})
 	if got, _ := sourceDigest(dir); got == base {
@@ -84,9 +119,17 @@ func TestSourceDigestCoversDashboardAssets(t *testing.T) {
 	if lf, _ := sourceDigest(dir); lf != withCRLF {
 		t.Fatal("CRLF in a text asset changed the digest")
 	}
-	// Files go:embed skips and OS or editor junk are not assets: they must not
-	// change the digest, or an installed copy would look stale.
-	for name := range digestJunkFiles() {
+	// Files go:embed skips and OS or editor junk are not assets, and files
+	// outside the build are not sources: they must not change the digest, or an
+	// installed copy would look stale. Sorted, so a nested module's go.mod is
+	// in place before its Go files.
+	junk := digestJunkFiles()
+	names := make([]string, 0, len(junk))
+	for name := range junk {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
 		writeDigestTree(t, dir, map[string]string{name: "junk\n"})
 		if got, _ := sourceDigest(dir); got != withCRLF {
 			t.Fatalf("junk file %s changed the digest", name)
@@ -98,8 +141,9 @@ func TestSourceDigestCoversDashboardAssets(t *testing.T) {
 	}
 }
 
-// native/source-digest.sh is what native-release.yml tags a release with; it
+// tokopt/source-digest.sh is what native-release.yml tags a release with; it
 // must give what the binary computes (native.yml checks the real tree too).
+// It hashes its own folder, or the folder named as its argument.
 func TestSourceDigestMatchesShellScript(t *testing.T) {
 	bash := ""
 	for _, c := range []string{`C:\Program Files\Git\bin\bash.exe`, "bash"} {
@@ -111,32 +155,108 @@ func TestSourceDigestMatchesShellScript(t *testing.T) {
 	if bash == "" {
 		t.Skip("no bash")
 	}
-	script, err := filepath.Abs(filepath.Join("..", "source-digest.sh"))
+	script, err := filepath.Abs("source-digest.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(script); err != nil {
+	data, err := os.ReadFile(script)
+	if err != nil {
 		t.Skip("no source-digest.sh")
 	}
 	root := t.TempDir()
-	native := filepath.Join(root, "native")
-	dir := filepath.Join(native, "toidx")
+	dir := filepath.Join(root, "tokopt")
 	writeDigestTree(t, dir, digestTreeFiles())
 	writeDigestTree(t, dir, digestJunkFiles())
-	data, err := os.ReadFile(script)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeDigestTree(t, native, map[string]string{"source-digest.sh": string(data)})
-	out, err := exec.Command(bash, filepath.ToSlash(filepath.Join(native, "source-digest.sh"))).Output()
-	if err != nil {
-		t.Skipf("bash cannot run the script here: %v", err)
-	}
+	writeDigestTree(t, dir, map[string]string{"source-digest.sh": string(data)})
 	want, ok := sourceDigest(dir)
 	if !ok {
 		t.Fatal("sourceDigest failed")
 	}
+	out, err := exec.Command(bash, filepath.ToSlash(filepath.Join(dir, "source-digest.sh"))).Output()
+	if err != nil {
+		t.Skipf("bash cannot run the script here: %v", err)
+	}
 	if got := strings.TrimSpace(string(out)); got != want {
 		t.Fatalf("source-digest.sh = %s, sourceDigest = %s", got, want)
+	}
+	// Another tree, named by argument (how a release copy is checked by hand).
+	other := filepath.Join(root, "other")
+	writeDigestTree(t, other, digestTreeFiles())
+	writeDigestTree(t, other, map[string]string{"internal/x/c.go": "package x\n\n// other\n"})
+	wantOther, _ := sourceDigest(other)
+	if wantOther == want {
+		t.Fatal("a changed tree kept its digest")
+	}
+	out, err = exec.Command(bash, filepath.ToSlash(script), filepath.ToSlash(other)).Output()
+	if err != nil {
+		t.Fatalf("source-digest.sh <dir>: %v", err)
+	}
+	if got := strings.TrimSpace(string(out)); got != wantOther {
+		t.Fatalf("source-digest.sh <dir> = %s, sourceDigest = %s", got, wantOther)
+	}
+}
+
+// The digest must cover every file the go tool compiles or embeds into the
+// module, wherever a package or its go:embed folder lives. A file it missed
+// could change without the release copy of the binary looking stale.
+func TestSourceDigestCoversBuild(t *testing.T) {
+	gotool, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("no go tool")
+	}
+	cmd := exec.Command(gotool, "list", "-json", "./...")
+	cmd.Dir = "."
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go list: %v", err)
+	}
+	inputs, ok := sourceDigestInputs(".")
+	if !ok {
+		t.Fatal("sourceDigestInputs failed")
+	}
+	have := map[string]bool{}
+	for _, n := range inputs {
+		have[n] = true
+	}
+	for _, n := range []string{"go.mod", "go.sum"} {
+		if !have[n] {
+			t.Errorf("%s is not in the digest", n)
+		}
+	}
+	root, err := filepath.Abs(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(out))
+	pkgs, embeds := 0, 0
+	for dec.More() {
+		var p struct {
+			ImportPath                                   string
+			Dir                                          string
+			GoFiles, CgoFiles, TestGoFiles, XTestGoFiles []string
+			IgnoredGoFiles, EmbedFiles                   []string
+			TestEmbedFiles, XTestEmbedFiles              []string
+		}
+		if err := dec.Decode(&p); err != nil {
+			t.Fatalf("go list output: %v", err)
+		}
+		pkgs++
+		rel, err := filepath.Rel(root, p.Dir)
+		if err != nil || strings.HasPrefix(rel, "..") {
+			t.Fatalf("package %s lies outside %s", p.ImportPath, root)
+		}
+		for _, list := range [][]string{p.GoFiles, p.CgoFiles, p.TestGoFiles, p.XTestGoFiles, p.IgnoredGoFiles,
+			p.EmbedFiles, p.TestEmbedFiles, p.XTestEmbedFiles} {
+			for _, f := range list {
+				name := filepath.ToSlash(filepath.Join(rel, filepath.FromSlash(f)))
+				if !have[name] {
+					t.Errorf("%s (package %s) is built but not in the source digest", name, p.ImportPath)
+				}
+			}
+		}
+		embeds += len(p.EmbedFiles)
+	}
+	if pkgs == 0 || embeds == 0 {
+		t.Fatalf("go list found %d packages and %d embedded files; expected some of both", pkgs, embeds)
 	}
 }

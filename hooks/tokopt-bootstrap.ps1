@@ -1,13 +1,13 @@
 # Install the tokopt binary this copy of the plugin was released with
-# (native/README.md, "Distribution"). Windows PowerShell 5.1 or later.
+# (tokopt/README.md, "Distribution"). Windows PowerShell 5.1 or later.
 #
 #   powershell -File hooks\tokopt-bootstrap.ps1 -Root <plugin root>
 #
 # Started detached and hidden by hooks\tokopt-launch.sh (no binary yet) and by
 # tokopt itself (binary built from other sources). Trust: only the SHA-256 in
-# the committed native\tokopt.lock.json; the download is never run before its
+# the committed tokopt\tokopt.lock.json; the download is never run before its
 # hash matches, and it is installed only when the lock also matches the Go
-# sources shipped here. A build you made yourself (native\bin\tokopt.exe with no
+# sources shipped here (tokopt\). A build you made yourself (native\bin\tokopt.exe with no
 # .digest marker) is never touched. Always exits 0.
 param([Parameter(Mandatory = $true)][string]$Root)
 
@@ -45,7 +45,7 @@ try {
     $marker = "$exe.digest"
     if ((Test-Path -LiteralPath $exe) -and -not (Test-Path -LiteralPath $marker)) { exit 0 } # a local build
 
-    $lock = Get-Content -LiteralPath (Join-Path $Root 'native\tokopt.lock.json') -Raw | ConvertFrom-Json
+    $lock = Get-Content -LiteralPath (Join-Path $Root 'tokopt\tokopt.lock.json') -Raw | ConvertFrom-Json
     $machine = $env:PROCESSOR_ARCHITEW6432
     if (-not $machine) { $machine = $env:PROCESSOR_ARCHITECTURE }
     switch ($machine) {
@@ -98,7 +98,7 @@ try {
     # PowerShell only starts a file named *.exe as a program.
     $probe = Join-Path $bin 'tokopt.verify.exe'
     Move-Item -LiteralPath $new -Destination $probe -Force
-    if ((Get-SourceDigest $probe (Join-Path $Root 'native\toidx')) -ne $source) {
+    if ((Get-SourceDigest $probe (Join-Path $Root 'tokopt')) -ne $source) {
         Remove-Item -LiteralPath $probe -Force
         exit 0
     }

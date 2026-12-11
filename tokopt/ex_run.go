@@ -13,7 +13,7 @@ import (
 )
 
 // exFindPluginRoot is the plugin tree the binary lives in
-// (<root>/native/bin/toidx.exe, or a build below <root>/native).
+// (<root>/native/bin/tokopt.exe, or a build below <root>/tokopt).
 func exFindPluginRoot() string {
 	isRoot := func(dir string) bool {
 		return exExists(filepath.Join(dir, "skills", "token-optimizer", "pricing", "prices.json"))

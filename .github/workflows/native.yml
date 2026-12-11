@@ -1,21 +1,21 @@
 name: Native
 
-# Checks that the toidx sources (native/toidx) format, vet, build and run on
+# Checks that the tokopt sources (tokopt/) format, vet, build and run on
 # Windows, the only platform the fork supports. The shipped binaries come from
-# native-release.yml (native/README.md, "Distribution").
+# native-release.yml (tokopt/README.md, "Distribution").
 #
-#   build      gofmt, vet, go test, the binary, the source digest; uploads
-#              tokopt.exe.
-#   rehearsal  native/rehearsal.ps1: the plugin as installed, in a throwaway
+#   build      gofmt, vet, go test (also of the nested pricerefresh module),
+#              the binary, the source digest; uploads tokopt.exe.
+#   rehearsal  tokopt/rehearsal.ps1: the plugin as installed, in a throwaway
 #              home, with every hook and command run through that binary.
 # Every step of `build` runs even when an earlier one failed (`!cancelled()`),
 # so a job reports every problem at once.
 on:
   push:
     branches: [main]
-    paths: ['native/**', '.github/workflows/native.yml']
+    paths: ['tokopt/**', '.github/workflows/native.yml']
   pull_request:
-    paths: ['native/**', '.github/workflows/native.yml']
+    paths: ['tokopt/**', '.github/workflows/native.yml']
   workflow_dispatch:
 
 permissions:
@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: native/toidx
+        working-directory: tokopt
         shell: bash
     steps:
       # Defender scans every file the tests write, which slows them past their
@@ -35,13 +35,13 @@ jobs:
       - name: Exclude the workspace and temp dir from Defender
         continue-on-error: true
         shell: pwsh
-        working-directory: ${{ runner.temp }}  # the job default (native/toidx) exists only after checkout
+        working-directory: ${{ runner.temp }}  # the job default (tokopt) exists only after checkout
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, $env:RUNNER_TOOL_CACHE
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version-file: native/toidx/go.mod
-          cache-dependency-path: native/toidx/go.sum
+          go-version-file: tokopt/go.mod
+          cache-dependency-path: tokopt/go.sum
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - name: vet
@@ -50,6 +50,9 @@ jobs:
       - name: unit tests
         if: ${{ !cancelled() }}
         run: go test ./...
+      - name: pricerefresh (nested module, offline tests)
+        if: ${{ !cancelled() }}
+        run: go vet -C pricerefresh ./... && go test -C pricerefresh ./...
       - name: build
         if: ${{ !cancelled() }}
         # GUI subsystem, so the hook front door never opens a console window
@@ -62,12 +65,12 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: tokopt-${{ runner.os }}
-          path: native/toidx/dist/tokopt.exe
+          path: tokopt/dist/tokopt.exe
       - name: source digest matches source-digest.sh
         if: ${{ !cancelled() }}
         run: |
           go_digest=$(./dist/tokopt.exe source-digest .)
-          sh_digest=$(bash ../source-digest.sh)  # what native-release.yml tags
+          sh_digest=$(bash ./source-digest.sh)  # what native-release.yml tags
           echo "go=$go_digest sh=$sh_digest"
           test "$go_digest" = "$sh_digest"
 
@@ -83,7 +86,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: tokopt-${{ runner.os }}
-          path: native/toidx/dist
+          path: tokopt/dist
       - name: plugin without Python
         shell: pwsh
-        run: ./native/rehearsal.ps1 -Exe native/toidx/dist/tokopt.exe
+        run: ./tokopt/rehearsal.ps1 -Exe tokopt/dist/tokopt.exe

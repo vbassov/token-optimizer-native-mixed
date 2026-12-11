@@ -1,7 +1,7 @@
 // Command pricerefresh rebuilds the bundled Claude model price table,
 // skills/token-optimizer/pricing/prices.json. It runs in CI
 // (.github/workflows/refresh-prices.yml), never on a user's machine, and is not
-// part of toidx: the plugin only reads the generated file, so it makes no
+// part of tokopt: the plugin only reads the generated file, so it makes no
 // network calls at run time.
 //
 // Sources: Anthropic's pricing page (markdown), which wins, and the Anthropic

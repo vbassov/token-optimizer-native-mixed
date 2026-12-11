@@ -98,7 +98,7 @@ func TestHwFossilIsRemovedNotRewritten(t *testing.T) {
 // Every command hooks.json ships must be provably ours without the Python
 // module, or the healer would leave copies of it in settings.json.
 func TestHwShippedContextsCoverHooksJSON(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "hooks", "hooks.json"))
+	data, err := os.ReadFile(filepath.Join("..", "hooks", "hooks.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
