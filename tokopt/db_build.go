@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"runtime/pprof"
 	"slices"
 	"strings"
@@ -53,19 +52,27 @@ func (r *dbRegistry) buildOrder() []string {
 // assembles whatever succeeded.
 func dbBuild(c *dbCtx, only []string) (*dbBuilt, error) {
 	defer c.close()
+	root := cacheRoot(c.SnapshotDir)
 	if dbBuildFileCache == nil {
-		fc := dbOpenFileCache(filepath.Join(c.SnapshotDir, "toidx"))
+		fc := dbOpenFileCache(root)
 		dbBuildFileCache = fc
 		defer func() { dbBuildFileCache = nil; fc.close() }()
 	}
 	// The build is never a hook: it can spend the seconds that deleting the
-	// old file-per-entry caches takes (in the background, resumed next time
-	// when the process ends first).
-	legacyCacheOnce.Do(func() { go removeLegacyCacheDirs(filepath.Join(c.SnapshotDir, "toidx")) })
+	// old file-per-entry caches and the old cache folder takes (in the
+	// background, resumed next time when the process ends first).
+	legacyCacheOnce.Do(func() {
+		go func() {
+			removeLegacyCacheDirs(root)
+			if c.SnapshotDir != "" {
+				cacheRemoveLegacy(c.SnapshotDir, time.Now())
+			}
+		}()
+	})
 	// The compute cache's migration from the old layout and its maintenance
 	// (size cap, rows of deleted transcripts, free pages) run here, never in a
 	// hook.
-	if start := time.Now(); computeMigrateOld(filepath.Join(c.SnapshotDir, "toidx")) > 0 &&
+	if start := time.Now(); computeMigrateOld(root) > 0 &&
 		os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_TIMING") == "1" {
 		fmt.Fprintf(os.Stderr, "timing compute-cache-migrate %.2fs\n", time.Since(start).Seconds())
 	}

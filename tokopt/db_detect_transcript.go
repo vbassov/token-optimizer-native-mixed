@@ -18,7 +18,7 @@ package main
 // while reading makes every detector that has not raised return [] (each catches OSError).
 //
 // Findings cache (TOKEN_OPTIMIZER_NATIVE_INDEX / TOKEN_OPTIMIZER_DETECT_CACHE): the same files
-// under <snapshot dir>/toidx/detect/findings (sha1(normcase(abspath(path)))[:24].json, compact
+// under <cache root>/detect/findings (sha1(normcase(abspath(path)))[:24].json, compact
 // json.dump of {"key", "results"}, mkstemp + os.replace, the same pruning). The key's "code"
 // digest is Python's sha256 over the format, its interpreter version and the detector sources;
 // this port puts its own binary there instead (dbDetectCodeDigest), so Python and Go never serve
@@ -89,7 +89,7 @@ func dbDetectCodeDigest() string {
 }
 
 func dbDetectFindingsDir(c *dbCtx) string {
-	return filepath.Join(c.SnapshotDir, "toidx", "detect", "findings")
+	return filepath.Join(cacheRoot(c.SnapshotDir), "detect", "findings")
 }
 
 // dbDetectEntryFile is detectors._entry_file(key).

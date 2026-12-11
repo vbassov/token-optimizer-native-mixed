@@ -916,7 +916,7 @@ func dbPlanProductScan(c *dbCtx, paths []string, budget any, days int) dbPlanPro
 		groups[i] = append([]string{path}, dbPlanGlob(dir, ".jsonl")...)
 		all = append(all, groups[i]...)
 	}
-	extracted := dbPlanProductExtractAll(filepath.Join(c.SnapshotDir, "toidx"), all)
+	extracted := dbPlanProductExtractAll(cacheRoot(c.SnapshotDir), all)
 	next := 0
 	for _, files := range groups {
 		tools, instructions := map[string]int64{}, map[string]int64{}

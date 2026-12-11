@@ -178,9 +178,8 @@ func newColEnvLive(now time.Time) (*colEnv, bool) {
 	return e, true
 }
 
-// colCacheRoot is native_index._cache_root().
-// (resolve_snapshot_dir() / "toidx": the projections and compute caches).
-func colCacheRoot(e *colEnv) string { return filepath.Join(e.SnapDir, "toidx") }
+// colCacheRoot is the cache folder of the snapshot dir (cache_root_windows.go).
+func colCacheRoot(e *colEnv) string { return cacheRoot(e.SnapDir) }
 
 // ---- steps ---------------------------------------------------------------------
 
