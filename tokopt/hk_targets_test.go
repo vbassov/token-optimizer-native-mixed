@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/testkit"
 )
 
 // hooks.json names its targets by verb. The passes that decide whether the
@@ -13,7 +15,7 @@ import (
 // settings.json) and whether a settings.json line duplicates a shipped one
 // must read a verb line exactly as they read its old script-path copy.
 func TestHookTargetsReadAsTheirScripts(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "hooks", "hooks.json"))
+	data, err := os.ReadFile(filepath.Join(testkit.RepoDir(t), "hooks", "hooks.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/testkit"
 )
 
 // legacyNameAllowed are the only tracked files that may spell the binary's
@@ -21,7 +23,8 @@ var legacyNameAllowed = map[string]bool{
 // The former name stays behind legacy.go: no other tracked file names it, in
 // its path or its content (any case).
 func TestLegacyNameOnlyInAllowedFiles(t *testing.T) {
-	out, err := exec.Command("git", "-C", "..", "ls-files", "-z").Output()
+	repo := testkit.RepoDir(t)
+	out, err := exec.Command("git", "-C", repo, "ls-files", "-z").Output()
 	if err != nil {
 		t.Skipf("no git checkout to scan: %v", err)
 	}
@@ -34,7 +37,7 @@ func TestLegacyNameOnlyInAllowedFiles(t *testing.T) {
 		if strings.Contains(strings.ToLower(name), needle) {
 			t.Errorf("%s: the path names the former binary name", name)
 		}
-		b, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(name)))
+		b, err := os.ReadFile(filepath.Join(repo, filepath.FromSlash(name)))
 		if err != nil {
 			continue // deleted in the work tree, or not a regular file
 		}
@@ -61,7 +64,8 @@ var legacyDirAllowed = map[string]bool{
 // The former folder (legacyBinDirRel, either separator) stays behind
 // legacy.go: no other tracked file names it.
 func TestLegacyBinDirOnlyInAllowedFiles(t *testing.T) {
-	out, err := exec.Command("git", "-C", "..", "ls-files", "-z").Output()
+	repo := testkit.RepoDir(t)
+	out, err := exec.Command("git", "-C", repo, "ls-files", "-z").Output()
 	if err != nil {
 		t.Skipf("no git checkout to scan: %v", err)
 	}
@@ -72,7 +76,7 @@ func TestLegacyBinDirOnlyInAllowedFiles(t *testing.T) {
 		if name == "" || legacyDirAllowed[name] {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(name)))
+		b, err := os.ReadFile(filepath.Join(repo, filepath.FromSlash(name)))
 		if err != nil {
 			continue
 		}

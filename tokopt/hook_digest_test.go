@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/testkit"
 )
 
 func writeDigestTree(t *testing.T, root string, files map[string]string) {
@@ -155,10 +157,7 @@ func TestSourceDigestMatchesShellScript(t *testing.T) {
 	if bash == "" {
 		t.Skip("no bash")
 	}
-	script, err := filepath.Abs("source-digest.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
+	script := filepath.Join(testkit.ModuleDir(t), "source-digest.sh")
 	data, err := os.ReadFile(script)
 	if err != nil {
 		t.Skip("no source-digest.sh")
@@ -204,13 +203,14 @@ func TestSourceDigestCoversBuild(t *testing.T) {
 	if err != nil {
 		t.Skip("no go tool")
 	}
+	root := testkit.ModuleDir(t)
 	cmd := exec.Command(gotool, "list", "-json", "./...")
-	cmd.Dir = "."
+	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("go list: %v", err)
 	}
-	inputs, ok := sourceDigestInputs(".")
+	inputs, ok := sourceDigestInputs(root)
 	if !ok {
 		t.Fatal("sourceDigestInputs failed")
 	}
@@ -222,10 +222,6 @@ func TestSourceDigestCoversBuild(t *testing.T) {
 		if !have[n] {
 			t.Errorf("%s is not in the digest", n)
 		}
-	}
-	root, err := filepath.Abs(".")
-	if err != nil {
-		t.Fatal(err)
 	}
 	dec := json.NewDecoder(bytes.NewReader(out))
 	pkgs, embeds := 0, 0

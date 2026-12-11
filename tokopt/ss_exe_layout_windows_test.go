@@ -26,13 +26,13 @@ func TestSsHealExeLayoutRepointsThisInstall(t *testing.T) {
 	fwd := strings.ReplaceAll(realRoot, `\`, "/")
 	other := strings.ReplaceAll(filepath.Join(t.TempDir(), "elsewhere"), `\`, "/")
 	oldExe := fwd + "/" + legacyExeRel
-	oldToidx := fwd + "/" + legacyBinDirRel + "/" + LegacyBinName + ".exe"
+	oldNamed := fwd + "/" + legacyBinDirRel + "/" + LegacyBinName + ".exe"
 	oldBack := strings.ReplaceAll(realRoot+`\`+filepath.FromSlash(legacyExeRel), `\`, `\\`)
 	compact := "[ -r " + oldExe + " ] || exit 0; " + oldExe + " compact-capture --trigger auto"
 	body := `{
   "hooks": {
     "PreCompact": [{"hooks": [{"type": "command", "command": ` + jsonQuote(compact) + `}]}],
-    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": ` + jsonQuote(`"`+oldToidx+`" hook --root "`+fwd+`" user-prompt-submit; exit 0`) + `}]}],
+    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": ` + jsonQuote(`"`+oldNamed+`" hook --root "`+fwd+`" user-prompt-submit; exit 0`) + `}]}],
     "Stop": [{"hooks": [
       {"type": "command", "command": ` + jsonQuote(other+"/"+legacyExeRel+" compact-capture --trigger stop") + `},
       {"type": "command", "command": "echo mine"}

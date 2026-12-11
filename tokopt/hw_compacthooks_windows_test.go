@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/testkit"
 )
 
 // The hooks name the binary, need no interpreter, and are recognised again by
@@ -121,7 +123,7 @@ func TestHwFossilIsRemovedNotRewritten(t *testing.T) {
 // Every command hooks.json ships must be provably ours without the Python
 // module, or the healer would leave copies of it in settings.json.
 func TestHwShippedContextsCoverHooksJSON(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "hooks", "hooks.json"))
+	data, err := os.ReadFile(filepath.Join(testkit.RepoDir(t), "hooks", "hooks.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
