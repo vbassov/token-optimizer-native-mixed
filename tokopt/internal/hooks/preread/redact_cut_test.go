@@ -52,7 +52,7 @@ func rcAbsent(t *testing.T, what, out string, pieces ...string) {
 }
 
 func TestCutBodySecretAtTheOldEdge(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	out := checkpoint.SsNeutralize(rcShrinking(4000, rcToken, 20), 4000)
 	rcAbsent(t, "short token", out, rcHead, rcToken[4:12])
 	out = checkpoint.SsNeutralize(rcShrinking(4000, rcJWT, 1500), 4000)
@@ -60,21 +60,21 @@ func TestCutBodySecretAtTheOldEdge(t *testing.T) {
 }
 
 func TestCutBodyPEMBeforeTheEdge(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	pem := "-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("MIIE", 2000) + "\n-----END PRIVATE KEY-----\n"
 	body := pem + strings.Repeat("w", 4000+rcEdge-len(pem)-20) + rcToken + "\nrest"
 	rcAbsent(t, "pem", checkpoint.SsNeutralize(body, 4000), rcHead, rcToken[4:12], "MIIE")
 }
 
 func TestCutBodyQuotedValueAcrossTheEdge(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	value := strings.Repeat("correct horse battery ", 60)
 	text := rcShrinking(4000, `--password "`+value+`"`, 600)
 	rcAbsent(t, "quoted value", checkpoint.SsNeutralize(text, 4000), "horse battery")
 }
 
 func TestCutScalarSecretAfterCollapsedSpaces(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	for _, c := range []struct {
 		secret string
 		keep   int
@@ -89,7 +89,7 @@ func TestCutScalarSecretAfterCollapsedSpaces(t *testing.T) {
 // One line longer than any window that is affordable to redact: with no line
 // end to stop at, only text that cannot be part of a secret may stay.
 func TestCutOneEndlessLineNeverShowsTheSecret(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	for _, value := range []string{
 		"eyJ" + strings.Repeat("hG7x", 20000),           // JWT, first segment never ends
 		"https://user:" + strings.Repeat("hG7x", 20000), // userinfo, the @ is out of sight
@@ -105,7 +105,7 @@ func TestCutOneEndlessLineNeverShowsTheSecret(t *testing.T) {
 }
 
 func TestCutOneEndlessLineWithHiddenSecretsBeforeTheEdge(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	for pad := 0; pad < 60; pad += 4 {
 		text := strings.Repeat(rcBig+" ", 12) + strings.Repeat("w", pad) + " " + strings.Repeat(rcToken+" ", 3000)
 		rcAbsent(t, "hidden secrets", checkpoint.SsNeutralize(text, 4000), rcToken[4:12], "aB3d")
@@ -113,7 +113,7 @@ func TestCutOneEndlessLineWithHiddenSecretsBeforeTheEdge(t *testing.T) {
 }
 
 func TestCutCleanTextIsByteIdentical(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	for _, text := range []string{
 		strings.Repeat("- edited parser, ran 12 tests\n", 10),
 		strings.Repeat("- edited parser, ran 12 tests\n", 2000),
@@ -142,7 +142,7 @@ func TestCutCleanTextIsByteIdentical(t *testing.T) {
 }
 
 func TestCutWithoutALimitIsWholeAndRedacted(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	clean := strings.Repeat("line of text\n", 1000)
 	if got := checkpoint.SsNeutralize(clean, redact.RdNoCut); got != clean {
 		t.Errorf("no limit: the clean body changed (%d chars, want %d)", len(got), len(clean))
@@ -155,7 +155,7 @@ func TestCutWithoutALimitIsWholeAndRedacted(t *testing.T) {
 }
 
 func TestCutRedactorNeverGetsAnUnboundedText(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	var sizes []int
 	record := func(s string) (string, bool) {
 		sizes = append(sizes, len(s))
@@ -175,7 +175,7 @@ func TestCutRedactorNeverGetsAnUnboundedText(t *testing.T) {
 }
 
 func TestCutFailureLeavesOneTraceWithoutTheText(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	var warn bytes.Buffer
 	redact.RdWarnOut = &warn
 	t.Cleanup(func() { redact.RdWarnOut = os.Stderr })
@@ -205,7 +205,7 @@ func TestCutFailureLeavesOneTraceWithoutTheText(t *testing.T) {
 }
 
 func TestCutOneLongLineKeepsTextAfterARedaction(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	line := "start " + rcToken + " " + strings.Repeat("edited parser; ", 4000)
 	out, ok := redact.RdRedactForCut(line, 4000, rcEdge, nil)
 	if !ok {
@@ -217,7 +217,7 @@ func TestCutOneLongLineKeepsTextAfterARedaction(t *testing.T) {
 }
 
 func TestCutTextSites(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	rcAbsent(t, "docstring", codesum.SmShortDocstring(rcAt(119)), rcPart)
 	doc := strings.Repeat("word\n\n   ", 10) + strings.Repeat(" ", 40) + strings.Repeat("x", 40) + " " + rcToken + strings.Repeat(" tail ", 30)
 	rcAbsent(t, "docstring split by the collapse", codesum.SmShortDocstring(doc), rcPart)
@@ -255,7 +255,7 @@ func TestCutTextSites(t *testing.T) {
 }
 
 func TestCutTextSitesKeepCleanText(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	long := strings.Repeat("edited parser, ran 12 tests; ", 60)
 	collapsed := strings.Join(strings.Fields(long), " ")
 	if got := codesum.SmShortDocstring(long); got != collapsed[:119]+"…" {
@@ -281,7 +281,7 @@ func TestCutTextSitesKeepCleanText(t *testing.T) {
 }
 
 func TestCutIntelSummary(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	re := posttool.PtIntelRegex()
 	if re == nil {
 		t.Fatal("intel regexes did not compile")
@@ -291,19 +291,19 @@ func TestCutIntelSummary(t *testing.T) {
 	rcAbsent(t, "summary margins", posttool.PtSummarize(re, "Bash", text), rcPart)
 
 	filler := strings.Repeat("ok line about the build\n", 400)
-	for _, p := range ppPaths {
+	for _, p := range cutPaths {
 		for _, line := range []string{"see %s\n", "TypeError: failed in %s\n", "WARN old file %s\n"} {
-			ppClean(t, "intel summary", posttool.PtSummarize(re, "Bash", strings.Replace(line, "%s", p, 1)+filler))
+			cutClean(t, "intel summary", posttool.PtSummarize(re, "Bash", strings.Replace(line, "%s", p, 1)+filler))
 		}
 	}
 	for _, pad := range []int{60, 90, 105, 115} {
-		out := posttool.PtSummarize(re, "Bash", "see /"+strings.Repeat("d", pad)+"/"+ppGH+"/x.py\n"+filler)
+		out := posttool.PtSummarize(re, "Bash", "see /"+strings.Repeat("d", pad)+"/"+cutGH+"/x.py\n"+filler)
 		if strings.Contains(out, "ghp_") {
 			t.Errorf("pad %d: a cut key was left as a prefix: %q", pad, out)
 		}
 	}
-	plain := "see " + ppNormal + "\nTypeError: failed in " + ppNormal + "\n" + filler
-	want := "Bash: 402 lines, " + pyx.Itoa(len(plain)) + " chars\nFiles: " + ppNormal + "\nERR: TypeError in " + ppNormal
+	plain := "see " + cutNormal + "\nTypeError: failed in " + cutNormal + "\n" + filler
+	want := "Bash: 402 lines, " + pyx.Itoa(len(plain)) + " chars\nFiles: " + cutNormal + "\nERR: TypeError in " + cutNormal
 	if got := posttool.PtSummarize(re, "Bash", plain); got != want {
 		t.Errorf("normal summary\n got %q\nwant %q", got, want)
 	}
@@ -313,7 +313,7 @@ func TestCutIntelSummary(t *testing.T) {
 	t.Cleanup(func() { redact.RdWarnOut = os.Stderr })
 	t.Setenv(redact.RdCustomEnv, "relative-patterns.json")
 	out := posttool.PtSummarize(re, "Bash", plain)
-	if strings.Contains(out, ppNormal) || !strings.HasPrefix(out, "Bash: 402 lines") {
+	if strings.Contains(out, cutNormal) || !strings.HasPrefix(out, "Bash: 402 lines") {
 		t.Errorf("no redactor: %q, want the counts only", out)
 	}
 }

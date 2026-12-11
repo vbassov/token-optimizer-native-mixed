@@ -414,7 +414,7 @@ func ColExtractTopic(e *store.ColEnv, text string) (string, bool) {
 // reason goes to stderr once (redact.RdCustomProblem), and a failed load is recorded
 // in the status file as Python does.
 func colRedact(e *store.ColEnv, text string) (string, bool) {
-	if redact.CustomRedactionInPlay() || !quality.PtRedactStatusSure() {
+	if redact.CustomRedactionInPlay() || !redact.PtRedactStatusSure() {
 		ColRedactProblemOnce.Do(func() {
 			redact.WriteRedactStatus(time.Now())
 			if msg, blocked := redact.RdCustomProblem(); blocked {

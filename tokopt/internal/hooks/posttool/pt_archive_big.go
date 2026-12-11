@@ -207,8 +207,8 @@ func PtArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*PtA
 	if !ok1 || !ok2 || !store.PtSessionIDOK(sid) {
 		return nil, false
 	}
-	if redact.CustomRedactionInPlay() || !quality.PtRedactStatusSure() {
-		platform.PtHandOff(quality.PtRedactStatusWhy())
+	if redact.CustomRedactionInPlay() || !redact.PtRedactStatusSure() {
+		platform.PtHandOff(redact.PtRedactStatusWhy())
 		return nil, false
 	}
 	snap, ok := platform.PtSnapshotDir()

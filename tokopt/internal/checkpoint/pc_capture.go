@@ -113,8 +113,8 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *PcCaptureJ
 // It prints only when a custom pattern file is broken, and every such state is
 // handed off here.
 func (j *PcCaptureJob) NoticeGuard() {
-	if redact.CustomRedactionInPlay() || !quality.PtRedactStatusSure() {
-		pyx.PtQFail("redaction skip notice: " + quality.PtRedactStatusWhy())
+	if redact.CustomRedactionInPlay() || !redact.PtRedactStatusSure() {
+		pyx.PtQFail("redaction skip notice: " + redact.PtRedactStatusWhy())
 	}
 }
 

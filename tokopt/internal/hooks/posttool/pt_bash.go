@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
@@ -567,7 +569,7 @@ func ptPlanFailure(in map[string]any) *ptPlanned {
 	var snap string
 	if job != nil {
 		s, ok := platform.PtSnapshotDir()
-		if !ok || !quality.PtRedactStatusSure() {
+		if !ok || !redact.PtRedactStatusSure() {
 			return nil
 		}
 		snap = s

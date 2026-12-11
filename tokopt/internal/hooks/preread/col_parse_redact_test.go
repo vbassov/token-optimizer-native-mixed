@@ -17,8 +17,8 @@ import (
 // fails to load makes redact_credentials raise, so _extract_topic stores no
 // topic. The prompt text (and the secret in it) must never come back as one.
 func TestColTopicWithheldWhenCustomRedactionFails(t *testing.T) {
-	home := rdIsolateHome(t)
-	rdSeedPatterns(t, filepath.Join(home, ".claude"), `{"patterns": [`, "")
+	home := rdHome(t)
+	rdSeed(t, filepath.Join(home, ".claude"), `{"patterns": [`, "")
 	t.Cleanup(redact.RdCustomReset)
 	ledger.ColRedactProblemOnce = sync.Once{}
 	var warn strings.Builder

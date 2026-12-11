@@ -22,7 +22,7 @@ var akToken = "ghp_" + "Q7r8T9u0V1w2X3y4Z5a6B7c8D9e0F1g2H3i4"
 
 func akPlan(t *testing.T, body string) *posttool.PtArchiveJob {
 	t.Helper()
-	rdIsolateHome(t)
+	rdHome(t)
 	t.Setenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR", t.TempDir())
 	in := map[string]any{"tool_name": "Bash", "tool_use_id": "toolu_kept1", "session_id": akSID,
 		"tool_input": map[string]any{"command": "dump"}, "tool_response": body}

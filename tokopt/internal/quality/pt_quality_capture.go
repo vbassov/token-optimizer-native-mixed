@@ -278,8 +278,8 @@ func CompactCapture(e *platform.Env, a PtQCaptureArgs, dry bool) string {
 		return cpPath
 	}
 
-	if !e.SkipRedactGuard && (redact.CustomRedactionInPlay() || !PtRedactStatusSure()) {
-		pyx.PtQFail("custom redaction or an unwritable redaction status: " + PtRedactStatusWhy())
+	if !e.SkipRedactGuard && (redact.CustomRedactionInPlay() || !redact.PtRedactStatusSure()) {
+		pyx.PtQFail("custom redaction or an unwritable redaction status: " + redact.PtRedactStatusWhy())
 	}
 	if !dry && e.RedactStatus != nil {
 		e.RedactStatus()

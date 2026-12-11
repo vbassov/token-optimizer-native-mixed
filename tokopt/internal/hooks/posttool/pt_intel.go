@@ -326,7 +326,7 @@ func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, re
 	// (the whole text with custom patterns), past the plan's Unicode check.
 	red, ok := redact.RdRedactForCutStrict(text, ptDecisionRedactWindow, redact.RdCutMargin, nil)
 	if !ok {
-		return nil, quality.PtRedactStatusSure()
+		return nil, redact.PtRedactStatusSure()
 	}
 	sample = pyx.RuneHead(red, 5000)
 	if pyx.HookTextUnsure(sample) {

@@ -88,7 +88,7 @@ func ssNativeTo(data []byte, plan settings.HookPlan, now time.Time, stdout, stde
 		return false
 	}
 	var answer *settings.PtAnswer
-	var dl *quality.PtDeadline
+	var dl *platform.PtDeadline
 	if !platform.RgSafe(func() bool {
 		var done bool
 		answer, dl, done = ssRun(in, plan, now, stdout, stderr)
@@ -158,7 +158,7 @@ func capture(c *settings.SsCtx, name string, fn settings.SsStep) {
 // ssRun is main(): the answer to print (ok=false: skip). stdout is for the
 // deadline's late answer only; the caller delivers the answer on time and
 // then cancels dl, which ssRun leaves armed when ok.
-func ssRun(in map[string]any, plan settings.HookPlan, now time.Time, stdout, stderr io.Writer) (answer *settings.PtAnswer, dl *quality.PtDeadline, ok bool) {
+func ssRun(in map[string]any, plan settings.HookPlan, now time.Time, stdout, stderr io.Writer) (answer *settings.PtAnswer, dl *platform.PtDeadline, ok bool) {
 	defer func() {
 		if !ok && dl != nil {
 			checkpoint.Cancel(dl) // a skip (or a panic) prints nothing: no late answer either
@@ -175,7 +175,7 @@ func ssRun(in map[string]any, plan settings.HookPlan, now time.Time, stdout, std
 
 // ssRunBody is ssRun without the skip handling. It sets *dlOut as soon as the
 // deadline is armed, so a skip after that still cancels it.
-func ssRunBody(in map[string]any, plan settings.HookPlan, now time.Time, stdout, stderr io.Writer, dlOut **quality.PtDeadline) (*settings.PtAnswer, *quality.PtDeadline, bool) {
+func ssRunBody(in map[string]any, plan settings.HookPlan, now time.Time, stdout, stderr io.Writer, dlOut **platform.PtDeadline) (*settings.PtAnswer, *platform.PtDeadline, bool) {
 	if !ssEnabled() {
 		platform.PtHandOff("not_ready")
 		return nil, nil, false

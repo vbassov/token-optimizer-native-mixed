@@ -1126,3 +1126,20 @@ func RdPyJSONString(s string) string {
 	b.WriteByte('"')
 	return b.String()
 }
+
+// PtRedactStatusSure: redact.WriteRedactStatus would write (it is certain of
+// Python's path and content, and of the custom pattern state redaction
+// uses), checked before any native run that redacts.
+func PtRedactStatusSure() bool {
+	_, why := RdCustomLoad()
+	RdNoteFailedLoad(why)
+	return why == ""
+}
+
+// PtRedactStatusWhy names why PtRedactStatusSure said no.
+func PtRedactStatusWhy() string {
+	if _, why := RdCustomLoad(); why != "" {
+		return why
+	}
+	return RdWhyStatus
+}

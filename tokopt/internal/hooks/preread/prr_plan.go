@@ -695,8 +695,8 @@ func prrStoreID(in map[string]any) (string, bool) {
 
 func prrNeedRedaction(job *checkpoint.PrrJob) bool {
 	job.NeedStat = true
-	if !quality.PtRedactStatusSure() {
-		codemap.PrrHandOff(quality.PtRedactStatusWhy())
+	if !redact.PtRedactStatusSure() {
+		codemap.PrrHandOff(redact.PtRedactStatusWhy())
 		return false
 	}
 	return true

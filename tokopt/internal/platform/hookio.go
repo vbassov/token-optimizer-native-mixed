@@ -147,3 +147,15 @@ func PtParsePayload(data []byte) (map[string]any, bool) {
 	}
 	return m, true
 }
+
+// PtDeadline is the runner's HookDeadline: at expiry the process writes the
+// notice, gives the late answer (startPtAnswerDeadline) and exits 0.
+type PtDeadline struct {
+	Start time.Time
+	Total float64
+	Timer *time.Timer
+}
+
+func (d *PtDeadline) Remaining() float64 {
+	return min(d.Total, max(0, d.Total-time.Since(d.Start).Seconds()))
+}

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 )
 
 // SsCtx is what the steps share: the payload, the clock, the capture buffers
@@ -18,7 +17,7 @@ type SsCtx struct {
 	Home    string // measure.CLAUDE_DIR
 	Snap    string // measure.SNAPSHOT_DIR
 	Env     *platform.Env
-	Dl      *quality.PtDeadline
+	Dl      *platform.PtDeadline
 	Stderr  io.Writer // the process's real stderr (only the deadline notice goes there)
 	Pending int       // _SUBCOMMANDS_PENDING
 	Answer  *PtAnswer // _wrapped: every subcommand's stdout, in dispatch order, printed once (pt_answer.go)

@@ -38,7 +38,7 @@ func ppxFuncs() string {
 }
 
 func TestPeripheryShortCredentialInRelatedHeaderIsRedacted(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	p := ppxWrite(t, t.TempDir(), "settings.py", `GITHUB_TOKEN = "`+ppxToken+`"`+"\nDEBUG = True\n")
 	block, shown, ok := prrPeripheryBlock([]string{p})
 	if !ok {
@@ -56,7 +56,7 @@ func TestPeripheryShortCredentialInRelatedHeaderIsRedacted(t *testing.T) {
 }
 
 func TestPeripheryFileIsSkippedWhenRedactionFails(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	p := ppxWrite(t, t.TempDir(), "settings.py", `GITHUB_TOKEN = "`+ppxToken+`"`+"\nDEBUG = True\n")
 	t.Setenv(redact.RdCustomEnv, "relative-patterns.json") // a failed custom pattern load: no redactor
 	block, shown, ok := prrPeripheryBlock([]string{p})
@@ -66,7 +66,7 @@ func TestPeripheryFileIsSkippedWhenRedactionFails(t *testing.T) {
 }
 
 func TestPeripheryUnreadableFileIsSkipped(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	block, shown, ok := prrPeripheryBlock([]string{filepath.Join(t.TempDir(), "missing.py")})
 	if !ok || block != "" || len(shown) != 0 {
 		t.Errorf("block %q, shown %q, ok %v; want nothing", block, shown, ok)
@@ -77,7 +77,7 @@ func TestPeripheryUnreadableFileIsSkipped(t *testing.T) {
 // share one 400 KB redaction budget. A file that does not fit is skipped
 // unread, and spends nothing; a smaller one after it still gets in.
 func TestPeripheryRelatedFilesShareOneBudget(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	dir := t.TempDir()
 	body := "x = 1\n"
 	big := ppxWrite(t, dir, "big.py", strings.Repeat(body, prrMaxRelatedBytes/len(body)+1))
@@ -96,7 +96,7 @@ func TestPeripheryRelatedFilesShareOneBudget(t *testing.T) {
 }
 
 func TestPeripheryRawMapKeptWhenItHoldsNoRedactedValue(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	p := ppxWrite(t, t.TempDir(), "big.py", `_BUCKET_KEYS = ("in", "out", "cr")`+"\n\n"+ppxFuncs())
 	block, _, ok := prrPeripheryBlock([]string{p})
 	if !ok {
@@ -108,7 +108,7 @@ func TestPeripheryRawMapKeptWhenItHoldsNoRedactedValue(t *testing.T) {
 }
 
 func TestPeripheryRawMapNeverShowsARedactedValue(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	dir := t.TempDir()
 	raw := `def connect(token="` + ppxToken + `"):` + "\n    return token\n\n" + ppxFuncs()
 	p := ppxWrite(t, dir, "big.py", raw)
@@ -147,7 +147,7 @@ func ppxShowsNone(t *testing.T, raw, safe, shown string) bool {
 }
 
 func TestPeripheryRawMapCheck(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	for _, shown := range []string{"def f(v=<a-b-c>)", "def f(v=`A-B-C`)", "def f(v=x.a-b-c.y)"} {
 		if ppxShowsNone(t, `k1="a-b-c", k2="secret123"`, `k1="[X]", k2="[Y]"`, shown) {
 			t.Errorf("a short punctuated value was kept: %q", shown)
@@ -175,7 +175,7 @@ func TestPeripheryRawMapCheck(t *testing.T) {
 // Ported from upstream ca3d8d7a: the check of a raw map spends from the read's
 // budget, and a map larger than what is left is refused with nothing spent.
 func TestPeripheryRawMapCheckSpendsTheBudget(t *testing.T) {
-	rdIsolateHome(t)
+	rdHome(t)
 	shown := "def handler_0(alpha, beta)"
 	budget := &prrRelatedBudget{left: int64(len(shown)) - 1}
 	if prrNothingToHide(shown, budget) || budget.left != int64(len(shown))-1 {

@@ -179,8 +179,8 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 		}
 		p.snap = snap
 	}
-	if needStatus && !quality.PtRedactStatusSure() {
-		platform.PtHandOff(quality.PtRedactStatusWhy())
+	if needStatus && !redact.PtRedactStatusSure() {
+		platform.PtHandOff(redact.PtRedactStatusWhy())
 		return nil
 	}
 	if has("Bash") {
