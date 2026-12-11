@@ -48,3 +48,44 @@ func TestLegacyNameOnlyInAllowedFiles(t *testing.T) {
 		t.Fatal("no tracked file was scanned")
 	}
 }
+
+// legacyDirAllowed are the only tracked files that may spell the binary's
+// former folder: this constant file, the verbatim Python-era hook lines and
+// the changelog's history.
+var legacyDirAllowed = map[string]bool{
+	"tokopt/legacy.go":           true,
+	"tokopt/rp_shipped_hooks.go": true,
+	"CHANGELOG.md":               true,
+}
+
+// The former folder (legacyBinDirRel, either separator) stays behind
+// legacy.go: no other tracked file names it.
+func TestLegacyBinDirOnlyInAllowedFiles(t *testing.T) {
+	out, err := exec.Command("git", "-C", "..", "ls-files", "-z").Output()
+	if err != nil {
+		t.Skipf("no git checkout to scan: %v", err)
+	}
+	needles := [][]byte{[]byte(legacyBinDirRel), []byte(strings.ReplaceAll(legacyBinDirRel, "/", `\`)),
+		[]byte(strings.ReplaceAll(legacyBinDirRel, "/", `\\`))}
+	scanned := 0
+	for _, name := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		if name == "" || legacyDirAllowed[name] {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(name)))
+		if err != nil {
+			continue
+		}
+		scanned++
+		lower := bytes.ToLower(b)
+		for _, needle := range needles {
+			if i := bytes.Index(lower, needle); i >= 0 {
+				line := 1 + bytes.Count(b[:i], []byte("\n"))
+				t.Errorf("%s:%d: names the binary's former folder; use legacyBinDirRel (legacy.go)", name, line)
+			}
+		}
+	}
+	if scanned == 0 {
+		t.Fatal("no tracked file was scanned")
+	}
+}
