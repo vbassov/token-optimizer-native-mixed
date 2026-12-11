@@ -18,6 +18,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
@@ -51,7 +54,7 @@ type colAVResult struct {
 // colTBArchiveVoid is archive_void_evidence.collect(conn, max_sessions,
 // deadline_seconds) (-1 = None).
 func colTBArchiveVoid(e *store.ColEnv, db *platform.SqlDB, maxSessions int, deadline float64) pyx.JsonObj {
-	started := monotonic(e)
+	started := ledger.Monotonic(e)
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS archive_void_evidence_v2 (event_id INTEGER, path TEXT, size INTEGER, mtime_ns INTEGER, parent TEXT, fingerprint TEXT, PRIMARY KEY(event_id,path,size,mtime_ns,fingerprint))")
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS "+colAVScans+" (session_id TEXT, parent TEXT, fingerprint TEXT, PRIMARY KEY(session_id,parent,fingerprint))")
 	type group struct {
@@ -93,7 +96,7 @@ func colTBArchiveVoid(e *store.ColEnv, db *platform.SqlDB, maxSessions int, dead
 		if len(colTBQuery(db, "SELECT 1 FROM "+colAVScans+" WHERE session_id=? AND parent=? AND fingerprint=?", g.sid, parent, fp)) > 0 {
 			continue
 		}
-		if (maxSessions >= 0 && scanned >= maxSessions) || (deadline >= 0 && monotonic(e)-started >= deadline) {
+		if (maxSessions >= 0 && scanned >= maxSessions) || (deadline >= 0 && ledger.Monotonic(e)-started >= deadline) {
 			pending++
 			continue
 		}
@@ -204,7 +207,7 @@ func colAVExpected(events [][]any) []colAVExpect {
 		if !ok {
 			continue
 		}
-		d, ok := colTailISO(ts)
+		d, ok := ledger.ColTailISO(ts)
 		if !ok {
 			continue
 		}
@@ -220,7 +223,7 @@ func colAVExpected(events [][]any) []colAVExpect {
 		if !ok {
 			store.ColFail("archive_void_id_type")
 		}
-		out = append(out, colAVExpect{id: id, us: d.wallUS, aware: d.aware, tool: m[1], size: size})
+		out = append(out, colAVExpect{id: id, us: d.WallUS, aware: d.Aware, tool: m[1], size: size})
 	}
 	return out
 }
@@ -238,7 +241,7 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 	uses := map[string]any{}
 	var results []colAVResult
 	var sm pyx.SurMasker // results are only counted; a tool name is compared with stored text
-	for _, lb := range colRevLines(raw) {
+	for _, lb := range ledger.ColRevLines(raw) {
 		v, jerr := sm.Loads(string(lb))
 		if errors.Is(jerr, pyx.ErrPyJSONUnsure) {
 			store.ColFail("archive_void_json")
@@ -255,20 +258,20 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 		if !isStr {
 			continue // AttributeError on .replace, caught
 		}
-		d, ok := colTailISO(strings.ReplaceAll(s, "Z", "+00:00"))
+		d, ok := ledger.ColTailISO(strings.ReplaceAll(s, "Z", "+00:00"))
 		if !ok {
 			continue
 		}
 		var stamp int64
-		if d.aware {
-			stamp = colTailLocalWall(d.utcUS())
+		if d.Aware {
+			stamp = colTailLocalWall(d.UtcUS())
 		} else {
-			stamp = colTailLocalWall(colTailNaiveToUTC(d.wallUS))
+			stamp = colTailLocalWall(colTailNaiveToUTC(d.WallUS))
 		}
 		if store.ColTruthy(colGet(obj, "isSidechain")) && !allowSidechain {
 			continue
 		}
-		msg, ok := colRevDict(colGet(obj, "message"))
+		msg, ok := ledger.ColRevDict(colGet(obj, "message"))
 		if !ok {
 			colTBRaise("AttributeError")
 		}
@@ -282,11 +285,11 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 			if !ok {
 				continue
 			}
-			if colCtdJSONEqStr(typ, "assistant") && colCtdJSONEqStr(colGet(bo, "type"), "tool_use") {
+			if ledger.ColCtdJSONEqStr(typ, "assistant") && ledger.ColCtdJSONEqStr(colGet(bo, "type"), "tool_use") {
 				uses[colTBKey(colGet(bo, "id"))] = colGet(bo, "name")
 				continue
 			}
-			if !colCtdJSONEqStr(typ, "user") || !colCtdJSONEqStr(colGet(bo, "type"), "tool_result") {
+			if !ledger.ColCtdJSONEqStr(typ, "user") || !ledger.ColCtdJSONEqStr(colGet(bo, "type"), "tool_result") {
 				continue
 			}
 			value := colGet(bo, "content")
@@ -294,7 +297,7 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 				var parts []string
 				for _, x := range l {
 					xo, ok := x.(pyx.JsonObj)
-					if !ok || !colCtdJSONEqStr(colGet(xo, "type"), "text") {
+					if !ok || !ledger.ColCtdJSONEqStr(colGet(xo, "type"), "text") {
 						continue
 					}
 					t, has := pyx.JsonObjGet(xo, "text")
@@ -320,7 +323,7 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 	hits := map[int]int{}
 	for k, ex := range expected {
 		for i, r := range results {
-			if !colCtdJSONEqStr(r.name, ex.tool) || r.chars != ex.size || sm.LeakedValue(r.name) {
+			if !ledger.ColCtdJSONEqStr(r.name, ex.tool) || r.chars != ex.size || sm.LeakedValue(r.name) {
 				continue
 			}
 			if ex.aware {
@@ -450,7 +453,7 @@ type colLRPending struct {
 // colTBLeanReceivers is lean_resume_receivers.collect(conn, _counted_event_utc,
 // max_files, deadline_seconds) (-1 = None).
 func colTBLeanReceivers(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadline float64) pyx.JsonObj {
-	started := monotonic(e)
+	started := ledger.Monotonic(e)
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_candidates (event_id INTEGER, receiver TEXT, path TEXT, size INTEGER, mtime_ns INTEGER, PRIMARY KEY(event_id,receiver,path,size,mtime_ns))")
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_scans (path TEXT, size INTEGER, mtime_ns INTEGER, generation TEXT, PRIMARY KEY(path,size,mtime_ns,generation))")
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_state (id INTEGER PRIMARY KEY, complete INTEGER, generation TEXT)")
@@ -471,7 +474,7 @@ func colTBLeanReceivers(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadl
 	targets := map[string][]colLRTarget{}
 	var pending []colLRPending
 	for _, r := range colTBQuery(db, "SELECT id,timestamp,COALESCE(session_uuid,session_id),detail FROM savings_events WHERE event_type='resume_lean'") {
-		dt, hasDT := colCtdEventUTC(r[1])
+		dt, hasDT := ledger.ColCtdEventUTC(r[1])
 		if !store.ColTruthy(r[2]) || !hasDT {
 			continue
 		}
@@ -554,7 +557,7 @@ func colTBLeanReceivers(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadl
 			seen = max(seen, top)
 		}
 		if seen >= 0 {
-			mtimeS := colStatMtime(st)
+			mtimeS := keepwarm.ColStatMtime(st)
 			later := false
 			for _, p := range pending {
 				if p.ident > seen && couldHold(starts[path], mtimeS, p) {
@@ -567,7 +570,7 @@ func colTBLeanReceivers(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadl
 				continue
 			}
 		}
-		if (maxFiles >= 0 && scanned >= maxFiles) || (deadline >= 0 && monotonic(e)-started >= deadline) {
+		if (maxFiles >= 0 && scanned >= maxFiles) || (deadline >= 0 && ledger.Monotonic(e)-started >= deadline) {
 			pend++
 			continue
 		}
@@ -609,7 +612,7 @@ func colLRScan(path string, receiver any, targets map[string][]colLRTarget) ([]i
 	var found []int64
 	seen := map[int64]bool{}
 	var sm pyx.SurMasker
-	for _, lb := range colRevLines(raw) {
+	for _, lb := range ledger.ColRevLines(raw) {
 		if !bytes.Contains(lb, []byte(colLRMark)) {
 			continue
 		}
@@ -632,22 +635,22 @@ func colLRScan(path string, receiver any, targets map[string][]colLRTarget) ([]i
 		if !isStr {
 			colTBRaise("AttributeError") // .replace on a non-str
 		}
-		d, ok := colTailISO(strings.ReplaceAll(s, "Z", "+00:00"))
+		d, ok := ledger.ColTailISO(strings.ReplaceAll(s, "Z", "+00:00"))
 		if !ok {
 			continue
 		}
-		when := d.utcUS()
-		if !d.aware {
-			when = colTailNaiveToUTC(d.wallUS)
+		when := d.UtcUS()
+		if !d.Aware {
+			when = colTailNaiveToUTC(d.WallUS)
 		}
-		if !colCtdJSONEqStr(colGet(obj, "type"), "attachment") || store.ColTruthy(colGet(obj, "isSidechain")) {
+		if !ledger.ColCtdJSONEqStr(colGet(obj, "type"), "attachment") || store.ColTruthy(colGet(obj, "isSidechain")) {
 			continue
 		}
-		att, ok := colRevDict(colGet(obj, "attachment"))
+		att, ok := ledger.ColRevDict(colGet(obj, "attachment"))
 		if !ok {
 			colTBRaise("AttributeError")
 		}
-		if !colCtdJSONEqStr(colGet(att, "type"), "hook_additional_context") {
+		if !ledger.ColCtdJSONEqStr(colGet(att, "type"), "hook_additional_context") {
 			continue
 		}
 		text := pyx.JsonDumps(att, true, false)
@@ -700,15 +703,15 @@ func colLREpoch(stamp any) (float64, bool) {
 	case nil:
 		return 0, false // "None"
 	case string:
-		d, ok := colTailISO(strings.ReplaceAll(x, "Z", "+00:00"))
+		d, ok := ledger.ColTailISO(strings.ReplaceAll(x, "Z", "+00:00"))
 		if !ok {
 			return 0, false
 		}
-		if d.aware {
-			return float64(d.utcUS()) / 1e6, true
+		if d.Aware {
+			return float64(d.UtcUS()) / 1e6, true
 		}
-		u := colTailNaiveToUTC(d.wallUS)
-		sec := colFloorDiv(u, 1_000_000)
+		u := colTailNaiveToUTC(d.WallUS)
+		sec := keepwarm.ColFloorDiv(u, 1_000_000)
 		return float64(sec) + float64(u-sec*1_000_000)/1e6, true
 	}
 	store.ColFail("lean_receivers_epoch_type") // str() of a number may parse as a basic ISO date
@@ -776,7 +779,7 @@ func colLRGeneration(db *platform.SqlDB, includeSessions bool) string {
 	b.WriteString(", ")
 	colLRReprRows(&b, sessions)
 	b.WriteByte(')')
-	return colCtdSHA(b.String())
+	return ledger.ColCtdSHA(b.String())
 }
 
 func colLRReprRows(b *strings.Builder, rows [][]any) {

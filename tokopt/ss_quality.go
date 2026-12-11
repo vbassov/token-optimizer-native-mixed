@@ -6,7 +6,7 @@ package main
 //
 //  1. _runner_budget(8): under 0.1 s nothing runs,
 //  2. measure._daemon_midsession_pulse() (pt_quality_daemon_windows.go),
-//  3. the settings self-heal (ssQualitySelfHeal, ss_plugin.go),
+//  3. the settings self-heal (settings.SsQualitySelfHeal, ss_plugin.go),
 //  4. quality_cache(throttle_seconds=120, warn_threshold=70, quiet=True,
 //     session_jsonl=transcript_path, force=True, pure_time_throttle=False,
 //     session_id=session_id, warn=False)
@@ -32,14 +32,14 @@ import (
 	"math"
 	"os"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
-
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -52,34 +52,34 @@ const (
 )
 
 // ssQSelfHeal is the settings self-heal step (a var so tests can replace it).
-var ssQSelfHeal = func(c *ssCtx) { ssQualitySelfHeal(c) }
+var ssQSelfHeal = func(c *settings.SsCtx) { settings.SsQualitySelfHeal(c) }
 
 func init() { ssStepQualityForce = ssQualityForce }
 
 // ssQualityForce is _sub_quality_cache_force.
-func ssQualityForce(c *ssCtx) {
-	if budget(c, 8, -1) < 0.1 {
+func ssQualityForce(c *settings.SsCtx) {
+	if checkpoint.Budget(c, 8, -1) < 0.1 {
 		return
 	}
-	sid := c.in["session_id"]
+	sid := c.In["session_id"]
 	switch sid.(type) {
 	case nil, string:
 	default:
 		// _mark_ran_this_session of a non-str id: refused before anything runs
 		pyx.PtQFail("session_id of an unusual type")
 	}
-	sj := ssQTranscript(c.in)
-	ssQRedactOnce(c.env)
+	sj := ssQTranscript(c.In)
+	settings.SsQRedactOnce(c.Env)
 	// time.time() as this subcommand starts (ensure-health ran before it):
 	// the cache timestamp and every age the plan compares use it.
-	ev := *c.env
+	ev := *c.Env
 	ev.Now = time.Now()
 	e := &ev
 	remaining := ssQRemaining(c)
 
 	// measure._daemon_midsession_pulse() (its exceptions are swallowed; what
 	// the plan cannot judge hands off).
-	if pulse := quality.PlanDaemonPulse(e, c.plan.root); pulse != nil {
+	if pulse := quality.PlanDaemonPulse(e, c.Plan.Root); pulse != nil {
 		quality.RunDaemonPulse(e, pulse, remaining)
 	}
 	ssQSelfHeal(c)
@@ -89,7 +89,7 @@ func ssQualityForce(c *ssCtx) {
 		return // filepath None: quality_cache returns None
 	}
 	if t.run(c, remaining) {
-		markRan(c, "quality-cache-force", sid)
+		checkpoint.MarkRan(c, "quality-cache-force", sid)
 	}
 }
 
@@ -114,21 +114,11 @@ func ssQTranscript(in map[string]any) string {
 }
 
 // ssQRemaining is the runner deadline's remaining() (nil: no deadline).
-func ssQRemaining(c *ssCtx) func() float64 {
-	if c.dl == nil {
+func ssQRemaining(c *settings.SsCtx) func() float64 {
+	if c.Dl == nil {
 		return nil
 	}
-	return c.dl.Remaining
-}
-
-// ssQRedactOnce: the first redaction of the process writes the redaction
-// status file (credential_patterns._custom_state), once per run.
-func ssQRedactOnce(e *platform.Env) {
-	if e.RedactStatus != nil {
-		return
-	}
-	var once sync.Once
-	e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
+	return c.Dl.Remaining
 }
 
 // ssQForce is quality_cache(force=True, quiet=True, warn=False), planned.
@@ -344,7 +334,7 @@ func ssQStemTail(cachePath string) string {
 }
 
 // run does the writes; true when quality_cache returns a score.
-func (t *ssQForce) run(c *ssCtx, remaining func() float64) bool {
+func (t *ssQForce) run(c *settings.SsCtx, remaining func() float64) bool {
 	e, p := t.e, t.plan
 	lease := t.lock(remaining, c.Warn)
 	if lease == nil {
@@ -392,7 +382,7 @@ func (t *ssQForce) run(c *ssCtx, remaining func() float64) bool {
 	}
 	quality.RecordNudges(e, p.SessionID, t.msgs.Nudges)
 	c.Warn(t.msgs.Stderr)
-	c.out.WriteString(t.msgs.Stdout)
+	c.Out.WriteString(t.msgs.Stdout)
 
 	finalResult, finalWrite := t.finalResult, t.finalWrite
 	if t.ftRun {

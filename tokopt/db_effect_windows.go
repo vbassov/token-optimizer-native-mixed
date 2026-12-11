@@ -21,7 +21,7 @@ package main
 // Reused: _init_trends_db (store.ColInitTrendsDB, on its own writable connection as Python
 // opens one), _ensure_counted_views (store.ColEnsureCountedViews), _cost_from_model_breakdown
 // (dbcore.DbPricingCostFromBreakdown), _counted_session_path / _counted_walk_transcript
-// (colCtdSessionPath / colCtdWalk), transcript_stream.needs_resume (colTSNeedsResume),
+// (ledger.ColCtdSessionPath / ledger.ColCtdWalk), transcript_stream.needs_resume (ledger.ColTSNeedsResume),
 // token_estimate.estimate_tokens_from_bytes (colTailTokensFromBytes).
 //
 // Writes what Python writes: _init_trends_db's create/migrate, the TEMP counted views and
@@ -42,6 +42,10 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
@@ -65,7 +69,7 @@ func dbEffectBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	defer dbcore.DbGuard(dbcore.DbEffectGuard)
 	// _dashboard_savings_data computes the merged view first, and its keep-warm detector books
 	// savings_events rows that put their sessions in the logged_no_ledger class.
-	if ssStructExists(c.TrendsDB) {
+	if settings.SsStructExists(c.TrendsDB) {
 		dbSvEstMerged(c, c.SavingsDays(), "")
 	}
 	return pyx.JsonObj{{K: "savings.session_effect", V: dbEffectAttach(c, int(c.SavingsDays()))}}, nil
@@ -104,12 +108,12 @@ func dbEffectAttach(c *dbcore.DbCtx, days int) (res pyx.JsonObj) {
 
 // dbEffectSummary mirrors session_effect.summary(days): the window ending now (naive local).
 func dbEffectSummary(c *dbcore.DbCtx, days int) pyx.JsonObj {
-	if !ssStructExists(c.TrendsDB) {
+	if !settings.SsStructExists(c.TrendsDB) {
 		return pyx.JsonObj{{K: "available", V: false}, {K: "reason", V: "counted ledger is Claude Code only"}}
 	}
 	nowUS := dbSmallNaive(c).UnixMicro()
 	n := int64(max(1, days))
-	start, end := colCtdISO(nowUS-n*86_400_000_000), colCtdISO(nowUS)
+	start, end := ledger.ColCtdISO(nowUS-n*86_400_000_000), ledger.ColCtdISO(nowUS)
 	budget := dbEffectDefaultBudget
 	if s := c.Getenv("TOKEN_OPTIMIZER_EFFECT_SCAN_BUDGET_S"); s != "" {
 		f, valid, sure := pyx.ParseFloatStr(s)
@@ -731,18 +735,18 @@ func dbEffectOverhead(ev *dbEffectEv, startDay, endDay string) (inj, rr, exp, ex
 func dbEffectVerifiedBest(e *store.ColEnv, db *platform.SqlDB, ranked []string, shares []float64) any {
 	filtered := false
 	for i, su := range ranked {
-		path, ok := colCtdSessionPath(e, db, su)
+		path, ok := ledger.ColCtdSessionPath(e, db, su)
 		if !ok {
 			return nil
 		}
-		turns := colCtdWalk(path, false).turns
+		turns := ledger.ColCtdWalk(path, false).Turns
 		var peak int64
 		havePeak := false
 		for _, t := range turns {
-			if !t.hasPrompt {
+			if !t.HasPrompt {
 				continue // no cache tuple
 			}
-			v := t.cc[0] + t.cc[3]
+			v := t.Cc[0] + t.Cc[3]
 			if !havePeak || v > peak {
 				peak, havePeak = v, true
 			}
@@ -796,15 +800,15 @@ func dbEffectEvidence(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, path
 		mtime float64
 	}
 	var pending []pend
-	deadline := monotonic(e) + budget
+	deadline := ledger.Monotonic(e) + budget
 	for _, p := range paths {
 		st, err := os.Stat(p)
 		if err != nil {
 			continue
 		}
-		size, mtime := st.Size(), colStatMtime(st)
+		size, mtime := st.Size(), keepwarm.ColStatMtime(st)
 		if row, ok := cached[p]; ok && dbEffectEqInt(row[0], size) && dbEffectEqFloat(row[1], mtime) &&
-			dbEffectEqInt(row[2], dbEffectScannerVersion) && !colTSNeedsResume(p) {
+			dbEffectEqInt(row[2], dbEffectScannerVersion) && !ledger.ColTSNeedsResume(p) {
 			if days, ok := dbEffectCachedDays(row[6]); ok {
 				out[p] = &dbEffectEv{row[3], row[4], row[5], days}
 				continue
@@ -813,7 +817,7 @@ func dbEffectEvidence(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, path
 		pending = append(pending, pend{p, size, mtime})
 	}
 	for _, pd := range pending {
-		if monotonic(e) > deadline {
+		if ledger.Monotonic(e) > deadline {
 			break
 		}
 		scan := dbEffectScan(pd.path)
@@ -822,7 +826,7 @@ func dbEffectEvidence(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, path
 		}
 		days := scan.daysObj()
 		out[pd.path] = &dbEffectEv{scan.markers, scan.injections, scan.restore, days}
-		if writable && !colTSNeedsResume(pd.path) {
+		if writable && !ledger.ColTSNeedsResume(pd.path) {
 			_, err := db.Exec("INSERT OR REPLACE INTO to_session_evidence VALUES (?,?,?,?,?,?,?,?,?)",
 				pd.path, pd.size, pd.mtime, int64(dbEffectScannerVersion), scan.markers, scan.injections,
 				scan.restore, pyx.JsonDumps(days, true, false), dbSmallNaive(c).Format("2006-01-02T15:04:05"))
@@ -935,7 +939,7 @@ func dbEffectScan(path string) *dbEffectScanOut {
 			pyx.PtQFail("db_effect_transcript_read")
 		}
 		defer r.Close()
-		if colTSEachLine(r, func(line []byte) {
+		if keepwarm.ColTSEachLine(r, func(line []byte) {
 			dbEffectScanLine(line, out, seen, expandSeen, &day, &active, &unseen, &activeExp, &unseenExp)
 		}) != nil {
 			pyx.PtQFail("db_effect_transcript_read")

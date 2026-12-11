@@ -10,6 +10,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -104,7 +107,7 @@ func ptLargeExcluded(re *ptLargeRegexps, command string) bool {
 	if pyx.StripSpace(command) == "" {
 		return true
 	}
-	if _, err := ptShlexSplit(command); err != nil {
+	if _, err := settings.PtShlexSplit(command); err != nil {
 		return true
 	}
 	for _, p := range re.excluded {
@@ -269,7 +272,7 @@ func ptLargePlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 }
 
 // ptShadowPlan is shadow_measure for the effective command of a chain.
-func ptShadowPlan(command, effective, stdout, stderr string, exitCode *int64, exitNonZero bool, sessionEnv string) (*ptCompressionEvent, bool) {
+func ptShadowPlan(command, effective, stdout, stderr string, exitCode *int64, exitNonZero bool, sessionEnv string) (*checkpoint.PtCompressionEvent, bool) {
 	if !ptErrGateRegex() {
 		return nil, false
 	}
@@ -292,6 +295,6 @@ func ptShadowPlan(command, effective, stdout, stderr string, exitCode *int64, ex
 	if !ok || !quality.PtCompressionLogSure() {
 		return nil, false
 	}
-	return &ptCompressionEvent{feature: "post_run_classify_shadow", sessionID: sessionEnv, commandPattern: pyx.RuneHead(red, 100),
-		tier: "opportunity", detail: "shadow", qualityPreserved: true, originalTokens: orig, compressedTokens: comp}, true
+	return &checkpoint.PtCompressionEvent{Feature: "post_run_classify_shadow", SessionID: sessionEnv, CommandPattern: pyx.RuneHead(red, 100),
+		Tier: "opportunity", Detail: "shadow", QualityPreserved: true, OriginalTokens: orig, CompressedTokens: comp}, true
 }

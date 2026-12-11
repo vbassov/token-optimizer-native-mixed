@@ -17,6 +17,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -96,7 +98,7 @@ func pgPathSegmentsLower(loc string) map[string]bool {
 	out := map[string]bool{}
 	for _, s := range strings.FieldsFunc(rest, func(r rune) bool { return r == '/' || r == '\\' }) {
 		if s != "." {
-			out[ssHHealPyLower(s)] = true
+			out[settings.SsHHealPyLower(s)] = true
 		}
 	}
 	return out
@@ -185,14 +187,14 @@ func pgReconcilePlan(home string) *pgReconcile {
 }
 
 // pgTimestamp is install_reconcile._timestamp(): %Y%m%d-%H%M%S-%f, local time.
-func pgTimestamp(c *ssCtx) string {
-	t := quality.LocalNaive(c.env, time.Now())
+func pgTimestamp(c *settings.SsCtx) string {
+	t := quality.LocalNaive(c.Env, time.Now())
 	us := pyx.Itoa64(int64(t.Nanosecond() / 1000))
 	return t.Format("20060102-150405") + "-" + strings.Repeat("0", 6-len(us)) + us
 }
 
 // pgBackupDirWritable is _backup_dir_writable(backup_root).
-func pgBackupDirWritable(c *ssCtx, root string) bool {
+func pgBackupDirWritable(c *settings.SsCtx, root string) bool {
 	existed := quality.PtQExists(root)
 	defer func() {
 		if !existed {
@@ -251,7 +253,7 @@ func pgAtomicWriteJSON(path string, data pyx.JsonObj) bool {
 
 // pgReconcileApply is the removal tail of reconcile_uninstall(remove=True).
 // Its ABORT / WARNING lines go to stderr and into r.warnings, as in Python.
-func pgReconcileApply(c *ssCtx, r *pgReconcile, dry bool) {
+func pgReconcileApply(c *settings.SsCtx, r *pgReconcile, dry bool) {
 	if len(r.rmInstalled) == 0 && len(r.rmMarkets) == 0 {
 		return
 	}
@@ -286,7 +288,7 @@ func pgReconcileApply(c *ssCtx, r *pgReconcile, dry bool) {
 		} else {
 			plugins, _ := pyx.PtQGet(r.registry, "plugins", pyx.JsonObj{}).(pyx.JsonObj)
 			for _, k := range r.rmInstalled {
-				plugins = ssObjDel(plugins, k)
+				plugins = settings.SsObjDel(plugins, k)
 				r.removed = append(r.removed, r.installedPath+"::"+k)
 			}
 			if _, has := pyx.JsonObjGet(r.registry, "plugins"); has {
@@ -302,7 +304,7 @@ func pgReconcileApply(c *ssCtx, r *pgReconcile, dry bool) {
 			warn("[Token Optimizer] ABORT: could not back up " + r.marketsPath + "; known_marketplaces entries left in place.")
 		} else {
 			for _, k := range r.rmMarkets {
-				r.markets = ssObjDel(r.markets, k)
+				r.markets = settings.SsObjDel(r.markets, k)
 				r.removed = append(r.removed, r.marketsPath+"::"+k)
 			}
 			if !pgAtomicWriteJSON(r.marketsPath, r.markets) {

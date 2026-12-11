@@ -20,6 +20,10 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -102,7 +106,7 @@ func runTrendsCmd(args []string) int {
 			pyx.PtQFail("trends that are not a dict")
 		}
 		if asJSON {
-			o.P(quality.JsonDumpsIndent(ssStructObjDel(append(pyx.JsonObj{}, trends...), "trajectory"), true))
+			o.P(quality.JsonDumpsIndent(settings.SsStructObjDel(append(pyx.JsonObj{}, trends...), "trajectory"), true))
 			return 0
 		}
 		rpTrendsText(o, trends, days)
@@ -164,7 +168,7 @@ func rpTrendsText(o *rpOut, t pyx.JsonObj, days int64) {
 			if !cnt.IsF && cnt.I == 1 || cnt.IsF && cnt.F == 1 {
 				s = ""
 			}
-			o.P("    " + colStripANSI(kv.K) + " " + rpDots(kv.K, 30) + " " + cnt.Str() + " session" + s)
+			o.P("    " + ledger.ColStripANSI(kv.K) + " " + rpDots(kv.K, 30) + " " + cnt.Str() + " session" + s)
 		}
 		if len(u) > 15 {
 			o.P("    ... and " + rpStr(int64(len(u)-15)) + " more")
@@ -206,7 +210,7 @@ func rpTrendsText(o *rpOut, t pyx.JsonObj, days int64) {
 	if sub := rpIdx(t, "subagents"); pyx.PtQTruthy(sub) {
 		o.P("\nSUBAGENTS")
 		for _, kv := range rpSortedByCountDesc(rpDict(sub)) {
-			o.P("  " + colStripANSI(kv.K) + " " + rpDots(kv.K, 30) + " " + rpNum(kv.V).Str() + " spawned")
+			o.P("  " + ledger.ColStripANSI(kv.K) + " " + rpDots(kv.K, 30) + " " + rpNum(kv.V).Str() + " spawned")
 		}
 	}
 
@@ -223,7 +227,7 @@ func rpTrendsText(o *rpOut, t pyx.JsonObj, days int64) {
 			if grand.Truthy() {
 				pct = pyx.MulN(pyx.DivN(rpNum(kv.V), grand), pyx.I(100)).Value()
 			}
-			o.P("  " + colStripANSI(kv.K) + " " + rpDots(kv.K, 26) + " " + rpF(pct, ".0f") + "% of tokens (" + rpFmtTokens(kv.V) + ")")
+			o.P("  " + ledger.ColStripANSI(kv.K) + " " + rpDots(kv.K, 26) + " " + rpF(pct, ".0f") + "% of tokens (" + rpFmtTokens(kv.V) + ")")
 		}
 	}
 
@@ -449,7 +453,7 @@ func rpValidTripwire(d pyx.JsonObj) bool {
 
 func runCompressionStats(args []string) int {
 	return rpMain(args, func(o *rpOut, args []string) int {
-		asJSON := containsStr(args, "--json")
+		asJSON := settings.ContainsStr(args, "--json")
 		days := rpDaysLoose(args, 30)
 		if days < -3_000_000 || days > 3_000_000 {
 			pyx.PtQFail("--days beyond the date range")
@@ -508,7 +512,7 @@ func runCompressionStats(args []string) int {
 					parts[i] = l[0].(string) + ":" + l[1].(string)
 				}
 				o.P("    demoted -> measure-only: " + strings.Join(parts, ", "))
-				o.P(mcCmdText(dbcore.ExFindPluginRoot(), "    re-promote via: measure.py cohorts promote <lang:band>"))
+				o.P(keepwarm.McCmdText(dbcore.ExFindPluginRoot(), "    re-promote via: measure.py cohorts promote <lang:band>"))
 			}
 		}
 		o.P("")
@@ -520,9 +524,9 @@ func runCompressionStats(args []string) int {
 
 func runCacheReport(args []string) int {
 	return rpMain(args, func(o *rpOut, args []string) int {
-		asJSON := containsStr(args, "--json")
-		fresh := containsStr(args, "--fresh")
-		verbose := containsStr(args, "--verbose")
+		asJSON := settings.ContainsStr(args, "--json")
+		fresh := settings.ContainsStr(args, "--fresh")
+		verbose := settings.ContainsStr(args, "--verbose")
 		days := rpDaysLoose(args, 30)
 		if days < 1 || days > 365 {
 			clamped := min(int64(365), max(int64(1), days))
@@ -541,7 +545,7 @@ func runCacheReport(args []string) int {
 				report = dbCacheTTLWasteCached(c, days, fresh)
 			}
 		}()
-		report = ssStructObjDel(append(pyx.JsonObj{}, report...), "_cached_ts")
+		report = settings.SsStructObjDel(append(pyx.JsonObj{}, report...), "_cached_ts")
 		if asJSON {
 			o.P(quality.JsonDumpsIndent(report, true))
 			return 0

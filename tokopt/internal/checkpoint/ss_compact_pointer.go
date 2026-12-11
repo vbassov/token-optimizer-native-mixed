@@ -1,4 +1,4 @@
-package main
+package checkpoint
 
 // ss_compact_pointer.go: _sub_compact_restore_new_session, i.e. the
 // once-per-session mark, then measure.compact_restore(session_id,
@@ -7,11 +7,11 @@ package main
 //
 //	_checkpoint_work_paths            ssWorkPaths
 //	_opening_context_text             ssOpeningContext
-//	checkpoint_relevance_score        ssScorer.score (+ _checkpoint_sidecar_doc_tokens,
+//	checkpoint_relevance_score        SsScorer.score (+ _checkpoint_sidecar_doc_tokens,
 //	                                  _checkpoint_path_tf, _path_topic_words,
 //	                                  _sanitize_sidecar_text, _resume_intent)
 //	_write_resumable_flag / _clear_resumable_flag  ssWriteFlag / ssClearFlag
-//	_checkpoint_descriptor            ssDescriptor (type gates, then upsDescriptor)
+//	_checkpoint_descriptor            SsDescriptor (type gates, then UpsDescriptor)
 //
 // The pointer text is decided before the flag is written.
 
@@ -26,6 +26,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -36,9 +38,9 @@ import (
 
 // The env-tunable relevance knobs at their defaults (variables: pull-checkpoint
 // and the compact-restore pointer read the environment's values into them,
-// mcPullKnobs in mc_pull_windows.go).
+// McPullKnobs in mc_pull_windows.go).
 var (
-	ssRelevanceThreshold  = 0.25 // measure.CHECKPOINT_RELEVANCE_THRESHOLD
+	SsRelevanceThreshold  = 0.25 // measure.CHECKPOINT_RELEVANCE_THRESHOLD
 	ssRelevanceIDFCap     = 3.0  // _RELEVANCE_IDF_CAP
 	ssRelevancePathTFW    = 0.5  // _RELEVANCE_PATH_TF_WEIGHT
 	ssRelevancePathTFCap  = 8    // _RELEVANCE_PATH_TF_CAP
@@ -53,7 +55,7 @@ const (
 	ssPointerMaxAge        = 86400 * time.Second
 )
 
-var ssScaffoldWords = upsSet("retainer", "deliverables", "deliverable", "clients", "client",
+var ssScaffoldWords = UpsSet("retainer", "deliverables", "deliverable", "clients", "client",
 	"reports", "report", "references", "reference", "scripts", "script",
 	"config", "configs", "src", "lib", "libs",
 	"app", "apps", "data", "notes", "note", "file", "files", "docs", "doc",
@@ -70,28 +72,28 @@ var (
 		"memory", "assets", "skills", "commands", "docs", "node_modules", "dist", "lib"}
 )
 
-func ssNewSessionStep(c *ssCtx) {
-	sidV := c.in["session_id"]
-	markRan(c, "compact-restore-new-session", sidV)
-	if src, has := c.in["source"]; has {
+func ssNewSessionStep(c *settings.SsCtx) {
+	sidV := c.In["session_id"]
+	MarkRan(c, "compact-restore-new-session", sidV)
+	if src, has := c.In["source"]; has {
 		if s, isStr := src.(string); !isStr || s != "startup" {
 			return
 		}
 	}
-	if isCompactStart(c) {
+	if IsCompactStart(c) {
 		return
 	}
 	if !restoreBudget(c) {
 		return
 	}
-	c.out.WriteString(ssNewSessionPointer(c, ssSIDArg(sidV)))
+	c.Out.WriteString(SsNewSessionPointer(c, SsSIDArg(sidV)))
 }
 
-// ssNewSessionPointer is compact_restore(sid, new_session_only=True): the
+// SsNewSessionPointer is compact_restore(sid, new_session_only=True): the
 // text it prints (its stderr warning goes to c.Warn).
-func ssNewSessionPointer(c *ssCtx, sid string) string {
-	e := c.env
-	cps := ssCheckpoints(e)
+func SsNewSessionPointer(c *settings.SsCtx, sid string) string {
+	e := c.Env
+	cps := SsCheckpoints(e)
 	if len(cps) == 0 {
 		return ""
 	}
@@ -139,11 +141,11 @@ func ssNewSessionPointer(c *ssCtx, sid string) string {
 	if chosen < 0 {
 		// The knobs measure.py reads at import (_float_env / _int_env, then
 		// _clamp), with the warning an invalid value prints (mc_pull_windows.go).
-		mcPullKnobs(e)
+		McPullKnobs(e)
 		opening := ssOpeningContext(cur)
-		sc := &ssScorer{e: e, pool: cands, docs: map[string]map[string]bool{}}
+		sc := &SsScorer{E: e, Pool: cands, Docs: map[string]map[string]bool{}}
 		for i, cp := range cands {
-			if s := sc.score(opening, cp, cur); s > bestScore {
+			if s := sc.Score(opening, cp, cur); s > bestScore {
 				best, bestScore = i, s
 			}
 		}
@@ -154,20 +156,20 @@ func ssNewSessionPointer(c *ssCtx, sid string) string {
 	case chosen >= 0:
 		target, relevant = chosen, true
 	case best >= 0:
-		target, relevant = best, bestScore >= ssRelevanceThreshold
+		target, relevant = best, bestScore >= SsRelevanceThreshold
 	}
 
 	latest := -1
 	if chosen >= 0 {
 		latest = chosen
-	} else if best >= 0 && bestScore >= ssRelevanceThreshold {
+	} else if best >= 0 && bestScore >= SsRelevanceThreshold {
 		latest = best
 	}
 	text, warn := "", ""
 	if latest >= 0 {
 		cp := cands[latest]
 		about := ""
-		if desc := ssDescriptor(e, cp.Path); desc != "" {
+		if desc := SsDescriptor(e, cp.Path); desc != "" {
 			about = " (prior work on " + desc + ")"
 		}
 		short := ""
@@ -180,7 +182,7 @@ func ssNewSessionPointer(c *ssCtx, sid string) string {
 			text = "[Token Optimizer] Cross-session checkpoint (" + short + ")" + about + ": " + cp.Path +
 				". Not your session's work, load only if resuming that session.\n"
 		case short == "":
-			warn = "[Token Optimizer] WARNING: checkpoint filename " + upsRepr(cp.Filename) + " did not match the expected " +
+			warn = "[Token Optimizer] WARNING: checkpoint filename " + UpsRepr(cp.Filename) + " did not match the expected " +
 				"<uuid>-<date>-<time> format; cross-session label cannot name the source session.\n"
 			text = "[Token Optimizer] Cross-session checkpoint" + about + ": " + cp.Path +
 				". Not your session's work, load only if resuming that session.\n"
@@ -197,8 +199,8 @@ func ssNewSessionPointer(c *ssCtx, sid string) string {
 
 // ---- sidecar paths ----------------------------------------------------------------------
 
-// ssPathOf is `mf.get("path") if isinstance(mf, dict) else mf`.
-func ssPathOf(item any) any {
+// SsPathOf is `mf.get("path") if isinstance(mf, dict) else mf`.
+func SsPathOf(item any) any {
 	if o, isObj := item.(pyx.JsonObj); isObj {
 		return pyx.PtQGet(o, "path", nil)
 	}
@@ -218,7 +220,7 @@ func ssWorkPaths(e *platform.Env, path string) []string {
 	}
 	var out []string
 	for _, mf := range mods {
-		if s, isStr := ssPathOf(mf).(string); isStr && s != "" {
+		if s, isStr := SsPathOf(mf).(string); isStr && s != "" {
 			out = append(out, s)
 		}
 	}
@@ -230,10 +232,10 @@ func ssWorkPaths(e *platform.Env, path string) []string {
 	return out
 }
 
-// ssDescriptor is _checkpoint_descriptor(path): the shapes where Python's
+// SsDescriptor is _checkpoint_descriptor(path): the shapes where Python's
 // try/except returns "" are answered here, unusual path lists hand off, the
-// rest is upsDescriptor.
-func ssDescriptor(e *platform.Env, path string) string {
+// rest is UpsDescriptor.
+func SsDescriptor(e *platform.Env, path string) string {
 	sc := quality.ReadCheckpointSidecarSlim(e, path)
 	if g := pyx.PtQGet(sc, "git", nil); pyx.PtQTruthy(g) {
 		gObj, isObj := g.(pyx.JsonObj)
@@ -263,7 +265,7 @@ func ssDescriptor(e *platform.Env, path string) string {
 		for _, item := range list {
 			p := item
 			if key == "modified_files" {
-				p = ssPathOf(item)
+				p = SsPathOf(item)
 			}
 			if pyx.PtQTruthy(p) {
 				if _, isStr := p.(string); !isStr {
@@ -272,7 +274,7 @@ func ssDescriptor(e *platform.Env, path string) string {
 			}
 		}
 	}
-	return upsDescriptor(e, path)
+	return UpsDescriptor(e, path)
 }
 
 // ---- opening context -----------------------------------------------------------------------
@@ -287,9 +289,9 @@ func ssOpeningContext(cwd string) string {
 	if !ok {
 		pyx.PtQFail("home dir this port cannot resolve")
 	}
-	generic := upsSet(ssOpeningGenericBase...)
+	generic := UpsSet(ssOpeningGenericBase...)
 	generic[quality.PtQPathName(home)] = true
-	generic[strings.TrimLeft(upsEncodeProjectDir(ssStructUnvirtualize(cwd)), "-")] = true
+	generic[strings.TrimLeft(settings.UpsEncodeProjectDir(settings.SsStructUnvirtualize(cwd)), "-")] = true
 	if generic[name] || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "-") {
 		return ""
 	}
@@ -298,12 +300,12 @@ func ssOpeningContext(cwd string) string {
 
 // ---- the relevance scorer ---------------------------------------------------------------------
 
-// ssScorer is checkpoint_relevance_score over one candidate pool, with the
+// SsScorer is checkpoint_relevance_score over one candidate pool, with the
 // per-path doc tokens computed once (Python recomputes them; same result).
-type ssScorer struct {
-	e    *platform.Env
-	pool []quality.PtQCheckpoint
-	docs map[string]map[string]bool
+type SsScorer struct {
+	E    *platform.Env
+	Pool []quality.PtQCheckpoint
+	Docs map[string]map[string]bool
 }
 
 // ssPathSep is one character of _PATH_WORD_SPLIT_RE ([\\/\-_.:\s]).
@@ -335,7 +337,7 @@ func ssIsDigit(w string) bool {
 // ssPathWords is _path_topic_words(p).
 func ssPathWords(p any) []string {
 	var out []string
-	for _, w := range strings.FieldsFunc(upsLower(upsScalarText(p)), ssPathSep) {
+	for _, w := range strings.FieldsFunc(UpsLower(UpsScalarText(p)), ssPathSep) {
 		if upsTopicTokenKept(w) && !ssIsDigit(w) {
 			out = append(out, w)
 		}
@@ -345,21 +347,21 @@ func ssPathWords(p any) []string {
 
 // ssSanitizeSidecar is _sanitize_sidecar_text(v) (limit 400).
 func ssSanitizeSidecar(v any) string {
-	text := ssSidecarTagRe().ReplaceAllString(upsScalarText(v), " ")
+	text := ssSidecarTagRe().ReplaceAllString(UpsScalarText(v), " ")
 	for _, s := range ssSidecarSentinels {
 		text = strings.ReplaceAll(text, s, " ")
 	}
-	return upsSafeRecovered(text, 400)
+	return UpsSafeRecovered(text, 400)
 }
 
 // doc is _checkpoint_sidecar_doc_tokens(path); a field Python cannot
 // iterate raises and the scorer's except makes it the empty set.
-func (s *ssScorer) doc(path string) map[string]bool {
-	if d, ok := s.docs[path]; ok {
+func (s *SsScorer) doc(path string) map[string]bool {
+	if d, ok := s.Docs[path]; ok {
 		return d
 	}
-	d := ssDocTokens(s.e, path)
-	s.docs[path] = d
+	d := ssDocTokens(s.E, path)
+	s.Docs[path] = d
 	return d
 }
 
@@ -383,14 +385,14 @@ func ssDocTokens(e *platform.Env, path string) map[string]bool {
 	doc := strings.Join(kept, "\n")
 	tokens := map[string]bool{}
 	if pyx.StripSpace(doc) != "" {
-		tokens = upsTopicTokens(doc, nil)
+		tokens = UpsTopicTokens(doc, nil)
 	}
 	mods, ok := ssIter(pyx.PtQGet(sc, "modified_files", nil))
 	if !ok {
 		return map[string]bool{}
 	}
 	for _, mf := range mods {
-		if p := ssPathOf(mf); pyx.PtQTruthy(p) {
+		if p := SsPathOf(mf); pyx.PtQTruthy(p) {
 			for _, w := range ssPathWords(p) {
 				tokens[w] = true
 			}
@@ -428,7 +430,7 @@ func ssPathTF(e *platform.Env, path string) map[string]int {
 		return map[string]int{}
 	}
 	for _, mf := range mods {
-		if p := ssPathOf(mf); pyx.PtQTruthy(p) {
+		if p := SsPathOf(mf); pyx.PtQTruthy(p) {
 			count(p)
 		}
 	}
@@ -446,7 +448,7 @@ func ssPathTF(e *platform.Env, path string) map[string]int {
 
 // ssResumeIntent is _resume_intent(text).
 func ssResumeIntent(text string) bool {
-	intent, pt, _ := upsResumeRegexps()
+	intent, pt, _ := UpsResumeRegexps()
 	// No case guard: the patterns' only non-ASCII letters (ú ã á) have plain
 	// two-way case pairs.
 	if pyx.HookTextUnsure(text) {
@@ -490,20 +492,20 @@ func ssSortedKeys(m map[string]bool) []string {
 }
 
 // score is checkpoint_relevance_score(text, cp.path, pool=candidates, cwd=cwd).
-func (s *ssScorer) score(text string, cp quality.PtQCheckpoint, cwd string) float64 {
+func (s *SsScorer) Score(text string, cp quality.PtQCheckpoint, cwd string) float64 {
 	st, err := os.Stat(cp.Path)
 	if err != nil || !st.Mode().IsRegular() {
 		return 0
 	}
 	doc := s.doc(cp.Path)
 	prompt := map[string]bool{}
-	for t := range upsTopicTokens(text, upsResumeTopicStopwords) {
+	for t := range UpsTopicTokens(text, UpsResumeTopicStopwords) {
 		if !strings.ContainsAny(t, `\/-_.:`) {
 			prompt[t] = true
 			continue
 		}
 		for _, w := range strings.FieldsFunc(t, ssPathSep) {
-			if !upsResumeTopicStopwords[w] && upsTopicTokenKept(w) && !ssIsDigit(w) && !ssScaffoldWords[w] {
+			if !UpsResumeTopicStopwords[w] && upsTopicTokenKept(w) && !ssIsDigit(w) && !ssScaffoldWords[w] {
 				prompt[w] = true
 			}
 		}
@@ -512,12 +514,12 @@ func (s *ssScorer) score(text string, cp quality.PtQCheckpoint, cwd string) floa
 	content, precision := 0.0, 0.0
 	if len(prompt) > 0 && len(doc) > 0 {
 		df := map[string]int{}
-		for _, p := range s.pool {
+		for _, p := range s.Pool {
 			for t := range s.doc(p.Path) {
 				df[t]++
 			}
 		}
-		n := len(s.pool)
+		n := len(s.Pool)
 		idf := func(t string) float64 {
 			return math.Min(math.Log(float64(n+1)/float64(df[t]+1))+1.0, ssRelevanceIDFCap)
 		}
@@ -527,7 +529,7 @@ func (s *ssScorer) score(text string, cp quality.PtQCheckpoint, cwd string) floa
 				hits[t] = true
 			}
 		}
-		tf := ssPathTF(s.e, cp.Path)
+		tf := ssPathTF(s.E, cp.Path)
 		pw := func(t string) float64 {
 			v := tf[t]
 			if v <= 0 {
@@ -567,12 +569,12 @@ func (s *ssScorer) score(text string, cp quality.PtQCheckpoint, cwd string) floa
 		if ssResumeIntent(text) {
 			score += ssRelevanceResumeBonus * (ssRelevanceBonusFloor + (1.0-ssRelevanceBonusFloor)*precision)
 		}
-		ageMin := (quality.PtQEpoch(s.e.Now) - quality.PtQEpoch(st.ModTime())) / 60
+		ageMin := (quality.PtQEpoch(s.E.Now) - quality.PtQEpoch(st.ModTime())) / 60
 		if 0 <= ageMin && ageMin < ssRelevanceRecencyMin {
 			score += ssRelevanceRecency
 		}
 	}
-	if cwd != "" && upsInProject(quality.ReadCheckpointSidecarSlim(s.e, cp.Path), cwd) {
+	if cwd != "" && UpsInProject(quality.ReadCheckpointSidecarSlim(s.E, cp.Path), cwd) {
 		score += ssRelevanceCwdBonus
 	}
 	return math.Min(score, 1.0)

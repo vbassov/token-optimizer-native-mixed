@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -242,7 +244,7 @@ func colNetOfCounted(requests *colReqs, counted, own map[string]*colShare) *colR
 		if base, ok := colRequestBaseKey(key); ok {
 			share, prior = counted[base], own[base]
 		}
-		entry := colCopyObj(u)
+		entry := ledger.ColCopyObj(u)
 		if share != nil || prior != nil {
 			p := prior
 			if p == nil {
@@ -262,7 +264,7 @@ func colNetOfCounted(requests *colReqs, counted, own map[string]*colShare) *colR
 			}
 			entry = quality.JsonObjSet(entry, "n", max(p.n, calls))
 			if prior != nil {
-				entry = quality.JsonObjSet(entry, "day", colOr(prior.day, colGet(u, "day")))
+				entry = quality.JsonObjSet(entry, "day", ledger.ColOr(prior.day, colGet(u, "day")))
 				rec := prior.model
 				keep := false
 				if store.ColTruthy(rec) {
@@ -272,7 +274,7 @@ func colNetOfCounted(requests *colReqs, counted, own map[string]*colShare) *colR
 				if keep {
 					entry = quality.JsonObjSet(entry, "model", rec)
 				} else {
-					entry = quality.JsonObjSet(entry, "model", colOr(colGet(u, "model"), rec))
+					entry = quality.JsonObjSet(entry, "model", ledger.ColOr(colGet(u, "model"), rec))
 				}
 			}
 		} else {
@@ -318,7 +320,7 @@ func colRetainedRequests(db *platform.SqlDB, ownerID string, keys []string) *col
 		for j, name := range colShareFields {
 			entry = append(entry, pyx.JsonKV{K: name, V: colPyInt(r[2+j])})
 		}
-		entry = append(entry, pyx.JsonKV{K: "n", V: colPyInt(r[1])}, pyx.JsonKV{K: "model", V: colOr(r[8], "unknown")}, pyx.JsonKV{K: "day", V: r[9]})
+		entry = append(entry, pyx.JsonKV{K: "n", V: colPyInt(r[1])}, pyx.JsonKV{K: "model", V: ledger.ColOr(r[8], "unknown")}, pyx.JsonKV{K: "day", V: r[9]})
 		kept.set("__noreq__kept:"+pyx.PtQStr(r[0]), entry)
 	}
 	return kept
@@ -508,7 +510,7 @@ func colSessionMergedRequests(e *store.ColEnv, path string, parsed pyx.JsonObj, 
 			}
 			prev, ok := merged.get(key)
 			if !ok {
-				merged.set(key, colCopyObj(u))
+				merged.set(key, ledger.ColCopyObj(u))
 				continue
 			}
 			for _, field := range colShareFields {
@@ -545,7 +547,7 @@ func colSessionMergedRequests(e *store.ColEnv, path string, parsed pyx.JsonObj, 
 				sort.Strings(models)
 				prev = quality.JsonObjSet(prev, "model", models[0])
 			} else {
-				prev = quality.JsonObjSet(prev, "model", colOr(colGet(prev, "model"), colGet(u, "model")))
+				prev = quality.JsonObjSet(prev, "model", ledger.ColOr(colGet(prev, "model"), colGet(u, "model")))
 			}
 			merged.m[key] = prev
 		}
@@ -627,7 +629,7 @@ func colParsedWithRequests(parsed pyx.JsonObj, requests *colReqs) pyx.JsonObj {
 	if full > 0 {
 		hit = float64(agg.cacheRead) / float64(full)
 	}
-	out := colCopyObj(parsed)
+	out := ledger.ColCopyObj(parsed)
 	for _, kv := range []pyx.JsonKV{
 		{K: "total_input_tokens", V: full},
 		{K: "total_output_tokens", V: agg.output},
@@ -707,7 +709,7 @@ func colStampUsageParserVersion(db *platform.SqlDB, path string) {
 
 // colSessionDailyMetrics is _session_daily_metrics(parsed, subagent_files).
 func colSessionDailyMetrics(e *store.ColEnv, parsed pyx.JsonObj, subs []string) pyx.JsonObj {
-	metrics := colDeepCopy(colObjOrEmpty(colGet(parsed, "daily_metrics"))).(pyx.JsonObj)
+	metrics := ledger.ColDeepCopy(colObjOrEmpty(colGet(parsed, "daily_metrics"))).(pyx.JsonObj)
 	for _, path := range subs {
 		child := colParse(e, path)
 		for _, dkv := range colObjOrEmpty(colGet(child, "daily_metrics")) {
@@ -879,7 +881,7 @@ func colSessionActivityEvidence(e *store.ColEnv, path string, parsed pyx.JsonObj
 // colDailyCalls is `calls = dict(parsed.get("daily_calls") or {})` plus one
 // per counted, dated, non-advisor request.
 func colDailyCalls(parsed pyx.JsonObj, reqs *colReqs) pyx.JsonObj {
-	calls := colCopyObj(colObjOrEmpty(colGet(parsed, "daily_calls")))
+	calls := ledger.ColCopyObj(colObjOrEmpty(colGet(parsed, "daily_calls")))
 	if reqs == nil {
 		return calls
 	}

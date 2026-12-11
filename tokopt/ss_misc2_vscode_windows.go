@@ -8,7 +8,7 @@ package main
 // have said "due": stamp vscode_ext_last_check, `<cli> --list-extensions`
 // (15 s), and when the extension is not listed `<cli> --install-extension
 // alexgreensh.token-optimizer-statusline` (120 s), printing the one-line
-// notice when that succeeds. Both children go through the ssMisc2Exec seam.
+// notice when that succeeds. Both children go through the ledger.SsMisc2Exec seam.
 //
 // Popen passes no application name, so CreateProcess looks the bare CLI
 // name up itself (".exe" appended): the usual `code.cmd` shim on PATH is not
@@ -17,6 +17,10 @@ package main
 import (
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
@@ -29,9 +33,9 @@ const ssMisc2VSCodeExtID = "alexgreensh.token-optimizer-statusline"
 // ssMisc2VSCodeCLI is _detect_vscode_family_cli(): (label, cli name), "" when
 // none. ssEHVSCode has already run the same detection, so it only repeats it
 // for the label and the name.
-func ssMisc2VSCodeCLI(c *ssCtx) (string, string) {
+func ssMisc2VSCodeCLI(c *settings.SsCtx) (string, string) {
 	lower := func(k string) string {
-		v, _ := c.env.Getenv(k)
+		v, _ := c.Env.Getenv(k)
 		return pyx.HookLower(v)
 	}
 	bundle := lower("__CFBundleIdentifier")
@@ -60,35 +64,35 @@ func ssMisc2PyLowerHas(hay, needle string) bool {
 }
 
 // ssMisc2VSCodeDue runs the due check.
-func ssMisc2VSCodeDue(c *ssCtx) {
+func ssMisc2VSCodeDue(c *settings.SsCtx) {
 	label, cli := ssMisc2VSCodeCLI(c)
 	if cli == "" {
 		return
 	}
-	c.writeConfigFlag("vscode_ext_last_check", ssMiscNowS())
-	exe, found := ssMisc2CreateProcessPath(c, cli)
+	c.WriteConfigFlag("vscode_ext_last_check", ssMiscNowS())
+	exe, found := keepwarm.SsMisc2CreateProcessPath(c, cli)
 	if !found {
 		return // FileNotFoundError (an OSError)
 	}
-	env := ssMiscBaseEnv(c)
-	listed, err := ssMisc2Exec([]string{exe, "--list-extensions"}, env, 15*time.Second)
+	env := ledger.SsMiscBaseEnv(c)
+	listed, err := ledger.SsMisc2Exec([]string{exe, "--list-extensions"}, env, 15*time.Second)
 	if err != nil {
 		return
 	}
-	out, _ := ssMisc2Text(c, listed.stdout) // None: (stdout or "") is ""
-	ssMisc2Text(c, listed.stderr)
-	if listed.rc == 0 && ssMisc2PyLowerHas(out, ssMisc2VSCodeExtID) {
+	out, _ := ledger.SsMisc2Text(c, listed.Stdout) // None: (stdout or "") is ""
+	ledger.SsMisc2Text(c, listed.Stderr)
+	if listed.Rc == 0 && ssMisc2PyLowerHas(out, ssMisc2VSCodeExtID) {
 		return // already installed
 	}
-	r, err := ssMisc2Exec([]string{exe, "--install-extension", ssMisc2VSCodeExtID}, env, 120*time.Second)
+	r, err := ledger.SsMisc2Exec([]string{exe, "--install-extension", ssMisc2VSCodeExtID}, env, 120*time.Second)
 	if err != nil {
 		return
 	}
-	ssMisc2Text(c, r.stdout)
-	ssMisc2Text(c, r.stderr)
-	if r.rc == 0 {
+	ledger.SsMisc2Text(c, r.Stdout)
+	ledger.SsMisc2Text(c, r.Stderr)
+	if r.Rc == 0 {
 		optOut := "measure.py setup-vscode-extension --uninstall"
-		if dbcore.RpScriptGone(c.plan.root, "measure.py") {
+		if dbcore.RpScriptGone(c.Plan.Root, "measure.py") {
 			optOut = `set "vscode_ext_disabled": true in Token Optimizer's config.json`
 		}
 		c.Print("  [Token Optimizer] Installed the VS Code status-bar extension in " + label + ". " +

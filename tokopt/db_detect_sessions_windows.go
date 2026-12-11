@@ -3,13 +3,16 @@ package main
 // db_detect_sessions_windows.go: the session-detector block of audit.generate_coach_data
 // (audit.py:4250-4295): the 10 newest transcripts of the last 7 days, each parsed
 // (_parse_session_jsonl: col_parse.go) with its turns (parse_session_turns: the native "turns"
-// compute through col_parse.go's colTurns), run through dbDetectRunAll, then the best
+// compute through col_parse.go's keepwarm.ColTurns), run through dbDetectRunAll, then the best
 // finding per name and triage. The noise gate, the overpowered enrichment and the patterns_bad
 // rows that follow (audit.py:4297-4342) are coach-core's.
 
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
@@ -65,7 +68,7 @@ func dbDetectRecentSessions(c *dbcore.DbCtx, components any) (res dbDetectSessio
 	res.TotalMessages = pyx.I(0)
 	var all []pyx.JsonObj
 	for _, path := range res.RecentFiles {
-		parsed := colParseSession(e, path)
+		parsed := ledger.ColParseSession(e, path)
 		if parsed == nil {
 			continue
 		}
@@ -78,7 +81,7 @@ func dbDetectRecentSessions(c *dbcore.DbCtx, components any) (res dbDetectSessio
 		}
 		parsed = quality.JsonObjSet(parsed, "jsonl_path", path)
 		parsed = quality.JsonObjSet(parsed, "claude_md_content", md)
-		turns, ok := colTurns(e, path)
+		turns, ok := keepwarm.ColTurns(e, path)
 		if !ok {
 			pyx.PtQFail("db_detect_turns_unavailable") // Python parses the transcript itself
 		}

@@ -23,6 +23,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -65,7 +67,7 @@ func (c upsCues) requested() bool { return c.intent || c.namedID != "" }
 
 // upsResumeCuesOf is `_resume_intent(text)` and `_extract_session_id_from_prompt(text)`.
 func upsResumeCuesOf(text string) upsCues {
-	intent, pt, sessionRe := upsResumeRegexps()
+	intent, pt, sessionRe := checkpoint.UpsResumeRegexps()
 	// No case guard: the patterns' only non-ASCII letters (ú ã á) have plain
 	// two-way case pairs.
 	if pyx.HookTextUnsure(text) {
@@ -143,10 +145,10 @@ func upsResumeBlockOf(e *platform.Env, text, sidSafe, cwd string, cps []quality.
 			if sidSafe != "" && strings.Contains(fn, sidSafe) {
 				continue // same-session recovery is SessionStart/compact's job
 			}
-			if !strings.HasPrefix(upsLower(fn), cues.namedID) {
+			if !strings.HasPrefix(checkpoint.UpsLower(fn), cues.namedID) {
 				continue
 			}
-			if !upsInProject(quality.ReadCheckpointSidecarSlim(e, cp.Path), cwd) {
+			if !checkpoint.UpsInProject(quality.ReadCheckpointSidecarSlim(e, cp.Path), cwd) {
 				continue
 			}
 			cpSid := upsFilenameSession(fn)
@@ -173,7 +175,7 @@ func upsResumeBlockOf(e *platform.Env, text, sidSafe, cwd string, cps []quality.
 			continue
 		}
 		sidecar := quality.ReadCheckpointSidecarSlim(e, cp.Path)
-		if !upsInProject(sidecar, cwd) {
+		if !checkpoint.UpsInProject(sidecar, cwd) {
 			continue
 		}
 		same = append(same, scored{upsResumeTopicScore(e, text, cp.Path), cp, sidecar})
@@ -239,11 +241,11 @@ func upsFilenameSession(filename string) string {
 // upsResumeTopicScore is _resume_topic_score(text, checkpoint_path): the
 // precision of the prompt's residual topic words (resume cues removed).
 func upsResumeTopicScore(e *platform.Env, text, path string) float64 {
-	intent, pt, _ := upsResumeRegexps()
+	intent, pt, _ := checkpoint.UpsResumeRegexps()
 	blank := func(*regexp2.Match) string { return " " }
-	residual := pyx.ReSub(intent, upsLower(text), blank, 0)
+	residual := pyx.ReSub(intent, checkpoint.UpsLower(text), blank, 0)
 	residual = pyx.ReSub(pt, residual, blank, 0)
-	topic := upsTopicTokens(residual, upsResumeTopicStopwords)
+	topic := checkpoint.UpsTopicTokens(residual, checkpoint.UpsResumeTopicStopwords)
 	if len(topic) == 0 {
 		return 0.0
 	}
@@ -251,7 +253,7 @@ func upsResumeTopicScore(e *platform.Env, text, path string) float64 {
 	if err != nil {
 		return 0.0
 	}
-	cpTokens := upsTopicTokens(pyx.CmDecodeUTF8Replace(data), nil) // errors="replace"
+	cpTokens := checkpoint.UpsTopicTokens(pyx.CmDecodeUTF8Replace(data), nil) // errors="replace"
 	if len(cpTokens) == 0 {
 		return 0.0
 	}
@@ -272,7 +274,7 @@ func upsPyStr(v any) string {
 	case pyx.JsonObj, []any:
 		pyx.PtQFail("str() of a container in a checkpoint sidecar")
 	}
-	return upsFmtAny(v)
+	return checkpoint.UpsFmtAny(v)
 }
 
 // upsLeanList is _lean_list(items, n, width) without keep tokens.
@@ -283,7 +285,7 @@ func upsLeanList(items any, n, width int) []string {
 	}
 	var out []string
 	for _, item := range list[:min(n, len(list))] {
-		if s := upsSafeRecovered(item, width); s != "" {
+		if s := checkpoint.UpsSafeRecovered(item, width); s != "" {
 			out = append(out, s)
 		}
 	}
@@ -293,7 +295,7 @@ func upsLeanList(items any, n, width int) []string {
 func upsReprAll(items []string) []string {
 	out := make([]string, len(items))
 	for i, s := range items {
-		out[i] = upsRepr(s)
+		out[i] = checkpoint.UpsRepr(s)
 	}
 	return out
 }
@@ -365,8 +367,8 @@ func upsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 		for w := range upsRecoverTokens(quality.PtQPathName(cwd)) {
 			keep[w] = true
 		}
-		for _, p := range upsSidecarPaths(sidecar, true) {
-			if !upsPathUnder(p, upsCwdRoots(cwd)) {
+		for _, p := range checkpoint.UpsSidecarPaths(sidecar, true) {
+			if !upsPathUnder(p, checkpoint.UpsCwdRoots(cwd)) {
 				continue
 			}
 			name := quality.PtQPathName(p)
@@ -384,7 +386,7 @@ func upsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 	if !pyx.PtQTruthy(topicSrc) {
 		topicSrc = pyx.PtQGet(sidecar, "active_task", nil)
 	}
-	topic := upsSafeRecovered(topicSrc, 200)
+	topic := checkpoint.UpsSafeRecovered(topicSrc, 200)
 	projSrc := upsRowGet(log, "project")
 	proj := ""
 	if pyx.PtQTruthy(projSrc) {
@@ -394,10 +396,10 @@ func upsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 		}
 		proj = s
 	}
-	project := upsSafeRecovered(strings.ReplaceAll(strings.TrimLeft(proj, "-"), "-", "/"), 160)
+	project := checkpoint.UpsSafeRecovered(strings.ReplaceAll(strings.TrimLeft(proj, "-"), "-", "/"), 160)
 	date := ""
 	if d := upsRowGet(log, "date"); pyx.PtQTruthy(d) {
-		date = upsFmtAny(d)
+		date = checkpoint.UpsFmtAny(d)
 	} else if cp != nil {
 		date = cp.Created.Format("2006-01-02")
 	}
@@ -411,16 +413,16 @@ func upsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 		body = append(body, "- Project: "+project)
 	}
 	if topic != "" {
-		body = append(body, "- Original ask: "+upsRepr(topic))
+		body = append(body, "- Original ask: "+checkpoint.UpsRepr(topic))
 	}
 
 	if len(sidecar) > 0 {
-		active := upsSafeRecovered(pyx.PtQGet(sidecar, "active_task", nil), 200)
+		active := checkpoint.UpsSafeRecovered(pyx.PtQGet(sidecar, "active_task", nil), 200)
 		if active != "" && active != topic {
-			body = append(body, "- Active task at pause: "+upsRepr(active))
+			body = append(body, "- Active task at pause: "+checkpoint.UpsRepr(active))
 		}
-		if cont := upsSafeRecovered(pyx.PtQGet(sidecar, "continuation", nil), 400); cont != "" {
-			body = append(body, "- Where it left off: "+upsRepr(cont))
+		if cont := checkpoint.UpsSafeRecovered(pyx.PtQGet(sidecar, "continuation", nil), 400); cont != "" {
+			body = append(body, "- Where it left off: "+checkpoint.UpsRepr(cont))
 		}
 		if oq := upsLeanList(pyx.PtQGet(sidecar, "open_questions", []any{}), 3, 140); len(oq) > 0 {
 			body = append(body, "- Open questions: "+strings.Join(upsReprAll(oq), "; "))
@@ -429,7 +431,7 @@ func upsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 		rawDecisions := pyx.PtQGet(sidecar, "decisions", []any{})
 		multi := false
 		if cwd != "" {
-			for _, p := range upsSidecarPaths(sidecar, true) {
+			for _, p := range checkpoint.UpsSidecarPaths(sidecar, true) {
 				if upsCrossProjectDrop(p, cwd) {
 					multi = true
 					break
@@ -477,7 +479,7 @@ func upsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 		}
 		var modPaths []string
 		for _, p := range keptMod[:min(6, len(keptMod))] {
-			if sp := upsSafeRecovered(p, 140); sp != "" {
+			if sp := checkpoint.UpsSafeRecovered(p, 140); sp != "" {
 				modPaths = append(modPaths, sp)
 			}
 		}
@@ -513,11 +515,11 @@ func upsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 		}
 		git, _ := pyx.PtQGet(sidecar, "git", nil).(pyx.JsonObj)
 		if branch, sha := pyx.PtQGet(git, "branch", nil), pyx.PtQGet(git, "sha", nil); pyx.PtQTruthy(branch) || pyx.PtQTruthy(sha) {
-			body = append(body, "- Git: "+upsSafeRecovered(branch, 60)+"@"+upsSafeRecovered(sha, 12))
+			body = append(body, "- Git: "+checkpoint.UpsSafeRecovered(branch, 60)+"@"+checkpoint.UpsSafeRecovered(sha, 12))
 		}
 		if q, isObj := pyx.PtQGet(sidecar, "quality", nil).(pyx.JsonObj); isObj {
 			if grade := pyx.PtQGet(q, "grade", nil); grade != nil {
-				body = append(body, "- Prior context quality: "+upsFmtAny(grade)+" ("+upsFmtAny(pyx.PtQGet(q, "score", nil))+"/100)")
+				body = append(body, "- Prior context quality: "+checkpoint.UpsFmtAny(grade)+" ("+checkpoint.UpsFmtAny(pyx.PtQGet(q, "score", nil))+"/100)")
 			}
 		}
 		if keep != nil && (droppedDecisions > 0 || droppedMod+droppedReads > 0) {
@@ -536,9 +538,9 @@ func upsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 			out := upsRowGet(log, "output_tokens")
 			outText := "0"
 			if pyx.PtQTruthy(out) {
-				outText = upsFmtAny(out)
+				outText = checkpoint.UpsFmtAny(out)
 			}
-			body = append(body, "- Session size: "+upsFmtAny(mc)+" messages, "+outText+" output tokens")
+			body = append(body, "- Session size: "+checkpoint.UpsFmtAny(mc)+" messages, "+outText+" output tokens")
 		}
 		if tc := upsRowGet(log, "tool_calls_json"); pyx.PtQTruthy(tc) {
 			if line, ok := upsToolsUsed(tc); ok {

@@ -4,7 +4,7 @@ package main
 
 // mc_restore_windows.go: cli.py "compact-restore", "continue-last",
 // "checkpoint-trigger" and "compact-instructions" run by hand. The engines are
-// the hook ports: ssCompactRestore, ssNewSessionPointer and pfPlan.
+// the hook ports: checkpoint.SsCompactRestore, checkpoint.SsNewSessionPointer and pfPlan.
 
 import (
 	"io"
@@ -13,6 +13,12 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
@@ -33,11 +39,11 @@ func mcStdinPayload() (map[string]any, string) {
 	if err != nil || st.Mode()&os.ModeCharDevice != 0 {
 		return map[string]any{}, ""
 	}
-	raw := readHookInput(os.Stdin, pcMeasureStdinCap, hookStdinSilence, hookStdinTotal)
-	if len(strings.TrimSpace(string(raw.buf))) == 0 {
+	raw := codemap.ReadHookInput(os.Stdin, pcMeasureStdinCap, codemap.HookStdinSilence, codemap.HookStdinTotal)
+	if len(strings.TrimSpace(string(raw.Buf))) == 0 {
 		return map[string]any{}, ""
 	}
-	return mcHookPayload(raw.buf)
+	return mcHookPayload(raw.Buf)
 }
 
 // mcStrOf is str(v or "") for a str or scalar; a truthy container (whose
@@ -64,7 +70,7 @@ func mcEnvelope(text, event string) string {
 		return ""
 	}
 	if hso, isObj := pyx.PtQGet(payload, "hookSpecificOutput", nil).(pyx.JsonObj); isObj && event != ssEvent {
-		payload = quality.JsonObjSet(payload, "hookSpecificOutput", quality.JsonObjSet(ssObjCopy(hso), "hookEventName", event))
+		payload = quality.JsonObjSet(payload, "hookSpecificOutput", quality.JsonObjSet(settingspkg.SsObjCopy(hso), "hookEventName", event))
 	}
 	return pyx.JsonDumps(payload, true, false) + "\n"
 }
@@ -74,26 +80,26 @@ func mcEnvelope(text, event string) string {
 func runCompactRestoreCmd(args []string) int {
 	in, why := mcStdinPayload()
 	if why != "" {
-		return avNoPort(why)
+		return keepwarm.AvNoPort(why)
 	}
-	return mcWithContext(func(c *ssCtx, out *strings.Builder) int {
-		c.in = in
-		newOnly := containsStr(args, "--new-session-only")
+	return mcWithContext(func(c *settingspkg.SsCtx, out *strings.Builder) int {
+		c.In = in
+		newOnly := settingspkg.ContainsStr(args, "--new-session-only")
 		source := mcStrOf(in["source"])
 		if source == "" {
 			source = mcStrOf(in["hook_event_name"])
 		}
 		source = strings.ToLower(source)
-		isCompact := pyx.PyTruthy(in["is_compact"]) || source == "compact" || containsStr(args, "--compact")
+		isCompact := pyx.PyTruthy(in["is_compact"]) || source == "compact" || settingspkg.ContainsStr(args, "--compact")
 		event := mcStrOf(in["hook_event_name"])
 		if event == "" {
 			event = ssEvent
 		}
-		once := newOnly && containsStr(args, "--once-mark")
-		perSession := !once && newOnly && containsStr(args, "--once-per-session")
+		once := newOnly && settingspkg.ContainsStr(args, "--once-mark")
+		perSession := !once && newOnly && settingspkg.ContainsStr(args, "--once-per-session")
 		sidV := in["session_id"]
-		sid := ssSIDArg(sidV)
-		budget := quality.IntEnv(c.env, "TOKEN_OPTIMIZER_COMPACT_RESTORE_BUDGET", 8)
+		sid := checkpoint.SsSIDArg(sidV)
+		budget := quality.IntEnv(c.Env, "TOKEN_OPTIMIZER_COMPACT_RESTORE_BUDGET", 8)
 		if !(isCompact || source == "clear" || once || perSession) {
 			return mcRestoreText(c, out, newOnly, isCompact, sid, event, budget)
 		}
@@ -101,15 +107,15 @@ func runCompactRestoreCmd(args []string) int {
 		// what this port cannot judge prints nothing, as a hook budget exit does.
 		return mcAfterWrite(func() int {
 			if isCompact || source == "clear" {
-				ssClearResumeDedup(c.env, sidV)
+				checkpoint.SsClearResumeDedup(c.Env, sidV)
 			}
 			if once {
-				markRan(c, "compact-restore-new-session", sidV)
+				checkpoint.MarkRan(c, "compact-restore-new-session", sidV)
 			} else if perSession {
 				// The UserPromptSubmit copy: _ran_once_this_session claims the
 				// marker, or the session already ran it and nothing is printed.
 				var ops []quality.PtQMarkerOp
-				if quality.RanOnce(c.env, "compact-restore-new-session", sid, &ops) {
+				if quality.RanOnce(c.Env, "compact-restore-new-session", sid, &ops) {
 					return 0
 				}
 				for _, op := range ops {
@@ -122,17 +128,17 @@ func runCompactRestoreCmd(args []string) int {
 }
 
 // mcRestoreText runs compact_restore under its budget and prints the envelope.
-func mcRestoreText(c *ssCtx, out *strings.Builder, newOnly, isCompact bool, sid, event string, budget int64) int {
+func mcRestoreText(c *settingspkg.SsCtx, out *strings.Builder, newOnly, isCompact bool, sid, event string, budget int64) int {
 	if budget > 0 {
-		dl := startPtDeadline(float64(budget), io.Discard)
-		defer cancel(dl)
+		dl := checkpoint.StartPtDeadline(float64(budget), io.Discard)
+		defer checkpoint.Cancel(dl)
 	}
 	text := ""
 	switch {
 	case newOnly:
-		text = ssNewSessionPointer(c, sid)
+		text = checkpoint.SsNewSessionPointer(c, sid)
 	case isCompact:
-		text = ssCompactRestore(c, sid)
+		text = checkpoint.SsCompactRestore(c, sid)
 	}
 	out.WriteString(mcEnvelope(text, event))
 	mcFlushWarnings(c)
@@ -143,16 +149,16 @@ func mcRestoreText(c *ssCtx, out *strings.Builder, newOnly, isCompact bool, sid,
 // exit 0 with nothing printed by fn.
 func mcAfterWrite(fn func() int) int { return platform.SkipOr(0, fn) }
 
-func mcFlushWarnings(c *ssCtx) {
-	if c.err.Len() > 0 {
-		_, _ = io.WriteString(ptTextStdout(os.Stderr), c.err.String())
-		c.err.Reset()
+func mcFlushWarnings(c *settingspkg.SsCtx) {
+	if c.Err.Len() > 0 {
+		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), c.Err.String())
+		c.Err.Reset()
 	}
 }
 
 func runContinueLast([]string) int {
-	return mcWithContext(func(c *ssCtx, out *strings.Builder) int {
-		out.WriteString(ssNewSessionPointer(c, ""))
+	return mcWithContext(func(c *settingspkg.SsCtx, out *strings.Builder) int {
+		out.WriteString(checkpoint.SsNewSessionPointer(c, ""))
 		mcFlushWarnings(c)
 		return 0
 	})
@@ -166,7 +172,7 @@ func runContinueLast([]string) int {
 // keep "milestone-<name>"; Go's byte order sorts UTF-8 names in Python's code
 // point order.
 func runCheckpointTriggerCmd(args []string) (code int) {
-	quiet := containsStr(args, "--quiet") || containsStr(args, "-q")
+	quiet := settingspkg.ContainsStr(args, "--quiet") || settingspkg.ContainsStr(args, "-q")
 	milestone := ""
 	for i, a := range args {
 		if a == "--milestone" && i+1 < len(args) {
@@ -174,16 +180,16 @@ func runCheckpointTriggerCmd(args []string) (code int) {
 		}
 	}
 	if strings.ContainsRune(milestone, utf8.RuneError) {
-		return avNoPort("a --milestone with characters Windows hands over as U+FFFD (lone surrogates)")
+		return keepwarm.AvNoPort("a --milestone with characters Windows hands over as U+FFFD (lone surrogates)")
 	}
 	in, why := mcStdinPayload()
 	if why != "" {
-		return avNoPort(why)
+		return keepwarm.AvNoPort(why)
 	}
 	if milestone == "" && pyx.PyTruthy(in["milestone"]) {
 		s, isStr := in["milestone"].(string)
 		if !isStr {
-			return avNoPort("a payload milestone that is not a string")
+			return keepwarm.AvNoPort("a payload milestone that is not a string")
 		}
 		milestone = s
 	}
@@ -192,11 +198,11 @@ func runCheckpointTriggerCmd(args []string) (code int) {
 	}
 	sid, exact := pfSessionID(in)
 	if !exact {
-		return avNoPort("a payload session_id that is not a string")
+		return keepwarm.AvNoPort("a payload session_id that is not a string")
 	}
 	j, ok := pfPlan(pyx.JsonObj{{K: "session_id", V: sid}}, milestone, time.Now())
 	if !ok {
-		return avNoPort(platform.PtHandOffReason("a checkpoint this port cannot plan"))
+		return keepwarm.AvNoPort(platform.PtHandOffReason("a checkpoint this port cannot plan"))
 	}
 	if j == nil {
 		return 0
@@ -204,7 +210,7 @@ func runCheckpointTriggerCmd(args []string) (code int) {
 	defer func() { _ = recover() }() // past the plan nothing can be handed off
 	redact.RdCustomReset()
 	if path := j.capture(); path != "" && !quiet {
-		_, _ = io.WriteString(ptTextStdout(os.Stdout),
+		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout),
 			"[Token Optimizer] Captured "+j.trigger()+" checkpoint: "+path+"\n")
 	}
 	return 0
@@ -240,7 +246,7 @@ func mcSplitInstructions(text string) (string, bool) {
 		return text, false
 	}
 	for _, l := range lines[1 : len(lines)-1] {
-		if !containsStr(mcInstrBullets, l) {
+		if !settingspkg.ContainsStr(mcInstrBullets, l) {
 			return text, false
 		}
 	}
@@ -255,9 +261,9 @@ func mcSplitInstructions(text string) (string, bool) {
 // coverage is incomplete, and "subagents" is truthy when subagent_daily has a
 // row in the window. The read-path upkeep Python runs before its queries is
 // not repeated here.
-func mcRecentSubagents(c *ssCtx) bool {
-	path := filepath.Join(c.snap, "trends.db")
-	if !quality.PtQExists(path) || !store.TrendsReadyOr(c.env, "trends.db that _init_trends_db cannot ready natively", store.TrendsAnyErr) {
+func mcRecentSubagents(c *settingspkg.SsCtx) bool {
+	path := filepath.Join(c.Snap, "trends.db")
+	if !quality.PtQExists(path) || !store.TrendsReadyOr(c.Env, "trends.db that _init_trends_db cannot ready natively", store.TrendsAnyErr) {
 		return false
 	}
 	db, ok := platform.SqlConnectRO(path, 3*time.Second)
@@ -265,7 +271,7 @@ func mcRecentSubagents(c *ssCtx) bool {
 		return false
 	}
 	defer db.Close()
-	cutoff := quality.LocalNaive(c.env, c.env.Now).AddDate(0, 0, -7).Format("2006-01-02")
+	cutoff := quality.LocalNaive(c.Env, c.Env.Now).AddDate(0, 0, -7).Format("2006-01-02")
 	sub, err := db.QueryRow("SELECT 1 FROM subagent_daily WHERE date >= ? LIMIT 1", cutoff)
 	if err != nil || sub == nil {
 		return false
@@ -288,14 +294,14 @@ func mcRecentSubagents(c *ssCtx) bool {
 // mcInstructions builds the block. cli.py looks up the components "claude_md"
 // and "mcp", which measure_components never returns, so those two bullets of
 // the generator are unreachable and only the skills one depends on the setup.
-func mcInstructions(c *ssCtx) string {
-	m := newSSStructM(c)
+func mcInstructions(c *settingspkg.SsCtx) string {
+	m := settingspkg.NewSSStructM(c)
 	if m == nil {
-		mcFail("the current directory does not resolve")
+		ledger.McFail("the current directory does not resolve")
 	}
 	var comps pyx.JsonObj
-	if ssStructCatch(func() { comps = m.measure() }) {
-		mcFail("measuring the setup failed")
+	if settingspkg.SsStructCatch(func() { comps = m.Measure() }) {
+		ledger.McFail("measuring the setup failed")
 	}
 	parts := []string{mcInstrHead}
 	skills, _ := pyx.PtQGet(comps, "skills", nil).(pyx.JsonObj)
@@ -320,8 +326,8 @@ func mcInstructions(c *ssCtx) string {
 }
 
 func runCompactInstructions(args []string) int {
-	return mcWithContext(func(c *ssCtx, out *strings.Builder) int {
-		asJSON, install := containsStr(args, "--json"), containsStr(args, "--install")
+	return mcWithContext(func(c *settingspkg.SsCtx, out *strings.Builder) int {
+		asJSON, install := settingspkg.ContainsStr(args, "--json"), settingspkg.ContainsStr(args, "--install")
 		// The install branch reads settings.json after the trends query in
 		// Python; reading it first (no side effects) settles what this port
 		// cannot judge before the query's schema migration may write.
@@ -338,7 +344,7 @@ func runCompactInstructions(args []string) int {
 				{K: "install_location", V: "Add to .claude/settings.json under 'compactInstructions' key, or append to project CLAUDE.md"},
 			}, true))
 		case install:
-			mcInstallInstructions(c, out, st, text, containsStr(args, "--dry-run"))
+			mcInstallInstructions(c, out, st, text, settingspkg.ContainsStr(args, "--dry-run"))
 		default:
 			line("\n  Generated Compact Instructions")
 			line("  " + strings.Repeat("=", 40))
@@ -346,7 +352,7 @@ func runCompactInstructions(args []string) int {
 			line("  " + text)
 			line("")
 			line("  To activate automatically:")
-			line("    " + ssDmnMeasureCLI(c) + " compact-instructions --install")
+			line("    " + ledger.SsDmnMeasureCLI(c) + " compact-instructions --install")
 			line("")
 			line("  Or manually add to .claude/settings.json:")
 			line(`    {"compactInstructions": "<paste above>"}`)
@@ -367,13 +373,13 @@ type mcInstallSettings struct {
 // mcReadInstallSettings is _read_settings_for_write(allow_missing=True) and
 // settings.get("compactInstructions", ""). A truthy value that is not a str
 // makes Python crash on existing.rstrip(): a clear error here.
-func mcReadInstallSettings(c *ssCtx) mcInstallSettings {
-	path := ssSettingsPath(c)
+func mcReadInstallSettings(c *settingspkg.SsCtx) mcInstallSettings {
+	path := settingspkg.SsSettingsPath(c)
 	st := mcInstallSettings{ok: true}
 	if quality.PtQExists(path) {
-		st.settings, st.ok = ssSettingsReadForWrite(c)
+		st.settings, st.ok = settingspkg.SsSettingsReadForWrite(c)
 	} else {
-		c.settings.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(path), base: pyx.JsonObj{}}
+		c.Settings.Snapshot = &settingspkg.SsSettingsSnapshot{Path: settingspkg.SsResolveLoose(path), Base: pyx.JsonObj{}}
 		st.settings = pyx.JsonObj{}
 	}
 	if !st.ok {
@@ -382,7 +388,7 @@ func mcReadInstallSettings(c *ssCtx) mcInstallSettings {
 	existingV := pyx.PtQGet(st.settings, "compactInstructions", "")
 	existing, isStr := existingV.(string)
 	if !isStr && pyx.PyTruthy(existingV) {
-		mcFail("compactInstructions in settings.json is not a string; fix or remove it first")
+		ledger.McFail("compactInstructions in settings.json is not a string; fix or remove it first")
 	}
 	st.existing = existing
 	return st
@@ -391,13 +397,13 @@ func mcReadInstallSettings(c *ssCtx) mcInstallSettings {
 // mcReadInstallSettingsAfterWrite is mcReadInstallSettings past a settings
 // write: what this port cannot judge reads as an unreadable file (the
 // instructions are then not written), never a hand-off.
-func mcReadInstallSettingsAfterWrite(c *ssCtx) mcInstallSettings {
+func mcReadInstallSettingsAfterWrite(c *settingspkg.SsCtx) mcInstallSettings {
 	return platform.SkipOr(mcInstallSettings{}, func() mcInstallSettings { return mcReadInstallSettings(c) })
 }
 
 // mcInstallInstructions is the install branch of generate_compact_instructions.
-func mcInstallInstructions(c *ssCtx, out *strings.Builder, st mcInstallSettings, text string, dry bool) {
-	path := ssSettingsPath(c)
+func mcInstallInstructions(c *settingspkg.SsCtx, out *strings.Builder, st mcInstallSettings, text string, dry bool) {
+	path := settingspkg.SsSettingsPath(c)
 	if !st.ok {
 		c.Warn("[Token Optimizer] settings.json is unreadable or malformed; refusing to write compact instructions.\n")
 		return
@@ -430,7 +436,7 @@ func mcInstallInstructions(c *ssCtx, out *strings.Builder, st mcInstallSettings,
 		return
 	}
 	update := existing != "" && ours
-	if !ssWriteSettingsUser(c, quality.JsonObjSet(ssObjCopy(settings), "compactInstructions", value)) {
+	if !settingspkg.SsWriteSettingsUser(c, quality.JsonObjSet(settingspkg.SsObjCopy(settings), "compactInstructions", value)) {
 		verb := "installed"
 		if update {
 			verb = "updated"

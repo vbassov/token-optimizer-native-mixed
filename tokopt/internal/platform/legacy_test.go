@@ -15,9 +15,9 @@ import (
 // former name: this constant file, the verbatim Python-era hook lines and the
 // leak-scanner fingerprints that name historical paths.
 var legacyNameAllowed = map[string]bool{
-	"tokopt/internal/platform/legacy.go": true,
-	"tokopt/rp_shipped_hooks.go":         true,
-	".betterleaksignore":                 true,
+	"tokopt/internal/platform/legacy.go":           true,
+	"tokopt/internal/settings/rp_shipped_hooks.go": true,
+	".betterleaksignore":                           true,
 }
 
 // The former name stays behind legacy.go: no other tracked file names it, in
@@ -56,9 +56,9 @@ func TestLegacyNameOnlyInAllowedFiles(t *testing.T) {
 // former folder: this constant file, the verbatim Python-era hook lines and
 // the changelog's history.
 var legacyDirAllowed = map[string]bool{
-	"tokopt/internal/platform/legacy.go": true,
-	"tokopt/rp_shipped_hooks.go":         true,
-	"CHANGELOG.md":                       true,
+	"tokopt/internal/platform/legacy.go":           true,
+	"tokopt/internal/settings/rp_shipped_hooks.go": true,
+	"CHANGELOG.md":                                 true,
 }
 
 // The former folder (LegacyBinDirRel, either separator) stays behind

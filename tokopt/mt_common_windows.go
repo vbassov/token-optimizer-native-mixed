@@ -26,6 +26,11 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -191,7 +196,7 @@ func mtInc(o pyx.JsonObj, k string, by int64) pyx.JsonObj {
 }
 
 // mtPyInt is int(v) for the value of `int(x or 0)` (a falsy value is 0). A
-// str int() rejects raises ValueError in Python (mcFail).
+// str int() rejects raises ValueError in Python (ledger.McFail).
 func mtPyInt(v any) int64 {
 	if !pyx.PtQTruthy(v) {
 		return 0
@@ -220,7 +225,7 @@ func mtPyInt(v any) int64 {
 			pyx.PtQFail("int() of a str this port does not judge")
 		}
 		if !valid {
-			mcFail("invalid literal for int() with base 10: " + upsRepr(x)) // ValueError
+			ledger.McFail("invalid literal for int() with base 10: " + checkpoint.UpsRepr(x)) // ValueError
 		}
 		return n
 	}
@@ -249,38 +254,13 @@ func mtFirstPositional(args []string) (string, bool) {
 
 // ---- PureWindowsPath --------------------------------------------------------------------
 
-// mtUNCDrive splits the drive of a UNC path off s (separators already "\",
-// s starts with `\\`) as ntpath.splitroot and PureWindowsPath do:
-// `\\server\share`, whose root is always "\". ok=false for a device path
-// (`\\?\`, `\\.\`), a missing server or share, or a ':' in either.
-func mtUNCDrive(s string) (drive, rest string, ok bool) {
-	body := s[2:]
-	i := strings.IndexByte(body, '\\')
-	if i <= 0 {
-		return "", "", false
-	}
-	server := body[:i]
-	if strings.Contains("?.", server) { // PureWindowsPath: drv_parts[2] not in '?.'
-		return "", "", false
-	}
-	share := body[i+1:]
-	if j := strings.IndexByte(share, '\\'); j >= 0 {
-		share = share[:j]
-	}
-	if share == "" || strings.Contains(server+share, ":") {
-		return "", "", false
-	}
-	drive = s[:2+i+1+len(share)]
-	return drive, s[len(drive):], true
-}
-
 // mtPure splits p the way PureWindowsPath does for the spellings this port
 // follows (UNC `\\server\share` drives, no device paths, no ':' past a
 // drive).
 func mtPure(p string) (drive, root string, parts []string) {
 	s := strings.ReplaceAll(p, "/", `\`)
 	if strings.HasPrefix(s, `\\`) {
-		d, rest, ok := mtUNCDrive(s)
+		d, rest, ok := keepwarm.MtUNCDrive(s)
 		if !ok {
 			pyx.PtQFail("device path or incomplete UNC path")
 		}
@@ -451,13 +431,9 @@ func mtResolvePath(p, cwd string) (string, bool) {
 }
 
 // mtExists is Path(p).exists().
-func mtExists(p string) bool { return ssStructExists(mtPathStr(p)) }
+func mtExists(p string) bool { return settings.SsStructExists(mtPathStr(p)) }
 
 // ---- text files -------------------------------------------------------------------------
-
-// mtDecodeReplace is raw.decode("utf-8", errors="replace"): one U+FFFD per
-// maximal ill-formed subpart, as CPython replaces them.
-func mtDecodeReplace(raw []byte) string { return pyx.CmDecodeUTF8Replace(raw) }
 
 // mtEachLine iterates p as a file opened with encoding="utf-8",
 // errors="replace" in text mode: universal newlines ("\r\n", "\r" and "\n"
@@ -483,11 +459,11 @@ func mtEachLine(p string, fn func(idx int, text string, nl bool)) error {
 		for i := 0; i < len(chunk); i++ {
 			switch chunk[i] {
 			case '\n':
-				fn(idx, mtDecodeReplace(chunk[start:i]), true)
+				fn(idx, keepwarm.MtDecodeReplace(chunk[start:i]), true)
 				idx++
 				start = i + 1
 			case '\r':
-				fn(idx, mtDecodeReplace(chunk[start:i]), true)
+				fn(idx, keepwarm.MtDecodeReplace(chunk[start:i]), true)
 				idx++
 				if i+1 < len(chunk) && chunk[i+1] == '\n' {
 					i++
@@ -496,7 +472,7 @@ func mtEachLine(p string, fn func(idx int, text string, nl bool)) error {
 			}
 		}
 		if start < len(chunk) {
-			fn(idx, mtDecodeReplace(chunk[start:]), false)
+			fn(idx, keepwarm.MtDecodeReplace(chunk[start:]), false)
 			idx++
 		}
 		if rerr == io.EOF {
@@ -518,9 +494,9 @@ func mtOSErrorText(err error, path string) (string, bool) {
 	}
 	switch errno {
 	case syscall.ERROR_FILE_NOT_FOUND, syscall.ERROR_PATH_NOT_FOUND:
-		return "[Errno 2] No such file or directory: " + upsRepr(path), true
+		return "[Errno 2] No such file or directory: " + checkpoint.UpsRepr(path), true
 	case syscall.ERROR_ACCESS_DENIED, syscall.Errno(32): // ERROR_SHARING_VIOLATION
-		return "[Errno 13] Permission denied: " + upsRepr(path), true
+		return "[Errno 13] Permission denied: " + checkpoint.UpsRepr(path), true
 	}
 	return "", false
 }
@@ -536,7 +512,7 @@ func mtPyStr(v any, m *pyx.SurMasker) string {
 	case pyx.JsonObj, []any:
 		return mtRepr(v, m)
 	}
-	return upsFmtAny(v)
+	return checkpoint.UpsFmtAny(v)
 }
 
 // mtRepr is repr(v) for a decoded JSON value.
@@ -560,11 +536,11 @@ func mtRepr(v any, m *pyx.SurMasker) string {
 	return dbDetectRepr(v)
 }
 
-// mtReprStr is repr(s): upsRepr, with each stand-in of a lone surrogate
+// mtReprStr is repr(s): checkpoint.UpsRepr, with each stand-in of a lone surrogate
 // written as the escape Python writes for the surrogate.
 func mtReprStr(s string, m *pyx.SurMasker) string {
 	if !m.Leaked(s) {
-		return upsRepr(s)
+		return checkpoint.UpsRepr(s)
 	}
 	q := "'"
 	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
@@ -575,14 +551,14 @@ func mtReprStr(s string, m *pyx.SurMasker) string {
 	for _, r := range s {
 		switch {
 		case r >= pyx.SurMaskLo && r <= pyx.SurMaskHi:
-			b.WriteString(`\u` + hexN(int(0xD800+r-pyx.SurMaskLo), 4))
+			b.WriteString(`\u` + checkpoint.HexN(int(0xD800+r-pyx.SurMaskLo), 4))
 		case string(r) == q:
 			b.WriteString(`\` + q)
 		case r == '\'' || r == '"':
 			b.WriteRune(r)
 		default:
-			// One character as upsRepr spells it (no quote involved).
-			one := upsRepr(string(r))
+			// One character as checkpoint.UpsRepr spells it (no quote involved).
+			one := checkpoint.UpsRepr(string(r))
 			b.WriteString(one[1 : len(one)-1])
 		}
 	}
@@ -607,7 +583,7 @@ func mtUnmaskDumped(s string, m *pyx.SurMasker) string {
 			hi, _ := pyx.SurHex4(s, i+2)
 			lo, _ := pyx.SurHex4(s, i+8)
 			u := 0xD800 + utf16.DecodeRune(hi, lo) - pyx.SurMaskLo
-			b.WriteString(`\u` + hexN(int(u), 4))
+			b.WriteString(`\u` + checkpoint.HexN(int(u), 4))
 			i += 11
 			continue
 		}
@@ -641,7 +617,7 @@ func mtReadText(p string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return ssDmnUniversalNewlines(mtDecodeReplace(raw)), nil
+	return ssDmnUniversalNewlines(keepwarm.MtDecodeReplace(raw)), nil
 }
 
 // mtUnlink is Path.unlink(): a directory is an error, never removed.
@@ -773,9 +749,9 @@ func mtMeasureHint(text string) string {
 		pyx.PtQFail("runtime-prefixed hint")
 	}
 	if platform.PtPluginRoot == "" {
-		return strings.ReplaceAll(text, "python3 measure.py", ptShellPath(rpBinPath("")))
+		return strings.ReplaceAll(text, "python3 measure.py", settings.PtShellPath(settings.RpBinPath("")))
 	}
-	cli, ok := rpMeasureCLI(platform.PtPluginRoot) // the tokopt binary once measure.py is gone
+	cli, ok := settings.RpMeasureCLI(platform.PtPluginRoot) // the tokopt binary once measure.py is gone
 	if !ok {
 		pyx.PtQFail("measure.py path unresolved")
 	}

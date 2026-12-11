@@ -14,6 +14,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -63,26 +66,6 @@ func ptDedupStoreID(sessionID, agentID string) string {
 	return sessionID + "-agent-" + ptSHA256Hex(agentID)[:16]
 }
 
-func ptIsUUID(s string) bool {
-	if len(s) != 36 {
-		return false
-	}
-	for i := 0; i < 36; i++ {
-		c := s[i]
-		switch i {
-		case 8, 13, 18, 23:
-			if c != '-' {
-				return false
-			}
-		default:
-			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
-				return false
-			}
-		}
-	}
-	return true
-}
-
 // ptTokensOf is coverage_funnel.tokens_of.
 func ptTokensOf(text string) int64 {
 	if text == "" {
@@ -126,7 +109,7 @@ func ptCoverageFull(snap, gate, reason, pattern, text string, removed int64, ses
 		return
 	}
 	var sess any
-	if ptIsUUID(sessionID) {
+	if codemap.PtIsUUID(sessionID) {
 		sess = sessionID
 	}
 	now := time.Now()
@@ -176,9 +159,9 @@ type ptBashJob struct {
 	pipe      *ptPipeJob     // safe pipelines (pt_pipe_compress.go), tried before build
 	cat       *ptCatJob      // bare `cat <file>` re-reads (pt_cat.go)
 	holdout   bool           // TOKEN_OPTIMIZER_HOLDOUT is on (pt_holdout.go)
-	control   *ptCompressionEvent
-	large     *ptBuildJob         // large_output_policy (pt_large.go)
-	shadow    *ptCompressionEvent // post_run_classify shadow mode
+	control   *checkpoint.PtCompressionEvent
+	large     *ptBuildJob                    // large_output_policy (pt_large.go)
+	shadow    *checkpoint.PtCompressionEvent // post_run_classify shadow mode
 }
 
 func (j *ptBashJob) needsSnap() bool { return j != nil && j.active }
@@ -313,7 +296,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 	// Whether the session is in the control arm is only known at run time (it
 	// is stored on first sight), so both outcomes are planned.
 	holdout := ptHoldoutShare() > 0
-	var control *ptCompressionEvent
+	var control *checkpoint.PtCompressionEvent
 	if holdout {
 		ev, ok := ptHoldoutShadow(command, stdout, exitCode != nil && exitNonZero, sessionEnv)
 		if !ok {

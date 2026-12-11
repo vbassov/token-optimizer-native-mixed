@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -72,34 +74,34 @@ func prrPlainName(n string) bool {
 }
 
 const (
-	prrOpMissing  prrOp = 100 + iota // no entry, no file: nothing is written
-	prrOpVanished                    // an entry whose file is gone: the entry is deleted
+	prrOpMissing  checkpoint.PrrOp = 100 + iota // no entry, no file: nothing is written
+	prrOpVanished                               // an entry whose file is gone: the entry is deleted
 )
 
 // prrPlanGone plans a Read whose os.Stat failed: any OSError takes this path.
-func prrPlanGone(job *prrJob, view *prrView, mode, language string, saveCtx bool, filePath string, offset, limit int64, toolUseID string) *prrJob {
-	if view.entry == nil {
-		job.fun.state = prrBoolp(false)
-		job.exitName = "first_read"
-		job.op = prrOpMissing
+func prrPlanGone(job *checkpoint.PrrJob, view *checkpoint.PrrView, mode, language string, saveCtx bool, filePath string, offset, limit int64, toolUseID string) *checkpoint.PrrJob {
+	if view.Entry == nil {
+		job.Fun.State = prrBoolp(false)
+		job.ExitName = "first_read"
+		job.Op = prrOpMissing
 		return job
 	}
-	e, ok := prrEntryFromRow(view.entry)
+	e, ok := prrEntryFromRow(view.Entry)
 	if !ok {
 		return prrNo("entry_shape")
 	}
-	job.fun.state = prrBoolp(true)
-	if toolUseID != "" && e.lastToolUseID == toolUseID {
-		job.op = prrOpDuplicate
-		job.exitName = "duplicate_tool_use"
-		job.decName, job.decReason = "allow", "same_tool_use_id"
-		job.decision = prrDecisionExtra(mode, language, false, "same_tool_use_id", offset, limit, nil, e.tokensEst, 0, 0, nil, 0, saveCtx, nil)
+	job.Fun.State = prrBoolp(true)
+	if toolUseID != "" && e.LastToolUseID == toolUseID {
+		job.Op = prrOpDuplicate
+		job.ExitName = "duplicate_tool_use"
+		job.DecName, job.DecReason = "allow", "same_tool_use_id"
+		job.Decision = prrDecisionExtra(mode, language, false, "same_tool_use_id", offset, limit, nil, e.TokensEst, 0, 0, nil, 0, saveCtx, nil)
 		return job
 	}
-	job.op = prrOpVanished
-	job.exitName = "file_unavailable"
-	job.decName, job.decReason = "allow", "file_deleted"
-	job.decision = prrDecisionExtra(mode, language, false, "file_deleted", offset, limit, nil, e.tokensEst, 0, 0, nil, 0, saveCtx, nil)
+	job.Op = prrOpVanished
+	job.ExitName = "file_unavailable"
+	job.DecName, job.DecReason = "allow", "file_deleted"
+	job.Decision = prrDecisionExtra(mode, language, false, "file_deleted", offset, limit, nil, e.TokensEst, 0, 0, nil, 0, saveCtx, nil)
 	return job
 }
 

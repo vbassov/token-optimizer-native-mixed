@@ -24,6 +24,8 @@ package main
 import (
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -38,26 +40,26 @@ func dbSnapBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	if c.PluginRoot == "" {
 		pyx.PtQFail("db_snap_plugin_root_unknown") // _is_plugin_installed resolves measure.__file__
 	}
-	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
-		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
+	sc := &settings.SsCtx{In: map[string]any{}, Now: c.Now(), Plan: settings.HookPlan{Root: c.PluginRoot},
+		Home: c.ClaudeDir, Snap: c.SnapshotDir, Env: c.Env}
 	defer func() { dbSnapForwardWarnings(c, sc) }()
 
 	var (
 		comps     pyx.JsonObj
 		baselines []any
 	)
-	if ssStructCatch(func() {
-		m := newSSStructM(sc)
+	if settings.SsStructCatch(func() {
+		m := settings.NewSSStructM(sc)
 		if m == nil {
-			ssStructRaiseNow("Path.cwd() raised")
+			settings.SsStructRaiseNow("Path.cwd() raised")
 		}
-		comps = m.measure()
-		baselines = ssStructSessionBaselines(m, 5)
+		comps = m.Measure()
+		baselines = settings.SsStructSessionBaselines(m, 5)
 	}) {
 		pyx.PtQFail("db_snap_measure_raised")
 	}
-	totals := ssStructTotals(comps)
-	calibration := ssStructCalibration(totals, baselines)
+	totals := settings.SsStructTotals(comps)
+	calibration := settings.SsStructCalibration(totals, baselines)
 	window, source := quality.DetectContextWindow(c.Env)
 	return pyx.JsonObj{{K: "snapshot", V: pyx.JsonObj{
 		{K: "components", V: comps},
@@ -71,11 +73,11 @@ func dbSnapBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 
 // dbSnapForwardWarnings hands what the measurement wrote to sys.stderr (the
 // find_projects_dir mtime-guess warning) to the build's stderr.
-func dbSnapForwardWarnings(c *dbcore.DbCtx, sc *ssCtx) {
+func dbSnapForwardWarnings(c *dbcore.DbCtx, sc *settings.SsCtx) {
 	if c.Warn == nil {
 		return
 	}
-	for _, line := range strings.Split(strings.TrimRight(sc.err.String(), "\n"), "\n") {
+	for _, line := range strings.Split(strings.TrimRight(sc.Err.String(), "\n"), "\n") {
 		if line != "" {
 			c.Warn(line)
 		}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 )
@@ -21,7 +22,7 @@ var (
 	colDepRunOrigin = store.ColRunOrigin
 
 	// P2 _parse_session_jsonl(path) (memoized: never mutate the result; nil = None).
-	colDepParseSession           = colParseSession
+	colDepParseSession           = ledger.ColParseSession
 	colDepFindAllJSONL           = colFindAllJSONL                       // P2 _find_all_jsonl_files(None)
 	colDepSessionSubagentFiles   = colSessionSubagentFiles               // P2 _session_subagent_files
 	colDepSessionCopyFiles       = colSessionCopyFiles                   // P2 _session_copy_files

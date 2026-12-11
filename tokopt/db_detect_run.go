@@ -32,6 +32,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -242,9 +245,9 @@ func dbDetectWebsearchRouting(trends any) []pyx.JsonObj {
 		{K: "name", V: "websearch_routing"},
 		{K: "confidence", V: conf},
 		{K: "evidence", V: strconv.FormatInt(web, 10) + " web search/fetch calls across " + pyx.PtQStr(sessions) +
-			" sessions (" + pyx.PtQStr(days) + "d), ~" + dbDetectComma(est) + " tokens of web content"},
+			" sessions (" + pyx.PtQStr(days) + "d), ~" + ledger.DbDetectComma(est) + " tokens of web content"},
 		{K: "savings_tokens", V: est},
-		{K: "suggestion", V: "Web results consumed ~" + dbDetectComma(est) + " tokens (" + dbDetectFixed(avg, 1) +
+		{K: "suggestion", V: "Web results consumed ~" + ledger.DbDetectComma(est) + " tokens (" + dbDetectFixed(avg, 1) +
 			" calls/session avg). Run research in subagents so web content stays in their context (not yours). " +
 			"Use search APIs (Exa, Perplexity) for focused snippets instead of full page dumps."},
 		{K: "occurrence_count", V: web},
@@ -285,30 +288,12 @@ func dbDetectIsZero(v any) bool {
 	return n.I == 0
 }
 
-// dbDetectComma is format(n, ",") for an int.
-func dbDetectComma(n int64) string {
-	s := strconv.FormatInt(n, 10)
-	neg := strings.HasPrefix(s, "-")
-	s = strings.TrimPrefix(s, "-")
-	var b strings.Builder
-	if neg {
-		b.WriteByte('-')
-	}
-	for i := range len(s) {
-		if i > 0 && (len(s)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteByte(s[i])
-	}
-	return b.String()
-}
-
 // dbDetectCommaN is format(n, ",") for a Python number (an int; a float hands off).
 func dbDetectCommaN(n pyx.Num) string {
 	if n.IsF {
 		pyx.PtQFail("db_detect_comma_format_of_float")
 	}
-	return dbDetectComma(n.I)
+	return ledger.DbDetectComma(n.I)
 }
 
 // dbDetectFixed is format(f, ".Nf") (correctly rounded, like CPython's dtoa).
@@ -392,11 +377,11 @@ func dbDetectStr(v any) string {
 	return dbDetectRepr(v)
 }
 
-// dbDetectRepr is repr(v) for a decoded JSON value, any text (upsRepr's isprintable rules).
+// dbDetectRepr is repr(v) for a decoded JSON value, any text (checkpoint.UpsRepr's isprintable rules).
 func dbDetectRepr(v any) string {
 	switch x := v.(type) {
 	case string:
-		return upsRepr(x)
+		return checkpoint.UpsRepr(x)
 	case []any:
 		parts := make([]string, len(x))
 		for i, e := range x {
@@ -406,7 +391,7 @@ func dbDetectRepr(v any) string {
 	case pyx.JsonObj:
 		parts := make([]string, len(x))
 		for i, kv := range x {
-			parts[i] = upsRepr(kv.K) + ": " + dbDetectRepr(kv.V)
+			parts[i] = checkpoint.UpsRepr(kv.K) + ": " + dbDetectRepr(kv.V)
 		}
 		return "{" + strings.Join(parts, ", ") + "}"
 	}

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
@@ -49,9 +51,9 @@ func rcAbsent(t *testing.T, what, out string, pieces ...string) {
 
 func TestCutBodySecretAtTheOldEdge(t *testing.T) {
 	rdIsolateHome(t)
-	out := ssNeutralize(rcShrinking(4000, rcToken, 20), 4000)
+	out := checkpoint.SsNeutralize(rcShrinking(4000, rcToken, 20), 4000)
 	rcAbsent(t, "short token", out, rcHead, rcToken[4:12])
-	out = ssNeutralize(rcShrinking(4000, rcJWT, 1500), 4000)
+	out = checkpoint.SsNeutralize(rcShrinking(4000, rcJWT, 1500), 4000)
 	rcAbsent(t, "long JWT", out, "hG7x", "Qz9w")
 }
 
@@ -59,14 +61,14 @@ func TestCutBodyPEMBeforeTheEdge(t *testing.T) {
 	rdIsolateHome(t)
 	pem := "-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("MIIE", 2000) + "\n-----END PRIVATE KEY-----\n"
 	body := pem + strings.Repeat("w", 4000+rcEdge-len(pem)-20) + rcToken + "\nrest"
-	rcAbsent(t, "pem", ssNeutralize(body, 4000), rcHead, rcToken[4:12], "MIIE")
+	rcAbsent(t, "pem", checkpoint.SsNeutralize(body, 4000), rcHead, rcToken[4:12], "MIIE")
 }
 
 func TestCutBodyQuotedValueAcrossTheEdge(t *testing.T) {
 	rdIsolateHome(t)
 	value := strings.Repeat("correct horse battery ", 60)
 	text := rcShrinking(4000, `--password "`+value+`"`, 600)
-	rcAbsent(t, "quoted value", ssNeutralize(text, 4000), "horse battery")
+	rcAbsent(t, "quoted value", checkpoint.SsNeutralize(text, 4000), "horse battery")
 }
 
 func TestCutScalarSecretAfterCollapsedSpaces(t *testing.T) {
@@ -75,10 +77,10 @@ func TestCutScalarSecretAfterCollapsedSpaces(t *testing.T) {
 		secret string
 		keep   int
 	}{{rcToken, 20}, {rcJWT, 1500}} {
-		out := upsSafeRecovered("x"+strings.Repeat(" ", 200+rcEdge-c.keep-1)+c.secret, 200)
+		out := checkpoint.UpsSafeRecovered("x"+strings.Repeat(" ", 200+rcEdge-c.keep-1)+c.secret, 200)
 		rcAbsent(t, "scalar", out, c.secret[:8], c.secret[:20])
 	}
-	out := upsSafeRecovered(strings.Repeat(rcBig[:3000]+" ", 2)+strings.Repeat(" ", 178)+rcToken, 200)
+	out := checkpoint.UpsSafeRecovered(strings.Repeat(rcBig[:3000]+" ", 2)+strings.Repeat(" ", 178)+rcToken, 200)
 	rcAbsent(t, "scalar after hidden secrets", out, rcToken[4:12])
 }
 
@@ -95,8 +97,8 @@ func TestCutOneEndlessLineNeverShowsTheSecret(t *testing.T) {
 		`API_KEY="` + strings.Repeat("hG7x horse ", 8000),
 	} {
 		tail := value + `" ' @host.example .` + strings.Repeat("a", 12) + "." + strings.Repeat("b", 12)
-		rcAbsent(t, "body "+value[:12], ssNeutralize("run "+tail, 4000), "hG7x")
-		rcAbsent(t, "scalar "+value[:12], upsSafeRecovered("run "+tail, 200), "hG7x")
+		rcAbsent(t, "body "+value[:12], checkpoint.SsNeutralize("run "+tail, 4000), "hG7x")
+		rcAbsent(t, "scalar "+value[:12], checkpoint.UpsSafeRecovered("run "+tail, 200), "hG7x")
 	}
 }
 
@@ -104,7 +106,7 @@ func TestCutOneEndlessLineWithHiddenSecretsBeforeTheEdge(t *testing.T) {
 	rdIsolateHome(t)
 	for pad := 0; pad < 60; pad += 4 {
 		text := strings.Repeat(rcBig+" ", 12) + strings.Repeat("w", pad) + " " + strings.Repeat(rcToken+" ", 3000)
-		rcAbsent(t, "hidden secrets", ssNeutralize(text, 4000), rcToken[4:12], "aB3d")
+		rcAbsent(t, "hidden secrets", checkpoint.SsNeutralize(text, 4000), rcToken[4:12], "aB3d")
 	}
 }
 
@@ -123,14 +125,14 @@ func TestCutCleanTextIsByteIdentical(t *testing.T) {
 			if len(text) > limit {
 				want = text[:limit] + "\n[... truncated]"
 			}
-			if got := ssNeutralize(text, limit); got != want {
+			if got := checkpoint.SsNeutralize(text, limit); got != want {
 				t.Errorf("body of %d chars, limit %d: changed (%d chars, want %d)", len(text), limit, len(got), len(want))
 			}
 		}
 		collapsed := strings.Join(strings.Fields(text), " ")
 		for _, limit := range []int{12, 60, 200, 400} {
 			want := collapsed[:min(limit, len(collapsed))] // Python's slice stops at the end
-			if got := upsSafeRecovered(text, limit); got != want {
+			if got := checkpoint.UpsSafeRecovered(text, limit); got != want {
 				t.Errorf("scalar of %d chars, limit %d: %q, want %q", len(text), limit, got, want)
 			}
 		}
@@ -140,12 +142,12 @@ func TestCutCleanTextIsByteIdentical(t *testing.T) {
 func TestCutWithoutALimitIsWholeAndRedacted(t *testing.T) {
 	rdIsolateHome(t)
 	clean := strings.Repeat("line of text\n", 1000)
-	if got := ssNeutralize(clean, redact.RdNoCut); got != clean {
+	if got := checkpoint.SsNeutralize(clean, redact.RdNoCut); got != clean {
 		t.Errorf("no limit: the clean body changed (%d chars, want %d)", len(got), len(clean))
 	}
-	rcAbsent(t, "no limit", ssNeutralize(clean+rcToken, redact.RdNoCut), rcToken)
+	rcAbsent(t, "no limit", checkpoint.SsNeutralize(clean+rcToken, redact.RdNoCut), rcToken)
 	scalar := strings.Repeat("a  b ", 3000)
-	if got := upsSafeRecovered(scalar, redact.RdNoCut); got != strings.Join(strings.Fields(scalar), " ") {
+	if got := checkpoint.UpsSafeRecovered(scalar, redact.RdNoCut); got != strings.Join(strings.Fields(scalar), " ") {
 		t.Errorf("no limit: the scalar was cut (%d chars)", len(got))
 	}
 }
@@ -192,10 +194,10 @@ func TestCutFailureLeavesOneTraceWithoutTheText(t *testing.T) {
 	}
 	// The callers withhold the whole text.
 	t.Setenv(redact.RdCustomEnv, "relative-patterns.json")
-	if out := ssNeutralize("private words", 100); out != "" {
+	if out := checkpoint.SsNeutralize("private words", 100); out != "" {
 		t.Errorf("body without a redactor = %q", out)
 	}
-	if out := upsSafeRecovered("private words", 100); out != "" {
+	if out := checkpoint.UpsSafeRecovered("private words", 100); out != "" {
 		t.Errorf("scalar without a redactor = %q", out)
 	}
 }

@@ -1,4 +1,4 @@
-package main
+package checkpoint
 
 // pc_capture.go: `measure.py compact-capture --trigger auto|stop-failure --quiet`
 // (PreCompact and StopFailure). cli.py reads the hook payload (64 KB cap) and
@@ -37,14 +37,14 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// pcCaptureJob is a decided capture.
-type pcCaptureJob struct {
-	e       *platform.Env
-	args    quality.PtQCaptureArgs
-	outside bool // the transcript is outside ~/.claude/projects: compact_capture returns None
+// PcCaptureJob is a decided capture.
+type PcCaptureJob struct {
+	E       *platform.Env
+	Args    quality.PtQCaptureArgs
+	Outside bool // the transcript is outside ~/.claude/projects: compact_capture returns None
 }
 
-func pcCaptureNativeTo(in map[string]any, trigger string, now time.Time, stderr io.Writer) bool {
+func PcCaptureNativeTo(in map[string]any, trigger string, now time.Time, stderr io.Writer) bool {
 	j := pcPlanCapture(in, trigger, now)
 	if j == nil {
 		return false
@@ -56,9 +56,9 @@ func pcCaptureNativeTo(in map[string]any, trigger string, now time.Time, stderr 
 	return true
 }
 
-// pcCaptureText is the payload's `x or None` for a str field: ok=false for a
+// PcCaptureText is the payload's `x or None` for a str field: ok=false for a
 // truthy value that is not a str.
-func pcCaptureText(in map[string]any, key string) (string, bool) {
+func PcCaptureText(in map[string]any, key string) (string, bool) {
 	v := in[key]
 	if s, isStr := v.(string); isStr {
 		return s, true
@@ -66,13 +66,13 @@ func pcCaptureText(in map[string]any, key string) (string, bool) {
 	return "", !pyx.PyTruthy(v)
 }
 
-func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJob {
+func pcPlanCapture(in map[string]any, trigger string, now time.Time) *PcCaptureJob {
 	if !platform.PtLocalHost() {
 		platform.PtHandOff("not_local")
 		return nil
 	}
-	transcript, ok1 := pcCaptureText(in, "transcript_path")
-	sid, ok2 := pcCaptureText(in, "session_id")
+	transcript, ok1 := PcCaptureText(in, "transcript_path")
+	sid, ok2 := PcCaptureText(in, "session_id")
 	if !ok1 || !ok2 {
 		platform.PtHandOff("identity_type")
 		return nil
@@ -84,27 +84,27 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJ
 	}
 	var once sync.Once
 	e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
-	j := &pcCaptureJob{e: e}
+	j := &PcCaptureJob{E: e}
 	if transcript == "" {
-		j.args = quality.InferredCaptureArgs(e, sid, trigger)
+		j.Args = quality.InferredCaptureArgs(e, sid, trigger)
 	} else {
 		// A transcript that does not exist yet takes the placeholder checkpoint.
 		file, inside := quality.ConfineTranscriptPathOpt(e, transcript, true)
 		if !inside {
 			// compact_capture returns None before touching any redaction state;
 			// the notice then reads it (and writes the status file).
-			j.noticeGuard()
-			j.outside = true
+			j.NoticeGuard()
+			j.Outside = true
 			return j
 		}
 		var cache pyx.JsonObj
 		if quality.PtQExists(file) {
 			cache = quality.PtQReadQualityCache(quality.CachePathFor(e, file))
 		}
-		j.args = quality.PtQCaptureArgs{Transcript: transcript, SessionID: sid, Trigger: trigger, Cache: cache, ParseCold: true, ResolveMissing: true}
+		j.Args = quality.PtQCaptureArgs{Transcript: transcript, SessionID: sid, Trigger: trigger, Cache: cache, ParseCold: true, ResolveMissing: true}
 	}
-	if quality.CompactCapture(e, j.args, true) == "" {
-		j.noticeGuard()
+	if quality.CompactCapture(e, j.Args, true) == "" {
+		j.NoticeGuard()
 	}
 	return j
 }
@@ -112,22 +112,22 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJ
 // noticeGuard: _redaction_skip_notice runs after a capture that wrote nothing.
 // It prints only when a custom pattern file is broken, and every such state is
 // handed off here.
-func (j *pcCaptureJob) noticeGuard() {
+func (j *PcCaptureJob) NoticeGuard() {
 	if redact.CustomRedactionInPlay() || !quality.PtRedactStatusSure() {
 		pyx.PtQFail("redaction skip notice: " + quality.PtRedactStatusWhy())
 	}
 }
 
-func (j *pcCaptureJob) run(stderr io.Writer) {
+func (j *PcCaptureJob) run(stderr io.Writer) {
 	redact.RdCustomReset() // one process = one run in Python
-	dl := startPtDeadline(pcCaptureBudgetS, stderr)
-	defer cancel(dl)
-	if j.outside {
-		_ = os.MkdirAll(quality.CheckpointDir(j.e), 0o777) // compact_capture makes it before confining
-		j.e.RedactStatus()                                 // only the notice's status read remains
+	dl := StartPtDeadline(PcCaptureBudgetS, stderr)
+	defer Cancel(dl)
+	if j.Outside {
+		_ = os.MkdirAll(quality.CheckpointDir(j.E), 0o777) // compact_capture makes it before confining
+		j.E.RedactStatus()                                 // only the notice's status read remains
 		return
 	}
-	if quality.CompactCapture(j.e, j.args, false) == "" {
-		j.e.RedactStatus()
+	if quality.CompactCapture(j.E, j.Args, false) == "" {
+		j.E.RedactStatus()
 	}
 }

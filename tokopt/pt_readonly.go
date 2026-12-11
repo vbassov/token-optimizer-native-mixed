@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
@@ -480,7 +482,7 @@ func ptEligibleEffective(command string) (string, bool) {
 	if eff == "" || eff == pyx.StripSpace(command) {
 		return "", true
 	}
-	if toks, err := ptShlexSplit(eff); err != nil {
+	if toks, err := settings.PtShlexSplit(eff); err != nil {
 		return "", true // _is_file_content_print: True
 	} else if len(toks) >= 2 && toks[0] == "git" && toks[1] == "show" {
 		for _, t := range toks[2:] {

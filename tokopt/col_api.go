@@ -29,16 +29,7 @@ package main
 // FALLBACK ledger of collect-spec.md.
 
 import (
-	"io"
-	"os"
-	"path/filepath"
-	"time"
-
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
-
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
-
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // colFile is one (jsonl path, mtime, project dir name) of _find_all_jsonl_files.
@@ -80,50 +71,12 @@ const (
 	colInitialBackfillMax  = 5
 )
 
-// monotonic is time.monotonic() in seconds.
-func monotonic(e *store.ColEnv) float64 { return time.Since(e.T0).Seconds() }
-
-// printf is print() to stdout, unless quiet is the caller's concern.
-func colEnvPrint(e *store.ColEnv, s string) {
-	if e.Out != nil {
-		io.WriteString(e.Out, s+"\n")
-	}
-}
-
 // budgets is _COLLECT_DRAIN_BUDGETS.get(drain, the None entry).
 func budgets(e *store.ColEnv) colBudgets {
 	if b, ok := colDrainBudgets[e.Drain]; ok {
 		return b
 	}
 	return colDrainBudgets[""]
-}
-
-// newColEnvLive is the environment of this process (a local Claude host).
-func newColEnvLive(now time.Time) (*store.ColEnv, bool) {
-	q, ok := quality.PtQualityEnvLive(now)
-	if !ok {
-		return nil, false
-	}
-	snap, ok := platform.PtSnapshotDir()
-	if !ok {
-		return nil, false
-	}
-	home, ok := platform.UserHome()
-	if !ok {
-		return nil, false
-	}
-	e := &store.ColEnv{
-		Env:        q,
-		Home:       home,
-		SnapDir:    snap,
-		TrendsPath: filepath.Join(snap, "trends.db"),
-		Days:       90,
-		Out:        os.Stdout,
-		Warn:       func(s string) { os.Stderr.WriteString(s) },
-		T0:         time.Now(),
-	}
-	e.CacheRoot = store.ColCacheRoot(e)
-	return e, true
 }
 
 // ---- steps ---------------------------------------------------------------------

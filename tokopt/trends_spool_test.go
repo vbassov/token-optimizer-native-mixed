@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -63,8 +66,8 @@ func TestHookWritesSpoolWhileLockedAndDrainOnce(t *testing.T) {
 	start := time.Now()
 	ptWriteSavingsEvent(snap, "tool_archive", 3000, fxUUID1, "d", 1.0)
 	ptCoverageFull(snap, "gate", "reason", "pat", "some text", 5, fxUUID1)
-	s := &prrSavings{eventType: "read_dedup", sessionID: fxUUID1, uuid: fxUUID1, model: "sonnet", tokens: 700, cost: 0.0021}
-	if !write(s, snap) {
+	s := &checkpoint.PrrSavings{EventType: "read_dedup", SessionID: fxUUID1, Uuid: fxUUID1, Model: "sonnet", Tokens: 700, Cost: 0.0021}
+	if !codemap.Write(s, snap) {
 		t.Error("the Read hook's savings write reported failure; a queued row counts as written")
 	}
 	if took := time.Since(start); took > 2*time.Second {
@@ -227,12 +230,12 @@ func TestSpoolResumeLeanGuard(t *testing.T) {
 	db := spoolDB(t, snap)
 	path := filepath.Join(snap, "trends.db")
 	lean := func(sid string) *store.TrendsRow {
-		r := ptSavingsRow("resume_lean", 900, 0.01, sid, nil, "d", "opus", 0, "local")
+		r := checkpoint.PtSavingsRow("resume_lean", 900, 0.01, sid, nil, "d", "opus", 0, "local")
 		r.Guard = "resume_lean_once"
 		return r
 	}
 	// fxUUID2 was credited by a row that named it in session_uuid only.
-	if !store.TrendsWriteOrSpool(path, ptSavingsRow("resume_lean", 5, 0, "other", fxUUID2, "d", "opus", 0, "local")) {
+	if !store.TrendsWriteOrSpool(path, checkpoint.PtSavingsRow("resume_lean", 5, 0, "other", fxUUID2, "d", "opus", 0, "local")) {
 		t.Fatal("seed row not written")
 	}
 	if !store.TrendsWriteOrSpool(path, lean(fxUUID1)) || !store.TrendsWriteOrSpool(path, lean(fxUUID1)) {

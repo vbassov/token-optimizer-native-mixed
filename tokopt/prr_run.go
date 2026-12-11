@@ -10,6 +10,9 @@ import (
 	"os"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -43,183 +46,183 @@ func prrBudget() float64 {
 // prrNative answers a PreToolUse:Read payload in Go when the plan allows it;
 // false = hand off (nothing was written).
 func prrNative(data []byte, now time.Time) bool {
-	return prrNativeTo(data, now, ptTextStdout(os.Stdout), ptTextStdout(os.Stderr))
+	return prrNativeTo(data, now, checkpoint.PtTextStdout(os.Stdout), checkpoint.PtTextStdout(os.Stderr))
 }
 
 // prrNativeTo is prrNative writing to the given streams (stdout and stderr
 // before the text-mode newline translation); the golden test calls it in-process.
 func prrNativeTo(data []byte, now time.Time, stdout, stderr io.Writer) bool {
-	prrWhy = ""
+	codemap.PrrWhy = ""
 	job := prrPlan(data)
 	if job == nil {
 		return false
 	}
 	prrJobRun(job, stdout, stderr)
-	if job.handBack {
-		prrHandOff("reset_failed")
+	if job.HandBack {
+		codemap.PrrHandOff("reset_failed")
 		return false
 	}
 	return true
 }
 
-func prrJobRun(j *prrJob, stdout, stderr io.Writer) {
+func prrJobRun(j *checkpoint.PrrJob, stdout, stderr io.Writer) {
 	redact.RdCustomReset() // one process = one run in Python: the custom pattern state loads per run
 	if budget := prrBudget(); budget > 0 {
 		timer := time.AfterFunc(time.Duration(budget*float64(time.Second)), func() { prrDeadlineExit() })
 		defer timer.Stop()
 	}
-	switch j.kind {
+	switch j.Kind {
 	case prrNoop:
-		if j.unexpectedTool != "" {
-			prrLogUnexpectedTool(j.snap, j.unexpectedTool)
+		if j.UnexpectedTool != "" {
+			prrLogUnexpectedTool(j.Snap, j.UnexpectedTool)
 		}
-		if j.fun != nil {
-			finish(j.fun, j.snap)
+		if j.Fun != nil {
+			finish(j.Fun, j.Snap)
 		}
 	case prrSuppress:
-		_, _ = io.WriteString(stderr, j.stderrLine)
+		_, _ = io.WriteString(stderr, j.StderrLine)
 	case prrBinary:
-		if j.decName != "" {
-			prrLogDecision(j.snap, j.decName, j.filePath, j.decReason, j.sessionID, j.decision)
-			if j.needStat {
+		if j.DecName != "" {
+			prrLogDecision(j.Snap, j.DecName, j.FilePath, j.DecReason, j.SessionID, j.Decision)
+			if j.NeedStat {
 				redact.WriteRedactStatus(time.Now())
 			}
-			_, _ = io.WriteString(stdout, j.stdoutJSON+"\n")
+			_, _ = io.WriteString(stdout, j.StdoutJSON+"\n")
 		}
-		finish(j.fun, j.snap)
+		finish(j.Fun, j.Snap)
 	case prrContextBlock:
-		prrLogDecision(j.snap, j.decName, j.filePath, j.decReason, j.sessionID, j.decision)
-		write(j.savings, j.snap)
-		if j.needStat {
+		prrLogDecision(j.Snap, j.DecName, j.FilePath, j.DecReason, j.SessionID, j.Decision)
+		codemap.Write(j.Savings, j.Snap)
+		if j.NeedStat {
 			redact.WriteRedactStatus(time.Now())
 		}
-		_, _ = io.WriteString(stdout, j.stdoutJSON+"\n")
-		finish(j.fun, j.snap)
+		_, _ = io.WriteString(stdout, j.StdoutJSON+"\n")
+		finish(j.Fun, j.Snap)
 	case prrStoreRun:
 		runStore(j, stdout)
-		if !j.handBack {
-			finish(j.fun, j.snap)
+		if !j.HandBack {
+			finish(j.Fun, j.Snap)
 		}
 	}
 }
 
-func runStore(j *prrJob, stdout io.Writer) {
-	prrCodemapNoteRun(j.codemap, j.snap) // _codemap("note_read"), before the store is opened
-	s := store.NewPtStore(j.snap, j.sid)
+func runStore(j *checkpoint.PrrJob, stdout io.Writer) {
+	prrCodemapNoteRun(j.Codemap, j.Snap) // _codemap("note_read"), before the store is opened
+	s := store.NewPtStore(j.Snap, j.Sid)
 	defer s.Close()
 	db, err := s.Connect()
 	if err != nil {
 		// Every store call in handle_read fails (or is swallowed) and the read
 		// returns before any exit reason is set.
-		j.fun.state, j.fun.mtime, j.fun.size, j.fun.covered, j.fun.structElig, j.fun.structReason = nil, nil, nil, nil, nil, nil
-		j.fun.exitReason = nil
+		j.Fun.State, j.Fun.Mtime, j.Fun.Size, j.Fun.Covered, j.Fun.StructElig, j.Fun.StructReason = nil, nil, nil, nil, nil, nil
+		j.Fun.ExitReason = nil
 		return
 	}
-	if j.needStat {
+	if j.NeedStat {
 		redact.WriteRedactStatus(time.Now())
 	}
-	prrHintClaimRun(j.hint, j.snap, db) // claim_hint_follow and its savings row, before the compaction scan
+	prrHintClaimRun(j.Hint, j.Snap, db) // claim_hint_follow and its savings row, before the compaction scan
 	// Python's order: the cursor first, then the reset (the rowid order of session_meta shows it).
 	cursorWritten := false
-	if j.cursor != "" {
-		if _, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", "compact_scan_cursor", j.cursor); err == nil {
+	if j.Cursor != "" {
+		if _, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", "compact_scan_cursor", j.Cursor); err == nil {
 			_ = db.Commit()
 			cursorWritten = true
 		} else {
 			_ = db.Rollback()
 		}
 	}
-	if j.reset != nil && !j.reset.run(db, j.snap, j.sid) {
+	if j.Reset != nil && !j.Reset.Run(db, j.Snap, j.Sid) {
 		// The reset did not land: put the cursor back so Python, who redoes the whole
 		// call, finds the boundary again (Python itself would have lost it).
 		if cursorWritten {
-			if prev, isStr := j.prevCursor.(string); j.hadCursor && isStr {
+			if prev, isStr := j.PrevCursor.(string); j.HadCursor && isStr {
 				_, _ = db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", "compact_scan_cursor", prev)
-			} else if !j.hadCursor {
+			} else if !j.HadCursor {
 				_, _ = db.Exec("DELETE FROM session_meta WHERE key = ?", "compact_scan_cursor")
 			}
 			_ = db.Commit()
 		}
-		j.handBack = true
+		j.HandBack = true
 		return
 	}
-	if j.exitName != "" {
-		exit(j.fun, j.exitName)
+	if j.ExitName != "" {
+		exit(j.Fun, j.ExitName)
 	}
-	switch j.op {
+	switch j.Op {
 	case prrOpDuplicate, prrOpMissing:
 	case prrOpVanished:
-		if !prrDeleteEntry(db, j.filePath) {
-			j.decName = "" // the exception ends the call before the decision line
+		if !prrDeleteEntry(db, j.FilePath) {
+			j.DecName = "" // the exception ends the call before the decision line
 		}
 	case prrOpFirst:
-		if j.cacheOp == prrCacheFirstDo {
-			prrUpsertCached(s, db, j.filePath, j.cacheText, j.cacheHash)
+		if j.CacheOp == prrCacheFirstDo {
+			prrUpsertCached(s, db, j.FilePath, j.CacheText, j.CacheHash)
 		}
-		prrUpsertEntry(db, j.filePath, j.entry, j.epoch)
+		prrUpsertEntry(db, j.FilePath, j.Entry, j.Epoch)
 		// try_big_noncode_read and first_read_revive.serve archive first; when they
 		// answer the read, handle_read returns without its first_read decision line.
-		if j.big != nil && run(j.big, j, db, stdout) {
-			j.decName = ""
+		if j.Big != nil && run(j.Big, j, db, stdout) {
+			j.DecName = ""
 			break
 		}
-		if j.revive != nil && prrReviveRun(j.revive, j, stdout) {
-			j.decName = ""
+		if j.Revive != nil && prrReviveRun(j.Revive, j, stdout) {
+			j.DecName = ""
 			break
 		}
-		if j.shadow != nil {
-			prrShadowRun(j.shadow, j, s, db)
+		if j.Shadow != nil {
+			prrShadowRun(j.Shadow, j, s, db)
 		}
-		if j.periphery != nil {
-			prrPeripheryRun(j.periphery, j, db, stdout)
+		if j.Periphery != nil {
+			prrPeripheryRun(j.Periphery, j, db, stdout)
 		}
 	case prrOpChanged, prrOpDelta:
-		switch j.cacheOp {
+		switch j.CacheOp {
 		case prrCacheAfter:
-			j.entry.contentHash = j.cacheHash
-			prrUpsertCached(s, db, j.filePath, j.cacheText, j.cacheHash)
-			row, err := db.QueryRow("SELECT content_hash FROM cached_content WHERE file_path = ?", j.filePath)
-			if err != nil || row == nil || row[0] != any(j.cacheHash) {
-				j.entry.contentHash = nil
-				prrDeleteCached(db, j.filePath)
+			j.Entry.ContentHash = j.CacheHash
+			prrUpsertCached(s, db, j.FilePath, j.CacheText, j.CacheHash)
+			row, err := db.QueryRow("SELECT content_hash FROM cached_content WHERE file_path = ?", j.FilePath)
+			if err != nil || row == nil || row[0] != any(j.CacheHash) {
+				j.Entry.ContentHash = nil
+				prrDeleteCached(db, j.FilePath)
 			}
 		case prrCacheClear:
-			j.entry.contentHash = nil
-			prrDeleteCached(db, j.filePath)
+			j.Entry.ContentHash = nil
+			prrDeleteCached(db, j.FilePath)
 		case prrCacheReread:
-			prrUpsertCached(s, db, j.filePath, j.cacheText, j.cacheHash)
+			prrUpsertCached(s, db, j.FilePath, j.CacheText, j.CacheHash)
 		}
-		if j.debitEv != nil {
-			write(j.debitSav, j.snap)
-			ptLogCompressionEvent(j.snap, *j.debitEv)
+		if j.DebitEv != nil {
+			codemap.Write(j.DebitSav, j.Snap)
+			ptLogCompressionEvent(j.Snap, *j.DebitEv)
 		}
-		prrUpsertEntry(db, j.filePath, j.entry, j.epoch)
+		prrUpsertEntry(db, j.FilePath, j.Entry, j.Epoch)
 	case prrOpNonblocking:
-		prrUpsertEntry(db, j.filePath, j.entry, j.epoch)
+		prrUpsertEntry(db, j.FilePath, j.Entry, j.Epoch)
 	case prrOpStructureDeny, prrOpBlock, prrOpOutlineDeny:
-		prrUpsertEntry(db, j.filePath, j.entry, j.epoch)
+		prrUpsertEntry(db, j.FilePath, j.Entry, j.Epoch)
 	}
-	if j.decName != "" {
-		prrLogDecision(j.snap, j.decName, j.filePath, j.decReason, j.sessionID, j.decision)
+	if j.DecName != "" {
+		prrLogDecision(j.Snap, j.DecName, j.FilePath, j.DecReason, j.SessionID, j.Decision)
 	}
-	switch j.op {
+	switch j.Op {
 	case prrOpStructureDeny:
-		if j.structBeta != nil {
-			prrStructBetaRun(j.structBeta)
+		if j.StructBeta != nil {
+			prrStructBetaRun(j.StructBeta)
 		}
-		_, _ = io.WriteString(stdout, j.stdoutJSON+"\n")
-		j.fun.outputEmitted = true
-		j.fun.eventWritten = write(j.savings, j.snap)
+		_, _ = io.WriteString(stdout, j.StdoutJSON+"\n")
+		j.Fun.OutputEmitted = true
+		j.Fun.EventWritten = codemap.Write(j.Savings, j.Snap)
 	case prrOpBlock:
-		write(j.savings, j.snap)
-		_, _ = io.WriteString(stdout, j.stdoutJSON+"\n")
+		codemap.Write(j.Savings, j.Snap)
+		_, _ = io.WriteString(stdout, j.StdoutJSON+"\n")
 	case prrOpOutlineDeny:
-		cmLogOutlineServed(j.snap, j.filePath, j.entry.tokensEst, j.outline.outlineTokens, j.sid)
-		_, _ = io.WriteString(stdout, j.stdoutJSON+"\n")
+		codemap.CmLogOutlineServed(j.Snap, j.FilePath, j.Entry.TokensEst, j.Outline.OutlineTokens, j.Sid)
+		_, _ = io.WriteString(stdout, j.StdoutJSON+"\n")
 	case prrOpDelta:
-		write(j.savings, j.snap)
-		ptLogCompressionEvent(j.snap, *j.comp)
-		_, _ = io.WriteString(stdout, j.stdoutJSON+"\n")
+		codemap.Write(j.Savings, j.Snap)
+		ptLogCompressionEvent(j.Snap, *j.Comp)
+		_, _ = io.WriteString(stdout, j.StdoutJSON+"\n")
 	}
 }
 
@@ -253,7 +256,7 @@ func prrDeleteCached(db *platform.SqlDB, path string) {
 // prrUpsertEntry is SessionStore.upsert_file_entry(path, entry,
 // expected_reset_epoch=epoch): one IMMEDIATE transaction that drops the write
 // when a reset landed since the epoch was read.
-func prrUpsertEntry(db *platform.SqlDB, path string, e *prrEntry, epoch int64) {
+func prrUpsertEntry(db *platform.SqlDB, path string, e *checkpoint.PrrEntry, epoch int64) {
 	if err := db.Begin("BEGIN IMMEDIATE"); err != nil {
 		_ = db.Rollback()
 		return
@@ -279,8 +282,8 @@ func prrUpsertEntry(db *platform.SqlDB, path string, e *prrEntry, epoch int64) {
 		_ = db.Rollback()
 		return
 	}
-	if _, err := db.Exec(ptFileReadsUpsertSQL, path, e.mtimeNS, e.sizeBytes, rangesJSON(e), e.tokensEst, e.readCount,
-		e.contentHash, e.lastAccess, e.fingerprint, e.replType, e.repeat, e.structReason, e.structConf, e.lastToolUseID, e.deltaDebit); err != nil {
+	if _, err := db.Exec(ptFileReadsUpsertSQL, path, e.MtimeNS, e.SizeBytes, rangesJSON(e), e.TokensEst, e.ReadCount,
+		e.ContentHash, e.LastAccess, e.Fingerprint, e.ReplType, e.Repeat, e.StructReason, e.StructConf, e.LastToolUseID, e.DeltaDebit); err != nil {
 		_ = db.Rollback()
 		return
 	}

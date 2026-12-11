@@ -25,6 +25,12 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -149,7 +155,7 @@ func rpSCResolveDate(word string, today time.Time) string {
 				return "" // strptime raises ValueError
 			}
 		}
-		ascii[i] = byte('0' + rpDigitValue(r))
+		ascii[i] = byte('0' + checkpoint.RpDigitValue(r))
 	}
 	w = string(ascii)
 	y, m, d := rpAtoi(w[:4]), rpAtoi(w[5:7]), rpAtoi(w[8:10])
@@ -164,20 +170,6 @@ func rpSCResolveDate(word string, today time.Time) string {
 		pyx.PtQFail("strftime of a year before 1000")
 	}
 	return w
-}
-
-// rpDigitValue is the decimal value of an Nd digit: Unicode encodes every
-// decimal digit set as a contiguous run from zero to nine (runs may abut, as
-// the mathematical digits do, always in whole sets of ten).
-func rpDigitValue(r rune) int {
-	if r <= '9' {
-		return int(r - '0')
-	}
-	start := r
-	for unicode.IsDigit(start - 1) {
-		start--
-	}
-	return int(r-start) % 10
 }
 
 func rpAtoi(s string) int {
@@ -324,7 +316,7 @@ func rpSCOpen(dbPath string) (*platform.SqlDB, string) {
 		attempts = []attempt{{"snapshot", "?mode=ro&immutable=1"}}
 	}
 	for _, a := range attempts {
-		db, err := platform.SqlConnectURI(cmFileURI(p, a.query), 1500*time.Millisecond)
+		db, err := platform.SqlConnectURI(codemap.CmFileURI(p, a.query), 1500*time.Millisecond)
 		if err != nil {
 			continue
 		}
@@ -710,11 +702,11 @@ func rpSCEntry(c *dbcore.DbCtx, r rpSCRow, tier, dateFilter, currentID string) (
 	var topic, slug any
 	if pyx.PtQTruthy(r["topic"]) {
 		s, _ := r.str("topic")
-		topic = rpNoneStr(colStripANSI(s))
+		topic = rpNoneStr(ledger.ColStripANSI(s))
 	}
 	if pyx.PtQTruthy(r["slug"]) {
 		s, _ := r.str("slug")
-		slug = rpNoneStr(colStripANSI(s))
+		slug = rpNoneStr(ledger.ColStripANSI(s))
 	}
 	project := ""
 	if pyx.PtQTruthy(r["project"]) {
@@ -749,7 +741,7 @@ func rpSCEntry(c *dbcore.DbCtx, r rpSCRow, tier, dateFilter, currentID string) (
 		{K: "days", V: rpStrList(days)},
 		{K: "topic", V: topic},
 		{K: "slug", V: slug},
-		{K: "project", V: colStripANSI(colCleanProjectName(project))},
+		{K: "project", V: ledger.ColStripANSI(colCleanProjectName(project))},
 		{K: "kind", V: kind},
 		{K: "origin", V: r["origin"]},
 		{K: "duration_minutes", V: pyx.RoundN(pyx.Fl(dur.Float()), 1).F},
@@ -1019,7 +1011,7 @@ func rpSCQuery(c *dbcore.DbCtx, argv []string) pyx.JsonObj {
 	if opts.id != "" {
 		if onDisk := rpSCUncollected(c, opts.id); len(onDisk) > 0 {
 			out = quality.JsonObjSet(out, "note", "That session has a transcript but is not collected yet. "+
-				"Collection runs when a session ends; run `"+mcCmdText(dbcore.ExFindPluginRoot(), "measure.py")+" collect` "+
+				"Collection runs when a session ends; run `"+keepwarm.McCmdText(dbcore.ExFindPluginRoot(), "measure.py")+" collect` "+
 				"to collect now, then ask again.")
 			return append(out, pyx.JsonKV{K: "uncollected_transcripts", V: rpStrList(onDisk)})
 		}
@@ -1223,7 +1215,7 @@ func runSessionCost(args []string) int {
 		defer c.Close()
 		res := rpSCQuery(c, args)
 		errV, _ := pyx.JsonObjGet(res, "error")
-		if containsStr(args, "--json") {
+		if settings.ContainsStr(args, "--json") {
 			o.P(quality.JsonDumpsIndent(res, false))
 			if pyx.PtQTruthy(errV) {
 				return 1

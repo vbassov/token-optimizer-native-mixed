@@ -13,6 +13,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	qualitypkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -38,14 +42,14 @@ func runQuick(args []string) int { return avRun(args, avQuick) }
 
 func avQuick(x *avCtx, args []string) int {
 	comps := x.components()
-	totals := ssStructTotals(comps)
-	window, source := qualitypkg.DetectContextWindow(x.c.env)
+	totals := settings.SsStructTotals(comps)
+	window, source := qualitypkg.DetectContextWindow(x.c.Env)
 	window = max(window, 1)
 
 	overhead := avInt(totals, "estimated_total")
 	overheadPct := float64(overhead) / float64(window) * 100
 	usable := max(0, window/2-overhead)
-	compact := qualitypkg.ResolveCompactWindow(x.c.env, nil)
+	compact := qualitypkg.ResolveCompactWindow(x.c.Env, nil)
 	messages := max(0, compact.Tokens-overhead) / 5000
 	fill := float64(overhead) / float64(window)
 	quality, curve := qualitypkg.PtEstimateQualityWithCurve(pyx.Fl(fill))
@@ -113,8 +117,8 @@ func avQuick(x *avCtx, args []string) int {
 				win = &avWin{
 					action:  "Slim " + big.detail + " from " + dbPlanItoa(big.count) + " lines to under 200 (per Anthropic guidance)",
 					savings: saved,
-					detail:  "save ~" + dbDetectComma(saved) + " tokens/session",
-					extend:  "Extends peak quality zone by ~" + dbDetectComma(saved) + " tokens",
+					detail:  "save ~" + ledger.DbDetectComma(saved) + " tokens/session",
+					extend:  "Extends peak quality zone by ~" + ledger.DbDetectComma(saved) + " tokens",
 				}
 			}
 		}
@@ -126,7 +130,7 @@ func avQuick(x *avCtx, args []string) int {
 	}
 	grade := qualitypkg.PtScoreToGrade(quality)
 
-	if containsStr(args, "--json") {
+	if settings.ContainsStr(args, "--json") {
 		list := make([]any, len(top))
 		for i, o := range top {
 			list[i] = pyx.JsonObj{{K: "name", V: o.name}, {K: "count", V: o.count}, {K: "tokens", V: o.tokens}, {K: "detail", V: o.detail}}
@@ -153,7 +157,7 @@ func avQuick(x *avCtx, args []string) int {
 			{K: "transcript_checks", V: product.obj},
 			{K: "coaching", V: coaching},
 			{K: "subagent_cache", V: subagentBlock(x)},
-			{K: "usage_recommendations", V: mcRecsBlock(x.sc)},
+			{K: "usage_recommendations", V: ledger.McRecsBlock(x.sc)},
 		}
 		x.c.Print(qualitypkg.JsonDumpsIndent(result, true))
 		// Written last, so that a hand-off above leaves no snapshot behind.
@@ -163,27 +167,27 @@ func avQuick(x *avCtx, args []string) int {
 
 	x.c.Print("\nTOKEN OPTIMIZER: QUICK SCAN")
 	x.c.Print(strings.Repeat("=", 40))
-	x.c.Print("  Context window:      " + dbDetectComma(window) + " tokens (" + avFmtWindow(window) + ", " + source + ")")
-	x.c.Print("  Startup overhead:    " + dbDetectComma(overhead) + " tokens (" + dbDetectFixed(overheadPct, 1) + "%)")
-	x.c.Print("  Usable before degradation: ~" + dbDetectComma(usable) + " (50% fill = peak quality zone)")
+	x.c.Print("  Context window:      " + ledger.DbDetectComma(window) + " tokens (" + avFmtWindow(window) + ", " + source + ")")
+	x.c.Print("  Startup overhead:    " + ledger.DbDetectComma(overhead) + " tokens (" + dbDetectFixed(overheadPct, 1) + "%)")
+	x.c.Print("  Usable before degradation: ~" + ledger.DbDetectComma(usable) + " (50% fill = peak quality zone)")
 	x.c.Print("  Messages before auto-compact: ~" + dbPlanItoa(messages) + " at typical message size")
 	x.c.Print("  " + dbPlanListingMessage(product))
 	x.c.Print("  " + dbPlanConnectorMessage(product))
 	x.c.Print("\n  DEGRADATION RISK")
-	x.c.Print("    Current startup fill:  " + dbDetectFixed(fill*100, 0) + "% (" + dbDetectComma(overhead) + ") -- " + band)
+	x.c.Print("    Current startup fill:  " + dbDetectFixed(fill*100, 0) + "% (" + ledger.DbDetectComma(overhead) + ") -- " + band)
 	x.c.Print("    Quality estimate:      " + grade + " (" + dbPlanItoa(quality) + "/100) (" + curve +
 		" MRCR curve at this fill level; heuristic, not measured)")
-	x.c.Print("    Next danger zone:      " + dbDetectComma(window/2) + " (50%, \"lost in the middle\" begins)")
+	x.c.Print("    Next danger zone:      " + ledger.DbDetectComma(window/2) + " (50%, \"lost in the middle\" begins)")
 	note := ""
 	if compact.UserOverride {
 		note = " (" + compact.Source + ")"
 	}
-	x.c.Print("    Auto-compact fires at: ~" + dbDetectComma(compact.Tokens) + note +
+	x.c.Print("    Auto-compact fires at: ~" + ledger.DbDetectComma(compact.Tokens) + note +
 		" (context is rewritten to a summary; Token Optimizer restores what the summary drops)")
 	if len(top) > 0 {
 		x.c.Print("\n  TOP OFFENDERS")
 		for i, o := range top {
-			x.c.Print(fmt.Sprintf("    %d. %s: %s tokens", i+1, o.detail, dbDetectComma(o.tokens)))
+			x.c.Print(fmt.Sprintf("    %d. %s: %s tokens", i+1, o.detail, ledger.DbDetectComma(o.tokens)))
 		}
 	}
 	if win != nil {
@@ -193,7 +197,7 @@ func avQuick(x *avCtx, args []string) int {
 	}
 	if memLines > 200 {
 		x.c.Print("\n  MEMORY.md: " + dbPlanItoa(memLines) + " lines (" + dbPlanItoa(memLines-200) + " over 200-line visible limit)")
-		x.c.Print(mcCmdText(x.c.plan.root, "    Run: python3 $MEASURE_PY memory-review  (structural breakdown + fix suggestions)"))
+		x.c.Print(keepwarm.McCmdText(x.c.Plan.Root, "    Run: python3 $MEASURE_PY memory-review  (structural breakdown + fix suggestions)"))
 	}
 	if coaching != nil {
 		x.c.Print("\n  COACHING INSIGHT")
@@ -209,7 +213,7 @@ func avQuick(x *avCtx, args []string) int {
 		}
 	}
 	x.c.Print("\n  Full audit + fixes: /token-optimizer")
-	x.c.Print(mcCmdText(x.c.plan.root, "  Health check: python3 $MEASURE_PY doctor"))
+	x.c.Print(keepwarm.McCmdText(x.c.Plan.Root, "  Health check: python3 $MEASURE_PY doctor"))
 	x.c.Print("")
 	avAutoSnapshot(x, comps, totals, window)
 	return 0
@@ -254,7 +258,7 @@ func avUnusedSkillsWin(x *avCtx, skills pyx.JsonObj, product dbPlanProductCheck)
 
 // avAutoSnapshot is _auto_snapshot: kept for drift detection, never fails.
 func avAutoSnapshot(x *avCtx, comps, totals pyx.JsonObj, window int64) {
-	dir := filepath.Join(x.c.snap, "auto-snapshots")
+	dir := filepath.Join(x.c.Snap, "auto-snapshots")
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
@@ -298,6 +302,6 @@ func avAutoSnapshot(x *avCtx, comps, totals pyx.JsonObj, window int64) {
 			}
 		}
 	}
-	body := strings.ReplaceAll(qualitypkg.JsonDumpsIndent(snap, true), "\n", ssStructFdopenNL)
+	body := strings.ReplaceAll(qualitypkg.JsonDumpsIndent(snap, true), "\n", settings.SsStructFdopenNL)
 	_ = os.WriteFile(filepath.Join(dir, "snap_"+now.Format("20060102_150405")+".json"), []byte(body), 0o600)
 }

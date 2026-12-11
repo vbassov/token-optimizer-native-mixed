@@ -646,7 +646,7 @@ func (r *detcRedactor) redact(text string) string {
 			pyx.PtQFail("deterministic_candidates: " + msg)
 		}
 		r.used = true
-		r.firstAt = r.x.c.err.Len()
+		r.firstAt = r.x.c.Err.Len()
 	}
 	out, ok := redact.RedactCredentials(text, false)
 	if !ok {

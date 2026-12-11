@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package keepwarm
 
 import (
 	"encoding/json"
@@ -57,7 +57,7 @@ func TestHwKwExtractCwdReplaceDecode(t *testing.T) {
 	if err := os.WriteFile(tp, []byte(data), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	c := &dkModCtx{e: &store.ColEnv{Env: &platform.Env{}}}
+	c := &DkModCtx{E: &store.ColEnv{Env: &platform.Env{}}}
 	if got := c.kwExtractCwd(tp); got != proj {
 		t.Errorf("kwExtractCwd = %q, want %q", got, proj)
 	}

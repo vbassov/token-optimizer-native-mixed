@@ -8,8 +8,8 @@ package main
 // raises ImportError, which it swallows: the step does nothing at all (no
 // output, no stderr, no file). Elsewhere it hands off.
 //
-// session_text reuses the SubagentStart port (ch_hint.go: chHintEnabled,
-// chProjectRoot, chIndexComplete, chHintText, chCleanHints) and adds what that
+// session_text reuses the SubagentStart port (ch_hint.go: codemap.ChHintEnabled,
+// codemap.ChProjectRoot, codemap.ChIndexComplete, codemap.ChHintText, codemap.ChCleanHints) and adds what that
 // port hands off: warm_index's detached index build (`tokopt codemap refresh`,
 // the native codemap.py) when the index is missing or incomplete and no fresh
 // .building lock exists.
@@ -22,6 +22,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -37,12 +40,12 @@ func init() {
 }
 
 // ssCodemapCleanup is codemap_hint.cleanup_old_indexes_daily().
-func ssCodemapCleanup(c *ssCtx) {
+func ssCodemapCleanup(c *settings.SsCtx) {
 	// Windows: `import fcntl` raises ImportError inside the try -> pass.
 }
 
 // ssCodemapHint is _sub_codemap_hint: print the hint when there is one.
-func ssCodemapHint(c *ssCtx) {
+func ssCodemapHint(c *settings.SsCtx) {
 	if text := ssCodemapSessionText(c); text != "" {
 		c.Print(text)
 	}
@@ -50,7 +53,7 @@ func ssCodemapHint(c *ssCtx) {
 
 // ssCodemapSessionText is codemap_hint.session_text(hook_input). Whatever the
 // ch_hint helpers refuse hands off with their reason.
-func ssCodemapSessionText(c *ssCtx) string {
+func ssCodemapSessionText(c *settings.SsCtx) string {
 	saved := platform.PtWhy
 	platform.PtWhy = ""
 	defer func() { platform.PtWhy = saved }()
@@ -59,18 +62,18 @@ func ssCodemapSessionText(c *ssCtx) string {
 		pyx.PtQFail("codemap_" + platform.PtHandOffReason("plan"))
 	}
 
-	enabled, ok := chHintEnabled()
+	enabled, ok := codemap.ChHintEnabled()
 	if !ok {
 		fail("flags")
 	}
 	if !enabled {
 		return ""
 	}
-	cwd, exact := pyx.StrOrEmpty(c.in, "cwd")
+	cwd, exact := pyx.StrOrEmpty(c.In, "cwd")
 	if !exact {
 		fail("payload")
 	}
-	root, found, ok := chProjectRoot(cwd)
+	root, found, ok := codemap.ChProjectRoot(cwd)
 	if !ok {
 		fail("cwd")
 	}
@@ -86,7 +89,7 @@ func ssCodemapSessionText(c *ssCtx) string {
 	db := filepath.Join(dbDir, hex.EncodeToString(sum[:])[:16]+"-bounded-v1.db")
 
 	// warm_index(root)
-	complete, ok := chIndexComplete(db)
+	complete, ok := codemap.ChIndexComplete(db)
 	if !ok {
 		fail("index")
 	}
@@ -104,21 +107,21 @@ func ssCodemapSessionText(c *ssCtx) string {
 		}
 	}
 
-	sid, exact := pyx.StrOrEmpty(c.in, "session_id")
+	sid, exact := pyx.StrOrEmpty(c.In, "session_id")
 	if !exact {
 		fail("payload")
 	}
 	if sid == "" {
 		return ""
 	}
-	agentID, exact := pyx.StrOrEmpty(c.in, "agent_id")
+	agentID, exact := pyx.StrOrEmpty(c.In, "agent_id")
 	if !exact {
 		fail("payload")
 	}
 	if agentID != "" {
 		sid += ":" + agentID
 	}
-	hint, ok := chHintText(db)
+	hint, ok := codemap.ChHintText(db)
 	if !ok {
 		fail("hint_text")
 	}
@@ -127,7 +130,7 @@ func ssCodemapSessionText(c *ssCtx) string {
 	// plan only reads files this step does not touch).
 	ssRoutingPlanFor(c)
 
-	chCleanHints(dbDir, c.now)
+	codemap.ChCleanHints(dbDir, c.Now)
 	sh := sha256.Sum256([]byte(sid))
 	marker := filepath.Join(dbDir, "hint-"+hex.EncodeToString(sh[:]))
 	f, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
@@ -142,10 +145,10 @@ func ssCodemapSessionText(c *ssCtx) string {
 // to be complete: a fresh .building lock means a build is running (False);
 // otherwise write the lock and start the detached build (its result). Every
 // failure is False (warm_index catches Exception).
-func ssCodemapWarm(c *ssCtx, root, db string) bool {
+func ssCodemapWarm(c *settings.SsCtx, root, db string) bool {
 	lock := strings.TrimSuffix(db, ".db") + ".building"
 	if st, err := os.Stat(lock); err == nil {
-		if time.Since(st.ModTime()).Seconds() < chLockFreshS {
+		if time.Since(st.ModTime()).Seconds() < codemap.ChLockFreshS {
 			return false
 		}
 	} else if !os.IsNotExist(err) {
@@ -170,8 +173,8 @@ func ssCodemapWarm(c *ssCtx, root, db string) bool {
 	}
 	argv := []string{self, "codemap", "refresh", "--root", root, "--budget", "120", "--quiet", "--background"}
 	var env []string
-	if c.plan.env != nil {
-		env = platform.SetEnv(append([]string(nil), c.plan.env...), "TOKEN_OPTIMIZER_RUNTIME", "claude")
+	if c.Plan.Env != nil {
+		env = platform.SetEnv(append([]string(nil), c.Plan.Env...), "TOKEN_OPTIMIZER_RUNTIME", "claude")
 	}
 	cwd, _ := os.Getwd()
 	return ssCodemapSpawn(argv, env, cwd)

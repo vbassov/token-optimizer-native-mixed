@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
@@ -106,7 +108,7 @@ func ptDetectRunner(command string) string {
 	if pyx.StripSpace(command) == "" {
 		return ""
 	}
-	toks, err := ptShlexSplit(command)
+	toks, err := settings.PtShlexSplit(command)
 	if err != nil || len(toks) == 0 {
 		return ""
 	}

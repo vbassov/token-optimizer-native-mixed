@@ -1,4 +1,4 @@
-package main
+package checkpoint
 
 // ss_compact_restore.go: _sub_compact_restore_compact, i.e.
 // measure.compact_restore(session_id, is_compact=True) (continuity.py
@@ -6,10 +6,10 @@ package main
 //
 //	_print_checkpoint_body            ssCheckpointBody
 //	_extract/_remove_checkpoint_section ssSplitSection
-//	_neutralize_recovered_body        ssNeutralize
+//	_neutralize_recovered_body        SsNeutralize
 //	_merge_earlier_checkpoint_context ssMergeEarlier (+ _merge_norm, _checkpoint_time_label)
 //	_print_intel_digest               ssIntelDigest (+ context_pressure.should_inject / log_suppression)
-//	_checkpoint_restore_recovery_tokens + SessionStore.get_active_read_tokens  ssActiveReadTokens
+//	_checkpoint_restore_recovery_tokens + SessionStore.get_active_read_tokens  SsActiveReadTokens
 //	trends._log_savings_event("checkpoint_restore", ...)  ssPlanRestoreCredit / ssRestoreCredit.write
 //
 // Order: everything read-only is decided first (body, merge, the savings row's
@@ -24,6 +24,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -62,21 +64,21 @@ func ssRoleLineRe() *regexp2.Regexp {
 	return ssRoleRe
 }
 
-func ssCompactRestoreStep(c *ssCtx) {
+func ssCompactRestoreStep(c *settings.SsCtx) {
 	if !restoreBudget(c) {
 		return
 	}
-	sid := ssSIDArg(c.in["session_id"])
-	c.out.WriteString(ssCompactRestore(c, sid))
+	sid := SsSIDArg(c.In["session_id"])
+	c.Out.WriteString(SsCompactRestore(c, sid))
 }
 
-// ssCompactRestore is compact_restore(sid, is_compact=True): the text it prints.
-func ssCompactRestore(c *ssCtx, sid string) string {
-	e := c.env
+// SsCompactRestore is compact_restore(sid, is_compact=True): the text it prints.
+func SsCompactRestore(c *settings.SsCtx, sid string) string {
+	e := c.Env
 	if sid == "" {
 		return "" // sid_safe None: nothing restores
 	}
-	cps := ssCheckpoints(e)
+	cps := SsCheckpoints(e)
 	if len(cps) == 0 {
 		return ""
 	}
@@ -126,7 +128,7 @@ func ssCompactRestore(c *ssCtx, sid string) string {
 	if !inject.normal {
 		c.Warn("[Token Optimizer] Suppressed intel_digest (context pressure: " + inject.level + ")\n")
 	}
-	s := store.NewPtStore(c.snap, sidSafe)
+	s := store.NewPtStore(c.Snap, sidSafe)
 	db, err := s.Connect()
 	digest, est := "", int64(0)
 	if err == nil {
@@ -134,11 +136,11 @@ func ssCompactRestore(c *ssCtx, sid string) string {
 		if inject.normal {
 			digest = ssIntelDigest(db)
 		}
-		est = ssActiveReadTokens(db)
+		est = SsActiveReadTokens(db)
 	}
 	s.Close()
 	out.WriteString(digest)
-	ptBook(func() { credit.write(e, est) }) // booked once the restored text reached the host
+	PtBook(func() { credit.write(e, est) }) // booked once the restored text reached the host
 	return out.String()
 }
 
@@ -178,14 +180,14 @@ func ssCheckpointBody(e *platform.Env, path, prefix, mergedBody string) string {
 			break
 		}
 	}
-	body = ssNeutralize(body, 4000)
+	body = SsNeutralize(body, 4000)
 	pinned := ""
 	if pinnedRaw != "" {
-		pinned = ssNeutralize(pinnedRaw, 800)
+		pinned = SsNeutralize(pinnedRaw, 800)
 	}
 	merged := ""
 	if mergedBody != "" {
-		merged = ssNeutralize(mergedBody, 1500)
+		merged = SsNeutralize(mergedBody, 1500)
 	}
 	bodyOK, pinnedOK := pyx.StripSpace(body) != "", pyx.StripSpace(pinned) != ""
 	if !bodyOK && !pinnedOK {
@@ -237,10 +239,10 @@ func ssSplitSection(body, title string) (section, rest string, found bool) {
 	return section, strings.Join(restLines, "\n"), true
 }
 
-// ssNeutralize is _neutralize_recovered_body(text, limit); limit redact.RdNoCut is
+// SsNeutralize is _neutralize_recovered_body(text, limit); limit redact.RdNoCut is
 // limit=None (no cut). The text is redacted BEFORE the cut (a cut secret
 // matches no pattern); no redactor, no text (fail closed, one trace line).
-func ssNeutralize(text string, limit int) string {
+func SsNeutralize(text string, limit int) string {
 	if text == "" {
 		return ""
 	}
@@ -281,7 +283,7 @@ func ssNeutralize(text string, limit int) string {
 
 // ssMergeNorm is _merge_norm(x): " ".join(str(x or "").lower().split())[:160].
 func ssMergeNorm(x any) string {
-	return pyx.RuneHead(strings.Join(pyx.SplitSpace(upsLower(upsScalarText(x))), " "), 160)
+	return pyx.RuneHead(strings.Join(pyx.SplitSpace(UpsLower(UpsScalarText(x))), " "), 160)
 }
 
 // ssIterOrRaise is `for x in (v or [])` where Python would raise out of
@@ -317,7 +319,7 @@ func ssMergeEarlier(e *platform.Env, primary quality.PtQCheckpoint, older []qual
 		if outcome, _ := pyx.PtQGet(chk, "outcome", nil).(string); outcome != "completed" {
 			continue
 		}
-		succeeded[ssMergeNorm(upsFmtAny(pyx.PtQGet(chk, "tool", ""))+" "+upsFmtAny(pyx.PtQGet(chk, "target", "")))] = true
+		succeeded[ssMergeNorm(UpsFmtAny(pyx.PtQGet(chk, "tool", ""))+" "+UpsFmtAny(pyx.PtQGet(chk, "target", "")))] = true
 		succeeded[ssMergeNorm(pyx.PtQGet(chk, "target", ""))] = true
 	}
 	primaryNorm := map[string]bool{}
@@ -341,7 +343,7 @@ func ssMergeEarlier(e *platform.Env, primary quality.PtQCheckpoint, older []qual
 	seen := map[string]bool{}
 	counts := map[string]int{}
 	add := func(kind, stamp string, raw any) {
-		text := pyx.RuneHead(strings.Join(pyx.SplitSpace(upsScalarText(raw)), " "), 300)
+		text := pyx.RuneHead(strings.Join(pyx.SplitSpace(UpsScalarText(raw)), " "), 300)
 		n := ssMergeNorm(text)
 		if n == "" || seen[n] || primaryNorm[n] {
 			return
@@ -374,7 +376,7 @@ func ssMergeEarlier(e *platform.Env, primary quality.PtQCheckpoint, older []qual
 			if !isObj {
 				continue
 			}
-			nt := ssMergeNorm(upsFmtAny(pyx.PtQGet(de, "tool", "")) + " " + upsFmtAny(pyx.PtQGet(de, "target", "")))
+			nt := ssMergeNorm(UpsFmtAny(pyx.PtQGet(de, "tool", "")) + " " + UpsFmtAny(pyx.PtQGet(de, "target", "")))
 			nt2 := ssMergeNorm(pyx.PtQGet(de, "target", ""))
 			if succeeded[nt] || (nt2 != "" && succeeded[nt2]) {
 				continue
@@ -493,9 +495,9 @@ func ssIntelDigest(db *platform.SqlDB) string {
 	return strings.Join(parts, "\n") + "\n"
 }
 
-// ssActiveReadTokens is _checkpoint_restore_recovery_tokens(sid, 0) on an
+// SsActiveReadTokens is _checkpoint_restore_recovery_tokens(sid, 0) on an
 // open store: min(cap, max(0, get_active_read_tokens())), 0 on any error.
-func ssActiveReadTokens(db *platform.SqlDB) int64 {
+func SsActiveReadTokens(db *platform.SqlDB) int64 {
 	rows, err := db.Query("SELECT COALESCE(tokens_est, 0) AS t FROM file_reads WHERE read_count >= ? "+
 		"ORDER BY last_access DESC LIMIT ?", int64(2), int64(25))
 	if err != nil || !ssRowsDecodable(rows) {
@@ -587,6 +589,6 @@ func (cr *ssRestoreCredit) write(e *platform.Env, est int64) {
 	}
 	// A trends.db that stays locked past a short wait queues the row for
 	// collect (trends_spool.go) instead of holding SessionStart up to 5 s.
-	store.TrendsWriteOrSpool(path, ptSavingsRow("checkpoint_restore", est, float64(est)*cr.rate/1e6, cr.sid, cr.uuid, detail,
+	store.TrendsWriteOrSpool(path, PtSavingsRow("checkpoint_restore", est, float64(est)*cr.rate/1e6, cr.sid, cr.uuid, detail,
 		cr.model, cr.unjoinable, platform.PtRunOrigin()))
 }

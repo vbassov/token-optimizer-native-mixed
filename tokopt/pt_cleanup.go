@@ -7,11 +7,12 @@ package main
 
 import (
 	"encoding/json"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -58,16 +59,6 @@ func ptSnapshotCandidates() ([]string, bool) {
 	return out, true
 }
 
-// ptReadDirUnsorted lists a directory in os.scandir order.
-func ptReadDirUnsorted(dir string) ([]fs.DirEntry, error) {
-	d, err := os.Open(dir)
-	if err != nil {
-		return nil, err
-	}
-	defer d.Close()
-	return d.ReadDir(-1)
-}
-
 // ptArchiveSessionLease is the per-session lock of tool-archive/<sid>, kept in
 // <root>/.locks (root is the tool-archive dir). It only guards writes and
 // removals of the session's archive: the OS lock <sid>.lease.lock comes
@@ -78,7 +69,7 @@ func ptArchiveSessionLease(root, sid string, acquireTimeout float64, cohortThrot
 
 func ptSweepLockCandidates(root string, now float64) {
 	locks := filepath.Join(root, ".locks")
-	entries, err := ptReadDirUnsorted(locks)
+	entries, err := settings.PtReadDirUnsorted(locks)
 	if err != nil {
 		return
 	}
@@ -121,7 +112,7 @@ func ptTreeUsage(dir string) (int64, int64) {
 	var files, total int64
 	var walk func(d string)
 	walk = func(d string) {
-		entries, err := ptReadDirUnsorted(d)
+		entries, err := settings.PtReadDirUnsorted(d)
 		if err != nil {
 			return
 		}
@@ -153,7 +144,7 @@ type ptEntry struct {
 
 // ptPruneEntries is _prune_session_entries.
 func ptPruneEntries(dir string, cutoff *float64, filesNeeded, bytesNeeded int64) {
-	all, err := ptReadDirUnsorted(dir)
+	all, err := settings.PtReadDirUnsorted(dir)
 	if err != nil {
 		return
 	}
@@ -193,7 +184,7 @@ func ptPruneEntries(dir string, cutoff *float64, filesNeeded, bytesNeeded int64)
 		return
 	}
 	retained := map[string]bool{}
-	if left, err := ptReadDirUnsorted(dir); err == nil {
+	if left, err := settings.PtReadDirUnsorted(dir); err == nil {
 		for _, e := range left {
 			if strings.HasSuffix(e.Name(), ".json") {
 				retained[strings.TrimSuffix(e.Name(), ".json")] = true
@@ -243,7 +234,7 @@ func ptCleanupOldArchives(roots []string, skipSID string) {
 			continue
 		}
 		ptSweepLockCandidates(root, now)
-		cands, err := ptReadDirUnsorted(root)
+		cands, err := settings.PtReadDirUnsorted(root)
 		if err != nil {
 			continue
 		}

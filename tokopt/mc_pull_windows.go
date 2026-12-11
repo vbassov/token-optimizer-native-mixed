@@ -13,6 +13,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -115,70 +118,17 @@ func runPullCheckpoint(args []string) int {
 	prompt, cwd, sid, help, errMsg := mcPullArgs(args)
 	switch {
 	case help:
-		_, _ = io.WriteString(ptTextStdout(os.Stdout), mcCmdText(dbcore.ExFindPluginRoot(), mcPullHelp))
+		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), keepwarm.McCmdText(dbcore.ExFindPluginRoot(), mcPullHelp))
 		return 0
 	case errMsg != "":
-		_, _ = io.WriteString(ptTextStdout(os.Stderr), mcCmdText(dbcore.ExFindPluginRoot(), mcPullUsage+"pull_checkpoint.py: error: ")+errMsg+"\n")
+		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), keepwarm.McCmdText(dbcore.ExFindPluginRoot(), mcPullUsage+"pull_checkpoint.py: error: ")+errMsg+"\n")
 		return 2
 	}
 	return mcRun(func(e *platform.Env, out *strings.Builder) int {
-		mcPullKnobs(e)
+		checkpoint.McPullKnobs(e)
 		out.WriteString(mcPullCheckpoint(e, prompt, cwd, sid) + "\n")
 		return 0
 	})
-}
-
-// mcPullKnobs reads the relevance knobs measure.py takes from the environment
-// at import time (_float_env / _int_env, then _clamp), with the warning a
-// value float()/int() rejects prints.
-func mcPullKnobs(e *platform.Env) {
-	clamp := func(v, lo, hi float64) float64 {
-		if v != v {
-			return lo
-		}
-		return max(lo, min(hi, v))
-	}
-	warn := func(key, raw, def string) {
-		_, _ = io.WriteString(ptTextStdout(os.Stderr), "[Token Optimizer] Warning: invalid "+key+"="+
-			pyx.ReprStr(raw)+", using default "+def+"\n")
-	}
-	floatEnv := func(key string, def float64, defText string) float64 {
-		raw, _ := e.Getenv(key)
-		if raw = pyx.StripSpace(raw); raw == "" {
-			return def
-		}
-		v, valid, sure := pyx.ParseFloatStr(raw)
-		if !sure {
-			pyx.PtQFail("a relevance knob float() may read differently")
-		}
-		if !valid {
-			warn(key, raw, defText)
-			return def
-		}
-		return v
-	}
-	ssRelevanceThreshold = clamp(floatEnv("TOKEN_OPTIMIZER_CHECKPOINT_RELEVANCE_THRESHOLD", 0.25, "0.25"), 0.1, 0.9)
-	ssRelevanceBonusFloor = clamp(floatEnv("TOKEN_OPTIMIZER_RELEVANCE_RESUME_BONUS_PRECISION_FLOOR", 0.5, "0.5"), 0.0, 0.99)
-	ssRelevanceIDFCap = clamp(floatEnv("TOKEN_OPTIMIZER_RELEVANCE_IDF_CAP", 3.0, "3.0"), 1.0, 100.0)
-	ssRelevancePathTFW = clamp(floatEnv("TOKEN_OPTIMIZER_RELEVANCE_PATH_TF_WEIGHT", 0.5, "0.5"), 0.0, 2.0)
-	capV := 8.0
-	if raw, _ := e.Getenv("TOKEN_OPTIMIZER_RELEVANCE_PATH_TF_CAP"); pyx.StripSpace(raw) != "" {
-		n, valid, sure := pyx.IntStr(raw)
-		switch {
-		case !sure && valid:
-			capV = 50 // beyond int64: _clamp keeps the bound
-			if strings.HasPrefix(pyx.StripSpace(raw), "-") {
-				capV = 1
-			}
-		case !sure:
-			pyx.PtQFail("a relevance knob int() may read differently")
-		case !valid:
-			warn("TOKEN_OPTIMIZER_RELEVANCE_PATH_TF_CAP", pyx.StripSpace(raw), "8")
-		default:
-			capV = float64(n)
-		}
-	}
-	ssRelevancePathTFCap = int(clamp(capV, 1, 50))
 }
 
 // mcPullCheckpoint is pull_checkpoint(prompt, session_id, cwd): every failure
@@ -198,7 +148,7 @@ func mcPullBest(e *platform.Env, prompt, cwd, sid string) string {
 			sidSafe = ""
 		}
 	}
-	cps := ssCheckpoints(e)
+	cps := checkpoint.SsCheckpoints(e)
 	var cands []quality.PtQCheckpoint
 	for _, cp := range cps[:min(mcPullScanBound, len(cps))] {
 		if sidSafe != "" && strings.Contains(cp.Filename, sidSafe) {
@@ -209,22 +159,22 @@ func mcPullBest(e *platform.Env, prompt, cwd, sid string) string {
 	if len(cands) == 0 {
 		return mcPullNoMatch
 	}
-	scorer := &ssScorer{e: e, pool: cands, docs: map[string]map[string]bool{}}
+	scorer := &checkpoint.SsScorer{E: e, Pool: cands, Docs: map[string]map[string]bool{}}
 	best, bestScore := -1, 0.0
 	for i, cp := range cands {
 		if s := mcPullScore(scorer, prompt, cp, cwd); s > bestScore {
 			best, bestScore = i, s
 		}
 	}
-	if best < 0 || bestScore < ssRelevanceThreshold {
+	if best < 0 || bestScore < checkpoint.SsRelevanceThreshold {
 		return mcPullNoMatch
 	}
 	return mcPullFormat(e, cands[best], bestScore)
 }
 
 // mcPullScore is checkpoint_relevance_score inside `except Exception: s = 0.0`.
-func mcPullScore(scorer *ssScorer, prompt string, cp quality.PtQCheckpoint, cwd string) float64 {
-	return platform.SkipOr(0.0, func() float64 { return scorer.score(prompt, cp, cwd) })
+func mcPullScore(scorer *checkpoint.SsScorer, prompt string, cp quality.PtQCheckpoint, cwd string) float64 {
+	return platform.SkipOr(0.0, func() float64 { return scorer.Score(prompt, cp, cwd) })
 }
 
 func mcPullFormat(e *platform.Env, cp quality.PtQCheckpoint, score float64) string {
@@ -278,7 +228,7 @@ func mcPullBody(e *platform.Env, path string) string {
 	if len(kept) == 0 {
 		return ""
 	}
-	return ssNeutralize(strings.Join(kept, "\n"), 4000)
+	return checkpoint.SsNeutralize(strings.Join(kept, "\n"), 4000)
 }
 
 // mcPullList is `(sidecar.get(key) or [])`, which Python slices.
@@ -304,19 +254,19 @@ func mcPullList(sidecar pyx.JsonObj, key string) []any {
 func mcPullSummary(e *platform.Env, path string) string {
 	sidecar := quality.ReadCheckpointSidecar(e, path)
 	var bits []string
-	if task := upsSafeRecovered(pyx.PtQGet(sidecar, "active_task", nil), 200); task != "" {
+	if task := checkpoint.UpsSafeRecovered(pyx.PtQGet(sidecar, "active_task", nil), 200); task != "" {
 		bits = append(bits, "active_task: "+task)
 	}
 	decisions := mcPullList(sidecar, "decisions")
 	for _, d := range decisions[:min(5, len(decisions))] {
-		if s := upsSafeRecovered(d, 160); s != "" {
+		if s := checkpoint.UpsSafeRecovered(d, 160); s != "" {
 			bits = append(bits, "- decision: "+s)
 		}
 	}
 	modified := mcPullList(sidecar, "modified_files")
 	var names []string
 	for _, mf := range modified[:min(8, len(modified))] {
-		p := ssPathOf(mf)
+		p := checkpoint.SsPathOf(mf)
 		if !pyx.PtQTruthy(p) {
 			continue
 		}
@@ -324,7 +274,7 @@ func mcPullSummary(e *platform.Env, path string) string {
 		if !isStr {
 			pyx.PtQFail("modified file path that is a list or object")
 		}
-		if name := upsSafeRecovered(quality.PtQPathName(s), 120); name != "" {
+		if name := checkpoint.UpsSafeRecovered(quality.PtQPathName(s), 120); name != "" {
 			names = append(names, name)
 		}
 	}

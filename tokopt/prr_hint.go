@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -24,12 +26,6 @@ const (
 	prrHintFollowAvoidedTk = 5000        // _HINT_FOLLOW_AVOIDED_TOKENS
 )
 
-// prrHintClaim is a decided claim_hint_follow for this read.
-type prrHintClaim struct {
-	keys []string
-	sav  *prrSavings
-}
-
 // prrHintMatch says whether an uncredited, fresh hint_serves row names this
 // file (the normalized path or the raw one). anyRow is the caller's cheap
 // "is any row uncredited and fresh" probe: without one, nothing is looked up
@@ -38,7 +34,7 @@ func prrHintMatch(db *platform.SqlDB, filePath string, anyRow bool) (hit bool, k
 	if !anyRow {
 		return false, nil, true
 	}
-	norm, ok := prrTry(func() string { return upsNormalizeHintPath(filePath) })
+	norm, ok := codemap.PrrTry(func() string { return upsNormalizeHintPath(filePath) })
 	if !ok {
 		return false, nil, false
 	}
@@ -52,29 +48,29 @@ func prrHintMatch(db *platform.SqlDB, filePath string, anyRow bool) (hit bool, k
 }
 
 // prrPlanHint plans the savings row of a matched claim; false = hand off.
-func prrPlanHint(job *prrJob, view *prrView, filePath string) bool {
-	sv, ok := prrPlanSavings("hint_followed", prrHintFollowAvoidedTk, job.sid, "hint->read: "+redact.RdSafePath(codesum.PrrBaseName(filePath)))
+func prrPlanHint(job *checkpoint.PrrJob, view *checkpoint.PrrView, filePath string) bool {
+	sv, ok := codemap.PrrPlanSavings("hint_followed", prrHintFollowAvoidedTk, job.Sid, "hint->read: "+redact.RdSafePath(codesum.PrrBaseName(filePath)))
 	if !ok {
 		return false
 	}
-	job.hint = &prrHintClaim{keys: view.hintKeys, sav: sv}
+	job.Hint = &checkpoint.PrrHintClaim{Keys: view.HintKeys, Sav: sv}
 	return true
 }
 
 // run is claim_hint_follow plus the savings row; every failure is swallowed
 // (the caller wraps it in try/except Exception: pass).
-func prrHintClaimRun(h *prrHintClaim, snap string, db *platform.SqlDB) {
+func prrHintClaimRun(h *checkpoint.PrrHintClaim, snap string, db *platform.SqlDB) {
 	if h == nil {
 		return
 	}
 	fresh := platform.PtNow() - prrHintFollowMaxAge
 	row, err := db.QueryRow("SELECT 1 FROM hint_serves WHERE file_path IN (?, ?) AND credited = 0 AND served_at >= ? LIMIT 1",
-		h.keys[0], h.keys[1], fresh)
+		h.Keys[0], h.Keys[1], fresh)
 	if err != nil || row == nil {
 		return
 	}
 	n, err := db.Exec("UPDATE hint_serves SET credited = 1 WHERE file_path IN (?, ?) AND credited = 0 AND served_at >= ?",
-		h.keys[0], h.keys[1], fresh)
+		h.Keys[0], h.Keys[1], fresh)
 	if err != nil {
 		_ = db.Rollback()
 		return
@@ -84,6 +80,6 @@ func prrHintClaimRun(h *prrHintClaim, snap string, db *platform.SqlDB) {
 		return
 	}
 	if n > 0 {
-		write(h.sav, snap)
+		codemap.Write(h.Sav, snap)
 	}
 }

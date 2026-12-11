@@ -22,6 +22,9 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -470,9 +473,9 @@ func (j *ptArchiveJob) run(r *quality.PtRun) string {
 	est, err := os.Lstat(filepath.Join(archiveDir, j.key+".json"))
 	entryExists := err == nil && est.Mode().IsRegular()
 	if j.agentOrig > 0 {
-		ptLogCompressionEvent(r.Snap, ptCompressionEvent{feature: "agent_result_skeleton", sessionID: j.sid,
-			commandPattern: "agent", tier: "opportunity", detail: "would-be head+tail; harm_proxy=39.1%",
-			originalTokens: j.agentOrig, compressedTokens: j.agentWould})
+		ptLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: "agent_result_skeleton", SessionID: j.sid,
+			CommandPattern: "agent", Tier: "opportunity", Detail: "would-be head+tail; harm_proxy=39.1%",
+			OriginalTokens: j.agentOrig, CompressedTokens: j.agentWould})
 	}
 	if j.insertRow {
 		index, idxTrunc := ptBoundIndex(j.safeResponse)
@@ -522,60 +525,54 @@ func (j *ptArchiveJob) cleanupIfDue(r *quality.PtRun) {
 
 // ---- compression_log -----------------------------------------------------------
 
-type ptCompressionEvent struct {
-	feature, sessionID, commandPattern, tier, detail string
-	originalTokens, compressedTokens                 int64
-	verified, qualityPreserved                       bool
-}
-
 // ptLogCompressionEvent is compression_log.log_compression_event with
 // explicit token counts; inside a runner the row waits for the answer it is
-// booked for (ptBook).
-func ptLogCompressionEvent(snap string, ev ptCompressionEvent) {
-	ptBook(func() { ptWriteCompressionEvent(snap, ev) })
+// booked for (checkpoint.PtBook).
+func ptLogCompressionEvent(snap string, ev checkpoint.PtCompressionEvent) {
+	checkpoint.PtBook(func() { ptWriteCompressionEvent(snap, ev) })
 }
 
-func ptWriteCompressionEvent(snap string, ev ptCompressionEvent) {
+func ptWriteCompressionEvent(snap string, ev checkpoint.PtCompressionEvent) {
 	ratio := 0.0
-	if ev.originalTokens > 0 {
-		ratio, _ = strconv.ParseFloat(strconv.FormatFloat(1.0-float64(ev.compressedTokens)/float64(ev.originalTokens), 'f', 4, 64), 64)
+	if ev.OriginalTokens > 0 {
+		ratio, _ = strconv.ParseFloat(strconv.FormatFloat(1.0-float64(ev.CompressedTokens)/float64(ev.OriginalTokens), 'f', 4, 64), 64)
 	}
 	// session_id / command_pattern are always str in the callers ported here
 	// (possibly ""); detail is None when not given.
-	var feature, session, cmd, detail any = ev.feature, ev.sessionID, ev.commandPattern, nil
+	var feature, session, cmd, detail any = ev.Feature, ev.SessionID, ev.CommandPattern, nil
 	red := func(s string) (string, bool) { return redact.RedactCredentials(s, false) }
 	okAll := true
-	if ev.feature != "" {
-		f, ok := red(ev.feature)
+	if ev.Feature != "" {
+		f, ok := red(ev.Feature)
 		okAll = okAll && ok
 		feature = f
 	}
-	if ev.sessionID != "" {
-		s, ok := red(ev.sessionID)
+	if ev.SessionID != "" {
+		s, ok := red(ev.SessionID)
 		okAll = okAll && ok
 		session = s
 	}
-	if ev.commandPattern != "" {
-		c, ok := red(ev.commandPattern)
+	if ev.CommandPattern != "" {
+		c, ok := red(ev.CommandPattern)
 		okAll = okAll && ok
 		cmd = c
 	}
-	if ev.detail != "" {
-		d, ok := red(ev.detail)
+	if ev.Detail != "" {
+		d, ok := red(ev.Detail)
 		okAll = okAll && ok
 		detail = d
 	}
 	if !okAll {
 		feature, session, cmd, detail = "unknown", nil, nil, nil
 	}
-	tier := ev.tier
+	tier := ev.Tier
 	switch tier {
 	case "measured", "estimated", "opportunity":
 	default:
 		tier = "estimated"
 	}
 	var uuid any
-	if s, ok := session.(string); ok && ptIsUUID(s) {
+	if s, ok := session.(string); ok && codemap.PtIsUUID(s) {
 		switch s {
 		case "unknown", "test-123", "perf_test", "regtest", "demo":
 		default:
@@ -598,8 +595,8 @@ func ptWriteCompressionEvent(snap string, ev ptCompressionEvent) {
 	row := &store.TrendsRow{Table: "compression_events",
 		Cols: []string{"timestamp", "session_id", "session_uuid", "feature", "command_pattern", "original_tokens",
 			"compressed_tokens", "compression_ratio", "quality_preserved", "verified", "detail", "model", "tier", "origin"},
-		Vals: []any{pyx.PtPyNowISO(time.Now()), session, uuid, feature, cmd, ev.originalTokens, ev.compressedTokens, ratio,
-			b2i(ev.qualityPreserved), b2i(ev.verified), detail, model, tier, platform.PtRunOrigin()}}
+		Vals: []any{pyx.PtPyNowISO(time.Now()), session, uuid, feature, cmd, ev.OriginalTokens, ev.CompressedTokens, ratio,
+			b2i(ev.QualityPreserved), b2i(ev.Verified), detail, model, tier, platform.PtRunOrigin()}}
 	dbPath := filepath.Join(snap, "trends.db")
 	db, err := platform.SqlConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {

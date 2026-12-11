@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package keepwarm
 
 // mc_kwtick_windows.go: `tokopt keepwarm-tick [--dry-run] [--quiet]`, the
 // port of cli.py "keepwarm-tick" -> cache_policy.keepwarm_tick ->
@@ -53,6 +53,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -61,22 +63,22 @@ import (
 
 const (
 	mcKwTickLockName  = ".keepwarm-tick-v2.lock"    // _KEEPWARM_TICK_LOCK_NAME
-	mcKwtLogName      = "keepwarm-tick.log"         // _KEEPWARM_SCHEDULER_LOG_NAME
-	mcKwtStampName    = ".keepwarm-tick-stamp.json" // _KEEPWARM_TICK_STAMP_NAME
-	mcKwtLogMaxBytes  = 1024 * 1024                 // _KEEPWARM_SCHEDULER_LOG_MAX_BYTES
+	McKwtLogName      = "keepwarm-tick.log"         // _KEEPWARM_SCHEDULER_LOG_NAME
+	McKwtStampName    = ".keepwarm-tick-stamp.json" // _KEEPWARM_TICK_STAMP_NAME
+	McKwtLogMaxBytes  = 1024 * 1024                 // _KEEPWARM_SCHEDULER_LOG_MAX_BYTES
 	mcKwtMaxAge       = 14 * 24 * 3600              // _KEEPWARM_MAX_AGE_SECONDS
 	mcKwtMeterMaxAge  = 5 * 60                      // _headless_meters' freshness window
 	mcKwtRateLimitRel = "token-optimizer\\rate-limits.json"
 )
 
-// mcKwt is the facade of one tick.
-type mcKwt struct {
-	x    *mcScEnv
-	dk   *dkModCtx
-	snap string
+// McKwt is the facade of one tick.
+type McKwt struct {
+	X    *McScEnv
+	Dk   *DkModCtx
+	Snap string
 	// stamp is the savings row's timestamp when the caller has its own clock (the dashboard
 	// build, whose windows end at it); empty means now.
-	stamp string
+	Stamp string
 }
 
 // mcKwtSummary is scheduler_tick's summary dict.
@@ -96,8 +98,8 @@ func (s *mcKwtSummary) obj(reason string) pyx.JsonObj {
 		{K: "fired", V: s.fired}, {K: "skipped", V: s.skipped}, {K: "errors", V: s.errors}}
 }
 
-func runKeepwarmTick(args []string) int {
-	return mcScWith(args, mcKwTickMain)
+func RunKeepwarmTick(args []string) int {
+	return McScWith(args, McKwTickMain)
 }
 
 // mcKwtRun runs fn: exc is the class of the Python exception it raised,
@@ -106,26 +108,26 @@ func runKeepwarmTick(args []string) int {
 func mcKwtRun(fn func()) (exc string, unsure bool) {
 	defer func() {
 		if r := recover(); r != nil {
-			pyx.AvWhy = mcPanicWhy(r)
+			pyx.AvWhy = McPanicWhy(r)
 			unsure = true
 		}
 	}()
-	return dkModTry(fn), false
+	return DkModTry(fn), false
 }
 
-// mcKwtCatch is `try: fn() except (<classes caught>): hit = True`; any other
+// McKwtCatch is `try: fn() except (<classes caught>): hit = True`; any other
 // panic passes.
-func mcKwtCatch(fn func(), caught func(class string) bool) bool {
+func McKwtCatch(fn func(), caught func(class string) bool) bool {
 	return dkModTryIf(fn, caught) != ""
 }
 
-// mcKwTickMain is the cli.py branch.
-func mcKwTickMain(x *mcScEnv, rest []string) (code int) {
-	k := &mcKwt{x: x, dk: x.dk, snap: x.e.SnapDir}
-	if containsStr(rest, "--dry-run") {
+// McKwTickMain is the cli.py branch.
+func McKwTickMain(x *McScEnv, rest []string) (code int) {
+	k := &McKwt{X: x, Dk: x.Dk, Snap: x.E.SnapDir}
+	if settings.ContainsStr(rest, "--dry-run") {
 		return k.dry()
 	}
-	quiet := containsStr(rest, "--quiet")
+	quiet := settings.ContainsStr(rest, "--quiet")
 
 	// The gate first: it reads only, so a value this port cannot judge
 	// still hands off here. A Python exception in it ends the tick after
@@ -134,7 +136,7 @@ func mcKwTickMain(x *mcScEnv, rest []string) (code int) {
 	var reason string
 	exc, unsure := mcKwtRun(func() { allowed, reason = k.gate() })
 	if unsure {
-		return avNoPort(pyx.AvWhy)
+		return AvNoPort(pyx.AvWhy)
 	}
 	pyx.AvWhy = "" // later unsure steps do not hand off
 
@@ -146,14 +148,14 @@ func mcKwTickMain(x *mcScEnv, rest []string) (code int) {
 	}()
 	func() {
 		defer func() { _ = recover() }() // try: _keepwarm_rotate_log() except Exception: pass
-		k.rotateLog()
+		k.RotateLog()
 	}()
 	if exc != "" {
 		return 0
 	}
 	now := platform.PtNow()
 	s := &mcKwtSummary{allowed: allowed, reason: reason}
-	lock := dkModOSLock(filepath.Join(k.snap, mcKwTickLockName), 0)
+	lock := DkModOSLock(filepath.Join(k.Snap, mcKwTickLockName), 0)
 	if lock == nil {
 		k.report(s, quiet)
 		return 0
@@ -184,22 +186,22 @@ func mcKwTickMain(x *mcScEnv, rest []string) (code int) {
 
 // report is the CLI's line for a real tick: printed only when the gate
 // allowed and --quiet is absent.
-func (k *mcKwt) report(s *mcKwtSummary, quiet bool) {
+func (k *McKwt) report(s *mcKwtSummary, quiet bool) {
 	if quiet || !s.allowed {
 		return
 	}
-	k.x.line("[Token Optimizer] keep-warm tick: " + strconv.FormatInt(s.fired, 10) + " pinged, " +
+	k.X.Line("[Token Optimizer] keep-warm tick: " + strconv.FormatInt(s.fired, 10) + " pinged, " +
 		strconv.FormatInt(s.skipped, 10) + " skipped (" + strconv.Itoa(len(s.decisions)) + " armed)")
 }
 
 // dry is keepwarm_tick(dry_run=True) and its print. Nothing is written but
 // the singleton's lock file, so every hand-off is still allowed; the
 // decisions are computed before that lock is taken.
-func (k *mcKwt) dry() int {
+func (k *McKwt) dry() int {
 	var allowed bool
 	var reason string
 	if exc, unsure := mcKwtRun(func() { allowed, reason = k.gate() }); unsure {
-		return avNoPort(pyx.AvWhy)
+		return AvNoPort(pyx.AvWhy)
 	} else if exc != "" {
 		return 0
 	}
@@ -208,32 +210,32 @@ func (k *mcKwt) dry() int {
 	if allowed {
 		exc, unsure := mcKwtRun(func() { k.loop(s, now, true) })
 		if unsure {
-			return avNoPort(pyx.AvWhy)
+			return AvNoPort(pyx.AvWhy)
 		}
 		if exc != "" {
 			return 0 // latest_terminal_arms raised: keepwarm_tick raises, the CLI exits 0
 		}
 	}
-	lock := dkModOSLock(filepath.Join(k.snap, mcKwTickLockName), 0)
+	lock := DkModOSLock(filepath.Join(k.Snap, mcKwTickLockName), 0)
 	if lock == nil {
-		k.x.line(pyx.JsonDumps((&mcKwtSummary{allowed: allowed}).obj("tick-already-running"), true, false))
+		k.X.Line(pyx.JsonDumps((&mcKwtSummary{allowed: allowed}).obj("tick-already-running"), true, false))
 		return 0
 	}
 	defer func() {
 		_ = windows.UnlockFileEx(windows.Handle(lock.Fd()), 0, 1, 0, new(windows.Overlapped))
 		_ = lock.Close()
 	}()
-	k.x.line(pyx.JsonDumps(s.obj(reason), true, false))
+	k.X.Line(pyx.JsonDumps(s.obj(reason), true, false))
 	return 0
 }
 
 // gate is keepwarm_safety.scheduler_gate(facade, os.environ).
-func (k *mcKwt) gate() (bool, string) {
-	reason := k.dk.kwHeadlessDisabled()
-	if reason == "" && (ssDmnRemoteLean(k.x.c) || colDetectRuntime(k.x.e) != "claude") {
+func (k *McKwt) gate() (bool, string) {
+	reason := k.Dk.KwHeadlessDisabled()
+	if reason == "" && (SsDmnRemoteLean(k.X.C) || ColDetectRuntime(k.X.E) != "claude") {
 		reason = "platform-gap"
 	}
-	if reason == "" && k.dk.kwTripwireMode() == "off" {
+	if reason == "" && k.Dk.KwTripwireMode() == "off" {
 		reason = "tripwire-off"
 	}
 	if reason == "" {
@@ -248,7 +250,7 @@ func (k *mcKwt) gate() (bool, string) {
 // per-record `except Exception: summary['errors'] += 1`. In a dry run a value
 // this port cannot judge hands off (nothing is written); in a real tick the
 // session counts as an error and gets no ping.
-func (k *mcKwt) loop(s *mcKwtSummary, now float64, dry bool) {
+func (k *McKwt) loop(s *mcKwtSummary, now float64, dry bool) {
 	for _, arm := range k.latestTerminalArms() {
 		var fire bool
 		var at float64
@@ -262,12 +264,12 @@ func (k *mcKwt) loop(s *mcKwtSummary, now float64, dry bool) {
 				return
 			}
 			five, week := k.meters(at)
-			d := k.dk.kwHeadlessDecision(arm.rec, at, five, week, k.dk.loadLedgerRows())
-			action := dkKwGet(d, "action")
+			d := k.Dk.KwHeadlessDecision(arm.rec, at, five, week, k.Dk.LoadLedgerRows())
+			action := DkKwGet(d, "action")
 			s.decisions = append(s.decisions, pyx.JsonObj{{K: "session_id", V: arm.sid}, {K: "action", V: action},
-				{K: "reason", V: dkKwGet(d, "reason")}})
+				{K: "reason", V: DkKwGet(d, "reason")}})
 			entry = len(s.decisions) - 1
-			fire = dkModStrIs(action, "ping") && !dry
+			fire = DkModStrIs(action, "ping") && !dry
 		})
 		if unsure && dry {
 			pyx.PtQFail("keep-warm dry run: a session this port cannot judge")
@@ -284,7 +286,7 @@ func (k *mcKwt) loop(s *mcKwtSummary, now float64, dry bool) {
 			rec := arm.rec
 			live := func() bool { return k.classify(rec, platform.PtNow()) == "still_paused" }
 			five, week := k.meters(platform.PtNow())
-			res = k.dk.kwFireHeadless(rec, live, five, week)
+			res = k.Dk.kwFireHeadless(rec, live, five, week)
 		})
 		if unsure {
 			s.errors++
@@ -294,12 +296,12 @@ func (k *mcKwt) loop(s *mcKwtSummary, now float64, dry bool) {
 			s.errors++
 			continue
 		}
-		if pyx.PtQTruthy(dkKwGet(res, "fired")) {
+		if pyx.PtQTruthy(DkKwGet(res, "fired")) {
 			s.fired++
 		} else {
 			s.skipped++
 		}
-		s.decisions[entry] = append(s.decisions[entry], pyx.JsonKV{K: "fire_reason", V: dkKwGet(res, "reason")})
+		s.decisions[entry] = append(s.decisions[entry], pyx.JsonKV{K: "fire_reason", V: DkKwGet(res, "reason")})
 		if pyx.PtQGet(res, "proof", nil) == false {
 			break
 		}
@@ -308,12 +310,12 @@ func (k *mcKwt) loop(s *mcKwtSummary, now float64, dry bool) {
 
 // meters is keepwarm_safety._headless_meters(facade, now): the 5h / 7d
 // utilization of _keepwarm_read_meters(now=now) when its age is 0..300 s.
-func (k *mcKwt) meters(now float64) (any, any) {
-	data, err := os.ReadFile(filepath.Join(k.x.e.ClaudeDir, mcKwtRateLimitRel))
+func (k *McKwt) meters(now float64) (any, any) {
+	data, err := os.ReadFile(filepath.Join(k.X.E.ClaudeDir, mcKwtRateLimitRel))
 	if err != nil || !utf8.Valid(data) {
 		return nil, nil // OSError / UnicodeDecodeError: available=False
 	}
-	v, jerr := pyx.JsonLoads(dkModUniversal(string(data)))
+	v, jerr := pyx.JsonLoads(DkModUniversal(string(data)))
 	if jerr == pyx.ErrPyJSONUnsure {
 		pyx.PtQFail("rate-limits.json JSON this port cannot judge")
 	}
@@ -326,8 +328,8 @@ func (k *mcKwt) meters(now float64) (any, any) {
 		if !isD {
 			return nil
 		}
-		n, isNum := dkModNumOf(pyx.PtQGet(w, "used_percentage", nil))
-		if !isNum || (n.isF && n.f != n.f) {
+		n, isNum := DkModNumOf(pyx.PtQGet(w, "used_percentage", nil))
+		if !isNum || (n.IsF && n.F != n.F) {
 			return nil
 		}
 		f := dkModFloatN(n)
@@ -342,12 +344,12 @@ func (k *mcKwt) meters(now float64) (any, any) {
 	}
 	five := pct(pyx.PtQGet(d, "five_hour", nil))
 	week := pct(pyx.PtQGet(d, "seven_day", nil))
-	n, isNum := dkModNumOf(pyx.PtQGet(d, "timestamp", nil))
+	n, isNum := DkModNumOf(pyx.PtQGet(d, "timestamp", nil))
 	if !isNum {
 		return nil, nil // age None
 	}
 	ts := dkModFloatN(n)
-	if c, ok := dkModCmpN(n, dkModN{f: 1e12, isF: true}); ok && c > 0 {
+	if c, ok := DkModCmpN(n, DkModN{F: 1e12, IsF: true}); ok && c > 0 {
 		ts = float64(ts / 1000.0)
 	}
 	age := float64(now - ts)
@@ -364,12 +366,12 @@ func (k *mcKwt) meters(now float64) (any, any) {
 
 // emit is _keepwarm_emit_tick_observability: one JSON line in the tick log
 // and the freshness stamp. Never raises.
-func (k *mcKwt) emit(now float64, allowed bool, reason string, armed, fired, skipped, booked, errs int64) {
+func (k *McKwt) emit(now float64, allowed bool, reason string, armed, fired, skipped, booked, errs int64) {
 	payload := pyx.JsonObj{{K: "ts", V: now}, {K: "event", V: "tick"}, {K: "allowed", V: allowed}, {K: "reason", V: reason}, {K: "armed", V: armed},
 		{K: "fired", V: fired}, {K: "skipped", V: skipped}, {K: "booked", V: booked}, {K: "errors", V: errs}}
 	func() {
 		defer func() { _ = recover() }()
-		k.logAppend(payload)
+		k.LogAppend(payload)
 	}()
 	func() {
 		defer func() { _ = recover() }()
@@ -378,33 +380,33 @@ func (k *mcKwt) emit(now float64, allowed bool, reason string, armed, fired, ski
 }
 
 // logAppend is _keepwarm_scheduler_log_append(payload).
-func (k *mcKwt) logAppend(payload pyx.JsonObj) bool {
-	return k.appendLine(filepath.Join(k.snap, mcKwtLogName), pyx.JsonDumps(payload, true, false)+"\n", false)
+func (k *McKwt) LogAppend(payload pyx.JsonObj) bool {
+	return k.appendLine(filepath.Join(k.Snap, McKwtLogName), pyx.JsonDumps(payload, true, false)+"\n", false)
 }
 
 // ledgerAppend is _keepwarm_ledger_append(row).
-func (k *mcKwt) ledgerAppend(row pyx.JsonObj) bool {
-	return k.appendLine(k.dk.ledgerPath(), pyx.JsonDumps(row, true, false)+"\n", true)
+func (k *McKwt) ledgerAppend(row pyx.JsonObj) bool {
+	return k.appendLine(k.Dk.LedgerPath(), pyx.JsonDumps(row, true, false)+"\n", true)
 }
 
 // appendLine is _keepwarm_append_line(path, line): under the writer lock for
 // the ledger, the pause lock otherwise; text mode ("\n" -> "\r\n"). False,
 // never a panic, when the lock is not held, on an OSError, or where this
 // port cannot judge the lock (nothing is written then).
-func (k *mcKwt) appendLine(path, line string, ledger bool) (ok bool) {
+func (k *McKwt) appendLine(path, line string, ledger bool) (ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			ok = false
 		}
 	}()
 	if ledger {
-		w := k.dk.writerLock()
-		defer w.close()
-		if !w.ok {
+		w := k.Dk.WriterLock()
+		defer w.Close()
+		if !w.Ok {
 			return false
 		}
 	} else {
-		f := k.dk.stateLock()
+		f := k.Dk.StateLock()
 		if f == nil {
 			return false
 		}
@@ -421,24 +423,24 @@ func (k *mcKwt) appendLine(path, line string, ledger bool) (ok bool) {
 
 // writeStamp is _keepwarm_write_tick_stamp(payload, now): mkstemp in
 // SNAPSHOT_DIR, json.dump, os.replace. Never raises.
-func (k *mcKwt) writeStamp(payload pyx.JsonObj, now float64) {
-	record := dkModSet(append(pyx.JsonObj(nil), payload...), "ts", now)
-	if os.MkdirAll(k.snap, 0o777) != nil {
+func (k *McKwt) writeStamp(payload pyx.JsonObj, now float64) {
+	record := DkModSet(append(pyx.JsonObj(nil), payload...), "ts", now)
+	if os.MkdirAll(k.Snap, 0o777) != nil {
 		return
 	}
-	_ = platform.WriteStringAtomic(filepath.Join(k.snap, mcKwtStampName), pyx.JsonDumps(record, true, false), 0o600)
+	_ = platform.WriteStringAtomic(filepath.Join(k.Snap, McKwtStampName), pyx.JsonDumps(record, true, false), 0o600)
 }
 
 // rotateLog is _keepwarm_rotate_log(1 MiB): past the limit the log keeps
 // its last half (from the first full line), rewritten in place.
-func (k *mcKwt) rotateLog() {
-	path := filepath.Join(k.snap, mcKwtLogName)
-	const keep = mcKwtLogMaxBytes / 2
+func (k *McKwt) RotateLog() {
+	path := filepath.Join(k.Snap, McKwtLogName)
+	const keep = McKwtLogMaxBytes / 2
 	if _, err := os.Stat(path); err == nil {
 		_ = os.Chmod(path, 0o600)
 	}
 	st, err := os.Stat(path)
-	if err != nil || st.Size() <= mcKwtLogMaxBytes {
+	if err != nil || st.Size() <= McKwtLogMaxBytes {
 		return
 	}
 	var tail []byte

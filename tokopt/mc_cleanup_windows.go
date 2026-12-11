@@ -18,6 +18,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -64,19 +68,19 @@ func mcRemoveBlock(path, section string) bool {
 }
 
 // mcInstructionFiles is _managed_instruction_candidates().
-func mcInstructionFiles(c *ssCtx) []string {
-	if c.env.Cwd == "" {
+func mcInstructionFiles(c *settings.SsCtx) []string {
+	if c.Env.Cwd == "" {
 		pyx.PtQFail("current directory unknown")
 	}
-	return []string{filepath.Join(c.env.Cwd, "CLAUDE.md"), filepath.Join(c.env.Cwd, ".claude", "CLAUDE.md"),
-		filepath.Join(c.env.ClaudeDir, "CLAUDE.md")}
+	return []string{filepath.Join(c.Env.Cwd, "CLAUDE.md"), filepath.Join(c.Env.Cwd, ".claude", "CLAUDE.md"),
+		filepath.Join(c.Env.ClaudeDir, "CLAUDE.md")}
 }
 
 // mcRemoveBlocks removes the section from every candidate file. All of them
 // are read before the first write, so a hand-off leaves nothing half done.
 // failed: a write failed after another file was already rewritten (too late to
 // hand off), and the remaining files were left alone.
-func mcRemoveBlocks(c *ssCtx, out *strings.Builder, section string) (failed bool) {
+func mcRemoveBlocks(c *settings.SsCtx, out *strings.Builder, section string) (failed bool) {
 	paths := mcInstructionFiles(c)
 	for _, path := range paths {
 		mcFindBlock(path, section)
@@ -98,27 +102,27 @@ func mcRemoveBlocks(c *ssCtx, out *strings.Builder, section string) (failed bool
 }
 
 func runInjectRouting(args []string) int {
-	if !containsStr(args, "--uninstall") {
+	if !settings.ContainsStr(args, "--uninstall") {
 		return avInject("inject-routing", args)
 	}
-	return mcWithContext(func(c *ssCtx, out *strings.Builder) int {
+	return mcWithContext(func(c *settings.SsCtx, out *strings.Builder) int {
 		mcRemoveBlocks(c, out, "MODEL_ROUTING") // Python swallows a failure and records the removal
-		injected, hasI := ssReadMarker(c.snap, ssRoutingInjected)
-		_, hasR := ssReadMarker(c.snap, ssRoutingRemoved)
+		injected, hasI := ssReadMarker(c.Snap, ssRoutingInjected)
+		_, hasR := ssReadMarker(c.Snap, ssRoutingRemoved)
 		if hasI && !hasR {
-			ssRoutingAppendInterval(c.snap, pyx.JsonObj{{K: "removed_at", V: ssRoutingToday()}}, &injected, nil)
+			ssRoutingAppendInterval(c.Snap, pyx.JsonObj{{K: "removed_at", V: ssRoutingToday()}}, &injected, nil)
 		}
-		ssWriteMarker(c.snap, ssRoutingRemoved, ssRoutingToday())
+		ssWriteMarker(c.Snap, ssRoutingRemoved, ssRoutingToday())
 		out.WriteString("  Routing guidance uninstalled.\n")
 		return 0
 	})
 }
 
 func runSetupCoachInjection(args []string) int {
-	if !containsStr(args, "--uninstall") {
+	if !settings.ContainsStr(args, "--uninstall") {
 		return avInject("setup-coach-injection", args)
 	}
-	return mcWithContext(func(c *ssCtx, out *strings.Builder) int {
+	return mcWithContext(func(c *settings.SsCtx, out *strings.Builder) int {
 		if mcRemoveBlocks(c, out, "COACH") {
 			out.WriteString("  [Error] An instruction file could not be rewritten; run the command again.\n")
 			return 1
@@ -212,16 +216,16 @@ func mcAmongDirs(path string, dirs []os.FileInfo) bool {
 }
 
 func runPluginCleanup(args []string) int {
-	dry := containsStr(args, "--dry-run")
-	return mcWithContext(func(c *ssCtx, out *strings.Builder) int {
+	dry := settings.ContainsStr(args, "--dry-run")
+	return mcWithContext(func(c *settings.SsCtx, out *strings.Builder) int {
 		mcPluginCleanup(c, func(s string) { out.WriteString(s + "\n") }, dry)
 		return 0
 	})
 }
 
-func mcPluginCleanup(c *ssCtx, line func(string), dry bool) {
-	registry := filepath.Join(c.env.ClaudeDir, "plugins", "installed_plugins.json")
-	cache := filepath.Join(c.env.ClaudeDir, "plugins", "cache")
+func mcPluginCleanup(c *settings.SsCtx, line func(string), dry bool) {
+	registry := filepath.Join(c.Env.ClaudeDir, "plugins", "installed_plugins.json")
+	cache := filepath.Join(c.Env.ClaudeDir, "plugins", "cache")
 	all := func(string) bool { return true }
 
 	active := mcDirsAt(mcInstallPaths(registry, all))
@@ -251,8 +255,8 @@ func mcPluginCleanup(c *ssCtx, line func(string), dry bool) {
 	// enabledPlugins limits the overlap check to active plugins.
 	var enabled pyx.JsonObj
 	haveEnabled := false
-	if ssIsRegular(ssSettingsPath(c)) {
-		f := platform.PtQReadJSON(ssSettingsPath(c), false)
+	if settings.SsIsRegular(settings.SsSettingsPath(c)) {
+		f := platform.PtQReadJSON(settings.SsSettingsPath(c), false)
 		switch f.State {
 		case platform.JsonFileBadUTF8:
 			pyx.PtQFail("settings.json that does not decode")
@@ -285,7 +289,7 @@ func mcPluginCleanup(c *ssCtx, line func(string), dry bool) {
 		}
 	}
 
-	skillsDir := filepath.Join(c.env.ClaudeDir, "skills")
+	skillsDir := filepath.Join(c.Env.ClaudeDir, "skills")
 	var overlaps []string
 	if quality.PtQExists(skillsDir) && len(names) > 0 {
 		for _, item := range mcSubdirs(skillsDir) {
@@ -316,13 +320,13 @@ func mcPluginCleanup(c *ssCtx, line func(string), dry bool) {
 		}
 	}
 
-	backups := filepath.Join(c.env.ClaudeDir, "_backups")
+	backups := filepath.Join(c.Env.ClaudeDir, "_backups")
 	applied := 0
 	if len(overlaps) == 0 {
 		line("  Local/plugin overlaps: none")
 	} else {
 		line("  Local/plugin overlaps: " + pyx.Itoa64(int64(len(overlaps))) + " skills loaded twice")
-		archiveName := "skills-deduped-" + quality.LocalNaive(c.env, time.Now()).Format("20060102")
+		archiveName := "skills-deduped-" + quality.LocalNaive(c.Env, time.Now()).Format("20060102")
 		archive := filepath.Join(backups, archiveName)
 		for _, item := range overlaps {
 			name := filepath.Base(item)
@@ -389,32 +393,32 @@ const (
 func runKeepwarmScheduler(args []string) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
-			code = avNoPort(mcPanicWhy(r)) // status only reads; uninstall hands off before removing
+			code = keepwarm.AvNoPort(keepwarm.McPanicWhy(r)) // status only reads; uninstall hands off before removing
 		}
 	}()
 	sub := ""
 	if len(args) > 0 {
 		sub = args[0]
 	}
-	say := func(s string) { _, _ = io.WriteString(ptTextStdout(os.Stdout), s+"\n") }
+	say := func(s string) { _, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), s+"\n") }
 	if sub != "install" && sub != "uninstall" && sub != "status" {
 		say("[Token Optimizer] usage: keepwarm-scheduler install|uninstall|status")
 		return 1
 	}
-	e, ok := newColEnvLive(time.Now())
+	e, ok := keepwarm.NewColEnvLive(time.Now())
 	if !ok {
-		return avNoPort(mcEnvWhy())
+		return keepwarm.AvNoPort(keepwarm.McEnvWhy())
 	}
 	home, _ := platform.UserHome()
 	if home == "" {
-		return avNoPort("a home directory that does not resolve")
+		return keepwarm.AvNoPort("a home directory that does not resolve")
 	}
-	kw := &dkModCtx{e: e, snap: e.SnapDir}
+	kw := &keepwarm.DkModCtx{E: e, Snap: e.SnapDir}
 	plist := filepath.Join(home, "Library", "LaunchAgents", mcKwLabel+".plist")
 	marker := filepath.Join(e.SnapDir, mcKwMarker)
 	gate := func() string { // scheduler_gate: "" = allowed
-		reason := kw.kwHeadlessDisabled()
-		if reason == "" && kw.kwTripwireMode() == "off" {
+		reason := kw.KwHeadlessDisabled()
+		if reason == "" && kw.KwTripwireMode() == "off" {
 			reason = "tripwire-off"
 		}
 		return reason
@@ -432,9 +436,9 @@ func runKeepwarmScheduler(args []string) (code int) {
 			"wire your own cron/timer to run it every minute.")
 		return 1
 	case "uninstall":
-		c, ok := dmCLIContext("")
+		c, ok := keepwarm.DmCLIContext("")
 		if !ok {
-			return avNoPort("no plugin root or snapshot directory found")
+			return keepwarm.AvNoPort("no plugin root or snapshot directory found")
 		}
 		if ssDmnSandboxed(c) {
 			say("[Token Optimizer] " + dmSchedulerRefusal)
@@ -461,7 +465,7 @@ func runKeepwarmScheduler(args []string) (code int) {
 	status := pyx.JsonObj{{K: "installed", V: hasPlist && hasMarker}, {K: "plist_path", V: plist}, {K: "label", V: mcKwLabel},
 		{K: "plist_exists", V: hasPlist}, {K: "marker_exists", V: hasMarker},
 		{K: "last_tick_ok", V: mcKwLastTickOK(e.SnapDir)}, {K: "last_tick_age", V: mcKwLastTickAge(e.SnapDir)},
-		{K: "consent", V: kw.kwConsent()}, {K: "billing_mode", V: kw.kwBillingMode()}, {K: "gate_allowed", V: reason == ""}}
+		{K: "consent", V: kw.KwConsent()}, {K: "billing_mode", V: kw.KwBillingMode()}, {K: "gate_allowed", V: reason == ""}}
 	if reason != "" {
 		status = append(status, pyx.JsonKV{K: "reason", V: reason})
 	}
@@ -483,7 +487,7 @@ func mcKwReadDict(path string) pyx.JsonObj {
 	if err != nil || !utf8.Valid(data) {
 		return nil
 	}
-	v, jerr := quality.ColTSLoads(dkModUniversal(string(data)))
+	v, jerr := quality.ColTSLoads(keepwarm.DkModUniversal(string(data)))
 	if jerr == pyx.ErrPyJSONUnsure {
 		pyx.PtQFail(filepath.Base(path) + " nested deeper than this port reads")
 	}

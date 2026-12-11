@@ -11,6 +11,8 @@ package main
 import (
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -23,7 +25,7 @@ func runColUpgradeDrain(args []string) int {
 			quiet = true
 		}
 	}
-	e, ok := newColEnvLive(time.Now())
+	e, ok := keepwarm.NewColEnvLive(time.Now())
 	if !ok {
 		if snap, ok := platform.PtSnapshotDir(); ok {
 			colBfLogSpawnFailure(snap, "upgrade drain: no home or data dir")

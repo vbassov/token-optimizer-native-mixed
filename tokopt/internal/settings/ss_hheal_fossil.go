@@ -1,4 +1,4 @@
-package main
+package settings
 
 // ss_hheal_fossil.go: the SessionEnd fossil reconcile of ensure-health
 // (lifecycle._reconcile_sessionend_fossils 1537-1651 and its print at 5170,
@@ -50,15 +50,15 @@ func ssHHealIsCollectFossil(cmd any) bool {
 	if !ok || s == "" || ssHHealIsFlush(s) {
 		return false
 	}
-	return pyx.ReSearch(ssSessionEndCmdRe(), s) != nil
+	return pyx.ReSearch(SsSessionEndCmdRe(), s) != nil
 }
 
 // ---- owned_hooks -----------------------------------------------------------------------
 
 const ssHHealPlaceholderScript = "${CLAUDE_PLUGIN_ROOT}/skills/token-optimizer/scripts/measure.py"
 
-// ssHHealList2Cmdline is subprocess.list2cmdline(args).
-func ssHHealList2Cmdline(args ...string) string {
+// SsHHealList2Cmdline is subprocess.list2cmdline(args).
+func SsHHealList2Cmdline(args ...string) string {
 	var b strings.Builder
 	for i, arg := range args {
 		if i > 0 {
@@ -92,32 +92,32 @@ func ssHHealList2Cmdline(args ...string) string {
 	return b.String()
 }
 
-func ssHHealSh(s string) string { return ssQBarShlexQuote(strings.ReplaceAll(s, `\`, "/")) }
+func SsHHealSh(s string) string { return ssQBarShlexQuote(strings.ReplaceAll(s, `\`, "/")) }
 
-// ssHHealSessionEndShapes is owned_hooks.SESSION_END_SHAPES.
-var ssHHealSessionEndShapes = []func(py, mp string) string{
+// SsHHealSessionEndShapes is owned_hooks.SESSION_END_SHAPES.
+var SsHHealSessionEndShapes = []func(py, mp string) string{
 	func(py, mp string) string { return "python3 " + mp + " collect --quiet" },
 	func(py, mp string) string { return "python3 '" + mp + "' collect --quiet" },
 	func(py, mp string) string {
 		return "python3 '" + mp + "' collect --quiet && python3 '" + mp + "' dashboard --quiet"
 	},
 	func(py, mp string) string {
-		return ssHHealList2Cmdline(py, mp, "collect", "--quiet") + " && " +
-			ssHHealList2Cmdline(py, mp, "dashboard", "--quiet") + " >NUL 2>&1"
+		return SsHHealList2Cmdline(py, mp, "collect", "--quiet") + " && " +
+			SsHHealList2Cmdline(py, mp, "dashboard", "--quiet") + " >NUL 2>&1"
 	},
 	func(py, mp string) string {
-		p, m := ssHHealSh(py), ssHHealSh(mp)
+		p, m := SsHHealSh(py), SsHHealSh(mp)
 		return p + " " + m + " collect --quiet && " + p + " " + m + " dashboard --quiet >/dev/null 2>&1"
 	},
 	func(py, mp string) string { return "python3 '" + mp + "' session-end-flush --trigger end" },
 	func(py, mp string) string {
-		return ssHHealSh(py) + " " + ssHHealSh(mp) + " session-end-flush --trigger end >/dev/null 2>&1"
+		return SsHHealSh(py) + " " + SsHHealSh(mp) + " session-end-flush --trigger end >/dev/null 2>&1"
 	},
 }
 
 // ssHHealPathParts is _path_parts(path) on Windows (lowered).
 func ssHHealPathParts(p string) []string {
-	text := ssHHealPyLower(strings.ReplaceAll(p, `\`, "/"))
+	text := SsHHealPyLower(strings.ReplaceAll(p, `\`, "/"))
 	var out []string
 	for _, s := range strings.Split(text, "/") {
 		if s != "" {
@@ -145,9 +145,9 @@ func ssHHealAbsolute(text string) bool {
 	return (len(rs) > 0 && rs[0] == '/') || (len(rs) > 2 && rs[1] == ':' && rs[2] == '/')
 }
 
-// ssHHealInstallRoots is owned_hooks._install_roots(facade).
-func ssHHealInstallRoots(c *ssCtx) []string {
-	roots := []string{c.env.ClaudeDir, filepath.Join(c.env.ClaudeDir, "token-optimizer"), ssInstallRoot(c), ssInstallRoot(c)}
+// SsHHealInstallRoots is owned_hooks._install_roots(facade).
+func SsHHealInstallRoots(c *SsCtx) []string {
+	roots := []string{c.Env.ClaudeDir, filepath.Join(c.Env.ClaudeDir, "token-optimizer"), ssInstallRoot(c), ssInstallRoot(c)}
 	if hj := ssFindPluginHooksJSON(c); hj != "" {
 		roots = append(roots, filepath.Dir(filepath.Dir(hj)))
 	}
@@ -155,7 +155,7 @@ func ssHHealInstallRoots(c *ssCtx) []string {
 }
 
 // ssHHealIsInstallScript is owned_hooks.is_install_script(facade, path).
-func ssHHealIsInstallScript(c *ssCtx, path string) bool {
+func ssHHealIsInstallScript(c *SsCtx, path string) bool {
 	if path == ssHHealPlaceholderScript {
 		return true
 	}
@@ -172,12 +172,12 @@ func ssHHealIsInstallScript(c *ssCtx, path string) bool {
 		}
 	}
 	head := parts[:len(parts)-4]
-	for _, r := range ssHHealInstallRoots(c) {
+	for _, r := range SsHHealInstallRoots(c) {
 		if ssHHealPartsEq(head, ssHHealPathParts(r)) {
 			return true
 		}
 	}
-	cache := ssHHealPathParts(filepath.Join(c.env.ClaudeDir, "plugins", "cache"))
+	cache := ssHHealPathParts(filepath.Join(c.Env.ClaudeDir, "plugins", "cache"))
 	return len(head) == len(cache)+3 && ssHHealPartsEq(head[:len(cache)], cache) && head[len(head)-2] == "token-optimizer"
 }
 
@@ -192,7 +192,7 @@ func ssHHealOurInterpreter(token string) bool {
 	parts := ssHHealPathParts(token)
 	name := ""
 	if len(parts) > 0 {
-		name = ssHHealPyLower(parts[len(parts)-1])
+		name = SsHHealPyLower(parts[len(parts)-1])
 	}
 	for _, suf := range []string{".exe", "-dbg", "_d", "w"} {
 		name = strings.TrimSuffix(name, suf)
@@ -263,7 +263,7 @@ func ssHHealShlexNonPosix(s string) ([]string, bool) {
 // ssHHealTokenViews is owned_hooks._token_views(command).
 func ssHHealTokenViews(cmd string) [][]string {
 	var views [][]string
-	if t, err := ptShlexSplit(cmd); err == nil {
+	if t, err := PtShlexSplit(cmd); err == nil {
 		views = append(views, t)
 	}
 	if t, ok := ssHHealShlexNonPosix(cmd); ok {
@@ -278,7 +278,7 @@ func ssHHealTokenViews(cmd string) [][]string {
 }
 
 // ssHHealMatchesShape is owned_hooks.matches_shape(facade, command, shapes).
-func ssHHealMatchesShape(c *ssCtx, cmd string, shapes []func(py, mp string) string) bool {
+func ssHHealMatchesShape(c *SsCtx, cmd string, shapes []func(py, mp string) string) bool {
 	for _, tokens := range ssHHealTokenViews(cmd) {
 		for i, tok := range tokens {
 			if !strings.HasSuffix(tok, "measure.py") || !ssHHealIsInstallScript(c, tok) {
@@ -303,29 +303,29 @@ func ssHHealMatchesShape(c *ssCtx, cmd string, shapes []func(py, mp string) stri
 	return false
 }
 
-// ssHHealOwner is owned_hooks.owner(facade, shapes): one pass, the
+// SsHHealOwner is owned_hooks.owner(facade, shapes): one pass, the
 // Provenance built on first use.
-type ssHHealOwner struct {
-	c      *ssCtx
-	shapes []func(py, mp string) string
+type SsHHealOwner struct {
+	C      *SsCtx
+	Shapes []func(py, mp string) string
 	prov   *ssHHealProv
 }
 
-func (o *ssHHealOwner) owns(event string, group, hook any) bool {
-	x, ok := ssHHealEntryContext(event, group, hook)
+func (o *SsHHealOwner) Owns(event string, group, hook any) bool {
+	x, ok := SsHHealEntryContext(event, group, hook)
 	if !ok {
 		return false
 	}
 	if o.prov == nil {
-		o.prov = ssHHealNewProv(o.c, ssResolveLoose(ssSettingsPath(o.c)))
+		o.prov = SsHHealNewProv(o.C, SsResolveLoose(SsSettingsPath(o.C)))
 	}
-	return o.prov.proof(x.cmd, x) != "" || ssHHealMatchesShape(o.c, x.cmd, o.shapes)
+	return o.prov.proof(x.Cmd, x) != "" || ssHHealMatchesShape(o.C, x.Cmd, o.Shapes)
 }
 
-// ssHHealMapGroups is owned_hooks._map_groups(hooks, event, fn): fn returns
+// SsHHealMapGroups is owned_hooks._map_groups(hooks, event, fn): fn returns
 // (hook, keep) with keep=false a drop; a replaced hook is reported by
 // replaced=true. Returns the new hooks and (dropped, replaced).
-func ssHHealMapGroups(hooks pyx.JsonObj, event string, fn func(group, hook pyx.JsonObj) (any, bool, bool)) (pyx.JsonObj, int, int) {
+func SsHHealMapGroups(hooks pyx.JsonObj, event string, fn func(group, hook pyx.JsonObj) (any, bool, bool)) (pyx.JsonObj, int, int) {
 	groups, isList := pyx.PtQGet(hooks, event, nil).([]any)
 	if !isList {
 		return hooks, 0, 0
@@ -367,23 +367,23 @@ func ssHHealMapGroups(hooks pyx.JsonObj, event string, fn func(group, hook pyx.J
 		case same:
 			newGroups = append(newGroups, g)
 		case len(out) > 0:
-			newGroups = append(newGroups, quality.JsonObjSet(ssObjCopy(grp), "hooks", out))
+			newGroups = append(newGroups, quality.JsonObjSet(SsObjCopy(grp), "hooks", out))
 		}
 	}
 	if dropped > 0 || replaced > 0 {
-		hooks = ssObjCopy(hooks)
+		hooks = SsObjCopy(hooks)
 		if len(newGroups) > 0 {
 			hooks = quality.JsonObjSet(hooks, event, newGroups)
 		} else {
-			hooks = ssObjDel(hooks, event)
+			hooks = SsObjDel(hooks, event)
 		}
 	}
 	return hooks, dropped, replaced
 }
 
 // ssHHealProvidesStopFlush is owned_hooks._plugin_provides_stop_flush.
-func ssHHealProvidesStopFlush(c *ssCtx) bool {
-	inst, err := ssPluginInstalled(c)
+func ssHHealProvidesStopFlush(c *SsCtx) bool {
+	inst, err := SsPluginInstalled(c)
 	if err != nil || !inst {
 		return false
 	}
@@ -427,29 +427,29 @@ func ssHHealProvidesStopFlush(c *ssCtx) bool {
 	return false
 }
 
-type ssHHealFossilResult struct{ removed, stopRemoved int }
+type SsHHealFossilResult struct{ Removed, stopRemoved int }
 
-// ssHHealApplyFossil is owned_hooks.apply_fossil_reconcile(facade, settings,
+// SsHHealApplyFossil is owned_hooks.apply_fossil_reconcile(facade, settings,
 // result): the new settings and whether anything changed. Unlike Python it
 // only removes: script installs are dropped, so no hook is rewritten.
-func ssHHealApplyFossil(c *ssCtx, settings pyx.JsonObj, res *ssHHealFossilResult) (pyx.JsonObj, bool) {
+func SsHHealApplyFossil(c *SsCtx, settings pyx.JsonObj, res *SsHHealFossilResult) (pyx.JsonObj, bool) {
 	hooks, isObj := pyx.PtQGet(settings, "hooks", nil).(pyx.JsonObj)
 	if !isObj {
 		return settings, false
 	}
-	o := &ssHHealOwner{c: c, shapes: ssHHealSessionEndShapes}
+	o := &SsHHealOwner{C: c, Shapes: SsHHealSessionEndShapes}
 	ours := func(event string, group, hook pyx.JsonObj, shape func(any) bool) bool {
-		return shape(pyx.PtQGet(hook, "command", "")) && o.owns(event, group, hook)
+		return shape(pyx.PtQGet(hook, "command", "")) && o.Owns(event, group, hook)
 	}
-	hooks, dropped, _ := ssHHealMapGroups(hooks, "SessionEnd", func(group, hook pyx.JsonObj) (any, bool, bool) {
+	hooks, dropped, _ := SsHHealMapGroups(hooks, "SessionEnd", func(group, hook pyx.JsonObj) (any, bool, bool) {
 		if !ours("SessionEnd", group, hook, ssHHealIsCollectFossil) {
 			return hook, true, false
 		}
-		res.removed++
+		res.Removed++
 		return nil, false, false
 	})
 	provides, seen := ssHHealProvidesStopFlush(c), false
-	hooks, stopRemoved, _ := ssHHealMapGroups(hooks, "Stop", func(group, hook pyx.JsonObj) (any, bool, bool) {
+	hooks, stopRemoved, _ := SsHHealMapGroups(hooks, "Stop", func(group, hook pyx.JsonObj) (any, bool, bool) {
 		if ours("Stop", group, hook, ssHHealIsCollectFossil) {
 			return nil, false, false
 		}
@@ -465,15 +465,15 @@ func ssHHealApplyFossil(c *ssCtx, settings pyx.JsonObj, res *ssHHealFossilResult
 	if dropped == 0 && stopRemoved == 0 {
 		return settings, false
 	}
-	return quality.JsonObjSet(ssObjCopy(settings), "hooks", hooks), true
+	return quality.JsonObjSet(SsObjCopy(settings), "hooks", hooks), true
 }
 
 // ssHHealSettingsLease is `with _settings_lock() as acquired` (not
 // user-initiated): the 75 ms cohort-throttled lease.
-func ssHHealSettingsLease(c *ssCtx) (func(), bool) {
-	l := platform.NewPtLeaseOS(filepath.Join(filepath.Dir(ssSettingsPath(c)), ".settings.lease"), 0.075, true)
-	if c.dl != nil {
-		l.Deadline = platform.PtLeaseDeadline(c.dl.Remaining)
+func ssHHealSettingsLease(c *SsCtx) (func(), bool) {
+	l := platform.NewPtLeaseOS(filepath.Join(filepath.Dir(SsSettingsPath(c)), ".settings.lease"), 0.075, true)
+	if c.Dl != nil {
+		l.Deadline = platform.PtLeaseDeadline(c.Dl.Remaining)
 	}
 	if !l.Acquire() {
 		return func() {}, false
@@ -482,12 +482,12 @@ func ssHHealSettingsLease(c *ssCtx) (func(), bool) {
 }
 
 // ssHHealFossilBackup is the shutil.copy2 backup (OSError ignored).
-func ssHHealFossilBackup(c *ssCtx) {
-	dir := filepath.Join(c.env.ClaudeDir, "_backups", "token-optimizer")
+func ssHHealFossilBackup(c *SsCtx) {
+	dir := filepath.Join(c.Env.ClaudeDir, "_backups", "token-optimizer")
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
-	src := ssSettingsPath(c)
+	src := SsSettingsPath(c)
 	if !quality.PtQExists(src) {
 		return
 	}
@@ -509,17 +509,17 @@ func ssHHealFossilBackup(c *ssCtx) {
 
 // ssHHealReconcileFossils is _reconcile_sessionend_fossils() plus the
 // SessionStart notice printed from its result.
-func ssHHealReconcileFossils(c *ssCtx) {
-	res := &ssHHealFossilResult{}
+func ssHHealReconcileFossils(c *SsCtx) {
+	res := &SsHHealFossilResult{}
 	ssHHealReconcileInto(c, res)
-	if removed := res.removed + res.stopRemoved; removed != 0 {
+	if removed := res.Removed + res.stopRemoved; removed != 0 {
 		c.Warn("  [Token Optimizer] Removed SessionEnd fossil hook(s) (removed=" + pyx.Itoa(removed) +
 			"). Restart to apply.\n")
 	}
 }
 
-func ssHHealReconcileInto(c *ssCtx, res *ssHHealFossilResult) {
-	v, ok := ssReadSettingsChecked(c)
+func ssHHealReconcileInto(c *SsCtx, res *SsHHealFossilResult) {
+	v, ok := SsReadSettingsChecked(c)
 	if !ok || !pyx.PtQTruthy(v) {
 		return
 	}
@@ -530,19 +530,19 @@ func ssHHealReconcileInto(c *ssCtx, res *ssHHealFossilResult) {
 	if _, isObj := pyx.PtQGet(settings, "hooks", nil).(pyx.JsonObj); !isObj {
 		return
 	}
-	if _, changed := ssHHealApplyFossil(c, settings, res); !changed {
+	if _, changed := SsHHealApplyFossil(c, settings, res); !changed {
 		return
 	}
 	// Everything a write could hand off on is decided before the lease.
-	ssHHealSettingsKey(ssSettingsPath(c))
+	ssHHealSettingsKey(SsSettingsPath(c))
 	release, acquired := ssHHealSettingsLease(c)
 	if !acquired {
 		return // write_skipped: the probe's counters stay (and print)
 	}
 	defer release()
 	ssHHealFossilBackup(c)
-	fv, readOK := ssReadSettingsChecked(c)
-	*res = ssHHealFossilResult{}
+	fv, readOK := SsReadSettingsChecked(c)
+	*res = SsHHealFossilResult{}
 	if !readOK || !pyx.PtQTruthy(fv) {
 		return
 	}
@@ -553,7 +553,7 @@ func ssHHealReconcileInto(c *ssCtx, res *ssHHealFossilResult) {
 	if _, isObj := pyx.PtQGet(fresh, "hooks", nil).(pyx.JsonObj); !isObj {
 		return
 	}
-	if fresh, changed := ssHHealApplyFossil(c, fresh, res); changed {
-		ssWriteSettingsLocked(c, fresh, false, nil)
+	if fresh, changed := SsHHealApplyFossil(c, fresh, res); changed {
+		SsWriteSettingsLocked(c, fresh, false, nil)
 	}
 }

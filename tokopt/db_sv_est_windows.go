@@ -49,6 +49,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -481,7 +483,7 @@ func dbSvEstLoadStudy(c *dbcore.DbCtx) pyx.JsonObj {
 		return nil
 	}
 	data, isDict := v.(pyx.JsonObj)
-	if !isDict || !colCtdJSONEqInt(colGet(data, "version"), 1) {
+	if !isDict || !ledger.ColCtdJSONEqInt(colGet(data, "version"), 1) {
 		return nil
 	}
 	cv, has := pyx.JsonObjGet(data, "computed_at_utc")
@@ -489,11 +491,11 @@ func dbSvEstLoadStudy(c *dbcore.DbCtx) pyx.JsonObj {
 	if !has || !isStr {
 		return nil // KeyError / TypeError
 	}
-	d, ok := colTailISO(s)
-	if !ok || d.aware {
+	d, ok := ledger.ColTailISO(s)
+	if !ok || d.Aware {
 		return nil // ValueError, or naive minus aware: TypeError
 	}
-	if c.Now().UnixMicro()-d.wallUS > colTailStudyStaleUS {
+	if c.Now().UnixMicro()-d.WallUS > colTailStudyStaleUS {
 		return nil
 	}
 	return data

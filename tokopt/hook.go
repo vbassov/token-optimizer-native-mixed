@@ -19,22 +19,16 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-type hookPlanKind int
-
 const (
-	planExit hookPlanKind = iota
+	planExit settings.HookPlanKind = iota
 	planFast
 )
-
-type hookPlan struct {
-	kind hookPlanKind
-	env  []string // fast: environment for processes the handler starts
-	root string   // fast: the resolved plugin root the target lives in
-}
 
 // ---- per-user native-hook directory -------------------------------------------
 
@@ -54,8 +48,8 @@ func checkConsent() (allowed, sure bool) {
 
 // planHook mirrors run.py main() up to the dispatch (fd_run.go has its
 // checks). root is the plugin root the command line names.
-func planHook(root, scriptRel string, scriptArgs []string) hookPlan {
-	exit := hookPlan{kind: planExit}
+func planHook(root, scriptRel string, scriptArgs []string) settings.HookPlan {
+	exit := settings.HookPlan{Kind: planExit}
 
 	hooksDir, err := platform.ResolveStrict(filepath.Join(root, "hooks"))
 	if err != nil {
@@ -126,7 +120,7 @@ func planHook(root, scriptRel string, scriptArgs []string) hookPlan {
 	}
 	fdRuntimeWarn()
 	env = platform.SetEnv(env, "TOKEN_OPTIMIZER_RUNTIME", "claude")
-	return hookPlan{kind: planFast, env: env, root: rootResolved}
+	return settings.HookPlan{Kind: planFast, Env: env, Root: rootResolved}
 }
 
 // binaryMatchesSources: a release copy installed by hooks/tokopt-bootstrap.ps1
@@ -147,14 +141,6 @@ func binaryMatchesSources() bool {
 	got, ok := platform.CachedSourceDigest(filepath.Dir(filepath.Dir(exe)))
 	platform.HookCacheSave()
 	return ok && strings.TrimSpace(string(want)) == got
-}
-
-// hookTrace is a test hook (tokopt/rehearsal.ps1): it records
-// which path was taken.
-func hookTrace(kind string) {
-	if trace := os.Getenv("TOKOPT_HOOK_TRACE"); trace != "" {
-		_ = os.WriteFile(trace, []byte(kind+"\n"), 0o600)
-	}
 }
 
 // runHook is `tokopt hook --root DIR script [args]` (fd_front.go). The exit

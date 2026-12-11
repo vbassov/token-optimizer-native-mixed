@@ -1,4 +1,4 @@
-package main
+package codemap
 
 // cm_ledger.go: codemap_ledger.py: lookup events, the pending sidecar, failure
 // counts, resolution after the follow-up window and the savings booking.
@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -61,7 +63,7 @@ func cmLedger(snap string) (*platform.SqlDB, error) {
 	if _, err := db.Exec("PRAGMA busy_timeout=3000"); err != nil {
 		return fail(err)
 	}
-	if err := db.Script(prrCodemapSchema); err != nil {
+	if err := db.Script(PrrCodemapSchema); err != nil {
 		return fail(err)
 	}
 	rows, err := db.Query("PRAGMA table_info(codemap_failures)")
@@ -138,7 +140,7 @@ func cmDictOf(o pyx.JsonObj) pyx.JsonObj {
 // cmReadPending is _read_pending(): the sidecar's dict, empty on any problem.
 func cmReadPending(snap string) pyx.JsonObj {
 	raw, err := os.ReadFile(cmPendingPath(snap))
-	if err != nil || !bytesValidUTF8(raw) {
+	if err != nil || !checkpoint.BytesValidUTF8(raw) {
 		return pyx.JsonObj{}
 	}
 	v, jerr := pyx.JsonLoads(string(raw))
@@ -149,8 +151,8 @@ func cmReadPending(snap string) pyx.JsonObj {
 	return cmDictOf(o)
 }
 
-// cmDumpsCompact is json.dumps(v, separators=(",", ":")).
-func cmDumpsCompact(b *strings.Builder, v any) {
+// CmDumpsCompact is json.dumps(v, separators=(",", ":")).
+func CmDumpsCompact(b *strings.Builder, v any) {
 	switch x := v.(type) {
 	case pyx.JsonObj:
 		b.WriteByte('{')
@@ -160,7 +162,7 @@ func cmDumpsCompact(b *strings.Builder, v any) {
 			}
 			pyx.JsonDumpStr(b, kv.K, true)
 			b.WriteByte(':')
-			cmDumpsCompact(b, kv.V)
+			CmDumpsCompact(b, kv.V)
 		}
 		b.WriteByte('}')
 	case []any:
@@ -169,7 +171,7 @@ func cmDumpsCompact(b *strings.Builder, v any) {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			cmDumpsCompact(b, e)
+			CmDumpsCompact(b, e)
 		}
 		b.WriteByte(']')
 	default:
@@ -184,7 +186,7 @@ func cmWritePending(snap string, data pyx.JsonObj) {
 		return
 	}
 	var b strings.Builder
-	cmDumpsCompact(&b, data)
+	CmDumpsCompact(&b, data)
 	_ = platform.WriteStringAtomic(p, b.String(), 0o666)
 }
 
@@ -272,12 +274,12 @@ func cmLogLookup(snap, command string, answerTokens int64, covered []cmCovered, 
 
 // cmBookSavings is _book_savings through the native read_cache savings writer.
 func cmBookSavings(snap, eventType string, tokens int64, sessionID, detail string) bool {
-	s, ok := prrPlanSavings(eventType, tokens, sessionID, detail)
+	s, ok := PrrPlanSavings(eventType, tokens, sessionID, detail)
 	if !ok {
 		codesum.SmNoteUnmatched(eventType, "savings_price")
 		return false
 	}
-	return write(s, snap)
+	return Write(s, snap)
 }
 
 // cmResolvePending is resolve_pending().
@@ -374,8 +376,8 @@ func cmResolvePending(snap string) {
 	}
 }
 
-// cmLogOutlineServed is log_outline_served(file_path, file_tokens, outline_tokens, session_id).
-func cmLogOutlineServed(snap, filePath string, fileTokens, outlineTokens int64, sessionID string) {
+// CmLogOutlineServed is log_outline_served(file_path, file_tokens, outline_tokens, session_id).
+func CmLogOutlineServed(snap, filePath string, fileTokens, outlineTokens int64, sessionID string) {
 	net := max(0, fileTokens-outlineTokens)
 	if db, err := cmLedger(snap); err == nil {
 		if _, err := db.Exec("INSERT INTO codemap_events (timestamp, ts_epoch, session_id, kind, command, answer_tokens, "+

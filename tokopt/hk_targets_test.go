@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/testkit"
@@ -50,7 +52,7 @@ func TestHookTargetsReadAsTheirScripts(t *testing.T) {
 				if got := platform.HookCmdVerb(legacy); got != h.Command {
 					t.Errorf("verb of %s = %s", key, got)
 				}
-				if a, b := ssHookCommandIdentity(h.Command), ssHookCommandIdentity(legacy); a != b {
+				if a, b := settings.SsHookCommandIdentity(h.Command), settings.SsHookCommandIdentity(legacy); a != b {
 					t.Errorf("identity %q != old copy's %q", a, b)
 				}
 				switch event {

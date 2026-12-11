@@ -1,4 +1,4 @@
-package main
+package ledger
 
 import (
 	"bytes"
@@ -71,7 +71,7 @@ func TestTranscriptIndexReadWhileLocked(t *testing.T) {
 	if n, err := lines(); err != nil || n != 5 {
 		t.Errorf("locked index: %d lines, %v; want the 5 indexed so far", n, err)
 	}
-	if !colTSIncomplete(path) {
+	if !ColTSIncomplete(path) {
 		t.Error("a file read from a locked index reads as complete")
 	}
 
@@ -94,7 +94,7 @@ func TestTranscriptIndexReadWhileLocked(t *testing.T) {
 	if n, err := lines(); err != nil || n != 8 {
 		t.Errorf("unlocked: %d lines, %v; want 8", n, err)
 	}
-	if colTSIncomplete(path) {
+	if ColTSIncomplete(path) {
 		t.Error("fully indexed file reads as incomplete")
 	}
 }

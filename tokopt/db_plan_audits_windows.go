@@ -31,6 +31,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -88,17 +91,19 @@ func dbPlanLoadJSON(p string) (any, bool) {
 }
 
 // dbPlanPathLess is Path ordering on Windows (case-folded parts).
-func dbPlanPathLess(a, b string) bool { return ssStructLower(a) < ssStructLower(b) }
+func dbPlanPathLess(a, b string) bool {
+	return settingspkg.SsStructLower(a) < settingspkg.SsStructLower(b)
+}
 
 // dbPlanResolve is Path(p).resolve() (non-strict), compared case-insensitively.
 func dbPlanResolve(p string) string {
 	if r, ok := platform.ResolveExisting(p); ok {
-		return ssStructLower(r)
+		return settingspkg.SsStructLower(r)
 	}
 	if a, err := filepath.Abs(p); err == nil {
-		return ssStructLower(a)
+		return settingspkg.SsStructLower(a)
 	}
-	return ssStructLower(p)
+	return settingspkg.SsStructLower(p)
 }
 
 // dbPlanStem is Path(name).stem.
@@ -111,13 +116,13 @@ func dbPlanStem(name string) string {
 
 // dbPlanGlob is sorted(dir.glob(pattern)) for "*<suffix>" (case-insensitive on Windows).
 func dbPlanGlob(dir, suffix string) []string {
-	names, ok := ssStructListDir(dir)
+	names, ok := settingspkg.SsStructListDir(dir)
 	if !ok {
 		return nil
 	}
 	var out []string
 	for _, n := range names {
-		if strings.HasSuffix(ssStructLower(n), suffix) {
+		if strings.HasSuffix(settingspkg.SsStructLower(n), suffix) {
 			out = append(out, filepath.Join(dir, n))
 		}
 	}
@@ -139,7 +144,7 @@ func dbPlanIsOwnToolSkill(name any) bool {
 	if !pyx.PtQTruthy(name) {
 		return false
 	}
-	n := ssStructLower(pyx.StripSpace(dbPlanStr(name)))
+	n := settingspkg.SsStructLower(pyx.StripSpace(dbPlanStr(name)))
 	base := n
 	if i := strings.LastIndex(base, ":"); i >= 0 {
 		base = base[i+1:]
@@ -230,7 +235,7 @@ func dbPlanAuditEffort(c *dbcore.DbCtx, comps pyx.JsonObj) []dbPlanFinding {
 		effort = dbPlanResolveSettings(c, "effortLevel", nil)
 	}
 	if pyx.PtQTruthy(effort) {
-		low := ssStructLower(pyx.StripSpace(quality.PtQEnvStr(effort))) // a repr never names a level
+		low := settingspkg.SsStructLower(pyx.StripSpace(quality.PtQEnvStr(effort))) // a repr never names a level
 		if dbPlanHighEffort[low] {
 			out = append(out, dbPlanFinding{"quick",
 				"**Lower default `effortLevel` from \"" + low + "\" to \"medium\" or \"high\"**: " +
@@ -252,7 +257,7 @@ func dbPlanAuditEffort(c *dbcore.DbCtx, comps pyx.JsonObj) []dbPlanFinding {
 		}
 	}
 	if env, ok := quality.ResolveFeatureEnv(c.Env, "CLAUDE_CODE_EFFORT_LEVEL"); ok && env != "" {
-		low := ssStructLower(pyx.StripSpace(env))
+		low := settingspkg.SsStructLower(pyx.StripSpace(env))
 		if dbPlanHighEffort[low] {
 			out = append(out, dbPlanFinding{"quick",
 				"**Review `CLAUDE_CODE_EFFORT_LEVEL=" + low + "`**: " +
@@ -271,7 +276,7 @@ func dbPlanAuditEffort(c *dbcore.DbCtx, comps pyx.JsonObj) []dbPlanFinding {
 		lvl := ""
 		switch e := ag.fm["effort"].(type) {
 		case string:
-			lvl = ssStructLower(pyx.StripSpace(e))
+			lvl = settingspkg.SsStructLower(pyx.StripSpace(e))
 		case nil:
 		default:
 			continue // str() of a list never names a level
@@ -321,7 +326,7 @@ func (a dbPlanAgent) label() string {
 	if raw == "" {
 		raw = a.stem
 	}
-	name := pyx.StripSpace(colStripANSI(raw))
+	name := pyx.StripSpace(ledger.ColStripANSI(raw))
 	if p, ok := strings.CutPrefix(a.source, "plugin:"); ok {
 		return p + ":" + name
 	}
@@ -334,7 +339,7 @@ func dbPlanScanAgents(c *dbcore.DbCtx) []dbPlanAgent {
 	claude := c.Env.ClaudeDir
 	roots := []root{{"global", filepath.Join(claude, "agents")}, {"project", filepath.Join(c.Env.Cwd, ".claude", "agents")}}
 	registry := filepath.Join(claude, "plugins", "installed_plugins.json")
-	if ssStructIsFile(registry) {
+	if settingspkg.SsStructIsFile(registry) {
 		func() { // try: ... except Exception: pass
 			regV, ok := dbPlanLoadJSON(registry)
 			if !ok {
@@ -348,7 +353,7 @@ func dbPlanScanAgents(c *dbcore.DbCtx) []dbPlanAgent {
 			var enabled any
 			hasEnabled := false
 			settings := filepath.Join(claude, "settings.json")
-			if ssStructIsFile(settings) {
+			if settingspkg.SsStructIsFile(settings) {
 				if sv, ok := dbPlanLoadJSON(settings); ok {
 					if sd, ok := sv.(pyx.JsonObj); ok {
 						enabled = pyx.PtQGet(sd, "enabledPlugins", nil)
@@ -392,8 +397,8 @@ func dbPlanScanAgents(c *dbcore.DbCtx) []dbPlanAgent {
 					if raw == "" {
 						continue
 					}
-					p := ssStructPathlib(raw)
-					if filepath.IsAbs(p) && ssStructIsDir(filepath.Join(p, "agents")) {
+					p := settingspkg.SsStructPathlib(raw)
+					if filepath.IsAbs(p) && settingspkg.SsStructIsDir(filepath.Join(p, "agents")) {
 						roots = append(roots, root{"plugin:" + name, filepath.Join(p, "agents")})
 					}
 				}
@@ -403,11 +408,11 @@ func dbPlanScanAgents(c *dbcore.DbCtx) []dbPlanAgent {
 	var agents []dbPlanAgent
 	seen := map[string]bool{}
 	for _, r := range roots {
-		if !ssStructIsDir(r.dir) {
+		if !settingspkg.SsStructIsDir(r.dir) {
 			continue
 		}
 		for _, md := range dbPlanGlob(r.dir, ".md") {
-			if !ssStructIsFile(md) {
+			if !settingspkg.SsStructIsFile(md) {
 				continue
 			}
 			key := dbPlanResolve(md)
@@ -415,7 +420,7 @@ func dbPlanScanAgents(c *dbcore.DbCtx) []dbPlanAgent {
 				continue
 			}
 			seen[key] = true
-			text, ok := ssStructReadText(md)
+			text, ok := settingspkg.SsStructReadText(md)
 			if !ok {
 				continue
 			}
@@ -561,7 +566,7 @@ func dbPlanAuditMonorepo(c *dbcore.DbCtx, comps pyx.JsonObj) []dbPlanFinding {
 				dbPlanThrow("TypeError") // Path(<non-str>)
 			}
 			path = s
-			seenReal[dbPlanResolve(ssStructPathlib(s))] = true
+			seenReal[dbPlanResolve(settingspkg.SsStructPathlib(s))] = true
 		}
 		stack = append(stack, file{path, dbPlanIntOr(pyx.PtQGet(info, "tokens", int64(0)))})
 	}
@@ -581,10 +586,10 @@ func dbPlanAuditMonorepo(c *dbcore.DbCtx, comps pyx.JsonObj) []dbPlanFinding {
 
 	var headings []string
 	for _, f := range stack {
-		if f.tokens < 2500 || f.path == "" || !ssStructIsFile(f.path) {
+		if f.tokens < 2500 || f.path == "" || !settingspkg.SsStructIsFile(f.path) {
 			continue
 		}
-		text, ok := ssStructReadText(f.path)
+		text, ok := settingspkg.SsStructReadText(f.path)
 		if !ok {
 			continue
 		}
@@ -593,7 +598,7 @@ func dbPlanAuditMonorepo(c *dbcore.DbCtx, comps pyx.JsonObj) []dbPlanFinding {
 			set := map[string]bool{}
 			var uniq []string
 			for _, h := range hits {
-				l := ssStructLower(h)
+				l := settingspkg.SsStructLower(h)
 				if !set[l] {
 					set[l] = true
 					uniq = append(uniq, l)
@@ -660,14 +665,14 @@ func dbPlanScanNested(cwd string, existing map[string]bool) []int64 {
 			continue
 		}
 		visited++
-		names, ok := ssStructListDir(cur.dir)
+		names, ok := settingspkg.SsStructListDir(cur.dir)
 		if !ok {
 			continue
 		}
 		sort.SliceStable(names, func(i, j int) bool { return dbPlanPathLess(names[i], names[j]) })
 		for _, name := range names {
 			child := filepath.Join(cur.dir, name)
-			if !ssStructIsDir(child) || ssStructIsLink(child) {
+			if !settingspkg.SsStructIsDir(child) || settingspkg.SsStructIsLink(child) {
 				continue
 			}
 			if dbPlanSkipWalkDirs[name] || (strings.HasPrefix(name, ".") && name != ".claude") {
@@ -677,7 +682,7 @@ func dbPlanScanNested(cwd string, existing map[string]bool) []int64 {
 				queue = append(queue, item{child, cur.depth + 1})
 			}
 			for _, cand := range []string{filepath.Join(child, "CLAUDE.md"), filepath.Join(child, ".claude", "CLAUDE.md")} {
-				if !ssStructIsFile(cand) {
+				if !settingspkg.SsStructIsFile(cand) {
 					continue
 				}
 				real := dbPlanResolve(cand)
@@ -685,7 +690,7 @@ func dbPlanScanNested(cwd string, existing map[string]bool) []int64 {
 					continue
 				}
 				existing[real] = true
-				found = append(found, ssStructTokensFromFile(cand))
+				found = append(found, settingspkg.SsStructTokensFromFile(cand))
 			}
 		}
 	}
@@ -695,7 +700,7 @@ func dbPlanScanNested(cwd string, existing map[string]bool) []int64 {
 // dbPlanAuditOutputStyle is audit_output_style(facade, trends).
 func dbPlanAuditOutputStyle(c *dbcore.DbCtx, trends any) []dbPlanFinding {
 	if raw, ok := dbPlanResolveSettings(c, "outputStyle", nil).(string); ok {
-		cleaned := ssStructLower(pyx.StripSpace(raw))
+		cleaned := settingspkg.SsStructLower(pyx.StripSpace(raw))
 		for _, tok := range []string{"concise", "terse", "brief", "minimal"} {
 			if cleaned != "" && strings.Contains(cleaned, tok) {
 				return nil
@@ -744,7 +749,7 @@ func dbPlanVerbosityNudges(c *dbcore.DbCtx, trends any) int64 {
 			}
 		}
 	}
-	if !ssStructIsFile(c.TrendsDB) {
+	if !settingspkg.SsStructIsFile(c.TrendsDB) {
 		return 0
 	}
 	cutoff := c.Now().UTC().AddDate(0, 0, -30).Format("2006-01-02T15:04:05")
@@ -859,14 +864,14 @@ func dbPlanStamp(v any) (int64, bool) {
 	if !ok {
 		return 0, false
 	}
-	d, ok := colTailISO(strings.ReplaceAll(s, "Z", "+00:00"))
+	d, ok := ledger.ColTailISO(strings.ReplaceAll(s, "Z", "+00:00"))
 	if !ok {
 		return 0, false
 	}
-	if d.aware {
-		return d.utcUS(), true
+	if d.Aware {
+		return d.UtcUS(), true
 	}
-	return d.wallUS, true
+	return d.WallUS, true
 }
 
 // dbPlanIter is `for x in (v or [])` for a JSON value: a list, the chars of a str or the
@@ -1314,7 +1319,7 @@ func dbPlanSkillRecommendations(comps pyx.JsonObj, trends any) []string {
 			if i == 8 {
 				break
 			}
-			shown = append(shown, colStripANSI(n))
+			shown = append(shown, ledger.ColStripANSI(n))
 		}
 		display = strings.Join(shown, ", ")
 	}

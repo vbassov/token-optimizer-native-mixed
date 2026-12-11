@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
@@ -134,7 +136,7 @@ func ptFindCommandScope(re *ptFindRegexps, command string) ([]string, bool) {
 	if command == "" {
 		return nil, false
 	}
-	toks, err := ptShlexSplit(command)
+	toks, err := settings.PtShlexSplit(command)
 	if err != nil {
 		return nil, false
 	}
@@ -221,7 +223,7 @@ func ptFindRecount(re *ptFindRegexps, text string, paths []string) bool {
 	for _, ln := range lines {
 		switch {
 		case strings.HasPrefix(ln, "* "):
-			t, err := ptShlexSplit(ln[2:])
+			t, err := settings.PtShlexSplit(ln[2:])
 			if err != nil || len(t) < 2 {
 				return false
 			}
@@ -236,7 +238,7 @@ func ptFindRecount(re *ptFindRegexps, text string, paths []string) bool {
 			}
 			total += n
 		case strings.HasPrefix(ln, "= "):
-			t, err := ptShlexSplit(ln[2:])
+			t, err := settings.PtShlexSplit(ln[2:])
 			if err != nil {
 				return false
 			}
@@ -248,7 +250,7 @@ func ptFindRecount(re *ptFindRegexps, text string, paths []string) bool {
 				total++
 			}
 		default:
-			t, err := ptShlexSplit(ln)
+			t, err := settings.PtShlexSplit(ln)
 			if err != nil || len(t) == 0 {
 				return false
 			}

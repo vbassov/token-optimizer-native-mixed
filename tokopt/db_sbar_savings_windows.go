@@ -37,6 +37,8 @@ import (
 	"strings"
 	"time"
 
+	keepwarmpkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -431,7 +433,7 @@ func dbSbarMerged(c *dbcore.DbCtx) pyx.JsonObj {
 // dbSbarKeepwarmNote mirrors keepwarm_auto.status_headline(facade, headline, keepwarm): the
 // headline with its display extended, and the note (nil is None).
 func dbSbarKeepwarmNote(c *dbcore.DbCtx, headline pyx.JsonObj, keepwarm any) (pyx.JsonObj, any) {
-	stopped := dbCacheHeadlessDisabled(c) == "headless-proof"
+	stopped := keepwarmpkg.DbCacheHeadlessDisabled(c) == "headless-proof"
 	var kw pyx.JsonObj
 	activity := false
 	if pyx.PtQTruthy(keepwarm) {
@@ -473,7 +475,7 @@ func dbSbarKeepwarmNote(c *dbcore.DbCtx, headline pyx.JsonObj, keepwarm any) (py
 	}
 	var note any
 	if stopped {
-		note = dkKwHeadlessStop
+		note = keepwarmpkg.DkKwHeadlessStop
 	}
 	if display, _ := pyx.JsonObjGet(headline, "display"); pyx.PtQTruthy(display) {
 		d, isDict := display.(pyx.JsonObj)
@@ -513,7 +515,7 @@ func dbSbarStoryTokenTotal(s pyx.JsonObj) int64 {
 	h := dbSvStoryDict(dbSvStoryGet(s, "token_headline"))
 	d := dbSvStoryDict(dbSvStoryGet(s, "structural_detail"))
 	o := dbSvStoryDict(dbSvStoryGet(s, "output_reread"))
-	ledger := dkModStrIs(dbSvStoryGet(d, "method"), "trim_ledger")
+	ledger := keepwarmpkg.DkModStrIs(dbSvStoryGet(d, "method"), "trim_ledger")
 	var mt int64
 	mu := 0.0
 	if ledger {

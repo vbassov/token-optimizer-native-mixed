@@ -21,6 +21,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -678,12 +680,12 @@ func ptSavingsCostPerMtok() (float64, bool) {
 }
 
 // ptLogSavingsEvent is archive_result._log_savings_event; inside a runner the
-// row waits for the answer it is booked for (ptBook).
+// row waits for the answer it is booked for (checkpoint.PtBook).
 func ptLogSavingsEvent(snap, eventType string, tokens int64, sid, detail string, costPerMtok float64) {
 	if tokens <= 0 {
 		return
 	}
-	ptBook(func() { ptWriteSavingsEvent(snap, eventType, tokens, sid, detail, costPerMtok) })
+	checkpoint.PtBook(func() { ptWriteSavingsEvent(snap, eventType, tokens, sid, detail, costPerMtok) })
 }
 
 func ptWriteSavingsEvent(snap, eventType string, tokens int64, sid, detail string, costPerMtok float64) {
@@ -1122,12 +1124,12 @@ func ptRunVerify(snap, sid string, verdicts []ptVerdict) {
 }
 
 // ptRunVerifyRecord is archive_verify.record (transcript "" = falsy: no row).
-// It names the savings row just booked, so it waits with it (ptBook).
+// It names the savings row just booked, so it waits with it (checkpoint.PtBook).
 func ptRunVerifyRecord(snap, sid, tuid, tool string, orig, rep int, transcript, detail string) {
 	if sid == "" || tuid == "" || transcript == "" {
 		return
 	}
-	ptBook(func() { ptWriteVerifyRecord(snap, sid, tuid, tool, orig, rep, transcript, detail) })
+	checkpoint.PtBook(func() { ptWriteVerifyRecord(snap, sid, tuid, tool, orig, rep, transcript, detail) })
 }
 
 func ptWriteVerifyRecord(snap, sid, tuid, tool string, orig, rep int, transcript, detail string) {

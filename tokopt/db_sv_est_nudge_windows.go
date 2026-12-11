@@ -30,6 +30,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -117,7 +120,7 @@ func dbSvEstNudgeCheck(err error) {
 }
 
 func dbSvEstNudgeClass(err error) string {
-	if cls := cmDBClass(err); cls != "" {
+	if cls := codemap.CmDBClass(err); cls != "" {
 		return cls
 	}
 	return platform.SsMisc2PyErrName(err)
@@ -147,7 +150,7 @@ func (n *dbSvEstNudge) run(conn *platform.SqlDB) {
 		if !isInt {
 			pyx.PtQFail("db_sv_est_nudge_id_type")
 		}
-		p := dkModPathOf(path).str
+		p := keepwarm.DkModPathOf(path).Str
 		parent := filepath.Dir(p)
 		events = append(events, &dbSvEstNudgeEvent{id: id, sid: r[1], ts: r[2], before: r[3], path: path,
 			tsEpoch: ep, pathKey: strings.ToLower(p), parent: parent, parentKy: strings.ToLower(parent)})
@@ -184,7 +187,7 @@ func (n *dbSvEstNudge) run(conn *platform.SqlDB) {
 	var projects []project
 	seenProject := map[string]bool{}
 	for _, p := range paths {
-		pp := dkModPathOf(p).str
+		pp := keepwarm.DkModPathOf(p).Str
 		dir := filepath.Dir(pp)
 		if k := strings.ToLower(dir); !seenProject[k] {
 			seenProject[k] = true
@@ -195,7 +198,7 @@ func (n *dbSvEstNudge) run(conn *platform.SqlDB) {
 	for _, pr := range projects {
 		since := math.Inf(1)
 		for p, v := range nudged {
-			if strings.ToLower(filepath.Dir(dkModPathOf(p).str)) == pr.key && v.end < since {
+			if strings.ToLower(filepath.Dir(keepwarm.DkModPathOf(p).Str)) == pr.key && v.end < since {
 				since = v.end
 			}
 		}
@@ -263,7 +266,7 @@ func (n *dbSvEstNudge) run(conn *platform.SqlDB) {
 		var eventID any = cur[1]
 		cost := 0.0
 		var tokens int64
-		key := dbCacheTupleKey(e.sid, out.action)
+		key := keepwarm.DbCacheTupleKey(e.sid, out.action)
 		duplicate := claimed[key]
 		if pyx.PtQTruthy(out.action) {
 			claimed[key] = true
@@ -473,7 +476,7 @@ func dbSvEstFromTimestampISO(ep float64, loc *time.Location) string {
 
 // rows is nudge_followthrough._rows(path): dict rows whose isSidechain is falsy.
 func (n *dbSvEstNudge) rows(path string) ([]pyx.JsonObj, error) {
-	raw, err := os.ReadFile(dkModPathOf(path).str)
+	raw, err := os.ReadFile(keepwarm.DkModPathOf(path).Str)
 	if err != nil {
 		return nil, err
 	}
@@ -481,7 +484,7 @@ func (n *dbSvEstNudge) rows(path string) ([]pyx.JsonObj, error) {
 		pyx.PtQFail("db_sv_est_nudge_transcript_bytes") // errors='replace' would rewrite them
 	}
 	var out []pyx.JsonObj
-	for _, line := range dkModTextLines(string(raw)) {
+	for _, line := range keepwarm.DkModTextLines(string(raw)) {
 		v, jerr := pyx.JsonLoads(line)
 		if jerr == pyx.ErrPyJSONUnsure {
 			pyx.PtQFail("db_sv_est_nudge_transcript_json")
@@ -665,7 +668,7 @@ func dbSvEstNudgeIdent(row, message pyx.JsonObj) (string, bool) {
 	case []any, pyx.JsonObj:
 		return "", false
 	}
-	return dbCacheHashKey(v), true
+	return keepwarm.DbCacheHashKey(v), true
 }
 
 func dbSvEstNudgeMessage(row pyx.JsonObj) (pyx.JsonObj, bool) {

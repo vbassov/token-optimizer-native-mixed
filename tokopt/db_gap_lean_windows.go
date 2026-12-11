@@ -24,6 +24,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -231,7 +234,7 @@ func (g *dbGapLean) sidFor(row dbGapLeanRow) string {
 
 // eventDT is _event_dt(m, ts): naive UTC microseconds; ok=false is None.
 func (g *dbGapLean) eventDT(ts any) (int64, bool) {
-	if us, ok := colCtdEventUTC(ts); ok {
+	if us, ok := ledger.ColCtdEventUTC(ts); ok {
 		return us, true
 	}
 	return colFVStrptime(ts)
@@ -272,7 +275,7 @@ func (g *dbGapLean) transcriptLookup(sid string) string {
 	for _, en := range ents {
 		names = append(names, en.Name())
 	}
-	mcKwtNTFSOrder(names)
+	keepwarm.McKwtNTFSOrder(names)
 	best, bestM := "", 0.0
 	for _, n := range names {
 		dir := filepath.Join(base, n)
@@ -284,7 +287,7 @@ func (g *dbGapLean) transcriptLookup(sid string) string {
 		if err != nil {
 			continue
 		}
-		if m := colStatMtime(st); best == "" || m > bestM {
+		if m := keepwarm.ColStatMtime(st); best == "" || m > bestM {
 			best, bestM = cand, m
 		}
 	}
@@ -442,7 +445,7 @@ func (g *dbGapLean) resolvedRun() map[int64]string {
 		if exact >= need {
 			continue
 		}
-		pending = append(pending, unsearched{start: sr.start, mtimeS: colStatMtime(st), exact: exact, older: old,
+		pending = append(pending, unsearched{start: sr.start, mtimeS: keepwarm.ColStatMtime(st), exact: exact, older: old,
 			path: sr.path, sid: sr.sid, size: st.Size()})
 	}
 	out := map[int64]string{}
@@ -582,7 +585,7 @@ func dbGapLeanDeliveries(path string) ([]dbGapLeanDelivery, bool) {
 		return nil, false
 	}
 	var out []dbGapLeanDelivery
-	for _, lb := range colRevLines(raw) {
+	for _, lb := range ledger.ColRevLines(raw) {
 		if !strings.Contains(string(lb), colLRMark) {
 			continue
 		}
@@ -591,11 +594,11 @@ func dbGapLeanDeliveries(path string) ([]dbGapLeanDelivery, bool) {
 			continue
 		}
 		att := dbGapLeanOrDict(colGet(obj, "attachment"))
-		if !colCtdJSONEqStr(colGet(obj, "type"), "attachment") || store.ColTruthy(colGet(obj, "isSidechain")) {
+		if !ledger.ColCtdJSONEqStr(colGet(obj, "type"), "attachment") || store.ColTruthy(colGet(obj, "isSidechain")) {
 			continue
 		}
 		attD := dbGapLeanMustDict(att)
-		if !colCtdJSONEqStr(colGet(attD, "type"), "hook_additional_context") {
+		if !ledger.ColCtdJSONEqStr(colGet(attD, "type"), "hook_additional_context") {
 			continue
 		}
 		when, ok := colLREpoch(colGet(obj, "timestamp"))

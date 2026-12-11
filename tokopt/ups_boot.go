@@ -15,7 +15,7 @@ package main
 // once more (`_sub_quality_cache_force`): the same bootstrap with force=True
 // and warn=False, gated by the quality-cache-force once-per-session marker,
 // which is written only when that run produced a score. The pieces are the
-// PostCompact refresh's (pc_post.go: pcPost with post=false).
+// PostCompact refresh's (pc_post.go: checkpoint.PcPost with post=false).
 //
 // A transcript that does not resolve is not a bootstrap: quality_cache returns
 // None before it computes anything, and so does the recovery run.
@@ -31,6 +31,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -39,9 +41,9 @@ import (
 
 // upsBoot is the planned recovery run.
 type upsBoot struct {
-	run    *pcPost // nil with sj: planned at run time
-	marker string  // the quality-cache-force once-per-session marker ("" = none)
-	sj     string  // the transcript found by identity ("" = the payload named it)
+	run    *checkpoint.PcPost // nil with sj: planned at run time
+	marker string             // the quality-cache-force once-per-session marker ("" = none)
+	sj     string             // the transcript found by identity ("" = the payload named it)
 }
 
 // bootMarker is the recovery run's once-per-session marker; done means it
@@ -69,9 +71,9 @@ func (t *upsTick) planBootRetry(in map[string]any) {
 	if done {
 		return
 	}
-	f := &pcPost{e: t.e, plan: t.plan, bootstrap: true, msgs: t.msgs}
-	f.planFollow()
-	quality.TickCheckpoints(t.e, t.plan, f.finalResult, f.finalWrite, true) // a capture this port cannot build hands off now
+	f := &checkpoint.PcPost{E: t.e, Plan: t.plan, Bootstrap: true, Msgs: t.msgs}
+	f.PlanFollow()
+	quality.TickCheckpoints(t.e, t.plan, f.FinalResult, f.FinalWrite, true) // a capture this port cannot build hands off now
 	t.retry = &upsBoot{run: f, marker: marker}
 }
 
@@ -87,12 +89,12 @@ func (t *upsTick) planBootByIdentity(in map[string]any, sj, cachePath string) {
 }
 
 // planForced plans one `quality-cache --force` of sj against the current state.
-func planForced(e *platform.Env, sj, cachePath string) *pcPost {
-	f := &pcPost{e: e, bootstrap: !quality.PtQExists(cachePath)}
-	f.plan = quality.PlanQualityCacheBody(e, sj, cachePath)
-	f.msgs = quality.PlanTickMessages(e, f.plan)
-	f.planFollow()
-	quality.TickCheckpoints(e, f.plan, f.finalResult, f.finalWrite, true)
+func planForced(e *platform.Env, sj, cachePath string) *checkpoint.PcPost {
+	f := &checkpoint.PcPost{E: e, Bootstrap: !quality.PtQExists(cachePath)}
+	f.Plan = quality.PlanQualityCacheBody(e, sj, cachePath)
+	f.Msgs = quality.PlanTickMessages(e, f.Plan)
+	f.PlanFollow()
+	quality.TickCheckpoints(e, f.Plan, f.FinalResult, f.FinalWrite, true)
 	return f
 }
 
@@ -102,7 +104,7 @@ func (t *upsTick) lockLease(remaining func() float64, stderr *strings.Builder) *
 	if !t.bootstrap {
 		return t.plan.Lock(t.e, remaining, func(s string) { stderr.WriteString(s) })
 	}
-	return (&pcPost{e: t.e, plan: t.plan, bootstrap: true}).lock(remaining, stderr)
+	return (&checkpoint.PcPost{E: t.e, Plan: t.plan, Bootstrap: true}).Lock(remaining, stderr)
 }
 
 // cacheWrittenByOther is quality_cache's double-checked read: a bootstrap that
@@ -133,9 +135,9 @@ func (t *upsTick) runBootRetry(r *quality.PtRun, stderr *strings.Builder) string
 	if run == nil {
 		return ""
 	}
-	p := run.plan
+	p := run.Plan
 	var out, diag strings.Builder
-	run.run(r, &out, &diag)
+	run.Run(r, &out, &diag)
 	if diag.Len() > 0 {
 		stderr.WriteString("--- quality-cache --force (bootstrap) ---\n" + diag.String())
 	}

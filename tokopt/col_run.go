@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -27,7 +29,7 @@ import (
 )
 
 // Cross-package wiring that a step file leaves to the lead.
-func init() { store.ColSchemaParseSession = colParseSession }
+func init() { store.ColSchemaParseSession = ledger.ColParseSession }
 
 // colSwallow runs f the way `try: f() except Exception: pass` does for a
 // database error; hand-offs (store.ColHandoff) and everything else propagate.
@@ -65,7 +67,7 @@ func colCollectSessions(e *store.ColEnv) int {
 	out := colStepCore(e)
 	if out.NoFiles {
 		if !e.Quiet {
-			colEnvPrint(e, "No session logs found in the last "+strconv.Itoa(e.Days)+" days.")
+			ledger.ColEnvPrint(e, "No session logs found in the last "+strconv.Itoa(e.Days)+" days.")
 		}
 		closeDB()
 		return 0
@@ -123,7 +125,7 @@ func colCollectSessions(e *store.ColEnv) int {
 		if _, err := os.Stat(e.TrendsPath); err == nil {
 			total = colTotalSessions(e)
 		}
-		colEnvPrint(e, "[Token Optimizer] Collected "+strconv.Itoa(out.NewCount)+" new sessions. Total in DB: "+strconv.Itoa(total))
+		ledger.ColEnvPrint(e, "[Token Optimizer] Collected "+strconv.Itoa(out.NewCount)+" new sessions. Total in DB: "+strconv.Itoa(total))
 	}
 	return out.NewCount
 }

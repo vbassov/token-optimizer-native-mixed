@@ -18,6 +18,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -63,17 +66,17 @@ type dkModObs struct {
 	ident, uuid, action, iso string
 }
 
-func observeInfo(c *dkModCtx, ev pyx.JsonObj) (o dkModObs) {
+func observeInfo(c *keepwarm.DkModCtx, ev pyx.JsonObj) (o dkModObs) {
 	defer platform.SwallowAs[dbcore.DkModExc]() // except Exception: return False
 	tv, has := pyx.JsonObjGet(ev, "timestamp")
 	if !has {
 		return dkModObs{}
 	}
-	stamp := dkModFloat(tv)
+	stamp := keepwarm.DkModFloat(tv)
 	sid, ok1 := dkModID(pyx.PtQGet(ev, "session_id", nil))
 	ident, ok2 := dkModID(pyx.PtQGet(ev, "action_id", nil))
 	action, _ := pyx.PtQGet(ev, "action", nil).(string)
-	if !ok1 || !ok2 || (action != "clean" && action != "clean-first") || !dkModFinite64(stamp) || stamp <= 0 {
+	if !ok1 || !ok2 || (action != "clean" && action != "clean-first") || !keepwarm.DkModFinite64(stamp) || stamp <= 0 {
 		return dkModObs{}
 	}
 	uuid := pyx.PtExtractSessionUUID(sid)
@@ -84,14 +87,14 @@ func observeInfo(c *dkModCtx, ev pyx.JsonObj) (o dkModObs) {
 }
 
 // observe is _observe(facade, event, reason).
-func observe(c *dkModCtx, o dkModObs, reason string) bool {
+func observe(c *keepwarm.DkModCtx, o dkModObs, reason string) bool {
 	if !o.ok {
 		return false
 	}
 	if ensureReady(c) != "" {
 		return false // _init_trends_db raised: except Exception
 	}
-	db, err := store.ColConnectTrendsErr(c.e.TrendsPath)
+	db, err := store.ColConnectTrendsErr(c.E.TrendsPath)
 	if err != nil {
 		return false
 	}
@@ -107,7 +110,7 @@ func observe(c *dkModCtx, o dkModObs, reason string) bool {
 	if err != nil {
 		return false
 	}
-	return n == 1 || (len(row) == 2 && dkModStrIs(row[0], o.uuid) && dkModStrIs(row[1], o.action))
+	return n == 1 || (len(row) == 2 && keepwarm.DkModStrIs(row[0], o.uuid) && keepwarm.DkModStrIs(row[1], o.action))
 }
 
 // dkModBoundary is one (compaction uuid, epoch, preceding model) of _boundary.
@@ -121,42 +124,42 @@ type dkModBoundary struct {
 // verified: _record_verified, where an undecodable transcript hands off
 // (which line raises first depends on the decoder's chunks); else
 // _existing_receipt, where any exception means None.
-func boundary(c *dkModCtx, ev pyx.JsonObj, sid string, compactID any, verified bool) *dkModBoundary {
+func boundary(c *keepwarm.DkModCtx, ev pyx.JsonObj, sid string, compactID any, verified bool) *dkModBoundary {
 	tpv, has := pyx.JsonObjGet(ev, "transcript_path")
 	if !has {
-		dkModRaise("KeyError")
+		keepwarm.DkModRaise("KeyError")
 	}
 	tp, isS := tpv.(string)
 	if !isS {
-		dkModRaise("TypeError")
+		keepwarm.DkModRaise("TypeError")
 	}
-	p := dkModTranscriptPath(tp)
-	if p.name != sid+".jsonl" || platform.IsSymlink(p.str) {
+	p := keepwarm.DkModTranscriptPath(tp)
+	if p.Name != sid+".jsonl" || platform.IsSymlink(p.Str) {
 		return nil
 	}
-	st, err := os.Stat(p.str)
+	st, err := os.Stat(p.Str)
 	if err != nil {
-		dkModRaiseOS(err, false)
+		keepwarm.DkModRaiseOS(err, false)
 	}
 	if st.Size() > dkModMaxTranscript {
 		return nil
 	}
 	tv, has := pyx.JsonObjGet(ev, "timestamp")
 	if !has {
-		dkModRaise("KeyError")
+		keepwarm.DkModRaise("KeyError")
 	}
 	sv := tv
 	if v, has := pyx.JsonObjGet(ev, "started_at"); has {
 		sv = v
 	}
-	started := dkModFloat(sv)
-	finished := dkModFloat(tv)
-	if !dkModFinite64(started) || !dkModFinite64(finished) || started > finished {
+	started := keepwarm.DkModFloat(sv)
+	finished := keepwarm.DkModFloat(tv)
+	if !keepwarm.DkModFinite64(started) || !keepwarm.DkModFinite64(finished) || started > finished {
 		return nil
 	}
-	data, err := os.ReadFile(p.str)
+	data, err := os.ReadFile(p.Str)
 	if err != nil {
-		dkModRaiseOS(err, false)
+		keepwarm.DkModRaiseOS(err, false)
 	}
 	if !utf8.Valid(data) {
 		// The decoder raises on the chunk holding the first bad byte; the
@@ -166,9 +169,9 @@ func boundary(c *dkModCtx, ev pyx.JsonObj, sid string, compactID any, verified b
 		if verified && dkModScanRaises(func() { scanBoundaries(c, dkModCompleteLines(data), sid, compactID, started, finished) }) {
 			pyx.PtQFail("a transcript that is not UTF-8 after a line that raises AttributeError (depends on the decoder's chunk size)")
 		}
-		dkModRaise("UnicodeDecodeError")
+		keepwarm.DkModRaise("UnicodeDecodeError")
 	}
-	found := scanBoundaries(c, dkModTextLines(string(data)), sid, compactID, started, finished)
+	found := scanBoundaries(c, keepwarm.DkModTextLines(string(data)), sid, compactID, started, finished)
 	if len(found) == 1 {
 		return &found[0]
 	}
@@ -191,14 +194,14 @@ func dkModCompleteLines(data []byte) []string {
 	if cut < 0 {
 		return nil
 	}
-	return dkModTextLines(string(data[:cut+1]))
+	return keepwarm.DkModTextLines(string(data[:cut+1]))
 }
 
 // dkModScanRaises reports whether fn raises a Python exception (dbcore.DkModExc).
-func dkModScanRaises(fn func()) bool { return dkModTry(fn) != "" }
+func dkModScanRaises(fn func()) bool { return keepwarm.DkModTry(fn) != "" }
 
 // scanBoundaries is _boundary's line loop.
-func scanBoundaries(c *dkModCtx, lines []string, sid string, compactID any, started, finished float64) []dkModBoundary {
+func scanBoundaries(c *keepwarm.DkModCtx, lines []string, sid string, compactID any, started, finished float64) []dkModBoundary {
 	var found []dkModBoundary
 	var lastModel any
 	for _, line := range lines {
@@ -214,29 +217,29 @@ func scanBoundaries(c *dkModCtx, lines []string, sid string, compactID any, star
 		if jerr != nil || !isD || pyx.PtQTruthy(pyx.PtQGet(row, "isSidechain", nil)) {
 			continue
 		}
-		if dkModStrIs(pyx.PtQGet(row, "type", nil), "assistant") {
+		if keepwarm.DkModStrIs(pyx.PtQGet(row, "type", nil), "assistant") {
 			if msg, isM := pyx.PtQGet(row, "message", nil).(pyx.JsonObj); isM {
-				lastModel = dkModOr(pyx.PtQGet(msg, "model", nil), lastModel)
+				lastModel = keepwarm.DkModOr(pyx.PtQGet(msg, "model", nil), lastModel)
 			}
 		}
-		if !dkModStrIs(pyx.PtQGet(row, "type", nil), "system") || !dkModStrIs(pyx.PtQGet(row, "subtype", nil), "compact_boundary") ||
-			!dkModStrIs(pyx.PtQGet(row, "sessionId", nil), sid) {
+		if !keepwarm.DkModStrIs(pyx.PtQGet(row, "type", nil), "system") || !keepwarm.DkModStrIs(pyx.PtQGet(row, "subtype", nil), "compact_boundary") ||
+			!keepwarm.DkModStrIs(pyx.PtQGet(row, "sessionId", nil), sid) {
 			continue
 		}
 		var meta pyx.JsonObj
 		if m := pyx.PtQGet(row, "compactMetadata", nil); pyx.PtQTruthy(m) {
 			mo, isO := m.(pyx.JsonObj)
 			if !isO {
-				dkModRaise("AttributeError")
+				keepwarm.DkModRaise("AttributeError")
 			}
 			meta = mo
 		}
-		if !dkModStrIs(pyx.PtQGet(meta, "trigger", nil), "manual") {
+		if !keepwarm.DkModStrIs(pyx.PtQGet(meta, "trigger", nil), "manual") {
 			continue
 		}
-		stamp := quality.KeepwarmEpoch(c.e.Env, pyx.PtQGet(row, "timestamp", nil))
+		stamp := quality.KeepwarmEpoch(c.E.Env, pyx.PtQGet(row, "timestamp", nil))
 		rid, isS := pyx.PtQGet(row, "uuid", nil).(string)
-		if isS && dkModIDRe().MatchString(rid) && (!pyx.PtQTruthy(compactID) || dkModEq(rid, compactID)) &&
+		if isS && dkModIDRe().MatchString(rid) && (!pyx.PtQTruthy(compactID) || keepwarm.DkModEq(rid, compactID)) &&
 			stamp != nil && started-1 <= *stamp && *stamp <= finished+120 {
 			if quality.ColTSHasSurrogate(lastModel) {
 				pyx.PtQFail("a lone surrogate escape in the model before the boundary")
@@ -255,7 +258,7 @@ func dkModBindValue(v any) any {
 		return x
 	case json.Number:
 		if pyx.NumberIsInt(x) {
-			n, ok := dkModPyInt(x)
+			n, ok := keepwarm.DkModPyInt(x)
 			if !ok {
 				pyx.PtQFail("int bind")
 			}
@@ -268,7 +271,7 @@ func dkModBindValue(v any) any {
 }
 
 // cleanVerified is _record_verified(facade, event).
-func cleanVerified(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
+func cleanVerified(c *keepwarm.DkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 	defer dkModCatch(&res)
 	action, _ := pyx.PtQGet(ev, "action", nil).(string)
 	sid, ok1 := dkModID(pyx.PtQGet(ev, "session_id", nil))
@@ -283,20 +286,20 @@ func cleanVerified(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 	}
 	bv, has := pyx.JsonObjGet(ev, "before_tokens")
 	if !has {
-		dkModRaise("KeyError")
+		keepwarm.DkModRaise("KeyError")
 	}
 	av, has := pyx.JsonObjGet(ev, "after_tokens")
 	if !has {
-		dkModRaise("KeyError")
+		keepwarm.DkModRaise("KeyError")
 	}
-	before, okB := dkModPyInt(bv)
-	after, okA := dkModPyInt(av)
+	before, okB := keepwarm.DkModPyInt(bv)
+	after, okA := keepwarm.DkModPyInt(av)
 	if !okB || !okA || !(0 <= after && after < before) {
 		return dkModFail("invalid-token-delta")
 	}
 	uv, has := pyx.JsonObjGet(ev, "usage")
 	if !has {
-		dkModRaise("KeyError")
+		keepwarm.DkModRaise("KeyError")
 	}
 	usage, isD := uv.(pyx.JsonObj)
 	var u [4]int64
@@ -305,7 +308,7 @@ func cleanVerified(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 		if !valid {
 			break
 		}
-		n, isInt := dkModPyInt(pyx.PtQGet(usage, k, nil))
+		n, isInt := keepwarm.DkModPyInt(pyx.PtQGet(usage, k, nil))
 		if !isInt || n < 0 {
 			valid = false
 		}
@@ -316,7 +319,7 @@ func cleanVerified(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 	}
 	ttl := pyx.PtQGet(ev, "ttl_kind", nil)
 	creation := u[3]
-	is1h, is5m := dkModStrIs(ttl, "1h"), dkModStrIs(ttl, "5m")
+	is1h, is5m := keepwarm.DkModStrIs(ttl, "1h"), keepwarm.DkModStrIs(ttl, "5m")
 	if (creation != 0 || action == "clean-first") && !is1h && !is5m {
 		return dkModFail("cache-write-class-unavailable")
 	}
@@ -324,13 +327,13 @@ func cleanVerified(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 	if b == nil {
 		return dkModFail("manual-boundary-unverified")
 	}
-	model := dkModOr(pyx.PtQGet(ev, "model", nil), b.model)
-	if !c.isPriced(model) {
+	model := keepwarm.DkModOr(pyx.PtQGet(ev, "model", nil), b.model)
+	if !c.IsPriced(model) {
 		return dkModFail("model-unpriced")
 	}
 	costV := pyx.PtQGet(ev, "cost_usd", nil)
 	var cost float64
-	costInt, isInt := dkModPyInt(costV)
+	costInt, isInt := keepwarm.DkModPyInt(costV)
 	switch x := costV.(type) {
 	case bool:
 		return dkModFail("cost-unavailable")
@@ -345,7 +348,7 @@ func cleanVerified(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 	default:
 		return dkModFail("cost-unavailable")
 	}
-	if !dkModFinite64(cost) || cost < 0 || (cost == 0 && (u[0] != 0 || u[1] != 0 || u[2] != 0 || u[3] != 0)) {
+	if !keepwarm.DkModFinite64(cost) || cost < 0 || (cost == 0 && (u[0] != 0 || u[1] != 0 || u[2] != 0 || u[3] != 0)) {
 		return dkModFail("cost-unavailable")
 	}
 	var cc1h, cc5m int64
@@ -355,8 +358,8 @@ func cleanVerified(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 	if is5m {
 		cc5m = creation
 	}
-	expected := c.cost(model, u[0], u[1], u[2], creation, cc1h, cc5m)
-	if !dkModFinite64(expected) || math.Abs(cost-expected) > max(0.00001, expected*0.01) {
+	expected := c.Cost(model, u[0], u[1], u[2], creation, cc1h, cc5m)
+	if !keepwarm.DkModFinite64(expected) || math.Abs(cost-expected) > max(0.00001, expected*0.01) {
 		return dkModFail("cost-mismatch")
 	}
 
@@ -379,23 +382,23 @@ func cleanVerified(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 	defer dkModGuard(db)
 	dkModExec(db, dkModCreateReceipts)
 	dkModExec(db, dkModCreateObs)
-	dkModDB(db.Commit())
-	dkModDB(db.Begin("BEGIN IMMEDIATE"))
+	keepwarm.DkModDB(db.Commit())
+	keepwarm.DkModDB(db.Begin("BEGIN IMMEDIATE"))
 	observed := dkModQuery(db, "SELECT session_uuid, action FROM mod_action_observations WHERE action_id=?", ident)
-	if len(observed) > 0 && !(len(observed[0]) == 2 && dkModStrIs(observed[0][0], uuid) && dkModStrIs(observed[0][1], action)) {
-		dkModDB(db.Rollback())
+	if len(observed) > 0 && !(len(observed[0]) == 2 && keepwarm.DkModStrIs(observed[0][0], uuid) && keepwarm.DkModStrIs(observed[0][1], action)) {
+		keepwarm.DkModDB(db.Rollback())
 		return dkModFail("identity-conflict")
 	}
 	old := dkModQuery(db, dkModOldReceipts, ident, uuid, b.rid)
 	if len(old) > 0 {
-		dkModDB(db.Rollback())
+		keepwarm.DkModDB(db.Rollback())
 		for _, r := range old {
-			if dkModStrIs(r[0], ident) && !dkModStrIs(r[3], action) {
+			if keepwarm.DkModStrIs(r[0], ident) && !keepwarm.DkModStrIs(r[3], action) {
 				return dkModFail("identity-conflict")
 			}
 		}
 		for _, r := range old {
-			if !dkModStrIs(r[1], uuid) || !dkModStrIs(r[2], b.rid) {
+			if !keepwarm.DkModStrIs(r[1], uuid) || !keepwarm.DkModStrIs(r[2], b.rid) {
 				return dkModFail("identity-conflict")
 			}
 		}
@@ -409,18 +412,18 @@ func cleanVerified(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 	if len(existing) == 0 {
 		if dkModExec(db, dkModInsertCompression, stamp, sid, uuid, feature, "manual-compaction", before, after,
 			float64(after)/float64(before), 0, 1, detail, ms, "measured") != 1 {
-			dkModRaise("ValueError")
+			keepwarm.DkModRaise("ValueError")
 		}
 		compressionID = db.C.LastInsertRowID()
 	}
 	if dkModExec(db, dkModInsertCost, stamp, "mod_compaction_cost", 0, negCost, sid, uuid, detail, ms, 0) != 1 {
-		dkModRaise("ValueError")
+		keepwarm.DkModRaise("ValueError")
 	}
 	costID := db.C.LastInsertRowID()
 	if dkModExec(db, dkModInsertReceipt, ident, uuid, b.rid, compressionID, costID, action, ttlBind) != 1 {
-		dkModRaise("ValueError")
+		keepwarm.DkModRaise("ValueError")
 	}
-	dkModDB(db.Commit())
+	keepwarm.DkModDB(db.Commit())
 	removed := before - after
 	if len(existing) > 0 {
 		removed = 0
@@ -433,7 +436,7 @@ func cleanVerified(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 }
 
 // existingReceipt is _existing_receipt(facade, event) (nil: None).
-func existingReceipt(c *dkModCtx, ev pyx.JsonObj) (canon any) {
+func existingReceipt(c *keepwarm.DkModCtx, ev pyx.JsonObj) (canon any) {
 	defer platform.SwallowAs[dbcore.DkModExc]() // except Exception: return None
 	sid, isS := pyx.PtQGet(ev, "session_id", nil).(string)
 	if !isS {
@@ -447,7 +450,7 @@ func existingReceipt(c *dkModCtx, ev pyx.JsonObj) (canon any) {
 	if b == nil {
 		return nil
 	}
-	db, ok := platform.SqlConnectRO(c.e.TrendsPath, time.Second)
+	db, ok := platform.SqlConnectRO(c.E.TrendsPath, time.Second)
 	if !ok {
 		return nil
 	}
@@ -467,12 +470,12 @@ var dkModObservedReasons = []string{"invalid-token-delta", "existing-compaction-
 	"manual-boundary-unverified", "receipt-unavailable"}
 
 // clean is mod_compaction_booking.record(facade, event).
-func clean(c *dkModCtx, ev pyx.JsonObj) pyx.JsonObj {
+func clean(c *keepwarm.DkModCtx, ev pyx.JsonObj) pyx.JsonObj {
 	obs := observeInfo(c, ev)
 	result := cleanVerified(c, ev)
 	ok := pyx.PtQGet(result, "ok", nil) == true
 	if ok && pyx.PtQTruthy(pyx.PtQGet(result, "duplicate", nil)) {
-		if dkModEq(pyx.PtQGet(result, "canonical_action_id", nil), pyx.PtQGet(ev, "action_id", nil)) && !observe(c, obs, "verified") {
+		if keepwarm.DkModEq(pyx.PtQGet(result, "canonical_action_id", nil), pyx.PtQGet(ev, "action_id", nil)) && !observe(c, obs, "verified") {
 			return dkModFail("observation-unavailable")
 		}
 		return append(result, pyx.JsonKV{K: "priced", V: true})
@@ -490,7 +493,7 @@ func clean(c *dkModCtx, ev pyx.JsonObj) pyx.JsonObj {
 		}
 	}
 	reason, _ := pyx.PtQGet(result, "reason", nil).(string)
-	if observed && containsStr(dkModObservedReasons, reason) {
+	if observed && settings.ContainsStr(dkModObservedReasons, reason) {
 		cls := pyx.PtQGet(result, "exception_class", nil)
 		full := reason
 		if pyx.PtQTruthy(cls) {

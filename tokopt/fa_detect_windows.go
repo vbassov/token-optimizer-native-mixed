@@ -21,6 +21,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -250,7 +253,7 @@ func faBlockingHook(cfg *faConfig, system string) []*faFinding {
 					// datetime.now(timezone.utc) - r.timestamp: the runs audit
 					// rebuilds from fleet.db hold naive dates, and there is at
 					// least one run here, so Python raises (audit exits 1).
-					mcFail("can't subtract offset-naive and offset-aware datetimes (BlockingHookDetector)")
+					ledger.McFail("can't subtract offset-naive and offset-aware datetimes (BlockingHookDetector)")
 				}
 				for _, kw := range []string{"curl ", " anthropic", " openai", " gemini"} {
 					if strings.Contains(cmd, kw) {
@@ -393,7 +396,7 @@ func faStaleCron(cfg *faConfig, system string) []*faFinding {
 				if !strings.HasPrefix(part, "/") || strings.HasPrefix(part, "/usr") || strings.HasPrefix(part, "/bin") {
 					continue
 				}
-				if ssStructExists(part) || strings.HasPrefix(part, "$") {
+				if settings.SsStructExists(part) || strings.HasPrefix(part, "$") {
 					continue
 				}
 				f := faNewFinding(system, "stale_cron", 1)

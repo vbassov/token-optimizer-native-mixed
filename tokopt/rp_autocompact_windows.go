@@ -43,6 +43,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -194,7 +197,7 @@ func rpAcPlanSessions(x *avCtx, apps []rpAcApp, sessions []avSession, steps *[]r
 				continue
 			}
 			prior := earlier[len(earlier)-1]
-			if pyx.PtQTruthy(app.model) && !ssPyEqual(pyx.PtQGet(prior.t, "model", nil), app.model) {
+			if pyx.PtQTruthy(app.model) && !settingspkg.SsPyEqual(pyx.PtQGet(prior.t, "model", nil), app.model) {
 				continue
 			}
 			after := ev.after
@@ -256,7 +259,7 @@ func rpAcApplications(x *avCtx) []rpAcApp {
 	if !rpAcAnyApplied(rows) {
 		return nil // [] or an exception: nothing is booked either way (settings.json unread)
 	}
-	settings := quality.ReadSettingsJSON(x.c.env)
+	settings := quality.ReadSettingsJSON(x.c.Env)
 	if pyx.PtQGet(rpAcOrDict(pyx.PtQGet(settings, "env", nil)), avEnvPct, nil) != nil {
 		return nil
 	}
@@ -341,7 +344,7 @@ func rpAcApplication(x *avCtx, settings pyx.JsonObj, rows []pyx.JsonObj, receipt
 	var itemID any
 	haveID := false
 	for _, r := range rows {
-		if !ssPyEqual(pyx.PtQGet(r, "undo_of", nil), rid) {
+		if !settingspkg.SsPyEqual(pyx.PtQGet(r, "undo_of", nil), rid) {
 			continue
 		}
 		undone := false
@@ -354,7 +357,7 @@ func rpAcApplication(x *avCtx, settings pyx.JsonObj, rows []pyx.JsonObj, receipt
 			if !haveID {
 				itemID, haveID = rpAcKey(item, "id"), true
 			}
-			if ssPyEqual(id, itemID) && pyx.PtQTruthy(pyx.PtQGet(i, "ok", nil)) {
+			if settingspkg.SsPyEqual(id, itemID) && pyx.PtQTruthy(pyx.PtQGet(i, "ok", nil)) {
 				undone = true
 				break
 			}
@@ -367,7 +370,7 @@ func rpAcApplication(x *avCtx, settings pyx.JsonObj, rows []pyx.JsonObj, receipt
 			app.end, app.hasEnd = t, true
 		}
 	}
-	if !app.hasEnd && !ssPyEqual(current, json.Number(strconv.FormatInt(app.window, 10))) {
+	if !app.hasEnd && !settingspkg.SsPyEqual(current, json.Number(strconv.FormatInt(app.window, 10))) {
 		return app, false
 	}
 	app.receiptID = rpAcKey(receipt, "receipt_id")
@@ -429,7 +432,7 @@ func rpAcLocalISO(x *avCtx, v any) int64 {
 // rpAcISO is datetime.fromisoformat(s) as naive UTC microseconds, a naive value read in loc.
 // ValueError raises; a shape quality.IsoEpoch does not judge hands off.
 func rpAcISO(x *avCtx, s string, loc *time.Location) int64 {
-	switch _, st := quality.IsoEpoch(x.c.env, s, false); st {
+	switch _, st := quality.IsoEpoch(x.c.Env, s, false); st {
 	case quality.PtQISOInvalid:
 		avRaise("ValueError")
 	case quality.PtQISOOK:
@@ -461,7 +464,7 @@ func rpAcAutoBoundaries(x *avCtx, path string) ([]rpAcBoundary, bool) {
 	if st.Size() > transcript.LargeBytes {
 		// open_transcript reads it through the transcript index: every indexed record.
 		f, err = quality.ColTSOpenIndexed(path)
-		each = colTSEachLine
+		each = keepwarm.ColTSEachLine
 	} else {
 		f, err = os.Open(path)
 	}

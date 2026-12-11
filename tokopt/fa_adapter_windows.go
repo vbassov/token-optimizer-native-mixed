@@ -16,7 +16,7 @@ package main
 // Hand-offs (Python would raise and crash, or this port cannot judge): a
 // session-log line that parses to something other than an object, a message
 // or usage that is not an object, a truthy timestamp / request id / model /
-// token count of an unexpected type, a timestamp shape colTailISO does not
+// token count of an unexpected type, a timestamp shape ledger.ColTailISO does not
 // reproduce, naive and aware timestamps in one log, a projects or skills
 // path that cannot be listed.
 
@@ -30,6 +30,10 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -117,7 +121,7 @@ func faMtime(st os.FileInfo) float64 {
 // detectClaude is ClaudeCodeAdapter.detect().
 func (e *faEnv) detectClaude() (bool, float64, string) {
 	projects := filepath.Join(e.claudeDir, "projects")
-	if !ssStructExists(projects) {
+	if !settingspkg.SsStructExists(projects) {
 		return false, 0.0, "~/.claude/projects/ not found"
 	}
 	count := 0
@@ -147,7 +151,7 @@ type faFile struct {
 // findJSONL is shared.find_claude_jsonl_files(days).
 func (e *faEnv) findJSONL(days int64) []faFile {
 	base := filepath.Join(e.claudeDir, "projects")
-	if !ssStructExists(base) {
+	if !settingspkg.SsStructExists(base) {
 		return nil
 	}
 	now := time.Now()
@@ -271,9 +275,9 @@ func faPyInt(n pyx.Num) int64 {
 	if n.IsF {
 		switch {
 		case math.IsNaN(n.F):
-			mcFail("cannot convert float NaN to integer (ValueError in _parse_session)")
+			ledger.McFail("cannot convert float NaN to integer (ValueError in _parse_session)")
 		case math.IsInf(n.F, 0):
-			mcFail("cannot convert float infinity to integer (OverflowError in _parse_session)")
+			ledger.McFail("cannot convert float infinity to integer (OverflowError in _parse_session)")
 		}
 		return pyx.TruncInt(n.F)
 	}
@@ -290,7 +294,7 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 	var msgCount int64
 	var curKey string
 	var cur *faUsage
-	var first, last colTailDT
+	var first, last ledger.ColTailDT
 	hasTS := false
 
 	addUsage := func(u *faUsage) {
@@ -332,16 +336,16 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 		}
 		rec, ok := v.(pyx.JsonObj)
 		if !ok {
-			mcFail(mtNoGet(v) + " (session-log line in _parse_session)")
+			ledger.McFail(mtNoGet(v) + " (session-log line in _parse_session)")
 		}
 		if tv := pyx.PtQGet(rec, "timestamp", nil); pyx.PtQTruthy(tv) {
 			s, isStr := tv.(string)
 			if !isStr {
-				mcFail("'" + mtTypeName(tv) + "' object has no attribute 'replace' (parse_timestamp)")
+				ledger.McFail("'" + mtTypeName(tv) + "' object has no attribute 'replace' (parse_timestamp)")
 			}
 			// A lone surrogate makes fromisoformat raise ValueError: None.
 			if !sm.Leaked(s) {
-				if ts, ok := colTailISO(strings.ReplaceAll(s, "Z", "+00:00")); ok {
+				if ts, ok := ledger.ColTailISO(strings.ReplaceAll(s, "Z", "+00:00")); ok {
 					if !hasTS {
 						first = ts
 					}
@@ -360,7 +364,7 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 		if mv, present := pyx.JsonObjGet(rec, "message"); present {
 			m, ok := mv.(pyx.JsonObj)
 			if !ok {
-				mcFail(mtNoGet(mv) + " (assistant message in _parse_session)")
+				ledger.McFail(mtNoGet(mv) + " (assistant message in _parse_session)")
 			}
 			msg = m
 		}
@@ -382,7 +386,7 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 				case bool, json.Number, float64:
 					toolKinds["number"] = true
 				default:
-					mcFail("unhashable type: '" + mtTypeName(name) + "' (tools_used_set.add)")
+					ledger.McFail("unhashable type: '" + mtTypeName(name) + "' (tools_used_set.add)")
 				}
 			}
 		}
@@ -392,7 +396,7 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 		}
 		u, ok := uv.(pyx.JsonObj)
 		if !ok {
-			mcFail(mtNoGet(uv) + " (message usage in _parse_session)")
+			ledger.McFail(mtNoGet(uv) + " (message usage in _parse_session)")
 		}
 		cc, ok := pyx.PtQGet(u, "cache_creation", nil).(pyx.JsonObj)
 		if !ok {
@@ -463,17 +467,17 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 	}
 	flush()
 	if len(toolKinds) > 1 {
-		mcFail("'<' not supported between the tool_use names (sorted(tools_used_set) raised TypeError)")
+		ledger.McFail("'<' not supported between the tool_use names (sorted(tools_used_set) raised TypeError)")
 	}
 
 	duration := 0.0
 	if hasTS {
-		if first.aware != last.aware {
-			mcFail("can't subtract offset-naive and offset-aware datetimes (_parse_session duration)")
+		if first.Aware != last.Aware {
+			ledger.McFail("can't subtract offset-naive and offset-aware datetimes (_parse_session duration)")
 		}
-		a, b := first.wallUS, last.wallUS
-		if first.aware {
-			a, b = first.utcUS(), last.utcUS()
+		a, b := first.WallUS, last.WallUS
+		if first.Aware {
+			a, b = first.UtcUS(), last.UtcUS()
 		}
 		duration = max(0.0, float64(float64(b-a)/1e6))
 	}
@@ -509,7 +513,7 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 	}
 	date := faYMD(time.Now().UTC())
 	if hasTS {
-		date = faYMD(time.UnixMicro(first.wallUS).UTC())
+		date = faYMD(time.UnixMicro(first.WallUS).UTC())
 	}
 	sid, agent := faStemOf(path), "main"
 	if sub {
@@ -586,7 +590,7 @@ type faConfig struct {
 
 // faFileTokens is estimate_tokens_from_file(path).
 func faFileTokens(path string) int64 {
-	text, err := cmReadText(path)
+	text, err := codemap.CmReadText(path)
 	if err != nil {
 		return 0
 	}
@@ -595,7 +599,7 @@ func faFileTokens(path string) int64 {
 
 // faSkillTokens is _estimate_skill_frontmatter_tokens(skill_md).
 func faSkillTokens(path string) int64 {
-	text, err := cmReadText(path)
+	text, err := codemap.CmReadText(path)
 	if err != nil {
 		return 100
 	}
@@ -621,46 +625,46 @@ func faSkillTokens(path string) int64 {
 func (e *faEnv) parseConfig() *faConfig {
 	c := &faConfig{hooks: pyx.JsonObj{}}
 	skills := filepath.Join(e.claudeDir, "skills")
-	if ssStructExists(skills) {
+	if settingspkg.SsStructExists(skills) {
 		for _, n := range faMustIterDir(skills) {
 			sd := filepath.Join(skills, n)
 			if !platform.IsDirFollow(sd) {
 				continue
 			}
 			md := filepath.Join(sd, "SKILL.md")
-			if ssStructExists(md) {
+			if settingspkg.SsStructExists(md) {
 				c.skills = append(c.skills, faSkill{n, faSkillTokens(md)})
 			}
 		}
 	}
-	if md := filepath.Join(e.claudeDir, "CLAUDE.md"); ssStructExists(md) {
+	if md := filepath.Join(e.claudeDir, "CLAUDE.md"); settingspkg.SsStructExists(md) {
 		c.claudeMD = faFileTokens(md)
 	}
 	projects := filepath.Join(e.claudeDir, "projects")
-	if ssStructExists(projects) {
+	if settingspkg.SsStructExists(projects) {
 		for _, n := range faMustIterDir(projects) {
 			mem := filepath.Join(projects, n, "memory", "MEMORY.md")
-			if ssStructExists(mem) {
+			if settingspkg.SsStructExists(mem) {
 				c.memoryMD = max(c.memoryMD, faFileTokens(mem))
 			}
 		}
 	}
 	settings := filepath.Join(e.claudeDir, "settings.json")
-	if ssStructExists(settings) {
+	if settingspkg.SsStructExists(settings) {
 		f := platform.PtQReadJSON(settings, false)
 		switch f.State {
 		// The raises below are not caught: audit exits 1 (fleet.db set up).
 		case platform.JsonFileBadUTF8:
-			mcFail("'utf-8' codec can't decode " + settings + " (UnicodeDecodeError in parse_config)")
+			ledger.McFail("'utf-8' codec can't decode " + settings + " (UnicodeDecodeError in parse_config)")
 		case platform.JsonFileOK:
 			s, ok := f.V.(pyx.JsonObj)
 			if !ok {
-				mcFail(mtNoGet(f.V) + " (settings.json in parse_config)")
+				ledger.McFail(mtNoGet(f.V) + " (settings.json in parse_config)")
 			}
 			if mv, present := pyx.JsonObjGet(s, "mcpServers"); present {
 				m, ok := mv.(pyx.JsonObj)
 				if !ok {
-					mcFail("'" + mtTypeName(mv) + "' object has no attribute 'keys' (mcpServers in parse_config)")
+					ledger.McFail("'" + mtTypeName(mv) + "' object has no attribute 'keys' (mcpServers in parse_config)")
 				}
 				for _, kv := range m {
 					c.mcp = append(c.mcp, kv.K)
@@ -688,7 +692,7 @@ func (e *faEnv) withMeasureCLI(text string) string {
 		fleetRaw := filepath.Join(platform.PtPluginRoot, "skills", "fleet-auditor", "scripts", "fleet.py")
 		switch {
 		case platform.PtPluginRoot == "":
-			h = ptShellPath(rpBinPath(""))
+			h = settingspkg.PtShellPath(settingspkg.RpBinPath(""))
 		default:
 			var skills string
 			if fleetPy, ok := platform.ResolveExisting(fleetRaw); ok {
@@ -696,16 +700,16 @@ func (e *faEnv) withMeasureCLI(text string) string {
 			} else if s, ok := platform.ResolveExisting(filepath.Join(platform.PtPluginRoot, "skills")); ok && quality.RpGone(fleetRaw) {
 				skills = s
 			} else if quality.RpGone(fleetRaw) && quality.RpGone(filepath.Join(platform.PtPluginRoot, "skills")) {
-				h = ptShellPath(rpBinPath(platform.PtPluginRoot))
+				h = settingspkg.PtShellPath(settingspkg.RpBinPath(platform.PtPluginRoot))
 				break
 			} else {
 				pyx.PtQFail("fleet.py location unresolved")
 			}
 			script := filepath.Join(skills, "token-optimizer", "scripts", "measure.py")
 			if platform.IsFileFollow(script) {
-				h = "python " + ptShellPath(script)
+				h = "python " + settingspkg.PtShellPath(script)
 			} else if quality.RpGone(script) {
-				h = ptShellPath(rpBinPath(platform.PtPluginRoot))
+				h = settingspkg.PtShellPath(settingspkg.RpBinPath(platform.PtPluginRoot))
 			}
 		}
 		e.hint = &h

@@ -15,6 +15,9 @@ import (
 	"os"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	ledgerpkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -29,7 +32,7 @@ func dbSvRouteSettledBefore(paths []string, startUS int64) bool {
 	cutoff := float64(float64(startUS)/1e6 - dbSvRouteSettledSlack)
 	for _, p := range paths {
 		st, err := os.Stat(p)
-		if err != nil || !(colStatMtime(st) < cutoff) {
+		if err != nil || !(keepwarm.ColStatMtime(st) < cutoff) {
 			return false
 		}
 	}
@@ -198,7 +201,7 @@ func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteAct
 		if dbSvRouteSettledBefore(append([]string{name}, children...), w.startUS) {
 			continue
 		}
-		parsed := colParseSessionWindow(env, name, ws, dbSvRouteWindowEnd(name, we, w.endUS))
+		parsed := ledgerpkg.ColParseSessionWindow(env, name, ws, dbSvRouteWindowEnd(name, we, w.endUS))
 		if len(parsed) > 0 && pyx.PtQTruthy(colGet(parsed, "is_sidechain")) {
 			continue
 		}
@@ -212,7 +215,7 @@ func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteAct
 			}
 			if replayed > 0 {
 				have := dbSvRouteKeyNum(parsed, "message_count")
-				parsed = quality.JsonObjSet(colCopyObj(parsed), "message_count", max(0, dbSvRouteTrunc(have)-replayed))
+				parsed = quality.JsonObjSet(ledgerpkg.ColCopyObj(parsed), "message_count", max(0, dbSvRouteTrunc(have)-replayed))
 			}
 		}
 		if len(parsed) == 0 {
@@ -237,7 +240,7 @@ func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteAct
 		usage := dbSvRouteMergeUsage(pyx.JsonObj{}, colGet(parsed, "model_usage"))
 		breakdown := dbSvRouteMergeBreakdown(pyx.JsonObj{}, colGet(parsed, "model_usage_breakdown"))
 		for _, child := range children {
-			cp := colParseSessionWindow(env, child, ws, dbSvRouteWindowEnd(child, we, w.endUS))
+			cp := ledgerpkg.ColParseSessionWindow(env, child, ws, dbSvRouteWindowEnd(child, we, w.endUS))
 			if len(cp) == 0 {
 				continue
 			}

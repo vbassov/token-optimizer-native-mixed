@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -55,7 +57,7 @@ const snSkillMD = "---\nname: demo\ndescription: A demo skill\n---\nbody ü\n"
 
 func TestSnSkillArchiveRestoreRoundTrip(t *testing.T) {
 	c, _, _ := snSettingsCtx(t)
-	claude := c.env.ClaudeDir
+	claude := c.Env.ClaudeDir
 	files := map[string]string{"SKILL.md": snSkillMD, "refs/a.txt": "alpha", "refs/deep/b.bin": "\x00\x01\x02"}
 	src := snSkill(t, claude, "demo", files)
 	before := snTree(t, src)
@@ -91,24 +93,24 @@ func TestSnSkillArchiveNeverLosesTheSkill(t *testing.T) {
 		if dmArchiveSkill(c, "ghost") {
 			t.Error("archived a skill that does not exist")
 		}
-		if m := snGlob(t, filepath.Join(c.env.ClaudeDir, "_backups", "skills-archived-*")); len(m) != 0 {
+		if m := snGlob(t, filepath.Join(c.Env.ClaudeDir, "_backups", "skills-archived-*")); len(m) != 0 {
 			t.Errorf("archive dir created: %v", m)
 		}
 	})
 	t.Run("archive target already exists", func(t *testing.T) {
 		c, _, _ := snSettingsCtx(t)
-		src := snSkill(t, c.env.ClaudeDir, "demo", map[string]string{"SKILL.md": snSkillMD})
+		src := snSkill(t, c.Env.ClaudeDir, "demo", map[string]string{"SKILL.md": snSkillMD})
 		if !dmArchiveSkill(c, "demo") {
 			t.Fatal("first archive refused")
 		}
-		snSkill(t, c.env.ClaudeDir, "demo", map[string]string{"SKILL.md": "new version"})
+		snSkill(t, c.Env.ClaudeDir, "demo", map[string]string{"SKILL.md": "new version"})
 		if dmArchiveSkill(c, "demo") {
 			t.Error("a second archive overwrote the first")
 		}
 		if got, _ := snRead(t, filepath.Join(src, "SKILL.md")); got != "new version" {
 			t.Errorf("live skill touched: %q", got)
 		}
-		arch := snGlob(t, filepath.Join(c.env.ClaudeDir, "_backups", "skills-archived-*", "demo", "SKILL.md"))
+		arch := snGlob(t, filepath.Join(c.Env.ClaudeDir, "_backups", "skills-archived-*", "demo", "SKILL.md"))
 		if len(arch) != 1 {
 			t.Fatalf("archives: %v", arch)
 		}
@@ -118,9 +120,9 @@ func TestSnSkillArchiveNeverLosesTheSkill(t *testing.T) {
 	})
 	t.Run("unsafe names", func(t *testing.T) {
 		c, _, _ := snSettingsCtx(t)
-		outside := filepath.Join(c.env.ClaudeDir, "keepme.txt")
+		outside := filepath.Join(c.Env.ClaudeDir, "keepme.txt")
 		snWrite(t, outside, "x")
-		snSkill(t, c.env.ClaudeDir, "demo", map[string]string{"SKILL.md": snSkillMD})
+		snSkill(t, c.Env.ClaudeDir, "demo", map[string]string{"SKILL.md": snSkillMD})
 		for _, name := range []string{"", "..", "../keepme.txt", `..\keepme.txt`, "a/b", "C:evil", "demo.", "demo ", ".. "} {
 			if dmArchiveSkill(c, name) || dmRestoreSkill(c, name) {
 				t.Errorf("name %q accepted", name)
@@ -129,7 +131,7 @@ func TestSnSkillArchiveNeverLosesTheSkill(t *testing.T) {
 		if _, err := os.Stat(outside); err != nil {
 			t.Errorf("file outside skills/ is gone: %v", err)
 		}
-		if _, err := os.Stat(filepath.Join(c.env.ClaudeDir, "skills", "demo", "SKILL.md")); err != nil {
+		if _, err := os.Stat(filepath.Join(c.Env.ClaudeDir, "skills", "demo", "SKILL.md")); err != nil {
 			t.Errorf("skill disturbed: %v", err)
 		}
 	})
@@ -137,7 +139,7 @@ func TestSnSkillArchiveNeverLosesTheSkill(t *testing.T) {
 
 func TestSnSkillRestoreNeverOverwrites(t *testing.T) {
 	c, _, _ := snSettingsCtx(t)
-	claude := c.env.ClaudeDir
+	claude := c.Env.ClaudeDir
 	src := snSkill(t, claude, "demo", map[string]string{"SKILL.md": snSkillMD})
 	if !dmArchiveSkill(c, "demo") {
 		t.Fatal("archive refused")
@@ -160,7 +162,7 @@ func TestSnSkillRestoreNeverOverwrites(t *testing.T) {
 
 func TestSnSkillSymlinkIsArchivedAsMarker(t *testing.T) {
 	c, _, _ := snSettingsCtx(t)
-	claude := c.env.ClaudeDir
+	claude := c.Env.ClaudeDir
 	target := filepath.Join(t.TempDir(), "real-skill")
 	snWrite(t, filepath.Join(target, "SKILL.md"), snSkillMD)
 	if err := os.MkdirAll(filepath.Join(claude, "skills"), 0o755); err != nil {
@@ -192,23 +194,23 @@ func TestSnApplySafeManageSkillRoundTrip(t *testing.T) {
 	c, _, _ := snSettingsCtx(t)
 	r := &avApplyRun{x: &avCtx{c: c}}
 	files := map[string]string{"SKILL.md": snSkillMD, "x/y.txt": "why"}
-	src := snSkill(t, c.env.ClaudeDir, "demo", files)
+	src := snSkill(t, c.Env.ClaudeDir, "demo", files)
 	before := snTree(t, src)
 
 	if !r.manageSkill("archive", "demo") {
-		t.Fatalf("archive refused: %s", c.out.String())
+		t.Fatalf("archive refused: %s", c.Out.String())
 	}
 	if _, err := os.Lstat(src); !os.IsNotExist(err) {
 		t.Error("skill still in skills/")
 	}
 	if !r.manageSkill("archive", "demo") {
 		// second archive: source is gone, must report not found and not fail loudly
-		if !strings.Contains(c.out.String(), "not found") {
-			t.Errorf("unexpected output: %s", c.out.String())
+		if !strings.Contains(c.Out.String(), "not found") {
+			t.Errorf("unexpected output: %s", c.Out.String())
 		}
 	}
 	if !r.manageSkill("restore", "demo") {
-		t.Fatalf("restore refused: %s", c.out.String())
+		t.Fatalf("restore refused: %s", c.Out.String())
 	}
 	if !snSameTree(snTree(t, src), before) {
 		t.Errorf("restored tree differs: %v", snTree(t, src))
@@ -238,7 +240,7 @@ func TestSnMCPDisableEnableRoundTrip(t *testing.T) {
 	snWrite(t, p, snMCPSettings)
 
 	if !dmDisableMCP(c, "alpha") {
-		t.Fatalf("disable refused: %s", c.settings.lastRefusal)
+		t.Fatalf("disable refused: %s", c.Settings.LastRefusal)
 	}
 	mid := snParse(t, mustRead(t, p))
 	servers, _ := pyx.JsonObjGet(mid, "mcpServers")
@@ -259,7 +261,7 @@ func TestSnMCPDisableEnableRoundTrip(t *testing.T) {
 	}
 
 	if !dmEnableMCP(c, "alpha") {
-		t.Fatalf("enable refused: %s", c.settings.lastRefusal)
+		t.Fatalf("enable refused: %s", c.Settings.LastRefusal)
 	}
 	end := snParse(t, mustRead(t, p))
 	if _, has := pyx.JsonObjGet(end, dmDisabledMCPKey); has {
@@ -276,7 +278,7 @@ func TestSnMCPDisableEnableRoundTrip(t *testing.T) {
 	a, _ := pyx.JsonObjGet(orig, "mcpServers")
 	b, _ := pyx.JsonObjGet(end, "mcpServers")
 	// same servers and configs; order may differ (alpha moved to the end)
-	if !ssPyEqual(a, b) {
+	if !settings.SsPyEqual(a, b) {
 		t.Errorf("servers after round trip:\n%s\nwant\n%s", pyx.JsonDumps(b, true, true), pyx.JsonDumps(a, true, true))
 	}
 	snNoSettingsTemps(t, p)
@@ -423,7 +425,7 @@ func TestSnApplySafeUndoRestoresOriginalBytes(t *testing.T) {
 		t.Fatal("no backup")
 	}
 	if !manageMCP(r, "disable", "alpha") {
-		t.Fatalf("disable refused: %s %s", c.out.String(), c.err.String())
+		t.Fatalf("disable refused: %s %s", c.Out.String(), c.Err.String())
 	}
 	if now, _ := snRead(t, p); now == original || !strings.Contains(now, dmDisabledMCPKey) {
 		t.Fatalf("settings not changed: %q", now)
@@ -471,7 +473,7 @@ func TestSnApplySafeUndoRefusals(t *testing.T) {
 		t.Errorf("settings.json changed: %q", after)
 	}
 	// and a missing backup inside the directory (when the directory itself is
-	// missing the undo hands off instead: ssResolveLoose cannot resolve it)
+	// missing the undo hands off instead: settings.SsResolveLoose cannot resolve it)
 	if err := os.MkdirAll(filepath.Join(snap, "apply-safe-backups"), 0o755); err != nil {
 		t.Fatal(err)
 	}

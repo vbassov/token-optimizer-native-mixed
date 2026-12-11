@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 )
 
@@ -53,7 +55,7 @@ func TestBackfillWaitsForAQueuedHookRow(t *testing.T) {
 	pass := func(stage string) {
 		t.Helper()
 		var st colTBRunStats
-		stats := colTBRun(e, db, colCtdEraStart, -1, -1, &st)
+		stats := colTBRun(e, db, ledger.ColCtdEraStart, -1, -1, &st)
 		if v := colGet(stats, "error"); v != nil {
 			t.Fatalf("%s: backfill error %v", stage, v)
 		}

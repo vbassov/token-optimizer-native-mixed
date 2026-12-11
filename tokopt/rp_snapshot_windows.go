@@ -22,6 +22,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -43,27 +47,27 @@ func runKeepwarmArm(args []string) int {
 func runReport(args []string) int {
 	return rpMain(args, func(o *rpOut, _ []string) int {
 		sc := rpSSCtx()
-		m := newSSStructM(sc)
+		m := settings.NewSSStructM(sc)
 		if m == nil {
 			pyx.PtQFail("measure_components: no cwd")
 		}
 		var comps pyx.JsonObj
 		var baselines []any
-		if ssStructCatch(func() {
-			comps = m.measure()
-			baselines = ssStructSessionBaselines(m, 10)
+		if settings.SsStructCatch(func() {
+			comps = m.Measure()
+			baselines = settings.SsStructSessionBaselines(m, 10)
 		}) {
 			pyx.PtQFail("measure_components raised")
 		}
-		totals := ssStructTotals(comps)
-		calibration := ssStructCalibration(totals, baselines)
+		totals := settings.SsStructTotals(comps)
+		calibration := settings.SsStructCalibration(totals, baselines)
 		snap := pyx.JsonObj{{K: "label", V: "current"}, {K: "timestamp", V: pyx.PtPyNowISO(time.Now())}, {K: "components", V: comps},
 			{K: "session_baselines", V: baselines}, {K: "totals", V: totals}, {K: "calibration", V: calibration}}
 		rpForwardSS(o, sc)
 		o.P("\n" + strings.Repeat("=", 55))
 		o.P("  TOKEN OVERHEAD REPORT")
 		o.P(strings.Repeat("=", 55))
-		rpSnapshotSummary(o, sc.env, snap)
+		rpSnapshotSummary(o, sc.Env, snap)
 		if len(baselines) > 0 {
 			o.P("\n  --- Recent Session Baselines (from JSONL logs) ---")
 			for _, b := range baselines {
@@ -79,7 +83,7 @@ func runReport(args []string) int {
 func runSnapshot(args []string) int {
 	return rpMain(args, func(o *rpOut, args []string) int {
 		if len(args) < 1 {
-			o.out.WriteString(mcCmdText(platform.PtPluginRoot, rpUsageText)) // cli.main's final else
+			o.out.WriteString(keepwarm.McCmdText(platform.PtPluginRoot, rpUsageText)) // cli.main's final else
 			return 0
 		}
 		label := args[0]
@@ -91,25 +95,25 @@ func runSnapshot(args []string) int {
 			return 1
 		}
 		sc := rpSSCtx()
-		if err := os.MkdirAll(sc.snap, 0o777); err != nil {
+		if err := os.MkdirAll(sc.Snap, 0o777); err != nil {
 			pyx.PtQFail("snapshot directory cannot be created")
 		}
-		if st, err := os.Stat(sc.snap); err != nil || !st.IsDir() || os.Chmod(sc.snap, 0o700) != nil {
+		if st, err := os.Stat(sc.Snap); err != nil || !st.IsDir() || os.Chmod(sc.Snap, 0o700) != nil {
 			pyx.PtQFail("snapshot directory cannot be created")
 		}
 		var snap pyx.JsonObj
-		if ssStructCatch(func() { snap = ssStructBuildSnapshot(sc, label) }) {
+		if settings.SsStructCatch(func() { snap = settings.SsStructBuildSnapshot(sc, label) }) {
 			pyx.PtQFail("_build_snapshot raised")
 		}
 		rpForwardSS(o, sc)
-		path := filepath.Join(sc.snap, "snapshot_"+label+".json")
-		if ssMiscExists(path) {
+		path := filepath.Join(sc.Snap, "snapshot_"+label+".json")
+		if settings.SsMiscExists(path) {
 			o.P("  [Note] Overwriting existing snapshot '" + label + "'")
 		}
-		body := strings.ReplaceAll(quality.JsonDumpsIndent(snap, true), "\n", ssStructFdopenNL)
+		body := strings.ReplaceAll(quality.JsonDumpsIndent(snap, true), "\n", settings.SsStructFdopenNL)
 		o.P("\n[Token Optimizer] Snapshot '" + label + "' saved to " + path)
 		o.P("  [Note] Snapshot contains system config details. Do not share publicly.")
-		rpSnapshotSummary(o, sc.env, snap)
+		rpSnapshotSummary(o, sc.Env, snap)
 		// The write comes last: everything above can still hand off.
 		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 		if err != nil {
@@ -347,7 +351,7 @@ func rpSnapshotSummary(o *rpOut, e *platform.Env, snapshot pyx.JsonObj) {
 	verbose := rpListAny(rpGet(rpGet(comps, "skill_frontmatter_quality", pyx.JsonObj{}), "verbose_skills", []any{}))
 	var truncated, long []string
 	for _, sk := range verbose {
-		name := colStripANSI(rpStr(rpIdx(sk, "name")))
+		name := ledger.ColStripANSI(rpStr(rpIdx(sk, "name")))
 		if pyx.PtQTruthy(rpGet(sk, "truncated", nil)) {
 			truncated = append(truncated, name)
 		} else {
@@ -427,11 +431,11 @@ func runCompare(args []string) int {
 		}
 		beforePath := filepath.Join(snap, "snapshot_before.json")
 		afterPath := filepath.Join(snap, "snapshot_after.json")
-		if !ssMiscExists(beforePath) {
+		if !settings.SsMiscExists(beforePath) {
 			o.P(mtMeasureHint("\n[Error] No 'before' snapshot found. Run: python3 measure.py snapshot before"))
 			return 0
 		}
-		if !ssMiscExists(afterPath) {
+		if !settings.SsMiscExists(afterPath) {
 			o.P(mtMeasureHint("\n[Error] No 'after' snapshot found. Run: python3 measure.py snapshot after"))
 			return 0
 		}

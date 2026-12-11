@@ -46,6 +46,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -75,7 +78,7 @@ func dshServe(c *dbcore.DbCtx, file string, port int64, host string) int {
 	real := dmRealpath(file)
 	s := &dshServer{dir: filepath.Dir(real), name: filepath.Base(real),
 		tokenPath: filepath.Join(c.SnapshotDir, ssDmn2TokenName), claudeDir: c.ClaudeDir}
-	ssDmn2EnsureToken(&ssCtx{snap: c.SnapshotDir}) // _get_or_create_daemon_token()
+	ssDmn2EnsureToken(&settings.SsCtx{Snap: c.SnapshotDir}) // _get_or_create_daemon_token()
 	var ln net.Listener
 	for p := port; p < port+20 && p <= 65535; p++ {
 		l, err := net.Listen("tcp4", net.JoinHostPort(host, strconv.FormatInt(p, 10)))
@@ -557,8 +560,8 @@ func (s *dshServer) postSessionTurns(w http.ResponseWriter, r *http.Request, bod
 // dshTurns is parse_session_turns(path); ok=false where the port is unsure.
 func dshTurns(path string) (turns any, ok bool) {
 	if store.CatchHandoff(func() {
-		if e, live := newColEnvLive(time.Now()); live {
-			turns, ok = colTurns(e, path)
+		if e, live := keepwarm.NewColEnvLive(time.Now()); live {
+			turns, ok = keepwarm.ColTurns(e, path)
 		}
 	}) != nil {
 		return nil, false
@@ -685,18 +688,18 @@ func dshV5NativeRaw(name string, feat *ssV5Feature, enabled bool) (code int, pay
 	if !live {
 		return 0, nil, false
 	}
-	c := &ssCtx{env: e, home: e.ClaudeDir}
+	c := &settings.SsCtx{Env: e, Home: e.ClaudeDir}
 	envVar, label := "TOKEN_OPTIMIZER_KEEPWARM", "Keep-warm"
 	if feat != nil {
 		envVar, label = feat.envVar, feat.label
 	}
 	dmV5Status(c) // a dry read: an unsure status hands off before the write
-	if _, set := quality.ResolveFeatureEnv(c.env, envVar); set {
+	if _, set := quality.ResolveFeatureEnv(c.Env, envVar); set {
 		return 409, dshV5Envmsg(label, envVar), true
 	}
 	done := false
 	if feat != nil { // keep-warm is paused: _set_v5_feature refuses it
-		c.writeConfigFlag(feat.configKey, enabled)
+		c.WriteConfigFlag(feat.configKey, enabled)
 		done = true
 	}
 	code = 500
@@ -708,7 +711,7 @@ func dshV5NativeRaw(name string, feat *ssV5Feature, enabled bool) (code int, pay
 
 // dshV5StatusAfter is the public status after a write; the `v5 status` command
 // gives it where this process is unsure.
-func dshV5StatusAfter(c *ssCtx) pyx.JsonObj {
+func dshV5StatusAfter(c *settings.SsCtx) pyx.JsonObj {
 	status, err := platform.SkipValue(func() pyx.JsonObj { return dshV5Public(dmV5Status(c)) })
 	if err != nil {
 		return dshV5Public(dshV5StatusChild())

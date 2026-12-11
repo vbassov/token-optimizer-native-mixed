@@ -25,7 +25,6 @@ package main
 //     off: the depth of Python's RecursionError is not knowable here.
 
 import (
-	"bufio"
 	"io"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
@@ -51,30 +50,4 @@ func colTSOpenRaw(path string) (io.ReadCloser, error) {
 	}
 	r.(*quality.ColTSReader).Raw = true
 	return r, nil
-}
-
-// colTSEachLine yields every "\n"-terminated line of r (the last one may lack
-// it), with no length limit: _indexed_lines yields every record.
-func colTSEachLine(r io.Reader, yield func(line []byte)) error {
-	br := bufio.NewReaderSize(r, 1<<20)
-	for {
-		line, err := br.ReadSlice('\n')
-		if err == bufio.ErrBufferFull {
-			big := append([]byte(nil), line...)
-			for err == bufio.ErrBufferFull {
-				line, err = br.ReadSlice('\n')
-				big = append(big, line...)
-			}
-			line = big
-		}
-		if len(line) > 0 {
-			yield(line)
-		}
-		if err == io.EOF {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-	}
 }

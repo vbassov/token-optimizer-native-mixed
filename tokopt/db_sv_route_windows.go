@@ -54,6 +54,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -101,7 +104,7 @@ func dbSvRouteCatch(fn func(), kinds ...string) bool {
 		} else if !dbSvCoreSQL(p) {
 			return false
 		}
-		return containsStr(kinds, "*") || containsStr(kinds, kind)
+		return settings.ContainsStr(kinds, "*") || settings.ContainsStr(kinds, kind)
 	})
 	return caught
 }
@@ -800,7 +803,7 @@ func dbSvRouteCreditBaseline(c *dbcore.DbCtx) (any, any, bool) {
 	if !pyx.PtQTruthy(shares) {
 		shares = pyx.JsonObj{}
 	}
-	statedFrozen := colCtdJSONEqStr(pyx.PtQGet(frozen, "opus_share_source", nil), "pretool_baseline")
+	statedFrozen := ledger.ColCtdJSONEqStr(pyx.PtQGet(frozen, "opus_share_source", nil), "pretool_baseline")
 	window := dbSvRouteDict(pyx.PtQGet(frozen, "window", nil))
 	coverage := pyx.PtQGet(window, "coverage", nil)
 	if !pyx.PtQTruthy(coverage) && pyx.PtQTruthy(pyx.PtQGet(window, "start", nil)) && pyx.PtQTruthy(pyx.PtQGet(window, "end", nil)) {
@@ -808,12 +811,12 @@ func dbSvRouteCreditBaseline(c *dbcore.DbCtx) (any, any, bool) {
 		cov := dbSvRouteWindowCoverage(pyx.PtQGet(window, "start", nil), pyx.PtQGet(window, "end", nil), date, source)
 		coverage, _ = pyx.JsonObjGet(cov, "coverage")
 	}
-	if pyx.PtQTruthy(shares) && !statedFrozen && colCtdJSONEqStr(coverage, "pre_install") {
+	if pyx.PtQTruthy(shares) && !statedFrozen && ledger.ColCtdJSONEqStr(coverage, "pre_install") {
 		return shares, "frozen_baseline", false
 	}
 	snap := dbSvRouteReadJSON(filepath.Join(c.SnapshotDir, "snapshot_before.json"))
 	mix := dbSvRouteDict(pyx.PtQGet(snap, "model_mix", nil))
-	if colCtdJSONEqInt(pyx.PtQGet(mix, "activity_basis", nil), 1) && pyx.PtQTruthy(pyx.PtQGet(mix, "shares", nil)) {
+	if ledger.ColCtdJSONEqInt(pyx.PtQGet(mix, "activity_basis", nil), 1) && pyx.PtQTruthy(pyx.PtQGet(mix, "shares", nil)) {
 		return pyx.PtQGet(mix, "shares", nil), "snapshot", false
 	}
 	early, hasEarly := dbcore.DbPricingEarliestModelMix(c, 14)
@@ -888,7 +891,7 @@ func dbSvRouteInstallEvidence(c *dbcore.DbCtx) (string, string) {
 	if d, ok := dbSvRouteDay(pyx.PtQGet(snap, "timestamp", nil)); ok {
 		best, source = d, "snapshot"
 	}
-	if ssStructExists(c.TrendsDB) {
+	if settings.SsStructExists(c.TrendsDB) {
 		if d, ok := colBfFirstEventDay(&store.ColEnv{TrendsPath: c.TrendsDB}); ok && (source == "" || d.Before(best)) {
 			best, source = d, "first_event"
 		}
@@ -904,7 +907,7 @@ func dbSvRouteInstallEvidence(c *dbcore.DbCtx) (string, string) {
 
 // dbSvRouteEarliestSessionDay is baseline_provenance._earliest_session_day(facade).
 func dbSvRouteEarliestSessionDay(c *dbcore.DbCtx) (d time.Time, ok bool) {
-	if !ssStructExists(c.TrendsDB) {
+	if !settings.SsStructExists(c.TrendsDB) {
 		return time.Time{}, false
 	}
 	dbSvRouteCatch(func() {
@@ -999,7 +1002,7 @@ func dbSvRouteTransformationCopy(cov pyx.JsonObj) (string, string) {
 		note = "The install date is not on record, so it is not known whether Token Optimizer " +
 			"was already running in that month."
 	}
-	if colCtdJSONEqStr(pyx.PtQGet(cov, "pending_anchor", nil), "building") {
+	if ledger.ColCtdJSONEqStr(pyx.PtQGet(cov, "pending_anchor", nil), "building") {
 		note += " A closer baseline is still being built from your older transcripts; " +
 			"this figure will update when it is ready."
 	}
@@ -1037,10 +1040,10 @@ func dbSvRouteTransformationTry(c *dbcore.DbCtx, baseline pyx.JsonObj, wp *dbSvR
 	}
 	date, source := dbSvRouteInstallEvidence(c)
 	cov := dbSvRouteWindowCoverage(start, end, date, source)
-	if colCtdJSONEqStr(pyx.PtQGet(window, "coverage", nil), "post_install") {
+	if ledger.ColCtdJSONEqStr(pyx.PtQGet(window, "coverage", nil), "post_install") {
 		cov = quality.JsonObjSet(cov, "coverage", "post_install")
 	}
-	stated := colCtdJSONEqStr(pyx.PtQGet(baseline, "opus_share_source", nil), "pretool_baseline")
+	stated := ledger.ColCtdJSONEqStr(pyx.PtQGet(baseline, "opus_share_source", nil), "pretool_baseline")
 	share := 0.0
 	if dbSvRouteCatch(func() { share = dbSvRouteFloat(pyx.PtQGet(baseline, "opus_share", nil)) }, "type", "value") {
 		stated, share = false, 0.0
@@ -1179,17 +1182,17 @@ func dbSvRouteBaselineState(c *dbcore.DbCtx) pyx.JsonObj {
 	path := filepath.Join(c.SnapshotDir, "baseline_state.json")
 	oldV, read := colTailReadJSON(path, "db_sv_route_baseline_json")
 	old, isDict := oldV.(pyx.JsonObj)
-	if read && isDict && colCtdJSONEqInt(pyx.PtQGet(old, "version", nil), dbSvRouteBaselineVersion) &&
-		colCtdJSONEqInt(pyx.PtQGet(old, "activity_basis", nil), 1) {
+	if read && isDict && ledger.ColCtdJSONEqInt(pyx.PtQGet(old, "version", nil), dbSvRouteBaselineVersion) &&
+		ledger.ColCtdJSONEqInt(pyx.PtQGet(old, "activity_basis", nil), 1) {
 		return old
 	}
 	if read && isDict {
 		v := pyx.PtQGet(old, "version", nil)
-		if !colCtdJSONEqInt(v, 3) && !colCtdJSONEqInt(v, 4) && !colCtdJSONEqInt(v, 5) {
+		if !ledger.ColCtdJSONEqInt(v, 3) && !ledger.ColCtdJSONEqInt(v, 4) && !ledger.ColCtdJSONEqInt(v, 5) {
 			return nil
 		}
 	}
-	usableOld := read && isDict && colCtdJSONEqInt(pyx.PtQGet(old, "activity_basis", nil), 1) &&
+	usableOld := read && isDict && ledger.ColCtdJSONEqInt(pyx.PtQGet(old, "activity_basis", nil), 1) &&
 		pyx.PtQTruthy(pyx.PtQGet(old, "typical_session", nil))
 	if usableOld {
 		if _, src := dbSvRouteInstallEvidence(c); src != "snapshot" && src != "first_event" {
@@ -1207,7 +1210,7 @@ func dbSvRouteBaselineState(c *dbcore.DbCtx) pyx.JsonObj {
 			return old
 		}
 		if oldV == nil {
-			if adopted := dbSvRouteAdopt(c); adopted != nil && colCtdJSONEqInt(pyx.PtQGet(adopted, "activity_basis", nil), 1) {
+			if adopted := dbSvRouteAdopt(c); adopted != nil && ledger.ColCtdJSONEqInt(pyx.PtQGet(adopted, "activity_basis", nil), 1) {
 				return adopted
 			}
 		}
@@ -1355,7 +1358,7 @@ func dbSvRouteAdopt(c *dbcore.DbCtx) pyx.JsonObj {
 	best := cands[0]
 	d := append(pyx.JsonObj{}, best.data...)
 	// _migrate_baseline: a well-formed candidate is version 3, 4 or 5.
-	if v := pyx.PtQGet(d, "version", nil); !colCtdJSONEqInt(v, dbSvRouteBaselineVersion) {
+	if v := pyx.PtQGet(d, "version", nil); !ledger.ColCtdJSONEqInt(v, dbSvRouteBaselineVersion) {
 		if _, has := dbcore.DbGet(d, "structural_overhead_tokens"); !has {
 			d = append(d, pyx.JsonKV{K: "structural_overhead_tokens", V: int64(0)})
 		}
@@ -1457,7 +1460,7 @@ func dbSvRouteWellFormed(v any) (pyx.JsonObj, bool) {
 		return nil, false
 	}
 	ver := pyx.PtQGet(d, "version", nil)
-	if !colCtdJSONEqInt(ver, 3) && !colCtdJSONEqInt(ver, 4) && !colCtdJSONEqInt(ver, 5) {
+	if !ledger.ColCtdJSONEqInt(ver, 3) && !ledger.ColCtdJSONEqInt(ver, 4) && !ledger.ColCtdJSONEqInt(ver, 5) {
 		return nil, false
 	}
 	ts, isDict := pyx.PtQGet(d, "typical_session", nil).(pyx.JsonObj)

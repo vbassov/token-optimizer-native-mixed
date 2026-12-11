@@ -16,6 +16,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -147,7 +150,7 @@ func upsColdTexts(e *platform.Env, context int64, model any, idle float64, ttl s
 	hours, mins := minutes/60, minutes%60
 	size := upsCommas(strconv.FormatFloat(float64(context)/1000, 'f', 0, 64)) + "K tokens at write price"
 	if m, isStr := model.(string); isStr {
-		tables := ptQEnvUpsPriceTables(e, quality.PricingTier(e))
+		tables := codemap.PtQEnvUpsPriceTables(e, quality.PricingTier(e))
 		ctx := context
 		card := dbcore.UpsExactCard(m, tables, &ctx)
 		key := "cache_write"
@@ -160,7 +163,7 @@ func upsColdTexts(e *platform.Env, context int64, model any, idle float64, ttl s
 	}
 	cold := "cache went cold (idle " + strconv.FormatInt(hours, 10) + "h " + strconv.FormatInt(mins, 10) + "m)."
 	return "Token Optimizer: " + cold + " This message re-reads " + size + ". To be asked first next time: " +
-		mcCmdText(platform.PtPluginRoot, "measure.py cold-guard set ask")
+		keepwarm.McCmdText(platform.PtPluginRoot, "measure.py cold-guard set ask")
 }
 
 // upsPlanColdWarn plans the warn decision (read-only).

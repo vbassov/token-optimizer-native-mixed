@@ -31,6 +31,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -90,7 +93,7 @@ func dbSvStructIntOr0(v any) int64 {
 	if !pyx.PtQTruthy(v) {
 		return 0
 	}
-	return ssStructInt(v)
+	return settings.SsStructInt(v)
 }
 
 // dbSvStructStr is a value the code uses as a str (a TEXT column or a JSON string).
@@ -140,7 +143,7 @@ func dbSvStructCloud(db *platform.SqlDB) map[string]bool {
 			return out
 		}
 		for _, r := range got {
-			out[ssStructKey(r[0])] = true
+			out[settings.SsStructKey(r[0])] = true
 		}
 	}
 	return out
@@ -153,7 +156,7 @@ func dbSvStructBenchmark(path any) bool {
 	}
 	text := strings.ReplaceAll(dbSvStructStr(path, "path_not_str"), `\`, "/")
 	for _, pat := range store.ColBenchTranscriptPatterns {
-		if colFnmatchCase(text, pat) {
+		if ledger.ColFnmatchCase(text, pat) {
 			return true
 		}
 	}
@@ -254,7 +257,7 @@ func dbSvStructCanonical(db *platform.SqlDB) *dbSvStructCanon {
 		if !pyx.PtQTruthy(uuid) {
 			uuid = ""
 		}
-		foreign := (pyx.PtQTruthy(r[1]) && cloud[ssStructKey(r[1])]) || dbSvStructBenchmark(r[2])
+		foreign := (pyx.PtQTruthy(r[1]) && cloud[settings.SsStructKey(r[1])]) || dbSvStructBenchmark(r[2])
 		all = append(all, &dbSvStructSession{id: r[0], uuid: uuid, path: r[2], project: r[3], metrics: r[4],
 			firstDay: r[5], date: r[6], apiCalls: r[7], messages: r[8], tokens: r[9], foreign: foreign})
 	}
@@ -264,7 +267,7 @@ func dbSvStructCanonical(db *platform.SqlDB) *dbSvStructCanon {
 	for _, s := range all {
 		var k string
 		if pyx.PtQTruthy(s.uuid) {
-			k = "u" + ssStructKey(s.uuid)
+			k = "u" + settings.SsStructKey(s.uuid)
 		} else {
 			if first == nil {
 				first = dbSvStructFirstRequests(db)
@@ -274,9 +277,9 @@ func dbSvStructCanonical(db *platform.SqlDB) *dbSvStructCanon {
 				request = first[dbSvStructHash63(s.path)]
 			}
 			if request != nil {
-				k = "r" + ssStructKey(request)
+				k = "r" + settings.SsStructKey(request)
 			} else {
-				k = "p" + ssStructKey(s.path) + "\x00" + ssStructKey(s.id)
+				k = "p" + settings.SsStructKey(s.path) + "\x00" + settings.SsStructKey(s.id)
 			}
 		}
 		if _, has := groups[k]; !has {
@@ -296,7 +299,7 @@ func dbSvStructCanonical(db *platform.SqlDB) *dbSvStructCanon {
 		}
 		out.winners = append(out.winners, best)
 		for _, s := range members {
-			pk := ssStructKey(s.path)
+			pk := settings.SsStructKey(s.path)
 			if _, has := out.canon[pk]; !has {
 				out.canonKeys = append(out.canonKeys, pk)
 				out.canonPath[pk] = s.path
@@ -482,7 +485,7 @@ func dbSvStructNewCards(c *dbcore.DbCtx) *dbSvStructCards {
 const dbSvStructLongContext = 100_000 // ANTHROPIC_LONG_CONTEXT_INPUT_THRESHOLD
 
 func (r *dbSvStructCards) card(model any, prompt int64) map[string]float64 {
-	key := ssStructKey(model) + "\x00" + strconv.FormatBool(prompt > dbSvStructLongContext)
+	key := settings.SsStructKey(model) + "\x00" + strconv.FormatBool(prompt > dbSvStructLongContext)
 	if v, ok := r.cache[key]; ok {
 		return v
 	}
@@ -552,7 +555,7 @@ type dbSvStructValued struct {
 }
 
 func (v *dbSvStructValued) trim(t pyx.JsonObj) pyx.JsonObj {
-	return v.per[ssStructKey(ssStructItem(t, "id"))].obj()
+	return v.per[settings.SsStructKey(settings.SsStructItem(t, "id"))].obj()
 }
 
 // dbSvStructValueTrims is structural_value.value_trims(conn, trims, start, end, card_fn, home,
@@ -562,7 +565,7 @@ func dbSvStructValueTrims(c *dbcore.DbCtx, db *platform.SqlDB, trims []pyx.JsonO
 	rows := dbSvStructLoadRequests(db, start, end)
 	res := &dbSvStructValued{per: map[string]*dbSvStructAcc{}}
 	for _, t := range trims {
-		k := ssStructKey(ssStructItem(t, "id"))
+		k := settings.SsStructKey(settings.SsStructItem(t, "id"))
 		if _, has := res.per[k]; !has {
 			res.perKeys = append(res.perKeys, k)
 		}
@@ -570,14 +573,14 @@ func dbSvStructValueTrims(c *dbcore.DbCtx, db *platform.SqlDB, trims []pyx.JsonO
 	}
 	var live []pyx.JsonObj
 	for _, t := range trims {
-		if dbSvStructTokens(t) > 0 && !(projected && pyx.PtQTruthy(ssStructObjVal(t, "closed_at"))) {
+		if dbSvStructTokens(t) > 0 && !(projected && pyx.PtQTruthy(settings.SsStructObjVal(t, "closed_at"))) {
 			live = append(live, t)
 		}
 	}
 	var scopes []string
 	byScope := map[string][]pyx.JsonObj{}
 	for _, t := range live {
-		s := dbSvStructStr(ssStructItem(t, "scope"), "scope_not_str")
+		s := dbSvStructStr(settings.SsStructItem(t, "scope"), "scope_not_str")
 		if _, has := byScope[s]; !has {
 			scopes = append(scopes, s)
 		}
@@ -591,7 +594,7 @@ func dbSvStructValueTrims(c *dbcore.DbCtx, db *platform.SqlDB, trims []pyx.JsonO
 	if !projected {
 		for i, t := range live {
 			sp := span{trim: dbSvStructFromTS(c, dbSvStructEpoch(t, "ts_epoch")).Format("2006-01-02")}
-			if ce := ssStructObjVal(t, "closed_epoch"); ce != nil {
+			if ce := settings.SsStructObjVal(t, "closed_epoch"); ce != nil {
 				sp.closed, sp.hasClosed = dbSvStructFromTS(c, ce.(float64)).Format("2006-01-02"), true
 			}
 			spans[i] = sp
@@ -599,7 +602,7 @@ func dbSvStructValueTrims(c *dbcore.DbCtx, db *platform.SqlDB, trims []pyx.JsonO
 	}
 	liveIndex := map[string]int{}
 	for i, t := range live {
-		liveIndex[ssStructKey(ssStructItem(t, "id"))] = i // value_trims keys trim_days by id as well
+		liveIndex[settings.SsStructKey(settings.SsStructItem(t, "id"))] = i // value_trims keys trim_days by id as well
 	}
 	scopeCache := map[string]bool{}
 	dayTokens, dayUSD := map[string]int64{}, map[string]float64{}
@@ -619,7 +622,7 @@ func dbSvStructValueTrims(c *dbcore.DbCtx, db *platform.SqlDB, trims []pyx.JsonO
 		var n int64
 		if row.calls == nil {
 			n = 1
-		} else if n = ssStructInt(row.calls); n < 0 {
+		} else if n = settings.SsStructInt(row.calls); n < 0 {
 			n = 0
 		}
 		if n == 0 {
@@ -641,7 +644,7 @@ func dbSvStructValueTrims(c *dbcore.DbCtx, db *platform.SqlDB, trims []pyx.JsonO
 			for _, t := range byScope[scope] {
 				if !projected {
 					day := dbSvStructStr(row.day, "claim_day_not_str")
-					sp := spans[liveIndex[ssStructKey(ssStructItem(t, "id"))]]
+					sp := spans[liveIndex[settings.SsStructKey(settings.SsStructItem(t, "id"))]]
 					if day < sp.trim || (day == sp.trim && (!sess.hasStart || sess.start < dbSvStructEpoch(t, "ts_epoch"))) {
 						continue
 					}
@@ -649,7 +652,7 @@ func dbSvStructValueTrims(c *dbcore.DbCtx, db *platform.SqlDB, trims []pyx.JsonO
 						continue
 					}
 				}
-				acc := res.per[ssStructKey(ssStructItem(t, "id"))]
+				acc := res.per[settings.SsStructKey(settings.SsStructItem(t, "id"))]
 				tokens := dbSvStructTokens(t)
 				if card == nil {
 					acc.unpriced += tokens * n
@@ -750,7 +753,7 @@ func dbSvStructFirstListingChars(path string) (int64, bool) {
 				if !bytes.Contains(line, []byte(`"skill_listing"`)) {
 					continue
 				}
-				text, _ := ssStructDecode(line)
+				text, _ := settings.SsStructDecode(line)
 				v, jerr := pyx.JsonLoads(text)
 				if jerr == pyx.ErrPyJSONUnsure {
 					pyx.PtQFail("db_sv_struct_listing_json")
@@ -762,7 +765,7 @@ func dbSvStructFirstListingChars(path string) (int64, bool) {
 				if !ok {
 					dbTrendsThrow("AttributeError")
 				}
-				a := ssStructObjVal(d, "attachment")
+				a := settings.SsStructObjVal(d, "attachment")
 				if !pyx.PtQTruthy(a) {
 					continue // {}.get(...) is None
 				}
@@ -770,10 +773,10 @@ func dbSvStructFirstListingChars(path string) (int64, bool) {
 				if !ok {
 					dbTrendsThrow("AttributeError")
 				}
-				if ssStructObjVal(ad, "type") != "skill_listing" || !pyx.PtQTruthy(ssStructObjVal(ad, "isInitial")) {
+				if settings.SsStructObjVal(ad, "type") != "skill_listing" || !pyx.PtQTruthy(settings.SsStructObjVal(ad, "isInitial")) {
 					continue
 				}
-				switch content := ssStructObjVal(ad, "content").(type) {
+				switch content := settings.SsStructObjVal(ad, "content").(type) {
 				case string:
 					return int64(pyx.RuneLen(content)), true
 				case []any:
@@ -859,7 +862,7 @@ func dbSvStructApplyListing(c *dbcore.DbCtx, trims []pyx.JsonObj, sessions []dbS
 	cpath := filepath.Join(c.SnapshotDir, dbSvStructListingFile)
 	var cache any = pyx.JsonObj{}
 	if b, err := os.ReadFile(cpath); err == nil {
-		if text, bad := ssStructDecode(b); bad < 0 {
+		if text, bad := settings.SsStructDecode(b); bad < 0 {
 			v, err := pyx.JsonLoads(text)
 			if err == pyx.ErrPyJSONUnsure {
 				pyx.PtQFail("db_sv_struct_listing_cache_json")
@@ -872,9 +875,9 @@ func dbSvStructApplyListing(c *dbcore.DbCtx, trims []pyx.JsonObj, sessions []dbS
 	var order []string
 	groups := map[string][]int{}
 	for i, t := range trims {
-		comp, _ := ssStructObjVal(t, "component").(string)
-		if dbSvStructListingComponents[comp] && ssStructObjVal(t, "scope") == "global" {
-			ts := dbSvStructStr(ssStructItem(t, "ts"), "trim_ts_not_str")
+		comp, _ := settings.SsStructObjVal(t, "component").(string)
+		if dbSvStructListingComponents[comp] && settings.SsStructObjVal(t, "scope") == "global" {
+			ts := dbSvStructStr(settings.SsStructItem(t, "ts"), "trim_ts_not_str")
 			if _, has := groups[ts]; !has {
 				order = append(order, ts)
 			}
@@ -893,10 +896,10 @@ func dbSvStructApplyListing(c *dbcore.DbCtx, trims []pyx.JsonObj, sessions []dbS
 		group := groups[ts]
 		estimated := int64(0)
 		for _, i := range group {
-			estimated += ssStructInt(ssStructItem(trims[i], "tokens_before")) - ssStructInt(ssStructItem(trims[i], "tokens_after"))
+			estimated += settings.SsStructInt(settings.SsStructItem(trims[i], "tokens_before")) - settings.SsStructInt(settings.SsStructItem(trims[i], "tokens_after"))
 		}
 		var obs pyx.JsonObj
-		cached := ssStructObjVal(cacheObj, ts)
+		cached := settings.SsStructObjVal(cacheObj, ts)
 		if cached != nil {
 			o, ok := cached.(pyx.JsonObj)
 			if !ok {
@@ -904,20 +907,20 @@ func dbSvStructApplyListing(c *dbcore.DbCtx, trims []pyx.JsonObj, sessions []dbS
 			}
 			obs = o
 		}
-		if obs == nil || ssStructObjVal(obs, "observed_tokens") == nil {
+		if obs == nil || settings.SsStructObjVal(obs, "observed_tokens") == nil {
 			obs = dbSvStructObserve(sessions, dbSvStructEpoch(trims[group[0]], "ts_epoch"))
-			afterN, _ := pyx.PtQNumOf(ssStructObjVal(obs, "after"))
-			if ssStructObjVal(obs, "observed_tokens") != nil && pyx.GE(afterN, pyx.I(20)) {
+			afterN, _ := pyx.PtQNumOf(settings.SsStructObjVal(obs, "after"))
+			if settings.SsStructObjVal(obs, "observed_tokens") != nil && pyx.GE(afterN, pyx.I(20)) {
 				cacheObj = quality.JsonObjSet(cacheObj, ts, obs)
 				changed = true
 			}
 		}
 		for _, i := range group {
 			t := trims[i]
-			est := ssStructInt(ssStructItem(t, "tokens_before")) - ssStructInt(ssStructItem(t, "tokens_after"))
+			est := settings.SsStructInt(settings.SsStructItem(t, "tokens_before")) - settings.SsStructInt(settings.SsStructItem(t, "tokens_after"))
 			t = quality.JsonObjSet(t, "tokens_estimated", est)
 			t = quality.JsonObjSet(t, "listing_observation", obs)
-			ot := ssStructObjVal(obs, "observed_tokens")
+			ot := settings.SsStructObjVal(obs, "observed_tokens")
 			if ot == nil {
 				t = quality.JsonObjSet(t, "listing_check", "pending")
 				t = quality.JsonObjSet(t, "tokens", int64(0))

@@ -1,4 +1,4 @@
-package main
+package settings
 
 // ss_settings_heal.go: the settings.json self-heal (lifecycle.py
 // _maybe_self_heal_settings 4600 and its _settings_* helpers 4128-4345) and
@@ -12,7 +12,7 @@ package main
 // last_healthy.json. The restore of a wiped file (wipe residue with keys the
 // snapshot still has) hands off. An exception Python's blanket except
 // swallows (UnicodeDecodeError, AttributeError, TypeError in a helper that
-// does not catch it) aborts the heal through ssHealAbort.
+// does not catch it) aborts the heal through SsHealAbort.
 
 import (
 	"encoding/json"
@@ -32,11 +32,11 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// ssHealAbort is an exception that escapes to _maybe_self_heal_settings'
+// SsHealAbort is an exception that escapes to _maybe_self_heal_settings'
 // `except Exception: pass`.
-type ssHealAbort struct{}
+type SsHealAbort struct{}
 
-func ssHealAbortNow() { panic(ssHealAbort{}) }
+func ssHealAbortNow() { panic(SsHealAbort{}) }
 
 var (
 	errSsTextOS     = errors.New("OSError")
@@ -77,16 +77,16 @@ func ssJSONLoads(s string) (any, bool) {
 
 // ---- heal dir files -------------------------------------------------------------
 
-// ssHealDir is _settings_heal_dir(): CONFIG_DIR/settings_heal.
-func ssHealDir(c *ssCtx) string {
-	return filepath.Join(filepath.Dir(quality.ConfigPath(c.env)), "settings_heal")
+// SsHealDir is _settings_heal_dir(): CONFIG_DIR/settings_heal.
+func SsHealDir(c *SsCtx) string {
+	return filepath.Join(filepath.Dir(quality.ConfigPath(c.Env)), "settings_heal")
 }
 
-// ssHealEnsureDir is _settings_heal_ensure_dir ("" = None). The chmod 0o700
+// SsHealEnsureDir is _settings_heal_ensure_dir ("" = None). The chmod 0o700
 // only clears a read-only attribute on Windows, which a directory never has
 // here.
-func ssHealEnsureDir(c *ssCtx) string {
-	d := ssHealDir(c)
+func SsHealEnsureDir(c *SsCtx) string {
+	d := SsHealDir(c)
 	if err := os.MkdirAll(d, 0o777); err != nil {
 		return ""
 	}
@@ -103,10 +103,10 @@ func ssHealWriteSecure(p, content string) bool {
 	return platform.WriteStringAtomic(p, strings.ReplaceAll(content, "\n", "\r\n"), 0o600) == nil
 }
 
-// ssHealLog is _settings_heal_log(action, **fields): the 1000-line cap, then
+// SsHealLog is _settings_heal_log(action, **fields): the 1000-line cap, then
 // one appended JSON line (ensure_ascii=False, text mode).
-func ssHealLog(c *ssCtx, action string, fields pyx.JsonObj) {
-	d := ssHealEnsureDir(c)
+func SsHealLog(c *SsCtx, action string, fields pyx.JsonObj) {
+	d := SsHealEnsureDir(c)
 	if d == "" {
 		return
 	}
@@ -165,8 +165,8 @@ func ssStrSet(v any) map[string]bool {
 }
 
 // ssHealReadRestoredKeys is _settings_read_restored_keys.
-func ssHealReadRestoredKeys(c *ssCtx) map[string]bool {
-	p := filepath.Join(ssHealDir(c), "heal_log.jsonl")
+func ssHealReadRestoredKeys(c *SsCtx) map[string]bool {
+	p := filepath.Join(SsHealDir(c), "heal_log.jsonl")
 	if !platform.IsFileFollow(p) {
 		return nil
 	}
@@ -198,8 +198,8 @@ func ssHealReadRestoredKeys(c *ssCtx) map[string]bool {
 }
 
 // ssHealReadTombstones is _settings_read_tombstones.
-func ssHealReadTombstones(c *ssCtx) map[string]bool {
-	p := filepath.Join(ssHealDir(c), "tombstones.json")
+func ssHealReadTombstones(c *SsCtx) map[string]bool {
+	p := filepath.Join(SsHealDir(c), "tombstones.json")
 	if !platform.IsFileFollow(p) {
 		return map[string]bool{}
 	}
@@ -221,8 +221,8 @@ func ssHealReadTombstones(c *ssCtx) map[string]bool {
 }
 
 // ssHealWriteTombstone is _settings_write_tombstone(key).
-func ssHealWriteTombstone(c *ssCtx, key string) {
-	d := ssHealEnsureDir(c)
+func ssHealWriteTombstone(c *SsCtx, key string) {
+	d := SsHealEnsureDir(c)
 	if d == "" {
 		return
 	}
@@ -287,9 +287,9 @@ var (
 	ssSecretRe = pyx.LazyPy(`token|secret|key|password|credential|auth`, pyx.ReI)
 )
 
-// ssScrubber carries one scrub's _Stats and the redaction state.
-type ssScrubber struct {
-	c        *ssCtx
+// SsScrubber carries one scrub's _Stats and the redaction state.
+type SsScrubber struct {
+	C        *SsCtx
 	withheld []string
 	partial  []string
 	values   int
@@ -297,15 +297,15 @@ type ssScrubber struct {
 }
 
 // flagged is settings_backup._flagged.
-func (s *ssScrubber) flagged(text string) bool {
+func (s *SsScrubber) Flagged(text string) bool {
 	if text == "" {
 		return false
 	}
 	if !s.ready {
 		// credential_patterns._custom_state(): the first one of the process
 		// writes redact-patterns-status.json.
-		ssQRedactOnce(s.c.env)
-		s.c.env.RedactStatus()
+		SsQRedactOnce(s.C.Env)
+		s.C.Env.RedactStatus()
 		s.ready = true
 	}
 	red, ok := redact.RedactCredentials(text, false)
@@ -392,17 +392,17 @@ func ssScanForCredentials(text string) bool {
 	return false
 }
 
-func (s *ssScrubber) secretName(name string) bool {
+func (s *SsScrubber) secretName(name string) bool {
 	return !ssSafeKeys[name] && pyx.ReSearch(ssSecretRe(), name) != nil
 }
 
 func ssIsStr(v any) bool { _, ok := v.(string); return ok }
 
 // tree is _tree: (copy, dropped).
-func (s *ssScrubber) tree(v any) (any, bool) {
+func (s *SsScrubber) tree(v any) (any, bool) {
 	switch x := v.(type) {
 	case string:
-		if s.flagged(x) {
+		if s.Flagged(x) {
 			s.values++
 			return nil, true
 		}
@@ -410,7 +410,7 @@ func (s *ssScrubber) tree(v any) (any, bool) {
 	case pyx.JsonObj:
 		out := pyx.JsonObj{}
 		for _, kv := range x {
-			if s.flagged(kv.K) || (s.secretName(kv.K) && ssIsStr(kv.V)) {
+			if s.Flagged(kv.K) || (s.secretName(kv.K) && ssIsStr(kv.V)) {
 				s.values++
 				continue
 			}
@@ -432,7 +432,7 @@ func (s *ssScrubber) tree(v any) (any, bool) {
 }
 
 // args is _args.
-func (s *ssScrubber) args(args []any) []any {
+func (s *SsScrubber) args(args []any) []any {
 	out := make([]any, 0, len(args))
 	skip := false
 	for _, a := range args {
@@ -464,7 +464,7 @@ func (s *ssScrubber) args(args []any) []any {
 }
 
 // mcp is _mcp.
-func (s *ssScrubber) mcp(v any) (any, bool) {
+func (s *SsScrubber) mcp(v any) (any, bool) {
 	x, ok := v.(pyx.JsonObj)
 	if !ok {
 		return s.tree(v)
@@ -505,7 +505,7 @@ func (s *ssScrubber) mcp(v any) (any, bool) {
 }
 
 // hooks is _hooks.
-func (s *ssScrubber) hooks(v any) (any, bool) {
+func (s *SsScrubber) hooks(v any) (any, bool) {
 	clean, drop := s.tree(v)
 	if drop {
 		return nil, true
@@ -540,7 +540,7 @@ func (s *ssScrubber) hooks(v any) (any, bool) {
 				good = append(good, e)
 			}
 			if len(good) > 0 {
-				kept = append(kept, quality.JsonObjSet(ssObjCopy(grp), "hooks", good))
+				kept = append(kept, quality.JsonObjSet(SsObjCopy(grp), "hooks", good))
 			}
 		}
 		if len(kept) > 0 {
@@ -551,15 +551,15 @@ func (s *ssScrubber) hooks(v any) (any, bool) {
 }
 
 // ssScrub is settings_backup.scrub(data): (clean, stats).
-func ssScrub(c *ssCtx, data any) (pyx.JsonObj, *ssScrubber) {
-	s := &ssScrubber{c: c}
+func ssScrub(c *SsCtx, data any) (pyx.JsonObj, *SsScrubber) {
+	s := &SsScrubber{C: c}
 	clean := pyx.JsonObj{}
 	d, ok := data.(pyx.JsonObj)
 	if !ok {
 		return clean, s
 	}
 	for _, kv := range d {
-		if ssDropKeys[kv.K] || s.secretName(kv.K) || s.flagged(kv.K) {
+		if ssDropKeys[kv.K] || s.secretName(kv.K) || s.Flagged(kv.K) {
 			s.withheld = append(s.withheld, kv.K)
 			continue
 		}
@@ -596,7 +596,7 @@ func ssScrub(c *ssCtx, data any) (pyx.JsonObj, *ssScrubber) {
 func ssBackupDump(v any) string { return quality.JsonDumpsIndent(v, false) + "\n" }
 
 // ssBackupMeta is settings_backup._meta(clean, stats, timestamp).
-func ssBackupMeta(clean pyx.JsonObj, s *ssScrubber, timestamp any) pyx.JsonObj {
+func ssBackupMeta(clean pyx.JsonObj, s *SsScrubber, timestamp any) pyx.JsonObj {
 	keys := make([]string, len(clean))
 	for i, kv := range clean {
 		keys[i] = kv.K
@@ -619,8 +619,8 @@ func ssBackupMeta(clean pyx.JsonObj, s *ssScrubber, timestamp any) pyx.JsonObj {
 }
 
 // ssHealReadHighwaterRaw is _settings_read_highwater (nil = None).
-func ssHealReadHighwaterRaw(c *ssCtx) pyx.JsonObj {
-	p := filepath.Join(ssHealDir(c), "highwater.json")
+func ssHealReadHighwaterRaw(c *SsCtx) pyx.JsonObj {
+	p := filepath.Join(SsHealDir(c), "highwater.json")
 	if !platform.IsFileFollow(p) {
 		return nil
 	}
@@ -640,7 +640,7 @@ func ssHealReadHighwaterRaw(c *ssCtx) pyx.JsonObj {
 }
 
 // ssReadHighwater is settings_backup.read_highwater (nil = None).
-func ssReadHighwater(c *ssCtx) pyx.JsonObj {
+func ssReadHighwater(c *SsCtx) pyx.JsonObj {
 	raw := ssHealReadHighwaterRaw(c)
 	if raw == nil {
 		return nil
@@ -650,8 +650,8 @@ func ssReadHighwater(c *ssCtx) pyx.JsonObj {
 }
 
 // ssReadMeta is settings_backup.read_meta.
-func ssReadMeta(c *ssCtx) pyx.JsonObj {
-	text, err := ssReadText(filepath.Join(ssHealDir(c), "highwater.meta.json"))
+func ssReadMeta(c *SsCtx) pyx.JsonObj {
+	text, err := ssReadText(filepath.Join(SsHealDir(c), "highwater.meta.json"))
 	if err != nil {
 		return pyx.JsonObj{}
 	}
@@ -666,12 +666,12 @@ func ssReadMeta(c *ssCtx) pyx.JsonObj {
 }
 
 // ssUpdateHighwater is settings_backup.update_highwater: true when written.
-func ssUpdateHighwater(c *ssCtx, data pyx.JsonObj) bool {
+func ssUpdateHighwater(c *SsCtx, data pyx.JsonObj) bool {
 	clean, stats := ssScrub(c, data)
 	if len(clean) == 0 {
 		return false
 	}
-	d := ssHealEnsureDir(c)
+	d := SsHealEnsureDir(c)
 	if d == "" {
 		return false
 	}
@@ -679,12 +679,12 @@ func ssUpdateHighwater(c *ssCtx, data pyx.JsonObj) bool {
 		grows := len(clean) > len(existing)
 		superset := true
 		for _, kv := range existing {
-			if !ssObjHas(clean, kv.K) {
+			if !SsObjHas(clean, kv.K) {
 				superset = false
 				break
 			}
 		}
-		refreshes := superset && !ssPyEqual(clean, existing)
+		refreshes := superset && !SsPyEqual(clean, existing)
 		if !grows && !refreshes {
 			return false
 		}
@@ -697,7 +697,7 @@ func ssUpdateHighwater(c *ssCtx, data pyx.JsonObj) bool {
 }
 
 // ssScrubFile is settings_backup._scrub_file: (items dropped, stats, done).
-func ssScrubFile(c *ssCtx, p string) (int, *ssScrubber, bool) {
+func ssScrubFile(c *SsCtx, p string) (int, *SsScrubber, bool) {
 	text, err := ssReadText(p)
 	if err != nil {
 		return 0, nil, false
@@ -711,7 +711,7 @@ func ssScrubFile(c *ssCtx, p string) (int, *ssScrubber, bool) {
 		return 0, nil, false
 	}
 	clean, stats := ssScrub(c, data)
-	if ssPyEqual(clean, data) {
+	if SsPyEqual(clean, data) {
 		return 0, stats, true // the chmod 0o600 is a no-op on Windows
 	}
 	if !ssHealWriteSecure(p, ssBackupDump(clean)) {
@@ -721,8 +721,8 @@ func ssScrubFile(c *ssCtx, p string) (int, *ssScrubber, bool) {
 }
 
 // ssMigrateToSecretFree is settings_backup.migrate_to_secret_free.
-func ssMigrateToSecretFree(c *ssCtx) {
-	healDir := ssHealDir(c)
+func ssMigrateToSecretFree(c *SsCtx) {
+	healDir := SsHealDir(c)
 	if !platform.IsDirFollow(healDir) {
 		return
 	}
@@ -744,7 +744,7 @@ func ssMigrateToSecretFree(c *ssCtx) {
 		targets = append(targets, found...)
 	}
 	changed := map[string]int{}
-	var highStats *ssScrubber
+	var highStats *SsScrubber
 	for _, p := range targets {
 		if !platform.IsFileFollow(p) {
 			continue
@@ -798,7 +798,7 @@ func ssMigrateToSecretFree(c *ssCtx) {
 			total += n
 		}
 		sort.Strings(files)
-		ssHealLog(c, "migrate_secret_free", pyx.JsonObj{
+		SsHealLog(c, "migrate_secret_free", pyx.JsonObj{
 			{K: "files", V: ssStrList(files)},
 			{K: "items_dropped", V: json.Number(pyx.Itoa(total))},
 		})
@@ -823,22 +823,22 @@ func ssHasUserKeys(d pyx.JsonObj) bool {
 }
 
 // ssHealDisabled is settings_backup.heal_disabled.
-func ssHealDisabled(c *ssCtx) bool {
-	v, _ := c.env.Getenv("TOKEN_OPTIMIZER_SETTINGS_HEAL")
-	switch ssPyLower(pyx.StripSpace(v)) {
+func ssHealDisabled(c *SsCtx) bool {
+	v, _ := c.Env.Getenv("TOKEN_OPTIMIZER_SETTINGS_HEAL")
+	switch SsPyLower(pyx.StripSpace(v)) {
 	case "0", "false", "off", "no":
 		return true
 	}
 	return false
 }
 
-// ssPyLower is str.lower() (hook_text.go).
-func ssPyLower(s string) string { return pyx.HookLower(s) }
+// SsPyLower is str.lower() (hook_text.go).
+func SsPyLower(s string) string { return pyx.HookLower(s) }
 
 // ssMaybeSelfHealSettings is _maybe_self_heal_settings (its blanket except:
-// ssHealAbort is recovered by the caller).
-func ssMaybeSelfHealSettings(c *ssCtx) {
-	healDir := ssHealEnsureDir(c)
+// SsHealAbort is recovered by the caller).
+func ssMaybeSelfHealSettings(c *SsCtx) {
+	healDir := SsHealEnsureDir(c)
 	if healDir == "" {
 		return
 	}
@@ -846,7 +846,7 @@ func ssMaybeSelfHealSettings(c *ssCtx) {
 	if ssHealDisabled(c) {
 		return
 	}
-	v, ok := ssReadSettingsChecked(c)
+	v, ok := SsReadSettingsChecked(c)
 	data, isObj := v.(pyx.JsonObj)
 	if !ok || !isObj {
 		return
@@ -854,13 +854,13 @@ func ssMaybeSelfHealSettings(c *ssCtx) {
 	if ssHasUserKeys(data) {
 		restored := ssHealReadRestoredKeys(c)
 		for _, k := range ssSetSortedKeys(restored) {
-			if !ssObjHas(data, k) {
+			if !SsObjHas(data, k) {
 				ssHealWriteTombstone(c, k)
 			}
 		}
 		if ssUpdateHighwater(c, data) {
 			kept := ssReadMeta(c)
-			ssHealLog(c, "snapshot", pyx.JsonObj{
+			SsHealLog(c, "snapshot", pyx.JsonObj{
 				{K: "key_count", V: pyx.PtQGet(kept, "key_count", nil)},
 				{K: "key_set", V: pyx.PtQGet(kept, "key_set", nil)},
 				{K: "withheld_keys", V: pyx.PtQGet(kept, "withheld_keys", nil)},

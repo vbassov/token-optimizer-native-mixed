@@ -39,6 +39,9 @@ package main
 import (
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	qualitypkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -140,7 +143,7 @@ func dbCoachComma(n pyx.Num) string {
 	if n.IsF {
 		pyx.PtQFail("db_coach_comma_of_float")
 	}
-	return dbDetectComma(n.I)
+	return ledger.DbDetectComma(n.I)
 }
 
 // dbCoachFixed is f"{n:.<prec>f}".
@@ -422,7 +425,7 @@ func dbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends a
 			haikuPct := pyx.MulN(pyx.DivN(dbCoachGetNum(mix, "haiku"), total), pyx.I(100))
 			if pyx.GT(opusPct, pyx.I(85)) {
 				fix := "Route data-gathering agents to Haiku, analysis to Sonnet"
-				if pyx.PtQTruthy(defaultModel) && ssPyLowerContains(dbPlanStr(defaultModel), "opus") {
+				if pyx.PtQTruthy(defaultModel) && settings.SsPyLowerContains(dbPlanStr(defaultModel), "opus") {
 					fix += ". Root cause: settings.json has \"model\": \"" + dbPlanStr(defaultModel) + "\" which may override routing"
 				}
 				s.addBad("Opus Addiction", "medium",
@@ -513,13 +516,13 @@ func dbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends a
 			switch p[i].K {
 			case "name", "detail", "fix", "savings":
 				if str, ok := p[i].V.(string); ok {
-					p[i].V = colStripANSI(str)
+					p[i].V = ledger.ColStripANSI(str)
 				}
 			}
 		}
 	}
 	for i, q := range s.questions {
-		s.questions[i] = colStripANSI(q)
+		s.questions[i] = ledger.ColStripANSI(q)
 	}
 
 	// The result's snapshot.
@@ -620,9 +623,9 @@ func dbCoachMeasureCLI(c *dbcore.DbCtx) string {
 	if c.PluginRoot == "" {
 		pyx.PtQFail("db_coach_plugin_root_unknown") // _measure_cli resolves measure.__file__
 	}
-	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
-		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
-	return ssMeasureCLI(sc)
+	sc := &settings.SsCtx{In: map[string]any{}, Now: c.Now(), Plan: settings.HookPlan{Root: c.PluginRoot},
+		Home: c.ClaudeDir, Snap: c.SnapshotDir, Env: c.Env}
+	return settings.SsMeasureCLI(sc)
 }
 
 func dbCoachAnyList(l []pyx.JsonObj) []any {
@@ -659,9 +662,9 @@ func dbCoachDetectorPatterns(c *dbcore.DbCtx, comps pyx.JsonObj, opusFired bool,
 		if overpowered && opusFired {
 			continue
 		}
-		detail := colStripANSI(dbDetectStr(dbCoachMust(f, "evidence")))
+		detail := ledger.ColStripANSI(dbDetectStr(dbCoachMust(f, "evidence")))
 		if overpowered && len(res.RecentFiles) > 0 {
-			latest := colParseSession(dbDetectColEnv(c), res.RecentFiles[0])
+			latest := ledger.ColParseSession(dbDetectColEnv(c), res.RecentFiles[0])
 			if pyx.PtQTruthy(latest) {
 				sim := dbcore.DbPricingSimulateSwitch(c, latest, "sonnet")
 				if usd := dbCoachNum(dbCoachMust(sim, "savings_usd"), "savings_usd"); pyx.GT(usd, pyx.I(0)) {
@@ -681,8 +684,8 @@ func dbCoachDetectorPatterns(c *dbcore.DbCtx, comps pyx.JsonObj, opusFired bool,
 		if !nameIsStr {
 			pyx.PtQFail("db_coach_finding_name_not_str") // .replace on a non-str
 		}
-		s.addBad(colStripANSI(dbCoachTitle(strings.ReplaceAll(name, "_", " "))), sev, detail,
-			colStripANSI(dbDetectStr(dbCoachMust(f, "suggestion"))), savings)
+		s.addBad(ledger.ColStripANSI(dbCoachTitle(strings.ReplaceAll(name, "_", " "))), sev, detail,
+			ledger.ColStripANSI(dbDetectStr(dbCoachMust(f, "suggestion"))), savings)
 		s.score -= 3
 	}
 }

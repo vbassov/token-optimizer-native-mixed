@@ -11,12 +11,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // mcSelfJob is the argv of a detached `tokopt <args>` job.
-func mcSelfJob(c *ssCtx, args ...string) []string {
+func mcSelfJob(c *settings.SsCtx, args ...string) []string {
 	self, err := os.Executable()
 	if err != nil {
 		pyx.PtQFail("tokopt path for a detached job")
@@ -27,13 +30,13 @@ func mcSelfJob(c *ssCtx, args ...string) []string {
 		pyx.PtQFail("detached job from a test binary")
 	}
 	argv := append([]string{self}, args...)
-	return append(argv, "--plugin-root", c.plan.root)
+	return append(argv, "--plugin-root", c.Plan.Root)
 }
 
 // mcLogged records a command that could not handle its case: a detached job has
 // nowhere else to say it.
 func mcLogged(command string, code int) int {
-	if code == dmExitHandoff {
+	if code == keepwarm.DmExitHandoff {
 		platform.RgRecordHandOff("selfjob", command+": "+pyx.AvWhy, time.Now())
 	}
 	return code

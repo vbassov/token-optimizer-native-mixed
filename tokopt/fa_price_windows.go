@@ -25,6 +25,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -82,7 +84,7 @@ func (e *faEnv) loadPricing() *faPricing {
 		p.cards[k] = c
 	}
 	override := filepath.Join(e.dbDir, "pricing.json")
-	if ssStructExists(override) {
+	if settings.SsStructExists(override) {
 		f := platform.PtQReadJSON(override, false)
 		switch f.State {
 		case platform.JsonFileBadUTF8:

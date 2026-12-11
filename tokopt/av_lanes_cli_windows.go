@@ -9,6 +9,9 @@ package main
 import (
 	"os"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -118,7 +121,7 @@ func avColdReport(x *avCtx, status, asJSON bool) {
 		x.c.Print(quality.JsonDumpsIndent(result, true))
 		return
 	}
-	x.c.Print("Last 30 days: " + dbDetectComma(events) + " cold resumes, $" + avCommaFixed(dollars, 2) +
+	x.c.Print("Last 30 days: " + ledger.DbDetectComma(events) + " cold resumes, $" + avCommaFixed(dollars, 2) +
 		" of cache rewrites at API rates.")
 }
 
@@ -127,7 +130,7 @@ func runAutocompactAdvice(args []string) int {
 		asJSON := false
 		for _, a := range rest {
 			if a != "--json" {
-				x.c.Print("Usage: " + mcCmdText(x.c.plan.root, "measure.py autocompact-advice [--json]"))
+				x.c.Print("Usage: " + keepwarm.McCmdText(x.c.Plan.Root, "measure.py autocompact-advice [--json]"))
 				return 2
 			}
 			asJSON = true
@@ -148,7 +151,7 @@ func runAutocompactAdvice(args []string) int {
 				if pyx.PtQTruthy(pyx.PtQGet(advice, "per_model", nil)) {
 					location = "model-specific setting"
 				}
-				x.c.Print("Recommended window: " + dbDetectComma(avIntOr0(pyx.PtQGet(advice, "target", nil))) + " (" + location +
+				x.c.Print("Recommended window: " + ledger.DbDetectComma(avIntOr0(pyx.PtQGet(advice, "target", nil))) + " (" + location +
 					", estimated net $" + dbDetectFixed(avFloatOf(pyx.PtQGet(advice, "net_usd_month", nil)), 2) + "/month).")
 				x.c.Print(pyx.PtQStr(pyx.PtQGet(advice, "text", nil)))
 			}

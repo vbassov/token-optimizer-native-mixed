@@ -21,6 +21,8 @@ import (
 	"math/big"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -34,7 +36,7 @@ import (
 // as fields; obj() lays it out in Python's insertion order with the derived
 // _counted_coverage_totals keys.
 type dbCountedTotals struct {
-	cov                    [9]int64 // measure._COUNTED_COVERAGE_KEYS (colCtdCoverage)
+	cov                    [9]int64 // measure._COUNTED_COVERAGE_KEYS (ledger.ColCtdCoverage)
 	events, removed        int64
 	rereads                int64
 	oneshotUSD, classPrem  float64
@@ -55,21 +57,21 @@ func dbCountedAdd(a *int64, b int64) { *a = pyx.AddN(pyx.I(*a), pyx.I(b)).I }
 
 // dbCountedRollup mirrors _counted_rollup_rows(rows, conn, mix_memo) (for_close=False);
 // the coverage totals are derived when the result is laid out.
-func dbCountedRollup(c *dbcore.DbCtx, db *platform.SqlDB, rows []colCtdRow, memo dbCountedMixMemo) *dbCountedTotals {
+func dbCountedRollup(c *dbcore.DbCtx, db *platform.SqlDB, rows []ledger.ColCtdRow, memo dbCountedMixMemo) *dbCountedTotals {
 	r := &dbCountedTotals{}
 	for _, row := range rows {
 		r.events++
 		tokens, rereads := dbcore.DbPricingPyInt(row["tokens"]), dbcore.DbPricingPyInt(row["reread_tokens"])
 		dbCountedAdd(&r.removed, tokens)
 		dbCountedAdd(&r.rereads, rereads)
-		detail := colCtdRowDetail(row)
+		detail := ledger.ColCtdRowDetail(row)
 		cov, current := dbCountedCurrent(detail)
 		if current {
 			r.oneshotUSD += dbCountedFloatOr0(row["oneshot_usd"])
 			r.rereadUSD += dbCountedFloatOr0(row["reread_usd"])
-			r.classPrem += dbCountedFloatOr0(colCtdGet(detail, "oneshot_class_premium_usd"))
-			dbCountedAdd(&r.missTurns, dbcore.DbPricingPyInt(colCtdGet(detail, "reread_miss_turns")))
-			r.missPremium += dbCountedFloatOr0(colCtdGet(detail, "reread_miss_premium_usd"))
+			r.classPrem += dbCountedFloatOr0(ledger.ColCtdGet(detail, "oneshot_class_premium_usd"))
+			dbCountedAdd(&r.missTurns, dbcore.DbPricingPyInt(ledger.ColCtdGet(detail, "reread_miss_turns")))
+			r.missPremium += dbCountedFloatOr0(ledger.ColCtdGet(detail, "reread_miss_premium_usd"))
 			for i := range cov {
 				dbCountedAdd(&r.cov[i], cov[i])
 			}
@@ -92,19 +94,19 @@ func dbCountedRollup(c *dbcore.DbCtx, db *platform.SqlDB, rows []colCtdRow, memo
 					usd, priced, rest := dbCountedMixPrice(amount, part.terms)
 					if part.oneshot {
 						r.oneshotUSD += usd
-						dbCountedAdd(&r.cov[ctdFloorEvents], 1)
-						dbCountedAdd(&r.cov[ctdFloorTokens], priced)
+						dbCountedAdd(&r.cov[ledger.CtdFloorEvents], 1)
+						dbCountedAdd(&r.cov[ledger.CtdFloorTokens], priced)
 					} else {
 						r.rereadUSD += usd
 						dbCountedAdd(&r.mixTokens, priced)
 						r.mixEvents++
-						dbCountedAdd(&r.cov[ctdPricedReread], max(1, dbcore.DbPricingPyInt(row["turns_counted"])))
+						dbCountedAdd(&r.cov[ledger.CtdPricedReread], max(1, dbcore.DbPricingPyInt(row["turns_counted"])))
 					}
 					amount = rest
 				}
-				idx := ctdRereadCredit
+				idx := ledger.CtdRereadCredit
 				if part.oneshot {
-					idx = ctdOneshotCredit
+					idx = ledger.CtdOneshotCredit
 				}
 				if amount < 0 {
 					idx++ // the debit key follows its credit key
@@ -115,11 +117,11 @@ func dbCountedRollup(c *dbcore.DbCtx, db *platform.SqlDB, rows []colCtdRow, memo
 		if !current && row["transcript_mtime"] == nil && !dbCountedIsStr(row["source"], "mk") {
 			r.unverified++
 		}
-		if colCtdJSONEqStr(colCtdGet(detail, "magnitude_basis"), "estimated_marker") ||
+		if ledger.ColCtdJSONEqStr(ledger.ColCtdGet(detail, "magnitude_basis"), "estimated_marker") ||
 			(dbCountedIsStr(row["source"], "mk") && !current) {
 			r.estimated++
 		}
-		if pyx.PtQTruthy(colCtdGet(detail, "refresh_incomplete")) {
+		if pyx.PtQTruthy(ledger.ColCtdGet(detail, "refresh_incomplete")) {
 			r.refreshIncomplete++
 		}
 	}
@@ -135,10 +137,10 @@ func dbCountedRollup(c *dbcore.DbCtx, db *platform.SqlDB, rows []colCtdRow, memo
 // dbCountedCurrent is the rollup's `current` test: the row carries the current pricing
 // version and every coverage key as a non-negative int (a bool counts as an int).
 func dbCountedCurrent(detail pyx.JsonObj) (cov [9]int64, current bool) {
-	if !colCtdJSONEqStr(colCtdGet(detail, "version"), colCtdPricingVersion) {
+	if !ledger.ColCtdJSONEqStr(ledger.ColCtdGet(detail, "version"), ledger.ColCtdPricingVersion) {
 		return cov, false
 	}
-	for i, k := range colCtdCoverage {
+	for i, k := range ledger.ColCtdCoverage {
 		v, ok := pyx.JsonObjGet(detail, k)
 		n, isInt := dbCountedJSONInt(v, true)
 		if !ok || !isInt || n < 0 {
@@ -197,22 +199,22 @@ func (r *dbCountedTotals) addMissing(amounts []int64) {
 // _counted_coverage_totals adds, then add_missing's.
 func (r *dbCountedTotals) obj() pyx.JsonObj {
 	o := make(pyx.JsonObj, 0, 46)
-	for i, k := range colCtdCoverage {
+	for i, k := range ledger.ColCtdCoverage {
 		o = append(o, pyx.JsonKV{K: k, V: r.cov[i]})
 	}
-	oneshotUnpriced := pyx.AddN(pyx.I(r.cov[ctdOneshotCredit]), pyx.I(r.cov[ctdOneshotDebit])).I
-	rereadUnpriced := pyx.AddN(pyx.I(r.cov[ctdRereadCredit]), pyx.I(r.cov[ctdRereadDebit])).I
+	oneshotUnpriced := pyx.AddN(pyx.I(r.cov[ledger.CtdOneshotCredit]), pyx.I(r.cov[ledger.CtdOneshotDebit])).I
+	rereadUnpriced := pyx.AddN(pyx.I(r.cov[ledger.CtdRereadCredit]), pyx.I(r.cov[ledger.CtdRereadDebit])).I
 	missingEvidence := r.legacy != 0 || r.unmeasured != 0
 	oneshotComplete := !(oneshotUnpriced != 0 || missingEvidence)
 	complete := !(oneshotUnpriced != 0 || rereadUnpriced != 0 || missingEvidence)
 	rereadComplete := !(rereadUnpriced != 0 || missingEvidence)
 	floorNote := ""
-	if n := r.cov[ctdFloorEvents]; n != 0 {
+	if n := r.cov[ledger.CtdFloorEvents]; n != 0 {
 		verb, pron := "are", "their"
 		if n == 1 {
 			verb, pron = "is", "its"
 		}
-		floorNote = dbCountN(n, "initial removal", "initial removals") + " (" + dbCountN(r.cov[ctdFloorTokens], "token", "tokens") +
+		floorNote = dbCountN(n, "initial removal", "initial removals") + " (" + dbCountN(r.cov[ledger.CtdFloorTokens], "token", "tokens") +
 			") " + verb + " priced at the input rate, a minimum: " + pron + " billed token class is not on record."
 	}
 	o = append(o,
@@ -236,9 +238,9 @@ func (r *dbCountedTotals) obj() pyx.JsonObj {
 		pyx.JsonKV{K: "oneshot_pricing_complete", V: oneshotComplete},
 		pyx.JsonKV{K: "pricing_complete", V: complete},
 		pyx.JsonKV{K: "reread_pricing_complete", V: rereadComplete},
-		pyx.JsonKV{K: "prices_available", V: r.cov[ctdPricedOneshot] != 0 || r.cov[ctdPricedReread] != 0 || complete},
-		pyx.JsonKV{K: "oneshot_prices_available", V: r.cov[ctdPricedOneshot] != 0 || oneshotComplete},
-		pyx.JsonKV{K: "reread_prices_available", V: r.cov[ctdPricedReread] != 0 || rereadComplete},
+		pyx.JsonKV{K: "prices_available", V: r.cov[ledger.CtdPricedOneshot] != 0 || r.cov[ledger.CtdPricedReread] != 0 || complete},
+		pyx.JsonKV{K: "oneshot_prices_available", V: r.cov[ledger.CtdPricedOneshot] != 0 || oneshotComplete},
+		pyx.JsonKV{K: "reread_prices_available", V: r.cov[ledger.CtdPricedReread] != 0 || rereadComplete},
 		pyx.JsonKV{K: "pricing_note", V: r.pricingNote(false)},
 		pyx.JsonKV{K: "reread_pricing_note", V: r.pricingNote(true)},
 		pyx.JsonKV{K: "oneshot_floor_note", V: floorNote},
@@ -259,7 +261,7 @@ func dbCountN(n int64, one, many string) string {
 	if n == 1 {
 		return "1 " + one
 	}
-	return dbDetectComma(n) + " " + many
+	return ledger.DbDetectComma(n) + " " + many
 }
 
 // pricingNote mirrors _counted_pricing_note(out, reread_only).
@@ -270,15 +272,15 @@ func (r *dbCountedTotals) pricingNote(rereadOnly bool) string {
 		label         string
 		credit, debit int64
 	}{
-		{true, "initial-removal", r.cov[ctdOneshotCredit], r.cov[ctdOneshotDebit]},
-		{false, "repeat-read", r.cov[ctdRereadCredit], r.cov[ctdRereadDebit]},
+		{true, "initial-removal", r.cov[ledger.CtdOneshotCredit], r.cov[ledger.CtdOneshotDebit]},
+		{false, "repeat-read", r.cov[ledger.CtdRereadCredit], r.cov[ledger.CtdRereadDebit]},
 	} {
 		if rereadOnly && k.oneshot {
 			continue
 		}
 		if k.credit != 0 || k.debit != 0 {
 			parts = append(parts, fmt.Sprintf("%s %s tokens unpriced (%s credits, %s debits)",
-				dbDetectComma(pyx.AddN(pyx.I(k.credit), pyx.I(k.debit)).I), k.label, dbDetectComma(k.credit), dbDetectComma(k.debit)))
+				ledger.DbDetectComma(pyx.AddN(pyx.I(k.credit), pyx.I(k.debit)).I), k.label, ledger.DbDetectComma(k.credit), ledger.DbDetectComma(k.debit)))
 		}
 	}
 	if r.legacy != 0 {
@@ -291,18 +293,18 @@ func (r *dbCountedTotals) pricingNote(rereadOnly bool) string {
 		}
 		parts = append(parts, fmt.Sprintf("%s usable transcript evidence "+
 			"(%s known removed tokens, %s re-expanded tokens); %s unavailable",
-			dbCountN(r.unmeasured, "removal event lacks", "removal events lack"), dbDetectComma(r.unmeasCred), dbDetectComma(r.unmeasDebt), counts))
+			dbCountN(r.unmeasured, "removal event lacks", "removal events lack"), ledger.DbDetectComma(r.unmeasCred), ledger.DbDetectComma(r.unmeasDebt), counts))
 	}
 	text := ""
 	if len(parts) > 0 {
 		text = "Priced subtotal only: " + strings.Join(parts, "; ") + ". The complete net dollar value is unavailable."
 	}
 	if r.mixTokens != 0 {
-		text += " " + dbDetectComma(r.mixTokens) + " repeat-read tokens are priced at the cache-read rate of the " +
+		text += " " + ledger.DbDetectComma(r.mixTokens) + " repeat-read tokens are priced at the cache-read rate of the " +
 			"models each session recorded, because their per-turn evidence is unavailable."
 	}
 	if r.refreshIncomplete != 0 {
-		text += " Stored evidence retained for " + dbDetectComma(r.refreshIncomplete) + " incomplete transcript refreshes."
+		text += " Stored evidence retained for " + ledger.DbDetectComma(r.refreshIncomplete) + " incomplete transcript refreshes."
 	}
 	return pyx.StripSpace(text)
 }
@@ -439,7 +441,7 @@ func dbCountedTrueDiv(a, b int64) float64 {
 // ---- token_type_split.from_rows ----------------------------------------------------------------
 
 // dbCountedTokenTypes mirrors token_type_split.from_rows(rows, _COUNTED_PRICING_VERSION).
-func dbCountedTokenTypes(rows []colCtdRow) pyx.JsonObj {
+func dbCountedTokenTypes(rows []ledger.ColCtdRow) pyx.JsonObj {
 	var reread, write int64
 	hasReread, hasWrite := false, false
 	for _, row := range rows {
@@ -459,8 +461,8 @@ func dbCountedTokenTypes(rows []colCtdRow) pyx.JsonObj {
 		if err != nil || !isDict {
 			continue
 		}
-		if !colCtdJSONEqStr(colCtdGet(detail, "version"), colCtdPricingVersion) ||
-			pyx.PtQTruthy(colCtdGet(detail, "refresh_incomplete")) {
+		if !ledger.ColCtdJSONEqStr(ledger.ColCtdGet(detail, "version"), ledger.ColCtdPricingVersion) ||
+			pyx.PtQTruthy(ledger.ColCtdGet(detail, "refresh_incomplete")) {
 			continue
 		}
 		tokens, ok1 := dbcore.DbPricingIntOrSkip(row["tokens"])
@@ -469,15 +471,15 @@ func dbCountedTokenTypes(rows []colCtdRow) pyx.JsonObj {
 		if !ok1 || !ok2 || !ok3 {
 			continue // ValueError / TypeError
 		}
-		misses, isInt := dbCountedJSONInt(colCtdGet(detail, "reread_miss_turns"), false)
+		misses, isInt := dbCountedJSONInt(ledger.ColCtdGet(detail, "reread_miss_turns"), false)
 		if isInt && misses >= 0 && misses <= turns && turns > 0 && rereads == pyx.MulN(pyx.I(tokens), pyx.I(turns)).I {
 			missed := pyx.MulN(pyx.I(tokens), pyx.I(misses)).I
 			dbCountedAdd(&reread, pyx.SubN(pyx.I(rereads), pyx.I(missed)).I)
 			dbCountedAdd(&write, missed)
 			hasReread, hasWrite = true, true
 		}
-		if colCtdJSONEqInt(colCtdGet(detail, "oneshot_class_events"), 1) &&
-			colCtdJSONEqInt(colCtdGet(detail, "priced_oneshot_events"), 1) {
+		if ledger.ColCtdJSONEqInt(ledger.ColCtdGet(detail, "oneshot_class_events"), 1) &&
+			ledger.ColCtdJSONEqInt(ledger.ColCtdGet(detail, "priced_oneshot_events"), 1) {
 			dbCountedAdd(&write, tokens)
 			hasWrite = true
 		}

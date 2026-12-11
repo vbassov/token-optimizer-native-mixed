@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -106,19 +108,19 @@ func TestHwFossilIsRemovedNotRewritten(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "settings.json"), data, 0o666); err != nil {
 		t.Fatal(err)
 	}
-	c := &ssCtx{plan: hookPlan{root: root}, home: dir, snap: snap, env: &platform.Env{
+	c := &settingspkg.SsCtx{Plan: settingspkg.HookPlan{Root: root}, Home: dir, Snap: snap, Env: &platform.Env{
 		ClaudeDir: dir,
 		Now:       time.Now(),
 		Lookup:    func(string) (string, bool) { return "", false },
 	}}
 
-	v, _ := ssReadSettingsChecked(c)
+	v, _ := settingspkg.SsReadSettingsChecked(c)
 	settings, _ := v.(pyx.JsonObj)
-	res := &ssHHealFossilResult{}
-	out, changed := ssHHealApplyFossil(c, settings, res)
+	res := &settingspkg.SsHHealFossilResult{}
+	out, changed := settingspkg.SsHHealApplyFossil(c, settings, res)
 	got := pyx.JsonDumps(out, true, false)
-	if !changed || res.removed != 1 {
-		t.Fatalf("changed=%v removed=%d", changed, res.removed)
+	if !changed || res.Removed != 1 {
+		t.Fatalf("changed=%v removed=%d", changed, res.Removed)
 	}
 	if strings.Contains(got, "measure.py") || !strings.Contains(got, "echo mine") {
 		t.Errorf("settings = %s", got)
@@ -141,18 +143,18 @@ func TestHwShippedContextsCoverHooksJSON(t *testing.T) {
 	if err := json.Unmarshal(data, &doc); err != nil {
 		t.Fatal(err)
 	}
-	parsed, ok := ssHHealParseContexts(rpShippedHookContextsSrc, "SHIPPED_HOOK_CONTEXTS")
+	parsed, ok := settingspkg.SsHHealParseContexts(settingspkg.RpShippedHookContextsSrc, "SHIPPED_HOOK_CONTEXTS")
 	if !ok {
 		t.Fatal("embedded templates do not parse")
 	}
-	have := map[ssHHealCtx]bool{}
-	for _, x := range ssHHealRenamed(parsed) {
+	have := map[settingspkg.SsHHealCtx]bool{}
+	for _, x := range settingspkg.SsHHealRenamed(parsed) {
 		have[x] = true
 	}
 	for event, groups := range doc.Hooks {
 		for _, g := range groups {
 			for _, h := range g.Hooks {
-				if !have[ssHHealCtx{event: event, matcher: g.Matcher, typ: h.Type, cmd: h.Command}] {
+				if !have[settingspkg.SsHHealCtx{Event: event, Matcher: g.Matcher, Typ: h.Type, Cmd: h.Command}] {
 					t.Errorf("%s %q not shipped: %s", event, g.Matcher, h.Command)
 				}
 			}

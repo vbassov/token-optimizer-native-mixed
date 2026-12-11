@@ -1,4 +1,4 @@
-package main
+package keepwarm
 
 // col_ctx.go (P2): the `tokopt compute` context built natively, in place of
 // native_compute._write_ctx (native_compute.py:111-193): rate cards per model
@@ -29,14 +29,14 @@ import (
 type colCtxState struct {
 	e      *store.ColEnv
 	ctx    *transcript.ComputeCtx
-	tier   string
+	Tier   string
 	cards  prices.ColPrices // PRICING_TIERS, loaded on the first card
 	loaded bool
 }
 
 var colCtxCur *colCtxState
 
-func (s *colCtxState) prices() prices.ColPrices {
+func (s *colCtxState) Prices() prices.ColPrices {
 	if !s.loaded {
 		s.cards = prices.ColLoadPrices(s.e)
 		s.loaded = true
@@ -44,13 +44,13 @@ func (s *colCtxState) prices() prices.ColPrices {
 	return s.cards
 }
 
-// colCtxFor is the context state of e (built on first use).
-func colCtxFor(e *store.ColEnv) *colCtxState {
+// ColCtxFor is the context state of e (built on first use).
+func ColCtxFor(e *store.ColEnv) *colCtxState {
 	if colCtxCur != nil && colCtxCur.e == e {
 		return colCtxCur
 	}
 	wall := platform.ColTZWall(e.LookupEnv("TZ")) // a TZ the C runtime reads itself
-	s := &colCtxState{e: e, tier: quality.PricingTier(e.Env)}
+	s := &colCtxState{e: e, Tier: quality.PricingTier(e.Env)}
 	ctx := &transcript.ComputeCtx{V: 1, Models: map[string]*transcript.PriceCard{}}
 	ctx.Skills.OK, ctx.Skills.Names, ctx.Skills.NameToDir = quality.ColScanSkills(e)
 	ctx.TZ, ctx.TZMax = colTZTable(wall, e.Now)
@@ -60,14 +60,14 @@ func colCtxFor(e *store.ColEnv) *colCtxState {
 	return s
 }
 
-// colBuildComputeCtx is the context for e with cards for models (added to
+// ColBuildComputeCtx is the context for e with cards for models (added to
 // the cards it already has).
-func colBuildComputeCtx(e *store.ColEnv, models []string) *transcript.ComputeCtx {
-	s := colCtxFor(e)
+func ColBuildComputeCtx(e *store.ColEnv, models []string) *transcript.ComputeCtx {
+	s := ColCtxFor(e)
 	added := false
 	for _, m := range models {
 		if _, ok := s.ctx.Models[m]; !ok {
-			s.ctx.Models[m] = s.prices().Card(m, s.tier)
+			s.ctx.Models[m] = s.Prices().Card(m, s.Tier)
 			added = true
 		}
 	}
@@ -92,7 +92,7 @@ func colTZTable(wall func(int64) int64, now time.Time) ([][2]int64, int64) {
 		return int64(o)
 	}
 	start := time.Date(2015, 1, 1, 0, 0, 0, 0, time.UTC).Unix()
-	end := (colFloorDiv(now.Unix(), 86400) + 401) * 86400
+	end := (ColFloorDiv(now.Unix(), 86400) + 401) * 86400
 	t, cur := start, offset(start)
 	table := [][2]int64{{start, cur}}
 	for t < end {
@@ -100,7 +100,7 @@ func colTZTable(wall func(int64) int64, now time.Time) ([][2]int64, int64) {
 		if o := offset(nxt); o != cur {
 			lo, hi := t, nxt
 			for hi-lo > 1 {
-				mid := colFloorDiv(lo+hi, 2)
+				mid := ColFloorDiv(lo+hi, 2)
 				if offset(mid) == cur {
 					lo = mid
 				} else {
@@ -115,7 +115,7 @@ func colTZTable(wall func(int64) int64, now time.Time) ([][2]int64, int64) {
 	return table, end
 }
 
-func colFloorDiv(a, b int64) int64 {
+func ColFloorDiv(a, b int64) int64 {
 	q := a / b
 	if (a%b != 0) && ((a < 0) != (b < 0)) {
 		q--

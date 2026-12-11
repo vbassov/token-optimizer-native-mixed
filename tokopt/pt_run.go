@@ -9,7 +9,6 @@ package main
 // caller hands the untouched stdin bytes to the Python runner.
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -17,6 +16,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -27,11 +29,10 @@ import (
 )
 
 const (
-	ptRunnerBudget   = 2.5
-	ptMinHandlerS    = 0.1
-	ptEntryBudget    = 0.75
-	ptQualityBudget  = 2.0
-	ptDeadlineNotice = "[Token Optimizer] hook budget exceeded; skipping\n"
+	ptRunnerBudget  = 2.5
+	ptMinHandlerS   = 0.1
+	ptEntryBudget   = 0.75
+	ptQualityBudget = 2.0
 )
 
 func isAbsClean(p string) bool {
@@ -202,25 +203,6 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 	return p
 }
 
-func startPtDeadline(total float64, stderr io.Writer) *quality.PtDeadline {
-	return startPtAnswerDeadline(total, stderr, nil, nil)
-}
-
-// startPtAnswerDeadline is startPtDeadline for a runner that buffers its
-// answer: at expiry what the finished handlers said is written to stdout
-// (ptAnswer.late) before the process exits.
-func startPtAnswerDeadline(total float64, stderr io.Writer, a *ptAnswer, stdout io.Writer) *quality.PtDeadline {
-	d := &quality.PtDeadline{Start: time.Now(), Total: total}
-	d.Timer = time.AfterFunc(time.Duration(total*float64(time.Second)), func() {
-		_, _ = io.WriteString(stderr, ptDeadlineNotice)
-		if a != nil {
-			late(a, stdout)
-		}
-		ptDeadlineExit()
-	})
-	return d
-}
-
 // ptRunnerTotal is the runner's total budget (_RUNNER_TOTAL_BUDGET). Tests
 // raise it (pt_deadline_test.go): on a slow machine the fair share left for
 // a later handler drops under 0.1 s and the handler is skipped, as Python's
@@ -228,11 +210,6 @@ func startPtAnswerDeadline(total float64, stderr io.Writer, a *ptAnswer, stdout 
 // in-process replay of a recorded (unhurried) Python run differ (golden
 // "bash-npx-jest": context_intel skipped, so no spool, no spool_receipts).
 var ptRunnerTotal = ptRunnerBudget
-
-// ptDeadlineExit ends the process when the runner deadline fires. Tests
-// replace it (pt_deadline_test.go): a slow CI machine must not be able to
-// exit the test binary from inside a native run.
-var ptDeadlineExit = func() { os.Exit(0) }
 
 // hookStartedAt is when this `tokopt hook` process started dispatching (zero
 // outside a hook run): run.py's _STARTED_WALL, which it hands to the runner as
@@ -255,8 +232,6 @@ func hookBudgetAfterStart(total float64) float64 {
 	return max(1.0, total-spent)
 }
 
-func cancel(d *quality.PtDeadline) { d.Timer.Stop() }
-
 func ptReportBudget(w io.Writer, name string, seconds float64, skipped bool) {
 	if skipped {
 		fmt.Fprintf(w, "[Token Optimizer] %s budget was exhausted before dispatch; skipping\n", name)
@@ -273,7 +248,7 @@ func ptReportBudget(w io.Writer, name string, seconds float64, skipped bool) {
 func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 	redact.RdCustomReset() // one process = one run in Python: the custom pattern state is loaded per run
 	r := &quality.PtRun{Snap: p.snap, Stdout: stdout, Stderr: stderr}
-	var answer *ptAnswer
+	var answer *settings.PtAnswer
 	if p.failure {
 		answer = newPtAnswer(func(parts []string) string { return strings.Join(parts, "") })
 	} else {
@@ -283,10 +258,10 @@ func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 			return b.String()
 		})
 	}
-	dl := startPtAnswerDeadline(ptRunnerTotal, stderr, answer, stdout)
+	dl := checkpoint.StartPtAnswerDeadline(ptRunnerTotal, stderr, answer, stdout)
 	r.Dl = dl
-	defer cancel(dl)
-	defer func() { ptHeld = nil }()
+	defer checkpoint.Cancel(dl)
+	defer func() { checkpoint.PtHeld = nil }()
 	if p.failure {
 		budget := min(ptRunnerTotal, dl.Remaining())
 		if budget < ptMinHandlerS {
@@ -396,7 +371,7 @@ func ptEmit(w, stderr io.Writer, parts []string) {
 // ptNative answers a PostToolUse / PostToolUseFailure payload in Go when the
 // plan allows it; false = hand off (nothing was written).
 func ptNative(data []byte, now time.Time) bool {
-	return ptNativeTo(data, now, ptTextStdout(os.Stdout), os.Stderr)
+	return ptNativeTo(data, now, checkpoint.PtTextStdout(os.Stdout), os.Stderr)
 }
 
 // ptNativeTo is ptNative writing to the given streams (stdout before the
@@ -416,16 +391,3 @@ func ptNativeTo(data []byte, now time.Time, stdout, stderr io.Writer) bool {
 	p.execute(stdout, stderr)
 	return true
 }
-
-// ptTextWriter mirrors Python's text-mode stdout on Windows, which writes
-// every "\n" as "\r\n".
-type ptTextWriter struct{ w io.Writer }
-
-func (t ptTextWriter) Write(b []byte) (int, error) {
-	if _, err := t.w.Write(bytes.ReplaceAll(b, []byte("\n"), []byte("\r\n"))); err != nil {
-		return 0, err
-	}
-	return len(b), nil
-}
-
-func ptTextStdout(w io.Writer) io.Writer { return ptTextWriter{w} }

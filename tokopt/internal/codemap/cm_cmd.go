@@ -1,4 +1,4 @@
-package main
+package codemap
 
 // cm_cmd.go: `tokopt codemap ...`, codemap.py natively: find | show | callers |
 // outline | deps | refresh | stats, the same options, answer text, caps, ledger
@@ -147,7 +147,7 @@ func cmShow(idx *cmIndex, symbol, within string, maxLines int, out *cmOut) ([]st
 			return nil, nil
 		}
 	}
-	text, rerr := cmReadText(absPath)
+	text, rerr := CmReadText(absPath)
 	if rerr != nil {
 		out.add(d.path + " is no longer readable.")
 		return nil, nil
@@ -288,7 +288,7 @@ func cmOutlineCmd(idx *cmIndex, arg string, out *cmOut) ([]string, error) {
 	if cmInt(row[6]) == 0 {
 		note = " (parse failed; outline incomplete)"
 	}
-	out.add(rel + ": " + cmI(cmInt(row[5])) + " lines, ~" + prrThousands(cmInt(row[4])) + " tokens to Read in full, " +
+	out.add(rel + ": " + cmI(cmInt(row[5])) + " lines, ~" + PrrThousands(cmInt(row[4])) + " tokens to Read in full, " +
 		strconv.Itoa(len(defs)) + " definitions" + note)
 	for _, d := range defs {
 		if d.kind == "variable" {
@@ -538,7 +538,7 @@ func cmRun(a *cmArgs) (int, string, error) {
 		out.lines = append(out.lines, "(read-only index may be stale; source files changed or the sweep was incomplete)")
 	}
 	if idx.capped {
-		out.lines = append(out.lines, "(index covers the first "+prrThousands(cmMaxFiles)+" files)")
+		out.lines = append(out.lines, "(index covers the first "+PrrThousands(cmMaxFiles)+" files)")
 	}
 	if !idx.complete {
 		c, err := idx.counts()
@@ -580,7 +580,7 @@ func cmLog(idx *cmIndex, command, text string, covered []string) {
 // one is running (a fresh .building lock).
 func cmWarmIndex(root, db string, now time.Time) {
 	lock := cmWithSuffix(db, ".building")
-	if st, err := os.Stat(lock); err == nil && now.Sub(st.ModTime()).Seconds() < chLockFreshS {
+	if st, err := os.Stat(lock); err == nil && now.Sub(st.ModTime()).Seconds() < ChLockFreshS {
 		return
 	}
 	if store.MkdirLeafMode(filepath.Dir(lock), 0o777) != nil || os.WriteFile(lock, []byte(strconv.Itoa(os.Getpid())), 0o666) != nil {
@@ -598,8 +598,8 @@ func cmWarmIndex(root, db string, now time.Time) {
 	cmSpawnDetached([]string{self, "codemap", "refresh", "--root", root, "--budget", "120", "--quiet", "--background"})
 }
 
-// cmMain is codemap.main(argv).
-func cmMain(argv []string, stdout, stderr io.Writer) (code int) {
+// CmMain is codemap.main(argv).
+func CmMain(argv []string, stdout, stderr io.Writer) (code int) {
 	a, err := cmParseArgs(argv)
 	if err != nil {
 		_, _ = io.WriteString(stderr, cmUsage+"codemap.py: error: "+err.Error()+"\n")
@@ -628,7 +628,7 @@ func cmMain(argv []string, stdout, stderr io.Writer) (code int) {
 		errCode := cmSQLiteName(err)
 		message := err.Error()
 		if !strings.HasPrefix(message, "query failed at ") {
-			kind := cmDBClass(err)
+			kind := CmDBClass(err)
 			if kind == "" {
 				kind = "OSError"
 				var ce *cmError

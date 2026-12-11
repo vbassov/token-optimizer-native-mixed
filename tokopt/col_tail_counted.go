@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 )
@@ -36,18 +37,18 @@ func colTailCountedRun(e *store.ColEnv, countedp *int) {
 	stats := colTranscriptCollectPass(e)
 	b := budgets(e)
 	if e.Drain == "full" {
-		pendingSessions, markerDone := colCountedBackfillAll(e)
+		pendingSessions, markerDone := ledger.ColCountedBackfillAll(e)
 		counted = pendingSessions
 		if !markerDone {
 			counted++
 		}
 	} else {
-		counted = colCountedUpdate(e, b.CountedSessions, b.CountedSeconds)
+		counted = ledger.ColCountedUpdate(e, b.CountedSessions, b.CountedSeconds)
 		var done bool
 		if e.Drain == "inline" {
-			done = colCountedMarkerBackfill(e, colMarkerUnlimited, b.CountedSeconds)
+			done = ledger.ColCountedMarkerBackfill(e, ledger.ColMarkerUnlimited, b.CountedSeconds)
 		} else {
-			done = colCountedMarkerBackfill(e, colMarkerDefault, colCountedPassDeadline)
+			done = ledger.ColCountedMarkerBackfill(e, ledger.ColMarkerDefault, colCountedPassDeadline)
 		}
 		if !done {
 			counted++

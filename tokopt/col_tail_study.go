@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -33,13 +35,13 @@ func colTailStudy(e *store.ColEnv) {
 	}
 	deadline := -1.0 // drain "full": None
 	if e.Drain != "full" {
-		deadline = monotonic(e) + budgets(e).CountedSeconds
+		deadline = ledger.Monotonic(e) + budgets(e).CountedSeconds
 	}
-	tables := colCtdTables(e)
+	tables := ledger.ColCtdTables(e)
 	defer platform.SwallowAs[colStudyAbort]()
 	study := colVSStudy(e, e.DB, now-30*86400*1_000_000, now, tables, deadline,
 		filepath.Join(e.SnapDir, "verbosity-walk-cache"))
-	study = append(study, pyx.JsonKV{K: "version", V: int64(1)}, pyx.JsonKV{K: "computed_at_utc", V: colCtdISO(now)}, pyx.JsonKV{K: "days", V: int64(30)})
+	study = append(study, pyx.JsonKV{K: "version", V: int64(1)}, pyx.JsonKV{K: "computed_at_utc", V: ledger.ColCtdISO(now)}, pyx.JsonKV{K: "days", V: int64(30)})
 	path := filepath.Join(e.SnapDir, "verbosity-study.json")
 	text := strings.ReplaceAll(colVSDumpsIndent1(study), "\n", "\r\n") // write_text: text mode
 	_ = platform.WriteStringAtomic(path, text, 0o666)
@@ -52,7 +54,7 @@ func colTailLoadStudy(e *store.ColEnv, now int64) (int64, bool) {
 		return 0, false
 	}
 	data, isDict := v.(pyx.JsonObj)
-	if !isDict || !colCtdJSONEqInt(colGet(data, "version"), 1) {
+	if !isDict || !ledger.ColCtdJSONEqInt(colGet(data, "version"), 1) {
 		return 0, false
 	}
 	cv, has := pyx.JsonObjGet(data, "computed_at_utc")
@@ -63,12 +65,12 @@ func colTailLoadStudy(e *store.ColEnv, now int64) (int64, bool) {
 	if !isStr {
 		return 0, false // TypeError
 	}
-	d, ok := colTailISO(s)
-	if !ok || d.aware {
+	d, ok := ledger.ColTailISO(s)
+	if !ok || d.Aware {
 		return 0, false // ValueError, or naive minus aware TypeError
 	}
-	if now-d.wallUS > colTailStudyStaleUS {
+	if now-d.WallUS > colTailStudyStaleUS {
 		return 0, false
 	}
-	return d.wallUS, true
+	return d.WallUS, true
 }

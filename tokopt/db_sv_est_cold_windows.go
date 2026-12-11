@@ -15,6 +15,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -151,7 +154,7 @@ func dbSvEstColdGuard(c *dbcore.DbCtx, days int64, since string, handover pyx.Js
 	var priced, unpriced int64
 	seen := map[string]bool{}
 	for _, b := range fresh {
-		target := dbCacheHashKey(pyx.PtQGet(b.o, "fresh_session_id", nil))
+		target := keepwarm.DbCacheHashKey(pyx.PtQGet(b.o, "fresh_session_id", nil))
 		if seen[target] {
 			continue
 		}
@@ -160,7 +163,7 @@ func dbSvEstColdGuard(c *dbcore.DbCtx, days int64, since string, handover pyx.Js
 			continue
 		}
 		sid := pyx.PtQGet(b.o, "session_id", nil)
-		modAt, hasMod := modStarts[dbCacheHashKey(sid)]
+		modAt, hasMod := modStarts[keepwarm.DbCacheHashKey(sid)]
 		if restores[target] || (hasMod && pyx.LE(b.toldAt, pyx.Fl(modAt)) &&
 			pyx.LE(pyx.Fl(modAt), pyx.AddN(b.toldAt, pyx.I(dbSvEstColdChoiceWindow)))) {
 			continue
@@ -195,7 +198,7 @@ func dbSvEstColdGuard(c *dbcore.DbCtx, days int64, since string, handover pyx.Js
 }
 
 // dbSvEstColdOverlap is cold_guard._overlapping_credits: the restored targets and the
-// mod_fresh start epochs (both keyed by dbCacheHashKey); ok=false where it raises OSError,
+// mod_fresh start epochs (both keyed by keepwarm.DbCacheHashKey); ok=false where it raises OSError,
 // sqlite3.Error or ValueError.
 func dbSvEstColdOverlap(c *dbcore.DbCtx, days int64, since string, handover pyx.JsonObj, modFresh any) (map[string]bool, map[string]float64, bool) {
 	restores := map[string]bool{}
@@ -276,7 +279,7 @@ func dbSvEstColdOverlap(c *dbcore.DbCtx, days int64, since string, handover pyx.
 
 // dbSvEstResumeLeanCredited is continuity._resume_lean_already_credited(target).
 func dbSvEstResumeLeanCredited(c *dbcore.DbCtx, target any) bool {
-	if !pyx.PtQTruthy(target) || !ssStructExists(c.TrendsDB) {
+	if !pyx.PtQTruthy(target) || !settings.SsStructExists(c.TrendsDB) {
 		return false
 	}
 	var arg any

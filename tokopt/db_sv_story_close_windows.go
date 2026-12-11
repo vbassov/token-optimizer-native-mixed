@@ -49,6 +49,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -345,7 +348,7 @@ func dbSvCloseRefresh(c *dbcore.DbCtx, since pyx.JsonObj, estimate, window any) 
 		if err := db.Begin("BEGIN"); err != nil {
 			dbSvCloseRaise()
 		}
-		version := colCtdPricingVersion
+		version := ledger.ColCtdPricingVersion
 		pending, missing := dbSvCloseCounted(c, db, nowUS, version)
 		if since != nil {
 			dbSvCloseOverall(c, db, since, estimate, window, nowUS, version, pending, missing)
@@ -364,7 +367,7 @@ func dbSvCloseRefresh(c *dbcore.DbCtx, since pyx.JsonObj, estimate, window any) 
 }
 
 // dbSvCloseRemovalDay mirrors counted_closes._removal_day(row).
-func dbSvCloseRemovalDay(row colCtdRow) string {
+func dbSvCloseRemovalDay(row ledger.ColCtdRow) string {
 	head := ""
 	switch x := row["event_ts"].(type) {
 	case nil:
@@ -395,20 +398,20 @@ func dbSvCloseRemovalDay(row colCtdRow) string {
 
 // dbSvCloseDayAmount is _counted_rollup_rows(rows, conn, memo, for_close=True): the
 // unrounded total_usd and removed + reread tokens of one day's rows.
-func dbSvCloseDayAmount(c *dbcore.DbCtx, db *platform.SqlDB, rows []colCtdRow, memo dbCountedMixMemo) (float64, int64) {
+func dbSvCloseDayAmount(c *dbcore.DbCtx, db *platform.SqlDB, rows []ledger.ColCtdRow, memo dbCountedMixMemo) (float64, int64) {
 	oneshot, reread := 0.0, 0.0
 	var removed, rereadTokens int64
 	for _, row := range rows {
 		tokens, rereads := dbcore.DbPricingPyInt(row["tokens"]), dbcore.DbPricingPyInt(row["reread_tokens"])
 		dbCountedAdd(&removed, tokens)
 		dbCountedAdd(&rereadTokens, rereads)
-		detail := colCtdRowDetail(row)
+		detail := ledger.ColCtdRowDetail(row)
 		if _, current := dbCountedCurrent(detail); current {
 			oneshot += dbCountedFloatOr0(row["oneshot_usd"])
 			reread += dbCountedFloatOr0(row["reread_usd"])
-			dbCountedFloatOr0(colCtdGet(detail, "oneshot_class_premium_usd"))
-			dbcore.DbPricingPyInt(colCtdGet(detail, "reread_miss_turns"))
-			dbCountedFloatOr0(colCtdGet(detail, "reread_miss_premium_usd"))
+			dbCountedFloatOr0(ledger.ColCtdGet(detail, "oneshot_class_premium_usd"))
+			dbcore.DbPricingPyInt(ledger.ColCtdGet(detail, "reread_miss_turns"))
+			dbCountedFloatOr0(ledger.ColCtdGet(detail, "reread_miss_premium_usd"))
 			continue
 		}
 		var mix, inputMix []dbCountedTerm
@@ -477,7 +480,7 @@ func dbSvCloseCorrection(db *platform.SqlDB, tier, day, stamp string, before, af
 // dbSvCloseCounted mirrors _refresh_counted(facade, conn, today, stamp, version): pending and
 // the stored days whose source rows are gone.
 func dbSvCloseCounted(c *dbcore.DbCtx, db *platform.SqlDB, nowUS int64, version string) (bool, []string) {
-	today, _ := time.Parse("2006-01-02", colCtdISO(nowUS)[:10])
+	today, _ := time.Parse("2006-01-02", ledger.ColCtdISO(nowUS)[:10])
 	stamp := dbCountedISOUTC(nowUS)
 	sel := dbCountedSelectedRows(db)
 	pending := false
@@ -487,7 +490,7 @@ func dbSvCloseCounted(c *dbcore.DbCtx, db *platform.SqlDB, nowUS int64, version 
 		}
 	}
 	// _per_day
-	groups := map[string][]colCtdRow{}
+	groups := map[string][]ledger.ColCtdRow{}
 	var groupOrder []string
 	for _, row := range sel.rows {
 		day := dbSvCloseRemovalDay(row)
@@ -657,7 +660,7 @@ func dbSvCloseOverall(c *dbcore.DbCtx, db *platform.SqlDB, since pyx.JsonObj, es
         FROM overall_day_close ORDER BY day DESC LIMIT 1`); len(rows) > 0 {
 		prior = rows[0]
 	}
-	today, _ := time.Parse("2006-01-02", colCtdISO(nowUS)[:10])
+	today, _ := time.Parse("2006-01-02", ledger.ColCtdISO(nowUS)[:10])
 	stamp := dbCountedISOUTC(nowUS)
 	var day any = dbSvRouteISO(today)
 	var heldSince any
@@ -837,7 +840,7 @@ func dbSvCloseRecordedCosts(c *dbcore.DbCtx, db *platform.SqlDB, since string, n
 	}
 	days := max(0, float64(now-*start)) / 86400
 	warm := 0.0
-	if dbCacheTry(func() { _, _, _, warm = dbSvEstKeepwarmSpend(c, dbCacheLedgerRows(c), days, now) }) {
+	if keepwarm.DbCacheTry(func() { _, _, _, warm = dbSvEstKeepwarmSpend(c, keepwarm.DbCacheLedgerRows(c), days, now) }) {
 		dbSvCloseRaise()
 	}
 	return pyx.JsonObj{{K: "keepwarm", V: warm}, {K: "autocompact", V: compaction}}

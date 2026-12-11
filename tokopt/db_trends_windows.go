@@ -34,6 +34,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	ledgerpkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -140,7 +143,7 @@ func dbTrendsBase(c *dbcore.DbCtx, days int) pyx.JsonObj {
 // nothing for the window. It writes what Python writes: _init_trends_db's migrations and the
 // read-path upkeep (dedupe, metric and daily-usage backfills).
 func dbTrendsFromDB(c *dbcore.DbCtx, days int) pyx.JsonObj {
-	if !ssStructExists(c.TrendsDB) {
+	if !settings.SsStructExists(c.TrendsDB) {
 		return nil
 	}
 	e := *dbDetectColEnv(c)
@@ -294,13 +297,13 @@ func dbTrendsFromJSONL(c *dbcore.DbCtx, days int) pyx.JsonObj {
 			{K: "avg_call_gap_seconds", V: colGet(parsed, "avg_call_gap_seconds")},
 			{K: "max_call_gap_seconds", V: colGet(parsed, "max_call_gap_seconds")},
 			{K: "p95_call_gap_seconds", V: colGet(parsed, "p95_call_gap_seconds")},
-			{K: "model_usage_json", V: colDumps(colOr(colGet(parsed, "model_usage"), pyx.JsonObj{}))},
-			{K: "model_usage_breakdown_json", V: colDumps(colOr(colGet(parsed, "model_usage_breakdown"), pyx.JsonObj{}))},
-			{K: "daily_usage_json", V: colDumps(daily)}, {K: "parent_daily_usage_json", V: colDumps(colOr(parentDaily, pyx.JsonObj{}))},
-			{K: "daily_calls_json", V: colDumps(calls)}, {K: "daily_metrics_json", V: colDumps(metrics)},
-			{K: "skills_json", V: colDumps(colOr(colGet(parsed, "skills_used"), pyx.JsonObj{}))},
-			{K: "subagents_json", V: colDumps(colOr(colGet(parsed, "subagents_used"), pyx.JsonObj{}))},
-			{K: "tool_calls_json", V: colDumps(colOr(colGet(parsed, "tool_calls"), pyx.JsonObj{}))},
+			{K: "model_usage_json", V: ledgerpkg.ColDumps(ledgerpkg.ColOr(colGet(parsed, "model_usage"), pyx.JsonObj{}))},
+			{K: "model_usage_breakdown_json", V: ledgerpkg.ColDumps(ledgerpkg.ColOr(colGet(parsed, "model_usage_breakdown"), pyx.JsonObj{}))},
+			{K: "daily_usage_json", V: ledgerpkg.ColDumps(daily)}, {K: "parent_daily_usage_json", V: ledgerpkg.ColDumps(ledgerpkg.ColOr(parentDaily, pyx.JsonObj{}))},
+			{K: "daily_calls_json", V: ledgerpkg.ColDumps(calls)}, {K: "daily_metrics_json", V: ledgerpkg.ColDumps(metrics)},
+			{K: "skills_json", V: ledgerpkg.ColDumps(ledgerpkg.ColOr(colGet(parsed, "skills_used"), pyx.JsonObj{}))},
+			{K: "subagents_json", V: ledgerpkg.ColDumps(ledgerpkg.ColOr(colGet(parsed, "subagents_used"), pyx.JsonObj{}))},
+			{K: "tool_calls_json", V: ledgerpkg.ColDumps(ledgerpkg.ColOr(colGet(parsed, "tool_calls"), pyx.JsonObj{}))},
 			{K: "slug", V: colGet(parsed, "slug")}, {K: "topic", V: colGet(parsed, "topic")},
 			{K: "quality_score", V: score},
 			{K: "quality_grade", V: grade},
@@ -338,30 +341,30 @@ func dbTrendsGitCommits(c *dbcore.DbCtx, days int) pyx.JsonObj {
 		repos = append(repos, repo{path, name})
 	}
 	projects := filepath.Join(c.ClaudeDir, "projects")
-	if ssStructExists(projects) {
-		names, ok := ssStructListDir(projects)
+	if settings.SsStructExists(projects) {
+		names, ok := settings.SsStructListDir(projects)
 		if !ok {
 			dbTrendsThrow("OSError")
 		}
 		for _, name := range names {
-			if !ssStructIsDir(filepath.Join(projects, name)) {
+			if !settings.SsStructIsDir(filepath.Join(projects, name)) {
 				continue
 			}
 			rp := dbTrendsPathStr("/" + strings.ReplaceAll(strings.TrimLeft(name, "-"), "-", "/"))
-			if ssStructIsDir(rp) && ssStructExists(filepath.Join(rp, ".git")) {
+			if settings.SsStructIsDir(rp) && settings.SsStructExists(filepath.Join(rp, ".git")) {
 				add(rp, colCleanProjectName(name))
 			}
 		}
 	}
 	skills := filepath.Join(c.ClaudeDir, "skills")
-	if ssStructExists(skills) {
-		names, ok := ssStructListDir(skills)
+	if settings.SsStructExists(skills) {
+		names, ok := settings.SsStructListDir(skills)
 		if !ok {
 			dbTrendsThrow("OSError")
 		}
 		for _, name := range names {
 			p := filepath.Join(skills, name)
-			if ssStructIsDir(p) && ssStructExists(filepath.Join(p, ".git")) {
+			if settings.SsStructIsDir(p) && settings.SsStructExists(filepath.Join(p, ".git")) {
 				add(p, name)
 			}
 		}
@@ -383,7 +386,7 @@ func dbTrendsGitCommits(c *dbcore.DbCtx, days int) pyx.JsonObj {
 			var entry pyx.JsonObj
 			idx := -1
 			for i, it := range list {
-				if o := it.(pyx.JsonObj); ssStructObjVal(o, "repo") == r.name {
+				if o := it.(pyx.JsonObj); settings.SsStructObjVal(o, "repo") == r.name {
 					entry, idx = o, i
 					break
 				}
@@ -391,7 +394,7 @@ func dbTrendsGitCommits(c *dbcore.DbCtx, days int) pyx.JsonObj {
 			if entry == nil {
 				entry = pyx.JsonObj{{K: "repo", V: r.name}, {K: "commits", V: []any{}}}
 			}
-			commits, _ := ssStructObjVal(entry, "commits").([]any)
+			commits, _ := settings.SsStructObjVal(entry, "commits").([]any)
 			entry = quality.JsonObjSet(entry, "commits", append(commits, pyx.StripSpace(msg)))
 			if idx >= 0 {
 				list[idx] = entry

@@ -12,6 +12,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -190,7 +193,7 @@ func ptCompressPackageInstall(br *ptBuildRegexps, vis *ptVisRegexps, gre *ptGitR
 // ptCompressBuildCommand is command_compress_extra.compress_build_command
 // ("" = None); ok=false for a structured compressor this port lacks.
 func ptCompressBuildCommand(br *ptBuildRegexps, vis *ptVisRegexps, gre *ptGitRegexps, eg *ptEmitRe, command, output string) (string, bool) {
-	toks, err := ptShlexSplit(command)
+	toks, err := settings.PtShlexSplit(command)
 	if err != nil {
 		return "", true
 	}
@@ -630,8 +633,8 @@ func (j *ptBuildJob) run(r *quality.PtRun, covSID string) string {
 	if !ptArchiveOriginal(r.Snap, j.sid, j.key, j.stdout) || j.candidate == "" {
 		return ""
 	}
-	ptLogCompressionEvent(r.Snap, ptCompressionEvent{feature: j.feature, sessionID: covSID, commandPattern: j.logCommand,
-		tier: "measured", verified: true, qualityPreserved: true,
-		originalTokens: pyx.PtEstimateTokens(j.cleaned), compressedTokens: pyx.PtEstimateTokens(j.candidate)})
+	ptLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: j.feature, SessionID: covSID, CommandPattern: j.logCommand,
+		Tier: "measured", Verified: true, QualityPreserved: true,
+		OriginalTokens: pyx.PtEstimateTokens(j.cleaned), CompressedTokens: pyx.PtEstimateTokens(j.candidate)})
 	return j.candidate
 }

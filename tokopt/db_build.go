@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
@@ -59,10 +61,10 @@ func buildOrder(r *dbcore.DbRegistry) []string {
 func dbBuild(c *dbcore.DbCtx, only []string) (*dbBuilt, error) {
 	defer c.Close()
 	root := transcript.CacheRoot(c.SnapshotDir)
-	if dbBuildFileCache == nil {
+	if ledger.DbBuildFileCache == nil {
 		fc := dbOpenFileCache(root)
-		dbBuildFileCache = fc
-		defer func() { dbBuildFileCache = nil; dbFileCacheClose(fc) }()
+		ledger.DbBuildFileCache = fc
+		defer func() { ledger.DbBuildFileCache = nil; dbFileCacheClose(fc) }()
 	}
 	// The build is never a hook: it can spend the seconds that deleting the
 	// old file-per-entry caches and the old cache folder takes (in the

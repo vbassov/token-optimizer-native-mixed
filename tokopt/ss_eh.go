@@ -6,8 +6,8 @@ package main
 //
 // run_ensure_health is ~30 independent blocks, each with its own try/except,
 // run in a fixed order (the order matters only where a block reads what an
-// earlier one wrote). Each block is a ssStep registered under a key by its own
-// ss_eh_*.go file (init() calls ssEHRegister); this file owns the order, the
+// earlier one wrote). Each block is a settings.SsStep registered under a key by its own
+// ss_eh_*.go file (init() calls settings.SsEHRegister); this file owns the order, the
 // shared state (the cloud-VM "lean" profile) and the hand-off for a block that
 // is not registered. A block follows Python's block exactly: its stderr
 // notices go to c.Warn, its user-facing {"systemMessage": ...} lines to
@@ -16,14 +16,11 @@ package main
 import (
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
-
-// ssEHBlocks maps a block key to its implementation.
-var ssEHBlocks = map[string]ssStep{}
-
-// ssEHRegister is called from an init() of a ss_eh_*.go file.
-func ssEHRegister(key string, fn ssStep) { ssEHBlocks[key] = fn }
 
 // ssEHOrder is run_ensure_health's block order. A key suffixed "?" runs only
 // outside the cloud-VM lean profile (python: `if not _lean`).
@@ -65,10 +62,10 @@ var ssEHOrder = []string{
 }
 
 func init() {
-	ssStepEnsureHealth = func(c *ssCtx) {
+	ssStepEnsureHealth = func(c *settings.SsCtx) {
 		// _sub_ensure_health
-		markRan(c, "ensure-health", c.in["session_id"])
-		if budget(c, 8, -1) < 0.1 {
+		checkpoint.MarkRan(c, "ensure-health", c.In["session_id"])
+		if checkpoint.Budget(c, 8, -1) < 0.1 {
 			c.Warn("[Token Optimizer] insufficient time budget; skipping ensure-health\n")
 			return
 		}
@@ -81,9 +78,9 @@ func init() {
 
 // ssEHRun runs one registered block; one that fails or is not registered is
 // skipped on its own.
-func ssEHRun(c *ssCtx, key string) {
-	isolate(c, key, func(c *ssCtx) {
-		fn, ok := ssEHBlocks[key]
+func ssEHRun(c *settings.SsCtx, key string) {
+	isolate(c, key, func(c *settings.SsCtx) {
+		fn, ok := settings.SsEHBlocks[key]
 		if !ok {
 			pyx.PtQFail("eh_unported_" + strings.ReplaceAll(key, "-", "_"))
 		}

@@ -19,6 +19,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -166,7 +168,7 @@ const flDashRebuildStamp = "dashboard.flush-rebuild.stamp"
 // process: a build takes longer than the whole flush budget. Every failure is
 // swallowed.
 func (c *flCtx) dashboard() {
-	var sc *ssCtx
+	var sc *settings.SsCtx
 	var due bool
 	if !flSure("dashboard", func() {
 		e := flEnv()
@@ -181,8 +183,8 @@ func (c *flCtx) dashboard() {
 		due = flDashRebuildDue(now, flMtime(filepath.Join(c.snap, "dashboard.html")),
 			flMtime(filepath.Join(c.snap, flDashRebuildStamp)),
 			flLatest(flMtime(trends), flMtime(trends+"-wal")))
-		sc = &ssCtx{in: map[string]any{}, now: now, plan: hookPlan{root: c.root, env: flChildEnv()},
-			home: c.home, snap: c.snap, env: e}
+		sc = &settings.SsCtx{In: map[string]any{}, Now: now, Plan: settings.HookPlan{Root: c.root, Env: flChildEnv()},
+			Home: c.home, Snap: c.snap, Env: e}
 	}) || !due {
 		return
 	}
@@ -364,7 +366,7 @@ func flArchivesSure(roots []string) {
 		if st.Mode()&os.ModeIrregular != 0 {
 			pyx.PtQFail("archive root that is a reparse point")
 		}
-		entries, err := ptReadDirUnsorted(root)
+		entries, err := settings.PtReadDirUnsorted(root)
 		if err != nil {
 			continue
 		}
@@ -400,7 +402,7 @@ func flArchivesSure(roots []string) {
 // flArchiveDirSure checks what _prune_session_entries reads in a protected
 // session: the *.json glob (case-insensitive on Windows) and the manifest.
 func flArchiveDirSure(dir string) {
-	entries, err := ptReadDirUnsorted(dir)
+	entries, err := settings.PtReadDirUnsorted(dir)
 	if err != nil {
 		return
 	}

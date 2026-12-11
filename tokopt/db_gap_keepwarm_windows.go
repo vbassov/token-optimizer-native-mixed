@@ -4,6 +4,8 @@ package main
 
 import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -21,17 +23,17 @@ import (
 // dbGapKeepwarmDetect mirrors keepwarm_detect_realized(now=now) with records=None.
 func dbGapKeepwarmDetect(c *dbcore.DbCtx, now float64) {
 	e := dbDetectColEnv(c)
-	dk := &dkModCtx{e: e, snap: c.SnapshotDir}
-	k := &mcKwt{x: &mcScEnv{e: e, dk: dk}, dk: dk, snap: c.SnapshotDir,
-		stamp: colCtdISO(dbSmallNaive(c).UnixMicro())}
-	records := k.loadRecords(dk.sidecarPath(), false)
+	dk := &keepwarm.DkModCtx{E: e, Snap: c.SnapshotDir}
+	k := &keepwarm.McKwt{X: &keepwarm.McScEnv{E: e, Dk: dk}, Dk: dk, Snap: c.SnapshotDir,
+		Stamp: ledger.ColCtdISO(dbSmallNaive(c).UnixMicro())}
+	records := k.LoadRecords(dk.SidecarPath(), false)
 	var booked map[string]bool
 	var proved map[string][]any
-	if mcKwtCatch(func() {
-		rows := dk.loadLedgerRows()
+	if keepwarm.McKwtCatch(func() {
+		rows := dk.LoadLedgerRows()
 		booked = map[string]bool{}
 		for _, r := range rows {
-			if st := pyx.PtQGet(r, "status", nil); dkModStrIs(st, "realized") || dkModStrIs(st, "loss") {
+			if st := pyx.PtQGet(r, "status", nil); keepwarm.DkModStrIs(st, "realized") || keepwarm.DkModStrIs(st, "loss") {
 				if key := pyx.PtQGet(r, "pause_key", nil); pyx.PtQTruthy(key) {
 					booked[quality.PtQPyStr(key)] = true
 				}
@@ -39,24 +41,24 @@ func dbGapKeepwarmDetect(c *dbcore.DbCtx, now float64) {
 		}
 		proved = map[string][]any{}
 		for _, r := range rows {
-			if dkModStrIs(pyx.PtQGet(r, "source", nil), "keepwarm-headless") && dkModStrIs(pyx.PtQGet(r, "status", nil), "ok") &&
+			if keepwarm.DkModStrIs(pyx.PtQGet(r, "source", nil), "keepwarm-headless") && keepwarm.DkModStrIs(pyx.PtQGet(r, "status", nil), "ok") &&
 				pyx.PtQGet(r, "proof", nil) == true {
-				key := dkKwKey(pyx.PtQGet(r, "pause_key", nil))
-				proved[key] = append(proved[key], dkKwGet(r, "ts"))
+				key := keepwarm.DkKwKey(pyx.PtQGet(r, "pause_key", nil))
+				proved[key] = append(proved[key], keepwarm.DkKwGet(r, "ts"))
 			}
 		}
-	}, dkKwCaught) {
+	}, keepwarm.DkKwCaught) {
 		return // except (TypeError, ValueError, KeyError, OSError): return out
 	}
-	byPause := mcKwtByPause(records) // a TypeError here propagates: headline_pool's except
-	for _, key := range byPause.keys {
-		rec := byPause.vals[key]
+	byPause := keepwarm.McKwtByPause(records) // a TypeError here propagates: headline_pool's except
+	for _, key := range byPause.Keys {
+		rec := byPause.Vals[key]
 		if exc := dbGapKeepwarmOne(k, rec, now, booked, proved); exc != "" {
 			// except Exception: one scrubbed scheduler log line, then continue.
 			func() {
 				defer func() { _ = recover() }()
-				k.logAppend(pyx.JsonObj{{K: "ts", V: now}, {K: "event", V: "detect_realized_error"},
-					{K: "session_id", V: dkModHead(quality.PtQPyStr(pyx.PtQGet(rec, "session_id", nil)), 64)}, {K: "error", V: exc}})
+				k.LogAppend(pyx.JsonObj{{K: "ts", V: now}, {K: "event", V: "detect_realized_error"},
+					{K: "session_id", V: keepwarm.DkModHead(quality.PtQPyStr(pyx.PtQGet(rec, "session_id", nil)), 64)}, {K: "error", V: exc}})
 			}()
 		}
 	}
@@ -64,7 +66,7 @@ func dbGapKeepwarmDetect(c *dbcore.DbCtx, now float64) {
 
 // dbGapKeepwarmOne runs one pass of the record loop: the exception class Python's per-record
 // except would catch, "" when the pass ended normally. A value the port cannot judge hands off.
-func dbGapKeepwarmOne(k *mcKwt, rec pyx.JsonObj, now float64, booked map[string]bool, proved map[string][]any) (exc string) {
+func dbGapKeepwarmOne(k *keepwarm.McKwt, rec pyx.JsonObj, now float64, booked map[string]bool, proved map[string][]any) (exc string) {
 	defer func() {
 		if r := recover(); r != nil {
 			switch x := r.(type) {
@@ -79,6 +81,6 @@ func dbGapKeepwarmOne(k *mcKwt, rec pyx.JsonObj, now float64, booked map[string]
 			}
 		}
 	}()
-	k.detectOne(rec, now, booked, proved)
+	k.DetectOne(rec, now, booked, proved)
 	return ""
 }

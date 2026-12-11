@@ -39,6 +39,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -52,7 +57,7 @@ import (
 // stat makes Python's max() raise.
 func mtNewestTranscript(claudeDir string) string {
 	base := filepath.Join(claudeDir, "projects")
-	if !ssStructExists(base) {
+	if !settings.SsStructExists(base) {
 		return ""
 	}
 	best, bestT, have := "", int64(0), false
@@ -68,7 +73,7 @@ func mtNewestTranscript(claudeDir string) string {
 			p := filepath.Join(dir, n)
 			st, err := os.Stat(p)
 			if err != nil {
-				mcFail("stat of " + p + " failed: " + mtErrText(err))
+				ledger.McFail("stat of " + p + " failed: " + mtErrText(err))
 			}
 			if t := st.ModTime().UnixNano(); !have || t > bestT {
 				best, bestT, have = p, t, true
@@ -82,7 +87,7 @@ func mtNewestTranscript(claudeDir string) string {
 func mtResolveJSONL(e *platform.Env, arg string) (string, string) {
 	if arg != "" && !strings.HasPrefix(arg, "--") {
 		p := mtPathStr(arg)
-		if ssStructExists(p) && mtSuffix(mtPathName(p)) == ".jsonl" {
+		if settings.SsStructExists(p) && mtSuffix(mtPathName(p)) == ".jsonl" {
 			return p, ""
 		}
 		if found := dmFindSession(e.ClaudeDir, arg); found != "" {
@@ -127,7 +132,7 @@ func mtLoads(m *pyx.SurMasker, line string) (any, bool) {
 		return v, err == nil
 	}
 	if mtIntTooLong(line) {
-		mcFail(mtIntLimitErr + " (json.loads raised ValueError)")
+		ledger.McFail(mtIntLimitErr + " (json.loads raised ValueError)")
 	}
 	pyx.PtQFail("transcript line this port cannot judge (deep nesting, or lone surrogates next to U+F0000-U+F07FF characters)")
 	return nil, false
@@ -157,7 +162,7 @@ func mtLen(v any) int64 {
 	case pyx.JsonObj:
 		return int64(len(x))
 	}
-	mcFail("object of type '" + mtTypeName(v) + "' has no len()")
+	ledger.McFail("object of type '" + mtTypeName(v) + "' has no len()")
 	return 0
 }
 
@@ -168,7 +173,7 @@ func mtHashText(s string, m *pyx.SurMasker) string {
 		pos := 0
 		for _, r := range s {
 			if r >= pyx.SurMaskLo && r <= pyx.SurMaskHi {
-				mcFail("'utf-8' codec can't encode character '\\u" + hexN(int(0xD800+r-pyx.SurMaskLo), 4) +
+				ledger.McFail("'utf-8' codec can't encode character '\\u" + checkpoint.HexN(int(0xD800+r-pyx.SurMaskLo), 4) +
 					"' in position " + mtItoa(int64(pos)) + ": surrogates not allowed")
 			}
 			pos++
@@ -204,7 +209,7 @@ func mtJoinTexts(items []any, m *pyx.SurMasker) string {
 			v := pyx.PtQGet(bo, "text", "")
 			t, isStr := v.(string)
 			if !isStr {
-				mcFail("sequence item " + mtItoa(int64(i)) + ": expected str instance, " + mtTypeName(v) + " found")
+				ledger.McFail("sequence item " + mtItoa(int64(i)) + ": expected str instance, " + mtTypeName(v) + " found")
 			}
 			parts[i] = t
 			continue
@@ -287,7 +292,7 @@ func mtRecordSize(rec pyx.JsonObj, t string, m *pyx.SurMasker) int64 {
 		mv := pyx.PtQGet(rec, "message", pyx.JsonObj{})
 		msg, ok := mv.(pyx.JsonObj)
 		if !ok {
-			mcFail(mtNoGet(mv))
+			ledger.McFail(mtNoGet(mv))
 		}
 		if content, ok := pyx.PtQGet(msg, "content", []any{}).([]any); ok {
 			for _, b := range content {
@@ -339,7 +344,7 @@ func mtLargestLess(a, b mtLargest) bool {
 }
 
 func runJsonlInspect(args []string) int {
-	asJSON := containsStr(args, "--json")
+	asJSON := settings.ContainsStr(args, "--json")
 	target, _ := mtFirstPositional(args)
 	return mcRun(func(e *platform.Env, out *strings.Builder) int {
 		line := func(s string) { out.WriteString(s + "\n") }
@@ -354,7 +359,7 @@ func runJsonlInspect(args []string) int {
 		}
 		st, err := os.Stat(path)
 		if err != nil {
-			mcFail("stat of " + path + " failed: " + mtErrText(err)) // filepath.stat() raises
+			ledger.McFail("stat of " + path + " failed: " + mtErrText(err)) // filepath.stat() raises
 		}
 		size := st.Size()
 		counts := pyx.JsonObj{}
@@ -529,19 +534,19 @@ func mtTrimBlocks(rec pyx.JsonObj, threshold int64, m *pyx.SurMasker, fn func(co
 // str: Python has printed the lines before it, then `len(t[1])`,
 // `t[1][:20]` or the ">20s" format raises.
 func mtTrimRowFail(out *strings.Builder, id any) {
-	_, _ = io.WriteString(ptTextStdout(os.Stdout), out.String())
+	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), out.String())
 	out.Reset()
 	switch id.(type) {
 	case []any:
-		mcFail("unsupported format string passed to list.__format__")
+		ledger.McFail("unsupported format string passed to list.__format__")
 	case pyx.JsonObj:
-		mcFail("unsupported format string passed to dict.__format__")
+		ledger.McFail("unsupported format string passed to dict.__format__")
 	}
-	mcFail("object of type '" + mtTypeName(id) + "' has no len()")
+	ledger.McFail("object of type '" + mtTypeName(id) + "' has no len()")
 }
 
 func runJsonlTrim(args []string) int {
-	apply := containsStr(args, "--apply")
+	apply := settings.ContainsStr(args, "--apply")
 	return mcRun(func(e *platform.Env, out *strings.Builder) int {
 		line := func(s string) { out.WriteString(s + "\n") }
 		threshold := int64(4000)
@@ -578,7 +583,7 @@ func runJsonlTrim(args []string) int {
 			}
 			rec, isObj := v.(pyx.JsonObj)
 			if !isObj {
-				mcFail(mtNoGet(v))
+				ledger.McFail(mtNoGet(v))
 			}
 			mtTrimBlocks(rec, threshold, m, func(_ []any, _ int, bo pyx.JsonObj, n int64) {
 				trimmable = append(trimmable, mtTrimmable{int64(idx), pyx.PtQGet(bo, "tool_use_id", "unknown"), n, mtTokens(n)})
@@ -674,10 +679,10 @@ func runJsonlTrim(args []string) int {
 // failure on either never leaves a rewritten transcript behind). A pyx.PtQFail or an
 // error Python raises here is an exception `except Exception` catches.
 func mtTrimRewrite(path string, tmp *mtTemp, trimLines map[int64]bool, threshold int64, sidecar string) (trimmed int64, err error) {
-	var broke mcBroken
+	var broke keepwarm.McBroken
 	var raised bool
 	skip := platform.CatchSkip(func() {
-		broke, raised = platform.CatchAs[mcBroken](func() {
+		broke, raised = platform.CatchAs[keepwarm.McBroken](func() {
 			trimmed, err = mtTrimRewriteRun(path, tmp, trimLines, threshold, sidecar)
 		})
 	})
@@ -685,7 +690,7 @@ func mtTrimRewrite(path string, tmp *mtTemp, trimLines map[int64]bool, threshold
 	case skip != nil:
 		return 0, mtErr("exception: " + platform.SkipWhy(skip))
 	case raised:
-		return 0, mtErr(broke.why)
+		return 0, mtErr(broke.Why)
 	}
 	return trimmed, err
 }
@@ -797,7 +802,7 @@ func mtTypeName(v any) string {
 }
 
 func mtStderr(s string) {
-	_, _ = ptTextStdout(os.Stderr).Write([]byte(s))
+	_, _ = checkpoint.PtTextStdout(os.Stderr).Write([]byte(s))
 }
 
 // ---- jsonl-dedup ----------------------------------------------------------------------
@@ -809,7 +814,7 @@ type mtDup struct {
 }
 
 func runJsonlDedup(args []string) int {
-	apply := containsStr(args, "--apply")
+	apply := settings.ContainsStr(args, "--apply")
 	target, _ := mtFirstPositional(args)
 	return mcRun(func(e *platform.Env, out *strings.Builder) int {
 		line := func(s string) { out.WriteString(s + "\n") }
@@ -828,7 +833,7 @@ func runJsonlDedup(args []string) int {
 			}
 			rec, isObj := v.(pyx.JsonObj)
 			if !isObj {
-				mcFail(mtNoGet(v))
+				ledger.McFail(mtNoGet(v))
 			}
 			if !mtIsStr(pyx.PtQGet(rec, "type", ""), "system") {
 				return

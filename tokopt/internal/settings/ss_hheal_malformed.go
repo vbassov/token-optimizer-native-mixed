@@ -1,4 +1,4 @@
-package main
+package settings
 
 // ss_hheal_malformed.go: the malformed-hook heal (lifecycle.
 // _fix_malformed_hook_commands 3217 = hook_heal.heal_settings, plan_removals,
@@ -21,7 +21,7 @@ import (
 type ssHHealPlan struct {
 	newHooks pyx.JsonObj
 	removed  int
-	kept     []ssHHealCtx
+	kept     []SsHHealCtx
 	unproven []ssHHealUnprovenEntry
 }
 
@@ -58,21 +58,21 @@ func ssHHealPlanRemovals(settings pyx.JsonObj, p *ssHHealProv) *ssHHealPlan {
 					kept = append(kept, h)
 					continue
 				}
-				switch p.verdictEntry(ev.K, grp, hook) {
+				switch p.VerdictEntry(ev.K, grp, hook) {
 				case ssHHealRemove:
 					plan.removed++
 					continue
-				case ssHHealUnproven:
+				case SsHHealUnproven:
 					cmd, _ := pyx.PtQGet(hook, "command", "").(string)
 					plan.unproven = append(plan.unproven, ssHHealUnprovenEntry{ev.K, cmd})
 				}
-				if x, ok := ssHHealEntryContext(ev.K, grp, hook); ok {
+				if x, ok := SsHHealEntryContext(ev.K, grp, hook); ok {
 					plan.kept = append(plan.kept, x)
 				}
 				kept = append(kept, hook)
 			}
 			if len(kept) > 0 {
-				newGroups = append(newGroups, quality.JsonObjSet(ssObjCopy(grp), "hooks", kept))
+				newGroups = append(newGroups, quality.JsonObjSet(SsObjCopy(grp), "hooks", kept))
 			}
 		}
 		if len(newGroups) > 0 {
@@ -92,12 +92,12 @@ func ssHHealReadSettingsAt(dest string) pyx.JsonObj {
 	return d
 }
 
-func ssHHealSameDest(c *ssCtx, dest string) bool {
-	return ssHHealPyLower(ssResolveLoose(ssSettingsPath(c))) == ssHHealPyLower(dest)
+func ssHHealSameDest(c *SsCtx, dest string) bool {
+	return SsHHealPyLower(SsResolveLoose(SsSettingsPath(c))) == SsHHealPyLower(dest)
 }
 
 // ssHHealWriteBound is hook_heal._write_bound(facade, dest, prov).
-func ssHHealWriteBound(c *ssCtx, dest string, p *ssHHealProv) (int, *ssHHealPlan) {
+func ssHHealWriteBound(c *SsCtx, dest string, p *ssHHealProv) (int, *ssHHealPlan) {
 	release, acquired := ssHHealSettingsLease(c)
 	if !acquired {
 		return 0, nil
@@ -106,7 +106,7 @@ func ssHHealWriteBound(c *ssCtx, dest string, p *ssHHealProv) (int, *ssHHealPlan
 	if !ssHHealSameDest(c, dest) {
 		return 0, nil
 	}
-	identity := ssSettingsFileIdentity(dest)
+	identity := SsSettingsFileIdentity(dest)
 	fresh := ssHHealReadSettingsAt(dest)
 	if fresh == nil {
 		return 0, nil
@@ -115,25 +115,25 @@ func ssHHealWriteBound(c *ssCtx, dest string, p *ssHHealProv) (int, *ssHHealPlan
 	if plan == nil || plan.removed == 0 || !ssHHealSameDest(c, dest) {
 		return 0, plan
 	}
-	ns := quality.JsonObjSet(ssObjCopy(fresh), "hooks", plan.newHooks)
-	if !ssWriteSettingsLocked(c, ns, false, &identity) {
+	ns := quality.JsonObjSet(SsObjCopy(fresh), "hooks", plan.newHooks)
+	if !SsWriteSettingsLocked(c, ns, false, &identity) {
 		return 0, plan
 	}
 	return plan.removed, plan
 }
 
 // ssHHealFixMalformed is _fix_malformed_hook_commands() (hook_heal.heal_settings).
-func ssHHealFixMalformed(c *ssCtx) int {
-	sp := ssSettingsPath(c)
+func ssHHealFixMalformed(c *SsCtx) int {
+	sp := SsSettingsPath(c)
 	if !quality.PtQExists(sp) {
 		return 0 // _read_settings_at: FileNotFoundError
 	}
-	dest := ssResolveLoose(sp)
+	dest := SsResolveLoose(sp)
 	current := ssHHealReadSettingsAt(dest)
 	if current == nil {
 		return 0
 	}
-	p := ssHHealNewProv(c, dest)
+	p := SsHHealNewProv(c, dest)
 	plan := ssHHealPlanRemovals(current, p)
 	if plan == nil {
 		return 0
@@ -152,15 +152,15 @@ func ssHHealFixMalformed(c *ssCtx) int {
 	if removed == 0 {
 		return 0
 	}
-	c.writeConfigFlag("last_hook_heal_check", json.Number("0"))
+	c.WriteConfigFlag("last_hook_heal_check", json.Number("0"))
 	// Script installs need the current hooks back now; plugin installs get
 	// them from hooks.json. A hand-off in there is safe: with the throttle at
 	// 0, Python's heal block re-provisions on the rerun.
-	inst, err := ssPluginInstalled(c)
+	inst, err := SsPluginInstalled(c)
 	if err != nil {
 		return 0 // the exception escapes heal_settings; caught there
 	}
-	if !inst && ssHSetSetupAllHooks(c).failed {
+	if !inst && SsHSetSetupAllHooks(c).Failed {
 		// Python appends its error text; this line only reaches the diagnostics log.
 		c.Warn("  [Token Optimizer] Warning: hook re-provisioning failed after cleanup: setup_all_hooks\n")
 	}
@@ -170,7 +170,7 @@ func ssHHealFixMalformed(c *ssCtx) int {
 // ssHHealStaleRewrite is the rewrite half of _fix_stale_settings_paths
 // (Windows): text is json.dumps(settings), norm its "\\"->"/" form, current
 // the running root with forward slashes.
-func ssHHealStaleRewrite(c *ssCtx, settings pyx.JsonObj, text, norm, current string) int {
+func ssHHealStaleRewrite(c *SsCtx, settings pyx.JsonObj, text, norm, current string) int {
 	stale := map[string]bool{}
 	for _, m := range pyx.ReFindAll(ssStaleRootRe(), norm) {
 		root, _, _, _ := pyx.PyreGroup(m, 1)
@@ -203,7 +203,7 @@ func ssHHealStaleRewrite(c *ssCtx, settings pyx.JsonObj, text, norm, current str
 		return 0 // _write_settings_atomic on a non-dict raises: caught
 	}
 	prov, ctxs := ssHHealRewritesPlan(c, settings, ns)
-	if !ssWriteSettingsAtomic(c, ns) {
+	if !SsWriteSettingsAtomic(c, ns) {
 		return 0
 	}
 	ssHHealRewritesCommit(c, prov, ctxs, "fix_stale_settings_paths")

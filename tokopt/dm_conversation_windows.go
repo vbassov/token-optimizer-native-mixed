@@ -9,8 +9,6 @@ package main
 // --json it prints the text table; without an id it takes the newest session.
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -19,15 +17,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
-
-	"github.com/valyala/fastjson"
 )
 
 // dmSafeSessionID is sanitize_session_id ("" for "unknown").
@@ -55,7 +54,7 @@ func dmFindSession(claudeDir, sid string) string {
 		if !dmIsDir(dir) {
 			continue
 		}
-		if p := filepath.Join(dir, safe+".jsonl"); ssStructExists(p) {
+		if p := filepath.Join(dir, safe+".jsonl"); settings.SsStructExists(p) {
 			return p
 		}
 	}
@@ -101,7 +100,7 @@ func dmTurnsTable(turns []any, tierLabel string) string {
 			f, _ := quality.PtQFloatOrZero(x)
 			return f
 		}
-		count := func(key string) string { return dbDetectComma(int64(num(key))) }
+		count := func(key string) string { return ledger.DbDetectComma(int64(num(key))) }
 		cost, costText := num("cost_usd"), "$0"
 		if cost > 0 {
 			costText = "$" + dbDetectFixed(cost, 4)
@@ -141,17 +140,17 @@ func runConversation(args []string) (code int) {
 		if r := recover(); r != nil {
 			switch r.(type) {
 			case store.ColHandoff, pyx.PtQUnsure:
-				code = dmExitHandoff
+				code = keepwarm.DmExitHandoff
 			default:
 				panic(r)
 			}
 		}
 	}()
-	e, ok := newColEnvLive(time.Now())
+	e, ok := keepwarm.NewColEnvLive(time.Now())
 	if !ok {
-		return dmExitHandoff
+		return keepwarm.DmExitHandoff
 	}
-	out := ptTextStdout(os.Stdout)
+	out := checkpoint.PtTextStdout(os.Stdout)
 	var path, missing string
 	if sid == "" {
 		path, missing = dmCurrentSession(e.ClaudeDir), "[Error] No session ID provided and no active session found."
@@ -162,63 +161,15 @@ func runConversation(args []string) (code int) {
 		_, _ = io.WriteString(out, missing+"\n")
 		return 1
 	}
-	turns, ok := dmTurns(e, path)
+	turns, ok := keepwarm.DmTurns(e, path)
 	if !ok {
-		return dmExitHandoff
+		return keepwarm.DmExitHandoff
 	}
-	if containsStr(args, "--json") {
+	if settings.ContainsStr(args, "--json") {
 		_, _ = io.WriteString(out, quality.JsonDumpsIndent(turns, true)+"\n")
 		return 0
 	}
 	list, _ := turns.([]any)
 	_, _ = io.WriteString(out, dmTurnsTable(list, dbSmallPricingTierLabel(quality.PricingTier(e.Env))))
 	return 0
-}
-
-// dmTurns is parse_session_turns(path) as a JSON value.
-func dmTurns(e *store.ColEnv, path string) (any, bool) { return colTurns(e, path) }
-
-// dmTurnsLarge is parse_session_turns(path) for a transcript over
-// LARGE_BYTES: native_compute.turns misses, so Python reads it through
-// transcript_stream.open_transcript (one pass of the transcript index, which
-// it advances). The indexed lines are projected with the "turns" profile into
-// a temporary file and transcript.ComputeTurns runs over that (no cache: the index may
-// still be catching up). What the index reader refuses is ok=false.
-func dmTurnsLarge(e *store.ColEnv, path string) (v any, ok bool) {
-	if _, handed := platform.CatchAs[store.ColHandoff](func() { v, ok = dmTurnsLargeRaw(e, path) }); handed {
-		return nil, false
-	}
-	return v, ok
-}
-
-func dmTurnsLargeRaw(e *store.ColEnv, path string) (v any, ok bool) {
-	r, err := quality.ColTSOpenIndexed(path)
-	if err != nil {
-		return []any{}, true // except (PermissionError, OSError): no turns
-	}
-	proj := colProjectTemp(r, transcript.ProjectTurns)
-	defer os.Remove(proj)
-	job := transcript.ComputeJob{Kind: "turns", Src: colPathKey(path)}
-	var p fastjson.Parser
-	for rounds := 0; rounds < colModelRoundsMax; rounds++ {
-		line := colComputeProjFile(colBuildComputeCtx(e, nil), job, proj, &p)
-		head, body, _ := bytes.Cut(line, []byte{'\t'})
-		var h struct {
-			Status string   `json:"status"`
-			Models []string `json:"models"`
-		}
-		if json.Unmarshal(head, &h) != nil {
-			return nil, false
-		}
-		switch h.Status {
-		case "ok":
-			v, err := pyx.JsonLoads(string(body))
-			return v, err == nil
-		case "need_models":
-			colBuildComputeCtx(e, h.Models)
-		default:
-			return nil, false
-		}
-	}
-	return nil, false
 }

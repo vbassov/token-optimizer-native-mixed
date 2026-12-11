@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -26,7 +28,7 @@ import (
 )
 
 func runSecurityReport(args []string) int {
-	return ucRun(func(c *ssCtx) int { ucSecurityReport(c, containsStr(args, "--json")); return 0 })
+	return ucRun(func(c *settings.SsCtx) int { ucSecurityReport(c, settings.ContainsStr(args, "--json")); return 0 })
 }
 
 // ucCustomRedaction is custom_patterns_status(), the status file included.
@@ -106,29 +108,29 @@ func ucFileInfo(path string) pyx.JsonObj {
 		{K: "mtime", V: pyx.PtPyNowISO(st.ModTime().Local())}}
 }
 
-func ucSecurityReport(c *ssCtx, asJSON bool) {
+func ucSecurityReport(c *settings.SsCtx, asJSON bool) {
 	custom := ucCustomRedaction()
 	labels := make([]any, len(redact.RdBuiltins))
 	for i, p := range redact.RdBuiltins {
 		labels[i] = p.Label
 	}
-	state := filepath.Join(c.env.ClaudeDir, "token-optimizer")
-	tokenPath := filepath.Join(c.snap, ssDmn2TokenName)
-	logDir := filepath.Join(c.snap, "logs")
+	state := filepath.Join(c.Env.ClaudeDir, "token-optimizer")
+	tokenPath := filepath.Join(c.Snap, ssDmn2TokenName)
+	logDir := filepath.Join(c.Snap, "logs")
 	stores := pyx.JsonObj{
-		{K: "trends_db", V: ucFileInfo(filepath.Join(c.snap, "trends.db"))},
-		{K: "session_store_dir", V: ucDirInfo(filepath.Join(c.snap, "session-store"))},
-		{K: "tool_archive_dir", V: ucDirInfo(filepath.Join(c.snap, "tool-archive"))},
+		{K: "trends_db", V: ucFileInfo(filepath.Join(c.Snap, "trends.db"))},
+		{K: "session_store_dir", V: ucDirInfo(filepath.Join(c.Snap, "session-store"))},
+		{K: "tool_archive_dir", V: ucDirInfo(filepath.Join(c.Snap, "tool-archive"))},
 		{K: "checkpoint_dir", V: ucDirInfo(filepath.Join(state, "checkpoints"))},
 		{K: "quality_cache_dir", V: ucDirInfo(state)},
-		{K: "dashboard_html", V: ucFileInfo(filepath.Join(c.snap, "dashboard.html"))},
+		{K: "dashboard_html", V: ucFileInfo(filepath.Join(c.Snap, "dashboard.html"))},
 		{K: "daemon_token", V: ucFileInfo(tokenPath)},
 		{K: "daemon_logs", V: ucDirInfo(logDir)},
-		{K: "config", V: ucFileInfo(quality.ConfigPath(c.env))},
+		{K: "config", V: ucFileInfo(quality.ConfigPath(c.Env))},
 		{K: "checkpoint_events", V: ucFileInfo(filepath.Join(state, "checkpoint-events.jsonl"))},
 	}
-	consent := c.readConfigFlag("enterprise_consent_shown", false)
-	welcome := c.readConfigFlag("v5_welcome_shown", false)
+	consent := c.ReadConfigFlag("enterprise_consent_shown", false)
+	welcome := c.ReadConfigFlag("v5_welcome_shown", false)
 
 	var hookCount int
 	var hookSource any
@@ -145,7 +147,7 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 		}
 	}
 
-	period := pyx.PtQGet(quality.ReadSettingsJSON(c.env), "cleanupPeriodDays", nil)
+	period := pyx.PtQGet(quality.ReadSettingsJSON(c.Env), "cleanupPeriodDays", nil)
 
 	var pid any
 	running := false
@@ -154,7 +156,7 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 			pid, running = n, n > 0 && ssDmn2WinPidRunning(n)
 		}
 	}
-	bind := ssDmn2ReadStateFile(filepath.Join(c.snap, ssDmn2HostName))
+	bind := ssDmn2ReadStateFile(filepath.Join(c.Snap, ssDmn2HostName))
 	if bind == "" {
 		bind = "127.0.0.1"
 	}
@@ -170,20 +172,20 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 		return none
 	}
 	retention := pyx.JsonObj{
-		{K: "checkpoint_days", V: quality.IntEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS", 7)},
-		{K: "checkpoint_max", V: quality.IntEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_MAX", 400)},
-		{K: "quality_cache_days", V: unlimited(quality.IntEnv(c.env, "TOKEN_OPTIMIZER_QUALITY_CACHE_RETENTION_DAYS", 7), "unlimited")},
-		{K: "archive_hours", V: quality.IntEnv(c.env, "TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", 24)},
-		{K: "trends_days", V: unlimited(quality.IntEnv(c.env, "TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS", 0), "unlimited")},
+		{K: "checkpoint_days", V: quality.IntEnv(c.Env, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS", 7)},
+		{K: "checkpoint_max", V: quality.IntEnv(c.Env, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_MAX", 400)},
+		{K: "quality_cache_days", V: unlimited(quality.IntEnv(c.Env, "TOKEN_OPTIMIZER_QUALITY_CACHE_RETENTION_DAYS", 7), "unlimited")},
+		{K: "archive_hours", V: quality.IntEnv(c.Env, "TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", 24)},
+		{K: "trends_days", V: unlimited(quality.IntEnv(c.Env, "TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS", 0), "unlimited")},
 		{K: "session_store_hours", V: store.PtStoreRetentionHours()},
-		{K: "checkpoint_event_max", V: quality.IntEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_EVENT_MAX", 1000)},
+		{K: "checkpoint_event_max", V: quality.IntEnv(c.Env, "TOKEN_OPTIMIZER_CHECKPOINT_EVENT_MAX", 1000)},
 	}
 
 	if asJSON {
 		c.Print(quality.JsonDumpsIndent(pyx.JsonObj{
 			{K: "report_version", V: int64(1)}, {K: "generated_at", V: generated}, {K: "token_optimizer_version", V: version},
 			{K: "runtime", V: pyx.JsonObj{{K: "name", V: "claude"}, {K: "label", V: "Claude Code"},
-				{K: "home", V: mtPathStr(c.env.ClaudeDir)}, {K: "plugin_data", V: mtPathStr(c.snap)}}},
+				{K: "home", V: mtPathStr(c.Env.ClaudeDir)}, {K: "plugin_data", V: mtPathStr(c.Snap)}}},
 			{K: "consent", V: pyx.JsonObj{{K: "enterprise_consent_shown", V: consent}, {K: "v5_welcome_shown", V: welcome}}},
 			{K: "data_stores", V: stores}, {K: "retention", V: retention},
 			{K: "credential_scanning", V: pyx.JsonObj{{K: "pattern_count", V: int64(len(labels))}, {K: "types", V: labels}, {K: "custom", V: custom}}},
@@ -210,8 +212,8 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 	c.Print("")
 	c.Print("1. RUNTIME ENVIRONMENT")
 	c.Print("   Platform: Claude Code (claude)")
-	c.Print("   Runtime home: " + mtPathStr(c.env.ClaudeDir))
-	c.Print("   Plugin data: " + mtPathStr(c.snap))
+	c.Print("   Runtime home: " + mtPathStr(c.Env.ClaudeDir))
+	c.Print("   Plugin data: " + mtPathStr(c.Snap))
 	c.Print("")
 	c.Print("2. CONSENT STATUS")
 	c.Print("   Enterprise consent: " + yes(pyx.PtQTruthy(consent), "GRANTED", "NOT GRANTED"))

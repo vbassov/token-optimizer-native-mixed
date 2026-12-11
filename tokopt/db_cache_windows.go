@@ -28,6 +28,8 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -49,12 +51,12 @@ func dbCacheBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	defer dbcore.DbGuard(dbcore.DbCacheGuard)
 	dbCacheDropCall(c, 30)
 	var ch pyx.JsonObj
-	if dbCacheTry(func() { ch = dbCacheTTLWasteCached(c, 30, false) }) {
+	if keepwarm.DbCacheTry(func() { ch = dbCacheTTLWasteCached(c, 30, false) }) {
 		ch = pyx.JsonObj{{K: "available", V: false}, {K: "tier", V: "opportunity"}}
 	}
 	// keepwarm_cache_health_block and health_block never raise (both fail open inside).
-	dbcore.DbPricingSetKey(&ch, "keepwarm", dbCacheKeepwarmBlock())
-	dbcore.DbPricingSetKey(&ch, "keepwarm_auto", dbCacheKeepwarmAuto(c))
+	dbcore.DbPricingSetKey(&ch, "keepwarm", keepwarm.DbCacheKeepwarmBlock())
+	dbcore.DbPricingSetKey(&ch, "keepwarm_auto", keepwarm.DbCacheKeepwarmAuto(c))
 	return pyx.JsonObj{{K: "cache_health", V: ch}}, nil
 }
 
@@ -70,7 +72,7 @@ type dbCacheDrop struct {
 func dbCacheDropCall(c *dbcore.DbCtx, days int64) (pyx.JsonObj, bool) {
 	d := c.Memo("db_cache.drop:"+strconv.FormatInt(days, 10), func() any {
 		var out pyx.JsonObj
-		if dbCacheTry(func() { out = dbCacheTTLWasteCached(c, days, false) }) {
+		if keepwarm.DbCacheTry(func() { out = dbCacheTTLWasteCached(c, days, false) }) {
 			return dbCacheDrop{raised: true}
 		}
 		return dbCacheDrop{out: out}
@@ -157,7 +159,7 @@ func dbCacheReadSidecar(path string) pyx.JsonObj {
 	if err != nil || !utf8.Valid(data) {
 		return pyx.JsonObj{}
 	}
-	v, err := pyx.JsonLoads(dbCacheUniversalNewlines(string(data)))
+	v, err := pyx.JsonLoads(keepwarm.DbCacheUniversalNewlines(string(data)))
 	if err == pyx.ErrPyJSONUnsure {
 		pyx.PtQFail("db_cache_sidecar_json_unsure")
 	}

@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -40,7 +42,7 @@ func TestDbSbarPayloadNoSavingsSkipsSavingsBlock(t *testing.T) {
 		t.Errorf("--no-savings savings = %v", got)
 	}
 	for _, k := range []string{"quality", "last_request_epoch", "cache_lifetime", "compactWindow"} {
-		if !ssObjHas(lite, k) {
+		if !settings.SsObjHas(lite, k) {
 			t.Errorf("--no-savings payload lost %q", k)
 		}
 	}

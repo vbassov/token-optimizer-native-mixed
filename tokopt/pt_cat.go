@@ -8,7 +8,6 @@ package main
 // (prr_compact.go).
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -16,6 +15,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -110,48 +112,15 @@ func ptParseUnrangedCat(command, cwd string) (string, bool, bool) {
 
 // ---- read_cache._scan_for_compaction --------------------------------------------
 
-var ptCompactMarkers = [][]byte{[]byte("compact_boundary"), []byte("isCompactSummary"), []byte("microcompact_boundary"),
-	[]byte("clear_tool_uses"), []byte("client_cut_tool_uses")}
-
-func ptHasCompactMarker(b []byte) bool {
-	for _, m := range ptCompactMarkers {
-		if bytes.Contains(b, m) {
-			return true
-		}
-	}
-	return false
-}
-
-// ptNonnegInt is compact_markers._nonneg_int; ok=false for values whose int()
-// this port does not follow (a str, a float, a container).
-func ptNonnegInt(v any) (int64, bool) {
-	switch x := v.(type) {
-	case nil, bool:
-		return 0, true
-	case json.Number:
-		if !pyx.NumberIsInt(x) {
-			return 0, false
-		}
-		n, err := strconv.ParseInt(pyx.IntRepr(x), 10, 64)
-		if err != nil {
-			return 0, false
-		}
-		return max(0, n), true
-	}
-	return 0, false
-}
-
-func bytesValidUTF8(b []byte) bool { return strings.ToValidUTF8(string(b), "�") == string(b) }
-
 // ---- the cat job -------------------------------------------------------------------
 
 type ptCatJob struct {
 	storeID     string
-	cursor      string        // set_meta(compact_scan_cursor) ("" = no write)
-	reset       *prrResetPlan // a compaction boundary: forget what was read
-	resetSID    string        // the session mark_context_reset stamps
-	store       bool          // SessionStore(store_id) is opened
-	upsert      []any         // the file_reads row to record (nil = none)
+	cursor      string                   // set_meta(compact_scan_cursor) ("" = no write)
+	reset       *checkpoint.PrrResetPlan // a compaction boundary: forget what was read
+	resetSID    string                   // the session mark_context_reset stamps
+	store       bool                     // SessionStore(store_id) is opened
+	upsert      []any                    // the file_reads row to record (nil = none)
 	archive     bool
 	sid, key    string
 	candidate   string // emitted output ("" = not_read_only/cat_file_read)
@@ -233,13 +202,13 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 			rawCursor, haveCursor = row[0], true
 		}
 	}
-	cursor, foundBoundary, ok := prrScanCompaction(rawCursor, haveCursor, transcript)
+	cursor, foundBoundary, ok := checkpoint.PrrScanCompaction(rawCursor, haveCursor, transcript)
 	if !ok {
 		return nil, false, false
 	}
 	j.cursor = cursor
 	if foundBoundary {
-		j.reset = &prrResetPlan{full: !pyx.PyTruthy(in["agent_id"])}
+		j.reset = &checkpoint.PrrResetPlan{Full: !pyx.PyTruthy(in["agent_id"])}
 		j.resetSID = sessionEnv
 		return j, true, true
 	}
@@ -283,7 +252,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 			}
 			readCount = n
 		}
-		j.upsert = []any{fp, st.ModTime().UnixNano(), st.Size(), "[[0, 0]]", ptTokensFromBytes(st.Size()), readCount + 1,
+		j.upsert = []any{fp, st.ModTime().UnixNano(), st.Size(), "[[0, 0]]", codemap.PtTokensFromBytes(st.Size()), readCount + 1,
 			nil, now, "", "", int64(0), "", 0.0, tuid, int64(0)}
 		return j, true, true
 	}
@@ -414,7 +383,7 @@ func (j *ptCatJob) run(r *quality.PtRun, covSID string) string {
 				}
 			}
 			if j.reset != nil {
-				j.reset.run(db, r.Snap, j.resetSID)
+				j.reset.Run(db, r.Snap, j.resetSID)
 			}
 			if j.upsert != nil {
 				if _, err := db.Exec(ptFileReadsUpsertSQL, j.upsert...); err == nil {
@@ -433,9 +402,9 @@ func (j *ptCatJob) run(r *quality.PtRun, covSID string) string {
 	if !ptArchiveOriginal(r.Snap, j.sid, j.key, j.stdout) || j.candidate == "" {
 		return ""
 	}
-	ptLogCompressionEvent(r.Snap, ptCompressionEvent{feature: "bash_reread_unchanged", sessionID: covSID, commandPattern: j.logCommand,
-		tier: "measured", verified: true, qualityPreserved: true,
-		originalTokens: pyx.PtEstimateTokens(j.stdout), compressedTokens: pyx.PtEstimateTokens(j.candidate)})
+	ptLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: "bash_reread_unchanged", SessionID: covSID, CommandPattern: j.logCommand,
+		Tier: "measured", Verified: true, QualityPreserved: true,
+		OriginalTokens: pyx.PtEstimateTokens(j.stdout), CompressedTokens: pyx.PtEstimateTokens(j.candidate)})
 	return j.candidate
 }
 

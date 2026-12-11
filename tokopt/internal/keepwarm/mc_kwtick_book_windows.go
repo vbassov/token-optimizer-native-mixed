@@ -1,11 +1,11 @@
 //go:build windows
 
-package main
+package keepwarm
 
 // mc_kwtick_book_windows.go: the realized booking of `tokopt keepwarm-tick`:
 // cache_policy.keepwarm_detect_realized with _keepwarm_booked_pause_keys,
 // _keepwarm_first_usage_after (parse_session_turns: the native "turns"
-// compute, dmTurns), keepwarm_resume_is_warm, _keepwarm_log_realized_savings,
+// compute, DmTurns), keepwarm_resume_is_warm, _keepwarm_log_realized_savings,
 // _keepwarm_model_norm, _keepwarm_ping_cost_est, keepwarm_economics.
 // transcript_changed, keepwarm_safety.compacted_since and savings_story.
 // keepwarm_pause_net / keepwarm_reload_value (keepwarm_auto.avoided_reload).
@@ -44,7 +44,7 @@ const (
 // realized rows it inserted (out['realized']). A Python exception outside
 // its try blocks passes (the tick ends, as in Python); a value this port
 // cannot judge there books nothing more this tick.
-func (k *mcKwt) detectRealized(now float64) (realized int64) {
+func (k *McKwt) detectRealized(now float64) (realized int64) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(dbcore.DkModExc); ok {
@@ -52,14 +52,14 @@ func (k *mcKwt) detectRealized(now float64) (realized int64) {
 			}
 		}
 	}()
-	records := k.loadRecords(k.dk.sidecarPath(), false)
+	records := k.LoadRecords(k.Dk.SidecarPath(), false)
 	var booked map[string]bool
 	var proved map[string][]any
-	if mcKwtCatch(func() {
-		rows := k.dk.loadLedgerRows()
+	if McKwtCatch(func() {
+		rows := k.Dk.LoadLedgerRows()
 		booked = map[string]bool{}
 		for _, r := range rows {
-			if st := pyx.PtQGet(r, "status", nil); dkModStrIs(st, "realized") || dkModStrIs(st, "loss") {
+			if st := pyx.PtQGet(r, "status", nil); DkModStrIs(st, "realized") || DkModStrIs(st, "loss") {
 				if key := pyx.PtQGet(r, "pause_key", nil); pyx.PtQTruthy(key) {
 					booked[quality.PtQPyStr(key)] = true
 				}
@@ -67,28 +67,28 @@ func (k *mcKwt) detectRealized(now float64) (realized int64) {
 		}
 		proved = map[string][]any{}
 		for _, r := range rows {
-			if dkModStrIs(pyx.PtQGet(r, "source", nil), "keepwarm-headless") && dkModStrIs(pyx.PtQGet(r, "status", nil), "ok") &&
+			if DkModStrIs(pyx.PtQGet(r, "source", nil), "keepwarm-headless") && DkModStrIs(pyx.PtQGet(r, "status", nil), "ok") &&
 				pyx.PtQGet(r, "proof", nil) == true {
-				key := dkKwKey(pyx.PtQGet(r, "pause_key", nil))
-				proved[key] = append(proved[key], dkKwGet(r, "ts"))
+				key := DkKwKey(pyx.PtQGet(r, "pause_key", nil))
+				proved[key] = append(proved[key], DkKwGet(r, "ts"))
 			}
 		}
-	}, func(c string) bool { return dkKwCaught(c) }) {
+	}, func(c string) bool { return DkKwCaught(c) }) {
 		return 0
 	}
-	byPause := mcKwtByPause(records)
-	for _, key := range byPause.keys {
-		rec := byPause.vals[key]
+	byPause := McKwtByPause(records)
+	for _, key := range byPause.Keys {
+		rec := byPause.Vals[key]
 		exc, _ := mcKwtRun(func() {
-			if k.detectOne(rec, now, booked, proved) {
+			if k.DetectOne(rec, now, booked, proved) {
 				realized++
 			}
 		})
 		if exc != "" {
 			func() {
 				defer func() { _ = recover() }()
-				k.logAppend(pyx.JsonObj{{K: "ts", V: now}, {K: "event", V: "detect_realized_error"},
-					{K: "session_id", V: dkModHead(quality.PtQPyStr(pyx.PtQGet(rec, "session_id", nil)), 64)}, {K: "error", V: exc}})
+				k.LogAppend(pyx.JsonObj{{K: "ts", V: now}, {K: "event", V: "detect_realized_error"},
+					{K: "session_id", V: DkModHead(quality.PtQPyStr(pyx.PtQGet(rec, "session_id", nil)), 64)}, {K: "error", V: exc}})
 			}()
 		}
 		// unsure: this pause books nothing this tick
@@ -98,17 +98,17 @@ func (k *mcKwt) detectRealized(now float64) (realized int64) {
 
 // detectOne is one pass of keepwarm_detect_realized's record loop: true
 // when it inserted a realized savings row.
-func (k *mcKwt) detectOne(rec pyx.JsonObj, now float64, booked map[string]bool, proved map[string][]any) bool {
+func (k *McKwt) DetectOne(rec pyx.JsonObj, now float64, booked map[string]bool, proved map[string][]any) bool {
 	sid, armTS := pyx.PtQGet(rec, "session_id", nil), pyx.PtQGet(rec, "ts", nil)
 	sidStr, isStr := sid.(string)
 	if !isStr {
 		pyx.PtQFail("a pause whose session_id is not a str")
 	}
-	pauseKey := dkModPauseKey(sidStr, armTS)
-	pings := dkModOr(pyx.PtQGet(rec, "pings_fired", nil), []any{})
-	if p := proved[dkKwKey(pauseKey)]; len(p) > mcKwtLen(pings) {
+	pauseKey := DkModPauseKey(sidStr, armTS)
+	pings := DkModOr(pyx.PtQGet(rec, "pings_fired", nil), []any{})
+	if p := proved[DkKwKey(pauseKey)]; len(p) > mcKwtLen(pings) {
 		pings = p
-		rec = dkModSet(dkModSet(append(pyx.JsonObj(nil), rec...), "auto_warm", true), "pings_fired", p)
+		rec = DkModSet(DkModSet(append(pyx.JsonObj(nil), rec...), "auto_warm", true), "pings_fired", p)
 	}
 	nPings := mcKwtLen(pings)
 	if nPings == 0 || pyx.PtQTruthy(pyx.PtQGet(rec, "ping_failed", nil)) {
@@ -137,16 +137,16 @@ func (k *mcKwt) detectOne(rec pyx.JsonObj, now float64, booked map[string]bool, 
 	if turn == nil {
 		return false
 	}
-	resume := quality.KeepwarmEpoch(k.x.e.Env, pyx.PtQGet(turn, "timestamp", nil))
+	resume := quality.KeepwarmEpoch(k.X.E.Env, pyx.PtQGet(turn, "timestamp", nil))
 	ttl := int64(300)
-	if dkModStrIs(pyx.PtQGet(rec, "ttl_kind", nil), "1h") {
+	if DkModStrIs(pyx.PtQGet(rec, "ttl_kind", nil), "1h") {
 		ttl = 3600
 	}
 	if resume == nil {
 		return false
 	}
-	last := dkModOr(pyx.PtQGet(rec, "last_turn_ts", nil), armTS)
-	if float64(*resume-dkModFloat(last)) <= float64(ttl) {
+	last := DkModOr(pyx.PtQGet(rec, "last_turn_ts", nil), armTS)
+	if float64(*resume-DkModFloat(last)) <= float64(ttl) {
 		return false
 	}
 	if pyx.PtQTruthy(pyx.PtQGet(rec, "auto_warm", nil)) && !mcKwtAnyCovers(pings, *resume, ttl) {
@@ -158,9 +158,9 @@ func (k *mcKwt) detectOne(rec pyx.JsonObj, now float64, booked map[string]bool, 
 		return false
 	}
 	model := pyx.PtQGet(rec, "model", nil)
-	intOr0 := func(v any) int64 { return dkModIntOf(dkModOr(v, int64(0))) }
+	intOr0 := func(v any) int64 { return DkModIntOf(DkModOr(v, int64(0))) }
 	if warm {
-		net, ok := k.pauseNet(rec, now, k.dk.loadLedgerRows())
+		net, ok := k.pauseNet(rec, now, k.Dk.LoadLedgerRows())
 		if !ok {
 			return false
 		}
@@ -195,7 +195,7 @@ func mcKwtLen(v any) int {
 	case string:
 		return utf8.RuneCountInString(x)
 	}
-	dkModRaise("TypeError")
+	DkModRaise("TypeError")
 	return 0
 }
 
@@ -207,27 +207,27 @@ func mcKwtAnyCovers(pings any, resume float64, ttl int64) bool {
 		items = x
 	case pyx.JsonObj, string:
 		if mcKwtLen(x) > 0 {
-			dkModRaise("TypeError") // a str or a key compared with a float
+			DkModRaise("TypeError") // a str or a key compared with a float
 		}
 	default:
-		dkModRaise("TypeError")
+		DkModRaise("TypeError")
 	}
-	r := dkModN{f: resume, isF: true}
+	r := DkModN{F: resume, IsF: true}
 	for _, p := range items {
-		n, ok := dkModNumOf(p)
+		n, ok := DkModNumOf(p)
 		if !ok {
-			dkModRaise("TypeError")
+			DkModRaise("TypeError")
 		}
-		if c, ordered := dkModCmpN(n, r); !ordered || c > 0 {
+		if c, ordered := DkModCmpN(n, r); !ordered || c > 0 {
 			continue
 		}
-		var hi dkModN
-		if n.isF {
-			hi = dkModN{f: float64(n.f + float64(ttl)), isF: true}
+		var hi DkModN
+		if n.IsF {
+			hi = DkModN{F: float64(n.F + float64(ttl)), IsF: true}
 		} else {
-			hi = dkModN{r: new(big.Rat).Add(n.r, new(big.Rat).SetInt64(ttl))}
+			hi = DkModN{R: new(big.Rat).Add(n.R, new(big.Rat).SetInt64(ttl))}
 		}
-		if c, ordered := dkModCmpN(r, hi); ordered && c <= 0 {
+		if c, ordered := DkModCmpN(r, hi); ordered && c <= 0 {
 			return true
 		}
 	}
@@ -235,20 +235,20 @@ func mcKwtAnyCovers(pings any, resume float64, ttl int64) bool {
 }
 
 // transcriptChanged is keepwarm_economics.transcript_changed(record).
-func (k *mcKwt) transcriptChanged(rec pyx.JsonObj) (changed bool) {
-	if mcKwtCatch(func() {
-		p := mcKwtPath(dkKwGet(rec, "transcript_path"))
+func (k *McKwt) transcriptChanged(rec pyx.JsonObj) (changed bool) {
+	if McKwtCatch(func() {
+		p := mcKwtPath(DkKwGet(rec, "transcript_path"))
 		st, err := os.Stat(p)
 		if err != nil {
-			dkModRaise("OSError")
+			DkModRaise("OSError")
 		}
 		if want, has := pyx.JsonObjGet(rec, "terminal_turn"); has {
 			turn := mcKwtTerminalTurn(p)
-			changed = turn == nil || !dkModEq(turn, want)
+			changed = turn == nil || !DkModEq(turn, want)
 			return
 		}
-		changed = st.Size() != dkModIntOf(dkKwGet(rec, "byte_size")) ||
-			dkModMtime(st) != dkModFloat(dkKwGet(rec, "transcript_mtime"))
+		changed = st.Size() != DkModIntOf(DkKwGet(rec, "byte_size")) ||
+			dkModMtime(st) != DkModFloat(DkKwGet(rec, "transcript_mtime"))
 	}, func(c string) bool {
 		return c == "KeyError" || c == "TypeError" || c == "ValueError" || dkKwOSFamily(c)
 	}) {
@@ -258,17 +258,17 @@ func (k *mcKwt) transcriptChanged(rec pyx.JsonObj) (changed bool) {
 }
 
 // compactedSince is keepwarm_safety.compacted_since(record): fail closed.
-func (k *mcKwt) compactedSince(rec pyx.JsonObj) (compacted bool) {
-	if mcKwtCatch(func() {
-		p := mcKwtPath(dkKwGet(rec, "transcript_path"))
-		offset := dkModIntOf(dkKwGet(rec, "byte_size"))
+func (k *McKwt) compactedSince(rec pyx.JsonObj) (compacted bool) {
+	if McKwtCatch(func() {
+		p := mcKwtPath(DkKwGet(rec, "transcript_path"))
+		offset := DkModIntOf(DkKwGet(rec, "byte_size"))
 		st, err := os.Stat(p)
 		if offset < 0 {
 			compacted = true
 			return
 		}
 		if err != nil {
-			dkModRaise("OSError")
+			DkModRaise("OSError")
 		}
 		if st.Size() < offset || st.Size()-offset > mcKwtCompactMax {
 			compacted = true
@@ -276,15 +276,15 @@ func (k *mcKwt) compactedSince(rec pyx.JsonObj) (compacted bool) {
 		}
 		f, err := os.Open(p)
 		if err != nil {
-			dkModRaise("OSError")
+			DkModRaise("OSError")
 		}
 		defer f.Close()
 		if _, err := f.Seek(offset, io.SeekStart); err != nil {
-			dkModRaise("OSError")
+			DkModRaise("OSError")
 		}
 		tail, err := io.ReadAll(f)
 		if err != nil {
-			dkModRaise("OSError")
+			DkModRaise("OSError")
 		}
 		s := string(tail)
 		compacted = strings.Contains(s, "compact_boundary") || strings.Contains(s, "isCompactSummary")
@@ -298,12 +298,12 @@ func (k *mcKwt) compactedSince(rec pyx.JsonObj) (compacted bool) {
 
 // firstUsageAfter is _keepwarm_first_usage_after(transcript_path, arm_ts):
 // the earliest usage-bearing turn strictly after the arm, nil for None.
-func (k *mcKwt) firstUsageAfter(tp, armTS any) pyx.JsonObj {
+func (k *McKwt) firstUsageAfter(tp, armTS any) pyx.JsonObj {
 	path, isStr := tp.(string)
 	if !isStr {
 		pyx.PtQFail("a transcript path that is not a str")
 	}
-	v, ok := dmTurns(k.x.e, path)
+	v, ok := DmTurns(k.X.E, path)
 	if !ok {
 		pyx.PtQFail("parse_session_turns this port cannot run here")
 	}
@@ -312,7 +312,7 @@ func (k *mcKwt) firstUsageAfter(tp, armTS any) pyx.JsonObj {
 		return nil
 	}
 	boundary := 0.0
-	if f, st := pyx.FloatAny(dkModOr(armTS, int64(0))); st == pyx.FloatOK {
+	if f, st := pyx.FloatAny(DkModOr(armTS, int64(0))); st == pyx.FloatOK {
 		boundary = f
 	}
 	var best pyx.JsonObj
@@ -322,11 +322,11 @@ func (k *mcKwt) firstUsageAfter(tp, armTS any) pyx.JsonObj {
 		if !isD {
 			pyx.PtQFail("a parsed turn that is not a dict")
 		}
-		ep := quality.KeepwarmEpoch(k.x.e.Env, pyx.PtQGet(d, "timestamp", nil))
+		ep := quality.KeepwarmEpoch(k.X.E.Env, pyx.PtQGet(d, "timestamp", nil))
 		if ep == nil || *ep <= float64(boundary+0.001) {
 			continue
 		}
-		pos := func(key string) bool { return dkModIntOf(dkModOr(pyx.PtQGet(d, key, int64(0)), int64(0))) > 0 }
+		pos := func(key string) bool { return DkModIntOf(DkModOr(pyx.PtQGet(d, key, int64(0)), int64(0))) > 0 }
 		if !pos("cache_read") && !pos("cache_creation") && !pos("input_tokens") {
 			continue
 		}
@@ -339,9 +339,9 @@ func (k *mcKwt) firstUsageAfter(tp, armTS any) pyx.JsonObj {
 
 // resumeIsWarm is keepwarm_resume_is_warm(turn, prefix_proxy): known=false
 // for its None.
-func (k *mcKwt) resumeIsWarm(turn pyx.JsonObj, prefixV any) (warm, known bool) {
+func (k *McKwt) resumeIsWarm(turn pyx.JsonObj, prefixV any) (warm, known bool) {
 	var prefix int64
-	if mcKwtCatch(func() { prefix = dkModIntOf(dkModOr(prefixV, int64(0))) }, func(c string) bool {
+	if McKwtCatch(func() { prefix = DkModIntOf(DkModOr(prefixV, int64(0))) }, func(c string) bool {
 		return c == "TypeError" || c == "ValueError"
 	}) {
 		prefix = 0
@@ -354,7 +354,7 @@ func (k *mcKwt) resumeIsWarm(turn pyx.JsonObj, prefixV any) (warm, known bool) {
 		if !has {
 			v = pyx.PtQGet(turn, fallback, int64(0))
 		}
-		return dkModIntOf(dkModOr(v, int64(0)))
+		return DkModIntOf(DkModOr(v, int64(0)))
 	}
 	cr := get("resume_cache_read", "cache_read")
 	cc := get("resume_cache_creation", "cache_creation")
@@ -365,10 +365,10 @@ func (k *mcKwt) resumeIsWarm(turn pyx.JsonObj, prefixV any) (warm, known bool) {
 
 // cards is PRICING_TIERS["anthropic"]["claude_models"] (the _KEEPWARM_*
 // per-token tables are derived from it).
-func (k *mcKwt) cards() map[string]prices.ColCard { return k.dk.allPrices()["anthropic"].Models }
+func (k *McKwt) cards() map[string]prices.ColCard { return k.Dk.AllPrices()["anthropic"].Models }
 
 // modelNorm is _keepwarm_model_norm(model).
-func (k *mcKwt) modelNorm(model any) string {
+func (k *McKwt) modelNorm(model any) string {
 	if !pyx.PtQTruthy(model) {
 		return "sonnet"
 	}
@@ -385,11 +385,11 @@ func (k *mcKwt) modelNorm(model any) string {
 }
 
 // pingCostEst is _keepwarm_ping_cost_est(prefix_tokens, model).
-func (k *mcKwt) pingCostEst(prefixV, model any) float64 {
+func (k *McKwt) pingCostEst(prefixV, model any) float64 {
 	card := k.cards()[k.modelNorm(model)]
 	readRate := float64(card["cache_read"] / 1_000_000)
 	var prefix int64
-	if mcKwtCatch(func() { prefix = dkModIntOf(prefixV) }, func(c string) bool {
+	if McKwtCatch(func() { prefix = DkModIntOf(prefixV) }, func(c string) bool {
 		return c == "TypeError" || c == "ValueError"
 	}) {
 		prefix = 0
@@ -400,12 +400,12 @@ func (k *mcKwt) pingCostEst(prefixV, model any) float64 {
 }
 
 // reloadValue is savings_story.keepwarm_reload_value(facade, record).
-func (k *mcKwt) reloadValue(rec pyx.JsonObj) float64 {
-	prefix := max(0, dkModIntOf(dkModOr(pyx.PtQGet(rec, "prefix_proxy", nil), int64(0))))
+func (k *McKwt) reloadValue(rec pyx.JsonObj) float64 {
+	prefix := max(0, DkModIntOf(DkModOr(pyx.PtQGet(rec, "prefix_proxy", nil), int64(0))))
 	model := pyx.PtQGet(rec, "model", nil)
-	if pyx.PtQTruthy(pyx.PtQGet(rec, "auto_warm", nil)) && dkModStrIs(pyx.PtQGet(rec, "ttl_kind", nil), "1h") {
-		read := k.dk.cost(model, 0, 0, prefix, 0, 0, 0)
-		write := k.dk.cost(model, 0, 0, 0, prefix, prefix, 0)
+	if pyx.PtQTruthy(pyx.PtQGet(rec, "auto_warm", nil)) && DkModStrIs(pyx.PtQGet(rec, "ttl_kind", nil), "1h") {
+		read := k.Dk.Cost(model, 0, 0, prefix, 0, 0, 0)
+		write := k.Dk.Cost(model, 0, 0, 0, prefix, prefix, 0)
 		if v := float64(write - read); v > 0.0 {
 			return v
 		}
@@ -415,13 +415,13 @@ func (k *mcKwt) reloadValue(rec pyx.JsonObj) float64 {
 	cards := k.cards()
 	sonnet := cards["sonnet"]
 	premium := float64(sonnet["cache_write"] / sonnet["input"]) // "5m" and "unknown"
-	switch t := dkModOr(pyx.PtQGet(rec, "ttl_kind", nil), "unknown").(type) {
+	switch t := DkModOr(pyx.PtQGet(rec, "ttl_kind", nil), "unknown").(type) {
 	case string:
 		if t == "1h" {
 			premium = float64(sonnet["cache_write_1h"] / sonnet["input"])
 		}
 	case []any, pyx.JsonObj:
-		dkModRaise("TypeError") // unhashable dict key
+		DkModRaise("TypeError") // unhashable dict key
 	}
 	write := float64(float64(cards[key]["input"]/1_000_000) * premium)
 	diff := float64(write - float64(cards[key]["cache_read"]/1_000_000))
@@ -433,38 +433,38 @@ func (k *mcKwt) reloadValue(rec pyx.JsonObj) float64 {
 
 // pauseNet is savings_story.keepwarm_pause_net(facade, record, now, rows):
 // ok=false for its None.
-func (k *mcKwt) pauseNet(rec pyx.JsonObj, now float64, rows []pyx.JsonObj) (float64, bool) {
-	sid := quality.PtQPyStr(dkModOr(pyx.PtQGet(rec, "session_id", nil), ""))
-	start := dkModFloat(dkModOr(pyx.PtQGet(rec, "ts", nil), int64(0)))
+func (k *McKwt) pauseNet(rec pyx.JsonObj, now float64, rows []pyx.JsonObj) (float64, bool) {
+	sid := quality.PtQPyStr(DkModOr(pyx.PtQGet(rec, "session_id", nil), ""))
+	start := DkModFloat(DkModOr(pyx.PtQGet(rec, "ts", nil), int64(0)))
 	var pauseKey any
 	hasKey := false
 	if pyx.PtQTruthy(pyx.PtQGet(rec, "auto_warm", nil)) {
 		hasKey = true
-		pauseKey = dkModOr(pyx.PtQGet(rec, "pause_key", nil), dkModPauseKey(sid, start))
+		pauseKey = DkModOr(pyx.PtQGet(rec, "pause_key", nil), DkModPauseKey(sid, start))
 	}
 	var outcomes []pyx.JsonObj
 	for _, row := range rows {
-		if quality.PtQPyStr(dkModOr(pyx.PtQGet(row, "session_id", nil), "")) != sid {
+		if quality.PtQPyStr(DkModOr(pyx.PtQGet(row, "session_id", nil), "")) != sid {
 			continue
 		}
-		if st := pyx.PtQGet(row, "status", nil); !dkModStrIs(st, "ok") && !dkModStrIs(st, "error") && !dkModStrIs(st, "timeout") {
+		if st := pyx.PtQGet(row, "status", nil); !DkModStrIs(st, "ok") && !DkModStrIs(st, "error") && !DkModStrIs(st, "timeout") {
 			continue
 		}
-		if hasKey && !dkModEq(pyx.PtQGet(row, "pause_key", nil), pauseKey) {
+		if hasKey && !DkModEq(pyx.PtQGet(row, "pause_key", nil), pauseKey) {
 			continue
 		}
-		if ts := dkModFloat(dkModOr(pyx.PtQGet(row, "ts", nil), int64(0))); !(start <= ts && ts <= now) {
+		if ts := DkModFloat(DkModOr(pyx.PtQGet(row, "ts", nil), int64(0))); !(start <= ts && ts <= now) {
 			continue
 		}
 		outcomes = append(outcomes, row)
 	}
-	if len(outcomes) < mcKwtLen(dkModOr(pyx.PtQGet(rec, "pings_fired", nil), []any{})) {
+	if len(outcomes) < mcKwtLen(DkModOr(pyx.PtQGet(rec, "pings_fired", nil), []any{})) {
 		return 0, false
 	}
 	estimate := k.pingCostEst(pyx.PtQGet(rec, "prefix_proxy", nil), pyx.PtQGet(rec, "model", nil))
 	costs := make([]float64, 0, len(outcomes))
 	for _, row := range outcomes {
-		c := dkModFloat(dkModOr(pyx.PtQGet(row, "cost_usd", nil), int64(0)))
+		c := DkModFloat(DkModOr(pyx.PtQGet(row, "cost_usd", nil), int64(0)))
 		if c == 0 {
 			c = estimate
 		}
@@ -485,13 +485,13 @@ type mcKwtInsert struct {
 
 // prepareInsert settles every hand-off of _keepwarm_log_realized_savings
 // before the ledger marker is written.
-func (k *mcKwt) prepareInsert(sid string, model any) mcKwtInsert {
+func (k *McKwt) prepareInsert(sid string, model any) mcKwtInsert {
 	if tz, set := os.LookupEnv("TZ"); set {
 		platform.MtWall(time.Now().Unix(), tz, set) // an unreadable TZ is refused here
 	}
 	p := mcKwtInsert{model: k.modelNorm(model)}
 	// _init_trends_db raising ends in the function's `except Exception: return 0`.
-	p.raised = !store.TrendsReadyOr(k.x.e.Env, "trends.db that _init_trends_db cannot ready natively", store.TrendsAnyErr)
+	p.raised = !store.TrendsReadyOr(k.X.E.Env, "trends.db that _init_trends_db cannot ready natively", store.TrendsAnyErr)
 	if u := pyx.PtExtractSessionUUID(sid); u != "" {
 		p.uuid = u
 	} else {
@@ -508,16 +508,16 @@ func (k *mcKwt) prepareInsert(sid string, model any) mcKwtInsert {
 
 // insertRealized is the INSERT OR IGNORE of _keepwarm_log_realized_savings:
 // the rows inserted (0 on a duplicate pause_key or any error).
-func (k *mcKwt) insertRealized(p mcKwtInsert, net float64, sid, pauseKey string) int64 {
+func (k *McKwt) insertRealized(p mcKwtInsert, net float64, sid, pauseKey string) int64 {
 	if p.raised {
 		return 0
 	}
-	db, err := store.ColConnectTrendsErr(k.x.e.TrendsPath)
+	db, err := store.ColConnectTrendsErr(k.X.E.TrendsPath)
 	if err != nil {
 		return 0
 	}
 	defer db.Close()
-	stamp := k.stamp
+	stamp := k.Stamp
 	if stamp == "" {
 		tz, set := os.LookupEnv("TZ")
 		stamp = pyx.PtPyNowISO(platform.MtLocalNaive(time.Now(), tz, set))

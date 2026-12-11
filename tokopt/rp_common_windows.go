@@ -17,6 +17,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -49,9 +52,9 @@ func rpRun(fn func(o *rpOut) int) int {
 		return rpHandoff
 	}
 	if o.err.Len() > 0 {
-		_, _ = io.WriteString(ptTextStdout(os.Stderr), o.err.String())
+		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), o.err.String())
 	}
-	_, _ = io.WriteString(ptTextStdout(os.Stdout), o.out.String())
+	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), o.out.String())
 	return code
 }
 
@@ -71,7 +74,7 @@ func rpGlobalArgs(args []string) (filtered []string, exit int) {
 	for i := 0; i < len(args); {
 		if args[i] == "--context-size" && i+1 < len(args) {
 			if _, ok := exPyInt(args[i+1]); !ok {
-				_, _ = io.WriteString(ptTextStdout(os.Stdout), "[Error] Invalid --context-size value: "+args[i+1]+"\n")
+				_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), "[Error] Invalid --context-size value: "+args[i+1]+"\n")
 				return nil, 1
 			}
 			i += 2
@@ -126,7 +129,7 @@ func rpDbCtx() *dbcore.DbCtx {
 }
 
 // rpSSCtx is the SessionStart context the reused measurement code reads.
-func rpSSCtx() *ssCtx {
+func rpSSCtx() *settings.SsCtx {
 	e := rpQEnv()
 	snap, ok := platform.PtSnapshotDir()
 	if !ok {
@@ -135,15 +138,15 @@ func rpSSCtx() *ssCtx {
 	if platform.PtPluginRoot == "" {
 		pyx.PtQFail("plugin root unknown") // _is_plugin_installed resolves measure.__file__
 	}
-	return &ssCtx{in: map[string]any{}, now: time.Now(), plan: hookPlan{root: platform.PtPluginRoot},
-		home: e.ClaudeDir, snap: snap, env: e}
+	return &settings.SsCtx{In: map[string]any{}, Now: time.Now(), Plan: settings.HookPlan{Root: platform.PtPluginRoot},
+		Home: e.ClaudeDir, Snap: snap, Env: e}
 }
 
 // rpForwardSS hands what the reused code wrote to its stdout / stderr on.
-func rpForwardSS(o *rpOut, sc *ssCtx) {
-	if sc.out.Len() > 0 {
+func rpForwardSS(o *rpOut, sc *settings.SsCtx) {
+	if sc.Out.Len() > 0 {
 		pyx.PtQFail("measurement printed to stdout")
 	}
-	o.err.WriteString(sc.err.String())
-	sc.err.Reset()
+	o.err.WriteString(sc.Err.String())
+	sc.Err.Reset()
 }

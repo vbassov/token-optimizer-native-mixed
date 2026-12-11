@@ -35,6 +35,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -110,7 +115,7 @@ func runDeterministicCandidates(args []string) int { return avRun(args, avDetcCL
 
 // avDetcCLI is _cmd_deterministic_candidates(args).
 func avDetcCLI(x *avCtx, args []string) int {
-	asJSON := containsStr(args, "--json")
+	asJSON := settings.ContainsStr(args, "--json")
 	days := max(1, avDetcOptInt(args, "--days", 30))
 	budget := avDetcOptFloat(args, "--budget", detcCLIBudgetS)
 	if !(budget > 1.0) { // max(1.0, budget); NaN gives 1.0
@@ -130,7 +135,7 @@ func avDetcCLI(x *avCtx, args []string) int {
 			x.c.Warn("  " + msg + "\n")
 		}
 	}
-	data := avDetcData(x, days, budget, maxSessions, !containsStr(args, "--no-cache"), progress)
+	data := avDetcData(x, days, budget, maxSessions, !settings.ContainsStr(args, "--no-cache"), progress)
 	if asJSON {
 		x.c.Print(quality.JsonDumpsIndent(data, true))
 	} else {
@@ -138,8 +143,8 @@ func avDetcCLI(x *avCtx, args []string) int {
 	}
 	// Nothing can hand off any more: stderr (progress) goes out before stdout,
 	// in the order Python printed it.
-	_, _ = io.WriteString(ptTextStdout(os.Stderr), x.c.err.String())
-	x.c.err.Reset()
+	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), x.c.Err.String())
+	x.c.Err.Reset()
 	return 0
 }
 
@@ -198,7 +203,7 @@ func avDetcOptFloat(args []string, flag string, def float64) float64 {
 func avDetcText(x *avCtx, data pyx.JsonObj) {
 	p := x.c.Print
 	p("")
-	p("  " + colStripANSI(avDetcSummary(data)))
+	p("  " + ledger.ColStripANSI(avDetcSummary(data)))
 	candsV := pyx.PtQGet(data, "candidates", nil)
 	var cands []any
 	if pyx.PtQTruthy(candsV) {
@@ -221,7 +226,7 @@ func avDetcText(x *avCtx, data pyx.JsonObj) {
 		comma := func(k string) string { return dbCoachComma(dbCoachNum(dbCoachMust(tok, k), k)) }
 		p("\n  " + strconv.Itoa(i+1) + ". [" + must(c, "kind") + "] seen " + must(c, "times_seen") + "x in " +
 			must(c, "sessions_seen") + " session(s)")
-		p("     " + colStripANSI(must(c, "example")))
+		p("     " + ledger.ColStripANSI(must(c, "example")))
 		p("     the turns that ran them used " + comma("total_tokens") + " tokens (" + comma("input_tokens") +
 			" in incl. " + comma("cache_read_tokens") + " cache read, " + comma("output_tokens") + " out), " +
 			"~$" + dbCoachFixed(dbCoachNum(dbCoachMust(c, "cost_usd"), "cost_usd"), 2) + " API-equivalent, " + detcBasis)
@@ -240,11 +245,11 @@ func avDetcText(x *avCtx, data pyx.JsonObj) {
 // would turn an unexpected failure into a status "error" dict, this port hands
 // off instead (the failures it can name are reproduced).
 func avDetcData(x *avCtx, days int, budgetS float64, maxSessions int, useCache bool, progress func(string)) pyx.JsonObj {
-	runtime := colDetectRuntime(x.sc.e)
+	runtime := keepwarm.ColDetectRuntime(x.sc.E)
 	tier := dbcore.DbPricingTier(x.db)
 	var files []colFile
-	for _, f := range colFindAllJSONLDays(x.sc.e, days) {
-		if colSidechainPathReason(f.Path) == "" {
+	for _, f := range colFindAllJSONLDays(x.sc.E, days) {
+		if ledger.ColSidechainPathReason(f.Path) == "" {
 			files = append(files, f)
 		}
 	}
@@ -338,7 +343,7 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 	considered := files[:min(len(files), max(1, maxSessions))]
 	key := detcCacheKey(runtime, days, maxSessions, tier, considered)
 	if useCache {
-		if hit := detcCacheLoad(x.c.snap, key, detcNow()); hit != nil {
+		if hit := detcCacheLoad(x.c.Snap, key, detcNow()); hit != nil {
 			hit = append(pyx.JsonObj{}, hit...)
 			return quality.JsonObjSet(hit, "cached", true)
 		}
@@ -399,7 +404,7 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 		detcRedactStatus(x, red.firstAt)
 	}
 	if useCache {
-		if err := detcCacheStore(x.c.snap, key, base, detcNow()); err != nil {
+		if err := detcCacheStore(x.c.Snap, key, base, detcNow()); err != nil {
 			// run()'s `except Exception as exc`: an error result
 			exc := err.(detcExc)
 			base = quality.JsonObjSet(base, "status", "error")
@@ -425,15 +430,15 @@ func detcRedactStatus(x *avCtx, at int) {
 	redact.RdWarnOut = &buf
 	func() {
 		defer func() { redact.RdWarnOut = prev }()
-		colRedactStatusOnce.Do(func() { redact.WriteRedactStatus(time.Now()) })
+		ledger.ColRedactStatusOnce.Do(func() { redact.WriteRedactStatus(time.Now()) })
 	}()
 	if buf.Len() == 0 {
 		return
 	}
-	s := x.c.err.String()
+	s := x.c.Err.String()
 	at = min(max(at, 0), len(s))
-	x.c.err.Reset()
-	x.c.err.WriteString(s[:at] + buf.String() + s[at:])
+	x.c.Err.Reset()
+	x.c.Err.WriteString(s[:at] + buf.String() + s[at:])
 }
 
 // ---- cache ----------------------------------------------------------------------------

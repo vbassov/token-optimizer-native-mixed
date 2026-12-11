@@ -21,6 +21,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -50,7 +53,7 @@ type colFVCall struct {
 // colTBFixtureVoid is compression_fixture_void.collect(conn, _counted_event_utc,
 // CLAUDE_DIR / "projects", deadline_seconds) (-1 = None).
 func colTBFixtureVoid(e *store.ColEnv, db *platform.SqlDB, deadline float64) pyx.JsonObj {
-	started := monotonic(e)
+	started := ledger.Monotonic(e)
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS compression_fixture_verdicts (event_id INTEGER PRIMARY KEY, verdict TEXT NOT NULL)")
 	cand := colTBQuery(db, "SELECT c.id, c.timestamp, c.command_pattern FROM compression_events c "+
 		"WHERE c.feature GLOB 'bash_compress*' AND COALESCE(c.session_id,'')='' AND COALESCE(c.session_uuid,'')='' "+
@@ -58,7 +61,7 @@ func colTBFixtureVoid(e *store.ColEnv, db *platform.SqlDB, deadline float64) pyx
 		"AND NOT EXISTS (SELECT 1 FROM compression_fixture_verdicts v WHERE v.event_id=c.id) ORDER BY c.timestamp")
 	var rows []colFVRow
 	for _, r := range cand {
-		when, ok := colCtdEventUTC(r[1])
+		when, ok := ledger.ColCtdEventUTC(r[1])
 		if !ok {
 			continue
 		}
@@ -94,7 +97,7 @@ func colTBFixtureVoid(e *store.ColEnv, db *platform.SqlDB, deadline float64) pyx
 	calls := map[string][]int64{}
 	files := colFVFiles(projects)
 	for _, f := range files {
-		if deadline >= 0 && monotonic(e)-started >= deadline {
+		if deadline >= 0 && ledger.Monotonic(e)-started >= deadline {
 			pending = len(rows)
 			return out()
 		}
@@ -168,12 +171,12 @@ func colTBFixtureVoid(e *store.ColEnv, db *platform.SqlDB, deadline float64) pyx
 // Bash call whose stored command is a candidate's.
 func colFVIndexCalls(f colFVFile, commands map[string]bool) []colFVCall {
 	var found []colFVCall
-	for _, r := range colCtdWalk(f.path, f.side).results {
-		if !r.nameStr || r.name != "Bash" || !r.hasCmd || r.cmd == "" {
+	for _, r := range ledger.ColCtdWalk(f.path, f.side).Results {
+		if !r.NameStr || r.Name != "Bash" || !r.HasCmd || r.Cmd == "" {
 			continue
 		}
-		if stored := colCtdStoredCommand(r.cmd); commands[stored] {
-			found = append(found, colFVCall{stored, r.us})
+		if stored := ledger.ColCtdStoredCommand(r.Cmd); commands[stored] {
+			found = append(found, colFVCall{stored, r.Us})
 		}
 	}
 	return found
@@ -182,7 +185,7 @@ func colFVIndexCalls(f colFVFile, commands map[string]bool) []colFVCall {
 // colFVMtimeUS is datetime.fromtimestamp(st_mtime, timezone.utc) as naive
 // microseconds (the float rounded half-even to the microsecond).
 func colFVMtimeUS(st os.FileInfo) int64 {
-	ip, fp := math.Modf(colStatMtime(st))
+	ip, fp := math.Modf(keepwarm.ColStatMtime(st))
 	us := math.RoundToEven(fp * 1e6)
 	if us >= 1e6 {
 		us -= 1e6
@@ -388,7 +391,7 @@ func colFVNewCheckpoint(db *platform.SqlDB, commands map[string]bool) *colFVChec
 	}
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS compression_fixture_scan_progress "+
 		"(path TEXT PRIMARY KEY, size INTEGER, mtime_ns INTEGER, sidechain INTEGER, generation TEXT, calls TEXT)")
-	return &colFVCheckpoint{db: db, generation: colCtdSHA(pyx.JsonDumps(list, true, false)), digests: map[string]string{}}
+	return &colFVCheckpoint{db: db, generation: ledger.ColCtdSHA(pyx.JsonDumps(list, true, false)), digests: map[string]string{}}
 }
 
 // colFVDigest is _digest(path, size): ok=false is its OSError.
@@ -457,14 +460,14 @@ func (c *colFVCheckpoint) calls(f colFVFile, before os.FileInfo, commands map[st
 			if !ok1 || !ok2 {
 				store.ColFail("fixture_scan_calls_shape")
 			}
-			d, ok := colTailISO(stamp)
+			d, ok := ledger.ColTailISO(stamp)
 			if !ok {
 				return nil, false // ValueError
 			}
-			if d.aware {
+			if d.Aware {
 				store.ColFail("fixture_scan_calls_aware")
 			}
-			out = append(out, colFVCall{cmd, d.wallUS})
+			out = append(out, colFVCall{cmd, d.WallUS})
 		}
 		return out, true
 	}
@@ -481,7 +484,7 @@ func (c *colFVCheckpoint) calls(f colFVFile, before os.FileInfo, commands map[st
 	}
 	payload := make([]any, len(found))
 	for i, x := range found {
-		payload[i] = []any{x.cmd, colCtdISO(x.us)}
+		payload[i] = []any{x.cmd, ledger.ColCtdISO(x.us)}
 	}
 	colTBExec(c.db, "INSERT OR REPLACE INTO compression_fixture_scan_progress VALUES (?,?,?,?,?,?)",
 		f.path, size, mtime, side, gen, pyx.JsonDumps(payload, true, false))

@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -26,7 +29,7 @@ import (
 // snKw is a keep-warm context over a temp snapshot dir with a hermetic
 // environment (the lookup only knows what the test sets).
 type snKw struct {
-	dk   *dkModCtx
+	dk   *keepwarm.DkModCtx
 	e    *store.ColEnv
 	snap string
 	env  map[string]string
@@ -56,7 +59,7 @@ func newSnKw(t *testing.T, env map[string]string) *snKw {
 		},
 	}
 	k.e = &store.ColEnv{Env: q, Home: filepath.Dir(claudeDir), SnapDir: snap, TrendsPath: filepath.Join(snap, "trends.db")}
-	k.dk = &dkModCtx{e: k.e, snap: snap}
+	k.dk = &keepwarm.DkModCtx{E: k.e, Snap: snap}
 	return k
 }
 
@@ -101,7 +104,7 @@ func (k *snKw) ledger(t *testing.T, rows ...map[string]any) {
 		sb.Write(b)
 		sb.WriteString("\n")
 	}
-	snWrite(t, k.dk.ledgerPath(), sb.String())
+	snWrite(t, k.dk.LedgerPath(), sb.String())
 }
 
 func snAutoWarm(sid, id string, ts float64) map[string]any {
@@ -142,9 +145,9 @@ func TestSnKwKillSwitchesAndGates(t *testing.T) {
 				k.config(t, tc.config)
 			}
 			if tc.latch != "" {
-				snWrite(t, k.dk.kwLatchPath(), tc.latch)
+				snWrite(t, k.dk.KwLatchPath(), tc.latch)
 			}
-			if got := k.dk.kwHeadlessDisabled(); got != tc.want {
+			if got := k.dk.KwHeadlessDisabled(); got != tc.want {
 				t.Errorf("kwHeadlessDisabled = %q, want %q", got, tc.want)
 			}
 		})
@@ -155,24 +158,24 @@ func TestSnKwForegroundNeedsTheSetting(t *testing.T) {
 	// the non-headless decision (the desktop mod's timer) is off until the
 	// user turned keepwarm_auto on, and a kill switch still wins
 	k := newSnKw(t, nil)
-	if k.dk.kwEnabled() {
+	if k.dk.KwEnabled() {
 		t.Error("enabled without the setting")
 	}
 	k.config(t, `{"keepwarm_auto": true}`)
-	if !k.dk.kwEnabled() {
+	if !k.dk.KwEnabled() {
 		t.Error("not enabled with the setting")
 	}
 	k.env["TOKEN_OPTIMIZER_KEEPWARM"] = "0"
-	if k.dk.kwEnabled() {
+	if k.dk.KwEnabled() {
 		t.Error("kill switch ignored")
 	}
-	in := dkKwIn{sid: "s1", ctx: int64(500000), idle: 3300, model: "claude-sonnet-4-5", lifetime: dkKwLifetime,
-		five: 10.0, week: 10.0, now: platform.PtNow(), haveRows: true}
-	if d := k.dk.kwDecide(in); dkKwGet(d, "action") != "stop" || dkKwGet(d, "reason") != "off" {
+	in := keepwarm.DkKwIn{Sid: "s1", Ctx: int64(500000), Idle: 3300, Model: "claude-sonnet-4-5", Lifetime: keepwarm.DkKwLifetime,
+		Five: 10.0, Week: 10.0, Now: platform.PtNow(), HaveRows: true}
+	if d := k.dk.KwDecide(in); keepwarm.DkKwGet(d, "action") != "stop" || keepwarm.DkKwGet(d, "reason") != "off" {
 		t.Errorf("decision with the kill switch: %s", pyx.JsonDumps(d, true, true))
 	}
-	in.headless = true
-	if d := k.dk.kwDecide(in); dkKwGet(d, "action") != "stop" || dkKwGet(d, "reason") != "kill-switch" {
+	in.Headless = true
+	if d := k.dk.KwDecide(in); keepwarm.DkKwGet(d, "action") != "stop" || keepwarm.DkKwGet(d, "reason") != "kill-switch" {
 		t.Errorf("headless decision with the kill switch: %s", pyx.JsonDumps(d, true, true))
 	}
 }
@@ -185,10 +188,10 @@ func TestSnKwCapCounts(t *testing.T) {
 		return o
 	}
 	left := func(rows []pyx.JsonObj) (pause, session, day int64) {
-		c := dkKwCapCounts(rows, "s1", pauseStart, now)
+		c := keepwarm.DkKwCapCounts(rows, "s1", pauseStart, now)
 		return c[0].V.(int64), c[1].V.(int64), c[2].V.(int64)
 	}
-	if MaxP, MaxS, MaxD := int64(dkKwMaxPause), int64(dkKwMaxSessionDay), int64(dkKwMaxDay); MaxP != 2 || MaxS != 4 || MaxD != 8 {
+	if MaxP, MaxS, MaxD := int64(keepwarm.DkKwMaxPause), int64(keepwarm.DkKwMaxSessionDay), int64(keepwarm.DkKwMaxDay); MaxP != 2 || MaxS != 4 || MaxD != 8 {
 		t.Fatalf("caps changed: %d %d %d (update this test only on purpose)", MaxP, MaxS, MaxD)
 	}
 
@@ -257,66 +260,66 @@ func TestSnKwDecideSpendGuards(t *testing.T) {
 		k.history(t, now-100)
 		return k
 	}
-	base := func() dkKwIn {
-		return dkKwIn{sid: "s1", ctx: int64(500000), idle: 3300, model: "claude-sonnet-4-5", lifetime: dkKwLifetime,
-			five: 10.0, week: 10.0, now: now, headless: true, haveRows: true}
+	base := func() keepwarm.DkKwIn {
+		return keepwarm.DkKwIn{Sid: "s1", Ctx: int64(500000), Idle: 3300, Model: "claude-sonnet-4-5", Lifetime: keepwarm.DkKwLifetime,
+			Five: 10.0, Week: 10.0, Now: now, Headless: true, HaveRows: true}
 	}
 	type tc struct {
 		name  string
-		setup func(k *snKw, t *testing.T, in *dkKwIn)
+		setup func(k *snKw, t *testing.T, in *keepwarm.DkKwIn)
 		want  string // reason; "due" means ping
 	}
 	cases := []tc{
 		{"control: everything in order", nil, "due"},
-		{"pause cap reached", func(k *snKw, t *testing.T, in *dkKwIn) {
-			in.rows = []pyx.JsonObj{snParse(t, mustJSON(snAutoWarm("s1", "a", now-3000))), snParse(t, mustJSON(snAutoWarm("s1", "b", now-2000)))}
+		{"pause cap reached", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) {
+			in.Rows = []pyx.JsonObj{snParse(t, mustJSON(snAutoWarm("s1", "a", now-3000))), snParse(t, mustJSON(snAutoWarm("s1", "b", now-2000)))}
 		}, "cap-pause"},
-		{"session cap reached", func(k *snKw, t *testing.T, in *dkKwIn) {
+		{"session cap reached", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) {
 			for i := 0; i < 4; i++ {
-				in.rows = append(in.rows, snParse(t, mustJSON(snAutoWarm("s1", fmt.Sprint("e", i), now-6000-float64(i)))))
+				in.Rows = append(in.Rows, snParse(t, mustJSON(snAutoWarm("s1", fmt.Sprint("e", i), now-6000-float64(i)))))
 			}
 		}, "cap-session"},
-		{"day cap reached", func(k *snKw, t *testing.T, in *dkKwIn) {
+		{"day cap reached", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) {
 			for i := 0; i < 8; i++ {
-				in.rows = append(in.rows, snParse(t, mustJSON(snAutoWarm(fmt.Sprint("o", i), fmt.Sprint("o", i), now-6000))))
+				in.Rows = append(in.Rows, snParse(t, mustJSON(snAutoWarm(fmt.Sprint("o", i), fmt.Sprint("o", i), now-6000))))
 			}
 		}, "cap-day"},
-		{"a failed proof today", func(k *snKw, t *testing.T, in *dkKwIn) {
+		{"a failed proof today", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) {
 			r := snAutoWarm("s1", "bad", now-7000)
 			r["proof"] = false
-			in.rows = []pyx.JsonObj{snParse(t, mustJSON(r))}
+			in.Rows = []pyx.JsonObj{snParse(t, mustJSON(r))}
 		}, "failed-proof"},
-		{"ledger row from the future", func(k *snKw, t *testing.T, in *dkKwIn) {
-			in.rows = []pyx.JsonObj{snParse(t, mustJSON(snAutoWarm("s1", "f", now+500)))}
+		{"ledger row from the future", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) {
+			in.Rows = []pyx.JsonObj{snParse(t, mustJSON(snAutoWarm("s1", "f", now+500)))}
 		}, "accounting-unavailable"},
-		{"five hour limit", func(k *snKw, t *testing.T, in *dkKwIn) { in.five = 80.0 }, "limits"},
-		{"weekly limit", func(k *snKw, t *testing.T, in *dkKwIn) { in.week = 90.0 }, "limits"},
-		{"meters nonsense", func(k *snKw, t *testing.T, in *dkKwIn) { in.five = -1.0 }, "meters-unknown"},
-		{"meters missing on a subscription", func(k *snKw, t *testing.T, in *dkKwIn) { in.five, in.week = nil, nil }, "meters-unknown"},
-		{"small context", func(k *snKw, t *testing.T, in *dkKwIn) { in.ctx = int64(99_999) }, "small"},
-		{"five minute cache", func(k *snKw, t *testing.T, in *dkKwIn) { in.lifetime = 300 }, "lifetime"},
-		{"unpriced model", func(k *snKw, t *testing.T, in *dkKwIn) { in.model = "some-unknown-model" }, "unpriced"},
-		{"no return history", func(k *snKw, t *testing.T, in *dkKwIn) {
+		{"five hour limit", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) { in.Five = 80.0 }, "limits"},
+		{"weekly limit", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) { in.Week = 90.0 }, "limits"},
+		{"meters nonsense", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) { in.Five = -1.0 }, "meters-unknown"},
+		{"meters missing on a subscription", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) { in.Five, in.Week = nil, nil }, "meters-unknown"},
+		{"small context", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) { in.Ctx = int64(99_999) }, "small"},
+		{"five minute cache", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) { in.Lifetime = 300 }, "lifetime"},
+		{"unpriced model", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) { in.Model = "some-unknown-model" }, "unpriced"},
+		{"no return history", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) {
 			if err := os.Remove(filepath.Join(k.snap, "keepwarm_return_history.json")); err != nil {
 				t.Fatal(err)
 			}
 		}, "no-history"},
-		{"stale return history", func(k *snKw, t *testing.T, in *dkKwIn) { k.history(t, now-8*86400) }, "no-history"},
-		{"too little history", func(k *snKw, t *testing.T, in *dkKwIn) {
+		{"stale return history", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) { k.history(t, now-8*86400) }, "no-history"},
+		{"too little history", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) {
 			snWrite(t, filepath.Join(k.snap, "keepwarm_return_history.json"),
 				mustJSON(map[string]any{"built_at": now - 10, "buckets": map[string]any{"3300": map[string]any{"at_risk": 19, "returned": 19}}}))
 		}, "no-history"},
-		{"return chance too low to pay off", func(k *snKw, t *testing.T, in *dkKwIn) {
+		{"return chance too low to pay off", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) {
 			snWrite(t, filepath.Join(k.snap, "keepwarm_return_history.json"),
 				mustJSON(map[string]any{"built_at": now - 10, "buckets": map[string]any{"3300": map[string]any{"at_risk": 1000, "returned": 1}}}))
 		}, "not-worth-it"},
-		{"tripwire off", func(k *snKw, t *testing.T, in *dkKwIn) {
+		{"tripwire off", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) {
 			snWrite(t, filepath.Join(k.snap, "keepwarm_tripwire.json"), `{"mode": "off", "strikes": 0}`)
 		}, "tripwire"},
-		{"tripwire file damaged", func(k *snKw, t *testing.T, in *dkKwIn) {
+		{"tripwire file damaged", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) {
 			snWrite(t, filepath.Join(k.snap, "keepwarm_tripwire.json"), `{nope`)
 		}, "tripwire"},
-		{"no trends database", func(k *snKw, t *testing.T, in *dkKwIn) {
+		{"no trends database", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) {
 			if err := os.Remove(k.e.TrendsPath); err != nil {
 				t.Fatal(err)
 			}
@@ -324,11 +327,13 @@ func TestSnKwDecideSpendGuards(t *testing.T) {
 				_ = os.Remove(k.e.TrendsPath + ext)
 			}
 		}, "error"},
-		{"proof latch", func(k *snKw, t *testing.T, in *dkKwIn) {
-			snWrite(t, k.dk.kwLatchPath(), "failed headless-x")
+		{"proof latch", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) {
+			snWrite(t, k.dk.KwLatchPath(), "failed headless-x")
 		}, "headless-proof"},
-		{"kill switch", func(k *snKw, t *testing.T, in *dkKwIn) { k.env["TOKEN_OPTIMIZER_KEEPWARM"] = "0" }, "kill-switch"},
-		{"consent declined", func(k *snKw, t *testing.T, in *dkKwIn) { k.config(t, `{"keepwarm_auto": true, "v5_keepwarm": false}`) }, "consent-declined"},
+		{"kill switch", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) { k.env["TOKEN_OPTIMIZER_KEEPWARM"] = "0" }, "kill-switch"},
+		{"consent declined", func(k *snKw, t *testing.T, in *keepwarm.DkKwIn) {
+			k.config(t, `{"keepwarm_auto": true, "v5_keepwarm": false}`)
+		}, "consent-declined"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -337,8 +342,8 @@ func TestSnKwDecideSpendGuards(t *testing.T) {
 			if c.setup != nil {
 				c.setup(k, t, &in)
 			}
-			d := k.dk.kwDecide(in)
-			action, reason := dkKwGet(d, "action"), dkKwGet(d, "reason")
+			d := k.dk.KwDecide(in)
+			action, reason := keepwarm.DkKwGet(d, "action"), keepwarm.DkKwGet(d, "reason")
 			if c.want == "due" {
 				if action != "ping" || reason != "due" {
 					t.Fatalf("control did not ping: %s", pyx.JsonDumps(d, true, true))
@@ -371,20 +376,20 @@ func TestSnKwHeadlessDecisionTimingWindow(t *testing.T) {
 		{9000, "cache-expired"},
 	}
 	for _, tc := range cases {
-		d := k.dk.kwHeadlessDecision(rec(tc.since), now, 10.0, 10.0, nil)
-		if dkKwGet(d, "action") != "stop" || dkKwGet(d, "reason") != tc.reason {
+		d := k.dk.KwHeadlessDecision(rec(tc.since), now, 10.0, 10.0, nil)
+		if keepwarm.DkKwGet(d, "action") != "stop" || keepwarm.DkKwGet(d, "reason") != tc.reason {
 			t.Errorf("%.0fs after the turn: %s, want stop/%s", tc.since, pyx.JsonDumps(d, true, true), tc.reason)
 		}
 	}
 	// a proven ping resets the clock: 100 s after it nothing is due although the turn is old
 	ping := snParse(t, mustJSON(map[string]any{"session_id": "s1", "action": "warm", "status": "ok", "proof": true, "ts": now - 100}))
-	if d := k.dk.kwHeadlessDecision(rec(3400), now, 10.0, 10.0, []pyx.JsonObj{ping}); dkKwGet(d, "reason") != "not-due" {
+	if d := k.dk.KwHeadlessDecision(rec(3400), now, 10.0, 10.0, []pyx.JsonObj{ping}); keepwarm.DkKwGet(d, "reason") != "not-due" {
 		t.Errorf("after a proven ping: %s", pyx.JsonDumps(d, true, true))
 	}
 	// 5 minute caches are never warmed
 	short := snParse(t, mustJSON(map[string]any{"session_id": "s1", "last_turn_ts": now - 3400,
 		"prefix_proxy": 500000, "model": "claude-sonnet-4-5", "ttl_kind": "5m"}))
-	if d := k.dk.kwHeadlessDecision(short, now, 10.0, 10.0, nil); dkKwGet(d, "action") != "stop" {
+	if d := k.dk.KwHeadlessDecision(short, now, 10.0, 10.0, nil); keepwarm.DkKwGet(d, "action") != "stop" {
 		t.Errorf("5m cache pinged: %s", pyx.JsonDumps(d, true, true))
 	}
 }
@@ -393,71 +398,71 @@ func TestSnKwHeadlessDecisionTimingWindow(t *testing.T) {
 func TestSnKwTickDisabledSpendsNothing(t *testing.T) {
 	k := newSnKw(t, map[string]string{"TOKEN_OPTIMIZER_KEEPWARM": "0"})
 	// an armed session that would be eligible if the gate were open
-	snWrite(t, k.dk.sidecarPath(), mustJSON(map[string]any{"session_id": "s1", "state": "armed", "ts": platform.PtNow() - 3300,
+	snWrite(t, k.dk.SidecarPath(), mustJSON(map[string]any{"session_id": "s1", "state": "armed", "ts": platform.PtNow() - 3300,
 		"last_turn_ts": platform.PtNow() - 3300, "model": "claude-sonnet-4-5", "prefix_proxy": 500000, "ttl_kind": "1h",
 		"transcript_path": filepath.Join(t.TempDir(), "t.jsonl"), "pings_fired": []any{}})+"\n")
 
-	c := &ssCtx{home: k.e.ClaudeDir, snap: k.snap, env: k.e.Env}
-	x := &mcScEnv{c: c, e: k.e, dk: k.dk}
+	c := &settings.SsCtx{Home: k.e.ClaudeDir, Snap: k.snap, Env: k.e.Env}
+	x := &keepwarm.McScEnv{C: c, E: k.e, Dk: k.dk}
 
 	var code int
-	snCapture(t, func() { code = mcKwTickMain(x, []string{"--quiet"}) })
+	snCapture(t, func() { code = keepwarm.McKwTickMain(x, []string{"--quiet"}) })
 	if code != 0 {
 		t.Fatalf("tick exit %d (why: %s)", code, pyx.AvWhy)
 	}
-	if _, ok := snRead(t, k.dk.ledgerPath()); ok {
+	if _, ok := snRead(t, k.dk.LedgerPath()); ok {
 		t.Error("a ledger row was written with the gate closed")
 	}
-	if _, err := os.Stat(k.dk.kwLatchPath()); !os.IsNotExist(err) {
+	if _, err := os.Stat(k.dk.KwLatchPath()); !os.IsNotExist(err) {
 		t.Error("a ping latch was published with the gate closed")
 	}
-	logText, _ := snRead(t, filepath.Join(k.snap, mcKwtLogName))
+	logText, _ := snRead(t, filepath.Join(k.snap, keepwarm.McKwtLogName))
 	if !strings.Contains(logText, `"allowed": false`) || !strings.Contains(logText, `"reason": "kill-switch"`) ||
 		!strings.Contains(logText, `"fired": 0`) {
 		t.Errorf("tick log: %q", logText)
 	}
-	if stamp, ok := snRead(t, filepath.Join(k.snap, mcKwtStampName)); !ok || !strings.Contains(stamp, `"allowed": false`) {
+	if stamp, ok := snRead(t, filepath.Join(k.snap, keepwarm.McKwtStampName)); !ok || !strings.Contains(stamp, `"allowed": false`) {
 		t.Errorf("tick stamp: %q", stamp)
 	}
 
 	// the dry run says the same and writes nothing but the lock
-	c.out.Reset()
-	if code := mcKwTickMain(x, []string{"--dry-run"}); code != 0 {
+	c.Out.Reset()
+	if code := keepwarm.McKwTickMain(x, []string{"--dry-run"}); code != 0 {
 		t.Fatalf("dry run exit %d", code)
 	}
-	if out := c.out.String(); !strings.Contains(out, `"allowed": false`) || !strings.Contains(out, `"fired": 0`) {
+	if out := c.Out.String(); !strings.Contains(out, `"allowed": false`) || !strings.Contains(out, `"fired": 0`) {
 		t.Errorf("dry run output: %q", out)
 	}
-	if _, ok := snRead(t, k.dk.ledgerPath()); ok {
+	if _, ok := snRead(t, k.dk.LedgerPath()); ok {
 		t.Error("dry run wrote a ledger row")
 	}
 }
 
 func TestSnKwTickLogRotationKeepsTheNewestHalf(t *testing.T) {
 	k := newSnKw(t, nil)
-	x := &mcScEnv{c: &ssCtx{snap: k.snap}, e: k.e, dk: k.dk}
-	kt := &mcKwt{x: x, dk: k.dk, snap: k.snap}
-	path := filepath.Join(k.snap, mcKwtLogName)
+	x := &keepwarm.McScEnv{C: &settings.SsCtx{Snap: k.snap}, E: k.e, Dk: k.dk}
+	kt := &keepwarm.McKwt{X: x, Dk: k.dk, Snap: k.snap}
+	path := filepath.Join(k.snap, keepwarm.McKwtLogName)
 
 	// under the limit: untouched
 	small := strings.Repeat("{\"n\": 1}\n", 10)
 	snWrite(t, path, small)
-	kt.rotateLog()
+	kt.RotateLog()
 	if got, _ := snRead(t, path); got != small {
 		t.Error("a small log was rotated")
 	}
 
 	// over the limit: keeps the tail from a line start
 	var sb strings.Builder
-	for i := 0; sb.Len() <= mcKwtLogMaxBytes+100; i++ {
+	for i := 0; sb.Len() <= keepwarm.McKwtLogMaxBytes+100; i++ {
 		fmt.Fprintf(&sb, "{\"line\": %08d, \"pad\": \"%s\"}\n", i, strings.Repeat("x", 50))
 	}
 	full := sb.String()
 	snWrite(t, path, full)
-	kt.rotateLog()
+	kt.RotateLog()
 	got, _ := snRead(t, path)
-	if len(got) > mcKwtLogMaxBytes/2 || len(got) < mcKwtLogMaxBytes/2-200 {
-		t.Errorf("rotated size %d, want about %d", len(got), mcKwtLogMaxBytes/2)
+	if len(got) > keepwarm.McKwtLogMaxBytes/2 || len(got) < keepwarm.McKwtLogMaxBytes/2-200 {
+		t.Errorf("rotated size %d, want about %d", len(got), keepwarm.McKwtLogMaxBytes/2)
 	}
 	if !strings.HasSuffix(full, got) || !strings.HasPrefix(got, "{\"line\": ") {
 		t.Error("rotation did not keep the newest complete lines")

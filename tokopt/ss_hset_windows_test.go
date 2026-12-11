@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -25,14 +27,14 @@ func TestSsHSetReplacesVerbLineOfPreviousRoot(t *testing.T) {
 	}
 
 	c, settings := ssTestCtx(t, filepath.Join(t.TempDir(), "plugin"))
-	root := filepath.Join(c.env.ClaudeDir, "token-optimizer")
+	root := filepath.Join(c.Env.ClaudeDir, "token-optimizer")
 	rootSlash := strings.ReplaceAll(root, `\`, "/")
 	snWrite(t, filepath.Join(root, "hooks", "hooks.json"),
 		`{"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "`+tmpl+`"}]}]}}`)
 
 	// a previous root: replaced by the current one
 	snWrite(t, settings, settingsWith(line("C:/old/plugin")))
-	if res := ssHSetSetupAllHooks(c); res.failed || res.added != 1 {
+	if res := settingspkg.SsHSetSetupAllHooks(c); res.Failed || res.Added != 1 {
 		t.Fatalf("previous root: got %+v, want one replacement", res)
 	}
 	got, _ := snRead(t, settings)
@@ -45,7 +47,7 @@ func TestSsHSetReplacesVerbLineOfPreviousRoot(t *testing.T) {
 
 	// the current root: nothing to do
 	before := got
-	if res := ssHSetSetupAllHooks(c); res.failed || res.added != 0 {
+	if res := settingspkg.SsHSetSetupAllHooks(c); res.Failed || res.Added != 0 {
 		t.Fatalf("current root: got %+v, want no change", res)
 	}
 	if after, _ := snRead(t, settings); after != before {
@@ -54,7 +56,7 @@ func TestSsHSetReplacesVerbLineOfPreviousRoot(t *testing.T) {
 
 	// the current root, the binary's 6.0.x folder: re-pointed
 	snWrite(t, settings, settingsWith(lineIn(rootSlash, platform.LegacyExeRel)))
-	if res := ssHSetSetupAllHooks(c); res.failed || res.added != 1 {
+	if res := settingspkg.SsHSetSetupAllHooks(c); res.Failed || res.Added != 1 {
 		t.Fatalf("former folder: got %+v, want one replacement", res)
 	}
 	got, _ = snRead(t, settings)

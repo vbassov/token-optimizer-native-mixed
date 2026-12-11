@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package keepwarm
 
 // dk_kw_policy_windows.go: the keep-warm policy of `measure.py
 // keepwarm-decide`: keepwarm_auto.decide / health_block / _cap_counts /
@@ -34,14 +34,14 @@ import (
 )
 
 const (
-	dkKwMaxPause      = 2       // MAX_PER_PAUSE
-	dkKwMaxSessionDay = 4       // MAX_PER_SESSION_DAY
-	dkKwMaxDay        = 8       // MAX_PER_DAY
+	DkKwMaxPause      = 2       // MAX_PER_PAUSE
+	DkKwMaxSessionDay = 4       // MAX_PER_SESSION_DAY
+	DkKwMaxDay        = 8       // MAX_PER_DAY
 	dkKwMargin        = 3       // MARGIN
 	dkKwDay           = 86400   // DAY
-	dkKwLifetime      = 3600    // CACHE_LIFETIME
+	DkKwLifetime      = 3600    // CACHE_LIFETIME
 	dkKwMinContext    = 100_000 // MIN_CONTEXT
-	dkKwHeadlessStop  = "Headless keep-warm stopped for this installation: a warm-up failed the cache proof."
+	DkKwHeadlessStop  = "Headless keep-warm stopped for this installation: a warm-up failed the cache proof."
 )
 
 // dkKwBuckets is BUCKETS.
@@ -56,17 +56,17 @@ func dkKwOff(s string) bool {
 	return false
 }
 
-func (c *dkModCtx) env(key string) (string, bool) { return c.e.LookupEnv(key) }
+func (c *DkModCtx) Env(key string) (string, bool) { return c.E.LookupEnv(key) }
 
 // ---- values --------------------------------------------------------------------
 
 // dkKwTuple is a Python tuple (only hashed, never printed).
 type dkKwTuple []any
 
-// dkKwKey is a canonical string for a hashable value: equal keys for values
+// DkKwKey is a canonical string for a hashable value: equal keys for values
 // Python's set / dict treat as equal (1 == 1.0 == True). Unhashable values
 // raise TypeError; NaN (equal only to itself) hands off.
-func dkKwKey(v any) string {
+func DkKwKey(v any) string {
 	wrap := func(s string) string { return strconv.Itoa(len(s)) + ":" + s }
 	floatKey := func(f float64) string {
 		switch {
@@ -109,11 +109,11 @@ func dkKwKey(v any) string {
 		var b strings.Builder
 		b.WriteString("t")
 		for _, e := range x {
-			b.WriteString(wrap(dkKwKey(e)))
+			b.WriteString(wrap(DkKwKey(e)))
 		}
 		return b.String()
 	case []any, pyx.JsonObj:
-		dkModRaise("TypeError")
+		DkModRaise("TypeError")
 	}
 	pyx.PtQFail("hash of an unexpected type")
 	return ""
@@ -141,23 +141,23 @@ func dkKwArith(v any) float64 {
 		}
 		f, _ := new(big.Float).SetInt(n).Float64()
 		if math.IsInf(f, 0) {
-			dkModRaise("OverflowError")
+			DkModRaise("OverflowError")
 		}
 		return f
 	}
-	dkModRaise("TypeError")
+	DkModRaise("TypeError")
 	return 0
 }
 
 // dkKwCmp is a <=> b for Python numbers (exact across int and float);
 // anything else raises TypeError. ordered=false when a NaN is involved.
 func dkKwCmp(a, b any) (int, bool) {
-	na, okA := dkModNumOf(a)
-	nb, okB := dkModNumOf(b)
+	na, okA := DkModNumOf(a)
+	nb, okB := DkModNumOf(b)
 	if !okA || !okB {
-		dkModRaise("TypeError")
+		DkModRaise("TypeError")
 	}
-	return dkModCmpN(na, nb)
+	return DkModCmpN(na, nb)
 }
 
 func dkKwLT(a, b any) bool { c, ok := dkKwCmp(a, b); return ok && c < 0 }
@@ -173,11 +173,11 @@ func dkKwIsNum(v any) bool {
 	return false
 }
 
-// dkKwGet is row[key] (KeyError when missing).
-func dkKwGet(o pyx.JsonObj, key string) any {
+// DkKwGet is row[key] (KeyError when missing).
+func DkKwGet(o pyx.JsonObj, key string) any {
 	v, has := pyx.JsonObjGet(o, key)
 	if !has {
-		dkModRaise("KeyError")
+		DkModRaise("KeyError")
 	}
 	return v
 }
@@ -186,8 +186,8 @@ func dkKwGet(o pyx.JsonObj, key string) any {
 
 // dkKwCaps is _caps(pause, session, day).
 func dkKwCaps(pause, session, day int64) pyx.JsonObj {
-	return pyx.JsonObj{{K: "pause_left", V: max(0, dkKwMaxPause-pause)}, {K: "session_day_left", V: max(0, dkKwMaxSessionDay-session)},
-		{K: "day_left", V: max(0, dkKwMaxDay-day)}}
+	return pyx.JsonObj{{K: "pause_left", V: max(0, DkKwMaxPause-pause)}, {K: "session_day_left", V: max(0, DkKwMaxSessionDay-session)},
+		{K: "day_left", V: max(0, DkKwMaxDay-day)}}
 }
 
 // dkKwAutoRows is _auto_rows(rows).
@@ -195,8 +195,8 @@ func dkKwAutoRows(rows []pyx.JsonObj) []pyx.JsonObj {
 	var out []pyx.JsonObj
 	for _, r := range rows {
 		src := pyx.PtQGet(r, "source", nil)
-		if (dkModStrIs(src, "claude-code-mod") || dkModStrIs(src, "keepwarm-headless")) &&
-			dkModStrIs(pyx.PtQGet(r, "action", nil), "warm") && pyx.PtQGet(r, "auto", nil) == true {
+		if (DkModStrIs(src, "claude-code-mod") || DkModStrIs(src, "keepwarm-headless")) &&
+			DkModStrIs(pyx.PtQGet(r, "action", nil), "warm") && pyx.PtQGet(r, "auto", nil) == true {
 			out = append(out, r)
 		}
 	}
@@ -214,12 +214,12 @@ func dkKwAttemptID(r pyx.JsonObj) any {
 	return dkKwTuple{pyx.PtQGet(r, "session_id", nil), pyx.PtQGet(r, "ts", nil)}
 }
 
-// dkKwCapCounts is _cap_counts(rows, session_id, pause_start, now).
-func dkKwCapCounts(rows []pyx.JsonObj, sid any, pauseStart, now float64) pyx.JsonObj {
+// DkKwCapCounts is _cap_counts(rows, session_id, pause_start, now).
+func DkKwCapCounts(rows []pyx.JsonObj, sid any, pauseStart, now float64) pyx.JsonObj {
 	cancelled := map[string]bool{}
 	for _, r := range rows {
-		if dkModStrIs(pyx.PtQGet(r, "status", nil), "cancelled") {
-			cancelled[dkKwKey(dkKwAttemptID(r))] = true
+		if DkModStrIs(pyx.PtQGet(r, "status", nil), "cancelled") {
+			cancelled[DkKwKey(dkKwAttemptID(r))] = true
 		}
 	}
 	type attempt struct {
@@ -228,7 +228,7 @@ func dkKwCapCounts(rows []pyx.JsonObj, sid any, pauseStart, now float64) pyx.Jso
 	}
 	attempts := map[string]attempt{}
 	for _, r := range dkKwAutoRows(rows) {
-		k := dkKwKey(dkKwAttemptID(r))
+		k := DkKwKey(dkKwAttemptID(r))
 		if cancelled[k] {
 			continue
 		}
@@ -237,17 +237,17 @@ func dkKwCapCounts(rows []pyx.JsonObj, sid any, pauseStart, now float64) pyx.Jso
 		default:
 			continue
 		}
-		ts := dkModFloat(dkKwGet(r, "ts"))
+		ts := DkModFloat(DkKwGet(r, "ts"))
 		if a, has := attempts[k]; !has || ts < a.ts {
 			attempts[k] = attempt{pyx.PtQGet(r, "session_id", nil), ts}
 		}
 	}
 	var pause, session, day int64
 	for _, a := range attempts {
-		if dkModEq(a.sid, sid) && pauseStart <= a.ts && a.ts <= now {
+		if DkModEq(a.sid, sid) && pauseStart <= a.ts && a.ts <= now {
 			pause++
 		}
-		if dkModEq(a.sid, sid) && now-dkKwDay <= a.ts && a.ts <= now {
+		if DkModEq(a.sid, sid) && now-dkKwDay <= a.ts && a.ts <= now {
 			session++
 		}
 		if now-dkKwDay <= a.ts && a.ts <= now {
@@ -265,14 +265,14 @@ func dkKwFailed(rows []pyx.JsonObj, now float64, days int64, sid any, anySid boo
 		if pyx.PtQGet(r, "proof", nil) != false {
 			continue
 		}
-		ts := dkModFloat(dkKwGet(r, "ts"))
+		ts := DkModFloat(DkKwGet(r, "ts"))
 		if !(now-float64(days*dkKwDay) <= ts && ts <= now) {
 			continue
 		}
-		if !anySid && !dkModEq(pyx.PtQGet(r, "session_id", nil), sid) {
+		if !anySid && !DkModEq(pyx.PtQGet(r, "session_id", nil), sid) {
 			continue
 		}
-		seen[dkKwKey(dkKwAttemptID(r))] = true
+		seen[DkKwKey(dkKwAttemptID(r))] = true
 	}
 	return len(seen)
 }
@@ -293,7 +293,7 @@ func dkKwFloatOr0(v any) float64 {
 
 // dkKwRound6 is round(f, 6) (a non-finite float comes back unchanged).
 func dkKwRound6(f float64) float64 {
-	if !dkModFinite64(f) {
+	if !DkModFinite64(f) {
 		return f
 	}
 	return pyx.RoundN(pyx.Fl(f), 6).F
@@ -301,13 +301,13 @@ func dkKwRound6(f float64) float64 {
 
 // dkKwIntOr0 is `int(v)` with TypeError / ValueError read as 0.
 func dkKwIntOr0(v any) (n int64) {
-	dkModTryOnly(func() { n = dkModIntOf(v) }, "TypeError", "ValueError")
+	dkModTryOnly(func() { n = DkModIntOf(v) }, "TypeError", "ValueError")
 	return n
 }
 
 // kwPingCostEst is facade._keepwarm_ping_cost_est(prefix, model) for any
 // prefix / model value.
-func (c *dkModCtx) kwPingCostEst(prefix, model any) float64 {
+func (c *DkModCtx) kwPingCostEst(prefix, model any) float64 {
 	m := ""
 	if pyx.PtQTruthy(model) {
 		s, ok := model.(string)
@@ -316,18 +316,18 @@ func (c *dkModCtx) kwPingCostEst(prefix, model any) float64 {
 		}
 		m = s
 	}
-	return c.pingCostEst(dkKwIntOr0(prefix), m)
+	return c.PingCostEst(dkKwIntOr0(prefix), m)
 }
 
 // kwSpendSummary is keepwarm_spend_summary(days, now, rows): the ping count
 // and net_usd (the rest of the summary is not read here).
-func (c *dkModCtx) kwSpendSummary(rows []pyx.JsonObj, days int64, now float64) (int64, float64) {
+func (c *DkModCtx) kwSpendSummary(rows []pyx.JsonObj, days int64, now float64) (int64, float64) {
 	cutoff := now - float64(float64(days)*86400.0)
 	outcomes := map[string][]float64{}
 	for _, r := range rows {
 		switch st, _ := pyx.PtQGet(r, "status", nil).(string); st {
 		case "ok", "error", "timeout", "cancelled":
-			k := dkKwKey(dkKwTuple{dkModOr(pyx.PtQGet(r, "session_id", nil), "unknown"), pyx.PtQGet(r, "action_id", nil)})
+			k := DkKwKey(dkKwTuple{DkModOr(pyx.PtQGet(r, "session_id", nil), "unknown"), pyx.PtQGet(r, "action_id", nil)})
 			outcomes[k] = append(outcomes[k], dkKwFloatOr0(pyx.PtQGet(r, "ts", int64(0))))
 		}
 	}
@@ -340,18 +340,18 @@ func (c *dkModCtx) kwSpendSummary(rows []pyx.JsonObj, days int64, now float64) (
 			continue
 		}
 		st, _ := pyx.PtQGet(r, "status", nil).(string) // "" (no branch) for a non-str status
-		sid := dkModOr(pyx.PtQGet(r, "session_id", nil), "unknown")
+		sid := DkModOr(pyx.PtQGet(r, "session_id", nil), "unknown")
 		switch st {
 		case "ok", "error", "timeout":
-			cost := dkModFloat(dkModOr(pyx.PtQGet(r, "cost_usd", 0.0), 0.0))
+			cost := DkModFloat(DkModOr(pyx.PtQGet(r, "cost_usd", 0.0), 0.0))
 			if cost <= 0 && pyx.PtQTruthy(pyx.PtQGet(r, "prefix_proxy", nil)) {
 				cost = c.kwPingCostEst(pyx.PtQGet(r, "prefix_proxy", nil), pyx.PtQGet(r, "model", nil))
 			}
 			spend += cost
 			pings++
-			dkKwKey(sid) // per_session.setdefault(sid, ...)
+			DkKwKey(sid) // per_session.setdefault(sid, ...)
 		case "firing":
-			k := dkKwKey(dkKwTuple{sid, pyx.PtQGet(r, "action_id", nil)})
+			k := DkKwKey(dkKwTuple{sid, pyx.PtQGet(r, "action_id", nil)})
 			claimed := false
 			for i, t := range outcomes[k] {
 				if t >= ts-0.001 {
@@ -361,23 +361,23 @@ func (c *dkModCtx) kwSpendSummary(rows []pyx.JsonObj, days int64, now float64) (
 				}
 			}
 			if !claimed {
-				spend += dkModFloat(dkModOr(pyx.PtQGet(r, "est_cost_usd", 0.0), 0.0))
+				spend += DkModFloat(DkModOr(pyx.PtQGet(r, "est_cost_usd", 0.0), 0.0))
 				pings++
-				dkKwKey(sid)
+				DkKwKey(sid)
 			}
 		case "realized":
 			if key := pyx.PtQGet(r, "pause_key", nil); key != nil {
-				k := dkKwKey(key)
+				k := DkKwKey(key)
 				if seenRealized[k] {
 					continue
 				}
 				seenRealized[k] = true
 			}
-			realized += dkModFloat(dkModOr(pyx.PtQGet(r, "realized_usd", 0.0), 0.0))
-			dkKwKey(sid)
+			realized += DkModFloat(DkModOr(pyx.PtQGet(r, "realized_usd", 0.0), 0.0))
+			DkKwKey(sid)
 		case "loss":
 			if key := pyx.PtQGet(r, "pause_key", nil); key != nil {
-				k := dkKwKey(key)
+				k := DkKwKey(key)
 				if seenLoss[k] {
 					continue
 				}
@@ -389,21 +389,21 @@ func (c *dkModCtx) kwSpendSummary(rows []pyx.JsonObj, days int64, now float64) (
 }
 
 // kwVerifiedSummary is keepwarm_economics.verified_summary(facade, days, now).
-func (c *dkModCtx) kwVerifiedSummary(days int64, now float64) (int64, float64) {
-	db, ok := platform.SqlConnectRO(c.e.TrendsPath, 150*time.Millisecond)
+func (c *DkModCtx) kwVerifiedSummary(days int64, now float64) (int64, float64) {
+	db, ok := platform.SqlConnectRO(c.E.TrendsPath, 150*time.Millisecond)
 	if !ok {
-		dkModRaise("OperationalError")
+		DkModRaise("OperationalError")
 	}
 	res, err := db.Query("SELECT pause_key FROM savings_events WHERE event_type = 'keepwarm_estimated' AND pause_key IS NOT NULL")
 	db.Close()
-	dkModDB(err)
+	DkModDB(err)
 	keys := map[string]bool{}
 	for _, row := range res {
-		keys[dkKwKey(row[0])] = true
+		keys[DkKwKey(row[0])] = true
 	}
 	var rows []pyx.JsonObj
-	for _, r := range c.loadLedgerRows() {
-		if !dkModStrIs(pyx.PtQGet(r, "status", nil), "realized") || keys[dkKwKey(pyx.PtQGet(r, "pause_key", nil))] {
+	for _, r := range c.LoadLedgerRows() {
+		if !DkModStrIs(pyx.PtQGet(r, "status", nil), "realized") || keys[DkKwKey(pyx.PtQGet(r, "pause_key", nil))] {
 			rows = append(rows, r)
 		}
 	}
@@ -413,8 +413,8 @@ func (c *dkModCtx) kwVerifiedSummary(days int64, now float64) (int64, float64) {
 // ---- gates ---------------------------------------------------------------------
 
 // kwTripwireMode is keepwarm_tripwire_mode().
-func (c *dkModCtx) kwTripwireMode() string {
-	path := filepath.Join(c.snap, "keepwarm_tripwire.json")
+func (c *DkModCtx) KwTripwireMode() string {
+	path := filepath.Join(c.Snap, "keepwarm_tripwire.json")
 	if _, err := os.Stat(path); err != nil {
 		if cls, _ := dkModOSClass(err); cls == "FileNotFoundError" || cls == "NotADirectoryError" || cls == "OSError" {
 			return "sustain" // Path.exists() is False
@@ -443,8 +443,8 @@ func (c *dkModCtx) kwTripwireMode() string {
 
 // kwTripReason is _trip_reason(facade, now, summary): have=false computes
 // the summary.
-func (c *dkModCtx) kwTripReason(now float64, have bool, pings int64, net float64) string {
-	if c.kwTripwireMode() == "off" {
+func (c *DkModCtx) kwTripReason(now float64, have bool, pings int64, net float64) string {
+	if c.KwTripwireMode() == "off" {
 		return "tripwire"
 	}
 	if !have {
@@ -457,13 +457,13 @@ func (c *dkModCtx) kwTripReason(now float64, have bool, pings int64, net float64
 }
 
 // kwLLMPingDisabled is _keepwarm_llm_ping_disabled(os.environ).
-func (c *dkModCtx) kwLLMPingDisabled() bool {
+func (c *DkModCtx) KwLLMPingDisabled() bool {
 	low := func(s string) string { return strings.ToLower(pyx.StripSpace(s)) }
-	kw, ok := c.env("TOKEN_OPTIMIZER_KEEPWARM")
+	kw, ok := c.Env("TOKEN_OPTIMIZER_KEEPWARM")
 	if !ok {
 		kw = "1"
 	}
-	disable, _ := c.env("TOKEN_OPTIMIZER_KEEPWARM_DISABLE")
+	disable, _ := c.Env("TOKEN_OPTIMIZER_KEEPWARM_DISABLE")
 	if dkKwOff(low(kw)) {
 		return true
 	}
@@ -471,13 +471,13 @@ func (c *dkModCtx) kwLLMPingDisabled() bool {
 	case "1", "true", "yes", "on":
 		return true
 	}
-	old, set := c.env("TOKEN_OPTIMIZER_KEEPWARM_ALLOW_LLM_PING")
+	old, set := c.Env("TOKEN_OPTIMIZER_KEEPWARM_ALLOW_LLM_PING")
 	return set && dkKwOff(low(old))
 }
 
 // kwEnabled is keepwarm_auto._enabled(facade).
-func (c *dkModCtx) kwEnabled() bool {
-	return quality.ReadConfigFlag(c.e.Env, "keepwarm_auto", false) == true && !c.kwLLMPingDisabled()
+func (c *DkModCtx) KwEnabled() bool {
+	return quality.ReadConfigFlag(c.E.Env, "keepwarm_auto", false) == true && !c.KwLLMPingDisabled()
 }
 
 // dkKwJSONSaysAPI is _keepwarm_json_says_api(path): "api", "subscription" or "".
@@ -507,31 +507,31 @@ func dkKwJSONSaysAPI(path string) string {
 }
 
 // kwBillingMode is keepwarm_billing_mode(): "api" or "subscription".
-func (c *dkModCtx) kwBillingMode() string {
+func (c *DkModCtx) KwBillingMode() string {
 	for _, k := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"} {
-		if v, ok := c.env(k); ok && pyx.StripSpace(v) != "" {
+		if v, ok := c.Env(k); ok && pyx.StripSpace(v) != "" {
 			return "api"
 		}
 	}
-	if dkKwJSONSaysAPI(filepath.Join(c.e.Home, ".claude.json")) == "api" {
+	if dkKwJSONSaysAPI(filepath.Join(c.E.Home, ".claude.json")) == "api" {
 		return "api"
 	}
-	if dkKwJSONSaysAPI(filepath.Join(c.e.ClaudeDir, "settings.json")) == "api" {
+	if dkKwJSONSaysAPI(filepath.Join(c.E.ClaudeDir, "settings.json")) == "api" {
 		return "api"
 	}
 	return "subscription"
 }
 
 // kwConsent is keepwarm_consent().
-func (c *dkModCtx) kwConsent() string {
-	v := quality.ReadConfigFlag(c.e.Env, "v5_keepwarm", nil)
+func (c *DkModCtx) KwConsent() string {
+	v := quality.ReadConfigFlag(c.E.Env, "v5_keepwarm", nil)
 	if b, isB := v.(bool); isB {
 		if b {
 			return "enabled"
 		}
 		return "declined"
 	}
-	if s, isS := quality.ReadConfigFlag(c.e.Env, "keepwarm_consent", "unasked").(string); isS {
+	if s, isS := quality.ReadConfigFlag(c.E.Env, "keepwarm_consent", "unasked").(string); isS {
 		switch s {
 		case "unasked", "asked", "declined", "enabled":
 			return s
@@ -541,32 +541,32 @@ func (c *dkModCtx) kwConsent() string {
 }
 
 // kwPreferenceDisabled is keepwarm_safety._headless_preference_disabled(facade, os.environ).
-func (c *dkModCtx) kwPreferenceDisabled() string {
-	if v, _ := c.env("TOKEN_OPTIMIZER_KEEPWARM_PING"); v != "" {
+func (c *DkModCtx) kwPreferenceDisabled() string {
+	if v, _ := c.Env("TOKEN_OPTIMIZER_KEEPWARM_PING"); v != "" {
 		return "ping-process"
 	}
-	if c.kwLLMPingDisabled() {
+	if c.KwLLMPingDisabled() {
 		return "kill-switch"
 	}
-	hl, ok := c.env("TOKEN_OPTIMIZER_KEEPWARM_HEADLESS")
+	hl, ok := c.Env("TOKEN_OPTIMIZER_KEEPWARM_HEADLESS")
 	if !ok {
 		hl = "on"
 	}
-	if dkKwOff(strings.ToLower(pyx.StripSpace(hl))) || quality.ReadConfigFlag(c.e.Env, "keepwarm_auto", nil) == false {
+	if dkKwOff(strings.ToLower(pyx.StripSpace(hl))) || quality.ReadConfigFlag(c.E.Env, "keepwarm_auto", nil) == false {
 		return "settings-disabled"
 	}
-	if c.kwConsent() == "declined" {
+	if c.KwConsent() == "declined" {
 		return "consent-declined"
 	}
 	return ""
 }
 
-func (c *dkModCtx) kwLatchPath() string { return filepath.Join(c.snap, "keepwarm-headless-unproved") }
+func (c *DkModCtx) KwLatchPath() string { return filepath.Join(c.Snap, "keepwarm-headless-unproved") }
 
 // kwLatchReason is keepwarm_safety._headless_latch_reason(facade) ("" = None).
 // Python's open() reports no winerror, so no read is retried.
-func (c *dkModCtx) kwLatchReason() string {
-	path := c.kwLatchPath()
+func (c *DkModCtx) kwLatchReason() string {
+	path := c.KwLatchPath()
 	if platform.IsSymlink(path) {
 		return "headless-proof"
 	}
@@ -609,7 +609,7 @@ func dkKwReadChars(f *os.File, n int) (string, error, bool) {
 	var out []rune
 	buf := make([]byte, 8192)
 	eof := false
-	for !eof && utf8.RuneCountInString(dkModUniversal(string(out))) <= n {
+	for !eof && utf8.RuneCountInString(DkModUniversal(string(out))) <= n {
 		k, err := f.Read(buf)
 		pending = append(pending, buf[:k]...)
 		if err == io.EOF {
@@ -629,7 +629,7 @@ func dkKwReadChars(f *os.File, n int) (string, error, bool) {
 			pending = pending[size:]
 		}
 	}
-	text := dkModUniversal(string(out))
+	text := DkModUniversal(string(out))
 	if r := []rune(text); len(r) > n {
 		text = string(r[:n])
 	}
@@ -637,7 +637,7 @@ func dkKwReadChars(f *os.File, n int) (string, error, bool) {
 }
 
 // kwHeadlessDisabled is keepwarm_safety.headless_disabled(facade) ("" = None).
-func (c *dkModCtx) kwHeadlessDisabled() string {
+func (c *DkModCtx) KwHeadlessDisabled() string {
 	if r := c.kwPreferenceDisabled(); r != "" {
 		return r
 	}
@@ -646,8 +646,8 @@ func (c *dkModCtx) kwHeadlessDisabled() string {
 
 // kwReadHistory is keepwarm_auto._read_history(facade): {} on a read or
 // decode error.
-func (c *dkModCtx) kwReadHistory() any {
-	f := platform.PtQReadJSON(filepath.Join(c.snap, "keepwarm_return_history.json"), false)
+func (c *DkModCtx) KwReadHistory() any {
+	f := platform.PtQReadJSON(filepath.Join(c.Snap, "keepwarm_return_history.json"), false)
 	if f.State != platform.JsonFileOK {
 		return pyx.JsonObj{}
 	}
@@ -658,169 +658,169 @@ func (c *dkModCtx) kwReadHistory() any {
 func dkKwDictGet(d any, key string, def any) any {
 	o, isD := d.(pyx.JsonObj)
 	if !isD {
-		dkModRaise("AttributeError")
+		DkModRaise("AttributeError")
 	}
 	return pyx.PtQGet(o, key, def)
 }
 
 // ---- decide ----------------------------------------------------------------------
 
-// dkKwIn is decide()'s arguments.
-type dkKwIn struct {
-	sid        any
-	ctx        any
-	idle       float64
-	model      any
-	lifetime   int64
-	five, week any
-	now        float64
-	headless   bool
-	rows       []pyx.JsonObj
-	haveRows   bool // rows is not None
+// DkKwIn is decide()'s arguments.
+type DkKwIn struct {
+	Sid        any
+	Ctx        any
+	Idle       float64
+	Model      any
+	Lifetime   int64
+	Five, Week any
+	Now        float64
+	Headless   bool
+	Rows       []pyx.JsonObj
+	HaveRows   bool // rows is not None
 }
 
 // kwDecide is keepwarm_auto.decide(facade, ...).
-func (c *dkModCtx) kwDecide(in dkKwIn) (res pyx.JsonObj) {
+func (c *DkModCtx) KwDecide(in DkKwIn) (res pyx.JsonObj) {
 	out := pyx.JsonObj{{K: "action", V: "stop"}, {K: "reason", V: "error"}, {K: "p_return", V: 0.0}, {K: "ping_cost_usd", V: 0.0},
 		{K: "avoided_usd", V: 0.0}, {K: "caps", V: dkKwCaps(0, 0, 0)}}
 	// except Exception: the result built so far, with reason "error"
-	if dkModTry(func() { res = c.kwDecideRun(in, &out) }) != "" {
-		return dkModSet(out, "reason", "error")
+	if DkModTry(func() { res = c.kwDecideRun(in, &out) }) != "" {
+		return DkModSet(out, "reason", "error")
 	}
 	return res
 }
 
 // kwDecideRun is decide's try block; *outp is the result it builds (as it
 // stands when an exception escapes).
-func (c *dkModCtx) kwDecideRun(in dkKwIn, outp *pyx.JsonObj) pyx.JsonObj {
+func (c *DkModCtx) kwDecideRun(in DkKwIn, outp *pyx.JsonObj) pyx.JsonObj {
 	out := *outp
 	defer func() { *outp = out }()
-	stop := func(reason string) pyx.JsonObj { return dkModSet(out, "reason", reason) }
-	now := in.now
-	if in.headless {
-		if reason := c.kwHeadlessDisabled(); reason != "" {
+	stop := func(reason string) pyx.JsonObj { return DkModSet(out, "reason", reason) }
+	now := in.Now
+	if in.Headless {
+		if reason := c.KwHeadlessDisabled(); reason != "" {
 			return stop(reason)
 		}
-	} else if !c.kwEnabled() {
+	} else if !c.KwEnabled() {
 		return stop("off")
 	}
 	if trip := c.kwTripReason(now, false, 0, 0); trip != "" {
 		return stop(trip)
 	}
-	if in.lifetime != dkKwLifetime {
+	if in.Lifetime != DkKwLifetime {
 		return stop("lifetime")
 	}
-	if dkKwLT(in.ctx, int64(dkKwMinContext)) {
+	if dkKwLT(in.Ctx, int64(dkKwMinContext)) {
 		return stop("small")
 	}
-	if !c.isPriced(in.model) {
+	if !c.IsPriced(in.Model) {
 		return stop("unpriced")
 	}
-	for _, pct := range []any{in.five, in.week} {
+	for _, pct := range []any{in.Five, in.Week} {
 		if pct == nil {
 			continue
 		}
-		if !dkKwIsNum(pct) || !dkModFinite64(dkKwArith(pct)) || dkKwLT(pct, int64(0)) {
+		if !dkKwIsNum(pct) || !DkModFinite64(dkKwArith(pct)) || dkKwLT(pct, int64(0)) {
 			return stop("meters-unknown")
 		}
 	}
-	if (in.five != nil && dkKwGE(in.five, int64(80))) || (in.week != nil && dkKwGE(in.week, int64(90))) {
+	if (in.Five != nil && dkKwGE(in.Five, int64(80))) || (in.Week != nil && dkKwGE(in.Week, int64(90))) {
 		return stop("limits")
 	}
-	if (in.five == nil || in.week == nil) && c.kwBillingMode() != "api" {
+	if (in.Five == nil || in.Week == nil) && c.KwBillingMode() != "api" {
 		return stop("meters-unknown")
 	}
-	if !dkModFinite64(in.idle) || in.idle < 0 {
+	if !DkModFinite64(in.Idle) || in.Idle < 0 {
 		return out
 	}
-	rows := in.rows
-	if !in.haveRows {
+	rows := in.Rows
+	if !in.HaveRows {
 		var reason string
-		if rows, reason = c.readLedgerStrict(); reason != "" {
+		if rows, reason = c.ReadLedgerStrict(); reason != "" {
 			return stop(reason)
 		}
 	}
 	for _, r := range dkKwAutoRows(rows) {
-		if stamp := dkModFloat(dkKwGet(r, "ts")); !dkModFinite64(stamp) || stamp > now {
+		if stamp := DkModFloat(DkKwGet(r, "ts")); !DkModFinite64(stamp) || stamp > now {
 			return stop("accounting-unavailable")
 		}
 	}
-	caps := dkKwCapCounts(rows, in.sid, now-in.idle, now)
-	out = dkModSet(out, "caps", caps)
+	caps := DkKwCapCounts(rows, in.Sid, now-in.Idle, now)
+	out = DkModSet(out, "caps", caps)
 	for i, reason := range []string{"cap-pause", "cap-session", "cap-day"} {
 		if caps[i].V.(int64) == 0 {
 			return stop(reason)
 		}
 	}
-	if dkKwFailed(rows, now, 1, in.sid, false) > 0 {
+	if dkKwFailed(rows, now, 1, in.Sid, false) > 0 {
 		return stop("failed-proof")
 	}
-	history := c.kwReadHistory()
+	history := c.KwReadHistory()
 	if age := now - dkKwArith(dkKwDictGet(history, "built_at", int64(0))); !(0 <= age && age <= 7*dkKwDay) {
 		return stop("no-history")
 	}
 	bucket := dkKwBuckets[0]
 	for _, b := range dkKwBuckets[1:] {
-		if math.Abs(float64(b)-in.idle) < math.Abs(float64(bucket)-in.idle) {
+		if math.Abs(float64(b)-in.Idle) < math.Abs(float64(bucket)-in.Idle) {
 			bucket = b
 		}
 	}
 	counts := dkKwDictGet(dkKwDictGet(history, "buckets", pyx.JsonObj{}), strconv.FormatInt(bucket, 10), pyx.JsonObj{})
-	atRisk, okA := dkModPyInt(dkKwDictGet(counts, "at_risk", nil))
-	returned, okR := dkModPyInt(dkKwDictGet(counts, "returned", nil))
+	atRisk, okA := DkModPyInt(dkKwDictGet(counts, "at_risk", nil))
+	returned, okR := DkModPyInt(dkKwDictGet(counts, "returned", nil))
 	if !okA || !okR || atRisk < 20 || returned < 0 || returned > atRisk {
 		return stop("no-history")
 	}
 	probability := float64(returned) / float64(atRisk+10)
-	ctx, isInt := dkModPyInt(in.ctx)
+	ctx, isInt := DkModPyInt(in.Ctx)
 	if !isInt {
 		pyx.PtQFail("decide() with a context that is not an int")
 	}
-	model := in.model.(string) // _is_priced_model accepted it
-	ping := c.pingCostEst(ctx, model)
-	if full := c.cost(model, 1000, 0, ctx, 0, 0, 0); full > ping {
+	model := in.Model.(string) // _is_priced_model accepted it
+	ping := c.PingCostEst(ctx, model)
+	if full := c.Cost(model, 1000, 0, ctx, 0, 0, 0); full > ping {
 		ping = full
 	}
-	avoided := c.cost(model, 0, 0, 0, ctx, ctx, 0) - c.cost(model, 0, 0, ctx, 0, 0, 0)
-	if !dkModFinite64(ping) || ping <= 0 || !dkModFinite64(avoided) || avoided <= 0 {
+	avoided := c.Cost(model, 0, 0, 0, ctx, ctx, 0) - c.Cost(model, 0, 0, ctx, 0, 0, 0)
+	if !DkModFinite64(ping) || ping <= 0 || !DkModFinite64(avoided) || avoided <= 0 {
 		return out
 	}
-	out = dkModSet(out, "p_return", probability)
-	out = dkModSet(out, "ping_cost_usd", ping)
-	out = dkModSet(out, "avoided_usd", avoided)
+	out = DkModSet(out, "p_return", probability)
+	out = DkModSet(out, "ping_cost_usd", ping)
+	out = DkModSet(out, "avoided_usd", avoided)
 	if float64(probability*avoided) < float64(dkKwMargin*ping) {
 		return stop("not-worth-it")
 	}
-	out = dkModSet(out, "action", "ping")
+	out = DkModSet(out, "action", "ping")
 	return stop("due")
 }
 
 // ---- health ----------------------------------------------------------------------
 
 // kwHealth is keepwarm_auto.health_block(facade).
-func (c *dkModCtx) kwHealth() pyx.JsonObj {
+func (c *DkModCtx) kwHealth() pyx.JsonObj {
 	cfg := pyx.JsonObj{{K: "state", V: "off"}, {K: "reason", V: "off"}, {K: "pings_7d", V: int64(0)}, {K: "proof_failed_7d", V: int64(0)},
 		{K: "net_usd_7d", V: nil}, {K: "caps", V: dkKwCaps(0, 0, 0)}}
-	if dkModTry(func() { c.kwHealthRun(&cfg) }) != "" {
+	if DkModTry(func() { c.kwHealthRun(&cfg) }) != "" {
 		// except Exception: the block built so far, stopped for accounting
 		state := pyx.PtQGet(cfg, "state", nil)
-		if dkModStrIs(state, "on") {
+		if DkModStrIs(state, "on") {
 			state = "stopped"
 		}
-		cfg = dkModSet(dkModSet(cfg, "reason", "accounting-unavailable"), "state", state)
-		if dkModStrIs(pyx.PtQGet(cfg, "headless_state", nil), "on") {
-			cfg = dkModSet(dkModSet(cfg, "headless_state", "stopped"), "headless_reason", "accounting-unavailable")
+		cfg = DkModSet(DkModSet(cfg, "reason", "accounting-unavailable"), "state", state)
+		if DkModStrIs(pyx.PtQGet(cfg, "headless_state", nil), "on") {
+			cfg = DkModSet(DkModSet(cfg, "headless_state", "stopped"), "headless_reason", "accounting-unavailable")
 		}
 	}
 	return cfg
 }
 
 // kwHealthRun is health_block's try block: it fills *cfgp.
-func (c *dkModCtx) kwHealthRun(cfgp *pyx.JsonObj) {
+func (c *DkModCtx) kwHealthRun(cfgp *pyx.JsonObj) {
 	cfg := *cfgp
 	defer func() { *cfgp = cfg }()
-	enabled := c.kwEnabled()
-	headless := c.kwHeadlessDisabled()
+	enabled := c.KwEnabled()
+	headless := c.KwHeadlessDisabled()
 	state, reason := "off", "off"
 	if enabled {
 		state, reason = "on", "enabled"
@@ -833,23 +833,23 @@ func (c *dkModCtx) kwHealthRun(cfgp *pyx.JsonObj) {
 	case "headless-proof":
 		hstate = "stopped"
 	}
-	cfg = dkModSet(dkModSet(dkModSet(dkModSet(cfg, "state", state), "reason", reason), "headless_state", hstate),
+	cfg = DkModSet(DkModSet(DkModSet(DkModSet(cfg, "state", state), "reason", reason), "headless_state", hstate),
 		"headless_reason", hreason)
 	now := platform.PtNow()
-	rows := c.loadLedgerRows()
+	rows := c.LoadLedgerRows()
 	pings, net := c.kwVerifiedSummary(7, now)
 	failed := dkKwFailed(rows, now, 7, nil, true)
-	caps := dkKwCapCounts(rows, nil, now, now)
-	cfg = dkModSet(dkModSet(dkModSet(dkModSet(cfg, "pings_7d", pings), "net_usd_7d", net), "proof_failed_7d", int64(failed)),
+	caps := DkKwCapCounts(rows, nil, now, now)
+	cfg = DkModSet(DkModSet(DkModSet(DkModSet(cfg, "pings_7d", pings), "net_usd_7d", net), "proof_failed_7d", int64(failed)),
 		"caps", caps)
 	if trip := c.kwTripReason(now, true, pings, net); trip != "" {
 		st := "off"
 		if enabled {
 			st = "stopped"
 		}
-		cfg = dkModSet(dkModSet(cfg, "state", st), "reason", trip)
+		cfg = DkModSet(DkModSet(cfg, "state", st), "reason", trip)
 		if hstate == "on" {
-			cfg = dkModSet(dkModSet(cfg, "headless_state", "stopped"), "headless_reason", trip)
+			cfg = DkModSet(DkModSet(cfg, "headless_state", "stopped"), "headless_reason", trip)
 		}
 	}
 }

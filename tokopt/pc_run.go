@@ -22,6 +22,10 @@ import (
 	"os"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -36,8 +40,6 @@ const (
 
 	pcMeasureStdinCap = 65536     // measure._read_stdin_hook_input's default
 	pcWideStdinCap    = 1_000_000 // hook_io / quality-cache: read(1_000_000)
-	pcCaptureBudgetS  = 14.0      // _COMPACT_CAPTURE_BUDGET_DEFAULT_S
-	pcPostBudgetS     = 8.0       // quality-cache: _install_hook_budget(8)
 )
 
 // pcKindOf names the command: "capture" (PreCompact), "failure" (StopFailure),
@@ -84,25 +86,25 @@ func pcStdinCap(kind string) int {
 }
 
 // runCompact is the hook for the commands above.
-func runCompact(plan hookPlan, args []string) int {
+func runCompact(plan settings.HookPlan, args []string) int {
 	now := time.Now()
 	kind := pcKindOfArgs(args)
 	if kind == "" {
-		return rgSkip("compact", "unknown_args", now)
+		return codemap.RgSkip("compact", "unknown_args", now)
 	}
-	in := rgNativeStdin(pcStdinCap(kind))
+	in := codemap.RgNativeStdin(pcStdinCap(kind))
 	if in == nil {
-		return rgSkip("compact", kind+":no_stdin", now)
+		return codemap.RgSkip("compact", kind+":no_stdin", now)
 	}
 	platform.PtWhy = ""
-	if !in.eof {
-		return rgSkip("compact", kind+":stdin", now)
+	if !in.Eof {
+		return codemap.RgSkip("compact", kind+":stdin", now)
 	}
-	if pcNativeTo(kind, in.buf, now, ptTextStdout(os.Stdout), os.Stderr) {
-		hookTrace(pcNativeLabel)
+	if pcNativeTo(kind, in.Buf, now, checkpoint.PtTextStdout(os.Stdout), os.Stderr) {
+		codemap.HookTrace(pcNativeLabel)
 		return 0
 	}
-	return rgSkip("compact", kind+":"+platform.PtHandOffReason("plan"), now)
+	return codemap.RgSkip("compact", kind+":"+platform.PtHandOffReason("plan"), now)
 }
 
 // pcNativeTo answers one payload (true) or skips it (false, nothing written).
@@ -112,7 +114,7 @@ func pcNativeTo(kind string, data []byte, now time.Time, stdout, stderr io.Write
 		platform.PtHandOff("payload")
 		return false
 	}
-	return rgSafe(func() bool {
+	return codemap.RgSafe(func() bool {
 		done, err := platform.SkipValue(func() bool { return pcNativeKind(kind, in, now, stdout, stderr) })
 		if err != nil {
 			platform.PtHandOff(kind + "_" + quality.PtQWhyCode(platform.SkipWhy(err)))
@@ -127,13 +129,13 @@ func pcNativeKind(kind string, in map[string]any, now time.Time, stdout, stderr 
 	case "clear":
 		return pcClearNativeTo(in, stdout, stderr)
 	case "post":
-		return pcPostNativeTo(in, now, stdout, stderr)
+		return checkpoint.PcPostNativeTo(in, now, stdout, stderr)
 	case "dynamic":
-		return pcDynamicNativeTo(in, now, stdout, stderr)
+		return checkpoint.PcDynamicNativeTo(in, now, stdout, stderr)
 	case "capture":
-		return pcCaptureNativeTo(in, "auto", now, stderr)
+		return checkpoint.PcCaptureNativeTo(in, "auto", now, stderr)
 	case "failure":
-		return pcCaptureNativeTo(in, "stop-failure", now, stderr)
+		return checkpoint.PcCaptureNativeTo(in, "stop-failure", now, stderr)
 	}
 	platform.PtHandOff("unknown_kind")
 	return false

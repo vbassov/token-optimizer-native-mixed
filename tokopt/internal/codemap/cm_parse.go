@@ -1,4 +1,4 @@
-package main
+package codemap
 
 // cm_parse.go: codemap_index.parse_file (FileFacts) for Python and JS/TS.
 

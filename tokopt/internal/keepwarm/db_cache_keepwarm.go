@@ -1,4 +1,4 @@
-package main
+package keepwarm
 
 // db_cache_keepwarm.go: the keep-warm parts of the dashboard's cache_health card (unit "cache",
 // see db_cache_windows.go): cache_health["keepwarm"] and cache_health["keepwarm_auto"].
@@ -29,6 +29,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
@@ -37,16 +39,16 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-func dbCacheThrow(why string) { panic(dbcore.DbCacheRaise{Why: why}) }
+func DbCacheThrow(why string) { panic(dbcore.DbCacheRaise{Why: why}) }
 
-// dbCacheTry runs fn as a `try: ... except Exception:` block: raised reports a dbcore.DbCacheRaise.
-func dbCacheTry(fn func()) (raised bool) {
+// DbCacheTry runs fn as a `try: ... except Exception:` block: raised reports a dbcore.DbCacheRaise.
+func DbCacheTry(fn func()) (raised bool) {
 	_, raised = platform.CatchAs[dbcore.DbCacheRaise](fn)
 	return raised
 }
 
-// dbCacheUniversalNewlines is text-mode reading's newline translation.
-func dbCacheUniversalNewlines(s string) string {
+// DbCacheUniversalNewlines is text-mode reading's newline translation.
+func DbCacheUniversalNewlines(s string) string {
 	if strings.Contains(s, "\r") {
 		s = strings.ReplaceAll(s, "\r\n", "\n")
 		s = strings.ReplaceAll(s, "\r", "\n")
@@ -54,8 +56,8 @@ func dbCacheUniversalNewlines(s string) string {
 	return s
 }
 
-// dbCacheKeepwarmBlock is keepwarm_cache_health_block(days=30) on Windows.
-func dbCacheKeepwarmBlock() pyx.JsonObj {
+// DbCacheKeepwarmBlock is keepwarm_cache_health_block(days=30) on Windows.
+func DbCacheKeepwarmBlock() pyx.JsonObj {
 	return pyx.JsonObj{{K: "state", V: "platform-gap"}, {K: "runtime", V: "claude"}, {K: "platform", V: "Windows"},
 		{K: "note", V: "Keep-warm is unavailable on Windows."}}
 }
@@ -76,14 +78,14 @@ func dbCacheCaps(pause, session, day int64) pyx.JsonObj {
 		{K: "day_left", V: left(dbCacheMaxPerDay, day)}}
 }
 
-// dbCacheKeepwarmAuto mirrors keepwarm_auto.health_block(facade).
-func dbCacheKeepwarmAuto(c *dbcore.DbCtx) pyx.JsonObj {
+// DbCacheKeepwarmAuto mirrors keepwarm_auto.health_block(facade).
+func DbCacheKeepwarmAuto(c *dbcore.DbCtx) pyx.JsonObj {
 	cfg := pyx.JsonObj{{K: "state", V: "off"}, {K: "reason", V: "off"}, {K: "pings_7d", V: int64(0)}, {K: "proof_failed_7d", V: int64(0)},
 		{K: "net_usd_7d", V: nil}, {K: "caps", V: dbCacheCaps(0, 0, 0)}}
 	set := func(k string, v any) { dbcore.DbPricingSetKey(&cfg, k, v) }
-	if dbCacheTry(func() {
+	if DbCacheTry(func() {
 		enabled := dbCacheKWEnabled(c)
-		headless := dbCacheHeadlessDisabled(c)
+		headless := DbCacheHeadlessDisabled(c)
 		state, reason := "off", "off"
 		if enabled {
 			state, reason = "on", "enabled"
@@ -104,7 +106,7 @@ func dbCacheKeepwarmAuto(c *dbcore.DbCtx) pyx.JsonObj {
 		set("headless_state", hs)
 		set("headless_reason", hr)
 		now := dbcore.DbEpoch(c.Now())
-		rows := dbCacheLedgerRows(c)
+		rows := DbCacheLedgerRows(c)
 		pings, net := dbCacheVerifiedSummary(c, rows, 7, now)
 		failed := dbCacheFailedAttempts(rows, now, 7)
 		caps := dbCacheCapCounts(rows, now)
@@ -182,8 +184,8 @@ func dbCacheConsent(c *dbcore.DbCtx) string {
 	return "unasked"
 }
 
-// dbCacheHeadlessDisabled is keepwarm_safety.headless_disabled(facade) ("" = None).
-func dbCacheHeadlessDisabled(c *dbcore.DbCtx) string {
+// DbCacheHeadlessDisabled is keepwarm_safety.headless_disabled(facade) ("" = None).
+func DbCacheHeadlessDisabled(c *dbcore.DbCtx) string {
 	if c.Getenv("TOKEN_OPTIMIZER_KEEPWARM_PING") != "" {
 		return "ping-process"
 	}
@@ -239,7 +241,7 @@ func dbCacheLatchReason(c *dbcore.DbCtx) string {
 	if !utf8.Valid(data) {
 		return "headless-proof" // UnicodeError
 	}
-	text := []rune(dbCacheUniversalNewlines(string(data)))
+	text := []rune(DbCacheUniversalNewlines(string(data)))
 	if len(text) > 128 {
 		text = text[:128]
 	}
@@ -254,7 +256,7 @@ func dbCacheLatchReason(c *dbcore.DbCtx) string {
 		case err != nil:
 			return "accounting-unavailable"
 		}
-		if age := float64(dbcore.DbEpoch(c.Now()) - colStatMtime(fi)); age >= 0 && age < 200 {
+		if age := float64(dbcore.DbEpoch(c.Now()) - ColStatMtime(fi)); age >= 0 && age < 200 {
 			return "headless-busy"
 		}
 	}
@@ -263,14 +265,14 @@ func dbCacheLatchReason(c *dbcore.DbCtx) string {
 
 // ---- the ledger ----------------------------------------------------------------------------
 
-// dbCacheLedgerRows is cache_policy._keepwarm_load_ledger_rows(): the dict rows of
+// DbCacheLedgerRows is cache_policy._keepwarm_load_ledger_rows(): the dict rows of
 // SNAPSHOT_DIR/keepwarm_ledger.jsonl (read_ledger(strict=False)); [] on any OSError.
-func dbCacheLedgerRows(c *dbcore.DbCtx) []pyx.JsonObj {
+func DbCacheLedgerRows(c *dbcore.DbCtx) []pyx.JsonObj {
 	path := filepath.Join(c.SnapshotDir, "keepwarm_ledger.jsonl")
 	var text string
 	var err error
 	for attempt := 0; attempt < 3; attempt++ {
-		text, err = cmReadText(path)
+		text, err = codemap.CmReadText(path)
 		if err == nil || !dbCacheLockedErr(err) {
 			break
 		}
@@ -297,10 +299,10 @@ func dbCacheLedgerRows(c *dbcore.DbCtx) []pyx.JsonObj {
 	return rows
 }
 
-// dbCacheHashKey is a stand-in for hash()/== of a hashable Python value (a set member or dict
+// DbCacheHashKey is a stand-in for hash()/== of a hashable Python value (a set member or dict
 // key): equal values (1 == 1.0 == True) share a key, different types never collide. An
 // unhashable value (list, dict) raises TypeError.
-func dbCacheHashKey(v any) string {
+func DbCacheHashKey(v any) string {
 	switch x := v.(type) {
 	case nil:
 		return "z"
@@ -309,7 +311,7 @@ func dbCacheHashKey(v any) string {
 	case []byte:
 		return "b" + string(x)
 	case []any, pyx.JsonObj, map[string]any:
-		dbCacheThrow("unhashable")
+		DbCacheThrow("unhashable")
 	}
 	n, ok := pyx.PtQNumOf(v)
 	if !ok {
@@ -329,18 +331,18 @@ func dbCacheHashKey(v any) string {
 	return "f" + strconv.FormatFloat(n.F, 'g', -1, 64)
 }
 
-// dbCacheTupleKey is dbCacheHashKey for a tuple of values.
-func dbCacheTupleKey(items ...any) string {
+// DbCacheTupleKey is DbCacheHashKey for a tuple of values.
+func DbCacheTupleKey(items ...any) string {
 	k := "t" + strconv.Itoa(len(items))
 	for _, it := range items {
-		h := dbCacheHashKey(it)
+		h := DbCacheHashKey(it)
 		k += "|" + strconv.Itoa(len(h)) + ":" + h
 	}
 	return k
 }
 
-// dbCacheStatus is row.get("status").
-func dbCacheStatus(row pyx.JsonObj) any { return pyx.PtQGet(row, "status", nil) }
+// DbCacheStatus is row.get("status").
+func DbCacheStatus(row pyx.JsonObj) any { return pyx.PtQGet(row, "status", nil) }
 
 // dbCacheAutoRow is a row of keepwarm_auto._auto_rows(rows).
 func dbCacheAutoRow(row pyx.JsonObj) bool {
@@ -352,23 +354,23 @@ func dbCacheAutoRow(row pyx.JsonObj) bool {
 // dbCacheAttemptID is the hash key of keepwarm_auto._attempt_id(row).
 func dbCacheAttemptID(row pyx.JsonObj) string {
 	if v := pyx.PtQGet(row, "action_id", nil); pyx.PtQTruthy(v) {
-		return dbCacheHashKey(v)
+		return DbCacheHashKey(v)
 	}
 	if v := pyx.PtQGet(row, "attempt_key", nil); pyx.PtQTruthy(v) {
-		return dbCacheHashKey(v)
+		return DbCacheHashKey(v)
 	}
-	return dbCacheTupleKey(pyx.PtQGet(row, "session_id", nil), pyx.PtQGet(row, "ts", nil))
+	return DbCacheTupleKey(pyx.PtQGet(row, "session_id", nil), pyx.PtQGet(row, "ts", nil))
 }
 
 // dbCacheRowTS is float(row['ts']) (KeyError, TypeError and ValueError raise).
 func dbCacheRowTS(row pyx.JsonObj) float64 {
 	v, has := pyx.JsonObjGet(row, "ts")
 	if !has {
-		dbCacheThrow("KeyError: ts")
+		DbCacheThrow("KeyError: ts")
 	}
 	f, code := pyx.FloatAny(v)
 	if code != pyx.FloatOK {
-		dbCacheThrow("float(ts)")
+		DbCacheThrow("float(ts)")
 	}
 	return f
 }
@@ -393,7 +395,7 @@ func dbCacheFailedAttempts(rows []pyx.JsonObj, now float64, days int64) int64 {
 func dbCacheCapCounts(rows []pyx.JsonObj, now float64) pyx.JsonObj {
 	cancelled := map[string]bool{}
 	for _, row := range rows {
-		if dbCacheStatus(row) == "cancelled" {
+		if DbCacheStatus(row) == "cancelled" {
 			cancelled[dbCacheAttemptID(row)] = true
 		}
 	}
@@ -407,7 +409,7 @@ func dbCacheCapCounts(rows []pyx.JsonObj, now float64) pyx.JsonObj {
 			continue
 		}
 		id := dbCacheAttemptID(row)
-		st := dbCacheStatus(row)
+		st := DbCacheStatus(row)
 		if cancelled[id] || !(st == "firing" || st == "ok" || st == "error" || st == "timeout") {
 			continue
 		}
@@ -440,27 +442,27 @@ func dbCacheCapCounts(rows []pyx.JsonObj, now float64) pyx.JsonObj {
 func dbCacheVerifiedSummary(c *dbcore.DbCtx, rows []pyx.JsonObj, days int64, now float64) (int64, float64) {
 	db, err := c.DB()
 	if err != nil {
-		dbCacheThrow("trends.db")
+		DbCacheThrow("trends.db")
 	}
 	res, err := db.Query("SELECT pause_key FROM savings_events WHERE event_type = 'keepwarm_estimated' AND pause_key IS NOT NULL")
 	if err != nil {
-		dbCacheThrow("savings_events")
+		DbCacheThrow("savings_events")
 	}
 	keys := map[string]bool{}
 	for _, r := range res {
-		keys[dbCacheHashKey(r[0])] = true
+		keys[DbCacheHashKey(r[0])] = true
 	}
 	var kept []pyx.JsonObj
 	for _, row := range rows {
-		if dbCacheStatus(row) != "realized" || keys[dbCacheHashKey(pyx.PtQGet(row, "pause_key", nil))] {
+		if DbCacheStatus(row) != "realized" || keys[DbCacheHashKey(pyx.PtQGet(row, "pause_key", nil))] {
 			kept = append(kept, row)
 		}
 	}
 	return dbCacheSpendSummary(c, kept, days, now)
 }
 
-// dbCacheFloatOr0 is float(v or 0.0): ok=false where float() raises.
-func dbCacheFloatOr0(v any) (float64, bool) {
+// DbCacheFloatOr0 is float(v or 0.0): ok=false where float() raises.
+func DbCacheFloatOr0(v any) (float64, bool) {
 	if !pyx.PtQTruthy(v) {
 		return 0, true
 	}
@@ -468,11 +470,11 @@ func dbCacheFloatOr0(v any) (float64, bool) {
 	return f, code == pyx.FloatOK
 }
 
-// dbCacheMustFloatOr0 is float(v or 0.0) outside a try.
-func dbCacheMustFloatOr0(v any) float64 {
-	f, ok := dbCacheFloatOr0(v)
+// DbCacheMustFloatOr0 is float(v or 0.0) outside a try.
+func DbCacheMustFloatOr0(v any) float64 {
+	f, ok := DbCacheFloatOr0(v)
 	if !ok {
-		dbCacheThrow("float()")
+		DbCacheThrow("float()")
 	}
 	return f
 }
@@ -482,7 +484,7 @@ func dbCacheMustFloatOr0(v any) float64 {
 func dbCacheSpendSummary(c *dbcore.DbCtx, rows []pyx.JsonObj, days int64, now float64) (int64, float64) {
 	cutoff := float64(now - float64(float64(days)*86400.0))
 	tsOf := func(r pyx.JsonObj) float64 {
-		f, ok := dbCacheFloatOr0(pyx.PtQGet(r, "ts", int64(0)))
+		f, ok := DbCacheFloatOr0(pyx.PtQGet(r, "ts", int64(0)))
 		if !ok {
 			return 0.0
 		}
@@ -496,10 +498,10 @@ func dbCacheSpendSummary(c *dbcore.DbCtx, rows []pyx.JsonObj, days int64, now fl
 	}
 	outcomes := map[string][]float64{}
 	for _, r := range rows {
-		switch dbCacheStatus(r) {
+		switch DbCacheStatus(r) {
 		case "ok", "error", "timeout", "cancelled":
 			ots := tsOf(r)
-			k := dbCacheTupleKey(sidOf(r), pyx.PtQGet(r, "action_id", nil))
+			k := DbCacheTupleKey(sidOf(r), pyx.PtQGet(r, "action_id", nil))
 			outcomes[k] = append(outcomes[k], ots)
 		}
 	}
@@ -511,19 +513,19 @@ func dbCacheSpendSummary(c *dbcore.DbCtx, rows []pyx.JsonObj, days int64, now fl
 		if ts < cutoff {
 			continue
 		}
-		st := dbCacheStatus(r)
+		st := DbCacheStatus(r)
 		sid := sidOf(r)
 		switch st {
 		case "ok", "error", "timeout":
-			cost := dbCacheMustFloatOr0(pyx.PtQGet(r, "cost_usd", 0.0))
+			cost := DbCacheMustFloatOr0(pyx.PtQGet(r, "cost_usd", 0.0))
 			if cost <= 0 && pyx.PtQTruthy(pyx.PtQGet(r, "prefix_proxy", nil)) {
-				cost = dbCachePingCostEst(c, pyx.PtQGet(r, "prefix_proxy", nil), pyx.PtQGet(r, "model", nil))
+				cost = DbCachePingCostEst(c, pyx.PtQGet(r, "prefix_proxy", nil), pyx.PtQGet(r, "model", nil))
 			}
 			spend = float64(spend + cost)
 			pings++
-			dbCacheHashKey(sid) // per_session.setdefault(sid, ...)
+			DbCacheHashKey(sid) // per_session.setdefault(sid, ...)
 		case "firing":
-			k := dbCacheTupleKey(sid, pyx.PtQGet(r, "action_id", nil))
+			k := DbCacheTupleKey(sid, pyx.PtQGet(r, "action_id", nil))
 			sib := outcomes[k]
 			claimed := false
 			for i, at := range sib { // keepwarm_economics.claim_outcome
@@ -534,10 +536,10 @@ func dbCacheSpendSummary(c *dbcore.DbCtx, rows []pyx.JsonObj, days int64, now fl
 				}
 			}
 			if !claimed {
-				est := dbCacheMustFloatOr0(pyx.PtQGet(r, "est_cost_usd", 0.0))
+				est := DbCacheMustFloatOr0(pyx.PtQGet(r, "est_cost_usd", 0.0))
 				spend = float64(spend + est)
 				pings++
-				dbCacheHashKey(sid)
+				DbCacheHashKey(sid)
 			}
 		case "realized", "loss":
 			seen := seenRealized
@@ -545,15 +547,15 @@ func dbCacheSpendSummary(c *dbcore.DbCtx, rows []pyx.JsonObj, days int64, now fl
 				seen = seenLoss
 			}
 			if key := pyx.PtQGet(r, "pause_key", nil); key != nil {
-				h := dbCacheHashKey(key)
+				h := DbCacheHashKey(key)
 				if seen[h] {
 					continue
 				}
 				seen[h] = true
 			}
 			if st == "realized" {
-				realized = float64(realized + dbCacheMustFloatOr0(pyx.PtQGet(r, "realized_usd", 0.0)))
-				dbCacheHashKey(sid)
+				realized = float64(realized + DbCacheMustFloatOr0(pyx.PtQGet(r, "realized_usd", 0.0)))
+				DbCacheHashKey(sid)
 			}
 		}
 	}
@@ -564,10 +566,10 @@ func dbCacheSpendSummary(c *dbcore.DbCtx, rows []pyx.JsonObj, days int64, now fl
 	return pings, pyx.RoundN(pyx.Fl(diff), 6).F
 }
 
-// dbCachePingCostEst is cache_policy._keepwarm_ping_cost_est(prefix_tokens, model): the per-token
+// DbCachePingCostEst is cache_policy._keepwarm_ping_cost_est(prefix_tokens, model): the per-token
 // rates come from the anthropic tier's cards (_keepwarm_derive_pricing), keyed by
 // _keepwarm_model_norm(model).
-func dbCachePingCostEst(c *dbcore.DbCtx, prefixTokens, model any) float64 {
+func DbCachePingCostEst(c *dbcore.DbCtx, prefixTokens, model any) float64 {
 	cards := dbcore.DbPricingTierData(c, "anthropic").Models
 	key := "sonnet"
 	if pyx.PtQTruthy(model) {
@@ -609,7 +611,7 @@ func dbCacheTripwireMode(c *dbcore.DbCtx) string {
 	if err != nil || !utf8.Valid(data) {
 		return "off"
 	}
-	v, err := pyx.JsonLoads(dbCacheUniversalNewlines(string(data)))
+	v, err := pyx.JsonLoads(DbCacheUniversalNewlines(string(data)))
 	if err == pyx.ErrPyJSONUnsure {
 		pyx.PtQFail("db_cache_tripwire_json_unsure")
 	}

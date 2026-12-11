@@ -12,6 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -23,15 +26,9 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-type prrStructBeta struct {
-	e   *platform.Env
-	ev  *quality.PtQPlannedEvent
-	cmd any // command_pattern after redaction
-}
-
 // prrPlanStructBeta resolves the row read-only (false: hand off).
-func prrPlanStructBeta(sid string, tokens int64, summary *codesum.PrrSummary, name, language string, repeat int64) (*prrStructBeta, bool) {
-	return prrTry(func() *prrStructBeta {
+func prrPlanStructBeta(sid string, tokens int64, summary *codesum.PrrSummary, name, language string, repeat int64) (*checkpoint.PrrStructBeta, bool) {
+	return codemap.PrrTry(func() *checkpoint.PrrStructBeta {
 		e, live := quality.PtQualityEnvLive(time.Now())
 		if !live {
 			pyx.PtQFail("structure beta: no quality environment")
@@ -50,7 +47,7 @@ func prrPlanStructBeta(sid string, tokens int64, summary *codesum.PrrSummary, na
 			redact.RdTrace("the credential redactor refused a file name; no structure-map telemetry row is written")
 			return nil // fail closed: the row is not stored, the Read is still answered
 		}
-		return &prrStructBeta{e: e, ev: ev, cmd: cmd}
+		return &checkpoint.PrrStructBeta{E: e, Ev: ev, Cmd: cmd}
 	})
 }
 
@@ -73,13 +70,13 @@ func prrLogUnexpectedTool(snap, toolName string) {
 // run is the INSERT of trends._log_compression_event (errors are swallowed).
 // A trends.db that stays locked past a short wait queues the row for collect
 // (trends_spool.go) instead of holding the Read hook up to 5 s.
-func prrStructBetaRun(b *prrStructBeta) {
-	if b.ev == nil {
+func prrStructBetaRun(b *checkpoint.PrrStructBeta) {
+	if b.Ev == nil {
 		return // _init_trends_db raised: _log_compression_event wrote nothing
 	}
-	path, ok := b.e.TrendsDB()
+	path, ok := b.E.TrendsDB()
 	if !ok {
 		return
 	}
-	store.TrendsWriteOrSpool(path, quality.PtQCompressionRow(b.ev, b.cmd))
+	store.TrendsWriteOrSpool(path, quality.PtQCompressionRow(b.Ev, b.Cmd))
 }

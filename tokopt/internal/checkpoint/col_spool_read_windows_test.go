@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package checkpoint
 
 // Ported from upstream tests/test_spool_drain_before_read.py (f41b3ec2): a
 // capture publishes the session's queued events before it reads the store,

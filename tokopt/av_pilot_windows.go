@@ -18,6 +18,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -26,14 +30,14 @@ import (
 )
 
 func runPilotReport(args []string) int {
-	_, rest := dmCLIFlags(args)
+	_, rest := keepwarm.DmCLIFlags(args)
 	asJSON := false
 	for _, a := range rest {
 		switch a {
 		case "--json":
 			asJSON = true
 		case "-h", "--help":
-			return avPilotSay(mcCmdText(dbcore.ExFindPluginRoot(), "Usage: python3 measure.py pilot-report [--json]\n")+
+			return avPilotSay(keepwarm.McCmdText(dbcore.ExFindPluginRoot(), "Usage: python3 measure.py pilot-report [--json]\n")+
 				"  Weekly pilot report for Slack. --json prints the same data as JSON.\n", 0)
 		default:
 			return avPilotSay("[Error] Unknown pilot-report option: "+a+"\n", 2)
@@ -53,7 +57,7 @@ func runPilotReport(args []string) int {
 }
 
 func avPilotSay(out string, code int) int {
-	_, _ = io.WriteString(ptTextStdout(os.Stdout), out)
+	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), out)
 	return code
 }
 
@@ -484,8 +488,8 @@ func avPilotRouting(snap string) pyx.JsonObj {
 func avPilotTrims(snap string) any {
 	var n int64
 	if avCatch(func() {
-		for _, t := range ssStructLoadTrims(ssStructReadJSONL(filepath.Join(snap, ssStructTrimsFile))) {
-			if !pyx.PtQTruthy(t.closedAt) {
+		for _, t := range settings.SsStructLoadTrims(settings.SsStructReadJSONL(filepath.Join(snap, settings.SsStructTrimsFile))) {
+			if !pyx.PtQTruthy(t.ClosedAt) {
 				n++
 			}
 		}
@@ -500,7 +504,7 @@ func avPilotNudges(path string) pyx.JsonObj {
 	counts := func(followed, total any) pyx.JsonObj {
 		return pyx.JsonObj{{K: "followed", V: followed}, {K: "total", V: total}}
 	}
-	if !ssStructExists(path) {
+	if !settings.SsStructExists(path) {
 		return counts(int64(0), int64(0))
 	}
 	db, ok := platform.SqlConnectRO(path, time.Second)
@@ -566,7 +570,7 @@ func avPilotCollect(x *avCtx) pyx.JsonObj {
 		units = dbSvCapUnitDisclosure(ba)
 	}
 	state := pyx.PtQGet(avPilotDict(ba), "transformation_state", nil)
-	routing := avPilotRouting(x.c.snap)
+	routing := avPilotRouting(x.c.Snap)
 	since := avPilotSinceInstall(data)
 
 	data7 := data
@@ -606,7 +610,7 @@ func avPilotCollect(x *avCtx) pyx.JsonObj {
 		{K: "routing_basis", V: routingBasis},
 		{K: "routing_note", V: routingNote},
 		{K: "routing", V: routing},
-		{K: "setup_trims_applied", V: avPilotTrims(x.c.snap)},
+		{K: "setup_trims_applied", V: avPilotTrims(x.c.Snap)},
 		{K: "nudges", V: avPilotNudges(x.db.TrendsDB)},
 	}
 }

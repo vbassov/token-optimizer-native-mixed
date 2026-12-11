@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package keepwarm
 
 // dk_kw_windows.go: `tokopt keepwarm-decide`, the port of `measure.py
 // keepwarm-decide` (poc_commands -> keepwarm_auto.main). args are the words
@@ -12,7 +12,7 @@ package main
 //
 // `watch SID FD` is the Windows form of the terminal watcher (kwWatch).
 //
-// Exit 75 (dmExitHandoff) before anything is printed or written: a `watch`
+// Exit 75 (DmExitHandoff) before anything is printed or written: a `watch`
 // fd above 2, argparse input this port does not parse exactly (abbreviations, unknown options, -h, missing or malformed
 // values: argparse exits 2), invalid UTF-8 on the headless stdin, and the
 // value shapes named at the pyx.PtQFail calls.
@@ -24,6 +24,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -118,29 +121,29 @@ func dkKwParseArgs(args []string) dkKwValues {
 	return v
 }
 
-func runKeepwarmDecide(args []string) (code int) {
+func RunKeepwarmDecide(args []string) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
-			code = avNoPort(mcPanicWhy(r)) // every hand-off panic, and anything unexpected
+			code = AvNoPort(McPanicWhy(r)) // every hand-off panic, and anything unexpected
 		}
 	}()
-	e, ok := newColEnvLive(time.Now())
+	e, ok := NewColEnvLive(time.Now())
 	if !ok {
-		return avNoPort(mcEnvWhy())
+		return AvNoPort(McEnvWhy())
 	}
-	c := &dkModCtx{e: e, snap: e.SnapDir}
+	c := &DkModCtx{E: e, Snap: e.SnapDir}
 	var out string
-	if class := dkModTry(func() { out, code = c.kwMain(args) }); class != "" {
+	if class := DkModTry(func() { out, code = c.kwMain(args) }); class != "" {
 		// poc_commands.run: `except Exception` prints the class and exits 1.
-		_, _ = io.WriteString(ptTextStdout(os.Stdout), "Token Optimizer: keepwarm-decide failed ("+class+").\n")
+		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), "Token Optimizer: keepwarm-decide failed ("+class+").\n")
 		return 1
 	}
-	_, _ = io.WriteString(ptTextStdout(os.Stdout), out)
+	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), out)
 	return code
 }
 
 // kwMain is keepwarm_auto.main(facade, args): the text to print and the code.
-func (c *dkModCtx) kwMain(args []string) (string, int) {
+func (c *DkModCtx) kwMain(args []string) (string, int) {
 	switch {
 	case len(args) == 2 && args[0] == "set" && (args[1] == "on" || args[1] == "off"):
 		on := args[1] == "on"
@@ -166,8 +169,8 @@ func (c *dkModCtx) kwMain(args []string) (string, int) {
 		return c.kwHeadlessMain(args[1:]), 0
 	}
 	v := dkKwParseArgs(args)
-	res := c.kwDecide(dkKwIn{sid: v.session, ctx: v.ctx, idle: v.idle, model: v.model, lifetime: v.lifetime,
-		five: v.five, week: v.week, now: platform.PtNow()})
+	res := c.KwDecide(DkKwIn{Sid: v.session, Ctx: v.ctx, Idle: v.idle, Model: v.model, Lifetime: v.lifetime,
+		Five: v.five, Week: v.week, Now: platform.PtNow()})
 	if v.asJSON {
 		return pyx.JsonDumps(res, true, false) + "\n", 0
 	}
@@ -179,13 +182,13 @@ func (c *dkModCtx) kwMain(args []string) (string, int) {
 // ps), so _watch_delay returns None on its first call and the watcher
 // returns 0. The fd is checked by os.fstat and closed in `finally`; Python
 // holds 0-2 open, and any other fd it may hold is not known here.
-func (c *dkModCtx) kwWatch(sid, fdArg string) int {
+func (c *DkModCtx) kwWatch(sid, fdArg string) int {
 	n, valid, sure := pyx.IntStr(fdArg)
 	if !sure && !pyx.PtQASCII(pyx.StripSpace(fdArg)) {
 		pyx.PtQFail("a watch fd with non-ASCII characters (int() reads Unicode digits)")
 	}
 	if !valid {
-		dkModRaise("ValueError")
+		DkModRaise("ValueError")
 	}
 	fdErr := "" // what os.fstat(fd) / os.close(fd) raise; "" for an open fd
 	switch {
@@ -204,30 +207,30 @@ func (c *dkModCtx) kwWatch(sid, fdArg string) int {
 	}
 	if !dkKwValidArg(sid) {
 		if fdErr != "" {
-			dkModRaise(fdErr) // raised by os.close in `finally`
+			DkModRaise(fdErr) // raised by os.close in `finally`
 		}
 		return 1
 	}
 	if fdErr != "" {
-		dkModRaise(fdErr) // os.fstat(fd)
+		DkModRaise(fdErr) // os.fstat(fd)
 	}
 	var record pyx.JsonObj
-	for _, arm := range (&mcKwt{dk: c, snap: c.snap}).latestTerminalArms() {
+	for _, arm := range (&McKwt{Dk: c, Snap: c.Snap}).latestTerminalArms() {
 		if arm.sid == sid {
 			record = arm.rec
 		}
 	}
-	disabled := c.kwHeadlessDisabled()
+	disabled := c.KwHeadlessDisabled()
 	if (disabled != "" && disabled != "headless-busy") || record == nil {
 		return 0
 	}
 	sidV, has := pyx.JsonObjGet(record, "session_id")
 	if !has {
-		dkModRaise("KeyError")
+		DkModRaise("KeyError")
 	}
 	ts, has := pyx.JsonObjGet(record, "ts")
 	if !has {
-		dkModRaise("KeyError")
+		DkModRaise("KeyError")
 	}
 	s, _ := sidV.(string) // a valid record's session_id is a str
 	c.kwEndedSince(s, ts) // session_ended(): its value does not matter here
@@ -248,9 +251,9 @@ func dkKwStatusText(h pyx.JsonObj) string {
 		hs = "unknown"
 	}
 	b.WriteString("Automatic keep-warm is " + str(pyx.PtQGet(h, "state", nil)) + " in session and " + str(hs) + " headless.\n")
-	if dkModStrIs(pyx.PtQGet(h, "headless_reason", nil), "headless-proof") {
-		b.WriteString(dkKwHeadlessStop + "\n")
-		b.WriteString(mcCmdText(platform.PtPluginRoot, "Run measure.py keepwarm-decide reset-headless-proof to clear the installation stop.\n"))
+	if DkModStrIs(pyx.PtQGet(h, "headless_reason", nil), "headless-proof") {
+		b.WriteString(DkKwHeadlessStop + "\n")
+		b.WriteString(McCmdText(platform.PtPluginRoot, "Run measure.py keepwarm-decide reset-headless-proof to clear the installation stop.\n"))
 	}
 	b.WriteString("Last 7 days: " + str(pyx.PtQGet(h, "pings_7d", nil)) + " pings, " + str(pyx.PtQGet(h, "proof_failed_7d", nil)) +
 		" failed proofs.\n")
@@ -276,24 +279,24 @@ func dkKwFixed2(f float64) string {
 }
 
 // kwSetFlag is keepwarm_auto._set_flag(facade, enabled).
-func (c *dkModCtx) kwSetFlag(on bool) {
-	_ = quality.ReadConfigFlag(c.e.Env, "keepwarm_auto", false)
-	(&ssCtx{env: c.e.Env}).writeConfigFlag("keepwarm_auto", on)
-	if quality.ReadConfigFlag(c.e.Env, "keepwarm_auto", nil) != on {
-		dkModRaise("OSError") // Keep-warm preference could not be saved
+func (c *DkModCtx) kwSetFlag(on bool) {
+	_ = quality.ReadConfigFlag(c.E.Env, "keepwarm_auto", false)
+	(&settings.SsCtx{Env: c.E.Env}).WriteConfigFlag("keepwarm_auto", on)
+	if quality.ReadConfigFlag(c.E.Env, "keepwarm_auto", nil) != on {
+		DkModRaise("OSError") // Keep-warm preference could not be saved
 	}
 }
 
 // kwResetHeadlessProof is keepwarm_safety.reset_headless_proof(facade) ("" = None).
-func (c *dkModCtx) kwResetHeadlessProof() string {
-	w := c.writerLock()
-	defer w.close()
-	if !w.ok {
+func (c *DkModCtx) kwResetHeadlessProof() string {
+	w := c.WriterLock()
+	defer w.Close()
+	if !w.Ok {
 		return "ledger-locked"
 	}
 	reason := c.kwLatchReason()
 	if reason == "headless-proof" {
-		if err := os.Remove(c.kwLatchPath()); err != nil && !os.IsNotExist(err) {
+		if err := os.Remove(c.KwLatchPath()); err != nil && !os.IsNotExist(err) {
 			return "accounting-unavailable"
 		}
 		return ""

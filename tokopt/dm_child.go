@@ -18,12 +18,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
-
-// dmExitHandoff (colExitHandoff) is the exit code of a case this binary does not
-// handle.
-const dmExitHandoff = 75
 
 // dmExecResult is subprocess.run(..., capture_output=True, text=True).
 type dmExecResult struct {
@@ -129,7 +127,7 @@ func dmChildArgv(child string, args ...string) []string {
 // runChild runs one child to completion; a case it does not handle is logged.
 func (s *dmServer) runChild(env []string, timeout time.Duration, child string, args ...string) dmExecResult {
 	res := s.exec.Run(dmChildArgv(child, args...), env, timeout)
-	if res.Code == dmExitHandoff {
+	if res.Code == keepwarm.DmExitHandoff {
 		s.logRegen("child " + child + " does not handle this: " + pyx.StripSpace(res.Stderr))
 	}
 	return res
@@ -174,13 +172,4 @@ func sortStrings(a []string) {
 			a[j], a[j-1] = a[j-1], a[j]
 		}
 	}
-}
-
-func containsStr(a []string, s string) bool {
-	for _, x := range a {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }

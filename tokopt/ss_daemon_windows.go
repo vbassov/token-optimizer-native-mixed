@@ -30,6 +30,9 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -54,8 +57,8 @@ const (
 var (
 	// ssDmnSandboxed is _daemon_snapshot_sandboxed(): the snapshot override
 	// or a redirected home (both frozen at measure import).
-	ssDmnSandboxed = func(c *ssCtx) bool {
-		return pyx.StripSpace(store.EnvOr(c.env, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || quality.HomeRedirected(c.env)
+	ssDmnSandboxed = func(c *settings.SsCtx) bool {
+		return pyx.StripSpace(store.EnvOr(c.Env, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || quality.HomeRedirected(c.Env)
 	}
 	ssDmnServiceInstalled = quality.PtQServiceInstalled // _daemon_service_installed("Windows")
 	ssDmnVerifyPort       = quality.PtQVerifyDaemonPort // _verify_daemon_port(timeout_seconds=1, retries=1, retry_sleep=0)
@@ -64,52 +67,28 @@ var (
 	ssDmnNow              = time.Now                    // time.time()
 )
 
-// ssDmnRemoteLean is runtime._remote_lean_profile(). The run only starts where
-// remote_host() is "" or "remote" (ssRun skips a cloud / Cowork VM), where
-// is_claude_code_cloud() is False, so the answer is always False here.
-func ssDmnRemoteLean(c *ssCtx) bool {
-	switch strings.ToLower(pyx.StripSpace(store.EnvOr(c.env, "TOKEN_OPTIMIZER_REMOTE_LEAN"))) {
-	case "0", "false", "no", "off":
-		return false
-	}
-	if !platform.PtLocalHost() {
-		pyx.PtQFail("remote host for the lean profile")
-	}
-	return false
-}
-
 // ssDmnNowS is time.time().
 func ssDmnNowS() float64 { return float64(ssDmnNow().UnixNano()) / 1e9 }
 
 // ssDmnThrottleS is _daemon_ensure_throttle_seconds().
-func ssDmnThrottleS(c *ssCtx) float64 {
-	return float64(quality.IntEnv(c.env, "TOKEN_OPTIMIZER_DAEMON_ENSURE_THROTTLE", ssDmnEnsureThrottle))
+func ssDmnThrottleS(c *settings.SsCtx) float64 {
+	return float64(quality.IntEnv(c.Env, "TOKEN_OPTIMIZER_DAEMON_ENSURE_THROTTLE", ssDmnEnsureThrottle))
 }
 
 // ssDmnMeasurePy is str(MEASURE_PY_PATH) (Path(measure.__file__).resolve());
-// once measure.py is gone, the same place (rpPluginScript).
-func ssDmnMeasurePy(c *ssCtx) string {
-	p, _, ok := rpPluginScript(c.plan.root, "measure.py")
+// once measure.py is gone, the same place (settings.RpPluginScript).
+func ssDmnMeasurePy(c *settings.SsCtx) string {
+	p, _, ok := settings.RpPluginScript(c.Plan.Root, "measure.py")
 	if !ok {
 		pyx.PtQFail("measure.py path")
 	}
 	return p
 }
 
-// ssDmnMeasureCLI is _measure_cli() on Windows: `python "<measure.py>"`; the
-// tokopt binary once measure.py is gone (rpMeasureCLI).
-func ssDmnMeasureCLI(c *ssCtx) string {
-	s, ok := rpMeasureCLI(c.plan.root)
-	if !ok {
-		pyx.PtQFail("measure.py path")
-	}
-	return s
-}
-
 // ssDmnVersion is TOKEN_OPTIMIZER_VERSION (_read_plugin_version("0.0.0")):
 // <plugin root>/.claude-plugin/plugin.json "version", stripped, when the
 // resolved measure.py sits at <root>/skills/token-optimizer/scripts/measure.py.
-func ssDmnVersion(c *ssCtx) string {
+func ssDmnVersion(c *settings.SsCtx) string {
 	here := ssDmnMeasurePy(c)
 	dir := here
 	for _, want := range []string{"measure.py", "scripts", "token-optimizer", "skills"} {
@@ -136,18 +115,18 @@ func ssDmnVersion(c *ssCtx) string {
 
 // ---- the sticky install-failed marker ---------------------------------------------------
 
-func ssDmnMarkerPath(c *ssCtx) string { return filepath.Join(c.snap, ssDmnInstallFailed) }
+func ssDmnMarkerPath(c *settings.SsCtx) string { return filepath.Join(c.Snap, ssDmnInstallFailed) }
 
 // ssDmnMarkerPresent is _daemon_install_failed_marker_present(): only a
 // definitive "not found" reads as absent ('unknown' counts as present).
-func ssDmnMarkerPresent(c *ssCtx) bool {
+func ssDmnMarkerPresent(c *settings.SsCtx) bool {
 	_, err := os.Stat(ssDmnMarkerPath(c))
 	return err == nil || !os.IsNotExist(err)
 }
 
 // ssDmnInstallFailedReason is _daemon_install_failed_reason(): the first
 // line of the marker, ok=false for None.
-func ssDmnInstallFailedReason(c *ssCtx) (string, bool) {
+func ssDmnInstallFailedReason(c *settings.SsCtx) (string, bool) {
 	data, err := os.ReadFile(ssDmnMarkerPath(c))
 	if err != nil {
 		return "", false
@@ -163,7 +142,7 @@ func ssDmnInstallFailedReason(c *ssCtx) (string, bool) {
 // ssDmnClearMarker is _clear_daemon_install_failed_marker(): unlink (never a
 // directory, never clearing a read-only attribute, like os.unlink), then a
 // read-back; a marker that stayed earns the stderr warning.
-func ssDmnClearMarker(c *ssCtx) {
+func ssDmnClearMarker(c *settings.SsCtx) {
 	p := ssDmnMarkerPath(c)
 	name, err := windows.UTF16PtrFromString(p)
 	if err == nil {
@@ -177,18 +156,18 @@ func ssDmnClearMarker(c *ssCtx) {
 	}
 	c.Warn("[Token Optimizer] Warning: could not remove " + p + " -- daemon self-heal stays " +
 		"DISABLED until this file is removed (delete it manually, then " +
-		"re-run: " + ssDmnMeasureCLI(c) + " setup-daemon).\n")
+		"re-run: " + ledger.SsDmnMeasureCLI(c) + " setup-daemon).\n")
 }
 
 // ssDmnResurrectionBlocked is _daemon_resurrection_blocked() is not None.
-func ssDmnResurrectionBlocked(c *ssCtx) bool {
+func ssDmnResurrectionBlocked(c *settings.SsCtx) bool {
 	if ssDmnSandboxed(c) {
 		return true
 	}
-	if _, err := os.Stat(filepath.Join(c.snap, ssDmnThrash)); err == nil {
+	if _, err := os.Stat(filepath.Join(c.Snap, ssDmnThrash)); err == nil {
 		return true // tombstoned
 	}
-	if pyx.PtQTruthy(c.readConfigFlag("daemon_disabled", false)) {
+	if pyx.PtQTruthy(c.ReadConfigFlag("daemon_disabled", false)) {
 		return true
 	}
 	return ssDmnMarkerPresent(c)
@@ -196,8 +175,8 @@ func ssDmnResurrectionBlocked(c *ssCtx) bool {
 
 // ssDmnThrottled is `time.time() - float(flag or 0) < throttle`, False where
 // float() raises (the callers' except (TypeError, ValueError): pass).
-func ssDmnThrottled(c *ssCtx, key string) bool {
-	last, ok := quality.PtQFloatOrZero(c.readConfigFlag(key, int64(0)))
+func ssDmnThrottled(c *settings.SsCtx, key string) bool {
+	last, ok := quality.PtQFloatOrZero(c.ReadConfigFlag(key, int64(0)))
 	return ok && ssDmnNowS()-last < ssDmnThrottleS(c)
 }
 

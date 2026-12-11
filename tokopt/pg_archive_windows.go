@@ -20,6 +20,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -106,11 +111,11 @@ func runArchiveCleanup(args []string) int {
 		break
 	}
 	warn := ""
-	code := mcWithContext(func(c *ssCtx, out *strings.Builder) int {
+	code := mcWithContext(func(c *settings.SsCtx, out *strings.Builder) int {
 		line := func(s string) { out.WriteString(s + "\n") }
 		var hours int64
 		hours, warn = pgArchiveRetentionHours()
-		root := filepath.Join(c.snap, "tool-archive")
+		root := filepath.Join(c.Snap, "tool-archive")
 		if pgIsReparse(root) && !pgIsLink(root) {
 			line("[Tool Archive] " + root + " is a junction or other reparse point; not following it. Nothing cleaned.")
 			return 0
@@ -134,7 +139,7 @@ func runArchiveCleanup(args []string) int {
 			n, chars := pgManifestTotals(target)
 			_ = pgRemoveTree(target) // ignore_errors=True
 			line("[Tool Archive] Cleaned session " + clean + ": " + pyx.Itoa64(n) + " results, " +
-				dbDetectComma(chars) + " chars freed.")
+				ledger.DbDetectComma(chars) + " chars freed.")
 			return 0
 		}
 
@@ -167,7 +172,7 @@ func runArchiveCleanup(args []string) int {
 		}
 		h := pyx.Itoa64(hours)
 		if cleaned != 0 {
-			line("[Tool Archive] Cleaned " + pyx.Itoa64(cleaned) + " archived results (" + dbDetectComma(cleanedChars) +
+			line("[Tool Archive] Cleaned " + pyx.Itoa64(cleaned) + " archived results (" + ledger.DbDetectComma(cleanedChars) +
 				" chars) older than " + h + "h.")
 		} else {
 			line("[Tool Archive] No stale archives to clean (all < " + h + "h old).")
@@ -177,8 +182,8 @@ func runArchiveCleanup(args []string) int {
 		}
 		return 0
 	})
-	if code != dmExitHandoff && warn != "" {
-		_, _ = io.WriteString(ptTextStdout(os.Stderr), warn)
+	if code != keepwarm.DmExitHandoff && warn != "" {
+		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), warn)
 	}
 	return code
 }

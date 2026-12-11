@@ -23,6 +23,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -166,9 +171,9 @@ func avNextCachedSummary(x *avCtx) (pyx.JsonObj, any) {
 			}
 		}
 	}
-	paths := []string{filepath.Join(x.c.snap, "status-bar", "global.json")}
+	paths := []string{filepath.Join(x.c.Snap, "status-bar", "global.json")}
 	for _, name := range []string{"dashboard.json", "dashboard_data.json", "savings_summary.json"} {
-		paths = append(paths, filepath.Join(x.c.snap, name))
+		paths = append(paths, filepath.Join(x.c.Snap, name))
 	}
 	for _, path := range paths {
 		st, err := os.Stat(path)
@@ -182,7 +187,7 @@ func avNextCachedSummary(x *avCtx) (pyx.JsonObj, any) {
 			stampV, skew = avStMtime(st), avNextMtimeSkew
 		}
 		if s, ok := stampV.(string); ok {
-			ep, state := quality.IsoEpoch(x.c.env, strings.ReplaceAll(s, "Z", "+00:00"), false)
+			ep, state := quality.IsoEpoch(x.c.Env, strings.ReplaceAll(s, "Z", "+00:00"), false)
 			switch state {
 			case quality.PtQISOOK:
 				stampV = ep
@@ -243,7 +248,7 @@ func avNextCachedPlan(x *avCtx, path string, now time.Time) (pyx.JsonObj, any) {
 	case avISONaiveRe().MatchString(s):
 		return nil, nil // aware now minus a naive stamp: TypeError
 	default:
-		if _, st := quality.IsoEpoch(x.c.env, s, false); st == quality.PtQISOInvalid {
+		if _, st := quality.IsoEpoch(x.c.Env, s, false); st == quality.PtQISOInvalid {
 			return nil, nil
 		}
 		pyx.PtQFail("plan stamp this port does not judge")
@@ -388,8 +393,8 @@ func avNextFileReport(report pyx.JsonObj) avNextReportT {
 func avNextResult(x *avCtx, report avNextReportT, showAll bool) pyx.JsonObj {
 	var counted any
 	avCatch(func() { counted = dbSvCloseHeadline(x.db, true) })
-	declined := avNextRead(filepath.Join(x.c.snap, "next_declined.json"))
-	_, disabled := ssReadMarker(x.c.snap, "routing_removed_at")
+	declined := avNextRead(filepath.Join(x.c.Snap, "next_declined.json"))
+	_, disabled := ssReadMarker(x.c.Snap, "routing_removed_at")
 	disabled = disabled || ssRoutingEnvDisabled()
 	type action struct {
 		o     pyx.JsonObj
@@ -400,7 +405,7 @@ func avNextResult(x *avCtx, report avNextReportT, showAll bool) pyx.JsonObj {
 	hidden := []any{}
 	for _, c := range report.cands {
 		number, isNum := avNumber(c.value)
-		unpricedPlan := ssPyEq(c.id, "apply_safe") && report.hasPlanItems
+		unpricedPlan := ledger.SsPyEq(c.id, "apply_safe") && report.hasPlanItems
 		var inDeclined bool
 		switch id := c.id.(type) {
 		case string:
@@ -410,13 +415,13 @@ func avNextResult(x *avCtx, report avNextReportT, showAll bool) pyx.JsonObj {
 		}
 		inOverlap := false
 		for _, o := range report.overlap {
-			if ssPyEq(c.id, o) {
+			if ledger.SsPyEq(c.id, o) {
 				inOverlap = true
 			}
 		}
 		reason := ""
 		switch {
-		case ssPyEq(c.id, "routing") && disabled:
+		case ledger.SsPyEq(c.id, "routing") && disabled:
 			reason = "routing-off"
 		case inDeclined:
 			reason = "declined"
@@ -436,7 +441,7 @@ func avNextResult(x *avCtx, report avNextReportT, showAll bool) pyx.JsonObj {
 		}
 		actions = append(actions, action{
 			o:    pyx.JsonObj{{K: "id", V: c.id}, {K: "label", V: c.label}, {K: "net_usd_month", V: net}, {K: "bound", V: c.bound}, {K: "basis", V: c.basis}, {K: "how", V: c.how}},
-			firm: ssPyEq(c.bound, "firm"), value: value,
+			firm: ledger.SsPyEq(c.bound, "firm"), value: value,
 		})
 	}
 	sort.SliceStable(actions, func(i, j int) bool {
@@ -543,12 +548,12 @@ func avNextStartRefresh(x *avCtx) {
 	if name := strings.ToLower(filepath.Base(self)); err != nil || strings.HasSuffix(name, ".test") || strings.HasSuffix(name, ".test.exe") {
 		return
 	}
-	argv := []string{self, "next", "--refresh-cache", "--plugin-root", x.c.plan.root}
-	dir := x.c.snap
+	argv := []string{self, "next", "--refresh-cache", "--plugin-root", x.c.Plan.Root}
+	dir := x.c.Snap
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
-	held, release := prrExclusive(filepath.Join(dir, avNextLock), 0)
+	held, release := checkpoint.PrrExclusive(filepath.Join(dir, avNextLock), 0)
 	if !held {
 		return
 	}
@@ -561,8 +566,8 @@ func avNextStartRefresh(x *avCtx) {
 	start := pyx.PtQGet(pending, "start", nil)
 	inHandoff := false
 	if hasAt && 0 <= now-spawnedAt && now-spawnedAt < avNextHandoffSeconds && pyx.PtQTruthy(pidV) && pyx.PtQTruthy(start) {
-		if pid, ok := avPidInt(pidV); ok && pid > 0 && !prrOwnerIsGone(pid) {
-			inHandoff = ssPyEq(avProcessStart(pid), start)
+		if pid, ok := avPidInt(pidV); ok && pid > 0 && !checkpoint.PrrOwnerIsGone(pid) {
+			inHandoff = ledger.SsPyEq(avProcessStart(pid), start)
 		}
 	}
 	if inHandoff {
@@ -589,16 +594,16 @@ func avNextRefreshWorker(x *avCtx) (code int) {
 			code = 1
 		}
 	}()
-	lock := filepath.Join(x.c.snap, avNextLock)
-	if os.MkdirAll(x.c.snap, 0o777) != nil {
+	lock := filepath.Join(x.c.Snap, avNextLock)
+	if os.MkdirAll(x.c.Snap, 0o777) != nil {
 		return 1
 	}
-	held, release := prrExclusive(lock, 0)
+	held, release := checkpoint.PrrExclusive(lock, 0)
 	if !held {
 		return 0
 	}
 	defer release()
-	marker := filepath.Join(x.c.snap, avNextPidMarker)
+	marker := filepath.Join(x.c.Snap, avNextPidMarker)
 	if avEqInt(pyx.PtQGet(avNextRead(marker), "pid", nil), int64(os.Getpid())) {
 		_ = os.Remove(marker)
 	}
@@ -635,7 +640,7 @@ func avNextRefresh(x *avCtx) int {
 	for _, c := range report.cands {
 		cands = append(cands, []any{c.id, c.label, c.value, c.bound, c.basis, c.how})
 	}
-	if avNextWrite(filepath.Join(x.c.snap, avNextReport), pyx.JsonObj{{K: "schema", V: int64(1)}, {K: "as_of", V: report.asOf}, {K: "candidates", V: cands},
+	if avNextWrite(filepath.Join(x.c.Snap, avNextReport), pyx.JsonObj{{K: "schema", V: int64(1)}, {K: "as_of", V: report.asOf}, {K: "candidates", V: cands},
 		{K: "overlap", V: append([]any{}, report.overlap...)}, {K: "has_plan_items", V: report.hasPlanItems}, {K: "items", V: avItemsAny(report.items)}}) != nil {
 		return 1
 	}
@@ -678,15 +683,15 @@ func avNext(x *avCtx, args []string) int {
 			}
 		}
 		if !known {
-			c.Print(mcCmdText(c.plan.root, "Unknown action. Run measure.py next --all."))
+			c.Print(keepwarm.McCmdText(c.Plan.Root, "Unknown action. Run measure.py next --all."))
 			return 2
 		}
-		path := filepath.Join(c.snap, "next_declined.json")
+		path := filepath.Join(c.Snap, "next_declined.json")
 		declined := avNextRead(path)
 		if args[0] == "decline" {
 			declined = quality.JsonObjSet(declined, args[1], time.Now().UTC().Format("2006-01-02"))
 		} else {
-			declined = ssObjDel(declined, args[1])
+			declined = settings.SsObjDel(declined, args[1])
 		}
 		if err := avNextWrite(path, declined); err != nil {
 			c.Print("Token Optimizer: next failed (" + avOSErrClass(err) + ").")
@@ -707,12 +712,12 @@ func avNext(x *avCtx, args []string) int {
 		case "--all":
 			showAll = true
 		default:
-			c.Print(mcCmdText(c.plan.root, "Usage: measure.py next [--json] [--all]"))
+			c.Print(keepwarm.McCmdText(c.Plan.Root, "Usage: measure.py next [--json] [--all]"))
 			return 2
 		}
 	}
 	// _foreground_result
-	file := avNextRead(filepath.Join(c.snap, avNextReport))
+	file := avNextRead(filepath.Join(c.Snap, avNextReport))
 	_, candList := pyx.PtQGet(file, "candidates", nil).([]any)
 	// Reports stored before their item list was kept are rebuilt like a missing one.
 	_, itemList := pyx.PtQGet(file, "items", nil).([]any)
@@ -722,10 +727,10 @@ func avNext(x *avCtx, args []string) int {
 		report = avNextFileReport(file)
 	} else {
 		summary, asOf := avNextCachedSummary(x)
-		plan, planAsOf := avNextCachedPlan(x, filepath.Join(c.snap, avNextPlanName), time.Now())
+		plan, planAsOf := avNextCachedPlan(x, filepath.Join(c.Snap, avNextPlanName), time.Now())
 		if plan == nil {
-			summary = ssObjDel(summary, "skill_listing_budget")
-			summary = ssObjDel(summary, "cache_drop")
+			summary = settings.SsObjDel(summary, "skill_listing_budget")
+			summary = settings.SsObjDel(summary, "cache_drop")
 		}
 		var stamp any
 		for _, s := range []any{asOf, planAsOf} {
@@ -820,7 +825,7 @@ func avNextText(result pyx.JsonObj, asOf any, preparing bool, listed []string) [
 				}
 			}
 			upTo := ""
-			if ssPyEq(pyx.PtQGet(a, "bound", nil), "upper") {
+			if ledger.SsPyEq(pyx.PtQGet(a, "bound", nil), "upper") {
 				upTo = "up to "
 			}
 			out = append(out, "  "+strconv.Itoa(n+1)+". "+pyx.PtQStr(pyx.PtQGet(a, "label", nil))+"    "+upTo+amount+"  "+pyx.PtQStr(pyx.PtQGet(a, "how", nil)))
@@ -829,8 +834,8 @@ func avNextText(result pyx.JsonObj, asOf any, preparing bool, listed []string) [
 	hidden, _ := pyx.PtQGet(result, "hidden", nil).([]any)
 	for _, v := range hidden {
 		h := v.(pyx.JsonObj)
-		if ssPyEq(pyx.PtQGet(h, "id", nil), "routing") && pyx.PtQGet(h, "why", nil) == "routing-off" {
-			out = append(out, mcCmdText(platform.PtPluginRoot, "Hidden: model routing (you turned it off). Everything: measure.py next --all"))
+		if ledger.SsPyEq(pyx.PtQGet(h, "id", nil), "routing") && pyx.PtQGet(h, "why", nil) == "routing-off" {
+			out = append(out, keepwarm.McCmdText(platform.PtPluginRoot, "Hidden: model routing (you turned it off). Everything: measure.py next --all"))
 			break
 		}
 	}

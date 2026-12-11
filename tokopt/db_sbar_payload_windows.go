@@ -42,6 +42,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -151,7 +155,7 @@ func dbSbarTry(fn func()) (raised bool) {
 // dbSbarInt is int(v): ok=false for TypeError/ValueError; OverflowError (never in an
 // except tuple here) is raised.
 func dbSbarInt(v any) (n int64, ok bool) {
-	switch class := dkModTry(func() { n = dkModIntOf(v) }); class {
+	switch class := keepwarm.DkModTry(func() { n = keepwarm.DkModIntOf(v) }); class {
 	case "":
 		return n, true
 	case "TypeError", "ValueError":
@@ -212,14 +216,14 @@ func dbSbarTranscriptState(c *dbcore.DbCtx, path string) (any, any, any) {
 		}
 		v, ok := dbSbarJSONLine(raw)
 		rec, isD := v.(pyx.JsonObj)
-		if !ok || !isD || !dkModStrIs(pyx.PtQGet(rec, "type", nil), "assistant") {
+		if !ok || !isD || !keepwarm.DkModStrIs(pyx.PtQGet(rec, "type", nil), "assistant") {
 			return
 		}
 		if pyx.PtQGet(rec, "isSidechain", nil) == true || pyx.PtQTruthy(pyx.PtQGet(rec, "agentId", nil)) {
 			return
 		}
 		msg, isD := pyx.PtQGet(rec, "message", nil).(pyx.JsonObj)
-		if !isD || dkModStrIs(pyx.PtQGet(msg, "model", nil), "<synthetic>") {
+		if !isD || keepwarm.DkModStrIs(pyx.PtQGet(msg, "model", nil), "<synthetic>") {
 			return
 		}
 		if model == "" {
@@ -236,7 +240,7 @@ func dbSbarTranscriptState(c *dbcore.DbCtx, path string) (any, any, any) {
 		}
 		if lifetime == "" {
 			var kind string
-			switch class := dkModTry(func() { kind = dkModTTL(u) }); class {
+			switch class := keepwarm.DkModTry(func() { kind = keepwarm.DkModTTL(u) }); class {
 			case "":
 			case "TypeError", "ValueError", "OverflowError":
 				kind = "unknown" // one malformed row; the older rows still count
@@ -327,7 +331,7 @@ func dbSbarCompactMemo(memo, path string, size int64) (int64, int64) {
 func dbSbarCompactRow(line []byte) int64 {
 	v, ok := dbSbarJSONLine(line)
 	row, isD := v.(pyx.JsonObj)
-	if ok && isD && dkModStrIs(pyx.PtQGet(row, "type", nil), "system") && dkModStrIs(pyx.PtQGet(row, "subtype", nil), "compact_boundary") {
+	if ok && isD && keepwarm.DkModStrIs(pyx.PtQGet(row, "type", nil), "system") && keepwarm.DkModStrIs(pyx.PtQGet(row, "subtype", nil), "compact_boundary") {
 		return 1
 	}
 	return 0
@@ -411,15 +415,15 @@ func dbSbarCompactions(c *dbcore.DbCtx, path, sid string) any {
 
 // dbSbarQualityDirs mirrors _status_bar_quality_cache_dirs().
 func dbSbarQualityDirs(c *dbcore.DbCtx) []string {
-	dirs := []string{c.Env.CacheDir, ssStructNtJoin(c.RuntimeDir, "token-optimizer")}
+	dirs := []string{c.Env.CacheDir, settings.SsStructNtJoin(c.RuntimeDir, "token-optimizer")}
 	if pd := pyx.StripSpace(c.Getenv("CLAUDE_PLUGIN_DATA")); pd != "" {
-		dirs = append(dirs, ssStructNtJoin(ssStructPathlib(pd), "token-optimizer"))
+		dirs = append(dirs, settings.SsStructNtJoin(settings.SsStructPathlib(pd), "token-optimizer"))
 	}
-	data := ssStructNtJoin(c.RuntimeDir, "plugins", "data")
+	data := settings.SsStructNtJoin(c.RuntimeDir, "plugins", "data")
 	entries, _ := os.ReadDir(data) // the entries listed before an error still count
 	for _, e := range entries {
 		if strings.Contains(e.Name(), "token-optimizer") {
-			dirs = append(dirs, ssStructNtJoin(data, e.Name(), "token-optimizer"))
+			dirs = append(dirs, settings.SsStructNtJoin(data, e.Name(), "token-optimizer"))
 		}
 	}
 	seen := map[string]bool{}
@@ -437,7 +441,7 @@ func dbSbarQualityDirs(c *dbcore.DbCtx) []string {
 func dbSbarFreshest(c *dbcore.DbCtx, name string) string {
 	best, bestMT := "", -1.0
 	for _, d := range dbSbarQualityDirs(c) {
-		f := ssStructNtJoin(d, name)
+		f := settings.SsStructNtJoin(d, name)
 		st, err := os.Stat(f)
 		if err != nil {
 			continue
@@ -454,7 +458,7 @@ func dbSbarCheckpointEpoch(c *dbcore.DbCtx, sid string) any {
 	var newest *int64
 	pre := strings.ToLower(sid + "-")
 	for _, d := range dbSbarQualityDirs(c) {
-		dir := ssStructNtJoin(d, "checkpoints")
+		dir := settings.SsStructNtJoin(d, "checkpoints")
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
@@ -577,13 +581,13 @@ func dbSbarEarlierCheckpoint(c *dbcore.DbCtx, sid string) any {
 	if raw := pyx.PtQGet(flag, "checkpoint", nil); pyx.PtQTruthy(raw) {
 		text = quality.PtQPyStr(raw)
 	}
-	cp := ssStructPathlib(text)
+	cp := settings.SsStructPathlib(text)
 	homes := map[string]bool{}
 	for _, d := range dbSbarQualityDirs(c) {
-		homes[platform.ResolveLoose(ssStructNtJoin(d, "checkpoints"))] = true
+		homes[platform.ResolveLoose(settings.SsStructNtJoin(d, "checkpoints"))] = true
 	}
-	name := ssStructBasename(cp)
-	if dbSbarSuffix(name) != ".md" || !homes[ssStructDirname(platform.ResolveLoose(cp))] {
+	name := settings.SsStructBasename(cp)
+	if dbSbarSuffix(name) != ".md" || !homes[settings.SsStructDirname(platform.ResolveLoose(cp))] {
 		return nil
 	}
 	st, err := os.Stat(cp)
@@ -595,7 +599,7 @@ func dbSbarEarlierCheckpoint(c *dbcore.DbCtx, sid string) any {
 		return nil
 	}
 	var about any
-	if s := ssDescriptor(c.Env, cp); s != "" {
+	if s := checkpoint.SsDescriptor(c.Env, cp); s != "" {
 		about = s
 	}
 	return pyx.JsonObj{{K: "epoch", V: epoch}, {K: "about", V: about}}
@@ -698,7 +702,7 @@ func dbSbarPayload(c *dbcore.DbCtx, session string, transcript *string, sync, no
 	prefix := dbSbarPrefix(session)
 	path, hasPath := "", false
 	if transcript != nil && *transcript != "" {
-		path, hasPath = ssStructPathlib(*transcript), true
+		path, hasPath = settings.SsStructPathlib(*transcript), true
 	} else if sid != "unknown" {
 		if p := dbSbarFindTranscript(c, sid); p != "" {
 			path, hasPath = p, true
@@ -832,7 +836,7 @@ func dbSbarSavingsBlock(c *dbcore.DbCtx, sid string, out pyx.JsonObj, sync bool)
 	dbExists := quality.PtQExists(c.TrendsDB)
 	// The cached "no savings" reason only means the database was missing at that refresh;
 	// decide on the database as it is now, or it sticks forever.
-	noDB := dkModStrIs(pyx.PtQGet(cached, "reason", nil), dbSbarNoSavings)
+	noDB := keepwarm.DkModStrIs(pyx.PtQGet(cached, "reason", nil), dbSbarNoSavings)
 	stale := pyx.PtQTruthy(pyx.PtQGet(cached, "stale", nil)) || age > dbSbarCacheMaxAge || !dbExists
 	if savings == nil {
 		state := "loading"
@@ -982,9 +986,9 @@ func dbSbarChildEnv(token string) []string {
 // [--release-lock]] [--no-savings]`: one JSON object, exit 0 (2 on bad usage). Exit 75 (dbExitFallback)
 // when this binary cannot handle the call.
 func runStatusBar(args []string) int {
-	stdout, stderr := ptTextStdout(os.Stdout), ptTextStdout(os.Stderr)
+	stdout, stderr := checkpoint.PtTextStdout(os.Stdout), checkpoint.PtTextStdout(os.Stderr)
 	if slices.Contains(args, "--help") || slices.Contains(args, "-h") {
-		_, _ = io.WriteString(stdout, mcCmdText(dbcore.ExFindPluginRoot(), dbSbarHelp)+"\n")
+		_, _ = io.WriteString(stdout, keepwarm.McCmdText(dbcore.ExFindPluginRoot(), dbSbarHelp)+"\n")
 		return 0
 	}
 	opt := func(name string) (string, bool) {
@@ -996,7 +1000,7 @@ func runStatusBar(args []string) int {
 	}
 	session, _ := opt("--session")
 	if session == "" {
-		_, _ = io.WriteString(stderr, mcCmdText(dbcore.ExFindPluginRoot(), dbSbarHelp)+"\n")
+		_, _ = io.WriteString(stderr, keepwarm.McCmdText(dbcore.ExFindPluginRoot(), dbSbarHelp)+"\n")
 		return 2
 	}
 	now, err := dbcore.DbClock(os.Getenv)
@@ -1095,6 +1099,6 @@ func dbSbarOutOfTime(now func() time.Time, sid, token string, stderr io.Writer) 
 	case <-done:
 	case <-time.After(time.Second):
 	}
-	_, _ = io.WriteString(stderr, ptDeadlineNotice)
+	_, _ = io.WriteString(stderr, checkpoint.PtDeadlineNotice)
 	os.Exit(0)
 }

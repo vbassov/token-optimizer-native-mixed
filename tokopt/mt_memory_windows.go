@@ -21,12 +21,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
-
-	"golang.org/x/sys/windows"
 )
 
 const mtMRLineLimit = 200
@@ -55,9 +58,9 @@ func mtMRLinkRe() string { return `\[([^\]]*)\]\((?!https?://)([^)]+\.md)\)` }
 func mtMRParse(path string) (entries []*mtMREntry, links []mtMRLink, total int64) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		mcFail("cannot read " + path + ": " + mtErrText(err)) // open() is not guarded in Python
+		ledger.McFail("cannot read " + path + ": " + mtErrText(err)) // open() is not guarded in Python
 	}
-	text := ssDmnUniversalNewlines(mtDecodeReplace(raw))
+	text := ssDmnUniversalNewlines(keepwarm.MtDecodeReplace(raw))
 	if text == "" {
 		return nil, nil, 0
 	}
@@ -416,18 +419,18 @@ func mtTitle(s string) string {
 }
 
 // mtWithCtx runs fn with the measure context, buffering stdout and stderr; a
-// pyx.PtQFail exits 75 with nothing printed, an mcFail (input Python crashes on)
+// pyx.PtQFail exits 75 with nothing printed, an ledger.McFail (input Python crashes on)
 // prints its error and exits 1.
-func mtWithCtx(fn func(c *ssCtx, out *strings.Builder) int) (code int) {
+func mtWithCtx(fn func(c *settings.SsCtx, out *strings.Builder) int) (code int) {
 	var out strings.Builder
-	var c *ssCtx
+	var c *settings.SsCtx
 	defer func() {
 		if r := recover(); r != nil {
 			switch b := r.(type) {
 			case pyx.PtQUnsure:
-				code = dmExitHandoff
-			case mcBroken:
-				_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: "+b.why+"\n")
+				code = keepwarm.DmExitHandoff
+			case keepwarm.McBroken:
+				_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: "+b.Why+"\n")
 				code = 1
 			default:
 				panic(r)
@@ -435,22 +438,22 @@ func mtWithCtx(fn func(c *ssCtx, out *strings.Builder) int) (code int) {
 			return
 		}
 		if c != nil {
-			_, _ = io.WriteString(ptTextStdout(os.Stderr), c.err.String())
+			_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), c.Err.String())
 		}
-		_, _ = io.WriteString(ptTextStdout(os.Stdout), out.String())
+		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), out.String())
 	}()
-	ctx, ok := dmCLIContext("")
+	ctx, ok := keepwarm.DmCLIContext("")
 	if !ok {
-		return avNoPort("Cowork or remote host, or no Claude home, snapshot directory or plugin root")
+		return keepwarm.AvNoPort("Cowork or remote host, or no Claude home, snapshot directory or plugin root")
 	}
 	c = ctx
 	return fn(c, &out)
 }
 
 func runMemoryReview(args []string) int {
-	asJSON := containsStr(args, "--json")
-	apply := containsStr(args, "--apply")
-	return mtWithCtx(func(c *ssCtx, out *strings.Builder) int {
+	asJSON := settings.ContainsStr(args, "--json")
+	apply := settings.ContainsStr(args, "--apply")
+	return mtWithCtx(func(c *settings.SsCtx, out *strings.Builder) int {
 		line := func(s string) { out.WriteString(s + "\n") }
 		staleDays := int64(180)
 		projDir := ""
@@ -475,7 +478,7 @@ func runMemoryReview(args []string) int {
 
 		var projects string
 		if projDir != "" {
-			resolved, ok := mtResolvePath(projDir, c.env.Cwd)
+			resolved, ok := mtResolvePath(projDir, c.Env.Cwd)
 			remote := false
 			if !ok {
 				// A network path resolves to a network path (\\server\share\...
@@ -499,11 +502,11 @@ func runMemoryReview(args []string) int {
 			}
 			projects = resolved
 		} else {
-			m := newSSStructM(c)
+			m := settings.NewSSStructM(c)
 			if m == nil {
 				pyx.PtQFail("no cwd for find_projects_dir")
 			}
-			pd, ok := m.findProjectsDir(true)
+			pd, ok := m.FindProjectsDir(true)
 			if ok {
 				projects = pd
 			}
@@ -518,7 +521,7 @@ func runMemoryReview(args []string) int {
 		}
 		memDir := filepath.Join(projects, "memory")
 		memPath := filepath.Join(memDir, "MEMORY.md")
-		if !ssStructExists(memPath) {
+		if !settings.SsStructExists(memPath) {
 			if asJSON {
 				return emit(pyx.JsonObj{{K: "error", V: "No MEMORY.md found"}, {K: "target", V: memDir}, {K: "findings", V: []any{}}, {K: "summary", V: pyx.JsonObj{}}})
 			}
@@ -531,8 +534,8 @@ func runMemoryReview(args []string) int {
 		// measure_components() for the CLAUDE.md cross-check (an exception it
 		// lets escape crashes memory_review: hand off).
 		var comps pyx.JsonObj
-		m := newSSStructM(c)
-		if m == nil || ssStructCatch(func() { comps = m.measure() }) {
+		m := settings.NewSSStructM(c)
+		if m == nil || settings.SsStructCatch(func() { comps = m.Measure() }) {
 			pyx.PtQFail("measure_components raised")
 		}
 		var claudeMDs []string
@@ -545,7 +548,7 @@ func runMemoryReview(args []string) int {
 				continue
 			}
 			p, _ := pyx.PtQGet(comp, "path", nil).(string)
-			if p == "" || !ssStructExists(p) {
+			if p == "" || !settings.SsStructExists(p) {
 				continue
 			}
 			if text, err := mtReadText(p); err == nil {
@@ -553,7 +556,7 @@ func runMemoryReview(args []string) int {
 			}
 		}
 
-		findings := mtMRFindings(c.env, entries, links, total, files, claudeMDs, staleDays)
+		findings := mtMRFindings(c.Env, entries, links, total, files, claudeMDs, staleDays)
 		byCat := pyx.JsonObj{}
 		var totalSavings int64
 		sev := pyx.JsonObj{{K: "high", V: int64(0)}, {K: "medium", V: int64(0)}, {K: "low", V: int64(0)}}
@@ -672,7 +675,7 @@ func runMemoryReview(args []string) int {
 		count := func(cats ...string) int64 {
 			var n int64
 			for _, f := range findings {
-				if containsStr(cats, mtFStr(f, "category")) {
+				if settings.ContainsStr(cats, mtFStr(f, "category")) {
 					n++
 				}
 			}
@@ -741,32 +744,6 @@ func mtMRApply(findings []pyx.JsonObj, line func(string)) {
 var mtMRRealpathAllowed = map[syscall.Errno]bool{1: true, 2: true, 3: true, 5: true, 21: true, 32: true,
 	50: true, 53: true, 65: true, 67: true, 87: true, 123: true, 161: true, 1920: true, 1921: true}
 
-// mtMRFinalPath is nt._getfinalpathname(p): CreateFileW (no access, no
-// sharing, backup semantics) then GetFinalPathNameByHandleW (normalized,
-// DOS volume name). err is what either call failed with.
-func mtMRFinalPath(p string) (string, error) {
-	name, err := windows.UTF16PtrFromString(p)
-	if err != nil {
-		return "", err
-	}
-	h, err := windows.CreateFile(name, 0, 0, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
-	if err != nil {
-		return "", err
-	}
-	defer windows.CloseHandle(h)
-	buf := make([]uint16, 512)
-	for {
-		n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0)
-		if err != nil {
-			return "", err
-		}
-		if int(n) < len(buf) {
-			return windows.UTF16ToString(buf[:n]), nil
-		}
-		buf = make([]uint16, n+1)
-	}
-}
-
 // mtMRResolvesRemote reports whether Path(p).resolve() (ntpath.realpath,
 // strict=False) returns a network path without raising, for an absolute p
 // (a UNC path, or a drive path whose final path is on a share): the longest
@@ -792,7 +769,7 @@ func mtMRResolvesRemote(p string) bool {
 	remote, probe := false, ""
 	for k := len(clean); ; k-- {
 		path := mtJoinPure(d, r, clean[:k])
-		final, err := mtMRFinalPath(path)
+		final, err := keepwarm.MtMRFinalPath(path)
 		if err == nil {
 			remote, probe = strings.HasPrefix(final, `\\?\UNC\`), final
 			break

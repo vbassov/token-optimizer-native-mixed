@@ -10,6 +10,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -17,7 +20,7 @@ import (
 
 // ssDmn2EnsureDashboardFile is _ensure_dashboard_file(to_stderr=True): false
 // when there is still no page.
-func ssDmn2EnsureDashboardFile(c *ssCtx) bool {
+func ssDmn2EnsureDashboardFile(c *settings.SsCtx) bool {
 	if ssDmn2DashboardExists(c) {
 		return true
 	}
@@ -28,14 +31,14 @@ func ssDmn2EnsureDashboardFile(c *ssCtx) bool {
 	if ssDmn2DashboardExists(c) {
 		return true
 	}
-	c.Warn(mcCmdText(c.plan.root, "[Error] Could not generate dashboard. Run 'measure.py dashboard' first.\n"))
+	c.Warn(keepwarm.McCmdText(c.Plan.Root, "[Error] Could not generate dashboard. Run 'measure.py dashboard' first.\n"))
 	return false
 }
 
 // ssDashGenerate is generate_standalone_dashboard(quiet=True) in this process:
 // the persisted history window, and under a hook deadline a detached rebuild
 // armed just before the deadline ends the process. A test replaces it.
-var ssDashGenerate = func(c *ssCtx) error {
+var ssDashGenerate = func(c *settings.SsCtx) error {
 	now, err := dbcore.DbClock(os.Getenv)
 	if err != nil {
 		return err
@@ -45,12 +48,12 @@ var ssDashGenerate = func(c *ssCtx) error {
 		if err != nil {
 			return err
 		}
-		if c.plan.root != "" {
-			d.PluginRoot = c.plan.root
+		if c.Plan.Root != "" {
+			d.PluginRoot = c.Plan.Root
 		}
-		d.SnapshotDir = c.snap
-		d.TrendsDB = filepath.Join(c.snap, "trends.db")
-		d.DashboardPath = filepath.Join(c.snap, ssDmn2DashboardName)
+		d.SnapshotDir = c.Snap
+		d.TrendsDB = filepath.Join(c.Snap, "trends.db")
+		d.DashboardPath = filepath.Join(c.Snap, ssDmn2DashboardName)
 		prev := platform.PtPluginRoot
 		platform.PtPluginRoot = d.PluginRoot // the reused collect ports read it
 		defer func() { platform.PtPluginRoot = prev }()
@@ -58,7 +61,7 @@ var ssDashGenerate = func(c *ssCtx) error {
 		days := dshResolveChoice(d, nil)
 		d.Days, d.Quiet = days, true
 		var arm func()
-		if c.dl != nil {
+		if c.Dl != nil {
 			var timer *time.Timer
 			defer func() {
 				if timer != nil {
@@ -66,7 +69,7 @@ var ssDashGenerate = func(c *ssCtx) error {
 				}
 			}()
 			arm = func() {
-				wait := time.Duration(max(0, c.dl.Remaining()-1) * float64(time.Second))
+				wait := time.Duration(max(0, c.Dl.Remaining()-1) * float64(time.Second))
 				timer = time.AfterFunc(wait, func() { dshSpawnSelfheal(d, days) })
 			}
 		}

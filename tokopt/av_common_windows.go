@@ -11,6 +11,11 @@ import (
 	"os"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -20,9 +25,9 @@ import (
 )
 
 type avCtx struct {
-	c  *ssCtx        // paths, environment, buffered output
-	db *dbcore.DbCtx // the dashboard ports
-	sc *mcScEnv      // subagent cache and usage recommendations
+	c  *settings.SsCtx   // paths, environment, buffered output
+	db *dbcore.DbCtx     // the dashboard ports
+	sc *keepwarm.McScEnv // subagent cache and usage recommendations
 }
 
 // avRun runs fn with the command context. Output is buffered and written only
@@ -33,49 +38,49 @@ func avRun(args []string, fn func(x *avCtx, rest []string) int) (code int) {
 		switch r := recover().(type) {
 		case nil:
 		case pyx.PtQUnsure, store.ColHandoff: // they recorded their reason
-			code = dmExitHandoff
+			code = keepwarm.DmExitHandoff
 		default:
-			code = avNoPort(fmt.Sprint("internal error: ", r))
+			code = keepwarm.AvNoPort(fmt.Sprint("internal error: ", r))
 		}
 	}()
 	if !platform.PtLocalHost() {
-		return avNoPort(avWhyRemoteHost)
+		return keepwarm.AvNoPort(keepwarm.AvWhyRemoteHost)
 	}
-	root, rest := dmCLIFlags(args)
-	c, ok := dmCLIContext(root)
+	root, rest := keepwarm.DmCLIFlags(args)
+	c, ok := keepwarm.DmCLIContext(root)
 	if !ok {
-		return avNoPort("the plugin folder or data folder was not found")
+		return keepwarm.AvNoPort("the plugin folder or data folder was not found")
 	}
-	e, ok := newColEnvLive(c.now)
+	e, ok := keepwarm.NewColEnvLive(c.Now)
 	if !ok {
-		return avNoPort("the data folder was not found")
+		return keepwarm.AvNoPort("the data folder was not found")
 	}
 	e.Warn = func(s string) { c.Warn(s) }
 	e.Out = nil
 	d, err := dbcore.DbNewCtx(time.Now)
 	if err != nil {
-		return avNoPort(err.Error())
+		return keepwarm.AvNoPort(err.Error())
 	}
 	defer d.Close()
 	if d.PluginRoot == "" {
-		d.PluginRoot = c.plan.root
+		d.PluginRoot = c.Plan.Root
 	}
 	d.Warn = func(s string) { c.Warn(s + "\n") }
 	platform.PtPluginRoot = d.PluginRoot // the reused ports read prices.json from it
-	code = fn(&avCtx{c: c, db: d, sc: &mcScEnv{c: c, e: e, dk: &dkModCtx{e: e, snap: e.SnapDir}}}, rest)
-	_, _ = io.WriteString(ptTextStdout(os.Stdout), c.out.String())
-	_, _ = io.WriteString(ptTextStdout(os.Stderr), c.err.String())
+	code = fn(&avCtx{c: c, db: d, sc: &keepwarm.McScEnv{C: c, E: e, Dk: &keepwarm.DkModCtx{E: e, Snap: e.SnapDir}}}, rest)
+	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), c.Out.String())
+	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), c.Err.String())
 	return code
 }
 
 // components is measure_components().
 func (x *avCtx) components() (comps pyx.JsonObj) {
-	if ssStructCatch(func() {
-		m := newSSStructM(x.c)
+	if settings.SsStructCatch(func() {
+		m := settings.NewSSStructM(x.c)
 		if m == nil {
-			ssStructRaiseNow("Path.cwd() raised")
+			settings.SsStructRaiseNow("Path.cwd() raised")
 		}
-		comps = m.measure()
+		comps = m.Measure()
 	}) {
 		pyx.PtQFail("measure_components raised")
 	}
@@ -84,7 +89,7 @@ func (x *avCtx) components() (comps pyx.JsonObj) {
 
 // subagentBlock is subagent_cache_block().
 func subagentBlock(x *avCtx) pyx.JsonObj {
-	st, err := mcScStatus(x.sc, mcScNow(), true)
+	st, err := ledger.McScStatus(x.sc, ledger.McScNow(), true)
 	if err != nil {
 		return pyx.JsonObj{{K: "state", V: "unknown"}, {K: "set_by", V: nil}, {K: "payoff", V: nil}, {K: "recommendation", V: nil},
 			{K: "hint", V: nil}, {K: "reason", V: "status unavailable: " + err.Error()}}
@@ -101,7 +106,7 @@ func subagentBlock(x *avCtx) pyx.JsonObj {
 // and the item ids the record covers.
 func recommendations(x *avCtx) (lines []string, covered map[string]bool) {
 	covered = map[string]bool{}
-	items, _ := pyx.PtQGet(mcRecsBlock(x.sc), "items", nil).([]any)
+	items, _ := pyx.PtQGet(ledger.McRecsBlock(x.sc), "items", nil).([]any)
 	for _, v := range items {
 		it, ok := v.(pyx.JsonObj)
 		if !ok {
@@ -111,7 +116,7 @@ func recommendations(x *avCtx) (lines []string, covered map[string]bool) {
 			covered[id] = true
 		}
 		if s, ok := pyx.PtQGet(it, "state", nil).(string); ok && s == "recommend" {
-			line, ok, err := mcRecsItemLine(it)
+			line, ok, err := ledger.McRecsItemLine(it)
 			if err != nil {
 				pyx.PtQFail("usage recommendation item that does not word")
 			}

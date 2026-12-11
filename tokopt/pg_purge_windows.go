@@ -25,6 +25,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -60,7 +65,7 @@ func pgChildLines(p string) []string {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	sort.SliceStable(names, func(i, j int) bool { return ssHHealPyLower(names[i]) < ssHHealPyLower(names[j]) })
+	sort.SliceStable(names, func(i, j int) bool { return settings.SsHHealPyLower(names[i]) < settings.SsHHealPyLower(names[j]) })
 	out := make([]string, 0, len(names))
 	for _, n := range names {
 		out = append(out, "    - "+n)
@@ -87,12 +92,12 @@ func pgHomeDisplay(p string) string {
 
 // pgPurgeDiscover is the plan, ok=false where this port cannot judge a part
 // of it (the reason in pyx.AvWhy).
-func pgPurgeDiscover(c *ssCtx, force bool) (*pgPurgePlan, bool) {
+func pgPurgeDiscover(c *settings.SsCtx, force bool) (*pgPurgePlan, bool) {
 	plan, err := platform.SkipValue(func() *pgPurgePlan { return pgPurgeFind(c, force) })
 	return plan, err == nil
 }
 
-func pgPurgeFind(c *ssCtx, force bool) *pgPurgePlan {
+func pgPurgeFind(c *settings.SsCtx, force bool) *pgPurgePlan {
 	plan := &pgPurgePlan{}
 	home, found := platform.ClaudeHome()
 	if !found {
@@ -120,7 +125,7 @@ func pgPurgeFind(c *ssCtx, force bool) *pgPurgePlan {
 	}
 
 	// Daemon guard: DAEMON_LOG_DIR/daemon.pid naming a live process.
-	if pidFile := filepath.Join(c.snap, "logs", "daemon.pid"); quality.PtQExists(pidFile) {
+	if pidFile := filepath.Join(c.Snap, "logs", "daemon.pid"); quality.PtQExists(pidFile) {
 		if data, err := os.ReadFile(pidFile); err == nil && utf8.Valid(data) {
 			v, valid, sure := pyx.IntStr(ssPyText(data))
 			if !sure {
@@ -131,7 +136,7 @@ func pgPurgeFind(c *ssCtx, force bool) *pgPurgePlan {
 			}
 		}
 	}
-	plan.killCLI = ssDmnMeasureCLI(c) + " kill-stale"
+	plan.killCLI = ledger.SsDmnMeasureCLI(c) + " kill-stale"
 	if plan.running != 0 && force {
 		if plan.running > 0xFFFFFFFF {
 			pyx.PtQFail("daemon PID beyond a DWORD") // os.kill raises OverflowError
@@ -185,17 +190,17 @@ func pgReadConfirm(w io.Writer) (string, bool) {
 }
 
 func runPurge(args []string) int {
-	confirm := containsStr(args, "--confirm")
-	force := containsStr(args, "--force")
-	c, ok := dmCLIContext("")
+	confirm := settings.ContainsStr(args, "--confirm")
+	force := settings.ContainsStr(args, "--force")
+	c, ok := keepwarm.DmCLIContext("")
 	if !ok {
-		return dmExitHandoff
+		return keepwarm.DmExitHandoff
 	}
 	plan, ok := pgPurgeDiscover(c, force)
 	if !ok {
-		return dmExitHandoff
+		return keepwarm.DmExitHandoff
 	}
-	w := ptTextStdout(os.Stdout)
+	w := checkpoint.PtTextStdout(os.Stdout)
 	say := func(s string) { _, _ = io.WriteString(w, s+"\n") }
 	pid := pyx.Itoa64(plan.running)
 

@@ -7,11 +7,11 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -22,76 +22,6 @@ import (
 )
 
 const ptMaxContentCacheBytes = 50 * 1024
-
-// ptFlagValue is plugin_env.interpret_flag_value for a scalar; ok=false for
-// values whose str() is a repr (containers) this port does not build.
-func ptFlagValue(v any) (val, decided, ok bool) {
-	switch x := v.(type) {
-	case bool:
-		return x, true, true
-	case json.Number:
-		return pyx.FloatOf(x) != 0, true, true
-	case string:
-		switch strings.ToLower(pyx.StripSpace(x)) {
-		case "1", "true", "yes", "on":
-			return true, true, true
-		case "0", "false", "no", "off", "":
-			return false, true, true
-		}
-		return false, false, true
-	case nil:
-		return false, false, true // str(None) = "None": unrecognized
-	}
-	return false, false, false
-}
-
-// ptV5Flag is plugin_env.is_v5_flag_enabled(flag, env, default=def) for a
-// local (non-cloud) run; ok=false: let Python decide.
-func ptV5Flag(flag, env string, def bool) (bool, bool) {
-	if v, present := os.LookupEnv(env); present {
-		if val, decided, _ := ptFlagValue(v); decided {
-			return val, true
-		}
-	}
-	home, ok := platform.ClaudeHome()
-	if !ok {
-		return false, false
-	}
-	paths := []string{filepath.Join(home, "token-optimizer", "config.json")}
-	pd, ok := platform.PtPluginDataDir()
-	if !ok {
-		return false, false
-	}
-	if pd != "" {
-		paths = append(paths, filepath.Join(pd, "config", "config.json"))
-	}
-	for _, p := range paths {
-		if !platform.IsFileFollow(p) {
-			continue
-		}
-		st, err := os.Stat(p)
-		if err != nil {
-			return false, false
-		}
-		if st.Size() > 1_048_576 {
-			continue
-		}
-		cfg, ok := platform.LoadJSONObject(p, 1_048_576)
-		if !ok {
-			return false, false
-		}
-		raw, present := cfg[flag]
-		if !present {
-			continue
-		}
-		val, decided, ok := ptFlagValue(raw)
-		if !ok || !decided {
-			return false, false // Python warns on stderr and falls through
-		}
-		return val, true
-	}
-	return def, true
-}
 
 // ptDeltaEligible is delta_diff.is_delta_eligible.
 func ptDeltaEligible(p string) bool {
@@ -138,13 +68,6 @@ func ptTextRead(p string) (string, os.FileInfo, bool) {
 	return strings.ReplaceAll(s, "\r", "\n"), st, true
 }
 
-func ptTokensFromBytes(n int64) int64 {
-	if n <= 0 {
-		return 0
-	}
-	return max(1, int64(math.Ceil(float64(n)/3.3)))
-}
-
 // ptRefreshJob is the refresh of one existing file_reads row.
 type ptRefreshJob struct {
 	delta bool
@@ -152,7 +75,7 @@ type ptRefreshJob struct {
 
 // ptRefreshPlan: the parts of the refresh that must be certain up front.
 func ptRefreshPlan(filePath string) (*ptRefreshJob, bool) {
-	delta, ok := ptV5Flag("v5_delta_mode", "TOKEN_OPTIMIZER_READ_CACHE_DELTA", true)
+	delta, ok := codemap.PtV5Flag("v5_delta_mode", "TOKEN_OPTIMIZER_READ_CACHE_DELTA", true)
 	if !ok {
 		return nil, false
 	}
@@ -305,7 +228,7 @@ func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SqlDB, filePath string
                  last_structure_confidence=excluded.last_structure_confidence,
                  last_tool_use_id=excluded.last_tool_use_id,
                  delta_debit_tokens=excluded.delta_debit_tokens
-            `, filePath, st.ModTime().UnixNano(), st.Size(), "[]", ptTokensFromBytes(st.Size()), readCount,
+            `, filePath, st.ModTime().UnixNano(), st.Size(), "[]", codemap.PtTokensFromBytes(st.Size()), readCount,
 		contentHash, now, "", "", int64(0), "", 0.0, row["last_tool_use_id"], int64(0)); err != nil {
 		_ = db.Rollback()
 		purge()

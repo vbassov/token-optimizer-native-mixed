@@ -39,6 +39,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -172,15 +174,15 @@ func (c *flCtx) run() {
 	if steps == nil {
 		steps = c.defaultSteps()
 	}
-	exited := make(chan struct{}) // closed only when ptDeadlineExit returns (a test)
+	exited := make(chan struct{}) // closed only when checkpoint.PtDeadlineExit returns (a test)
 	c.end = time.Now().Add(budget)
 	dl := time.AfterFunc(time.Until(c.end), func() {
 		if !finish() {
 			return
 		}
 		c.status("stop_flush", flResultBudget+step.Load().(string))
-		_, _ = io.WriteString(os.Stderr, ptDeadlineNotice)
-		ptDeadlineExit()
+		_, _ = io.WriteString(os.Stderr, checkpoint.PtDeadlineNotice)
+		checkpoint.PtDeadlineExit()
 		close(exited)
 	})
 	result := flResultRan
@@ -201,7 +203,7 @@ func (c *flCtx) run() {
 	}()
 	if !finish() {
 		// The budget ran out: its timer writes the status and exits the
-		// process; only a test's ptDeadlineExit returns and gets here.
+		// process; only a test's checkpoint.PtDeadlineExit returns and gets here.
 		<-exited
 		lock.release()
 		return

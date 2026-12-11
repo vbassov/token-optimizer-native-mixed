@@ -29,6 +29,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -267,9 +270,9 @@ func bnTypeLabel(v any) string {
 	case string:
 		return "str"
 	case []any:
-		return "list[" + prrThousands(int64(len(x))) + "]"
+		return "list[" + codemap.PrrThousands(int64(len(x))) + "]"
 	case pyx.JsonObj:
-		return "dict[" + prrThousands(int64(len(x))) + "]"
+		return "dict[" + codemap.PrrThousands(int64(len(x))) + "]"
 	}
 	return "object"
 }
@@ -356,7 +359,7 @@ func bnClip(line string, maxLen int) string {
 	if n <= maxLen {
 		return line
 	}
-	return pyx.RuneHead(line, maxLen-18) + "... (" + prrThousands(int64(n)) + " chars)"
+	return pyx.RuneHead(line, maxLen-18) + "... (" + codemap.PrrThousands(int64(n)) + " chars)"
 }
 
 // bnIsErrorLine is _is_error_line.
@@ -411,7 +414,7 @@ func bnHeadTail(lines []string, headN, tailN, lineCap int, place string, strictE
 		}
 	}
 	if omitted > 0 {
-		out = append(out, "  ... ("+prrThousands(int64(omitted))+" lines omitted"+placeNote+", lines "+
+		out = append(out, "  ... ("+codemap.PrrThousands(int64(omitted))+" lines omitted"+placeNote+", lines "+
 			strconv.Itoa(midStart)+"-"+strconv.Itoa(midEnd)+") ...")
 	}
 	out = append(out, "Tail (lines "+strconv.Itoa(total-tailN+1)+"-"+strconv.Itoa(total)+"):")
@@ -507,7 +510,7 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 				meta = append(meta, "lockfileVersion="+s)
 			}
 			if count >= 0 {
-				meta = append(meta, "packages="+prrThousands(count))
+				meta = append(meta, "packages="+codemap.PrrThousands(count))
 			}
 			summary = append(summary, "Shape: "+strings.Join(meta, ", "))
 			return nil
@@ -531,7 +534,7 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 				}
 			}
 		}
-		summary = append(summary, "Shape: format="+name+", packages="+prrThousands(int64(len(pkgNames))))
+		summary = append(summary, "Shape: format="+name+", packages="+codemap.PrrThousands(int64(len(pkgNames))))
 	case name == "go.sum":
 		mods := map[string]bool{}
 		for _, ln := range in.lines {
@@ -540,8 +543,8 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 			}
 		}
 		pkgNames = bnSortedSet(mods)
-		summary = append(summary, "Shape: format=go.sum, entries="+prrThousands(int64(len(in.lines)))+
-			", unique_modules="+prrThousands(int64(len(mods))))
+		summary = append(summary, "Shape: format=go.sum, entries="+codemap.PrrThousands(int64(len(in.lines)))+
+			", unique_modules="+codemap.PrrThousands(int64(len(mods))))
 	case name == "yarn.lock":
 		for _, ln := range in.lines {
 			if ln == "" || pyx.IsPySpace([]rune(ln)[0]) || strings.HasPrefix(ln, "#") || !strings.HasSuffix(ln, ":") {
@@ -549,7 +552,7 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 			}
 			pkgNames = append(pkgNames, strings.Trim(strings.TrimRight(ln, ":"), `"`))
 		}
-		summary = append(summary, "Shape: format=yarn.lock, entries="+prrThousands(int64(len(pkgNames))))
+		summary = append(summary, "Shape: format=yarn.lock, entries="+codemap.PrrThousands(int64(len(pkgNames))))
 	case name == "pnpm-lock.yaml":
 		inPkgs := false
 		for _, ln := range in.lines {
@@ -566,15 +569,15 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 				}
 			}
 		}
-		summary = append(summary, "Shape: format=pnpm-lock.yaml, packages="+prrThousands(int64(len(pkgNames))))
+		summary = append(summary, "Shape: format=pnpm-lock.yaml, packages="+codemap.PrrThousands(int64(len(pkgNames))))
 	default:
-		summary = append(summary, "Shape: format="+in.shownLName+", lines="+prrThousands(int64(len(in.lines))))
+		summary = append(summary, "Shape: format="+in.shownLName+", lines="+codemap.PrrThousands(int64(len(in.lines))))
 	}
 	if len(pkgNames) > 0 {
 		sample := pkgNames
 		more := ""
 		if len(sample) > 15 {
-			more = " (+" + prrThousands(int64(len(pkgNames)-15)) + " more)"
+			more = " (+" + codemap.PrrThousands(int64(len(pkgNames)-15)) + " more)"
 			sample = sample[:15]
 		}
 		summary = append(summary, "Sample packages: "+strings.Join(sample, ", ")+more)
@@ -620,7 +623,7 @@ func bnPreviewLog(in *bnInput) (string, int, error) {
 			break
 		}
 	}
-	shape := []string{"lines=" + prrThousands(int64(len(in.lines)))}
+	shape := []string{"lines=" + codemap.PrrThousands(int64(len(in.lines)))}
 	if firstTS != "" && lastTS != "" && firstTS != lastTS {
 		shape = append(shape, "time_range="+firstTS+" .. "+lastTS)
 	} else if firstTS != "" {
@@ -629,7 +632,7 @@ func bnPreviewLog(in *bnInput) (string, int, error) {
 	if len(levels.keys) > 0 {
 		var parts []string
 		for _, k := range levels.mostCommon(-1) {
-			parts = append(parts, k+"="+prrThousands(levels.counts[k]))
+			parts = append(parts, k+"="+codemap.PrrThousands(levels.counts[k]))
 		}
 		shape = append(shape, "levels=("+strings.Join(parts, ", ")+")")
 	}
@@ -639,7 +642,7 @@ func bnPreviewLog(in *bnInput) (string, int, error) {
 		total += len(v)
 	}
 	if len(order) > 0 {
-		out = append(out, "Errors/warnings/stack frames ("+prrThousands(int64(total))+" total, "+prrThousands(int64(len(order)))+" unique):")
+		out = append(out, "Errors/warnings/stack frames ("+codemap.PrrThousands(int64(total))+" total, "+codemap.PrrThousands(int64(len(order)))+" unique):")
 		for _, text := range order {
 			lns := groups[text]
 			switch {
@@ -821,7 +824,7 @@ func bnStringIOLines(s string) []string {
 
 func bnPreviewCSV(in *bnInput) (string, int, error) {
 	if strings.ContainsRune(in.content, 0) {
-		prrHandOff("big_noncode_csv_nul")
+		codemap.PrrHandOff("big_noncode_csv_nul")
 		return "", 0, errBNUnsure
 	}
 	delim, label := ',', "CSV (comma)"
@@ -865,7 +868,7 @@ func bnPreviewCSV(in *bnInput) (string, int, error) {
 	if err != nil {
 		rows = max(0, len(in.lines)-1)
 	}
-	out := []string{"Shape: " + label + ", rows=" + prrThousands(int64(rows)) + ", columns=" + strconv.Itoa(len(header))}
+	out := []string{"Shape: " + label + ", rows=" + codemap.PrrThousands(int64(rows)) + ", columns=" + strconv.Itoa(len(header))}
 	if len(header) > 0 {
 		var cols []string
 		for i, col := range header {
@@ -899,7 +902,7 @@ func bnPreviewCSV(in *bnInput) (string, int, error) {
 // bnErrKeyMatch is _ERROR_KEY_RE.match(k) for a decoded key.
 func bnErrKeyMatch(k string) (bool, error) {
 	if pyx.HookTextUnsure(k) {
-		prrHandOff(bnHandOffUnicode)
+		codemap.PrrHandOff(bnHandOffUnicode)
 		return false, errBNUnsure
 	}
 	return pyx.ReMatch(bnRegex().errorKey, k) != nil, nil
@@ -969,7 +972,7 @@ func bnPreviewJSONL(in *bnInput) (string, int, error) {
 			errRecs = append(errRecs, numLine{idx, s})
 		}
 	}
-	out := []string{"Shape: JSONL, lines=" + prrThousands(int64(total)) + ", json_objects=" + prrThousands(int64(valid)) +
+	out := []string{"Shape: JSONL, lines=" + codemap.PrrThousands(int64(total)) + ", json_objects=" + codemap.PrrThousands(int64(valid)) +
 		", non_json_lines=" + strconv.Itoa(len(nonJSON))}
 	if len(keyCounts.keys) > 0 {
 		var parts []string
@@ -987,13 +990,13 @@ func bnPreviewJSONL(in *bnInput) (string, int, error) {
 		out = append(out, "Schema keys: "+strings.Join(parts, ", ")+more)
 	}
 	if len(errRecs) > 0 {
-		out = append(out, "Error/warning records ("+prrThousands(int64(len(errRecs)))+"):")
+		out = append(out, "Error/warning records ("+codemap.PrrThousands(int64(len(errRecs)))+"):")
 		for _, r := range errRecs {
 			out = append(out, "  L"+strconv.Itoa(r.n)+": "+r.text)
 		}
 	}
 	if len(nonJSON) > 0 {
-		out = append(out, "Non-JSON lines ("+prrThousands(int64(len(nonJSON)))+"):")
+		out = append(out, "Non-JSON lines ("+codemap.PrrThousands(int64(len(nonJSON)))+"):")
 		for i, r := range nonJSON {
 			if i >= 20 {
 				break
@@ -1012,13 +1015,13 @@ func bnPreviewJSONData(in *bnInput) (string, int, error) {
 		return "", 0, err
 	}
 	if err != nil {
-		out = append(out, "Shape: JSON (unparsed), lines="+prrThousands(int64(len(in.lines)))+", bytes="+prrThousands(int64(len(in.content))))
+		out = append(out, "Shape: JSON (unparsed), lines="+codemap.PrrThousands(int64(len(in.lines)))+", bytes="+codemap.PrrThousands(int64(len(in.content))))
 		out = append(out, bnHeadTail(in.lines, 10, 6, 220, "", false, false)...)
 		return strings.Join(out, "\n"), 11, nil
 	}
 	switch x := data.(type) {
 	case []any:
-		out = append(out, "Shape: JSON array, items="+prrThousands(int64(len(x)))+", lines="+prrThousands(int64(len(in.lines))))
+		out = append(out, "Shape: JSON array, items="+codemap.PrrThousands(int64(len(x)))+", lines="+codemap.PrrThousands(int64(len(in.lines))))
 		first := x
 		if len(first) > 200 {
 			first = first[:200]
@@ -1068,7 +1071,7 @@ func bnPreviewJSONData(in *bnInput) (string, int, error) {
 				out = append(out, "  ["+strconv.Itoa(i)+"]: "+bnClip(pyx.JsonDumps(x[i], false, false), 240))
 			}
 			if len(x) > 5 {
-				out = append(out, "  ... ("+prrThousands(int64(len(x)-5))+" items omitted in middle) ...")
+				out = append(out, "  ... ("+codemap.PrrThousands(int64(len(x)-5))+" items omitted in middle) ...")
 				out = append(out, "Last items:")
 				for i := len(x) - 2; i < len(x); i++ {
 					out = append(out, "  ["+strconv.Itoa(i)+"]: "+bnClip(pyx.JsonDumps(x[i], false, false), 240))
@@ -1076,7 +1079,7 @@ func bnPreviewJSONData(in *bnInput) (string, int, error) {
 			}
 		}
 	case pyx.JsonObj:
-		out = append(out, "Shape: JSON object, top_level_keys="+prrThousands(int64(len(x)))+", lines="+prrThousands(int64(len(in.lines))))
+		out = append(out, "Shape: JSON object, top_level_keys="+codemap.PrrThousands(int64(len(x)))+", lines="+codemap.PrrThousands(int64(len(in.lines))))
 		var ks []string
 		for i, kv := range x {
 			if i >= 20 {
@@ -1086,7 +1089,7 @@ func bnPreviewJSONData(in *bnInput) (string, int, error) {
 		}
 		more := ""
 		if len(x) > 20 {
-			more = " (+" + prrThousands(int64(len(x)-20)) + " more)"
+			more = " (+" + codemap.PrrThousands(int64(len(x)-20)) + " more)"
 		}
 		out = append(out, "Top-level keys: "+strings.Join(ks, ", ")+more)
 		for _, kv := range x {
@@ -1109,7 +1112,7 @@ func bnPreviewJSONData(in *bnInput) (string, int, error) {
 			out = append(out, "Tail chars: "+pyx.RuneTail(in.content, 200))
 		}
 	default:
-		out = append(out, "Shape: JSON "+bnTypeLabel(data)+", lines="+prrThousands(int64(len(in.lines))))
+		out = append(out, "Shape: JSON "+bnTypeLabel(data)+", lines="+codemap.PrrThousands(int64(len(in.lines))))
 		out = append(out, bnHeadTail(in.lines, 10, 6, 220, "", false, false)...)
 	}
 	return strings.Join(out, "\n"), 11, nil
@@ -1177,7 +1180,7 @@ func bnPreviewMinified(in *bnInput) (string, int, error) {
 			if err != nil {
 				return false, err
 			}
-			out = append(out, "Shape: SourceMap v"+vs+", file="+fs+", sources="+prrThousands(int64(ns))+", names="+prrThousands(int64(nn)))
+			out = append(out, "Shape: SourceMap v"+vs+", file="+fs+", sources="+codemap.PrrThousands(int64(ns))+", names="+codemap.PrrThousands(int64(nn)))
 			if pyx.TruthyAny(sources) {
 				var items []any
 				switch x := sources.(type) {
@@ -1201,7 +1204,7 @@ func bnPreviewMinified(in *bnInput) (string, int, error) {
 				}
 				more := ""
 				if ns > 15 {
-					more = " (+" + prrThousands(int64(ns-15)) + " more)"
+					more = " (+" + codemap.PrrThousands(int64(ns-15)) + " more)"
 				}
 				out = append(out, "Sources in "+redact.RdShownPlace(in.filePath)+": "+strings.Join(strs, ", ")+more)
 			}
@@ -1218,9 +1221,9 @@ func bnPreviewMinified(in *bnInput) (string, int, error) {
 	extra := ""
 	if strings.HasSuffix(name, ".css") {
 		kind = "minified CSS"
-		extra = ", css_blocks~=" + prrThousands(int64(strings.Count(in.content, "{")))
+		extra = ", css_blocks~=" + codemap.PrrThousands(int64(strings.Count(in.content, "{")))
 	}
-	out = append(out, "Shape: "+kind+", lines="+prrThousands(int64(len(in.lines)))+", max_line_chars="+prrThousands(int64(maxLen))+extra)
+	out = append(out, "Shape: "+kind+", lines="+codemap.PrrThousands(int64(len(in.lines)))+", max_line_chars="+codemap.PrrThousands(int64(maxLen))+extra)
 	head, err := bnRepr(pyx.RuneHead(in.content, 300))
 	if err != nil {
 		return "", 0, err
@@ -1231,7 +1234,7 @@ func bnPreviewMinified(in *bnInput) (string, int, error) {
 		if err != nil {
 			return "", 0, err
 		}
-		out = append(out, "... ("+prrThousands(int64(n-500))+" chars omitted in line 1, middle) ...")
+		out = append(out, "... ("+codemap.PrrThousands(int64(n-500))+" chars omitted in line 1, middle) ...")
 		out = append(out, "Tail (last 200 chars): "+tail)
 	}
 	return strings.Join(out, "\n"), 1, nil
@@ -1339,7 +1342,7 @@ func bnPreviewHAR(in *bnInput) ([]string, error) {
 	for i, k := range keys {
 		parts[i] = strconv.FormatInt(k, 10) + "=" + strconv.Itoa(statuses[k])
 	}
-	out := []string{"Shape: HAR archive, entries=" + prrThousands(int64(len(entries))) + ", statuses=(" + strings.Join(parts, ", ") + ")"}
+	out := []string{"Shape: HAR archive, entries=" + codemap.PrrThousands(int64(len(entries))) + ", statuses=(" + strings.Join(parts, ", ") + ")"}
 	if len(errs) > 0 {
 		out = append(out, "HTTP 4xx/5xx entries ("+strconv.Itoa(len(errs))+"):")
 		if len(errs) > 30 {
@@ -1402,7 +1405,7 @@ func bnPreviewSARIF(in *bnInput, out *[]string) error {
 		}
 		lp = append(lp, r+": "+strconv.FormatInt(levels.counts[k], 10))
 	}
-	*out = append(*out, "Shape: SARIF report, runs="+strconv.Itoa(len(runs))+", results="+prrThousands(int64(len(results)))+
+	*out = append(*out, "Shape: SARIF report, runs="+strconv.Itoa(len(runs))+", results="+codemap.PrrThousands(int64(len(results)))+
 		", levels={"+strings.Join(lp, ", ")+"}")
 	for _, r := range results {
 		lv, _ := bnGet(r, "level", "warning")
@@ -1508,12 +1511,12 @@ func bnPreviewGenerated(in *bnInput) (string, int, error) {
 				exports = append(exports, g)
 			}
 		}
-		out = append(out, "Shape: snapshot file, lines="+prrThousands(int64(len(in.lines)))+", snapshots="+prrThousands(int64(len(exports))))
+		out = append(out, "Shape: snapshot file, lines="+codemap.PrrThousands(int64(len(in.lines)))+", snapshots="+codemap.PrrThousands(int64(len(exports))))
 		if len(exports) > 0 {
 			sample, more := exports, ""
 			if len(sample) > 12 {
 				sample = sample[:12]
-				more = " (+" + prrThousands(int64(len(exports)-12)) + " more)"
+				more = " (+" + codemap.PrrThousands(int64(len(exports)-12)) + " more)"
 			}
 			out = append(out, "Snapshots: "+strings.Join(sample, ", ")+more)
 		}
@@ -1523,7 +1526,7 @@ func bnPreviewGenerated(in *bnInput) (string, int, error) {
 			return "", 0, err
 		}
 		if err != nil {
-			out = append(out, "Shape: HAR file, lines="+prrThousands(int64(len(in.lines))))
+			out = append(out, "Shape: HAR file, lines="+codemap.PrrThousands(int64(len(in.lines))))
 		} else {
 			out = append(out, lines...)
 		}
@@ -1532,10 +1535,10 @@ func bnPreviewGenerated(in *bnInput) (string, int, error) {
 			if err == errBNUnsure {
 				return "", 0, err
 			}
-			out = append(out, "Shape: SARIF file, lines="+prrThousands(int64(len(in.lines))))
+			out = append(out, "Shape: SARIF file, lines="+codemap.PrrThousands(int64(len(in.lines))))
 		}
 	default:
-		out = append(out, "Shape: generated file ("+in.shownLName+"), lines="+prrThousands(int64(len(in.lines))))
+		out = append(out, "Shape: generated file ("+in.shownLName+"), lines="+codemap.PrrThousands(int64(len(in.lines))))
 	}
 	out = append(out, bnHeadTail(in.lines, 8, 6, 220, in.shownName, false, false)...)
 	return strings.Join(out, "\n"), 9, nil
@@ -1543,14 +1546,9 @@ func bnPreviewGenerated(in *bnInput) (string, int, error) {
 
 // ---- build_big_noncode_preview -------------------------------------------------------
 
-type bnResult struct {
-	reason, context           string
-	origTokens, previewTokens int64
-}
-
 // bnBuildPreview is build_big_noncode_preview(file_path, content, kind=kind,
 // archive_key=key, max_chars=maxChars): nil when the preview is declined.
-func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResult, error) {
+func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*checkpoint.BnResult, error) {
 	rawBytes := len(content)
 	if rawBytes < bnMinBytes || rawBytes > bnMaxBytes {
 		return nil, nil
@@ -1563,11 +1561,11 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 		return nil, nil
 	}
 	if pyx.HookTextUnsure(content) {
-		prrHandOff(bnHandOffUnicode)
+		codemap.PrrHandOff(bnHandOffUnicode)
 		return nil, errBNUnsure
 	}
 	if bnRegex() == nil || ptVisRegex() == nil || ptEmitGateRegex() == nil {
-		prrHandOff("big_noncode_regex")
+		codemap.PrrHandOff("big_noncode_regex")
 		return nil, errBNUnsure
 	}
 	// The builder is handed the real file_path: its kind checks read the real
@@ -1599,7 +1597,7 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 	}
 	if err != nil {
 		if err == errBNUnsure {
-			prrHandOff("big_noncode_builder")
+			codemap.PrrHandOff("big_noncode_builder")
 			return nil, err
 		}
 		return nil, nil // an uncaught builder exception: try_big_noncode_read returns False
@@ -1609,8 +1607,8 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 		return nil, nil
 	}
 	sizeKB := strconv.FormatFloat(float64(rawBytes)/1024.0, 'f', 1, 64)
-	header := "[Token Optimizer] Structured preview of " + name + " (" + sizeKB + " KB, " + prrThousands(int64(len(lines))) +
-		" lines, ~" + prrThousands(orig) + " tokens, kind=" + kind + ")."
+	header := "[Token Optimizer] Structured preview of " + name + " (" + sizeKB + " KB, " + codemap.PrrThousands(int64(len(lines))) +
+		" lines, ~" + codemap.PrrThousands(orig) + " tokens, kind=" + kind + ")."
 	hint := redact.RdReadHint(filePath, next)
 	preview := header + "\n" + body + "\n\n" + hint
 	if missing := ptFindMissingCritical(ptVisRegex(), content, preview, false, false); len(missing) > 0 {
@@ -1623,7 +1621,7 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 	}
 	expand, ok := ptExpandCommand(key)
 	if !ok {
-		prrHandOff("big_noncode_expand")
+		codemap.PrrHandOff("big_noncode_expand")
 		return nil, errBNUnsure
 	}
 	preview = ptBuildArchivePointer(preview, pyx.RuneLen(content), expand)
@@ -1631,7 +1629,7 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 		return nil, nil
 	}
 	if pyx.HookTextUnsure(preview) {
-		prrHandOff(bnHandOffUnicode)
+		codemap.PrrHandOff(bnHandOffUnicode)
 		return nil, errBNUnsure
 	}
 	if preview == content {
@@ -1640,28 +1638,16 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 	if ok, _ := ptClassifyOutput(ptEmitGateRegex(), content, preview, bnFeature, "Read", "", nil, true); !ok {
 		return nil, nil
 	}
-	reason := name + " is a large non-code " + kind + " (" + sizeKB + " KB, ~" + prrThousands(orig) + " tokens); " +
+	reason := name + " is a large non-code " + kind + " (" + sizeKB + " KB, ~" + codemap.PrrThousands(orig) + " tokens); " +
 		"served structured preview. Call Read with offset/limit, use expand, or re-Read for full file."
 	previewTokens := pyx.PtEstimateTokens(reason) + pyx.PtEstimateTokens(preview)
 	if 1.0-float64(previewTokens)/float64(orig) < bnMinSavings {
 		return nil, nil
 	}
-	return &bnResult{reason: reason, context: preview, origTokens: orig, previewTokens: previewTokens}, nil
+	return &checkpoint.BnResult{Reason: reason, Context: preview, OrigTokens: orig, PreviewTokens: previewTokens}, nil
 }
 
 // ---- the plan and the run ---------------------------------------------------------------
-
-// prrBig is a planned try_big_noncode_read: the archive is always written;
-// res != nil: the preview is then served.
-type prrBig struct {
-	kind, key, safeContent, safePath, name string
-	origChars                              int
-	size                                   int64
-	res                                    *bnResult
-	savings                                *prrSavings
-	decision                               pyx.JsonObj
-	stdoutJSON                             string
-}
 
 // prrWasFileEdited is SessionStore.was_file_edited(path) on the store as the
 // plan sees it (a missing store has no edits).
@@ -1683,11 +1669,11 @@ func prrWasFileEdited(snap, sid, filePath string) (bool, bool) {
 
 // prrPlanBig plans try_big_noncode_read for a whole first read whose mode
 // and size passed the caller's gates. false = hand off.
-func prrPlanBig(job *prrJob, e *prrEntry, mode string, saveCtx bool, filePath string, offset, limit, size int64,
+func prrPlanBig(job *checkpoint.PrrJob, e *checkpoint.PrrEntry, mode string, saveCtx bool, filePath string, offset, limit, size int64,
 	cachedContent, deltaContent *string) bool {
 	kind, ok := bnClassify(filePath)
 	if !ok {
-		prrHandOff(bnHandOffUnicode)
+		codemap.PrrHandOff(bnHandOffUnicode)
 		return false
 	}
 	if kind == "" || (kind == "json_data" && size < bnJSONMinBytes) {
@@ -1695,9 +1681,9 @@ func prrPlanBig(job *prrJob, e *prrEntry, mode string, saveCtx bool, filePath st
 	}
 	// A reset planned in this call keeps the checkpoint_edit rows, so reading the
 	// store before it gives was_file_edited's answer.
-	edited, ok := prrWasFileEdited(job.snap, job.sid, filePath)
+	edited, ok := prrWasFileEdited(job.Snap, job.Sid, filePath)
 	if !ok {
-		prrHandOff("big_noncode_store")
+		codemap.PrrHandOff("big_noncode_store")
 		return false
 	}
 	if edited {
@@ -1713,22 +1699,22 @@ func prrPlanBig(job *prrJob, e *prrEntry, mode string, saveCtx bool, filePath st
 	default:
 		fc, _, ok := ptTextRead(filePath)
 		if !ok {
-			prrHandOff("big_noncode_read")
+			codemap.PrrHandOff("big_noncode_read")
 			return false
 		}
 		content = fc
 	}
 	if !prrNeedRedaction(job) || !quality.PtCompressionLogSure() {
-		prrHandOff("big_noncode_redact")
+		codemap.PrrHandOff("big_noncode_redact")
 		return false
 	}
 	safe, ok1 := redact.RedactCredentials(content, false)
 	safePath, ok2 := redact.RedactCredentials(filePath, false)
 	if !ok1 || !ok2 {
-		prrHandOff("big_noncode_redact")
+		codemap.PrrHandOff("big_noncode_redact")
 		return false
 	}
-	key := prrHexSHA(job.sid + "|" + filePath + "|" + strconv.FormatInt(e.mtimeNS, 10))[:16]
+	key := prrHexSHA(job.Sid + "|" + filePath + "|" + strconv.FormatInt(e.MtimeNS, 10))[:16]
 	maxChars := bnMaxPreview
 	if saveCtx {
 		maxChars = bnStrictPreview
@@ -1738,19 +1724,19 @@ func prrPlanBig(job *prrJob, e *prrEntry, mode string, saveCtx bool, filePath st
 		return false
 	}
 	name := redact.RdSafePath(codesum.PrrBaseName(filePath)) // the savings detail and the compression row
-	b := &prrBig{kind: kind, key: key, safeContent: safe, safePath: safePath, name: name, origChars: pyx.RuneLen(content), size: size, res: res}
+	b := &checkpoint.PrrBig{Kind: kind, Key: key, SafeContent: safe, SafePath: safePath, Name: name, OrigChars: pyx.RuneLen(content), Size: size, Res: res}
 	if res != nil {
-		net := max(0, res.origTokens-res.previewTokens)
-		sv, ok := prrPlanSavings(bnFeature, net, job.sid, name+":"+kind+":archive="+key)
+		net := max(0, res.OrigTokens-res.PreviewTokens)
+		sv, ok := codemap.PrrPlanSavings(bnFeature, net, job.Sid, name+":"+kind+":archive="+key)
 		if !ok {
 			return false
 		}
-		b.savings = sv
-		b.decision = quality.JsonObjSet(prrDecisionExtra(mode, kind, true, bnReplType, offset, limit, bnReplType, res.origTokens,
-			res.previewTokens, net, key, 1, saveCtx, nil), "actual_substitution", true)
-		b.stdoutJSON = prrDenyJSON(res.reason, res.context)
+		b.Savings = sv
+		b.Decision = quality.JsonObjSet(prrDecisionExtra(mode, kind, true, bnReplType, offset, limit, bnReplType, res.OrigTokens,
+			res.PreviewTokens, net, key, 1, saveCtx, nil), "actual_substitution", true)
+		b.StdoutJSON = prrDenyJSON(res.Reason, res.Context)
 	}
-	job.big = b
+	job.Big = b
 	return true
 }
 
@@ -1810,21 +1796,21 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 
 // run archives the original and, when the preview is planned, serves it in
 // Python's order. true = the read was answered (the caller stops).
-func run(b *prrBig, j *prrJob, db *platform.SqlDB, stdout io.Writer) bool {
-	if !prrArchiveRead(j.snap, j.sid, b.key, b.safeContent, b.origChars, b.safePath, b.kind) || b.res == nil {
+func run(b *checkpoint.PrrBig, j *checkpoint.PrrJob, db *platform.SqlDB, stdout io.Writer) bool {
+	if !prrArchiveRead(j.Snap, j.Sid, b.Key, b.SafeContent, b.OrigChars, b.SafePath, b.Kind) || b.Res == nil {
 		return false
 	}
-	e := *j.entry
-	e.ranges = [][2]int64{{-1, -1}}
-	e.replType = bnReplType
-	e.tokensEst = b.res.origTokens
-	prrUpsertEntry(db, j.filePath, &e, j.epoch)
-	prrLogDecision(j.snap, "block", j.filePath, bnReplType, j.sessionID, b.decision)
-	write(b.savings, j.snap)
-	ptLogCompressionEvent(j.snap, ptCompressionEvent{feature: bnFeature, sessionID: j.sid, commandPattern: "Read:" + b.kind + ":" + b.name,
-		tier: "measured", verified: true, qualityPreserved: true,
-		detail:         "kind=" + b.kind + " size_bytes=" + strconv.FormatInt(b.size, 10) + " archive=" + b.key,
-		originalTokens: b.res.origTokens, compressedTokens: b.res.previewTokens})
-	_, _ = io.WriteString(stdout, b.stdoutJSON+"\n")
+	e := *j.Entry
+	e.Ranges = [][2]int64{{-1, -1}}
+	e.ReplType = bnReplType
+	e.TokensEst = b.Res.OrigTokens
+	prrUpsertEntry(db, j.FilePath, &e, j.Epoch)
+	prrLogDecision(j.Snap, "block", j.FilePath, bnReplType, j.SessionID, b.Decision)
+	codemap.Write(b.Savings, j.Snap)
+	ptLogCompressionEvent(j.Snap, checkpoint.PtCompressionEvent{Feature: bnFeature, SessionID: j.Sid, CommandPattern: "Read:" + b.Kind + ":" + b.Name,
+		Tier: "measured", Verified: true, QualityPreserved: true,
+		Detail:         "kind=" + b.Kind + " size_bytes=" + strconv.FormatInt(b.Size, 10) + " archive=" + b.Key,
+		OriginalTokens: b.Res.OrigTokens, CompressedTokens: b.Res.PreviewTokens})
+	_, _ = io.WriteString(stdout, b.StdoutJSON+"\n")
 	return true
 }

@@ -16,6 +16,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -44,7 +48,7 @@ func faAfterCommitFail(db *platform.SqlDB, err error) *faResult {
 
 func (e *faEnv) cmdDetect(args []string) *faResult {
 	found, conf, detail := e.detectClaude()
-	if containsStr(args, "--json") {
+	if settings.ContainsStr(args, "--json") {
 		v := []any{pyx.JsonObj{
 			{K: "system", V: "claude"},
 			{K: "display_name", V: "Claude Code"},
@@ -76,8 +80,8 @@ func (e *faEnv) cmdDetect(args []string) *faResult {
 // ---- scan ---------------------------------------------------------------------------
 
 func (e *faEnv) cmdScan(args []string) *faResult {
-	asJSON := containsStr(args, "--json")
-	quiet := containsStr(args, "--quiet") || containsStr(args, "-q")
+	asJSON := settings.ContainsStr(args, "--json")
+	quiet := settings.ContainsStr(args, "--quiet") || settings.ContainsStr(args, "-q")
 	days, system, hasSystem := faDaysSystem(args)
 	if r := faUnknownSystem(system, hasSystem); r != nil {
 		return r
@@ -184,9 +188,9 @@ func faParseDBDate(s string) int64 {
 	if len(s) != 10 || s[4] != '-' || s[7] != '-' {
 		pyx.PtQFail("fleet_runs.date that is not YYYY-MM-DD")
 	}
-	y, ok1 := colCtdDigits(s, 0, 4)
-	m, ok2 := colCtdDigits(s, 5, 2)
-	d, ok3 := colCtdDigits(s, 8, 2)
+	y, ok1 := ledger.ColCtdDigits(s, 0, 4)
+	m, ok2 := ledger.ColCtdDigits(s, 5, 2)
+	d, ok3 := ledger.ColCtdDigits(s, 8, 2)
 	if !ok1 || !ok2 || !ok3 || y < 1000 || m < 1 || m > 12 || d < 1 {
 		pyx.PtQFail("fleet_runs.date that fromisoformat rejects or strftime pads differently")
 	}
@@ -271,13 +275,13 @@ func faRank(sev string) int {
 }
 
 func (e *faEnv) cmdAudit(args []string) *faResult {
-	asJSON := containsStr(args, "--json")
+	asJSON := settings.ContainsStr(args, "--json")
 	days, system, hasSystem := faDaysSystem(args)
 	if r := faUnknownSystem(system, hasSystem); r != nil {
 		return r
 	}
-	if !ssStructExists(e.dbPath) {
-		return &faResult{stdout: mcCmdText(platform.PtPluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
+	if !settings.SsStructExists(e.dbPath) {
+		return &faResult{stdout: keepwarm.McCmdText(platform.PtPluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
 	}
 	order, by := e.faAuditRuns(days, system, hasSystem)
 	var all []*faRun
@@ -385,13 +389,13 @@ func (e *faEnv) faAuditText(findings []*faFinding, unpriced pyx.JsonObj) string 
 // ---- report -------------------------------------------------------------------------
 
 func (e *faEnv) cmdReport(args []string) *faResult {
-	asJSON := containsStr(args, "--json")
+	asJSON := settings.ContainsStr(args, "--json")
 	days, system, hasSystem := faDaysSystem(args)
 	if r := faUnknownSystem(system, hasSystem); r != nil {
 		return r
 	}
-	if !ssStructExists(e.dbPath) {
-		return &faResult{stdout: mcCmdText(platform.PtPluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
+	if !settings.SsStructExists(e.dbPath) {
+		return &faResult{stdout: keepwarm.McCmdText(platform.PtPluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
 	}
 	cutoff := faYMD(faSince(time.Now(), days))
 	where := "WHERE date >= ?"
@@ -513,7 +517,7 @@ func faReportText(days int64, stats, waste [][]any) string {
 			usds[i] = faOr0(wr[4])
 		}
 		l.p("\n  Waste detected: $" + faF(pyx.SumN(usds...).Float(), 2) + "/month potential savings")
-		l.p(mcCmdText(platform.PtPluginRoot, "  Run 'fleet.py audit' for detailed recommendations."))
+		l.p(keepwarm.McCmdText(platform.PtPluginRoot, "  Run 'fleet.py audit' for detailed recommendations."))
 	}
 	l.p("")
 	return l.String()

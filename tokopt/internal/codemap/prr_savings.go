@@ -1,13 +1,4 @@
-package main
-
-// prr_savings.go: read_cache._log_savings_event, the savings_events row of the
-// Read hook's measured removals (structure map, redundant block, .contextignore
-// block). It prices the tokens at the session's model: measure's
-// _resolve_session_model (the session transcript, then CLAUDE_MODEL /
-// ANTHROPIC_MODEL; a model only the trends view could name goes to Python) and
-// _estimate_compression_cost_per_mtok (the input rate of that model's card in
-// pricing/prices.json under the default "anthropic" tier; a custom tier, prices
-// file or pricing date goes to Python).
+package codemap
 
 import (
 	"encoding/json"
@@ -18,16 +9,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
-
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
-
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 )
 
-// prrTry runs f and reports false when it gave up through pyx.PtQFail.
-func prrTry[T any](f func() T) (T, bool) {
+// PrrTry runs f and reports false when it gave up through pyx.PtQFail.
+func PrrTry[T any](f func() T) (T, bool) {
 	v, err := platform.SkipValue(f)
 	return v, err == nil
 }
@@ -50,7 +40,7 @@ func prrSessionModel(sessionID string) (string, bool) {
 			return matches[i] < matches[j]
 		})
 		if len(matches) > 0 {
-			model, ok := prrTry(func() string { return quality.PtQDominantModel(matches[0]) })
+			model, ok := PrrTry(func() string { return quality.PtQDominantModel(matches[0]) })
 			if !ok {
 				return "", false
 			}
@@ -66,7 +56,7 @@ func prrSessionModel(sessionID string) (string, bool) {
 		env = os.Getenv("ANTHROPIC_MODEL")
 	}
 	if env != "" {
-		n, ok := prrTry(func() string { return quality.PtQNormalizeModelName(env) })
+		n, ok := PrrTry(func() string { return quality.PtQNormalizeModelName(env) })
 		if !ok {
 			return "", false
 		}
@@ -75,14 +65,14 @@ func prrSessionModel(sessionID string) (string, bool) {
 			return n, true
 		}
 	}
-	return prrTrendsModel()
+	return PrrTrendsModel()
 }
 
-// prrTrendsModel is tier 3 of _resolve_session_model and its fallback: the
+// PrrTrendsModel is tier 3 of _resolve_session_model and its fallback: the
 // dominant model of the most recent session_activity row of trends.db
 // (_init_trends_db, then the connection-local view), else "sonnet".
-func prrTrendsModel() (string, bool) {
-	return prrTry(func() string {
+func PrrTrendsModel() (string, bool) {
+	return PrrTry(func() string {
 		e, live := quality.PtQualityEnvLive(time.Now())
 		if !live {
 			pyx.PtQFail("trends model: no quality environment")
@@ -276,53 +266,44 @@ func prrCostPerMtok(model string) (float64, bool) {
 	return f, true
 }
 
-// prrSavings is one planned savings_events row.
-type prrSavings struct {
-	eventType, sessionID, detail, model string
-	tokens                              int64
-	cost                                float64
-	uuid                                any
-	unjoinable                          int64
-}
-
-// prrPlanSavings plans _log_savings_event; (nil, true) when nothing is written
+// PrrPlanSavings plans _log_savings_event; (nil, true) when nothing is written
 // (tokens <= 0), ok=false when a step is not reproduced.
-func prrPlanSavings(eventType string, tokens int64, sessionID, detail string) (*prrSavings, bool) {
+func PrrPlanSavings(eventType string, tokens int64, sessionID, detail string) (*checkpoint.PrrSavings, bool) {
 	if tokens <= 0 {
 		return nil, true
 	}
 	model, ok := prrSessionModel(sessionID)
 	if !ok {
-		prrHandOff("savings_model")
+		PrrHandOff("savings_model")
 		return nil, false
 	}
 	rate, ok := prrCostPerMtok(model)
 	if !ok {
 		// A configured pricing tier (or a card the quick path does not read):
 		// the tier's card through the shared rate tables.
-		rate, ok = prrTry(func() float64 {
+		rate, ok = PrrTry(func() float64 {
 			e, live := quality.PtQualityEnvLive(time.Now())
 			if !live {
 				pyx.PtQFail("price: no quality environment")
 			}
 			tier := quality.PricingTier(e)
-			key := upsClaudePriceKey(model, ptQEnvUpsPriceTables(e, tier).Models)
+			key := UpsClaudePriceKey(model, PtQEnvUpsPriceTables(e, tier).Models)
 			return quality.PtQEnvPriceCard(e, key, tier).In
 		})
 	}
 	if !ok {
-		prrHandOff("savings_price")
+		PrrHandOff("savings_price")
 		return nil, false
 	}
-	s := &prrSavings{eventType: eventType, sessionID: sessionID, detail: detail, model: model, tokens: tokens,
-		cost: float64(tokens) * rate / 1_000_000}
+	s := &checkpoint.PrrSavings{EventType: eventType, SessionID: sessionID, Detail: detail, Model: model, Tokens: tokens,
+		Cost: float64(tokens) * rate / 1_000_000}
 	// _extract_session_uuid_rc
 	switch {
 	case sessionID == "" || sessionID == "unknown" || sessionID == "test-123" || sessionID == "perf_test" || sessionID == "regtest" || sessionID == "demo":
-	case ptIsUUID(sessionID):
-		s.uuid = sessionID
+	case PtIsUUID(sessionID):
+		s.Uuid = sessionID
 	case pyx.RuneLen(sessionID) <= 20 && !strings.Contains(sessionID, "-"):
-		s.unjoinable = 1
+		s.Unjoinable = 1
 	}
 	return s, true
 }
@@ -332,16 +313,16 @@ func prrPlanSavings(eventType string, tokens int64, sessionID, detail string) (*
 // hook no longer waits out a collect.
 const prrSavingsBusy = store.TrendsHookBusy
 
-// write is the body of _log_savings_event after the planning; true when the
+// Write is the body of _log_savings_event after the planning; true when the
 // row was read back, or queued for collect when trends.db was locked.
-func write(s *prrSavings, snap string) bool {
+func Write(s *checkpoint.PrrSavings, snap string) bool {
 	if s == nil {
 		return false
 	}
 	if err := store.MkdirLeafMode(snap, 0o777); err != nil {
 		return false
 	}
-	row := ptSavingsRow(s.eventType, s.tokens, s.cost, s.sessionID, s.uuid, s.detail, s.model, s.unjoinable,
+	row := checkpoint.PtSavingsRow(s.EventType, s.Tokens, s.Cost, s.SessionID, s.Uuid, s.Detail, s.Model, s.Unjoinable,
 		platform.PtRunOrigin())
 	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), prrSavingsBusy, false)
 	if err != nil {

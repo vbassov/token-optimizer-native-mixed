@@ -11,6 +11,9 @@ import (
 	"runtime"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -74,17 +77,17 @@ func dbPlanProductExtractAll(cacheRoot string, paths []string) []dbPlanProductX 
 		ok          bool
 	}
 	stats := make([]stat, len(paths))
-	fc := dbBuildFileCache
+	fc := ledger.DbBuildFileCache
 	if fc == nil {
 		fc = dbOpenFileCache(cacheRoot)
 		defer dbFileCacheClose(fc)
 	}
 	var todo []int
 	for i, p := range paths {
-		size, mtime, ok := dbFileStat(p)
+		size, mtime, ok := ledger.DbFileStat(p)
 		stats[i] = stat{size, mtime, ok}
 		if ok {
-			if data, hit := fc.lookup("product", dbPlanProductXVersion, colPathKey(p), size, mtime); hit {
+			if data, hit := fc.Lookup("product", dbPlanProductXVersion, keepwarm.ColPathKey(p), size, mtime); hit {
 				if gojson.Unmarshal(data, &out[i]) == nil && out[i].OK {
 					continue
 				}
@@ -129,12 +132,12 @@ func dbPlanProductExtractAll(cacheRoot string, paths []string) []dbPlanProductX 
 	}
 
 	for _, i := range todo {
-		size, mtime, ok := dbFileStat(paths[i])
+		size, mtime, ok := ledger.DbFileStat(paths[i])
 		if !out[i].OK || !ok || !stats[i].ok || size != stats[i].size || mtime != stats[i].mtime {
 			continue // the file changed while it was read: not stored
 		}
 		if data, err := gojson.Marshal(&out[i]); err == nil {
-			fc.store("product", dbPlanProductXVersion, colPathKey(paths[i]), size, mtime, data)
+			fc.Store("product", dbPlanProductXVersion, keepwarm.ColPathKey(paths[i]), size, mtime, data)
 		}
 	}
 	return out

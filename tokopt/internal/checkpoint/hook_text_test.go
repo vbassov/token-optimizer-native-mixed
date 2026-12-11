@@ -1,4 +1,4 @@
-package main
+package checkpoint
 
 import (
 	"testing"
@@ -41,7 +41,7 @@ func TestHookTextCaseRules(t *testing.T) {
 	if got := pyx.HookCasefold("C:/x\xffY"); got != "c:/x\xffy" {
 		t.Errorf("hookCasefold with a bad byte = %q", got)
 	}
-	if got := upsRepr("C:\\tmp\\caf\xe9.txt"); got != `'C:\\tmp\\caf\udce9.txt'` {
+	if got := UpsRepr("C:\\tmp\\caf\xe9.txt"); got != `'C:\\tmp\\caf\udce9.txt'` {
 		t.Errorf("upsRepr of a surrogateescape path = %s", got)
 	}
 }

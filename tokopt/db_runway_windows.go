@@ -45,6 +45,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -409,7 +411,7 @@ func dbRunwayWeeklyCache(c *dbcore.DbCtx, path string, endUS int64, startISO str
 		return false, nil
 	}
 	start, has := pyx.JsonObjGet(cached, "start")
-	if !has || !colCtdJSONEqStr(start, startISO) {
+	if !has || !ledger.ColCtdJSONEqStr(start, startISO) {
 		return false, nil
 	}
 	stamp, has := pyx.JsonObjGet(cached, "anchor_stamp")
@@ -420,11 +422,11 @@ func dbRunwayWeeklyCache(c *dbcore.DbCtx, path string, endUS int64, startISO str
 		if stamp != nil {
 			return false, nil
 		}
-	} else if !colCtdJSONEqInt(stamp, anchor.(int64)) {
+	} else if !ledger.ColCtdJSONEqInt(stamp, anchor.(int64)) {
 		return false, nil
 	}
 	// 3: the agreement rule and the compared interval; older entries are recomputed.
-	if !colCtdJSONEqInt(dbRunwayGet(cached, "activity_basis"), 3) {
+	if !ledger.ColCtdJSONEqInt(dbRunwayGet(cached, "activity_basis"), 3) {
 		return false, nil
 	}
 	version, has := pyx.JsonObjGet(cached, "version")
@@ -435,7 +437,7 @@ func dbRunwayWeeklyCache(c *dbcore.DbCtx, path string, endUS int64, startISO str
 	if err != nil {
 		pyx.PtQFail("db_runway_version")
 	}
-	if !colCtdJSONEqStr(version, want) {
+	if !ledger.ColCtdJSONEqStr(version, want) {
 		return false, nil
 	}
 	value, has := pyx.JsonObjGet(cached, "value")
@@ -505,13 +507,13 @@ func dbRunwayRoutingLever(c *dbcore.DbCtx) dbRunwayRouting {
 	out.baselineCost = dbRunwayGet(r, "standardized_baseline_cost_usd")
 	out.actualCost = dbRunwayGet(r, "standardized_actual_cost_usd")
 	evidence := dbRunwayGet(r, "evidence")
-	if colCtdJSONEqStr(evidence, "pending") {
+	if ledger.ColCtdJSONEqStr(evidence, "pending") {
 		out.state = "pending"
 		return out
 	}
 	base := dbRunwayFloatOr0(out.baselineCost)
 	actual := dbRunwayFloatOr0(out.actualCost)
-	if colCtdJSONEqStr(evidence, "estimated") && base > 0 && actual > 0 {
+	if ledger.ColCtdJSONEqStr(evidence, "estimated") && base > 0 && actual > 0 {
 		out.state = "estimated"
 		out.factor = float64(base / actual)
 	}
@@ -591,7 +593,7 @@ func (o *dbRunwayOverage) compute(since string) *dbRunwayWeek {
 		endUS := c.Now().UnixMicro()
 		startUS, startOK := endUS-7*86400*1_000_000, true
 		if since != "" {
-			startUS, startOK = colCtdEventUTC(since)
+			startUS, startOK = ledger.ColCtdEventUTC(since)
 		}
 		cw := dbRunwayCountedWindow(c, db, startUS, startOK, endUS)
 		o.pricing[since] = cw.pricing()

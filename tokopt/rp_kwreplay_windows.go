@@ -13,7 +13,7 @@ package main
 // keepwarm_economics.GapHistory / return_probability / decision).
 //
 // Transcripts are listed by col_files.go (_find_all_jsonl_files) and parsed by
-// the native "turns" compute (parse_session_turns, through colTurns).
+// the native "turns" compute (parse_session_turns, through keepwarm.ColTurns).
 //
 // The three replay modes differ only in the history_stats they hand the policy
 // ("predictor_continue" and the predictor's features); keepwarm_policy_decision
@@ -33,6 +33,9 @@ import (
 	"path/filepath"
 	"sort"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
@@ -353,7 +356,7 @@ func rpKWFiles(e *store.ColEnv, days int64) (files []string) {
 
 // rpKWTurns is parse_session_turns(path) as dicts.
 func rpKWTurns(e *store.ColEnv, path string) []pyx.JsonObj {
-	raw, ok := colTurns(e, path)
+	raw, ok := keepwarm.ColTurns(e, path)
 	if !ok {
 		pyx.PtQFail("turns the native compute cannot answer")
 	}
@@ -505,7 +508,7 @@ func rpKWWritePromotion(snap string, decision pyx.JsonObj, now float64) {
 // rpKWReplayEnv is the dashboard context and the collector environment the replay reads.
 func rpKWReplayEnv() (*dbcore.DbCtx, *store.ColEnv) {
 	c := rpDbCtx()
-	e, ok := newColEnvLive(time.Now())
+	e, ok := keepwarm.NewColEnvLive(time.Now())
 	if !ok {
 		c.Close()
 		pyx.PtQFail("remote host or unresolvable claude dir")
@@ -517,8 +520,8 @@ func rpKWReplayEnv() (*dbcore.DbCtx, *store.ColEnv) {
 
 func runKeepwarmBackfill(args []string) int {
 	return rpMain(args, func(o *rpOut, args []string) int {
-		asJSON := containsStr(args, "--json")
-		writeFence := !containsStr(args, "--no-fence")
+		asJSON := settings.ContainsStr(args, "--json")
+		writeFence := !settings.ContainsStr(args, "--no-fence")
 		days := rpDaysLoose(args, 30)
 		c, e := rpKWReplayEnv()
 		defer c.Close()
@@ -578,7 +581,7 @@ func rpKWHumanTokens(n int64) string {
 
 func runKeepwarmForecast(args []string) int {
 	return rpMain(args, func(o *rpOut, args []string) int {
-		asJSON := containsStr(args, "--json")
+		asJSON := settings.ContainsStr(args, "--json")
 		days := rpDaysLoose(args, 30)
 		c, e := rpKWReplayEnv()
 		defer c.Close()

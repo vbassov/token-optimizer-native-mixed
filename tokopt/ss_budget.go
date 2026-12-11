@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -30,15 +32,15 @@ func init() { ssStepObserveBudget = ssObserveBudget }
 
 // ssObserveBudget is observe_hook(hook_input, TRENDS_DB) (its return value is
 // not used by the runner).
-func ssObserveBudget(c *ssCtx) {
-	e := c.env
+func ssObserveBudget(c *settings.SsCtx) {
+	e := c.Env
 	remote, _ := e.Getenv("CLAUDE_CODE_REMOTE")
 	switch strings.ToLower(remote) {
 	case "1", "true", "yes", "on":
 		return
 	}
-	cwd, ok1 := c.in["cwd"].(string)
-	transcript, ok2 := c.in["transcript_path"].(string)
+	cwd, ok1 := c.In["cwd"].(string)
+	transcript, ok2 := c.In["transcript_path"].(string)
 	if !ok1 || !ssPyIsAbs(cwd) || !ok2 || !ssPyIsAbs(transcript) {
 		return
 	}
@@ -50,7 +52,7 @@ func ssObserveBudget(c *ssCtx) {
 		return
 	}
 	observedAt := quality.PtQUTCISO(time.Now())
-	ssBudgetRecord(e, dbPath, c.in["session_id"], ssEncodeProject(cwd), transcript, observedAt)
+	ssBudgetRecord(e, dbPath, c.In["session_id"], ssEncodeProject(cwd), transcript, observedAt)
 }
 
 // ssPyIsAbs is os.path.isabs on Windows for the shapes every Python version

@@ -31,6 +31,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -51,10 +54,10 @@ func init() { colStepDrainEnd = colUpgradeDrainEnd }
 // Seams for the unit tests.
 var (
 	colBfUnixNow      = func() float64 { return float64(time.Now().UnixNano()) / 1e9 } // time.time()
-	colBfOwnerIsGone  = prrOwnerIsGone
+	colBfOwnerIsGone  = checkpoint.PrrOwnerIsGone
 	colBfDrainArgv    = colBfDefaultDrainArgv
 	colBfStartDetach  = colBfStartDetached
-	colBfExclusiveFor = prrExclusive
+	colBfExclusiveFor = checkpoint.PrrExclusive
 )
 
 // colUpgradeDrainEnd is sessions.py:2688-2694 (never raises).
@@ -466,7 +469,7 @@ func colBfLogSpawnFailure(snap, msg string) {
 		return
 	}
 	p := filepath.Join(dir, "spawn-failures.log")
-	ssCapAppendLog(p, colBfAppendLogMax)
+	settings.SsCapAppendLog(p, colBfAppendLogMax)
 	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o666)
 	if err != nil {
 		return

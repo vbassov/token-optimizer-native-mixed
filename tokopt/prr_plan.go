@@ -4,7 +4,7 @@ package main
 // read-only plan. Nothing here writes; the plan looks at the payload, the
 // environment, the files and the session store, follows the Python code
 // branch by branch, and either returns the job prr_run.go performs or nil:
-// the call goes to Python (with a reason in prrWhy) whenever a branch is not
+// the call goes to Python (with a reason in codemap.PrrWhy) whenever a branch is not
 // reproduced exactly. Branches reproduced: see prr_hook.go.
 
 import (
@@ -15,6 +15,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -27,99 +30,32 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-type prrKind int
-
 const (
-	prrNoop         prrKind = iota // nothing to do (the funnel row, when there is a fun)
-	prrSuppress                    // critical context pressure: one stderr line
-	prrBinary                      // a binary extension: maybe an ingestion warning
-	prrContextBlock                // .contextignore: a deny with a savings row, no store
-	prrStoreRun                    // the read-cache ledger flow
+	prrNoop         checkpoint.PrrKind = iota // nothing to do (the funnel row, when there is a fun)
+	prrSuppress                               // critical context pressure: one stderr line
+	prrBinary                                 // a binary extension: maybe an ingestion warning
+	prrContextBlock                           // .contextignore: a deny with a savings row, no store
+	prrStoreRun                               // the read-cache ledger flow
 )
 
-type prrOp int
-
 const (
-	prrOpFirst         prrOp = iota // first read of the file
-	prrOpDuplicate                  // same tool_use_id twice
-	prrOpChanged                    // changed file or an uncovered range
-	prrOpNonblocking                // unchanged re-read Python lets through
-	prrOpStructureDeny              // unchanged re-read answered with its structure map
-	prrOpBlock                      // unchanged re-read blocked (mode=block)
-	prrOpDelta                      // changed file answered with its diff
-	prrOpOutlineDeny                // unchanged re-read answered with its code-map outline
+	prrOpFirst         checkpoint.PrrOp = iota // first read of the file
+	prrOpDuplicate                             // same tool_use_id twice
+	prrOpChanged                               // changed file or an uncovered range
+	prrOpNonblocking                           // unchanged re-read Python lets through
+	prrOpStructureDeny                         // unchanged re-read answered with its structure map
+	prrOpBlock                                 // unchanged re-read blocked (mode=block)
+	prrOpDelta                                 // changed file answered with its diff
+	prrOpOutlineDeny                           // unchanged re-read answered with its code-map outline
 )
 
-// prrEntry is a file_reads row as read_cache holds it.
-type prrEntry struct {
-	mtimeNS, sizeBytes, tokensEst, readCount int64
-	ranges                                   [][2]int64
-	contentHash                              any // nil or string
-	lastAccess                               float64
-	fingerprint, replType, structReason      string
-	repeat                                   int64
-	structConf                               float64
-	lastToolUseID                            string
-	deltaDebit                               int64
-}
-
-// prrCacheOp is what the changed-file branch does with cached_content.
-type prrCacheOp int
-
 const (
-	prrCacheNone    prrCacheOp = iota
-	prrCacheAfter              // upsert the fresh content, verify, clear on a mismatch
-	prrCacheClear              // the new content is too big to keep
-	prrCacheReread             // the cached row did not match: cache the current file
-	prrCacheFirstDo            // first read: cache the content (entry already holds its hash)
+	prrCacheNone    checkpoint.PrrCacheOp = iota
+	prrCacheAfter                         // upsert the fresh content, verify, clear on a mismatch
+	prrCacheClear                         // the new content is too big to keep
+	prrCacheReread                        // the cached row did not match: cache the current file
+	prrCacheFirstDo                       // first read: cache the content (entry already holds its hash)
 )
-
-type prrJob struct {
-	kind     prrKind
-	snap     string
-	fun      *prrFunnel
-	needStat bool // a redaction ran in the plan: the status file is due
-
-	stderrLine string // prrSuppress
-	stdoutJSON string // prrBinary
-
-	// prrBinary and prrStoreRun
-	sessionID string      // the decision's session (agent id or session id)
-	decision  pyx.JsonObj // extra keys of the decision line ("" decision = none)
-	decName   string
-	decReason string
-	filePath  string
-
-	// prrStoreRun
-	sid            string
-	cursor         string
-	prevCursor     any  // the compact_scan_cursor value read at plan time
-	hadCursor      bool // ... and whether the row existed
-	epoch          int64
-	op             prrOp
-	entry          *prrEntry
-	cacheOp        prrCacheOp
-	cacheText      string
-	cacheHash      string
-	exitName       string
-	toolUseID      string
-	shadow         *prrShadow
-	periphery      *prrPeriphery  // an active cohort's periphery maps (prr_periphery.go)
-	big            *prrBig        // the big non-code preview (prr_bignoncode.go)
-	revive         *prrRevive     // a re-promoted cohort's target outline (prr_revive.go)
-	parentSID      string         // str(hook_input.get("session_id") or "")
-	savings        *prrSavings    // the measured removal this deny logs
-	structBeta     *prrStructBeta // the structure-map beta telemetry row (prr_structbeta.go)
-	unexpectedTool string         // prrNoop: a non-Read tool_name to log (prr_structbeta.go)
-	comp           *ptCompressionEvent
-	debitSav       *prrSavings // the reversal of a delta credit (emit_reread_debit)
-	debitEv        *ptCompressionEvent
-	codemap        *prrCodemapNote // codemap_ledger.note_read for this file (prr_codemap.go)
-	outline        *cmServed       // the code-map outline this deny serves (cm_reread.go)
-	hint           *prrHintClaim   // claim_hint_follow for this file (prr_hint.go)
-	reset          *prrResetPlan   // a compaction boundary's context reset (prr_compact.go)
-	handBack       bool            // the run could not do what the plan decided: Python takes the call
-}
 
 // prrDenyJSON is _emit_pretool_response("deny", reason, context).
 func prrDenyJSON(reason, context string) string {
@@ -130,8 +66,8 @@ func prrDenyJSON(reason, context string) string {
 	return pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: out}}, true, false)
 }
 
-func prrNo(reason string) *prrJob {
-	prrHandOff(reason)
+func prrNo(reason string) *checkpoint.PrrJob {
+	codemap.PrrHandOff(reason)
 	return nil
 }
 
@@ -250,7 +186,7 @@ func prrPressureCritical(in map[string]any) (critical, ok bool) {
 	if err != nil {
 		return false, true // any error: normal
 	}
-	if !bytesValidUTF8(raw) {
+	if !checkpoint.BytesValidUTF8(raw) {
 		return false, true // UnicodeDecodeError: normal
 	}
 	parsed, err := pyx.JsonLoads(string(raw))
@@ -299,7 +235,7 @@ func prrContextIgnored(filePath string) (hit, ok bool) {
 		if err != nil {
 			return true
 		}
-		if !bytesValidUTF8(data) {
+		if !checkpoint.BytesValidUTF8(data) {
 			return false // UnicodeDecodeError is not swallowed
 		}
 		for _, line := range pyx.SplitLines(string(data)) {
@@ -353,19 +289,6 @@ var prrBinaryExts = map[string]bool{
 	".sqlite": true, ".db": true, ".sqlite3": true,
 }
 
-// prrThousands is format(n, ","), n >= 0.
-func prrThousands(n int64) string {
-	s := strconv.FormatInt(n, 10)
-	var b strings.Builder
-	for i, c := range s {
-		if i > 0 && (len(s)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(c)
-	}
-	return b.String()
-}
-
 // prrBinaryFinding is detectors.pdf_ingestion.detect_pdf_ingestion_inline;
 // the message is read_cache's context line.
 func prrBinaryFinding(filePath, ext string, size int64) (msg string, tokens int64, found bool) {
@@ -385,7 +308,7 @@ func prrBinaryFinding(filePath, ext string, size int64) (msg string, tokens int6
 		suggestion = "Extract text first (`pdftotext`), read specific pages (pages: param), or summarize externally."
 	}
 	msg = "[Token Optimizer] " + redact.RdSafePath(codesum.PrrBaseName(filePath)) + " is a " + ext + " file (" +
-		strconv.FormatFloat(sizeMB, 'f', 1, 64) + "MB, ~" + prrThousands(est) + " estimated tokens). " + suggestion
+		strconv.FormatFloat(sizeMB, 'f', 1, 64) + "MB, ~" + codemap.PrrThousands(est) + " estimated tokens). " + suggestion
 	return msg, est, true
 }
 
@@ -406,35 +329,24 @@ func prrDecisionExtra(mode, language string, eligible bool, reasonCode string, o
 
 // ---- the store view --------------------------------------------------------------
 
-type prrView struct {
-	exists     bool
-	hint       bool // an uncredited, fresh hint_serves row names this file
-	hintKeys   []string
-	cursor     any
-	haveCursor bool
-	epoch      int64
-	entry      map[string]any
-	cached     map[string]any
-}
-
 func prrNoTable(err error) bool { return err != nil && strings.Contains(err.Error(), "no such table") }
 
 // prrReadView looks at the session store without creating or changing it.
-func prrReadView(path, filePath string) (*prrView, bool) {
-	v := &prrView{}
+func prrReadView(path, filePath string) (*checkpoint.PrrView, bool) {
+	v := &checkpoint.PrrView{}
 	db, exists := platform.SqlConnectRO(path, 50*time.Millisecond)
 	if !exists {
 		return v, !platform.IsFileFollow(path)
 	}
 	defer db.Close()
-	v.exists = true
+	v.Exists = true
 	// claim_hint_follow credits an uncredited hint of THIS file served in the last 4 hours.
 	row, err := db.QueryRow("SELECT 1 FROM hint_serves WHERE credited = 0 AND served_at >= ? LIMIT 1", platform.PtNow()-4*60*60)
 	if err != nil && !prrNoTable(err) {
 		return nil, false
 	}
 	var hintOK bool
-	if v.hint, v.hintKeys, hintOK = prrHintMatch(db, filePath, row != nil); !hintOK {
+	if v.Hint, v.HintKeys, hintOK = prrHintMatch(db, filePath, row != nil); !hintOK {
 		return nil, false
 	}
 	row, err = db.QueryRow("SELECT value FROM session_meta WHERE key = ?", "compact_scan_cursor")
@@ -442,7 +354,7 @@ func prrReadView(path, filePath string) (*prrView, bool) {
 		return nil, false
 	}
 	if row != nil {
-		v.cursor, v.haveCursor = row[0], true
+		v.Cursor, v.HaveCursor = row[0], true
 	}
 	row, err = db.QueryRow("SELECT value FROM session_meta WHERE key = ?", "reset_epoch")
 	if err != nil && !prrNoTable(err) {
@@ -455,9 +367,9 @@ func prrReadView(path, filePath string) (*prrView, bool) {
 			if !ok {
 				return nil, false // a corrupt epoch: the guarded write drops
 			}
-			v.epoch = n
+			v.Epoch = n
 		case int64:
-			v.epoch = x
+			v.Epoch = x
 		default:
 			return nil, false
 		}
@@ -466,19 +378,19 @@ func prrReadView(path, filePath string) (*prrView, bool) {
 	if err != nil && !prrNoTable(err) {
 		return nil, false
 	}
-	v.entry = m
+	v.Entry = m
 	m, err = db.QueryRowMap("SELECT * FROM cached_content WHERE file_path = ?", filePath)
 	if err != nil && !prrNoTable(err) {
 		return nil, false
 	}
-	v.cached = m
+	v.Cached = m
 	return v, true
 }
 
 // prrEntryFromRow is get_file_entry + _ensure_entry_defaults for a row whose
 // columns hold what the schema says; ok=false otherwise.
-func prrEntryFromRow(row map[string]any) (*prrEntry, bool) {
-	e := &prrEntry{}
+func prrEntryFromRow(row map[string]any) (*checkpoint.PrrEntry, bool) {
+	e := &checkpoint.PrrEntry{}
 	iv := func(k string, nullOK bool) (int64, bool) {
 		switch x := row[k].(type) {
 		case int64:
@@ -498,58 +410,58 @@ func prrEntryFromRow(row map[string]any) (*prrEntry, bool) {
 		return "", false
 	}
 	var ok bool
-	if e.mtimeNS, ok = iv("mtime_ns", false); !ok {
+	if e.MtimeNS, ok = iv("mtime_ns", false); !ok {
 		return nil, false
 	}
-	if e.sizeBytes, ok = iv("size_bytes", false); !ok {
+	if e.SizeBytes, ok = iv("size_bytes", false); !ok {
 		return nil, false
 	}
-	if e.tokensEst, ok = iv("tokens_est", false); !ok {
+	if e.TokensEst, ok = iv("tokens_est", false); !ok {
 		return nil, false
 	}
-	if e.readCount, ok = iv("read_count", false); !ok {
+	if e.ReadCount, ok = iv("read_count", false); !ok {
 		return nil, false
 	}
-	if e.repeat, ok = iv("repeat_replacement_count", true); !ok {
+	if e.Repeat, ok = iv("repeat_replacement_count", true); !ok {
 		return nil, false
 	}
-	if e.deltaDebit, ok = iv("delta_debit_tokens", true); !ok {
+	if e.DeltaDebit, ok = iv("delta_debit_tokens", true); !ok {
 		return nil, false
 	}
 	switch x := row["content_hash"].(type) {
 	case nil:
 	case string:
-		e.contentHash = x
+		e.ContentHash = x
 	default:
 		return nil, false
 	}
 	switch x := row["last_access"].(type) {
 	case float64:
-		e.lastAccess = x
+		e.LastAccess = x
 	case int64:
-		e.lastAccess = float64(x)
+		e.LastAccess = float64(x)
 	default:
 		return nil, false
 	}
 	switch x := row["last_structure_confidence"].(type) {
 	case float64:
-		e.structConf = x
+		e.StructConf = x
 	case int64:
-		e.structConf = float64(x)
+		e.StructConf = float64(x)
 	case nil:
 	default:
 		return nil, false
 	}
-	if e.fingerprint, ok = sv("last_replacement_fingerprint", false); !ok {
+	if e.Fingerprint, ok = sv("last_replacement_fingerprint", false); !ok {
 		return nil, false
 	}
-	if e.replType, ok = sv("last_replacement_type", false); !ok {
+	if e.ReplType, ok = sv("last_replacement_type", false); !ok {
 		return nil, false
 	}
-	if e.structReason, ok = sv("last_structure_reason", false); !ok {
+	if e.StructReason, ok = sv("last_structure_reason", false); !ok {
 		return nil, false
 	}
-	if e.lastToolUseID, ok = sv("last_tool_use_id", true); !ok {
+	if e.LastToolUseID, ok = sv("last_tool_use_id", true); !ok {
 		return nil, false
 	}
 	switch x := row["ranges_seen"].(type) {
@@ -579,7 +491,7 @@ func prrEntryFromRow(row map[string]any) (*prrEntry, bool) {
 					if err1 != nil || err2 != nil {
 						return nil, false
 					}
-					e.ranges = append(e.ranges, [2]int64{ai, bi})
+					e.Ranges = append(e.Ranges, [2]int64{ai, bi})
 				}
 			}
 		}
@@ -589,17 +501,17 @@ func prrEntryFromRow(row map[string]any) (*prrEntry, bool) {
 	return e, true
 }
 
-func rangesJSON(e *prrEntry) string {
-	list := make([]any, 0, len(e.ranges))
-	for _, r := range e.ranges {
+func rangesJSON(e *checkpoint.PrrEntry) string {
+	list := make([]any, 0, len(e.Ranges))
+	for _, r := range e.Ranges {
 		list = append(list, []any{r[0], r[1]})
 	}
 	return pyx.JsonDumps(list, true, false)
 }
 
 // resetReplacement is _reset_replacement_state.
-func resetReplacement(e *prrEntry) {
-	e.fingerprint, e.replType, e.repeat, e.structReason, e.structConf = "", "", 0, "", 0.0
+func resetReplacement(e *checkpoint.PrrEntry) {
+	e.Fingerprint, e.ReplType, e.Repeat, e.StructReason, e.StructConf = "", "", 0, "", 0.0
 }
 
 // ---- the plan --------------------------------------------------------------------
@@ -613,8 +525,8 @@ func prrHookContextSaved() bool {
 	return true
 }
 
-// prrPlan decides; nil means "hand off" (prrWhy says why).
-func prrPlan(data []byte) *prrJob {
+// prrPlan decides; nil means "hand off" (codemap.PrrWhy says why).
+func prrPlan(data []byte) *checkpoint.PrrJob {
 	if !platform.PtLocalHost() {
 		return prrNo("not_local")
 	}
@@ -627,7 +539,7 @@ func prrPlan(data []byte) *prrJob {
 		return prrNo("config")
 	}
 	if disabled {
-		return &prrJob{kind: prrNoop}
+		return &checkpoint.PrrJob{Kind: prrNoop}
 	}
 	mode, ok := prrMode()
 	if !ok {
@@ -638,23 +550,23 @@ func prrPlan(data []byte) *prrJob {
 		return prrNo("payload")
 	}
 	if len(in) == 0 {
-		return &prrJob{kind: prrNoop}
+		return &checkpoint.PrrJob{Kind: prrNoop}
 	}
 	if tn, isStr := in["tool_name"].(string); !isStr || tn != "Read" {
 		if pyx.PyTruthy(in["tool_name"]) {
 			if !isStr {
 				return prrNo("tool_name") // json.dumps of a non-str name
 			}
-			return &prrJob{kind: prrNoop, snap: snap, unexpectedTool: tn} // _log_unexpected_tool
+			return &checkpoint.PrrJob{Kind: prrNoop, Snap: snap, UnexpectedTool: tn} // _log_unexpected_tool
 		}
-		return &prrJob{kind: prrNoop}
+		return &checkpoint.PrrJob{Kind: prrNoop}
 	}
 	critical, ok := prrPressureCritical(in)
 	if !ok {
 		return prrNo("pressure")
 	}
 	if critical {
-		return &prrJob{kind: prrSuppress, stderrLine: "[Token Optimizer] Suppressed read_cache (context pressure: critical)\n"}
+		return &checkpoint.PrrJob{Kind: prrSuppress, StderrLine: "[Token Optimizer] Suppressed read_cache (context pressure: critical)\n"}
 	}
 
 	// handle_read
@@ -664,7 +576,7 @@ func prrPlan(data []byte) *prrJob {
 	if !ok1 || !ok2 || !ok3 {
 		return prrNo("payload")
 	}
-	job := &prrJob{snap: snap, fun: newPrrFunnel(sessionStr, agentStr, toolUseStr, mode), parentSID: sessionStr}
+	job := &checkpoint.PrrJob{Snap: snap, Fun: newPrrFunnel(sessionStr, agentStr, toolUseStr, mode), ParentSID: sessionStr}
 
 	var ti map[string]any
 	if tiV, present := in["tool_input"]; !present {
@@ -676,7 +588,7 @@ func prrPlan(data []byte) *prrJob {
 	}
 	rawV := ti["file_path"]
 	if !pyx.PyTruthy(rawV) {
-		job.kind = prrNoop
+		job.Kind = prrNoop
 		return job
 	}
 	raw, isStr := rawV.(string)
@@ -709,26 +621,26 @@ func prrPlan(data []byte) *prrJob {
 	}
 	saveCtx := prrHookContextSaved()
 
-	job.filePath, job.sessionID = filePath, sid
+	job.FilePath, job.SessionID = filePath, sid
 	if hit, ok := prrContextIgnored(filePath); !ok {
 		return prrNo("contextignore")
 	} else if hit {
 		// A fully denied read: the file's tokens are saved (0 when it cannot be stat'ed).
-		job.kind = prrContextBlock
-		exit(job.fun, "contextignore")
+		job.Kind = prrContextBlock
+		exit(job.Fun, "contextignore")
 		var tokens int64
 		if st, err := os.Stat(filePath); err == nil {
-			tokens = ptTokensFromBytes(st.Size())
+			tokens = codemap.PtTokensFromBytes(st.Size())
 		}
 		name := redact.RdSafePath(codesum.PrrBaseName(filePath))
-		sv, ok := prrPlanSavings("contextignore_block", tokens, sid, name)
+		sv, ok := codemap.PrrPlanSavings("contextignore_block", tokens, sid, name)
 		if !ok {
 			return nil
 		}
-		job.savings = sv
-		job.decName, job.decReason = "block", "contextignore"
-		job.decision = prrDecisionExtra(mode, language, false, "contextignore", offset, limit, nil, tokens, 0, tokens, nil, 0, saveCtx, nil)
-		job.stdoutJSON = prrDenyJSON("Blocked by .contextignore: "+name, "")
+		job.Savings = sv
+		job.DecName, job.DecReason = "block", "contextignore"
+		job.Decision = prrDecisionExtra(mode, language, false, "contextignore", offset, limit, nil, tokens, 0, tokens, nil, 0, saveCtx, nil)
+		job.StdoutJSON = prrDenyJSON("Blocked by .contextignore: "+name, "")
 		if !prrNeedRedaction(job) { // _emit_pretool_response loads the custom redaction state
 			return nil
 		}
@@ -736,8 +648,8 @@ func prrPlan(data []byte) *prrJob {
 	}
 
 	if prrBinaryExts[ext] {
-		job.kind = prrBinary
-		exit(job.fun, "binary")
+		job.Kind = prrBinary
+		exit(job.Fun, "binary")
 		st, err := os.Stat(filePath)
 		if err != nil {
 			return job
@@ -746,9 +658,9 @@ func prrPlan(data []byte) *prrJob {
 		if !found {
 			return job
 		}
-		job.decName, job.decReason = "allow", "binary_ingestion_warning"
-		job.decision = prrDecisionExtra(mode, language, false, "binary_ingestion", offset, limit, nil, tokens, 0, 0, nil, 0, saveCtx, nil)
-		job.stdoutJSON = pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PreToolUse"}, {K: "additionalContext", V: msg}}}}, true, false)
+		job.DecName, job.DecReason = "allow", "binary_ingestion_warning"
+		job.Decision = prrDecisionExtra(mode, language, false, "binary_ingestion", offset, limit, nil, tokens, 0, 0, nil, 0, saveCtx, nil)
+		job.StdoutJSON = pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PreToolUse"}, {K: "additionalContext", V: msg}}}}, true, false)
 		if !prrNeedRedaction(job) { // _emit_pretool_response loads the custom redaction state
 			return nil
 		}
@@ -760,7 +672,7 @@ func prrPlan(data []byte) *prrJob {
 	if !ok {
 		return prrNo("codemap_pending")
 	}
-	job.codemap = note
+	job.Codemap = note
 	if !store.PtSessionIDOK(sid) {
 		return prrNo("session_id")
 	}
@@ -778,24 +690,24 @@ func prrStoreID(in map[string]any) (string, bool) {
 	return "unknown", true
 }
 
-func prrNeedRedaction(job *prrJob) bool {
-	job.needStat = true
+func prrNeedRedaction(job *checkpoint.PrrJob) bool {
+	job.NeedStat = true
 	if !quality.PtRedactStatusSure() {
-		prrHandOff(quality.PtRedactStatusWhy())
+		codemap.PrrHandOff(quality.PtRedactStatusWhy())
 		return false
 	}
 	return true
 }
 
-func prrPlanStore(job *prrJob, in map[string]any, mode, language string, saveCtx bool, filePath, sid string, offset, limit int64, toolUseID string) *prrJob {
-	job.kind = prrStoreRun
-	job.sid = sid
-	store := store.NewPtStore(job.snap, sid)
+func prrPlanStore(job *checkpoint.PrrJob, in map[string]any, mode, language string, saveCtx bool, filePath, sid string, offset, limit int64, toolUseID string) *checkpoint.PrrJob {
+	job.Kind = prrStoreRun
+	job.Sid = sid
+	store := store.NewPtStore(job.Snap, sid)
 	view, ok := prrReadView(store.DbPath, filePath)
 	if !ok {
 		return prrNo("store_view")
 	}
-	if view.hint && !prrPlanHint(job, view, filePath) { // claim_hint_follow (prr_hint.go)
+	if view.Hint && !prrPlanHint(job, view, filePath) { // claim_hint_follow (prr_hint.go)
 		return nil
 	}
 	// Compaction scan and the reset a boundary triggers (prr_compact.go).
@@ -804,19 +716,19 @@ func prrPlanStore(job *prrJob, in map[string]any, mode, language string, saveCtx
 		if !isStr {
 			return prrNo("transcript")
 		}
-		cursor, found, ok := prrScanCompaction(view.cursor, view.haveCursor, transcript)
+		cursor, found, ok := checkpoint.PrrScanCompaction(view.Cursor, view.HaveCursor, transcript)
 		if !ok {
 			return prrNo("compact_scan")
 		}
-		job.cursor = cursor
-		job.prevCursor, job.hadCursor = view.cursor, view.haveCursor
+		job.Cursor = cursor
+		job.PrevCursor, job.HadCursor = view.Cursor, view.HaveCursor
 		if found {
-			prrPlanReset(job, view, in)
+			checkpoint.PrrPlanReset(job, view, in)
 		}
 	}
-	job.epoch = view.epoch
+	job.Epoch = view.Epoch
 
-	delta, ok := ptV5Flag("v5_delta_mode", "TOKEN_OPTIMIZER_READ_CACHE_DELTA", true)
+	delta, ok := codemap.PtV5Flag("v5_delta_mode", "TOKEN_OPTIMIZER_READ_CACHE_DELTA", true)
 	if !ok {
 		return prrNo("flag")
 	}
@@ -826,27 +738,27 @@ func prrPlanStore(job *prrJob, in map[string]any, mode, language string, saveCtx
 		return prrPlanGone(job, view, mode, language, saveCtx, filePath, offset, limit, toolUseID) // prr_gone.go
 	}
 
-	if view.entry == nil {
+	if view.Entry == nil {
 		return prrPlanFirst(job, mode, language, saveCtx, filePath, offset, limit, toolUseID, delta, st, now)
 	}
-	e, ok := prrEntryFromRow(view.entry)
+	e, ok := prrEntryFromRow(view.Entry)
 	if !ok {
 		return prrNo("entry_shape")
 	}
-	job.fun.state = prrBoolp(true)
+	job.Fun.State = prrBoolp(true)
 	// A repeated tool-use id is the same call, not a reread.
-	if toolUseID != "" && e.lastToolUseID == toolUseID {
-		job.op = prrOpDuplicate
-		job.exitName = "duplicate_tool_use"
-		job.decName, job.decReason = "allow", "same_tool_use_id"
-		job.decision = prrDecisionExtra(mode, language, false, "same_tool_use_id", offset, limit, nil, e.tokensEst, 0, 0, nil, 0, saveCtx, nil)
+	if toolUseID != "" && e.LastToolUseID == toolUseID {
+		job.Op = prrOpDuplicate
+		job.ExitName = "duplicate_tool_use"
+		job.DecName, job.DecReason = "allow", "same_tool_use_id"
+		job.Decision = prrDecisionExtra(mode, language, false, "same_tool_use_id", offset, limit, nil, e.TokensEst, 0, 0, nil, 0, saveCtx, nil)
 		return job
 	}
-	e.lastToolUseID = toolUseID
+	e.LastToolUseID = toolUseID
 
-	mtimeMatch := e.mtimeNS == st.ModTime().UnixNano()
-	sizeMatch := e.sizeBytes == st.Size()
-	ranges := e.ranges
+	mtimeMatch := e.MtimeNS == st.ModTime().UnixNano()
+	sizeMatch := e.SizeBytes == st.Size()
+	ranges := e.Ranges
 	if len(ranges) == 0 {
 		ranges = [][2]int64{{0, 0}}
 	}
@@ -867,8 +779,8 @@ func prrPlanStore(job *prrJob, in map[string]any, mode, language string, saveCtx
 			}
 		}
 	}
-	job.fun.mtime, job.fun.size, job.fun.covered = prrBoolp(mtimeMatch), prrBoolp(sizeMatch), prrBoolp(covered)
-	postDelta := mtimeMatch && sizeMatch && e.replType == "delta_served"
+	job.Fun.Mtime, job.Fun.Size, job.Fun.Covered = prrBoolp(mtimeMatch), prrBoolp(sizeMatch), prrBoolp(covered)
+	postDelta := mtimeMatch && sizeMatch && e.ReplType == "delta_served"
 	if !(mtimeMatch && sizeMatch && covered) || postDelta {
 		return prrPlanChanged(job, view, e, mode, language, saveCtx, filePath, offset, limit, delta, st, ranges, mtimeMatch, sizeMatch, postDelta, now)
 	}
@@ -876,13 +788,13 @@ func prrPlanStore(job *prrJob, in map[string]any, mode, language string, saveCtx
 }
 
 // prrPlanFirst is the entry-is-None branch of _handle_read_impl.
-func prrPlanFirst(job *prrJob, mode, language string, saveCtx bool, filePath string, offset, limit int64, toolUseID string, delta bool, st os.FileInfo, now float64) *prrJob {
-	job.fun.state = prrBoolp(false)
-	exit(job.fun, "first_read")
-	job.op = prrOpFirst
-	tokens := ptTokensFromBytes(st.Size())
-	e := &prrEntry{mtimeNS: st.ModTime().UnixNano(), sizeBytes: st.Size(), ranges: [][2]int64{{offset, limit}}, tokensEst: tokens,
-		readCount: 1, lastAccess: now, lastToolUseID: toolUseID}
+func prrPlanFirst(job *checkpoint.PrrJob, mode, language string, saveCtx bool, filePath string, offset, limit int64, toolUseID string, delta bool, st os.FileInfo, now float64) *checkpoint.PrrJob {
+	job.Fun.State = prrBoolp(false)
+	exit(job.Fun, "first_read")
+	job.Op = prrOpFirst
+	tokens := codemap.PtTokensFromBytes(st.Size())
+	e := &checkpoint.PrrEntry{MtimeNS: st.ModTime().UnixNano(), SizeBytes: st.Size(), Ranges: [][2]int64{{offset, limit}}, TokensEst: tokens,
+		ReadCount: 1, LastAccess: now, LastToolUseID: toolUseID}
 	size := st.Size()
 	var deltaContent, cachedContent *string // delta_content and entry["cached_content"]
 	if delta && offset == 0 && limit == 0 && ptDeltaEligible(filePath) {
@@ -892,8 +804,8 @@ func prrPlanFirst(job *prrJob, mode, language string, saveCtx bool, filePath str
 		}
 		deltaContent = &fc
 		size = fst.Size()
-		tokens = ptTokensFromBytes(fst.Size())
-		e.mtimeNS, e.sizeBytes, e.tokensEst = fst.ModTime().UnixNano(), fst.Size(), tokens
+		tokens = codemap.PtTokensFromBytes(fst.Size())
+		e.MtimeNS, e.SizeBytes, e.TokensEst = fst.ModTime().UnixNano(), fst.Size(), tokens
 		if len(fc) <= ptMaxContentCacheBytes {
 			if !prrNeedRedaction(job) {
 				return nil
@@ -903,14 +815,14 @@ func prrPlanFirst(job *prrJob, mode, language string, saveCtx bool, filePath str
 				return prrNo(redact.RdRefusalTag())
 			}
 			cachedContent = &safe
-			e.contentHash = ptSHA256Hex(safe)
-			job.cacheOp, job.cacheText, job.cacheHash = prrCacheFirstDo, safe, ptSHA256Hex(safe)
+			e.ContentHash = ptSHA256Hex(safe)
+			job.CacheOp, job.CacheText, job.CacheHash = prrCacheFirstDo, safe, ptSHA256Hex(safe)
 		}
 	}
 	resetReplacement(e)
-	job.entry = e
+	job.Entry = e
 	// _try_big_noncode_read: default off; on, a 40 KiB..10 MiB whole-file read may be previewed.
-	big, ok := ptV5Flag("v5_big_noncode_read", "TOKEN_OPTIMIZER_BIG_NONCODE_READ", false)
+	big, ok := codemap.PtV5Flag("v5_big_noncode_read", "TOKEN_OPTIMIZER_BIG_NONCODE_READ", false)
 	if !ok {
 		return prrNo("flag")
 	}
@@ -922,7 +834,7 @@ func prrPlanFirst(job *prrJob, mode, language string, saveCtx bool, filePath str
 		}
 	}
 	// _first_read_compress: a structure-supported whole file of 16 KiB..2 MiB is summarized.
-	shadow, ok := ptV5Flag("v5_first_read_shadow", "TOKEN_OPTIMIZER_FIRST_READ_SHADOW", true)
+	shadow, ok := codemap.PtV5Flag("v5_first_read_shadow", "TOKEN_OPTIMIZER_FIRST_READ_SHADOW", true)
 	if !ok {
 		return prrNo("flag")
 	}
@@ -945,8 +857,8 @@ func prrPlanFirst(job *prrJob, mode, language string, saveCtx bool, filePath str
 			}
 		}
 	}
-	job.decName, job.decReason = "allow", "first_read"
-	job.decision = prrDecisionExtra(mode, language, false, "first_read", offset, limit, nil, tokens, 0, 0, nil, 0, saveCtx, nil)
+	job.DecName, job.DecReason = "allow", "first_read"
+	job.Decision = prrDecisionExtra(mode, language, false, "first_read", offset, limit, nil, tokens, 0, 0, nil, 0, saveCtx, nil)
 	return job
 }
 
@@ -959,16 +871,16 @@ func prrOldRowClean(oldContent string) bool {
 }
 
 // prrPlanChanged is the metadata_or_range branch.
-func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language string, saveCtx bool, filePath string, offset, limit int64,
-	delta bool, st os.FileInfo, ranges [][2]int64, mtimeMatch, sizeMatch, postDelta bool, now float64) *prrJob {
-	exit(job.fun, "metadata_or_range")
-	job.op = prrOpChanged
+func prrPlanChanged(job *checkpoint.PrrJob, view *checkpoint.PrrView, e *checkpoint.PrrEntry, mode, language string, saveCtx bool, filePath string, offset, limit int64,
+	delta bool, st os.FileInfo, ranges [][2]int64, mtimeMatch, sizeMatch, postDelta bool, now float64) *checkpoint.PrrJob {
+	exit(job.Fun, "metadata_or_range")
+	job.Op = prrOpChanged
 	cur := st
 	whole := offset == 0 && limit == 0
 	oldHash, oldContent := "", ""
-	if delta && view.cached != nil {
-		h, hok := view.cached["content_hash"].(string)
-		c, cok := view.cached["content"].(string)
+	if delta && view.Cached != nil {
+		h, hok := view.Cached["content_hash"].(string)
+		c, cok := view.Cached["content"].(string)
 		if !hok || !cok {
 			return prrNo("cached_shape")
 		}
@@ -990,9 +902,9 @@ func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language stri
 		}
 		if newHash := ptSHA256Hex(safe); newHash != oldHash {
 			if len(safe) <= ptMaxContentCacheBytes {
-				job.cacheOp, job.cacheText, job.cacheHash = prrCacheAfter, safe, newHash
+				job.CacheOp, job.CacheText, job.CacheHash = prrCacheAfter, safe, newHash
 			} else {
-				job.cacheOp = prrCacheClear
+				job.CacheOp = prrCacheClear
 			}
 			cacheAfter = true
 			// A redacted snapshot cannot safely describe a raw file change, and a
@@ -1018,9 +930,9 @@ func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language stri
 	case postDelta:
 		reason = "post_delta_reread"
 	}
-	e.mtimeNS, e.sizeBytes = cur.ModTime().UnixNano(), cur.Size()
+	e.MtimeNS, e.SizeBytes = cur.ModTime().UnixNano(), cur.Size()
 	if fileChanged {
-		e.ranges = [][2]int64{{offset, limit}}
+		e.Ranges = [][2]int64{{offset, limit}}
 	} else {
 		have := false
 		for _, r := range ranges {
@@ -1034,14 +946,14 @@ func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language stri
 		if len(ranges) > 20 {
 			ranges = ranges[len(ranges)-20:]
 		}
-		e.ranges = ranges
+		e.Ranges = ranges
 	}
-	e.tokensEst = ptTokensFromBytes(cur.Size())
-	e.readCount++
-	e.lastAccess = now
+	e.TokensEst = codemap.PtTokensFromBytes(cur.Size())
+	e.ReadCount++
+	e.LastAccess = now
 	if !cacheAfter && delta && whole {
 		// the elif chain: a cached row that already carries the entry's hash needs nothing
-		match := view.cached != nil && e.contentHash != nil && view.cached["content_hash"] == e.contentHash
+		match := view.Cached != nil && e.ContentHash != nil && view.Cached["content_hash"] == e.ContentHash
 		if !match && ptDeltaEligible(filePath) {
 			// current_stat is reassigned here, but the entry already holds the old one
 			fc, _, ok := ptTextRead(filePath)
@@ -1056,65 +968,65 @@ func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language stri
 				if !ok {
 					return prrNo(redact.RdRefusalTag())
 				}
-				job.cacheOp, job.cacheText, job.cacheHash = prrCacheReread, safe, ptSHA256Hex(safe)
-				e.contentHash = job.cacheHash
+				job.CacheOp, job.CacheText, job.CacheHash = prrCacheReread, safe, ptSHA256Hex(safe)
+				e.ContentHash = job.CacheHash
 			}
 		}
 	}
-	if reason == "post_delta_reread" && whole && e.deltaDebit > 0 {
+	if reason == "post_delta_reread" && whole && e.DeltaDebit > 0 {
 		// emit_reread_debit: the host paid the full read the delta was meant to avoid
 		if !quality.PtCompressionLogSure() {
 			return prrNo("redact")
 		}
 		name := redact.RdSafePath(codesum.PrrBaseName(filePath))
-		debit := e.deltaDebit
-		e.deltaDebit = 0
-		sv, ok := prrPlanSavings("delta_read_reread", debit, job.sid, name+": full reread after delta")
+		debit := e.DeltaDebit
+		e.DeltaDebit = 0
+		sv, ok := codemap.PrrPlanSavings("delta_read_reread", debit, job.Sid, name+": full reread after delta")
 		if !ok {
 			return nil
 		}
-		job.debitSav = sv
-		job.debitEv = &ptCompressionEvent{feature: "delta_read_reread", sessionID: job.sid, commandPattern: "Read:" + name, tier: "measured",
-			verified: true, qualityPreserved: true, detail: "full reread after delta", compressedTokens: debit}
+		job.DebitSav = sv
+		job.DebitEv = &checkpoint.PtCompressionEvent{Feature: "delta_read_reread", SessionID: job.Sid, CommandPattern: "Read:" + name, Tier: "measured",
+			Verified: true, QualityPreserved: true, Detail: "full reread after delta", CompressedTokens: debit}
 	}
 	resetReplacement(e)
-	job.entry = e
-	job.decName, job.decReason = "allow", reason
-	job.decision = prrDecisionExtra(mode, language, false, reason, offset, limit, nil, e.tokensEst, 0, 0, nil, 0, saveCtx, nil)
+	job.Entry = e
+	job.DecName, job.DecReason = "allow", reason
+	job.Decision = prrDecisionExtra(mode, language, false, reason, offset, limit, nil, e.TokensEst, 0, 0, nil, 0, saveCtx, nil)
 	return job
 }
 
 // prrPlanDeltaServe is delta_serve.serve_delta: the changed file is answered
 // with its compact diff; the row keeps its ranges and token estimate and is
 // marked delta_served so the next read reaches the host.
-func prrPlanDeltaServe(job *prrJob, e *prrEntry, d *prrDeltaResult, mode, language string, saveCtx bool, filePath string, offset, limit int64,
-	cur os.FileInfo, newHash, name string, oldTokens, deltaTokens int64, now float64) *prrJob {
+func prrPlanDeltaServe(job *checkpoint.PrrJob, e *checkpoint.PrrEntry, d *prrDeltaResult, mode, language string, saveCtx bool, filePath string, offset, limit int64,
+	cur os.FileInfo, newHash, name string, oldTokens, deltaTokens int64, now float64) *checkpoint.PrrJob {
 	if !quality.PtCompressionLogSure() {
 		return prrNo("redact")
 	}
 	net := max(0, oldTokens-deltaTokens)
-	e.mtimeNS, e.sizeBytes = cur.ModTime().UnixNano(), cur.Size()
-	e.contentHash = newHash
-	e.deltaDebit = net
-	e.readCount++
-	e.lastAccess = now
+	e.MtimeNS, e.SizeBytes = cur.ModTime().UnixNano(), cur.Size()
+	e.ContentHash = newHash
+	e.DeltaDebit = net
+	e.ReadCount++
+	e.LastAccess = now
 	resetReplacement(e)
-	e.replType = "delta_served"
+	e.ReplType = "delta_served"
 	detail := "+" + strconv.Itoa(d.added) + "/-" + strconv.Itoa(d.removed)
-	sv, ok := prrPlanSavings("delta_read", net, job.sid, name+":"+detail)
+	sv, ok := codemap.PrrPlanSavings("delta_read", net, job.Sid, name+":"+detail)
 	if !ok {
 		return nil
 	}
-	job.op = prrOpDelta
-	job.entry = e
-	job.savings = sv
-	job.comp = &ptCompressionEvent{feature: "delta_read", sessionID: job.sid, commandPattern: "Read:" + name, tier: "measured",
-		verified: true, qualityPreserved: true, detail: detail, originalTokens: oldTokens, compressedTokens: deltaTokens}
-	job.decName, job.decReason = "block", "delta_read_"+strconv.FormatInt(e.readCount, 10)
-	job.decision = prrDecisionExtra(mode, language, true, "delta_diff", offset, limit, "delta", oldTokens, deltaTokens, net,
+	job.Op = prrOpDelta
+	job.Entry = e
+	job.Savings = sv
+	job.Comp = &checkpoint.PtCompressionEvent{Feature: "delta_read", SessionID: job.Sid, CommandPattern: "Read:" + name, Tier: "measured",
+		Verified: true, QualityPreserved: true, Detail: detail, OriginalTokens: oldTokens, CompressedTokens: deltaTokens}
+	job.DecName, job.DecReason = "block", "delta_read_"+strconv.FormatInt(e.ReadCount, 10)
+	job.Decision = prrDecisionExtra(mode, language, true, "delta_diff", offset, limit, "delta", oldTokens, deltaTokens, net,
 		newHash[:16], 0, saveCtx, nil)
-	job.decision = quality.JsonObjSet(job.decision, "actual_substitution", true)
-	job.stdoutJSON = prrDenyJSON(name+" was edited; showing diff (+"+strconv.Itoa(d.added)+"/-"+strconv.Itoa(d.removed)+
+	job.Decision = quality.JsonObjSet(job.Decision, "actual_substitution", true)
+	job.StdoutJSON = prrDenyJSON(name+" was edited; showing diff (+"+strconv.Itoa(d.added)+"/-"+strconv.Itoa(d.removed)+
 		" lines) instead of full re-read. If the host refuses Edit because no full Read succeeded, read the file once more.", d.text)
 	if !prrNeedRedaction(job) {
 		return nil
@@ -1123,10 +1035,10 @@ func prrPlanDeltaServe(job *prrJob, e *prrEntry, d *prrDeltaResult, mode, langua
 }
 
 // prrPlanRedundant is the unchanged-and-covered branch.
-func prrPlanRedundant(job *prrJob, e *prrEntry, mode, language string, saveCtx bool, filePath string, offset, limit int64, st os.FileInfo, now float64) *prrJob {
-	e.readCount++
-	e.lastAccess = now
-	tokens := e.tokensEst
+func prrPlanRedundant(job *checkpoint.PrrJob, e *checkpoint.PrrEntry, mode, language string, saveCtx bool, filePath string, offset, limit int64, st os.FileInfo, now float64) *checkpoint.PrrJob {
+	e.ReadCount++
+	e.LastAccess = now
+	tokens := e.TokensEst
 	var summary *codesum.PrrSummary
 	reason := "unsupported_language"
 	eligible := false
@@ -1155,16 +1067,16 @@ func prrPlanRedundant(job *prrJob, e *prrEntry, mode, language string, saveCtx b
 			}
 		}
 	}
-	structure(job.fun, eligible, reason)
+	structure(job.Fun, eligible, reason)
 	name := redact.RdSafePath(codesum.PrrBaseName(filePath)) // shown and logged redacted
-	readReason := "redundant_read_" + strconv.FormatInt(e.readCount, 10)
+	readReason := "redundant_read_" + strconv.FormatInt(e.ReadCount, 10)
 	// codemap_reread.try_outline can serve an outline for a declined summary.
 	if !eligible {
 		maxContext := 2600
 		if saveCtx {
 			maxContext = 1000
 		}
-		if served := cmTryOutline(filePath, e, offset, limit, tokens, reason, mode, st, maxContext); served != nil {
+		if served := codemap.CmTryOutline(filePath, e, offset, limit, tokens, reason, mode, st, maxContext); served != nil {
 			return prrPlanOutlineDeny(job, e, served, mode, language, saveCtx, offset, limit, tokens, readReason)
 		}
 	}
@@ -1176,16 +1088,16 @@ func prrPlanRedundant(job *prrJob, e *prrEntry, mode, language string, saveCtx b
 	}
 	switch {
 	case mode == "shadow" || mode == "warn" || (mode == "soft_block" && !eligible):
-		exit(job.fun, "nonblocking")
-		job.op = prrOpNonblocking
+		exit(job.Fun, "nonblocking")
+		job.Op = prrOpNonblocking
 		decision := "allow"
 		if mode == "warn" {
 			decision = "warn"
 		}
-		e.structReason, e.structConf = reason, conf
-		job.entry = e
-		job.decName, job.decReason = decision, readReason
-		job.decision = prrDecisionExtra(mode, language, eligible, reason, offset, limit, replType, tokens, replTokens,
+		e.StructReason, e.StructConf = reason, conf
+		job.Entry = e
+		job.DecName, job.DecReason = decision, readReason
+		job.Decision = prrDecisionExtra(mode, language, eligible, reason, offset, limit, replType, tokens, replTokens,
 			max(0, tokens-replTokens), fp, 0, saveCtx, &conf)
 		return job
 	case eligible:
@@ -1193,17 +1105,17 @@ func prrPlanRedundant(job *prrJob, e *prrEntry, mode, language string, saveCtx b
 	}
 	// mode == "block", no structure map: the whole re-read is blocked (the escape
 	// hatch counts denials in memory only, so it never lets a read through here)
-	job.op = prrOpBlock
-	job.entry = e
+	job.Op = prrOpBlock
+	job.Entry = e
 	netSaved := max(0, tokens-10)
-	sv, ok := prrPlanSavings("redundant_block", netSaved, job.sid, name+":"+readReason)
+	sv, ok := codemap.PrrPlanSavings("redundant_block", netSaved, job.Sid, name+":"+readReason)
 	if !ok {
 		return nil
 	}
-	job.savings = sv
-	job.decName, job.decReason = "block", readReason
-	job.decision = prrDecisionExtra(mode, language, false, reason, offset, limit, nil, tokens, 10, netSaved, nil, 0, saveCtx, &conf)
-	job.stdoutJSON = prrDenyJSON(name+" is unchanged and already in context; redundant reread blocked. You can still Edit this file or Read a specific range.", "")
+	job.Savings = sv
+	job.DecName, job.DecReason = "block", readReason
+	job.Decision = prrDecisionExtra(mode, language, false, reason, offset, limit, nil, tokens, 10, netSaved, nil, 0, saveCtx, &conf)
+	job.StdoutJSON = prrDenyJSON(name+" is unchanged and already in context; redundant reread blocked. You can still Edit this file or Read a specific range.", "")
 	if !prrNeedRedaction(job) {
 		return nil
 	}
@@ -1211,17 +1123,17 @@ func prrPlanRedundant(job *prrJob, e *prrEntry, mode, language string, saveCtx b
 }
 
 // prrPlanOutlineDeny is the served code-map outline: the full re-read is denied.
-func prrPlanOutlineDeny(job *prrJob, e *prrEntry, served *cmServed, mode, language string, saveCtx bool, offset, limit, tokens int64,
-	readReason string) *prrJob {
-	exit(job.fun, cmServedType)
-	job.op = prrOpOutlineDeny
-	job.entry = e
-	job.outline = served
-	job.decName, job.decReason = "block", readReason
-	job.decision = prrDecisionExtra(mode, language, true, cmServedType, offset, limit, cmServedType, tokens, served.outlineTokens,
-		max(0, tokens-served.outlineTokens), nil, 1, saveCtx, nil)
-	job.decision = quality.JsonObjSet(job.decision, "actual_substitution", true)
-	job.stdoutJSON = prrDenyJSON(served.reason, served.context)
+func prrPlanOutlineDeny(job *checkpoint.PrrJob, e *checkpoint.PrrEntry, served *checkpoint.CmServed, mode, language string, saveCtx bool, offset, limit, tokens int64,
+	readReason string) *checkpoint.PrrJob {
+	exit(job.Fun, codemap.CmServedType)
+	job.Op = prrOpOutlineDeny
+	job.Entry = e
+	job.Outline = served
+	job.DecName, job.DecReason = "block", readReason
+	job.Decision = prrDecisionExtra(mode, language, true, codemap.CmServedType, offset, limit, codemap.CmServedType, tokens, served.OutlineTokens,
+		max(0, tokens-served.OutlineTokens), nil, 1, saveCtx, nil)
+	job.Decision = quality.JsonObjSet(job.Decision, "actual_substitution", true)
+	job.StdoutJSON = prrDenyJSON(served.Reason, served.Context)
 	if !prrNeedRedaction(job) {
 		return nil
 	}
@@ -1230,8 +1142,8 @@ func prrPlanOutlineDeny(job *prrJob, e *prrEntry, served *cmServed, mode, langua
 
 // prrPlanStructureDeny is the eligible-structure branch: the re-read is denied
 // and answered with the structure map (a short reason alone from the second time).
-func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *codesum.PrrSummary, mode, language string, saveCtx bool, filePath string,
-	offset, limit, tokens int64, name, readReason string) *prrJob {
+func prrPlanStructureDeny(job *checkpoint.PrrJob, e *checkpoint.PrrEntry, summary *codesum.PrrSummary, mode, language string, saveCtx bool, filePath string,
+	offset, limit, tokens int64, name, readReason string) *checkpoint.PrrJob {
 	// the structure-map beta telemetry logs one more row (prr_structbeta.go).
 	// The flag is tri-state: a set env var decides alone, and only "beta" enables.
 	// On by default in the fork (6.0.2): the substitution always runs, so its saving
@@ -1241,23 +1153,23 @@ func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *codesum.PrrSummary,
 		beta = strings.EqualFold(pyx.StripSpace(v), "beta")
 	} else {
 		var ok bool
-		if beta, ok = ptV5Flag("v5_structure_map_beta", "TOKEN_OPTIMIZER_STRUCTURE_MAP", true); !ok {
+		if beta, ok = codemap.PtV5Flag("v5_structure_map_beta", "TOKEN_OPTIMIZER_STRUCTURE_MAP", true); !ok {
 			return prrNo("structure_beta")
 		}
 	}
-	exit(job.fun, "structure_eligible")
+	exit(job.Fun, "structure_eligible")
 	repeat := int64(1)
-	if summary.Fingerprint == e.fingerprint {
-		repeat = e.repeat + 1
+	if summary.Fingerprint == e.Fingerprint {
+		repeat = e.Repeat + 1
 	}
-	e.fingerprint, e.replType, e.repeat, e.structReason, e.structConf = summary.Fingerprint, summary.ReplacementType, repeat, "ok", summary.Confidence
+	e.Fingerprint, e.ReplType, e.Repeat, e.StructReason, e.StructConf = summary.Fingerprint, summary.ReplacementType, repeat, "ok", summary.Confidence
 	var context string
 	replTokens := int64(10)
 	reason := name + " is unchanged and already in context; using " + summary.ReplacementType + " view."
 	if repeat == 1 {
 		replTokens = summary.Tokens
 		context = "[Token Optimizer] " + name + " is unchanged (already read this session).\n" +
-			"Using " + summary.ReplacementType + " view (~" + prrThousands(max(0, tokens-summary.Tokens)) + " tokens saved).\n" +
+			"Using " + summary.ReplacementType + " view (~" + codemap.PrrThousands(max(0, tokens-summary.Tokens)) + " tokens saved).\n" +
 			"You can still Edit this file directly, or Read a specific range (offset/limit) for full content.\n\n" + summary.Text
 		limitChars := 2600
 		if saveCtx {
@@ -1270,26 +1182,26 @@ func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *codesum.PrrSummary,
 		reason = "[Token Optimizer] " + name + " is unchanged, already in context, and was already summarized in this session. You can still Edit this file or Read a specific range."
 	}
 	netSaved := max(0, tokens-replTokens)
-	sv, ok := prrPlanSavings("structure_map", netSaved, job.sid, name+":"+summary.ReplacementType+":repeat="+strconv.FormatInt(repeat, 10))
+	sv, ok := codemap.PrrPlanSavings("structure_map", netSaved, job.Sid, name+":"+summary.ReplacementType+":repeat="+strconv.FormatInt(repeat, 10))
 	if !ok {
 		return nil
 	}
 	if beta {
-		sb, ok := prrPlanStructBeta(job.sid, tokens, summary, name, language, repeat)
+		sb, ok := prrPlanStructBeta(job.Sid, tokens, summary, name, language, repeat)
 		if !ok {
 			return prrNo("structure_beta")
 		}
-		job.structBeta = sb
+		job.StructBeta = sb
 	}
-	job.op = prrOpStructureDeny
-	job.entry = e
-	job.savings = sv
-	job.decName, job.decReason = "block", readReason
+	job.Op = prrOpStructureDeny
+	job.Entry = e
+	job.Savings = sv
+	job.DecName, job.DecReason = "block", readReason
 	conf := summary.Confidence
-	job.decision = prrDecisionExtra(mode, language, true, "structure_map_repeat_"+strconv.FormatInt(repeat, 10), offset, limit,
+	job.Decision = prrDecisionExtra(mode, language, true, "structure_map_repeat_"+strconv.FormatInt(repeat, 10), offset, limit,
 		summary.ReplacementType, tokens, replTokens, netSaved, summary.Fingerprint, repeat, saveCtx, &conf)
-	job.decision = quality.JsonObjSet(job.decision, "actual_substitution", true)
-	job.stdoutJSON = prrDenyJSON(reason, context)
+	job.Decision = quality.JsonObjSet(job.Decision, "actual_substitution", true)
+	job.StdoutJSON = prrDenyJSON(reason, context)
 	if !prrNeedRedaction(job) {
 		return nil
 	}

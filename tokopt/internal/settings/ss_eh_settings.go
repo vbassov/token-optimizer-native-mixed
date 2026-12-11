@@ -1,4 +1,4 @@
-package main
+package settings
 
 // ss_eh_settings.go: the settings.json blocks of lifecycle.run_ensure_health
 // (4755): self_heal, cleanup_period, hook_heal, stale_paths,
@@ -19,32 +19,32 @@ import (
 )
 
 func init() {
-	ssEHRegister("self_heal", ssEHSelfHeal)
-	ssEHRegister("cleanup_period", ssEHCleanupPeriod)
-	ssEHRegister("hook_heal", ssEHHookHeal)
-	ssEHRegister("stale_paths", ssEHStalePaths)
-	ssEHRegister("statusline_stable", ssEHStatuslineStable)
-	ssEHRegister("statusline_dangling", ssEHStatuslineDangling)
-	ssEHRegister("malformed_hooks", ssEHMalformedHooks)
-	ssEHRegister("quality_bar", ssEHQualityBar)
+	SsEHRegister("self_heal", ssEHSelfHeal)
+	SsEHRegister("cleanup_period", ssEHCleanupPeriod)
+	SsEHRegister("hook_heal", ssEHHookHeal)
+	SsEHRegister("stale_paths", ssEHStalePaths)
+	SsEHRegister("statusline_stable", ssEHStatuslineStable)
+	SsEHRegister("statusline_dangling", ssEHStatuslineDangling)
+	SsEHRegister("malformed_hooks", ssEHMalformedHooks)
+	SsEHRegister("quality_bar", SsEHQualityBar)
 }
 
 // ssEHSelfHeal: `try: _maybe_self_heal_settings() except Exception: pass`.
-func ssEHSelfHeal(c *ssCtx) {
-	platform.CatchAs[ssHealAbort](func() { ssMaybeSelfHealSettings(c) })
+func ssEHSelfHeal(c *SsCtx) {
+	platform.CatchAs[SsHealAbort](func() { ssMaybeSelfHealSettings(c) })
 }
 
 // ssEHCleanupPeriod: cleanupPeriodDays=99999 when unset (not lean).
-func ssEHCleanupPeriod(c *ssCtx) {
-	if c.lean {
+func ssEHCleanupPeriod(c *SsCtx) {
+	if c.Lean {
 		return
 	}
-	data, ok := ssSettingsReadForWrite(c)
-	if !ok || len(data) == 0 || ssObjHas(data, "cleanupPeriodDays") {
+	data, ok := SsSettingsReadForWrite(c)
+	if !ok || len(data) == 0 || SsObjHas(data, "cleanupPeriodDays") {
 		return
 	}
-	nd := quality.JsonObjSet(ssObjCopy(data), "cleanupPeriodDays", json.Number("99999"))
-	if ssWriteSettingsAtomic(c, nd) {
+	nd := quality.JsonObjSet(SsObjCopy(data), "cleanupPeriodDays", json.Number("99999"))
+	if SsWriteSettingsAtomic(c, nd) {
 		c.Warn("  [Token Optimizer] Set cleanupPeriodDays=99999 (preserves transcripts for trends)\n")
 	} else {
 		c.Warn("  [Token Optimizer] cleanupPeriodDays was not changed (settings.json locked or refused).\n")
@@ -83,11 +83,11 @@ func ssPyIntOrZero(v any) (int64, bool) {
 }
 
 // ssEHHookHeal: the 24h hook heal (not lean).
-func ssEHHookHeal(c *ssCtx) {
-	if c.lean {
+func ssEHHookHeal(c *SsCtx) {
+	if c.Lean {
 		return
 	}
-	last, ok := ssPyIntOrZero(c.readConfigFlag("last_hook_heal_check", json.Number("0")))
+	last, ok := ssPyIntOrZero(c.ReadConfigFlag("last_hook_heal_check", json.Number("0")))
 	if !ok {
 		return
 	}
@@ -96,7 +96,7 @@ func ssEHHookHeal(c *ssCtx) {
 		return
 	}
 	ssFossilProbe(c)
-	installed, err := ssPluginInstalled(c)
+	installed, err := SsPluginInstalled(c)
 	if err != nil {
 		return
 	}
@@ -112,16 +112,16 @@ func ssEHHookHeal(c *ssCtx) {
 	if removed > 0 {
 		c.Warn("  [Token Optimizer] Removed " + pyx.Itoa(removed) + " duplicate hook(s) from settings.json. Restart to apply.\n")
 	}
-	c.writeConfigFlag("last_hook_heal_check", json.Number(strconv.FormatInt(now, 10)))
+	c.WriteConfigFlag("last_hook_heal_check", json.Number(strconv.FormatInt(now, 10)))
 }
 
-func ssEHStalePaths(c *ssCtx) {
+func ssEHStalePaths(c *SsCtx) {
 	if n := ssFixStaleSettingsPaths(c); n > 0 {
 		c.Warn("  [Token Optimizer] Fixed " + pyx.Itoa(n) + " stale plugin path(s) in settings.json\n")
 	}
 }
 
-func ssEHStatuslineStable(c *ssCtx) {
+func ssEHStatuslineStable(c *SsCtx) {
 	did, err := ssMigrateStatuslineToStable(c)
 	if err != nil {
 		c.Warn("  [Token Optimizer] statusLine path migration failed: " + err.Error() + "\n")
@@ -132,39 +132,39 @@ func ssEHStatuslineStable(c *ssCtx) {
 	}
 }
 
-func ssEHStatuslineDangling(c *ssCtx) {
+func ssEHStatuslineDangling(c *SsCtx) {
 	if ssHealDanglingStatusline(c) {
 		c.Warn("  [Token Optimizer] Re-pointed a statusLine that ran a missing statusline.js\n")
 	}
 }
 
-func ssEHMalformedHooks(c *ssCtx) {
+func ssEHMalformedHooks(c *SsCtx) {
 	if n := ssFixMalformedHookCommands(c); n > 0 {
 		c.Warn("  [Token Optimizer] Removed " + pyx.Itoa(n) + " malformed hook(s) from settings.json. Restart to apply.\n")
 	}
 }
 
-// ssEHQualityBar: the quality bar statusLine / cache-hook self-heal (not
+// SsEHQualityBar: the quality bar statusLine / cache-hook self-heal (not
 // lean). setup_quality_bar runs natively (ss_qbar.go).
-func ssEHQualityBar(c *ssCtx) {
-	if c.lean {
+func SsEHQualityBar(c *SsCtx) {
+	if c.Lean {
 		return
 	}
 	fail := func(err error) {
 		c.Warn("  [Token Optimizer] quality bar setup failed: " + err.Error() + "\n")
 	}
-	disabled := c.readConfigFlag("quality_bar_disabled", false)
-	isPlugin := ssIsRunningFromPluginCache(c)
+	disabled := c.ReadConfigFlag("quality_bar_disabled", false)
+	isPlugin := SsIsRunningFromPluginCache(c)
 	if !isPlugin {
-		inst, err := ssPluginInstalled(c)
+		inst, err := SsPluginInstalled(c)
 		if err != nil {
 			fail(err)
 			return
 		}
 		isPlugin = inst
 	}
-	sp := ssSettingsPath(c)
-	if pyx.PtQTruthy(disabled) || !ssIsRegular(sp) {
+	sp := SsSettingsPath(c)
+	if pyx.PtQTruthy(disabled) || !SsIsRegular(sp) {
 		return
 	}
 	f := platform.PtQReadJSON(sp, false)
@@ -199,14 +199,14 @@ func ssEHQualityBar(c *ssCtx) {
 	if !pyx.PtQTruthy(cmd) {
 		cmd = ""
 	}
-	ours := ssStatuslineCmdIsOurs(cmd)
+	ours := SsStatuslineCmdIsOurs(cmd)
 	hv := pyx.PtQGet(settings, "hooks", pyx.JsonObj{})
 	hooks, isObj := hv.(pyx.JsonObj)
 	if !isObj {
 		fail(ssNoAttr(hv, "get"))
 		return
 	}
-	present, err := ssQualityCacheHookPresent(pyx.PtQGet(hooks, "UserPromptSubmit", []any{}))
+	present, err := SsQualityCacheHookPresent(pyx.PtQGet(hooks, "UserPromptSubmit", []any{}))
 	if err != nil {
 		fail(ssPyExc{"'" + ssPyTypeName(pyx.PtQGet(hooks, "UserPromptSubmit", nil)) + "' object is not iterable"})
 		return

@@ -1,25 +1,21 @@
-package main
-
-// cm_reread.go: codemap_reread.py: the outline served for an unchanged full
-// re-read that the structure-map path declined. Any failure returns nothing, so
-// the Read proceeds as if there were no code map (Python fails open the same way).
+package codemap
 
 import (
 	"os"
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
-
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 )
 
 const (
 	cmMinFileTokens   = 1500
 	cmMaxOutlineRatio = 0.33
-	cmServedType      = "codemap_outline"
+	CmServedType      = "codemap_outline"
 )
 
 func cmDeclinedReason(r string) bool {
@@ -127,15 +123,9 @@ func cmBuildOutline(filePath string, maxChars int) (out string) {
 	return strings.Join(kept, "\n")
 }
 
-// cmServed is what try_outline returns to deny with.
-type cmServed struct {
-	reason, context string
-	outlineTokens   int64
-}
-
-// cmTryOutline is try_outline(...). On success the entry is marked so the next
+// CmTryOutline is try_outline(...). On success the entry is marked so the next
 // Read of this file version gets the full file.
-func cmTryOutline(filePath string, e *prrEntry, offset, limit, tokensEst int64, reasonCode, mode string, st os.FileInfo, maxContextChars int) *cmServed {
+func CmTryOutline(filePath string, e *checkpoint.PrrEntry, offset, limit, tokensEst int64, reasonCode, mode string, st os.FileInfo, maxContextChars int) *checkpoint.CmServed {
 	if mode != "soft_block" || offset != 0 || limit != 0 {
 		return nil
 	}
@@ -146,7 +136,7 @@ func cmTryOutline(filePath string, e *prrEntry, offset, limit, tokensEst int64, 
 	suffix, _ := codesum.PrrSuffix(name)
 	suffix = strings.ToLower(suffix)
 	seen := false
-	for _, r := range e.ranges {
+	for _, r := range e.Ranges {
 		if r[0] == 0 && r[1] == 0 {
 			seen = true
 		}
@@ -155,7 +145,7 @@ func cmTryOutline(filePath string, e *prrEntry, offset, limit, tokensEst int64, 
 		return nil
 	}
 	marker := "codemap:" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
-	if e.fingerprint == marker {
+	if e.Fingerprint == marker {
 		return nil // outline already served for this version: give the full file
 	}
 	if !cmRereadOutlineEnabled() {
@@ -174,6 +164,6 @@ func cmTryOutline(filePath string, e *prrEntry, offset, limit, tokensEst int64, 
 	if float64(tokens) > float64(tokensEst)*cmMaxOutlineRatio || pyx.RuneLen(context) > maxContextChars {
 		return nil
 	}
-	e.fingerprint, e.replType = marker, cmServedType
-	return &cmServed{reason: name + " is unchanged and already in context; using its code map outline.", context: context, outlineTokens: tokens}
+	e.Fingerprint, e.ReplType = marker, CmServedType
+	return &checkpoint.CmServed{Reason: name + " is unchanged and already in context; using its code map outline.", Context: context, OutlineTokens: tokens}
 }

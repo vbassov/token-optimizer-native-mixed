@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -163,7 +165,7 @@ func dbDetectOverpowered(session pyx.JsonObj) ([]any, string) {
 			dbDetectPct0(simplePct)+" simple tool calls",
 		savings,
 		"This session used "+display+" for mostly simple edits and file reads. "+
-			"Sonnet would save ~"+dbDetectComma(savings)+" tokens (~"+dbDetectPct0(ratio)+" cost reduction) "+
+			"Sonnet would save ~"+ledger.DbDetectComma(savings)+" tokens (~"+dbDetectPct0(ratio)+" cost reduction) "+
 			"for equivalent quality on these tasks.",
 		int64(1))}, ""
 }
@@ -296,10 +298,10 @@ func dbDetectOutputWaste(session pyx.JsonObj) ([]any, string) {
 				r1 := dbDetectFixed(ratio, 1)
 				findings = append(findings, dbDetectFinding("output_waste", conf,
 					r1+"x output/input ratio across "+strconv.FormatInt(sCount, 10)+" simple turns "+
-						"("+dbDetectComma(sOut)+" output vs "+dbDetectComma(sIn)+" input tokens)",
+						"("+ledger.DbDetectComma(sOut)+" output vs "+ledger.DbDetectComma(sIn)+" input tokens)",
 					excess,
 					"Output tokens are "+r1+"x higher than input on simple file operations. "+
-						"This session could save ~"+dbDetectComma(excess)+" output tokens by requesting concise responses. "+
+						"This session could save ~"+ledger.DbDetectComma(excess)+" output tokens by requesting concise responses. "+
 						"Add 'Be concise' or 'No explanations' to "+instr+" for routine tasks.",
 					sCount))
 			}
@@ -317,10 +319,10 @@ func dbDetectOutputWaste(session pyx.JsonObj) ([]any, string) {
 	if verbose >= 3 && vWaste > 5000 {
 		findings = append(findings, dbDetectFinding("output_waste", 0.65,
 			strconv.FormatInt(verbose, 10)+" turns had >2K output tokens after simple file operations "+
-				"(~"+dbDetectComma(vWaste)+" excess output tokens)",
+				"(~"+ledger.DbDetectComma(vWaste)+" excess output tokens)",
 			vWaste,
 			"Found "+strconv.FormatInt(verbose, 10)+" cases of verbose responses to simple edits/reads. "+
-				"~"+dbDetectComma(vWaste)+" output tokens could be saved with more targeted instructions.",
+				"~"+ledger.DbDetectComma(vWaste)+" output tokens could be saved with more targeted instructions.",
 			verbose))
 	}
 
@@ -350,10 +352,10 @@ func dbDetectOutputWaste(session pyx.JsonObj) ([]any, string) {
 	if pairs >= 2 && rWaste > 5000 {
 		findings = append(findings, dbDetectFinding("output_waste", 0.55,
 			strconv.FormatInt(pairs, 10)+" pairs of similar assistant responses detected "+
-				"(>"+dbDetectPct0(0.6)+" word overlap, ~"+dbDetectComma(rWaste)+" repeated tokens)",
+				"(>"+dbDetectPct0(0.6)+" word overlap, ~"+ledger.DbDetectComma(rWaste)+" repeated tokens)",
 			rWaste,
 			"The model repeated similar explanations "+strconv.FormatInt(pairs, 10)+" times. "+
-				"~"+dbDetectComma(rWaste)+" tokens could be saved. "+
+				"~"+ledger.DbDetectComma(rWaste)+" tokens could be saved. "+
 				"Consider adding 'Don't repeat previous explanations' to "+instr+".",
 			pairs))
 	}

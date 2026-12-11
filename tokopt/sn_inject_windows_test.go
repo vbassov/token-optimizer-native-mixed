@@ -151,10 +151,10 @@ func TestSnRemoveBlock(t *testing.T) {
 func TestSnRemoveBlocksAcrossCandidates(t *testing.T) {
 	c, _, _ := snSettingsCtx(t)
 	cwd := t.TempDir()
-	c.env.Cwd = cwd
+	c.Env.Cwd = cwd
 	a := filepath.Join(cwd, "CLAUDE.md")
 	b := filepath.Join(cwd, ".claude", "CLAUDE.md")
-	g := filepath.Join(c.env.ClaudeDir, "CLAUDE.md")
+	g := filepath.Join(c.Env.ClaudeDir, "CLAUDE.md")
 	block := "<!-- TOKEN_OPTIMIZER:COACH -->\nx\n<!-- /TOKEN_OPTIMIZER:COACH -->"
 	snWrite(t, a, "A\n"+block+"\n")
 	snWrite(t, b, "B only\n")

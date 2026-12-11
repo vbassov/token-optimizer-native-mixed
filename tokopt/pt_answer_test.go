@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -33,14 +36,14 @@ func (l *paLedger) got() string {
 }
 
 // paHandler runs one handler: it books, then says out.
-func paHandler(a *ptAnswer, l *paLedger, row, out string) {
+func paHandler(a *settings.PtAnswer, l *paLedger, row, out string) {
 	start(a)
-	ptBook(l.book(row))
+	checkpoint.PtBook(l.book(row))
 	ptAnswerFinish(a, out)
 }
 
 func TestAnswerOnTimeBooksAfterTheWrite(t *testing.T) {
-	defer func() { ptHeld = nil }()
+	defer func() { checkpoint.PtHeld = nil }()
 	l := &paLedger{}
 	a := newPtAnswer(paJoin)
 	paHandler(a, l, "compress", "A")
@@ -56,7 +59,7 @@ func TestAnswerOnTimeBooksAfterTheWrite(t *testing.T) {
 	if out.String() != "A" || l.got() != "quiet,compress" {
 		t.Errorf("answer %q, bookings %q", out.String(), l.got())
 	}
-	late(a, &out) // the deadline after the answer: silent
+	checkpoint.Late(a, &out) // the deadline after the answer: silent
 	deliver(a, &out)
 	if out.String() != "A" {
 		t.Errorf("answer printed twice: %q", out.String())
@@ -64,16 +67,16 @@ func TestAnswerOnTimeBooksAfterTheWrite(t *testing.T) {
 }
 
 func TestAnswerAtTheDeadlineKeepsWhatFinishedHandlersSaid(t *testing.T) {
-	defer func() { ptHeld = nil }()
+	defer func() { checkpoint.PtHeld = nil }()
 	l := &paLedger{}
 	a := newPtAnswer(paJoin)
 	paHandler(a, l, "archive", "MCP")
 	// The next handler books, then runs past the deadline: it never finishes.
 	start(a)
-	ptBook(l.book("cut-off"))
+	checkpoint.PtBook(l.book("cut-off"))
 
 	var out strings.Builder
-	late(a, &out)
+	checkpoint.Late(a, &out)
 	if out.String() != "MCP" {
 		t.Errorf("late answer %q, want the finished handler's", out.String())
 	}
@@ -96,7 +99,7 @@ type paStuckWriter struct{ release chan struct{} }
 func (w paStuckWriter) Write(b []byte) (int, error) { <-w.release; return len(b), nil }
 
 func TestAnswerThatIsNotWrittenBooksNothing(t *testing.T) {
-	defer func() { ptHeld = nil }()
+	defer func() { checkpoint.PtHeld = nil }()
 	l := &paLedger{}
 	a := newPtAnswer(paJoin)
 	paHandler(a, l, "compress", "A")
@@ -113,9 +116,9 @@ func TestAnswerThatIsNotWrittenBooksNothing(t *testing.T) {
 	stuck := paStuckWriter{make(chan struct{})}
 	defer close(stuck.release)
 	start := time.Now()
-	late(b, stuck)
-	if took := time.Since(start); took > ptLateBudget+200*time.Millisecond {
-		t.Errorf("late answer took %v, budget %v", took, ptLateBudget)
+	checkpoint.Late(b, stuck)
+	if took := time.Since(start); took > checkpoint.PtLateBudget+200*time.Millisecond {
+		t.Errorf("late answer took %v, budget %v", took, checkpoint.PtLateBudget)
 	}
 	if l2.got() != "" {
 		t.Errorf("booked %q for a late answer that was not written", l2.got())
@@ -126,18 +129,18 @@ func TestAnswerThatIsNotWrittenBooksNothing(t *testing.T) {
 // that overran: a booking that panics there must not end the process (exit 2),
 // and the bookings after it still run.
 func TestAnswerLateBookingPanicIsContained(t *testing.T) {
-	defer func() { ptHeld = nil }()
+	defer func() { checkpoint.PtHeld = nil }()
 	l := &paLedger{}
 	a := newPtAnswer(paJoin)
 	start(a)
-	ptBook(func() { pyx.PtQFail("booking refused") })
-	ptBook(l.book("after-panic"))
+	checkpoint.PtBook(func() { pyx.PtQFail("booking refused") })
+	checkpoint.PtBook(l.book("after-panic"))
 	ptAnswerFinish(a, "A")
 	// The overrunning handler keeps working on the main goroutine meanwhile.
 	start(a)
-	ptBook(l.book("cut-off"))
+	checkpoint.PtBook(l.book("cut-off"))
 	var out strings.Builder
-	late(a, &out)
+	checkpoint.Late(a, &out)
 	ptAnswerFinish(a, "")
 	if out.String() != "A" || !strings.Contains(l.got(), "after-panic") {
 		t.Errorf("answer %q, bookings %q", out.String(), l.got())
@@ -145,13 +148,13 @@ func TestAnswerLateBookingPanicIsContained(t *testing.T) {
 }
 
 func TestAnswerDropsTheBookingsOfAStepWhoseOutputWasThrownAway(t *testing.T) {
-	defer func() { ptHeld = nil }()
+	defer func() { checkpoint.PtHeld = nil }()
 	l := &paLedger{}
 	a := newPtAnswer(paJoin)
 	start(a)
-	ptBook(l.book("kept"))
+	checkpoint.PtBook(l.book("kept"))
 	m := mark(a)
-	ptBook(l.book("dropped"))
+	checkpoint.PtBook(l.book("dropped"))
 	drop(a, m)
 	ptAnswerFinish(a, "text")
 	var out strings.Builder

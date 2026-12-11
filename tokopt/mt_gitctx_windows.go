@@ -18,6 +18,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -78,9 +82,9 @@ func mtRunGit(exe string, args ...string) string {
 		}
 		// subprocess.run raises (PermissionError, OSError): only
 		// FileNotFoundError and TimeoutExpired are caught.
-		mcFail("cannot start " + exe + ": " + err.Error())
+		ledger.McFail("cannot start " + exe + ": " + err.Error())
 	}
-	return pyx.StripSpace(ssDmnUniversalNewlines(mtDecodeReplace(stdout.Bytes())))
+	return pyx.StripSpace(ssDmnUniversalNewlines(keepwarm.MtDecodeReplace(stdout.Bytes())))
 }
 
 type mtCoChange struct {
@@ -89,7 +93,7 @@ type mtCoChange struct {
 }
 
 func runGitContext(args []string) int {
-	asJSON := containsStr(args, "--json")
+	asJSON := settings.ContainsStr(args, "--json")
 	return mcRun(func(e *platform.Env, out *strings.Builder) int {
 		line := func(s string) { out.WriteString(s + "\n") }
 		git := mtGitExe()
@@ -176,7 +180,7 @@ func runGitContext(args []string) int {
 					}
 				}
 				for _, mf := range sorted {
-					if !containsStr(files, mf) {
+					if !settings.ContainsStr(files, mf) {
 						continue
 					}
 					for _, cf := range files {
@@ -210,7 +214,7 @@ func runGitContext(args []string) int {
 				continue
 			}
 			ext := mtSuffix(mtPathName(f))
-			if !containsStr([]string{".py", ".js", ".ts", ".jsx", ".tsx"}, ext) {
+			if !settings.ContainsStr([]string{".py", ".js", ".ts", ".jsx", ".tsx"}, ext) {
 				continue
 			}
 			raw, err := os.ReadFile(mtPathStr(f))

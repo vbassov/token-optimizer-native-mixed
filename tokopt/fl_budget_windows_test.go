@@ -8,16 +8,18 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 )
 
 // When the budget ends first, "stop_flush" names the step that was running and
 // the deadline exit runs once (in production it ends the process).
 func TestFlushBudgetExitNamesRunningStep(t *testing.T) {
 	home, snap := t.TempDir(), t.TempDir()
-	saved := ptDeadlineExit
-	t.Cleanup(func() { ptDeadlineExit = saved })
+	saved := checkpoint.PtDeadlineExit
+	t.Cleanup(func() { checkpoint.PtDeadlineExit = saved })
 	exits := 0
-	ptDeadlineExit = func() { exits++ }
+	checkpoint.PtDeadlineExit = func() { exits++ }
 
 	release := make(chan struct{})
 	c := &flCtx{home: home, snap: snap, budget: 50 * time.Millisecond, steps: []flStep{

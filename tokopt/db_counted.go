@@ -37,6 +37,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -123,7 +125,7 @@ func dbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonOb
 	}
 	sel := dbCountedSelectedRows(db)
 
-	var rows []colCtdRow
+	var rows []ledger.ColCtdRow
 	for _, row := range sel.rows {
 		if hasDays {
 			var us int64
@@ -131,7 +133,7 @@ func dbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonOb
 			if dbCountedIsStr(row["source"], "mk") {
 				us, ok = dbCountedMarkerStamp(row["event_ts"])
 			} else {
-				us, ok = colCtdEventUTC(row["event_ts"])
+				us, ok = ledger.ColCtdEventUTC(row["event_ts"])
 			}
 			if !ok || us < startUS || us > endUS {
 				continue
@@ -144,10 +146,10 @@ func dbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonOb
 	var allMissing []int64
 	for _, e := range sel.candidates {
 		// A media archive without a row has no measured size yet.
-		if _, in := sel.stored[e.key]; in || strings.HasPrefix(e.key, "md:") {
+		if _, in := sel.stored[e.Key]; in || strings.HasPrefix(e.Key, "md:") {
 			continue
 		}
-		us, ok := colCtdEventUTC(e.ts)
+		us, ok := ledger.ColCtdEventUTC(e.Ts)
 		if hasDays && (!ok || us < startUS || us > endUS) {
 			continue
 		}
@@ -155,7 +157,7 @@ func dbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonOb
 		if ok {
 			month = dbCountedMonthKey{s: dbCountedMonthOf(us)}
 		}
-		n := dbcore.DbPricingPyInt(e.tok)
+		n := dbcore.DbPricingPyInt(e.Tok)
 		missing.add(month, n)
 		allMissing = append(allMissing, n)
 	}
@@ -190,11 +192,11 @@ func dbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonOb
 	}
 	mediaNote := ""
 	if mediaRows > 0 {
-		mediaNote = dbDetectComma(mediaPriced) + " of " + dbDetectComma(mediaRows) + " screenshot and image archives " +
+		mediaNote = ledger.DbDetectComma(mediaPriced) + " of " + ledger.DbDetectComma(mediaRows) + " screenshot and image archives " +
 			"removed their image from context; each is valued at the image's token cost " +
 			"(width x height / 750) minus the text left in its place, with the initial " +
 			"removal at the input rate. The other " +
-			dbDetectComma(mediaRows-mediaPriced) + " left the image in context or stated " +
+			ledger.DbDetectComma(mediaRows-mediaPriced) + " left the image in context or stated " +
 			"no image size, so they count $0."
 	}
 
@@ -231,7 +233,7 @@ func dbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonOb
 	}
 
 	done := false
-	row, err := db.QueryRow("SELECT value FROM token_optimizer_meta WHERE key = ?", colCtdMetaMarkerDone)
+	row, err := db.QueryRow("SELECT value FROM token_optimizer_meta WHERE key = ?", ledger.ColCtdMetaMarkerDone)
 	if err == nil && row != nil {
 		done = row[0] == "1"
 	} else if err != nil && store.ColDBErr(err) == nil {
@@ -306,9 +308,9 @@ func dbCountedInitDB(c *dbcore.DbCtx) {
 // ---- counted_closes.selected_rows ---------------------------------------------------------
 
 type dbCountedSel struct {
-	rows       []colCtdRow          // the lifetime cohort, in table order
-	stored     map[string]colCtdRow // every stored row, by event_key
-	candidates []colCtdEvent
+	rows       []ledger.ColCtdRow          // the lifetime cohort, in table order
+	stored     map[string]ledger.ColCtdRow // every stored row, by event_key
+	candidates []ledger.ColCtdEvent
 	orphaned   int
 }
 
@@ -327,7 +329,7 @@ func dbCountedSelectedRows(db *platform.SqlDB) dbCountedSel {
 			if store.ColDBErr(err) == nil {
 				panic(err)
 			}
-			colCtdRaise()
+			ledger.ColCtdRaise()
 		}
 		for _, r := range rs {
 			s, isStr := r[0].(string)
@@ -337,7 +339,7 @@ func dbCountedSelectedRows(db *platform.SqlDB) dbCountedSel {
 			excluded[s] = true
 		}
 	}
-	list, stored := colCtdStoredRows(db)
+	list, stored := ledger.ColCtdStoredRows(db)
 	if len(list) > 0 {
 		for _, col := range dbCountedRowColumns {
 			if _, ok := list[0][col]; !ok {
@@ -345,10 +347,10 @@ func dbCountedSelectedRows(db *platform.SqlDB) dbCountedSel {
 			}
 		}
 	}
-	candidates := colCtdCandidates(db)
+	candidates := ledger.ColCtdCandidates(db)
 	candKeys := make(map[string]bool, len(candidates))
 	for _, e := range candidates {
-		candKeys[e.key] = true
+		candKeys[e.Key] = true
 	}
 	orphaned := dbCountedOrphanedKeys(db, list, candKeys)
 	sel := dbCountedSel{stored: stored, candidates: candidates, orphaned: len(orphaned)}
@@ -362,8 +364,8 @@ func dbCountedSelectedRows(db *platform.SqlDB) dbCountedSel {
 }
 
 // dbCountedKey is a stored row's dict key (its first column, event_key: a str, or
-// colCtdStoredRows has handed off).
-func dbCountedKey(row colCtdRow) string {
+// ledger.ColCtdStoredRows has handed off).
+func dbCountedKey(row ledger.ColCtdRow) string {
 	s, isStr := row["event_key"].(string)
 	if !isStr {
 		pyx.PtQFail("db_counted_event_key_type")
@@ -372,7 +374,7 @@ func dbCountedKey(row colCtdRow) string {
 }
 
 // dbCountedOrphanedKeys mirrors counted_pricing_v5.orphaned_keys(stored, candidate_keys, conn).
-func dbCountedOrphanedKeys(db *platform.SqlDB, list []colCtdRow, candidates map[string]bool) map[string]bool {
+func dbCountedOrphanedKeys(db *platform.SqlDB, list []ledger.ColCtdRow, candidates map[string]bool) map[string]bool {
 	present := map[string]bool{}
 	for _, t := range [][2]string{{"se", "savings_events"}, {"ce", "compression_events"}} {
 		rs, err := db.Query("SELECT id FROM main." + t[1])
@@ -404,10 +406,10 @@ func dbCountedOrphanedKeys(db *platform.SqlDB, list []colCtdRow, candidates map[
 }
 
 // dbCountedAwaitsRescore mirrors savings._counted_row_awaits_rescore(row).
-func dbCountedAwaitsRescore(row colCtdRow) bool {
-	d := colCtdRowDetail(row)
-	return !colCtdJSONEqStr(colCtdGet(d, "version"), colCtdPricingVersion) &&
-		!colCtdJSONEqStr(colCtdGet(d, "attempted_version"), colCtdPricingVersion)
+func dbCountedAwaitsRescore(row ledger.ColCtdRow) bool {
+	d := ledger.ColCtdRowDetail(row)
+	return !ledger.ColCtdJSONEqStr(ledger.ColCtdGet(d, "version"), ledger.ColCtdPricingVersion) &&
+		!ledger.ColCtdJSONEqStr(ledger.ColCtdGet(d, "attempted_version"), ledger.ColCtdPricingVersion)
 }
 
 // ---- timestamps -------------------------------------------------------------------------------
@@ -427,14 +429,14 @@ func dbCountedMarkerStamp(v any) (int64, bool) {
 			}
 			s += "+00:00" // naive: .replace(tzinfo=timezone.utc)
 		}
-		return colCtdParseISO(s)
+		return ledger.ColCtdParseISO(s)
 	}
 	pyx.PtQFail("db_counted_marker_timestamp_type") // str() of a number may parse as a basic ISO date
 	return 0, false
 }
 
 // dbCountedISOUTC is .isoformat() of an aware UTC datetime held as Unix microseconds.
-func dbCountedISOUTC(us int64) string { return colCtdISO(us) + "+00:00" }
+func dbCountedISOUTC(us int64) string { return ledger.ColCtdISO(us) + "+00:00" }
 
 // dbCountedMonthOf is value.strftime("%Y-%m") of a naive UTC datetime.
 func dbCountedMonthOf(us int64) string {
@@ -479,12 +481,12 @@ func (m *dbCountedMonths) add(k dbCountedMonthKey, n int64) {
 
 type dbCountedMonthRows struct {
 	order []dbCountedMonthKey
-	rows  map[dbCountedMonthKey][]colCtdRow
+	rows  map[dbCountedMonthKey][]ledger.ColCtdRow
 }
 
-func (m *dbCountedMonthRows) add(k dbCountedMonthKey, row colCtdRow) {
+func (m *dbCountedMonthRows) add(k dbCountedMonthKey, row ledger.ColCtdRow) {
 	if m.rows == nil {
-		m.rows = map[dbCountedMonthKey][]colCtdRow{}
+		m.rows = map[dbCountedMonthKey][]ledger.ColCtdRow{}
 	}
 	if _, ok := m.rows[k]; !ok {
 		m.order = append(m.order, k)

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -14,11 +16,11 @@ import (
 // ssTestCtx is a SessionStart context whose Claude dir, snapshot dir (config,
 // heal ledger) and plugin root are temp dirs. It returns the context and its
 // settings.json path.
-func ssTestCtx(t *testing.T, root string) (*ssCtx, string) {
+func ssTestCtx(t *testing.T, root string) (*settingspkg.SsCtx, string) {
 	t.Helper()
 	_, claudeDir := snIsolate(t)
 	snap := filepath.Join(t.TempDir(), "snap")
-	c := &ssCtx{plan: hookPlan{root: root}, home: claudeDir, snap: snap, now: time.Now(), env: &platform.Env{
+	c := &settingspkg.SsCtx{Plan: settingspkg.HookPlan{Root: root}, Home: claudeDir, Snap: snap, Now: time.Now(), Env: &platform.Env{
 		ClaudeDir: claudeDir,
 		Now:       time.Now(),
 		Lookup: func(k string) (string, bool) {
@@ -49,7 +51,7 @@ func TestSsQualityCacheHookPresentVerbNeedsFrontDoor(t *testing.T) {
 		{"python3 hooks/userpromptsubmit_runner.py", true},
 		{"python3 measure.py quality-cache --quiet", true},
 	} {
-		got, err := ssQualityCacheHookPresent(group(tc.cmd))
+		got, err := settingspkg.SsQualityCacheHookPresent(group(tc.cmd))
 		if err != nil || got != tc.want {
 			t.Errorf("%q: got %v, %v; want %v", tc.cmd, got, err, tc.want)
 		}
@@ -68,12 +70,12 @@ func TestSsEHQualityBarKeepsUserStatuslineBesideLookalikeHook(t *testing.T) {
 }
 `
 	snWrite(t, settings, body)
-	ssEHQualityBar(c)
+	settingspkg.SsEHQualityBar(c)
 	got, _ := snRead(t, settings)
 	if got != body {
 		t.Fatalf("settings.json changed:\n%s", got)
 	}
-	if w := c.err.String(); w != "" {
+	if w := c.Err.String(); w != "" {
 		t.Errorf("unexpected notice: %q", w)
 	}
 }

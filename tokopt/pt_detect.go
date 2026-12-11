@@ -10,6 +10,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -47,7 +50,7 @@ func ptIn(s string, set ...string) bool {
 func ptDetectStage(tokens []string) (string, bool) {
 	quoted := make([]string, len(tokens))
 	for i, t := range tokens {
-		quoted[i] = chShlexQuote(t)
+		quoted[i] = codemap.ChShlexQuote(t)
 	}
 	command := strings.Join(quoted, " ")
 	if hit, ok := ptUserFilters().excluded(command); !ok || hit {
@@ -61,7 +64,7 @@ func ptDetectPattern(command string) (string, bool) {
 	if hit, ok := ptUserFilters().excluded(command); !ok || hit {
 		return "", ok
 	}
-	toks, err := ptShlexSplit(command)
+	toks, err := settings.PtShlexSplit(command)
 	if err != nil {
 		return "", true
 	}
@@ -478,7 +481,7 @@ func ptCmdStart(tokens []string) int {
 
 // ptBuildClassify is build_output_compress.classify.
 func ptBuildClassify(command string) bool {
-	tokens, err := ptShlexSplit(command)
+	tokens, err := settings.PtShlexSplit(command)
 	if err != nil || len(tokens) == 0 {
 		return false
 	}
@@ -526,7 +529,7 @@ func init() {
 // ptShapeEligible is build_output_compress._command_eligible_for_shape_fallback;
 // ok=false when str.lower() / re.split on Unicode might differ.
 func ptShapeEligible(command string) (bool, bool) {
-	tokens, err := ptShlexSplit(command)
+	tokens, err := settings.PtShlexSplit(command)
 	if err != nil || len(tokens) == 0 {
 		return false, true
 	}
@@ -732,7 +735,7 @@ func ptUnsafeCompoundOutput(command string) (bool, bool) {
 	}
 	var producers []string
 	for _, s := range stmts {
-		toks, err := ptShlexSplit(s)
+		toks, err := settings.PtShlexSplit(s)
 		if err != nil {
 			return true, true
 		}

@@ -46,6 +46,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -93,16 +97,16 @@ var (
 // ssDmn2GoServeAction is the Scheduled Task's <Exec>: `tokopt serve` from this
 // plugin's own binary. No --version: serve reads plugin.json under
 // --plugin-root.
-func ssDmn2GoServeAction(c *ssCtx) (command, arguments string) {
+func ssDmn2GoServeAction(c *settings.SsCtx) (command, arguments string) {
 	args := []string{"serve",
-		"--snapshot-dir", `"` + c.snap + `"`,
+		"--snapshot-dir", `"` + c.Snap + `"`,
 		"--port", strconv.Itoa(ssDmn2Port),
-		"--plugin-root", `"` + c.plan.root + `"`}
-	return platform.PluginExe(c.plan.root), strings.Join(args, " ")
+		"--plugin-root", `"` + c.Plan.Root + `"`}
+	return platform.PluginExe(c.Plan.Root), strings.Join(args, " ")
 }
 
-func ssDmn2DashboardExists(c *ssCtx) bool {
-	_, err := os.Stat(filepath.Join(c.snap, ssDmn2DashboardName))
+func ssDmn2DashboardExists(c *settings.SsCtx) bool {
+	_, err := os.Stat(filepath.Join(c.Snap, ssDmn2DashboardName))
 	return err == nil
 }
 
@@ -185,9 +189,9 @@ func ssDmn2GetHealth() (string, bool) {
 
 // ssDmn2VerifyDaemonPort is _verify_daemon_port() with every default:
 // max(TOKEN_OPTIMIZER_DASHBOARD_TIMEOUT // 2, 4) attempts, no timeout, no sleep.
-func ssDmn2VerifyDaemonPort(c *ssCtx) bool {
+func ssDmn2VerifyDaemonPort(c *settings.SsCtx) bool {
 	total := int64(30)
-	if raw, ok := c.env.Getenv("TOKEN_OPTIMIZER_DASHBOARD_TIMEOUT"); ok {
+	if raw, ok := c.Env.Getenv("TOKEN_OPTIMIZER_DASHBOARD_TIMEOUT"); ok {
 		if v, valid, sure := pyx.IntStr(raw); valid && sure {
 			total = max(0, v)
 		}
@@ -284,12 +288,12 @@ func ssDmn2ReadStateFile(p string) string {
 }
 
 // ssDmn2EnsureToken is _get_or_create_daemon_token().
-func ssDmn2EnsureToken(c *ssCtx) string {
-	p := filepath.Join(c.snap, ssDmn2TokenName)
+func ssDmn2EnsureToken(c *settings.SsCtx) string {
+	p := filepath.Join(c.Snap, ssDmn2TokenName)
 	if t := ssDmn2ReadStateFile(p); utf8.RuneCountInString(t) >= 16 {
 		return t
 	}
-	if os.MkdirAll(c.snap, 0o777) != nil {
+	if os.MkdirAll(c.Snap, 0o777) != nil {
 		return ""
 	}
 	tok, err := ssDmn2NewToken()
@@ -311,10 +315,10 @@ func ssDmn2EnsureToken(c *ssCtx) string {
 }
 
 // ssDmn2EffectiveHost is _persist_dashboard_host(persist=False).
-func ssDmn2EffectiveHost(c *ssCtx) string {
-	raw, ok := c.env.Getenv("TOKEN_OPTIMIZER_DASHBOARD_HOST")
+func ssDmn2EffectiveHost(c *settings.SsCtx) string {
+	raw, ok := c.Env.Getenv("TOKEN_OPTIMIZER_DASHBOARD_HOST")
 	if !ok {
-		raw = store.EnvOr(c.env, "TOKEN_OPTIMIZER_HOST")
+		raw = store.EnvOr(c.Env, "TOKEN_OPTIMIZER_HOST")
 	}
 	if raw = pyx.StripSpace(raw); raw != "" {
 		switch raw {
@@ -324,21 +328,21 @@ func ssDmn2EffectiveHost(c *ssCtx) string {
 		c.Warn("[Token Optimizer] Ignoring invalid dashboard host " + ssDmn2PyRepr(raw) +
 			". Allowed: 127.0.0.1, localhost, 0.0.0.0.\n")
 	}
-	if v := ssDmn2ReadStateFile(filepath.Join(c.snap, ssDmn2HostName)); v != "" {
+	if v := ssDmn2ReadStateFile(filepath.Join(c.Snap, ssDmn2HostName)); v != "" {
 		return v
 	}
 	return "127.0.0.1"
 }
 
 // ssDmn2WriteInstallFailedMarker is _write_daemon_install_failed_marker(reason).
-func ssDmn2WriteInstallFailedMarker(c *ssCtx, reason string) {
+func ssDmn2WriteInstallFailedMarker(c *settings.SsCtx, reason string) {
 	if ssDmnMarkerPresent(c) {
 		return
 	}
 	p := ssDmnMarkerPath(c)
-	err := os.MkdirAll(c.snap, 0o777)
+	err := os.MkdirAll(c.Snap, 0o777)
 	if err == nil {
-		_ = os.Chmod(c.snap, 0o700)
+		_ = os.Chmod(c.Snap, 0o700)
 		stamp := ssDmnNow().UTC().Format("2006-01-02T15:04:05Z")
 		err = os.WriteFile(p, []byte(stamp+" "+reason+"\r\n"), 0o666)
 	}
@@ -356,10 +360,10 @@ func ssDmn2WriteInstallFailedMarker(c *ssCtx, reason string) {
 // A critical section only: the OS lock .setup-daemon.lock.lock is taken first
 // (no wait, like the directory) and freed last. An unusable lock file leaves
 // the directory alone in charge, as in 6.0.
-func ssDmn2Lock(c *ssCtx) (release func(), acquired bool, err error) {
-	lockDir := filepath.Join(c.snap, ssDmn2LockName)
+func ssDmn2Lock(c *settings.SsCtx) (release func(), acquired bool, err error) {
+	lockDir := filepath.Join(c.Snap, ssDmn2LockName)
 	pidFile := filepath.Join(lockDir, "pid")
-	if err := os.MkdirAll(c.snap, 0o777); err != nil {
+	if err := os.MkdirAll(c.Snap, 0o777); err != nil {
 		return nil, false, err
 	}
 	osl, busy := platform.PtOSLockTake(lockDir+".lock", 0)
@@ -512,8 +516,8 @@ func ssDmn2IsUnder(child, parent string) bool {
 }
 
 // ssDmn2JobPointsElsewhere is _scheduler_job_points_elsewhere() ("" = none).
-func ssDmn2JobPointsElsewhere(c *ssCtx) string {
-	roots := []string{c.home, c.home, c.snap} // CLAUDE_DIR, RUNTIME_DIR, SNAPSHOT_DIR
+func ssDmn2JobPointsElsewhere(c *settings.SsCtx) string {
+	roots := []string{c.Home, c.Home, c.Snap} // CLAUDE_DIR, RUNTIME_DIR, SNAPSHOT_DIR
 	pd, ok := ssDmn2PluginData()
 	if !ok {
 		pyx.PtQFail("plugin data dir for the scheduler job check")
@@ -551,11 +555,11 @@ func ssDmn2JobPointsElsewhere(c *ssCtx) string {
 }
 
 // ssDmn2SchedulerRefused is runtime._scheduler_install_refused().
-func ssDmn2SchedulerRefused(c *ssCtx) bool {
+func ssDmn2SchedulerRefused(c *settings.SsCtx) bool {
 	if ssDmnSandboxed(c) {
 		return true
 	}
-	if pyx.StripSpace(store.EnvOr(c.env, "TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
+	if pyx.StripSpace(store.EnvOr(c.Env, "TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
 		return false
 	}
 	return ssDmn2JobPointsElsewhere(c) != ""
@@ -564,16 +568,16 @@ func ssDmn2SchedulerRefused(c *ssCtx) bool {
 // ---- install ---------------------------------------------------------------------------
 
 // ssDmn2UserID is _compose_windows_user_id() ("" = None).
-func ssDmn2UserID(c *ssCtx) string {
-	user := pyx.StripSpace(store.EnvOr(c.env, "USERNAME"))
+func ssDmn2UserID(c *settings.SsCtx) string {
+	user := pyx.StripSpace(store.EnvOr(c.Env, "USERNAME"))
 	if user == "" {
-		parts := strings.Split(store.EnvOr(c.env, "USERPROFILE"), `\`)
+		parts := strings.Split(store.EnvOr(c.Env, "USERPROFILE"), `\`)
 		user = pyx.StripSpace(parts[len(parts)-1])
 	}
 	if user == "" {
 		return ""
 	}
-	domain, computer := pyx.StripSpace(store.EnvOr(c.env, "USERDOMAIN")), pyx.StripSpace(store.EnvOr(c.env, "COMPUTERNAME"))
+	domain, computer := pyx.StripSpace(store.EnvOr(c.Env, "USERDOMAIN")), pyx.StripSpace(store.EnvOr(c.Env, "COMPUTERNAME"))
 	if domain != "" && strings.ToUpper(domain) != strings.ToUpper(computer) {
 		return domain + `\` + user
 	}
@@ -601,7 +605,7 @@ func ssDmn2PortOwner() string {
 
 // ssDmn2Install is _install_task_scheduler_daemon(soft_fail=True,
 // effective_host=host): ok, or exc for what the installer would raise.
-func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
+func ssDmn2Install(c *settings.SsCtx, host string) (ok bool, exc error) {
 	if ssDmn2SchedulerRefused(c) {
 		return false, nil
 	}
@@ -639,15 +643,15 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 		return false, nil // another installer holds the lock
 	}
 	defer release()
-	logDir := filepath.Join(c.snap, "logs")
-	if err := os.MkdirAll(c.snap, 0o777); err != nil {
+	logDir := filepath.Join(c.Snap, "logs")
+	if err := os.MkdirAll(c.Snap, 0o777); err != nil {
 		return false, err
 	}
 	if err := os.MkdirAll(logDir, 0o777); err != nil {
 		return false, err
 	}
 	command, arguments := ssDmn2GoServeAction(c)
-	xmlPath := filepath.Join(c.snap, ssDmn2TaskXMLName)
+	xmlPath := filepath.Join(c.Snap, ssDmn2TaskXMLName)
 	if err := os.WriteFile(xmlPath, ssDmn2UTF16LEBOM(ssDmn2SchtasksXML(user, command, arguments)), 0o666); err != nil {
 		return false, err
 	}
@@ -678,7 +682,7 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 			"  creation, or schtasks.exe missing. Try manually with:",
 			`    schtasks /Create /XML "`+xmlPath+`" /TN `+quality.PtQDaemonTaskName+` /F`)
 	}
-	dbHealthTasksForget(c.snap)
+	dbHealthTasksForget(c.Snap)
 	if p := ssDmn2Schtasks([]string{"/Run", "/TN", quality.PtQDaemonTaskName}, 0); p.err != nil {
 		return false, p.err // not inside the FileNotFoundError guard: it raises
 	}
@@ -693,7 +697,7 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 		}
 		c.Print("  It updates automatically after every Claude Code session.")
 		c.Print("  Starts at logon, so the URL always works.\n")
-		c.Print("  To remove: " + ssDmnMeasureCLI(c) + " setup-daemon --uninstall")
+		c.Print("  To remove: " + ledger.SsDmnMeasureCLI(c) + " setup-daemon --uninstall")
 	} else {
 		c.Print("[Token Optimizer] Task registered but port not yet reachable.")
 		c.Print("  Give it 30s, then open: " + ssDmn2URL)
@@ -711,7 +715,7 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 // older version's binary, or this version's root in the 6.0.x layout
 // (platform.LegacyExeRel). It only moves forward, so sessions of two versions cannot
 // flip the task back and forth.
-func ssDmn2MoveTask(c *ssCtx) {
+func ssDmn2MoveTask(c *settings.SsCtx) {
 	if ssDmnResurrectionBlocked(c) {
 		return
 	}
@@ -738,27 +742,27 @@ func ssDmn2MoveTask(c *ssCtx) {
 	if ssDmn2SchedulerRefused(c) || !ssDmn2DashboardExists(c) || ssDmnThrottled(c, stamp) {
 		return
 	}
-	c.writeConfigFlag(stamp, ssDmnNow().Unix())
+	c.WriteConfigFlag(stamp, ssDmnNow().Unix())
 	// The installer refuses a bound port, so the running daemon stops first.
 	ssDmn2Schtasks([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 5*time.Second)
 	ssDmn2Sleep(2 * time.Second)
-	said := c.out.String()
+	said := c.Out.String()
 	ok, err := ssDmn2Install(c, ssDmn2EffectiveHost(c))
 	// The installer's "installed" text must not reach the SessionStart output.
-	c.out.Reset()
-	c.out.WriteString(said)
+	c.Out.Reset()
+	c.Out.WriteString(said)
 	if !ok || err != nil {
 		ssDmn2Schtasks([]string{"/Run", "/TN", quality.PtQDaemonTaskName}, 5*time.Second)
 		return
 	}
-	c.writeConfigFlag(stamp, int64(0)) // the throttle holds back failures only
+	c.WriteConfigFlag(stamp, int64(0)) // the throttle holds back failures only
 	c.Warn("  [Token Optimizer] Dashboard daemon moved to v" + version + "\n")
 }
 
 // ---- heal / restart / ensure ------------------------------------------------------------
 
 // ssDmn2HealTaskAction is _heal_windows_task_action(stop_first, throttle).
-func ssDmn2HealTaskAction(c *ssCtx, stopFirst, throttle bool) bool {
+func ssDmn2HealTaskAction(c *settings.SsCtx, stopFirst, throttle bool) bool {
 	if ssDmnResurrectionBlocked(c) { // includes the sandbox flag
 		return false
 	}
@@ -776,7 +780,7 @@ func ssDmn2HealTaskAction(c *ssCtx, stopFirst, throttle bool) bool {
 		if ssDmnThrottled(c, "last_daemon_flash_heal_attempt") {
 			return false
 		}
-		c.writeConfigFlag("last_daemon_flash_heal_attempt", ssDmnNow().Unix())
+		c.WriteConfigFlag("last_daemon_flash_heal_attempt", ssDmnNow().Unix())
 	}
 	if stopFirst {
 		if p := ssDmn2Schtasks([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 5*time.Second); p.err == nil {
@@ -796,8 +800,8 @@ func ssDmn2HealTaskAction(c *ssCtx, stopFirst, throttle bool) bool {
 // ssDmn2FloatEnv is _float_env(key, 2.0).
 var ssDmn2FloatRe = pyx.LazyRe(`^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$`)
 
-func ssDmn2FloatEnv(c *ssCtx, key string, def float64, defRepr string) float64 {
-	raw := pyx.StripSpace(store.EnvOr(c.env, key))
+func ssDmn2FloatEnv(c *settings.SsCtx, key string, def float64, defRepr string) float64 {
+	raw := pyx.StripSpace(store.EnvOr(c.Env, key))
 	if raw == "" {
 		return def
 	}
@@ -847,7 +851,7 @@ func ssDmn2PyStr(v any) (string, bool) {
 }
 
 // ssDmn2ServedVersion is _daemon_served_version(): ok=false for None.
-func ssDmn2ServedVersion(c *ssCtx) (string, bool) {
+func ssDmn2ServedVersion(c *settings.SsCtx) (string, bool) {
 	total := ssDmn2FloatEnv(c, "TOKEN_OPTIMIZER_DAEMON_VERIFY_TIMEOUT", 2.0, "2.0")
 	deadline := time.Now().Add(time.Duration(total * float64(time.Second)))
 	for time.Now().Before(deadline) {
@@ -871,7 +875,7 @@ func ssDmn2ServedVersion(c *ssCtx) (string, bool) {
 }
 
 // ssDmn2Restart is _restart_dashboard_daemon("Windows").
-func ssDmn2Restart(c *ssCtx) string {
+func ssDmn2Restart(c *settings.SsCtx) string {
 	if ssDmnSandboxed(c) {
 		return "noop-sandbox"
 	}
@@ -905,9 +909,9 @@ func ssDmn2Restart(c *ssCtx) string {
 
 // ssDmn2EnsureAttempt is the costly tail of _ensure_dashboard_daemon: the
 // attempt stamp (not when forced), then restart or install.
-func ssDmn2EnsureAttempt(c *ssCtx, installed, force bool) string {
+func ssDmn2EnsureAttempt(c *settings.SsCtx, installed, force bool) string {
 	if !force {
-		c.writeConfigFlag("last_daemon_ensure_attempt", ssDmnNow().Unix())
+		c.WriteConfigFlag("last_daemon_ensure_attempt", ssDmnNow().Unix())
 	}
 	if installed {
 		status := ssDmn2Restart(c)
@@ -945,14 +949,14 @@ func ssDmn2EnsureAttempt(c *ssCtx, installed, force bool) string {
 
 // ssDmn2EnsureDashboardDaemon is _ensure_dashboard_daemon(force) in full
 // (`daemon-revive` calls it with force=True).
-func ssDmn2EnsureDashboardDaemon(c *ssCtx, force bool) string {
+func ssDmn2EnsureDashboardDaemon(c *settings.SsCtx, force bool) string {
 	if ssDmnSandboxed(c) {
 		return "noop-sandbox"
 	}
-	if ssDmnRemoteLean(c) {
+	if keepwarm.SsDmnRemoteLean(c) {
 		return "noop-remote"
 	}
-	if pyx.PtQTruthy(c.readConfigFlag("daemon_disabled", false)) {
+	if pyx.PtQTruthy(c.ReadConfigFlag("daemon_disabled", false)) {
 		return "noop-disabled"
 	}
 	if ssDmnMarkerPresent(c) {
@@ -977,23 +981,23 @@ func ssDmn2EnsureDashboardDaemon(c *ssCtx, force bool) string {
 }
 
 // ssDmn2EnsureNotice is run_ensure_health's handling of the result.
-func ssDmn2EnsureNotice(c *ssCtx, status string) {
+func ssDmn2EnsureNotice(c *settings.SsCtx, status string) {
 	switch status {
 	case "installed":
 		c.Print(pyx.JsonDumps(pyx.JsonObj{{K: "systemMessage",
 			V: "  [Token Optimizer] Dashboard daemon installed. URL: " + ssDmn2URL +
-				" (path required). Opt out: " + ssDmnMeasureCLI(c) + " setup-daemon --uninstall"}}, true, false))
+				" (path required). Opt out: " + ledger.SsDmnMeasureCLI(c) + " setup-daemon --uninstall"}}, true, false))
 	case "restarted":
 		c.Warn("  [Token Optimizer] Restarted the dashboard daemon.\n")
 	case "restart-stale":
 		c.Warn("  [Token Optimizer] dashboard daemon restarted but still serving a stale version; run: " +
-			ssDmnMeasureCLI(c) + " setup-daemon\n")
+			ledger.SsDmnMeasureCLI(c) + " setup-daemon\n")
 	}
 }
 
 // ssDmn2EnsureDue continues ssEHDaemonEnsure where a repair is due (the
 // marker, health and throttle gates already passed).
-func ssDmn2EnsureDue(c *ssCtx, installed bool) {
+func ssDmn2EnsureDue(c *settings.SsCtx, installed bool) {
 	if ssDmn2SchedulerRefused(c) {
 		return // noop-sandbox
 	}
@@ -1004,8 +1008,8 @@ func ssDmn2EnsureDue(c *ssCtx, installed bool) {
 // ssDmn2ConsoleFlashHeal is the rest of _heal_windows_console_flash once the
 // task's action needs re-registering: the check stamp, then
 // _heal_windows_task_action(stop_first=True, throttle=True).
-func ssDmn2ConsoleFlashHeal(c *ssCtx) {
-	c.writeConfigFlag("last_windows_task_action_check", ssDmnNow().Unix())
+func ssDmn2ConsoleFlashHeal(c *settings.SsCtx) {
+	c.WriteConfigFlag("last_windows_task_action_check", ssDmnNow().Unix())
 	if ssDmn2HealTaskAction(c, true, true) {
 		c.Warn("  [Token Optimizer] Healed Windows daemon launcher, console flashing removed\n")
 	}

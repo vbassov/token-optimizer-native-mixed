@@ -23,6 +23,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -35,17 +38,6 @@ import (
 )
 
 const prrReviveReason = "large-file first read served as a code outline; use expand or a ranged Read for the full file."
-
-// prrRevive is a planned first_read_revive.serve.
-type prrRevive struct {
-	key, safeContent, safePath, language, band string
-	origChars                                  int
-	mtimeNS, size                              int64
-	serve                                      bool // the outline passes the cap and token checks
-	stdoutJSON                                 string
-	origTokens, replTokens                     int64
-	toolUseID, parentSID                       string
-}
 
 // prrPyNum is a JSON number as json.loads makes it: an exact rational, or a
 // non-finite float (inf=true).
@@ -139,14 +131,14 @@ func prrReviveEnabled(snap, language, band string) (enabled, ok bool) {
 
 // prrPlanRevive plans serve(); false = hand off. job.revive stays nil when
 // serve() returns before archiving (the file changed since handle_read's stat).
-func prrPlanRevive(job *prrJob, result *codesum.PrrSummary, filePath, language, band, content, toolUseID string) bool {
-	e := job.entry
+func prrPlanRevive(job *checkpoint.PrrJob, result *codesum.PrrSummary, filePath, language, band, content, toolUseID string) bool {
+	e := job.Entry
 	fc, fst, ok := ptTextRead(filePath)
 	if !ok {
-		prrHandOff("first_read_revive_read")
+		codemap.PrrHandOff("first_read_revive_read")
 		return false
 	}
-	if fst.ModTime().UnixNano() != e.mtimeNS || fst.Size() != e.sizeBytes {
+	if fst.ModTime().UnixNano() != e.MtimeNS || fst.Size() != e.SizeBytes {
 		return true
 	}
 	orig := result.FileTokens
@@ -155,51 +147,51 @@ func prrPlanRevive(job *prrJob, result *codesum.PrrSummary, filePath, language, 
 	}
 	orig = min(orig, pyx.PtEstimateTokens(fc))
 	if !prrNeedRedaction(job) || !quality.PtCompressionLogSure() {
-		prrHandOff("first_read_revive_redact")
+		codemap.PrrHandOff("first_read_revive_redact")
 		return false
 	}
 	safe, ok1 := redact.RedactCredentials(fc, false)
 	safePath, ok2 := redact.RedactCredentials(filePath, false)
 	if !ok1 || !ok2 {
-		prrHandOff("first_read_revive_redact")
+		codemap.PrrHandOff("first_read_revive_redact")
 		return false
 	}
-	key := prrHexSHA(job.sid + "|" + filePath + "|" + strconv.FormatInt(e.mtimeNS, 10))[:16]
+	key := prrHexSHA(job.Sid + "|" + filePath + "|" + strconv.FormatInt(e.MtimeNS, 10))[:16]
 	expand, ok := ptExpandCommand(key)
 	if !ok {
-		prrHandOff("first_read_revive_expand")
+		codemap.PrrHandOff("first_read_revive_expand")
 		return false
 	}
-	r := &prrRevive{key: key, safeContent: safe, safePath: safePath, language: language, band: band, origChars: pyx.RuneLen(fc),
-		mtimeNS: e.mtimeNS, size: e.sizeBytes, origTokens: orig, toolUseID: toolUseID, parentSID: job.parentSID}
+	r := &checkpoint.PrrRevive{Key: key, SafeContent: safe, SafePath: safePath, Language: language, Band: band, OrigChars: pyx.RuneLen(fc),
+		MtimeNS: e.MtimeNS, Size: e.SizeBytes, OrigTokens: orig, ToolUseID: toolUseID, ParentSID: job.ParentSID}
 	context := "[Token Optimizer] First-read code outline.\n" + ptBuildArchivePointer(result.Text, pyx.RuneLen(fc), expand)
 	limit := prrMaxAddlContext
 	if prrHookContextSaved() {
 		limit = prrStrictAddlContext
 	}
 	if pyx.RuneLen(context) <= limit {
-		r.replTokens = pyx.PtEstimateTokens(prrReviveReason) + pyx.PtEstimateTokens(context)
-		r.serve = r.replTokens > 0 && r.replTokens < orig
+		r.ReplTokens = pyx.PtEstimateTokens(prrReviveReason) + pyx.PtEstimateTokens(context)
+		r.Serve = r.ReplTokens > 0 && r.ReplTokens < orig
 	}
-	if r.serve {
-		r.stdoutJSON = prrDenyJSON(prrReviveReason, context)
+	if r.Serve {
+		r.StdoutJSON = prrDenyJSON(prrReviveReason, context)
 	}
-	job.revive = r
+	job.Revive = r
 	return true
 }
 
 // run archives the file and, when planned, serves the outline. true = the
 // read was answered (no periphery block, no first_read decision line).
-func prrReviveRun(r *prrRevive, j *prrJob, stdout io.Writer) bool {
-	st, err := os.Stat(j.filePath)
-	if err != nil || st.ModTime().UnixNano() != r.mtimeNS || st.Size() != r.size {
+func prrReviveRun(r *checkpoint.PrrRevive, j *checkpoint.PrrJob, stdout io.Writer) bool {
+	st, err := os.Stat(j.FilePath)
+	if err != nil || st.ModTime().UnixNano() != r.MtimeNS || st.Size() != r.Size {
 		return false
 	}
-	if !prrArchiveRead(j.snap, j.sid, r.key, r.safeContent, r.origChars, r.safePath, r.language) || !r.serve {
+	if !prrArchiveRead(j.Snap, j.Sid, r.Key, r.SafeContent, r.OrigChars, r.SafePath, r.Language) || !r.Serve {
 		return false
 	}
-	_, _ = io.WriteString(stdout, r.stdoutJSON+"\n")
-	if r.toolUseID == "" {
+	_, _ = io.WriteString(stdout, r.StdoutJSON+"\n")
+	if r.ToolUseID == "" {
 		return true
 	}
 	// record_target_outline, then the pending row (rows[0] plus the measurement).
@@ -211,26 +203,26 @@ func prrReviveRun(r *prrRevive, j *prrJob, stdout io.Writer) bool {
 		return "[" + strings.Join(parts, ",") + "]"
 	}
 	str := func(s string) string { return pyx.JsonDumps(s, true, false) }
-	row := `{"exposure_id":` + str(prrHexSHA(compact(j.sid, r.toolUseID, j.filePath, "legacy_skeleton"))) +
-		`,"session_id":` + str(prrHexSHA(j.sid)) +
-		`,"tool_use_id":` + str(prrHexSHA(r.toolUseID)) +
-		`,"path_id":` + str(prrHexSHA(compact(j.sid, j.filePath))) +
-		`,"language":` + str(r.language) + `,"band":` + str(r.band) +
+	row := `{"exposure_id":` + str(prrHexSHA(compact(j.Sid, r.ToolUseID, j.FilePath, "legacy_skeleton"))) +
+		`,"session_id":` + str(prrHexSHA(j.Sid)) +
+		`,"tool_use_id":` + str(prrHexSHA(r.ToolUseID)) +
+		`,"path_id":` + str(prrHexSHA(compact(j.Sid, j.FilePath))) +
+		`,"language":` + str(r.Language) + `,"band":` + str(r.Band) +
 		`,"timestamp":` + pyx.Repr(platform.PtNow()) + `,"arm":"legacy_skeleton","read_confirmed":false`
-	dir := filepath.Join(j.snap, "diagnostics")
+	dir := filepath.Join(j.Snap, "diagnostics")
 	if err := store.MkdirLeafMode(dir, 0o700); err != nil {
 		return true
 	}
 	if err := prrAppendLineCapped(filepath.Join(dir, "periphery_exposures.jsonl"), row+"}", platform.PtLogCapPeriphery); err != nil {
 		return true
 	}
-	parent := r.parentSID
+	parent := r.ParentSID
 	if parent == "" {
-		parent = j.sid
+		parent = j.Sid
 	}
 	pending := row + `,"timestamp_local":` + str(pyx.PtPyNowISO(time.Now())) +
-		`,"original_tokens":` + strconv.FormatInt(r.origTokens, 10) +
-		`,"compressed_tokens":` + strconv.FormatInt(r.replTokens, 10) +
+		`,"original_tokens":` + strconv.FormatInt(r.OrigTokens, 10) +
+		`,"compressed_tokens":` + strconv.FormatInt(r.ReplTokens, 10) +
 		`,"parent_session_id":` + str(prrHexSHA(parent)) + "}"
 	_ = prrAppendLine(filepath.Join(dir, "first_read_pending.jsonl"), pending)
 	return true

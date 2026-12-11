@@ -20,6 +20,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -27,7 +30,7 @@ import (
 
 // rpKWStatus is row.get("status") when it is one of the ledger's words ("" otherwise).
 func rpKWStatus(r pyx.JsonObj) string {
-	s, _ := dbCacheStatus(r).(string)
+	s, _ := keepwarm.DbCacheStatus(r).(string)
 	return s
 }
 
@@ -39,7 +42,7 @@ func rpKWSpendSummary(c *dbcore.DbCtx, rows []pyx.JsonObj, days any, now float64
 		cutoff = now - float64(d)*86400.0
 	}
 	tsOf := func(r pyx.JsonObj) float64 {
-		f, ok := dbCacheFloatOr0(pyx.PtQGet(r, "ts", int64(0)))
+		f, ok := keepwarm.DbCacheFloatOr0(pyx.PtQGet(r, "ts", int64(0)))
 		if !ok {
 			return 0.0
 		}
@@ -55,7 +58,7 @@ func rpKWSpendSummary(c *dbcore.DbCtx, rows []pyx.JsonObj, days any, now float64
 	for _, r := range rows {
 		switch rpKWStatus(r) {
 		case "ok", "error", "timeout", "cancelled":
-			k := dbCacheTupleKey(sidOf(r), pyx.PtQGet(r, "action_id", nil))
+			k := keepwarm.DbCacheTupleKey(sidOf(r), pyx.PtQGet(r, "action_id", nil))
 			outcomes[k] = append(outcomes[k], tsOf(r))
 		}
 	}
@@ -67,7 +70,7 @@ func rpKWSpendSummary(c *dbcore.DbCtx, rows []pyx.JsonObj, days any, now float64
 	var order []*sess
 	per := map[string]*sess{}
 	session := func(sid any) *sess {
-		k := dbCacheHashKey(sid)
+		k := keepwarm.DbCacheHashKey(sid)
 		if s, ok := per[k]; ok {
 			return s
 		}
@@ -88,9 +91,9 @@ func rpKWSpendSummary(c *dbcore.DbCtx, rows []pyx.JsonObj, days any, now float64
 		sid := sidOf(r)
 		switch st {
 		case "ok", "error", "timeout":
-			cost := dbCacheMustFloatOr0(pyx.PtQGet(r, "cost_usd", 0.0))
+			cost := keepwarm.DbCacheMustFloatOr0(pyx.PtQGet(r, "cost_usd", 0.0))
 			if cost <= 0 && pyx.PtQTruthy(pyx.PtQGet(r, "prefix_proxy", nil)) {
-				cost = dbCachePingCostEst(c, pyx.PtQGet(r, "prefix_proxy", nil), pyx.PtQGet(r, "model", nil))
+				cost = keepwarm.DbCachePingCostEst(c, pyx.PtQGet(r, "prefix_proxy", nil), pyx.PtQGet(r, "model", nil))
 			}
 			spend += cost
 			pings++
@@ -109,7 +112,7 @@ func rpKWSpendSummary(c *dbcore.DbCtx, rows []pyx.JsonObj, days any, now float64
 			s.spend += cost
 			s.pings++
 		case "firing":
-			k := dbCacheTupleKey(sid, pyx.PtQGet(r, "action_id", nil))
+			k := keepwarm.DbCacheTupleKey(sid, pyx.PtQGet(r, "action_id", nil))
 			sib := outcomes[k]
 			claimed := false
 			for i, at := range sib {
@@ -120,7 +123,7 @@ func rpKWSpendSummary(c *dbcore.DbCtx, rows []pyx.JsonObj, days any, now float64
 				}
 			}
 			if !claimed {
-				est := dbCacheMustFloatOr0(pyx.PtQGet(r, "est_cost_usd", 0.0))
+				est := keepwarm.DbCacheMustFloatOr0(pyx.PtQGet(r, "est_cost_usd", 0.0))
 				spend += est
 				pings++
 				errN++
@@ -136,14 +139,14 @@ func rpKWSpendSummary(c *dbcore.DbCtx, rows []pyx.JsonObj, days any, now float64
 				seen = seenL
 			}
 			if key := pyx.PtQGet(r, "pause_key", nil); key != nil {
-				h := dbCacheHashKey(key)
+				h := keepwarm.DbCacheHashKey(key)
 				if seen[h] {
 					continue
 				}
 				seen[h] = true
 			}
 			if st == "realized" {
-				v := dbCacheMustFloatOr0(pyx.PtQGet(r, "realized_usd", 0.0))
+				v := keepwarm.DbCacheMustFloatOr0(pyx.PtQGet(r, "realized_usd", 0.0))
 				realized += v
 				realizedN++
 				session(sid).realized += v
@@ -201,7 +204,7 @@ func rpKWMeterSamples(c *dbcore.DbCtx) []any {
 		return nil
 	}
 	var rows []any
-	for _, line := range rpPySplitlines(dbCacheUniversalNewlines(string(b))) {
+	for _, line := range rpPySplitlines(keepwarm.DbCacheUniversalNewlines(string(b))) {
 		line = rpPyStrip(line)
 		if line == "" {
 			continue
@@ -275,7 +278,7 @@ func rpKWMeasuredPingMeter(samples []any, window string) pyx.JsonObj {
 
 // rpKWQuotaValue is keepwarm_quota_value_summary(days) with every input read here.
 func rpKWQuotaValue(c *dbcore.DbCtx, days int64, now float64) pyx.JsonObj {
-	rows := dbCacheLedgerRows(c)
+	rows := keepwarm.DbCacheLedgerRows(c)
 	ds := rpKWSpendSummary(c, rows, days, now)
 	return rpKWQuotaValueFrom(c, days, now, ds, rpKWMeterSamples(c))
 }
@@ -342,7 +345,7 @@ func rpKWQuotaValueFrom(c *dbcore.DbCtx, days int64, now float64, ds pyx.JsonObj
 
 func runKeepwarmQuotaValue(args []string) int {
 	return rpMain(args, func(o *rpOut, args []string) int {
-		asJSON := containsStr(args, "--json")
+		asJSON := settings.ContainsStr(args, "--json")
 		c := rpDbCtx()
 		defer c.Close()
 		var qv pyx.JsonObj

@@ -14,6 +14,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -98,7 +100,7 @@ type faRO struct {
 // sqlite3.connect / executescript would fail on hands off.
 func (e *faEnv) faOpenRO() *faRO {
 	ro := &faRO{tables: map[string]bool{}}
-	if !ssStructExists(e.dbPath) {
+	if !settings.SsStructExists(e.dbPath) {
 		return ro
 	}
 	db, ok := platform.SqlConnectRO(e.dbPath, faDBTimeout)

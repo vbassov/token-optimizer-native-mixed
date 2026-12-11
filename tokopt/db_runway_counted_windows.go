@@ -12,8 +12,8 @@ package main
 //	savings._counted_coverage_totals / _counted_pricing_note           dbCountedTotals.obj
 //
 // The walk, the session scope, the file proof and the per-turn pricing reuse the collect
-// port (colCtdWalk, colCtdNewScope / applyScope / turnsFor, colCtdFileProof,
-// colCtdScoreDetail). _counted_refresh_native is not ported: it only re-sends changed
+// port (ledger.ColCtdWalk, ledger.ColCtdNewScope / applyScope / turnsFor, ledger.ColCtdFileProof,
+// ledger.ColCtdScoreDetail). _counted_refresh_native is not ported: it only re-sends changed
 // transcripts to the native walker and never raises.
 //
 // _counted_window_summary catches AttributeError, OSError, sqlite3.Error, TypeError and
@@ -23,6 +23,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
@@ -81,7 +83,7 @@ func dbRunwayCountedRun(c *dbcore.DbCtx, db *platform.SqlDB, startUS int64, star
 	exists, err := db.QueryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='counted_reread'")
 	if err != nil {
 		if store.ColDBErr(err) != nil {
-			colCtdRaise()
+			ledger.ColCtdRaise()
 		}
 		panic(err)
 	}
@@ -91,50 +93,50 @@ func dbRunwayCountedRun(c *dbcore.DbCtx, db *platform.SqlDB, startUS int64, star
 	td := dbcore.DbPricingTierData(c, "")
 	tables := dbcore.UpsPriceTables{Models: td.Models, Lc: td.Lc}
 	e := dbDetectColEnv(c)
-	cands, direct := dbRunwayWindowEvents(e, db, colCtdCandidates(db))
+	cands, direct := dbRunwayWindowEvents(e, db, ledger.ColCtdCandidates(db))
 
 	t := &dbCountedTotals{hasMissing: true}
-	scopes := map[string]*colCtdScope{}
+	scopes := map[string]*ledger.ColCtdScope{}
 	var rereadUSD float64
 	for _, ev := range cands {
-		evUS, ok := colCtdEventUTC(ev.ts)
+		evUS, ok := ledger.ColCtdEventUTC(ev.Ts)
 		if !ok || evUS < startUS || evUS > endUS {
 			continue
 		}
-		path, hasPath := colCtdSessionPath(e, db, ev.uuid)
-		var turns []colCtdTurn
+		path, hasPath := ledger.ColCtdSessionPath(e, db, ev.Uuid)
+		var turns []ledger.ColCtdTurn
 		var compacts []int64
 		if hasPath {
-			d := colCtdWalk(path, false) // shared memo: read only
-			turns, compacts = d.turns, d.compacts
+			d := ledger.ColCtdWalk(path, false) // shared memo: read only
+			turns, compacts = d.Turns, d.Compacts
 		}
-		sk := dbRunwayUUIDKey(ev.uuid)
+		sk := dbRunwayUUIDKey(ev.Uuid)
 		if len(turns) > 0 {
 			if _, built := scopes[sk]; !built {
 				// v6: a sub-agent's removal scores on its own turns.
-				var evs []colCtdEvTS
+				var evs []ledger.ColCtdEvTS
 				own := map[string]string{}
 				for _, other := range cands {
-					if dbRunwayUUIDKey(other.uuid) != sk {
+					if dbRunwayUUIDKey(other.Uuid) != sk {
 						continue
 					}
-					evs = append(evs, colCtdEvTS{other.key, other.ts})
-					if p, in := direct[other.key]; in {
-						own[other.key] = p
+					evs = append(evs, ledger.ColCtdEvTS{Key: other.Key, Ts: other.Ts})
+					if p, in := direct[other.Key]; in {
+						own[other.Key] = p
 					}
 				}
-				s := colCtdNewScope(db, path, evs)
-				s.applyScope(own, path)
+				s := ledger.ColCtdNewScope(db, path, evs)
+				s.ApplyScope(own, path)
 				scopes[sk] = s
 			}
-			if scopes[sk].unresolved[ev.key] {
+			if scopes[sk].Unresolved[ev.Key] {
 				turns = nil
 			}
 		}
 		if len(turns) > 0 {
-			turns, compacts, _ = scopes[sk].turnsFor(ev.key, turns, compacts)
+			turns, compacts, _ = scopes[sk].TurnsFor(ev.Key, turns, compacts)
 		}
-		tokens := colCtdIntOr0(ev.tok)
+		tokens := ledger.ColCtdIntOr0(ev.Tok)
 		if len(turns) == 0 {
 			t.unmeasured++
 			dbCountedAdd(&t.unmeasTok, tokens)
@@ -145,9 +147,9 @@ func dbRunwayCountedRun(c *dbcore.DbCtx, db *platform.SqlDB, startUS int64, star
 			}
 			continue
 		}
-		var inTurns []colCtdTurn
+		var inTurns []ledger.ColCtdTurn
 		for _, turn := range turns {
-			if startUS <= turn.us && turn.us <= endUS {
+			if startUS <= turn.Us && turn.Us <= endUS {
 				inTurns = append(inTurns, turn)
 			}
 		}
@@ -157,13 +159,13 @@ func dbRunwayCountedRun(c *dbcore.DbCtx, db *platform.SqlDB, startUS int64, star
 				inCompacts = append(inCompacts, cp)
 			}
 		}
-		score := colCtdScoreDetail(inTurns, inCompacts, evUS, tokens, tables, false)
-		if !score.observed {
+		score := ledger.ColCtdScoreDetail(inTurns, inCompacts, evUS, tokens, tables, false)
+		if !score.Observed {
 			continue
 		}
-		rereadUSD = float64(rereadUSD + score.rereadUSD)
+		rereadUSD = float64(rereadUSD + score.RereadUSD)
 		for i := range t.cov {
-			dbCountedAdd(&t.cov[i], score.cov[i])
+			dbCountedAdd(&t.cov[i], score.Cov[i])
 		}
 	}
 	t.rereadUSD = dbRunwayRound(rereadUSD, 6)
@@ -185,11 +187,11 @@ func dbRunwayUUIDKey(uuid any) string {
 // dbRunwayWindowEvents is counted_orphans.window_events(facade, conn, events): the events,
 // with an unjoined one taking its stored session when the stored transcript prefix still
 // matches, and the proven transcript path of each such event.
-func dbRunwayWindowEvents(e *store.ColEnv, db *platform.SqlDB, events []colCtdEvent) ([]colCtdEvent, map[string]string) {
+func dbRunwayWindowEvents(e *store.ColEnv, db *platform.SqlDB, events []ledger.ColCtdEvent) ([]ledger.ColCtdEvent, map[string]string) {
 	rows, err := db.Query("SELECT event_key, session_uuid, event_ts, tokens, pricing_detail FROM counted_reread")
 	if err != nil {
 		if store.ColDBErr(err) != nil {
-			colCtdRaise()
+			ledger.ColCtdRaise()
 		}
 		panic(err)
 	}
@@ -199,13 +201,13 @@ func dbRunwayWindowEvents(e *store.ColEnv, db *platform.SqlDB, events []colCtdEv
 			stored[k] = r[1:]
 		}
 	}
-	out := make([]colCtdEvent, 0, len(events))
+	out := make([]ledger.ColCtdEvent, 0, len(events))
 	paths := map[string]string{}
-	proofs := map[string]*colCtdProof{}
+	proofs := map[string]*ledger.ColCtdProof{}
 	for _, ev := range events {
-		row, has := stored[ev.key]
-		if store.ColTruthy(ev.uuid) || !has || !store.ColTruthy(row[0]) || !quality.ColCtdEqDB(row[1], ev.ts) ||
-			colCtdIntOr0(row[2]) != colCtdIntOr0(ev.tok) {
+		row, has := stored[ev.Key]
+		if store.ColTruthy(ev.Uuid) || !has || !store.ColTruthy(row[0]) || !quality.ColCtdEqDB(row[1], ev.Ts) ||
+			ledger.ColCtdIntOr0(row[2]) != ledger.ColCtdIntOr0(ev.Tok) {
 			out = append(out, ev)
 			continue
 		}
@@ -214,8 +216,8 @@ func dbRunwayWindowEvents(e *store.ColEnv, db *platform.SqlDB, events []colCtdEv
 			out = append(out, ev)
 			continue
 		}
-		paths[ev.key] = path
-		ev.uuid = row[0]
+		paths[ev.Key] = path
+		ev.Uuid = row[0]
 		out = append(out, ev)
 	}
 	return out, paths
@@ -224,7 +226,7 @@ func dbRunwayWindowEvents(e *store.ColEnv, db *platform.SqlDB, events []colCtdEv
 // dbRunwayProvenPath is window_events' try block for one stored row: the transcript whose
 // old prefix still hashes to the stored file_sha256; ok=false where the block raises one of
 // the caught OSError / ValueError / TypeError / KeyError.
-func dbRunwayProvenPath(e *store.ColEnv, db *platform.SqlDB, row []any, proofs map[string]*colCtdProof) (string, bool) {
+func dbRunwayProvenPath(e *store.ColEnv, db *platform.SqlDB, row []any, proofs map[string]*ledger.ColCtdProof) (string, bool) {
 	src := row[3]
 	if !dbcore.DbPricingSQLTruthy(src) {
 		src = "{}"
@@ -233,17 +235,17 @@ func dbRunwayProvenPath(e *store.ColEnv, db *platform.SqlDB, row []any, proofs m
 	if !ok {
 		return "", false
 	}
-	parent, hasParent := colCtdSessionPath(e, db, row[0])
+	parent, hasParent := ledger.ColCtdSessionPath(e, db, row[0])
 	detail, isDict := v.(pyx.JsonObj)
 	if !isDict {
 		dbRunwayRaise("attribute") // detail.get: AttributeError leaves window_events
 	}
-	agent := colCtdGet(detail, "resolved_agent")
-	if !hasParent || !colCtdAllowedPath(parent) || pyx.PtQTruthy(colCtdGet(detail, "refresh_incomplete")) ||
-		!pyx.PtQTruthy(colCtdGet(detail, "file_sha256")) {
+	agent := ledger.ColCtdGet(detail, "resolved_agent")
+	if !hasParent || !ledger.ColCtdAllowedPath(parent) || pyx.PtQTruthy(ledger.ColCtdGet(detail, "refresh_incomplete")) ||
+		!pyx.PtQTruthy(ledger.ColCtdGet(detail, "file_sha256")) {
 		return "", false // no evidence
 	}
-	if colCtdJSONEqStr(colCtdGet(detail, "scope"), "subagent") && !pyx.PtQTruthy(agent) {
+	if ledger.ColCtdJSONEqStr(ledger.ColCtdGet(detail, "scope"), "subagent") && !pyx.PtQTruthy(agent) {
 		return "", false // missing agent identity
 	}
 	path := parent
@@ -255,28 +257,28 @@ func dbRunwayProvenPath(e *store.ColEnv, db *platform.SqlDB, row []any, proofs m
 		if strings.ContainsAny(name, `/\`) || !strings.HasPrefix(name, "agent-") || !strings.HasSuffix(name, ".jsonl") {
 			return "", false // invalid agent name
 		}
-		path = filepath.Join(colCtdWithoutSuffix(parent), "subagents", name)
+		path = filepath.Join(ledger.ColCtdWithoutSuffix(parent), "subagents", name)
 	}
 	sizeV, has := pyx.JsonObjGet(detail, "file_size")
 	if !has {
 		return "", false // KeyError
 	}
-	size, st := colCtdIntConv(sizeV)
-	if st != ctdIntOK {
+	size, st := ledger.ColCtdIntConv(sizeV)
+	if st != ledger.CtdIntOK {
 		return "", false
 	}
 	key := strings.ToLower(filepath.Clean(path)) + "|" + strconv.FormatInt(size, 10)
 	proof, seen := proofs[key]
 	if !seen {
-		p, err := colCtdFileProof(path, []any{size})
+		p, err := ledger.ColCtdFileProof(path, []any{size})
 		if err != nil {
 			return "", false // OSError
 		}
 		proofs[key] = p
 		proof = p
 	}
-	prefix, in := proof.prefixes[size]
-	if !in || !colCtdJSONEqStr(colCtdGet(detail, "file_sha256"), prefix) {
+	prefix, in := proof.Prefixes[size]
+	if !in || !ledger.ColCtdJSONEqStr(ledger.ColCtdGet(detail, "file_sha256"), prefix) {
 		return "", false // transcript changed
 	}
 	return path, true

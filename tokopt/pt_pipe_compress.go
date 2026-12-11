@@ -9,6 +9,8 @@ package main
 import (
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -125,8 +127,8 @@ func (j *ptPipeJob) run(r *quality.PtRun, covSID string) string {
 	if !ptArchiveOriginal(r.Snap, j.sid, j.key, j.stdout) || j.candidate == "" {
 		return ""
 	}
-	ptLogCompressionEvent(r.Snap, ptCompressionEvent{feature: "pipe_compress", sessionID: covSID, commandPattern: j.logCommand,
-		tier: "measured", verified: true, qualityPreserved: true,
-		originalTokens: pyx.PtEstimateTokens(j.cleaned), compressedTokens: pyx.PtEstimateTokens(j.candidate)})
+	ptLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: "pipe_compress", SessionID: covSID, CommandPattern: j.logCommand,
+		Tier: "measured", Verified: true, QualityPreserved: true,
+		OriginalTokens: pyx.PtEstimateTokens(j.cleaned), CompressedTokens: pyx.PtEstimateTokens(j.candidate)})
 	return j.candidate
 }

@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"sort"
 
+	ledgerpkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -155,8 +157,8 @@ func colTailPretoolRow(e *store.ColEnv, fp, start, end string, ledger *colTailLe
 	}
 	return []any{colGet(p, "total_input_tokens"), colGet(p, "total_output_tokens"),
 		colGet(p, "total_cache_create_5m"), colGet(p, "total_cache_create_1h"), colGet(p, "cache_hit_rate"),
-		colDumps(colGet(p, "model_usage")), nil, colGet(p, "api_calls"), messages,
-		colDumps(colGet(p, "model_usage_breakdown"))}
+		ledgerpkg.ColDumps(colGet(p, "model_usage")), nil, colGet(p, "api_calls"), messages,
+		ledgerpkg.ColDumps(colGet(p, "model_usage_breakdown"))}
 }
 
 // colTailWalk is own_price_card._walk(facade, progress, start, end, budget, tier):
@@ -193,13 +195,13 @@ func colTailWalk(e *store.ColEnv, c *dbcore.DbCtx, progress pyx.JsonObj, start, 
 	if _, has := pyx.JsonObjGet(metrics, "model_classes"); !has {
 		metrics = append(metrics, pyx.JsonKV{K: "model_classes", V: pyx.JsonObj{}})
 	}
-	deadline := monotonic(e) + budget
+	deadline := ledgerpkg.Monotonic(e) + budget
 	cursor := colPyInt(colGet(progress, "cursor"))
 	if cursor < 0 {
 		store.ColFail("pretool_cursor_negative")
 	}
 	var ledger *colTailLedger
-	for cursor < int64(len(files)) && monotonic(e) < deadline {
+	for cursor < int64(len(files)) && ledgerpkg.Monotonic(e) < deadline {
 		fp := files[cursor]
 		cursor++
 		uuid := colCanonicalSessionUUID(fp)
@@ -365,7 +367,7 @@ func colTailPretoolAnchor(e *store.ColEnv) {
 		if !ok {
 			return // except Exception: "error"
 		}
-		if o, isDict := v.(pyx.JsonObj); isDict && colCtdJSONEqInt(colGet(o, "activity_basis"), 1) {
+		if o, isDict := v.(pyx.JsonObj); isDict && ledgerpkg.ColCtdJSONEqInt(colGet(o, "activity_basis"), 1) {
 			state = o
 		}
 	}
@@ -373,14 +375,14 @@ func colTailPretoolAnchor(e *store.ColEnv) {
 	if hasWindow && !colTailWindowEq(colGet(state, "window"), start, end) {
 		state = pyx.JsonObj{}
 	}
-	if colCtdJSONEqStr(colGet(state, "status"), "building") {
+	if ledgerpkg.ColCtdJSONEqStr(colGet(state, "status"), "building") {
 		if m, isDict := colGet(state, "metrics").(pyx.JsonObj); isDict {
 			if _, has := pyx.JsonObjGet(m, "model_classes"); !has {
 				state = pyx.JsonObj{}
 			}
 		}
 	}
-	if colCtdJSONEqStr(colGet(state, "status"), "unavailable") {
+	if ledgerpkg.ColCtdJSONEqStr(colGet(state, "status"), "unavailable") {
 		return
 	}
 	budget := 5.0
@@ -388,7 +390,7 @@ func colTailPretoolAnchor(e *store.ColEnv) {
 		budget = 3600.0
 	}
 	c := colTailPriceCtx(e)
-	if colCtdJSONEqStr(colGet(state, "status"), "pinned") {
+	if ledgerpkg.ColCtdJSONEqStr(colGet(state, "status"), "pinned") {
 		metrics := colGet(state, "metrics")
 		if !store.ColTruthy(metrics) {
 			metrics = pyx.JsonObj{}
@@ -396,7 +398,7 @@ func colTailPretoolAnchor(e *store.ColEnv) {
 		if colTailClassesOf(metrics) && store.ColTruthy(colGet(metrics.(pyx.JsonObj), "model_classes")) {
 			return
 		}
-		if colCtdJSONEqStr(colGet(state, "classes_status"), "unavailable") {
+		if ledgerpkg.ColCtdJSONEqStr(colGet(state, "classes_status"), "unavailable") {
 			return
 		}
 		_ = colTailWriteBaselineState(path, colTailFillClasses(e, c, state, budget)) // OSError: "error"

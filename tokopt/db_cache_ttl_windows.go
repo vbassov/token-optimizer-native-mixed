@@ -10,7 +10,7 @@ package main
 //	_measure/ttl_file_memo.py _summarize, summary, split_in_window, events_in_window, _stamp
 //
 // Transcripts are listed by col_files.go (_find_all_jsonl_files) and parsed by the native
-// "turns" compute (parse_session_turns, through colTurns); the explicit-TTL detector is
+// "turns" compute (parse_session_turns, through keepwarm.ColTurns); the explicit-TTL detector is
 // db_pricing_ttl.go's. The runtime is always "claude", so every Claude model resolves to the
 // claude_code profile and only "unknown" models land in the no-cache bucket.
 
@@ -19,6 +19,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
@@ -98,7 +100,7 @@ func dbCacheFileSummary(c *dbcore.DbCtx, e *store.ColEnv, path string) *dbCacheF
 // tier_data, 300). A transcript the native compute cannot parse is handed off (Python parses it
 // itself, and its result is not known here).
 func dbCacheSummarize(c *dbcore.DbCtx, e *store.ColEnv, path string) *dbCacheFacts {
-	raw, ok := colTurns(e, path)
+	raw, ok := keepwarm.ColTurns(e, path)
 	if !ok {
 		pyx.PtQFail("db_cache_turns_unavailable")
 	}
@@ -349,12 +351,12 @@ func dbCacheTTLWasteDetail(c *dbcore.DbCtx, days int64, collect bool) pyx.JsonOb
 			hasRID := pyx.PtQTruthy(ev.rid)
 			ridKey := ""
 			if hasRID {
-				ridKey = dbCacheHashKey(ev.rid)
+				ridKey = keepwarm.DbCacheHashKey(ev.rid)
 				if seenReq[ridKey] {
 					continue
 				}
 			}
-			shape := dbCacheTupleKey(ev.ts, ev.resume, ev.prevCached)
+			shape := keepwarm.DbCacheTupleKey(ev.ts, ev.resume, ev.prevCached)
 			if !hasRID && seenShape[shape] {
 				continue
 			}

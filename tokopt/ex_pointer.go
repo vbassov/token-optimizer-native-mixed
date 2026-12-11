@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -41,7 +43,7 @@ func exPointerCommand(key string) (string, bool) {
 	if platform.PtPluginRoot == "" {
 		return "", false
 	}
-	return ptShellPath(rpBinPath(platform.PtPluginRoot)) + " expand " + key, true
+	return settings.PtShellPath(settings.RpBinPath(platform.PtPluginRoot)) + " expand " + key, true
 }
 
 // exIsBinExpand is: does `command` run THIS installation's `tokopt expand`?

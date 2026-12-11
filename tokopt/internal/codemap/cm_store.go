@@ -1,4 +1,4 @@
-package main
+package codemap
 
 // cm_store.go: codemap_index.CodeIndex: the per-project SQLite index (open,
 // sync, store, queries, the read-only fallback). Same file name, schema, rows
@@ -62,8 +62,8 @@ type cmIndex struct {
 	stale    bool
 }
 
-// cmReadText is Path.read_text(encoding="utf-8", errors="replace"): universal newlines.
-func cmReadText(path string) (string, error) {
+// CmReadText is Path.read_text(encoding="utf-8", errors="replace"): universal newlines.
+func CmReadText(path string) (string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
@@ -76,7 +76,7 @@ func cmReadText(path string) (string, error) {
 	return s, nil
 }
 
-func cmDBClass(err error) string {
+func CmDBClass(err error) string {
 	var pe *platform.SqlError
 	if errors.As(err, &pe) {
 		return pe.Class
@@ -141,7 +141,7 @@ func cmOpen(root string, dbPath string) (*cmIndex, error) {
 		if err == nil {
 			return idx, nil
 		}
-		class := cmDBClass(err)
+		class := CmDBClass(err)
 		if attempt == 1 && class == "DatabaseError" {
 			cmDiscardIndexFile(dbPath) // a corrupt index is only a cache: rebuild it once
 			continue
@@ -223,7 +223,7 @@ func (x *cmIndex) store(rel string, mtimeNS, size int64, f *cmFacts) error {
 		parseOK = 1
 	}
 	if _, err := x.db.Exec("INSERT INTO files (path, mtime_ns, size, lang, tokens, lines, parse_ok) VALUES (?,?,?,?,?,?,?)",
-		rel, mtimeNS, size, codesum.SmLanguage(rel), ptTokensFromBytes(size), int64(f.lines), int64(parseOK)); err != nil {
+		rel, mtimeNS, size, codesum.SmLanguage(rel), PtTokensFromBytes(size), int64(f.lines), int64(parseOK)); err != nil {
 		return err
 	}
 	row, err := x.db.QueryRow("SELECT last_insert_rowid()")
@@ -300,7 +300,7 @@ func (x *cmIndex) indexFile(path string, st os.FileInfo) (bool, error) {
 	if st.Size() > limit {
 		facts = &cmFacts{parseOK: false}
 	} else {
-		src, err := cmReadText(path)
+		src, err := CmReadText(path)
 		if err != nil {
 			_ = x.drop(rel)
 			return false, nil
@@ -721,9 +721,9 @@ func (x *cmIndex) relOf(path string) (string, bool) {
 
 // ---- open_synced ----
 
-// cmFileURI is the SQLite URI of a Windows path. Not "file:///C:/...": the
+// CmFileURI is the SQLite URI of a Windows path. Not "file:///C:/...": the
 // ncruces VFS hands "/C:/..." to Windows, which refuses it.
-func cmFileURI(p string, extra string) string {
+func CmFileURI(p string, extra string) string {
 	s := strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23").Replace(filepath.ToSlash(p))
 	if strings.HasPrefix(s, "//") { // UNC: an empty authority, then the path
 		s = "//" + s
@@ -760,14 +760,14 @@ func cmOpenReadOnly(root, dbPath string, writeErr error) (*cmIndex, error) {
 			return readErr
 		}
 		cause := writeErr
-		if cmDBClass(readErr) != "" {
+		if CmDBClass(readErr) != "" {
 			cause = readErr
 		}
 		return &cmError{msg: "query failed at open/sync (SQLite " + cmSQLiteName(cause) + "; data dir " + dataDir + ")", cause: cause}
 	}
 	abs := platform.ResolveLoose(dbPath)
 	open := func(extra string) (*platform.SqlDB, error) {
-		return platform.SqlConnectURI(cmFileURI(abs, extra), 3*time.Second)
+		return platform.SqlConnectURI(CmFileURI(abs, extra), 3*time.Second)
 	}
 	immutable := false
 	db, err := open("?mode=ro")

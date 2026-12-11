@@ -15,6 +15,8 @@ import (
 	"errors"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -147,9 +149,9 @@ func (j *ptInvalidateJob) resolveMarkers(r *quality.PtRun, s *store.PtStore, db 
 		case ptMarkerClear:
 			ptSetMeta(db, m.key, "")
 		case ptMarkerResolve:
-			ptLogCompressionEvent(r.Snap, ptCompressionEvent{
-				feature: ptFirstReadEditFollowup, sessionID: j.sid, commandPattern: out.pattern,
-				tier: m.tier, verified: m.tier == "measured", qualityPreserved: false, detail: m.detail,
+			ptLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{
+				Feature: ptFirstReadEditFollowup, SessionID: j.sid, CommandPattern: out.pattern,
+				Tier: m.tier, Verified: m.tier == "measured", QualityPreserved: false, Detail: m.detail,
 			})
 			ptSetMeta(db, m.key, out.newValue)
 		}

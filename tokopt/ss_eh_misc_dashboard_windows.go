@@ -20,6 +20,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -37,9 +41,9 @@ const (
 
 // ssEHDashboardStale regenerates (in a detached child) a dashboard HTML that
 // a different build wrote.
-func ssEHDashboardStale(c *ssCtx) {
-	html := filepath.Join(c.snap, "dashboard.html")
-	if !ssMiscExists(html) || c.lean {
+func ssEHDashboardStale(c *settings.SsCtx) {
+	html := filepath.Join(c.Snap, "dashboard.html")
+	if !settings.SsMiscExists(html) || c.Lean {
 		return
 	}
 	version := ssDmnVersion(c)
@@ -54,7 +58,7 @@ func ssEHDashboardStale(c *ssCtx) {
 // legacy scan of the HTML when there is no sidecar.
 func ssDashFresh(html, version string) bool {
 	meta := strings.TrimSuffix(html, filepath.Ext(html)) + ".meta.json"
-	if ssMiscExists(meta) {
+	if settings.SsMiscExists(meta) {
 		f := platform.PtQReadJSON(meta, false)
 		if f.State != platform.JsonFileOK {
 			return false
@@ -84,7 +88,7 @@ func ssDashMetaIsFresh(v any, version string) bool {
 		return true
 	}
 	ms, _ := pyx.JsonObjGet(meta, "shape")
-	return ssPyEq(mv, version) && ssPyEq(ms, ssDashShape)
+	return ledger.SsPyEq(mv, version) && ledger.SsPyEq(ms, ssDashShape)
 }
 
 // ssParseSemver is runtime._parse_semver(v): ok=false for None.
@@ -130,29 +134,29 @@ func ssSemverGreater(a, b [3]int64) bool {
 // hook_timeout=False); the child is this binary. The argv and --days are
 // settled before the launch claim is taken (they only read), so a hand-off
 // never leaves a claim behind. True when the child was started.
-func ssDashSpawnSelfheal(c *ssCtx) bool {
+func ssDashSpawnSelfheal(c *settings.SsCtx) bool {
 	days := ssDashSelectedDays(c)
 	exe, err := os.Executable()
 	if err != nil {
-		stLogSpawnFailure(c.snap, "dashboard self-heal spawn failed: OSError: "+err.Error())
+		stLogSpawnFailure(c.Snap, "dashboard self-heal spawn failed: OSError: "+err.Error())
 		return false
 	}
 	argv := []string{exe, "dashboard", "--quiet", "--days", strconv.FormatInt(days, 10), "--force"}
 	if !ssDashClaim(c) {
 		return false
 	}
-	env := ssMiscBaseEnv(c)
+	env := ledger.SsMiscBaseEnv(c)
 	env = platform.SetEnv(env, "TOKEN_OPTIMIZER_INTERACTIVE", "1")
 	env = platform.SetEnv(env, "TOKEN_OPTIMIZER_DASHBOARD_SELFHEAL", "1")
 	env = platform.UnsetEnv(env, "TOKEN_OPTIMIZER_HOOK")
-	marker := filepath.Join(c.snap, ssDashHealLock)
+	marker := filepath.Join(c.Snap, ssDashHealLock)
 	me := strconv.Itoa(os.Getpid())
 	pid, err := ssMiscSpawnFlags(argv, env, "", uint32(quality.PtQDetachedProcess|quality.PtQCreateNoWindow), nil)
 	if err != nil {
 		if data, rerr := os.ReadFile(marker); rerr == nil && pyx.StripSpace(string(data)) == me {
 			_ = os.Remove(marker)
 		}
-		stLogSpawnFailure(c.snap, "dashboard self-heal spawn failed: OSError: "+err.Error())
+		stLogSpawnFailure(c.Snap, "dashboard self-heal spawn failed: OSError: "+err.Error())
 		return false
 	}
 	ssDashReplacePid(marker, me, strconv.Itoa(pid))
@@ -160,8 +164,8 @@ func ssDashSpawnSelfheal(c *ssCtx) bool {
 }
 
 // ssDashSelectedDays is dashboard_history.selected_days(RUNTIME_DIR, TRENDS_DB).
-func ssDashSelectedDays(c *ssCtx) int64 {
-	path := filepath.Join(c.home, "token-optimizer", "dashboard-history.json")
+func ssDashSelectedDays(c *settings.SsCtx) int64 {
+	path := filepath.Join(c.Home, "token-optimizer", "dashboard-history.json")
 	if platform.IsSymlink(path) {
 		return ssDashHistoryDays
 	}
@@ -194,13 +198,13 @@ func ssDashSelectedDays(c *ssCtx) int64 {
 }
 
 // ssDashBackoffActive is selfheal_guard.backoff_active(SNAPSHOT_DIR).
-func ssDashBackoffActive(c *ssCtx) bool {
-	st, err := os.Stat(filepath.Join(c.snap, ssDashBackoffName))
+func ssDashBackoffActive(c *settings.SsCtx) bool {
+	st, err := os.Stat(filepath.Join(c.Snap, ssDashBackoffName))
 	if err != nil {
 		return false
 	}
 	limit := float64(ssDashBackoffS)
-	if raw, _ := c.env.Getenv("TOKEN_OPTIMIZER_SELFHEAL_BACKOFF_SECONDS"); raw != "" {
+	if raw, _ := c.Env.Getenv("TOKEN_OPTIMIZER_SELFHEAL_BACKOFF_SECONDS"); raw != "" {
 		if f, valid, sure := pyx.ParseFloatStr(raw); valid && sure && f > 0 {
 			limit = f
 		}
@@ -211,14 +215,14 @@ func ssDashBackoffActive(c *ssCtx) bool {
 
 // ssDashClaim is dashboard_heal_claim.claim(facade): true when this process
 // may launch the rebuild (and owns the launch marker, unless it failed open).
-func ssDashClaim(c *ssCtx) bool {
+func ssDashClaim(c *settings.SsCtx) bool {
 	if ssDashBackoffActive(c) {
 		return false
 	}
-	if os.MkdirAll(c.snap, 0o777) != nil {
+	if os.MkdirAll(c.Snap, 0o777) != nil {
 		return true
 	}
-	guardPath := filepath.Join(c.snap, "dashboard.heal.claim.guard")
+	guardPath := filepath.Join(c.Snap, "dashboard.heal.claim.guard")
 	guard := ssExclusive(guardPath, 0.05)
 	if guard == nil {
 		f, err := os.OpenFile(guardPath, os.O_RDWR, 0)
@@ -235,7 +239,7 @@ func ssDashClaim(c *ssCtx) bool {
 	if ssDashInflight(c) {
 		return false
 	}
-	marker := filepath.Join(c.snap, ssDashHealLock)
+	marker := filepath.Join(c.Snap, ssDashHealLock)
 	f, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		if !os.IsExist(err) {
@@ -276,7 +280,7 @@ func ssExclusive(path string, timeout float64) *os.File {
 	}
 	deadline := time.Now().Add(time.Duration(timeout * float64(time.Second)))
 	for {
-		if ssWinLockByte0(f) {
+		if keepwarm.SsWinLockByte0(f) {
 			return f
 		}
 		if !time.Now().Before(deadline) {
@@ -289,19 +293,19 @@ func ssExclusive(path string, timeout float64) *os.File {
 
 // ssDashInflight is _dashboard_selfheal_inflight(): the build lock is held
 // by a running rebuild.
-func ssDashInflight(c *ssCtx) bool {
-	path := filepath.Join(c.snap, "dashboard.selfheal.build.lock")
+func ssDashInflight(c *settings.SsCtx) bool {
+	path := filepath.Join(c.Snap, "dashboard.selfheal.build.lock")
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
-		stLogSpawnFailure(c.snap, "dashboard self-heal lock failed: "+err.Error())
+		stLogSpawnFailure(c.Snap, "dashboard self-heal lock failed: "+err.Error())
 		return false
 	}
 	defer f.Close()
 	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
-		stLogSpawnFailure(c.snap, "dashboard self-heal lock failed: [Errno 22] dashboard self-heal lock is not a regular file")
+		stLogSpawnFailure(c.Snap, "dashboard self-heal lock failed: [Errno 22] dashboard self-heal lock is not a regular file")
 		return false
 	}
-	if !ssWinLockByte0(f) {
+	if !keepwarm.SsWinLockByte0(f) {
 		return true
 	}
 	ssWinUnlockByte0(f)

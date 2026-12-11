@@ -39,6 +39,9 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -108,7 +111,7 @@ func dbDetectEntryFile(c *dbcore.DbCtx, normPath string) string {
 
 // dbDetectEntryKey is detectors._entry_key(path, st).
 func dbDetectEntryKey(path string, size, mtime int64, code string) pyx.JsonObj {
-	return pyx.JsonObj{{K: "v", V: int64(dbDetectCacheFormat)}, {K: "path", V: colPathKey(path)}, {K: "size", V: size},
+	return pyx.JsonObj{{K: "v", V: int64(dbDetectCacheFormat)}, {K: "path", V: keepwarm.ColPathKey(path)}, {K: "size", V: size},
 		{K: "mtime_ns", V: mtime}, {K: "code", V: code}}
 }
 
@@ -259,8 +262,8 @@ func dbDetectPrune(c *dbcore.DbCtx, dir string) {
 		if err != nil {
 			continue
 		}
-		age := float64(now - colStatMtime(st))
-		ext := colPathSuffix(de.Name())
+		age := float64(now - keepwarm.ColStatMtime(st))
+		ext := ledger.ColPathSuffix(de.Name())
 		switch {
 		case ext == ".tmp" && age > 3600 || ext == ".json" && age > dbDetectCacheMaxAge:
 			_ = os.Remove(p)
@@ -712,7 +715,7 @@ func (p *dbDetectPassResult) retryFindings() []any {
 		cnt := strconv.FormatInt(n, 10)
 		out = append(out, dbDetectFinding("retry_churn", 0.8, name+" retried "+cnt+" times with errors", est,
 			"Stop and diagnose after 2 failures instead of retrying. "+cnt+" retries of "+name+
-				" wasted ~"+dbDetectComma(est)+" tokens.", n))
+				" wasted ~"+ledger.DbDetectComma(est)+" tokens.", n))
 	}
 	return out
 }
@@ -727,7 +730,7 @@ func (p *dbDetectPassResult) cascadeFindings() []any {
 		est := s * 2500
 		n := strconv.FormatInt(s, 10)
 		out = append(out, dbDetectFinding("tool_cascade", 0.7, n+" consecutive tool errors in a row", est,
-			"A cascade of "+n+" tool errors burned ~"+dbDetectComma(est)+" tokens. "+
+			"A cascade of "+n+" tool errors burned ~"+ledger.DbDetectComma(est)+" tokens. "+
 				"Break error chains early: diagnose the root cause after 2 failures.", int64(len(streaks))))
 	}
 	return out

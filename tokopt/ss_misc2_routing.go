@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 )
 
 // ss_misc2_routing.go: routing_default._trims_recorded(f) for a trims ledger
@@ -62,7 +63,7 @@ func ssMisc2TrimsAny(rows []any) bool {
 	for _, o := range objs {
 		if tid, _ := pyx.JsonObjGet(o, "trim_id"); kind(o) == "close" && pyx.PtQTruthy(tid) {
 			ts, _ := pyx.JsonObjGet(o, "ts")
-			if _, has, _ := ssStructuralToEpoch(ts); has {
+			if _, has, _ := settings.SsStructuralToEpoch(ts); has {
 				if _, ok := ssMisc2Hashable(tid); !ok {
 					return true
 				}
@@ -93,7 +94,7 @@ func ssMisc2TrimsAny(rows []any) bool {
 			}
 		}
 		ts, _ := pyx.JsonObjGet(o, "ts")
-		if _, has, _ := ssStructuralToEpoch(ts); has {
+		if _, has, _ := settings.SsStructuralToEpoch(ts); has {
 			return true
 		}
 	}

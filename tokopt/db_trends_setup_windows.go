@@ -25,6 +25,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -58,7 +60,7 @@ type dbTrendsCarry struct {
 // dbTrendsSetupStepsCarried is collect(..., keep_carried=True) as summary plus, per entry of its
 // "steps" list, that step's "carried" list (the summary itself never holds it).
 func dbTrendsSetupStepsCarried(c *dbcore.DbCtx) (pyx.JsonObj, [][]dbTrendsCarry) {
-	if c.TrendsDB == "" || !ssStructIsFile(c.TrendsDB) {
+	if c.TrendsDB == "" || !settings.SsStructIsFile(c.TrendsDB) {
 		return pyx.JsonObj{{K: "available", V: false}, {K: "why", V: "no ledger"}}, nil
 	}
 	var out pyx.JsonObj
@@ -83,7 +85,7 @@ type dbTrendsSession struct {
 
 func dbTrendsSetupCollect(c *dbcore.DbCtx) (pyx.JsonObj, [][]dbTrendsCarry) {
 	var trims []dbTrendsTrim
-	for _, t := range dbTrendsLoadTrims(ssStructReadJSONL(filepath.Join(c.SnapshotDir, "structural_trims.jsonl"))) {
+	for _, t := range dbTrendsLoadTrims(settings.SsStructReadJSONL(filepath.Join(c.SnapshotDir, "structural_trims.jsonl"))) {
 		if t.tokens > 0 {
 			trims = append(trims, t)
 		}
@@ -112,18 +114,18 @@ func dbTrendsSetupCollect(c *dbcore.DbCtx) (pyx.JsonObj, [][]dbTrendsCarry) {
 		if obs == nil {
 			continue
 		}
-		epoch, has, _ := ssStructuralToEpoch(ssStructObjVal(obs, "ts"))
+		epoch, has, _ := settings.SsStructuralToEpoch(settings.SsStructObjVal(obs, "ts"))
 		if !has {
 			continue
 		}
-		comps := ssStructItem(obs, "components")
+		comps := settings.SsStructItem(obs, "components")
 		cd, ok := comps.(pyx.JsonObj)
 		if !ok {
 			pyx.PtQFail("db_trends_observation_components") // validated or built: never
 		}
 		fu, _ := pyx.JsonObjGet(cd, "first_user")
-		sessions = append(sessions, dbTrendsSession{tsEpoch: epoch, total: ssStructInt(ssStructItem(obs, "total")),
-			firstUser: fu, apiCalls: dbTrendsRaw(r[1]), model: ssStructObjVal(obs, "model")})
+		sessions = append(sessions, dbTrendsSession{tsEpoch: epoch, total: settings.SsStructInt(settings.SsStructItem(obs, "total")),
+			firstUser: fu, apiCalls: dbTrendsRaw(r[1]), model: settings.SsStructObjVal(obs, "model")})
 	}
 	cache.save()
 	steps, carried := dbTrendsMeasureAll(c, sessions, trims)
@@ -156,7 +158,7 @@ func dbTrendsPrefix(s dbTrendsSession) (int64, bool) {
 	if s.firstUser == nil {
 		return 0, false
 	}
-	return pyx.MaxN(pyx.I(0), pyx.SubN(pyx.I(s.total), pyx.I(ssStructInt(s.firstUser)))).I, true
+	return pyx.MaxN(pyx.I(0), pyx.SubN(pyx.I(s.total), pyx.I(settings.SsStructInt(s.firstUser)))).I, true
 }
 
 // dbTrendsMedianN is statistics.median(values) for Python numbers.
@@ -365,10 +367,10 @@ func dbTrendsSetupSummarize(steps []pyx.JsonObj) pyx.JsonObj {
 	var tokens, measured int64
 	for i, s := range steps {
 		list[i] = s
-		if ssStructObjVal(s, "status") == "measured" {
-			n, _ := pyx.PtQNumOf(ssStructObjVal(s, "usd"))
+		if settings.SsStructObjVal(s, "status") == "measured" {
+			n, _ := pyx.PtQNumOf(settings.SsStructObjVal(s, "usd"))
 			usd = append(usd, n)
-			tokens = pyx.AddN(pyx.I(tokens), pyx.I(ssStructObjVal(s, "tokens_saved").(int64))).I
+			tokens = pyx.AddN(pyx.I(tokens), pyx.I(settings.SsStructObjVal(s, "tokens_saved").(int64))).I
 			measured++
 		}
 	}
@@ -384,7 +386,7 @@ func dbTrendsObserveStep(commands func() map[string]bool, path string) pyx.JsonO
 	var seen []pyx.JsonObj
 	for row := range dbTrendsTranscript(path) {
 		seen = append(seen, row)
-		if ssStructObjVal(row, "type") == "assistant" && !pyx.PtQTruthy(ssStructObjVal(row, "isSidechain")) {
+		if settings.SsStructObjVal(row, "type") == "assistant" && !pyx.PtQTruthy(settings.SsStructObjVal(row, "isSidechain")) {
 			usage, _ := pyx.JsonObjGet(dbTrendsGetDictOr(row, "message"), "usage")
 			if u, ok := usage.(pyx.JsonObj); ok && len(u) > 0 {
 				break
@@ -404,11 +406,11 @@ func dbTrendsObserveStep(commands func() map[string]bool, path string) pyx.JsonO
 	last := seen[len(seen)-1]
 	message := dbTrendsGetDictOr(last, "message")
 	var model any
-	if m, ok := ssStructObjVal(message, "model").(string); ok {
+	if m, ok := settings.SsStructObjVal(message, "model").(string); ok {
 		model = m
 	}
 	out := obs.obj()
-	out = quality.JsonObjSet(out, "ts", ssStructObjVal(last, "timestamp"))
+	out = quality.JsonObjSet(out, "ts", settings.SsStructObjVal(last, "timestamp"))
 	return quality.JsonObjSet(out, "model", model)
 }
 
@@ -473,14 +475,14 @@ func dbTrendsNewObsCache(c *dbcore.DbCtx) *dbTrendsObsCache {
 	if f := platform.PtQReadJSON(oc.path, false); f.State == platform.JsonFileOK {
 		if data, ok := f.V.(pyx.JsonObj); ok && oc.version != nil {
 			v, _ := pyx.JsonObjGet(data, "version")
-			if ssPyEqual(v, oc.version) {
-				if e, ok := ssStructObjVal(data, "entries").(pyx.JsonObj); ok {
+			if settings.SsPyEqual(v, oc.version) {
+				if e, ok := settings.SsStructObjVal(data, "entries").(pyx.JsonObj); ok {
 					oc.entries = e
 				}
 			}
 		}
 	}
-	names, _ := ssStructListDir(c.SnapshotDir)
+	names, _ := settings.SsStructListDir(c.SnapshotDir)
 	nowS := float64(c.Now().UnixNano()) / 1e9
 	for _, n := range names {
 		low := strings.ToLower(n)
@@ -520,10 +522,10 @@ func dbTrendsObsValid(v any) bool {
 		}
 		return false
 	}
-	if _, ok := ssStructObjVal(o, "month").(string); !ok || !isInt(ssStructObjVal(o, "total")) {
+	if _, ok := settings.SsStructObjVal(o, "month").(string); !ok || !isInt(settings.SsStructObjVal(o, "total")) {
 		return false
 	}
-	comps, ok := ssStructObjVal(o, "components").(pyx.JsonObj)
+	comps, ok := settings.SsStructObjVal(o, "components").(pyx.JsonObj)
 	if !ok {
 		return false
 	}
@@ -532,10 +534,10 @@ func dbTrendsObsValid(v any) bool {
 			return false
 		}
 	}
-	if _, ok := ssStructObjVal(o, "ts").(string); !ok {
+	if _, ok := settings.SsStructObjVal(o, "ts").(string); !ok {
 		return false
 	}
-	m := ssStructObjVal(o, "model")
+	m := settings.SsStructObjVal(o, "model")
 	_, isStr := m.(string)
 	return m == nil || isStr
 }
@@ -562,9 +564,9 @@ func (oc *dbTrendsObsCache) observe(name any) pyx.JsonObj {
 			dbTrendsThrow("OSError")
 		}
 		sig := []any{json.Number(strconv.FormatInt(st.Size(), 10)), json.Number(strconv.FormatInt(st.ModTime().UnixNano(), 10))}
-		if entry, ok := ssStructObjVal(oc.entries, key).(pyx.JsonObj); ok {
+		if entry, ok := settings.SsStructObjVal(oc.entries, key).(pyx.JsonObj); ok {
 			obs, has := pyx.JsonObjGet(entry, "observation")
-			if sv, _ := pyx.JsonObjGet(entry, "signature"); has && sv != nil && ssPyEqual(sv, sig) && dbTrendsObsValid(obs) {
+			if sv, _ := pyx.JsonObjGet(entry, "signature"); has && sv != nil && settings.SsPyEqual(sv, sig) && dbTrendsObsValid(obs) {
 				result, _ = obs.(pyx.JsonObj)
 				return
 			}
@@ -655,7 +657,7 @@ func dbTrendsListingText(path string) string {
 	if err != nil {
 		return ""
 	}
-	text, _ := ssStructDecode(b)
+	text, _ := settings.SsStructDecode(b)
 	lines := pyx.SplitLines(strings.TrimLeft(text, string(rune(0xFEFF))))
 	if len(lines) == 0 || pyx.StripSpace(lines[0]) != "---" {
 		return ""
@@ -691,8 +693,8 @@ func dbTrendsListingText(path string) string {
 
 // dbTrendsTrimKey is the (component, item, scope) key of a trim record.
 func dbTrendsTrimKey(row pyx.JsonObj) string {
-	return ssStructKey(ssStructObjVal(row, "component")) + "\x00" + ssStructKey(ssStructObjVal(row, "item")) +
-		"\x00" + ssStructKey(ssStructObjVal(row, "scope"))
+	return settings.SsStructKey(settings.SsStructObjVal(row, "component")) + "\x00" + settings.SsStructKey(settings.SsStructObjVal(row, "item")) +
+		"\x00" + settings.SsStructKey(settings.SsStructObjVal(row, "scope"))
 }
 
 // dbTrendsDiscover is structural_archives.discover(claude_dir, existing, estimate_tokens).
@@ -710,7 +712,7 @@ func dbTrendsDiscover(claude string, existing []dbTrendsTrim) []dbTrendsTrim {
 	var folders []folder
 	for _, pat := range [][3]string{{"archive", "agents-", "agents"}, {"_backups", "skills-archived-", "skills"}} {
 		parent := filepath.Join(claude, pat[0])
-		names, ok := ssStructListDir(parent)
+		names, ok := settings.SsStructListDir(parent)
 		if !ok {
 			continue
 		}
@@ -720,7 +722,7 @@ func dbTrendsDiscover(claude string, existing []dbTrendsTrim) []dbTrendsTrim {
 				suffix = name[len(pat[1]):]
 			}
 			p := filepath.Join(parent, name)
-			if !ssStructIsDir(p) || pyx.ReFullmatch(dbTrendsArchiveSuffix(), suffix) == nil {
+			if !settings.SsStructIsDir(p) || pyx.ReFullmatch(dbTrendsArchiveSuffix(), suffix) == nil {
 				continue
 			}
 			digits := strings.ReplaceAll(suffix, "-", "")
@@ -750,13 +752,13 @@ func dbTrendsDiscover(claude string, existing []dbTrendsTrim) []dbTrendsTrim {
 	seen := map[string]bool{}
 	for _, f := range folders {
 		var candidates []string
-		entries, _ := ssStructListDir(f.path)
+		entries, _ := settings.SsStructListDir(f.path)
 		for _, n := range entries {
 			if f.component == "agents" {
 				if strings.HasSuffix(strings.ToLower(n), ".md") {
 					candidates = append(candidates, filepath.Join(f.path, n))
 				}
-			} else if sub := filepath.Join(f.path, n); ssStructIsDir(sub) && ssStructExists(filepath.Join(sub, "SKILL.md")) {
+			} else if sub := filepath.Join(f.path, n); settings.SsStructIsDir(sub) && settings.SsStructExists(filepath.Join(sub, "SKILL.md")) {
 				candidates = append(candidates, filepath.Join(sub, "SKILL.md"))
 			}
 		}
@@ -768,8 +770,8 @@ func dbTrendsDiscover(claude string, existing []dbTrendsTrim) []dbTrendsTrim {
 				name = filepath.Base(filepath.Dir(path))
 				live = filepath.Join(claude, f.component, name, "SKILL.md")
 			}
-			key := ssStructKey(f.component) + "\x00" + ssStructKey(name) + "\x00" + ssStructKey("global")
-			if seen[key] || ssStructExists(live) {
+			key := settings.SsStructKey(f.component) + "\x00" + settings.SsStructKey(name) + "\x00" + settings.SsStructKey("global")
+			if seen[key] || settings.SsStructExists(live) {
 				continue
 			}
 			seen[key] = true
@@ -782,7 +784,7 @@ func dbTrendsDiscover(claude string, existing []dbTrendsTrim) []dbTrendsTrim {
 				continue
 			}
 			ts := f.date.Format("2006-01-02T15:04:05") + "+00:00"
-			epoch, _, _ := ssStructuralToEpoch(ts)
+			epoch, _, _ := settings.SsStructuralToEpoch(ts)
 			later := previous[key]
 			skip := false
 			for _, t := range later {
@@ -794,7 +796,7 @@ func dbTrendsDiscover(claude string, existing []dbTrendsTrim) []dbTrendsTrim {
 			if skip {
 				continue
 			}
-			id := ssStructTrimID("dated_archive", "global", f.component, name, ts)
+			id := settings.SsStructTrimID("dated_archive", "global", f.component, name, ts)
 			records = append(records, pyx.JsonObj{
 				{K: "kind", V: "trim"}, {K: "schema", V: int64(1)}, {K: "component", V: f.component}, {K: "item", V: name},
 				{K: "scope", V: "global"}, {K: "tokens_before", V: tokens}, {K: "tokens_after", V: int64(0)},
@@ -809,7 +811,7 @@ func dbTrendsDiscover(claude string, existing []dbTrendsTrim) []dbTrendsTrim {
 					}
 				}
 				records = append(records, pyx.JsonObj{{K: "kind", V: "close"}, {K: "trim_id", V: id},
-					{K: "ts", V: ssStructObjVal(earliest.row, "ts")}, {K: "reason", V: "later recorded trim"}})
+					{K: "ts", V: settings.SsStructObjVal(earliest.row, "ts")}, {K: "reason", V: "later recorded trim"}})
 			}
 		}
 	}

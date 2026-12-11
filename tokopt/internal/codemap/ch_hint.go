@@ -1,4 +1,4 @@
-package main
+package codemap
 
 // ch_hint.go: SubagentStart code-map hint (skills/token-optimizer/scripts/
 // codemap_hint.py, hooks.json: `run.py ...codemap_hint.py` on SubagentStart)
@@ -32,6 +32,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -40,7 +43,7 @@ const (
 	chScriptRel   = "skills/token-optimizer/scripts/codemap_hint.py"
 	chStdinCap    = 1_048_576
 	chProbeMax    = 400 // PROBE_MAX_ENTRIES
-	chLockFreshS  = 300.0
+	ChLockFreshS  = 300.0
 	chHintMaxAgeS = 7 * 86400
 	chSchema      = "2" // codemap_index.SCHEMA_VERSION
 )
@@ -63,26 +66,26 @@ var chRootMarkers = []string{".git", "pyproject.toml", "package.json", "setup.py
 var chSuffixes = map[string]bool{".py": true, ".js": true, ".jsx": true, ".ts": true, ".tsx": true, ".mjs": true,
 	".cjs": true, ".mts": true, ".cts": true}
 
-func chEligible(scriptRel string, scriptArgs []string) bool {
+func ChEligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == chScriptRel && len(scriptArgs) == 0
 }
 
-// runCodemap is the hook for codemap_hint.py.
-func runCodemap(plan hookPlan, _ []string) int {
+// RunCodemap is the hook for codemap_hint.py.
+func RunCodemap(plan settings.HookPlan, _ []string) int {
 	now := time.Now()
-	in := rgNativeStdin(chStdinCap)
+	in := RgNativeStdin(chStdinCap)
 	if in == nil {
-		return rgSkip("codemap", "no_stdin", now)
+		return RgSkip("codemap", "no_stdin", now)
 	}
 	platform.PtWhy = ""
-	if !in.eof {
-		return rgSkip("codemap", "stdin", now)
+	if !in.Eof {
+		return RgSkip("codemap", "stdin", now)
 	}
-	if rgSafe(func() bool { return chNativeTo(in.buf, now, ptTextStdout(os.Stdout)) }) {
-		hookTrace("codemap-native")
+	if RgSafe(func() bool { return chNativeTo(in.Buf, now, checkpoint.PtTextStdout(os.Stdout)) }) {
+		HookTrace("codemap-native")
 		return 0
 	}
-	return rgSkip("codemap", platform.PtHandOffReason("plan"), now)
+	return RgSkip("codemap", platform.PtHandOffReason("plan"), now)
 }
 
 // chNativeTo answers one payload; false = hand off (nothing was written).
@@ -134,7 +137,7 @@ func chSessionPlan(in map[string]any, now time.Time) (string, func() string, boo
 		platform.PtHandOff("not_local")
 		return "", nil, false
 	}
-	enabled, ok := chHintEnabled()
+	enabled, ok := ChHintEnabled()
 	if !ok {
 		platform.PtHandOff("flags")
 		return "", nil, false
@@ -147,7 +150,7 @@ func chSessionPlan(in map[string]any, now time.Time) (string, func() string, boo
 		platform.PtHandOff("payload")
 		return "", nil, false
 	}
-	root, found, ok := chProjectRoot(cwd)
+	root, found, ok := ChProjectRoot(cwd)
 	if !ok {
 		return "", nil, false
 	}
@@ -162,7 +165,7 @@ func chSessionPlan(in map[string]any, now time.Time) (string, func() string, boo
 	sum := sha256.Sum256([]byte(root))
 	dbDir := filepath.Join(snap, "codemap")
 	db := filepath.Join(dbDir, hex.EncodeToString(sum[:])[:16]+"-bounded-v1.db")
-	complete, ok := chIndexComplete(db)
+	complete, ok := ChIndexComplete(db)
 	if !ok {
 		return "", nil, false
 	}
@@ -190,14 +193,14 @@ func chSessionPlan(in map[string]any, now time.Time) (string, func() string, boo
 	if agentID != "" {
 		sid += ":" + agentID
 	}
-	hint, ok := chHintText(db)
+	hint, ok := ChHintText(db)
 	if !ok {
 		return "", nil, false
 	}
 	sh := sha256.Sum256([]byte(sid))
 	marker := filepath.Join(dbDir, "hint-"+hex.EncodeToString(sh[:]))
 	return "", func() string {
-		chCleanHints(dbDir, now)
+		ChCleanHints(dbDir, now)
 		f, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
 		if err != nil {
 			return "" // FileExistsError (or any OSError): no hint
@@ -207,18 +210,18 @@ func chSessionPlan(in map[string]any, now time.Time) (string, func() string, boo
 	}, true
 }
 
-// chHintEnabled is codemap_index.codemap_hint_enabled().
-func chHintEnabled() (bool, bool) {
-	on, ok := ptV5Flag("v5_codemap", "TOKEN_OPTIMIZER_CODEMAP", true)
+// ChHintEnabled is codemap_index.codemap_hint_enabled().
+func ChHintEnabled() (bool, bool) {
+	on, ok := PtV5Flag("v5_codemap", "TOKEN_OPTIMIZER_CODEMAP", true)
 	if !ok || !on {
 		return false, ok
 	}
-	return ptV5Flag("v5_codemap_hint", "TOKEN_OPTIMIZER_CODEMAP_HINT", false)
+	return PtV5Flag("v5_codemap_hint", "TOKEN_OPTIMIZER_CODEMAP_HINT", false)
 }
 
-// chProjectRoot is _project_root(cwd): the root, whether there is one (a code
+// ChProjectRoot is _project_root(cwd): the root, whether there is one (a code
 // project), and whether this port is sure.
-func chProjectRoot(cwd string) (string, bool, bool) {
+func ChProjectRoot(cwd string) (string, bool, bool) {
 	if cwd == "" {
 		return "", false, true
 	}
@@ -357,10 +360,10 @@ func chSupported(name string) bool {
 	return chSuffixes[strings.ToLower(ext)]
 }
 
-// chIndexComplete is the existing-index test of warm_index: the index file is
+// ChIndexComplete is the existing-index test of warm_index: the index file is
 // complete and of this schema. A missing file is "not complete"; a database
 // that cannot be read hands off.
-func chIndexComplete(db string) (complete, ok bool) {
+func ChIndexComplete(db string) (complete, ok bool) {
 	if _, err := os.Stat(db); err != nil {
 		if os.IsNotExist(err) {
 			return false, true
@@ -388,8 +391,8 @@ func chIndexComplete(db string) (complete, ok bool) {
 
 var chShlexUnsafe = pyx.LazyRe(`[^A-Za-z0-9_@%+=:,./-]`)
 
-// chShlexQuote is shlex.quote.
-func chShlexQuote(s string) string {
+// ChShlexQuote is shlex.quote.
+func ChShlexQuote(s string) string {
 	if s == "" {
 		return "''"
 	}
@@ -399,9 +402,9 @@ func chShlexQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
 }
 
-// chHintText is hint_text(root): "" when the index lists no file. The command it
+// ChHintText is hint_text(root): "" when the index lists no file. The command it
 // names is this binary's `codemap outline`.
-func chHintText(db string) (string, bool) {
+func ChHintText(db string) (string, bool) {
 	self, err := os.Executable()
 	if err != nil {
 		platform.PtHandOff("script_path")
@@ -426,12 +429,12 @@ func chHintText(db string) (string, bool) {
 		platform.PtHandOff("index_row")
 		return "", false
 	}
-	return "[Token Optimizer] Code map: inspect a file with `" + chShlexQuote(self) + " codemap outline " +
-		chShlexQuote(path) + "`.", true
+	return "[Token Optimizer] Code map: inspect a file with `" + ChShlexQuote(self) + " codemap outline " +
+		ChShlexQuote(path) + "`.", true
 }
 
-// chCleanHints removes hint-* markers untouched for a week.
-func chCleanHints(dir string, now time.Time) {
+// ChCleanHints removes hint-* markers untouched for a week.
+func ChCleanHints(dir string, now time.Time) {
 	matches, _ := filepath.Glob(filepath.Join(dir, "hint-*"))
 	for _, m := range matches {
 		if st, err := os.Stat(m); err == nil && now.Sub(st.ModTime()).Seconds() > chHintMaxAgeS {

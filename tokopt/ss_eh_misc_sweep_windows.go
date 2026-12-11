@@ -17,6 +17,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -33,18 +36,18 @@ const (
 var ssSweepCandidateRe = pyx.LazyRe(`^\.\.(?:archive-cleanup\.lease|cohort_tripwire\.lock\.lease)\.candidate-[0-9a-f]{32}$`)
 
 // ssMiscOwnerIsGone is lease_candidate_cleanup.owner_is_gone (tests replace it).
-var ssMiscOwnerIsGone = ssWinOwnerIsGone
+var ssMiscOwnerIsGone = keepwarm.SsWinOwnerIsGone
 
 // ssEHSweepLeases is maybe_sweep_stale_leases(): at most once a day, sweep
 // the quality-cache dir's dead lease artifacts and the data dir's orphaned
 // lease candidates, then stamp the throttle marker.
-func ssEHSweepLeases(c *ssCtx) {
-	marker := filepath.Join(c.env.CacheDir, ssSweepMarkerName)
+func ssEHSweepLeases(c *settings.SsCtx) {
+	marker := filepath.Join(c.Env.CacheDir, ssSweepMarkerName)
 	if st, err := os.Stat(marker); err == nil && ssMiscNowS()-ssMiscMtime(st) < ssSweepThrottleS {
 		return
 	}
-	ssSweepStaleLeases(c.env.CacheDir, ssMiscNowS())
-	ssSweepLeaseCandidates(c.snap, ssMiscNowS())
+	ssSweepStaleLeases(c.Env.CacheDir, ssMiscNowS())
+	ssSweepLeaseCandidates(c.Snap, ssMiscNowS())
 	if os.MkdirAll(filepath.Dir(marker), 0o777) == nil {
 		_ = ssMiscTouch(marker)
 	}
@@ -58,7 +61,7 @@ func ssSweepStaleLeases(dir string, now float64) int {
 	}
 	leaseCutoff := now - ssSweepLeaseGrace
 	mtimeCutoff := now - ssSweepMtimeAge
-	entries, err := ptReadDirUnsorted(dir)
+	entries, err := settings.PtReadDirUnsorted(dir)
 	if err != nil {
 		return 0
 	}
@@ -147,7 +150,7 @@ func bytes3TrimBOM(b []byte) []byte {
 func ssSweepLeaseCandidates(dir string, now float64) int {
 	cutoff := now - ssSweepMtimeAge
 	removed := 0
-	entries, err := ptReadDirUnsorted(dir)
+	entries, err := settings.PtReadDirUnsorted(dir)
 	if err != nil {
 		return 0
 	}

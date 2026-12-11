@@ -15,7 +15,7 @@ package main
 //	  _allocate_cents, _measure/savings_story.verbosity_logged            dbSvStoryAction
 //	_measure/savings_headline.build / _display / _usd / _count / _usd_text /
 //	  _token_text                                                        dbSvStoryHeadline
-//	_measure/cache_policy.keepwarm_billing_mode                          dkModCtx.kwBillingMode
+//	_measure/cache_policy.keepwarm_billing_mode                          keepwarm.DkModCtx.KwBillingMode
 //	_measure/cost_per_message_trend, like_for_like.model_key / empty_classes /
 //	  add_parts / value_model_classes                                    db_sv_story_trend_windows.go
 //
@@ -34,6 +34,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
@@ -604,5 +606,5 @@ func dbSvStoryHeadline(s pyx.JsonObj) pyx.JsonObj {
 
 // dbSvStoryBillingMode is cache_policy.keepwarm_billing_mode().
 func dbSvStoryBillingMode(c *dbcore.DbCtx) string {
-	return (&dkModCtx{e: dbDetectColEnv(c), snap: c.SnapshotDir}).kwBillingMode()
+	return (&keepwarm.DkModCtx{E: dbDetectColEnv(c), Snap: c.SnapshotDir}).KwBillingMode()
 }

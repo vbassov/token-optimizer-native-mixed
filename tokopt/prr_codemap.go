@@ -23,49 +23,18 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// prrCodemapSchema is codemap_ledger._SCHEMA, byte for byte (sqlite_master keeps its text).
-const prrCodemapSchema = `
-CREATE TABLE IF NOT EXISTS codemap_failures (
-    id INTEGER PRIMARY KEY, ts_epoch REAL NOT NULL, stage TEXT, code TEXT
-);
-CREATE TABLE IF NOT EXISTS codemap_events (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    timestamp TEXT NOT NULL,
-    ts_epoch REAL NOT NULL,
-    session_id TEXT,
-    kind TEXT NOT NULL,
-    command TEXT,
-    root_hash TEXT,
-    answer_tokens INTEGER DEFAULT 0,
-    covered TEXT,
-    status TEXT,
-    reads_after INTEGER DEFAULT 0,
-    avoided_tokens INTEGER DEFAULT 0,
-    resolved_ts REAL
-);
-CREATE TABLE IF NOT EXISTS codemap_reads (
-    event_id INTEGER, path TEXT, ts_epoch REAL
-);
-CREATE INDEX IF NOT EXISTS codemap_events_status ON codemap_events(status, ts_epoch);
-`
-
-// prrCodemapNote is a decided note_read.
-type prrCodemapNote struct {
-	pending string  // <snap>/codemap/pending.json
-	expired bool    // the window closed: the file is deleted
-	ids     []int64 // lookups that covered this file
-	path    string
-}
-
 // prrPlanCodemap plans note_read for a file; (nil, true) when it does nothing.
 // ok=false hands the read off (a pending file this port cannot read as Python does).
-func prrPlanCodemap(snap, filePath string) (*prrCodemapNote, bool) {
+func prrPlanCodemap(snap, filePath string) (*checkpoint.PrrCodemapNote, bool) {
 	pending := filepath.Join(snap, "codemap", "pending.json")
 	st, err := os.Stat(pending)
 	if err != nil {
@@ -84,7 +53,7 @@ func prrPlanCodemap(snap, filePath string) (*prrCodemapNote, bool) {
 	if err != nil {
 		return nil, true // OSError: {}
 	}
-	if !bytesValidUTF8(raw) {
+	if !checkpoint.BytesValidUTF8(raw) {
 		return nil, true // UnicodeDecodeError is a ValueError: {}
 	}
 	if len(raw) >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF {
@@ -140,7 +109,7 @@ func prrPlanCodemap(snap, filePath string) (*prrCodemapNote, bool) {
 		}
 	}
 	if until < platform.PtNow() {
-		return &prrCodemapNote{pending: pending, expired: true}, true
+		return &checkpoint.PrrCodemapNote{Pending: pending, Expired: true}, true
 	}
 	if !pyx.TruthyAny(ids) {
 		return nil, true
@@ -149,7 +118,7 @@ func prrPlanCodemap(snap, filePath string) (*prrCodemapNote, bool) {
 	if !isList {
 		return nil, false // iterating a str / dict: not followed
 	}
-	n := &prrCodemapNote{path: filePath}
+	n := &checkpoint.PrrCodemapNote{Path: filePath}
 	for _, x := range list {
 		num, isNum := x.(json.Number)
 		if !isNum || !pyx.NumberIsInt(num) {
@@ -159,18 +128,18 @@ func prrPlanCodemap(snap, filePath string) (*prrCodemapNote, bool) {
 		if perr != nil {
 			return nil, false
 		}
-		n.ids = append(n.ids, id)
+		n.Ids = append(n.Ids, id)
 	}
 	return n, true
 }
 
 // run performs the note; every failure is swallowed.
-func prrCodemapNoteRun(n *prrCodemapNote, snap string) {
+func prrCodemapNoteRun(n *checkpoint.PrrCodemapNote, snap string) {
 	if n == nil {
 		return
 	}
-	if n.expired {
-		_ = os.Remove(n.pending)
+	if n.Expired {
+		_ = os.Remove(n.Pending)
 		return
 	}
 	if err := store.MkdirLeafMode(snap, 0o777); err != nil {
@@ -184,7 +153,7 @@ func prrCodemapNoteRun(n *prrCodemapNote, snap string) {
 	if _, err := db.Exec("PRAGMA busy_timeout=3000"); err != nil {
 		return
 	}
-	if err := db.Script(prrCodemapSchema); err != nil {
+	if err := db.Script(codemap.PrrCodemapSchema); err != nil {
 		return
 	}
 	rows, err := db.Query("PRAGMA table_info(codemap_failures)")
@@ -205,8 +174,8 @@ func prrCodemapNoteRun(n *prrCodemapNote, snap string) {
 		}
 	}
 	now := platform.PtNow()
-	for _, id := range n.ids {
-		if _, err := db.Exec("INSERT INTO codemap_reads VALUES (?,?,?)", id, n.path, now); err != nil {
+	for _, id := range n.Ids {
+		if _, err := db.Exec("INSERT INTO codemap_reads VALUES (?,?,?)", id, n.Path, now); err != nil {
 			_ = db.Rollback()
 			return
 		}

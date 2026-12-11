@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -52,7 +54,7 @@ func colTailFlatRatesObj() pyx.JsonObj {
 }
 
 // colTailNowISO is datetime.now().isoformat() (local, naive).
-func colTailNowISO() string { return colCtdISO(colTailLocalWall(time.Now().UnixMicro())) }
+func colTailNowISO() string { return ledger.ColCtdISO(colTailLocalWall(time.Now().UnixMicro())) }
 
 // ---- like_for_like ---------------------------------------------------------------------
 

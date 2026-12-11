@@ -14,6 +14,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -47,13 +51,13 @@ func dmV5Interpret(v any, tv string) (bool, bool) {
 }
 
 // dmV5Enabled is _is_v5_feature_enabled(name): env, then config, then default.
-func dmV5Enabled(c *ssCtx, f ssV5Feature) bool {
-	if v, set := quality.ResolveFeatureEnv(c.env, f.envVar); set {
+func dmV5Enabled(c *settings.SsCtx, f ssV5Feature) bool {
+	if v, set := quality.ResolveFeatureEnv(c.Env, f.envVar); set {
 		if r, ok := dmV5Interpret(v, f.envTruthy); ok {
 			return r
 		}
 	}
-	if v := c.readConfigFlag(f.configKey, nil); v != nil {
+	if v := c.ReadConfigFlag(f.configKey, nil); v != nil {
 		if r, ok := dmV5Interpret(v, f.envTruthy); ok {
 			return r
 		}
@@ -64,49 +68,49 @@ func dmV5Enabled(c *ssCtx, f ssV5Feature) bool {
 func runV5(args []string) (code int) {
 	e, ok := quality.PtQualityEnvLive(time.Now())
 	if !ok {
-		return dmExitHandoff
+		return keepwarm.DmExitHandoff
 	}
-	// The root decides which program the printed command lines name (mcCmdText).
-	c := &ssCtx{env: e, home: e.ClaudeDir, plan: hookPlan{root: dbcore.ExFindPluginRoot()}}
+	// The root decides which program the printed command lines name (keepwarm.McCmdText).
+	c := &settings.SsCtx{Env: e, Home: e.ClaudeDir, Plan: settings.HookPlan{Root: dbcore.ExFindPluginRoot()}}
 	defer func() {
 		if r := recover(); r != nil {
 			if _, is := r.(pyx.PtQUnsure); !is {
 				panic(r)
 			}
-			code = dmExitHandoff
+			code = keepwarm.DmExitHandoff
 		}
 	}()
 	code = dmV5Run(c, args)
-	_, _ = io.WriteString(ptTextStdout(os.Stdout), c.out.String())
+	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), c.Out.String())
 	return code
 }
 
-func dmV5Run(c *ssCtx, args []string) int {
+func dmV5Run(c *settings.SsCtx, args []string) int {
 	sub := "status"
 	if len(args) > 0 {
 		sub = args[0]
 	}
 	switch sub {
 	case "status":
-		dmV5PrintStatus(c, containsStr(args, "--json"))
+		dmV5PrintStatus(c, settings.ContainsStr(args, "--json"))
 	case "enable", "disable":
 		return dmV5Toggle(c, args)
 	case "welcome":
 		c.Print(strings.TrimSuffix(ssV5WelcomeText(c), "\n"))
-		if c.readConfigFlag("enterprise_consent_shown", nil) != false { // a `consent --reset` holds until --grant
-			c.writeConfigFlag("enterprise_consent_shown", true)
+		if c.ReadConfigFlag("enterprise_consent_shown", nil) != false { // a `consent --reset` holds until --grant
+			c.WriteConfigFlag("enterprise_consent_shown", true)
 		}
 	case "info":
 		return dmV5Info(c, args)
 	default:
 		c.Print("[Error] Unknown v5 subcommand '" + sub + "'")
-		c.Print(mcCmdText(c.plan.root, "  Usage: measure.py v5 [status|enable|disable|welcome|info] [feature]"))
+		c.Print(keepwarm.McCmdText(c.Plan.Root, "  Usage: measure.py v5 [status|enable|disable|welcome|info] [feature]"))
 		return 1
 	}
 	return 0
 }
 
-func dmV5PrintStatus(c *ssCtx, asJSON bool) {
+func dmV5PrintStatus(c *settings.SsCtx, asJSON bool) {
 	status := dmV5Status(c)
 	if asJSON {
 		c.Print(quality.JsonDumpsIndent(status, true))
@@ -135,15 +139,15 @@ func dmV5PrintStatus(c *ssCtx, asJSON bool) {
 		c.Print("")
 	}
 	c.Print("  * = recommended to keep enabled")
-	c.Print(mcCmdText(c.plan.root, "\n  Toggle: measure.py v5 enable|disable <feature_name>"))
+	c.Print(keepwarm.McCmdText(c.Plan.Root, "\n  Toggle: measure.py v5 enable|disable <feature_name>"))
 	c.Print("  Features: " + dmV5Names())
 	c.Print("")
 }
 
 // dmV5Info is `v5 info <feature>`.
-func dmV5Info(c *ssCtx, args []string) int {
+func dmV5Info(c *settings.SsCtx, args []string) int {
 	if len(args) < 2 {
-		c.Print(mcCmdText(c.plan.root, "[Error] Usage: measure.py v5 info <feature_name>"))
+		c.Print(keepwarm.McCmdText(c.Plan.Root, "[Error] Usage: measure.py v5 info <feature_name>"))
 		return 1
 	}
 	name := args[1]
@@ -176,22 +180,22 @@ func dmV5Info(c *ssCtx, args []string) int {
 	c.Print("    " + how)
 	c.Print("\n  Risk level:")
 	c.Print("    " + risk)
-	c.Print(mcCmdText(c.plan.root, "\n  Toggle: measure.py v5 ") + toggle + " " + name)
+	c.Print(keepwarm.McCmdText(c.Plan.Root, "\n  Toggle: measure.py v5 ") + toggle + " " + name)
 	c.Print("")
 	return 0
 }
 
 // dmV5KeepwarmEnabled is _is_v5_feature_enabled("keepwarm"), which adds the
 // declined-consent rule.
-func dmV5KeepwarmEnabled(c *ssCtx) bool {
-	if v, set := quality.ResolveFeatureEnv(c.env, "TOKEN_OPTIMIZER_KEEPWARM"); set {
+func dmV5KeepwarmEnabled(c *settings.SsCtx) bool {
+	if v, set := quality.ResolveFeatureEnv(c.Env, "TOKEN_OPTIMIZER_KEEPWARM"); set {
 		if r, ok := dmV5Interpret(v, ""); ok {
 			return r
 		}
 	}
-	v := c.readConfigFlag("v5_keepwarm", nil)
+	v := c.ReadConfigFlag("v5_keepwarm", nil)
 	if v == nil {
-		return c.readConfigFlag("keepwarm_consent", "unasked") != "declined"
+		return c.ReadConfigFlag("keepwarm_consent", "unasked") != "declined"
 	}
 	if r, ok := dmV5Interpret(v, ""); ok {
 		return r
@@ -199,10 +203,10 @@ func dmV5KeepwarmEnabled(c *ssCtx) bool {
 	return true
 }
 
-func dmV5Toggle(c *ssCtx, args []string) int {
+func dmV5Toggle(c *settings.SsCtx, args []string) int {
 	sub := args[0]
 	if len(args) < 2 {
-		c.Print(mcCmdText(c.plan.root, "[Error] Usage: measure.py v5 ") + sub + " <feature_name>")
+		c.Print(keepwarm.McCmdText(c.Plan.Root, "[Error] Usage: measure.py v5 ") + sub + " <feature_name>")
 		c.Print("  Available: " + dmV5Names())
 		return 1
 	}
@@ -213,7 +217,7 @@ func dmV5Toggle(c *ssCtx, args []string) int {
 			feat = &ssV5Features[i]
 		}
 	}
-	asJSON := containsStr(args, "--json")
+	asJSON := settings.ContainsStr(args, "--json")
 	if feat == nil && name != dmV5Keepwarm {
 		c.Print("[Error] Unknown feature '" + name + "'")
 		c.Print("  Available: " + dmV5Names())
@@ -228,7 +232,7 @@ func dmV5Toggle(c *ssCtx, args []string) int {
 		return 1
 	}
 	enabled := sub == "enable"
-	c.writeConfigFlag(feat.configKey, enabled)
+	c.WriteConfigFlag(feat.configKey, enabled)
 	if asJSON {
 		features := pyx.JsonObj{}
 		for _, f := range ssV5Features {
@@ -242,7 +246,7 @@ func dmV5Toggle(c *ssCtx, args []string) int {
 		state = "ENABLED"
 	}
 	c.Print("  " + state + ": " + feat.label)
-	c.Print("  Stored in: " + quality.ConfigPath(c.env))
+	c.Print("  Stored in: " + quality.ConfigPath(c.Env))
 	if enabled && feat.risk != "" && feat.risk != "None." {
 		c.Print("\n  Note: " + feat.risk)
 	}

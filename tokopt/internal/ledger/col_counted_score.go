@@ -1,4 +1,4 @@
-package main
+package ledger
 
 // col_counted_score.go (P5a): pricing of one counted removal. Ports of
 // savings.py: _counted_event_utc (69-75, with timestamp_cache.parse),
@@ -20,6 +20,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -32,45 +34,45 @@ import (
 	"github.com/valyala/fastjson"
 )
 
-// colCtdTurn is one walk turn: (datetime, raw model, prompt tokens,
+// ColCtdTurn is one walk turn: (datetime, raw model, prompt tokens,
 // (write, 1h, 5m, read)); prompt and cache class are both None or both set.
-type colCtdTurn struct {
-	us        int64
+type ColCtdTurn struct {
+	Us        int64
 	model     string
 	modelOK   bool // a str model (exact_card resolves nothing for other types)
 	prompt    int64
-	hasPrompt bool
-	cc        [4]int64
+	HasPrompt bool
+	Cc        [4]int64
 }
 
-// colCtdCoverage is measure._COUNTED_COVERAGE_KEYS, in order.
-var colCtdCoverage = [9]string{"oneshot_unpriced_credit_tokens", "oneshot_unpriced_debit_tokens",
+// ColCtdCoverage is measure._COUNTED_COVERAGE_KEYS, in order.
+var ColCtdCoverage = [9]string{"oneshot_unpriced_credit_tokens", "oneshot_unpriced_debit_tokens",
 	"reread_unpriced_credit_tokens", "reread_unpriced_debit_tokens", "priced_oneshot_events",
 	"priced_reread_turns", "oneshot_class_events", "oneshot_floor_events", "oneshot_floor_tokens"}
 
 const (
-	ctdOneshotCredit = iota
-	ctdOneshotDebit
-	ctdRereadCredit
-	ctdRereadDebit
-	ctdPricedOneshot
-	ctdPricedReread
+	CtdOneshotCredit = iota
+	CtdOneshotDebit
+	CtdRereadCredit
+	CtdRereadDebit
+	CtdPricedOneshot
+	CtdPricedReread
 	ctdClassEvents
-	ctdFloorEvents
-	ctdFloorTokens
+	CtdFloorEvents
+	CtdFloorTokens
 )
 
 // colCtdScore is the dict _counted_score_detail returns (the derived
 // _counted_coverage_totals fields are never stored, so they are left out),
 // plus the scope / resolved_agent keys the session pass adds.
 type colCtdScore struct {
-	cov          [9]int64
+	Cov          [9]int64
 	oneshotUSD   float64
 	classPremium float64
 	rereadTokens int64
-	rereadUSD    float64
+	RereadUSD    float64
 	turnsCounted int64
-	observed     bool
+	Observed     bool
 	missTurns    int64
 	missPremium  float64
 	scope        string // "" = key absent (score.get("scope", "parent"))
@@ -80,14 +82,14 @@ type colCtdScore struct {
 
 // ---- timestamps -------------------------------------------------------------------
 
-// colCtdEventUTC is _counted_event_utc(ts): fromisoformat(str(ts) with "Z"
+// ColCtdEventUTC is _counted_event_utc(ts): fromisoformat(str(ts) with "Z"
 // replaced) converted to naive UTC; ok=false is None.
-func colCtdEventUTC(ts any) (int64, bool) {
+func ColCtdEventUTC(ts any) (int64, bool) {
 	switch x := ts.(type) {
 	case nil:
 		return 0, false // str(None) = "None"
 	case string:
-		return colCtdParseISO(x)
+		return ColCtdParseISO(x)
 	}
 	store.ColFail("counted_event_timestamp_type") // str() of a number may parse as a basic ISO date
 	return 0, false
@@ -105,7 +107,7 @@ func colCtdStrTS(ts any) string {
 	return ""
 }
 
-func colCtdDigits(s string, i, n int) (int, bool) {
+func ColCtdDigits(s string, i, n int) (int, bool) {
 	if i+n > len(s) {
 		return 0, false
 	}
@@ -119,30 +121,30 @@ func colCtdDigits(s string, i, n int) (int, bool) {
 	return v, true
 }
 
-// colCtdParseISO is timestamp_cache.parse for a str: CPython 3.11+
+// ColCtdParseISO is timestamp_cache.parse for a str: CPython 3.11+
 // fromisoformat for "YYYY-MM-DD[(T| )HH:MM[:SS[.f+]]][+HH:MM[:SS]|-HH:MM[:SS]]"
 // (Z already means +00:00). A string Python surely rejects is None; any other
 // shape hands off.
-func colCtdParseISO(raw string) (int64, bool) {
+func ColCtdParseISO(raw string) (int64, bool) {
 	d, ok := colISOParse(strings.ReplaceAll(raw, "Z", "+00:00"), "counted_event_timestamp")
 	if !ok {
 		return 0, false // ValueError
 	}
-	if d.aware {
-		return d.utcUS(), true
+	if d.Aware {
+		return d.UtcUS(), true
 	}
-	sec := colFloorDiv(d.wallUS, 1_000_000)
-	utc, ok := colCtdLocalToUTC(sec)
+	sec := keepwarm.ColFloorDiv(d.WallUS, 1_000_000)
+	utc, ok := ColCtdLocalToUTC(sec)
 	if !ok {
 		store.ColFail("counted_event_timestamp_localtime_range")
 	}
-	return utc*1_000_000 + (d.wallUS - sec*1_000_000), true
+	return utc*1_000_000 + (d.WallUS - sec*1_000_000), true
 }
 
-// colCtdLocal is CPython's local(u) (_datetimemodule.c): the local wall time
+// ColCtdLocal is CPython's local(u) (_datetimemodule.c): the local wall time
 // of Unix second u, read back as if it were UTC. ok=false where Windows
 // localtime fails. A TZ the C runtime reads itself is followed (platform.ColTZWall).
-func colCtdLocal(u int64) (int64, bool) {
+func ColCtdLocal(u int64) (int64, bool) {
 	if u < 0 || u > 32536850399 {
 		return 0, false
 	}
@@ -153,16 +155,16 @@ func colCtdLocal(u int64) (int64, bool) {
 	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), 0, time.UTC).Unix(), true
 }
 
-// colCtdLocalToSeconds is CPython's local_to_seconds(..., fold) with the
+// ColCtdLocalToSeconds is CPython's local_to_seconds(..., fold) with the
 // naive wall time t given as seconds since 1970 read as UTC.
-func colCtdLocalToSeconds(t int64, fold bool) (int64, bool) {
-	lt, ok := colCtdLocal(t)
+func ColCtdLocalToSeconds(t int64, fold bool) (int64, bool) {
+	lt, ok := ColCtdLocal(t)
 	if !ok {
 		return 0, false
 	}
 	a := lt - t
 	u1 := t - a
-	t1, ok := colCtdLocal(u1)
+	t1, ok := ColCtdLocal(u1)
 	if !ok {
 		return 0, false
 	}
@@ -172,7 +174,7 @@ func colCtdLocalToSeconds(t int64, fold bool) (int64, bool) {
 		if fold {
 			u2 = u1 + 86400
 		}
-		lt2, ok := colCtdLocal(u2)
+		lt2, ok := ColCtdLocal(u2)
 		if !ok {
 			return 0, false
 		}
@@ -184,7 +186,7 @@ func colCtdLocalToSeconds(t int64, fold bool) (int64, bool) {
 		b = t1 - u1
 	}
 	u2 := t - b
-	t2, ok := colCtdLocal(u2)
+	t2, ok := ColCtdLocal(u2)
 	if !ok {
 		return 0, false
 	}
@@ -200,33 +202,33 @@ func colCtdLocalToSeconds(t int64, fold bool) (int64, bool) {
 	return max(u1, u2), true
 }
 
-// colCtdLocalToUTC is naive.astimezone(timezone.utc) for a naive local wall
+// ColCtdLocalToUTC is naive.astimezone(timezone.utc) for a naive local wall
 // time t (fold=0): CPython's local_timezone_from_local, then the UTC offset
 // at that instant. Result: UTC seconds.
-func colCtdLocalToUTC(t int64) (int64, bool) {
-	seconds, ok := colCtdLocalToSeconds(t, false)
+func ColCtdLocalToUTC(t int64) (int64, bool) {
+	seconds, ok := ColCtdLocalToSeconds(t, false)
 	if !ok {
 		return 0, false
 	}
-	seconds2, ok := colCtdLocalToSeconds(t, true)
+	seconds2, ok := ColCtdLocalToSeconds(t, true)
 	if !ok {
 		return 0, false
 	}
 	if seconds2 != seconds && seconds2 < seconds { // (seconds2 > seconds) == fold(0)
 		seconds = seconds2
 	}
-	local, ok := colCtdLocal(seconds)
+	local, ok := ColCtdLocal(seconds)
 	if !ok {
 		return 0, false
 	}
 	return t - (local - seconds), true
 }
 
-// colCtdISO is datetime.isoformat() of a naive time.
-func colCtdISO(us int64) string {
+// ColCtdISO is datetime.isoformat() of a naive time.
+func ColCtdISO(us int64) string {
 	t := time.UnixMicro(us).UTC()
 	s := t.Format("2006-01-02T15:04:05")
-	if f := us - colFloorDiv(us, 1_000_000)*1_000_000; f != 0 {
+	if f := us - keepwarm.ColFloorDiv(us, 1_000_000)*1_000_000; f != 0 {
 		s += "." + pyx.LeftPad6(int(f))
 	}
 	return s
@@ -247,7 +249,7 @@ func colCtdCardRate(card map[string]float64, key string) (float64, bool) {
 }
 
 // colCtdOneshotRate is _counted_oneshot_rate(card, cache_class): basis "" is None.
-func colCtdOneshotRate(card map[string]float64, t colCtdTurn) (float64, string) {
+func colCtdOneshotRate(card map[string]float64, t ColCtdTurn) (float64, string) {
 	rate, ok := colCtdCardRate(card, "input")
 	if !ok || rate < 0 {
 		return 0, ""
@@ -256,8 +258,8 @@ func colCtdOneshotRate(card map[string]float64, t colCtdTurn) (float64, string) 
 	if !ok || write <= rate {
 		return rate, "exact"
 	}
-	if t.hasPrompt { // cache_class is a non-empty tuple
-		written, oneHour, read := t.cc[0], t.cc[1], t.cc[3]
+	if t.HasPrompt { // cache_class is a non-empty tuple
+		written, oneHour, read := t.Cc[0], t.Cc[1], t.Cc[3]
 		if written > 0 {
 			write1h, has := card["cache_write_1h"]
 			if !has {
@@ -274,11 +276,11 @@ func colCtdOneshotRate(card map[string]float64, t colCtdTurn) (float64, string) 
 }
 
 // colCtdIsRebuild is counted_position.is_rebuild(cache_class, tokens, context, removal_context).
-func colCtdIsRebuild(t colCtdTurn, tokens int64, first colCtdTurn) bool {
-	if !t.hasPrompt {
+func colCtdIsRebuild(t ColCtdTurn, tokens int64, first ColCtdTurn) bool {
+	if !t.HasPrompt {
 		return false
 	}
-	written, read := t.cc[0], t.cc[3]
+	written, read := t.Cc[0], t.Cc[3]
 	size := tokens
 	if size < 0 {
 		size = -size
@@ -286,7 +288,7 @@ func colCtdIsRebuild(t colCtdTurn, tokens int64, first colCtdTurn) bool {
 	if written <= 0 || size <= 0 || written < size {
 		return false
 	}
-	if !first.hasPrompt { // context (t.prompt) is set with the class
+	if !first.HasPrompt { // context (t.prompt) is set with the class
 		return read == 0
 	}
 	removal := first.prompt
@@ -295,7 +297,7 @@ func colCtdIsRebuild(t colCtdTurn, tokens int64, first colCtdTurn) bool {
 
 // colCtdRereadRate is counted_pricing_v5.reread_turn_rate: ok=false is a
 // None (or unusable) rate.
-func colCtdRereadRate(card map[string]float64, t colCtdTurn, tokens int64, first colCtdTurn) (rate float64, ok, miss bool) {
+func colCtdRereadRate(card map[string]float64, t ColCtdTurn, tokens int64, first ColCtdTurn) (rate float64, ok, miss bool) {
 	base, has := colCtdCardRate(card, "cache_read")
 	if !has || base < 0 {
 		if card != nil {
@@ -315,12 +317,12 @@ func colCtdRereadRate(card map[string]float64, t colCtdTurn, tokens int64, first
 	return r, true, true
 }
 
-func colCtdCard(t colCtdTurn, tables dbcore.UpsPriceTables) map[string]float64 {
+func colCtdCard(t ColCtdTurn, tables dbcore.UpsPriceTables) map[string]float64 {
 	if !t.modelOK {
 		return nil
 	}
 	var prompt *int64
-	if t.hasPrompt {
+	if t.HasPrompt {
 		p := t.prompt
 		prompt = &p
 	}
@@ -328,20 +330,20 @@ func colCtdCard(t colCtdTurn, tables dbcore.UpsPriceTables) map[string]float64 {
 }
 
 // colCtdBisectRight is bisect.bisect_right(times, x).
-func colCtdBisectRight(turns []colCtdTurn, x int64) int {
-	return sort.Search(len(turns), func(i int) bool { return turns[i].us > x })
+func colCtdBisectRight(turns []ColCtdTurn, x int64) int {
+	return sort.Search(len(turns), func(i int) bool { return turns[i].Us > x })
 }
 
-// colCtdScoreDetail is _counted_score_detail(turns, compacts, ev_dt, tokens,
+// ColCtdScoreDetail is _counted_score_detail(turns, compacts, ev_dt, tokens,
 // tier_data, oneshot_floor_only).
-func colCtdScoreDetail(turns []colCtdTurn, compacts []int64, ev int64, tokens int64, tables dbcore.UpsPriceTables, floorOnly bool) colCtdScore {
+func ColCtdScoreDetail(turns []ColCtdTurn, compacts []int64, ev int64, tokens int64, tables dbcore.UpsPriceTables, floorOnly bool) colCtdScore {
 	var out colCtdScore
 	first := colCtdBisectRight(turns, ev)
 	end := len(turns)
 	for _, c := range compacts {
 		if c > ev {
 			// bisect_left(times, boundary); `if boundary` is always true for a datetime
-			end = sort.Search(len(turns), func(i int) bool { return turns[i].us >= c })
+			end = sort.Search(len(turns), func(i int) bool { return turns[i].Us >= c })
 			break
 		}
 	}
@@ -350,7 +352,7 @@ func colCtdScoreDetail(turns []colCtdTurn, compacts []int64, ev int64, tokens in
 		absTok = -absTok
 	}
 	for i := first; i < end; i++ {
-		out.observed = true
+		out.Observed = true
 		card := colCtdCard(turns[i], tables)
 		oneshot := i == first
 		var rate float64
@@ -376,29 +378,29 @@ func colCtdScoreDetail(turns []colCtdTurn, compacts []int64, ev int64, tokens in
 		if priced {
 			if oneshot {
 				out.oneshotUSD += float64(tokens) * rate / 1e6
-				out.cov[ctdPricedOneshot]++
+				out.Cov[CtdPricedOneshot]++
 			} else {
-				out.rereadUSD += float64(tokens) * rate / 1e6
-				out.cov[ctdPricedReread]++
+				out.RereadUSD += float64(tokens) * rate / 1e6
+				out.Cov[CtdPricedReread]++
 			}
 			switch basis {
 			case "class":
-				out.cov[ctdClassEvents]++
+				out.Cov[ctdClassEvents]++
 				out.classPremium += float64(tokens) * (rate - card["input"]) / 1e6
 			case "floor":
-				out.cov[ctdFloorEvents]++
-				out.cov[ctdFloorTokens] += absTok
+				out.Cov[CtdFloorEvents]++
+				out.Cov[CtdFloorTokens] += absTok
 			}
 			continue
 		}
-		k := ctdRereadCredit
+		k := CtdRereadCredit
 		if oneshot {
-			k = ctdOneshotCredit
+			k = CtdOneshotCredit
 		}
 		if tokens < 0 {
 			k++
 		}
-		out.cov[k] += absTok
+		out.Cov[k] += absTok
 	}
 	return out
 }
@@ -441,8 +443,8 @@ func colCtdModFeatures(db *platform.SqlDB) map[string]colCtdModFeature {
 }
 
 // colCtdAdjustScore is mod_compaction_booking.adjust_score.
-func colCtdAdjustScore(f colCtdModFeature, turns []colCtdTurn, ev int64, tokens int64, tables dbcore.UpsPriceTables, score colCtdScore) colCtdScore {
-	if !score.observed {
+func colCtdAdjustScore(f colCtdModFeature, turns []ColCtdTurn, ev int64, tokens int64, tables dbcore.UpsPriceTables, score colCtdScore) colCtdScore {
+	if !score.Observed {
 		return score
 	}
 	first := colCtdBisectRight(turns, ev)
@@ -451,30 +453,30 @@ func colCtdAdjustScore(f colCtdModFeature, turns []colCtdTurn, ev int64, tokens 
 	}
 	turn := turns[first]
 	card := colCtdCard(turn, tables)
-	for _, k := range []int{ctdOneshotCredit, ctdOneshotDebit, ctdPricedOneshot, ctdClassEvents, ctdFloorEvents, ctdFloorTokens} {
-		score.cov[k] = 0
+	for _, k := range []int{CtdOneshotCredit, CtdOneshotDebit, CtdPricedOneshot, ctdClassEvents, CtdFloorEvents, CtdFloorTokens} {
+		score.Cov[k] = 0
 	}
 	score.oneshotUSD = 0
 	score.classPremium = 0
 	score.rereadTokens += tokens
 	score.turnsCounted++
 	if rate, ok := colCtdCardRate(card, "cache_read"); ok && rate >= 0 && len(card) > 0 {
-		score.rereadUSD += float64(tokens) * rate / 1e6
-		score.cov[ctdPricedReread]++
+		score.RereadUSD += float64(tokens) * rate / 1e6
+		score.Cov[CtdPricedReread]++
 	} else {
-		score.cov[ctdRereadCredit] += tokens
+		score.Cov[CtdRereadCredit] += tokens
 	}
 	ttl, _ := f.ttl.(string)
-	observedWrite := turn.hasPrompt && ((ttl == "1h" && turn.cc[1] > 0) || (ttl == "5m" && turn.cc[2] > 0))
+	observedWrite := turn.HasPrompt && ((ttl == "1h" && turn.Cc[1] > 0) || (ttl == "5m" && turn.Cc[2] > 0))
 	if f.action == "clean-first" && observedWrite {
 		key := "cache_write"
 		if ttl == "1h" {
 			key = "cache_write_1h"
 		}
 		if rate, ok := colCtdCardRate(card, key); ok && rate >= 0 && len(card) > 0 {
-			score.rereadUSD += float64(tokens) * rate / 1e6
+			score.RereadUSD += float64(tokens) * rate / 1e6
 		} else {
-			score.cov[ctdRereadCredit] += tokens
+			score.Cov[CtdRereadCredit] += tokens
 		}
 	}
 	return score
@@ -577,7 +579,7 @@ func colCtdMediaResults(path string) []colCtdMedia {
 				}
 				matched := false
 				for _, g := range colCtdMediaGlobs {
-					if colFnmatchCase(name, g) {
+					if ColFnmatchCase(name, g) {
 						matched = true
 						break
 					}

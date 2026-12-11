@@ -17,6 +17,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -65,16 +68,6 @@ func prrSizeBand(n int64) string {
 	return "1-2MB"
 }
 
-// prrShadow is what the shadow measurement writes.
-type prrShadow struct {
-	markerKey  string
-	marker     pyx.JsonObj // the stored JSON, without its timestamp
-	event      ptCompressionEvent
-	language   string
-	band       string
-	toolOutput []any // the 15 values of the spooled tool_outputs row, timestamp at [8]
-}
-
 func prrHexSHA(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
@@ -83,21 +76,21 @@ func prrHexSHA(s string) string {
 // prrPlanShadow plans _first_read_compress for a whole-file first read. content
 // is the text read_cache already holds (nil: the file is read afresh). false =
 // hand off.
-func prrPlanShadow(job *prrJob, content *string, filePath, language string, size int64, toolUseID string) bool {
+func prrPlanShadow(job *checkpoint.PrrJob, content *string, filePath, language string, size int64, toolUseID string) bool {
 	var text string
 	if content != nil {
 		text = *content
 	} else {
 		fc, _, ok := ptTextRead(filePath)
 		if !ok {
-			prrHandOff("read")
+			codemap.PrrHandOff("read")
 			return false
 		}
 		text = fc
 	}
 	result, ok := codesum.PrrSummarize(filePath, text, 0, 0, pyx.PtEstimateTokens(text), size)
 	if !ok {
-		prrHandOff("first_read_structure")
+		codemap.PrrHandOff("first_read_structure")
 		return false
 	}
 	if !result.Eligible {
@@ -126,35 +119,35 @@ func prrPlanShadow(job *prrJob, content *string, filePath, language string, size
 		}
 	}
 	if !prrNeedRedaction(job) || !quality.PtCompressionLogSure() {
-		prrHandOff("redact")
+		codemap.PrrHandOff("redact")
 		return false
 	}
 	safePath, ok1 := redact.RedactCredentials(filePath, false)
 	safeSkel, ok2 := redact.RedactCredentials(result.Text, false)
 	if !ok1 || !ok2 {
-		prrHandOff(redact.RdRefusalTag())
+		codemap.PrrHandOff(redact.RdRefusalTag())
 		return false
 	}
 	if _, ok := redact.RedactCredentials(language, false); !ok {
-		prrHandOff(redact.RdRefusalTag())
+		codemap.PrrHandOff(redact.RdRefusalTag())
 		return false
 	}
 	roundedRatio := pyx.RoundN(pyx.Fl(ratio), 4).Value()
-	sh := &prrShadow{
-		markerKey: "shadow_fr:" + safePath,
-		marker:    pyx.JsonObj{{K: "lang", V: language}, {K: "band", V: band}, {K: "ratio", V: roundedRatio}, {K: "resolved", V: int64(0)}},
-		event: ptCompressionEvent{feature: "first_read_skeleton", sessionID: job.sid, commandPattern: language, tier: "opportunity",
-			detail: "shadow size_bytes=" + strconv.FormatInt(size, 10), originalTokens: orig, compressedTokens: skel, qualityPreserved: true},
-		language: language, band: band,
+	sh := &checkpoint.PrrShadow{
+		MarkerKey: "shadow_fr:" + safePath,
+		Marker:    pyx.JsonObj{{K: "lang", V: language}, {K: "band", V: band}, {K: "ratio", V: roundedRatio}, {K: "resolved", V: int64(0)}},
+		Event: checkpoint.PtCompressionEvent{Feature: "first_read_skeleton", SessionID: job.Sid, CommandPattern: language, Tier: "opportunity",
+			Detail: "shadow size_bytes=" + strconv.FormatInt(size, 10), OriginalTokens: orig, CompressedTokens: skel, QualityPreserved: true},
+		Language: language, Band: band,
 	}
 	cutPath := codesum.PrrRuneHead(safePath, 500)
-	id := "fr_shadow_" + prrHexSHA(job.sid + "|" + filePath)[:16]
+	id := "fr_shadow_" + prrHexSHA(job.Sid + "|" + filePath)[:16]
 	hash := prrHexSHA(codesum.PrrRuneHead(result.Text, 10000))[:16]
 	index, idxTrunc := ptBoundIndex(safeSkel)
-	sh.toolOutput = []any{id, "Read", "read", cutPath, hash, int64(pyx.RuneLen(result.Text)), skel, codesum.PrrRuneHead(safeSkel, 1500),
+	sh.ToolOutput = []any{id, "Read", "read", cutPath, hash, int64(pyx.RuneLen(result.Text)), skel, codesum.PrrRuneHead(safeSkel, 1500),
 		float64(0), cutPath, language, "first_read_skeleton", index, nil, idxTrunc}
-	job.shadow = sh
-	job.toolUseID = toolUseID
+	job.Shadow = sh
+	job.ToolUseID = toolUseID
 	return true
 }
 
@@ -185,9 +178,9 @@ func prrRecordControl(snap, sessionID, toolUseID, path, language, band string) {
 }
 
 // run writes the shadow measurement in Python's order.
-func prrShadowRun(sh *prrShadow, j *prrJob, s *store.PtStore, db *platform.SqlDB) {
-	marker := append(pyx.JsonObj{{K: "ts", V: platform.PtNow()}}, sh.marker...)
-	if _, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", sh.markerKey, pyx.JsonDumps(marker, true, false)); err != nil {
+func prrShadowRun(sh *checkpoint.PrrShadow, j *checkpoint.PrrJob, s *store.PtStore, db *platform.SqlDB) {
+	marker := append(pyx.JsonObj{{K: "ts", V: platform.PtNow()}}, sh.Marker...)
+	if _, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", sh.MarkerKey, pyx.JsonDumps(marker, true, false)); err != nil {
 		_ = db.Rollback()
 		return
 	}
@@ -195,8 +188,8 @@ func prrShadowRun(sh *prrShadow, j *prrJob, s *store.PtStore, db *platform.SqlDB
 		_ = db.Rollback()
 		return
 	}
-	ptLogCompressionEvent(j.snap, sh.event)
-	prrRecordControl(j.snap, j.sid, j.toolUseID, j.filePath, sh.language, sh.band)
-	sh.toolOutput[8] = platform.PtNow()
-	_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "tool_output"}, {K: "values", V: sh.toolOutput}})
+	ptLogCompressionEvent(j.Snap, sh.Event)
+	prrRecordControl(j.Snap, j.Sid, j.ToolUseID, j.FilePath, sh.Language, sh.Band)
+	sh.ToolOutput[8] = platform.PtNow()
+	_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "tool_output"}, {K: "values", V: sh.ToolOutput}})
 }

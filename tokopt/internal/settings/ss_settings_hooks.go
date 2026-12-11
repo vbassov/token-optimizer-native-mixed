@@ -1,4 +1,4 @@
-package main
+package settings
 
 // ss_settings_hooks.go: the hook and statusLine passes over settings.json that
 // ensure-health runs (lifecycle.py unless noted):
@@ -73,8 +73,8 @@ func ssIdentityJoin(script, subcmd, mode string) string {
 	return script
 }
 
-// ssHookCommandIdentity is _hook_command_identity(cmd) for a str.
-func ssHookCommandIdentity(cmd string) string {
+// SsHookCommandIdentity is _hook_command_identity(cmd) for a str.
+func SsHookCommandIdentity(cmd string) string {
 	if cmd == "" {
 		return ""
 	}
@@ -128,7 +128,7 @@ func ssHookCommandIdentity(cmd string) string {
 			return ssIdentityJoin(script, subcmd, mode)
 		}
 	}
-	tokens, err := ptShlexSplit(cmd)
+	tokens, err := PtShlexSplit(cmd)
 	if err != nil {
 		return ssRuneHead(cmd, 80)
 	}
@@ -195,7 +195,7 @@ func ssIdentityOf(v any) string {
 	if !ok {
 		pyx.PtQFail("hook_identity_non_str_command")
 	}
-	return ssHookCommandIdentity(s)
+	return SsHookCommandIdentity(s)
 }
 
 // ---- plugin hooks.json -------------------------------------------------------------
@@ -203,9 +203,9 @@ func ssIdentityOf(v any) string {
 // ssFindPluginHooksJSON is _find_plugin_hooks_json ("" = None): RUNTIME_DIR
 // (= CLAUDE_DIR on a local host) /token-optimizer/hooks/hooks.json, then
 // <resolved measure.py>.parents[3]/hooks/hooks.json.
-func ssFindPluginHooksJSON(c *ssCtx) string {
+func ssFindPluginHooksJSON(c *SsCtx) string {
 	for _, p := range []string{
-		filepath.Join(c.env.ClaudeDir, "token-optimizer", "hooks", "hooks.json"),
+		filepath.Join(c.Env.ClaudeDir, "token-optimizer", "hooks", "hooks.json"),
 		filepath.Join(ssInstallRoot(c), "hooks", "hooks.json"),
 	} {
 		if quality.PtQExists(p) {
@@ -216,8 +216,8 @@ func ssFindPluginHooksJSON(c *ssCtx) string {
 }
 
 // ssInstallRoot is Path(measure.__file__).resolve().parents[3].
-func ssInstallRoot(c *ssCtx) string {
-	p := ssMeasurePy(c)
+func ssInstallRoot(c *SsCtx) string {
+	p := SsMeasurePy(c)
 	for i := 0; i < 4; i++ {
 		p = filepath.Dir(p)
 	}
@@ -262,8 +262,8 @@ func ssDupKey(event, matcher, ident string) string {
 // ssCleanupDuplicatePluginHooks is
 // _cleanup_duplicate_plugin_hooks_from_settings(dry_run=False): the number
 // removed, or the exception that escapes it.
-func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
-	installed, err := ssPluginInstalled(c)
+func ssCleanupDuplicatePluginHooks(c *SsCtx) (int, error) {
+	installed, err := SsPluginInstalled(c)
 	if err != nil {
 		return 0, err
 	}
@@ -330,7 +330,7 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	current, ok := ssSettingsReadForWrite(c)
+	current, ok := SsSettingsReadForWrite(c)
 	if !ok {
 		current = pyx.JsonObj{}
 	}
@@ -386,7 +386,7 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 				kept = append(kept, h)
 			}
 			if len(kept) > 0 {
-				newGroups = append(newGroups, quality.JsonObjSet(ssObjCopy(grp), "hooks", kept))
+				newGroups = append(newGroups, quality.JsonObjSet(SsObjCopy(grp), "hooks", kept))
 			}
 		}
 		if len(newGroups) > 0 {
@@ -396,7 +396,7 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 	if removed == 0 {
 		return 0, nil
 	}
-	if !ssWriteSettingsAtomic(c, quality.JsonObjSet(ssObjCopy(current), "hooks", newHooks)) {
+	if !SsWriteSettingsAtomic(c, quality.JsonObjSet(SsObjCopy(current), "hooks", newHooks)) {
 		return 0, nil
 	}
 	return removed, nil
@@ -404,11 +404,11 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 
 // ---- SessionEnd fossil probe -----------------------------------------------------------
 
-var ssSessionEndCmdRe = pyx.LazyPy(`\bmeasure\.py['"]?\s+(?:collect|session-end-flush)(?![\w-])`, 0)
+var SsSessionEndCmdRe = pyx.LazyPy(`\bmeasure\.py['"]?\s+(?:collect|session-end-flush)(?![\w-])`, 0)
 
 // ssFossilProbe is _reconcile_sessionend_fossils() and its SessionStart
 // notice (ss_hheal_fossil.go): it acts only on proven fossil work.
-func ssFossilProbe(c *ssCtx) { ssHHealReconcileFossils(c) }
+func ssFossilProbe(c *SsCtx) { ssHHealReconcileFossils(c) }
 
 // ---- stale plugin paths ----------------------------------------------------------------
 
@@ -417,11 +417,11 @@ var ssStaleRootRe = pyx.LazyPy(`((?:[A-Za-z]:)?/[^"'\\]+/plugins/cache/[^/]+/tok
 // ssFixStaleSettingsPaths is _fix_stale_settings_paths (Windows branch); the
 // rewrite, its write and hook_provenance.record_rewrites are in
 // ss_hheal_malformed.go.
-func ssFixStaleSettingsPaths(c *ssCtx) int {
-	if !ssIsRunningFromPluginCache(c) {
+func ssFixStaleSettingsPaths(c *SsCtx) int {
+	if !SsIsRunningFromPluginCache(c) {
 		return 0
 	}
-	settings, ok := ssSettingsReadForWrite(c)
+	settings, ok := SsSettingsReadForWrite(c)
 	if !ok || len(settings) == 0 {
 		return 0
 	}
@@ -442,8 +442,8 @@ var (
 	ssStatuslineMigrRe = pyx.LazyPy(`(?:[A-Za-z]:)?/[^"'\\]+/plugins/cache/[^/]+/token-optimizer/[^"'\\]*statusline\.js`, 0)
 )
 
-// ssStatuslineJSInCommand is _statusline_js_in_command: rune offsets.
-func ssStatuslineJSInCommand(cmd string) (start, end int, path string, ok bool) {
+// SsStatuslineJSInCommand is _statusline_js_in_command: rune offsets.
+func SsStatuslineJSInCommand(cmd string) (start, end int, path string, ok bool) {
 	if pyx.HookTextUnsure(cmd) {
 		pyx.PtQFail("statusline_cmd_unicode")
 	}
@@ -458,18 +458,18 @@ func ssStatuslineJSInCommand(cmd string) (start, end int, path string, ok bool) 
 	return a, b, s, true
 }
 
-// ssStatuslineCmdIsOurs is _statusline_cmd_is_ours.
-func ssStatuslineCmdIsOurs(v any) bool {
+// SsStatuslineCmdIsOurs is _statusline_cmd_is_ours.
+func SsStatuslineCmdIsOurs(v any) bool {
 	cmd, ok := v.(string)
 	if !ok || !strings.Contains(cmd, "statusline.js") || !strings.Contains(cmd, "token-optimizer") {
 		return false
 	}
-	_, _, p, found := ssStatuslineJSInCommand(cmd)
+	_, _, p, found := SsStatuslineJSInCommand(cmd)
 	if !found {
 		return true
 	}
 	var parts []string
-	for _, s := range pyx.ReSplit(ssStatuslineSplit(), ssPyLower(p)) {
+	for _, s := range pyx.ReSplit(ssStatuslineSplit(), SsPyLower(p)) {
 		if s != "" {
 			parts = append(parts, s)
 		}
@@ -491,8 +491,8 @@ func ssIsRelativeTo(p, base string) bool {
 }
 
 // ssStableMarketplaceScriptPath is _stable_marketplace_script_path ("" = None).
-func ssStableMarketplaceScriptPath(c *ssCtx, name string) string {
-	parts := strings.Split(ssMeasurePy(c), `\`)
+func ssStableMarketplaceScriptPath(c *SsCtx, name string) string {
+	parts := strings.Split(SsMeasurePy(c), `\`)
 	idx := -1
 	for i, p := range parts {
 		if p == "cache" && i > 0 {
@@ -503,11 +503,11 @@ func ssStableMarketplaceScriptPath(c *ssCtx, name string) string {
 		return ""
 	}
 	market := parts[idx+1]
-	baseRaw := filepath.Join(c.env.ClaudeDir, "plugins", "marketplaces")
+	baseRaw := filepath.Join(c.Env.ClaudeDir, "plugins", "marketplaces")
 	if !quality.PtQExists(baseRaw) {
 		return "" // the strict resolve of a candidate under it raises
 	}
-	base := ssResolveLoose(baseRaw)
+	base := SsResolveLoose(baseRaw)
 	cand := filepath.Join(base, market, "skills", "token-optimizer", "scripts", name)
 	if !quality.PtQExists(cand) {
 		return ""
@@ -522,27 +522,27 @@ func ssStableMarketplaceScriptPath(c *ssCtx, name string) string {
 	return resolved
 }
 
-// ssGetStatuslinePath is _get_statusline_path.
-func ssGetStatuslinePath(c *ssCtx) string {
-	if ssIsRunningFromPluginCache(c) {
+// SsGetStatuslinePath is _get_statusline_path.
+func SsGetStatuslinePath(c *SsCtx) string {
+	if SsIsRunningFromPluginCache(c) {
 		if s := ssStableMarketplaceScriptPath(c, "statusline.js"); s != "" {
 			return s
 		}
 	}
-	return filepath.Join(filepath.Dir(ssMeasurePy(c)), "statusline.js")
+	return filepath.Join(filepath.Dir(SsMeasurePy(c)), "statusline.js")
 }
 
 // ssMigrateStatuslineToStable is _migrate_statusline_to_stable_path: (did
 // it write, the exception that escapes it).
-func ssMigrateStatuslineToStable(c *ssCtx) (bool, error) {
-	if !ssIsRunningFromPluginCache(c) {
+func ssMigrateStatuslineToStable(c *SsCtx) (bool, error) {
+	if !SsIsRunningFromPluginCache(c) {
 		return false, nil
 	}
 	stable := ssStableMarketplaceScriptPath(c, "statusline.js")
 	if stable == "" {
 		return false, nil
 	}
-	settings, ok := ssSettingsReadForWrite(c)
+	settings, ok := SsSettingsReadForWrite(c)
 	if !ok || len(settings) == 0 {
 		return false, nil
 	}
@@ -590,14 +590,14 @@ func ssMigrateStatuslineToStable(c *ssCtx) (bool, error) {
 	if newCmd == cmd {
 		return false, nil
 	}
-	ns := quality.JsonObjSet(ssObjCopy(settings), "statusLine", quality.JsonObjSet(ssObjCopy(sl), "command", newCmd))
-	return ssWriteSettingsAtomic(c, ns), nil
+	ns := quality.JsonObjSet(SsObjCopy(settings), "statusLine", quality.JsonObjSet(SsObjCopy(sl), "command", newCmd))
+	return SsWriteSettingsAtomic(c, ns), nil
 }
 
 // ssExpandUser is os.path.expanduser on Windows: p unchanged when it cannot
 // be expanded.
-func ssExpandUser(c *ssCtx, p string) string {
-	if h, ok := platform.ExpandUserEnv(p, c.env.Getenv); ok {
+func ssExpandUser(c *SsCtx, p string) string {
+	if h, ok := platform.ExpandUserEnv(p, c.Env.Getenv); ok {
 		return h
 	}
 	return p
@@ -609,16 +609,16 @@ func ssNormAbs(p string) string {
 	if err != nil {
 		pyx.PtQFail("abspath")
 	}
-	return strings.ReplaceAll(ssPyLower(a), "/", `\`)
+	return strings.ReplaceAll(SsPyLower(a), "/", `\`)
 }
 
 // ssHealDanglingStatusline is _heal_dangling_statusline (every exception is
 // swallowed there: false).
-func ssHealDanglingStatusline(c *ssCtx) bool {
-	if c.lean {
+func ssHealDanglingStatusline(c *SsCtx) bool {
+	if c.Lean {
 		return false
 	}
-	settings, ok := ssSettingsReadForWrite(c)
+	settings, ok := SsSettingsReadForWrite(c)
 	if !ok || len(settings) == 0 {
 		return false
 	}
@@ -627,15 +627,15 @@ func ssHealDanglingStatusline(c *ssCtx) bool {
 		return false
 	}
 	cv := pyx.PtQGet(sl, "command", nil)
-	if !ssStatuslineCmdIsOurs(cv) {
+	if !SsStatuslineCmdIsOurs(cv) {
 		return false
 	}
 	cmd := cv.(string)
-	start, end, old, found := ssStatuslineJSInCommand(cmd)
+	start, end, old, found := SsStatuslineJSInCommand(cmd)
 	if !found {
 		return false
 	}
-	ours := ssGetStatuslinePath(c)
+	ours := SsGetStatuslinePath(c)
 	if ours == "" || !platform.IsFileFollow(ours) {
 		return false
 	}
@@ -654,8 +654,8 @@ func ssHealDanglingStatusline(c *ssCtx) bool {
 	if !prevQuote && strings.IndexFunc(ours, pyx.IsPySpace) >= 0 {
 		newCmd = string(rs[:start]) + "'" + ours + "'" + string(rs[end:])
 	}
-	ns := quality.JsonObjSet(ssObjCopy(settings), "statusLine", quality.JsonObjSet(ssObjCopy(sl), "command", newCmd))
-	return ssWriteSettingsAtomic(c, ns)
+	ns := quality.JsonObjSet(SsObjCopy(settings), "statusLine", quality.JsonObjSet(SsObjCopy(sl), "command", newCmd))
+	return SsWriteSettingsAtomic(c, ns)
 }
 
 // ---- malformed hook commands (hook_heal + hook_provenance) -----------------------------
@@ -677,7 +677,7 @@ func ssLooksMalformed(cmd string) bool {
 	return strings.Contains(probe, "$(") || strings.Contains(probe, "`")
 }
 
-func ssSha256Hex(s string) string {
+func SsSha256Hex(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
 }
@@ -690,7 +690,7 @@ type ssProvLedger struct {
 	reported map[string]bool
 }
 
-func ssRecordsOK(v any) bool {
+func SsRecordsOK(v any) bool {
 	d, ok := v.(pyx.JsonObj)
 	if !ok {
 		return false
@@ -741,8 +741,8 @@ func ssLoadLedger(path, key string) ssProvLedger {
 			return out
 		}
 	}
-	valid := isObj && ssPyEqual(pyx.PtQGet(data, "version", nil), json.Number("1")) &&
-		ssRecordsOK(pyx.PtQGet(data, "files", nil)) && ssRecordsOK(pyx.PtQGet(data, "contexts", pyx.JsonObj{}))
+	valid := isObj && SsPyEqual(pyx.PtQGet(data, "version", nil), json.Number("1")) &&
+		SsRecordsOK(pyx.PtQGet(data, "files", nil)) && SsRecordsOK(pyx.PtQGet(data, "contexts", pyx.JsonObj{}))
 	if valid {
 		_, ok1 := pyx.PtQGet(data, "contexts_seeded", pyx.JsonObj{}).(pyx.JsonObj)
 		_, ok2 := pyx.PtQGet(data, "seeded", pyx.JsonObj{}).(pyx.JsonObj)
@@ -782,8 +782,8 @@ func ssLoadLedger(path, key string) ssProvLedger {
 	return out
 }
 
-// ssLedgerHasPending is hook_provenance.has_pending.
-func ssLedgerHasPending(ledger string) bool {
+// SsLedgerHasPending is hook_provenance.has_pending.
+func SsLedgerHasPending(ledger string) bool {
 	ents, err := os.ReadDir(ledger + ".pending")
 	if err != nil {
 		return false
@@ -850,4 +850,4 @@ func ssLiveHookCommands(hj string) []string {
 
 // ssFixMalformedHookCommands is _fix_malformed_hook_commands
 // (hook_heal.heal_settings, ported in ss_hheal_malformed.go).
-func ssFixMalformedHookCommands(c *ssCtx) int { return ssHHealFixMalformed(c) }
+func ssFixMalformedHookCommands(c *SsCtx) int { return ssHHealFixMalformed(c) }

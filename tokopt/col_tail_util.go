@@ -9,125 +9,14 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
-
-// colTailDT is a parsed fromisoformat result: the wall time read as UTC
-// (microseconds) and, when aware, its UTC offset in seconds.
-type colTailDT struct {
-	wallUS int64
-	off    int64
-	aware  bool
-}
-
-// utcUS is the instant of an aware value (microseconds since the epoch).
-func (d colTailDT) utcUS() int64 { return d.wallUS - d.off*1_000_000 }
-
-// colTailISO is datetime.fromisoformat(s): ok=false is the ValueError of a
-// string Python surely rejects; a shape this port does not reproduce hands off.
-func colTailISO(s string) (colTailDT, bool) { return colISOParse(s, "tail_iso") }
-
-// colISOParse is colTailISO; a hand-off is reported as why+"_format" or
-// why+"_hour_24".
-func colISOParse(s, why string) (colTailDT, bool) {
-	if s == "" || s[0] < '0' || s[0] > '9' {
-		return colTailDT{}, false
-	}
-	bad := func() { store.ColFail(why + "_format") }
-	if len(s) < 10 || s[4] != '-' || s[7] != '-' {
-		bad()
-	}
-	y, ok1 := colCtdDigits(s, 0, 4)
-	mo, ok2 := colCtdDigits(s, 5, 2)
-	d, ok3 := colCtdDigits(s, 8, 2)
-	if !ok1 || !ok2 || !ok3 {
-		bad()
-	}
-	h, mi, sec, us := 0, 0, 0, 0
-	rest := ""
-	if len(s) > 10 {
-		if s[10] != 'T' && s[10] != ' ' {
-			bad()
-		}
-		t := s[11:]
-		var okH, okM bool
-		h, okH = colCtdDigits(t, 0, 2)
-		if !okH || len(t) < 5 || t[2] != ':' {
-			bad()
-		}
-		mi, okM = colCtdDigits(t, 3, 2)
-		if !okM {
-			bad()
-		}
-		i := 5
-		if i < len(t) && t[i] == ':' {
-			v, ok := colCtdDigits(t, 6, 2)
-			if !ok {
-				bad()
-			}
-			sec = v
-			i = 8
-			if i < len(t) && t[i] == '.' {
-				n := 0
-				for i+1+n < len(t) && t[i+1+n] >= '0' && t[i+1+n] <= '9' {
-					n++
-				}
-				if n == 0 {
-					bad()
-				}
-				take := min(n, 6)
-				us, _ = colCtdDigits(t, i+1, take)
-				for k := take; k < 6; k++ {
-					us *= 10
-				}
-				i += 1 + n
-			}
-		}
-		rest = t[i:]
-	}
-	var off int64
-	aware := rest != ""
-	if rest == "Z" {
-		rest = "+00:00"
-	}
-	if aware {
-		if len(rest) != 6 && len(rest) != 9 || (rest[0] != '+' && rest[0] != '-') || rest[3] != ':' {
-			bad()
-		}
-		hh, ok1 := colCtdDigits(rest, 1, 2)
-		mm, ok2 := colCtdDigits(rest, 4, 2)
-		ss := 0
-		ok3 := true
-		if len(rest) == 9 {
-			if rest[6] != ':' {
-				bad()
-			}
-			ss, ok3 = colCtdDigits(rest, 7, 2)
-		}
-		if !ok1 || !ok2 || !ok3 || hh > 23 || mm > 59 || ss > 59 {
-			bad()
-		}
-		off = int64(hh*3600 + mm*60 + ss)
-		if rest[0] == '-' {
-			off = -off
-		}
-	}
-	if h == 24 {
-		store.ColFail(why + "_hour_24")
-	}
-	if y < 1 || mo < 1 || mo > 12 || d < 1 || h > 23 || mi > 59 || sec > 59 {
-		return colTailDT{}, false
-	}
-	wall := time.Date(y, time.Month(mo), d, h, mi, sec, 0, time.UTC)
-	if wall.Day() != d {
-		return colTailDT{}, false
-	}
-	return colTailDT{wallUS: wall.Unix()*1_000_000 + int64(us), off: off, aware: aware}, true
-}
 
 // colTailStr is str(v) for the scalar values a JSON transcript holds;
 // containers hand off (their repr is not reproduced here).
@@ -142,9 +31,9 @@ func colTailStr(v any, why string) string {
 // colTailLocalWall is aware.astimezone() (local, naive): the local wall time
 // of the instant, microseconds read as UTC.
 func colTailLocalWall(utcUS int64) int64 {
-	sec := colFloorDiv(utcUS, 1_000_000)
+	sec := keepwarm.ColFloorDiv(utcUS, 1_000_000)
 	frac := utcUS - sec*1_000_000
-	lw, ok := colCtdLocal(sec) // TZ included (platform.ColTZWall)
+	lw, ok := ledger.ColCtdLocal(sec) // TZ included (platform.ColTZWall)
 	if !ok {
 		store.ColFail("tail_localtime_range") // OSError / OverflowError in Python
 	}
@@ -153,9 +42,9 @@ func colTailLocalWall(utcUS int64) int64 {
 
 // colTailNaiveToUTC is naive.astimezone(timezone.utc) (naive = local time).
 func colTailNaiveToUTC(wallUS int64) int64 {
-	sec := colFloorDiv(wallUS, 1_000_000)
+	sec := keepwarm.ColFloorDiv(wallUS, 1_000_000)
 	frac := wallUS - sec*1_000_000
-	u, ok := colCtdLocalToUTC(sec)
+	u, ok := ledger.ColCtdLocalToUTC(sec)
 	if !ok {
 		store.ColFail("tail_localtime_range")
 	}
@@ -171,15 +60,15 @@ func colTailLocalNaive(ts any) string {
 	if !isStr {
 		store.ColFail("transcript_backfill_timestamp_type") // str() of a number may be a basic ISO date
 	}
-	d, ok := colTailISO(strings.ReplaceAll(s, "Z", "+00:00"))
+	d, ok := ledger.ColTailISO(strings.ReplaceAll(s, "Z", "+00:00"))
 	if !ok {
 		return ""
 	}
-	u := d.wallUS
-	if d.aware {
-		u = d.utcUS()
+	u := d.WallUS
+	if d.Aware {
+		u = d.UtcUS()
 	}
-	return colCtdISO(colTailLocalWall(u))
+	return ledger.ColCtdISO(colTailLocalWall(u))
 }
 
 // colTailSubSeconds is (fromisoformat(a) - fromisoformat(b)).total_seconds():
@@ -189,18 +78,18 @@ func colTailSubUS(a string, b any) (int64, bool) {
 	if !isStr {
 		return 0, false
 	}
-	da, ok := colTailISO(a)
+	da, ok := ledger.ColTailISO(a)
 	if !ok {
 		return 0, false
 	}
-	db, ok := colTailISO(bs)
-	if !ok || da.aware != db.aware {
+	db, ok := ledger.ColTailISO(bs)
+	if !ok || da.Aware != db.Aware {
 		return 0, false
 	}
-	if da.aware {
-		return da.utcUS() - db.utcUS(), true
+	if da.Aware {
+		return da.UtcUS() - db.UtcUS(), true
 	}
-	return da.wallUS - db.wallUS, true
+	return da.WallUS - db.WallUS, true
 }
 
 // colTailRunePrefix is s[:n] on code points.

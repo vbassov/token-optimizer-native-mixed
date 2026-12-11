@@ -1,0 +1,248 @@
+package checkpoint
+
+import (
+	"path/filepath"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"github.com/dlclark/regexp2"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+	qualitypkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+)
+
+var upsRegexOnce sync.Once
+
+var upsResumeIntentRe *regexp2.Regexp
+
+var upsPTResumeRe *regexp2.Regexp
+
+var upsSessionIDRe2 *regexp2.Regexp
+
+const upsUUIDSrc = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
+
+// UpsResumeRegexps compiles the resume-cue regexes once (a translation
+// failure hands off).
+func UpsResumeRegexps() (*regexp2.Regexp, *regexp2.Regexp, *regexp2.Regexp) {
+	upsRegexOnce.Do(func() {
+		upsResumeIntentRe, _ = pyx.ReCompile(
+			`(?:continue\s+[\\/~.])|`+
+				`\b(last session|previous session|prior session|earlier session|last time|`+
+				`where we left off|pick(?:ing)? up where|`+
+				`continue (?:working|where|on|our|the|with|that|this|from)|`+
+				`carry on (?:with|where)|what we (?:discussed|talked about|were (?:doing|working))|`+
+				`resume (?:our|that|this|work|the (?:work|session|project|task|conversation|thread|discussion))|`+
+				`recap (?:of )?(?:our|the|last)|`+
+				`yesterday we|earlier we|we were working on)\b`, pyx.ReI)
+		upsPTResumeRe, _ = pyx.ReCompile(
+			`(?<!\w)(?:`+
+				`[úu]ltima sess[ãa]o|sess[ãa]o anterior|da [úu]ltima vez|`+
+				`onde paramos|onde parei|`+
+				`continu(?:a|ar) (?:`+
+				`(?:o|a|com(?: (?:o|a))?|de(?: (?:o|a))?|d[oa]) `+
+				`(?:sess[ãa]o|conversa|tarefa|trabalho|projeto|discuss[ãa]o)|`+
+				`de onde(?: (?:paramos|parei))?|daquilo|aquilo|`+
+				`trabalhando (?:n[oa]s?|em|nisso|naquilo))|`+
+				`retom(?:a|e|ar) (?:`+
+				`(?:o|a) (?:sess[ãa]o|conversa|tarefa|trabalho|projeto|discuss[ãa]o)|`+
+				`aquilo|de onde(?: (?:paramos|parei))?)|retomando|`+
+				`o que est[áa]vamos fazendo|no que est[áa]vamos trabalhando|`+
+				`ontem a gente|a gente estava (?:`+
+				`trabalhando|fazendo|vendo|mexendo|no meio d[oa]|`+
+				`n[oa] (?:sess[ãa]o|conversa|tarefa|trabalho|projeto|discuss[ãa]o))`+
+				`)(?!\w)`, pyx.ReI)
+		upsSessionIDRe2, _ = pyx.ReCompile(
+			`\bsession(?:[\s_-]*id)?[\s:#]+(`+upsUUIDSrc+`|[0-9a-f]{8,40})\b|\b(`+upsUUIDSrc+`)\b`, pyx.ReI)
+	})
+	if upsResumeIntentRe == nil || upsPTResumeRe == nil || upsSessionIDRe2 == nil {
+		pyx.PtQFail("resume-cue regex this port cannot translate")
+	}
+	return upsResumeIntentRe, upsPTResumeRe, upsSessionIDRe2
+}
+
+// UpsNormPath is _norm(p): forward slashes, no trailing slash, casefolded on Windows.
+func UpsNormPath(p string) string {
+	s := strings.TrimRight(strings.ReplaceAll(p, `\`, "/"), "/")
+	return upsCasefold(s)
+}
+
+// UpsCwdRoots is _cwd_roots(cwd).
+func UpsCwdRoots(cwd string) []string {
+	if cwd == "" {
+		return nil
+	}
+	set := map[string]bool{}
+	var out []string
+	add := func(s string) {
+		if s != "" && !set[s] {
+			set[s] = true
+			out = append(out, s)
+		}
+	}
+	if abs, err := filepath.Abs(cwd); err == nil {
+		resolved := abs
+		if r, err := filepath.EvalSymlinks(abs); err == nil {
+			resolved = r
+		}
+		add(UpsNormPath(resolved))
+	}
+	add(UpsNormPath(cwd))
+	return out
+}
+
+// UpsSidecarPaths is the modified_files paths then the recent_reads of a sidecar.
+func UpsSidecarPaths(sidecar pyx.JsonObj, strictList bool) []string {
+	var paths []string
+	if mod, isList := pyx.PtQGet(sidecar, "modified_files", nil).([]any); isList {
+		for _, item := range mod {
+			var p any = item
+			if o, isObj := item.(pyx.JsonObj); isObj {
+				p = pyx.PtQGet(o, "path", nil)
+			}
+			if pyx.PtQTruthy(p) {
+				paths = append(paths, UpsScalarText(p))
+			}
+		}
+	}
+	if reads, isList := pyx.PtQGet(sidecar, "recent_reads", nil).([]any); isList {
+		for _, p := range reads {
+			if pyx.PtQTruthy(p) {
+				paths = append(paths, UpsScalarText(p))
+			}
+		}
+	}
+	return paths
+}
+
+// UpsInProject is _checkpoint_in_project(sidecar, cwd).
+func UpsInProject(sidecar pyx.JsonObj, cwd string) bool {
+	if cwd == "" || sidecar == nil {
+		return false
+	}
+	roots := UpsCwdRoots(cwd)
+	if len(roots) == 0 {
+		return false
+	}
+	for _, p := range UpsSidecarPaths(sidecar, false) {
+		np := UpsNormPath(p)
+		for _, r := range roots {
+			if np == r || strings.HasPrefix(np, r+"/") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// UpsFmtAny is the f-string rendering of a JSON scalar.
+func UpsFmtAny(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	if b, ok := v.(bool); ok {
+		if b {
+			return "True"
+		}
+		return "False"
+	}
+	if v == nil {
+		return "None"
+	}
+	return pyx.PtQStr(v)
+}
+
+// UpsDescriptor is _checkpoint_descriptor(path).
+func UpsDescriptor(e *platform.Env, path string) string {
+	sc := qualitypkg.ReadCheckpointSidecarSlim(e, path)
+	paths := UpsSidecarPaths(sc, true)
+	home, ok := platform.UserHome()
+	if !ok {
+		pyx.PtQFail("home dir this port cannot resolve")
+	}
+	generic := UpsSet("Users", "home", ".claude", "projects", "src", "tests", "test", "scripts", "memory",
+		"assets", "skills", "commands", "docs", "node_modules", "dist", "lib", qualitypkg.PtQPathName(home))
+	if e.Cwd == "" {
+		pyx.PtQFail("current directory unknown")
+	}
+	generic[strings.TrimLeft(settings.UpsEncodeProjectDir(settings.SsStructUnvirtualize(e.Cwd)), "-")] = true
+	proj := ""
+	if len(paths) > 0 {
+		counts := map[string]int{}
+		var order []string
+		for _, p := range paths {
+			for _, seg := range upsWinParts(p) {
+				if seg != "" && !generic[seg] && seg != `\` && seg != "/" && !strings.HasPrefix(seg, "-") && !strings.HasPrefix(seg, ".") {
+					if _, seen := counts[seg]; !seen {
+						order = append(order, seg)
+					}
+					counts[seg]++
+				}
+			}
+		}
+		for _, k := range order {
+			if proj == "" || counts[k] > counts[proj] || (counts[k] == counts[proj] && pyx.RuneLen(k) > pyx.RuneLen(proj)) {
+				proj = k
+			}
+		}
+	}
+	branch, topic := "", ""
+	if sc != nil {
+		if g, isObj := pyx.PtQGet(sc, "git", nil).(pyx.JsonObj); isObj {
+			branch = pyx.StripSpace(UpsScalarText(pyx.PtQGet(g, "branch", nil)))
+		} else if pyx.PtQTruthy(pyx.PtQGet(sc, "git", nil)) {
+			pyx.PtQFail("git that is not a dict")
+		}
+		topic = pyx.StripSpace(UpsScalarText(pyx.PtQGet(sc, "topic", nil)))
+	}
+	var bits []string
+	seen := map[string]bool{}
+	for _, b := range []string{proj, func() string {
+		if branch != "" {
+			return "branch " + branch
+		}
+		return ""
+	}(), topic} {
+		if b != "" && !seen[b] {
+			seen[b] = true
+			bits = append(bits, b)
+		}
+	}
+	return strings.Join(bits, " · ")
+}
+
+// upsWinParts is PureWindowsPath(p).parts for plain paths: the drive+root
+// anchor first (as pathlib prints it), then the components.
+func upsWinParts(p string) []string {
+	// PureWindowsPath only splits on the two separators, so non-ASCII
+	// components pass through unchanged; invalid UTF-8 is Python's.
+	if !utf8.ValidString(p) {
+		pyx.PtQFail("path that is not valid UTF-8 in a descriptor")
+	}
+	s := strings.ReplaceAll(p, "/", `\`)
+	var parts []string
+	rest := s
+	switch {
+	case len(s) >= 2 && s[1] == ':':
+		drive := s[:2]
+		rest = s[2:]
+		if strings.HasPrefix(rest, `\`) {
+			parts = append(parts, drive+`\`)
+			rest = strings.TrimLeft(rest, `\`)
+		} else {
+			parts = append(parts, drive)
+		}
+	case strings.HasPrefix(s, `\\`):
+		pyx.PtQFail("UNC path in a descriptor")
+	case strings.HasPrefix(s, `\`):
+		parts = append(parts, `\`)
+		rest = strings.TrimLeft(s, `\`)
+	}
+	for _, c := range strings.Split(rest, `\`) {
+		if c != "" && c != "." {
+			parts = append(parts, c)
+		}
+	}
+	return parts
+}

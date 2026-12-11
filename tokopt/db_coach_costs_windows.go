@@ -10,7 +10,7 @@ package main
 //	sessions._analyze_subagent_costs, _extract_costly_prompts (through transcript_stream's
 //	  raw line reader), runtime._usage_buckets, _billed_usage_parts, _price_usage_parts
 //	audit.py:4641-4698 (recent sessions' cost, subagent spend, costly prompts)
-//	cache_policy._recs_ensure_fresh (ssEHRecsFresh), _recs_block (mcRecsBlock)
+//	cache_policy._recs_ensure_fresh (ssEHRecsFresh), _recs_block (ledger.McRecsBlock)
 
 import (
 	"bytes"
@@ -19,6 +19,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
@@ -72,7 +76,7 @@ func dbCoachAuditEffort(c *dbcore.DbCtx, comps pyx.JsonObj) []dbCoachFinding {
 		effort = dbPlanResolveSettings(c, "effortLevel", nil)
 	}
 	if pyx.PtQTruthy(effort) {
-		low := ssStructLower(pyx.StripSpace(quality.PtQEnvStr(effort)))
+		low := settings.SsStructLower(pyx.StripSpace(quality.PtQEnvStr(effort)))
 		if dbPlanHighEffort[low] {
 			out = append(out, dbCoachFinding{"medium",
 				"Default `effortLevel` is set to \"" + low + "\"",
@@ -86,7 +90,7 @@ func dbCoachAuditEffort(c *dbcore.DbCtx, comps pyx.JsonObj) []dbCoachFinding {
 		}
 	}
 	if env, ok := quality.ResolveFeatureEnv(c.Env, "CLAUDE_CODE_EFFORT_LEVEL"); ok && env != "" {
-		low := ssStructLower(pyx.StripSpace(env))
+		low := settings.SsStructLower(pyx.StripSpace(env))
 		if dbPlanHighEffort[low] {
 			out = append(out, dbCoachFinding{"medium",
 				"`CLAUDE_CODE_EFFORT_LEVEL` env is set to \"" + low + "\"",
@@ -103,7 +107,7 @@ func dbCoachAuditEffort(c *dbcore.DbCtx, comps pyx.JsonObj) []dbCoachFinding {
 		lvl := ""
 		switch e := ag.fm["effort"].(type) {
 		case string:
-			lvl = ssStructLower(pyx.StripSpace(e))
+			lvl = settings.SsStructLower(pyx.StripSpace(e))
 		case nil:
 		default:
 			continue // str() of a list never names a level
@@ -152,7 +156,7 @@ func dbCoachAuditMonorepo(c *dbcore.DbCtx, comps pyx.JsonObj) []dbCoachFinding {
 				dbPlanThrow("TypeError") // Path(<non-str>)
 			}
 			path = str
-			seenReal[dbPlanResolve(ssStructPathlib(str))] = true
+			seenReal[dbPlanResolve(settings.SsStructPathlib(str))] = true
 		}
 		stack = append(stack, file{path, dbPlanIntOr(pyx.PtQGet(info, "tokens", int64(0)))})
 	}
@@ -172,10 +176,10 @@ func dbCoachAuditMonorepo(c *dbcore.DbCtx, comps pyx.JsonObj) []dbCoachFinding {
 
 	var headings []string
 	for _, f := range stack {
-		if f.tokens < 2500 || f.path == "" || !ssStructIsFile(f.path) {
+		if f.tokens < 2500 || f.path == "" || !settings.SsStructIsFile(f.path) {
 			continue
 		}
-		text, ok := ssStructReadText(f.path)
+		text, ok := settings.SsStructReadText(f.path)
 		if !ok {
 			continue
 		}
@@ -183,7 +187,7 @@ func dbCoachAuditMonorepo(c *dbcore.DbCtx, comps pyx.JsonObj) []dbCoachFinding {
 			set := map[string]bool{}
 			var uniq []string
 			for _, h := range hits {
-				if l := ssStructLower(h); !set[l] {
+				if l := settings.SsStructLower(h); !set[l] {
 					set[l] = true
 					uniq = append(uniq, l)
 				}
@@ -199,7 +203,7 @@ func dbCoachAuditMonorepo(c *dbcore.DbCtx, comps pyx.JsonObj) []dbCoachFinding {
 	if l, ok := dbPlanResolveSettings(c, "claudeMdExcludes", nil).([]any); ok && len(l) > 0 {
 		hasExcludes = true
 	}
-	n, tok := strconv.Itoa(allFiles), dbDetectComma(total)
+	n, tok := strconv.Itoa(allFiles), ledger.DbDetectComma(total)
 	detail := n + " CLAUDE.md files (~" + tok + " tokens) across ancestor/nested stack"
 	fix := "Split path-specific sections into .claude/rules/*.md with paths: frontmatter"
 	if !hasExcludes {
@@ -213,7 +217,7 @@ func dbCoachAuditMonorepo(c *dbcore.DbCtx, comps pyx.JsonObj) []dbCoachFinding {
 // dbCoachAuditOutputStyle is audit_output_style(facade, trends) (its coach fields).
 func dbCoachAuditOutputStyle(c *dbcore.DbCtx, trends any) []dbCoachFinding {
 	if raw, ok := dbPlanResolveSettings(c, "outputStyle", nil).(string); ok {
-		cleaned := ssStructLower(pyx.StripSpace(raw))
+		cleaned := settings.SsStructLower(pyx.StripSpace(raw))
 		for _, tok := range []string{"concise", "terse", "brief", "minimal"} {
 			if cleaned != "" && strings.Contains(cleaned, tok) {
 				return nil
@@ -270,7 +274,7 @@ func dbCoachCosts(c *dbcore.DbCtx, s *dbCoachState) dbCoachCostResult {
 	var allSub, allPrompts []pyx.JsonObj
 	totalSession, totalSub := pyx.I(0), pyx.I(0)
 	for _, f := range files {
-		parsed := colParseSession(e, f.Path)
+		parsed := ledger.ColParseSession(e, f.Path)
 		if !dbCoachParsedUsable(parsed) {
 			continue
 		}
@@ -341,12 +345,12 @@ func dbCoachSubagentCosts(c *dbcore.DbCtx, e *store.ColEnv, path, tier string) [
 	var order []string
 	byType := map[string]*entry{}
 	for _, sf := range colFindSubagentJSONL(path) {
-		parsed := colParseSession(e, sf)
+		parsed := ledger.ColParseSession(e, sf)
 		if !dbCoachParsedUsable(parsed) {
 			continue
 		}
 		dom, totalIn, totalOut, cost := dbCoachSessionCost(c, parsed, tier)
-		agent := mcScAgentType(sf)
+		agent := ledger.McScAgentType(sf)
 		norm := dom
 		if n, ok := prices.ColNormalizeModelName(dom); ok && n != "" {
 			norm = n
@@ -446,7 +450,7 @@ func dbCoachCostlyPrompts(c *dbcore.DbCtx, e *store.ColEnv, path, tier string, t
 					return
 				}
 			}
-			if t := colTaskUserText(e, rec); t != "" && pyx.RuneLen(t) > 5 {
+			if t := ledger.ColTaskUserText(e, rec); t != "" && pyx.RuneLen(t) > 5 {
 				pending = pyx.JsonObj{{K: "text", V: pyx.RuneHead(t, 300)}, {K: "timestamp", V: pyx.PtQGet(rec, "timestamp", nil)}}
 			}
 		case typ == "assistant" && pending != nil:
@@ -592,8 +596,8 @@ func dbCoachPriceParts(c *dbcore.DbCtx, parts []dbCoachPart, tier string) float6
 // dbCoachUsageRecommendations is `_recs_ensure_fresh(); _recs_block()` (a local Claude host:
 // the block is never None). The refresh it may start is the native one (mcSelfJob).
 func dbCoachUsageRecommendations(c *dbcore.DbCtx) pyx.JsonObj {
-	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
-		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env, stderr: io.Discard}
+	sc := &settings.SsCtx{In: map[string]any{}, Now: c.Now(), Plan: settings.HookPlan{Root: c.PluginRoot},
+		Home: c.ClaudeDir, Snap: c.SnapshotDir, Env: c.Env, Stderr: io.Discard}
 	ssEHRecsFresh(sc)
-	return mcRecsBlock(&mcScEnv{c: sc})
+	return ledger.McRecsBlock(&keepwarm.McScEnv{C: sc})
 }

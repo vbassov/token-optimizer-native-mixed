@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -79,7 +81,7 @@ func colLogHandoff(e *store.ColEnv, msg string) {
 
 // runCollect is the entry of `tokopt collect`.
 func runCollect(args []string) int {
-	e, ok := newColEnvLive(time.Now())
+	e, ok := keepwarm.NewColEnvLive(time.Now())
 	if !ok {
 		return colExitHandoff
 	}

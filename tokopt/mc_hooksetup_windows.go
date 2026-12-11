@@ -12,6 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -53,13 +56,13 @@ func mcHookEntries(groups any, visit func(group, hook pyx.JsonObj)) {
 }
 
 // mcOwnSessionEnd is session_end_view: our own SessionEnd hooks.
-func mcOwnSessionEnd(c *ssCtx, settings any) []pyx.JsonObj {
+func mcOwnSessionEnd(c *settingspkg.SsCtx, settings any) []pyx.JsonObj {
 	o, _ := settings.(pyx.JsonObj)
 	hooks, _ := pyx.PtQGet(o, "hooks", nil).(pyx.JsonObj)
-	owner := &ssHHealOwner{c: c, shapes: ssHHealSessionEndShapes}
+	owner := &settingspkg.SsHHealOwner{C: c, Shapes: settingspkg.SsHHealSessionEndShapes}
 	var mine []pyx.JsonObj
 	mcHookEntries(pyx.PtQGet(hooks, "SessionEnd", nil), func(group, hook pyx.JsonObj) {
-		if owner.owns("SessionEnd", group, hook) {
+		if owner.Owns("SessionEnd", group, hook) {
 			mine = append(mine, hook)
 		}
 	})
@@ -67,16 +70,16 @@ func mcOwnSessionEnd(c *ssCtx, settings any) []pyx.JsonObj {
 }
 
 func mcSessionEndCommand(cmd string) bool {
-	return pyx.ReSearch(ssSessionEndCmdRe(), cmd) != nil || mcCompactionRunner(cmd, "SessionEnd")
+	return pyx.ReSearch(settingspkg.SsSessionEndCmdRe(), cmd) != nil || mcCompactionRunner(cmd, "SessionEnd")
 }
 
 // mcRegularSettings reads settings.json (utf-8-sig); missing, unreadable or
 // not a regular file is (nil, false).
-func mcRegularSettings(c *ssCtx) (any, bool) {
-	if !ssIsRegular(ssSettingsPath(c)) {
+func mcRegularSettings(c *settingspkg.SsCtx) (any, bool) {
+	if !settingspkg.SsIsRegular(settingspkg.SsSettingsPath(c)) {
 		return nil, false
 	}
-	f := platform.PtQReadJSON(ssSettingsPath(c), true)
+	f := platform.PtQReadJSON(settingspkg.SsSettingsPath(c), true)
 	if f.State != platform.JsonFileOK {
 		return nil, false
 	}
@@ -85,7 +88,7 @@ func mcRegularSettings(c *ssCtx) (any, bool) {
 
 // mcHookInstalled is _is_hook_installed(settings); a plugin hooks.json on
 // which Python raises hands off (the doctor's use).
-func mcHookInstalled(c *ssCtx, settings any) bool {
+func mcHookInstalled(c *settingspkg.SsCtx, settings any) bool {
 	found, raise := mcHookInstalledRaise(c, settings)
 	if raise != "" {
 		pyx.PtQFail(raise)
@@ -95,27 +98,27 @@ func mcHookInstalled(c *ssCtx, settings any) bool {
 
 // mcHookInstalledCLI is mcHookInstalled for check-hook and setup-hook, where
 // Python's exception is a traceback: a clear error, exit 1.
-func mcHookInstalledCLI(c *ssCtx, settings any) bool {
+func mcHookInstalledCLI(c *settingspkg.SsCtx, settings any) bool {
 	found, raise := mcHookInstalledRaise(c, settings)
 	if raise != "" {
-		mcFail(raise)
+		ledger.McFail(raise)
 	}
 	return found
 }
 
 // mcHookInstalledRaise is _is_hook_installed(settings): raise names what
 // Python raises on (it stops at the first plugin hooks.json that has the hook).
-func mcHookInstalledRaise(c *ssCtx, settings any) (bool, string) {
+func mcHookInstalledRaise(c *settingspkg.SsCtx, settings any) (bool, string) {
 	for _, hook := range mcOwnSessionEnd(c, settings) {
 		if cmd, ok := pyx.PtQGet(hook, "command", "").(string); ok && mcSessionEndCommand(cmd) {
 			return true, ""
 		}
 	}
-	cache := filepath.Join(c.env.ClaudeDir, "plugins", "cache")
+	cache := filepath.Join(c.Env.ClaudeDir, "plugins", "cache")
 	if !quality.PtQExists(cache) {
 		return false, ""
 	}
-	for _, path := range ssQBarGlobPluginHooks(cache) {
+	for _, path := range settingspkg.SsQBarGlobPluginHooks(cache) {
 		f := platform.PtQReadJSON(path, false)
 		if f.State == platform.JsonFileBadUTF8 {
 			return false, "a plugin hooks.json is not UTF-8: " + path // UnicodeDecodeError is not caught
@@ -142,9 +145,9 @@ func mcHookInstalledRaise(c *ssCtx, settings any) (bool, string) {
 }
 
 func runCheckHook([]string) int {
-	return mcWithContext(func(c *ssCtx, _ *strings.Builder) int {
-		if ssIsRegular(ssSettingsPath(c)) && platform.PtQReadJSON(ssSettingsPath(c), true).State == platform.JsonFileBadUTF8 {
-			mcFail("settings.json is not UTF-8") // UnicodeDecodeError is not caught: a traceback
+	return mcWithContext(func(c *settingspkg.SsCtx, _ *strings.Builder) int {
+		if settingspkg.SsIsRegular(settingspkg.SsSettingsPath(c)) && platform.PtQReadJSON(settingspkg.SsSettingsPath(c), true).State == platform.JsonFileBadUTF8 {
+			ledger.McFail("settings.json is not UTF-8") // UnicodeDecodeError is not caught: a traceback
 		}
 		settings, _ := mcRegularSettings(c)
 		if mcHookInstalledCLI(c, settings) {
@@ -155,13 +158,13 @@ func runCheckHook([]string) int {
 }
 
 // mcBackupSettings is the copy2 into CLAUDE_DIR/_backups/token-optimizer.
-func mcBackupSettings(c *ssCtx, prefix string) (string, bool) {
-	dir := filepath.Join(c.env.ClaudeDir, "_backups", "token-optimizer")
+func mcBackupSettings(c *settingspkg.SsCtx, prefix string) (string, bool) {
+	dir := filepath.Join(c.Env.ClaudeDir, "_backups", "token-optimizer")
 	if os.MkdirAll(dir, 0o777) != nil {
 		return "", false
 	}
-	dest := filepath.Join(dir, "settings.json."+prefix+"-"+quality.LocalNaive(c.env, time.Now()).Format("20060102-150405"))
-	path := ssSettingsPath(c)
+	dest := filepath.Join(dir, "settings.json."+prefix+"-"+quality.LocalNaive(c.Env, time.Now()).Format("20060102-150405"))
+	path := settingspkg.SsSettingsPath(c)
 	if !quality.PtQExists(path) {
 		return dest, true
 	}
@@ -180,28 +183,28 @@ func mcBackupSettings(c *ssCtx, prefix string) (string, bool) {
 // ---- setup-hook ---------------------------------------------------------------
 
 func runSetupHook(args []string) int {
-	dry := containsStr(args, "--dry-run")
-	uninstall := containsStr(args, "--uninstall")
-	return mcWithContext(func(c *ssCtx, out *strings.Builder) int {
+	dry := settingspkg.ContainsStr(args, "--dry-run")
+	uninstall := settingspkg.ContainsStr(args, "--uninstall")
+	return mcWithContext(func(c *settingspkg.SsCtx, out *strings.Builder) int {
 		code := mcSetupHook(c, out, dry, uninstall)
 		mcFlushWarnings(c)
 		return code
 	})
 }
 
-func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
+func mcSetupHook(c *settingspkg.SsCtx, out *strings.Builder, dry, uninstall bool) int {
 	line := func(s string) { out.WriteString(s + "\n") }
-	path := ssSettingsPath(c)
+	path := settingspkg.SsSettingsPath(c)
 	settings := pyx.JsonObj{}
 	if quality.PtQExists(path) {
-		if !ssIsRegular(path) {
+		if !settingspkg.SsIsRegular(path) {
 			line("[Error] Could not read " + path + ": it is not a regular file.")
 			return 1
 		}
 		f := platform.PtQReadJSON(path, true)
 		switch f.State {
 		case platform.JsonFileBadUTF8:
-			mcFail("settings.json is not UTF-8") // UnicodeDecodeError is not caught: a traceback
+			ledger.McFail("settings.json is not UTF-8") // UnicodeDecodeError is not caught: a traceback
 		case platform.JsonFileOK:
 		default:
 			// Python prints the JSONDecodeError / OSError text, not reproduced.
@@ -213,16 +216,16 @@ func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 		}
 		settings = o
 	}
-	c.settings.snapshot = nil // setup_hook reads without recording a snapshot
+	c.Settings.Snapshot = nil // setup_hook reads without recording a snapshot
 
 	if uninstall {
-		mine := ssObjCopy(settings)
+		mine := settingspkg.SsObjCopy(settings)
 		removed := 0
 		if hooks, isObj := pyx.PtQGet(settings, "hooks", nil).(pyx.JsonObj); isObj {
-			owner := &ssHHealOwner{c: c, shapes: ssHHealSessionEndShapes}
-			kept, dropped, _ := ssHHealMapGroups(hooks, "SessionEnd", func(group, hook pyx.JsonObj) (any, bool, bool) {
+			owner := &settingspkg.SsHHealOwner{C: c, Shapes: settingspkg.SsHHealSessionEndShapes}
+			kept, dropped, _ := settingspkg.SsHHealMapGroups(hooks, "SessionEnd", func(group, hook pyx.JsonObj) (any, bool, bool) {
 				cmd, ok := pyx.PtQGet(hook, "command", "").(string)
-				drop := ok && pyx.ReSearch(ssSessionEndCmdRe(), cmd) != nil && owner.owns("SessionEnd", group, hook)
+				drop := ok && pyx.ReSearch(settingspkg.SsSessionEndCmdRe(), cmd) != nil && owner.Owns("SessionEnd", group, hook)
 				return hook, !drop, false
 			})
 			removed = dropped
@@ -240,9 +243,9 @@ func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 		}
 		backup, ok := mcBackupSettings(c, "pre-hook-uninstall")
 		if !ok {
-			mcFail("could not back up settings.json") // mkdir / copy2 raise: a traceback
+			ledger.McFail("could not back up settings.json") // mkdir / copy2 raise: a traceback
 		}
-		if !ssWriteSettingsUser(c, mine) {
+		if !settingspkg.SsWriteSettingsUser(c, mine) {
 			c.Warn("[Error] settings.json write was refused; no SessionEnd hooks were removed.\n")
 			return 0
 		}
@@ -253,7 +256,7 @@ func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 	}
 
 	installed := mcHookInstalledCLI(c, settings)
-	if ssIsRunningFromPluginCache(c) || ssIsPluginInstalled(c) {
+	if settingspkg.SsIsRunningFromPluginCache(c) || settingspkg.SsIsPluginInstalled(c) {
 		if installed {
 			line("[Token Optimizer] SessionEnd hook active via plugin hooks.json. Nothing to do.")
 		} else {
@@ -262,7 +265,7 @@ func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 		return 0
 	}
 	line("[Token Optimizer] No hook written: " + ssWhyScriptInstall + ".")
-	line(mcHint(c, "  To remove an old one: python3 measure.py setup-hook --uninstall"))
+	line(settingspkg.McHint(c, "  To remove an old one: python3 measure.py setup-hook --uninstall"))
 	return 0
 }
 
@@ -279,15 +282,15 @@ func mcCompactShapes() []func(py, mp string) string {
 			func(_, mp string) string { return "python3 '" + mp + "' " + sub },
 			func(_, mp string) string { return "[ -r '" + mp + "' ] || exit 0; python3 '" + mp + "' " + sub },
 			func(py, mp string) string {
-				m := ssHHealSh(mp)
-				return "[ -r " + m + " ] || exit 0; " + ssHHealSh(py) + " " + m + " " + sub
+				m := settingspkg.SsHHealSh(mp)
+				return "[ -r " + m + " ] || exit 0; " + settingspkg.SsHHealSh(py) + " " + m + " " + sub
 			})
 	}
 	return out
 }
 
 // mcCompactStatus is _is_smart_compact_installed(settings), in mcCompactEvents order.
-func mcCompactStatus(c *ssCtx, settings pyx.JsonObj) []bool {
+func mcCompactStatus(c *settingspkg.SsCtx, settings pyx.JsonObj) []bool {
 	all := map[string][]any{}
 	add := func(v any) {
 		hooks, isObj := v.(pyx.JsonObj)
@@ -295,7 +298,7 @@ func mcCompactStatus(c *ssCtx, settings pyx.JsonObj) []bool {
 			pyx.PtQFail("hooks that is not a dict")
 		}
 		for _, kv := range hooks {
-			if !containsStr(mcCompactEvents, kv.K) {
+			if !settingspkg.ContainsStr(mcCompactEvents, kv.K) {
 				continue
 			}
 			list, isList := kv.V.([]any)
@@ -306,8 +309,8 @@ func mcCompactStatus(c *ssCtx, settings pyx.JsonObj) []bool {
 		}
 	}
 	add(pyx.PtQGet(settings, "hooks", pyx.JsonObj{}))
-	if cache := filepath.Join(c.env.ClaudeDir, "plugins", "cache"); quality.PtQExists(cache) {
-		for _, path := range ssQBarGlobPluginHooks(cache) {
+	if cache := filepath.Join(c.Env.ClaudeDir, "plugins", "cache"); quality.PtQExists(cache) {
+		for _, path := range settingspkg.SsQBarGlobPluginHooks(cache) {
 			f := platform.PtQReadJSON(path, false)
 			if f.State == platform.JsonFileBadUTF8 {
 				pyx.PtQFail("plugin hooks.json that does not decode")
@@ -340,7 +343,7 @@ func mcCompactStatus(c *ssCtx, settings pyx.JsonObj) []bool {
 					continue
 				}
 				cmd = platform.HookCmdLegacy(cmd) // a hooks.json verb reads as its script
-				if mcCompactionRunner(cmd, event) || mcIsOurCompact(c.plan.root, cmd) || strings.Contains(cmd, "measure.py") &&
+				if mcCompactionRunner(cmd, event) || mcIsOurCompact(c.Plan.Root, cmd) || strings.Contains(cmd, "measure.py") &&
 					(strings.Contains(cmd, "compact-capture") || strings.Contains(cmd, "compact-restore") ||
 						event == "SessionEnd" && (strings.Contains(cmd, "session-end-flush") || strings.Contains(cmd, "collect"))) {
 					status[i] = true
@@ -354,17 +357,19 @@ func mcCompactStatus(c *ssCtx, settings pyx.JsonObj) []bool {
 
 // mcOurCompactCommands is the four smart-compact hooks, run by the binary, in
 // mcCompactEvents order.
-func mcOurCompactCommands(root string) []string { return mcCompactCommandsFor(rpBinPath(root)) }
+func mcOurCompactCommands(root string) []string {
+	return mcCompactCommandsFor(settingspkg.RpBinPath(root))
+}
 
 func mcCompactCommandsFor(exe string) []string {
-	bin := ssHHealSh(exe)
+	bin := settingspkg.SsHHealSh(exe)
 	head := "[ -r " + bin + " ] || exit 0; " + bin + " "
 	return []string{head + "compact-capture --trigger auto", head + "compact-restore",
 		head + "compact-capture --trigger stop", head + "compact-capture --trigger end"}
 }
 
 // mcLegacyCompactExe is root's binary in the 6.0.x layout as those releases
-// wrote it into a compact line (resolved, like rpBinPath): the file may be
+// wrote it into a compact line (resolved, like settings.RpBinPath): the file may be
 // gone, so the root is resolved when the binary is not.
 func mcLegacyCompactExe(root string) string {
 	if real, ok := platform.ResolveExisting(platform.LegacyPluginExe(root)); ok {
@@ -383,33 +388,33 @@ func mcLegacyCompactExe(root string) string {
 func mcIsOurCompact(root, cmd string) bool {
 	cmd = strings.TrimSuffix(cmd, " --new-session-only")
 	cmd = strings.ReplaceAll(cmd, "/"+platform.LegacyBinDirRel+"/"+platform.LegacyBinName+".exe", "/"+platform.LegacyExeRel)
-	if containsStr(mcOurCompactCommands(root), cmd) {
+	if settingspkg.ContainsStr(mcOurCompactCommands(root), cmd) {
 		return true
 	}
-	return root != "" && containsStr(mcCompactCommandsFor(mcLegacyCompactExe(root)), cmd)
+	return root != "" && settingspkg.ContainsStr(mcCompactCommandsFor(mcLegacyCompactExe(root)), cmd)
 }
 
 func runSetupSmartCompact(args []string) int {
-	dry := containsStr(args, "--dry-run")
-	uninstall := containsStr(args, "--uninstall")
-	status := containsStr(args, "--status")
-	return mcWithContext(func(c *ssCtx, out *strings.Builder) int {
+	dry := settingspkg.ContainsStr(args, "--dry-run")
+	uninstall := settingspkg.ContainsStr(args, "--uninstall")
+	status := settingspkg.ContainsStr(args, "--status")
+	return mcWithContext(func(c *settingspkg.SsCtx, out *strings.Builder) int {
 		code := mcSmartCompact(c, out, dry, uninstall, status)
 		mcFlushWarnings(c)
 		return code
 	})
 }
 
-func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly bool) int {
+func mcSmartCompact(c *settingspkg.SsCtx, out *strings.Builder, dry, uninstall, statusOnly bool) int {
 	line := func(s string) { out.WriteString(s + "\n") }
-	path := ssSettingsPath(c)
+	path := settingspkg.SsSettingsPath(c)
 	var settings pyx.JsonObj
 	if statusOnly {
-		v, _ := ssReadSettingsChecked(c)
+		v, _ := settingspkg.SsReadSettingsChecked(c)
 		settings, _ = v.(pyx.JsonObj)
 	} else {
 		var ok bool
-		if settings, ok = mcSettingsForWrite(c); !ok {
+		if settings, ok = ledger.McSettingsForWrite(c); !ok {
 			c.Warn("[Token Optimizer] settings.json is unreadable or malformed; refusing to modify smart compaction hooks.\n")
 			return 0
 		}
@@ -432,7 +437,7 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 			line("\n  All hooks installed. Smart Compaction is active.")
 		} else {
 			line("\n  Missing: " + strings.Join(missing, ", "))
-			line(mcHint(c, "  Run: python3 measure.py setup-smart-compact"))
+			line(settingspkg.McHint(c, "  Run: python3 measure.py setup-smart-compact"))
 		}
 		line("")
 		return 0
@@ -443,7 +448,7 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 		return 0
 	}
 
-	if ssIsRunningFromPluginCache(c) || ssIsRunningFromSyncedPlugin(c) || ssIsPluginInstalled(c) {
+	if settingspkg.SsIsRunningFromPluginCache(c) || settingspkg.SsIsRunningFromSyncedPlugin(c) || settingspkg.SsIsPluginInstalled(c) {
 		all := true
 		for _, ok := range current {
 			all = all && ok
@@ -457,9 +462,9 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 	}
 
 	// Only a script install writes hooks, so only it builds the commands.
-	commands := mcOurCompactCommands(c.plan.root)
+	commands := mcOurCompactCommands(c.Plan.Root)
 	before := ssQBarContextsOf(settings)
-	mine := ssDeepCopy(settings).(pyx.JsonObj)
+	mine := settingspkg.SsDeepCopy(settings).(pyx.JsonObj)
 	hooks := pyx.JsonObj{}
 	if v, has := pyx.JsonObjGet(mine, "hooks"); has {
 		h, isObj := v.(pyx.JsonObj)
@@ -548,7 +553,7 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 		line("\n  Settings file: " + path)
 		line("  Hook commands:")
 		for i, event := range mcCompactEvents {
-			if containsStr(installed, event) {
+			if settingspkg.ContainsStr(installed, event) {
 				line("    " + event + ": " + commands[i])
 			}
 		}
@@ -570,10 +575,10 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 	if v := pyx.PtQGet(mine, "compactInstructions", ""); pyx.PyTruthy(v) {
 		if _, isStr := v.(string); !isStr {
 			// Python writes the hooks, then crashes on existing.rstrip().
-			mcFail("compactInstructions in settings.json is not a string; fix or remove it first")
+			ledger.McFail("compactInstructions in settings.json is not a string; fix or remove it first")
 		}
 	}
-	if !ssWriteSettingsUser(c, mine) {
+	if !settingspkg.SsWriteSettingsUser(c, mine) {
 		c.Warn("[Error] settings.json write was refused; smart compact hooks were not installed.\n")
 		return 0
 	}
@@ -591,22 +596,22 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 	line("    SessionStart hook:    Restores what was lost after compaction")
 	line("    Stop hook:            Saves checkpoint when session ends normally")
 	line("    SessionEnd hook:      Saves checkpoint on /clear or termination")
-	line("\n  Checkpoints stored in: " + quality.CheckpointDir(c.env))
-	line(mcHint(c, "  To remove: python3 measure.py setup-smart-compact --uninstall"))
+	line("\n  Checkpoints stored in: " + quality.CheckpointDir(c.Env))
+	line(settingspkg.McHint(c, "  To remove: python3 measure.py setup-smart-compact --uninstall"))
 	return 0
 }
 
 // mcSmartCompactRemove is the --uninstall branch.
-func mcSmartCompactRemove(c *ssCtx, line func(string), settings pyx.JsonObj, dry bool) {
-	mine := ssObjCopy(settings)
+func mcSmartCompactRemove(c *settingspkg.SsCtx, line func(string), settings pyx.JsonObj, dry bool) {
+	mine := settingspkg.SsObjCopy(settings)
 	removed := 0
 	if hooks, isObj := pyx.PtQGet(settings, "hooks", nil).(pyx.JsonObj); isObj {
-		owner := &ssHHealOwner{c: c, shapes: mcCompactShapes()}
+		owner := &settingspkg.SsHHealOwner{C: c, Shapes: mcCompactShapes()}
 		for _, event := range mcCompactEvents {
-			kept, dropped, _ := ssHHealMapGroups(hooks, event, func(group, hook pyx.JsonObj) (any, bool, bool) {
+			kept, dropped, _ := settingspkg.SsHHealMapGroups(hooks, event, func(group, hook pyx.JsonObj) (any, bool, bool) {
 				cmd, ok := pyx.PtQGet(hook, "command", nil).(string)
 				drop := ok && (strings.Contains(cmd, "compact-capture") || strings.Contains(cmd, "compact-restore")) &&
-					(mcIsOurCompact(c.plan.root, cmd) || owner.owns(event, group, hook))
+					(mcIsOurCompact(c.Plan.Root, cmd) || owner.Owns(event, group, hook))
 				return hook, !drop, false
 			})
 			hooks = kept
@@ -616,7 +621,7 @@ func mcSmartCompactRemove(c *ssCtx, line func(string), settings pyx.JsonObj, dry
 	}
 	n := pyx.Itoa64(int64(removed))
 	if dry {
-		line("\n  [Dry run] Would remove " + n + " smart compact hook(s) from " + ssSettingsPath(c))
+		line("\n  [Dry run] Would remove " + n + " smart compact hook(s) from " + settingspkg.SsSettingsPath(c))
 		line("  Run without --dry-run to apply.\n")
 		return
 	}
@@ -629,12 +634,12 @@ func mcSmartCompactRemove(c *ssCtx, line func(string), settings pyx.JsonObj, dry
 				if user != "" {
 					mine = quality.JsonObjSet(mine, "compactInstructions", user)
 				} else {
-					mine = ssObjDel(mine, "compactInstructions")
+					mine = settingspkg.SsObjDel(mine, "compactInstructions")
 				}
 			}
 		}
 	}
-	if !ssMisc2WriteRemovingAs(c, mine, "compactInstructions", true) {
+	if !settingspkg.SsMisc2WriteRemovingAs(c, mine, "compactInstructions", true) {
 		c.Warn("[Error] settings.json write was refused; smart compact hooks were not removed.\n")
 		return
 	}

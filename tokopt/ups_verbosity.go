@@ -29,6 +29,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -98,7 +102,7 @@ func upsConciseStyleActive(e *platform.Env) bool {
 	if !isStr {
 		return false
 	}
-	cleaned := ssStructLower(pyx.StripSpace(s))
+	cleaned := settings.SsStructLower(pyx.StripSpace(s))
 	if cleaned == "" {
 		return false
 	}
@@ -189,7 +193,7 @@ func upsRequestOutputs(path string) (before, outs []int64, ok bool) {
 func upsSavingsRowFor(e *platform.Env, eventType string, tokens int64, sid, detail string) *upsSavingsRow {
 	model, ok := quality.ResolveSessionModelTier12(e, sid)
 	if !ok {
-		m, ok := prrTrendsModel()
+		m, ok := codemap.PrrTrendsModel()
 		if !ok {
 			pyx.PtQFail("session model from the trends view")
 		}
@@ -200,7 +204,7 @@ func upsSavingsRowFor(e *platform.Env, eventType string, tokens int64, sid, deta
 	default:
 		model = "sonnet"
 	}
-	tables := ptQEnvUpsPriceTables(e, quality.PricingTier(e))
+	tables := codemap.PtQEnvUpsPriceTables(e, quality.PricingTier(e))
 	card, has := tables.Models[model]
 	if !has {
 		card = tables.Models["sonnet"]
@@ -239,17 +243,8 @@ func (r *upsSavingsRow) write(e *platform.Env) {
 	if !ok {
 		return
 	}
-	store.TrendsWriteOrSpool(path, ptSavingsRow(r.eventType, r.tokens, r.cost, r.sid, r.uuid, r.detail, r.model,
+	store.TrendsWriteOrSpool(path, checkpoint.PtSavingsRow(r.eventType, r.tokens, r.cost, r.sid, r.uuid, r.detail, r.model,
 		r.unjoinable, platform.PtRunOrigin()))
-}
-
-// ptSavingsRow is one savings_events row of _log_savings_event, stamped now.
-func ptSavingsRow(eventType string, tokens int64, cost float64, sid string, uuid any, detail, model string,
-	unjoinable int64, origin string) *store.TrendsRow {
-	return &store.TrendsRow{Table: "savings_events",
-		Cols: []string{"timestamp", "event_type", "tokens_saved", "cost_saved_usd", "session_id", "session_uuid",
-			"detail", "model", "unjoinable", "origin"},
-		Vals: []any{pyx.PtPyNowISO(time.Now()), eventType, tokens, cost, sid, uuid, detail, model, unjoinable, origin}}
 }
 
 // upsCalibrate plans _calibrate_prior_verbosity_nudges(session_id, filepath).
@@ -558,7 +553,7 @@ func (v *upsVerbosity) run() string {
 	if v.payload == "" {
 		return ""
 	}
-	ptBook(func() { v.steer.write(v.e) }) // booked once the nudge reached the host
+	checkpoint.PtBook(func() { v.steer.write(v.e) }) // booked once the nudge reached the host
 	if v.cacheJSON != "" {
 		_ = os.WriteFile(v.cachePath, []byte(v.cacheJSON), 0o666)
 	}

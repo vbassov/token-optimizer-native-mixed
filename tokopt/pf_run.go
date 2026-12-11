@@ -31,6 +31,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -52,21 +56,21 @@ func pfEligible(scriptRel string, scriptArgs []string) bool {
 }
 
 // runFanout is the pre-fanout checkpoint hook.
-func runFanout(plan hookPlan, _ []string) int {
+func runFanout(plan settings.HookPlan, _ []string) int {
 	now := time.Now()
-	in := rgNativeStdin(pfStdinCap)
+	in := codemap.RgNativeStdin(pfStdinCap)
 	if in == nil {
-		return rgSkip("fanout", "no_stdin", now)
+		return codemap.RgSkip("fanout", "no_stdin", now)
 	}
 	platform.PtWhy = ""
-	if !in.eof {
-		return rgSkip("fanout", "stdin", now)
+	if !in.Eof {
+		return codemap.RgSkip("fanout", "stdin", now)
 	}
-	if pfNativeTo(pfPayload(in.buf), now) {
-		hookTrace("fanout-native")
+	if pfNativeTo(pfPayload(in.Buf), now) {
+		codemap.HookTrace("fanout-native")
 		return 0
 	}
-	return rgSkip("fanout", platform.PtHandOffReason("plan"), now)
+	return codemap.RgSkip("fanout", platform.PtHandOffReason("plan"), now)
 }
 
 // pfPayload: Python reads 64 KiB of stdin, so a longer payload is cut, does
@@ -81,7 +85,7 @@ func pfPayload(buf []byte) []byte {
 // pfNativeTo runs one payload; false = hand off (nothing was written).
 func pfNativeTo(data []byte, now time.Time) bool {
 	var j *pfJob
-	if !rgSafe(func() bool {
+	if !codemap.RgSafe(func() bool {
 		var ok bool
 		j, ok = pfPlan(data, pfMilestone, now)
 		return ok
@@ -239,8 +243,8 @@ func pfModelFill(result pyx.JsonObj) any {
 func (j *pfJob) run() {
 	redact.RdCustomReset()
 	if secs, on := pfBudgetSeconds(); on {
-		dl := startPtDeadline(secs, io.Discard) // the entry budget is silent (message=b"")
-		defer cancel(dl)
+		dl := checkpoint.StartPtDeadline(secs, io.Discard) // the entry budget is silent (message=b"")
+		defer checkpoint.Cancel(dl)
 	}
 	j.capture()
 }

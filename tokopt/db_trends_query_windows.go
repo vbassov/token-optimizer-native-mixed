@@ -20,6 +20,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -417,16 +419,16 @@ func dbTrendsQuery(c *dbcore.DbCtx, db *platform.SqlDB, days int) pyx.JsonObj {
 		haveWorst := false
 		for i, sd := range d.details {
 			details[i] = sd
-			cost := ssStructObjVal(sd, "cost_usd")
+			cost := settings.SsStructObjVal(sd, "cost_usd")
 			cn, _ := pyx.PtQNumOf(cost)
 			if !cn.Truthy() {
 				cn = pyx.Fl(0)
 			}
 			costs = append(costs, pyx.Fl(cn.Float()))
-			dp = pyx.AddN(pyx.I(dp), pyx.I(dbTrendsInt(ssStructObjVal(sd, "cost_priced_tokens")))).I
-			du = pyx.AddN(pyx.I(du), pyx.I(dbTrendsInt(ssStructObjVal(sd, "cost_unpriced_tokens")))).I
-			measured := pyx.PtQTruthy(ssStructObjVal(sd, "quality_measured"))
-			if score := ssStructObjVal(sd, "quality_score"); measured && score != nil {
+			dp = pyx.AddN(pyx.I(dp), pyx.I(dbTrendsInt(settings.SsStructObjVal(sd, "cost_priced_tokens")))).I
+			du = pyx.AddN(pyx.I(du), pyx.I(dbTrendsInt(settings.SsStructObjVal(sd, "cost_unpriced_tokens")))).I
+			measured := pyx.PtQTruthy(settings.SsStructObjVal(sd, "quality_measured"))
+			if score := settings.SsStructObjVal(sd, "quality_score"); measured && score != nil {
 				f, st := pyx.FloatAny(score)
 				switch st {
 				case pyx.FloatOK:
@@ -437,7 +439,7 @@ func dbTrendsQuery(c *dbcore.DbCtx, db *platform.SqlDB, days int) pyx.JsonObj {
 				}
 				scores = append(scores, pyx.Fl(f))
 			}
-			if grade := ssStructObjVal(sd, "quality_grade"); measured && pyx.PtQTruthy(grade) {
+			if grade := settings.SsStructObjVal(sd, "quality_grade"); measured && pyx.PtQTruthy(grade) {
 				rank := 999
 				switch g := grade.(type) {
 				case string:
@@ -587,7 +589,7 @@ func dbTrendsHas(d pyx.JsonObj, k string) bool { _, ok := pyx.JsonObjGet(d, k); 
 
 // dbTrendsUseDir is used_skills.add(name_to_dir[s]).
 func dbTrendsUseDir(used map[string]bool, nameToDir pyx.JsonObj, s string) {
-	switch v := ssStructObjVal(nameToDir, s).(type) {
+	switch v := settings.SsStructObjVal(nameToDir, s).(type) {
 	case string:
 		used[v] = true
 	case []any, pyx.JsonObj:
@@ -688,8 +690,8 @@ func dbTrendsQualityFields(c *dbcore.DbCtx, jsonlPath any) pyx.JsonObj {
 		pyx.PtQFail("db_trends_jsonl_path_not_str")
 	}
 	sv, _ := pyx.JsonObjGet(qc, "score_version")
-	if sv != nil && ssPyEqual(sv, json.Number("3")) {
-		if sf, _ := pyx.JsonObjGet(qc, "session_file"); sf != nil && ssPyEqual(sf, name) {
+	if sv != nil && settings.SsPyEqual(sv, json.Number("3")) {
+		if sf, _ := pyx.JsonObjGet(qc, "session_file"); sf != nil && settings.SsPyEqual(sf, name) {
 			score, _ := pyx.JsonObjGet(qc, "score")
 			grade, has := pyx.JsonObjGet(qc, "grade")
 			if !has {
@@ -1007,10 +1009,10 @@ func dbTrendsPriceRow(c *dbcore.DbCtx, sr []any, tier string) dbTrendsPriced {
 // timestamp.
 func dbTrendsSnapshots(c *dbcore.DbCtx) []any {
 	out := []any{}
-	if !ssStructExists(c.SnapshotDir) {
+	if !settings.SsStructExists(c.SnapshotDir) {
 		return out
 	}
-	names, _ := ssStructListDir(c.SnapshotDir)
+	names, _ := settings.SsStructListDir(c.SnapshotDir)
 	var matched []string
 	for _, n := range names {
 		low := strings.ToLower(n)

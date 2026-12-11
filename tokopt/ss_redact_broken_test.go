@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -18,15 +20,15 @@ func TestSsRedactionBrokenPatternsHide(t *testing.T) {
 	t.Cleanup(redact.RdCustomReset)
 	secret := "AKIA" + strings.Repeat("A", 16)
 
-	c := &ssCtx{env: &platform.Env{}}
-	if got := ssHHealEchoCommand(c, "run --key "+secret, 200); got != "(command not shown)" {
+	c := &settings.SsCtx{Env: &platform.Env{}}
+	if got := settings.SsHHealEchoCommand(c, "run --key "+secret, 200); got != "(command not shown)" {
 		t.Errorf("echo = %q", got)
 	}
-	s := &ssScrubber{c: &ssCtx{env: &platform.Env{}}}
-	if !s.flagged("run --key " + secret) {
+	s := &settings.SsScrubber{C: &settings.SsCtx{Env: &platform.Env{}}}
+	if !s.Flagged("run --key " + secret) {
 		t.Error("a built-in secret was not flagged")
 	}
-	if s.flagged("run the tests") {
+	if s.Flagged("run the tests") {
 		t.Error("plain text was flagged")
 	}
 }

@@ -22,6 +22,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -164,7 +166,7 @@ func mtAttentionTarget(e *platform.Env, args []string, line func(string)) ([]*mt
 		arg = filepath.Join(e.ClaudeDir, "CLAUDE.md")
 	}
 	fp := mtExpandUser(arg)
-	if !ssStructExists(fp) {
+	if !settings.SsStructExists(fp) {
 		line("[Error] File not found: " + fp)
 		return nil, fp, false
 	}
@@ -188,7 +190,7 @@ func mtSectionCounts(sections []*mtSection) ([]string, []int64) {
 // ---- attention-score ------------------------------------------------------------------
 
 func runAttentionScore(args []string) int {
-	asJSON := containsStr(args, "--json")
+	asJSON := settings.ContainsStr(args, "--json")
 	return mcRun(func(e *platform.Env, out *strings.Builder) int {
 		line := func(s string) { out.WriteString(s + "\n") }
 		sections, fp, ok := mtAttentionTarget(e, args, line)
@@ -285,7 +287,7 @@ func runAttentionScore(args []string) int {
 // ---- attention-optimize ---------------------------------------------------------------
 
 func runAttentionOptimize(args []string) int {
-	apply := containsStr(args, "--apply")
+	apply := settings.ContainsStr(args, "--apply")
 	return mcRun(func(e *platform.Env, out *strings.Builder) int {
 		line := func(s string) { out.WriteString(s + "\n") }
 		scored, fp, ok := mtAttentionTarget(e, args, line)

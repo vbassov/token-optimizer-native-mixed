@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package settings
 
 import (
 	"bytes"
@@ -260,7 +260,7 @@ func TestReplaceFileIfRechecksBeforeRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer holder.Close()
-	want := ssSettingsFileIdentity(dest)
+	want := SsSettingsFileIdentity(dest)
 	calls := 0
 	check := func() bool {
 		calls++
@@ -270,7 +270,7 @@ func TestReplaceFileIfRechecksBeforeRetry(t *testing.T) {
 			}
 			_ = holder.Close()
 		}
-		return ssSettingsFileIdentity(dest).equal(want)
+		return SsSettingsFileIdentity(dest).equal(want)
 	}
 	err = platform.ReplaceFileIf(src, dest, check)
 	if !errors.Is(err, platform.ErrReplaceTargetChanged) {

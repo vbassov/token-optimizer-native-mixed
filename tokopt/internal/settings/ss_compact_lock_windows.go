@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package settings
 
 // ss_compact_lock_windows.go: hook_provenance._exclusive(lock_path, timeout)
 // on Windows: msvcrt.locking(fd, LK_NBLCK, 1) on byte 0, retried every 10 ms
@@ -15,10 +15,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// ssResetLock takes the lock; held=false when it stayed busy until the
+// SsResetLock takes the lock; held=false when it stayed busy until the
 // deadline or the lock file is unusable (not a regular file, cannot open).
 // release must be called when held.
-func ssResetLock(path string, timeout time.Duration) (release func(), held bool) {
+func SsResetLock(path string, timeout time.Duration) (release func(), held bool) {
 	if _, err := os.Lstat(path); err == nil {
 		if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
 			return nil, false

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
@@ -629,7 +631,7 @@ func ptCompressGitLs(re *ptGitRegexps, output, command string) string {
 
 // ptFeatureForCommand is command_compress_extra.feature_for_command ("" = None).
 func ptFeatureForCommand(command, output string) string {
-	toks, err := ptShlexSplit(command)
+	toks, err := settings.PtShlexSplit(command)
 	if err != nil {
 		return ""
 	}

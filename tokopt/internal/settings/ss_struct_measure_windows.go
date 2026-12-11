@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package settings
 
 // ss_struct_measure_windows.go: audit.measure_components()
 // (skills/token-optimizer/scripts/_measure/audit.py 655-1154) and what it
@@ -33,7 +33,7 @@ import (
 
 // ssStructM is the facade state measure_components reads.
 type ssStructM struct {
-	c      *ssCtx
+	c      *SsCtx
 	e      *platform.Env
 	claude string // CLAUDE_DIR
 	home   string // HOME (Path.home())
@@ -51,16 +51,16 @@ var ssStructRealHome = func() string {
 	return p
 }
 
-// newSSStructM: nil when Path.cwd() raises (measure_components raises then).
-func newSSStructM(c *ssCtx) *ssStructM {
-	if c.env.Cwd == "" {
+// NewSSStructM: nil when Path.cwd() raises (measure_components raises then).
+func NewSSStructM(c *SsCtx) *ssStructM {
+	if c.Env.Cwd == "" {
 		return nil
 	}
 	home, _ := platform.UserHome()
 	if home == "" {
 		pyx.PtQFail("Path.home() without USERPROFILE")
 	}
-	return &ssStructM{c: c, e: c.env, claude: c.env.ClaudeDir, home: ssStructPathlib(home), cwd: c.env.Cwd}
+	return &ssStructM{c: c, e: c.Env, claude: c.Env.ClaudeDir, home: SsStructPathlib(home), cwd: c.Env.Cwd}
 }
 
 const ssStructClaudeMDOverhead = 75
@@ -71,10 +71,10 @@ func ssStructFileComp(path string, exists bool, tokens int64) pyx.JsonObj {
 }
 
 // measure is measure_components().
-func (m *ssStructM) measure() pyx.JsonObj {
+func (m *ssStructM) Measure() pyx.JsonObj {
 	comps := pyx.JsonObj{}
 	seen := map[string]bool{}
-	realKey := func(p string) string { return ssStructLower(platform.ResolveLoose(p)) }
+	realKey := func(p string) string { return SsStructLower(platform.ResolveLoose(p)) }
 
 	for _, nm := range []struct{ name, path string }{
 		{"claude_md_global", filepath.Join(m.claude, "CLAUDE.md")},
@@ -86,11 +86,11 @@ func (m *ssStructM) measure() pyx.JsonObj {
 				{K: "lines", V: int64(0)}, {K: "note", V: "duplicate (symlink)"}})
 			continue
 		}
-		exists := ssStructExists(nm.path)
+		exists := SsStructExists(nm.path)
 		if exists {
 			seen[real] = true
 		}
-		raw := ssStructTokensFromFile(nm.path)
+		raw := SsStructTokensFromFile(nm.path)
 		tok := raw
 		if exists && raw > 0 {
 			tok = raw + ssStructClaudeMDOverhead
@@ -101,7 +101,7 @@ func (m *ssStructM) measure() pyx.JsonObj {
 	// Project CLAUDE.md files in cwd and up to three parents.
 	homes := []string{m.home}
 	if real := ssStructRealHome(); real != "" {
-		homes = append(homes, ssStructPathlib(real))
+		homes = append(homes, SsStructPathlib(real))
 	}
 	walk := append([]string{m.cwd}, ssStructPureParents(m.cwd)...)
 	if len(walk) > 4 {
@@ -123,7 +123,7 @@ func (m *ssStructM) measure() pyx.JsonObj {
 			{"claude_md_project_" + name, filepath.Join(parent, "CLAUDE.md")},
 			{"claude_md_project_" + name + "_dotclaude", filepath.Join(parent, ".claude", "CLAUDE.md")},
 		} {
-			if !ssStructExists(cand.path) {
+			if !SsStructExists(cand.path) {
 				continue
 			}
 			real := realKey(cand.path)
@@ -131,7 +131,7 @@ func (m *ssStructM) measure() pyx.JsonObj {
 				continue
 			}
 			seen[real] = true
-			raw := ssStructTokensFromFile(cand.path)
+			raw := SsStructTokensFromFile(cand.path)
 			tok := raw
 			if raw > 0 {
 				tok = raw + ssStructClaudeMDOverhead
@@ -142,15 +142,15 @@ func (m *ssStructM) measure() pyx.JsonObj {
 
 	// MEMORY.md: the HOME project, then a confident cwd match.
 	projectsBase := filepath.Join(m.claude, "projects")
-	homeProject := upsEncodeProjectDir(m.home)
+	homeProject := UpsEncodeProjectDir(m.home)
 	cands := []string{filepath.Join(projectsBase, homeProject, "memory", "MEMORY.md")}
-	if pd, ok := m.findProjectsDir(false); ok && quality.PtQPathName(pd) != homeProject {
+	if pd, ok := m.FindProjectsDir(false); ok && quality.PtQPathName(pd) != homeProject {
 		cands = append(cands, filepath.Join(pd, "memory", "MEMORY.md"))
 	}
 	mem := pyx.JsonObj{{K: "path", V: ""}, {K: "exists", V: false}, {K: "tokens", V: int64(0)}, {K: "lines", V: int64(0)}}
 	for _, cand := range cands {
-		if ssStructExists(cand) {
-			mem = pyx.JsonObj{{K: "path", V: cand}, {K: "exists", V: true}, {K: "tokens", V: ssStructTokensFromFile(cand)}, {K: "lines", V: ssStructCountLines(cand)}}
+		if SsStructExists(cand) {
+			mem = pyx.JsonObj{{K: "path", V: cand}, {K: "exists", V: true}, {K: "tokens", V: SsStructTokensFromFile(cand)}, {K: "lines", V: ssStructCountLines(cand)}}
 			break
 		}
 	}
@@ -169,9 +169,9 @@ func (m *ssStructM) measure() pyx.JsonObj {
 
 // findProjectsDir is runtime.find_projects_dir(allow_mtime_guess=guess)
 // without a payload cwd or transcript.
-func (m *ssStructM) findProjectsDir(guess bool) (string, bool) {
+func (m *ssStructM) FindProjectsDir(guess bool) (string, bool) {
 	base := filepath.Join(m.claude, "projects")
-	if !ssStructExists(base) {
+	if !SsStructExists(base) {
 		return "", false
 	}
 	bases := []string{m.cwd}
@@ -179,12 +179,12 @@ func (m *ssStructM) findProjectsDir(guess bool) (string, bool) {
 		bases = append(bases, v)
 	}
 	for _, b := range bases {
-		texts := []string{ssStructUnvirtualize(b)}
+		texts := []string{SsStructUnvirtualize(b)}
 		if raw := b; raw != texts[0] {
 			texts = append(texts, raw)
 		}
 		for _, text := range texts {
-			if p := filepath.Join(base, upsEncodeProjectDir(text)); ssStructExists(p) {
+			if p := filepath.Join(base, UpsEncodeProjectDir(text)); SsStructExists(p) {
 				return p, true
 			}
 			// PureWindowsPath and WindowsPath parse alike on Windows.
@@ -193,7 +193,7 @@ func (m *ssStructM) findProjectsDir(guess bool) (string, bool) {
 				parents = parents[:5]
 			}
 			for _, par := range parents {
-				if p := filepath.Join(base, upsEncodeProjectDir(par)); ssStructExists(p) {
+				if p := filepath.Join(base, UpsEncodeProjectDir(par)); SsStructExists(p) {
 					return p, true
 				}
 			}
@@ -202,14 +202,14 @@ func (m *ssStructM) findProjectsDir(guess bool) (string, bool) {
 	if !guess {
 		return "", false
 	}
-	names, ok := ssStructListDir(base)
+	names, ok := SsStructListDir(base)
 	if !ok {
-		ssStructRaiseNow("OSError: iterdir")
+		SsStructRaiseNow("OSError: iterdir")
 	}
 	best, bestM, have := "", 0.0, false
 	for _, n := range names {
 		p := filepath.Join(base, n)
-		if !ssStructIsDir(p) {
+		if !SsStructIsDir(p) {
 			continue
 		}
 		mt := 0.0
@@ -230,7 +230,7 @@ func (m *ssStructM) findProjectsDir(guess bool) (string, bool) {
 // projectClaudeDir is runtime._project_claude_dir() ("" for None).
 func (m *ssStructM) projectClaudeDir() string {
 	p := filepath.Join(m.cwd, ".claude")
-	if ssStructIsDir(p) && !ssStructIsLink(p) {
+	if SsStructIsDir(p) && !SsStructIsLink(p) {
 		return p
 	}
 	return ""
@@ -240,7 +240,7 @@ func (m *ssStructM) projectClaudeDir() string {
 func (m *ssStructM) scanDirs(sub string) []string {
 	dirs := []string{filepath.Join(m.claude, sub)}
 	if proj := m.projectClaudeDir(); proj != "" {
-		if ssStructLower(platform.ResolveLoose(proj)) != ssStructLower(platform.ResolveLoose(m.claude)) {
+		if SsStructLower(platform.ResolveLoose(proj)) != SsStructLower(platform.ResolveLoose(m.claude)) {
 			dirs = append(dirs, filepath.Join(proj, sub))
 		}
 	}
@@ -251,7 +251,7 @@ func (m *ssStructM) scanDirs(sub string) []string {
 
 // ssStructDescLength is audit._get_frontmatter_description_length.
 func ssStructDescLength(p string) int64 {
-	s, ok := ssStructReadText(p)
+	s, ok := SsStructReadText(p)
 	if !ok {
 		return 0
 	}
@@ -308,7 +308,7 @@ func ssStructStrList(xs []string) []any {
 // skillDetail is the per-skill detail block of measure_components.
 func ssStructSkillDetail(item, name string, fmTokens, descLen int64, nameToDir, dirToName *pyx.JsonObj) pyx.JsonObj {
 	d := pyx.JsonObj{{K: "name", V: name}, {K: "frontmatter_tokens", V: fmTokens}, {K: "description_chars", V: descLen}}
-	if names, ok := ssStructListDir(item); ok {
+	if names, ok := SsStructListDir(item); ok {
 		var kids []string
 		for _, n := range names {
 			if !strings.HasPrefix(n, ".") {
@@ -384,22 +384,22 @@ func (m *ssStructM) skills(comps *pyx.JsonObj) {
 	detail := pyx.JsonObj{}
 	nameToDir, dirToName := pyx.JsonObj{}, pyx.JsonObj{}
 	for _, sdir := range m.scanDirs("skills") {
-		if !ssStructExists(sdir) {
+		if !SsStructExists(sdir) {
 			continue
 		}
-		kids, ok := ssStructListDir(sdir)
+		kids, ok := SsStructListDir(sdir)
 		if !ok {
-			ssStructRaiseNow("OSError: iterdir skills")
+			SsStructRaiseNow("OSError: iterdir skills")
 		}
 		for _, n := range ssStructSortNames(kids) {
 			item := filepath.Join(sdir, n)
 			skillMD := filepath.Join(item, "SKILL.md")
-			if !ssStructIsDir(item) || !ssStructExists(skillMD) {
+			if !SsStructIsDir(item) || !SsStructExists(skillMD) {
 				continue
 			}
 			count++
 			names = append(names, n)
-			fm := ssStructTokensFromFrontmatter(skillMD)
+			fm := SsStructTokensFromFrontmatter(skillMD)
 			tokens += fm
 			desc := ssStructDescLength(skillMD)
 			if desc > 1536 {
@@ -423,19 +423,19 @@ func (m *ssStructM) agents(comps *pyx.JsonObj) {
 	var count, tokens int64
 	var names []string
 	for _, adir := range m.scanDirs("agents") {
-		if !ssStructExists(adir) {
+		if !SsStructExists(adir) {
 			continue
 		}
-		kids, ok := ssStructListDir(adir)
+		kids, ok := SsStructListDir(adir)
 		if !ok {
 			continue // OSError caught
 		}
 		for _, n := range ssStructSortNames(kids) {
 			p := filepath.Join(adir, n)
-			if ssStructIsFile(p) && ssStructSuffix(n) == ".md" {
+			if SsStructIsFile(p) && ssStructSuffix(n) == ".md" {
 				count++
 				names = append(names, platform.PathStem(n))
-				tokens += ssStructTokensFromFrontmatter(p)
+				tokens += SsStructTokensFromFrontmatter(p)
 			}
 		}
 	}
@@ -444,7 +444,7 @@ func (m *ssStructM) agents(comps *pyx.JsonObj) {
 
 // ssStructGlobMDNames is sorted(dir.glob("*.md")) names (errors: nothing).
 func ssStructGlobMDNames(dir string) []string {
-	kids, ok := ssStructListDir(dir)
+	kids, ok := SsStructListDir(dir)
 	if !ok {
 		return nil
 	}
@@ -461,28 +461,28 @@ func (m *ssStructM) commands(comps *pyx.JsonObj) {
 	var count, tokens int64
 	var names []string
 	dir := filepath.Join(m.claude, "commands")
-	if ssStructExists(dir) {
-		if !ssStructIsDir(dir) {
+	if SsStructExists(dir) {
+		if !SsStructIsDir(dir) {
 			pyx.PtQFail("commands is not a directory")
 		}
 		for _, n := range ssStructGlobMDNames(dir) {
 			count++
 			names = append(names, platform.PathStem(n))
-			tokens += ssStructTokensFromFrontmatter(filepath.Join(dir, n))
+			tokens += SsStructTokensFromFrontmatter(filepath.Join(dir, n))
 		}
-		kids, ok := ssStructListDir(dir)
+		kids, ok := SsStructListDir(dir)
 		if !ok {
-			ssStructRaiseNow("OSError: iterdir commands")
+			SsStructRaiseNow("OSError: iterdir commands")
 		}
 		for _, sub := range ssStructSortNames(kids) {
 			sp := filepath.Join(dir, sub)
-			if !ssStructIsDir(sp) {
+			if !SsStructIsDir(sp) {
 				continue
 			}
 			for _, n := range ssStructGlobMDNames(sp) {
 				count++
 				names = append(names, sub+"/"+platform.PathStem(n))
-				tokens += ssStructTokensFromFrontmatter(filepath.Join(sp, n))
+				tokens += SsStructTokensFromFrontmatter(filepath.Join(sp, n))
 			}
 		}
 	}
@@ -504,20 +504,20 @@ func (m *ssStructM) pluginComponents(comps *pyx.JsonObj) {
 		*comps = quality.JsonObjSet(*comps, "plugin_commands", pyx.JsonObj{{K: "count", V: cmdCount}, {K: "tokens", V: cmdTokens}, {K: "names", V: cmdNames}})
 	}
 	registry := filepath.Join(m.claude, "plugins", "installed_plugins.json")
-	if !ssStructExists(registry) {
+	if !SsStructExists(registry) {
 		emit()
 		return
 	}
 	reg := ssStructLoadJSON(registry)
 	switch reg.state {
 	case platform.JsonFileBadUTF8:
-		ssStructRaiseNow("UnicodeDecodeError")
+		SsStructRaiseNow("UnicodeDecodeError")
 	case platform.JsonFileOK:
 	default:
 		emit()
 		return
 	}
-	pv := ssStructGet(reg.v, "plugins")
+	pv := SsStructGet(reg.v, "plugins")
 	if !pyx.PtQTruthy(pv) {
 		pv = pyx.JsonObj{}
 	}
@@ -529,13 +529,13 @@ func (m *ssStructM) pluginComponents(comps *pyx.JsonObj) {
 	var enabled any
 	haveEnabled := false
 	settingsPath := filepath.Join(m.claude, "settings.json")
-	if ssStructIsFile(settingsPath) {
+	if SsStructIsFile(settingsPath) {
 		st := ssStructLoadJSON(settingsPath)
 		switch st.state {
 		case platform.JsonFileBadUTF8:
-			ssStructRaiseNow("UnicodeDecodeError")
+			SsStructRaiseNow("UnicodeDecodeError")
 		case platform.JsonFileOK:
-			enabled = ssStructGet(st.v, "enabledPlugins")
+			enabled = SsStructGet(st.v, "enabledPlugins")
 			haveEnabled = enabled != nil
 		}
 	}
@@ -555,20 +555,20 @@ func (m *ssStructM) pluginComponents(comps *pyx.JsonObj) {
 			continue
 		}
 		for _, inst := range installs {
-			raw := ssStructGet(inst, "installPath")
+			raw := SsStructGet(inst, "installPath")
 			if !pyx.PtQTruthy(raw) {
 				continue
 			}
 			rawS, isStr := raw.(string)
 			if !isStr {
-				ssStructRaiseNow("TypeError: Path()")
+				SsStructRaiseNow("TypeError: Path()")
 			}
-			ip := ssStructPathlib(rawS)
-			if !filepath.IsAbs(ip) || !ssStructExists(ip) {
+			ip := SsStructPathlib(rawS)
+			if !filepath.IsAbs(ip) || !SsStructExists(ip) {
 				continue
 			}
 			resolved := platform.ResolveLoose(ip)
-			key := ssStructLower(resolved)
+			key := SsStructLower(resolved)
 			if seen[key] {
 				continue
 			}
@@ -579,25 +579,25 @@ func (m *ssStructM) pluginComponents(comps *pyx.JsonObj) {
 			if strings.Contains(resolved, "/node_modules/") {
 				suspicious = append(suspicious, pyx.JsonObj{{K: "path", V: resolved}, {K: "reason", V: "node_modules"}, {K: "plugin", V: pluginName}})
 			}
-			if strings.Contains(resolved, "/.worktrees/") || strings.Contains(ssStructLower(resolved), "/worktrees/") {
+			if strings.Contains(resolved, "/.worktrees/") || strings.Contains(SsStructLower(resolved), "/worktrees/") {
 				suspicious = append(suspicious, pyx.JsonObj{{K: "path", V: resolved}, {K: "reason", V: "worktree"}, {K: "plugin", V: pluginName}})
 			}
 			// try: ... except OSError: continue
 			func() {
 				sd := filepath.Join(ip, "skills")
-				if ssStructExists(sd) {
-					kids, ok := ssStructListDir(sd)
+				if SsStructExists(sd) {
+					kids, ok := SsStructListDir(sd)
 					if !ok {
 						return
 					}
 					for _, n := range ssStructSortNames(kids) {
 						item := filepath.Join(sd, n)
 						md := filepath.Join(item, "SKILL.md")
-						if ssStructIsDir(item) && ssStructExists(md) {
+						if SsStructIsDir(item) && SsStructExists(md) {
 							skillCount++
 							k := pluginName + ":" + n
 							skillNames = append(skillNames, k)
-							skillTokens += ssStructTokensFromFrontmatter(md)
+							skillTokens += SsStructTokensFromFrontmatter(md)
 							prev, _ := pyx.JsonObjGet(sources, k)
 							list, _ := prev.([]any)
 							sources = quality.JsonObjSet(sources, k, append(list, resolved))
@@ -605,25 +605,25 @@ func (m *ssStructM) pluginComponents(comps *pyx.JsonObj) {
 					}
 				}
 				cd := filepath.Join(ip, "commands")
-				if ssStructExists(cd) {
+				if SsStructExists(cd) {
 					for _, n := range ssStructGlobMDNames(cd) {
 						cmdCount++
 						cmdNames = append(cmdNames, pluginName+":"+platform.PathStem(n))
-						cmdTokens += ssStructTokensFromFrontmatter(filepath.Join(cd, n))
+						cmdTokens += SsStructTokensFromFrontmatter(filepath.Join(cd, n))
 					}
-					kids, ok := ssStructListDir(cd)
+					kids, ok := SsStructListDir(cd)
 					if !ok {
 						return
 					}
 					for _, sub := range ssStructSortNames(kids) {
 						sp := filepath.Join(cd, sub)
-						if !ssStructIsDir(sp) {
+						if !SsStructIsDir(sp) {
 							continue
 						}
 						for _, n := range ssStructGlobMDNames(sp) {
 							cmdCount++
 							cmdNames = append(cmdNames, pluginName+":"+sub+"/"+platform.PathStem(n))
-							cmdTokens += ssStructTokensFromFrontmatter(filepath.Join(sp, n))
+							cmdTokens += SsStructTokensFromFrontmatter(filepath.Join(sp, n))
 						}
 					}
 				}
@@ -642,7 +642,7 @@ func (m *ssStructM) pluginComponents(comps *pyx.JsonObj) {
 func ssStructGetDef(d any, k string, def any) any {
 	o, ok := d.(pyx.JsonObj)
 	if !ok {
-		ssStructRaiseNow("AttributeError")
+		SsStructRaiseNow("AttributeError")
 	}
 	if v, ok := pyx.JsonObjGet(o, k); ok {
 		return v
@@ -701,13 +701,13 @@ func ssStructDenyRead(obj any) []any {
 // ssStructLoadSettings is the try/open/json.load of measure_components:
 // nil for None (UnicodeDecodeError raises).
 func ssStructLoadSettings(path string) any {
-	if !ssStructIsFile(path) {
+	if !SsStructIsFile(path) {
 		return nil
 	}
 	st := ssStructLoadJSON(path)
 	switch st.state {
 	case platform.JsonFileBadUTF8:
-		ssStructRaiseNow("UnicodeDecodeError")
+		SsStructRaiseNow("UnicodeDecodeError")
 	case platform.JsonFileOK:
 		return st.v
 	}
@@ -734,7 +734,7 @@ func (m *ssStructM) settingsComponents(comps *pyx.JsonObj) {
 			configured = true
 			h, ok := hooks.(pyx.JsonObj)
 			if !ok {
-				ssStructRaiseNow("AttributeError: keys")
+				SsStructRaiseNow("AttributeError: keys")
 			}
 			for _, ev := range h {
 				names[ev.K] = true
@@ -758,7 +758,7 @@ func (m *ssStructM) settingsComponents(comps *pyx.JsonObj) {
 					case pyx.JsonObj, string:
 						continue // iterates keys / characters: never a dict
 					default:
-						ssStructRaiseNow("TypeError: not iterable")
+						SsStructRaiseNow("TypeError: not iterable")
 					}
 					for _, hk := range items {
 						hd, ok := hk.(pyx.JsonObj)
@@ -791,19 +791,19 @@ func (m *ssStructM) settingsComponents(comps *pyx.JsonObj) {
 			}
 		}
 	}
-	installed, err := ssPluginInstalled(m.c)
+	installed, err := SsPluginInstalled(m.c)
 	if err != nil {
-		ssStructRaiseNow("_is_plugin_installed raised")
+		SsStructRaiseNow("_is_plugin_installed raised")
 	}
 	if installed {
 		configured = true
 		cache := filepath.Join(m.claude, "plugins", "cache")
-		if ssStructExists(cache) {
+		if SsStructExists(cache) {
 			for _, hf := range ssStructPluginHookFiles(cache) {
 				st := ssStructLoadJSON(hf)
 				switch st.state {
 				case platform.JsonFileBadUTF8:
-					ssStructRaiseNow("UnicodeDecodeError")
+					SsStructRaiseNow("UnicodeDecodeError")
 				case platform.JsonFileOK:
 				default:
 					continue
@@ -832,10 +832,10 @@ func (m *ssStructM) settingsComponents(comps *pyx.JsonObj) {
 	m.imports(comps)
 
 	local := filepath.Join(m.cwd, "CLAUDE.local.md")
-	le := ssStructExists(local)
+	le := SsStructExists(local)
 	var lt, ll int64
 	if le {
-		lt, ll = ssStructTokensFromFile(local), ssStructCountLines(local)
+		lt, ll = SsStructTokensFromFile(local), ssStructCountLines(local)
 	}
 	*comps = quality.JsonObjSet(*comps, "claude_local_md", pyx.JsonObj{{K: "path", V: local}, {K: "exists", V: le}, {K: "tokens", V: lt}, {K: "lines", V: ll}})
 
@@ -845,12 +845,12 @@ func (m *ssStructM) settingsComponents(comps *pyx.JsonObj) {
 			found = append(found, pyx.JsonKV{K: v, V: val})
 		}
 	}
-	*comps = quality.JsonObjSet(*comps, "settings_env", pyx.JsonObj{{K: "found", V: found}, {K: "settings_exists", V: cachedTruthy || ssStructExists(settingsPath)}})
+	*comps = quality.JsonObjSet(*comps, "settings_env", pyx.JsonObj{{K: "found", V: found}, {K: "settings_exists", V: cachedTruthy || SsStructExists(settingsPath)}})
 
 	sl := filepath.Join(m.claude, "settings.local.json")
 	psl := filepath.Join(m.cwd, ".claude", "settings.local.json")
-	*comps = quality.JsonObjSet(*comps, "settings_local", pyx.JsonObj{{K: "global_exists", V: ssStructExists(sl)}, {K: "project_exists", V: ssStructExists(psl)},
-		{K: "exists", V: ssStructExists(sl) || ssStructExists(psl)},
+	*comps = quality.JsonObjSet(*comps, "settings_local", pyx.JsonObj{{K: "global_exists", V: SsStructExists(sl)}, {K: "project_exists", V: SsStructExists(psl)},
+		{K: "exists", V: SsStructExists(sl) || SsStructExists(psl)},
 		{K: "includeGitInstructions", V: m.resolveSettingsValue("includeGitInstructions", true)},
 		{K: "effortLevel", V: m.resolveSettingsValue("effortLevel", nil)},
 		{K: "defaultModel", V: m.resolveSettingsValue("model", nil)}})
@@ -878,7 +878,7 @@ func (m *ssStructM) settingsComponents(comps *pyx.JsonObj) {
 func ssStructPluginHookFiles(cache string) []string {
 	var out []string
 	visible := func(dir string) []string {
-		kids, ok := ssStructListDir(dir)
+		kids, ok := SsStructListDir(dir)
 		if !ok {
 			return nil
 		}
@@ -892,7 +892,7 @@ func ssStructPluginHookFiles(cache string) []string {
 	}
 	for _, a := range visible(cache) {
 		to := filepath.Join(cache, a, "token-optimizer")
-		if !ssStructIsDir(to) {
+		if !SsStructIsDir(to) {
 			continue
 		}
 		for _, b := range visible(to) {
@@ -943,7 +943,7 @@ func (m *ssStructM) resolveSettingsValue(key string, def any) any {
 
 // ssStructHasPaths is audit._has_paths_frontmatter.
 func ssStructHasPaths(p string) bool {
-	s, ok := ssStructReadText(p)
+	s, ok := SsStructReadText(p)
 	if !ok {
 		return false
 	}
@@ -958,7 +958,7 @@ func ssStructRGlob(dir string) []string {
 	var out []string
 	var walk func(abs, rel string)
 	walk = func(abs, rel string) {
-		kids, ok := ssStructListDir(abs)
+		kids, ok := SsStructListDir(abs)
 		if !ok {
 			return
 		}
@@ -969,7 +969,7 @@ func ssStructRGlob(dir string) []string {
 			}
 			out = append(out, r)
 			p := filepath.Join(abs, k)
-			if ssStructIsDir(p) && !ssStructIsLink(p) {
+			if SsStructIsDir(p) && !SsStructIsLink(p) {
 				walk(p, r)
 			}
 		}
@@ -986,16 +986,16 @@ func (m *ssStructM) rules(comps *pyx.JsonObj) {
 		{"global", filepath.Join(m.claude, "rules")},
 		{"project", filepath.Join(m.cwd, ".claude", "rules")},
 	} {
-		if !ssStructIsDir(rd.dir) {
+		if !SsStructIsDir(rd.dir) {
 			continue
 		}
 		for _, rel := range ssStructRGlob(rd.dir) {
 			p := filepath.Join(rd.dir, rel)
-			if !ssStructIsFile(p) || ssStructSuffix(ssStructBasename(rel)) != ".md" {
+			if !SsStructIsFile(p) || ssStructSuffix(SsStructBasename(rel)) != ".md" {
 				continue
 			}
 			count++
-			t := ssStructTokensFromFile(p)
+			t := SsStructTokensFromFile(p)
 			tokens += t
 			hp := ssStructHasPaths(p)
 			if hp {
@@ -1016,15 +1016,15 @@ var ssStructImportRe = pyx.LazyPy(`^@(\S+\.(?:md|txt|yaml|yml|json))\s*$`, pyx.R
 // ssStructDetectImports is audit._detect_imports(Path(path)).
 func ssStructDetectImports(path string) []any {
 	out := []any{}
-	content, ok := ssStructReadText(path)
+	content, ok := SsStructReadText(path)
 	if !ok {
 		return out
 	}
 	if (strings.HasPrefix(content, "@") || strings.Contains(content, "\n@")) && pyx.HookTextUnsure(content) {
 		pyx.PtQFail("import scan of text that is not UTF-8")
 	}
-	root := platform.ResolveLoose(ssStructDirname(ssStructPathlib(path)))
-	rootKey := ssStructLower(root)
+	root := platform.ResolveLoose(SsStructDirname(SsStructPathlib(path)))
+	rootKey := SsStructLower(root)
 	for _, mt := range pyx.ReFindAll(ssStructImportRe(), content) {
 		imp, _, _, _ := pyx.PyreGroup(mt, 1)
 		var joined string
@@ -1037,17 +1037,17 @@ func ssStructDetectImports(path string) []any {
 		case strings.HasPrefix(imp, "/") || strings.HasPrefix(imp, `\`):
 			joined = filepath.VolumeName(root) + imp // rooted: keeps the drive
 		default:
-			joined = ssStructNtJoin(root, imp)
+			joined = SsStructNtJoin(root, imp)
 		}
 		resolved := platform.ResolveLoose(filepath.Clean(joined))
-		rk := ssStructLower(resolved)
+		rk := SsStructLower(resolved)
 		if rk != rootKey && !strings.HasPrefix(rk, strings.TrimSuffix(rootKey, `\`)+`\`) {
 			continue
 		}
-		exists := ssStructExists(resolved)
+		exists := SsStructExists(resolved)
 		var t int64
 		if exists {
-			t = ssStructTokensFromFile(resolved)
+			t = SsStructTokensFromFile(resolved)
 		}
 		out = append(out, pyx.JsonObj{{K: "pattern", V: "@" + imp}, {K: "resolved_path", V: resolved}, {K: "exists", V: exists}, {K: "tokens", V: t}})
 	}

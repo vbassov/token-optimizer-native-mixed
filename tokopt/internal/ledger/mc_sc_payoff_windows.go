@@ -1,14 +1,14 @@
 //go:build windows
 
-package main
+package ledger
 
 // mc_sc_payoff_windows.go: the payoff scan behind `tokopt subagent-cache`
 // (skills/token-optimizer/scripts/_measure/cache_policy.py):
 //
 //	subagent_cache_payoff        mcScPayoff
 //	_subagent_cache_payoff_zero  mcScPayoffZero
-//	subagent_cache_scan_run      mcScScanCompute + (*mcScScan).commit
-//	sessions._extract_agent_type mcScAgentType
+//	subagent_cache_scan_run      McScScanCompute + (*McScScan).commit
+//	sessions._extract_agent_type McScAgentType
 //
 // The scan reads the user's own sidechain transcripts and prices them with
 // the active tier. A Python exception inside the payoff's try block is an
@@ -20,6 +20,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
@@ -77,7 +79,7 @@ type mcScGroupKey struct{ project, agent, model string }
 
 // mcScPayoff is subagent_cache_payoff(days, now, since_ts, time_budget,
 // max_files): budget < 0 is time_budget=None, maxFiles < 0 is max_files=None.
-func mcScPayoff(x *mcScEnv, days int64, now float64, since *float64, budget float64, maxFiles int) (res pyx.JsonObj) {
+func mcScPayoff(x *keepwarm.McScEnv, days int64, now float64, since *float64, budget float64, maxFiles int) (res pyx.JsonObj) {
 	if _, raised := platform.CatchAs[dbcore.SsMiscAbort](func() { res = mcScPayoffScan(x, days, now, since, budget, maxFiles) }); raised {
 		return mcScPayoffZero(days) // except Exception: return zero
 	}
@@ -86,7 +88,7 @@ func mcScPayoff(x *mcScEnv, days int64, now float64, since *float64, budget floa
 
 // mcScPayoffScan is subagent_cache_payoff's body; dbcore.SsMiscAbort is the
 // exception its caller turns into the zero payoff.
-func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget float64, maxFiles int) pyx.JsonObj {
+func mcScPayoffScan(x *keepwarm.McScEnv, days int64, now float64, since *float64, budget float64, maxFiles int) pyx.JsonObj {
 	zero := mcScPayoffZero(days)
 	var deadline time.Time
 	if budget >= 0 {
@@ -97,7 +99,7 @@ func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget 
 		return append(quality.JsonObjSet(zero, "partial", true), pyx.JsonKV{K: "partial_reason", V: why})
 	}
 
-	projectsBase := filepath.Join(x.e.ClaudeDir, "projects")
+	projectsBase := filepath.Join(x.E.ClaudeDir, "projects")
 	if _, err := os.Stat(projectsBase); err != nil {
 		return zero
 	}
@@ -116,12 +118,12 @@ func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget 
 		if outOfTime() {
 			return partial("time budget exceeded")
 		}
-		for _, jf := range mcScRGlobJSONL(projectDir) {
+		for _, jf := range McScRGlobJSONL(projectDir) {
 			st, err := os.Stat(jf)
 			if err != nil {
 				continue
 			}
-			if mt := colStatMtime(st); mt >= cutoff {
+			if mt := keepwarm.ColStatMtime(st); mt >= cutoff {
 				candidates = append(candidates, mcScCandidate{mt, jf, ent.Name()})
 			}
 		}
@@ -141,10 +143,10 @@ func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget 
 	// _price(model, tokens): (write_5m, read, write_1h), per_request=False.
 	price := func(model any, tokens int64) (float64, float64, float64) {
 		mdl := "sonnet" // _default_model_for_runtime()
-		if x.dk.isPriced(model) {
+		if x.Dk.IsPriced(model) {
 			mdl = model.(string)
 		}
-		card := x.dk.card(mdl)
+		card := x.Dk.Card(mdl)
 		w5 := transcript.ModelCost(card, transcript.Buckets{Cc: tokens, Cc1h: 0, Cc5m: tokens}, false, true)
 		rd := transcript.ModelCost(card, transcript.Buckets{Cr: tokens}, false, false)
 		w1 := transcript.ModelCost(card, transcript.Buckets{Cc: tokens, Cc1h: tokens, Cc5m: 0}, false, true)
@@ -165,7 +167,7 @@ func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget 
 				continue
 			}
 		}
-		parsed := colParseSession(x.e, jf)
+		parsed := ColParseSession(x.E, jf)
 		if len(parsed) == 0 || !pyx.PtQTruthy(pyx.PtQGet(parsed, "is_sidechain", nil)) {
 			continue
 		}
@@ -174,12 +176,12 @@ func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget 
 		if pyx.PtQTruthy(ru) {
 			ruObj, isObj := ru.(pyx.JsonObj)
 			if !isObj {
-				ssMiscAbortNow() // .values(): AttributeError
+				SsMiscAbortNow() // .values(): AttributeError
 			}
 			for _, kv := range ruObj {
 				u, isObj := kv.V.(pyx.JsonObj)
 				if !isObj {
-					ssMiscAbortNow() // u.get: AttributeError
+					SsMiscAbortNow() // u.get: AttributeError
 				}
 				tsV := pyx.PtQGet(u, "ts", nil)
 				tsS, isStr := tsV.(string)
@@ -190,10 +192,10 @@ func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget 
 				if !ok {
 					continue
 				}
-				cc5 := ssPyIntOr(pyx.PtQGet(u, "cc_5m", nil), 0)
-				cc1 := ssPyIntOr(pyx.PtQGet(u, "cc_1h", nil), 0)
-				cr := ssPyIntOr(pyx.PtQGet(u, "cr", nil), 0)
-				cc := max(ssPyIntOr(pyx.PtQGet(u, "cc", nil), 0), cc5+cc1)
+				cc5 := SsPyIntOr(pyx.PtQGet(u, "cc_5m", nil), 0)
+				cc1 := SsPyIntOr(pyx.PtQGet(u, "cc_1h", nil), 0)
+				cr := SsPyIntOr(pyx.PtQGet(u, "cr", nil), 0)
+				cc := max(SsPyIntOr(pyx.PtQGet(u, "cc", nil), 0), cc5+cc1)
 				reqs = append(reqs, mcScReq{ts: ts, cc5: cc5, cc1: cc1, cr: cr, cc: cc, model: pyx.PtQGet(u, "model", nil)})
 			}
 		}
@@ -201,7 +203,7 @@ func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget 
 			continue
 		}
 		sort.SliceStable(reqs, func(i, j int) bool { return reqs[i].ts < reqs[j].ts })
-		agent := mcScAgentType(jf)
+		agent := McScAgentType(jf)
 		recorded := agent != "unknown"
 		spawnCount++
 		if recorded {
@@ -383,7 +385,7 @@ func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget 
 // an aware value is total_seconds() of the microsecond delta, a naive one
 // mktime's whole seconds plus microsecond / 1e6.
 func mcScISOTimestamp(raw string) (float64, bool) {
-	us, ok := colCtdParseISO(raw)
+	us, ok := ColCtdParseISO(raw)
 	if !ok {
 		return 0, false
 	}
@@ -399,12 +401,12 @@ func mcScISOTimestamp(raw string) (float64, bool) {
 	return float64(float64(sec) + float64(frac)/1e6), true
 }
 
-// mcScRGlobJSONL is list(Path(root).rglob("*.jsonl")) as CPython 3.12 walks
+// McScRGlobJSONL is list(Path(root).rglob("*.jsonl")) as CPython 3.12 walks
 // it: the root, then each directory's subdirectories in Path.walk order
 // (top-down, symlinked directories not entered), each listed in os.scandir
 // order for names matching *.jsonl (case-insensitive). Unreadable
 // directories are skipped silently.
-func mcScRGlobJSONL(root string) []string {
+func McScRGlobJSONL(root string) []string {
 	var dirs []string
 	dirs = append(dirs, root)
 	stack := []string{root}
@@ -434,7 +436,7 @@ func mcScRGlobJSONL(root string) []string {
 			continue
 		}
 		for _, ent := range entries {
-			if !colGlobJSONL(ent.Name()) {
+			if !ColGlobJSONL(ent.Name()) {
 				continue
 			}
 			p := filepath.Join(dir, ent.Name())
@@ -463,25 +465,25 @@ func mcScIsWalkDir(dir string, ent os.DirEntry) bool {
 	return false
 }
 
-// mcScAgentType is sessions._extract_agent_type(path): "Auto-Compaction",
+// McScAgentType is sessions._extract_agent_type(path): "Auto-Compaction",
 // the .meta.json agentType, or "unknown". A decode error escapes (dbcore.SsMiscAbort).
-func mcScAgentType(path string) string {
+func McScAgentType(path string) string {
 	stem := platform.PathStem(path)
 	if strings.Contains(stem, "acompact") {
 		return "Auto-Compaction"
 	}
-	meta := colCtdWithoutSuffix(path) + ".meta.json"
+	meta := ColCtdWithoutSuffix(path) + ".meta.json"
 	f := platform.PtQReadJSON(meta, false)
 	switch f.State {
 	case platform.JsonFileOK:
 	case platform.JsonFileBadUTF8:
-		ssMiscAbortNow() // UnicodeDecodeError is not caught there
+		SsMiscAbortNow() // UnicodeDecodeError is not caught there
 	default:
 		return "unknown" // missing, JSONDecodeError or OSError
 	}
 	o, isObj := f.V.(pyx.JsonObj)
 	if !isObj {
-		ssMiscAbortNow() // meta.get: AttributeError
+		SsMiscAbortNow() // meta.get: AttributeError
 	}
 	at := pyx.PtQGet(o, "agentType", "")
 	if !pyx.PtQTruthy(at) {
@@ -496,28 +498,28 @@ func mcScAgentType(path string) string {
 
 // ---- subagent_cache_scan_run -----------------------------------------------------
 
-// mcScScan is a scan that ran: the verdict record still to be written and the
+// McScScan is a scan that ran: the verdict record still to be written and the
 // lock token to free.
-type mcScScan struct {
-	rec   pyx.JsonObj
+type McScScan struct {
+	Rec   pyx.JsonObj
 	lock  string
 	token string
 }
 
-// mcScScanCompute is subagent_cache_scan_run(now, since_ts, token) up to its
+// McScScanCompute is subagent_cache_scan_run(now, since_ts, token) up to its
 // finally block: nil when the lock is held. A lock it took itself is freed
 // again when a hand-off panic passes through.
-func mcScScanCompute(x *mcScEnv, now float64, since *float64, token string) (scan *mcScScan) {
-	lock := filepath.Join(x.e.SnapDir, ssSCScanLockName)
+func McScScanCompute(x *keepwarm.McScEnv, now float64, since *float64, token string) (scan *McScScan) {
+	lock := filepath.Join(x.E.SnapDir, SsSCScanLockName)
 	if token == "" {
-		t, ok := ssMiscLockAcquire(lock, ssSCLockStale, now)
+		t, ok := SsMiscLockAcquire(lock, SsSCLockStale, now)
 		if !ok {
 			return nil
 		}
 		token = t
 		defer func() {
 			if r := recover(); r != nil {
-				ssMiscLockRelease(lock, token)
+				SsMiscLockRelease(lock, token)
 				panic(r)
 			}
 		}()
@@ -539,23 +541,23 @@ func mcScScanCompute(x *mcScEnv, now float64, since *float64, token string) (sca
 		rec = quality.JsonObjSet(rec, "complete", true)
 		rec = quality.JsonObjSet(rec, "payoff", payoff)
 	}
-	return &mcScScan{rec: rec, lock: lock, token: token}
+	return &McScScan{Rec: rec, lock: lock, token: token}
 }
 
 // commit is the scan's finally: write the verdict, free the lock.
-func (s *mcScScan) commit(x *mcScEnv) {
-	ssMiscWriteJSONAtomic(filepath.Join(x.e.SnapDir, ssSCVerdictName), s.rec, ".subagent_verdict.")
-	ssMiscLockRelease(s.lock, s.token)
+func (s *McScScan) Commit(x *keepwarm.McScEnv) {
+	SsMiscWriteJSONAtomic(filepath.Join(x.E.SnapDir, SsSCVerdictName), s.Rec, ".subagent_verdict.")
+	SsMiscLockRelease(s.lock, s.token)
 }
 
 // abandon frees the lock without writing (a hand-off after the scan).
-func (s *mcScScan) abandon() {
+func (s *McScScan) Abandon() {
 	defer func() { _ = recover() }()
-	ssMiscLockRelease(s.lock, s.token)
+	SsMiscLockRelease(s.lock, s.token)
 }
 
-// mcScFloorDiv is Python's a // b for b > 0.
-func mcScFloorDiv(a, b int64) int64 {
+// McScFloorDiv is Python's a // b for b > 0.
+func McScFloorDiv(a, b int64) int64 {
 	q := a / b
 	if a%b != 0 && a < 0 {
 		q--

@@ -17,11 +17,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 func runHealthSelfcheck(args []string) int {
-	w := ptTextStdout(os.Stdout)
+	w := checkpoint.PtTextStdout(os.Stdout)
 	line := func(s string) { _, _ = io.WriteString(w, s+"\n") }
 	line("\nSESSION HEALTH SELF-CHECK  (platform: Windows)")
 	line(strings.Repeat("=", 60))
@@ -99,7 +102,7 @@ func runHealthSelfcheck(args []string) int {
 	})
 
 	check("health data end-to-end", func() (bool, string) {
-		c, ok := dmCLIContext("")
+		c, ok := keepwarm.DmCLIContext("")
 		if !ok {
 			return false, "no measure context (plugin root or snapshot dir not found)"
 		}

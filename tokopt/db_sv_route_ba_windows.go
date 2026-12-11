@@ -13,6 +13,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	ledgerpkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -212,7 +216,7 @@ func dbSvRouteSharesEq(a, b pyx.JsonObj) bool {
 // dbSvRouteMixFromRows is _mix_from_session_rows(cutoff).
 func dbSvRouteMixFromRows(c *dbcore.DbCtx, cutoff string) pyx.JsonObj {
 	var totals dbSvRouteOrdered
-	if !ssStructExists(c.TrendsDB) {
+	if !settings.SsStructExists(c.TrendsDB) {
 		return pyx.JsonObj{}
 	}
 	if dbSvRouteCatch(func() {
@@ -259,7 +263,7 @@ func dbSvRouteMixFromRows(c *dbcore.DbCtx, cutoff string) pyx.JsonObj {
 
 // dbSvRouteProgress is _baseline_progress() (nil for None).
 func dbSvRouteProgress(c *dbcore.DbCtx) (res any) {
-	if !ssStructExists(c.TrendsDB) {
+	if !settings.SsStructExists(c.TrendsDB) {
 		return nil
 	}
 	if dbSvRouteCatch(func() { res = dbSvRouteProgressTry(c) }, "*") {
@@ -311,7 +315,7 @@ func dbSvRouteHasInstallAnchor(c *dbcore.DbCtx) bool {
 		return false
 	}
 	state, isDict := v.(pyx.JsonObj)
-	return isDict && colCtdJSONEqInt(pyx.PtQGet(state, "version", nil), dbSvRouteBaselineVersion)
+	return isDict && ledgerpkg.ColCtdJSONEqInt(pyx.PtQGet(state, "version", nil), dbSvRouteBaselineVersion)
 }
 
 // ---- _subagent_pool_savings --------------------------------------------------------------------
@@ -424,7 +428,7 @@ func dbSvRouteSubagentPoolTry(c *dbcore.DbCtx, key string, share pyx.Num, days i
 		return side
 	}
 	projects := filepath.Join(c.ClaudeDir, "projects")
-	if !ssStructExists(projects) {
+	if !settings.SsStructExists(projects) {
 		return dbSvRoutePoolZero()
 	}
 	cutoff := float64(now - float64(days*86400))
@@ -442,12 +446,12 @@ func dbSvRouteSubagentPoolTry(c *dbcore.DbCtx, key string, share pyx.Num, days i
 		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 			continue
 		}
-		for _, jf := range mcScRGlobJSONL(dir) {
+		for _, jf := range ledgerpkg.McScRGlobJSONL(dir) {
 			st, err := os.Stat(jf)
 			if err != nil {
 				continue
 			}
-			if m := colStatMtime(st); m >= cutoff {
+			if m := keepwarm.ColStatMtime(st); m >= cutoff {
 				cands = append(cands, cand{m, jf})
 			}
 		}
@@ -466,7 +470,7 @@ func dbSvRouteSubagentPoolTry(c *dbcore.DbCtx, key string, share pyx.Num, days i
 				continue
 			}
 		}
-		parsed := colParseSession(env, cd.path)
+		parsed := ledgerpkg.ColParseSession(env, cd.path)
 		if len(parsed) == 0 || !pyx.PtQTruthy(pyx.PtQGet(parsed, "is_sidechain", nil)) {
 			continue
 		}
@@ -575,7 +579,7 @@ func dbSvRouteShortPool(c *dbcore.DbCtx, cutoff string, share pyx.Num, tier stri
 }
 
 func dbSvRouteShortPoolTry(c *dbcore.DbCtx, cutoff string, share pyx.Num, tier string, avail bool) pyx.JsonObj {
-	if !ssStructExists(c.TrendsDB) {
+	if !settings.SsStructExists(c.TrendsDB) {
 		return dbSvRouteShortZero()
 	}
 	db := dbSvRouteActivityDB(c)
@@ -605,7 +609,7 @@ func dbSvRouteShortPoolTry(c *dbcore.DbCtx, cutoff string, share pyx.Num, tier s
 func dbSvRouteRepriceRatio(r pyx.JsonObj) (ratio float64) {
 	ratio = 1.0
 	dbSvRouteCatch(func() {
-		if !colCtdJSONEqStr(pyx.PtQGet(r, "evidence", nil), "estimated") {
+		if !ledgerpkg.ColCtdJSONEqStr(pyx.PtQGet(r, "evidence", nil), "estimated") {
 			return
 		}
 		base := dbSvRouteFloat(pyx.PtQGet(r, "standardized_baseline_cost_usd", nil))
@@ -621,10 +625,10 @@ func dbSvRouteRepriceRatio(r pyx.JsonObj) (ratio float64) {
 // dbSvRouteRepriceBasis is _routing_reprice_basis(model_routing).
 func dbSvRouteRepriceBasis(r pyx.JsonObj) string {
 	ev := pyx.PtQGet(r, "evidence", nil)
-	if colCtdJSONEqStr(ev, "pending") {
+	if ledgerpkg.ColCtdJSONEqStr(ev, "pending") {
 		return "routing_pending"
 	}
-	if colCtdJSONEqStr(ev, "estimated") {
+	if ledgerpkg.ColCtdJSONEqStr(ev, "estimated") {
 		base, actual := 0.0, 0.0
 		if dbSvRouteCatch(func() {
 			base = dbSvRouteFloat(pyx.PtQGet(r, "standardized_baseline_cost_usd", nil))
@@ -699,7 +703,7 @@ func dbSvRouteBeforeAfter(c *dbcore.DbCtx, days int64, since string, pools, rout
 
 func dbSvRouteBATry(c *dbcore.DbCtx, days int64, since string, pools, routing pyx.JsonObj) pyx.JsonObj {
 	zero := dbSvRouteBAZero()
-	if !ssStructExists(c.TrendsDB) {
+	if !settings.SsStructExists(c.TrendsDB) {
 		return zero
 	}
 	baseline := dbSvRouteBaselineState(c)

@@ -1,4 +1,4 @@
-package main
+package settings
 
 // ss_config.go: lifecycle._read_config_flag / _write_config_flag for the
 // SessionStart blocks (any JSON value, not only the int the daemon pulse
@@ -20,19 +20,19 @@ import (
 const ssConfigLockTimeout = 0.075
 
 // quality.ReadConfigFlag is _read_config_flag(key, default) on a local host.
-func (c *ssCtx) readConfigFlag(key string, def any) any {
-	return quality.ReadConfigFlag(c.env, key, def)
+func (c *SsCtx) ReadConfigFlag(key string, def any) any {
+	return quality.ReadConfigFlag(c.Env, key, def)
 }
 
-// ssHookProcess marks a `tokopt hook` run; every other process is a command.
-var ssHookProcess bool
+// SsHookProcess marks a `tokopt hook` run; every other process is a command.
+var SsHookProcess bool
 
 // ssConfigLease is the lock around a config.json write. A hook gives up after
 // 75 ms and keeps other hooks out for the reuse window. A command was asked for
 // by the user, so it waits and takes over a released lease: giving up would
 // drop the setting without a word.
 func ssConfigLease(path string) *platform.PtLease {
-	if ssHookProcess {
+	if SsHookProcess {
 		return platform.NewPtLeaseOS(path, ssConfigLockTimeout, true)
 	}
 	l := platform.NewPtLeaseOS(path, 2.0, false)
@@ -45,15 +45,15 @@ func ssConfigLease(path string) *platform.PtLease {
 // (text-mode newlines: CRLF on Windows). Non-fatal on I/O errors; the result
 // says whether the flag reached config.json, for the callers that must not
 // report a dropped write as done.
-func (c *ssCtx) writeConfigFlag(key string, value any) bool {
-	cfgPath := quality.ConfigPath(c.env)
+func (c *SsCtx) WriteConfigFlag(key string, value any) bool {
+	cfgPath := quality.ConfigPath(c.Env)
 	dir := filepath.Dir(cfgPath)
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return false
 	}
 	l := ssConfigLease(filepath.Join(dir, ".config.lease"))
-	if c.dl != nil {
-		l.Deadline = platform.PtLeaseDeadline(c.dl.Remaining)
+	if c.Dl != nil {
+		l.Deadline = platform.PtLeaseDeadline(c.Dl.Remaining)
 	}
 	if !l.Acquire() {
 		return false

@@ -1,13 +1,13 @@
-package main
+package settings
 
 // ss_plugin.go: the plugin-install probes of the SessionStart blocks and the
 // quality-cache self-heal step:
 //
-//	lifecycle._is_running_from_plugin_cache  (2412)  ssIsRunningFromPluginCache
-//	lifecycle._is_running_from_synced_plugin (2421)  ssIsRunningFromSyncedPlugin
-//	lifecycle._is_plugin_installed           (788)   ssIsPluginInstalled / ssPluginInstalled
-//	lifecycle._quality_cache_hook_present    (3256)  ssQualityCacheHookPresent
-//	sessionstart_runner._quality_cache_self_heal      ssQualitySelfHeal
+//	lifecycle._is_running_from_plugin_cache  (2412)  SsIsRunningFromPluginCache
+//	lifecycle._is_running_from_synced_plugin (2421)  SsIsRunningFromSyncedPlugin
+//	lifecycle._is_plugin_installed           (788)   SsIsPluginInstalled / SsPluginInstalled
+//	lifecycle._quality_cache_hook_present    (3256)  SsQualityCacheHookPresent
+//	sessionstart_runner._quality_cache_self_heal      SsQualitySelfHeal
 //
 // measure.__file__ is <plugin root>/skills/token-optimizer/scripts/measure.py;
 // Path.resolve() of it is ptResolveExisting (GetFinalPathNameByHandle, the
@@ -25,20 +25,20 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// ssMeasurePy is str(Path(measure.__file__).resolve()); once measure.py is
-// gone, the same place (rpPluginScript).
-func ssMeasurePy(c *ssCtx) string {
-	p, _, ok := rpPluginScript(c.plan.root, "measure.py")
+// SsMeasurePy is str(Path(measure.__file__).resolve()); once measure.py is
+// gone, the same place (RpPluginScript).
+func SsMeasurePy(c *SsCtx) string {
+	p, _, ok := RpPluginScript(c.Plan.Root, "measure.py")
 	if !ok {
 		pyx.PtQFail("measure_py_resolve")
 	}
 	return p
 }
 
-// ssMeasureCLI is _measure_cli() on Windows, `python "<measure.py>"`; the
-// tokopt binary once measure.py is gone (rpMeasureCLI).
-func ssMeasureCLI(c *ssCtx) string {
-	s, ok := rpMeasureCLI(c.plan.root)
+// SsMeasureCLI is _measure_cli() on Windows, `python "<measure.py>"`; the
+// tokopt binary once measure.py is gone (RpMeasureCLI).
+func SsMeasureCLI(c *SsCtx) string {
+	s, ok := RpMeasureCLI(c.Plan.Root)
 	if !ok {
 		pyx.PtQFail("measure_py_resolve")
 	}
@@ -47,17 +47,17 @@ func ssMeasureCLI(c *ssCtx) string {
 
 // ssMeasurePySlashed is the resolved measure.py with "\" turned into "/"
 // (the os.name == "nt" branch of both plugin-tree probes).
-func ssMeasurePySlashed(c *ssCtx) string {
-	return strings.ReplaceAll(ssMeasurePy(c), `\`, "/")
+func ssMeasurePySlashed(c *SsCtx) string {
+	return strings.ReplaceAll(SsMeasurePy(c), `\`, "/")
 }
 
-// ssIsRunningFromPluginCache is _is_running_from_plugin_cache.
-func ssIsRunningFromPluginCache(c *ssCtx) bool {
+// SsIsRunningFromPluginCache is _is_running_from_plugin_cache.
+func SsIsRunningFromPluginCache(c *SsCtx) bool {
 	return strings.Contains(ssMeasurePySlashed(c), "/plugins/cache/")
 }
 
-// ssIsRunningFromSyncedPlugin is _is_running_from_synced_plugin.
-func ssIsRunningFromSyncedPlugin(c *ssCtx) bool {
+// SsIsRunningFromSyncedPlugin is _is_running_from_synced_plugin.
+func SsIsRunningFromSyncedPlugin(c *SsCtx) bool {
 	return strings.Contains(ssMeasurePySlashed(c), "/plugins/synced/")
 }
 
@@ -92,15 +92,15 @@ func ssPyTypeName(v any) string {
 	}
 }
 
-// ssPyLowerContains is `needle in s.lower()` (hook_text.go).
-func ssPyLowerContains(s, needle string) bool { return strings.Contains(pyx.HookLower(s), needle) }
+// SsPyLowerContains is `needle in s.lower()` (hook_text.go).
+func SsPyLowerContains(s, needle string) bool { return strings.Contains(pyx.HookLower(s), needle) }
 
-// ssPluginInstalled is _is_plugin_installed: (installed, the exception it
+// SsPluginInstalled is _is_plugin_installed: (installed, the exception it
 // raises). json.JSONDecodeError and OSError are caught there; a
 // UnicodeDecodeError, an AttributeError (data or a key that is not a dict /
 // str) and a TypeError (a "plugins" value that is not iterable) escape.
-func ssPluginInstalled(c *ssCtx) (bool, error) {
-	registry := filepath.Join(c.env.ClaudeDir, "plugins", "installed_plugins.json")
+func SsPluginInstalled(c *SsCtx) (bool, error) {
+	registry := filepath.Join(c.Env.ClaudeDir, "plugins", "installed_plugins.json")
 	if quality.PtQExists(registry) {
 		f := platform.PtQReadJSON(registry, false)
 		switch f.State {
@@ -114,7 +114,7 @@ func ssPluginInstalled(c *ssCtx) (bool, error) {
 			switch p := pyx.PtQGet(d, "plugins", pyx.JsonObj{}).(type) {
 			case pyx.JsonObj:
 				for _, kv := range p {
-					if ssPyLowerContains(kv.K, "token-optimizer") {
+					if SsPyLowerContains(kv.K, "token-optimizer") {
 						return true, nil
 					}
 				}
@@ -124,7 +124,7 @@ func ssPluginInstalled(c *ssCtx) (bool, error) {
 					if !ok {
 						return false, ssPyRaised{"'" + ssPyTypeName(k) + "' object has no attribute 'lower'"}
 					}
-					if ssPyLowerContains(s, "token-optimizer") {
+					if SsPyLowerContains(s, "token-optimizer") {
 						return true, nil
 					}
 				}
@@ -136,13 +136,13 @@ func ssPluginInstalled(c *ssCtx) (bool, error) {
 		}
 		// missing / not a regular file / OSError / JSONDecodeError: caught
 	}
-	return ssIsRunningFromSyncedPlugin(c), nil
+	return SsIsRunningFromSyncedPlugin(c), nil
 }
 
-// ssIsPluginInstalled is _is_plugin_installed for a caller that does not
+// SsIsPluginInstalled is _is_plugin_installed for a caller that does not
 // catch what it raises (the hook hands off where Python would crash).
-func ssIsPluginInstalled(c *ssCtx) bool {
-	ok, err := ssPluginInstalled(c)
+func SsIsPluginInstalled(c *SsCtx) bool {
+	ok, err := SsPluginInstalled(c)
 	if err != nil {
 		pyx.PtQFail("is_plugin_installed_raises")
 	}
@@ -188,11 +188,11 @@ func ssStrHasMarker(v any) bool {
 	return false
 }
 
-// ssQualityCacheHookPresent is _quality_cache_hook_present(groups): any group
+// SsQualityCacheHookPresent is _quality_cache_hook_present(groups): any group
 // in (groups or []) whose str() carries a marker. Iterating a dict yields its
 // keys, a str its single characters (never a marker); a truthy number or
 // True raises TypeError (the error).
-func ssQualityCacheHookPresent(groups any) (bool, error) {
+func SsQualityCacheHookPresent(groups any) (bool, error) {
 	if !pyx.PtQTruthy(groups) {
 		return false, nil
 	}
@@ -217,19 +217,19 @@ func ssQualityCacheHookPresent(groups any) (bool, error) {
 	return false, errSsNotIterable
 }
 
-// ssQualitySelfHeal is sessionstart_runner._quality_cache_self_heal: a no-op
+// SsQualitySelfHeal is sessionstart_runner._quality_cache_self_heal: a no-op
 // for a plugin install (and wherever Python's blanket except fires); a script
 // install whose settings.json lacks the quality-cache hook runs
 // setup_quality_bar(quiet=True) (ss_qbar.go).
-func ssQualitySelfHeal(c *ssCtx) {
-	if ssIsRunningFromPluginCache(c) {
+func SsQualitySelfHeal(c *SsCtx) {
+	if SsIsRunningFromPluginCache(c) {
 		return
 	}
-	installed, err := ssPluginInstalled(c)
+	installed, err := SsPluginInstalled(c)
 	if err != nil || installed {
 		return
 	}
-	if cfgPath := quality.ConfigPath(c.env); quality.PtQExists(cfgPath) {
+	if cfgPath := quality.ConfigPath(c.Env); quality.PtQExists(cfgPath) {
 		f := platform.PtQReadJSON(cfgPath, false)
 		if f.State != platform.JsonFileOK {
 			return // read_text / json.loads raised: swallowed
@@ -242,7 +242,7 @@ func ssQualitySelfHeal(c *ssCtx) {
 			return
 		}
 	}
-	settings := filepath.Join(c.env.ClaudeDir, "settings.json")
+	settings := filepath.Join(c.Env.ClaudeDir, "settings.json")
 	if !quality.PtQExists(settings) {
 		return
 	}
@@ -258,7 +258,7 @@ func ssQualitySelfHeal(c *ssCtx) {
 	if !ok {
 		return
 	}
-	present, err := ssQualityCacheHookPresent(pyx.PtQGet(hooks, "UserPromptSubmit", []any{}))
+	present, err := SsQualityCacheHookPresent(pyx.PtQGet(hooks, "UserPromptSubmit", []any{}))
 	if err != nil || present {
 		return
 	}

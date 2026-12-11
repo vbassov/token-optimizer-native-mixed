@@ -20,6 +20,11 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
@@ -473,7 +478,7 @@ func mcCompactAdviceDL(e *store.ColEnv, days int, deadline time.Time) mcAdviceRe
 // mcCompactAdviceCapped also takes max_sessions (the newest ones; -1 is None).
 func mcCompactAdviceCapped(e *store.ColEnv, days, maxSessions int, deadline time.Time) mcAdviceReport {
 	var rep mcAdviceReport
-	rep.billing = (&dkModCtx{e: e, snap: e.SnapDir}).kwBillingMode()
+	rep.billing = (&keepwarm.DkModCtx{E: e, Snap: e.SnapDir}).KwBillingMode()
 	files := colFindAllJSONLDays(e, days)
 	rep.scanned = int64(len(files))
 	truncated := false
@@ -635,7 +640,7 @@ func mcAdviceUSD(v float64) string {
 	if v < 0 {
 		sign = "-"
 	}
-	return sign + "$" + dbDetectComma(n) + "." + cents
+	return sign + "$" + ledger.DbDetectComma(n) + "." + cents
 }
 
 // mcAdviceWrap is textwrap.wrap for the one static, hyphen-free sentence.
@@ -662,7 +667,7 @@ func mcAdviceText(rep mcAdviceReport, days int, line func(string)) {
 	line(fmt.Sprintf("  Sessions scanned: %d (%d replayed, last %d days, %d recorded compactions)",
 		rep.scanned, rep.replayed, days, rep.compacts))
 	if rep.defaultTokens != 0 {
-		line("  Your resolved window: " + dbDetectComma(rep.defaultTokens) + " (" + rep.defaultSource + ")")
+		line("  Your resolved window: " + ledger.DbDetectComma(rep.defaultTokens) + " (" + rep.defaultSource + ")")
 	}
 	if rep.tooThin {
 		line("\n  History is too thin to estimate: not enough sessions ever")
@@ -673,12 +678,12 @@ func mcAdviceText(rep mcAdviceReport, days int, line func(string)) {
 		line("  Recorded compactions always happen; a smaller window can only add")
 		line("  compactions before them. Your own window is the reference row")
 		line("  (0 extra, 0 net by construction).")
-		line("  Total cache-read tokens in this window: " + dbDetectComma(rep.totalCacheRead) + "\n")
+		line("  Total cache-read tokens in this window: " + ledger.DbDetectComma(rep.totalCacheRead) + "\n")
 		line(fmt.Sprintf("  %-16s %6s %19s %7s %13s %12s %21s %9s", "window", "extra", "cache-read avoided",
 			"share", "compact cost", "net tokens", "net $ API-equivalent", "sessions"))
 		for _, r := range rep.rows {
 			line(fmt.Sprintf("  %-16s %6d %19s %6.1f%% %13s %12s %21s %9d", r.label, r.extra,
-				dbDetectComma(r.avoided), r.share, dbDetectComma(r.cost), dbDetectComma(r.net),
+				ledger.DbDetectComma(r.avoided), r.share, ledger.DbDetectComma(r.cost), ledger.DbDetectComma(r.net),
 				mcAdviceUSD(r.netUSD), r.affected))
 		}
 		line("\n  Token counts are not equal in price: a cache read costs far less than the")
@@ -713,10 +718,10 @@ func mcAdviceText(rep mcAdviceReport, days int, line func(string)) {
 		name string
 		obj  pyx.JsonObj
 	}{{"reread_tokens_per_compaction", rep.reread}, {"post_compact_context_tokens", rep.postCtx}} {
-		line(fmt.Sprintf("    %s: %s (%s, n=%d)", m.name, dbDetectComma(pyx.PtQGet(m.obj, "value", int64(0)).(int64)),
+		line(fmt.Sprintf("    %s: %s (%s, n=%d)", m.name, ledger.DbDetectComma(pyx.PtQGet(m.obj, "value", int64(0)).(int64)),
 			pyx.PtQGet(m.obj, "source", ""), pyx.PtQGet(m.obj, "n", int64(0))))
 	}
-	line("    summary_output_tokens: " + dbDetectComma(mcAdviceSummaryTokens) + " (" + mcAdviceSummarySource + ")")
+	line("    summary_output_tokens: " + ledger.DbDetectComma(mcAdviceSummaryTokens) + " (" + mcAdviceSummarySource + ")")
 	for _, ln := range mcAdviceWrap("compaction_cost_priced_as: "+mcAdviceCostPricedAs, 88, "    ", "      ") {
 		line(ln)
 	}
@@ -733,12 +738,12 @@ func mcAdviceText(rep mcAdviceReport, days int, line func(string)) {
 func runCompactAdvice(args []string) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
-			if b, isBroken := r.(mcBroken); isBroken {
-				fmt.Fprintln(os.Stderr, "[Token Optimizer] error: "+b.why)
+			if b, isBroken := r.(keepwarm.McBroken); isBroken {
+				fmt.Fprintln(os.Stderr, "[Token Optimizer] error: "+b.Why)
 				code = 1
 				return
 			}
-			code = avNoPort(mcPanicWhy(r))
+			code = keepwarm.AvNoPort(keepwarm.McPanicWhy(r))
 		}
 	}()
 	days := 30
@@ -749,23 +754,23 @@ func runCompactAdvice(args []string) (code int) {
 		i++
 		n, valid, sure := pyx.IntStr(args[i]) // int(): whitespace and "_" separators
 		if !sure {
-			return avNoPort("a --days value this port cannot parse like Python int()")
+			return keepwarm.AvNoPort("a --days value this port cannot parse like Python int()")
 		}
 		if valid {
 			days = int(max(1, n))
 		}
 	}
-	e, ok := newColEnvLive(time.Now())
+	e, ok := keepwarm.NewColEnvLive(time.Now())
 	if !ok {
-		return avNoPort(mcEnvWhy())
+		return keepwarm.AvNoPort(keepwarm.McEnvWhy())
 	}
 	rep := mcCompactAdvice(e, days)
 	var out strings.Builder
-	if containsStr(args, "--json") {
+	if settings.ContainsStr(args, "--json") {
 		out.WriteString(quality.JsonDumpsIndent(rep.obj, true) + "\n")
 	} else {
 		mcAdviceText(rep, days, func(s string) { out.WriteString(s + "\n") })
 	}
-	_, _ = io.WriteString(ptTextStdout(os.Stdout), out.String())
+	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), out.String())
 	return 0
 }

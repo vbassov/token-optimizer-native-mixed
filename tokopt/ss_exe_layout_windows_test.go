@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -19,7 +21,7 @@ import (
 // stay as they are; a second run writes nothing.
 func TestSsHealExeLayoutRepointsThisInstall(t *testing.T) {
 	c, settings := ssTestCtx(t, filepath.Join(t.TempDir(), "plugin"))
-	root := c.plan.root
+	root := c.Plan.Root
 	if err := os.MkdirAll(filepath.Join(root, quality.RpScriptsDirRel), 0o777); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +49,7 @@ func TestSsHealExeLayoutRepointsThisInstall(t *testing.T) {
 `
 	snWrite(t, settings, body)
 
-	if n := ssHealExeLayout(c); n != 4 {
+	if n := settingspkg.SsHealExeLayout(c); n != 4 {
 		t.Fatalf("re-pointed %d paths, want 4", n)
 	}
 	got, _ := snRead(t, settings)
@@ -67,7 +69,7 @@ func TestSsHealExeLayoutRepointsThisInstall(t *testing.T) {
 		t.Errorf("a path of this install still names the former folder:\n%s", got)
 	}
 
-	if n := ssHealExeLayout(c); n != 0 {
+	if n := settingspkg.SsHealExeLayout(c); n != 0 {
 		t.Errorf("second run re-pointed %d paths", n)
 	}
 	if again, _ := snRead(t, settings); again != got {
@@ -78,12 +80,12 @@ func TestSsHealExeLayoutRepointsThisInstall(t *testing.T) {
 // No settings.json string names the former folder: nothing is written.
 func TestSsHealExeLayoutLeavesCleanSettings(t *testing.T) {
 	c, settings := ssTestCtx(t, filepath.Join(t.TempDir(), "plugin"))
-	if err := os.MkdirAll(filepath.Join(c.plan.root, quality.RpScriptsDirRel), 0o777); err != nil {
+	if err := os.MkdirAll(filepath.Join(c.Plan.Root, quality.RpScriptsDirRel), 0o777); err != nil {
 		t.Fatal(err)
 	}
 	const body = `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo mine"}]}]}}`
 	snWrite(t, settings, body)
-	if n := ssHealExeLayout(c); n != 0 {
+	if n := settingspkg.SsHealExeLayout(c); n != 0 {
 		t.Fatalf("re-pointed %d paths", n)
 	}
 	if got, _ := snRead(t, settings); got != body {

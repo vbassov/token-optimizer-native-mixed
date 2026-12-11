@@ -10,6 +10,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -91,7 +94,7 @@ func dbSvEstKey(v any) string {
 	if f, isF := v.(float64); isF && f != f {
 		pyx.PtQFail("db_sv_est_nan_session_id")
 	}
-	return dbCacheHashKey(v)
+	return keepwarm.DbCacheHashKey(v)
 }
 
 // ---- _estimate_uncaptured_runtime ------------------------------------------------------------
@@ -100,7 +103,7 @@ func dbSvEstKey(v any) string {
 func dbSvEstUncaptured(c *dbcore.DbCtx, days int64, compression, savings pyx.JsonObj) pyx.JsonObj {
 	zero := pyx.JsonObj{{K: "tokens_saved", V: int64(0)}, {K: "cost_saved_usd", V: 0.0}, {K: "subagent_dispatches", V: int64(0)},
 		{K: "evidence", V: "estimated"}}
-	if !ssStructExists(c.TrendsDB) {
+	if !settings.SsStructExists(c.TrendsDB) {
 		return zero
 	}
 	cutoff := dbSvCoreCutoffDate(c, days)
@@ -190,7 +193,7 @@ var dbSvEstCountRe = pyx.LazyRe(`count=(\p{Nd}+)`)
 func dbSvEstBehavioral(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	zero := pyx.JsonObj{{K: "tokens_saved", V: int64(0)}, {K: "cost_saved_usd", V: 0.0}, {K: "loop_events", V: int64(0)},
 		{K: "prevented_iterations", V: 0.0}, {K: "evidence", V: "estimated"}}
-	if !ssStructExists(c.TrendsDB) {
+	if !settings.SsStructExists(c.TrendsDB) {
 		return zero
 	}
 	cutoff := dbSvCoreCutoffDate(c, days)
@@ -271,7 +274,7 @@ func dbSvEstContamination(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 			{K: "ignored_sessions", V: int64(0)}, {K: "delta_tokens_per_session", V: int64(0)},
 			{K: "confidence", V: "insufficient"}, {K: "evidence", V: "estimated"}}
 	}
-	if !ssStructExists(c.TrendsDB) {
+	if !settings.SsStructExists(c.TrendsDB) {
 		return zero()
 	}
 	cutoffISO := dbSvCoreCutoffISO(c, days)
@@ -361,7 +364,7 @@ func dbSvEstHandover(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 			{K: "baseline_sessions", V: int64(0)}, {K: "delta_tokens_per_session", V: int64(0)},
 			{K: "confidence", V: "insufficient"}, {K: "evidence", V: "estimated"}}
 	}
-	if !ssStructExists(c.TrendsDB) {
+	if !settings.SsStructExists(c.TrendsDB) {
 		return zero()
 	}
 	cutoffISO := dbSvCoreCutoffISO(c, days)
@@ -498,7 +501,7 @@ func dbSvEstRetrieval(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 			{K: "baseline_sessions", V: int64(0)}, {K: "avoided_reads_per_session", V: int64(0)},
 			{K: "confidence", V: "insufficient"}, {K: "evidence", V: "estimated"}}
 	}
-	if !ssStructExists(c.TrendsDB) {
+	if !settings.SsStructExists(c.TrendsDB) {
 		return zero()
 	}
 	cutoffISO := dbSvCoreCutoffISO(c, days)

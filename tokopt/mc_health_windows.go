@@ -30,6 +30,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -482,7 +486,7 @@ var mcNonAlnumRe = pyx.LazyRe(`[^A-Za-z0-9]`)
 func mcActivity(claudeDir string, s *mcSession, now float64) (verified bool) {
 	s.source, s.reason, s.status, s.idle, s.hasIdle, s.tmux = "none", "", "", 0, false, false
 	path := filepath.Join(claudeDir, "sessions", strconv.FormatUint(uint64(s.pid), 10)+".json")
-	if !ssStructExists(path) {
+	if !settings.SsStructExists(path) {
 		s.reason = "missing"
 		return false
 	}
@@ -507,7 +511,7 @@ func mcActivity(claudeDir string, s *mcSession, now float64) (verified bool) {
 	}
 	recPID := pyx.PtQGet(record, "pid", nil)
 	// Compared as the number itself: (pid/1000)*1000 is not pid for every pid.
-	pidMatches := dkModEq(recPID, int64(s.pid))
+	pidMatches := keepwarm.DkModEq(recPID, int64(s.pid))
 	if recPID != nil && !pidMatches {
 		s.reason = "pid_mismatch"
 		return false
@@ -583,7 +587,7 @@ func mcPlural(n int, one, many string) string {
 	return many
 }
 
-func mcInstalledVersion(c *ssCtx) string {
+func mcInstalledVersion(c *settings.SsCtx) string {
 	bin, err := exec.LookPath("claude")
 	if err != nil {
 		bin = "claude"
@@ -591,7 +595,7 @@ func mcInstalledVersion(c *ssCtx) string {
 		for _, p := range []string{
 			filepath.Join(home, ".local", "bin", "claude"),
 			filepath.Join(home, ".claude", "local", "claude"),
-			filepath.Join(c.env.ClaudeDir, "local", "claude"),
+			filepath.Join(c.Env.ClaudeDir, "local", "claude"),
 			filepath.Join(home, ".bun", "bin", "claude"),
 		} {
 			if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
@@ -644,19 +648,19 @@ func mcAutomatedTasksOK() ([]string, bool) {
 
 func mcFlagged(s mcSession, names ...string) bool {
 	for _, f := range s.flags {
-		if containsStr(names, f) {
+		if settings.ContainsStr(names, f) {
 			return true
 		}
 	}
 	return false
 }
 
-func mcCollectHealth(c *ssCtx) mcHealth {
+func mcCollectHealth(c *settings.SsCtx) mcHealth {
 	h := mcHealth{installed: mcInstalledVersion(c), sessions: mcSessions(true)}
 	now := float64(time.Now().UnixNano()) / 1e9
 	for i := range h.sessions {
 		s := &h.sessions[i]
-		mcActivity(c.env.ClaudeDir, s, now)
+		mcActivity(c.Env.ClaudeDir, s, now)
 		var flags []string
 		switch {
 		case s.source == "none":
@@ -741,8 +745,8 @@ func mcVersionBelow(a, b []int) bool {
 // ---- heal_report.health_lines --------------------------------------------------
 
 // mcLastRestore is settings_backup.last_restore_line(facade, max_age_days=14).
-func mcLastRestore(c *ssCtx) string {
-	raw, err := os.ReadFile(filepath.Join(ssHealDir(c), "heal_log.jsonl"))
+func mcLastRestore(c *settings.SsCtx) string {
+	raw, err := os.ReadFile(filepath.Join(settings.SsHealDir(c), "heal_log.jsonl"))
 	if err != nil || !utf8.Valid(raw) {
 		return "" // every exception is swallowed (UnicodeDecodeError included)
 	}
@@ -779,7 +783,7 @@ func mcLastRestore(c *ssCtx) string {
 				keys = append(keys, s)
 			}
 			var ok bool
-			if line, ok = ssHHealRestoreNotice(keys, nil); !ok {
+			if line, ok = settings.SsHHealRestoreNotice(keys, nil); !ok {
 				return ""
 			}
 		}
@@ -788,12 +792,12 @@ func mcLastRestore(c *ssCtx) string {
 	return ""
 }
 
-func mcHealLines(c *ssCtx) []string {
+func mcHealLines(c *settings.SsCtx) []string {
 	var lines []string
 	if restored := mcLastRestore(c); restored != "" {
 		lines = []string{"", "SETTINGS SELF-HEAL", "  " + restored}
 	}
-	data, ok := ssReadSettingsChecked(c)
+	data, ok := settings.SsReadSettingsChecked(c)
 	if !ok {
 		return lines
 	}
@@ -802,9 +806,9 @@ func mcHealLines(c *ssCtx) []string {
 	if !isObj {
 		return lines
 	}
-	path := ssSettingsPath(c)
-	prov := ssHHealNewProv(c, path)
-	seenCtx := map[ssHHealCtx]bool{}
+	path := settings.SsSettingsPath(c)
+	prov := settings.SsHHealNewProv(c, path)
+	seenCtx := map[settings.SsHHealCtx]bool{}
 	seen := map[[2]string]bool{}
 	var found []string
 	for _, ev := range hooks {
@@ -824,11 +828,11 @@ func mcHealLines(c *ssCtx) []string {
 				if !isStr {
 					continue
 				}
-				key, hasCtx := ssHHealEntryContext(ev.K, group, hook)
+				key, hasCtx := settings.SsHHealEntryContext(ev.K, group, hook)
 				if (hasCtx && seenCtx[key]) || (!hasCtx && seen[[2]string{ev.K, cmd}]) {
 					continue
 				}
-				if prov.verdictEntry(ev.K, group, hook) != ssHHealUnproven || !prov.reportable(cmd) {
+				if prov.VerdictEntry(ev.K, group, hook) != settings.SsHHealUnproven || !prov.Reportable(cmd) {
 					continue
 				}
 				if hasCtx {
@@ -836,7 +840,7 @@ func mcHealLines(c *ssCtx) []string {
 				} else {
 					seen[[2]string{ev.K, cmd}] = true
 				}
-				found = append(found, "  - "+ev.K+" hook `"+ssHHealEchoCommand(c, cmd, 110)+"` in "+path+
+				found = append(found, "  - "+ev.K+" hook `"+settings.SsHHealEchoCommand(c, cmd, 110)+"` in "+path+
 					" looks broken but was not written by Token Optimizer, so Token Optimizer left it alone. "+
 					"Delete it there if you don't want it.")
 			}
@@ -852,38 +856,38 @@ func mcHealLines(c *ssCtx) []string {
 
 // mcWithContext buffers a command's output; a branch the port cannot judge
 // exits 75 with nothing printed.
-func mcWithContext(fn func(c *ssCtx, out *strings.Builder) int) (code int) {
+func mcWithContext(fn func(c *settings.SsCtx, out *strings.Builder) int) (code int) {
 	var out strings.Builder
 	defer func() {
 		if r := recover(); r != nil {
 			switch b := r.(type) {
 			case pyx.PtQUnsure:
-				code = avNoPort(b.Why)
-			case mcBroken:
-				_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: "+b.why+"\n")
+				code = keepwarm.AvNoPort(b.Why)
+			case keepwarm.McBroken:
+				_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: "+b.Why+"\n")
 				code = 1
 			default:
 				panic(r)
 			}
 			return
 		}
-		_, _ = io.WriteString(ptTextStdout(os.Stdout), out.String())
+		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), out.String())
 	}()
-	c, ok := dmCLIContext("")
+	c, ok := keepwarm.DmCLIContext("")
 	if !ok {
 		if _, live := quality.PtQualityEnvLive(time.Now()); !live {
-			return avNoPort(mcEnvWhy())
+			return keepwarm.AvNoPort(keepwarm.McEnvWhy())
 		}
 		if _, sure := platform.PtSnapshotDir(); !sure {
-			return avNoPort("a snapshot directory that does not resolve")
+			return keepwarm.AvNoPort("a snapshot directory that does not resolve")
 		}
-		return avNoPort("no plugin root found")
+		return keepwarm.AvNoPort("no plugin root found")
 	}
 	return fn(c, &out)
 }
 
 func runHealth(args []string) int {
-	return mcWithContext(func(c *ssCtx, out *strings.Builder) int {
+	return mcWithContext(func(c *settings.SsCtx, out *strings.Builder) int {
 		h := mcCollectHealth(c)
 		line := func(s string) { out.WriteString(s + "\n") }
 		line("\nSESSION HEALTH CHECK")
@@ -971,7 +975,7 @@ func runKillStale(args []string) int {
 		if a == "--hours" && i+1 < len(args) {
 			n, valid, sure := pyx.IntStr(args[i+1]) // int(): whitespace, "_" separators
 			if !sure && !pyx.PtQASCII(pyx.StripSpace(args[i+1])) {
-				return avNoPort("an --hours value with non-ASCII characters (int() reads Unicode digits)")
+				return keepwarm.AvNoPort("an --hours value with non-ASCII characters (int() reads Unicode digits)")
 			}
 			if !valid {
 				continue
@@ -989,22 +993,22 @@ func runKillStale(args []string) int {
 			}
 		}
 	}
-	dry := containsStr(args, "--dry-run")
+	dry := settings.ContainsStr(args, "--dry-run")
 	// Not buffered through mcWithContext past the collection: after the first
 	// termination there is nothing to hand off.
 	var h mcHealth
 	var claudeDir string
-	if code := mcWithContext(func(c *ssCtx, out *strings.Builder) int {
+	if code := mcWithContext(func(c *settings.SsCtx, out *strings.Builder) int {
 		if hours < 1 {
 			out.WriteString("[Error] --hours must be >= 1\n")
 			return 1
 		}
-		h, claudeDir = mcCollectHealth(c), c.env.ClaudeDir
+		h, claudeDir = mcCollectHealth(c), c.Env.ClaudeDir
 		return 0
 	}); code != 0 {
 		return code
 	}
-	w := ptTextStdout(os.Stdout)
+	w := checkpoint.PtTextStdout(os.Stdout)
 	line := func(s string) { _, _ = io.WriteString(w, s+"\n") }
 
 	// Capped: an overflow would turn "never" into "every session is stale".

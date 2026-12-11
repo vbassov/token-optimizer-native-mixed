@@ -29,6 +29,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -106,7 +110,7 @@ func (r *dshRun) handOff(why string) int {
 	return 1
 }
 
-func dshPrint(s string) { _, _ = io.WriteString(ptTextStdout(os.Stdout), s+"\n") }
+func dshPrint(s string) { _, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), s+"\n") }
 
 // dshParse is the argument scan of _dispatch_dashboard (each index is looked
 // at, values included). code >= 0 ends the command; why != "" hands off.
@@ -138,9 +142,9 @@ func dshParse(args []string) (o dshOpts, code int, why string) {
 	if o.coord != "" {
 		return o, -1, ""
 	}
-	o.quiet = containsStr(args, "--quiet") || containsStr(args, "-q")
-	o.force = containsStr(args, "--force")
-	o.cached = containsStr(args, "--cached")
+	o.quiet = settings.ContainsStr(args, "--quiet") || settings.ContainsStr(args, "-q")
+	o.force = settings.ContainsStr(args, "--force")
+	o.cached = settings.ContainsStr(args, "--cached")
 	for i, a := range args {
 		if a != "--days" || i+1 >= len(args) {
 			continue
@@ -307,9 +311,9 @@ func dshGeneratePage(c *dbcore.DbCtx, arm func()) (string, error) {
 		// hint_python() and _display_path(Path(__file__).resolve()); unsure before the write
 		// Once measure.py is gone the hint names tokopt, and measure.py is never resolved.
 		if dbcore.RpScriptGone(c.PluginRoot, "measure.py") {
-			remote = c.DisplayPath(rpBinPath(c.PluginRoot)) + " dashboard --serve"
+			remote = c.DisplayPath(settings.RpBinPath(c.PluginRoot)) + " dashboard --serve"
 		} else {
-			remote = "python " + c.DisplayPath(ssMeasurePy(&ssCtx{plan: hookPlan{root: c.PluginRoot}})) + " dashboard --serve"
+			remote = "python " + c.DisplayPath(settings.SsMeasurePy(&settings.SsCtx{Plan: settings.HookPlan{Root: c.PluginRoot}})) + " dashboard --serve"
 		}
 		plan, _ := dbcore.DbGet(built.Data, "plan")
 		lines := []string{"  Measuring current token overhead...", "  Collecting usage trends...",
@@ -383,19 +387,19 @@ func dshSaveHistory(runtimeDir string, choice any) {
 
 // dshUnderHook is _running_under_hook() (sys.argv is this process's argv).
 func dshUnderHook() bool {
-	if ssHSetEnvOn(os.Getenv("TOKEN_OPTIMIZER_INTERACTIVE")) {
+	if settings.SsHSetEnvOn(os.Getenv("TOKEN_OPTIMIZER_INTERACTIVE")) {
 		return false
 	}
-	if containsStr(os.Args, "--hook") {
+	if settings.ContainsStr(os.Args, "--hook") {
 		return true
 	}
-	if ssHSetEnvOn(os.Getenv("TOKEN_OPTIMIZER_HOOK")) {
+	if settings.SsHSetEnvOn(os.Getenv("TOKEN_OPTIMIZER_HOOK")) {
 		return true
 	}
-	if containsStr(os.Args, "--user") {
+	if settings.ContainsStr(os.Args, "--user") {
 		return false
 	}
-	return !ssHSetStdinIsTTY()
+	return !settings.SsHSetStdinIsTTY()
 }
 
 // dshHookBudget is _dashboard_hook_budget_seconds().
@@ -418,10 +422,10 @@ func dshHookBudget() float64 {
 
 // dshNoteHookBounded is _note_hook_bounded(): one stderr line unless --quiet.
 func dshNoteHookBounded(args []string, budget float64) {
-	if containsStr(args, "--quiet") || containsStr(args, "-q") {
+	if settings.ContainsStr(args, "--quiet") || settings.ContainsStr(args, "-q") {
 		return
 	}
-	_, _ = io.WriteString(ptTextStdout(os.Stderr), "[Token Optimizer] dashboard: stdin is not a terminal, so this run "+
+	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), "[Token Optimizer] dashboard: stdin is not a terminal, so this run "+
 		"is treated as a hook and the rebuild is capped at a "+strconv.FormatFloat(budget, 'g', 6, 64)+
 		"s budget; it may be killed before it finishes or opens. Pass --user to force an interactive run.\n")
 }
@@ -469,7 +473,7 @@ func (w *dshWatch) fire() {
 		case <-time.After(time.Second):
 		}
 	}
-	_, _ = io.WriteString(ptTextStdout(os.Stderr), ptDeadlineNotice)
+	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), checkpoint.PtDeadlineNotice)
 	os.Exit(0)
 }
 
@@ -496,8 +500,8 @@ func (r *dshRun) stopWatch() {
 // (this binary), the launch marker naming the child.
 func dshSpawnSelfheal(c *dbcore.DbCtx, days int) {
 	defer func() { _ = recover() }() // the callback's `except Exception: pass`
-	sc := &ssCtx{in: map[string]any{}, now: time.Now(), plan: hookPlan{root: c.PluginRoot},
-		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
+	sc := &settings.SsCtx{In: map[string]any{}, Now: time.Now(), Plan: settings.HookPlan{Root: c.PluginRoot},
+		Home: c.ClaudeDir, Snap: c.SnapshotDir, Env: c.Env}
 	exe, err := os.Executable()
 	if err != nil || !ssDashClaim(sc) {
 		return
@@ -577,8 +581,8 @@ func dshSpawnRebuild(c *dbcore.DbCtx, days int, open bool) (started, running boo
 			started = false
 		}
 	}()
-	sc := &ssCtx{in: map[string]any{}, now: time.Now(), plan: hookPlan{root: c.PluginRoot},
-		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
+	sc := &settings.SsCtx{In: map[string]any{}, Now: time.Now(), Plan: settings.HookPlan{Root: c.PluginRoot},
+		Home: c.ClaudeDir, Snap: c.SnapshotDir, Env: c.Env}
 	exe, err := os.Executable()
 	if err != nil {
 		return false, false
@@ -630,7 +634,7 @@ func (r *dshRun) takeLock(snap string) bool {
 		_ = f.Close()
 		return fail("[Errno 22] dashboard self-heal lock is not a regular file")
 	}
-	if !ssWinLockByte0(f) {
+	if !keepwarm.SsWinLockByte0(f) {
 		_ = f.Close()
 		return false
 	}

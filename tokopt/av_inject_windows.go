@@ -14,6 +14,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -35,7 +38,7 @@ func avInject(command string, args []string) int {
 			return 1
 		}
 		target := avInstructionTarget(x.c, rest)
-		dry := containsStr(rest, "--dry-run") && command != "setup-coach-injection"
+		dry := settings.ContainsStr(rest, "--dry-run") && command != "setup-coach-injection"
 		action, diff := avInjectBlock(target, section, block, dry)
 		path := mtPathStr(target)
 		if dry {
@@ -50,16 +53,16 @@ func avInject(command string, args []string) int {
 		switch command {
 		case "setup-coach-injection":
 			x.c.Print("  Block will auto-remove after 48h if not refreshed.")
-			x.c.Print(mcCmdText(x.c.plan.root, "  Uninstall: measure.py setup-coach-injection --uninstall"))
+			x.c.Print(keepwarm.McCmdText(x.c.Plan.Root, "  Uninstall: measure.py setup-coach-injection --uninstall"))
 		case "inject-routing":
-			ssRoutingRecordInjection(x.c.snap)
+			ssRoutingRecordInjection(x.c.Snap)
 		}
 		return 0
 	})
 }
 
 // avInstructionTarget is _resolve_instruction_file(args).
-func avInstructionTarget(c *ssCtx, args []string) string {
+func avInstructionTarget(c *settings.SsCtx, args []string) string {
 	for i, a := range args {
 		if a == "--file" && i+1 < len(args) {
 			return args[i+1]

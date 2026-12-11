@@ -1,4 +1,4 @@
-package main
+package checkpoint
 
 // ss_compact.go: the three continuity steps of hooks/sessionstart_runner.py:
 //
@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -27,15 +29,15 @@ import (
 // The three steps live in ss_compact_restore.go, ss_compact_pointer.go and
 // ss_compact_clear.go.
 func init() {
-	ssStepCompactRestore = ssCompactRestoreStep
-	ssStepNewSession = ssNewSessionStep
-	ssStepClearCompacted = ssClearCompactedStep
+	SsStepCompactRestore = ssCompactRestoreStep
+	SsStepNewSession = ssNewSessionStep
+	SsStepClearCompacted = ssClearCompactedStep
 }
 
-// ssSIDArg is the payload's session_id as compact_restore uses it: "" for a
+// SsSIDArg is the payload's session_id as compact_restore uses it: "" for a
 // falsy value (sid_safe None). A truthy non-str goes to Python
 // (sanitize_session_id of it is not reproduced).
-func ssSIDArg(v any) string {
+func SsSIDArg(v any) string {
 	switch x := v.(type) {
 	case nil:
 		return ""
@@ -50,15 +52,15 @@ func ssSIDArg(v any) string {
 }
 
 // restoreBudget is `_runner_budget(measure._int_env("TOKEN_OPTIMIZER_COMPACT_RESTORE_BUDGET", 8)) >= 0.1`.
-func restoreBudget(c *ssCtx) bool {
-	def := quality.IntEnv(c.env, "TOKEN_OPTIMIZER_COMPACT_RESTORE_BUDGET", 8)
-	return budget(c, float64(def), -1) >= 0.1
+func restoreBudget(c *settings.SsCtx) bool {
+	def := quality.IntEnv(c.Env, "TOKEN_OPTIMIZER_COMPACT_RESTORE_BUDGET", 8)
+	return Budget(c, float64(def), -1) >= 0.1
 }
 
-// ssCheckpoints is list_checkpoints() with each path spelled as
+// SsCheckpoints is list_checkpoints() with each path spelled as
 // _safe_checkpoint_file returns it: CHECKPOINT_DIR.resolve() joined with the
 // file name (the name itself is never a link: _safe_checkpoint_file drops those).
-func ssCheckpoints(e *platform.Env) []quality.PtQCheckpoint {
+func SsCheckpoints(e *platform.Env) []quality.PtQCheckpoint {
 	cps := quality.ListCheckpoints(e)
 	if len(cps) == 0 {
 		return nil

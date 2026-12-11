@@ -1,4 +1,4 @@
-package main
+package settings
 
 // ss_hheal_restore.go: the restore branch of the settings.json self-heal
 // (lifecycle._maybe_self_heal_settings 4669-4757, _settings_resolve_restore_value
@@ -30,7 +30,7 @@ import (
 func ssHHealAbsent(highwater, data pyx.JsonObj, tombstones map[string]bool) []string {
 	var out []string
 	for _, kv := range highwater {
-		if !ssObjHas(data, kv.K) && !tombstones[kv.K] {
+		if !SsObjHas(data, kv.K) && !tombstones[kv.K] {
 			out = append(out, kv.K)
 		}
 	}
@@ -40,8 +40,8 @@ func ssHHealAbsent(highwater, data pyx.JsonObj, tombstones map[string]bool) []st
 
 // ssHHealBackupScrubbed is settings_backup.backup_scrubbed(facade, dest_dir)
 // ("" = None).
-func ssHHealBackupScrubbed(c *ssCtx, destDir string) string {
-	p := ssSettingsPath(c)
+func ssHHealBackupScrubbed(c *SsCtx, destDir string) string {
+	p := SsSettingsPath(c)
 	if !platform.IsFileFollow(p) {
 		return ""
 	}
@@ -67,8 +67,8 @@ func ssHHealBackupScrubbed(c *ssCtx, destDir string) string {
 // ssHHealLoadPluginFile reads CLAUDE_DIR/plugins/<name> as a JSON object
 // (nil: not a file, unreadable, undecodable or not an object; every one ends
 // in None for the restore).
-func ssHHealLoadPluginFile(c *ssCtx, name string) pyx.JsonObj {
-	p := filepath.Join(c.env.ClaudeDir, "plugins", name)
+func ssHHealLoadPluginFile(c *SsCtx, name string) pyx.JsonObj {
+	p := filepath.Join(c.Env.ClaudeDir, "plugins", name)
 	if !platform.IsFileFollow(p) {
 		return nil
 	}
@@ -85,7 +85,7 @@ func ssHHealLoadPluginFile(c *ssCtx, name string) pyx.JsonObj {
 }
 
 // ssHHealExtraKnownMarketplaces is _settings_reconstruct_extra_known_marketplaces().
-func ssHHealExtraKnownMarketplaces(c *ssCtx) pyx.JsonObj {
+func ssHHealExtraKnownMarketplaces(c *SsCtx) pyx.JsonObj {
 	data := ssHHealLoadPluginFile(c, "known_marketplaces.json")
 	result := pyx.JsonObj{}
 	for _, kv := range data {
@@ -109,8 +109,8 @@ func ssHHealExtraKnownMarketplaces(c *ssCtx) pyx.JsonObj {
 
 // ssHHealFindJSONL is sessions._find_all_jsonl_files(days): transcript paths,
 // newest first (ok=false: Path.iterdir raised).
-func ssHHealFindJSONL(c *ssCtx, days int) ([]string, bool) {
-	base := filepath.Join(c.env.ClaudeDir, "projects")
+func ssHHealFindJSONL(c *SsCtx, days int) ([]string, bool) {
+	base := filepath.Join(c.Env.ClaudeDir, "projects")
 	if !quality.PtQExists(base) {
 		return nil, true
 	}
@@ -183,7 +183,7 @@ func ssHHealEvidenceMatch(s string, j int, names []string, sep byte) (string, in
 // ssHHealScanEvidence is _settings_scan_transcripts_for_plugin_evidence(14, 3.0):
 // mcp_re `mcp__plugin_(names)_\w` and skill_re `"skill"\s*:\s*"(names):\w`
 // over each transcript (finditer), names longest first (a stable sort).
-func ssHHealScanEvidence(c *ssCtx) map[string]bool {
+func ssHHealScanEvidence(c *SsCtx) map[string]bool {
 	evidence := map[string]bool{}
 	data := ssHHealLoadPluginFile(c, "installed_plugins.json")
 	if data == nil {
@@ -282,7 +282,7 @@ func ssHHealScanEvidence(c *ssCtx) map[string]bool {
 }
 
 // ssHHealEnabledPlugins is _settings_reconstruct_enabled_plugins().
-func ssHHealEnabledPlugins(c *ssCtx) pyx.JsonObj {
+func ssHHealEnabledPlugins(c *SsCtx) pyx.JsonObj {
 	data := ssHHealLoadPluginFile(c, "installed_plugins.json")
 	if data == nil {
 		return nil
@@ -393,7 +393,7 @@ func ssHHealValidateValue(key string, value any) bool {
 
 // ssHHealResolveRestoreValue is _settings_resolve_restore_value(key,
 // highwater): (value, source); nil is (None, None).
-func ssHHealResolveRestoreValue(c *ssCtx, key string, highwater pyx.JsonObj) (any, string) {
+func ssHHealResolveRestoreValue(c *SsCtx, key string, highwater pyx.JsonObj) (any, string) {
 	var rebuilt pyx.JsonObj
 	switch key {
 	case "extraKnownMarketplaces":
@@ -438,9 +438,9 @@ func ssHHealIterKeys(v any) ([]any, bool) {
 	return nil, false
 }
 
-// ssHHealRestoreNotice is settings_backup.restore_notice(restored, meta):
+// SsHHealRestoreNotice is settings_backup.restore_notice(restored, meta):
 // ok=false where Python raises (the heal then ends silently).
-func ssHHealRestoreNotice(restored []string, meta pyx.JsonObj) (string, bool) {
+func SsHHealRestoreNotice(restored []string, meta pyx.JsonObj) (string, bool) {
 	keys := append([]string{}, restored...)
 	sort.Strings(keys)
 	in := map[string]bool{}
@@ -495,17 +495,17 @@ func ssHHealRestoreNotice(restored []string, meta pyx.JsonObj) (string, bool) {
 
 // ssHHealRestore is the wipe-residue restore of _maybe_self_heal_settings,
 // from the absent-key computation on (highwater is non-empty).
-func ssHHealRestore(c *ssCtx, healDir string, data, highwater pyx.JsonObj, tombstones map[string]bool) {
+func ssHHealRestore(c *SsCtx, healDir string, data, highwater pyx.JsonObj, tombstones map[string]bool) {
 	absent := ssHHealAbsent(highwater, data, tombstones)
 	if len(absent) == 0 {
 		return
 	}
 	backup := ssHHealBackupScrubbed(c, filepath.Join(healDir, "backups"))
 	if backup == "" {
-		ssHealLog(c, "restore_aborted", pyx.JsonObj{{K: "reason", V: "backup_failed"}, {K: "attempted_keys", V: ssStrList(absent)}})
+		SsHealLog(c, "restore_aborted", pyx.JsonObj{{K: "reason", V: "backup_failed"}, {K: "attempted_keys", V: ssStrList(absent)}})
 		return
 	}
-	if fv, ok := ssReadSettingsChecked(c); ok {
+	if fv, ok := SsReadSettingsChecked(c); ok {
 		if fresh, isObj := fv.(pyx.JsonObj); isObj {
 			data = fresh
 			absent = ssHHealAbsent(highwater, data, tombstones)
@@ -514,7 +514,7 @@ func ssHHealRestore(c *ssCtx, healDir string, data, highwater pyx.JsonObj, tombs
 			}
 		}
 	}
-	merged := ssObjCopy(data)
+	merged := SsObjCopy(data)
 	var restored []string
 	sources := pyx.JsonObj{}
 	for _, key := range absent {
@@ -530,18 +530,18 @@ func ssHHealRestore(c *ssCtx, healDir string, data, highwater pyx.JsonObj, tombs
 		return
 	}
 	// _settings_write_atomic_silent: the guard's stderr goes to devnull.
-	saved := c.err.String()
-	wrote := ssWriteSettingsAtomic(c, merged)
-	c.err.Reset()
-	c.err.WriteString(saved)
+	saved := c.Err.String()
+	wrote := SsWriteSettingsAtomic(c, merged)
+	c.Err.Reset()
+	c.Err.WriteString(saved)
 	if !wrote {
 		return
 	}
-	notice, ok := ssHHealRestoreNotice(restored, ssReadMeta(c))
+	notice, ok := SsHHealRestoreNotice(restored, ssReadMeta(c))
 	if !ok {
 		return
 	}
-	ssHealLog(c, "restore", pyx.JsonObj{
+	SsHealLog(c, "restore", pyx.JsonObj{
 		{K: "restored_keys", V: ssStrList(restored)},
 		{K: "sources", V: sources},
 		{K: "from_snapshot", V: filepath.Join(healDir, "highwater.json")},

@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -90,7 +92,7 @@ func avChangePlanLines(report avNextReportT) []*avChangeLine {
 	}
 	total, ok := 0.0, false
 	for _, c := range report.cands {
-		if ssPyEq(c.id, "apply_safe") {
+		if ledger.SsPyEq(c.id, "apply_safe") {
 			total, ok = avNumber(c.value)
 			break
 		}
@@ -123,7 +125,7 @@ func avChangePlanLines(report avNextReportT) []*avChangeLine {
 // avChangeRecordLines is the priced settings advice of the usage recommendations
 // record, when it is complete, covers 30 days and is at most a week old.
 func avChangeRecordLines(x *avCtx, now float64, taken map[string]bool) []*avChangeLine {
-	rec := ssRecsReadRecord(x.c)
+	rec := ledger.SsRecsReadRecord(x.c)
 	if rec == nil || !pyx.PtQTruthy(pyx.PtQGet(rec, "complete", nil)) || !avEqInt(pyx.PtQGet(rec, "window_days", nil), 30) {
 		return nil
 	}

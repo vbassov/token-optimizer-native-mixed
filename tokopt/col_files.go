@@ -22,6 +22,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -30,22 +33,6 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
-
-// colGlobJSONL: pathlib's "*.jsonl" match on Windows (case-insensitive).
-func colGlobJSONL(name string) bool {
-	return strings.HasSuffix(strings.ToLower(name), ".jsonl")
-}
-
-// colStatMtime is os.stat().st_mtime: CPython's fill_time, sec + nsec * 1e-9.
-func colStatMtime(st os.FileInfo) float64 {
-	t := st.ModTime()
-	return float64(t.Unix()) + float64(t.Nanosecond())*1e-9
-}
-
-func colIsFile(p string) bool {
-	st, err := os.Stat(p)
-	return err == nil && st.Mode().IsRegular()
-}
 
 // colFindAllJSONL is _find_all_jsonl_files(None): every transcript, newest first.
 func colFindAllJSONL(e *store.ColEnv) []colFile { return colFindJSONLSince(e, math.Inf(-1)) }
@@ -76,7 +63,7 @@ func colFindJSONLSince(e *store.ColEnv, cutoff float64) []colFile {
 			continue // pathlib's glob ignores an unreadable directory
 		}
 		for _, c := range children {
-			if !colGlobJSONL(c.Name()) {
+			if !ledger.ColGlobJSONL(c.Name()) {
 				continue
 			}
 			jf := filepath.Join(pdir, c.Name())
@@ -84,7 +71,7 @@ func colFindJSONLSince(e *store.ColEnv, cutoff float64) []colFile {
 			if err != nil {
 				continue
 			}
-			if m := colStatMtime(st); m >= cutoff {
+			if m := keepwarm.ColStatMtime(st); m >= cutoff {
 				out = append(out, colFile{Path: jf, Mtime: m, Project: pe.Name(), size: st.Size()})
 			}
 		}
@@ -118,7 +105,7 @@ func colSubagentGlob(subDir string) []string {
 	}
 	var out []string
 	for _, c := range ents {
-		if !colGlobJSONL(c.Name()) {
+		if !ledger.ColGlobJSONL(c.Name()) {
 			continue
 		}
 		jf := filepath.Join(subDir, c.Name())
@@ -154,7 +141,7 @@ const colSessionDirIndexTTL = 60.0
 
 // colSessionDirIndex is _session_dir_index(projects_dir).
 func colSessionDirIndex(e *store.ColEnv, projectsDir string) map[string][]string {
-	now := monotonic(e)
+	now := ledger.Monotonic(e)
 	c := &colSessionDirIdx
 	if c.set && c.key == projectsDir && now-c.at < colSessionDirIndexTTL {
 		return c.idx
@@ -203,7 +190,7 @@ func colSessionCopyFiles(e *store.ColEnv, path string) []string {
 	parent, name := filepath.Dir(path), filepath.Base(path)
 	for _, sib := range colSessionDirIndex(e, pd)[platform.PathStem(path)] {
 		cp := filepath.Join(sib, name)
-		if !quality.ColSamePath(sib, parent) && colIsFile(cp) {
+		if !quality.ColSamePath(sib, parent) && ledger.ColIsFile(cp) {
 			copies = append(copies, cp)
 		}
 	}
@@ -260,28 +247,6 @@ func colCleanProjectName(raw string) string {
 		parts = parts[len(parts)-2:]
 	}
 	return strings.Join(parts, "/")
-}
-
-// colPathSuffix is PurePath.suffix of a name.
-func colPathSuffix(name string) string {
-	if i := strings.LastIndex(name, "."); i > 0 && i < len(name)-1 {
-		return name[i:]
-	}
-	return ""
-}
-
-// colSidechainPathReason is _sidechain_path_reason(path) ("" = None).
-func colSidechainPathReason(path string) string {
-	for _, part := range strings.FieldsFunc(path, func(r rune) bool { return r == '\\' || r == '/' }) {
-		if part == "subagents" {
-			return "nested_path"
-		}
-	}
-	name := filepath.Base(path)
-	if strings.HasPrefix(name, "agent-") && colPathSuffix(name) == ".jsonl" {
-		return "nested_path"
-	}
-	return ""
 }
 
 // ---- _extract_skills_and_agents_from_subagent ---------------------------------

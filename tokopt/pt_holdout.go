@@ -16,6 +16,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -68,7 +71,7 @@ func ptHoldoutIsControl(snap, sid string) bool {
 	if float64(binary.BigEndian.Uint64(sum[:8]))/math.Ldexp(1, 64) < share {
 		decided = "control"
 	}
-	if !ptIsUUID(strings.ToLower(sid)) {
+	if !codemap.PtIsUUID(strings.ToLower(sid)) {
 		return decided == "control"
 	}
 	arm, ok := ptHoldoutStored(snap, sid, decided, share)
@@ -171,7 +174,7 @@ func ptHoldoutClaim(snap, sid, arm string, share float64) (ptHoldoutPick, bool) 
 	if store.MkdirLeafMode(root, 0o700) != nil {
 		return ptHoldoutPick{}, false
 	}
-	held, release := prrExclusive(filepath.Join(root, ptHoldoutStripe(sid)), 250*time.Millisecond)
+	held, release := checkpoint.PrrExclusive(filepath.Join(root, ptHoldoutStripe(sid)), 250*time.Millisecond)
 	if !held {
 		return ptHoldoutRead(snap, sid)
 	}
@@ -198,7 +201,7 @@ func ptHoldoutSweep(snap string, db *platform.SqlDB) {
 		return
 	}
 	deadline := time.Now().Add(10 * time.Millisecond)
-	held, release := prrExclusive(filepath.Join(root, ".sweep.guard"), 0)
+	held, release := checkpoint.PrrExclusive(filepath.Join(root, ".sweep.guard"), 0)
 	if !held {
 		return
 	}
@@ -226,17 +229,17 @@ func ptHoldoutSweep(snap string, db *platform.SqlDB) {
 				continue
 			}
 			pid, err := strconv.ParseInt(parts[0], 10, 64)
-			if err == nil && pid >= 0 && age > 24*time.Hour && prrOwnerIsGone(pid) {
+			if err == nil && pid >= 0 && age > 24*time.Hour && checkpoint.PrrOwnerIsGone(pid) {
 				_ = os.Remove(path)
 			}
 			continue
 		}
 		sid, isJSON := strings.CutSuffix(name, ".json")
-		if !isJSON || !ptIsUUID(strings.ToLower(sid)) || age <= 30*24*time.Hour {
+		if !isJSON || !codemap.PtIsUUID(strings.ToLower(sid)) || age <= 30*24*time.Hour {
 			continue
 		}
 		func() {
-			locked, unlock := prrExclusive(filepath.Join(root, ptHoldoutStripe(sid)), 0)
+			locked, unlock := checkpoint.PrrExclusive(filepath.Join(root, ptHoldoutStripe(sid)), 0)
 			if !locked {
 				return
 			}
@@ -253,7 +256,7 @@ func ptHoldoutSweep(snap string, db *platform.SqlDB) {
 // ptHoldoutShadow is _shadow_bash with coverage_funnel.classify_result: the row
 // a control session logs, nil when compression would not have acted. ok=false
 // when this port cannot judge the output.
-func ptHoldoutShadow(command, stdout string, isError bool, sessionEnv string) (*ptCompressionEvent, bool) {
+func ptHoldoutShadow(command, stdout string, isError bool, sessionEnv string) (*checkpoint.PtCompressionEvent, bool) {
 	if pyx.RuneLen(stdout) < 100 || strings.Contains(stdout, "[Full result archived") || strings.Contains(stdout, "[bash_compress]") {
 		return nil, true
 	}
@@ -314,7 +317,7 @@ func ptHoldoutShadow(command, stdout string, isError bool, sessionEnv string) (*
 		return nil, false
 	}
 	tokens := ptTokensOf(stdout)
-	return &ptCompressionEvent{feature: feature, sessionID: sessionEnv, commandPattern: pyx.RuneHead(red, 100), tier: "opportunity",
-		detail: "holdout_control", originalTokens: tokens, compressedTokens: max(0, tokens-max(0, before-after)),
-		qualityPreserved: true}, true
+	return &checkpoint.PtCompressionEvent{Feature: feature, SessionID: sessionEnv, CommandPattern: pyx.RuneHead(red, 100), Tier: "opportunity",
+		Detail: "holdout_control", OriginalTokens: tokens, CompressedTokens: max(0, tokens-max(0, before-after)),
+		QualityPreserved: true}, true
 }

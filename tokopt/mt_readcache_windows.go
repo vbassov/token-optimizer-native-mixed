@@ -21,6 +21,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -38,7 +43,7 @@ const mtStorePruneBudget = 5 * time.Second
 // root: the snapshot dir and the session stores do not depend on it.
 func mtReadCacheSetup() (snap string, present bool) {
 	if !platform.PtLocalHost() {
-		pyx.PtQFail(avWhyRemoteHost)
+		pyx.PtQFail(keepwarm.AvWhyRemoteHost)
 	}
 	snap, ok := platform.PtSnapshotDir()
 	if !ok {
@@ -58,7 +63,7 @@ func mtSessionArg(args []string, def string) string {
 	return sid
 }
 
-// mtHandoff runs fn, turning a pyx.PtQFail into exit 75. An mcFail is the
+// mtHandoff runs fn, turning a pyx.PtQFail into exit 75. An ledger.McFail is the
 // traceback of the read_cache.py child: measure.py ignores the child's exit
 // status, so the message goes to stderr and the exit stays 0.
 func mtHandoff(fn func() int) (code int) {
@@ -66,9 +71,9 @@ func mtHandoff(fn func() int) (code int) {
 		if r := recover(); r != nil {
 			switch b := r.(type) {
 			case pyx.PtQUnsure:
-				code = dmExitHandoff
-			case mcBroken:
-				_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: "+b.why+"\n")
+				code = keepwarm.DmExitHandoff
+			case keepwarm.McBroken:
+				_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: "+b.Why+"\n")
 				code = 0
 			default:
 				panic(r)
@@ -113,8 +118,8 @@ func mtStoreSID(sid string) string {
 
 func runReadCacheClear(args []string) int {
 	sid := mtSessionArg(args, "all")
-	quiet := containsStr(args, "--quiet") || containsStr(args, "-q")
-	stderr := ptTextStdout(os.Stderr)
+	quiet := settings.ContainsStr(args, "--quiet") || settings.ContainsStr(args, "-q")
+	stderr := checkpoint.PtTextStdout(os.Stderr)
 	return mtHandoff(func() int {
 		snap, present := mtReadCacheSetup()
 		if !present {
@@ -131,7 +136,7 @@ func runReadCacheClear(args []string) int {
 			}
 			safe := mtCacheSafeID(sid)
 			cp := filepath.Join(cacheDir, safe+".json")
-			if ssStructExists(cp) {
+			if settings.SsStructExists(cp) {
 				if err := mtUnlink(cp); err != nil {
 					_, _ = io.WriteString(stderr, "[read_cache] "+mtErrText(err)+"\n")
 					return 0
@@ -142,13 +147,13 @@ func runReadCacheClear(args []string) int {
 				_, _ = io.WriteString(stderr, "[read_cache] "+mtErrText(err)+"\n")
 				return 0
 			}
-			if dp := filepath.Join(decisions, safe+".jsonl"); ssStructExists(dp) {
+			if dp := filepath.Join(decisions, safe+".jsonl"); settings.SsStructExists(dp) {
 				_ = mtUnlink(dp)
 			}
 			if !quiet {
 				_, _ = io.WriteString(stderr, "[Read Cache] Cleared cache for session "+sid+"\n")
 			}
-		case sid == "all" && ssStructExists(cacheDir):
+		case sid == "all" && settings.SsStructExists(cacheDir):
 			glob := func(dir, ext string) []string {
 				ents, err := os.ReadDir(dir)
 				if err != nil {
@@ -171,7 +176,7 @@ func runReadCacheClear(args []string) int {
 			for _, p := range glob(cacheDir, ".tmp") {
 				_ = mtUnlink(p)
 			}
-			if decisions := filepath.Join(cacheDir, "decisions"); ssStructExists(decisions) {
+			if decisions := filepath.Join(cacheDir, "decisions"); settings.SsStructExists(decisions) {
 				for _, p := range glob(decisions, ".jsonl") {
 					_ = mtUnlink(p)
 				}
@@ -229,15 +234,15 @@ func runReadCacheStats(args []string) int {
 		var eligible, repeats, avoided int64
 		decDir := filepath.Join(snap, "read-cache", "decisions")
 		if err := store.MkdirLeafMode(decDir, 0o700); err != nil {
-			mcFail("cannot create " + decDir + ": " + mtErrText(err)) // _decisions_log_path raises
+			ledger.McFail("cannot create " + decDir + ": " + mtErrText(err)) // _decisions_log_path raises
 		}
 		m := &pyx.SurMasker{}
-		if lp := filepath.Join(decDir, mtCacheSafeID(sid)+".jsonl"); ssStructExists(lp) {
+		if lp := filepath.Join(decDir, mtCacheSafeID(sid)+".jsonl"); settings.SsStructExists(lp) {
 			if raw, err := os.ReadFile(lp); err == nil {
 				if !quality.Utf8Valid(raw) {
 					// read_text(encoding="utf-8") raises UnicodeDecodeError, which
 					// `except OSError` does not catch.
-					mcFail("'utf-8' codec can't decode the decisions log " + lp)
+					ledger.McFail("'utf-8' codec can't decode the decisions log " + lp)
 				}
 				for _, l := range pyx.SplitLines(ssDmnUniversalNewlines(string(raw))) {
 					v, ok := mtLoads(m, l)
@@ -246,7 +251,7 @@ func runReadCacheStats(args []string) int {
 					}
 					ev, ok := v.(pyx.JsonObj)
 					if !ok {
-						mcFail(mtNoGet(v))
+						ledger.McFail(mtNoGet(v))
 					}
 					str := func(k string) string {
 						x := pyx.PtQGet(ev, k, "")
@@ -291,7 +296,7 @@ func runReadCacheStats(args []string) int {
 		return 0
 	})
 	if code == 0 && out != "" {
-		_, _ = io.WriteString(ptTextStdout(os.Stdout), out)
+		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), out)
 	}
 	return code
 }

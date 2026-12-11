@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -65,11 +67,11 @@ func dbSmallTTLSummary(c *dbcore.DbCtx, period int) pyx.JsonObj {
 		list, _ := details.([]any)
 		for _, s := range list {
 			session := dbTrendsDict(s)
-			if pyx.PtQTruthy(ssStructObjVal(session, "continuation")) {
+			if pyx.PtQTruthy(settings.SsStructObjVal(session, "continuation")) {
 				continue
 			}
-			h := pyx.PtQTruthy(ssStructObjVal(session, "cache_create_1h_tokens"))
-			m := pyx.PtQTruthy(ssStructObjVal(session, "cache_create_5m_tokens"))
+			h := pyx.PtQTruthy(settings.SsStructObjVal(session, "cache_create_1h_tokens"))
+			m := pyx.PtQTruthy(settings.SsStructObjVal(session, "cache_create_5m_tokens"))
 			switch {
 			case h && m:
 				mixed++

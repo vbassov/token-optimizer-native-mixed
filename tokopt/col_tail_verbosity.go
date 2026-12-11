@@ -27,6 +27,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -190,19 +192,19 @@ func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seen
 		return
 	}
 	kind := colGet(entry, "type")
-	if colCtdJSONEqStr(kind, "system") && colCtdJSONEqStr(colGet(entry, "subtype"), "compact_boundary") {
+	if ledger.ColCtdJSONEqStr(kind, "system") && ledger.ColCtdJSONEqStr(colGet(entry, "subtype"), "compact_boundary") {
 		if when, ok := colVSDT(colGet(entry, "timestamp")); ok {
 			w.compacts = append(w.compacts, when)
 		}
 		return
 	}
-	if colCtdJSONEqStr(kind, "user") {
+	if ledger.ColCtdJSONEqStr(kind, "user") {
 		if colVSIsUserPrompt(entry) {
 			w.prompts = append(w.prompts, [2]int64{int64(len(w.outputs)), *lastPrompt})
 		}
 		return
 	}
-	if !colCtdJSONEqStr(kind, "assistant") {
+	if !ledger.ColCtdJSONEqStr(kind, "assistant") {
 		return
 	}
 	msg, ok := colGet(entry, "message").(pyx.JsonObj)
@@ -278,7 +280,7 @@ func colVSCachedWalk(path, cacheDir string) *colVSWalk {
 	identity := []string{dev, ino, strconv.FormatInt(st.Size(), 10), strconv.FormatInt(st.ModTime().UnixNano(), 10)}
 	sum := sha256.Sum256([]byte(real))
 	target := filepath.Join(cacheDir, hex.EncodeToString(sum[:])+".json")
-	if w, ok := colVSLoadCache(target, identity); ok && !colTSNeedsResume(path) {
+	if w, ok := colVSLoadCache(target, identity); ok && !ledger.ColTSNeedsResume(path) {
 		return w
 	}
 	w := colVSWalkRequests(path)
@@ -291,7 +293,7 @@ func colVSCachedWalk(path, cacheDir string) *colVSWalk {
 		return colVSWalkRequests(path)
 	}
 	if dev2 == dev && ino2 == ino && after.Size() == st.Size() && after.ModTime().UnixNano() == st.ModTime().UnixNano() &&
-		!colTSNeedsResume(path) {
+		!ledger.ColTSNeedsResume(path) {
 		colVSSaveCache(cacheDir, target, identity, w)
 	}
 	return w
@@ -314,7 +316,7 @@ func colVSSaveCache(cacheDir, target string, identity []string, w *colVSWalk) {
 	for i, o := range w.outputs {
 		var dt any
 		if o.hasDT {
-			dt = colCtdISO(o.dt)
+			dt = ledger.ColCtdISO(o.dt)
 		}
 		outputs[i] = []any{o.key, o.seen, o.produced, dt}
 	}
@@ -327,11 +329,11 @@ func colVSSaveCache(cacheDir, target string, identity []string, w *colVSWalk) {
 		if t.hasKey {
 			key = t.key
 		}
-		turns[i] = []any{colCtdISO(t.dt), model, t.prompt, key}
+		turns[i] = []any{ledger.ColCtdISO(t.dt), model, t.prompt, key}
 	}
 	compacts := make([]any, len(w.compacts))
 	for i, c := range w.compacts {
-		compacts[i] = colCtdISO(c)
+		compacts[i] = ledger.ColCtdISO(c)
 	}
 	prompts := make([]any, len(w.prompts))
 	for i, p := range w.prompts {
@@ -359,7 +361,7 @@ func colVSLoadCache(target string, identity []string) (*colVSWalk, bool) {
 	}
 	v, err := pyx.JsonLoads(string(raw))
 	saved, ok := v.(pyx.JsonObj)
-	if err != nil || !ok || !colCtdJSONEqInt(colGet(saved, "version"), 1) {
+	if err != nil || !ok || !ledger.ColCtdJSONEqInt(colGet(saved, "version"), 1) {
 		return nil, false
 	}
 	ident, ok := colGet(saved, "identity").([]any)
@@ -390,8 +392,8 @@ func colVSLoadCache(target string, identity []string) (*colVSWalk, bool) {
 		if !ok {
 			return 0, false
 		}
-		d, ok := colTailISO(s)
-		return d.wallUS, ok && !d.aware
+		d, ok := ledger.ColTailISO(s)
+		return d.WallUS, ok && !d.Aware
 	}
 	w := &colVSWalk{}
 	outs, ok1 := list("outputs")
@@ -891,7 +893,7 @@ type colVSMeta struct {
 // cache_dir=cache_dir) (deadline < 0: None).
 func colVSStudy(e *store.ColEnv, db *platform.SqlDB, startUS, endUS int64, tables dbcore.UpsPriceTables, deadline float64, cacheDir string) pyx.JsonObj {
 	check := func() {
-		if deadline >= 0 && monotonic(e) > deadline {
+		if deadline >= 0 && ledger.Monotonic(e) > deadline {
 			colVSAbort() // StudyDeadline
 		}
 	}
@@ -916,20 +918,20 @@ func colVSStudy(e *store.ColEnv, db *platform.SqlDB, startUS, endUS int64, table
 		}
 		check()
 		var w *colVSWalk
-		if p, ok := colCtdSessionPath(e, db, uuid); ok {
+		if p, ok := ledger.ColCtdSessionPath(e, db, uuid); ok {
 			w = colVSCachedWalk(p, cacheDir)
 		}
 		walks[uuid] = w
 		return w
 	}
-	loose := colCtdISO(startUS - 2*86400*1_000_000)
+	loose := ledger.ColCtdISO(startUS - 2*86400*1_000_000)
 	events := query("SELECT id, timestamp, session_uuid, tokens_saved, detail FROM savings_events "+
 		"WHERE event_type='verbosity_steer_measured' AND timestamp >= ? ORDER BY timestamp", loose)
 	var nEvents, verified, verifiedLine, noSource, noTranscript, notRepro int64
 	var treated []colVSBoundary
 	var meta []colVSMeta
 	for _, ev := range events {
-		when, ok := colCtdEventUTC(ev[1])
+		when, ok := ledger.ColCtdEventUTC(ev[1])
 		if !ok || !(startUS <= when && when < endUS) {
 			continue
 		}
@@ -943,7 +945,7 @@ func colVSStudy(e *store.ColEnv, db *platform.SqlDB, startUS, endUS int64, table
 			calib = s
 		}
 		source, err := db.QueryRow("SELECT timestamp, detail FROM savings_events WHERE event_type='verbosity_steer' "+
-			"AND session_uuid=? AND timestamp=?", colBind(ev[2]), calib)
+			"AND session_uuid=? AND timestamp=?", ledger.ColBind(ev[2]), calib)
 		if err != nil {
 			colVSAbort()
 		}
@@ -1068,7 +1070,7 @@ func colVSStudy(e *store.ColEnv, db *platform.SqlDB, startUS, endUS int64, table
 	var controlSessions int64
 	for _, uuid := range logged {
 		check()
-		p, ok := colCtdSessionPath(e, db, uuid)
+		p, ok := ledger.ColCtdSessionPath(e, db, uuid)
 		if !ok {
 			continue
 		}
@@ -1162,7 +1164,7 @@ func colVSStudy(e *store.ColEnv, db *platform.SqlDB, startUS, endUS int64, table
 	}
 	r6 := func(x float64) float64 { return pyx.RoundN(pyx.Fl(x), 6).Float() }
 	return pyx.JsonObj{
-		{K: "window_utc", V: []any{colCtdISO(startUS), colCtdISO(endUS)}},
+		{K: "window_utc", V: []any{ledger.ColCtdISO(startUS), ledger.ColCtdISO(endUS)}},
 		{K: "status", V: pyx.JsonObj{{K: "events", V: nEvents}, {K: "verified", V: verified}, {K: "verified_line_unit", V: verifiedLine},
 			{K: "no_source", V: noSource}, {K: "no_transcript", V: noTranscript}, {K: "not_reproducible", V: notRepro}}},
 		{K: "treated", V: int64(len(treated))},

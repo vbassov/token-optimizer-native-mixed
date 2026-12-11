@@ -33,6 +33,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -148,7 +151,7 @@ func dbSvRouteWorkloadAnchor(c *dbcore.DbCtx, db *platform.SqlDB) (pyx.JsonObj, 
 	if !isDict {
 		dbSvRouteThrow("attribute") // state.get: not caught there, nor by the pool
 	}
-	if !colCtdJSONEqInt(pyx.PtQGet(state, "version", nil), dbSvRouteBaselineVersion) {
+	if !ledger.ColCtdJSONEqInt(pyx.PtQGet(state, "version", nil), dbSvRouteBaselineVersion) {
 		return nil, "", false
 	}
 	window := dbSvRouteDict(pyx.PtQGet(state, "window", nil))
@@ -197,7 +200,7 @@ func dbSvRouteStableAnchorTry(c *dbcore.DbCtx, before pyx.JsonObj, month string)
 				fm = dbSvRouteStr(mv, "db_sv_route_workload_anchor_month_type")
 			}
 			if fm <= month && colTailFlatRatesEq(colGet(frozen, "rates")) &&
-				colCtdJSONEqInt(colGet(frozen, "activity_basis"), 1) && colTailMetricsUsable(env, metrics) {
+				ledger.ColCtdJSONEqInt(colGet(frozen, "activity_basis"), 1) && colTailMetricsUsable(env, metrics) {
 				raw, has := pyx.JsonObjGet(frozen, "month")
 				if !has {
 					dbSvRouteThrow("key") // frozen["month"]: KeyError, not caught there
@@ -536,7 +539,7 @@ type dbSvRouteActWin struct{ startUS, endUS int64 }
 // dbSvRouteWeightPool is _session_weight_pool_savings(cutoff, days, tier, activity_window) with
 // the configured tier (nil = None). A KeyError or AttributeError escapes to the caller.
 func dbSvRouteWeightPool(c *dbcore.DbCtx, cutoff string, days int64, win *dbSvRouteActWin) (pool *dbSvRoutePool) {
-	if !ssStructExists(c.TrendsDB) {
+	if !settings.SsStructExists(c.TrendsDB) {
 		return nil
 	}
 	if dbSvRouteCatch(func() { pool = dbSvRouteWeightPoolTry(c, cutoff, days, win) },
@@ -686,7 +689,7 @@ func dbSvRouteLoc(c *dbcore.DbCtx) *time.Location {
 // which can only understate a saving, and a complete baseline is never traded for one that
 // is not.
 func dbSvRouteLendMessages(db *platform.SqlDB, frozen pyx.JsonObj, start, end string) pyx.JsonObj {
-	if colCtdJSONEqInt(colGet(frozen, "messages_basis"), colMessagesBasis) {
+	if ledger.ColCtdJSONEqInt(colGet(frozen, "messages_basis"), colMessagesBasis) {
 		return frozen
 	}
 	if store.ColEnsureActivityView(db) != nil {
@@ -708,7 +711,7 @@ func dbSvRouteLendMessages(db *platform.SqlDB, frozen pyx.JsonObj, start, end st
 	if !ok || messages <= 0 || old <= 0 || math.Abs(tokens-old) > dbSvRouteRebuildTol*old {
 		return frozen
 	}
-	lent := quality.JsonObjSet(quality.JsonObjSet(colCopyObj(frozen), "messages", messages), "unmessaged_tokens", unmessaged)
+	lent := quality.JsonObjSet(quality.JsonObjSet(ledger.ColCopyObj(frozen), "messages", messages), "unmessaged_tokens", unmessaged)
 	if _, has := pyx.JsonObjGet(frozen, "sessions"); has && colMessagesComplete(frozen) && !colMessagesComplete(lent) {
 		return frozen
 	}
@@ -1125,7 +1128,7 @@ func dbSvRoutePoolAnchor(c *dbcore.DbCtx, p *dbSvRoutePool, start, end any) (str
 		last := time.Date(y, time.Month(mo)+1, 0, 0, 0, 0, 0, time.UTC)
 		var pending any
 		state := dbSvRouteReadJSON(filepath.Join(c.SnapshotDir, colTailPretoolFile))
-		if colCtdJSONEqStr(pyx.PtQGet(state, "status", nil), "building") {
+		if ledger.ColCtdJSONEqStr(pyx.PtQGet(state, "status", nil), "building") {
 			pending = "building"
 		}
 		return "calendar_month", dbSvRouteISO(first), dbSvRouteISO(last), pending, true

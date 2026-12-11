@@ -1,14 +1,14 @@
-package main
+package settings
 
 // ss_settings.go: the settings.json read/write primitives the SessionStart
 // blocks share (lifecycle.py):
 //
-//	_read_settings_json_checked (2476)   ssReadSettingsChecked
-//	_read_settings_for_write    (2508)   ssSettingsReadForWrite (records the snapshot)
+//	_read_settings_json_checked (2476)   SsReadSettingsChecked
+//	_read_settings_for_write    (2508)   SsSettingsReadForWrite (records the snapshot)
 //	_settings_write_guard       (952)    ssSettingsWriteGuard
-//	_write_settings_atomic_locked (1125) ssWriteSettingsLocked
+//	_write_settings_atomic_locked (1125) SsWriteSettingsLocked
 //	_merge_concurrent_settings  (1226)   ssMergeConcurrentSettings
-//	_write_settings_atomic      (1282)   ssWriteSettingsAtomic
+//	_write_settings_atomic      (1282)   SsWriteSettingsAtomic
 //	_settings_file_identity, _existing_line_ending, _log_settings_lease_denied,
 //	_report_settings_write_refusal
 //
@@ -17,7 +17,7 @@ package main
 // _SETTINGS_WRITE_READ_STATE is thread-local in Python; a hook process runs
 // one SessionStart, so it is package state here.
 //
-// ssPyEqual is Python's == for decoded JSON values.
+// SsPyEqual is Python's == for decoded JSON values.
 
 import (
 	"encoding/json"
@@ -63,10 +63,10 @@ func ssPyNum(v any) (isInt bool, i *big.Int, f float64, ok bool) {
 	return false, nil, 0, false
 }
 
-// ssPyEqual is a == b for values pyx.JsonLoads produces (dict order ignored,
+// SsPyEqual is a == b for values pyx.JsonLoads produces (dict order ignored,
 // 1 == 1.0 == True). A NaN compared by value hands off (Python's identity
 // shortcut inside containers decides there).
-func ssPyEqual(a, b any) bool {
+func SsPyEqual(a, b any) bool {
 	ai, aI, aF, aNum := ssPyNum(a)
 	bi, bI, bF, bNum := ssPyNum(b)
 	if aNum || bNum {
@@ -99,7 +99,7 @@ func ssPyEqual(a, b any) bool {
 			return false
 		}
 		for i := range x {
-			if !ssPyEqual(x[i], y[i]) {
+			if !SsPyEqual(x[i], y[i]) {
 				return false
 			}
 		}
@@ -111,7 +111,7 @@ func ssPyEqual(a, b any) bool {
 		}
 		for _, kv := range x {
 			v, ok := pyx.JsonObjGet(y, kv.K)
-			if !ok || !ssPyEqual(kv.V, v) {
+			if !ok || !SsPyEqual(kv.V, v) {
 				return false
 			}
 		}
@@ -129,37 +129,37 @@ func ssIntEqFloat(i *big.Int, f float64) bool {
 	return bf.Cmp(big.NewFloat(f)) == 0
 }
 
-// ssObjCopy is dict(o): a shallow copy (quality.JsonObjSet changes its argument).
-func ssObjCopy(o pyx.JsonObj) pyx.JsonObj {
+// SsObjCopy is dict(o): a shallow copy (quality.JsonObjSet changes its argument).
+func SsObjCopy(o pyx.JsonObj) pyx.JsonObj {
 	return append(pyx.JsonObj{}, o...)
 }
 
-// ssDeepCopy is copy.deepcopy for parsed JSON (objects and lists; scalars are immutable).
-func ssDeepCopy(v any) any {
+// SsDeepCopy is copy.deepcopy for parsed JSON (objects and lists; scalars are immutable).
+func SsDeepCopy(v any) any {
 	switch x := v.(type) {
 	case pyx.JsonObj:
 		out := make(pyx.JsonObj, len(x))
 		for i, kv := range x {
-			out[i] = pyx.JsonKV{K: kv.K, V: ssDeepCopy(kv.V)}
+			out[i] = pyx.JsonKV{K: kv.K, V: SsDeepCopy(kv.V)}
 		}
 		return out
 	case []any:
 		out := make([]any, len(x))
 		for i, e := range x {
-			out[i] = ssDeepCopy(e)
+			out[i] = SsDeepCopy(e)
 		}
 		return out
 	}
 	return v
 }
 
-func ssObjHas(o pyx.JsonObj, k string) bool {
+func SsObjHas(o pyx.JsonObj, k string) bool {
 	_, ok := pyx.JsonObjGet(o, k)
 	return ok
 }
 
-// ssObjDel is d.pop(k, None) on a copy.
-func ssObjDel(o pyx.JsonObj, k string) pyx.JsonObj {
+// SsObjDel is d.pop(k, None) on a copy.
+func SsObjDel(o pyx.JsonObj, k string) pyx.JsonObj {
 	out := pyx.JsonObj{}
 	for _, kv := range o {
 		if kv.K != k {
@@ -171,14 +171,14 @@ func ssObjDel(o pyx.JsonObj, k string) pyx.JsonObj {
 
 // ---- paths ----------------------------------------------------------------------
 
-// ssSettingsPath is measure.SETTINGS_PATH (CLAUDE_DIR/settings.json).
-func ssSettingsPath(c *ssCtx) string {
-	return filepath.Join(c.env.ClaudeDir, "settings.json")
+// SsSettingsPath is measure.SETTINGS_PATH (CLAUDE_DIR/settings.json).
+func SsSettingsPath(c *SsCtx) string {
+	return filepath.Join(c.Env.ClaudeDir, "settings.json")
 }
 
-// ssResolveLoose is str(Path(p).resolve(strict=False)) for an existing path
+// SsResolveLoose is str(Path(p).resolve(strict=False)) for an existing path
 // or a missing leaf under an existing directory.
-func ssResolveLoose(p string) string {
+func SsResolveLoose(p string) string {
 	if quality.PtQExists(p) {
 		r, ok := platform.ResolveExisting(p)
 		if !ok {
@@ -193,15 +193,15 @@ func ssResolveLoose(p string) string {
 	return filepath.Join(dir, filepath.Base(p))
 }
 
-// ssIsRegular is _is_regular_file (stat follows symlinks).
-func ssIsRegular(p string) bool { return platform.IsFileFollow(p) }
+// SsIsRegular is _is_regular_file (stat follows symlinks).
+func SsIsRegular(p string) bool { return platform.IsFileFollow(p) }
 
 // ---- reads ----------------------------------------------------------------------
 
-// ssReadSettingsChecked is _read_settings_json_checked: (data, ok). A missing
+// SsReadSettingsChecked is _read_settings_json_checked: (data, ok). A missing
 // file is ({}, true); anything unreadable or malformed is ({}, false).
-func ssReadSettingsChecked(c *ssCtx) (any, bool) {
-	f := platform.PtQReadJSON(ssSettingsPath(c), true)
+func SsReadSettingsChecked(c *SsCtx) (any, bool) {
+	f := platform.PtQReadJSON(SsSettingsPath(c), true)
 	switch f.State {
 	case platform.JsonFileMissing:
 		return pyx.JsonObj{}, true
@@ -211,35 +211,35 @@ func ssReadSettingsChecked(c *ssCtx) (any, bool) {
 	return pyx.JsonObj{}, false
 }
 
-// ssSettingsSnapshot is the (resolved path, copy) a read for write records.
-type ssSettingsSnapshot struct {
-	path string
-	base pyx.JsonObj
+// SsSettingsSnapshot is the (resolved path, copy) a read for write records.
+type SsSettingsSnapshot struct {
+	Path string
+	Base pyx.JsonObj
 }
 
 // ssSettingsRW is what one run's settings.json read hands to its next write,
-// and what that write reports back. It lives on the run's ssCtx (c.settings),
+// and what that write reports back. It lives on the run's SsCtx (c.settings),
 // never in a package variable: a read and the write that merges against it
 // must share the context.
 //
-//   - snapshot: set by ssSettingsReadForWrite, consumed (cleared) by the next
+//   - snapshot: set by SsSettingsReadForWrite, consumed (cleared) by the next
 //     ssWriteSettings* / ssMisc2WriteRemoving* call.
 //   - lastRefusal: why the last write refused ("" = wrote or not yet tried).
 //   - identityChanged: the last locked write lost a race with another saver.
 //   - osError: the last locked write failed on an OS error.
 type ssSettingsRW struct {
-	snapshot        *ssSettingsSnapshot
-	lastRefusal     string
+	Snapshot        *SsSettingsSnapshot
+	LastRefusal     string
 	identityChanged bool
-	osError         bool
+	OsError         bool
 }
 
-// ssSettingsReadForWrite is _read_settings_for_write() (allow_missing=False):
+// SsSettingsReadForWrite is _read_settings_for_write() (allow_missing=False):
 // the dict and true, recording the (resolved path, copy) snapshot the write
 // merges against in c.settings; ({}, false) for a missing, unreadable or
 // non-dict file.
-func ssSettingsReadForWrite(c *ssCtx) (pyx.JsonObj, bool) {
-	data, ok := ssReadSettingsChecked(c)
+func SsSettingsReadForWrite(c *SsCtx) (pyx.JsonObj, bool) {
+	data, ok := SsReadSettingsChecked(c)
 	if !ok {
 		return pyx.JsonObj{}, false
 	}
@@ -247,13 +247,13 @@ func ssSettingsReadForWrite(c *ssCtx) (pyx.JsonObj, bool) {
 	if !isObj {
 		return pyx.JsonObj{}, false
 	}
-	p := ssSettingsPath(c)
+	p := SsSettingsPath(c)
 	if !quality.PtQExists(p) {
 		return pyx.JsonObj{}, false
 	}
 	// A deep copy (copy.deepcopy): a caller that edits a nested object in place must still differ from the base,
 	// or the three-way merge would see no change of its own and keep the file's version.
-	c.settings.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(p), base: ssDeepCopy(d).(pyx.JsonObj)}
+	c.Settings.Snapshot = &SsSettingsSnapshot{Path: SsResolveLoose(p), Base: SsDeepCopy(d).(pyx.JsonObj)}
 	return d, true
 }
 
@@ -264,8 +264,8 @@ type ssFileIdentity struct {
 	fi      os.FileInfo
 }
 
-// ssSettingsFileIdentity is _settings_file_identity(path).
-func ssSettingsFileIdentity(p string) ssFileIdentity {
+// SsSettingsFileIdentity is _settings_file_identity(path).
+func SsSettingsFileIdentity(p string) ssFileIdentity {
 	st, err := os.Stat(p)
 	if err != nil {
 		return ssFileIdentity{}
@@ -301,7 +301,7 @@ const ssSettingsChangedRefusal = "settings.json changed while Token Optimizer wa
 	"program saved it twice in a row); nothing was written, your latest edit is kept"
 
 // ssReportSettingsRefusal is _report_settings_write_refusal (stderr).
-func ssReportSettingsRefusal(c *ssCtx, why string) {
+func ssReportSettingsRefusal(c *SsCtx, why string) {
 	c.Warn("  [Token Optimizer] REFUSED settings.json write: " + why + ".\n" +
 		"  Nothing was written; your settings.json is untouched. This guard " +
 		"exists because a write like this silently erased user settings. " +
@@ -311,14 +311,14 @@ func ssReportSettingsRefusal(c *ssCtx, why string) {
 
 // ssLogSettingsLeaseDenied is _log_settings_lease_denied: one line in
 // DAEMON_LOG_DIR/settings-lease-denials.log (text mode, capped at 1 MiB).
-func ssLogSettingsLeaseDenied(c *ssCtx) {
-	c.settings.lastRefusal = "lease denied (another writer holds the settings lock)"
-	dir := filepath.Join(c.snap, "logs")
+func ssLogSettingsLeaseDenied(c *SsCtx) {
+	c.Settings.LastRefusal = "lease denied (another writer holds the settings lock)"
+	dir := filepath.Join(c.Snap, "logs")
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return
 	}
 	p := filepath.Join(dir, "settings-lease-denials.log")
-	ssCapAppendLog(p, 1<<20)
+	SsCapAppendLog(p, 1<<20)
 	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o666)
 	if err != nil {
 		return
@@ -327,9 +327,9 @@ func ssLogSettingsLeaseDenied(c *ssCtx) {
 	_ = f.Close()
 }
 
-// ssCapAppendLog is cache_policy._cap_append_log: a log past maxBytes is
+// SsCapAppendLog is cache_policy._cap_append_log: a log past maxBytes is
 // rotated to .1 (pt_logrotate.go) instead of having its tail rewritten in place.
-func ssCapAppendLog(p string, maxBytes int64) {
+func SsCapAppendLog(p string, maxBytes int64) {
 	platform.PtRotateLog(p, maxBytes+1) // past maxBytes, as before
 }
 
@@ -337,7 +337,7 @@ func ssCapAppendLog(p string, maxBytes int64) {
 
 // ssSettingsWriteGuard is _settings_write_guard(data, None, dest).
 func ssSettingsWriteGuard(data pyx.JsonObj, dest string) (bool, string) {
-	if _, err := os.Lstat(dest); err == nil && !ssIsRegular(dest) {
+	if _, err := os.Lstat(dest); err == nil && !SsIsRegular(dest) {
 		return false, "settings.json on disk is not a regular file; cannot prove this write is non-destructive"
 	}
 	f := platform.PtQReadJSON(dest, true)
@@ -360,7 +360,7 @@ func ssSettingsWriteGuard(data pyx.JsonObj, dest string) (bool, string) {
 	}
 	var dropped []string
 	for _, kv := range cur {
-		if !ssObjHas(data, kv.K) {
+		if !SsObjHas(data, kv.K) {
 			dropped = append(dropped, kv.K)
 		}
 	}
@@ -373,7 +373,7 @@ func ssSettingsWriteGuard(data pyx.JsonObj, dest string) (bool, string) {
 	if ok1 && ok2 {
 		var nested []string
 		for _, kv := range curEnv {
-			if !ssObjHas(outEnv, kv.K) {
+			if !SsObjHas(outEnv, kv.K) {
 				nested = append(nested, "env."+kv.K)
 			}
 		}
@@ -395,14 +395,14 @@ func ssUniq(sorted []string) []string {
 	return out
 }
 
-// ssWriteSettingsLocked is _write_settings_atomic_locked(data, None, report,
+// SsWriteSettingsLocked is _write_settings_atomic_locked(data, None, report,
 // expect): the settings lease must be held.
-func ssWriteSettingsLocked(c *ssCtx, data pyx.JsonObj, report bool, expect *ssFileIdentity) bool {
-	c.settings.identityChanged = false
-	c.settings.osError = false
-	dest := ssResolveLoose(ssSettingsPath(c))
+func SsWriteSettingsLocked(c *SsCtx, data pyx.JsonObj, report bool, expect *ssFileIdentity) bool {
+	c.Settings.identityChanged = false
+	c.Settings.OsError = false
+	dest := SsResolveLoose(SsSettingsPath(c))
 	if ok, why := ssSettingsWriteGuard(data, dest); !ok {
-		c.settings.lastRefusal = why
+		c.Settings.LastRefusal = why
 		if report {
 			ssReportSettingsRefusal(c, why)
 		}
@@ -440,15 +440,15 @@ func ssWriteSettingsLocked(c *ssCtx, data pyx.JsonObj, report bool, expect *ssFi
 // expect (nil: the identity it has now), checked again before every retry so
 // a busy settings.json that Claude Code rewrites meanwhile keeps its new
 // content. A changed identity sets identityChanged; other failures are noted.
-func ssReplaceSettings(c *ssCtx, tmp, dest string, expect *ssFileIdentity) bool {
+func ssReplaceSettings(c *SsCtx, tmp, dest string, expect *ssFileIdentity) bool {
 	want := expect
 	if want == nil {
-		id := ssSettingsFileIdentity(dest)
+		id := SsSettingsFileIdentity(dest)
 		want = &id
 	}
-	err := platform.ReplaceFileIf(tmp, dest, func() bool { return ssSettingsFileIdentity(dest).equal(*want) })
+	err := platform.ReplaceFileIf(tmp, dest, func() bool { return SsSettingsFileIdentity(dest).equal(*want) })
 	if errors.Is(err, platform.ErrReplaceTargetChanged) {
-		c.settings.identityChanged = true
+		c.Settings.identityChanged = true
 		return false
 	}
 	if err != nil {
@@ -458,49 +458,49 @@ func ssReplaceSettings(c *ssCtx, tmp, dest string, expect *ssFileIdentity) bool 
 	return true
 }
 
-func ssNoteSettingsOSError(c *ssCtx, err error) {
+func ssNoteSettingsOSError(c *SsCtx, err error) {
 	hint := ""
 	if errors.Is(err, fs.ErrPermission) {
 		hint = "; another program may have it open"
 	}
-	c.settings.lastRefusal = "could not write settings.json (" + err.Error() + ")" + hint
-	c.settings.osError = true
+	c.Settings.LastRefusal = "could not write settings.json (" + err.Error() + ")" + hint
+	c.Settings.OsError = true
 }
 
 // ssMergeConcurrentSettings is _merge_concurrent_settings(snapshot, mine, None).
-func ssMergeConcurrentSettings(c *ssCtx, snap *ssSettingsSnapshot, mine pyx.JsonObj) pyx.JsonObj {
+func ssMergeConcurrentSettings(c *SsCtx, snap *SsSettingsSnapshot, mine pyx.JsonObj) pyx.JsonObj {
 	if snap == nil {
 		return nil
 	}
-	if snap.path != ssResolveLoose(ssSettingsPath(c)) {
+	if snap.Path != SsResolveLoose(SsSettingsPath(c)) {
 		return nil
 	}
-	base := snap.base
+	base := snap.Base
 	for _, kv := range base {
-		if !ssObjHas(mine, kv.K) {
+		if !SsObjHas(mine, kv.K) {
 			return nil
 		}
 	}
-	freshV, ok := ssReadSettingsChecked(c)
+	freshV, ok := SsReadSettingsChecked(c)
 	fresh, isObj := freshV.(pyx.JsonObj)
-	if !ok || !isObj || !quality.PtQExists(ssSettingsPath(c)) {
+	if !ok || !isObj || !quality.PtQExists(SsSettingsPath(c)) {
 		return nil
 	}
-	if ssPyEqual(fresh, base) {
+	if SsPyEqual(fresh, base) {
 		return nil
 	}
-	merged := ssObjCopy(fresh)
+	merged := SsObjCopy(fresh)
 	for _, kv := range mine {
-		if bv, in := pyx.JsonObjGet(base, kv.K); in && ssPyEqual(bv, kv.V) {
+		if bv, in := pyx.JsonObjGet(base, kv.K); in && SsPyEqual(bv, kv.V) {
 			continue
 		}
 		baseEnv, ok1 := pyx.PtQGet(base, "env", nil).(pyx.JsonObj)
 		freshEnv, ok2 := pyx.PtQGet(fresh, "env", nil).(pyx.JsonObj)
 		val, ok3 := kv.V.(pyx.JsonObj)
 		if kv.K == "env" && ok3 && ok1 && ok2 {
-			env := ssObjCopy(freshEnv)
+			env := SsObjCopy(freshEnv)
 			for _, ev := range val {
-				if bv, in := pyx.JsonObjGet(baseEnv, ev.K); !in || !ssPyEqual(bv, ev.V) {
+				if bv, in := pyx.JsonObjGet(baseEnv, ev.K); !in || !SsPyEqual(bv, ev.V) {
 					env = quality.JsonObjSet(env, ev.K, ev.V)
 				}
 			}
@@ -512,33 +512,33 @@ func ssMergeConcurrentSettings(c *ssCtx, snap *ssSettingsSnapshot, mine pyx.Json
 	return merged
 }
 
-// ssWriteSettingsAtomic is _write_settings_atomic(data) (no licensed removals,
+// SsWriteSettingsAtomic is _write_settings_atomic(data) (no licensed removals,
 // not user-initiated): the 75 ms cohort-throttled lease, two merge tries
 // against concurrent saves, then the refusal / re-merge tail.
-func ssWriteSettingsAtomic(c *ssCtx, data pyx.JsonObj) bool {
+func SsWriteSettingsAtomic(c *SsCtx, data pyx.JsonObj) bool {
 	return ssWriteSettingsAs(c, data, false)
 }
 
-// ssWriteSettingsUser is _write_settings_atomic(data, user_initiated=True): a
+// SsWriteSettingsUser is _write_settings_atomic(data, user_initiated=True): a
 // command the user typed waits up to 2 s, skips the cohort throttle and takes
 // over a released lease.
-func ssWriteSettingsUser(c *ssCtx, data pyx.JsonObj) bool {
+func SsWriteSettingsUser(c *SsCtx, data pyx.JsonObj) bool {
 	return ssWriteSettingsAs(c, data, true)
 }
 
-func ssWriteSettingsAs(c *ssCtx, data pyx.JsonObj, user bool) bool {
-	snap := c.settings.snapshot
-	c.settings.snapshot = nil
-	c.settings.lastRefusal = ""
-	settings := ssSettingsPath(c)
+func ssWriteSettingsAs(c *SsCtx, data pyx.JsonObj, user bool) bool {
+	snap := c.Settings.Snapshot
+	c.Settings.Snapshot = nil
+	c.Settings.LastRefusal = ""
+	settings := SsSettingsPath(c)
 	wait := 0.075
 	if user {
 		wait = 2.0
 	}
 	l := platform.NewPtLeaseOS(filepath.Join(filepath.Dir(settings), ".settings.lease"), wait, !user)
 	l.ReclaimReleased = user
-	if c.dl != nil {
-		l.Deadline = platform.PtLeaseDeadline(c.dl.Remaining)
+	if c.Dl != nil {
+		l.Deadline = platform.PtLeaseDeadline(c.Dl.Remaining)
 	}
 	if !l.Acquire() {
 		ssLogSettingsLeaseDenied(c)
@@ -549,30 +549,30 @@ func ssWriteSettingsAs(c *ssCtx, data pyx.JsonObj, user bool) bool {
 	for attempt := 0; attempt < 2; attempt++ {
 		var identity *ssFileIdentity
 		if snap != nil {
-			id := ssSettingsFileIdentity(settings)
+			id := SsSettingsFileIdentity(settings)
 			identity = &id
 		}
 		payload := ssMergeConcurrentSettings(c, snap, data)
 		if payload == nil {
 			payload = data
 		}
-		if ssWriteSettingsLocked(c, payload, false, identity) {
+		if SsWriteSettingsLocked(c, payload, false, identity) {
 			return true
 		}
-		if !c.settings.identityChanged {
+		if !c.Settings.identityChanged {
 			exhausted = false
 			break
 		}
 	}
 	if exhausted {
-		c.settings.lastRefusal = ssSettingsChangedRefusal
+		c.Settings.LastRefusal = ssSettingsChangedRefusal
 		ssReportSettingsRefusal(c, ssSettingsChangedRefusal)
 		return false
 	}
-	if c.settings.osError {
+	if c.Settings.OsError {
 		return false
 	}
-	refusal := c.settings.lastRefusal
+	refusal := c.Settings.LastRefusal
 	refuse := func() bool {
 		if refusal != "" {
 			ssReportSettingsRefusal(c, refusal)
@@ -582,31 +582,31 @@ func ssWriteSettingsAs(c *ssCtx, data pyx.JsonObj, user bool) bool {
 	if snap == nil {
 		return refuse()
 	}
-	if snap.path != ssResolveLoose(settings) {
+	if snap.Path != SsResolveLoose(settings) {
 		return refuse()
 	}
-	for _, kv := range snap.base {
-		if !ssObjHas(data, kv.K) {
+	for _, kv := range snap.Base {
+		if !SsObjHas(data, kv.K) {
 			return refuse()
 		}
 	}
-	identity := ssSettingsFileIdentity(settings)
-	fresh, ok := ssSettingsReadForWrite(c)
+	identity := SsSettingsFileIdentity(settings)
+	fresh, ok := SsSettingsReadForWrite(c)
 	if !ok {
 		return refuse()
 	}
-	merged := ssObjCopy(fresh)
+	merged := SsObjCopy(fresh)
 	for _, kv := range data {
-		if bv, in := pyx.JsonObjGet(snap.base, kv.K); in && ssPyEqual(bv, kv.V) {
+		if bv, in := pyx.JsonObjGet(snap.Base, kv.K); in && SsPyEqual(bv, kv.V) {
 			continue
 		}
 		merged = quality.JsonObjSet(merged, kv.K, kv.V)
 	}
-	if ssWriteSettingsLocked(c, merged, false, &identity) {
+	if SsWriteSettingsLocked(c, merged, false, &identity) {
 		return true
 	}
-	if c.settings.identityChanged {
-		c.settings.lastRefusal = ssSettingsChangedRefusal
+	if c.Settings.identityChanged {
+		c.Settings.LastRefusal = ssSettingsChangedRefusal
 		ssReportSettingsRefusal(c, ssSettingsChangedRefusal)
 	}
 	return false

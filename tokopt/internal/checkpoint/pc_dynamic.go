@@ -1,4 +1,4 @@
-package main
+package checkpoint
 
 // pc_dynamic.go: `measure.py dynamic-compact-instructions --quiet` (PreCompact).
 // cli.py reads the payload (64 KB cap) and calls
@@ -89,9 +89,9 @@ func (j *pcDynamicJob) close() {
 	}
 }
 
-func pcDynamicNativeTo(in map[string]any, now time.Time, stdout, stderr io.Writer) bool {
-	dl := startPtDeadline(pcDynamicBudgetS, stderr)
-	defer cancel(dl)
+func PcDynamicNativeTo(in map[string]any, now time.Time, stdout, stderr io.Writer) bool {
+	dl := StartPtDeadline(pcDynamicBudgetS, stderr)
+	defer Cancel(dl)
 	j := &pcDynamicJob{}
 	defer j.close()
 	if !j.plan(in, now) {
@@ -602,7 +602,7 @@ func pcPyFloat(s string) (f float64, valid bool) {
 				return 0, false
 			}
 		case unicode.IsDigit(r):
-			plain = append(plain, '0'+rune(rpDigitValue(r)))
+			plain = append(plain, '0'+rune(RpDigitValue(r)))
 		case r < 0x80:
 			plain = append(plain, r)
 		default:

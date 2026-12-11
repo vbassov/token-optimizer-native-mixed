@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 
+	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -50,12 +52,12 @@ func dbHooksBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	if c.PluginRoot == "" {
 		pyx.PtQFail("db_hooks_plugin_root_unknown")
 	}
-	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
-		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
-	settings, _ := ssReadSettingsChecked(sc)
+	sc := &settingspkg.SsCtx{In: map[string]any{}, Now: c.Now(), Plan: settingspkg.HookPlan{Root: c.PluginRoot},
+		Home: c.ClaudeDir, Snap: c.SnapshotDir, Env: c.Env}
+	settings, _ := settingspkg.SsReadSettingsChecked(sc)
 	sessionEnd := dbHooksSessionEndInstalled(c, sc, settings)
 	detail := dbHooksSmartCompact(c, settings)
-	cli := ssMeasureCLI(sc)
+	cli := settingspkg.SsMeasureCLI(sc)
 	all, some := true, false
 	for _, kv := range detail {
 		b := kv.V.(bool)
@@ -134,7 +136,7 @@ func dbHooksIsRunner(cmd, event string) bool {
 // _is_compaction_runner(cmd, "SessionEnd")`.
 func dbHooksIsSessionEndCmd(cmd string) bool {
 	dbHooksCheckCmd(cmd)
-	return pyx.ReSearch(ssSessionEndCmdRe(), cmd) != nil || dbHooksIsRunner(cmd, "SessionEnd")
+	return pyx.ReSearch(settingspkg.SsSessionEndCmdRe(), cmd) != nil || dbHooksIsRunner(cmd, "SessionEnd")
 }
 
 // dbHooksPluginHookFiles is glob.glob(CLAUDE_DIR/plugins/cache/*/token-optimizer/*/hooks/hooks.json)
@@ -199,7 +201,7 @@ func dbHooksReadPluginHooks(p string) (any, bool) {
 }
 
 // dbHooksSessionEndInstalled is _is_hook_installed(settings).
-func dbHooksSessionEndInstalled(c *dbcore.DbCtx, sc *ssCtx, settings any) bool {
+func dbHooksSessionEndInstalled(c *dbcore.DbCtx, sc *settingspkg.SsCtx, settings any) bool {
 	// owned_hooks.session_end_view(facade, settings)["hooks"]["SessionEnd"][0]["hooks"]
 	var groups any
 	if d, ok := settings.(pyx.JsonObj); ok {
@@ -207,7 +209,7 @@ func dbHooksSessionEndInstalled(c *dbcore.DbCtx, sc *ssCtx, settings any) bool {
 			groups = pyx.PtQGet(hooks, "SessionEnd", nil)
 		}
 	}
-	o := &ssHHealOwner{c: sc, shapes: ssHHealSessionEndShapes}
+	o := &settingspkg.SsHHealOwner{C: sc, Shapes: settingspkg.SsHHealSessionEndShapes}
 	var mine []pyx.JsonObj
 	if list, ok := groups.([]any); ok {
 		for _, g := range list {
@@ -217,7 +219,7 @@ func dbHooksSessionEndInstalled(c *dbcore.DbCtx, sc *ssCtx, settings any) bool {
 			}
 			entries, _ := pyx.PtQGet(grp, "hooks", nil).([]any)
 			for _, h := range entries {
-				if hook, ok := h.(pyx.JsonObj); ok && o.owns("SessionEnd", grp, hook) {
+				if hook, ok := h.(pyx.JsonObj); ok && o.Owns("SessionEnd", grp, hook) {
 					mine = append(mine, hook)
 				}
 			}

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -129,7 +131,7 @@ func dbDetectScanPrefixLines(lines []string, label string) []any {
 			for _, ln := range early[:min(3, len(early))] {
 				refs = append(refs, "L"+strconv.Itoa(ln))
 			}
-			w := dbDetectComma(wasted)
+			w := ledger.DbDetectComma(wasted)
 			out = append(out, dbDetectFinding("cache_instability", 0.75,
 				"Timestamps in "+label+" prefix ("+strings.Join(refs, "; ")+") invalidate prompt cache "+
 					"for ~"+w+" tokens of stable content below them",
@@ -423,13 +425,13 @@ scan:
 				break
 			}
 			p := filepath.Join(dir, names[i])
-			if !colIsFile(p) {
+			if !ledger.ColIsFile(p) {
 				continue
 			}
 			if lst, err := os.Lstat(p); err != nil || lst.Mode()&os.ModeSymlink != 0 {
 				continue
 			}
-			if ext := colPathSuffix(names[i]); ext != ".md" && ext != ".txt" {
+			if ext := ledger.ColPathSuffix(names[i]); ext != ".md" && ext != ".txt" {
 				continue
 			}
 			scanned++

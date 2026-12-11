@@ -26,7 +26,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -44,50 +47,15 @@ const dmSchedulerRefusal = "refused: HOME is redirected away from this account's
 	"Run `setup-daemon --uninstall` from the install that owns it first, or set " +
 	"TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER=1 to override"
 
-// dmCLIFlags takes --plugin-root out of args.
-func dmCLIFlags(args []string) (root string, rest []string) {
-	for i := 0; i < len(args); i++ {
-		if args[i] == "--plugin-root" && i+1 < len(args) {
-			i++
-			root = args[i]
-			continue
-		}
-		rest = append(rest, args[i])
-	}
-	return
-}
-
-// dmCLIContext is the context the daemon helpers need outside a hook.
-func dmCLIContext(root string) (*ssCtx, bool) {
-	now := time.Now()
-	e, ok := quality.PtQualityEnvLive(now)
-	if !ok {
-		return nil, false
-	}
-	snap, ok := platform.PtSnapshotDir()
-	if !ok {
-		return nil, false
-	}
-	if root == "" {
-		root = dbcore.ExFindPluginRoot()
-	}
-	if root == "" {
-		return nil, false
-	}
-	platform.PtPluginRoot = root
-	return &ssCtx{in: map[string]any{}, now: now, plan: hookPlan{root: root},
-		home: e.ClaudeDir, snap: snap, env: e, stderr: os.Stderr}, true
-}
-
 // dmCLICommand runs fn; a pyx.PtQFail anywhere discards its output, says why and
 // exits 1.
-func dmCLICommand(name string, args []string, fn func(c *ssCtx, args []string) int) int {
+func dmCLICommand(name string, args []string, fn func(c *settings.SsCtx, args []string) int) int {
 	fail := func(why string) int {
-		_, _ = io.WriteString(ptTextStdout(os.Stderr), "tokopt "+name+": cannot handle this ("+why+")\n")
+		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), "tokopt "+name+": cannot handle this ("+why+")\n")
 		return 1
 	}
-	root, rest := dmCLIFlags(args)
-	c, ok := dmCLIContext(root)
+	root, rest := keepwarm.DmCLIFlags(args)
+	c, ok := keepwarm.DmCLIContext(root)
 	if !ok {
 		return fail("no home, data dir or plugin root")
 	}
@@ -95,12 +63,12 @@ func dmCLICommand(name string, args []string, fn func(c *ssCtx, args []string) i
 	if why != "" {
 		return fail(why)
 	}
-	_, _ = io.WriteString(ptTextStdout(os.Stdout), c.out.String())
-	_, _ = io.WriteString(ptTextStdout(os.Stderr), c.err.String())
+	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), c.Out.String())
+	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), c.Err.String())
 	return code
 }
 
-func dmCLIGuard(c *ssCtx, args []string, fn func(c *ssCtx, args []string) int) (code int, why string) {
+func dmCLIGuard(c *settings.SsCtx, args []string, fn func(c *settings.SsCtx, args []string) int) (code int, why string) {
 	if err := platform.CatchSkip(func() { code = fn(c, args) }); err != nil {
 		return 0, platform.SkipWhy(err)
 	}
@@ -113,10 +81,10 @@ func runSetupDaemon(args []string) int {
 	return dmCLICommand("setup-daemon", args, dmSetupDaemon)
 }
 
-func dmSetupDaemon(c *ssCtx, args []string) int {
-	dry := containsStr(args, "--dry-run")
-	uninstall := containsStr(args, "--uninstall")
-	only := containsStr(args, "--this-install-only")
+func dmSetupDaemon(c *settings.SsCtx, args []string) int {
+	dry := settings.ContainsStr(args, "--dry-run")
+	uninstall := settings.ContainsStr(args, "--uninstall")
+	only := settings.ContainsStr(args, "--this-install-only")
 
 	refused := false
 	if uninstall {
@@ -139,7 +107,7 @@ func dmSetupDaemon(c *ssCtx, args []string) int {
 	if uninstall {
 		dmUninstallDaemon(c, only, dry)
 		if !dry {
-			c.writeConfigFlag("daemon_disabled", true)
+			c.WriteConfigFlag("daemon_disabled", true)
 		} else {
 			c.Print("  [Token Optimizer] (dry run: sticky opt-out NOT written -- " +
 				"the daemon will be reinstalled at next SessionStart. Run " +
@@ -154,29 +122,29 @@ func dmSetupDaemon(c *ssCtx, args []string) int {
 		return 0
 	}
 	// An explicit install is an explicit opt-in.
-	c.writeConfigFlag("daemon_disabled", false)
-	_ = os.Remove(filepath.Join(c.snap, ssDmnThrash))
+	c.WriteConfigFlag("daemon_disabled", false)
+	_ = os.Remove(filepath.Join(c.Snap, ssDmnThrash))
 
 	// ssDmn2Install is the soft_fail=True installer: its failures are on c.err,
 	// and the one silent failure is a held install lock. Here (soft_fail=False)
 	// they go to stdout and exit 1.
-	before := c.err.Len()
+	before := c.Err.Len()
 	ok, exc := ssDmn2Install(c, host)
 	if exc != nil {
 		c.Warn("[Token Optimizer] setup-daemon failed: " + exc.Error() + "\n")
 		return 1
 	}
 	if !ok {
-		failure := c.err.String()[before:]
+		failure := c.Err.String()[before:]
 		if failure == "" {
 			failure = "[Error] Another setup-daemon is already running.\n" +
-				"  Lock file: " + filepath.Join(c.snap, ssDmn2LockName) + "\n" +
+				"  Lock file: " + filepath.Join(c.Snap, ssDmn2LockName) + "\n" +
 				"  If you're sure no other run is active, remove the lock and retry.\n"
 		}
-		rest := c.err.String()[:before]
-		c.err.Reset()
-		c.err.WriteString(rest)
-		c.out.WriteString(failure)
+		rest := c.Err.String()[:before]
+		c.Err.Reset()
+		c.Err.WriteString(rest)
+		c.Out.WriteString(failure)
 		return 1
 	}
 	ssDmnClearMarker(c)
@@ -184,19 +152,19 @@ func dmSetupDaemon(c *ssCtx, args []string) int {
 }
 
 // dmPersistHost is _persist_dashboard_host(persist).
-func dmPersistHost(c *ssCtx, persist bool) string {
+func dmPersistHost(c *settings.SsCtx, persist bool) string {
 	host := ssDmn2EffectiveHost(c) // warns about an invalid value
-	raw, ok := c.env.Getenv("TOKEN_OPTIMIZER_DASHBOARD_HOST")
+	raw, ok := c.Env.Getenv("TOKEN_OPTIMIZER_DASHBOARD_HOST")
 	if !ok {
-		raw = store.EnvOr(c.env, "TOKEN_OPTIMIZER_HOST")
+		raw = store.EnvOr(c.Env, "TOKEN_OPTIMIZER_HOST")
 	}
 	switch raw = pyx.StripSpace(raw); raw {
 	case "127.0.0.1", "localhost", "0.0.0.0":
 		if !persist {
 			break
 		}
-		path := filepath.Join(c.snap, ssDmn2HostName)
-		err := os.MkdirAll(c.snap, 0o777)
+		path := filepath.Join(c.Snap, ssDmn2HostName)
+		err := os.MkdirAll(c.Snap, 0o777)
 		if err == nil {
 			err = os.WriteFile(path, []byte(raw+"\r\n"), 0o600)
 		}
@@ -207,7 +175,7 @@ func dmPersistHost(c *ssCtx, persist bool) string {
 	return host
 }
 
-func dmInstallDryRun(c *ssCtx, host string) {
+func dmInstallDryRun(c *settings.SsCtx, host string) {
 	c.Print("[Token Optimizer] Dry run (Windows). Would install:\n")
 	c.Print("  A tiny web server that makes your dashboard available at:")
 	c.Print("    " + ssDmn2URL + "\n")
@@ -223,7 +191,7 @@ func dmInstallDryRun(c *ssCtx, host string) {
 	}
 	c.Print("    - Uses ~2MB of memory\n")
 	c.Print("  Files it creates:")
-	c.Print("    " + filepath.Join(c.snap, ssDmn2TokenName))
+	c.Print("    " + filepath.Join(c.Snap, ssDmn2TokenName))
 	c.Print("    Scheduled Task: " + quality.PtQDaemonTaskName + "\n")
 	c.Print("  No changes written.")
 }
@@ -252,11 +220,11 @@ func dmSweepDirSafe(dir, snap, base string) bool {
 }
 
 // dmIdentityDirs is _daemon_identity_snapshot_dirs(this_install_only).
-func dmIdentityDirs(c *ssCtx, only bool) []string {
+func dmIdentityDirs(c *settings.SsCtx, only bool) []string {
 	if only {
-		return []string{c.snap}
+		return []string{c.Snap}
 	}
-	dirs := []string{c.snap}
+	dirs := []string{c.Snap}
 	home, ok := platform.ClaudeHome()
 	if !ok {
 		pyx.PtQFail("claude home for the uninstall sweep")
@@ -269,7 +237,7 @@ func dmIdentityDirs(c *ssCtx, only bool) []string {
 		}
 		ident := filepath.Join(base, entry.Name())
 		data := filepath.Join(ident, "data")
-		if dmSweepDirSafe(ident, c.snap, base) && dmSweepDirSafe(data, c.snap, base) {
+		if dmSweepDirSafe(ident, c.Snap, base) && dmSweepDirSafe(data, c.Snap, base) {
 			dirs = append(dirs, data)
 		}
 	}
@@ -307,7 +275,7 @@ func dmDaemonFiles(dir string) []string {
 }
 
 // dmTombstone is _write_uninstall_tombstone(dir).
-func dmTombstone(c *ssCtx, dir string) {
+func dmTombstone(c *settings.SsCtx, dir string) {
 	path := filepath.Join(dir, ssDmnThrash)
 	err := os.MkdirAll(dir, 0o777)
 	if err == nil {
@@ -325,7 +293,7 @@ type dmSwept struct {
 }
 
 // dmUninstallDaemon is _uninstall_task_scheduler_daemon(only, dry).
-func dmUninstallDaemon(c *ssCtx, only, dry bool) {
+func dmUninstallDaemon(c *settings.SsCtx, only, dry bool) {
 	if dry {
 		var would []string
 		var per []dmSwept
@@ -359,13 +327,13 @@ func dmUninstallDaemon(c *ssCtx, only, dry bool) {
 		return
 	}
 	dirs := dmIdentityDirs(c, only) // may hand off: before the first write
-	dmTombstone(c, c.snap)          // first, so a racing respawn exits
+	dmTombstone(c, c.Snap)          // first, so a racing respawn exits
 	var removed, failed []string
 	var per []dmSwept
 	ssDmn2Schtasks([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 10*time.Second)
 	if p := ssDmn2Schtasks([]string{"/Delete", "/TN", quality.PtQDaemonTaskName, "/F"}, 10*time.Second); p.err == nil && !p.missing && p.rc == 0 {
 		removed = append(removed, "Scheduled Task: "+quality.PtQDaemonTaskName)
-		dbHealthTasksForget(c.snap)
+		dbHealthTasksForget(c.Snap)
 		for _, dir := range dirs {
 			dbHealthTasksForget(dir)
 		}
@@ -424,7 +392,7 @@ func runDaemonRevive(args []string) int {
 	return dmCLICommand("daemon-revive", args, dmDaemonRevive)
 }
 
-func dmDaemonRevive(c *ssCtx, _ []string) int {
+func dmDaemonRevive(c *settings.SsCtx, _ []string) int {
 	status := func() (status string) {
 		defer func() {
 			if r := recover(); r != nil {
@@ -437,8 +405,8 @@ func dmDaemonRevive(c *ssCtx, _ []string) int {
 		return ssDmn2EnsureDashboardDaemon(c, true)
 	}()
 	// The last outcome, one overwritten line.
-	if os.MkdirAll(c.snap, 0o777) == nil {
-		_ = os.WriteFile(filepath.Join(c.snap, "daemon-revive-last.json"),
+	if os.MkdirAll(c.Snap, 0o777) == nil {
+		_ = os.WriteFile(filepath.Join(c.Snap, "daemon-revive-last.json"),
 			[]byte(pyx.JsonDumps(pyx.JsonObj{{K: "ts", V: ssDmnNow().Unix()}, {K: "status", V: status}}, true, false)), 0o666)
 	}
 	return 0
@@ -450,7 +418,7 @@ func dmDaemonRevive(c *ssCtx, _ []string) int {
 // (exit 0), DAEMON_FOREIGN or DAEMON_NOT_RUNNING (exit 1).
 func runDaemonStatus([]string) int {
 	status := dmProbeStatus([]string{"127.0.0.1", "::1"}, strconv.Itoa(ssDmn2Port))
-	_, _ = io.WriteString(ptTextStdout(os.Stdout), status+"\n")
+	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), status+"\n")
 	if status == "DAEMON_RUNNING" {
 		return 0
 	}

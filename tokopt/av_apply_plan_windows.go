@@ -21,6 +21,10 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -54,7 +58,7 @@ func avCatch(fn func()) string {
 // exception goes on as it was raised.
 func avCatchOnly(fn func(), names ...string) string {
 	e, caught := platform.CatchAs[avExc](fn)
-	if caught && !containsStr(names, e.name) {
+	if caught && !settings.ContainsStr(names, e.name) {
 		panic(e)
 	}
 	return e.name
@@ -327,7 +331,7 @@ func avNamesWithCount(d pyx.JsonObj, into map[string]bool) {
 
 // avLiveUsage is apply_safe._live_usage(facade, cutoff): ok=false is None.
 func avLiveUsage(x *avCtx, cutoff string) (used, tools map[string]bool, ok bool) {
-	e := x.sc.e
+	e := x.sc.E
 	files := colFindAllJSONLDays(e, 30)
 	if len(files) == 0 {
 		return nil, nil, false
@@ -335,7 +339,7 @@ func avLiveUsage(x *avCtx, cutoff string) (used, tools map[string]bool, ok bool)
 	used, tools = map[string]bool{}, map[string]bool{}
 	for _, f := range files {
 		for _, t := range append([]string{f.Path}, colFindSubagentJSONL(f.Path)...) {
-			parsed := colParseSession(e, t)
+			parsed := ledger.ColParseSession(e, t)
 			if parsed == nil {
 				return nil, nil, false
 			}
@@ -416,7 +420,7 @@ func avBuildPlan(x *avCtx) pyx.JsonObj {
 	now := time.Now()
 	comps := x.components()
 	var management pyx.JsonObj
-	if ssStructCatch(func() { management = dmManageData(x.c) }) {
+	if settings.SsStructCatch(func() { management = dmManageData(x.c) }) {
 		pyx.PtQFail("_collect_management_data raised")
 	}
 	db := avOpenTrendsRO(x, time.Second)
@@ -530,7 +534,7 @@ func avBuildPlan(x *avCtx) pyx.JsonObj {
 			if !ok || name == "" || strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
 				continue
 			}
-			p := filepath.Join(x.c.env.ClaudeDir, "skills", name)
+			p := filepath.Join(x.c.Env.ClaudeDir, "skills", name)
 			if !dmIsDir(p) || !avOldEnough(p, now) || usedDirs[name] {
 				continue
 			}
@@ -560,7 +564,7 @@ func avBuildPlan(x *avCtx) pyx.JsonObj {
 			inventory = append(inventory, avInvRow{name, "skill", tokens, dup})
 		}
 	}
-	if toolsKnown && avOldEnough(ssSettingsPath(x.c), now) {
+	if toolsKnown && avOldEnough(settings.SsSettingsPath(x.c), now) {
 		rows := map[string]int64{}
 		for _, u := range product.unused {
 			if u.server != "" {
@@ -626,7 +630,7 @@ func avBuildPlan(x *avCtx) pyx.JsonObj {
 				{K: "id", V: kind + ":" + row.name}, {K: "kind", V: kind}, {K: "label", V: label + row.name},
 				{K: "tokens_per_request", V: tokens}, {K: "net_usd_month", V: net}, {K: "own_cost_usd_month", V: 0.0},
 				{K: "basis", V: "0 uses in 30 days; " + pyx.Itoa64(tokens) + " tokens on " + pyx.Itoa64(act.totalRequests) + " requests"},
-				{K: "undo", V: mcCmdText(x.c.plan.root, "measure.py apply-safe --undo <receipt_id>")}, {K: "default_selected", V: true},
+				{K: "undo", V: keepwarm.McCmdText(x.c.Plan.Root, "measure.py apply-safe --undo <receipt_id>")}, {K: "default_selected", V: true},
 			})
 		}
 	}

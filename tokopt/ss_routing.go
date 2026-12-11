@@ -24,6 +24,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -52,7 +54,7 @@ func init() {
 }
 
 // ssRoutingDefault is _sub_routing_default.
-func ssRoutingDefault(c *ssCtx) {
+func ssRoutingDefault(c *settings.SsCtx) {
 	p := ssRoutingPlanFor(c)
 	if p == nil {
 		return
@@ -80,19 +82,19 @@ type ssRoutingPlan struct {
 
 // ssRoutingPlanFor decides the step; nil = nothing to do (PYTEST_CURRENT_TEST).
 // It may hand off (pyx.PtQFail) but never writes.
-func ssRoutingPlanFor(c *ssCtx) *ssRoutingPlan {
+func ssRoutingPlanFor(c *settings.SsCtx) *ssRoutingPlan {
 	if os.Getenv("PYTEST_CURRENT_TEST") != "" {
 		return nil
 	}
-	p := &ssRoutingPlan{snap: c.snap}
+	p := &ssRoutingPlan{snap: c.Snap}
 	if !ssRoutingEnvDisabled() {
 		p.planInject(c)
 	}
 	// _maybe_offer_audit (nothing the injection writes is read here, so it is
 	// decided before the injection commits).
-	if _, has := ssReadMarker(c.snap, ssRoutingAuditOffer); !has {
+	if _, has := ssReadMarker(c.Snap, ssRoutingAuditOffer); !has {
 		p.auditMarker = true
-		p.auditNotice = !ssRoutingTrimsRecorded(c.snap)
+		p.auditNotice = !ssRoutingTrimsRecorded(c.Snap)
 	}
 	return p
 }
@@ -107,8 +109,8 @@ func ssRoutingEnvDisabled() bool {
 }
 
 // planInject is _inject_once up to its writes.
-func (p *ssRoutingPlan) planInject(c *ssCtx) {
-	if _, removed := ssReadMarker(c.snap, ssRoutingRemoved); removed {
+func (p *ssRoutingPlan) planInject(c *settings.SsCtx) {
+	if _, removed := ssReadMarker(c.Snap, ssRoutingRemoved); removed {
 		return // uninstalled on purpose; never re-add
 	}
 	// managed_instruction_candidates evaluates Path.cwd(): a vanished cwd
@@ -117,13 +119,13 @@ func (p *ssRoutingPlan) planInject(c *ssCtx) {
 		return
 	}
 	p.inject = true
-	p.target = filepath.Join(c.home, "CLAUDE.md")
-	injected, has := ssReadMarker(c.snap, ssRoutingInjected)
+	p.target = filepath.Join(c.Home, "CLAUDE.md")
+	injected, has := ssReadMarker(c.Snap, ssRoutingInjected)
 	p.hasInjected = has
 	if !has {
 		injected = ssRoutingToday()
 	}
-	block := ssRoutingOpen + "\n" + dbcore.SsRoutingText(c.plan.root) + "\n<!-- updated " + injected + "T00:00 -->\n" + ssRoutingClose
+	block := ssRoutingOpen + "\n" + dbcore.SsRoutingText(c.Plan.Root) + "\n<!-- updated " + injected + "T00:00 -->\n" + ssRoutingClose
 	p.planBlock(block)
 }
 
@@ -182,7 +184,7 @@ func (p *ssRoutingPlan) planBlock(block string) {
 }
 
 // commit performs the writes and returns the notices, in session_start order.
-func (p *ssRoutingPlan) commit(c *ssCtx) []string {
+func (p *ssRoutingPlan) commit(c *settings.SsCtx) []string {
 	var notices []string
 	if p.inject {
 		notices = p.commitInject(notices)

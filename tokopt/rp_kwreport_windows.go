@@ -22,6 +22,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -51,7 +54,7 @@ func rpKWVerifiedKeys(c *dbcore.DbCtx) (keys map[string]bool, errMsg string) {
 	}
 	keys = map[string]bool{}
 	for _, r := range res {
-		keys[dbCacheHashKey(r[0])] = true
+		keys[keepwarm.DbCacheHashKey(r[0])] = true
 	}
 	return keys, ""
 }
@@ -60,7 +63,7 @@ func rpKWVerifiedKeys(c *dbcore.DbCtx) (keys map[string]bool, errMsg string) {
 func rpKWVerifiedRows(rows []pyx.JsonObj, keys map[string]bool) []pyx.JsonObj {
 	var kept []pyx.JsonObj
 	for _, row := range rows {
-		if rpKWStatus(row) != "realized" || keys[dbCacheHashKey(pyx.PtQGet(row, "pause_key", nil))] {
+		if rpKWStatus(row) != "realized" || keys[keepwarm.DbCacheHashKey(pyx.PtQGet(row, "pause_key", nil))] {
 			kept = append(kept, row)
 		}
 	}
@@ -89,20 +92,20 @@ func rpKWFeatureEnabled(e *store.ColEnv) bool {
 }
 
 // rpKWGate is cache_policy.keepwarm_gate(): always (False, reason).
-func rpKWGate(c *dbcore.DbCtx, kw *dkModCtx, rows []pyx.JsonObj, keys map[string]bool, keysErr string, now float64) string {
-	if v, _ := kw.env("TOKEN_OPTIMIZER_KEEPWARM_PING"); v != "" {
+func rpKWGate(c *dbcore.DbCtx, kw *keepwarm.DkModCtx, rows []pyx.JsonObj, keys map[string]bool, keysErr string, now float64) string {
+	if v, _ := kw.Env("TOKEN_OPTIMIZER_KEEPWARM_PING"); v != "" {
 		return "ping-process"
 	}
-	if kw.kwLLMPingDisabled() {
+	if kw.KwLLMPingDisabled() {
 		return "kill-switch"
 	}
-	if !rpKWFeatureEnabled(kw.e) {
+	if !rpKWFeatureEnabled(kw.E) {
 		return "settings-disabled"
 	}
-	if kw.kwConsent() == "declined" {
+	if kw.KwConsent() == "declined" {
 		return "consent-declined"
 	}
-	if kw.kwTripwireMode() == "off" {
+	if kw.KwTripwireMode() == "off" {
 		return "tripwire-off"
 	}
 	// keepwarm_economics.gate_reason
@@ -110,7 +113,7 @@ func rpKWGate(c *dbcore.DbCtx, kw *dkModCtx, rows []pyx.JsonObj, keys map[string
 		return "accounting-unavailable"
 	}
 	reason := "live-resume-unverified"
-	if dbCacheTry(func() {
+	if keepwarm.DbCacheTry(func() {
 		s := rpKWSpendSummary(c, rpKWVerifiedRows(rows, keys), int64(30), now)
 		if colPyInt(rpIdx(s, "pings")) != 0 && rpNum(rpIdx(s, "net_usd")).Float() < 0 {
 			reason = "negative-net"
@@ -140,7 +143,7 @@ func rpKWTripwireHealth(rows []pyx.JsonObj) pyx.JsonObj {
 		switch st {
 		case "ok":
 			total++
-			k := dbCacheHashKey(sid)
+			k := keepwarm.DbCacheHashKey(sid)
 			s, ok := per[k]
 			if !ok {
 				s = &sess{key: k}
@@ -151,7 +154,7 @@ func rpKWTripwireHealth(rows []pyx.JsonObj) pyx.JsonObj {
 		case "error", "timeout":
 			errored++
 		case "realized", "loss":
-			resolved[dbCacheHashKey(sid)] = true
+			resolved[keepwarm.DbCacheHashKey(sid)] = true
 		}
 	}
 	var never int64
@@ -174,24 +177,24 @@ func rpKWTripwireHealth(rows []pyx.JsonObj) pyx.JsonObj {
 }
 
 // rpKWSchedulerStatus is keepwarm_scheduler_status() on Windows (the launchd branch).
-func rpKWSchedulerStatus(kw *dkModCtx) pyx.JsonObj {
+func rpKWSchedulerStatus(kw *keepwarm.DkModCtx) pyx.JsonObj {
 	home, _ := platform.UserHome()
 	if home == "" {
 		pyx.PtQFail("home directory unknown")
 	}
 	plist := filepath.Join(home, "Library", "LaunchAgents", mcKwLabel+".plist")
-	markerFile := platform.PtQReadJSON(filepath.Join(kw.snap, mcKwMarker), false)
+	markerFile := platform.PtQReadJSON(filepath.Join(kw.Snap, mcKwMarker), false)
 	_, markerDict := markerFile.V.(pyx.JsonObj)
 	hasMarker := markerFile.State == platform.JsonFileOK && markerDict
 	hasPlist := quality.PtQExists(plist)
-	reason := kw.kwHeadlessDisabled() // keepwarm_safety.scheduler_gate
-	if reason == "" && kw.kwTripwireMode() == "off" {
+	reason := kw.KwHeadlessDisabled() // keepwarm_safety.scheduler_gate
+	if reason == "" && kw.KwTripwireMode() == "off" {
 		reason = "tripwire-off"
 	}
 	status := pyx.JsonObj{{K: "installed", V: hasPlist && hasMarker}, {K: "plist_path", V: plist}, {K: "label", V: mcKwLabel},
 		{K: "plist_exists", V: hasPlist}, {K: "marker_exists", V: hasMarker},
-		{K: "last_tick_ok", V: mcKwLastTickOK(kw.snap)}, {K: "last_tick_age", V: mcKwLastTickAge(kw.snap)},
-		{K: "consent", V: kw.kwConsent()}, {K: "billing_mode", V: kw.kwBillingMode()}, {K: "gate_allowed", V: reason == ""}}
+		{K: "last_tick_ok", V: mcKwLastTickOK(kw.Snap)}, {K: "last_tick_age", V: mcKwLastTickAge(kw.Snap)},
+		{K: "consent", V: kw.KwConsent()}, {K: "billing_mode", V: kw.KwBillingMode()}, {K: "gate_allowed", V: reason == ""}}
 	if reason != "" {
 		status = append(status, pyx.JsonKV{K: "reason", V: reason})
 	}
@@ -215,14 +218,14 @@ func rpKWSidecarGet(path, key string) (any, bool) {
 
 // rpKWReport is cache_policy.keepwarm_report(): the report, or errMsg where it raises a
 // message this port reproduces.
-func rpKWReport(c *dbcore.DbCtx, kw *dkModCtx, now float64) (rep pyx.JsonObj, errMsg string) {
-	billing := kw.kwBillingMode()
-	consent := kw.kwConsent()
-	limitsLab := pyx.PtQTruthy(quality.ReadConfigFlag(kw.e.Env, "keepwarm_limits_lab", false))
-	rows := dbCacheLedgerRows(c)
+func rpKWReport(c *dbcore.DbCtx, kw *keepwarm.DkModCtx, now float64) (rep pyx.JsonObj, errMsg string) {
+	billing := kw.KwBillingMode()
+	consent := kw.KwConsent()
+	limitsLab := pyx.PtQTruthy(quality.ReadConfigFlag(kw.E.Env, "keepwarm_limits_lab", false))
+	rows := keepwarm.DbCacheLedgerRows(c)
 	keys, keysErr := rpKWVerifiedKeys(c)
 	gateReason := rpKWGate(c, kw, rows, keys, keysErr, now)
-	twMode := kw.kwTripwireMode()
+	twMode := kw.KwTripwireMode()
 	sustain := false
 	if v, ok := rpKWSidecarGet(filepath.Join(c.SnapshotDir, "keepwarm_promotion.json"), "sustain_allowed"); ok {
 		sustain = pyx.PtQTruthy(v)
@@ -303,14 +306,14 @@ func rpPyFloorDivF(a, b float64) float64 {
 
 func runKeepwarmReport(args []string) int {
 	return rpMain(args, func(o *rpOut, args []string) int {
-		asJSON := containsStr(args, "--json")
+		asJSON := settings.ContainsStr(args, "--json")
 		c := rpDbCtx()
 		defer c.Close()
-		ce, ok := newColEnvLive(time.Now())
+		ce, ok := keepwarm.NewColEnvLive(time.Now())
 		if !ok {
 			pyx.PtQFail("remote host or unresolvable claude dir")
 		}
-		kw := &dkModCtx{e: ce, snap: ce.SnapDir}
+		kw := &keepwarm.DkModCtx{E: ce, Snap: ce.SnapDir}
 		var rep pyx.JsonObj
 		var errMsg string
 		func() {

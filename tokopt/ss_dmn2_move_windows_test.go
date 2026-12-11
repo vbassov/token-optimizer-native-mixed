@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -50,7 +52,7 @@ func TestSsDmn2MoveTask(t *testing.T) {
 	command := filepath.Join(dir, "pythonw.exe")
 	var calls []string
 	var created string // the <Command> of the last /Create
-	ssDmnSandboxed = func(*ssCtx) bool { return false }
+	ssDmnSandboxed = func(*settings.SsCtx) bool { return false }
 	ssDmnTaskXML = func() (string, bool) { return "<Command>" + command + "</Command>", true }
 	ssDmn2Schtasks = func(args []string, _ time.Duration) ssDmn2Proc {
 		calls = append(calls, args[0])
@@ -60,7 +62,7 @@ func TestSsDmn2MoveTask(t *testing.T) {
 		return ssDmn2Proc{}
 	}
 	ssDmn2Netstat = func() (string, bool) { return "", false }
-	ssDmn2VerifyPortFull = func(*ssCtx) bool { return true }
+	ssDmn2VerifyPortFull = func(*settings.SsCtx) bool { return true }
 	ssDmn2Sleep = func(time.Duration) {}
 	ssDmn2NewToken = func() (string, error) { return "tok-0123456789abcdef", nil }
 
@@ -69,7 +71,7 @@ func TestSsDmn2MoveTask(t *testing.T) {
 		"TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER": "1",
 		"USERNAME": "tester",
 	}
-	c := &ssCtx{plan: hookPlan{root: root}, home: dir, snap: snap, env: &platform.Env{
+	c := &settings.SsCtx{Plan: settings.HookPlan{Root: root}, Home: dir, Snap: snap, Env: &platform.Env{
 		ClaudeDir: dir,
 		Now:       time.Now(),
 		Lookup:    func(k string) (string, bool) { v, ok := env[k]; return v, ok },
@@ -85,8 +87,8 @@ func TestSsDmn2MoveTask(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(snap, ssDmnScriptName)); !os.IsNotExist(err) {
 		t.Errorf("the Python daemon script was written: %v", err)
 	}
-	if c.out.Len() != 0 {
-		t.Errorf("hook output = %q, want none", c.out.String())
+	if c.Out.Len() != 0 {
+		t.Errorf("hook output = %q, want none", c.Out.String())
 	}
 
 	command, calls = exe, nil

@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 )
 
 func prrW1File(t *testing.T, name, content string) string {
@@ -30,7 +33,7 @@ func TestPtTextReadReplacesInvalidUTF8(t *testing.T) {
 // A damaged compaction cursor starts the scan over.
 func TestPrrScanCompactionResetsDamagedCursor(t *testing.T) {
 	p := prrW1File(t, "t.jsonl", `{"type":"system","subtype":"compact_boundary","uuid":"u1"}`+"\n")
-	cursor, found, ok := prrScanCompaction(`{"paths":{"x":1.5}}`, true, p)
+	cursor, found, ok := checkpoint.PrrScanCompaction(`{"paths":{"x":1.5}}`, true, p)
 	if !ok || !found || !strings.Contains(cursor, "u:u1") {
 		t.Fatalf("got %q %v %v", cursor, found, ok)
 	}
@@ -40,9 +43,9 @@ func TestPrrScanCompactionResetsDamagedCursor(t *testing.T) {
 func TestPrrPlanBigAfterReset(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	p := prrW1File(t, "a.log", "x\n")
-	job := &prrJob{snap: t.TempDir(), sid: "s1", reset: &prrResetPlan{full: true}}
-	if !prrPlanBig(job, &prrEntry{}, "warn", false, p, 0, 0, 2, nil, nil) || job.big == nil {
-		t.Fatalf("hand-off: %q", prrWhy)
+	job := &checkpoint.PrrJob{Snap: t.TempDir(), Sid: "s1", Reset: &checkpoint.PrrResetPlan{Full: true}}
+	if !prrPlanBig(job, &checkpoint.PrrEntry{}, "warn", false, p, 0, 0, 2, nil, nil) || job.Big == nil {
+		t.Fatalf("hand-off: %q", codemap.PrrWhy)
 	}
 }
 

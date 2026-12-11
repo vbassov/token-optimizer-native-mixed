@@ -27,6 +27,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -50,20 +54,20 @@ func upsEligible(scriptRel string, scriptArgs []string) bool {
 }
 
 // runUserPrompt is the hook for hooks/userpromptsubmit_runner.py.
-func runUserPrompt(plan hookPlan) int {
+func runUserPrompt(plan settings.HookPlan) int {
 	stdin := platform.HookStdin()
 	if stdin == nil {
 		return 0
 	}
-	in := readHookInput(stdin, upsPayloadCap, hookStdinSilence, hookStdinTotal)
+	in := codemap.ReadHookInput(stdin, upsPayloadCap, codemap.HookStdinSilence, codemap.HookStdinTotal)
 	now := time.Now()
 	upsWhy = ""
-	if upsNativeTo(upsReadPayload(in), now, ptTextStdout(os.Stdout), io.Discard) {
-		hookTrace("prompt-native")
+	if upsNativeTo(upsReadPayload(in), now, checkpoint.PtTextStdout(os.Stdout), io.Discard) {
+		codemap.HookTrace("prompt-native")
 		return 0
 	}
 	upsRecordHandOff(upsHandOffReason("plan"), now)
-	redact.RdHandOffNotice(ptTextStdout(os.Stdout))
+	redact.RdHandOffNotice(checkpoint.PtTextStdout(os.Stdout))
 	return 0
 }
 
@@ -73,14 +77,14 @@ func runUserPrompt(plan hookPlan) int {
 // are not a JSON object for any real payload, and a read the host left open
 // past the silence or total limit gives ""; both are {} there, and the runner
 // then goes on with an empty input.
-func upsReadPayload(in *hookInput) []byte {
-	if in.eof {
-		return in.buf
+func upsReadPayload(in *codemap.HookInput) []byte {
+	if in.Eof {
+		return in.Buf
 	}
-	if len(in.buf) > upsPayloadCap {
-		v, err := pyx.JsonLoads(strings.ToValidUTF8(string(in.buf[:upsPayloadCap]), "�"))
+	if len(in.Buf) > upsPayloadCap {
+		v, err := pyx.JsonLoads(strings.ToValidUTF8(string(in.Buf[:upsPayloadCap]), "�"))
 		if _, isObj := v.(pyx.JsonObj); err == pyx.ErrPyJSONUnsure || err == nil && isObj {
-			return in.buf[:upsPayloadCap] // the payload parser decides (or hands off)
+			return in.Buf[:upsPayloadCap] // the payload parser decides (or hands off)
 		}
 	}
 	return []byte("{}")
@@ -230,10 +234,10 @@ func (p *upsPlanned) execute(stdout, stderr io.Writer) {
 	// One answer (pt_answer.go): at the end, or by the deadline from the
 	// handlers that finished; bookings wait for the answer they are for.
 	answer := newPtAnswer(upsEnvelope)
-	dl := startPtAnswerDeadline(hookBudgetAfterStart(upsRunnerTotal), stderr, answer, stdout)
+	dl := checkpoint.StartPtAnswerDeadline(hookBudgetAfterStart(upsRunnerTotal), stderr, answer, stdout)
 	r.Dl = dl
-	defer cancel(dl)
-	defer func() { ptHeld = nil }()
+	defer checkpoint.Cancel(dl)
+	defer func() { checkpoint.PtHeld = nil }()
 	if p.cold != nil {
 		start(answer)
 		ptAnswerFinish(answer, p.cold.run(r))

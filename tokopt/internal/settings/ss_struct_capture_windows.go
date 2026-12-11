@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package settings
 
 // ss_struct_capture_windows.go: audit._auto_capture_pristine_baseline (after
 // its structural_ledger.session_start_tick) and audit._build_snapshot("before"):
@@ -28,16 +28,16 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// ssStructFdopenNL is "\n" as json.dump writes it through
+// SsStructFdopenNL is "\n" as json.dump writes it through
 // os.fdopen(os.open(...), "w"): the TextIOWrapper makes it "\r\n" (confirmed
 // against CPython 3.12 by the command comparison).
-const ssStructFdopenNL = "\r\n"
+const SsStructFdopenNL = "\r\n"
 
 const ssStructCaptureLine = "  [Token Optimizer] Captured baseline snapshot for structural savings\n"
 
-// ssStructCaptureReport is the run_ensure_health block around
+// SsStructCaptureReport is the run_ensure_health block around
 // _auto_capture_pristine_baseline(): the stderr line when it returns True.
-func ssStructCaptureReport(c *ssCtx) {
+func SsStructCaptureReport(c *SsCtx) {
 	if ssStructCapture(c) {
 		c.Warn(ssStructCaptureLine)
 	}
@@ -45,33 +45,33 @@ func ssStructCaptureReport(c *ssCtx) {
 
 // ssStructCapture is the rest of _auto_capture_pristine_baseline: true when
 // snapshot_before.json was written; every exception gives false.
-func ssStructCapture(c *ssCtx) (written bool) {
-	path := filepath.Join(c.snap, "snapshot_before.json")
-	if ssMiscExists(path) {
+func ssStructCapture(c *SsCtx) (written bool) {
+	path := filepath.Join(c.Snap, "snapshot_before.json")
+	if SsMiscExists(path) {
 		return false
 	}
-	if err := os.MkdirAll(c.snap, 0o777); err != nil {
+	if err := os.MkdirAll(c.Snap, 0o777); err != nil {
 		return false
 	}
-	if st, err := os.Stat(c.snap); err != nil || !st.IsDir() {
+	if st, err := os.Stat(c.Snap); err != nil || !st.IsDir() {
 		return false
 	}
-	if os.Chmod(c.snap, 0o700) != nil {
+	if os.Chmod(c.Snap, 0o700) != nil {
 		return false
 	}
 	var snap pyx.JsonObj
-	if ssStructCatch(func() { snap = ssStructBuildSnapshot(c, "before") }) {
+	if SsStructCatch(func() { snap = SsStructBuildSnapshot(c, "before") }) {
 		return false
 	}
-	totals, _ := ssStructObjVal(snap, "totals").(pyx.JsonObj)
-	if est, _ := ssStructObjVal(totals, "estimated_total").(int64); est <= 0 {
+	totals, _ := SsStructObjVal(snap, "totals").(pyx.JsonObj)
+	if est, _ := SsStructObjVal(totals, "estimated_total").(int64); est <= 0 {
 		return false
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return false
 	}
-	body := strings.ReplaceAll(quality.JsonDumpsIndent(snap, true), "\n", ssStructFdopenNL)
+	body := strings.ReplaceAll(quality.JsonDumpsIndent(snap, true), "\n", SsStructFdopenNL)
 	_, err = f.WriteString(body)
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -79,18 +79,18 @@ func ssStructCapture(c *ssCtx) (written bool) {
 	return err == nil
 }
 
-// ssStructBuildSnapshot is _build_snapshot(label).
-func ssStructBuildSnapshot(c *ssCtx, label string) pyx.JsonObj {
-	m := newSSStructM(c)
+// SsStructBuildSnapshot is _build_snapshot(label).
+func SsStructBuildSnapshot(c *SsCtx, label string) pyx.JsonObj {
+	m := NewSSStructM(c)
 	if m == nil {
-		ssStructRaiseNow("measure_components: no cwd")
+		SsStructRaiseNow("measure_components: no cwd")
 	}
-	comps := m.measure()
-	baselines := ssStructSessionBaselines(m, 5)
-	totals := ssStructTotals(comps)
-	calibration := ssStructCalibration(totals, baselines)
-	ts := pyx.PtPyNowISO(ssMiscNow())
-	window, _ := quality.DetectContextWindow(c.env)
+	comps := m.Measure()
+	baselines := SsStructSessionBaselines(m, 5)
+	totals := SsStructTotals(comps)
+	calibration := SsStructCalibration(totals, baselines)
+	ts := pyx.PtPyNowISO(SsMiscNow())
+	window, _ := quality.DetectContextWindow(c.Env)
 	mix := ssStructModelMix(c, 14)
 	mix = quality.JsonObjSet(mix, "activity_basis", int64(1))
 	return pyx.JsonObj{
@@ -103,8 +103,8 @@ func ssStructBuildSnapshot(c *ssCtx, label string) pyx.JsonObj {
 var ssStructNonTokenKeys = map[string]bool{"file_exclusion": true, "hooks": true, "settings_env": true,
 	"settings_local": true, "skill_frontmatter_quality": true, "skills_detail": true, "compact_instructions": true}
 
-// ssStructTotals is calculate_totals(components).
-func ssStructTotals(comps pyx.JsonObj) pyx.JsonObj {
+// SsStructTotals is calculate_totals(components).
+func SsStructTotals(comps pyx.JsonObj) pyx.JsonObj {
 	var controllable, fixed int64
 	for _, kv := range comps {
 		if ssStructNonTokenKeys[kv.K] {
@@ -133,18 +133,18 @@ func ssStructTotals(comps pyx.JsonObj) pyx.JsonObj {
 		{K: "estimated_total", V: quality.PtQAddInt(controllable, fixed)}}
 }
 
-// ssStructCalibration is detect_calibration_gap(components, totals, baselines).
-func ssStructCalibration(totals pyx.JsonObj, baselines []any) pyx.JsonObj {
+// SsStructCalibration is detect_calibration_gap(components, totals, baselines).
+func SsStructCalibration(totals pyx.JsonObj, baselines []any) pyx.JsonObj {
 	if len(baselines) == 0 {
 		return pyx.JsonObj{{K: "has_data", V: false}, {K: "note", V: "No session baselines available for calibration."}}
 	}
 	var sum int64
 	for _, b := range baselines {
-		sum = quality.PtQAddInt(sum, ssStructObjVal(b.(pyx.JsonObj), "baseline_tokens").(int64))
+		sum = quality.PtQAddInt(sum, SsStructObjVal(b.(pyx.JsonObj), "baseline_tokens").(int64))
 	}
 	n := int64(len(baselines))
 	avg := pyx.I(sum).Float() / float64(n)
-	est := ssStructObjVal(totals, "estimated_total").(int64)
+	est := SsStructObjVal(totals, "estimated_total").(int64)
 	gap := float64(avg - pyx.I(est).Float())
 	var gapPct pyx.Num = pyx.I(0)
 	if est > 0 {
@@ -162,11 +162,11 @@ func ssStructCalibration(totals pyx.JsonObj, baselines []any) pyx.JsonObj {
 	}
 }
 
-// ssStructSessionBaselines is runtime.get_session_baselines(limit): the
+// SsStructSessionBaselines is runtime.get_session_baselines(limit): the
 // first usage of the newest session logs of the cwd's project dir.
-func ssStructSessionBaselines(m *ssStructM, limit int) []any {
+func SsStructSessionBaselines(m *ssStructM, limit int) []any {
 	out := []any{}
-	dir, ok := m.findProjectsDir(true)
+	dir, ok := m.FindProjectsDir(true)
 	if !ok {
 		return out
 	}
@@ -175,7 +175,7 @@ func ssStructSessionBaselines(m *ssStructM, limit int) []any {
 		mtime float64
 	}
 	var files []entry
-	names, ok := ssStructListDir(dir)
+	names, ok := SsStructListDir(dir)
 	if !ok {
 		return out // glob.glob swallows the OSError
 	}
@@ -185,10 +185,10 @@ func ssStructSessionBaselines(m *ssStructM, limit int) []any {
 		if strings.HasPrefix(n, ".") || len(n) < 6 || strings.ToLower(n[len(n)-6:]) != ".jsonl" {
 			continue
 		}
-		p := ssStructNtJoin(dir, n)
+		p := SsStructNtJoin(dir, n)
 		st, err := os.Stat(p)
 		if err != nil {
-			ssStructRaiseNow("OSError: getmtime") // the sort key raises (a dangling link)
+			SsStructRaiseNow("OSError: getmtime") // the sort key raises (a dangling link)
 		}
 		files = append(files, entry{p, ssStructMtime(st)})
 	}
@@ -206,7 +206,7 @@ func ssStructSessionBaselines(m *ssStructM, limit int) []any {
 		if !ok || first == 0 {
 			continue
 		}
-		out = append(out, pyx.JsonObj{{K: "date", V: ptPyFromTimestampISO(mtime)}, {K: "baseline_tokens", V: first}})
+		out = append(out, pyx.JsonObj{{K: "date", V: PtPyFromTimestampISO(mtime)}, {K: "baseline_tokens", V: first}})
 	}
 	return out
 }
@@ -227,7 +227,7 @@ func ssStructFirstUsage(path string) (int64, bool) {
 	for {
 		raw, err := r.ReadBytes('\n')
 		if len(raw) > 0 {
-			line, _ := ssStructDecode(raw)
+			line, _ := SsStructDecode(raw)
 			// universal newlines: a lone "\r" ends a line too
 			for _, part := range strings.Split(line, "\r") {
 				if v, found := ssStructUsageOf(part); found {
@@ -261,7 +261,7 @@ func ssStructUsageOf(line string) (int64, bool) {
 	if !ok {
 		return 0, false // str/list: data["message"] TypeError; numbers: `in` TypeError
 	}
-	msg, ok := ssStructObjVal(d, "message").(pyx.JsonObj)
+	msg, ok := SsStructObjVal(d, "message").(pyx.JsonObj)
 	if !ok {
 		return 0, false
 	}
@@ -277,17 +277,17 @@ func ssStructUsageOf(line string) (int64, bool) {
 }
 
 // ssStructModelMix is pricing._model_mix_shares(days=days).
-func ssStructModelMix(c *ssCtx, days int) pyx.JsonObj {
+func ssStructModelMix(c *SsCtx, days int) pyx.JsonObj {
 	out := pyx.JsonObj{{K: "shares", V: pyx.JsonObj{}}, {K: "total_tokens", V: int64(0)}, {K: "days", V: int64(days)}}
-	path, ok := c.env.TrendsDB()
+	path, ok := c.Env.TrendsDB()
 	if !ok {
 		pyx.PtQFail("trends.db path this port cannot resolve")
 	}
 	if !quality.PtQExists(path) {
 		return out
 	}
-	cutoff := ssMiscNow().AddDate(0, 0, -days).Format("2006-01-02")
-	if !store.TrendsReadyOr(c.env, "_model_mix_shares would run _init_trends_db on an unmigrated trends.db",
+	cutoff := SsMiscNow().AddDate(0, 0, -days).Format("2006-01-02")
+	if !store.TrendsReadyOr(c.Env, "_model_mix_shares would run _init_trends_db on an unmigrated trends.db",
 		store.TrendsSQLite|store.TrendsOSError) {
 		return out // except (sqlite3.Error, OSError): pass
 	}

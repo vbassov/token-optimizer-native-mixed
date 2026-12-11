@@ -21,6 +21,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -395,7 +398,7 @@ func dbStatusBarForSession(c *dbcore.DbCtx, sid string, savings pyx.JsonObj, buc
 func dbSBGuard(lock string) (func(), bool) {
 	sum := sha256.Sum256([]byte(filepath.Base(lock)))
 	name := ".status-refresh-guard-" + strconv.FormatInt(int64(sum[0]&15), 16)
-	return ssResetLock(filepath.Join(filepath.Dir(lock), name), 50*time.Millisecond)
+	return settings.SsResetLock(filepath.Join(filepath.Dir(lock), name), 50*time.Millisecond)
 }
 
 // dbSBOwner reads "<token> <pid>" from the marker.
@@ -454,7 +457,7 @@ func dbSBSweep(dir string) {
 			continue
 		}
 		info, err := e.Info()
-		if err == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) > dbSBOrphanAge && prrOwnerIsGone(pid) {
+		if err == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) > dbSBOrphanAge && checkpoint.PrrOwnerIsGone(pid) {
 			_ = os.Remove(filepath.Join(dir, e.Name()))
 		}
 	}
@@ -474,7 +477,7 @@ func dbStatusBarAcquire(c *dbcore.DbCtx) string {
 	dbSBSweep(filepath.Dir(lock))
 	if st, err := os.Stat(lock); err == nil {
 		_, pid := dbSBOwner(lock)
-		if time.Since(st.ModTime()) < dbSBLockStale || pid != 0 && !prrOwnerIsGone(pid) {
+		if time.Since(st.ModTime()) < dbSBLockStale || pid != 0 && !checkpoint.PrrOwnerIsGone(pid) {
 			return ""
 		}
 		if os.Remove(lock) != nil {

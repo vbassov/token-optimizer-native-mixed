@@ -27,6 +27,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -36,10 +39,10 @@ import (
 // dbGapRfAvCtx is the facade the reused `tokopt next` / apply-safe ports read, on this build's
 // paths, environment and clock.
 func dbGapRfAvCtx(c *dbcore.DbCtx) *avCtx {
-	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
-		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env, stderr: io.Discard}
+	sc := &settings.SsCtx{In: map[string]any{}, Now: c.Now(), Plan: settings.HookPlan{Root: c.PluginRoot},
+		Home: c.ClaudeDir, Snap: c.SnapshotDir, Env: c.Env, Stderr: io.Discard}
 	e := dbDetectColEnv(c)
-	return &avCtx{c: sc, db: c, sc: &mcScEnv{c: sc, e: e, dk: &dkModCtx{e: e, snap: c.SnapshotDir}}}
+	return &avCtx{c: sc, db: c, sc: &keepwarm.McScEnv{C: sc, E: e, Dk: &keepwarm.DkModCtx{E: e, Snap: c.SnapshotDir}}}
 }
 
 // dbGapRfNext mirrors next_actions.on_savings_refresh(facade, summary).

@@ -35,6 +35,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -56,21 +60,21 @@ func rgEligible(scriptRel string, scriptArgs []string) bool {
 }
 
 // runGuard is the hook for refetch_guard.py.
-func runGuard(plan hookPlan, _ []string) int {
+func runGuard(plan settings.HookPlan, _ []string) int {
 	now := time.Now()
-	in := rgNativeStdin(rgStdinCap)
+	in := codemap.RgNativeStdin(rgStdinCap)
 	if in == nil {
-		return rgSkip("guard", "no_stdin", now)
+		return codemap.RgSkip("guard", "no_stdin", now)
 	}
 	platform.PtWhy = ""
-	if !in.eof {
-		return rgSkip("guard", "stdin", now)
+	if !in.Eof {
+		return codemap.RgSkip("guard", "stdin", now)
 	}
-	if rgSafe(func() bool { return rgNativeTo(in.buf, now, ptTextStdout(os.Stdout)) }) {
-		hookTrace("guard-native")
+	if codemap.RgSafe(func() bool { return rgNativeTo(in.Buf, now, checkpoint.PtTextStdout(os.Stdout)) }) {
+		codemap.HookTrace("guard-native")
 		return 0
 	}
-	return rgSkip("guard", platform.PtHandOffReason("plan"), now)
+	return codemap.RgSkip("guard", platform.PtHandOffReason("plan"), now)
 }
 
 // rgNativeTo answers one payload; false = hand off (nothing was written).
@@ -102,8 +106,8 @@ func rgNativeTo(data []byte, now time.Time, stdout io.Writer) bool {
 	if _, err := io.WriteString(stdout, out+"\n"); err != nil || d.tokens <= 0 {
 		return true
 	}
-	ptWithin(rgCreditBudget, func() bool {
-		defer func() { _ = recover() }() // off rgSafe's goroutine: a refused credit is no crash
+	checkpoint.PtWithin(rgCreditBudget, func() bool {
+		defer func() { _ = recover() }() // off codemap.RgSafe's goroutine: a refused credit is no crash
 		// The denial goes back into the conversation, so the credit is net of it.
 		if credit := rgRefetchCredit(d.snap, d.sid, d.id, d.response, d.tokens, reason); credit > 0 {
 			ptLogSavingsEvent(d.snap, "tool_archive_refetch_block", credit, d.sid,

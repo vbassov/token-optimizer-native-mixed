@@ -1,16 +1,16 @@
-package main
+package settings
 
 // ss_misc2_settings.go: lifecycle._write_settings_atomic(data,
 // allow_removing_keys={key}) for one licensed top-level removal (not
 // user-initiated: the non-blocking 75 ms lease). ss_settings.go's
-// ssWriteSettingsAtomic covers allow_removing_keys=None; this is the same
+// SsWriteSettingsAtomic covers allow_removing_keys=None; this is the same
 // flow with the licensed key threaded through the guard, the concurrent
 // merge and the re-merge tail:
 //
 //	_settings_write_guard(data, {key}, dest)     ssMisc2Guard
-//	_write_settings_atomic_locked(data, {key})   ssMisc2WriteLocked
+//	_write_settings_atomic_locked(data, {key})   SsMisc2WriteLocked
 //	_merge_concurrent_settings(snap, mine, {key}) ssMisc2Merge
-//	_write_settings_atomic(data, {key})          ssMisc2WriteSettingsRemoving
+//	_write_settings_atomic(data, {key})          SsMisc2WriteSettingsRemoving
 //
 // The key is never "env" nor "env.X" (the subagent-cache undo removes
 // subagentPromptCacheTtl), so the env sub-map rules are those of None.
@@ -32,25 +32,25 @@ import (
 func ssMisc2Guard(data pyx.JsonObj, allowed []string, dest string) (bool, string) {
 	probe := data
 	for _, k := range allowed {
-		if !ssObjHas(probe, k) {
-			probe = append(ssObjCopy(probe), pyx.JsonKV{K: k, V: nil})
+		if !SsObjHas(probe, k) {
+			probe = append(SsObjCopy(probe), pyx.JsonKV{K: k, V: nil})
 		}
 	}
 	return ssSettingsWriteGuard(probe, dest)
 }
 
-// ssMisc2WriteLocked is _write_settings_atomic_locked(data, {allowed}, False, expect).
-func ssMisc2WriteLocked(c *ssCtx, data pyx.JsonObj, allowed string, expect *ssFileIdentity) bool {
+// SsMisc2WriteLocked is _write_settings_atomic_locked(data, {allowed}, False, expect).
+func SsMisc2WriteLocked(c *SsCtx, data pyx.JsonObj, allowed string, expect *ssFileIdentity) bool {
 	return ssMisc2WriteLockedSet(c, data, []string{allowed}, expect)
 }
 
 // ssMisc2WriteLockedSet is _write_settings_atomic_locked(data, set(allowed), False, expect).
-func ssMisc2WriteLockedSet(c *ssCtx, data pyx.JsonObj, allowed []string, expect *ssFileIdentity) bool {
-	c.settings.identityChanged = false
-	c.settings.osError = false
-	dest := ssResolveLoose(ssSettingsPath(c))
+func ssMisc2WriteLockedSet(c *SsCtx, data pyx.JsonObj, allowed []string, expect *ssFileIdentity) bool {
+	c.Settings.identityChanged = false
+	c.Settings.OsError = false
+	dest := SsResolveLoose(SsSettingsPath(c))
 	if ok, why := ssMisc2Guard(data, allowed, dest); !ok {
-		c.settings.lastRefusal = why
+		c.Settings.LastRefusal = why
 		return false
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(dest), ".settings-*.json")
@@ -82,36 +82,36 @@ func ssMisc2WriteLockedSet(c *ssCtx, data pyx.JsonObj, allowed []string, expect 
 }
 
 // ssMisc2Merge is _merge_concurrent_settings(snap, mine, set(allowed)) (nil: None).
-func ssMisc2Merge(c *ssCtx, snap *ssSettingsSnapshot, mine pyx.JsonObj, allowed []string) pyx.JsonObj {
-	if snap == nil || snap.path != ssResolveLoose(ssSettingsPath(c)) {
+func ssMisc2Merge(c *SsCtx, snap *SsSettingsSnapshot, mine pyx.JsonObj, allowed []string) pyx.JsonObj {
+	if snap == nil || snap.Path != SsResolveLoose(SsSettingsPath(c)) {
 		return nil
 	}
-	base := snap.base
+	base := snap.Base
 	for _, kv := range base {
-		if !containsStr(allowed, kv.K) && !ssObjHas(mine, kv.K) {
+		if !ContainsStr(allowed, kv.K) && !SsObjHas(mine, kv.K) {
 			return nil
 		}
 	}
-	freshV, ok := ssReadSettingsChecked(c)
+	freshV, ok := SsReadSettingsChecked(c)
 	fresh, isObj := freshV.(pyx.JsonObj)
-	if !ok || !isObj || !quality.PtQExists(ssSettingsPath(c)) {
+	if !ok || !isObj || !quality.PtQExists(SsSettingsPath(c)) {
 		return nil
 	}
-	if ssPyEqual(fresh, base) {
+	if SsPyEqual(fresh, base) {
 		return nil
 	}
-	merged := ssObjCopy(fresh)
+	merged := SsObjCopy(fresh)
 	for _, kv := range mine {
-		if bv, in := pyx.JsonObjGet(base, kv.K); in && ssPyEqual(bv, kv.V) {
+		if bv, in := pyx.JsonObjGet(base, kv.K); in && SsPyEqual(bv, kv.V) {
 			continue
 		}
 		baseEnv, ok1 := pyx.PtQGet(base, "env", nil).(pyx.JsonObj)
 		freshEnv, ok2 := pyx.PtQGet(fresh, "env", nil).(pyx.JsonObj)
 		val, ok3 := kv.V.(pyx.JsonObj)
 		if kv.K == "env" && ok3 && ok1 && ok2 {
-			env := ssObjCopy(freshEnv)
+			env := SsObjCopy(freshEnv)
 			for _, ev := range val {
-				if bv, in := pyx.JsonObjGet(baseEnv, ev.K); !in || !ssPyEqual(bv, ev.V) {
+				if bv, in := pyx.JsonObjGet(baseEnv, ev.K); !in || !SsPyEqual(bv, ev.V) {
 					env = quality.JsonObjSet(env, ev.K, ev.V)
 				}
 			}
@@ -121,39 +121,39 @@ func ssMisc2Merge(c *ssCtx, snap *ssSettingsSnapshot, mine pyx.JsonObj, allowed 
 		}
 	}
 	for _, k := range allowed {
-		if !ssObjHas(mine, k) {
-			merged = ssObjDel(merged, k)
+		if !SsObjHas(mine, k) {
+			merged = SsObjDel(merged, k)
 		}
 	}
 	return merged
 }
 
-// ssMisc2WriteSettingsRemoving is _write_settings_atomic(data,
+// SsMisc2WriteSettingsRemoving is _write_settings_atomic(data,
 // allow_removing_keys={allowed}): true iff the write landed.
-func ssMisc2WriteSettingsRemoving(c *ssCtx, data pyx.JsonObj, allowed string) bool {
-	return ssMisc2WriteRemovingAs(c, data, allowed, false)
+func SsMisc2WriteSettingsRemoving(c *SsCtx, data pyx.JsonObj, allowed string) bool {
+	return SsMisc2WriteRemovingAs(c, data, allowed, false)
 }
 
-// ssMisc2WriteRemovingAs adds user_initiated=True (see ssWriteSettingsUser).
-func ssMisc2WriteRemovingAs(c *ssCtx, data pyx.JsonObj, allowed string, user bool) bool {
-	return ssMisc2WriteRemovingSet(c, data, []string{allowed}, user)
+// SsMisc2WriteRemovingAs adds user_initiated=True (see SsWriteSettingsUser).
+func SsMisc2WriteRemovingAs(c *SsCtx, data pyx.JsonObj, allowed string, user bool) bool {
+	return SsMisc2WriteRemovingSet(c, data, []string{allowed}, user)
 }
 
-// ssMisc2WriteRemovingSet is _write_settings_atomic(data,
+// SsMisc2WriteRemovingSet is _write_settings_atomic(data,
 // allow_removing_keys=set(allowed), user_initiated=user) (cleanup licenses two keys).
-func ssMisc2WriteRemovingSet(c *ssCtx, data pyx.JsonObj, allowed []string, user bool) bool {
-	snap := c.settings.snapshot
-	c.settings.snapshot = nil
-	c.settings.lastRefusal = ""
-	settings := ssSettingsPath(c)
+func SsMisc2WriteRemovingSet(c *SsCtx, data pyx.JsonObj, allowed []string, user bool) bool {
+	snap := c.Settings.Snapshot
+	c.Settings.Snapshot = nil
+	c.Settings.LastRefusal = ""
+	settings := SsSettingsPath(c)
 	wait := 0.075
 	if user {
 		wait = 2.0
 	}
 	l := platform.NewPtLeaseOS(filepath.Join(filepath.Dir(settings), ".settings.lease"), wait, !user)
 	l.ReclaimReleased = user
-	if c.dl != nil {
-		l.Deadline = platform.PtLeaseDeadline(c.dl.Remaining)
+	if c.Dl != nil {
+		l.Deadline = platform.PtLeaseDeadline(c.Dl.Remaining)
 	}
 	if !l.Acquire() {
 		ssLogSettingsLeaseDenied(c)
@@ -164,7 +164,7 @@ func ssMisc2WriteRemovingSet(c *ssCtx, data pyx.JsonObj, allowed []string, user 
 	for attempt := 0; attempt < 2; attempt++ { // _SETTINGS_WRITE_TRIES
 		var identity *ssFileIdentity
 		if snap != nil {
-			id := ssSettingsFileIdentity(settings)
+			id := SsSettingsFileIdentity(settings)
 			identity = &id
 		}
 		payload := ssMisc2Merge(c, snap, data, allowed)
@@ -174,56 +174,56 @@ func ssMisc2WriteRemovingSet(c *ssCtx, data pyx.JsonObj, allowed []string, user 
 		if ssMisc2WriteLockedSet(c, payload, allowed, identity) {
 			return true
 		}
-		if !c.settings.identityChanged {
+		if !c.Settings.identityChanged {
 			exhausted = false
 			break
 		}
 	}
 	if exhausted {
-		c.settings.lastRefusal = ssSettingsChangedRefusal
+		c.Settings.LastRefusal = ssSettingsChangedRefusal
 		ssReportSettingsRefusal(c, ssSettingsChangedRefusal)
 		return false
 	}
-	if c.settings.osError {
+	if c.Settings.OsError {
 		return false
 	}
-	refusal := c.settings.lastRefusal
+	refusal := c.Settings.LastRefusal
 	refuse := func() bool {
 		if refusal != "" {
 			ssReportSettingsRefusal(c, refusal)
 		}
 		return false
 	}
-	if snap == nil || snap.path != ssResolveLoose(settings) {
+	if snap == nil || snap.Path != SsResolveLoose(settings) {
 		return refuse()
 	}
-	for _, kv := range snap.base {
-		if !containsStr(allowed, kv.K) && !ssObjHas(data, kv.K) {
+	for _, kv := range snap.Base {
+		if !ContainsStr(allowed, kv.K) && !SsObjHas(data, kv.K) {
 			return refuse()
 		}
 	}
-	identity := ssSettingsFileIdentity(settings)
-	fresh, ok := ssSettingsReadForWrite(c)
+	identity := SsSettingsFileIdentity(settings)
+	fresh, ok := SsSettingsReadForWrite(c)
 	if !ok {
 		return refuse()
 	}
-	merged := ssObjCopy(fresh)
+	merged := SsObjCopy(fresh)
 	for _, kv := range data {
-		if bv, in := pyx.JsonObjGet(snap.base, kv.K); in && ssPyEqual(bv, kv.V) {
+		if bv, in := pyx.JsonObjGet(snap.Base, kv.K); in && SsPyEqual(bv, kv.V) {
 			continue
 		}
 		merged = quality.JsonObjSet(merged, kv.K, kv.V)
 	}
 	for _, k := range allowed {
-		if !ssObjHas(data, k) {
-			merged = ssObjDel(merged, k)
+		if !SsObjHas(data, k) {
+			merged = SsObjDel(merged, k)
 		}
 	}
 	if ssMisc2WriteLockedSet(c, merged, allowed, &identity) {
 		return true
 	}
-	if c.settings.identityChanged {
-		c.settings.lastRefusal = ssSettingsChangedRefusal
+	if c.Settings.identityChanged {
+		c.Settings.LastRefusal = ssSettingsChangedRefusal
 		ssReportSettingsRefusal(c, ssSettingsChangedRefusal)
 	}
 	return false

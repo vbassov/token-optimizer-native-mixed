@@ -1,4 +1,4 @@
-package main
+package settings
 
 // ss_exe_layout.go: the SessionStart heal for the binary's move from its 6.0.x
 // folder (platform.LegacyExeRel) to <root>/tokopt/bin (platform.PluginExeRel).
@@ -24,20 +24,20 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-func init() { ssEHRegister("exe_layout", ssEHExeLayout) }
+func init() { SsEHRegister("exe_layout", ssEHExeLayout) }
 
-func ssEHExeLayout(c *ssCtx) {
-	if n := ssHealExeLayout(c); n > 0 {
+func ssEHExeLayout(c *SsCtx) {
+	if n := SsHealExeLayout(c); n > 0 {
 		c.Warn("  [Token Optimizer] Re-pointed " + pyx.Itoa(n) + " path(s) in settings.json to the binary's new folder (tokopt/bin)\n")
 	}
 }
 
 // ssExeLayoutRoots are the plugin root and the install root, as given and
 // resolved, without duplicates.
-func ssExeLayoutRoots(c *ssCtx) []string {
+func ssExeLayoutRoots(c *SsCtx) []string {
 	seen := map[string]bool{}
 	var roots []string
-	for _, r := range []string{c.plan.root, ssInstallRoot(c)} {
+	for _, r := range []string{c.Plan.Root, ssInstallRoot(c)} {
 		if r == "" {
 			continue
 		}
@@ -82,10 +82,10 @@ func ssExeLayoutRewrite(text string, roots []string) (string, int) {
 	return text, n
 }
 
-// ssHealExeLayout rewrites settings.json once there is something to re-point;
+// SsHealExeLayout rewrites settings.json once there is something to re-point;
 // it returns how many paths it re-pointed (0: nothing, or the write was refused).
-func ssHealExeLayout(c *ssCtx) int {
-	settings, ok := ssSettingsReadForWrite(c)
+func SsHealExeLayout(c *SsCtx) int {
+	settings, ok := SsSettingsReadForWrite(c)
 	if !ok || len(settings) == 0 {
 		return 0
 	}
@@ -106,7 +106,7 @@ func ssHealExeLayout(c *ssCtx) int {
 		return 0
 	}
 	prov, ctxs := ssHHealRewritesPlan(c, settings, ns)
-	if !ssWriteSettingsAtomic(c, ns) {
+	if !SsWriteSettingsAtomic(c, ns) {
 		return 0
 	}
 	ssHHealRewritesCommit(c, prov, ctxs, "exe_layout")

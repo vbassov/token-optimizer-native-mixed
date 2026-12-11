@@ -22,6 +22,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -29,7 +33,7 @@ import (
 )
 
 func (e *faEnv) cmdDashboard(args []string) *faResult {
-	serve := containsStr(args, "--serve")
+	serve := settings.ContainsStr(args, "--serve")
 	port := int64(8080)
 	host := "127.0.0.1"
 	for i, a := range args {
@@ -41,8 +45,8 @@ func (e *faEnv) cmdDashboard(args []string) *faResult {
 			host = args[i+1]
 		}
 	}
-	if !ssStructExists(e.dbPath) {
-		return &faResult{stdout: mcCmdText(platform.PtPluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
+	if !settings.SsStructExists(e.dbPath) {
+		return &faResult{stdout: keepwarm.McCmdText(platform.PtPluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
 	}
 	tz, tzSet := os.LookupEnv("TZ")
 	now := platform.MtLocalNaive(time.Now(), tz, tzSet) // datetime.now(), as the CRT reads TZ
@@ -326,7 +330,7 @@ func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRow
 	}
 
 	backLink := ""
-	if mainDash := e.dbDir + `\dashboard.html`; ssStructExists(mainDash) {
+	if mainDash := e.dbDir + `\dashboard.html`; settings.SsStructExists(mainDash) {
 		backLink = `<a class="nav-item nav-back" href="file://` + mainDash + `">Token Optimizer</a>`
 	}
 
@@ -361,15 +365,15 @@ func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRow
 		"@@COST_UNDERSTATED@@", understated,
 		"@@SYSTEM_COUNT@@", strconv.Itoa(len(statRows)),
 		"@@TOTAL_WASTE@@", faFmtCost(totalWaste),
-		"@@SYS_OVERVIEW@@", or(sys, mcCmdText(platform.PtPluginRoot, `<div class="empty-state">No systems scanned yet.<br>Run: python3 fleet.py scan</div>`)),
-		"@@WASTE_HTML@@", or(wasteHTML.String(), mcCmdText(platform.PtPluginRoot, `<div class="empty-state">No waste patterns detected.<br>Run: python3 fleet.py audit</div>`)),
+		"@@SYS_OVERVIEW@@", or(sys, keepwarm.McCmdText(platform.PtPluginRoot, `<div class="empty-state">No systems scanned yet.<br>Run: python3 fleet.py scan</div>`)),
+		"@@WASTE_HTML@@", or(wasteHTML.String(), keepwarm.McCmdText(platform.PtPluginRoot, `<div class="empty-state">No waste patterns detected.<br>Run: python3 fleet.py audit</div>`)),
 		"@@SYS_SYSTEMS@@", or(sys, `<div class="empty-state">No data yet.</div>`),
 		"@@PROJ_HTML@@", or(projHTML.String(), `<div class="empty-state" style="padding: var(--s-3);">No project data.</div>`),
 		"@@ACTIVE_DAYS@@", activeDays.Str(),
 		"@@SEV_BREAKDOWN@@", or(sevHTML.String(), `<span style="color:var(--c-success)">Clean fleet</span>`),
 		"@@DAILY_JSON@@", pyx.JsonDumps(daily, true, false),
 		"@@MODEL_JSON@@", pyx.JsonDumps(models, true, false),
-	).Replace(mcCmdText(platform.PtPluginRoot, faDashTpl)) // its Quick Commands
+	).Replace(keepwarm.McCmdText(platform.PtPluginRoot, faDashTpl)) // its Quick Commands
 }
 
 // ---- opening the page --------------------------------------------------------------------
@@ -417,7 +421,7 @@ func faAsURI(path string) string {
 // faServe is _serve_dashboard(host, port): that one page and nothing else,
 // refused when the Host header names another server.
 func faServe(out io.Writer, host string, port int64, allowed map[string]bool, page string) int {
-	errOut := ptTextStdout(os.Stderr)
+	errOut := checkpoint.PtTextStdout(os.Stderr)
 	portS := strconv.FormatInt(port, 10)
 	ln, err := net.Listen("tcp4", net.JoinHostPort(host, portS))
 	if err != nil {

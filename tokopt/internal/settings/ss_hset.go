@@ -1,4 +1,4 @@
-package main
+package settings
 
 // ss_hset.go: the script-install branch of run_ensure_health's 24h hook heal
 // (lifecycle.py, the `else:` of `if _is_plugin_installed()` in the hook-heal
@@ -8,7 +8,7 @@ package main
 //	quality_archive._settings_has_any_to_hooks ssHSetHasAnyTOHooks
 //	quality_archive._should_skip_self_heal_hooks ssHSetShouldSkip
 //	lifecycle._cloud_kit_owns_hooks            ssHSetCloudKitOwnsHooks
-//	lifecycle.setup_all_hooks(dry_run=False, verbose=False) ssHSetSetupAllHooks
+//	lifecycle.setup_all_hooks(dry_run=False, verbose=False) SsHSetSetupAllHooks
 //	lifecycle._windows_hook_command_is_stale   (inline, ssHSetNulRe)
 //
 // _find_plugin_hooks_json, _resolve_hook_command and _hook_command_identity
@@ -36,10 +36,10 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// ssHSetStdinIsTTY is sys.stdin.isatty() (a seam for the tests). A stdin
+// SsHSetStdinIsTTY is sys.stdin.isatty() (a seam for the tests). A stdin
 // that cannot be probed counts as "not a tty", which is also what Python's
 // except branch decides (the bounded hook path).
-var ssHSetStdinIsTTY = func() bool {
+var SsHSetStdinIsTTY = func() bool {
 	st, err := os.Stdin.Stat()
 	if err != nil {
 		return false
@@ -60,9 +60,9 @@ var ssHSetNulRe = pyx.LazyPy(`>\s*NUL\b`, 0)
 // ssHSetHookHealScript is the script-install branch of the 24h hook heal:
 // the double-registration guard, then setup_all_hooks and its notice. now is
 // the block's int(time.time()).
-func ssHSetHookHealScript(c *ssCtx, now int64) {
+func ssHSetHookHealScript(c *SsCtx, now int64) {
 	stamp := func() {
-		c.writeConfigFlag("last_hook_heal_check", json.Number(strconv.FormatInt(now, 10)))
+		c.WriteConfigFlag("last_hook_heal_check", json.Number(strconv.FormatInt(now, 10)))
 	}
 	if skip, confident := ssHSetShouldSkip(c); skip {
 		if confident {
@@ -71,18 +71,18 @@ func ssHSetHookHealScript(c *ssCtx, now int64) {
 		c.Warn("  [Token Optimizer] Hooks from another layer; skipping heal.\n")
 		return
 	}
-	r := ssHSetSetupAllHooks(c)
-	if r.added > 0 {
-		c.Warn("  [Token Optimizer] Self-healed " + pyx.Itoa(r.added) + " missing hook(s) in settings.json. Restart to activate.\n")
-	} else if !r.failed {
+	r := SsHSetSetupAllHooks(c)
+	if r.Added > 0 {
+		c.Warn("  [Token Optimizer] Self-healed " + pyx.Itoa(r.Added) + " missing hook(s) in settings.json. Restart to activate.\n")
+	} else if !r.Failed {
 		stamp()
 	}
 }
 
 // ---- the double-registration guard ------------------------------------------------
 
-func ssHSetEnvOn(v string) bool {
-	switch ssPyLower(pyx.StripSpace(v)) {
+func SsHSetEnvOn(v string) bool {
+	switch SsPyLower(pyx.StripSpace(v)) {
 	case "1", "true", "yes", "on":
 		return true
 	}
@@ -92,14 +92,14 @@ func ssHSetEnvOn(v string) bool {
 // ssHSetRunningUnderHook is _running_under_hook() in the SessionStart runner,
 // whose sys.argv is ["sessionstart_runner"]: neither "--hook" nor "--user" is
 // ever on it, so only the two env markers and stdin decide.
-func ssHSetRunningUnderHook(c *ssCtx) bool {
-	if v, ok := c.env.Getenv("TOKEN_OPTIMIZER_INTERACTIVE"); ok && ssHSetEnvOn(v) {
+func ssHSetRunningUnderHook(c *SsCtx) bool {
+	if v, ok := c.Env.Getenv("TOKEN_OPTIMIZER_INTERACTIVE"); ok && SsHSetEnvOn(v) {
 		return false
 	}
-	if v, ok := c.env.Getenv("TOKEN_OPTIMIZER_HOOK"); ok && ssHSetEnvOn(v) {
+	if v, ok := c.Env.Getenv("TOKEN_OPTIMIZER_HOOK"); ok && SsHSetEnvOn(v) {
 		return true
 	}
-	return !ssHSetStdinIsTTY()
+	return !SsHSetStdinIsTTY()
 }
 
 // ssHSetIter is `for x in v` over a decoded JSON value: a list's items, a
@@ -131,7 +131,7 @@ func ssHSetCmdIsOurs(v any) bool {
 	switch x := v.(type) {
 	case string:
 		for _, m := range ssHSetTOMarkers {
-			if ssPyLowerContains(x, m) {
+			if SsPyLowerContains(x, m) {
 				return true
 			}
 		}
@@ -146,8 +146,8 @@ func ssHSetCmdIsOurs(v any) bool {
 // ssHSetHasAnyTOHooks is _settings_has_any_to_hooks: every exception inside
 // it (a shape that does not iterate or has no .get) is False, but only once
 // the walk reaches it: a match earlier in the file wins.
-func ssHSetHasAnyTOHooks(c *ssCtx) bool {
-	current, _ := ssSettingsReadForWrite(c)
+func ssHSetHasAnyTOHooks(c *SsCtx) bool {
+	current, _ := SsSettingsReadForWrite(c)
 	if len(current) == 0 {
 		return false
 	}
@@ -184,14 +184,14 @@ func ssHSetHasAnyTOHooks(c *ssCtx) bool {
 }
 
 // ssHSetShouldSkip is _should_skip_self_heal_hooks: (should_skip, confident).
-func ssHSetShouldSkip(c *ssCtx) (bool, bool) {
+func ssHSetShouldSkip(c *SsCtx) (bool, bool) {
 	if !ssHSetRunningUnderHook(c) {
 		return false, true
 	}
 	if ssHSetHasAnyTOHooks(c) {
 		return false, true
 	}
-	if _, ok := ssSettingsReadForWrite(c); !ok {
+	if _, ok := SsSettingsReadForWrite(c); !ok {
 		return true, false
 	}
 	return true, true
@@ -224,11 +224,11 @@ func ssHSetReprHas(v any, needle string) bool {
 }
 
 // ssHSetCloudKitOwnsHooks is _cloud_kit_owns_hooks (its blanket except: False).
-func ssHSetCloudKitOwnsHooks(c *ssCtx) bool {
-	if v, ok := c.env.Getenv("TOKEN_OPTIMIZER_CLOUD_KIT_VERSION"); ok && v != "" {
+func ssHSetCloudKitOwnsHooks(c *SsCtx) bool {
+	if v, ok := c.Env.Getenv("TOKEN_OPTIMIZER_CLOUD_KIT_VERSION"); ok && v != "" {
 		return true
 	}
-	current, _ := ssSettingsReadForWrite(c)
+	current, _ := SsSettingsReadForWrite(c)
 	hv := pyx.PtQGet(current, "hooks", nil)
 	if !pyx.PtQTruthy(hv) {
 		return false
@@ -276,8 +276,8 @@ func ssHSetRaiseNow() { panic(ssHSetRaise{}) }
 // ssHSetResult is what the block reads of setup_all_hooks' dict: "added" and
 // whether "error" is set (or an exception escaped).
 type ssHSetResult struct {
-	added  int
-	failed bool
+	Added  int
+	Failed bool
 }
 
 // ssHSetHook is one hook dict of current_hooks: shared by the group that
@@ -301,7 +301,7 @@ type ssHSetEvent struct {
 }
 
 func ssHSetConvertGroup(grp pyx.JsonObj) *ssHSetGroup {
-	g := &ssHSetGroup{obj: ssObjCopy(grp)}
+	g := &ssHSetGroup{obj: SsObjCopy(grp)}
 	switch m := pyx.PtQGet(grp, "matcher", "").(type) {
 	case string:
 		g.matcher = m
@@ -322,7 +322,7 @@ func ssHSetConvertGroup(grp pyx.JsonObj) *ssHSetGroup {
 			if !ok {
 				ssHSetRaiseNow() // h.get on a non-dict
 			}
-			g.hooks = append(g.hooks, &ssHSetHook{obj: ssObjCopy(ho)})
+			g.hooks = append(g.hooks, &ssHSetHook{obj: SsObjCopy(ho)})
 		}
 		return g
 	case string:
@@ -379,7 +379,7 @@ func (ev *ssHSetEvent) build() any {
 		for _, h := range g.hooks {
 			hs = append(hs, h.obj)
 		}
-		out = append(out, quality.JsonObjSet(ssObjCopy(g.obj), "hooks", hs))
+		out = append(out, quality.JsonObjSet(SsObjCopy(g.obj), "hooks", hs))
 	}
 	return out
 }
@@ -392,7 +392,7 @@ func ssHSetHooksDict(current pyx.JsonObj) pyx.JsonObj {
 	}
 	switch x := hv.(type) {
 	case pyx.JsonObj:
-		return ssObjCopy(x)
+		return SsObjCopy(x)
 	case []any:
 		if len(x) == 0 {
 			return pyx.JsonObj{}
@@ -407,17 +407,17 @@ func ssHSetHooksDict(current pyx.JsonObj) pyx.JsonObj {
 	return nil
 }
 
-// ssHSetSetupAllHooks is setup_all_hooks(dry_run=False, verbose=False).
-func ssHSetSetupAllHooks(c *ssCtx) ssHSetResult {
+// SsHSetSetupAllHooks is setup_all_hooks(dry_run=False, verbose=False).
+func SsHSetSetupAllHooks(c *SsCtx) ssHSetResult {
 	var res ssHSetResult
 	if _, raised := platform.CatchAs[ssHSetRaise](func() { res = ssHSetSetupAllHooksRaw(c) }); raised {
-		return ssHSetResult{failed: true}
+		return ssHSetResult{Failed: true}
 	}
 	return res
 }
 
-func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
-	failed := ssHSetResult{failed: true}
+func ssHSetSetupAllHooksRaw(c *SsCtx) (res ssHSetResult) {
+	failed := ssHSetResult{Failed: true}
 	if ssHSetCloudKitOwnsHooks(c) {
 		return ssHSetResult{} // reason "cloud_kit", no error
 	}
@@ -452,8 +452,8 @@ func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 		return failed // .items() on a list / str
 	}
 
-	sp := ssSettingsPath(c)
-	current, ok := ssSettingsReadForWrite(c)
+	sp := SsSettingsPath(c)
+	current, ok := SsSettingsReadForWrite(c)
 	if !ok {
 		current = pyx.JsonObj{}
 	}
@@ -470,7 +470,7 @@ func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 	added := 0
 	var written []any
 	for _, dev := range desired {
-		if !ssObjHas(curHooks, dev.K) {
+		if !SsObjHas(curHooks, dev.K) {
 			curHooks = append(curHooks, pyx.JsonKV{K: dev.K, V: []any{}})
 		}
 		ev := ssHSetConvertEvent(pyx.PtQGet(curHooks, dev.K, nil))
@@ -541,7 +541,7 @@ func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 						continue // [skip] already present
 					}
 					// [replace] stale path updated: command, then every other field of the template.
-					eh.obj = quality.JsonObjSet(ssObjCopy(eh.obj), "command", resolved)
+					eh.obj = quality.JsonObjSet(SsObjCopy(eh.obj), "command", resolved)
 					written = append(written, resolved)
 					for _, kv := range ho {
 						if kv.K != "command" {
@@ -569,7 +569,7 @@ func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 					}
 					ev.groups = append(ev.groups, target)
 				}
-				nh := &ssHSetHook{obj: quality.JsonObjSet(ssObjCopy(ho), "command", resolved)}
+				nh := &ssHSetHook{obj: quality.JsonObjSet(SsObjCopy(ho), "command", resolved)}
 				written = append(written, resolved)
 				if target.raw {
 					ssHSetRaiseNow() // setdefault returned the str / dict: no .append
@@ -596,15 +596,15 @@ func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 			newHooks = append(newHooks, kv)
 		}
 	}
-	newSettings := quality.JsonObjSet(ssObjCopy(current), "hooks", newHooks)
+	newSettings := quality.JsonObjSet(SsObjCopy(current), "hooks", newHooks)
 
 	// What could hand off inside the provenance record is decided before the
 	// settings write, so a hand-off never follows a landed write.
 	rec := ssHSetPrepareRecord(c)
-	if !ssWriteSettingsAtomic(c, newSettings) {
-		return ssHSetResult{failed: true} // "write refused" (the refusal notice is printed inside)
+	if !SsWriteSettingsAtomic(c, newSettings) {
+		return ssHSetResult{Failed: true} // "write refused" (the refusal notice is printed inside)
 	}
 	ssHSetRecordWritten(c, rec, before, newSettings, written)
-	c.writeConfigFlag("last_hook_heal_check", json.Number(strconv.FormatInt(ssHSetNow(), 10)))
-	return ssHSetResult{added: added}
+	c.WriteConfigFlag("last_hook_heal_check", json.Number(strconv.FormatInt(ssHSetNow(), 10)))
+	return ssHSetResult{Added: added}
 }

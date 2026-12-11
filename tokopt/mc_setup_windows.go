@@ -12,6 +12,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -19,24 +24,9 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// mcHint is _hint(text): the command line spelled for this install.
-func mcHint(c *ssCtx, s string) string {
-	return strings.ReplaceAll(s, "python3 measure.py", ptShellPath(rpBinPath(c.plan.root)))
-}
-
 // mcPastWrite runs a step that follows a settings write: a value this port
 // cannot judge skips the step, because handing off would be too late.
 func mcPastWrite(step func()) { _ = platform.CatchSkip(step) }
-
-// mcSettingsForWrite is _read_settings_for_write(allow_missing=True).
-func mcSettingsForWrite(c *ssCtx) (pyx.JsonObj, bool) {
-	path := ssSettingsPath(c)
-	if quality.PtQExists(path) {
-		return ssSettingsReadForWrite(c)
-	}
-	c.settings.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(path), base: pyx.JsonObj{}}
-	return pyx.JsonObj{}, true
-}
 
 // ---- daemon-consent -----------------------------------------------------------
 
@@ -47,17 +37,17 @@ func runDaemonConsent(args []string) (code int) {
 			if !is {
 				panic(r)
 			}
-			code = avNoPort(u.Why) // only --get reads JSON: nothing is written
+			code = keepwarm.AvNoPort(u.Why) // only --get reads JSON: nothing is written
 		}
 	}()
 	snap, ok := platform.PtSnapshotDir()
 	if !ok {
-		return avNoPort("a snapshot directory that does not resolve")
+		return keepwarm.AvNoPort("a snapshot directory that does not resolve")
 	}
-	out := ptTextStdout(os.Stdout)
+	out := checkpoint.PtTextStdout(os.Stdout)
 	line := func(s string) { _, _ = io.WriteString(out, s+"\n") }
 	path := filepath.Join(snap, "daemon-consent.json")
-	if containsStr(args, "--get") {
+	if settingspkg.ContainsStr(args, "--get") {
 		f := platform.PtQReadJSON(path, false)
 		switch f.State {
 		case platform.JsonFileOK:
@@ -109,39 +99,39 @@ func runDaemonConsent(args []string) (code int) {
 		line(record)
 		return 0
 	}
-	line("Usage: " + ptShellPath(rpBinPath(dbcore.ExFindPluginRoot())) + " daemon-consent --get | --set yes|no|unset")
+	line("Usage: " + settingspkg.PtShellPath(settingspkg.RpBinPath(dbcore.ExFindPluginRoot())) + " daemon-consent --get | --set yes|no|unset")
 	return 1
 }
 
 // ---- setup-quality-bar --------------------------------------------------------
 
 func runSetupQualityBar(args []string) int {
-	dry := containsStr(args, "--dry-run")
-	uninstall := containsStr(args, "--uninstall")
-	status := containsStr(args, "--status")
-	return mcWithContext(func(c *ssCtx, out *strings.Builder) int {
+	dry := settingspkg.ContainsStr(args, "--dry-run")
+	uninstall := settingspkg.ContainsStr(args, "--uninstall")
+	status := settingspkg.ContainsStr(args, "--status")
+	return mcWithContext(func(c *settingspkg.SsCtx, out *strings.Builder) int {
 		code := mcQualityBar(c, out, dry, uninstall, status)
 		mcFlushWarnings(c)
 		return code
 	})
 }
 
-func mcQualityBar(c *ssCtx, out *strings.Builder, dry, uninstall, status bool) int {
+func mcQualityBar(c *settingspkg.SsCtx, out *strings.Builder, dry, uninstall, status bool) int {
 	line := func(s string) { out.WriteString(s + "\n") }
 	var settings pyx.JsonObj
 	if status { // _read_settings_json: anything unreadable is {}
-		v, _ := ssReadSettingsChecked(c)
+		v, _ := settingspkg.SsReadSettingsChecked(c)
 		settings, _ = v.(pyx.JsonObj)
 	} else {
 		var ok bool
-		if settings, ok = mcSettingsForWrite(c); !ok {
+		if settings, ok = ledger.McSettingsForWrite(c); !ok {
 			c.Warn("[Token Optimizer] settings.json is unreadable, malformed, or " +
 				"missing right now; skipping quality bar setup rather than " +
 				"risk overwriting it.\n")
 			return 0
 		}
 	}
-	cur, err := ssQBarInstalled(c, settings)
+	cur, err := settingspkg.SsQBarInstalled(c, settings)
 	if err != nil {
 		pyx.PtQFail("quality bar state that raises")
 	}
@@ -151,20 +141,20 @@ func mcQualityBar(c *ssCtx, out *strings.Builder, dry, uninstall, status bool) i
 		word := map[bool]string{true: "installed", false: "not installed"}
 		line("\n  Quality Bar Status")
 		line("  " + strings.Repeat("=", 40))
-		line("    Status line:  " + word[cur.statusline])
-		line("    Cache hook:   " + word[cur.hook])
-		if cur.statusline && cur.hook {
+		line("    Status line:  " + word[cur.Statusline])
+		line("    Cache hook:   " + word[cur.Hook])
+		if cur.Statusline && cur.Hook {
 			line("\n  Quality Bar is fully active.")
 		} else {
 			var missing []string
-			if !cur.statusline {
+			if !cur.Statusline {
 				missing = append(missing, "status line")
 			}
-			if !cur.hook {
+			if !cur.Hook {
 				missing = append(missing, "cache hook")
 			}
 			line("\n  Missing: " + strings.Join(missing, ", "))
-			line(mcHint(c, "  Run: python3 measure.py setup-quality-bar"))
+			line(settingspkg.McHint(c, "  Run: python3 measure.py setup-quality-bar"))
 		}
 		line("")
 	case uninstall:
@@ -176,14 +166,14 @@ func mcQualityBar(c *ssCtx, out *strings.Builder, dry, uninstall, status bool) i
 }
 
 // mcQualityBarRemove is the --uninstall branch.
-func mcQualityBarRemove(c *ssCtx, line func(string), settings pyx.JsonObj, dry bool) {
+func mcQualityBarRemove(c *settingspkg.SsCtx, line func(string), settings pyx.JsonObj, dry bool) {
 	hooks := pyx.JsonObj{}
 	if v, has := pyx.JsonObjGet(settings, "hooks"); has {
 		h, isObj := v.(pyx.JsonObj)
 		if !isObj {
 			pyx.PtQFail("hooks that is not a dict")
 		}
-		hooks = ssObjCopy(h)
+		hooks = settingspkg.SsObjCopy(h)
 	}
 	removed := 0
 	if v, has := pyx.JsonObjGet(hooks, "UserPromptSubmit"); has {
@@ -210,7 +200,7 @@ func mcQualityBarRemove(c *ssCtx, line func(string), settings pyx.JsonObj, dry b
 				}
 			}
 			if len(left) > 0 {
-				kept = append(kept, quality.JsonObjSet(ssObjCopy(group), "hooks", left))
+				kept = append(kept, quality.JsonObjSet(settingspkg.SsObjCopy(group), "hooks", left))
 			} else {
 				removed++
 			}
@@ -218,16 +208,16 @@ func mcQualityBarRemove(c *ssCtx, line func(string), settings pyx.JsonObj, dry b
 		if len(kept) > 0 {
 			hooks = quality.JsonObjSet(hooks, "UserPromptSubmit", kept)
 		} else {
-			hooks = ssObjDel(hooks, "UserPromptSubmit")
+			hooks = settingspkg.SsObjDel(hooks, "UserPromptSubmit")
 		}
 	}
-	mine := ssObjCopy(settings)
+	mine := settingspkg.SsObjCopy(settings)
 	sl, isObj := pyx.PtQGet(settings, "statusLine", pyx.JsonObj{}).(pyx.JsonObj)
 	if !isObj {
 		pyx.PtQFail("statusLine that is not a dict")
 	}
-	if ssStatuslineCmdIsOurs(pyx.PtQGet(sl, "command", "")) {
-		mine = ssObjDel(mine, "statusLine")
+	if settingspkg.SsStatuslineCmdIsOurs(pyx.PtQGet(sl, "command", "")) {
+		mine = settingspkg.SsObjDel(mine, "statusLine")
 		removed++
 	}
 	n := pyx.Itoa64(int64(removed))
@@ -237,12 +227,12 @@ func mcQualityBarRemove(c *ssCtx, line func(string), settings pyx.JsonObj, dry b
 		return
 	}
 	mine = quality.JsonObjSet(mine, "hooks", hooks)
-	hint := mcHint(c, "  To re-enable later, run: python3 measure.py setup-quality-bar")
-	if !ssMisc2WriteRemovingAs(c, mine, "statusLine", true) {
+	hint := settingspkg.McHint(c, "  To re-enable later, run: python3 measure.py setup-quality-bar")
+	if !settingspkg.SsMisc2WriteRemovingAs(c, mine, "statusLine", true) {
 		c.Warn("[Error] settings.json write was refused; Quality Bar was not removed.\n")
 		return
 	}
-	mcPastWrite(func() { c.writeConfigFlag("quality_bar_disabled", true) })
+	mcPastWrite(func() { c.WriteConfigFlag("quality_bar_disabled", true) })
 	line("[Token Optimizer] Quality bar removed. " + n + " component(s) removed.")
 	line("  Opt-out is sticky: SessionStart will not auto-restore.")
 	line(hint)
@@ -265,42 +255,42 @@ const mcQualityBarSnippet = "You already have a custom status line configured.\n
 	"    // Append qScore to your output\n"
 
 // mcRuntimeBase is how the snippet names the runtime directory.
-func mcRuntimeBase(c *ssCtx) string {
+func mcRuntimeBase(c *settingspkg.SsCtx) string {
 	if home, _ := platform.UserHome(); home != "" {
-		rel, err := filepath.Rel(home, c.env.ClaudeDir)
+		rel, err := filepath.Rel(home, c.Env.ClaudeDir)
 		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 			return "os.homedir(), '" + filepath.ToSlash(rel) + "'"
 		}
 	}
-	return pyx.JsonDumps(filepath.ToSlash(c.env.ClaudeDir), true, false)
+	return pyx.JsonDumps(filepath.ToSlash(c.Env.ClaudeDir), true, false)
 }
 
-func mcQualityBarInstall(c *ssCtx, line func(string), settings pyx.JsonObj, cur ssQBarState, dry bool) int {
-	p, err := ssQBarPlanInstall(c, settings, cur, false)
+func mcQualityBarInstall(c *settingspkg.SsCtx, line func(string), settings pyx.JsonObj, cur settingspkg.SsQBarState, dry bool) int {
+	p, err := settingspkg.SsQBarPlanInstall(c, settings, cur, false)
 	if err != nil {
 		pyx.PtQFail("quality bar setup that raises")
 	}
 	var installed, skipped []string
 	switch {
-	case p.isPlugin && cur.hook:
+	case p.IsPlugin && cur.Hook:
 		skipped = append(skipped, "cache hook (plugin hooks.json; settings.json entry is redundant)")
-	case p.isPlugin:
+	case p.IsPlugin:
 		skipped = append(skipped, "cache hook (plugin hooks.json)")
-	case cur.hook:
+	case cur.Hook:
 		skipped = append(skipped, "cache hook")
 	default:
 		skipped = append(skipped, "cache hook ("+ssWhyScriptInstall+")")
 	}
 	switch {
-	case cur.statusline:
+	case cur.Statusline:
 		skipped = append(skipped, "status line")
-	case p.warned:
+	case p.Warned:
 		skipped = append(skipped, "status line (custom detected)")
 	default:
 		installed = append(installed, "status line")
 	}
 	warning := ""
-	if p.warned {
+	if p.Warned {
 		warning = strings.Replace(mcQualityBarSnippet, "%BASE%", mcRuntimeBase(c), 1)
 	}
 
@@ -313,27 +303,27 @@ func mcQualityBarInstall(c *ssCtx, line func(string), settings pyx.JsonObj, cur 
 		if len(skipped) > 0 {
 			line("  Already installed / skipped: " + strings.Join(skipped, ", "))
 		}
-		if p.warned {
+		if p.Warned {
 			line("")
 			line("  Note: " + warning)
 		}
 		line("\n  Run without --dry-run to apply.\n")
 		return 0
 	}
-	if len(installed) == 0 && !p.warned {
-		if ssQBarClearDisabled(c) != nil {
+	if len(installed) == 0 && !p.Warned {
+		if settingspkg.SsQBarClearDisabled(c) != nil {
 			pyx.PtQFail("config.json that does not decode")
 		}
 		line("[Token Optimizer] Quality bar already fully installed.")
 		return 0
 	}
 	if len(installed) > 0 {
-		hint := mcHint(c, "\n  To remove: python3 measure.py setup-quality-bar --uninstall")
-		if !ssWriteSettingsUser(c, p.mine) {
+		hint := settingspkg.McHint(c, "\n  To remove: python3 measure.py setup-quality-bar --uninstall")
+		if !settingspkg.SsWriteSettingsUser(c, p.Mine) {
 			c.Warn("[Error] settings.json write was refused; Quality Bar was not installed.\n")
 			return 0
 		}
-		mcPastWrite(func() { _ = ssQBarClearDisabled(c) })
+		mcPastWrite(func() { _ = settingspkg.SsQBarClearDisabled(c) })
 		line("[Token Optimizer] Quality Bar installed.")
 		line("  Components: " + strings.Join(installed, ", "))
 		if len(skipped) > 0 {
@@ -345,12 +335,12 @@ func mcQualityBarInstall(c *ssCtx, line func(string), settings pyx.JsonObj, cur 
 		line("    Colors: green (85%+), dim (70-84%), yellow (50-69%), red (<50%)")
 		line(hint)
 	}
-	if p.warned {
+	if p.Warned {
 		line("")
 		line("  " + warning)
-		if containsStr(installed, "cache hook") {
+		if settingspkg.ContainsStr(installed, "cache hook") {
 			line("  The cache hook is installed. Quality data will be written to:")
-			line("    " + filepath.Join(c.env.CacheDir, "quality-cache.json"))
+			line("    " + filepath.Join(c.Env.CacheDir, "quality-cache.json"))
 		}
 	}
 	return 0

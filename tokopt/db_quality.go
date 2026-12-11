@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -98,7 +100,7 @@ func dbQualityNewestTranscript(c *dbcore.DbCtx) (string, bool) {
 		if err != nil {
 			return "", false
 		}
-		all[i].mtime = colStatMtime(st)
+		all[i].mtime = keepwarm.ColStatMtime(st)
 		if best < 0 || all[i].mtime > all[best].mtime {
 			best = i
 		}

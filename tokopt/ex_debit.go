@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -217,11 +219,11 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 	if bounded || !same {
 		detail += " chars " + strings.Join(spec, ",")
 	}
-	row, ok := prrPlanSavings("tool_archive_reexpand", tokens, sid, detail)
+	row, ok := codemap.PrrPlanSavings("tool_archive_reexpand", tokens, sid, detail)
 	if !ok {
 		pyx.PtQFail("session model or price")
 	}
-	writes = append(writes, func() { write(row, snap) })
+	writes = append(writes, func() { codemap.Write(row, snap) })
 
 	// log_expand_round_trip: its next-request lookup selects
 	// session_log.session_id, a column the schema does not have, so it always
@@ -239,12 +241,12 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 	if feature == "" {
 		feature = "tool_archive"
 	}
-	marker, ok := prrPlanSavings("expand_round_trip", 1, sid, id+" ("+feature+") round_trip_unknown")
+	marker, ok := codemap.PrrPlanSavings("expand_round_trip", 1, sid, id+" ("+feature+") round_trip_unknown")
 	if !ok {
 		pyx.PtQFail("session model or price")
 	}
-	marker.tokens, marker.cost = 0, 0
-	return append(writes, func() { write(marker, snap) })
+	marker.Tokens, marker.Cost = 0, 0
+	return append(writes, func() { codemap.Write(marker, snap) })
 }
 
 func exPlanFullFetch(sdName, id, response string) func() {

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 )
@@ -40,7 +42,7 @@ func TestPeripheryShortCredentialInRelatedHeaderIsRedacted(t *testing.T) {
 	p := ppxWrite(t, t.TempDir(), "settings.py", `GITHUB_TOKEN = "`+ppxToken+`"`+"\nDEBUG = True\n")
 	block, shown, ok := prrPeripheryBlock([]string{p})
 	if !ok {
-		t.Fatalf("hand-off: %q", prrWhy)
+		t.Fatalf("hand-off: %q", codemap.PrrWhy)
 	}
 	if strings.Contains(block, ppxToken) || strings.Contains(block, ppxToken[:12]) {
 		t.Errorf("the token reached the block: %q", block)
@@ -98,7 +100,7 @@ func TestPeripheryRawMapKeptWhenItHoldsNoRedactedValue(t *testing.T) {
 	p := ppxWrite(t, t.TempDir(), "big.py", `_BUCKET_KEYS = ("in", "out", "cr")`+"\n\n"+ppxFuncs())
 	block, _, ok := prrPeripheryBlock([]string{p})
 	if !ok {
-		t.Fatalf("hand-off: %q", prrWhy)
+		t.Fatalf("hand-off: %q", codemap.PrrWhy)
 	}
 	if !strings.Contains(block, "(signatures)") || !strings.Contains(block, "def handler_0(alpha, beta)") {
 		t.Errorf("the signature map is missing: %q", block)
@@ -114,7 +116,7 @@ func TestPeripheryRawMapNeverShowsARedactedValue(t *testing.T) {
 	fallback := &codesum.PrrSummary{Text: "fallback digest", ReplacementType: "digest"}
 	out, ok := prrRawMapIfClean(p, raw, safe, fallback, nil)
 	if !ok {
-		t.Fatalf("hand-off: %q", prrWhy)
+		t.Fatalf("hand-off: %q", codemap.PrrWhy)
 	}
 	if strings.Contains(out.Text, ppxToken[:10]) {
 		t.Errorf("the raw map shows the removed value: %q", out.Text)
@@ -125,7 +127,7 @@ func TestPeripheryRawMapNeverShowsARedactedValue(t *testing.T) {
 	}
 	block, _, ok := prrPeripheryBlock([]string{p})
 	if !ok {
-		t.Fatalf("hand-off: %q", prrWhy)
+		t.Fatalf("hand-off: %q", codemap.PrrWhy)
 	}
 	if strings.Contains(block, ppxToken[:10]) {
 		t.Errorf("the token reached the block: %q", block)

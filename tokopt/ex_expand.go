@@ -20,6 +20,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -555,9 +557,9 @@ func exWindowCommand(id, sdName, args string) string {
 		if platform.PtPluginRoot != "" {
 			pyx.PtQFail("plugin scripts directory unresolved for the expand command")
 		}
-		base = ptShellPath(rpBinPath("")) + " expand " + id
+		base = settings.PtShellPath(settings.RpBinPath("")) + " expand " + id
 	}
-	cmd := base + " --session " + ptShellPath(sdName)
+	cmd := base + " --session " + settings.PtShellPath(sdName)
 	if args != "" {
 		cmd += " " + args
 	}

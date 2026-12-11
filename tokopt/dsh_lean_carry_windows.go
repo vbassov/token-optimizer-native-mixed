@@ -14,6 +14,9 @@ import (
 	"math"
 	"os"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -123,7 +126,7 @@ func carryScoreRaw(g *dbGapLean, r []any, tier *prices.ColTier) (item pyx.JsonOb
 		it.stopped = "bad_timestamp"
 		return build()
 	}
-	floor := colFloorDiv(ev, 1_000_000) * 1_000_000 // ev_dt.replace(microsecond=0)
+	floor := keepwarm.ColFloorDiv(ev, 1_000_000) * 1_000_000 // ev_dt.replace(microsecond=0)
 	threshold, source, readable := carryThreshold(g, path)
 	if !readable {
 		it.stopped = "unreadable"
@@ -162,7 +165,7 @@ func carryThreshold(g *dbGapLean, path string) (int64, string, bool) {
 	least, seen := 0.0, false
 	var largest int64
 	var model any
-	for _, lb := range colRevLines(raw) {
+	for _, lb := range ledger.ColRevLines(raw) {
 		// Only an assistant record or a compact_boundary counts; a line naming neither (nor
 		// holding a \u escape) is not one.
 		if !bytes.Contains(lb, []byte("assistant")) && !bytes.Contains(lb, []byte("compact_boundary")) &&
@@ -181,14 +184,14 @@ func carryThreshold(g *dbGapLean, path string) (int64, string, bool) {
 			continue
 		}
 		meta, metaDict := colGet(rec, "compactMetadata").(pyx.JsonObj)
-		if colCtdJSONEqStr(colGet(rec, "type"), "system") && colCtdJSONEqStr(colGet(rec, "subtype"), "compact_boundary") &&
-			metaDict && colCtdJSONEqStr(colGet(meta, "trigger"), "auto") {
+		if ledger.ColCtdJSONEqStr(colGet(rec, "type"), "system") && ledger.ColCtdJSONEqStr(colGet(rec, "subtype"), "compact_boundary") &&
+			metaDict && ledger.ColCtdJSONEqStr(colGet(meta, "trigger"), "auto") {
 			if f, ok := dshLeanPreTokens(colGet(meta, "preTokens")); ok && (!seen || f < least) {
 				least, seen = f, true
 			}
 			continue
 		}
-		if !colCtdJSONEqStr(colGet(rec, "type"), "assistant") {
+		if !ledger.ColCtdJSONEqStr(colGet(rec, "type"), "assistant") {
 			continue
 		}
 		msg, isDict := colGet(rec, "message").(pyx.JsonObj)

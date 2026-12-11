@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -59,27 +61,27 @@ func TestPgCleanupRemovesOursAndKeepsLookalikes(t *testing.T) {
 	mixed := append([]any{hook("python3 '" + mp + "' quality-cache --quiet")}, users...)
 	add("UserPromptSubmit", pyx.JsonObj{{K: "hooks", V: mixed}}, userGroup)
 
-	starter, ok := ssHHealParseContexts(rpStarterHookContextsSrc, "STARTER_HOOK_CONTEXTS")
+	starter, ok := settingspkg.SsHHealParseContexts(rpStarterHookContextsSrc, "STARTER_HOOK_CONTEXTS")
 	if !ok || len(starter) < 40 {
 		t.Fatalf("starter contexts: ok=%v n=%d", ok, len(starter))
 	}
 	for _, x := range starter {
 		group := func(matcher, cmd string) pyx.JsonObj {
-			g := pyx.JsonObj{{K: "hooks", V: []any{pyx.JsonObj{{K: "type", V: x.typ}, {K: "command", V: cmd}}}}}
+			g := pyx.JsonObj{{K: "hooks", V: []any{pyx.JsonObj{{K: "type", V: x.Typ}, {K: "command", V: cmd}}}}}
 			if matcher != "" {
 				g = append(pyx.JsonObj{{K: "matcher", V: matcher}}, g...)
 			}
 			return g
 		}
 		moved := "Other"
-		if x.matcher == moved {
+		if x.Matcher == moved {
 			moved = "Else"
 		}
-		tweaked := group(x.matcher, strings.NewReplacer(".claude/token-optimizer", ".claude/mytool",
-			"$MEASURE_PY", "$MY_PY").Replace(x.cmd))
-		add(x.event, group(x.matcher, x.cmd), nil)
-		add(x.event, group(moved, x.cmd), group(moved, x.cmd))
-		add(x.event, tweaked, tweaked)
+		tweaked := group(x.Matcher, strings.NewReplacer(".claude/token-optimizer", ".claude/mytool",
+			"$MEASURE_PY", "$MY_PY").Replace(x.Cmd))
+		add(x.Event, group(x.Matcher, x.Cmd), nil)
+		add(x.Event, group(moved, x.Cmd), group(moved, x.Cmd))
+		add(x.Event, tweaked, tweaked)
 	}
 
 	object := func(m map[string][]any) pyx.JsonObj {
@@ -99,21 +101,21 @@ func TestPgCleanupRemovesOursAndKeepsLookalikes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c := &ssCtx{plan: hookPlan{root: root}, home: dir, snap: snap, env: &platform.Env{
+	c := &settingspkg.SsCtx{Plan: settingspkg.HookPlan{Root: root}, Home: dir, Snap: snap, Env: &platform.Env{
 		ClaudeDir: dir,
 		Now:       time.Now(),
 		Lookup:    func(string) (string, bool) { return "", false },
 	}}
 	pgCleanupSettings(c, newPgCleanupOwner(c), false)
 
-	v, ok := ssReadSettingsChecked(c)
+	v, ok := settingspkg.SsReadSettingsChecked(c)
 	got, isObj := v.(pyx.JsonObj)
 	if !ok || !isObj {
-		t.Fatalf("settings unreadable after cleanup: %s", c.out.String())
+		t.Fatalf("settings unreadable after cleanup: %s", c.Out.String())
 	}
 	expected := pyx.JsonObj{{K: "env", V: pyx.JsonObj{{K: "MINE", V: "1"}}}, {K: "statusLine", V: status}, {K: "hooks", V: object(want)}}
 	if g, w := pyx.JsonDumps(got, false, true), pyx.JsonDumps(expected, false, true); g != w {
-		t.Errorf("settings after cleanup:\n got  %s\n want %s\n output: %s", g, w, c.out.String())
+		t.Errorf("settings after cleanup:\n got  %s\n want %s\n output: %s", g, w, c.Out.String())
 	}
 	backups, _ := filepath.Glob(filepath.Join(dir, "_backups", "token-optimizer", "*", "settings.json"))
 	if len(backups) != 1 {

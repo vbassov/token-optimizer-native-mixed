@@ -1,4 +1,4 @@
-package main
+package codemap
 
 // cm_flags.go: codemap_index.py's flags, locations and path helpers, for the
 // native code map (tokopt codemap ...).
@@ -31,7 +31,7 @@ func cmErrorf(msg string) error { return &cmError{msg: msg} }
 // cmFlag is is_v5_flag_enabled(flag, env, default=def) behind a try/except
 // Exception that answers False (codemap_enabled and friends).
 func cmFlag(flag, env string, def bool) bool {
-	v, ok := ptV5Flag(flag, env, def)
+	v, ok := PtV5Flag(flag, env, def)
 	if !ok {
 		codesum.SmNoteUnmatched(flag, "flag_unsure")
 		return false

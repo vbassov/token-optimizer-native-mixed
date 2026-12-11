@@ -1,4 +1,4 @@
-package main
+package ledger
 
 // col_counted_revive.go (P5a, inspect added by P5b): first_read_revive.reconcile(conn,
 // snapshot_dir) (first_read_revive.py:71-137), run before each counted pass,
@@ -31,7 +31,7 @@ type colRevSession struct {
 
 func colCtdReconcile(e *store.ColEnv, db *platform.SqlDB) {
 	path := filepath.Join(e.SnapDir, "diagnostics", "first_read_pending.jsonl")
-	if !colIsFile(path) {
+	if !ColIsFile(path) {
 		return
 	}
 	raw, err := os.ReadFile(path)
@@ -82,12 +82,12 @@ func colCtdReconcile(e *store.ColEnv, db *platform.SqlDB) {
 		default:
 			store.ColFail("counted_first_read_uuid_type")
 		}
-		h := colCtdSHA(s)
+		h := ColCtdSHA(s)
 		sessions[h] = append(sessions[h], colRevSession{r[0], s, r[1]})
 	}
 	for _, row := range pending {
-		ident := colCtdGet(row, "exposure_id")
-		k := colOr(colCtdGet(row, "parent_session_id"), colCtdGet(row, "session_id"))
+		ident := ColCtdGet(row, "exposure_id")
+		k := ColOr(ColCtdGet(row, "parent_session_id"), ColCtdGet(row, "session_id"))
 		var matches []colRevSession
 		switch x := k.(type) {
 		case string:
@@ -128,14 +128,14 @@ func colRevConfirm(db *platform.SqlDB, row pyx.JsonObj, ident string, m colRevSe
 	if !ok {
 		store.ColFail("counted_first_read_path_type")
 	}
-	sid := colCtdGet(row, "session_id")
+	sid := ColCtdGet(row, "session_id")
 	sidStr, sidIsStr := sid.(string)
-	subagent := !(sidIsStr && sidStr == colCtdSHA(m.str))
+	subagent := !(sidIsStr && sidStr == ColCtdSHA(m.str))
 	if subagent {
 		var cands []string
 		for _, p := range colCtdSubagentFiles(transcript) {
-			stem := filepath.Base(colCtdWithoutSuffix(p))
-			if strings.HasPrefix(stem, "agent-") && sidIsStr && colCtdSHA(stem[6:]) == sidStr {
+			stem := filepath.Base(ColCtdWithoutSuffix(p))
+			if strings.HasPrefix(stem, "agent-") && sidIsStr && ColCtdSHA(stem[6:]) == sidStr {
 				cands = append(cands, p)
 			}
 		}
@@ -149,12 +149,12 @@ func colRevConfirm(db *platform.SqlDB, row pyx.JsonObj, ident string, m colRevSe
 	if !okO {
 		return colRevNext
 	}
-	original, st := colCtdIntConv(ov)
-	if st != ctdIntOK || !okC {
+	original, st := ColCtdIntConv(ov)
+	if st != CtdIntOK || !okC {
 		return colRevNext
 	}
-	compressed, st := colCtdIntConv(cv)
-	if st != ctdIntOK {
+	compressed, st := ColCtdIntConv(cv)
+	if st != CtdIntOK {
 		return colRevNext
 	}
 	tsv, okT := colRevKey(row, "timestamp_local")
@@ -162,7 +162,7 @@ func colRevConfirm(db *platform.SqlDB, row pyx.JsonObj, ident string, m colRevSe
 	if !okT || !tsIsStr {
 		return colRevNext
 	}
-	if _, valid := colTailISO(ts); !valid {
+	if _, valid := ColTailISO(ts); !valid {
 		return colRevNext
 	}
 	if original <= compressed || compressed <= 0 {
@@ -237,8 +237,8 @@ func colRevKey(o pyx.JsonObj, k string) (any, bool) {
 	return nil, false
 }
 
-// colRevHashable: a json.loads value usable as a set member / dict key.
-func colRevHashable(v any) bool {
+// ColRevHashable: a json.loads value usable as a set member / dict key.
+func ColRevHashable(v any) bool {
 	switch v.(type) {
 	case pyx.JsonObj, []any:
 		return false
@@ -252,7 +252,7 @@ func colRevHashEq(v any, token string) bool {
 	if !ok {
 		return false // str() of a container never hashes to a pending row's token
 	}
-	return colCtdSHA(s) == token
+	return ColCtdSHA(s) == token
 }
 
 // colRevContains is `needle in str(v)`; for the ASCII needles used here a
@@ -287,18 +287,18 @@ func colRevStrOrEmpty(v any) any {
 
 // colRevBlocks is first_read_outcomes._blocks(row).
 func colRevBlocks(row pyx.JsonObj) []any {
-	msg := colOr(colCtdGet(row, "message"), pyx.JsonObj{})
+	msg := ColOr(ColCtdGet(row, "message"), pyx.JsonObj{})
 	m, ok := msg.(pyx.JsonObj)
 	if !ok {
 		return nil
 	}
-	l, _ := colCtdGet(m, "content").([]any)
+	l, _ := ColCtdGet(m, "content").([]any)
 	return l
 }
 
-// colRevDict is `(row.get(k) or {})` used with .get: ok=false is the
+// ColRevDict is `(row.get(k) or {})` used with .get: ok=false is the
 // AttributeError of a truthy non-dict.
-func colRevDict(v any) (pyx.JsonObj, bool) {
+func ColRevDict(v any) (pyx.JsonObj, bool) {
 	if !store.ColTruthy(v) {
 		return pyx.JsonObj{}, true
 	}
@@ -306,9 +306,9 @@ func colRevDict(v any) (pyx.JsonObj, bool) {
 	return o, ok
 }
 
-// colRevLines is setup_attachment_counter.read_transcript's line split
+// ColRevLines is setup_attachment_counter.read_transcript's line split
 // (text mode, universal newlines, errors="replace").
-func colRevLines(raw []byte) [][]byte {
+func ColRevLines(raw []byte) [][]byte {
 	raw = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
 	raw = bytes.ReplaceAll(raw, []byte("\r"), []byte("\n"))
 	return bytes.SplitAfter(raw, []byte("\n"))
@@ -319,8 +319,8 @@ func colRevLines(raw []byte) [][]byte {
 // skipped), colRevAbort for an AttributeError (reconcile returns).
 func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status int) {
 	const window = 10
-	tokenV := colCtdGet(exposure, "tool_use_id")
-	arm, _ := colCtdGet(exposure, "arm").(string)
+	tokenV := ColCtdGet(exposure, "tool_use_id")
+	arm, _ := ColCtdGet(exposure, "arm").(string)
 	if !store.ColTruthy(tokenV) || (arm != "map" && arm != "no_map" && arm != "legacy_skeleton") {
 		return false, colRevWritten
 	}
@@ -340,11 +340,11 @@ func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status in
 	// which turns a lone surrogate into "?".
 	hashEq := func(v any) bool {
 		if s, ok := v.(string); ok && sm.Leaked(s) {
-			return colCtdSHA(pyx.SurMaskReplace(s, "?")) == token
+			return ColCtdSHA(pyx.SurMaskReplace(s, "?")) == token
 		}
 		return colRevHashEq(v, token)
 	}
-	for _, line := range colRevLines(raw) {
+	for _, line := range ColRevLines(raw) {
 		if len(line) == 0 {
 			continue
 		}
@@ -360,14 +360,14 @@ func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status in
 		if jerr != nil || !ok {
 			continue
 		}
-		typ := colCtdGet(row, "type")
+		typ := ColCtdGet(row, "type")
 		blocks := colRevBlocks(row)
 		exposureTurn := false
 		if !started {
 			for _, b := range blocks {
 				bo, ok := b.(pyx.JsonObj)
-				if ok && colCtdJSONEqStr(colCtdGet(bo, "type"), "tool_use") && colCtdJSONEqStr(colCtdGet(bo, "name"), "Read") &&
-					store.ColTruthy(colCtdGet(bo, "id")) && hashEq(colCtdGet(bo, "id")) {
+				if ok && ColCtdJSONEqStr(ColCtdGet(bo, "type"), "tool_use") && ColCtdJSONEqStr(ColCtdGet(bo, "name"), "Read") &&
+					store.ColTruthy(ColCtdGet(bo, "id")) && hashEq(ColCtdGet(bo, "id")) {
 					started = true
 					break
 				}
@@ -376,16 +376,16 @@ func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status in
 				continue
 			}
 			exposureTurn = true
-		} else if colCtdJSONEqStr(typ, "assistant") {
-			msg, ok := colRevDict(colCtdGet(row, "message"))
+		} else if ColCtdJSONEqStr(typ, "assistant") {
+			msg, ok := ColRevDict(ColCtdGet(row, "message"))
 			if !ok {
 				return false, colRevAbort
 			}
-			mid := colOr(colCtdGet(msg, "id"), colCtdGet(row, "uuid"))
-			if !colRevHashable(mid) {
+			mid := ColOr(ColCtdGet(msg, "id"), ColCtdGet(row, "uuid"))
+			if !ColRevHashable(mid) {
 				return false, colRevNext
 			}
-			key := colRevSetKey(mid)
+			key := ColRevSetKey(mid)
 			if mid == nil || !seenMessages[key] {
 				turns++
 				if mid != nil {
@@ -396,17 +396,17 @@ func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status in
 				break
 			}
 		}
-		if colCtdJSONEqStr(typ, "attachment") {
-			a, ok := colRevDict(colCtdGet(row, "attachment"))
+		if ColCtdJSONEqStr(typ, "attachment") {
+			a, ok := ColRevDict(ColCtdGet(row, "attachment"))
 			if !ok {
 				return false, colRevAbort
 			}
-			if tu := colCtdGet(a, "toolUseID"); store.ColTruthy(tu) && hashEq(tu) {
+			if tu := ColCtdGet(a, "toolUseID"); store.ColTruthy(tu) && hashEq(tu) {
 				needle := "[Token Optimizer] Periphery skeletons"
 				if arm == "legacy_skeleton" {
 					needle = "large-file first read served as"
 				}
-				c, s := colRevStrOrEmpty(colCtdGet(a, "content")), colRevStrOrEmpty(colCtdGet(a, "stdout"))
+				c, s := colRevStrOrEmpty(ColCtdGet(a, "content")), colRevStrOrEmpty(ColCtdGet(a, "stdout"))
 				cs, ok1 := pyx.StrScalar(c)
 				ss, ok2 := pyx.StrScalar(s)
 				if ok1 && ok2 {
@@ -416,8 +416,8 @@ func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status in
 				}
 			}
 		}
-		if colCtdJSONEqStr(typ, "user") {
-			if _, ok := colRevDict(colCtdGet(row, "message")); !ok {
+		if ColCtdJSONEqStr(typ, "user") {
+			if _, ok := ColRevDict(ColCtdGet(row, "message")); !ok {
 				return false, colRevAbort
 			}
 		}
@@ -426,24 +426,24 @@ func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status in
 			if !ok {
 				continue
 			}
-			if colCtdJSONEqStr(colCtdGet(bo, "type"), "tool_result") {
-				tid := colCtdGet(bo, "tool_use_id")
-				if store.ColTruthy(tid) && colRevHashable(tid) && hashEq(tid) {
+			if ColCtdJSONEqStr(ColCtdGet(bo, "type"), "tool_result") {
+				tid := ColCtdGet(bo, "tool_use_id")
+				if store.ColTruthy(tid) && ColRevHashable(tid) && hashEq(tid) {
 					if arm == "legacy_skeleton" {
-						readOK = readOK || colRevContains(colRevStrOrEmpty(colCtdGet(bo, "content")), "large-file first read served as")
+						readOK = readOK || colRevContains(colRevStrOrEmpty(ColCtdGet(bo, "content")), "large-file first read served as")
 					} else {
-						iv, isBool := colCtdGet(bo, "is_error").(bool)
+						iv, isBool := ColCtdGet(bo, "is_error").(bool)
 						readOK = readOK || (isBool && !iv)
 					}
 				}
-				if !colRevHashable(tid) {
+				if !ColRevHashable(tid) {
 					return false, colRevNext // `tid in tests`: unhashable
 				}
 			}
-			if exposureTurn || !colCtdJSONEqStr(colCtdGet(bo, "type"), "tool_use") || !store.ColTruthy(colCtdGet(bo, "id")) {
+			if exposureTurn || !ColCtdJSONEqStr(ColCtdGet(bo, "type"), "tool_use") || !store.ColTruthy(ColCtdGet(bo, "id")) {
 				continue
 			}
-			if !colRevHashable(colCtdGet(bo, "id")) {
+			if !ColRevHashable(ColCtdGet(bo, "id")) {
 				return false, colRevNext // `tid in seen_tools`: unhashable
 			}
 		}
@@ -451,9 +451,9 @@ func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status in
 	return readOK && (arm == "no_map" || delivered), colRevWritten
 }
 
-// colRevSetKey is a set-membership key for a hashable json.loads value
+// ColRevSetKey is a set-membership key for a hashable json.loads value
 // (1 == 1.0 == True as in Python).
-func colRevSetKey(v any) string {
+func ColRevSetKey(v any) string {
 	switch x := v.(type) {
 	case string:
 		return "s" + x

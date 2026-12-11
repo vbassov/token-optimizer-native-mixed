@@ -20,6 +20,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -36,7 +40,7 @@ func dmArchivePrefix(name string) bool { // SKILL_ARCHIVE_DIR_PREFIXES
 	return strings.HasPrefix(name, "skills-archived") || strings.HasPrefix(name, "skills-deduped")
 }
 
-func dmManageContext() (*ssCtx, bool) {
+func dmManageContext() (*settingspkg.SsCtx, bool) {
 	now := time.Now()
 	e, ok := quality.PtQualityEnvLive(now)
 	if !ok {
@@ -50,24 +54,24 @@ func dmManageContext() (*ssCtx, bool) {
 	if root == "" {
 		return nil, false
 	}
-	return &ssCtx{in: map[string]any{}, now: now, plan: hookPlan{root: root}, home: e.ClaudeDir, snap: snap, env: e, stderr: os.Stderr}, true
+	return &settingspkg.SsCtx{In: map[string]any{}, Now: now, Plan: settingspkg.HookPlan{Root: root}, Home: e.ClaudeDir, Snap: snap, Env: e, Stderr: os.Stderr}, true
 }
 
 func runAPIManage(args []string) (code int) {
 	if len(args) < 2 {
-		return dmExitHandoff
+		return keepwarm.DmExitHandoff
 	}
 	defer func() {
 		if r := recover(); r != nil {
 			if _, is := r.(pyx.PtQUnsure); !is {
 				panic(r)
 			}
-			code = dmExitHandoff
+			code = keepwarm.DmExitHandoff
 		}
 	}()
 	res, ok := dmAPIManage(args[0], args[1])
 	if !ok {
-		return dmExitHandoff
+		return keepwarm.DmExitHandoff
 	}
 	_, _ = io.WriteString(os.Stdout, pyx.JsonDumps(res, true, false))
 	return 0
@@ -80,7 +84,7 @@ func dmAPIManage(endpoint, name string) (pyx.JsonObj, bool) {
 	if strings.ContainsRune(name, 0) || slices.Contains(strings.Split(strings.ReplaceAll(name, `\`, "/"), "/"), "..") {
 		return reply(false, "Rejected unsafe name: "+name, nil), true
 	}
-	var op func(*ssCtx, string) bool
+	var op func(*settingspkg.SsCtx, string) bool
 	var done, failed string
 	switch endpoint {
 	case "skill/archive":
@@ -99,7 +103,7 @@ func dmAPIManage(endpoint, name string) (pyx.JsonObj, bool) {
 		return nil, false
 	}
 	// Dry read: a hand-off must happen before the mutation, not after it.
-	ssStructCatch(func() { dmManageData(c) })
+	settingspkg.SsStructCatch(func() { dmManageData(c) })
 	if !op(c, name) {
 		return reply(false, failed+name, nil), true
 	}
@@ -132,12 +136,12 @@ func dmSkillName(name string) bool {
 func dmLexists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
 // dmSkillLock is _skill_mgmt_lock(). Every caller is a user's own action, so it
-// waits up to 2 s and takes over a released lease (like ssWriteSettingsUser):
+// waits up to 2 s and takes over a released lease (like settings.SsWriteSettingsUser):
 // `skill restore` right after `skill archive` must not be refused. A critical
 // section only: the OS lock .skill-mgmt.lease.lock comes first, the lease file
 // stays for 6.0.x binaries (legacy lease: drop after 6.1).
-func dmSkillLock(c *ssCtx) (release func(), ok bool) {
-	dir := filepath.Join(c.env.ClaudeDir, "_backups")
+func dmSkillLock(c *settingspkg.SsCtx) (release func(), ok bool) {
+	dir := filepath.Join(c.Env.ClaudeDir, "_backups")
 	_ = os.MkdirAll(dir, 0o777)
 	l := platform.NewPtLeaseOS(filepath.Join(dir, ".skill-mgmt.lease"), 2.0, false)
 	l.ReclaimReleased = true
@@ -151,7 +155,7 @@ func dmSkillLock(c *ssCtx) (release func(), ok bool) {
 // reached dst (avMove).
 func dmMove(src, dst string) bool { return avMove(src, dst) == nil }
 
-func dmArchiveSkill(c *ssCtx, name string) bool {
+func dmArchiveSkill(c *settingspkg.SsCtx, name string) bool {
 	release, ok := dmSkillLock(c)
 	if !ok {
 		return false
@@ -160,11 +164,11 @@ func dmArchiveSkill(c *ssCtx, name string) bool {
 	if !dmSkillName(name) {
 		return false
 	}
-	src := filepath.Join(c.env.ClaudeDir, "skills", name)
+	src := filepath.Join(c.Env.ClaudeDir, "skills", name)
 	if !dmLexists(src) {
 		return false
 	}
-	archive := filepath.Join(c.env.ClaudeDir, "_backups", "skills-archived-"+ssMiscNow().Format("20060102"))
+	archive := filepath.Join(c.Env.ClaudeDir, "_backups", "skills-archived-"+settingspkg.SsMiscNow().Format("20060102"))
 	dst := filepath.Join(archive, name)
 	if dmLexists(dst) || os.MkdirAll(archive, 0o777) != nil {
 		return false
@@ -184,7 +188,7 @@ func dmArchiveSkill(c *ssCtx, name string) bool {
 	return true
 }
 
-func dmRestoreSkill(c *ssCtx, name string) bool {
+func dmRestoreSkill(c *settingspkg.SsCtx, name string) bool {
 	release, ok := dmSkillLock(c)
 	if !ok {
 		return false
@@ -193,7 +197,7 @@ func dmRestoreSkill(c *ssCtx, name string) bool {
 	if !dmSkillName(name) {
 		return false
 	}
-	backups := filepath.Join(c.env.ClaudeDir, "_backups")
+	backups := filepath.Join(c.Env.ClaudeDir, "_backups")
 	dirs := dmSortedNames(backups)
 	for i := len(dirs) - 1; i >= 0; i-- {
 		ad := filepath.Join(backups, dirs[i])
@@ -204,13 +208,13 @@ func dmRestoreSkill(c *ssCtx, name string) bool {
 		if !dmLexists(src) {
 			continue
 		}
-		skills := filepath.Join(c.env.ClaudeDir, "skills")
+		skills := filepath.Join(c.Env.ClaudeDir, "skills")
 		dst := filepath.Join(skills, name)
 		if dmLexists(dst) || os.MkdirAll(skills, 0o777) != nil {
 			return false
 		}
 		marker := filepath.Join(src, dmSymlinkMarker)
-		if dmIsDir(src) && ssStructExists(marker) && !ssStructExists(filepath.Join(src, "SKILL.md")) {
+		if dmIsDir(src) && settingspkg.SsStructExists(marker) && !settingspkg.SsStructExists(filepath.Join(src, "SKILL.md")) {
 			data, err := os.ReadFile(marker)
 			if err != nil || !utf8.Valid(data) {
 				return false
@@ -237,7 +241,7 @@ func dmRestoreSkill(c *ssCtx, name string) bool {
 
 // ---- the structural ledger --------------------------------------------------
 
-func dmRecordSkillArchive(c *ssCtx, name, dst string) {
+func dmRecordSkillArchive(c *settingspkg.SsCtx, name, dst string) {
 	defer func() { _ = recover() }() // record_skill_action swallows everything
 	skillMD := filepath.Join(dst, "SKILL.md")
 	marker := filepath.Join(dst, dmSymlinkMarker)
@@ -248,29 +252,29 @@ func dmRecordSkillArchive(c *ssCtx, name, dst string) {
 		}
 		skillMD = filepath.Join(pyx.StripSpace(string(data)), "SKILL.md")
 	}
-	before := ssStructTokensFromFrontmatter(skillMD)
+	before := settingspkg.SsStructTokensFromFrontmatter(skillMD)
 	if before < 1 {
 		return
 	}
-	trim := ssStructMakeTrim("skills", name, "global", before, 0, ssStructNowISO(ssMiscNow()), "audit_action", dst)
+	trim := settingspkg.SsStructMakeTrim("skills", name, "global", before, 0, settingspkg.SsStructNowISO(settingspkg.SsMiscNow()), "audit_action", dst)
 	trim = quality.JsonObjSet(trim, "origin", "skill_archive")
-	path := filepath.Join(c.snap, ssStructTrimsFile)
-	id := ssStructObjVal(trim, "id")
-	for _, r := range ssStructReadJSONL(path) {
-		if ssStructGet(r, "kind") == "trim" && ssStructGet(r, "id") == id {
+	path := filepath.Join(c.Snap, settingspkg.SsStructTrimsFile)
+	id := settingspkg.SsStructObjVal(trim, "id")
+	for _, r := range settingspkg.SsStructReadJSONL(path) {
+		if settingspkg.SsStructGet(r, "kind") == "trim" && settingspkg.SsStructGet(r, "id") == id {
 			return
 		}
 	}
-	_ = ssStructAppend(path, trim)
+	_ = settingspkg.SsStructAppend(path, trim)
 }
 
-func dmRecordSkillRestore(c *ssCtx, name string) {
+func dmRecordSkillRestore(c *settingspkg.SsCtx, name string) {
 	defer func() { _ = recover() }()
-	path := filepath.Join(c.snap, ssStructTrimsFile)
-	ts := ssStructNowISO(ssMiscNow())
-	for _, t := range ssStructLoadTrims(ssStructReadJSONL(path)) {
-		if ssStructObjVal(t.row, "component") == "skills" && ssStructObjVal(t.row, "item") == name && !pyx.PtQTruthy(t.closedAt) {
-			_ = ssStructAppend(path, pyx.JsonObj{{K: "kind", V: "close"}, {K: "trim_id", V: t.id}, {K: "ts", V: ts}, {K: "reason", V: "skill restored"}})
+	path := filepath.Join(c.Snap, settingspkg.SsStructTrimsFile)
+	ts := settingspkg.SsStructNowISO(settingspkg.SsMiscNow())
+	for _, t := range settingspkg.SsStructLoadTrims(settingspkg.SsStructReadJSONL(path)) {
+		if settingspkg.SsStructObjVal(t.Row, "component") == "skills" && settingspkg.SsStructObjVal(t.Row, "item") == name && !pyx.PtQTruthy(t.ClosedAt) {
+			_ = settingspkg.SsStructAppend(path, pyx.JsonObj{{K: "kind", V: "close"}, {K: "trim_id", V: t.Id}, {K: "ts", V: ts}, {K: "reason", V: "skill restored"}})
 		}
 	}
 }
@@ -290,12 +294,12 @@ func dmServers(settings pyx.JsonObj, key string) pyx.JsonObj {
 	return o
 }
 
-func dmMCPSettings(c *ssCtx) (pyx.JsonObj, bool) {
-	settings, ok := ssSettingsReadForWrite(c)
+func dmMCPSettings(c *settingspkg.SsCtx) (pyx.JsonObj, bool) {
+	settings, ok := settingspkg.SsSettingsReadForWrite(c)
 	return settings, ok && len(settings) > 0
 }
 
-func dmDisableMCP(c *ssCtx, name string) bool {
+func dmDisableMCP(c *settingspkg.SsCtx, name string) bool {
 	settings, ok := dmMCPSettings(c)
 	if !ok {
 		return false
@@ -305,14 +309,14 @@ func dmDisableMCP(c *ssCtx, name string) bool {
 	if !has {
 		return false
 	}
-	active = ssObjDel(active, name)
+	active = settingspkg.SsObjDel(active, name)
 	disabled = quality.JsonObjSet(disabled, name, config)
 	settings = quality.JsonObjSet(settings, dmDisabledMCPKey, disabled)
 	settings = quality.JsonObjSet(settings, "mcpServers", active)
-	return ssWriteSettingsUser(c, settings)
+	return settingspkg.SsWriteSettingsUser(c, settings)
 }
 
-func dmEnableMCP(c *ssCtx, name string) bool {
+func dmEnableMCP(c *settingspkg.SsCtx, name string) bool {
 	settings, ok := dmMCPSettings(c)
 	if !ok {
 		return false
@@ -322,15 +326,15 @@ func dmEnableMCP(c *ssCtx, name string) bool {
 	if !has {
 		return false
 	}
-	disabled = ssObjDel(disabled, name)
+	disabled = settingspkg.SsObjDel(disabled, name)
 	active = quality.JsonObjSet(active, name, config)
 	settings = quality.JsonObjSet(settings, "mcpServers", active)
 	if len(disabled) > 0 {
 		settings = quality.JsonObjSet(settings, dmDisabledMCPKey, disabled)
 	} else {
-		settings = ssObjDel(settings, dmDisabledMCPKey)
+		settings = settingspkg.SsObjDel(settings, dmDisabledMCPKey)
 	}
-	return ssMisc2WriteRemovingAs(c, settings, dmDisabledMCPKey, true)
+	return settingspkg.SsMisc2WriteRemovingAs(c, settings, dmDisabledMCPKey, true)
 }
 
 // ---- _collect_management_data -----------------------------------------------
@@ -382,7 +386,7 @@ func dmServerCfg(servers pyx.JsonObj, name string) pyx.JsonObj {
 	v, _ := pyx.JsonObjGet(servers, name)
 	o, ok := v.(pyx.JsonObj)
 	if !ok {
-		ssStructRaiseNow("AttributeError: get")
+		settingspkg.SsStructRaiseNow("AttributeError: get")
 	}
 	return o
 }
@@ -394,13 +398,13 @@ func dmGetOr(o pyx.JsonObj, key string, def any) any {
 	return def
 }
 
-func dmManageData(c *ssCtx) pyx.JsonObj {
-	m := newSSStructM(c)
+func dmManageData(c *settingspkg.SsCtx) pyx.JsonObj {
+	m := settingspkg.NewSSStructM(c)
 	if m == nil {
-		ssStructRaiseNow("OSError: cwd")
+		settingspkg.SsStructRaiseNow("OSError: cwd")
 	}
-	comps := m.measure()
-	cmd := ssDmnMeasureCLI(c) + " "
+	comps := m.Measure()
+	cmd := ledger.SsDmnMeasureCLI(c) + " "
 
 	activeSkills := []any{}
 	names, _ := dmGetOr(dmObj(comps, "skills"), "names", nil).([]any)
@@ -423,10 +427,10 @@ func dmManageData(c *ssCtx) pyx.JsonObj {
 		})
 	}
 
-	settingsV, _ := ssReadSettingsChecked(c)
+	settingsV, _ := settingspkg.SsReadSettingsChecked(c)
 	settings, ok := settingsV.(pyx.JsonObj)
 	if !ok {
-		ssStructRaiseNow("AttributeError: get")
+		settingspkg.SsStructRaiseNow("AttributeError: get")
 	}
 	servers, disabled := dmServers(settings, "mcpServers"), dmServers(settings, dmDisabledMCPKey)
 
@@ -442,7 +446,7 @@ func dmManageData(c *ssCtx) pyx.JsonObj {
 		case string:
 			tools = utf8.RuneCountInString(t)
 		default:
-			ssStructRaiseNow("TypeError: len")
+			settingspkg.SsStructRaiseNow("TypeError: len")
 		}
 		activeMCPs = append(activeMCPs, pyx.JsonObj{
 			{K: "name", V: n}, {K: "source", V: "local"}, {K: "tool_count", V: int64(tools)},
@@ -462,9 +466,9 @@ func dmManageData(c *ssCtx) pyx.JsonObj {
 	}
 }
 
-func dmArchivedSkills(c *ssCtx, cmd string) []any {
+func dmArchivedSkills(c *settingspkg.SsCtx, cmd string) []any {
 	out := []any{}
-	backups := filepath.Join(c.env.ClaudeDir, "_backups")
+	backups := filepath.Join(c.Env.ClaudeDir, "_backups")
 	dirs := dmSortedNames(backups)
 	for i := len(dirs) - 1; i >= 0; i-- {
 		ad := filepath.Join(backups, dirs[i])
@@ -481,8 +485,8 @@ func dmArchivedSkills(c *ssCtx, cmd string) []any {
 				continue
 			}
 			skillMD := filepath.Join(item, "SKILL.md")
-			hasMD := ssStructExists(skillMD)
-			link := !hasMD && ssStructExists(filepath.Join(item, dmSymlinkMarker))
+			hasMD := settingspkg.SsStructExists(skillMD)
+			link := !hasMD && settingspkg.SsStructExists(filepath.Join(item, dmSymlinkMarker))
 			if !hasMD && !link {
 				continue
 			}
@@ -495,7 +499,7 @@ func dmArchivedSkills(c *ssCtx, cmd string) []any {
 					continue
 				}
 				if !utf8.Valid(data) {
-					ssStructRaiseNow("UnicodeDecodeError")
+					settingspkg.SsStructRaiseNow("UnicodeDecodeError")
 				}
 				desc = dmArchivedDesc(pyx.RuneHead(ssDmnUniversalNewlines(string(data)), 2000))
 			}
@@ -538,7 +542,7 @@ func dmCloudMCPs(servers, disabled pyx.JsonObj) []any {
 		return out
 	}
 	if !utf8.Valid(data) {
-		ssStructRaiseNow("UnicodeDecodeError")
+		settingspkg.SsStructRaiseNow("UnicodeDecodeError")
 	}
 	doc, err := pyx.JsonLoads(string(data))
 	if err != nil {
@@ -546,11 +550,11 @@ func dmCloudMCPs(servers, disabled pyx.JsonObj) []any {
 	}
 	root, ok := doc.(pyx.JsonObj)
 	if !ok {
-		ssStructRaiseNow("AttributeError: get")
+		settingspkg.SsStructRaiseNow("AttributeError: get")
 	}
 	cloud := dmObj(root, "mcpServers")
 	for _, n := range dmSortedKeys(cloud) {
-		if ssObjHas(servers, n) || ssObjHas(disabled, n) {
+		if settingspkg.SsObjHas(servers, n) || settingspkg.SsObjHas(disabled, n) {
 			continue
 		}
 		cfg := dmServerCfg(cloud, n)
@@ -588,14 +592,14 @@ var dmV5Extra = map[string]dmV5More{
 }
 
 // dmV5Status is _get_v5_feature_status() (keep-warm is not listed on Windows).
-func dmV5Status(c *ssCtx) pyx.JsonObj {
+func dmV5Status(c *settingspkg.SsCtx) pyx.JsonObj {
 	out := pyx.JsonObj{}
 	for _, f := range ssV5Features {
 		more := dmV5Extra[f.name]
 		source, recommended := "default", f.recommended
-		if _, set := quality.ResolveFeatureEnv(c.env, f.envVar); set {
+		if _, set := quality.ResolveFeatureEnv(c.Env, f.envVar); set {
 			source, recommended = "env", false
-		} else if c.readConfigFlag(f.configKey, nil) != nil {
+		} else if c.ReadConfigFlag(f.configKey, nil) != nil {
 			source = "config"
 		}
 		out = append(out, pyx.JsonKV{K: f.name, V: pyx.JsonObj{

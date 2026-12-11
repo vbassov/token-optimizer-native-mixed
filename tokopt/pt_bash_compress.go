@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -22,41 +24,6 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
-
-// ptShellPath is refetch_fingerprint.shell_path.
-func ptShellPath(p string) string {
-	safe := func(s string) bool {
-		if s == "" {
-			return false
-		}
-		for _, r := range s {
-			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_./:@%+=,-", r)) {
-				return false
-			}
-		}
-		return true
-	}
-	text := strings.ReplaceAll(p, `\`, "/")
-	if safe(text) && !strings.Contains(text, "%") {
-		return text
-	}
-	if !strings.ContainsAny(text, "$`%") {
-		return `"` + text + `"`
-	}
-	if !strings.Contains(text, "'") {
-		return "'" + text + "'"
-	}
-	if safe(text) {
-		return text
-	}
-	if !strings.Contains(text, "'") {
-		return "'" + text + "'"
-	}
-	for _, ch := range []string{`\`, `"`, "$", "`"} {
-		text = strings.ReplaceAll(text, ch, `\`+ch)
-	}
-	return `"` + text + `"`
-}
 
 // ptExpandCommand is the command an archive pointer tells the model to run
 // (ex_pointer.go).
@@ -227,9 +194,9 @@ func (j *ptCompressJob) run(r *quality.PtRun, stdout, stderr, nudge, covSID stri
 	if !ptArchiveOriginal(r.Snap, j.sid, j.key, stdout) || j.candidate == "" {
 		return under()
 	}
-	ptLogCompressionEvent(r.Snap, ptCompressionEvent{feature: j.feature, sessionID: covSID, commandPattern: j.logCommand,
-		tier: "measured", verified: true, qualityPreserved: true,
-		originalTokens: pyx.PtEstimateTokens(j.cleaned), compressedTokens: pyx.PtEstimateTokens(j.candidate)})
+	ptLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: j.feature, SessionID: covSID, CommandPattern: j.logCommand,
+		Tier: "measured", Verified: true, QualityPreserved: true,
+		OriginalTokens: pyx.PtEstimateTokens(j.cleaned), CompressedTokens: pyx.PtEstimateTokens(j.candidate)})
 	ptCoverageFull(r.Snap, "compressed", "read_only", j.pattern, stdout, j.removedToks, covSID)
 	return ptUpdatedToolOutput(j.candidate, stderr, nudge)
 }

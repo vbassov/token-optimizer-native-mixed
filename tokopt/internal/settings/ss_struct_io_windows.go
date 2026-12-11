@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package settings
 
 // ss_struct_io_windows.go: the Python file, path and value semantics the
 // structural-ledger tick and the pristine baseline capture rely on
@@ -10,7 +10,7 @@ package main
 // and the hash/equality keys of the values Python puts in sets and dicts.
 //
 // A Python exception that a caller's `except Exception` swallows is modelled
-// as a panic(dbcore.SsStructRaise{}) recovered by ssStructCatch; whatever this port
+// as a panic(dbcore.SsStructRaise{}) recovered by SsStructCatch; whatever this port
 // cannot reproduce exactly is pyx.PtQFail (the hook goes to Python).
 
 import (
@@ -30,22 +30,22 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-func ssStructRaiseNow(what string) { panic(dbcore.SsStructRaise{What: what}) }
+func SsStructRaiseNow(what string) { panic(dbcore.SsStructRaise{What: what}) }
 
-// ssStructCatch runs fn; raised reports an dbcore.SsStructRaise (other panics,
+// SsStructCatch runs fn; raised reports an dbcore.SsStructRaise (other panics,
 // pyx.PtQFail included, go on up).
-func ssStructCatch(fn func()) (raised bool) {
+func SsStructCatch(fn func()) (raised bool) {
 	_, raised = platform.CatchAs[dbcore.SsStructRaise](fn)
 	return raised
 }
 
 // ---- text files ------------------------------------------------------------------------
 
-// ssStructDecode is bytes.decode("utf-8", errors="replace") (CPython replaces
+// SsStructDecode is bytes.decode("utf-8", errors="replace") (CPython replaces
 // each maximal invalid subpart with one U+FFFD). firstBad is the offset at
 // which the strict decoder would detect the first error (len(b) for a
 // truncated sequence at the end; -1 when the bytes are valid).
-func ssStructDecode(b []byte) (s string, firstBad int) {
+func SsStructDecode(b []byte) (s string, firstBad int) {
 	if utf8.Valid(b) {
 		return string(b), -1
 	}
@@ -121,14 +121,14 @@ func ssStructNewlines(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 }
 
-// ssStructReadText is open(p, encoding="utf-8", errors="replace").read():
+// SsStructReadText is open(p, encoding="utf-8", errors="replace").read():
 // ok=false where open/read raise OSError.
-func ssStructReadText(p string) (string, bool) {
+func SsStructReadText(p string) (string, bool) {
 	data, err := os.ReadFile(p)
 	if err != nil {
 		return "", false
 	}
-	s, _ := ssStructDecode(data)
+	s, _ := SsStructDecode(data)
 	return ssStructNewlines(s), true
 }
 
@@ -141,7 +141,7 @@ func ssStructReadStrictHead(p string, n int) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	s, bad := ssStructDecode(data)
+	s, bad := SsStructDecode(data)
 	if bad < 0 {
 		return pyx.RuneHead(ssStructNewlines(s), n), true
 	}
@@ -154,7 +154,7 @@ func ssStructReadStrictHead(p string, n int) (string, bool) {
 	for cut > 8192-4 && cut > 0 && data[cut]&0xC0 == 0x80 {
 		cut--
 	}
-	head, _ := ssStructDecode(data[:cut])
+	head, _ := SsStructDecode(data[:cut])
 	head = ssStructNewlines(head)
 	if utf8.RuneCountInString(head) > n {
 		return pyx.RuneHead(head, n), true
@@ -165,7 +165,7 @@ func ssStructReadStrictHead(p string, n int) (string, bool) {
 
 // ssStructCountLines is sum(1 for _ in open(p, errors="replace")).
 func ssStructCountLines(p string) int64 {
-	s, ok := ssStructReadText(p)
+	s, ok := SsStructReadText(p)
 	if !ok || s == "" {
 		return 0
 	}
@@ -176,20 +176,20 @@ func ssStructCountLines(p string) int64 {
 	return n
 }
 
-// ssStructTokensFromFile is runtime.estimate_tokens_from_file:
+// SsStructTokensFromFile is runtime.estimate_tokens_from_file:
 // int(len(text) / 4.0), 0 on OSError.
-func ssStructTokensFromFile(p string) int64 {
-	s, ok := ssStructReadText(p)
+func SsStructTokensFromFile(p string) int64 {
+	s, ok := SsStructReadText(p)
 	if !ok {
 		return 0
 	}
 	return int64(utf8.RuneCountInString(s) / 4)
 }
 
-// ssStructTokensFromFrontmatter is runtime.estimate_tokens_from_frontmatter
+// SsStructTokensFromFrontmatter is runtime.estimate_tokens_from_frontmatter
 // (CHARS_PER_TOKEN 4.0, SKILL_WRAPPER_OVERHEAD 0, TOKENS_PER_SKILL_APPROX 100).
-func ssStructTokensFromFrontmatter(p string) int64 {
-	s, ok := ssStructReadText(p)
+func SsStructTokensFromFrontmatter(p string) int64 {
+	s, ok := SsStructReadText(p)
 	if !ok {
 		return 100
 	}
@@ -215,19 +215,19 @@ func ssStructFrontmatter(s string) (string, bool) {
 
 // ---- stat ----------------------------------------------------------------------------------
 
-func ssStructExists(p string) bool { _, err := os.Stat(p); return err == nil }
+func SsStructExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
-func ssStructIsDir(p string) bool {
+func SsStructIsDir(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && st.IsDir()
 }
 
-func ssStructIsFile(p string) bool {
+func SsStructIsFile(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && st.Mode().IsRegular()
 }
 
-func ssStructIsLink(p string) bool {
+func SsStructIsLink(p string) bool {
 	st, err := os.Lstat(p)
 	return err == nil && st.Mode()&os.ModeSymlink != 0
 }
@@ -244,9 +244,9 @@ func ssStructMtime(st os.FileInfo) float64 {
 	return float64(sec) + float64(rem)*1e-9
 }
 
-// ssStructListDir is os.listdir / Path.iterdir (scandir order); ok=false on OSError.
-func ssStructListDir(dir string) ([]string, bool) {
-	entries, err := ptReadDirUnsorted(dir)
+// SsStructListDir is os.listdir / Path.iterdir (scandir order); ok=false on OSError.
+func SsStructListDir(dir string) ([]string, bool) {
+	entries, err := PtReadDirUnsorted(dir)
 	if err != nil {
 		return nil, false
 	}
@@ -259,15 +259,15 @@ func ssStructListDir(dir string) ([]string, bool) {
 
 // ---- strings -------------------------------------------------------------------------------
 
-// ssStructLower is str.lower() (hook_text.go).
-func ssStructLower(s string) string { return pyx.HookLower(s) }
+// SsStructLower is str.lower() (hook_text.go).
+func SsStructLower(s string) string { return pyx.HookLower(s) }
 
 // ssStructSortNames is sorted(dir.iterdir()) for children of one directory
 // (WindowsPath order: the case-folded names; equal ones keep scandir order).
 func ssStructSortNames(names []string) []string {
 	keys := make([]string, len(names))
 	for i, n := range names {
-		keys[i] = ssStructLower(n)
+		keys[i] = SsStructLower(n)
 	}
 	idx := make([]int, len(names))
 	for i := range idx {
@@ -284,7 +284,7 @@ func ssStructSortNames(names []string) []string {
 // ssStructSortRel sorts relative paths (sep "\") like sorted() of
 // WindowsPaths under one root: parts compared case-folded, list order.
 func ssStructSortRel(rels []string) {
-	key := func(s string) []string { return strings.Split(ssStructLower(s), `\`) }
+	key := func(s string) []string { return strings.Split(SsStructLower(s), `\`) }
 	sort.SliceStable(rels, func(a, b int) bool {
 		ka, kb := key(rels[a]), key(rels[b])
 		for i := 0; i < len(ka) && i < len(kb); i++ {
@@ -311,9 +311,9 @@ func ssStructGlobMD(name string) bool {
 
 // ---- paths ---------------------------------------------------------------------------------
 
-// ssStructPathlib is str(Path(raw)) on Windows: "/" read as "\", repeated
+// SsStructPathlib is str(Path(raw)) on Windows: "/" read as "\", repeated
 // separators and "." parts dropped, no trailing separator, ".." kept.
-func ssStructPathlib(raw string) string {
+func SsStructPathlib(raw string) string {
 	s := strings.ReplaceAll(raw, "/", `\`)
 	vol := filepath.VolumeName(s)
 	rest := s[len(vol):]
@@ -337,7 +337,7 @@ func ssStructPathlib(raw string) string {
 
 // ssStructPureParents is list(PureWindowsPath(text).parents) as strings.
 func ssStructPureParents(text string) []string {
-	p := ssStructPathlib(text)
+	p := SsStructPathlib(text)
 	vol := filepath.VolumeName(p)
 	rest := p[len(vol):]
 	anchor := vol
@@ -360,7 +360,7 @@ func ssStructPureParents(text string) []string {
 	return out
 }
 
-// ssStructDirname / ssStructBasename are os.path.dirname / basename (ntpath).
+// SsStructDirname / SsStructBasename are os.path.dirname / basename (ntpath).
 func ssStructSplit(p string) (string, string) {
 	vol := filepath.VolumeName(p)
 	rest := p[len(vol):]
@@ -376,11 +376,11 @@ func ssStructSplit(p string) (string, string) {
 	return vol + trimmed, tail
 }
 
-func ssStructDirname(p string) string  { d, _ := ssStructSplit(p); return d }
-func ssStructBasename(p string) string { _, b := ssStructSplit(p); return b }
+func SsStructDirname(p string) string  { d, _ := ssStructSplit(p); return d }
+func SsStructBasename(p string) string { _, b := ssStructSplit(p); return b }
 
-// ssStructNtJoin is os.path.join(a, *parts) for relative parts.
-func ssStructNtJoin(a string, parts ...string) string {
+// SsStructNtJoin is os.path.join(a, *parts) for relative parts.
+func SsStructNtJoin(a string, parts ...string) string {
 	out := a
 	for _, b := range parts {
 		if strings.HasPrefix(b, `\`) || strings.HasPrefix(b, "/") || filepath.VolumeName(b) != "" {
@@ -396,7 +396,7 @@ func ssStructNtJoin(a string, parts ...string) string {
 }
 
 // ssStructPathKey is the WindowsPath equality key of a path string.
-func ssStructPathKey(p string) string { return ssStructLower(ssStructPathlib(p)) }
+func ssStructPathKey(p string) string { return SsStructLower(SsStructPathlib(p)) }
 
 // ssStructSamePath is runtime._same_path(a, b).
 func ssStructSamePath(a, b string) bool {
@@ -404,12 +404,12 @@ func ssStructSamePath(a, b string) bool {
 		if x, err := filepath.Abs(p); err == nil {
 			p = x
 		}
-		return ssStructLower(filepath.Clean(p))
+		return SsStructLower(filepath.Clean(p))
 	}
 	if norm(a) == norm(b) {
 		return true
 	}
-	if ssStructLower(platform.ResolveLoose(a)) == ssStructLower(platform.ResolveLoose(b)) {
+	if SsStructLower(platform.ResolveLoose(a)) == SsStructLower(platform.ResolveLoose(b)) {
 		return true
 	}
 	sa, err1 := os.Stat(a)
@@ -446,15 +446,15 @@ func ssStructLoadJSON(path string) ssStructJSON {
 	return out
 }
 
-// ssStructReadJSONL is structural_ledger._read_jsonl: rows; the
+// SsStructReadJSONL is structural_ledger._read_jsonl: rows; the
 // UnicodeDecodeError it lets escape raises.
-func ssStructReadJSONL(path string) []any {
+func SsStructReadJSONL(path string) []any {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil
 	}
 	if !utf8.Valid(data) {
-		ssStructRaiseNow("UnicodeDecodeError")
+		SsStructRaiseNow("UnicodeDecodeError")
 	}
 	var rows []any
 	for _, line := range splitLinesUniversal(string(data)) {
@@ -476,27 +476,27 @@ func ssStructReadJSONL(path string) []any {
 
 // ---- values ----------------------------------------------------------------------------------
 
-// ssStructGet is d.get(k) of a row that must be a dict (AttributeError raises).
-func ssStructGet(row any, k string) any {
+// SsStructGet is d.get(k) of a row that must be a dict (AttributeError raises).
+func SsStructGet(row any, k string) any {
 	d, ok := row.(pyx.JsonObj)
 	if !ok {
-		ssStructRaiseNow("AttributeError")
+		SsStructRaiseNow("AttributeError")
 	}
 	v, _ := pyx.JsonObjGet(d, k)
 	return v
 }
 
-// ssStructItem is d[k] (KeyError raises).
-func ssStructItem(d pyx.JsonObj, k string) any {
+// SsStructItem is d[k] (KeyError raises).
+func SsStructItem(d pyx.JsonObj, k string) any {
 	v, ok := pyx.JsonObjGet(d, k)
 	if !ok {
-		ssStructRaiseNow("KeyError")
+		SsStructRaiseNow("KeyError")
 	}
 	return v
 }
 
-// ssStructInt is int(v) for a JSON value (TypeError/ValueError/OverflowError raise).
-func ssStructInt(v any) int64 {
+// SsStructInt is int(v) for a JSON value (TypeError/ValueError/OverflowError raise).
+func SsStructInt(v any) int64 {
 	switch x := v.(type) {
 	case bool:
 		if x {
@@ -509,7 +509,7 @@ func ssStructInt(v any) int64 {
 		return x
 	case float64:
 		if math.IsNaN(x) || math.IsInf(x, 0) {
-			ssStructRaiseNow("ValueError")
+			SsStructRaiseNow("ValueError")
 		}
 		return pyx.TruncInt(x)
 	case json.Number:
@@ -520,18 +520,18 @@ func ssStructInt(v any) int64 {
 			}
 			return n
 		}
-		return ssStructInt(pyx.FloatOf(x))
+		return SsStructInt(pyx.FloatOf(x))
 	case string:
 		n, valid, sure := pyx.IntStr(x)
 		if !sure {
 			pyx.PtQFail("int() of a str this port cannot judge")
 		}
 		if !valid {
-			ssStructRaiseNow("ValueError")
+			SsStructRaiseNow("ValueError")
 		}
 		return n
 	}
-	ssStructRaiseNow("TypeError")
+	SsStructRaiseNow("TypeError")
 	return 0
 }
 
@@ -544,10 +544,10 @@ func ssStructFloorDiv(a, b int64) int64 {
 	return q
 }
 
-// ssStructKey is the hash/equality key of a value used as a dict key or set
+// SsStructKey is the hash/equality key of a value used as a dict key or set
 // member: equal Python values get equal keys (1 == 1.0 == True); a list or
 // dict is unhashable (TypeError raises).
-func ssStructKey(v any) string {
+func SsStructKey(v any) string {
 	switch x := v.(type) {
 	case nil:
 		return "N"
@@ -570,7 +570,7 @@ func ssStructKey(v any) string {
 		}
 		return ssStructFloatKey(pyx.FloatOf(x))
 	case []any, pyx.JsonObj:
-		ssStructRaiseNow("TypeError: unhashable")
+		SsStructRaiseNow("TypeError: unhashable")
 	}
 	pyx.PtQFail("hash of an unexpected type")
 	return ""

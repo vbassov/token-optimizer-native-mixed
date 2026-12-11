@@ -13,6 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -23,8 +26,8 @@ func runDrift(args []string) int { return avRun(args, ucDrift) }
 
 func ucDrift(x *avCtx, args []string) int {
 	c := x.c
-	asJSON := containsStr(args, "--json")
-	dir := filepath.Join(c.snap, "auto-snapshots")
+	asJSON := settings.ContainsStr(args, "--json")
+	dir := filepath.Join(c.Snap, "auto-snapshots")
 	type snap struct {
 		path string
 		mod  time.Time
@@ -46,7 +49,7 @@ func ucDrift(x *avCtx, args []string) int {
 		if asJSON {
 			c.Print(pyx.JsonDumps(pyx.JsonObj{{K: "error", V: "No snapshots found. Run 'quick' first to create a baseline."}}, true, false))
 		} else {
-			c.Print(mcHint(c, "\n  No snapshots found. Run 'python3 measure.py quick' first to create a baseline."))
+			c.Print(settings.McHint(c, "\n  No snapshots found. Run 'python3 measure.py quick' first to create a baseline."))
 		}
 		return 0
 	}
@@ -65,8 +68,8 @@ func ucDrift(x *avCtx, args []string) int {
 	}
 
 	comps := x.components()
-	totals := ssStructTotals(comps)
-	window, _ := quality.DetectContextWindow(c.env)
+	totals := settings.SsStructTotals(comps)
+	window, _ := quality.DetectContextWindow(c.Env)
 	part := func(name, key string) int64 {
 		d, _ := pyx.PtQGet(comps, name, nil).(pyx.JsonObj)
 		return avInt(d, key)
@@ -116,9 +119,9 @@ func ucDrift(x *avCtx, args []string) int {
 
 	signed := func(n int64) string {
 		if n < 0 {
-			return dbDetectComma(n)
+			return ledger.DbDetectComma(n)
 		}
-		return "+" + dbDetectComma(n)
+		return "+" + ledger.DbDetectComma(n)
 	}
 	signedF := func(f float64, prec int) string {
 		s := dbDetectFixed(f, prec)
@@ -129,7 +132,7 @@ func ucDrift(x *avCtx, args []string) int {
 	}
 	c.Print("\nDRIFT REPORT (vs " + ucSnapDate(stamp, time.Now()) + ")")
 	c.Print(strings.Repeat("=", 45))
-	c.Print("  Total overhead:     " + dbDetectComma(bOverhead) + " -> " + dbDetectComma(overhead) +
+	c.Print("  Total overhead:     " + ledger.DbDetectComma(bOverhead) + " -> " + ledger.DbDetectComma(overhead) +
 		"  (" + signed(delta) + " tokens, " + signedF(pct, 1) + "%)")
 	if skills != bSkills || skillTok != bSkillTok {
 		c.Print("    Skills:           " + dbPlanItoa(bSkills) + " -> " + dbPlanItoa(skills) + "  (" +
@@ -140,7 +143,7 @@ func ucDrift(x *avCtx, args []string) int {
 		if bMD > 0 {
 			mdPct = float64(claudeMD-bMD) / float64(bMD) * 100
 		}
-		c.Print("    CLAUDE.md:        " + dbDetectComma(bMD) + " -> " + dbDetectComma(claudeMD) + "  (" +
+		c.Print("    CLAUDE.md:        " + ledger.DbDetectComma(bMD) + " -> " + ledger.DbDetectComma(claudeMD) + "  (" +
 			signed(claudeMD-bMD) + " tokens, " + signedF(mdPct, 0) + "%)")
 	}
 	if mcp != bMCP || mcpTok != bMCPTok {
@@ -152,7 +155,7 @@ func ucDrift(x *avCtx, args []string) int {
 		if delta > 0 {
 			word = "shrunk"
 		}
-		c.Print("\n  Impact: Peak quality zone " + word + " by ~" + dbDetectComma(size) + " tokens.")
+		c.Print("\n  Impact: Peak quality zone " + word + " by ~" + ledger.DbDetectComma(size) + " tokens.")
 		if lost := size / 5000; delta > 0 && lost > 0 {
 			plural := "s"
 			if lost == 1 {

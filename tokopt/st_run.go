@@ -41,6 +41,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -61,32 +66,32 @@ func stEligible(scriptRel string, scriptArgs []string) bool {
 }
 
 // runStop is the hook for stop_runner.py.
-func runStop(plan hookPlan, _ []string) int {
+func runStop(plan settings.HookPlan, _ []string) int {
 	now := time.Now()
-	in := rgNativeStdin(stStdinCap)
+	in := codemap.RgNativeStdin(stStdinCap)
 	if in == nil {
-		return rgSkip("stop", "no_stdin", now)
+		return codemap.RgSkip("stop", "no_stdin", now)
 	}
 	platform.PtWhy = ""
-	if !in.eof {
-		return rgSkip("stop", "stdin", now)
+	if !in.Eof {
+		return codemap.RgSkip("stop", "stdin", now)
 	}
-	if stNativeTo(in.buf, plan, now, ptTextStdout(os.Stdout), os.Stderr) {
-		hookTrace("stop-native")
+	if stNativeTo(in.Buf, plan, now, checkpoint.PtTextStdout(os.Stdout), os.Stderr) {
+		codemap.HookTrace("stop-native")
 		return 0
 	}
-	return rgSkip("stop", platform.PtHandOffReason("plan"), now)
+	return codemap.RgSkip("stop", platform.PtHandOffReason("plan"), now)
 }
 
 // stNativeTo runs one payload; false = skip (nothing was written).
-func stNativeTo(data []byte, plan hookPlan, now time.Time, stdout, stderr io.Writer) bool {
+func stNativeTo(data []byte, plan settings.HookPlan, now time.Time, stdout, stderr io.Writer) bool {
 	in, ok := platform.PtParsePayload(data)
 	if !ok {
 		platform.PtHandOff("payload")
 		return false
 	}
 	var j *stJob
-	if !rgSafe(func() bool { j, ok = stPlanJob(in, plan, now); return ok }) {
+	if !codemap.RgSafe(func() bool { j, ok = stPlanJob(in, plan, now); return ok }) {
 		return false
 	}
 	func() {
@@ -120,7 +125,7 @@ func stIsSessionEnd(ev string) bool {
 	return strings.ToLower(ev) == "sessionend"
 }
 
-func stPlanJob(in map[string]any, plan hookPlan, now time.Time) (*stJob, bool) {
+func stPlanJob(in map[string]any, plan settings.HookPlan, now time.Time) (*stJob, bool) {
 	if !platform.PtLocalHost() {
 		platform.PtHandOff("not_local")
 		return nil, false
@@ -153,8 +158,8 @@ func stPlanJob(in map[string]any, plan hookPlan, now time.Time) (*stJob, bool) {
 		j.markSID = sid
 		workerArgs = []string{"--trigger", "end", "--defer"}
 	} else {
-		transcript, ok1 := pcCaptureText(in, "transcript_path")
-		sid, ok2 := pcCaptureText(in, "session_id")
+		transcript, ok1 := checkpoint.PcCaptureText(in, "transcript_path")
+		sid, ok2 := checkpoint.PcCaptureText(in, "session_id")
 		if !ok1 || !ok2 {
 			platform.PtHandOff("stop_identity") // a truthy non-str
 			return nil, false
@@ -171,8 +176,8 @@ func stPlanJob(in map[string]any, plan hookPlan, now time.Time) (*stJob, bool) {
 			}
 		}
 	}
-	j.argv = flWorkerArgv(plan.root, workerArgs) // fl_spawn_windows.go
-	j.env = platform.SetEnv(append([]string(nil), plan.env...), "TOKEN_OPTIMIZER_RUNTIME", "claude")
+	j.argv = flWorkerArgv(plan.Root, workerArgs) // fl_spawn_windows.go
+	j.env = platform.SetEnv(append([]string(nil), plan.Env...), "TOKEN_OPTIMIZER_RUNTIME", "claude")
 	if cwd, err := os.Getwd(); err == nil {
 		j.cwd = cwd
 	}
@@ -213,8 +218,8 @@ func (j *stJob) run(stdout, stderr io.Writer) {
 	if j.end {
 		budget = stEndBudget
 	}
-	dl := startPtDeadline(budget, stderr)
-	defer cancel(dl)
+	dl := checkpoint.StartPtDeadline(budget, stderr)
+	defer checkpoint.Cancel(dl)
 	if j.end {
 		stMarkEnded(j.snap, j.markSID)
 	} else if j.capture != nil {
@@ -293,11 +298,11 @@ func (b *stQualityBoot) run(r *quality.PtRun) {
 	b.e.Now = time.Now() // quality_cache stamps its own time.time()
 	f := planForced(b.e, b.sj, b.cachePath)
 	var out strings.Builder
-	f.run(r, &out, r.Stderr)
+	f.Run(r, &out, r.Stderr)
 	// `score is not None`: this run wrote the cache (its timestamp is in it).
-	if b.marker != "" && f.plan != nil && quality.PtQExists(b.cachePath) {
+	if b.marker != "" && f.Plan != nil && quality.PtQExists(b.cachePath) {
 		got := pyx.PtQGet(quality.PtQReadQualityCache(b.cachePath), "timestamp", nil)
-		if got != nil && got == pyx.PtQGet(f.plan.Result, "timestamp", nil) {
+		if got != nil && got == pyx.PtQGet(f.Plan.Result, "timestamp", nil) {
 			if os.MkdirAll(filepath.Dir(b.marker), 0o777) == nil {
 				_ = os.WriteFile(b.marker, []byte(`{"ts": `+pyx.Itoa64(time.Now().UnixMilli())+`}`), 0o666)
 			}
@@ -318,15 +323,6 @@ func stWriteStatus(path, text string) {
 	_ = platform.WriteStringAtomic(path, strings.ReplaceAll(text, "\n", "\r\n"), 0o666)
 }
 
-// stAtomicWrite is atomic_io.atomic_write(path, content, replace_symlink=True):
-// a temp file in the same directory, then os.replace.
-func stAtomicWrite(path, content string) bool {
-	if os.MkdirAll(filepath.Dir(path), 0o777) != nil {
-		return false
-	}
-	return platform.WriteStringAtomic(path, content, 0o600) == nil
-}
-
 // stMarkEnded is keepwarm_safety.mark_ended(directory, session_id): the stamp
 // goes to kw2-ended-<sha256 sid> under the state lock, or, when the lock is
 // busy or unusable, to an immutable kw2-ends/<name>.<random> event.
@@ -340,8 +336,8 @@ func stMarkEnded(dir, sid string) {
 	held, release := stStateLock(dir)
 	if held {
 		defer release()
-		stAtomicWrite(path, stamp)
+		keepwarm.StAtomicWrite(path, stamp)
 		return
 	}
-	stAtomicWrite(filepath.Join(dir, "kw2-ends", filepath.Base(path)+"."+quality.PtQRandHex(8)), stamp)
+	keepwarm.StAtomicWrite(filepath.Join(dir, "kw2-ends", filepath.Base(path)+"."+quality.PtQRandHex(8)), stamp)
 }

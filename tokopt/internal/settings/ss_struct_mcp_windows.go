@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package settings
 
 // ss_struct_mcp_windows.go: audit.count_mcp_tools_and_servers() with
 // _mcp_read_json, _mcp_servers_from_blob and _mcp_plugin_config_paths
@@ -40,10 +40,10 @@ const (
 
 // mcpReadJSON is _mcp_read_json(path, skipped): (value, ok) where ok=false is None.
 func ssStructMcpReadJSON(path string, skipped *[]any) (any, bool) {
-	if !ssStructExists(path) {
+	if !SsStructExists(path) {
 		return nil, false
 	}
-	if !ssStructIsFile(path) {
+	if !SsStructIsFile(path) {
 		*skipped = append(*skipped, pyx.JsonObj{{K: "path", V: path}, {K: "reason", V: "NotRegularFile"}})
 		return nil, false
 	}
@@ -164,19 +164,19 @@ func (m *ssStructM) pluginConfigPaths(skipped *[]any) []string {
 			}
 			rs, isStr := raw.(string)
 			if !isStr {
-				ssStructRaiseNow("TypeError: Path()")
+				SsStructRaiseNow("TypeError: Path()")
 			}
-			ip := ssStructPathlib(rs)
-			if !filepath.IsAbs(ip) || !ssStructExists(ip) {
+			ip := SsStructPathlib(rs)
+			if !filepath.IsAbs(ip) || !SsStructExists(ip) {
 				continue
 			}
-			key := ssStructLower(platform.ResolveLoose(ip))
+			key := SsStructLower(platform.ResolveLoose(ip))
 			if seen[key] {
 				continue
 			}
 			seen[key] = true
 			for _, rel := range []string{".mcp.json", `.claude-plugin\plugin.json`, "plugin.json"} {
-				if c := ip + `\` + rel; ssStructExists(c) {
+				if c := ip + `\` + rel; SsStructExists(c) {
 					paths = append(paths, c)
 				}
 			}
@@ -197,7 +197,7 @@ func ssStructNormProjPath(text string) string {
 	} else {
 		pyx.PtQFail("project path with a newline")
 	}
-	return ssStructLower(t)
+	return SsStructLower(t)
 }
 
 // mcpComponent is count_mcp_tools_and_servers() shaped as components["mcp_tools"].
@@ -226,8 +226,8 @@ func (m *ssStructM) mcpComponent() pyx.JsonObj {
 				break
 			}
 		}
-		scopes = ssStructObjDel(scopes, name)
-		sources = ssStructObjDel(sources, name)
+		scopes = SsStructObjDel(scopes, name)
+		sources = SsStructObjDel(sources, name)
 	}
 
 	claudeJSON := filepath.Join(m.home, ".claude.json")
@@ -242,13 +242,13 @@ func (m *ssStructM) mcpComponent() pyx.JsonObj {
 			add(n, "user", claudeJSON+":mcpServers")
 		}
 		if d, ok := cjBlob.(pyx.JsonObj); ok {
-			if projects, ok := ssStructObjVal(d, "projects").(pyx.JsonObj); ok {
+			if projects, ok := SsStructObjVal(d, "projects").(pyx.JsonObj); ok {
 				for _, kv := range projects {
 					cfg, ok := kv.V.(pyx.JsonObj)
 					if !ok {
 						continue
 					}
-					servers, ok := ssStructObjVal(cfg, "mcpServers").(pyx.JsonObj)
+					servers, ok := SsStructObjVal(cfg, "mcpServers").(pyx.JsonObj)
 					if !ok || len(servers) == 0 {
 						continue
 					}
@@ -309,7 +309,7 @@ func (m *ssStructM) mcpComponent() pyx.JsonObj {
 	pending := []any{}
 	var bestCfg pyx.JsonObj
 	if d, ok := cjBlob.(pyx.JsonObj); cjOK && ok {
-		if projects, ok := ssStructObjVal(d, "projects").(pyx.JsonObj); ok {
+		if projects, ok := SsStructObjVal(d, "projects").(pyx.JsonObj); ok {
 			cwdParts := ssStructNormProjPath(m.cwd)
 			bestKey := ""
 			haveBest := false
@@ -329,14 +329,14 @@ func (m *ssStructM) mcpComponent() pyx.JsonObj {
 				}
 			}
 			if bestCfg != nil {
-				if ms, ok := ssStructObjVal(bestCfg, "mcpServers").(pyx.JsonObj); ok {
+				if ms, ok := SsStructObjVal(bestCfg, "mcpServers").(pyx.JsonObj); ok {
 					for _, kv := range ms {
 						if kv.K != "" {
 							other[kv.K] = true
 						}
 					}
 				}
-				if dl, ok := ssStructObjVal(bestCfg, "disabledMcpServers").([]any); ok {
+				if dl, ok := SsStructObjVal(bestCfg, "disabledMcpServers").([]any); ok {
 					for _, x := range dl {
 						if s, ok := x.(string); ok && s != "" && seenNames[s] {
 							drop(s)
@@ -362,21 +362,21 @@ func (m *ssStructM) mcpComponent() pyx.JsonObj {
 			if !ok {
 				return
 			}
-			if l, ok := ssStructObjVal(d, "disabledMcpjsonServers").([]any); ok {
+			if l, ok := SsStructObjVal(d, "disabledMcpjsonServers").([]any); ok {
 				for _, x := range l {
 					if s, ok := x.(string); ok && s != "" {
 						disabledJ[s] = true
 					}
 				}
 			}
-			if l, ok := ssStructObjVal(d, "enabledMcpjsonServers").([]any); ok {
+			if l, ok := SsStructObjVal(d, "enabledMcpjsonServers").([]any); ok {
 				for _, x := range l {
 					if s, ok := x.(string); ok && s != "" {
 						enabledJ[s] = true
 					}
 				}
 			}
-			if f, ok := ssStructObjVal(d, "enableAllProjectMcpServers").(bool); ok {
+			if f, ok := SsStructObjVal(d, "enableAllProjectMcpServers").(bool); ok {
 				enableAll = &f
 			}
 		}
@@ -395,7 +395,7 @@ func (m *ssStructM) mcpComponent() pyx.JsonObj {
 		if pd == "" {
 			pd = `C:\ProgramData`
 		}
-		v, _ := ssStructMcpReadJSON(filepath.Join(ssStructPathlib(pd), "ClaudeCode", "managed-settings.json"), &skipped)
+		v, _ := ssStructMcpReadJSON(filepath.Join(SsStructPathlib(pd), "ClaudeCode", "managed-settings.json"), &skipped)
 		collect(v)
 		approveAll := enableAll != nil && *enableAll
 		for _, n := range append([]string(nil), names...) {
@@ -443,10 +443,10 @@ func (m *ssStructM) mcpComponent() pyx.JsonObj {
 	}
 }
 
-func ssStructObjVal(d pyx.JsonObj, k string) any { v, _ := pyx.JsonObjGet(d, k); return v }
+func SsStructObjVal(d pyx.JsonObj, k string) any { v, _ := pyx.JsonObjGet(d, k); return v }
 
-// ssStructObjDel is d.pop(k, None).
-func ssStructObjDel(d pyx.JsonObj, k string) pyx.JsonObj {
+// SsStructObjDel is d.pop(k, None).
+func SsStructObjDel(d pyx.JsonObj, k string) pyx.JsonObj {
 	for i, kv := range d {
 		if kv.K == k {
 			return append(d[:i:i], d[i+1:]...)

@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -53,14 +55,14 @@ func ssMisc2FromISO(s string) (time.Time, bool) {
 }
 
 // ssMisc2DashAllDays is resolve_days("all", TRENDS_DB) with today = date.today().
-func ssMisc2DashAllDays(c *ssCtx) int64 {
+func ssMisc2DashAllDays(c *settings.SsCtx) int64 {
 	var earliest *time.Time
 	see := func(d time.Time) {
 		if earliest == nil || d.Before(*earliest) {
 			earliest = &d
 		}
 	}
-	if path, ok := c.env.TrendsDB(); !ok {
+	if path, ok := c.Env.TrendsDB(); !ok {
 		pyx.PtQFail("trends.db path this port cannot resolve")
 	} else if db, ok := platform.SqlConnectRO(path, 5*time.Second); ok {
 		func() {
@@ -73,7 +75,7 @@ func ssMisc2DashAllDays(c *ssCtx) int64 {
 	if earliest != nil {
 		day = *earliest
 	}
-	now := ssMiscNow()
+	now := settings.SsMiscNow()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	days := (today.Unix()-day.Unix())/86400 + 1 // both UTC midnights: exact
 	return max(int64(ssDashHistoryDays), days)

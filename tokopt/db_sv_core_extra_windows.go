@@ -12,6 +12,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -79,7 +82,7 @@ func dbSvCoreFloatEnv(c *dbcore.DbCtx, key string, def float64, defRepr string) 
 // session_activity.tool_calls_json since the cutoff date.
 func dbSvCoreSumToolCalls(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	out := pyx.JsonObj{}
-	if !ssStructExists(c.TrendsDB) {
+	if !settings.SsStructExists(c.TrendsDB) {
 		return out
 	}
 	cutoff := dbSvCoreCutoffDate(c, days)
@@ -216,7 +219,7 @@ func dbSvCoreLargeTranscripts(c *dbcore.DbCtx, days int64) int64 {
 				continue
 			}
 			mtime := float64(st.ModTime().UnixNano()) / 1e9
-			if mtime >= cutoff && st.Size() > transcript.LargeBytes && colTSIncomplete(p) {
+			if mtime >= cutoff && st.Size() > transcript.LargeBytes && ledger.ColTSIncomplete(p) {
 				n++
 			}
 		}
@@ -229,7 +232,7 @@ func dbSvCoreLargeTranscripts(c *dbcore.DbCtx, days int64) int64 {
 // dbSvCoreStaleReads mirrors savings._estimate_stale_reads_reclaimable(days).
 func dbSvCoreStaleReads(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	zero := pyx.JsonObj{{K: "tokens", V: int64(0)}, {K: "cost_usd", V: 0.0}, {K: "sessions", V: int64(0)}, {K: "evidence", V: "opportunity"}}
-	if !ssStructExists(c.TrendsDB) {
+	if !settings.SsStructExists(c.TrendsDB) {
 		return zero
 	}
 	cutoff := dbSvCoreCutoffDate(c, days)
@@ -310,7 +313,7 @@ func dbSvCoreCompressionCostPerMtok(c *dbcore.DbCtx) float64 {
 func dbSvCoreProgressive(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	out := pyx.JsonObj{{K: "archived", V: int64(0)}, {K: "reexpanded", V: int64(0)}, {K: "net_collapsed_tokens", V: int64(0)},
 		{K: "full_bash_fetches", V: int64(0)}, {K: "full_bash_tokens", V: int64(0)}}
-	if !ssStructExists(c.TrendsDB) {
+	if !settings.SsStructExists(c.TrendsDB) {
 		return out
 	}
 	cutoff := dbSvCoreCutoffISO(c, days)

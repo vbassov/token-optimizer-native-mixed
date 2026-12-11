@@ -4,7 +4,7 @@ package main
 
 // ss_eh_misc_windows.go: the housekeeping blocks of run_ensure_health
 // (skills/token-optimizer/scripts/_measure/lifecycle.py), registered with
-// ssEHRegister:
+// settings.SsEHRegister:
 //
 //	subagent_cache   cache_policy._subagent_cache_session_start_lines   (ss_eh_misc_subagent_windows.go)
 //	recs_fresh       cache_policy._recs_ensure_fresh                    (ss_eh_misc_subagent_windows.go)
@@ -25,15 +25,15 @@ package main
 // check) hands off with pyx.PtQFail before this port writes anything.
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
-	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
@@ -43,62 +43,43 @@ import (
 )
 
 func init() {
-	ssEHRegister("subagent_cache", ssEHSubagentCache)
-	ssEHRegister("recs_fresh", ssEHRecsFresh)
-	ssEHRegister("baseline", ssEHBaseline)
-	ssEHRegister("dashboard_stale", ssEHDashboardStale)
-	ssEHRegister("sweep_leases", ssEHSweepLeases)
-	ssEHRegister("vscode", ssEHVSCode)
-	ssEHRegister("win_welcome", ssEHWinWelcome)
-	ssEHRegister("v5_welcome", ssEHV5Welcome)
-	ssEHRegister("data_migration", ssEHDataMigration)
-	ssEHRegister("tmp_cleanup", ssEHTmpCleanup)
-	ssEHRegister("prune", ssEHPrune)
-	ssEHRegister("autoupdate_nudge", ssEHAutoupdateNudge)
+	settings.SsEHRegister("subagent_cache", ssEHSubagentCache)
+	settings.SsEHRegister("recs_fresh", ssEHRecsFresh)
+	settings.SsEHRegister("baseline", ssEHBaseline)
+	settings.SsEHRegister("dashboard_stale", ssEHDashboardStale)
+	settings.SsEHRegister("sweep_leases", ssEHSweepLeases)
+	settings.SsEHRegister("vscode", ssEHVSCode)
+	settings.SsEHRegister("win_welcome", ssEHWinWelcome)
+	settings.SsEHRegister("v5_welcome", ssEHV5Welcome)
+	settings.SsEHRegister("data_migration", ssEHDataMigration)
+	settings.SsEHRegister("tmp_cleanup", ssEHTmpCleanup)
+	settings.SsEHRegister("prune", ssEHPrune)
+	settings.SsEHRegister("autoupdate_nudge", ssEHAutoupdateNudge)
 }
 
 // Seams: tests replace them.
 var (
-	ssMiscNow   = time.Now        // time.time()
 	ssMiscSpawn = stSpawnDetached // spawn_utils.spawn_detached (stdio DEVNULL)
 	// ssMiscSpawnFlags is subprocess.Popen(argv, creationflags=flags, cwd,
 	// env, stdout=stderr=out (nil: DEVNULL), stdin DEVNULL): the child pid.
 	ssMiscSpawnFlags = ssWinSpawnFlags
 	// ssMiscWhich is shutil.which(name) != None.
 	ssMiscWhich = ssWinWhich
-	// ssMiscSearchExe is CreateProcess's search for a bare program name.
-	ssMiscSearchExe = ssWinSearchExe
 )
-
-func ssMiscAbortNow() { panic(dbcore.SsMiscAbort{}) }
 
 // ssMiscGuard runs fn with dbcore.SsMiscAbort turned into a silent return.
 func ssMiscGuard(fn func()) { platform.CatchAs[dbcore.SsMiscAbort](fn) }
 
-func ssMiscNowS() float64 { return float64(ssMiscNow().UnixNano()) / 1e9 }
+func ssMiscNowS() float64 { return float64(settings.SsMiscNow().UnixNano()) / 1e9 }
 
 func ssMiscMtime(st os.FileInfo) float64 { return float64(st.ModTime().UnixNano()) / 1e9 }
 
-// ssMiscBaseEnv is os.environ of the Python hook process.
-func ssMiscBaseEnv(c *ssCtx) []string {
-	if len(c.plan.env) > 0 {
-		return append([]string(nil), c.plan.env...)
-	}
-	return os.Environ()
-}
-
 // ssMiscChildEnv is os.environ.copy() with TOKEN_OPTIMIZER_RUNTIME set, the
 // hook marker popped and one token variable set (the recs / scan children).
-func ssMiscChildEnv(c *ssCtx, tokenVar, token string) []string {
-	env := platform.SetEnv(ssMiscBaseEnv(c), "TOKEN_OPTIMIZER_RUNTIME", "claude")
+func ssMiscChildEnv(c *settings.SsCtx, tokenVar, token string) []string {
+	env := platform.SetEnv(ledger.SsMiscBaseEnv(c), "TOKEN_OPTIMIZER_RUNTIME", "claude")
 	env = platform.UnsetEnv(env, "TOKEN_OPTIMIZER_HOOK")
 	return platform.SetEnv(env, tokenVar, token)
-}
-
-// ssMiscExists is Path.exists() (symlinks followed).
-func ssMiscExists(p string) bool {
-	_, err := os.Stat(p)
-	return err == nil
 }
 
 // ssMiscTouch is Path.touch(): create the file or refresh its times.
@@ -125,7 +106,7 @@ func ssMiscRemoveFile(p string) bool {
 // ssMiscGlob is Path(dir).glob(prefix + "*" + suffix) on Windows (case
 // insensitive), in os.scandir order. A missing directory yields nothing.
 func ssMiscGlob(dir, prefix, suffix string) []string {
-	entries, err := ptReadDirUnsorted(dir)
+	entries, err := settings.PtReadDirUnsorted(dir)
 	if err != nil {
 		return nil
 	}
@@ -140,123 +121,46 @@ func ssMiscGlob(dir, prefix, suffix string) []string {
 	return out
 }
 
-// ssMiscRandHex is os.urandom(n).hex().
-func ssMiscRandHex(n int) string {
-	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
-		pyx.PtQFail("os.urandom")
-	}
-	return hex.EncodeToString(b)
-}
-
 // ---- O_EXCL token locks (the subagent-cache scan lock, the recs refresh lock) ----------
-
-// ssMiscReclaimStale is cache_policy._reclaim_stale_lock_file.
-func ssMiscReclaimStale(lock string, stale, now float64) bool {
-	seen, ok := ssWinStatKey(lock)
-	if !ok {
-		return true
-	}
-	if now-float64(seen.mtime)/1e9 < stale {
-		return false
-	}
-	victim := lock + ".stale-" + ssMiscRandHex(6)
-	if err := os.Rename(lock, victim); err != nil {
-		return os.IsNotExist(err)
-	}
-	moved, ok := ssWinStatKey(victim)
-	ours := ok && moved == seen // samestat + equal st_mtime_ns
-	if !ours {
-		_ = os.Link(victim, lock)
-	}
-	_ = os.Remove(victim)
-	return ours
-}
-
-// ssMiscLockAcquire is _subagent_cache_scan_acquire_lock / _recs_lock_acquire:
-// the owner token, or ok=false when the lock is held or unusable.
-func ssMiscLockAcquire(lock string, stale, now float64) (string, bool) {
-	token := ssMiscRandHex(16)
-	if os.MkdirAll(filepath.Dir(lock), 0o777) != nil {
-		return "", false
-	}
-	for range 2 {
-		f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err != nil {
-			if os.IsExist(err) {
-				if !ssMiscReclaimStale(lock, stale, now) {
-					return "", false
-				}
-				continue
-			}
-			return "", false
-		}
-		_, werr := f.WriteString(token)
-		_ = f.Close()
-		if werr != nil {
-			return "", false
-		}
-		return token, true
-	}
-	return "", false
-}
-
-// ssMiscLockRelease deletes the lock only while it still holds token. A
-// non-ASCII lock file raises UnicodeDecodeError out of the helper.
-func ssMiscLockRelease(lock, token string) {
-	if token == "" {
-		return
-	}
-	data, err := os.ReadFile(lock)
-	if err != nil {
-		return
-	}
-	if !pyx.PtASCII(string(data)) {
-		ssMiscAbortNow()
-	}
-	if pyx.StripSpace(strings.ReplaceAll(string(data), "\r\n", "\n")) == token {
-		_ = os.Remove(lock)
-	}
-}
 
 // ---- win_welcome / v5_welcome / autoupdate_nudge -----------------------------------------
 
 // ssEHWinWelcome is the v5.2.0 Windows notice (stderr), shown once.
-func ssEHWinWelcome(c *ssCtx) {
-	if pyx.PtQTruthy(c.readConfigFlag("v52_windows_welcome_shown", false)) {
+func ssEHWinWelcome(c *settings.SsCtx) {
+	if pyx.PtQTruthy(c.ReadConfigFlag("v52_windows_welcome_shown", false)) {
 		return
 	}
 	selfcheck := "python3 \"" + ssDmnMeasurePy(c) + "\""
-	if dbcore.RpScriptGone(c.plan.root, "measure.py") {
-		selfcheck = ptShellPath(rpBinPath(c.plan.root))
+	if dbcore.RpScriptGone(c.Plan.Root, "measure.py") {
+		selfcheck = settings.PtShellPath(settings.RpBinPath(c.Plan.Root))
 	}
 	c.Warn("  [Token Optimizer v5.2.0] Windows support is now live.\n" +
 		"  v5.1.0 hooks ran via POSIX shell and failed silently on Windows;\n" +
 		"  v5.2.0 uses a cross-platform wrapper so everything now works.\n" +
 		"  Verify with: " + selfcheck + " health-selfcheck\n")
-	c.writeConfigFlag("v52_windows_welcome_shown", true)
+	c.WriteConfigFlag("v52_windows_welcome_shown", true)
 }
 
 // ssEHV5Welcome is the v5 first-run welcome (redirected to stderr), shown once.
-func ssEHV5Welcome(c *ssCtx) {
-	if c.lean || pyx.PtQTruthy(c.readConfigFlag("v5_welcome_shown", false)) {
+func ssEHV5Welcome(c *settings.SsCtx) {
+	if c.Lean || pyx.PtQTruthy(c.ReadConfigFlag("v5_welcome_shown", false)) {
 		return
 	}
 	c.Warn(ssV5WelcomeText(c))
-	c.writeConfigFlag("v5_welcome_shown", true)
+	c.WriteConfigFlag("v5_welcome_shown", true)
 }
 
 // ssEHAutoupdateNudge is the first-run auto-update tip for marketplace installs.
-func ssEHAutoupdateNudge(c *ssCtx) {
-	alreadyShown := c.readConfigFlag("autoupdate_nudge_shown", false)
-	qbDisabled := c.readConfigFlag("quality_bar_disabled", false)
-	if !c.lean && ssIsRunningFromPluginCache(c) && !pyx.PtQTruthy(alreadyShown) && !pyx.PtQTruthy(qbDisabled) {
+func ssEHAutoupdateNudge(c *settings.SsCtx) {
+	alreadyShown := c.ReadConfigFlag("autoupdate_nudge_shown", false)
+	qbDisabled := c.ReadConfigFlag("quality_bar_disabled", false)
+	if !c.Lean && settings.SsIsRunningFromPluginCache(c) && !pyx.PtQTruthy(alreadyShown) && !pyx.PtQTruthy(qbDisabled) {
 		c.Print(pyx.JsonDumps(pyx.JsonObj{{K: "systemMessage",
 			V: "  [Token Optimizer] First-run tip: enable auto-update for this marketplace\n" +
 				"  so you get bug fixes automatically. In Claude Code:\n\n" +
 				"      /plugin  ->  Marketplaces  ->  alexgreensh-token-optimizer\n" +
 				"               ->  Enable auto-update"}}, true, false))
-		c.writeConfigFlag("autoupdate_nudge_shown", true)
+		c.WriteConfigFlag("autoupdate_nudge_shown", true)
 	}
 }
 
@@ -264,7 +168,7 @@ func ssEHAutoupdateNudge(c *ssCtx) {
 
 // ssEHDataMigration is the one-time copy of the legacy data into the plugin
 // data dir, marked by <plugin data>/.migrated.
-func ssEHDataMigration(c *ssCtx) {
+func ssEHDataMigration(c *settings.SsCtx) {
 	target, ok := platform.PtPluginDataDir()
 	if !ok {
 		pyx.PtQFail("plugin data dir this port cannot resolve")
@@ -273,29 +177,29 @@ func ssEHDataMigration(c *ssCtx) {
 		return
 	}
 	marker := filepath.Join(target, ".migrated")
-	if ssMiscExists(marker) {
+	if settings.SsMiscExists(marker) {
 		return
 	}
-	cfgDir := filepath.Dir(quality.ConfigPath(c.env))
-	if os.MkdirAll(c.snap, 0o777) != nil || os.MkdirAll(cfgDir, 0o777) != nil {
+	cfgDir := filepath.Dir(quality.ConfigPath(c.Env))
+	if os.MkdirAll(c.Snap, 0o777) != nil || os.MkdirAll(cfgDir, 0o777) != nil {
 		return
 	}
 	pairs := [][2]string{
-		{filepath.Join(c.home, "_backups", "token-optimizer"), c.snap},
-		{filepath.Join(c.home, "token-optimizer"), cfgDir},
+		{filepath.Join(c.Home, "_backups", "token-optimizer"), c.Snap},
+		{filepath.Join(c.Home, "token-optimizer"), cfgDir},
 	}
 	for _, p := range pairs {
 		if !platform.IsDirFollow(p[0]) {
 			continue
 		}
-		entries, err := ptReadDirUnsorted(p[0])
+		entries, err := settings.PtReadDirUnsorted(p[0])
 		if err != nil {
 			return // iterdir's OSError leaves the outer try: no marker
 		}
 		for _, e := range entries {
 			src := filepath.Join(p[0], e.Name())
 			dst := filepath.Join(p[1], e.Name())
-			if platform.IsFileFollow(src) && !ssMiscExists(dst) {
+			if platform.IsFileFollow(src) && !settings.SsMiscExists(dst) {
 				ssMiscCopy2(src, dst)
 			}
 		}
@@ -331,10 +235,10 @@ func ssMiscCopy2(src, dst string) {
 }
 
 // ssEHTmpCleanup removes orphaned settings / checkpoint temp files (> 1 h).
-func ssEHTmpCleanup(c *ssCtx) {
+func ssEHTmpCleanup(c *settings.SsCtx) {
 	for _, dir := range [][3]string{
-		{c.home, ".settings-", ".json"},
-		{filepath.Join(c.env.CacheDir, "checkpoints"), ".checkpoint-", ".md"},
+		{c.Home, ".settings-", ".json"},
+		{filepath.Join(c.Env.CacheDir, "checkpoints"), ".checkpoint-", ".md"},
 	} {
 		for _, f := range ssMiscGlob(dir[0], dir[1], dir[2]) {
 			st, err := os.Stat(f)
@@ -350,10 +254,10 @@ func ssEHTmpCleanup(c *ssCtx) {
 
 // ssEHPrune keeps the 10 newest quality caches and drops older ones past 7
 // days, and drops read-cache decision logs past 7 days.
-func ssEHPrune(c *ssCtx) {
+func ssEHPrune(c *settings.SsCtx) {
 	cutoff := ssMiscNowS() - 7*86400
 	func() {
-		files := ssMiscGlob(c.env.CacheDir, "quality-cache-", ".json")
+		files := ssMiscGlob(c.Env.CacheDir, "quality-cache-", ".json")
 		mt := make([]float64, len(files))
 		for i, f := range files {
 			st, err := os.Stat(f)
@@ -373,7 +277,7 @@ func ssEHPrune(c *ssCtx) {
 			}
 		}
 	}()
-	decisions := filepath.Join(c.snap, "read-cache", "decisions")
+	decisions := filepath.Join(c.Snap, "read-cache", "decisions")
 	if platform.IsDirFollow(decisions) {
 		for _, f := range ssMiscGlob(decisions, "", ".jsonl") {
 			if st, err := os.Stat(f); err == nil && ssMiscMtime(st) < cutoff {
@@ -398,14 +302,14 @@ func ssMiscStableSortDesc(idx []int, key []float64) {
 // a VS Code-family terminal with an editor CLI on PATH and the 24 h throttle
 // is due. The due check itself (`<cli> --list-extensions`, maybe
 // `--install-extension`) is ssMisc2VSCodeDue (ss_misc2_vscode_windows.go).
-func ssEHVSCode(c *ssCtx) {
-	if pyx.PtQTruthy(c.readConfigFlag("vscode_ext_disabled", false)) {
+func ssEHVSCode(c *settings.SsCtx) {
+	if pyx.PtQTruthy(c.ReadConfigFlag("vscode_ext_disabled", false)) {
 		return
 	}
 	if !ssVSCodeCLIPresent(c) {
 		return
 	}
-	last := c.readConfigFlag("vscode_ext_last_check", int64(0))
+	last := c.ReadConfigFlag("vscode_ext_last_check", int64(0))
 	if f, ok := quality.PtQFloatOrZero(last); ok && ssMiscNowS()-f < 86400 {
 		return
 	}
@@ -413,11 +317,11 @@ func ssEHVSCode(c *ssCtx) {
 }
 
 // ssVSCodeCLIPresent is `_detect_vscode_family_cli()[1] is not None`.
-func ssVSCodeCLIPresent(c *ssCtx) bool {
-	term, _ := c.env.Getenv("TERM_PROGRAM")
+func ssVSCodeCLIPresent(c *settings.SsCtx) bool {
+	term, _ := c.Env.Getenv("TERM_PROGRAM")
 	inVSCode := term == "vscode"
 	if !inVSCode {
-		for _, kv := range ssMiscBaseEnv(c) {
+		for _, kv := range ledger.SsMiscBaseEnv(c) {
 			k, _, _ := strings.Cut(kv, "=")
 			if strings.HasPrefix(strings.ToUpper(k), "VSCODE_") {
 				inVSCode = true
@@ -429,7 +333,7 @@ func ssVSCodeCLIPresent(c *ssCtx) bool {
 		return false
 	}
 	lower := func(k string) string {
-		v, _ := c.env.Getenv(k)
+		v, _ := c.Env.Getenv(k)
 		return pyx.HookLower(v)
 	}
 	bundle := lower("__CFBundleIdentifier")
@@ -453,135 +357,29 @@ func ssVSCodeCLIPresent(c *ssCtx) bool {
 
 // ---- baseline ----------------------------------------------------------------------------
 
-// ssStructuralIntervalS is structural_ledger.SNAPSHOT_INTERVAL_S.
-const ssStructuralIntervalS = 6 * 3600
-
 // ssEHBaseline is `_auto_capture_pristine_baseline()`: the structural-ledger
 // tick (throttled to 6 h), then the one-time snapshot_before.json. Both
 // measure the whole setup (measure_components, ss_struct_*).
-func ssEHBaseline(c *ssCtx) {
+func ssEHBaseline(c *settings.SsCtx) {
 	if ssStructuralTickDue(c) {
-		ssStructTick(c)
+		settings.SsStructTick(c)
 	}
-	if ssMiscExists(filepath.Join(c.snap, "snapshot_before.json")) {
+	if settings.SsMiscExists(filepath.Join(c.Snap, "snapshot_before.json")) {
 		return
 	}
-	ssStructCaptureReport(c)
+	settings.SsStructCaptureReport(c)
 }
 
 // ssStructuralTickDue is structural_ledger.session_start_tick's throttle:
 // true when it would call tick() (and so measure_components()).
-func ssStructuralTickDue(c *ssCtx) bool {
-	last, has, ok := ssStructuralLastEpoch(filepath.Join(c.snap, "prefix_history.jsonl"))
+func ssStructuralTickDue(c *settings.SsCtx) bool {
+	last, has, ok := settings.SsStructuralLastEpoch(filepath.Join(c.Snap, "prefix_history.jsonl"))
 	if !ok {
 		return false // an exception inside session_start_tick: None, no tick
 	}
-	haveBase := ssMiscExists(filepath.Join(c.snap, "structural_baseline.json"))
-	if haveBase && has && ssMiscNowS()-last < ssStructuralIntervalS {
+	haveBase := settings.SsMiscExists(filepath.Join(c.Snap, "structural_baseline.json"))
+	if haveBase && has && ssMiscNowS()-last < settings.SsStructuralIntervalS {
 		return false
 	}
 	return true
-}
-
-// ssStructuralLastEpoch is last_history_epoch(dir): (epoch, not None, ok);
-// ok=false where session_start_tick's except swallows an error.
-func ssStructuralLastEpoch(path string) (float64, bool, bool) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return 0, false, true // _read_jsonl's OSError: no rows
-	}
-	if !utf8.Valid(data) {
-		return 0, false, false // UnicodeDecodeError escapes _read_jsonl
-	}
-	var last any
-	have := false
-	for _, line := range splitLinesUniversal(string(data)) {
-		line = pyx.StripSpace(line)
-		if line == "" {
-			continue
-		}
-		v, err := pyx.JsonLoads(line)
-		if err == pyx.ErrPyJSONUnsure {
-			pyx.PtQFail("structural history line this port cannot judge")
-		}
-		if err != nil {
-			continue
-		}
-		last, have = v, true
-	}
-	if !have {
-		return 0, false, true
-	}
-	row, isObj := last.(pyx.JsonObj)
-	if !isObj {
-		return 0, false, false // rows[-1].get: AttributeError
-	}
-	ts, _ := pyx.JsonObjGet(row, "ts")
-	return ssStructuralToEpoch(ts)
-}
-
-var ssISORe = pyx.LazyRe(`^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?(?:([+-])(\d{2}):(\d{2}))?$`)
-
-// ssStructuralToEpoch is structural_ledger.to_epoch(ts): (epoch, not None, ok).
-func ssStructuralToEpoch(ts any) (float64, bool, bool) {
-	switch x := ts.(type) {
-	case nil:
-		return 0, false, true
-	case []any, pyx.JsonObj:
-		return 0, false, true // str(container) is no ISO date: ValueError -> None
-	case string:
-		s := strings.ReplaceAll(x, "Z", "+00:00")
-		m := ssISORe().FindStringSubmatch(s)
-		if m == nil {
-			pyx.PtQFail("structural history ts this port does not parse")
-		}
-		atoi := func(t string) int {
-			n := 0
-			for _, ch := range t {
-				n = n*10 + int(ch-'0')
-			}
-			return n
-		}
-		us := 0
-		if m[7] != "" {
-			frac := m[7] + strings.Repeat("0", 6-len(m[7]))
-			us = atoi(frac)
-		}
-		loc := time.UTC
-		if m[8] != "" {
-			if atoi(m[10]) > 59 {
-				pyx.PtQFail("structural history ts with an offset minute past 59")
-			}
-			if atoi(m[9]) > 23 {
-				return 0, false, true // offset not strictly inside a day: ValueError -> None
-			}
-			off := atoi(m[9])*3600 + atoi(m[10])*60
-			if m[8] == "-" {
-				off = -off
-			}
-			loc = time.FixedZone("", off)
-		}
-		mo, d, h, mi, sec := atoi(m[2]), atoi(m[3]), atoi(m[4]), atoi(m[5]), atoi(m[6])
-		if atoi(m[1]) < 1 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || sec > 59 {
-			return 0, false, true // ValueError -> None
-		}
-		t := time.Date(atoi(m[1]), time.Month(mo), d, h, mi, sec, us*1000, loc)
-		if t.Day() != d {
-			return 0, false, true // day out of range for month
-		}
-		return float64(t.UnixMicro()) / 1e6, true, true
-	}
-	f, st := pyx.FloatAny(ts) // int / float / bool
-	if st != pyx.FloatOK {
-		pyx.PtQFail("structural history ts of an unexpected type")
-	}
-	return f, true, true
-}
-
-// splitLinesUniversal is iterating a text-mode file: lines split at \n,
-// \r and \r\n (the terminators are dropped; strip() would drop them anyway).
-func splitLinesUniversal(s string) []string {
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	s = strings.ReplaceAll(s, "\r", "\n")
-	return strings.Split(s, "\n")
 }

@@ -19,11 +19,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func ucModSelftest() int {
-	out := ptTextStdout(os.Stdout)
+	out := checkpoint.PtTextStdout(os.Stdout)
 	if err := ucModSelftestRun(); err != nil {
 		_, _ = io.WriteString(out, "FAIL: "+err.Error()+"\n")
 		return 1

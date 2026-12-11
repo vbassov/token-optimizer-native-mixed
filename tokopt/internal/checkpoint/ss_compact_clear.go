@@ -1,13 +1,13 @@
-package main
+package checkpoint
 
 // ss_compact_clear.go: _sub_clear_compacted (SessionStart compact / clear):
 //
-//	measure._clear_resume_dedup_markers(session_id)      ssClearResumeDedup
+//	measure._clear_resume_dedup_markers(session_id)      SsClearResumeDedup
 //	read_cache.handle_clear_compacted(payload, quiet)     ssClearPlan.run
 //	  SessionStore(sid, busy_timeout_ms).reset_context_state()
 //	  session_store.mark_context_reset(sid)              ssMarkContextReset
 //	    _measure.context_reset_marker.publish            ssPublishReset
-//	    hook_provenance._exclusive                       ssResetLock (ss_compact_lock_*.go)
+//	    hook_provenance._exclusive                       settings.SsResetLock (ss_compact_lock_*.go)
 //
 // Everything the port cannot reproduce is decided before the first write
 // (ssPlanClear): a stale temp file publish's _clean would judge with
@@ -26,6 +26,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -39,14 +41,14 @@ const (
 	ssClearNoSID   = "[read_cache] --clear-compacted FAILED: no session_id in hook input; live session file_reads left intact (not cleared)\n"
 )
 
-func ssClearCompactedStep(c *ssCtx) {
-	nonEmpty := len(c.in) > 0
+func ssClearCompactedStep(c *settings.SsCtx) {
+	nonEmpty := len(c.In) > 0
 	var plan *ssClearPlan
 	if nonEmpty {
 		plan = ssPlanClear(c)
-		ssClearResumeDedup(c.env, c.in["session_id"])
+		SsClearResumeDedup(c.Env, c.In["session_id"])
 	}
-	if budget(c, 10, -1) < 0.1 {
+	if Budget(c, 10, -1) < 0.1 {
 		return
 	}
 	if !nonEmpty {
@@ -58,10 +60,10 @@ func ssClearCompactedStep(c *ssCtx) {
 
 // ---- resume dedup markers -------------------------------------------------------------------
 
-// ssClearResumeDedup is _clear_resume_dedup_markers(session_id): unlink every
+// SsClearResumeDedup is _clear_resume_dedup_markers(session_id): unlink every
 // QUALITY_CACHE_DIR/once-resume-<16 hex>-<safe sid>.json.
-func ssClearResumeDedup(e *platform.Env, v any) {
-	sid := ssSIDArg(v)
+func SsClearResumeDedup(e *platform.Env, v any) {
+	sid := SsSIDArg(v)
 	if sid == "" {
 		return
 	}
@@ -116,14 +118,14 @@ type ssClearPlan struct {
 }
 
 // ssPlanClear decides handle_clear_compacted(hook_input, quiet=True) read-only.
-func ssPlanClear(c *ssCtx) *ssClearPlan {
+func ssPlanClear(c *settings.SsCtx) *ssClearPlan {
 	var raw any = "unknown"
-	agent := pyx.PyTruthy(c.in["agent_id"])
+	agent := pyx.PyTruthy(c.In["agent_id"])
 	switch {
 	case agent:
-		raw = c.in["agent_id"]
-	case pyx.PyTruthy(c.in["session_id"]):
-		raw = c.in["session_id"]
+		raw = c.In["agent_id"]
+	case pyx.PyTruthy(c.In["session_id"]):
+		raw = c.In["session_id"]
 	}
 	sid, isStr := raw.(string)
 	if !isStr {
@@ -132,7 +134,7 @@ func ssPlanClear(c *ssCtx) *ssClearPlan {
 	if sid == "" || sid == "unknown" {
 		return &ssClearPlan{noSID: true}
 	}
-	busyRaw, set := c.env.Getenv("TOKEN_OPTIMIZER_CLEAR_COMPACTED_BUSY_TIMEOUT")
+	busyRaw, set := c.Env.Getenv("TOKEN_OPTIMIZER_CLEAR_COMPACTED_BUSY_TIMEOUT")
 	if !set {
 		busyRaw = "5000"
 	}
@@ -152,7 +154,7 @@ func ssPlanClear(c *ssCtx) *ssClearPlan {
 	}
 	p := &ssClearPlan{sid: sid, busyMS: int(busy), marker: !agent}
 	if p.marker {
-		ssPlanPublish(filepath.Join(c.snap, "tool-archive", sid))
+		ssPlanPublish(filepath.Join(c.Snap, "tool-archive", sid))
 	}
 	return p
 }
@@ -191,12 +193,12 @@ func ssMarkerText(data []byte) string {
 }
 
 // run is handle_clear_compacted after the plan.
-func (p *ssClearPlan) run(c *ssCtx) {
+func (p *ssClearPlan) run(c *settings.SsCtx) {
 	if p.noSID {
 		c.Warn(ssClearNoSID)
 		return
 	}
-	s := store.NewPtStore(c.snap, p.sid)
+	s := store.NewPtStore(c.Snap, p.sid)
 	s.BusyMS = p.busyMS
 	err := ssResetContextState(s)
 	s.Close()
@@ -255,8 +257,8 @@ func ssResetContextState(s *store.PtStore) error {
 
 // ssMarkContextReset is session_store.mark_context_reset(sid) for an id that
 // passed store.PtSessionIDOK (so _context_reset_marker always names a file).
-func ssMarkContextReset(c *ssCtx, sid string) {
-	marker := filepath.Join(c.snap, "tool-archive", sid, "context_reset_at")
+func ssMarkContextReset(c *settings.SsCtx, sid string) {
+	marker := filepath.Join(c.Snap, "tool-archive", sid, "context_reset_at")
 	held, err := ssPublishReset(marker, quality.PtQEpoch(time.Now()))
 	switch {
 	case err != nil:
@@ -278,7 +280,7 @@ func ssPublishReset(marker string, now float64) (bool, error) {
 		return false, err
 	}
 	sum := sha256.Sum256([]byte(marker))
-	release, held := ssResetLock(filepath.Join(root, fmt.Sprintf(".context-reset-guard-%x", sum[0]&15)), 2*time.Second)
+	release, held := settings.SsResetLock(filepath.Join(root, fmt.Sprintf(".context-reset-guard-%x", sum[0]&15)), 2*time.Second)
 	if !held {
 		return false, nil
 	}

@@ -8,7 +8,7 @@ package main
 //	_update (OS lock, load_ledger, corrupt move-aside, _merge_pending,
 //	         _write_atomic), _queue, _record_failed
 //
-// The lock is _exclusive (ssResetLock, ss_compact_lock_*.go: msvcrt-compatible
+// The lock is _exclusive (settings.SsResetLock, ss_compact_lock_*.go: msvcrt-compatible
 // byte-0 lock on Windows). Everything the record needs that could hand off
 // (the settings_key resolve) is planned before the settings write.
 
@@ -22,6 +22,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -128,11 +130,11 @@ type ssQBarRecord struct {
 
 // ssQBarPlanRecord plans record_written(facade, before, after, [cmd],
 // "setup_quality_bar") before the settings write.
-func ssQBarPlanRecord(c *ssCtx, before map[string]int, after pyx.JsonObj, cmd string) *ssQBarRecord {
-	sp := ssSettingsPath(c)
+func ssQBarPlanRecord(c *settings.SsCtx, before map[string]int, after pyx.JsonObj, cmd string) *ssQBarRecord {
+	sp := settings.SsSettingsPath(c)
 	return &ssQBarRecord{
-		ledger:   filepath.Join(ssHealDir(c), "hook_provenance.json"),
-		key:      strings.ReplaceAll(ssPyLower(ssResolveLoose(sp)), "/", `\`),
+		ledger:   filepath.Join(settings.SsHealDir(c), "hook_provenance.json"),
+		key:      strings.ReplaceAll(settings.SsPyLower(settings.SsResolveLoose(sp)), "/", `\`),
 		settings: sp,
 		contexts: ssQBarAddedContexts(before, after, cmd),
 	}
@@ -140,13 +142,13 @@ func ssQBarPlanRecord(c *ssCtx, before map[string]int, after pyx.JsonObj, cmd st
 
 // ssQBarRecordWritten is hook_provenance.record_written after a landed
 // write. It never raises (an aborted heal-log line is swallowed).
-func ssQBarRecordWritten(c *ssCtx, r *ssQBarRecord) {
-	defer platform.SwallowAs[ssHealAbort]()
+func ssQBarRecordWritten(c *settings.SsCtx, r *ssQBarRecord) {
+	defer platform.SwallowAs[settings.SsHealAbort]()
 	if r == nil {
 		return
 	}
 	if len(r.contexts) == 0 {
-		if ssLedgerHasPending(r.ledger) { // an earlier run's queued record lands now
+		if settings.SsLedgerHasPending(r.ledger) { // an earlier run's queued record lands now
 			ssQBarLedgerUpdate(r.ledger, nil)
 		}
 		return
@@ -156,12 +158,12 @@ func ssQBarRecordWritten(c *ssCtx, r *ssQBarRecord) {
 		source = ssQBarSource
 	}
 	status := "failed"
-	if ssHealEnsureDir(c) != "" {
+	if settings.SsHealEnsureDir(c) != "" {
 		now := json.Number(strconv.FormatInt(time.Now().Unix(), 10))
 		entries := pyx.JsonObj{}
 		for _, ctx := range r.contexts {
-			entries = quality.JsonObjSet(entries, ssSha256Hex(pyx.JsonDumps(ctx, true, false)),
-				pyx.JsonObj{{K: "source", V: source}, {K: "ts", V: now}, {K: "cmd", V: ssSha256Hex(ctx[3].(string))}})
+			entries = quality.JsonObjSet(entries, settings.SsSha256Hex(pyx.JsonDumps(ctx, true, false)),
+				pyx.JsonObj{{K: "source", V: source}, {K: "ts", V: now}, {K: "cmd", V: settings.SsSha256Hex(ctx[3].(string))}})
 		}
 		status = ssQBarRecordEntries(r.ledger, "contexts", r.key, entries)
 	}
@@ -170,7 +172,7 @@ func ssQBarRecordWritten(c *ssCtx, r *ssQBarRecord) {
 		if status == "queued" {
 			reason = "queued beside the ledger; lands with the next ledger write"
 		}
-		ssHealLog(c, "hook_provenance_record_failed", pyx.JsonObj{
+		settings.SsHealLog(c, "hook_provenance_record_failed", pyx.JsonObj{
 			{K: "source", V: source}, {K: "entries", V: len(r.contexts)}, {K: "queued", V: status == "queued"},
 			{K: "settings", V: r.settings}, {K: "reason", V: reason}})
 	}
@@ -186,7 +188,7 @@ func ssQBarRecordEntries(ledger, section, key string, entries pyx.JsonObj) strin
 		}
 		changed := false
 		for _, kv := range entries {
-			if !ssObjHas(target, kv.K) {
+			if !settings.SsObjHas(target, kv.K) {
 				target = quality.JsonObjSet(target, kv.K, kv.V)
 				changed = true
 			}
@@ -277,7 +279,7 @@ func ssQBarLoadLedger(path string) (pyx.JsonObj, string) {
 		}
 	}
 	valid := isObj && ssQBarIsOne(pyx.PtQGet(data, "version", nil)) &&
-		ssRecordsOK(pyx.PtQGet(data, "files", nil)) && ssRecordsOK(pyx.PtQGet(data, "contexts", pyx.JsonObj{}))
+		settings.SsRecordsOK(pyx.PtQGet(data, "files", nil)) && settings.SsRecordsOK(pyx.PtQGet(data, "contexts", pyx.JsonObj{}))
 	if valid {
 		_, ok1 := pyx.PtQGet(data, "contexts_seeded", pyx.JsonObj{}).(pyx.JsonObj)
 		_, ok2 := pyx.PtQGet(data, "seeded", pyx.JsonObj{}).(pyx.JsonObj)
@@ -299,9 +301,9 @@ func ssQBarLoadLedger(path string) (pyx.JsonObj, string) {
 	if !valid {
 		return ssQBarEmptyLedger(), "corrupt"
 	}
-	data = ssObjCopy(data)
+	data = settings.SsObjCopy(data)
 	for _, s := range []string{"seeded", "reported", "contexts", "contexts_seeded"} {
-		if !ssObjHas(data, s) {
+		if !settings.SsObjHas(data, s) {
 			data = quality.JsonObjSet(data, s, pyx.JsonObj{})
 		}
 	}
@@ -354,7 +356,7 @@ func ssQBarMergePending(path string, data pyx.JsonObj) (pyx.JsonObj, []string) {
 		}
 		sec, sOK := section.(string)
 		k, kOK := key.(string)
-		if !sOK || (sec != "files" && sec != "contexts") || !kOK || !ssRecordsOK(pyx.JsonObj{{K: k, V: entries}}) {
+		if !sOK || (sec != "files" && sec != "contexts") || !kOK || !settings.SsRecordsOK(pyx.JsonObj{{K: k, V: entries}}) {
 			merged = append(merged, p)
 			continue
 		}
@@ -364,7 +366,7 @@ func ssQBarMergePending(path string, data pyx.JsonObj) (pyx.JsonObj, []string) {
 			target = pyx.JsonObj{}
 		}
 		for _, kv := range entries.(pyx.JsonObj) {
-			if !ssObjHas(target, kv.K) {
+			if !settings.SsObjHas(target, kv.K) {
 				target = quality.JsonObjSet(target, kv.K, kv.V)
 			}
 		}
@@ -445,7 +447,7 @@ func ssQBarLedgerUpdateRaw(path string, mutate func(pyx.JsonObj) (pyx.JsonObj, b
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return false, false
 	}
-	release, held := ssResetLock(path+".flock", 2*time.Second)
+	release, held := settings.SsResetLock(path+".flock", 2*time.Second)
 	if !held {
 		return false, false
 	}
@@ -487,7 +489,7 @@ func ssQBarQueue(path, section, key string, entries pyx.JsonObj) bool {
 		digests = append(digests, kv.K)
 	}
 	sort.Strings(digests)
-	name := ssSha256Hex(pyx.JsonDumps([]any{section, key, digests}, true, false))
+	name := settings.SsSha256Hex(pyx.JsonDumps([]any{section, key, digests}, true, false))
 	qdir := path + ".pending"
 	if err := os.MkdirAll(qdir, 0o700); err != nil {
 		return false

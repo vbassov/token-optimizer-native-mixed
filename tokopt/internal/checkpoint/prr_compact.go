@@ -1,4 +1,4 @@
-package main
+package checkpoint
 
 // prr_compact.go: read_cache._scan_for_compaction with the boundary bookkeeping
 // (compact_markers.compact_boundary_id / should_invalidate_for_id) and the
@@ -13,7 +13,7 @@ package main
 //     <snap>/tool-archive/<sid>/context_reset_at (mark_context_reset).
 //
 // After the reset the read is judged against an empty ledger, which is what
-// the plan does with the view (see prrPlanReset).
+// the plan does with the view (see PrrPlanReset).
 
 import (
 	"bytes"
@@ -181,7 +181,7 @@ func prrCompactBoundaryID(line []byte, where string) (id string, sure bool) {
 	if !ptHasCompactMarker(line) {
 		return "", true
 	}
-	if !bytesValidUTF8(line) {
+	if !BytesValidUTF8(line) {
 		return "", false // errors="replace" decoding not followed
 	}
 	v, err := pyx.JsonLoads(string(line))
@@ -295,10 +295,10 @@ func prrShouldInvalidate(bid string, seen []string, newIDs *[]string, wm *[3]int
 	return true
 }
 
-// prrScanCompaction plans _scan_for_compaction(store, transcript): the cursor
+// PrrScanCompaction plans _scan_for_compaction(store, transcript): the cursor
 // JSON to store ("" = unchanged) and whether a boundary not acted on before
 // appeared. ok=false hands the read off.
-func prrScanCompaction(rawCursor any, haveCursor bool, transcript string) (cursor string, found, ok bool) {
+func PrrScanCompaction(rawCursor any, haveCursor bool, transcript string) (cursor string, found, ok bool) {
 	st, err := os.Stat(transcript)
 	if err != nil || !st.Mode().IsRegular() {
 		return "", false, true
@@ -417,28 +417,28 @@ func prrScanCompaction(rawCursor any, haveCursor bool, transcript string) (curso
 
 // ---- the reset -------------------------------------------------------------------
 
-// prrResetPlan is the reset a found boundary triggers.
-type prrResetPlan struct {
-	full bool // reset_context_state + mark_context_reset (else clear_file_entries)
+// PrrResetPlan is the reset a found boundary triggers.
+type PrrResetPlan struct {
+	Full bool // reset_context_state + mark_context_reset (else clear_file_entries)
 }
 
-// prrPlanReset records the reset and moves the view to what the store holds
+// PrrPlanReset records the reset and moves the view to what the store holds
 // after it: no ledger row, the next epoch, and (full) no cached content.
-func prrPlanReset(job *prrJob, view *prrView, in map[string]any) {
+func PrrPlanReset(job *PrrJob, view *PrrView, in map[string]any) {
 	full := !pyx.PyTruthy(in["agent_id"])
-	job.reset = &prrResetPlan{full: full}
-	view.entry = nil
+	job.Reset = &PrrResetPlan{Full: full}
+	view.Entry = nil
 	if full {
-		view.cached = nil
+		view.Cached = nil
 	}
-	view.epoch++ // bump_reset_epoch: '1' when absent, else CAST(value) + 1
+	view.Epoch++ // bump_reset_epoch: '1' when absent, else CAST(value) + 1
 }
 
 // run executes the reset in one transaction (conn.__exit__ commits or rolls
 // back); false = the store refused it.
-func (r *prrResetPlan) run(db *platform.SqlDB, snap, sid string) bool {
+func (r *PrrResetPlan) Run(db *platform.SqlDB, snap, sid string) bool {
 	stmts := []string{"DELETE FROM file_reads"}
-	if r.full {
+	if r.Full {
 		stmts = append(stmts, "DELETE FROM cached_content", "DELETE FROM command_outputs", "DELETE FROM command_run_streaks",
 			"DELETE FROM hint_serves",
 			"DELETE FROM session_meta WHERE key GLOB 'shadow_fr:*' OR key GLOB 'active_fr:*'")
@@ -455,7 +455,7 @@ func (r *prrResetPlan) run(db *platform.SqlDB, snap, sid string) bool {
 		_ = db.Rollback()
 		return false
 	}
-	if r.full {
+	if r.Full {
 		prrMarkContextReset(snap, sid)
 	}
 	return true
@@ -478,7 +478,7 @@ func prrMarkContextReset(snap, sid string) {
 		return
 	}
 	stripe := sha256.Sum256([]byte(marker))[0] & 15
-	held, release := prrExclusive(filepath.Join(root, fmt.Sprintf(".context-reset-guard-%x", stripe)), 2*time.Second)
+	held, release := PrrExclusive(filepath.Join(root, fmt.Sprintf(".context-reset-guard-%x", stripe)), 2*time.Second)
 	if !held {
 		fail("lock busy")
 		return
@@ -486,7 +486,7 @@ func prrMarkContextReset(snap, sid string) {
 	defer release()
 	prrCleanResetTmp(filepath.Dir(marker))
 	now := platform.PtNow()
-	if raw, err := os.ReadFile(marker); err == nil && bytesValidUTF8(raw) {
+	if raw, err := os.ReadFile(marker); err == nil && BytesValidUTF8(raw) {
 		if prev, err := strconv.ParseFloat(pyx.StripSpace(string(raw)), 64); err == nil && !math.IsNaN(prev) && !math.IsInf(prev, 0) {
 			now = max(now, prev)
 		}
@@ -534,7 +534,7 @@ func prrCleanResetTmp(dir string) {
 		if err != nil || !fi.Mode().IsRegular() {
 			continue
 		}
-		if float64(fi.ModTime().UnixNano())/1e9 < platform.PtNow()-86400 && prrOwnerIsGone(pid) {
+		if float64(fi.ModTime().UnixNano())/1e9 < platform.PtNow()-86400 && PrrOwnerIsGone(pid) {
 			_ = os.Remove(filepath.Join(dir, name))
 		}
 	}

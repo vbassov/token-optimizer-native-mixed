@@ -32,6 +32,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
@@ -60,39 +63,29 @@ var (
 	prrJSSuffixes   = map[string]bool{".js": true, ".jsx": true, ".ts": true, ".tsx": true, ".mjs": true, ".cjs": true, ".mts": true, ".cts": true}
 )
 
-// prrPeriphery is what _inject_periphery_skeletons writes.
-type prrPeriphery struct {
-	stdoutJSON string   // _emit_pretool_response(None, None, text)
-	shown      []string // the paths whose maps were included, in order
-	keys       []string // _marker_key("active_fr", p) per shown path
-	language   string
-	band       string
-	toolUseID  string
-}
-
 // prrPlanActive is the active-cohort test and serve of _first_read_compress.
 // served=false: the cohort is not served actively and the shadow path runs.
 // ok=false: hand off (the reason is noted).
-func prrPlanActive(job *prrJob, result *codesum.PrrSummary, filePath, language, band, content, toolUseID string) (served, ok bool) {
-	active, ok := ptV5Flag("v5_first_read_active", "TOKEN_OPTIMIZER_FIRST_READ_ACTIVE", true)
+func prrPlanActive(job *checkpoint.PrrJob, result *codesum.PrrSummary, filePath, language, band, content, toolUseID string) (served, ok bool) {
+	active, ok := codemap.PtV5Flag("v5_first_read_active", "TOKEN_OPTIMIZER_FIRST_READ_ACTIVE", true)
 	if !ok {
-		prrHandOff("flag")
+		codemap.PrrHandOff("flag")
 		return false, false
 	}
 	if !active || result.Text == "" {
 		return false, true
 	}
-	demoted, all, ok := prrDemotedCohorts(job.snap)
+	demoted, all, ok := prrDemotedCohorts(job.Snap)
 	if !ok {
-		prrHandOff("first_read_tripwire")
+		codemap.PrrHandOff("first_read_tripwire")
 		return false, false
 	}
 	if all || demoted[[2]string{language, band}] {
 		return false, true
 	}
-	enabled, ok := prrReviveEnabled(job.snap, language, band)
+	enabled, ok := prrReviveEnabled(job.Snap, language, band)
 	if !ok {
-		prrHandOff("first_read_revive")
+		codemap.PrrHandOff("first_read_revive")
 		return false, false
 	}
 	if enabled && !prrPlanRevive(job, result, filePath, language, band, content, toolUseID) { // prr_revive.go
@@ -102,7 +95,7 @@ func prrPlanActive(job *prrJob, result *codesum.PrrSummary, filePath, language, 
 	if !ok {
 		return false, false
 	}
-	job.periphery = p // nil: nothing to inject
+	job.Periphery = p // nil: nothing to inject
 	return true, true
 }
 
@@ -176,7 +169,7 @@ func prrDemotedCohorts(snap string) (demoted map[[2]string]bool, all, ok bool) {
 // prrPlanPeriphery is _serve_first_read_retarget / _inject_periphery_skeletons
 // up to its writes. nil with ok=true: the block is dropped (no relations, no
 // map, over the context cap) and nothing is written.
-func prrPlanPeriphery(job *prrJob, filePath, language, band, content, toolUseID string) (*prrPeriphery, bool) {
+func prrPlanPeriphery(job *checkpoint.PrrJob, filePath, language, band, content, toolUseID string) (*checkpoint.PrrPeriphery, bool) {
 	related, ok := prrOneHop(filePath, language, content)
 	if !ok {
 		return nil, false
@@ -205,24 +198,24 @@ func prrPlanPeriphery(job *prrJob, filePath, language, band, content, toolUseID 
 	if !prrNeedRedaction(job) { // _emit_pretool_response loads the custom redaction state
 		return nil, false
 	}
-	p := &prrPeriphery{shown: shown, language: language, band: band, toolUseID: toolUseID}
-	p.stdoutJSON = pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PreToolUse"}, {K: "additionalContext", V: text}}}}, true, false)
+	p := &checkpoint.PrrPeriphery{Shown: shown, Language: language, Band: band, ToolUseID: toolUseID}
+	p.StdoutJSON = pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PreToolUse"}, {K: "additionalContext", V: text}}}}, true, false)
 	for _, s := range shown {
 		safe, ok := redact.RedactCredentials(s, false)
 		if !ok {
-			prrHandOff(redact.RdRefusalTag())
+			codemap.PrrHandOff(redact.RdRefusalTag())
 			return nil, false
 		}
-		p.keys = append(p.keys, "active_fr:"+safe)
+		p.Keys = append(p.Keys, "active_fr:"+safe)
 	}
 	return p, true
 }
 
 // run writes what _inject_periphery_skeletons writes after its checks.
-func prrPeripheryRun(p *prrPeriphery, j *prrJob, db *platform.SqlDB, stdout io.Writer) {
-	_, _ = io.WriteString(stdout, p.stdoutJSON+"\n")
+func prrPeripheryRun(p *checkpoint.PrrPeriphery, j *checkpoint.PrrJob, db *platform.SqlDB, stdout io.Writer) {
+	_, _ = io.WriteString(stdout, p.StdoutJSON+"\n")
 	writeMarkers(p, db)
-	prrRecordExposures(j.snap, j.sid, p.toolUseID, p.shown, p.language, p.band)
+	prrRecordExposures(j.Snap, j.Sid, p.ToolUseID, p.Shown, p.Language, p.Band)
 }
 
 // writeMarkers stores one active_fr marker per shown file, all in one
@@ -230,15 +223,15 @@ func prrPeripheryRun(p *prrPeriphery, j *prrJob, db *platform.SqlDB, stdout io.W
 // When the transaction cannot start (the store stays locked past its busy
 // timeout), SQLite rolls it back on an error, or the commit fails, each key
 // is tried on its own, as the per-key commits did before.
-func writeMarkers(p *prrPeriphery, db *platform.SqlDB) {
+func writeMarkers(p *checkpoint.PrrPeriphery, db *platform.SqlDB) {
 	put := func(key string) error {
-		value := pyx.JsonDumps(pyx.JsonObj{{K: "ts", V: platform.PtNow()}, {K: "lang", V: p.language}, {K: "band", V: p.band}, {K: "resolved", V: int64(0)}}, true, false)
+		value := pyx.JsonDumps(pyx.JsonObj{{K: "ts", V: platform.PtNow()}, {K: "lang", V: p.Language}, {K: "band", V: p.Band}, {K: "resolved", V: int64(0)}}, true, false)
 		_, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", key, value)
 		return err
 	}
-	if len(p.keys) > 1 && !db.InTransaction() && db.Begin("BEGIN IMMEDIATE") == nil {
+	if len(p.Keys) > 1 && !db.InTransaction() && db.Begin("BEGIN IMMEDIATE") == nil {
 		whole := true
-		for _, key := range p.keys {
+		for _, key := range p.Keys {
 			if put(key) != nil && !db.InTransaction() {
 				whole = false
 				break
@@ -249,7 +242,7 @@ func writeMarkers(p *prrPeriphery, db *platform.SqlDB) {
 		}
 		_ = db.Rollback()
 	}
-	for _, key := range p.keys {
+	for _, key := range p.Keys {
 		if put(key) != nil {
 			_ = db.Rollback()
 			continue
@@ -328,7 +321,7 @@ func prrOneHop(filePath, language, content string) ([]string, bool) {
 			// A path that cannot be opened is never a periphery file, and its
 			// non-strict resolve() cannot equal an existing file's.
 			if st, err := os.Stat(clean); err == nil && !st.IsDir() {
-				prrHandOff("periphery_resolve")
+				codemap.PrrHandOff("periphery_resolve")
 				return nil, false
 			}
 			continue
@@ -366,7 +359,7 @@ func prrPeripheryEligible(cand, clean, real, targetReal string) (bool, bool) {
 	}
 	supported, ok := codesum.PrrStructureSupported(cand)
 	if !ok {
-		prrHandOff("structure_support")
+		codemap.PrrHandOff("structure_support")
 		return false, false
 	}
 	if !supported {
@@ -497,14 +490,14 @@ func prrModuleCandidates(module, base string) ([]string, bool) {
 	b := base
 	for _, p := range parts {
 		if !pyx.PtASCII(p) || !prrPlainComponent(p) {
-			prrHandOff("periphery_module") // a name the parser may have normalized, or Windows may respell
+			codemap.PrrHandOff("periphery_module") // a name the parser may have normalized, or Windows may respell
 			return nil, false
 		}
 		b = prrPathJoin(b, p)
 	}
 	withPy, ok := prrWithSuffix(b, ".py")
 	if !ok {
-		prrHandOff("periphery_module")
+		codemap.PrrHandOff("periphery_module")
 		return nil, false
 	}
 	return []string{withPy, prrPathJoin(b, "__init__.py")}, true
@@ -516,7 +509,7 @@ func prrModuleCandidates(module, base string) ([]string, bool) {
 func prrPythonSearchRoots(filePath string) ([]string, bool) {
 	cwd, err := os.Getwd()
 	if err != nil {
-		prrHandOff("periphery_cwd")
+		codemap.PrrHandOff("periphery_cwd")
 		return nil, false
 	}
 	roots := []string{filepath.Dir(filePath), cwd}
@@ -535,7 +528,7 @@ func prrPythonSearchRoots(filePath string) ([]string, bool) {
 	for _, r := range roots {
 		real, ok := platform.ResolveExisting(filepath.Clean(r))
 		if !ok {
-			prrHandOff("periphery_cwd")
+			codemap.PrrHandOff("periphery_cwd")
 			return nil, false
 		}
 		if !seen[real] {
@@ -586,14 +579,14 @@ func prrJSSpecCandidates(spec, base string) ([]string, bool) {
 			continue // pathlib drops "." components
 		}
 		if !prrPlainComponent(part) {
-			prrHandOff("periphery_spec")
+			codemap.PrrHandOff("periphery_spec")
 			return nil, false
 		}
 		target = prrPathJoin(target, part)
 	}
 	suffix := prrNameSuffix(codesum.PrrBaseName(target))
 	if !pyx.PtASCII(suffix) {
-		prrHandOff("periphery_spec")
+		codemap.PrrHandOff("periphery_spec")
 		return nil, false
 	}
 	if prrJSSuffixes[strings.ToLower(suffix)] {
@@ -603,7 +596,7 @@ func prrJSSpecCandidates(spec, base string) ([]string, bool) {
 	for _, ext := range prrJSExtProbe {
 		c, ok := prrWithSuffix(target, ext)
 		if !ok {
-			prrHandOff("periphery_spec") // with_suffix's ValueError empties the whole result
+			codemap.PrrHandOff("periphery_spec") // with_suffix's ValueError empties the whole result
 			return nil, false
 		}
 		out = append(out, c)
@@ -714,7 +707,7 @@ func prrSummarizeFile(raw string, budget *prrRelatedBudget) (*codesum.PrrSummary
 func prrSummarizeText(raw, text string) (*codesum.PrrSummary, bool) {
 	s, ok := codesum.PrrSummarize(raw, text, 0, 0, pyx.PtEstimateTokens(text), int64(len(text)))
 	if !ok {
-		prrHandOff("periphery_structure")
+		codemap.PrrHandOff("periphery_structure")
 		return nil, false
 	}
 	return s, true

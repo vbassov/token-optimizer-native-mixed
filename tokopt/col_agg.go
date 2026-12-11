@@ -12,6 +12,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -122,9 +125,9 @@ func colMigrateModelDaily(e *store.ColEnv, db *platform.SqlDB) {
 		return
 	}
 	if !e.Quiet {
-		colEnvPrint(e, "[Token Optimizer] Migrated model_daily for corrected model attribution.")
-		colEnvPrint(e, "  New sessions will have correct model mix. For full historical accuracy:")
-		colEnvPrint(e, colMeasureHint("  python3 measure.py collect --rebuild"))
+		ledger.ColEnvPrint(e, "[Token Optimizer] Migrated model_daily for corrected model attribution.")
+		ledger.ColEnvPrint(e, "  New sessions will have correct model mix. For full historical accuracy:")
+		ledger.ColEnvPrint(e, colMeasureHint("  python3 measure.py collect --rebuild"))
 	}
 }
 
@@ -137,10 +140,10 @@ func colMigrateModelDaily(e *store.ColEnv, db *platform.SqlDB) {
 func colMeasureHint(text string) string {
 	cli, ok := "", false
 	if platform.PtPluginRoot != "" {
-		cli, ok = rpMeasureCLI(platform.PtPluginRoot)
+		cli, ok = settings.RpMeasureCLI(platform.PtPluginRoot)
 	}
 	if !ok {
-		cli = ptShellPath(rpBinPath(platform.PtPluginRoot))
+		cli = settings.PtShellPath(settings.RpBinPath(platform.PtPluginRoot))
 	}
 	return strings.ReplaceAll(text, "python3 measure.py", cli)
 }
@@ -184,8 +187,8 @@ func colMigrateStreamingDedup(e *store.ColEnv, db *platform.SqlDB) {
 			return err
 		}
 		if !e.Quiet {
-			colEnvPrint(e, "[Token Optimizer] Migrated to v5.4.9 streaming-aware token counting.")
-			colEnvPrint(e, "  Old session data cleared; recorded savings kept, duplicates removed. Your next session will rebuild automatically.")
+			ledger.ColEnvPrint(e, "[Token Optimizer] Migrated to v5.4.9 streaming-aware token counting.")
+			ledger.ColEnvPrint(e, "  Old session data cleared; recorded savings kept, duplicates removed. Your next session will rebuild automatically.")
 		}
 		return nil
 	}()

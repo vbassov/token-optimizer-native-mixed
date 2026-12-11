@@ -18,6 +18,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -29,46 +35,6 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// mcBroken is the panic value of mcFail: input Python itself would crash on
-// (a traceback). After the cut-over a clear message and exit 1 replace it.
-type mcBroken struct{ why string }
-
-// mcFail ends an mcRun command with "[Token Optimizer] error: why" on stderr
-// and exit 1, nothing on stdout.
-func mcFail(why string) { panic(mcBroken{why}) }
-
-// mcPanicWhy is the hand-off reason of a recovered panic.
-func mcPanicWhy(r any) string {
-	switch v := r.(type) {
-	case pyx.PtQUnsure:
-		return v.Why
-	case store.ColHandoff:
-		return v.Why
-	case mcBroken:
-		return v.why
-	case dbcore.DkModExc:
-		return "a Python " + v.Class + " this port does not word"
-	case dbcore.SsStructRaise:
-		return "a Python exception (" + v.What + ") this port does not word"
-	case store.ColDBError:
-		return "a trends.db error (" + v.Err.Error() + ")"
-	case error:
-		return "an internal error (" + v.Error() + ")"
-	}
-	if pyx.AvWhy != "" {
-		return pyx.AvWhy
-	}
-	return "an internal error"
-}
-
-// mcEnvWhy names why quality.PtQualityEnvLive refused this process.
-func mcEnvWhy() string {
-	if !platform.PtLocalHost() {
-		return avWhyRemoteHost
-	}
-	return "a Claude home that does not resolve"
-}
-
 // mcRun runs fn with a live environment and flushes its output.
 func mcRun(fn func(e *platform.Env, out *strings.Builder) int) (code int) {
 	var out strings.Builder
@@ -76,9 +42,9 @@ func mcRun(fn func(e *platform.Env, out *strings.Builder) int) (code int) {
 		if r := recover(); r != nil {
 			switch b := r.(type) {
 			case pyx.PtQUnsure:
-				code = avNoPort(b.Why)
-			case mcBroken:
-				_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: "+b.why+"\n")
+				code = keepwarm.AvNoPort(b.Why)
+			case keepwarm.McBroken:
+				_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: "+b.Why+"\n")
 				code = 1
 			default:
 				panic(r)
@@ -86,12 +52,12 @@ func mcRun(fn func(e *platform.Env, out *strings.Builder) int) (code int) {
 			return
 		}
 		if out.Len() > 0 {
-			_, _ = io.WriteString(ptTextStdout(os.Stdout), out.String())
+			_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), out.String())
 		}
 	}()
 	e, ok := quality.PtQualityEnvLive(time.Now())
 	if !ok {
-		return avNoPort(mcEnvWhy())
+		return keepwarm.AvNoPort(keepwarm.McEnvWhy())
 	}
 	return fn(e, &out)
 }
@@ -112,7 +78,7 @@ func mcCaptureBudget(args []string) float64 {
 		}
 		break
 	}
-	return pcCaptureBudgetS
+	return checkpoint.PcCaptureBudgetS
 }
 
 func runCompactCaptureCmd(args []string) (code int) {
@@ -124,20 +90,20 @@ func runCompactCaptureCmd(args []string) (code int) {
 	}
 	in := map[string]any{}
 	if st, err := os.Stdin.Stat(); err == nil && st.Mode()&os.ModeCharDevice == 0 {
-		raw := readHookInput(os.Stdin, pcMeasureStdinCap, hookStdinSilence, hookStdinTotal)
-		v, why := mcHookPayload(raw.buf)
+		raw := codemap.ReadHookInput(os.Stdin, pcMeasureStdinCap, codemap.HookStdinSilence, codemap.HookStdinTotal)
+		v, why := mcHookPayload(raw.Buf)
 		if why != "" {
-			return avNoPort(why)
+			return keepwarm.AvNoPort(why)
 		}
 		in = v
 	}
 	return mcRun(func(e *platform.Env, out *strings.Builder) int {
 		j := mcPlanCapture(e, in, trigger)
 		if j == nil {
-			return avNoPort(platform.PtHandOffReason("a hook payload this port cannot judge"))
+			return keepwarm.AvNoPort(platform.PtHandOffReason("a hook payload this port cannot judge"))
 		}
 		path := mcCapture(j, mcCaptureBudget(args))
-		if path != "" && !containsStr(args, "--quiet") {
+		if path != "" && !settings.ContainsStr(args, "--quiet") {
 			out.WriteString("[Token Optimizer] Checkpoint saved: " + path + "\n")
 		}
 		return 0
@@ -210,57 +176,57 @@ func mcPyTypeName(v any) string {
 // path that does not exist yet resolves as Path.resolve() does and takes the
 // placeholder checkpoint; with no transcript path the session's own transcript
 // is inferred, and with none at all the placeholder is written too.
-func mcPlanCapture(e *platform.Env, in map[string]any, trigger string) *pcCaptureJob {
-	transcript, ok1 := pcCaptureText(in, "transcript_path")
-	sid, ok2 := pcCaptureText(in, "session_id")
+func mcPlanCapture(e *platform.Env, in map[string]any, trigger string) *checkpoint.PcCaptureJob {
+	transcript, ok1 := checkpoint.PcCaptureText(in, "transcript_path")
+	sid, ok2 := checkpoint.PcCaptureText(in, "session_id")
 	if !ok1 || !ok2 {
 		platform.PtHandOff("a transcript_path or session_id that is not a str")
 		return nil
 	}
 	var once sync.Once
 	e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
-	j := &pcCaptureJob{e: e}
+	j := &checkpoint.PcCaptureJob{E: e}
 	if transcript == "" {
-		j.args = quality.InferredCaptureArgs(e, sid, trigger)
+		j.Args = quality.InferredCaptureArgs(e, sid, trigger)
 	} else {
 		file, inside := quality.ConfineTranscriptPathOpt(e, transcript, true)
 		if !inside {
-			j.noticeGuard()
-			j.outside = true
+			j.NoticeGuard()
+			j.Outside = true
 			return j
 		}
 		var cache pyx.JsonObj
 		if quality.PtQExists(file) {
 			cache = quality.PtQReadQualityCache(quality.CachePathFor(e, file))
 		}
-		j.args = quality.PtQCaptureArgs{Transcript: transcript, SessionID: sid, Trigger: trigger, Cache: cache,
+		j.Args = quality.PtQCaptureArgs{Transcript: transcript, SessionID: sid, Trigger: trigger, Cache: cache,
 			ParseCold: true, ResolveMissing: true}
 	}
-	if quality.CompactCapture(e, j.args, true) == "" {
-		j.noticeGuard()
+	if quality.CompactCapture(e, j.Args, true) == "" {
+		j.NoticeGuard()
 	}
 	return j
 }
 
-// mcCapture is pcCaptureJob.run keeping the checkpoint path. Past the plan
+// mcCapture is checkpoint.PcCaptureJob.run keeping the checkpoint path. Past the plan
 // nothing is handed off: cli.py swallows every error and exits 0.
-func mcCapture(j *pcCaptureJob, budget float64) (path string) {
+func mcCapture(j *checkpoint.PcCaptureJob, budget float64) (path string) {
 	defer func() { _ = recover() }()
 	redact.RdCustomReset()
 	var once sync.Once
-	status := j.e.RedactStatus
+	status := j.E.RedactStatus
 	if status != nil {
-		j.e.RedactStatus = func() { once.Do(status) }
+		j.E.RedactStatus = func() { once.Do(status) }
 	}
-	dl := startPtDeadline(budget, io.Discard)
-	defer cancel(dl)
-	if j.outside {
-		_ = os.MkdirAll(quality.CheckpointDir(j.e), 0o777) // compact_capture makes it before confining
+	dl := checkpoint.StartPtDeadline(budget, io.Discard)
+	defer checkpoint.Cancel(dl)
+	if j.Outside {
+		_ = os.MkdirAll(quality.CheckpointDir(j.E), 0o777) // compact_capture makes it before confining
 	} else {
-		path = quality.CompactCapture(j.e, j.args, false)
+		path = quality.CompactCapture(j.E, j.Args, false)
 	}
-	if path == "" && j.e.RedactStatus != nil {
-		j.e.RedactStatus()
+	if path == "" && j.E.RedactStatus != nil {
+		j.E.RedactStatus()
 	}
 	return path
 }
@@ -359,7 +325,7 @@ func mcParseAwareISO(s string) (time.Time, bool) {
 
 func runCheckpointStats(args []string) int {
 	days := 7
-	asJSON := containsStr(args, "--json")
+	asJSON := settings.ContainsStr(args, "--json")
 	for i := 0; i < len(args); i++ {
 		if args[i] == "--days" && i+1 < len(args) {
 			if n, err := strconv.Atoi(pyx.StripSpace(args[i+1])); err == nil {
@@ -390,7 +356,7 @@ func runCheckpointStats(args []string) int {
 			recent++
 			trigger, isStr := pyx.PtQGet(ev.obj, "trigger", "unknown").(string)
 			if !isStr {
-				mcFail("checkpoint event log entry whose trigger is not a string")
+				ledger.McFail("checkpoint event log entry whose trigger is not a string")
 			}
 			byTrigger[trigger]++
 			if pyx.PtQTruthy(pyx.PtQGet(ev.obj, "quality_unmeasured", nil)) {
@@ -412,7 +378,7 @@ func runCheckpointStats(args []string) int {
 		}
 		sort.Strings(triggers)
 		raw, _ := e.Getenv("TOKEN_OPTIMIZER_CHECKPOINT_TELEMETRY")
-		enabled := containsStr([]string{"1", "true", "yes", "on"}, strings.ToLower(raw))
+		enabled := settings.ContainsStr([]string{"1", "true", "yes", "on"}, strings.ToLower(raw))
 		if asJSON {
 			counts := pyx.JsonObj{}
 			for _, t := range triggers {
@@ -456,8 +422,8 @@ func runCheckpointStats(args []string) int {
 		}
 		if len(lastObj) > 0 {
 			line("  Last event:")
-			line("    " + upsFmtAny(pyx.PtQGet(lastObj, "timestamp", nil)) + "  " + upsFmtAny(pyx.PtQGet(lastObj, "trigger", nil)) +
-				"  session=" + upsFmtAny(pyx.PtQGet(lastObj, "session_id", nil)))
+			line("    " + checkpoint.UpsFmtAny(pyx.PtQGet(lastObj, "timestamp", nil)) + "  " + checkpoint.UpsFmtAny(pyx.PtQGet(lastObj, "trigger", nil)) +
+				"  session=" + checkpoint.UpsFmtAny(pyx.PtQGet(lastObj, "session_id", nil)))
 		}
 		return 0
 	})
@@ -610,7 +576,7 @@ func mcIsDigits(s string) bool {
 }
 
 func runResumeLean(args []string) int {
-	asJSON := containsStr(args, "--json")
+	asJSON := settings.ContainsStr(args, "--json")
 	target, days := "", 30
 	hasTarget := false
 	for i, a := range args {
@@ -665,10 +631,10 @@ func runResumeLean(args []string) int {
 				if len(n) < 2 {
 					n = " " + n
 				}
-				out.WriteString("  " + n + ". [" + upsFmtAny(c.date) + "] " +
+				out.WriteString("  " + n + ". [" + checkpoint.UpsFmtAny(c.date) + "] " +
 					mcPadRight(pyx.RuneHead(quality.PtQStripANSI(topic), 60), 60) + " (" + cp + ", " + pyx.RuneHead(c.sid, 8) + ")\n")
 			}
-			out.WriteString(mcCmdText(dbcore.ExFindPluginRoot(), "  Reopen:  measure.py resume-lean <#|session_id> --print\n"+
+			out.WriteString(keepwarm.McCmdText(dbcore.ExFindPluginRoot(), "  Reopen:  measure.py resume-lean <#|session_id> --print\n"+
 				"  Seed a fresh session:  claude \"$(measure.py resume-lean <#> --print)\"\n"))
 			return 0
 		}

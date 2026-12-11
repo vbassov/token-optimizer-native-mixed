@@ -20,6 +20,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	qualitypkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -88,7 +92,7 @@ func dbPlanAsInt(v any, what string) int64 {
 	return n.I
 }
 
-func dbPlanComma(n int64) string { return dbDetectComma(n) }
+func dbPlanComma(n int64) string { return ledger.DbDetectComma(n) }
 
 func dbPlanItoa(n int64) string { return strconv.FormatInt(n, 10) }
 
@@ -96,7 +100,7 @@ func dbPlanItoa(n int64) string { return strconv.FormatInt(n, 10) }
 func dbPlanJoinNames(names []any) string {
 	parts := make([]string, len(names))
 	for i, n := range names {
-		parts[i] = colStripANSI(dbPlanStr(n))
+		parts[i] = ledger.ColStripANSI(dbPlanStr(n))
 	}
 	return strings.Join(parts, ", ")
 }
@@ -130,9 +134,9 @@ func dbPlanMust(o pyx.JsonObj, key string) any {
 
 func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) string {
 	b := &dbPlanBuckets{}
-	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
-		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
-	cli := func() string { return ssMeasureCLI(sc) }
+	sc := &settings.SsCtx{In: map[string]any{}, Now: c.Now(), Plan: settings.HookPlan{Root: c.PluginRoot},
+		Home: c.ClaudeDir, Snap: c.SnapshotDir, Env: c.Env}
+	cli := func() string { return settings.SsMeasureCLI(sc) }
 
 	// Rule 1: MEMORY.md over 200 lines.
 	mem := dbPlanDictGet(comps, "memory_md")
@@ -339,7 +343,7 @@ func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) strin
 			opus := float64(dbPlanIntGet(mix, "opus", 0)) / float64(total) * 100
 			haiku := float64(dbPlanIntGet(mix, "haiku", 0)) / float64(total) * 100
 			if opus > 50 && haiku < 15 {
-				if pyx.PtQTruthy(defaultModel) && ssPyLowerContains(dbPlanStr(defaultModel), "opus") && !dbPlanRoutingElsewhere(c) {
+				if pyx.PtQTruthy(defaultModel) && settings.SsPyLowerContains(dbPlanStr(defaultModel), "opus") && !dbPlanRoutingElsewhere(c) {
 					dm := dbPlanStr(defaultModel)
 					b.quick = append(b.quick,
 						"**Remove hardcoded model from settings.json (`\"model\": \""+dm+"\"`)**: "+
@@ -378,7 +382,7 @@ func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) strin
 		}
 	}
 	if missing {
-		installed, err := ssPluginInstalled(sc)
+		installed, err := settings.SsPluginInstalled(sc)
 		if err != nil {
 			pyx.PtQFail("db_plan_plugin_installed_raised")
 		}
@@ -389,7 +393,7 @@ func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) strin
 					"Run `"+cli()+" setup-hook`. "+
 					"This enables the Trends tab (which skills you actually use, model mix, daily patterns) "+
 					"and the Health tab (stale sessions, version checks). Without it, you only get data "+
-					"from manual `"+mcCmdText(c.PluginRoot, "measure.py")+" collect` runs. The hook runs automatically after every session "+
+					"from manual `"+keepwarm.McCmdText(c.PluginRoot, "measure.py")+" collect` runs. The hook runs automatically after every session "+
 					"(~2 seconds, no background process).")
 		}
 	}
@@ -397,14 +401,14 @@ func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) strin
 	// Rule 9: broken skill symlinks (iterdir order).
 	skillsDir := filepath.Join(c.ClaudeDir, "skills")
 	var broken []string
-	if ssStructExists(skillsDir) {
-		names, ok := ssStructListDir(skillsDir)
+	if settings.SsStructExists(skillsDir) {
+		names, ok := settings.SsStructListDir(skillsDir)
 		if !ok {
 			pyx.PtQFail("db_plan_skills_iterdir") // OSError escapes
 		}
 		for _, n := range names {
 			p := filepath.Join(skillsDir, n)
-			if ssStructIsLink(p) && !ssStructExists(p) {
+			if settings.SsStructIsLink(p) && !settings.SsStructExists(p) {
 				broken = append(broken, n)
 			}
 		}
@@ -592,7 +596,7 @@ func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) strin
 			where+
 			"Run /compact proactively when the conversation gets long or the topic changes, "+
 			"and use `/autocompact <tokens>` to pull the line in for a model. "+
-			"`"+mcCmdText(c.PluginRoot, "measure.py")+" compact-advice` replays your own session history to estimate "+
+			"`"+keepwarm.McCmdText(c.PluginRoot, "measure.py")+" compact-advice` replays your own session history to estimate "+
 			"whether compacting earlier would save tokens.",
 		"**Use /clear between unrelated topics**: "+
 			"Each message re-sends your entire config stack. Starting fresh with /clear "+
@@ -622,7 +626,7 @@ func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) strin
 
 // dbPlanRoutingElsewhere is lifecycle._model_routing_handled_elsewhere().
 func dbPlanRoutingElsewhere(c *dbcore.DbCtx) bool {
-	switch ssStructLower(pyx.StripSpace(c.Getenv("TOKEN_OPTIMIZER_SKIP_MODEL_PIN_HINT"))) {
+	switch settings.SsStructLower(pyx.StripSpace(c.Getenv("TOKEN_OPTIMIZER_SKIP_MODEL_PIN_HINT"))) {
 	case "1", "true", "yes":
 		return true
 	}
@@ -635,7 +639,7 @@ func dbPlanRoutingElsewhere(c *dbcore.DbCtx) bool {
 		return false
 	}
 	for _, kv := range plugins {
-		if pyx.PtQTruthy(kv.V) && ssPyLowerContains(strings.SplitN(kv.K, "@", 2)[0], "router") {
+		if pyx.PtQTruthy(kv.V) && settings.SsPyLowerContains(strings.SplitN(kv.K, "@", 2)[0], "router") {
 			return true
 		}
 	}

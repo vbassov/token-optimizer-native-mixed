@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package checkpoint
 
 // prr_compact_windows.go: the Windows pieces of the context-reset marker
 // publish: hook_provenance._exclusive (an msvcrt.locking byte-0 lock on a lock
@@ -14,10 +14,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// prrExclusive is `with _exclusive(path, timeout) as held`: held=false when the
+// PrrExclusive is `with _exclusive(path, timeout) as held`: held=false when the
 // lock stays busy past the timeout or the lock file cannot be used. release
 // must be called when held.
-func prrExclusive(path string, timeout time.Duration) (held bool, release func()) {
+func PrrExclusive(path string, timeout time.Duration) (held bool, release func()) {
 	if _, err := os.Lstat(path); err == nil {
 		if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
 			return false, nil
@@ -48,9 +48,9 @@ func prrExclusive(path string, timeout time.Duration) (held bool, release func()
 	}
 }
 
-// prrOwnerIsGone is lease_candidate_cleanup.owner_is_gone(pid): an unknown
+// PrrOwnerIsGone is lease_candidate_cleanup.owner_is_gone(pid): an unknown
 // answer counts as alive.
-func prrOwnerIsGone(pid int64) bool {
+func PrrOwnerIsGone(pid int64) bool {
 	if pid <= 0 || pid > 0xFFFFFFFF {
 		return false
 	}

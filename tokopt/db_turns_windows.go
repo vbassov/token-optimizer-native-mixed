@@ -22,6 +22,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -75,8 +78,8 @@ func dbTurnsBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 					break
 				}
 				session := dbTrendsDict(s)
-				key := ssStructObjVal(session, "session_key")
-				path := ssStructObjVal(session, "jsonl_path")
+				key := settings.SsStructObjVal(session, "session_key")
+				path := settings.SsStructObjVal(session, "jsonl_path")
 				if !pyx.PtQTruthy(key) || !pyx.PtQTruthy(path) {
 					continue
 				}
@@ -104,7 +107,7 @@ func dbTurnsBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 				if st.Size() > maxBytes {
 					continue
 				}
-				turns, ok := colTurns(e, p)
+				turns, ok := keepwarm.ColTurns(e, p)
 				if !ok {
 					pyx.PtQFail("db_turns_turns_unavailable") // Python parses the transcript itself
 				}

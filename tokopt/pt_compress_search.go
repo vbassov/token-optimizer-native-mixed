@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
@@ -74,7 +76,7 @@ func ptExplicitlyTargeted(re *ptSearchRegexps, command string) (map[string]bool,
 	locks, minified := false, false
 	var toks []string
 	if command != "" {
-		t, err := ptShlexSplit(command)
+		t, err := settings.PtShlexSplit(command)
 		if err != nil {
 			t = strings.FieldsFunc(command, pyx.IsPySpace)
 		}

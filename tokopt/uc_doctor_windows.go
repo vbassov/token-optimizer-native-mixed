@@ -16,6 +16,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -46,10 +49,10 @@ func runDoctor(args []string) int { return avRun(args, ucDoctorRun) }
 func ucDoctorRun(x *avCtx, args []string) int {
 	d := &ucDoctor{x: x}
 	c := x.c
-	settings := quality.ReadSettingsJSON(c.env)
+	settings := quality.ReadSettingsJSON(c.Env)
 
-	isPlugin := ucPluginCached(c.env.ClaudeDir)
-	isSkill := quality.PtQExists(filepath.Join(c.env.ClaudeDir, "skills", "token-optimizer"))
+	isPlugin := ucPluginCached(c.Env.ClaudeDir)
+	isSkill := quality.PtQExists(filepath.Join(c.Env.ClaudeDir, "skills", "token-optimizer"))
 	switch {
 	case isPlugin:
 		d.add(true, "Install", "plugin mode")
@@ -59,16 +62,16 @@ func ucDoctorRun(x *avCtx, args []string) int {
 		d.add(false, "Install", "not detected (install the plugin)")
 	}
 	d.add(true, "tokopt", "native binary")
-	window, source := quality.DetectContextWindow(c.env)
+	window, source := quality.DetectContextWindow(c.Env)
 	d.add(true, "Context window", avFmtWindow(window)+" detected ("+source+")")
 
 	switch {
 	case ucSessionEndInSettings(c, settings):
 		d.add(true, "SessionEnd hook", "active (settings.json)")
-	case ssIsPluginInstalled(c) || mcHookInstalled(c, settings):
+	case settingspkg.SsIsPluginInstalled(c) || mcHookInstalled(c, settings):
 		d.add(true, "SessionEnd hook", "active (plugin hooks.json)")
 	default:
-		d.add(false, "SessionEnd hook", mcHint(c, "missing (fix: python3 measure.py setup-hook)"))
+		d.add(false, "SessionEnd hook", settingspkg.McHint(c, "missing (fix: python3 measure.py setup-hook)"))
 	}
 	if status, detail, has := ucToolSearch(settings); has {
 		d.add(status, "Tool search", detail)
@@ -87,14 +90,14 @@ func ucDoctorRun(x *avCtx, args []string) int {
 	if st, err := os.Stat(x.db.DashboardPath); err == nil {
 		d.add(true, "Dashboard", "fresh ("+ucAge(st.ModTime())+")")
 	} else {
-		d.add(false, "Dashboard", mcHint(c, "not generated (fix: python3 measure.py dashboard)"))
+		d.add(false, "Dashboard", settingspkg.McHint(c, "not generated (fix: python3 measure.py dashboard)"))
 	}
 
 	d.total++
 	d.checks = append(d.checks, ucAutocompact(settings))
 	d.score++ // explain-only: it counts whatever it says
 
-	if broken := ucBrokenSymlinks(filepath.Join(c.env.ClaudeDir, "skills")); len(broken) == 0 {
+	if broken := ucBrokenSymlinks(filepath.Join(c.Env.ClaudeDir, "skills")); len(broken) == 0 {
 		d.add(true, "Symlinks", "no broken symlinks")
 	} else {
 		d.add(false, "Symlinks", strconv.Itoa(len(broken))+" broken: "+strings.Join(broken[:min(5, len(broken))], ", "))
@@ -108,14 +111,14 @@ func ucDoctorRun(x *avCtx, args []string) int {
 	d.daemon()
 	d.healRows()
 
-	if containsStr(args, "--json") {
+	if settingspkg.ContainsStr(args, "--json") {
 		list := make([]any, len(d.checks))
 		for i, k := range d.checks {
 			list[i] = pyx.JsonObj{{K: "status", V: k.status}, {K: "name", V: k.name}, {K: "detail", V: k.detail}}
 		}
 		result := pyx.JsonObj{{K: "score", V: int64(d.score)}, {K: "total", V: int64(d.total)}, {K: "checks", V: list},
 			{K: "subagent_cache", V: subagentBlock(x)}}
-		if recs := mcRecsBlock(x.sc); recs != nil {
+		if recs := ledger.McRecsBlock(x.sc); recs != nil {
 			result = append(result, pyx.JsonKV{K: "usage_recommendations", V: recs})
 		}
 		c.Print(quality.JsonDumpsIndent(result, true))
@@ -141,9 +144,9 @@ func (d *ucDoctor) print() {
 	}
 	ucOptional(func() { d.subagentRow() })
 	ucOptional(func() {
-		items, _ := pyx.PtQGet(mcRecsBlock(d.x.sc), "items", nil).([]any)
+		items, _ := pyx.PtQGet(ledger.McRecsBlock(d.x.sc), "items", nil).([]any)
 		for _, it := range items {
-			line, ok, err := mcRecsItemLine(it)
+			line, ok, err := ledger.McRecsItemLine(it)
 			if err != nil {
 				return
 			}
@@ -198,14 +201,14 @@ func (d *ucDoctor) subagentRow() {
 	}
 	c.Print("        Subagent cache: " + detail)
 	rec, _ := pyx.PtQGet(block, "recommendation", nil).(pyx.JsonObj)
-	if line := str(rec, "line"); line != "" && line != reason && !mcRecsCovers(d.x.sc, "subagent_cache") {
+	if line := str(rec, "line"); line != "" && line != reason && !ledger.McRecsCovers(d.x.sc, "subagent_cache") {
 		c.Print("          advice: " + line)
 	}
 	if hint := str(block, "hint"); hint != "" {
 		c.Print("          note: " + hint)
 	}
 	if state == "set" {
-		c.Print("        Undo: " + mcScCmd(c, "disable"))
+		c.Print("        Undo: " + ledger.McScCmd(c, "disable"))
 	}
 }
 
@@ -228,7 +231,7 @@ func ucPluginCached(claudeDir string) bool {
 }
 
 // ucSessionEndInSettings is _is_hook_installed(settings, settings_only=True).
-func ucSessionEndInSettings(c *ssCtx, settings pyx.JsonObj) bool {
+func ucSessionEndInSettings(c *settingspkg.SsCtx, settings pyx.JsonObj) bool {
 	for _, hook := range mcOwnSessionEnd(c, settings) {
 		if cmd, ok := pyx.PtQGet(hook, "command", "").(string); ok && mcSessionEndCommand(cmd) {
 			return true
@@ -299,20 +302,20 @@ func (d *ucDoctor) smartCompact(settings pyx.JsonObj) {
 	case count > 0:
 		d.add(false, "Smart Compaction", strconv.Itoa(count)+"/4 hooks (missing: "+strings.Join(missing, ", ")+")")
 	default:
-		d.add(false, "Smart Compaction", mcHint(d.x.c, "not installed (fix: python3 measure.py setup-smart-compact)"))
+		d.add(false, "Smart Compaction", settingspkg.McHint(d.x.c, "not installed (fix: python3 measure.py setup-smart-compact)"))
 	}
 }
 
 func (d *ucDoctor) qualityBar(settings pyx.JsonObj) {
 	c := d.x.c
-	qb, err := ssQBarInstalled(c, settings)
+	qb, err := settingspkg.SsQBarInstalled(c, settings)
 	if err != nil {
 		pyx.PtQFail("status line state")
 	}
 	path := ""
 	line, _ := pyx.PtQGet(settings, "statusLine", nil).(pyx.JsonObj)
 	if cmd, _ := pyx.PtQGet(line, "command", nil).(string); cmd != "" {
-		if _, _, p, ok := ssStatuslineJSInCommand(cmd); ok {
+		if _, _, p, ok := settingspkg.SsStatuslineJSInCommand(cmd); ok {
 			path = p
 		}
 	}
@@ -322,14 +325,14 @@ func (d *ucDoctor) qualityBar(settings pyx.JsonObj) {
 	}
 	isFile := func() bool { st, err := os.Stat(expanded); return err == nil && st.Mode().IsRegular() }
 	switch {
-	case qb.statusline && path != "" && !isFile():
-		d.add(false, "Quality bar", mcHint(c, "status line runs a missing file: "+path+
+	case qb.Statusline && path != "" && !isFile():
+		d.add(false, "Quality bar", settingspkg.McHint(c, "status line runs a missing file: "+path+
 			" (fix: start a new session, it re-points it; or python3 measure.py setup-quality-bar --force)"))
-	case qb.statusline && qb.hook:
+	case qb.Statusline && qb.Hook:
 		note := ""
 		if path != "" {
 			a, err1 := filepath.Abs(path)
-			b, err2 := filepath.Abs(ssGetStatuslinePath(c))
+			b, err2 := filepath.Abs(settingspkg.SsGetStatuslinePath(c))
 			if err1 != nil || err2 != nil || !strings.EqualFold(a, b) {
 				note = " (runs another Token Optimizer copy: " + path + ")"
 			}
@@ -337,13 +340,13 @@ func (d *ucDoctor) qualityBar(settings pyx.JsonObj) {
 		d.add(true, "Quality bar", "status line + hook active"+note)
 	default:
 		var missing []string
-		if !qb.statusline {
+		if !qb.Statusline {
 			missing = append(missing, "status line")
 		}
-		if !qb.hook {
+		if !qb.Hook {
 			missing = append(missing, "cache hook")
 		}
-		d.add(false, "Quality bar", mcHint(c, "missing: "+strings.Join(missing, ", ")+
+		d.add(false, "Quality bar", settingspkg.McHint(c, "missing: "+strings.Join(missing, ", ")+
 			" (fix: python3 measure.py setup-quality-bar)"))
 	}
 }
@@ -360,7 +363,7 @@ func (d *ucDoctor) trends() {
 	path := d.x.db.TrendsDB
 	st, err := os.Stat(path)
 	if err != nil {
-		d.add(false, "Trends DB", mcHint(d.x.c, "not found (fix: python3 measure.py collect)"))
+		d.add(false, "Trends DB", settingspkg.McHint(d.x.c, "not found (fix: python3 measure.py collect)"))
 		return
 	}
 	if db, ok := platform.SqlConnectRO(path, 5*time.Second); ok {
@@ -447,7 +450,7 @@ func (d *ucDoctor) pluginPaths() {
 		var reasons []string
 		for _, v := range suspicious {
 			o, _ := v.(pyx.JsonObj)
-			if r, _ := pyx.PtQGet(o, "reason", nil).(string); r != "" && !containsStr(reasons, r) {
+			if r, _ := pyx.PtQGet(o, "reason", nil).(string); r != "" && !settingspkg.ContainsStr(reasons, r) {
 				reasons = append(reasons, r)
 			}
 		}
@@ -471,7 +474,7 @@ func (d *ucDoctor) daemon() {
 				reason = "reason unknown"
 			}
 			return false, "self-heal disabled by a permanent install failure (" + reason + ") " +
-				"(fix: " + ssDmnMeasureCLI(c) + " setup-daemon)"
+				"(fix: " + ledger.SsDmnMeasureCLI(c) + " setup-daemon)"
 		}
 		if ssDmnSandboxed(c) {
 			return true, "not managed from this process (HOME or data dir redirected: sandbox)"
@@ -487,7 +490,7 @@ func (d *ucDoctor) daemon() {
 			return true, "running at http://localhost:" + strconv.Itoa(ssDmn2Port) + "/token-optimizer"
 		}
 		if ssDmnServiceInstalled() {
-			return false, "installed but not serving (fix: " + ssDmnMeasureCLI(c) + " setup-daemon)"
+			return false, "installed but not serving (fix: " + ledger.SsDmnMeasureCLI(c) + " setup-daemon)"
 		}
 		return true, "not installed (self-installs at SessionStart)"
 	}()
@@ -498,7 +501,7 @@ func (d *ucDoctor) daemon() {
 func (d *ucDoctor) healRows() {
 	c := d.x.c
 	ucOptional(func() {
-		path := filepath.Join(ssHealDir(c), "heal_log.jsonl")
+		path := filepath.Join(settingspkg.SsHealDir(c), "heal_log.jsonl")
 		if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
 			d.checks = append(d.checks, ucCheck{"OK", "Settings self-heal", "no heal history yet"})
 			return
@@ -538,7 +541,7 @@ func (d *ucDoctor) healRows() {
 				keys = append(keys, s)
 			}
 			var ok bool
-			if line, ok = ssHHealRestoreNotice(keys, nil); !ok {
+			if line, ok = settingspkg.SsHHealRestoreNotice(keys, nil); !ok {
 				return
 			}
 		}
@@ -562,7 +565,7 @@ func (d *ucDoctor) healRows() {
 // check has no counterpart (no Python; quality_silence skips it on Windows).
 func (d *ucDoctor) qualitySilence() {
 	const row = "Quality score"
-	e := d.x.c.env
+	e := d.x.c.Env
 	settingsPath := filepath.Join(e.ClaudeDir, "settings.json")
 	var reasons []string
 	settings := quality.ReadSettingsJSON(e)

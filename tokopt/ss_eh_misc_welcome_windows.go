@@ -10,6 +10,9 @@ package main
 import (
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 )
 
@@ -53,7 +56,7 @@ var ssV5Features = []ssV5Feature{
 }
 
 // ssV5WelcomeText is the text _show_v5_welcome prints.
-func ssV5WelcomeText(c *ssCtx) string {
+func ssV5WelcomeText(c *settings.SsCtx) string {
 	rule := "  " + strings.Repeat("=", 68)
 	lines := []string{"", rule, "  Token Optimizer v5: Active Compression", rule, "",
 		"  Hi! Token Optimizer just got smarter. It can now actively reduce",
@@ -63,7 +66,7 @@ func ssV5WelcomeText(c *ssCtx) string {
 		"    measure.py v5 enable <feature>",
 		"    measure.py v5 disable <feature>", ""}
 	for _, f := range ssV5Features {
-		_, envSet := quality.ResolveFeatureEnv(c.env, f.envVar)
+		_, envSet := quality.ResolveFeatureEnv(c.Env, f.envVar)
 		mark := "[OFF]"
 		if dmV5Enabled(c, f) {
 			mark = "[ON]"
@@ -103,5 +106,5 @@ func ssV5WelcomeText(c *ssCtx) string {
 		"Run 'measure.py consent --show' to check consent status.",
 		"Run 'measure.py purge --confirm' to delete all Token Optimizer data.",
 		"")
-	return mcCmdText(c.plan.root, strings.Join(lines, "\n")+"\n")
+	return keepwarm.McCmdText(c.Plan.Root, strings.Join(lines, "\n")+"\n")
 }

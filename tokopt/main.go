@@ -30,6 +30,11 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
@@ -64,7 +69,7 @@ func main() {
 		case "hook":
 			done(runHook(os.Args[2:]))
 		case "codemap": // codemap.py (cm_cmd.go)
-			os.Exit(cmMain(os.Args[2:], ptTextStdout(os.Stdout), ptTextStdout(os.Stderr)))
+			os.Exit(codemap.CmMain(os.Args[2:], checkpoint.PtTextStdout(os.Stdout), checkpoint.PtTextStdout(os.Stderr)))
 		case "expand": // recover an archived tool result (ex_run.go)
 			done(runExpand(os.Args[2:]))
 		case "serve": // the dashboard daemon (dm_serve.go)
@@ -156,11 +161,11 @@ func main() {
 		case "fleet": // the fleet-auditor skill (fa_*_windows.go)
 			done(runFleet(os.Args[2:]))
 		case "subagent-cache": // mc_sc_*_windows.go
-			done(mcLogged("subagent-cache", runSubagentCache(os.Args[2:])))
+			done(mcLogged("subagent-cache", ledger.RunSubagentCache(os.Args[2:])))
 		case "recommendations": // mc_recs_windows.go
 			done(mcLogged("recommendations", runRecommendations(os.Args[2:])))
 		case "keepwarm-tick": // mc_kwtick_windows.go
-			done(runKeepwarmTick(os.Args[2:]))
+			done(keepwarm.RunKeepwarmTick(os.Args[2:]))
 		case "compact-advice": // mc_advice_windows.go
 			done(runCompactAdvice(os.Args[2:]))
 		case "git-context": // maintenance commands (mt_*_windows.go)
@@ -186,9 +191,9 @@ func main() {
 		case "mod-action": // the desktop mod's booking (dk_mod_windows.go)
 			done(runModAction(os.Args[2:]))
 		case "keepwarm-decide": // desktop auto keep-warm (dk_kw_windows.go)
-			done(runKeepwarmDecide(os.Args[2:]))
+			done(keepwarm.RunKeepwarmDecide(os.Args[2:]))
 		case "keepwarm-enable", "keepwarm-disable", "keepwarm-consent-status", "keepwarm-consent-asked":
-			done(runKeepwarmConsent(os.Args[1], os.Args[2:]))
+			done(keepwarm.RunKeepwarmConsent(os.Args[1], os.Args[2:]))
 		case "health": // session health (mc_health_windows.go)
 			done(runHealth(os.Args[2:]))
 		case "kill-stale":

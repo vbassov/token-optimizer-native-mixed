@@ -1,4 +1,4 @@
-package main
+package ledger
 
 // col_tail_index_windows.go: transcript_stream.needs_resume(path) / status(path)
 // (transcript_stream.py:25-65, 157-163): whether a transcript over LARGE_BYTES
@@ -20,17 +20,17 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
-// colTSNeedsResume is transcript_stream.needs_resume(path).
-func colTSNeedsResume(path string) bool {
+// ColTSNeedsResume is transcript_stream.needs_resume(path).
+func ColTSNeedsResume(path string) bool {
 	st, err := os.Stat(path)
 	if err != nil || st.Size() <= transcript.LargeBytes {
 		return false
 	}
-	return colTSIncomplete(path)
+	return ColTSIncomplete(path)
 }
 
-// colTSIncomplete is status(path)["incomplete"]: OSError and sqlite3.Error count as incomplete.
-func colTSIncomplete(path string) bool {
+// ColTSIncomplete is status(path)["incomplete"]: OSError and sqlite3.Error count as incomplete.
+func ColTSIncomplete(path string) bool {
 	real, ok := platform.ResolveExisting(path)
 	if !ok {
 		abs, err := filepath.Abs(path)

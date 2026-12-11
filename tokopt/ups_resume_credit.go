@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -260,5 +262,5 @@ func upsStoreActiveReadTokens(e *platform.Env, sidSafe string) int64 {
 		pyx.PtQFail("session store this port cannot open")
 	}
 	defer db.Close()
-	return ssActiveReadTokens(db)
+	return checkpoint.SsActiveReadTokens(db)
 }

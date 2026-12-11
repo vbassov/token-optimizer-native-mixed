@@ -15,14 +15,15 @@ package main
 //	TOKEN_OPTIMIZER_SUBAGENT_CACHE_1H=0   ssMisc2Undo(.., "opted-out"): _subagent_cache_undo.
 //
 // Every value Python could raise on before a write is judged before the
-// write; a raise inside the block stops it silently (ssMiscAbortNow), as the
+// write; a raise inside the block stops it silently (ledger.SsMiscAbortNow), as the
 // block's `except Exception: pass` does.
 
 import (
 	"path/filepath"
 	"strconv"
-	"strings"
-	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -30,80 +31,30 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// ssMisc2CCFloor is _SUBAGENT_CACHE_CC_FLOOR.
-var ssMisc2CCFloor = [3]int64{2, 1, 243}
-
 const (
 	ssMisc2TripMinDays = 14    // _SUBAGENT_CACHE_TRIPWIRE_MIN_DAYS
 	ssMisc2TripRejudge = 86400 // _SUBAGENT_CACHE_TRIPWIRE_REJUDGE_SECONDS
 )
 
-// ssMisc2ClaudeVersion is _subagent_cache_claude_code_version(): the
-// (major, minor, patch) of `claude --version`, ok=false for None. Tests
-// replace it.
-var ssMisc2ClaudeVersion = ssMisc2ProbeClaudeVersion
-
-var ssMisc2SemverRe = pyx.LazyRe(`[0-9]+\.[0-9]+\.[0-9]+`)
-
-func ssMisc2ProbeClaudeVersion(c *ssCtx) ([3]int64, bool) {
-	raw := ""
-	if exe, found := ssMisc2CreateProcessPath(c, ssMisc2ResolveRuntimeBin(c, "claude")); found {
-		r, err := ssMisc2Exec([]string{exe, "--version"}, ssMiscBaseEnv(c), 3*time.Second)
-		if err == nil && r.rc == 0 {
-			out, ok := ssMisc2Text(c, r.stdout)
-			if !ok {
-				ssMiscAbortNow() // result.stdout is None: .strip() raises AttributeError
-			}
-			raw = pyx.StripSpace(out)
-		}
-	}
-	if !pyx.PtASCII(raw) {
-		pyx.PtQFail("claude --version output with non-ASCII text") // \d and int() take Unicode digits
-	}
-	m := ssMisc2SemverRe().FindString(raw)
-	if m == "" {
-		return [3]int64{}, false
-	}
-	var v [3]int64
-	for i, part := range strings.SplitN(m, ".", 3) {
-		n, err := strconv.ParseInt(part, 10, 64)
-		if err != nil {
-			pyx.PtQFail("claude version part outside int64")
-		}
-		v[i] = n
-	}
-	return v, true
-}
-
-// ssMisc2Less is tuple a < b.
-func ssMisc2Less(a, b [3]int64) bool {
-	for i := range a {
-		if a[i] != b[i] {
-			return a[i] < b[i]
-		}
-	}
-	return false
-}
-
 // ssMisc2Undo is _subagent_cache_undo(data, now, why): remove the key (only
 // while it is still "1h") and record why; true when it changed settings.json.
-func ssMisc2Undo(c *ssCtx, data pyx.JsonObj, now float64, why string) bool {
-	val, has := pyx.JsonObjGet(data, ssSCKey)
+func ssMisc2Undo(c *settings.SsCtx, data pyx.JsonObj, now float64, why string) bool {
+	val, has := pyx.JsonObjGet(data, ledger.SsSCKey)
 	if !has {
 		return false // key already absent
 	}
 	if s, isStr := val.(string); !isStr || s != "1h" {
 		return false // user-changed
 	}
-	if !ssMisc2WriteSettingsRemoving(c, ssObjDel(data, ssSCKey), ssSCKey) {
+	if !settings.SsMisc2WriteSettingsRemoving(c, settings.SsObjDel(data, ledger.SsSCKey), ledger.SsSCKey) {
 		return false // write-refused
 	}
-	ssSCWriteMarker(c, pyx.JsonObj{{K: "state", V: why}, {K: "ts", V: now}, {K: "set_by", V: "token-optimizer"}})
+	ledger.SsSCWriteMarker(c, pyx.JsonObj{{K: "state", V: why}, {K: "ts", V: now}, {K: "set_by", V: "token-optimizer"}})
 	return true
 }
 
 // ssMisc2Notice prints one _subagent_cache_session_start_lines() line.
-func ssMisc2Notice(c *ssCtx, line string) {
+func ssMisc2Notice(c *settings.SsCtx, line string) {
 	c.Print(pyx.JsonDumps(pyx.JsonObj{{K: "systemMessage", V: line}}, true, false))
 }
 
@@ -111,7 +62,7 @@ func ssMisc2Notice(c *ssCtx, line string) {
 // env set: subagent_cache_enable(automatic=True), then (no notice) the
 // tripwire. The bookkeeping of a "1h" key already in place is the advise-only
 // path's; force-on skips it.
-func ssMisc2ForceOn(c *ssCtx) {
+func ssMisc2ForceOn(c *settings.SsCtx) {
 	now := ssMiscNowS()
 	if ssMisc2ForceOnEnable(c, now) {
 		return
@@ -121,17 +72,17 @@ func ssMisc2ForceOn(c *ssCtx) {
 
 // ssMisc2ForceOnEnable is subagent_cache_enable(now, automatic=True) with
 // _subagent_cache_force_on() true; true when it printed the notice.
-func ssMisc2ForceOnEnable(c *ssCtx, now float64) bool {
-	marker := ssSCReadMarker(c)
-	switch ssSCState(marker) {
+func ssMisc2ForceOnEnable(c *settings.SsCtx, now float64) bool {
+	marker := ledger.SsSCReadMarker(c)
+	switch ledger.SsSCState(marker) {
 	case "user-declined", "auto-reverted", "opted-out", "removed":
 		return false // sticky
 	case "set":
-		data, ok := ssSettingsReadForWrite(c)
+		data, ok := settings.SsSettingsReadForWrite(c)
 		if !ok {
 			return false // unknown-settings
 		}
-		val, has := pyx.JsonObjGet(data, ssSCKey)
+		val, has := pyx.JsonObjGet(data, ledger.SsSCKey)
 		if s, isStr := val.(string); has && isStr && s == "1h" {
 			return false // set
 		}
@@ -142,53 +93,53 @@ func ssMisc2ForceOnEnable(c *ssCtx, now float64) bool {
 		marker = quality.JsonObjSet(marker, "state", "user-declined")
 		marker = quality.JsonObjSet(marker, "declined_ts", now)
 		marker = quality.JsonObjSet(marker, "declined_previous", prev)
-		ssSCWriteMarker(c, marker)
+		ledger.SsSCWriteMarker(c, marker)
 		return false
 	}
 	for _, k := range []string{"CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "FORCE_PROMPT_CACHING_5M"} {
-		if v, _ := c.env.Getenv(k); pyx.StripSpace(v) != "" {
+		if v, _ := c.Env.Getenv(k); pyx.StripSpace(v) != "" {
 			return false // env-override
 		}
 	}
 	if ssSCExternalHolder(c) {
 		return false // external-setting / unknown-settings
 	}
-	data, ok := ssSettingsReadForWrite(c)
+	data, ok := settings.SsSettingsReadForWrite(c)
 	if !ok {
 		return false // unknown-settings
 	}
-	missing := !quality.PtQExists(ssSettingsPath(c))
-	if ssObjHas(data, ssSCKey) {
-		ssSCWriteMarker(c, pyx.JsonObj{{K: "state", V: "user-set"}, {K: "ts", V: now}, {K: "set_by", V: "user"}})
+	missing := !quality.PtQExists(settings.SsSettingsPath(c))
+	if settings.SsObjHas(data, ledger.SsSCKey) {
+		ledger.SsSCWriteMarker(c, pyx.JsonObj{{K: "state", V: "user-set"}, {K: "ts", V: now}, {K: "set_by", V: "user"}})
 		return false
 	}
-	ver, known := ssMisc2ClaudeVersion(c)
-	if !known || ssMisc2Less(ver, ssMisc2CCFloor) {
+	ver, known := ledger.SsMisc2ClaudeVersion(c)
+	if !known || ledger.SsMisc2Less(ver, ledger.SsMisc2CCFloor) {
 		return false // version-unsupported
 	}
 	what := "Token Optimizer set the subagent cache to 1 hour (was 5 minutes)."
 	if missing {
 		what += " Created settings.json -- it did not exist."
 	}
-	notice := what + " Undo: " + ssDmnMeasureCLI(c) + " subagent-cache disable"
-	if !ssWriteSettingsAtomic(c, quality.JsonObjSet(ssObjCopy(data), ssSCKey, "1h")) {
+	notice := what + " Undo: " + ledger.SsDmnMeasureCLI(c) + " subagent-cache disable"
+	if !settings.SsWriteSettingsAtomic(c, quality.JsonObjSet(settings.SsObjCopy(data), ledger.SsSCKey, "1h")) {
 		return false // write-refused
 	}
-	ssSCWriteMarker(c, pyx.JsonObj{
+	ledger.SsSCWriteMarker(c, pyx.JsonObj{
 		{K: "state", V: "set"},
 		{K: "set_ts", V: now},
 		{K: "previous", V: pyx.JsonObj{{K: "present", V: false}}},
 		{K: "set_by", V: "token-optimizer"},
 		{K: "auto_decision", V: pyx.JsonObj{{K: "decision", V: "forced-on"},
-			{K: "reason", V: ssSCEnv + "=1 (always on)"}, {K: "ts", V: now}}},
+			{K: "reason", V: ledger.SsSCEnv + "=1 (always on)"}, {K: "ts", V: now}}},
 	})
 	ssMisc2Notice(c, notice)
 	return true
 }
 
 // ssMisc2VerdictFor is _subagent_cache_verdict_for(now, since_ts) for a float window.
-func ssMisc2VerdictFor(c *ssCtx, now, since float64) (string, pyx.JsonObj) {
-	f := platform.PtQReadJSON(filepath.Join(c.snap, ssSCVerdictName), false)
+func ssMisc2VerdictFor(c *settings.SsCtx, now, since float64) (string, pyx.JsonObj) {
+	f := platform.PtQReadJSON(filepath.Join(c.Snap, ledger.SsSCVerdictName), false)
 	if f.State != platform.JsonFileOK {
 		return "missing", nil
 	}
@@ -215,7 +166,7 @@ func ssMisc2VerdictFor(c *ssCtx, now, since float64) (string, pyx.JsonObj) {
 		return "missing", nil
 	}
 	age := now - tf
-	if age > ssSCVerdictAge || age < -3600 {
+	if age > ledger.SsSCVerdictAge || age < -3600 {
 		return "stale", rec
 	}
 	return "fresh", rec
@@ -224,9 +175,9 @@ func ssMisc2VerdictFor(c *ssCtx, now, since float64) (string, pyx.JsonObj) {
 // ssMisc2Tripwire is evaluate_subagent_cache_tripwire(now) as the session
 // start runs it (payoff=None): judge the cached post-enable verdict, undo a
 // TO-set key whose net is negative.
-func ssMisc2Tripwire(c *ssCtx, now float64) {
-	marker := ssSCReadMarker(c)
-	if len(marker) == 0 || ssSCState(marker) != "set" {
+func ssMisc2Tripwire(c *settings.SsCtx, now float64) {
+	marker := ledger.SsSCReadMarker(c)
+	if len(marker) == 0 || ledger.SsSCState(marker) != "set" {
 		return
 	}
 	setV, _ := pyx.JsonObjGet(marker, "set_ts")
@@ -244,7 +195,7 @@ func ssMisc2Tripwire(c *ssCtx, now float64) {
 		}
 	}
 	record := func() {
-		ssSCWriteMarker(c, quality.JsonObjSet(marker, "judged_ts", now))
+		ledger.SsSCWriteMarker(c, quality.JsonObjSet(marker, "judged_ts", now))
 	}
 	vstate, rec := ssMisc2VerdictFor(c, now, setTS)
 	if vstate != "fresh" {
@@ -265,9 +216,9 @@ func ssMisc2Tripwire(c *ssCtx, now float64) {
 	}
 	sn, isNum := pyx.PtQNumOf(sample)
 	if !isNum {
-		ssMiscAbortNow() // str / list / dict < int: TypeError
+		ledger.SsMiscAbortNow() // str / list / dict < int: TypeError
 	}
-	if sn.Float() < ssSCMinRequests {
+	if sn.Float() < ledger.SsSCMinRequests {
 		record()
 		return
 	}
@@ -283,9 +234,9 @@ func ssMisc2Tripwire(c *ssCtx, now float64) {
 	}
 	notice := "Token Optimizer removed the subagent 1-hour cache setting: the " +
 		"estimated net over the last " + strconv.FormatInt(pyx.TruncInt(elapsedDays), 10) + " days was " +
-		"-$" + ssFmt2(nf) + " (the 1-hour write premium outweighed the " +
-		"5-minute rewrites it avoided). Set again: " + ssDmnMeasureCLI(c) + " subagent-cache enable"
-	data, ok := ssSettingsReadForWrite(c)
+		"-$" + ledger.SsFmt2(nf) + " (the 1-hour write premium outweighed the " +
+		"5-minute rewrites it avoided). Set again: " + ledger.SsDmnMeasureCLI(c) + " subagent-cache enable"
+	data, ok := settings.SsSettingsReadForWrite(c)
 	if !ok {
 		return
 	}

@@ -21,6 +21,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -37,8 +41,8 @@ const (
 )
 
 // avSettingsLock is `with facade._settings_lock(user_initiated=True) as acquired`.
-func avSettingsLock(c *ssCtx) (release func(), ok bool) {
-	l := platform.NewPtLeaseOS(filepath.Join(filepath.Dir(ssSettingsPath(c)), ".settings.lease"), 2.0, false)
+func avSettingsLock(c *settingspkg.SsCtx) (release func(), ok bool) {
+	l := platform.NewPtLeaseOS(filepath.Join(filepath.Dir(settingspkg.SsSettingsPath(c)), ".settings.lease"), 2.0, false)
 	l.ReclaimReleased = true
 	if !l.Acquire() {
 		return nil, false
@@ -74,7 +78,7 @@ func avUTCNaiveUS(x *avCtx, s string) (int64, bool) {
 			return t.UnixMicro(), true
 		}
 	}
-	if _, st := quality.IsoEpoch(x.c.env, s, false); st == quality.PtQISOInvalid {
+	if _, st := quality.IsoEpoch(x.c.Env, s, false); st == quality.PtQISOInvalid {
 		return 0, false
 	}
 	pyx.PtQFail("timestamp shape this port does not judge")
@@ -101,7 +105,7 @@ func avParseTurns(x *avCtx, path string) []pyx.JsonObj {
 	if !quality.PtQExists(path) {
 		return nil
 	}
-	v, ok := dmTurns(x.sc.e, path)
+	v, ok := keepwarm.DmTurns(x.sc.E, path)
 	if !ok {
 		pyx.PtQFail("parse_session_turns not answered natively")
 	}
@@ -172,7 +176,7 @@ func avRecentSessions(x *avCtx, days int) []avSession {
 			continue
 		}
 		var bounds []int64
-		for _, b := range colCtdWalk(path, false).compacts {
+		for _, b := range ledger.ColCtdWalk(path, false).Compacts {
 			if b >= cutoff {
 				bounds = append(bounds, b)
 			}
@@ -245,7 +249,7 @@ func avRecommendBody(x *avCtx, pctText string) pyx.JsonObj {
 			model = m
 		}
 	}
-	if w := quality.ContextWindowForModelStr(x.c.env, &model); w == nil || *w != 1000000 {
+	if w := quality.ContextWindowForModelStr(x.c.Env, &model); w == nil || *w != 1000000 {
 		return nil
 	}
 	var kept []avSession
@@ -260,7 +264,7 @@ func avRecommendBody(x *avCtx, pctText string) pyx.JsonObj {
 			kept = append(kept, avSession{turns: turns, bounds: s.bounds, path: s.path})
 		}
 	}
-	settings := quality.ReadSettingsJSON(x.c.env)
+	settings := quality.ReadSettingsJSON(x.c.Env)
 	envV := pyx.PtQGet(settings, "env", nil)
 	if !pyx.PtQTruthy(envV) {
 		envV = pyx.JsonObj{}
@@ -399,14 +403,14 @@ func avSettingsOnlyWindow(model string, settings pyx.JsonObj) int64 {
 
 // avCompactPlanItem is autocompact_advice.plan_item(facade, advice) for advice that is not blocked.
 func avCompactPlanItem(advice pyx.JsonObj) pyx.JsonObj {
-	item := ssObjCopy(advice)
+	item := settingspkg.SsObjCopy(advice)
 	label := "Compact at 300K (recommended)"
 	if pyx.PtQTruthy(pyx.PtQGet(advice, "per_model", nil)) {
 		label += " for " + pyx.PtQStr(pyx.PtQGet(advice, "model", nil))
 	}
 	for _, kv := range []pyx.JsonKV{{K: "id", V: "autocompact_window"}, {K: "kind", V: "autocompact_window"}, {K: "label", V: label},
 		{K: "tokens_per_request", V: int64(0)}, {K: "basis", V: pyx.PtQGet(advice, "text", nil)}, {K: "default_selected", V: true},
-		{K: "undo", V: mcCmdText(platform.PtPluginRoot, "measure.py apply-safe --undo <receipt_id>")}} {
+		{K: "undo", V: keepwarm.McCmdText(platform.PtPluginRoot, "measure.py apply-safe --undo <receipt_id>")}} {
 		item = quality.JsonObjSet(item, kv.K, kv.V)
 	}
 	return item
@@ -426,8 +430,8 @@ func avCompactApply(x *avCtx, item pyx.JsonObj, beforeWrite func(pyx.JsonObj)) p
 		return fail
 	}
 	defer release()
-	identity := ssSettingsFileIdentity(ssSettingsPath(x.c))
-	settings, ok := ssSettingsReadForWrite(x.c)
+	identity := settingspkg.SsSettingsFileIdentity(settingspkg.SsSettingsPath(x.c))
+	settings, ok := settingspkg.SsSettingsReadForWrite(x.c)
 	if !ok {
 		return fail
 	}
@@ -455,7 +459,7 @@ func avCompactApply(x *avCtx, item pyx.JsonObj, beforeWrite func(pyx.JsonObj)) p
 	} else {
 		settings = quality.JsonObjSet(settings, "autoCompactWindow", target)
 	}
-	if !ssWriteSettingsLocked(x.c, settings, false, &identity) {
+	if !settingspkg.SsWriteSettingsLocked(x.c, settings, false, &identity) {
 		return fail
 	}
 	return receipt
@@ -468,8 +472,8 @@ func avCompactUndo(x *avCtx, receipt pyx.JsonObj) bool {
 		return false
 	}
 	defer release()
-	identity := ssSettingsFileIdentity(ssSettingsPath(x.c))
-	settings, ok := ssSettingsReadForWrite(x.c)
+	identity := settingspkg.SsSettingsFileIdentity(settingspkg.SsSettingsPath(x.c))
+	settings, ok := settingspkg.SsSettingsReadForWrite(x.c)
 	if !ok {
 		return false
 	}
@@ -492,7 +496,7 @@ func avCompactUndo(x *avCtx, receipt pyx.JsonObj) bool {
 	} else {
 		container = settings
 	}
-	if !ssPyEqual(pyx.PtQGet(container, "autoCompactWindow", nil), pyx.PtQGet(receipt, "after", nil)) {
+	if !settingspkg.SsPyEqual(pyx.PtQGet(container, "autoCompactWindow", nil), pyx.PtQGet(receipt, "after", nil)) {
 		return false
 	}
 	beforeExists := pyx.PtQTruthy(pyx.PtQGet(receipt, "before_exists", nil))
@@ -503,7 +507,7 @@ func avCompactUndo(x *avCtx, receipt pyx.JsonObj) bool {
 		}
 		container = quality.JsonObjSet(container, "autoCompactWindow", before)
 	} else {
-		container = ssObjDel(container, "autoCompactWindow")
+		container = settingspkg.SsObjDel(container, "autoCompactWindow")
 	}
 	if model != nil {
 		models = quality.JsonObjSet(models, key, container)
@@ -512,9 +516,9 @@ func avCompactUndo(x *avCtx, receipt pyx.JsonObj) bool {
 		settings = container
 	}
 	if model == nil && !beforeExists {
-		return ssMisc2WriteLocked(x.c, settings, "autoCompactWindow", &identity)
+		return settingspkg.SsMisc2WriteLocked(x.c, settings, "autoCompactWindow", &identity)
 	}
-	return ssWriteSettingsLocked(x.c, settings, false, &identity)
+	return settingspkg.SsWriteSettingsLocked(x.c, settings, false, &identity)
 }
 
 // ---- cold_guard --------------------------------------------------------------------------------
@@ -536,7 +540,7 @@ func avIsColdMode(v any) bool {
 
 // avColdConfigured is cold_guard._configured_mode(facade).
 func avColdConfigured(x *avCtx) string {
-	v := x.c.readConfigFlag("cold_guard_mode", "warn")
+	v := x.c.ReadConfigFlag("cold_guard_mode", "warn")
 	if avIsColdMode(v) {
 		return v.(string)
 	}
@@ -567,16 +571,16 @@ func avColdPlanItem(x *avCtx) pyx.JsonObj {
 		{K: "id", V: "cold_guard:ask"}, {K: "kind", V: "cold_guard"},
 		{K: "label", V: "Ask before re-reading a cold session over 300K"},
 		{K: "tokens_per_request", V: nil}, {K: "net_usd_month", V: nil}, {K: "own_cost_usd_month", V: 0.0},
-		{K: "basis", V: dbDetectComma(events) + " cold resumes cost $" + avCommaFixed(dollars, 2) +
+		{K: "basis", V: ledger.DbDetectComma(events) + " cold resumes cost $" + avCommaFixed(dollars, 2) +
 			" in your last 30 days; the saving depends on what you choose each time"},
-		{K: "undo", V: mcCmdText(x.c.plan.root, "measure.py cold-guard set warn")}, {K: "default_selected", V: true},
+		{K: "undo", V: keepwarm.McCmdText(x.c.Plan.Root, "measure.py cold-guard set warn")}, {K: "default_selected", V: true},
 	}
 }
 
 // avColdSetMode is cold_guard._set_mode(facade, mode).
 func avColdSetMode(x *avCtx, mode string) {
-	x.c.writeConfigFlag("cold_guard_mode", mode)
-	if v, _ := x.c.readConfigFlag("cold_guard_mode", nil).(string); v != mode {
+	x.c.WriteConfigFlag("cold_guard_mode", mode)
+	if v, _ := x.c.ReadConfigFlag("cold_guard_mode", nil).(string); v != mode {
 		avRaise("OSError")
 	}
 }
@@ -591,7 +595,7 @@ func avColdApply(x *avCtx) pyx.JsonObj {
 // avColdUndo is cold_guard.undo_item(facade, receipt).
 func avColdUndo(x *avCtx, receipt pyx.JsonObj) bool {
 	before := pyx.PtQGet(receipt, "before", nil)
-	if !avIsColdMode(before) || !ssPyEqual(avColdConfigured(x), pyx.PtQGet(receipt, "after", nil)) {
+	if !avIsColdMode(before) || !settingspkg.SsPyEqual(avColdConfigured(x), pyx.PtQGet(receipt, "after", nil)) {
 		return false
 	}
 	avColdSetMode(x, before.(string))
@@ -632,7 +636,7 @@ func avIsTrue(v any) bool { b, ok := v.(bool); return ok && b }
 // avKwModActive is keepwarm_auto._mod_active(facade, now).
 func avKwModActive(x *avCtx, now float64) bool {
 	cutoff := now - 30*avDay
-	for _, row := range dbCacheLedgerRows(x.db) {
+	for _, row := range keepwarm.DbCacheLedgerRows(x.db) {
 		if pyx.PtQGet(row, "source", nil) != "claude-code-mod" {
 			continue
 		}
@@ -706,7 +710,7 @@ func avKwBucket(elapsed float64) float64 {
 
 // avKwPricedValue is keepwarm_auto._priced_value(facade, tokens, model).
 func avKwPricedValue(x *avCtx, tokens int64, model string) (float64, float64) {
-	ping := dbCachePingCostEst(x.db, tokens, model)
+	ping := keepwarm.DbCachePingCostEst(x.db, tokens, model)
 	full := dbcore.DbPricingModelCost(x.db, model, 1000, 0, tokens, 0, "", nil, nil, true)
 	if full > ping {
 		ping = full
@@ -741,14 +745,14 @@ func avKwForecast(x *avCtx, days int, now float64) (positive bool, net, spend fl
 	cutoff := now - float64(days)*avDay
 	var pauses []avKwPause
 	var sessions [][]float64
-	for _, f := range colFindAllJSONLDays(x.sc.e, days) {
+	for _, f := range colFindAllJSONLDays(x.sc.E, days) {
 		type entry struct {
 			ts float64
 			t  pyx.JsonObj
 		}
 		var ordered []entry
 		for _, t := range avParseTurns(x, f.Path) {
-			ts := quality.KeepwarmEpoch(x.c.env, pyx.PtQGet(t, "timestamp", nil))
+			ts := quality.KeepwarmEpoch(x.c.Env, pyx.PtQGet(t, "timestamp", nil))
 			if ts != nil && cutoff <= *ts && *ts <= now {
 				ordered = append(ordered, entry{*ts, t})
 			}
@@ -856,7 +860,7 @@ func avKwForecast(x *avCtx, days int, now float64) (positive bool, net, spend fl
 // avKeepwarmPlanItem is keepwarm_auto.plan_item(facade).
 func avKeepwarmPlanItem(x *avCtx) (item pyx.JsonObj) {
 	if avCatch(func() {
-		if avIsTrue(x.c.readConfigFlag("keepwarm_auto", false)) || !avKwModActive(x, dbcore.DbEpoch(time.Now())) {
+		if avIsTrue(x.c.ReadConfigFlag("keepwarm_auto", false)) || !avKwModActive(x, dbcore.DbEpoch(time.Now())) {
 			return
 		}
 		var positive bool
@@ -874,7 +878,7 @@ func avKeepwarmPlanItem(x *avCtx) (item pyx.JsonObj) {
 			{K: "tokens_per_request", V: nil}, {K: "net_usd_month", V: net}, {K: "own_cost_usd_month", V: spend},
 			{K: "basis", V: "replay of your last 30 days: " + strconv.Itoa(credited) + " returns within the hour, " +
 				strconv.Itoa(pings) + " pings"},
-			{K: "undo", V: mcCmdText(x.c.plan.root, "measure.py keepwarm-decide set off")}, {K: "default_selected", V: true},
+			{K: "undo", V: keepwarm.McCmdText(x.c.Plan.Root, "measure.py keepwarm-decide set off")}, {K: "default_selected", V: true},
 		}
 	}) != "" {
 		return nil
@@ -884,9 +888,9 @@ func avKeepwarmPlanItem(x *avCtx) (item pyx.JsonObj) {
 
 // avKwSetFlag is keepwarm_auto._set_flag(facade, enabled): the previous value.
 func avKwSetFlag(x *avCtx, enabled bool) any {
-	previous := x.c.readConfigFlag("keepwarm_auto", false)
-	x.c.writeConfigFlag("keepwarm_auto", enabled)
-	if v, ok := x.c.readConfigFlag("keepwarm_auto", nil).(bool); !ok || v != enabled {
+	previous := x.c.ReadConfigFlag("keepwarm_auto", false)
+	x.c.WriteConfigFlag("keepwarm_auto", enabled)
+	if v, ok := x.c.ReadConfigFlag("keepwarm_auto", nil).(bool); !ok || v != enabled {
 		avRaise("OSError")
 	}
 	return previous
@@ -912,7 +916,7 @@ func avKwUndo(x *avCtx, receipt pyx.JsonObj) bool {
 		bb, ok2 := b.(bool)
 		return ok1 && ok2 && ab == bb
 	}
-	if !avIsTrue(pyx.PtQGet(receipt, "ok", nil)) || !same(x.c.readConfigFlag("keepwarm_auto", false), pyx.PtQGet(receipt, "after", nil)) {
+	if !avIsTrue(pyx.PtQGet(receipt, "ok", nil)) || !same(x.c.ReadConfigFlag("keepwarm_auto", false), pyx.PtQGet(receipt, "after", nil)) {
 		return false
 	}
 	before, isBool := pyx.PtQGet(receipt, "before", nil).(bool)

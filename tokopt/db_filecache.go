@@ -15,8 +15,9 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -24,31 +25,14 @@ import (
 	"github.com/ncruces/go-sqlite3"
 )
 
-// dbBuildFileCache is the cache of the dashboard build in progress (nil outside
-// one): dbBuild opens it once, and scans that have no dbcore.DbCtx at hand (the
-// counted walk) use it through here. One SQLite file instead of a file per
-// entry: on Windows each file open costs about 2 ms.
-var dbBuildFileCache *dbFileCache
-
 const (
 	dbFileCacheName = "dashboard-cache.db"
 	dbFileCacheTTL  = 30 * 24 * time.Hour
 )
 
-type dbFileCache struct {
-	mu      sync.Mutex // one connection: calls from several goroutines take turns
-	c       *sqlite3.Conn
-	get     *sqlite3.Stmt
-	put     *sqlite3.Stmt
-	touch   *sqlite3.Stmt
-	now     int64
-	writing bool
-	noWrite bool // a write transaction could not start: stop trying for this build
-}
-
 // dbOpenFileCache opens (creating it when needed) the cache under root; nil when
 // root is "" or the database cannot be used.
-func dbOpenFileCache(root string) *dbFileCache {
+func dbOpenFileCache(root string) *ledger.DbFileCache {
 	if root == "" || os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_CACHE") == "0" {
 		return nil
 	}
@@ -56,22 +40,22 @@ func dbOpenFileCache(root string) *dbFileCache {
 	if c == nil {
 		return nil
 	}
-	fc := &dbFileCache{c: c, now: time.Now().Unix()}
+	fc := &ledger.DbFileCache{C: c, Now: time.Now().Unix()}
 	var err error
 	ok := c.Exec(`CREATE TABLE IF NOT EXISTS entries (
 			scan TEXT NOT NULL, path TEXT NOT NULL, version INTEGER NOT NULL,
 			size INTEGER NOT NULL, mtime INTEGER NOT NULL, used INTEGER NOT NULL, data BLOB NOT NULL,
 			PRIMARY KEY (scan, path)) WITHOUT ROWID`) == nil
 	if ok {
-		fc.get, _, err = c.Prepare("SELECT version, size, mtime, used, data FROM entries WHERE scan=? AND path=?")
+		fc.Get, _, err = c.Prepare("SELECT version, size, mtime, used, data FROM entries WHERE scan=? AND path=?")
 		ok = err == nil
 	}
 	if ok {
-		fc.put, _, err = c.Prepare("INSERT OR REPLACE INTO entries VALUES (?,?,?,?,?,?,?)")
+		fc.Put, _, err = c.Prepare("INSERT OR REPLACE INTO entries VALUES (?,?,?,?,?,?,?)")
 		ok = err == nil
 	}
 	if ok {
-		fc.touch, _, err = c.Prepare("UPDATE entries SET used=? WHERE scan=? AND path=?")
+		fc.Touch, _, err = c.Prepare("UPDATE entries SET used=? WHERE scan=? AND path=?")
 		ok = err == nil
 	}
 	if !ok {
@@ -81,104 +65,29 @@ func dbOpenFileCache(root string) *dbFileCache {
 	return fc
 }
 
-// lookup returns the stored entry of path for scan when it was made by this
-// version from a file of this size and mtime.
-func (fc *dbFileCache) lookup(scan string, version int64, path string, size, mtime int64) ([]byte, bool) {
-	if fc == nil {
-		return nil, false
-	}
-	fc.mu.Lock()
-	defer fc.mu.Unlock()
-	if fc.c == nil {
-		return nil, false
-	}
-	st := fc.get
-	defer func() { _ = st.Reset() }()
-	if st.BindText(1, scan) != nil || st.BindText(2, path) != nil || !st.Step() {
-		return nil, false
-	}
-	if st.ColumnInt64(0) != version || st.ColumnInt64(1) != size || st.ColumnInt64(2) != mtime {
-		return nil, false
-	}
-	used := st.ColumnInt64(3)
-	data := st.ColumnBlob(4, nil)
-	_ = st.Reset()
-	if fc.now-used > 86400 && fc.begin() {
-		// Keep entries in use from being pruned (once a day is enough).
-		t := fc.touch
-		if t.BindInt64(1, fc.now) == nil && t.BindText(2, scan) == nil && t.BindText(3, path) == nil {
-			_ = t.Exec()
-		}
-		_ = t.Reset()
-	}
-	return data, true
-}
-
-// store keeps data as the entry of path for scan.
-func (fc *dbFileCache) store(scan string, version int64, path string, size, mtime int64, data []byte) {
-	if fc == nil {
-		return
-	}
-	fc.mu.Lock()
-	defer fc.mu.Unlock()
-	if fc.c == nil || !fc.begin() {
-		return
-	}
-	st := fc.put
-	if st.BindText(1, scan) == nil && st.BindText(2, path) == nil && st.BindInt64(3, version) == nil &&
-		st.BindInt64(4, size) == nil && st.BindInt64(5, mtime) == nil && st.BindInt64(6, fc.now) == nil &&
-		st.BindBlob(7, data) == nil {
-		_ = st.Exec()
-	}
-	_ = st.Reset()
-}
-
-// begin opens the build's one write transaction; false turns writing off.
-func (fc *dbFileCache) begin() bool {
-	if fc.writing {
-		return true
-	}
-	if fc.noWrite || fc.c.Exec("BEGIN IMMEDIATE") != nil {
-		fc.noWrite = true
-		return false
-	}
-	fc.writing = true
-	return true
-}
-
 // close commits what the build stored, drops entries unused for 30 days and
 // closes the database.
-func dbFileCacheClose(fc *dbFileCache) {
+func dbFileCacheClose(fc *ledger.DbFileCache) {
 	if fc == nil {
 		return
 	}
-	fc.mu.Lock()
-	defer fc.mu.Unlock()
-	if fc.c == nil {
+	fc.Mu.Lock()
+	defer fc.Mu.Unlock()
+	if fc.C == nil {
 		return
 	}
-	if fc.writing || fc.begin() {
-		_ = fc.c.Exec("DELETE FROM entries WHERE used < " + pyx.Itoa64(fc.now-int64(dbFileCacheTTL/time.Second)))
-		if fc.c.Exec("COMMIT") != nil {
-			_ = fc.c.Exec("ROLLBACK")
+	if fc.Writing || fc.Begin() {
+		_ = fc.C.Exec("DELETE FROM entries WHERE used < " + pyx.Itoa64(fc.Now-int64(dbFileCacheTTL/time.Second)))
+		if fc.C.Exec("COMMIT") != nil {
+			_ = fc.C.Exec("ROLLBACK")
 		}
-		fc.writing = false
+		fc.Writing = false
 	}
-	for _, st := range []*sqlite3.Stmt{fc.get, fc.put, fc.touch} {
+	for _, st := range []*sqlite3.Stmt{fc.Get, fc.Put, fc.Touch} {
 		if st != nil {
 			_ = st.Close()
 		}
 	}
-	_ = fc.c.Close()
-	fc.c = nil
-}
-
-// dbFileStat is the size and mtime (ns) a cache entry is keyed on; ok=false for
-// a missing file or a directory.
-func dbFileStat(path string) (size, mtime int64, ok bool) {
-	st, err := os.Stat(path)
-	if err != nil || !st.Mode().IsRegular() {
-		return 0, 0, false
-	}
-	return st.Size(), st.ModTime().UnixNano(), true
+	_ = fc.C.Close()
+	fc.C = nil
 }

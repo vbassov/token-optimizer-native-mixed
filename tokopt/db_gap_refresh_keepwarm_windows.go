@@ -9,10 +9,10 @@ package main
 // Mirrors (skills/token-optimizer/scripts/_measure/):
 //
 //	keepwarm_auto.on_savings_refresh / refresh_history / prune_markers  below
-//	keepwarm_auto._read_history                       dkModCtx.kwReadHistory (dk_kw_policy)
+//	keepwarm_auto._read_history                       keepwarm.DkModCtx.KwReadHistory (dk_kw_policy)
 //	keepwarm_economics.load_history(facade, None, True), GapHistory
 //	                                                  rpKWTurns / rpKWNewGapHistory (rp_kwreplay)
-//	keepwarm_rearm.state_lock(SNAPSHOT_DIR, 0)        dkModOSLock (dk_mod_kw)
+//	keepwarm_rearm.state_lock(SNAPSHOT_DIR, 0)        keepwarm.DkModOSLock (dk_mod_kw)
 //
 // The writer reads keepwarm_return_history.json the way keepwarm_auto.decide does (the same
 // _read_history), so the shape is the one decide's port (kwDecide) reads back.
@@ -25,6 +25,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
@@ -65,7 +67,7 @@ func dbGapRfKeepwarm(c *dbcore.DbCtx) {
 
 // dbGapRfHistoryFresh is `0 <= now - _read_history(facade).get('built_at', 0) < DAY`.
 func dbGapRfHistoryFresh(c *dbcore.DbCtx, now float64) bool {
-	history, isDict := (&dkModCtx{snap: c.SnapshotDir}).kwReadHistory().(pyx.JsonObj)
+	history, isDict := (&keepwarm.DkModCtx{Snap: c.SnapshotDir}).KwReadHistory().(pyx.JsonObj)
 	if !isDict {
 		dbGapRfRaise("AttributeError") // .get on a list, str, number or None
 	}
@@ -109,7 +111,7 @@ func dbGapRfPruneMarkers(c *dbcore.DbCtx, now float64) {
 	if st, err := os.Stat(snap); err != nil || !st.IsDir() {
 		return
 	}
-	lock := dkModOSLock(filepath.Join(snap, ".keepwarm-pauses-v2.lock"), 0)
+	lock := keepwarm.DkModOSLock(filepath.Join(snap, ".keepwarm-pauses-v2.lock"), 0)
 	if lock == nil {
 		return
 	}

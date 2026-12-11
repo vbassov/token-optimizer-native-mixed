@@ -17,6 +17,10 @@ import (
 	"os"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -35,42 +39,32 @@ func prrEligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == prrScriptRel && len(scriptArgs) == 1 && scriptArgs[0] == "--quiet"
 }
 
-// prrWhy is the reason the current call was skipped ("" = none noted).
-var prrWhy string
-
-// prrHandOff notes a reason unless a more specific one is already set.
-func prrHandOff(reason string) {
-	if prrWhy == "" {
-		prrWhy = reason
-	}
-}
-
 func prrHandOffReason(fallback string) string {
-	if prrWhy != "" {
-		return prrWhy
+	if codemap.PrrWhy != "" {
+		return codemap.PrrWhy
 	}
 	return fallback
 }
 
 // runPreRead is the Read hook.
-func runPreRead(plan hookPlan) int {
+func runPreRead(plan settings.HookPlan) int {
 	stdin := platform.HookStdin()
 	if stdin == nil {
 		return 0
 	}
-	in := readHookInput(stdin, prrStdinCap+1, hookStdinSilence, hookStdinTotal)
+	in := codemap.ReadHookInput(stdin, prrStdinCap+1, codemap.HookStdinSilence, codemap.HookStdinTotal)
 	now := time.Now()
 	switch {
-	case !in.eof:
+	case !in.Eof:
 		platform.PrrRecordHandOff("stdin", now) // no EOF in time
-	case len(in.buf) >= prrStdinCap:
+	case len(in.Buf) >= prrStdinCap:
 		platform.PrrRecordHandOff("stdin_big", now)
-	case prrNative(in.buf, now):
-		hookTrace("preread-native")
+	case prrNative(in.Buf, now):
+		codemap.HookTrace("preread-native")
 		return 0
 	default:
 		platform.PrrRecordHandOff(prrHandOffReason("plan"), now)
 	}
-	redact.RdHandOffNotice(ptTextStdout(os.Stdout))
+	redact.RdHandOffNotice(checkpoint.PtTextStdout(os.Stdout))
 	return 0
 }

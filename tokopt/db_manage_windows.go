@@ -20,6 +20,8 @@ import (
 	"sort"
 	"strconv"
 
+	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -39,11 +41,11 @@ func dbManageBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	}
 	snap, _ := res.(pyx.JsonObj)
 	comps := dmObj(dmObj(snap, "snapshot"), "components")
-	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
-		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
+	sc := &settingspkg.SsCtx{In: map[string]any{}, Now: c.Now(), Plan: settingspkg.HookPlan{Root: c.PluginRoot},
+		Home: c.ClaudeDir, Snap: c.SnapshotDir, Env: c.Env}
 
 	var manage, rec pyx.JsonObj
-	if ssStructCatch(func() {
+	if settingspkg.SsStructCatch(func() {
 		manage = dbManageData(sc, comps)
 		rec = dbManageV5Recommendation(dmV5Status(sc))
 	}) {
@@ -53,8 +55,8 @@ func dbManageBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 }
 
 // dbManageData is _collect_management_data(components=comps).
-func dbManageData(sc *ssCtx, comps pyx.JsonObj) pyx.JsonObj {
-	cmd := ssMeasureCLI(sc) + " "
+func dbManageData(sc *settingspkg.SsCtx, comps pyx.JsonObj) pyx.JsonObj {
+	cmd := settingspkg.SsMeasureCLI(sc) + " "
 
 	activeSkills := []any{}
 	var names []string
@@ -83,10 +85,10 @@ func dbManageData(sc *ssCtx, comps pyx.JsonObj) pyx.JsonObj {
 	}
 	archived := dmArchivedSkills(sc, cmd)
 
-	settingsV, _ := ssReadSettingsChecked(sc)
+	settingsV, _ := settingspkg.SsReadSettingsChecked(sc)
 	settings, ok := settingsV.(pyx.JsonObj)
 	if !ok {
-		ssStructRaiseNow("AttributeError: get")
+		settingspkg.SsStructRaiseNow("AttributeError: get")
 	}
 	servers, disabled := dmServers(settings, "mcpServers"), dmServers(settings, dmDisabledMCPKey)
 
@@ -102,7 +104,7 @@ func dbManageData(sc *ssCtx, comps pyx.JsonObj) pyx.JsonObj {
 		case string:
 			tools = pyx.RuneLen(t)
 		default:
-			ssStructRaiseNow("TypeError: len")
+			settingspkg.SsStructRaiseNow("TypeError: len")
 		}
 		activeMCPs = append(activeMCPs, pyx.JsonObj{
 			{K: "name", V: n}, {K: "source", V: "local"}, {K: "tool_count", V: int64(tools)},

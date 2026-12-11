@@ -21,6 +21,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -86,7 +89,7 @@ func fdRunHook(args []string) (code int) {
 	if !platform.HookPlatformSupported() || len(args) < 3 || args[0] != "--root" {
 		return 0 // nothing to dispatch
 	}
-	ssHookProcess = true
+	settings.SsHookProcess = true
 	hookStartedAt = time.Now() // the runner budgets count from here (hookBudgetAfterStart)
 	// hooks.json names its targets by verb; the handlers key on the script path (hk_targets.go).
 	root, scriptRel, scriptArgs := args[1], platform.HookTargetKey(args[2]), args[3:]
@@ -97,18 +100,18 @@ func fdRunHook(args []string) (code int) {
 		_ = os.Setenv("CLAUDE_PLUGIN_ROOT", root)
 	}
 	if !binaryMatchesSources() {
-		hookTrace("stale")
+		codemap.HookTrace("stale")
 		if exe, err := os.Executable(); err == nil && root != "" {
 			fdKickBootstrap(root, filepath.Dir(exe))
 		}
 		return 0
 	}
 	plan := planHook(root, scriptRel, scriptArgs)
-	hookTrace([]string{"exit", "fast"}[plan.kind])
-	if plan.kind == planExit {
+	codemap.HookTrace([]string{"exit", "fast"}[plan.Kind])
+	if plan.Kind == planExit {
 		return 0
 	}
-	platform.PtPluginRoot = plan.root // the one plugin root of this hook process
+	platform.PtPluginRoot = plan.Root // the one plugin root of this hook process
 	switch {
 	case postToolEligible(scriptRel, scriptArgs):
 		runPostTool(plan) // posttool.go

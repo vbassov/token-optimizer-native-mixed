@@ -1,17 +1,17 @@
-package main
+package settings
 
 // ss_hheal.go: the provenance core of the settings.json hook heals
 // (skills/token-optimizer/scripts/hook_provenance.py):
 //
-//	entry_context, context_digest                               ssHHealCtx / ssHHealEntryContext / ...
+//	entry_context, context_digest                               SsHHealCtx / SsHHealEntryContext / ...
 //	settings_key                                                ssHHealSettingsKey
 //	load_ledger, _valid, _empty, _read_regular                  ssHHealLoadLedger
 //	_update, _write_atomic, _merge_pending, _queue               ssHHealUpdate / ssHHealQueue
 //	_record_entries, _contexts_status, _record_failed            ssHHealRecordEntries / ...
 //	record_rewrites, _hook_slots                                 ssHHealRecordRewrites
-//	echo_command                                                 ssHHealEchoCommand
+//	echo_command                                                 SsHHealEchoCommand
 //	Provenance (from_facade, proof, verdict, verdict_entry, finish)  ssHHealProv
-//	shipped_hook_templates.SHIPPED_HOOK_CONTEXTS                 ssHHealShippedContexts (read from the
+//	shipped_hook_templates.SHIPPED_HOOK_CONTEXTS                 SsHHealShippedContexts (read from the
 //	                                                             running install's own .py, as Python imports it)
 //
 // The ledger is written exactly as Python writes it: json.dump(sort_keys=True,
@@ -42,8 +42,8 @@ import (
 
 // ---- Python str helpers ------------------------------------------------------------
 
-// ssHHealPyLower is str.lower() (hook_text.go).
-func ssHHealPyLower(s string) string { return pyx.HookLower(s) }
+// SsHHealPyLower is str.lower() (hook_text.go).
+func SsHHealPyLower(s string) string { return pyx.HookLower(s) }
 
 // ssHHealDumpSorted1 is json.dumps(v, sort_keys=True, indent=1) (ensure_ascii).
 func ssHHealDumpSorted1(v any) string {
@@ -108,59 +108,59 @@ func ssHHealObj(o pyx.JsonObj, k string) pyx.JsonObj {
 
 // ---- entry contexts ------------------------------------------------------------------
 
-// ssHHealCtx is an entry context (event, matcher, hook type, command); typNone
+// SsHHealCtx is an entry context (event, matcher, hook type, command); typNone
 // is a None type. As a "head" (context[:3]) cmd is ignored.
-type ssHHealCtx struct {
-	event, matcher, typ string
+type SsHHealCtx struct {
+	Event, Matcher, Typ string
 	typNone             bool
-	cmd                 string
+	Cmd                 string
 }
 
-func (x ssHHealCtx) list() []any {
-	var t any = x.typ
+func (x SsHHealCtx) list() []any {
+	var t any = x.Typ
 	if x.typNone {
 		t = nil
 	}
-	return []any{x.event, x.matcher, t, x.cmd}
+	return []any{x.Event, x.Matcher, t, x.Cmd}
 }
 
 // digest is context_digest: sha256 of json.dumps(list(context)).
-func (x ssHHealCtx) digest() string { return ssSha256Hex(pyx.JsonDumps(x.list(), true, false)) }
+func (x SsHHealCtx) digest() string { return SsSha256Hex(pyx.JsonDumps(x.list(), true, false)) }
 
-func (x ssHHealCtx) sameHead(y ssHHealCtx) bool {
-	return x.event == y.event && x.matcher == y.matcher && x.typ == y.typ && x.typNone == y.typNone
+func (x SsHHealCtx) sameHead(y SsHHealCtx) bool {
+	return x.Event == y.Event && x.Matcher == y.Matcher && x.Typ == y.Typ && x.typNone == y.typNone
 }
 
-// ssHHealEntryContext is entry_context(event, group, hook).
-func ssHHealEntryContext(event string, group, hook any) (ssHHealCtx, bool) {
+// SsHHealEntryContext is entry_context(event, group, hook).
+func SsHHealEntryContext(event string, group, hook any) (SsHHealCtx, bool) {
 	g, ok1 := group.(pyx.JsonObj)
 	h, ok2 := hook.(pyx.JsonObj)
 	if !ok1 || !ok2 {
-		return ssHHealCtx{}, false
+		return SsHHealCtx{}, false
 	}
 	m, ok := pyx.PtQGet(g, "matcher", "").(string)
 	if !ok {
-		return ssHHealCtx{}, false
+		return SsHHealCtx{}, false
 	}
 	cmd, ok := pyx.PtQGet(h, "command", nil).(string)
 	if !ok || cmd == "" {
-		return ssHHealCtx{}, false
+		return SsHHealCtx{}, false
 	}
-	x := ssHHealCtx{event: event, matcher: m, cmd: cmd}
+	x := SsHHealCtx{Event: event, Matcher: m, Cmd: cmd}
 	switch t := pyx.PtQGet(h, "type", nil).(type) {
 	case nil:
 		x.typNone = true
 	case string:
-		x.typ = t
+		x.Typ = t
 	default:
-		return ssHHealCtx{}, false
+		return SsHHealCtx{}, false
 	}
 	return x, true
 }
 
 // ssHHealSettingsKey is settings_key(path): resolved and normcased.
 func ssHHealSettingsKey(p string) string {
-	return strings.ReplaceAll(ssPyLower(ssResolveLoose(p)), "/", `\`)
+	return strings.ReplaceAll(SsPyLower(SsResolveLoose(p)), "/", `\`)
 }
 
 // ---- ledger ------------------------------------------------------------------------------
@@ -194,10 +194,10 @@ func ssHHealEmptyLedger() pyx.JsonObj {
 // ssHHealLedgerValid is _valid(data).
 func ssHHealLedgerValid(v any) bool {
 	d, ok := v.(pyx.JsonObj)
-	if !ok || !ssPyEqual(pyx.PtQGet(d, "version", nil), json.Number("1")) {
+	if !ok || !SsPyEqual(pyx.PtQGet(d, "version", nil), json.Number("1")) {
 		return false
 	}
-	if !ssRecordsOK(pyx.PtQGet(d, "files", nil)) || !ssRecordsOK(pyx.PtQGet(d, "contexts", pyx.JsonObj{})) {
+	if !SsRecordsOK(pyx.PtQGet(d, "files", nil)) || !SsRecordsOK(pyx.PtQGet(d, "contexts", pyx.JsonObj{})) {
 		return false
 	}
 	if _, ok := pyx.PtQGet(d, "contexts_seeded", pyx.JsonObj{}).(pyx.JsonObj); !ok {
@@ -253,7 +253,7 @@ func ssHHealLoadLedger(path string) (pyx.JsonObj, string) {
 		return ssHHealEmptyLedger(), "corrupt"
 	}
 	for _, s := range []string{"seeded", "reported", "contexts", "contexts_seeded"} {
-		if !ssObjHas(d, s) {
+		if !SsObjHas(d, s) {
 			d = append(d, pyx.JsonKV{K: s, V: pyx.JsonObj{}})
 		}
 	}
@@ -289,7 +289,7 @@ func ssHHealMergeInto(data pyx.JsonObj, section, key string, entries pyx.JsonObj
 	target := ssHHealObj(sec, key)
 	added := false
 	for _, e := range entries {
-		if !ssObjHas(target, e.K) {
+		if !SsObjHas(target, e.K) {
 			target = append(target, e)
 			added = true
 		}
@@ -331,7 +331,7 @@ func ssHHealMergePending(path string, data pyx.JsonObj) (pyx.JsonObj, []string) 
 		}
 		section, _ := sv.(string)
 		key, keyStr := kv.(string)
-		if (section != "files" && section != "contexts") || !keyStr || !ssRecordsOK(pyx.JsonObj{{K: key, V: ev}}) {
+		if (section != "files" && section != "contexts") || !keyStr || !SsRecordsOK(pyx.JsonObj{{K: key, V: ev}}) {
 			done = append(done, p)
 			continue
 		}
@@ -346,7 +346,7 @@ func ssHHealUpdate(path string, mutate func(pyx.JsonObj) (pyx.JsonObj, bool)) (b
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return false, false
 	}
-	release, held := ssResetLock(path+".flock", 2*time.Second)
+	release, held := SsResetLock(path+".flock", 2*time.Second)
 	if !held {
 		return false, false
 	}
@@ -383,7 +383,7 @@ func ssHHealQueue(path, section, key string, entries pyx.JsonObj) bool {
 		digests[i] = e.K
 	}
 	sort.Strings(digests)
-	name := ssSha256Hex(pyx.JsonDumps([]any{section, key, ssStrList(digests)}, true, false))
+	name := SsSha256Hex(pyx.JsonDumps([]any{section, key, ssStrList(digests)}, true, false))
 	qdir := path + ".pending"
 	if err := os.MkdirAll(qdir, 0o700); err != nil {
 		return false
@@ -409,35 +409,35 @@ func ssHHealRecordEntries(ledger, section, key string, entries pyx.JsonObj) stri
 }
 
 // ssHHealContextsStatus is _contexts_status(ledger, settings, contexts, source).
-func ssHHealContextsStatus(ledger, settingsPath string, contexts []ssHHealCtx, source string) string {
+func ssHHealContextsStatus(ledger, settingsPath string, contexts []SsHHealCtx, source string) string {
 	if len(contexts) == 0 {
 		return "ok"
 	}
 	now := ssHHealNum(time.Now().Unix())
 	entries := pyx.JsonObj{}
 	for _, x := range contexts {
-		entries = quality.JsonObjSet(entries, x.digest(), pyx.JsonObj{{K: "source", V: source}, {K: "ts", V: now}, {K: "cmd", V: ssSha256Hex(x.cmd)}})
+		entries = quality.JsonObjSet(entries, x.digest(), pyx.JsonObj{{K: "source", V: source}, {K: "ts", V: now}, {K: "cmd", V: SsSha256Hex(x.Cmd)}})
 	}
 	return ssHHealRecordEntries(ledger, "contexts", ssHHealSettingsKey(settingsPath), entries)
 }
 
 // ssHHealRecordFailed is _record_failed (heal log, exceptions swallowed).
-func ssHHealRecordFailed(c *ssCtx, source string, count int, status, settings string) {
-	defer platform.SwallowAs[ssHealAbort]() // the heal log's UnicodeDecodeError: `except Exception` swallows it
+func ssHHealRecordFailed(c *SsCtx, source string, count int, status, settings string) {
+	defer platform.SwallowAs[SsHealAbort]() // the heal log's UnicodeDecodeError: `except Exception` swallows it
 	reason := "not recorded; a later malformed copy will be kept, never removed"
 	if status == "queued" {
 		reason = "queued beside the ledger; lands with the next ledger write"
 	}
-	ssHealLog(c, "hook_provenance_record_failed", pyx.JsonObj{{K: "source", V: source}, {K: "entries", V: ssHHealNum(int64(count))},
+	SsHealLog(c, "hook_provenance_record_failed", pyx.JsonObj{{K: "source", V: source}, {K: "entries", V: ssHHealNum(int64(count))},
 		{K: "queued", V: status == "queued"}, {K: "settings", V: settings}, {K: "reason", V: reason}})
 }
 
-func ssHHealLedgerPath(c *ssCtx) string { return filepath.Join(ssHealDir(c), "hook_provenance.json") }
+func ssHHealLedgerPath(c *SsCtx) string { return filepath.Join(SsHealDir(c), "hook_provenance.json") }
 
 type ssHHealSlot struct {
 	event  string
 	gi, hi int
-	x      ssHHealCtx
+	x      SsHHealCtx
 	ok     bool
 }
 
@@ -454,7 +454,7 @@ func ssHHealHookSlots(settings pyx.JsonObj) []ssHHealSlot {
 				entries, _ = pyx.PtQGet(grp, "hooks", nil).([]any)
 			}
 			for hi, h := range entries {
-				x, ok := ssHHealEntryContext(ev.K, g, h)
+				x, ok := SsHHealEntryContext(ev.K, g, h)
 				out = append(out, ssHHealSlot{ev.K, gi, hi, x, ok})
 			}
 		}
@@ -466,16 +466,16 @@ func ssHHealHookSlots(settings pyx.JsonObj) []ssHHealSlot {
 // before, after, source): the entries to record. It reads nothing the
 // settings write changes, so the caller runs it before that write (every
 // hand-off happens first).
-func ssHHealRewritesPlan(c *ssCtx, before, after pyx.JsonObj) (*ssHHealProv, []ssHHealCtx) {
-	p := ssHHealNewProv(c, ssSettingsPath(c))
+func ssHHealRewritesPlan(c *SsCtx, before, after pyx.JsonObj) (*ssHHealProv, []SsHHealCtx) {
+	p := SsHHealNewProv(c, SsSettingsPath(c))
 	olds, news := ssHHealHookSlots(before), ssHHealHookSlots(after)
-	var ctxs []ssHHealCtx
+	var ctxs []SsHHealCtx
 	for i := 0; i < len(olds) && i < len(news); i++ {
 		o, n := olds[i], news[i]
 		if o.event != n.event || o.gi != n.gi || o.hi != n.hi || !o.ok || !n.ok || o.x == n.x {
 			continue
 		}
-		if n.x.sameHead(o.x) && p.proof(o.x.cmd, o.x) != "" {
+		if n.x.sameHead(o.x) && p.proof(o.x.Cmd, o.x) != "" {
 			ctxs = append(ctxs, n.x)
 		}
 	}
@@ -483,13 +483,13 @@ func ssHHealRewritesPlan(c *ssCtx, before, after pyx.JsonObj) (*ssHHealProv, []s
 }
 
 // ssHHealRewritesCommit is the recording half of record_rewrites.
-func ssHHealRewritesCommit(c *ssCtx, p *ssHHealProv, ctxs []ssHHealCtx, source string) {
-	defer platform.SwallowAs[ssHealAbort]() // the heal log's UnicodeDecodeError: `except Exception` swallows it
+func ssHHealRewritesCommit(c *SsCtx, p *ssHHealProv, ctxs []SsHHealCtx, source string) {
+	defer platform.SwallowAs[SsHealAbort]() // the heal log's UnicodeDecodeError: `except Exception` swallows it
 	if len(ctxs) == 0 {
 		return
 	}
 	status := "failed"
-	if ssHealEnsureDir(c) != "" {
+	if SsHealEnsureDir(c) != "" {
 		status = ssHHealContextsStatus(p.ledgerPath, p.settingsPath, ctxs, source)
 	}
 	if status != "ok" {
@@ -497,11 +497,11 @@ func ssHHealRewritesCommit(c *ssCtx, p *ssHHealProv, ctxs []ssHHealCtx, source s
 	}
 }
 
-// ssHHealEchoCommand is echo_command(command, limit): redacted, then cut. When
+// SsHHealEchoCommand is echo_command(command, limit): redacted, then cut. When
 // redaction is unavailable nothing of the command is shown.
-func ssHHealEchoCommand(c *ssCtx, cmd string, limit int) string {
-	ssQRedactOnce(c.env)
-	c.env.RedactStatus()
+func SsHHealEchoCommand(c *SsCtx, cmd string, limit int) string {
+	SsQRedactOnce(c.Env)
+	c.Env.RedactStatus()
 	shown, ok := redact.RedactCredentials(cmd, true)
 	if !ok {
 		return "(command not shown)"
@@ -518,46 +518,46 @@ func ssHHealEchoCommand(c *ssCtx, cmd string, limit int) string {
 var ssHHealShipped struct {
 	sync.Mutex
 	path string
-	ctxs []ssHHealCtx
+	ctxs []SsHHealCtx
 }
 
-// ssHHealShippedContexts is shipped_hook_templates.SHIPPED_HOOK_CONTEXTS of
+// SsHHealShippedContexts is shipped_hook_templates.SHIPPED_HOOK_CONTEXTS of
 // the running install (the module beside measure.py), parsed from its
 // literal tuples; once the module is gone, from the copy in
 // rp_shipped_hooks.go.
-func ssHHealShippedContexts(c *ssCtx) []ssHHealCtx {
-	p := filepath.Join(filepath.Dir(ssMeasurePy(c)), "shipped_hook_templates.py")
+func SsHHealShippedContexts(c *SsCtx) []SsHHealCtx {
+	p := filepath.Join(filepath.Dir(SsMeasurePy(c)), "shipped_hook_templates.py")
 	ssHHealShipped.Lock()
 	defer ssHHealShipped.Unlock()
 	if ssHHealShipped.path == p {
 		return ssHHealShipped.ctxs
 	}
-	src, ok := rpScriptSource(filepath.Dir(p), filepath.Base(p), rpShippedHookContextsSrc)
+	src, ok := RpScriptSource(filepath.Dir(p), filepath.Base(p), RpShippedHookContextsSrc)
 	if !ok {
 		pyx.PtQFail("shipped_templates_unreadable")
 	}
-	ctxs, ok := ssHHealParseContexts(src, "SHIPPED_HOOK_CONTEXTS")
+	ctxs, ok := SsHHealParseContexts(src, "SHIPPED_HOOK_CONTEXTS")
 	if !ok {
 		pyx.PtQFail("shipped_templates_unparsed")
 	}
-	ctxs = ssHHealRenamed(ctxs)
+	ctxs = SsHHealRenamed(ctxs)
 	ssHHealShipped.path, ssHHealShipped.ctxs = p, ctxs
 	return ctxs
 }
 
-// ssHHealRenamed adds, for every shipped front-door line naming the binary's
+// SsHHealRenamed adds, for every shipped front-door line naming the binary's
 // former name (LegacyBinName, LegacyLauncher), the line naming tokopt, and
 // keeps the old one so a copy of it in settings.json is still ours. The module
 // lists both itself; the copy in rp_shipped_hooks.go was generated before the
 // rename. Each of those also comes with the binary in its current folder
 // (platform.PluginExeRel, 6.0.x lines named platform.LegacyExeRel) and naming its target by
 // verb (hk_targets.go), as hooks.json does now.
-func ssHHealRenamed(ctxs []ssHHealCtx) []ssHHealCtx {
-	have := make(map[ssHHealCtx]bool, len(ctxs))
+func SsHHealRenamed(ctxs []SsHHealCtx) []SsHHealCtx {
+	have := make(map[SsHHealCtx]bool, len(ctxs))
 	for _, x := range ctxs {
 		have[x] = true
 	}
-	add := func(x ssHHealCtx) {
+	add := func(x SsHHealCtx) {
 		if !have[x] {
 			have[x] = true
 			ctxs = append(ctxs, x)
@@ -566,20 +566,20 @@ func ssHHealRenamed(ctxs []ssHHealCtx) []ssHHealCtx {
 	rename := strings.NewReplacer(platform.LegacyLauncher, "hooks/tokopt-launch.sh",
 		platform.LegacyBinDirRel+"/"+platform.LegacyBinName+".exe", platform.LegacyExeRel)
 	for _, x := range ctxs {
-		x.cmd = rename.Replace(x.cmd)
+		x.Cmd = rename.Replace(x.Cmd)
 		add(x)
-		add(ssHHealCtx{x.event, x.matcher, x.typ, x.typNone, platform.HookCmdVerb(x.cmd)})
-		x.cmd = strings.ReplaceAll(x.cmd, "/"+platform.LegacyExeRel, "/"+platform.PluginExeRel)
+		add(SsHHealCtx{x.Event, x.Matcher, x.Typ, x.typNone, platform.HookCmdVerb(x.Cmd)})
+		x.Cmd = strings.ReplaceAll(x.Cmd, "/"+platform.LegacyExeRel, "/"+platform.PluginExeRel)
 		add(x)
-		add(ssHHealCtx{x.event, x.matcher, x.typ, x.typNone, platform.HookCmdVerb(x.cmd)})
+		add(SsHHealCtx{x.Event, x.Matcher, x.Typ, x.typNone, platform.HookCmdVerb(x.Cmd)})
 	}
 	return ctxs
 }
 
-// ssHHealParseContexts reads `NAME = frozenset((` (tuple, ...) `))` where each
+// SsHHealParseContexts reads `NAME = frozenset((` (tuple, ...) `))` where each
 // tuple is four plain string literals (the third may be None). Anything else
 // is refused (ok=false).
-func ssHHealParseContexts(src, name string) ([]ssHHealCtx, bool) {
+func SsHHealParseContexts(src, name string) ([]SsHHealCtx, bool) {
 	head := "\n" + name + " = frozenset(("
 	at := strings.Index(src, head)
 	if at < 0 {
@@ -609,7 +609,7 @@ func ssHHealParseContexts(src, name string) ([]ssHHealCtx, bool) {
 		}
 		return false
 	}
-	var out []ssHHealCtx
+	var out []SsHHealCtx
 	for {
 		skip()
 		if i+1 < len(rs) && rs[i] == ')' && rs[i+1] == ')' {
@@ -648,7 +648,7 @@ func ssHHealParseContexts(src, name string) ([]ssHHealCtx, bool) {
 		if i < len(rs) && rs[i] == ',' {
 			i++
 		}
-		out = append(out, ssHHealCtx{event: f[0], matcher: f[1], typ: f[2], typNone: none, cmd: f[3]})
+		out = append(out, SsHHealCtx{Event: f[0], Matcher: f[1], Typ: f[2], typNone: none, Cmd: f[3]})
 	}
 }
 
@@ -732,8 +732,8 @@ func ssHHealPyStrLit(rs []rune) (string, int, bool) {
 	return "", 0, false
 }
 
-// ssHHealInstantiate is instantiate((template,), roots, _resolve_hook_command).
-func ssHHealInstantiate(t string, roots []string) []string {
+// SsHHealInstantiate is instantiate((template,), roots, _resolve_hook_command).
+func SsHHealInstantiate(t string, roots []string) []string {
 	var out []string
 	for _, r := range roots {
 		plain := strings.ReplaceAll(strings.ReplaceAll(t, "${CLAUDE_PLUGIN_ROOT}", r), "$CLAUDE_PLUGIN_ROOT", r)
@@ -747,12 +747,12 @@ func ssHHealInstantiate(t string, roots []string) []string {
 const (
 	ssHHealKeep = iota
 	ssHHealRemove
-	ssHHealUnproven
+	SsHHealUnproven
 )
 
 // ssHHealProv is hook_provenance.Provenance.from_facade(facade, settings_path).
 type ssHHealProv struct {
-	c            *ssCtx
+	c            *SsCtx
 	ledgerPath   string
 	settingsPath string
 	key          string
@@ -762,7 +762,7 @@ type ssHHealProv struct {
 	reported     map[string]bool
 	roots        []string
 	current      map[string]bool
-	proven       map[ssHHealCtx]bool // lazily: the shipped contexts instantiated
+	proven       map[SsHHealCtx]bool // lazily: the shipped contexts instantiated
 	echo         map[string]string
 }
 
@@ -771,7 +771,7 @@ func ssHHealSamePath(a, b string) bool {
 	return ssHHealSettingsKey(a) == ssHHealSettingsKey(b)
 }
 
-func ssHHealNewProv(c *ssCtx, settingsPath string) *ssHHealProv {
+func SsHHealNewProv(c *SsCtx, settingsPath string) *ssHHealProv {
 	p := &ssHHealProv{c: c, ledgerPath: ssHHealLedgerPath(c), settingsPath: settingsPath,
 		recorded: map[string]bool{}, reported: map[string]bool{}, current: map[string]bool{}}
 	install := ssInstallRoot(c)
@@ -793,7 +793,7 @@ func ssHHealNewProv(c *ssCtx, settingsPath string) *ssHHealProv {
 		for _, kv := range ssHHealObj(ssHHealObj(data, "contexts"), p.key) {
 			p.recorded[kv.K] = true
 		}
-		p.seeded = ssObjHas(ssHHealObj(data, "contexts_seeded"), p.key)
+		p.seeded = SsObjHas(ssHHealObj(data, "contexts_seeded"), p.key)
 		if list, ok := pyx.PtQGet(ssHHealObj(data, "reported"), p.key, []any{}).([]any); ok {
 			for _, d := range list {
 				if s, ok := d.(string); ok {
@@ -805,15 +805,15 @@ func ssHHealNewProv(c *ssCtx, settingsPath string) *ssHHealProv {
 	return p
 }
 
-func (p *ssHHealProv) provenSet() map[ssHHealCtx]bool {
+func (p *ssHHealProv) provenSet() map[SsHHealCtx]bool {
 	if p.proven != nil {
 		return p.proven
 	}
-	p.proven = map[ssHHealCtx]bool{}
-	for _, s := range ssHHealShippedContexts(p.c) {
-		for _, cmd := range ssHHealInstantiate(s.cmd, p.roots) {
+	p.proven = map[SsHHealCtx]bool{}
+	for _, s := range SsHHealShippedContexts(p.c) {
+		for _, cmd := range SsHHealInstantiate(s.Cmd, p.roots) {
 			x := s
-			x.cmd = cmd
+			x.Cmd = cmd
 			p.proven[x] = true
 		}
 	}
@@ -821,9 +821,9 @@ func (p *ssHHealProv) provenSet() map[ssHHealCtx]bool {
 }
 
 // proof is Provenance.proof(command, head[:3]): "template", "ledger" or "".
-func (p *ssHHealProv) proof(cmd string, head ssHHealCtx) string {
+func (p *ssHHealProv) proof(cmd string, head SsHHealCtx) string {
 	full := head
-	full.cmd = cmd
+	full.Cmd = cmd
 	if p.provenSet()[full] {
 		return "template"
 	}
@@ -834,25 +834,25 @@ func (p *ssHHealProv) proof(cmd string, head ssHHealCtx) string {
 }
 
 // verdictEntry is Provenance.verdict_entry(event, group, hook).
-func (p *ssHHealProv) verdictEntry(event string, group, hook pyx.JsonObj) int {
-	x, ok := ssHHealEntryContext(event, group, hook)
+func (p *ssHHealProv) VerdictEntry(event string, group, hook pyx.JsonObj) int {
+	x, ok := SsHHealEntryContext(event, group, hook)
 	if !ok {
 		cmd, isStr := pyx.PtQGet(hook, "command", "").(string)
 		if !isStr || cmd == "" || p.current[cmd] || !ssLooksMalformed(cmd) {
 			return ssHHealKeep
 		}
-		return ssHHealUnproven
+		return SsHHealUnproven
 	}
-	if !ssLooksMalformed(x.cmd) || p.current[x.cmd] {
+	if !ssLooksMalformed(x.Cmd) || p.current[x.Cmd] {
 		return ssHHealKeep
 	}
-	if p.proof(x.cmd, x) != "" {
+	if p.proof(x.Cmd, x) != "" {
 		return ssHHealRemove
 	}
-	return ssHHealUnproven
+	return SsHHealUnproven
 }
 
-func (p *ssHHealProv) reportable(cmd string) bool {
+func (p *ssHHealProv) Reportable(cmd string) bool {
 	for _, n := range ssTOScriptNames {
 		if strings.Contains(cmd, n) {
 			return true
@@ -871,7 +871,7 @@ func (p *ssHHealProv) echoFor(cmd string) string {
 	if p.echo == nil {
 		p.echo = map[string]string{}
 	}
-	e := ssHHealEchoCommand(p.c, cmd, 200)
+	e := SsHHealEchoCommand(p.c, cmd, 200)
 	p.echo[cmd] = e
 	return e
 }
@@ -887,21 +887,21 @@ func (p *ssHHealProv) prepare(unproven []ssHHealUnprovenEntry) {
 		p.provenSet()
 	}
 	for _, u := range unproven {
-		if !p.reported[ssSha256Hex(u.cmd)] && p.reportable(u.cmd) {
+		if !p.reported[SsSha256Hex(u.cmd)] && p.Reportable(u.cmd) {
 			p.echoFor(u.cmd)
 		}
 	}
 }
 
 // finish is Provenance.finish(present, unproven, log=_settings_heal_log).
-func (p *ssHHealProv) finish(present []ssHHealCtx, unproven []ssHHealUnprovenEntry) {
-	defer platform.SwallowAs[ssHealAbort]() // the heal log's UnicodeDecodeError: `except Exception` swallows it
+func (p *ssHHealProv) finish(present []SsHHealCtx, unproven []ssHHealUnprovenEntry) {
+	defer platform.SwallowAs[SsHealAbort]() // the heal log's UnicodeDecodeError: `except Exception` swallows it
 	if p.status == "unreadable" {
 		return
 	}
-	var seeds []ssHHealCtx
+	var seeds []SsHHealCtx
 	if !p.seeded {
-		proven, seen := p.provenSet(), map[ssHHealCtx]bool{}
+		proven, seen := p.provenSet(), map[SsHHealCtx]bool{}
 		for _, x := range present {
 			if proven[x] && !seen[x] {
 				seen[x] = true
@@ -913,14 +913,14 @@ func (p *ssHHealProv) finish(present []ssHHealCtx, unproven []ssHHealUnprovenEnt
 	var reports []report
 	seen := map[string]bool{}
 	for _, u := range unproven {
-		d := ssSha256Hex(u.cmd)
-		if p.reported[d] || seen[d] || !p.reportable(u.cmd) {
+		d := SsSha256Hex(u.cmd)
+		if p.reported[d] || seen[d] || !p.Reportable(u.cmd) {
 			continue
 		}
 		seen[d] = true
 		reports = append(reports, report{event: u.event, cmd: u.cmd, digest: d})
 	}
-	if p.seeded && len(reports) == 0 && p.status == "ok" && !ssLedgerHasPending(p.ledgerPath) {
+	if p.seeded && len(reports) == 0 && p.status == "ok" && !SsLedgerHasPending(p.ledgerPath) {
 		return
 	}
 	// The ledger seed and every report are decided here; the heal-log echo is
@@ -932,10 +932,10 @@ func (p *ssHHealProv) finish(present []ssHHealCtx, unproven []ssHHealUnprovenEnt
 	var logged []report
 	written, reset := ssHHealUpdate(p.ledgerPath, func(data pyx.JsonObj) (pyx.JsonObj, bool) {
 		changed := false
-		if !ssObjHas(ssHHealObj(data, "contexts_seeded"), p.key) {
+		if !SsObjHas(ssHHealObj(data, "contexts_seeded"), p.key) {
 			entries := pyx.JsonObj{}
 			for _, x := range seeds {
-				entries = append(entries, pyx.JsonKV{K: x.digest(), V: pyx.JsonObj{{K: "source", V: "migration-seed"}, {K: "ts", V: now}, {K: "cmd", V: ssSha256Hex(x.cmd)}}})
+				entries = append(entries, pyx.JsonKV{K: x.digest(), V: pyx.JsonObj{{K: "source", V: "migration-seed"}, {K: "ts", V: now}, {K: "cmd", V: SsSha256Hex(x.Cmd)}}})
 			}
 			data, _ = ssHHealMergeInto(data, "contexts", p.key, entries)
 			data = quality.JsonObjSet(data, "contexts_seeded", quality.JsonObjSet(ssHHealObj(data, "contexts_seeded"), p.key, now))
@@ -964,11 +964,11 @@ func (p *ssHHealProv) finish(present []ssHHealCtx, unproven []ssHHealUnprovenEnt
 		return data, changed
 	})
 	if reset {
-		ssHealLog(p.c, "hook_provenance_reset", pyx.JsonObj{{K: "reason", V: "corrupt ledger moved aside; template-only proof"}})
+		SsHealLog(p.c, "hook_provenance_reset", pyx.JsonObj{{K: "reason", V: "corrupt ledger moved aside; template-only proof"}})
 	}
 	if written {
 		for _, r := range logged {
-			ssHealLog(p.c, "hook_unproven", pyx.JsonObj{{K: "event", V: r.event}, {K: "sha256", V: r.digest}, {K: "command", V: r.echo},
+			SsHealLog(p.c, "hook_unproven", pyx.JsonObj{{K: "event", V: r.event}, {K: "sha256", V: r.digest}, {K: "command", V: r.echo},
 				{K: "settings", V: p.settingsPath},
 				{K: "reason", V: "not recorded by Token Optimizer and not a shipped template; left in place"}})
 		}

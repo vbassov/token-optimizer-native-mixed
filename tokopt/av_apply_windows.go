@@ -32,6 +32,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -179,11 +183,11 @@ func avApplyRunMain(r *avApplyRun, args []string) int {
 	c := r.x.c
 	o, help, problem := avApplyArgs(args)
 	if help {
-		c.Print(mcCmdText(c.plan.root, avApplyHelp))
+		c.Print(keepwarm.McCmdText(c.Plan.Root, avApplyHelp))
 		return 0
 	}
 	if problem != "" {
-		c.Warn(mcCmdText(c.plan.root, avApplyUsage+"\nmeasure.py apply-safe: error: ") + problem + "\n")
+		c.Warn(keepwarm.McCmdText(c.Plan.Root, avApplyUsage+"\nmeasure.py apply-safe: error: ") + problem + "\n")
 		return 2
 	}
 	if o.list {
@@ -271,8 +275,8 @@ func avApplyRunMain(r *avApplyRun, args []string) int {
 			return 0 // not sys.stdin.isatty()
 		}
 		// The plan has to be on screen before the question.
-		_, _ = io.WriteString(ptTextStdout(os.Stdout), c.out.String()+"Apply these "+strconv.Itoa(len(selected))+" changes? [y/N] ")
-		c.out.Reset()
+		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), c.Out.String()+"Apply these "+strconv.Itoa(len(selected))+" changes? [y/N] ")
+		c.Out.Reset()
 		answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if strings.ToLower(strings.TrimSpace(answer)) != "y" {
 			return 0
@@ -300,7 +304,7 @@ func avApplyRunMain(r *avApplyRun, args []string) int {
 
 // ---- receipts ------------------------------------------------------------------------------
 
-func avReceiptsPath(x *avCtx) string { return filepath.Join(x.c.snap, "apply_safe_receipts.jsonl") }
+func avReceiptsPath(x *avCtx) string { return filepath.Join(x.c.Snap, "apply_safe_receipts.jsonl") }
 
 // avSplitLines is str.splitlines() of text already read in universal-newline mode.
 func avSplitLines(s string) []string {
@@ -387,7 +391,7 @@ func avNowISO() string { return dbcore.DbISOFormat(time.Now(), time.Local) }
 // avArchivePaths is apply_safe._archive_paths(facade, name).
 func avArchivePaths(x *avCtx, name string) map[string]bool {
 	out := map[string]bool{}
-	parent := filepath.Join(x.c.env.ClaudeDir, "_backups")
+	parent := filepath.Join(x.c.Env.ClaudeDir, "_backups")
 	entries, err := os.ReadDir(parent)
 	if err != nil {
 		return out
@@ -437,7 +441,7 @@ func intent(r *avApplyRun, item pyx.JsonObj) pyx.JsonObj {
 		row = append(row, pyx.JsonKV{K: "undo_action", V: "lane"}, pyx.JsonKV{K: "lane_result", V: pyx.JsonObj{{K: "before", V: avColdConfigured(r.x)}, {K: "after", V: "ask"}}})
 	case "keepwarm_auto":
 		row = append(row, pyx.JsonKV{K: "undo_action", V: "lane"},
-			pyx.JsonKV{K: "lane_result", V: pyx.JsonObj{{K: "before", V: r.x.c.readConfigFlag("keepwarm_auto", false)}, {K: "after", V: true}}})
+			pyx.JsonKV{K: "lane_result", V: pyx.JsonObj{{K: "before", V: r.x.c.ReadConfigFlag("keepwarm_auto", false)}, {K: "after", V: true}}})
 	}
 	return row
 }
@@ -468,12 +472,12 @@ func validateToken(r *avApplyRun, selectedIDs []string, token string) bool {
 // backupSettings is daemon._backup_settings_file(SNAPSHOT_DIR / 'apply-safe-backups'):
 // "" is None. shutil.copy2 keeps the modification time.
 func backupSettings(r *avApplyRun) string {
-	src := ssSettingsPath(r.x.c)
+	src := settingspkg.SsSettingsPath(r.x.c)
 	st, err := os.Stat(src)
 	if err != nil || !st.Mode().IsRegular() {
 		return ""
 	}
-	dir := filepath.Join(r.x.c.snap, "apply-safe-backups")
+	dir := filepath.Join(r.x.c.Snap, "apply-safe-backups")
 	r.wrote = true
 	if os.MkdirAll(dir, 0o777) != nil {
 		return ""
@@ -533,13 +537,13 @@ func apply(r *avApplyRun, selectedIDs []string, token string) pyx.JsonObj {
 		ids[i] = id
 	}
 	receipt := pyx.JsonObj{{K: "receipt_id", V: receiptID}, {K: "ts", V: avNowISO()}, {K: "items", V: []any{}}, {K: "backup_path", V: backup}}
-	if !receiptOK(r, append(ssObjCopy(receipt), pyx.JsonKV{K: "status", V: "pending"}, pyx.JsonKV{K: "selected_ids", V: ids})) {
+	if !receiptOK(r, append(settingspkg.SsObjCopy(receipt), pyx.JsonKV{K: "status", V: "pending"}, pyx.JsonKV{K: "selected_ids", V: ids})) {
 		return pyx.JsonObj{{K: "ok", V: false}, {K: "error", V: "Receipt could not be written. Nothing was changed."}}
 	}
-	trimsPath := filepath.Join(x.c.snap, ssStructTrimsFile)
+	trimsPath := filepath.Join(x.c.Snap, settingspkg.SsStructTrimsFile)
 	prior := map[string]bool{}
-	for _, t := range ssStructLoadTrims(ssStructReadJSONL(trimsPath)) {
-		prior[t.idKey] = true
+	for _, t := range settingspkg.SsStructLoadTrims(settingspkg.SsStructReadJSONL(trimsPath)) {
+		prior[t.IdKey] = true
 	}
 	var duplicates []pyx.JsonObj
 	beforeArchives := map[string]map[string]bool{}
@@ -601,12 +605,12 @@ func apply(r *avApplyRun, selectedIDs []string, token string) pyx.JsonObj {
 					if tokens <= 0 {
 						avRaise("ValueError") // make_trim: a trim must shrink the item
 					}
-					ts := ssStructNowISO(time.Now())
+					ts := settingspkg.SsStructNowISO(time.Now())
 					trim := pyx.JsonObj{
 						{K: "kind", V: "trim"}, {K: "schema", V: int64(1)}, {K: "component", V: "mcp_tools"}, {K: "item", V: name},
 						{K: "scope", V: "global"}, {K: "tokens_before", V: tokens}, {K: "tokens_after", V: int64(0)}, {K: "ts", V: ts},
 						{K: "source", V: "apply_safe"}, {K: "tier", V: "estimated"}, {K: "evidence", V: backup}, {K: "origin", V: "apply_safe"},
-						{K: "batch", V: ""}, {K: "note", V: ""}, {K: "id", V: ssStructTrimID("apply_safe", "global", "mcp_tools", name, ts)},
+						{K: "batch", V: ""}, {K: "note", V: ""}, {K: "id", V: settingspkg.SsStructTrimID("apply_safe", "global", "mcp_tools", name, ts)},
 					}
 					if !recordTrim(r, trimsPath, trim) {
 						avRaise("RuntimeError")
@@ -645,7 +649,7 @@ func apply(r *avApplyRun, selectedIDs []string, token string) pyx.JsonObj {
 					added[p] = true
 				}
 			}
-			source := filepath.Join(x.c.env.ClaudeDir, "skills", name)
+			source := filepath.Join(x.c.Env.ClaudeDir, "skills", name)
 			if len(added) == 1 && !dmLexists(source) {
 				var archive string
 				for p := range added {
@@ -653,8 +657,8 @@ func apply(r *avApplyRun, selectedIDs []string, token string) pyx.JsonObj {
 				}
 				set(pyx.JsonKV{K: "applied", V: true}, pyx.JsonKV{K: "archive", V: archive})
 				n := 0
-				for _, t := range ssStructLoadTrims(ssStructReadJSONL(trimsPath)) {
-					if !prior[t.idKey] && ssStructObjVal(t.row, "component") == "skills" && ssStructObjVal(t.row, "item") == name {
+				for _, t := range settingspkg.SsStructLoadTrims(settingspkg.SsStructReadJSONL(trimsPath)) {
+					if !prior[t.IdKey] && settingspkg.SsStructObjVal(t.Row, "component") == "skills" && settingspkg.SsStructObjVal(t.Row, "item") == name {
 						n++
 					}
 				}
@@ -676,13 +680,13 @@ func apply(r *avApplyRun, selectedIDs []string, token string) pyx.JsonObj {
 		rows = []any{}
 	}
 	receipt = quality.JsonObjSet(receipt, "items", rows)
-	data, err := os.ReadFile(ssSettingsPath(x.c))
+	data, err := os.ReadFile(settingspkg.SsSettingsPath(x.c))
 	if err != nil {
 		return pyx.JsonObj{{K: "ok", V: false}, {K: "error", V: "Changes were made but the receipt could not be completed."}, {K: "receipt", V: receipt}}
 	}
 	sum := sha256.Sum256(data)
 	receipt = append(receipt, pyx.JsonKV{K: "settings_after_sha256", V: hex.EncodeToString(sum[:])})
-	if !receiptOK(r, append(ssObjCopy(receipt), pyx.JsonKV{K: "status", V: "complete"})) {
+	if !receiptOK(r, append(settingspkg.SsObjCopy(receipt), pyx.JsonKV{K: "status", V: "complete"})) {
 		return pyx.JsonObj{{K: "ok", V: false}, {K: "error", V: "Changes were made but the receipt could not be completed."}, {K: "receipt", V: receipt}}
 	}
 	all := len(rows) == len(selected)
@@ -697,12 +701,12 @@ func apply(r *avApplyRun, selectedIDs []string, token string) pyx.JsonObj {
 // recordTrim is structural_ledger.record_trim(SNAPSHOT_DIR, trim).
 func recordTrim(r *avApplyRun, path string, trim pyx.JsonObj) bool {
 	id := pyx.PtQGet(trim, "id", nil)
-	for _, row := range ssStructReadJSONL(path) {
-		if ssStructGet(row, "kind") == "trim" && ssStructGet(row, "id") == id {
+	for _, row := range settingspkg.SsStructReadJSONL(path) {
+		if settingspkg.SsStructGet(row, "kind") == "trim" && settingspkg.SsStructGet(row, "id") == id {
 			return false
 		}
 	}
-	if ssStructAppend(path, trim) != nil {
+	if settingspkg.SsStructAppend(path, trim) != nil {
 		avRaise("OSError")
 	}
 	return true
@@ -727,12 +731,12 @@ func cleanupDuplicates(r *avApplyRun, names map[string]bool, token string, selec
 		}
 	}
 	c := x.c
-	registry := filepath.Join(c.env.ClaudeDir, "plugins", "installed_plugins.json")
+	registry := filepath.Join(c.Env.ClaudeDir, "plugins", "installed_plugins.json")
 	mcInstallPaths(registry, func(string) bool { return true }) // the stale-cache read raises where Python's does
 	var enabled pyx.JsonObj
 	haveEnabled := false
-	if ssIsRegular(ssSettingsPath(c)) {
-		f := platform.PtQReadJSON(ssSettingsPath(c), false)
+	if settingspkg.SsIsRegular(settingspkg.SsSettingsPath(c)) {
+		f := platform.PtQReadJSON(settingspkg.SsSettingsPath(c), false)
 		switch f.State {
 		case platform.JsonFileBadUTF8:
 			avRaise("UnicodeDecodeError")
@@ -764,7 +768,7 @@ func cleanupDuplicates(r *avApplyRun, names map[string]bool, token string, selec
 			}
 		}
 	}
-	skillsDir := filepath.Join(c.env.ClaudeDir, "skills")
+	skillsDir := filepath.Join(c.Env.ClaudeDir, "skills")
 	var overlaps []string
 	if quality.PtQExists(skillsDir) && len(plugin) > 0 {
 		for _, item := range mcSubdirs(skillsDir) {
@@ -792,7 +796,7 @@ func cleanupDuplicates(r *avApplyRun, names map[string]bool, token string, selec
 		}
 	}
 	var done []string
-	archive := filepath.Join(c.env.ClaudeDir, "_backups", "skills-deduped-"+quality.LocalNaive(c.env, time.Now()).Format("20060102"))
+	archive := filepath.Join(c.Env.ClaudeDir, "_backups", "skills-deduped-"+quality.LocalNaive(c.Env, time.Now()).Format("20060102"))
 	for _, item := range overlaps {
 		name := filepath.Base(item)
 		if !names[name] {
@@ -851,8 +855,8 @@ func (r *avApplyRun) manageSkill(action, name string) bool {
 	if strings.ContainsRune(name, ':') {
 		pyx.PtQFail("skill name with a drive separator")
 	}
-	skills := filepath.Join(c.env.ClaudeDir, "skills")
-	backups := filepath.Join(c.env.ClaudeDir, "_backups")
+	skills := filepath.Join(c.Env.ClaudeDir, "skills")
+	backups := filepath.Join(c.Env.ClaudeDir, "_backups")
 	if action == "archive" {
 		archiveName := "skills-archived-" + time.Now().Format("20060102")
 		archive := filepath.Join(backups, archiveName)
@@ -952,7 +956,7 @@ func (r *avApplyRun) manageSkill(action, name string) bool {
 // manageMCP is dashboard._manage_mcp(action, name) with its printed lines.
 func manageMCP(r *avApplyRun, action, name string) bool {
 	c := r.x.c
-	settings, ok := ssSettingsReadForWrite(c)
+	settings, ok := settingspkg.SsSettingsReadForWrite(c)
 	if !ok || len(settings) == 0 {
 		c.Print("  settings.json not found, empty, or unreadable")
 		return false
@@ -965,11 +969,11 @@ func manageMCP(r *avApplyRun, action, name string) bool {
 			c.Print("  MCP server '" + name + "' not found in active servers.")
 			return false
 		}
-		active = ssObjDel(active, name)
+		active = settingspkg.SsObjDel(active, name)
 		disabled = quality.JsonObjSet(disabled, name, config)
 		settings = quality.JsonObjSet(settings, dmDisabledMCPKey, disabled)
 		settings = quality.JsonObjSet(settings, "mcpServers", active)
-		if ssWriteSettingsUser(c, settings) {
+		if settingspkg.SsWriteSettingsUser(c, settings) {
 			c.Print("  Disabled MCP server: " + name)
 			return true
 		}
@@ -981,15 +985,15 @@ func manageMCP(r *avApplyRun, action, name string) bool {
 		c.Print("  MCP server '" + name + "' not found in disabled servers.")
 		return false
 	}
-	disabled = ssObjDel(disabled, name)
+	disabled = settingspkg.SsObjDel(disabled, name)
 	active = quality.JsonObjSet(active, name, config)
 	settings = quality.JsonObjSet(settings, "mcpServers", active)
 	if len(disabled) > 0 {
 		settings = quality.JsonObjSet(settings, dmDisabledMCPKey, disabled)
 	} else {
-		settings = ssObjDel(settings, dmDisabledMCPKey)
+		settings = settingspkg.SsObjDel(settings, dmDisabledMCPKey)
 	}
-	if ssMisc2WriteRemovingAs(c, settings, dmDisabledMCPKey, true) {
+	if settingspkg.SsMisc2WriteRemovingAs(c, settings, dmDisabledMCPKey, true) {
 		c.Print("  Enabled MCP server: " + name)
 		return true
 	}
@@ -1028,7 +1032,7 @@ func restoreFormat(r *avApplyRun, backup string) bool {
 		return false
 	}
 	defer release()
-	settings := ssSettingsPath(r.x.c)
+	settings := settingspkg.SsSettingsPath(r.x.c)
 	path, ok := platform.ResolveExisting(settings)
 	if !ok {
 		avRaise("OSError")
@@ -1041,7 +1045,7 @@ func restoreFormat(r *avApplyRun, backup string) bool {
 	if exc != "" {
 		avRaise(exc)
 	}
-	if !ssPyEqual(currentData, originalData) {
+	if !settingspkg.SsPyEqual(currentData, originalData) {
 		return true
 	}
 	r.wrote = true
@@ -1175,7 +1179,7 @@ func undo(r *avApplyRun, receiptID string) pyx.JsonObj {
 				if !ok {
 					pyx.PtQFail("receipt item id that is not a str")
 				}
-				byID = quality.JsonObjSet(byID, s, ssObjCopy(it))
+				byID = quality.JsonObjSet(byID, s, settingspkg.SsObjCopy(it))
 			}
 		}
 		items := make([]any, 0, len(byID))
@@ -1198,7 +1202,7 @@ func undo(r *avApplyRun, receiptID string) pyx.JsonObj {
 					}
 					had[s] = true
 				}
-				it = ssObjDel(it, "archives_before")
+				it = settingspkg.SsObjDel(it, "archives_before")
 				var added []string
 				for p := range avArchivePaths(x, avItemName(id)) {
 					if !had[p] {
@@ -1213,7 +1217,7 @@ func undo(r *avApplyRun, receiptID string) pyx.JsonObj {
 			}
 			items = append(items, it)
 		}
-		receipt = quality.JsonObjSet(ssObjCopy(pending), "items", items)
+		receipt = quality.JsonObjSet(settingspkg.SsObjCopy(pending), "items", items)
 	}
 	bp, has := pyx.JsonObjGet(receipt, "backup_path")
 	backup, isStr := bp.(string)
@@ -1221,8 +1225,8 @@ func undo(r *avApplyRun, receiptID string) pyx.JsonObj {
 		pyx.PtQFail("receipt without a str backup_path")
 	}
 	unavailable := pyx.JsonObj{{K: "ok", V: false}, {K: "error", V: "Settings backup is unavailable."}}
-	resolvedBackup := ssResolveLoose(backup)
-	backupsDir := ssResolveLoose(filepath.Join(x.c.snap, "apply-safe-backups"))
+	resolvedBackup := settingspkg.SsResolveLoose(backup)
+	backupsDir := settingspkg.SsResolveLoose(filepath.Join(x.c.Snap, "apply-safe-backups"))
 	if !avWithin(resolvedBackup, backupsDir) {
 		return unavailable
 	}
@@ -1252,7 +1256,7 @@ func undo(r *avApplyRun, receiptID string) pyx.JsonObj {
 		if try(r, func() {
 			switch action {
 			case "restore":
-				parent := filepath.Join(x.c.env.ClaudeDir, "_backups")
+				parent := filepath.Join(x.c.Env.ClaudeDir, "_backups")
 				entries, err := os.ReadDir(parent)
 				if err != nil {
 					avRaise("OSError")
@@ -1272,7 +1276,7 @@ func undo(r *avApplyRun, receiptID string) pyx.JsonObj {
 					ok = r.manageSkill("restore", name)
 				}
 			case "enable":
-				current, valid := ssSettingsReadForWrite(x.c)
+				current, valid := settingspkg.SsSettingsReadForWrite(x.c)
 				orig, isObj := original.(pyx.JsonObj)
 				if !isObj {
 					avRaise("AttributeError")
@@ -1294,7 +1298,7 @@ func undo(r *avApplyRun, receiptID string) pyx.JsonObj {
 				if !isObj {
 					avRaise("AttributeError")
 				}
-				if valid && oldConfig != nil && ssPyEqual(pyx.PtQGet(do, name, nil), oldConfig) {
+				if valid && oldConfig != nil && settingspkg.SsPyEqual(pyx.PtQGet(do, name, nil), oldConfig) {
 					act := pyx.PtQGet(current, "mcpServers", nil)
 					if !pyx.PtQTruthy(act) {
 						act = pyx.JsonObj{}
@@ -1341,8 +1345,8 @@ func undo(r *avApplyRun, receiptID string) pyx.JsonObj {
 			}
 			if tid := pyx.PtQGet(it, "trim_id", nil); ok && pyx.PtQTruthy(tid) {
 				r.wrote = true
-				close := pyx.JsonObj{{K: "kind", V: "close"}, {K: "trim_id", V: tid}, {K: "ts", V: ssStructNowISO(time.Now())}, {K: "reason", V: "apply-safe undo"}}
-				if ssStructAppend(filepath.Join(x.c.snap, ssStructTrimsFile), close) != nil {
+				close := pyx.JsonObj{{K: "kind", V: "close"}, {K: "trim_id", V: tid}, {K: "ts", V: settingspkg.SsStructNowISO(time.Now())}, {K: "reason", V: "apply-safe undo"}}
+				if settingspkg.SsStructAppend(filepath.Join(x.c.Snap, settingspkg.SsStructTrimsFile), close) != nil {
 					avRaise("OSError")
 				}
 			}

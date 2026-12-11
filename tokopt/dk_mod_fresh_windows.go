@@ -4,7 +4,7 @@ package main
 
 // dk_mod_fresh_windows.go: mod_fresh_booking.record (fresh): an
 // estimated-only receipt for a Start fresh action. The transcript walk is
-// col_counted_scan.go's colCtdWalk (counted_subagents.walk); a transcript
+// col_counted_scan.go's ledger.ColCtdWalk (counted_subagents.walk); a transcript
 // over LARGE_BYTES hands off there.
 
 import (
@@ -15,6 +15,9 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
@@ -44,8 +47,8 @@ const (
 // as CPython 3.12's pathlib runs it: every segment is a _WildcardSelector, so
 // each project directory is listed and its names matched with
 // re.IGNORECASE; a match keeps its on-disk spelling (dkModGlobName).
-func globSession(c *dkModCtx, sid string) []string {
-	projects := filepath.Join(c.e.ClaudeDir, "projects")
+func globSession(c *keepwarm.DkModCtx, sid string) []string {
+	projects := filepath.Join(c.E.ClaudeDir, "projects")
 	ents, err := os.ReadDir(projects)
 	if err != nil {
 		return nil
@@ -106,16 +109,16 @@ func dkModColInt(v any) int64 {
 	case int64:
 		return x
 	case float64:
-		return dkModTruncFloat(x)
+		return keepwarm.DkModTruncFloat(x)
 	case string:
-		return dkModIntOf(x)
+		return keepwarm.DkModIntOf(x)
 	}
 	pyx.PtQFail("api_calls of an unusual type")
 	return 0
 }
 
 // fresh is mod_fresh_booking.record(facade, event).
-func fresh(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
+func fresh(c *keepwarm.DkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 	defer dkModCatch(&res)
 	sid, ok1 := dkModID(pyx.PtQGet(ev, "session_id", nil))
 	ident, ok2 := dkModID(pyx.PtQGet(ev, "action_id", nil))
@@ -128,21 +131,21 @@ func fresh(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 	}
 	tv, has := pyx.JsonObjGet(ev, "timestamp")
 	if !has {
-		dkModRaise("KeyError")
+		keepwarm.DkModRaise("KeyError")
 	}
-	stamp := dkModFloat(tv)
+	stamp := keepwarm.DkModFloat(tv)
 	tokV, hV := pyx.PtQGet(ev, "before_tokens", nil), pyx.PtQGet(ev, "handoff_tokens_estimate", nil)
 	var tok, hand int64
 	badTok, badHand := false, false
 	if tokV != nil {
-		n, isInt := dkModPyInt(tokV)
+		n, isInt := keepwarm.DkModPyInt(tokV)
 		tok, badTok = n, !isInt || n < 0
 	}
 	if hV != nil {
-		n, isInt := dkModPyInt(hV)
+		n, isInt := keepwarm.DkModPyInt(hV)
 		hand, badHand = n, !isInt || n < 0
 	}
-	if !dkModFinite64(stamp) || stamp <= 0 || badTok || badHand {
+	if !keepwarm.DkModFinite64(stamp) || stamp <= 0 || badTok || badHand {
 		return dkModFail("invalid-evidence")
 	}
 	var tokens *int64
@@ -156,18 +159,18 @@ func fresh(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 	if pyx.PtQTruthy(hint) {
 		s, isS := hint.(string)
 		if !isS {
-			dkModRaise("TypeError") // Path(non-str)
+			keepwarm.DkModRaise("TypeError") // Path(non-str)
 		}
 		pathStr, havePath = s, true
 	} else if cands := globSession(c, sid); len(cands) == 1 {
 		pathStr, havePath = cands[0], true
 	}
 	usable := false
-	var p dkModPath
+	var p keepwarm.DkModPath
 	if havePath {
-		p = dkModTranscriptPath(pathStr)
-		if p.name == sid+".jsonl" && !platform.IsSymlink(p.str) {
-			st, err := os.Stat(p.str)
+		p = keepwarm.DkModTranscriptPath(pathStr)
+		if p.Name == sid+".jsonl" && !platform.IsSymlink(p.Str) {
+			st, err := os.Stat(p.Str)
 			switch {
 			case err == nil:
 				usable = st.Mode().IsRegular() && st.Size() <= dkModMaxTranscript
@@ -178,12 +181,12 @@ func fresh(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 	}
 	var usage pyx.JsonObj
 	var model any
-	var turns []colCtdTurn
+	var turns []ledger.ColCtdTurn
 	if usable {
-		if u, m, _, found := c.lastUsage(p.str); found {
+		if u, m, _, found := c.LastUsage(p.Str); found {
 			usage, model = u, m
 		}
-		turns = colCtdWalk(p.str, false).turns
+		turns = ledger.ColCtdWalk(p.Str, false).Turns
 	}
 	if stamp >= 253402300800 {
 		pyx.PtQFail("fromtimestamp(utc) beyond year 9999")
@@ -195,7 +198,7 @@ func fresh(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 	if usable {
 		n := int64(0)
 		for _, t := range turns {
-			if t.us <= cutoffUS {
+			if t.Us <= cutoffUS {
 				n++
 			}
 		}
@@ -207,7 +210,7 @@ func fresh(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 		if !isS {
 			pyx.PtQFail("model id of an unusual type")
 		}
-		t := c.allPrices().Tier(c.tierName())
+		t := c.AllPrices().Tier(c.TierName())
 		card = dbcore.UpsExactCard(ms, dbcore.UpsPriceTables{Models: t.Models, Lc: t.Lc}, tokens)
 	}
 	switch model.(type) {
@@ -222,13 +225,13 @@ func fresh(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 	db := connect(c)
 	defer dkModGuard(db)
 	dkModExec(db, dkModCreateFresh)
-	dkModDB(db.Commit())
-	dkModDB(db.Begin("BEGIN IMMEDIATE"))
+	keepwarm.DkModDB(db.Commit())
+	keepwarm.DkModDB(db.Begin("BEGIN IMMEDIATE"))
 	if prev := dkModQuery(db, dkModFreshPrevious, ident, uuid); len(prev) > 0 {
-		dkModDB(db.Rollback())
+		keepwarm.DkModDB(db.Rollback())
 		all := true
 		for _, r := range prev {
-			if !dkModStrIs(r[1], uuid) {
+			if !keepwarm.DkModStrIs(r[1], uuid) {
 				all = false
 			}
 		}
@@ -278,8 +281,8 @@ func fresh(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 	}
 	if dkModExec(db, dkModFreshInsert, ident, uuid, stampISO, tokBind, priorBind, estTurns, estimate,
 		len(calls), model, dkModFreshDetail) != 1 {
-		dkModRaise("ValueError")
+		keepwarm.DkModRaise("ValueError")
 	}
-	dkModDB(db.Commit())
+	keepwarm.DkModDB(db.Commit())
 	return pyx.JsonObj{{K: "ok", V: true}, {K: "duplicate", V: false}, {K: "estimated_usd", V: estimate}, {K: "estimated_turns", V: estTurns}}
 }

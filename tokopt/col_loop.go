@@ -13,6 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -78,10 +81,10 @@ func colParseCollected(e *store.ColEnv, v any) (colEpoch, bool) {
 		}
 		// Near a DST change, or more than a year away (what quality.IsoEpoch leaves
 		// out): datetime.timestamp() is CPython's local_to_seconds (fold=0)
-		// over the C runtime's zone, ported as colCtdLocalToSeconds.
+		// over the C runtime's zone, ported as ledger.ColCtdLocalToSeconds.
 		if _, set := e.LookupEnv("TZ"); !set {
 			if w, err := time.ParseInLocation(layout, s, time.UTC); err == nil && w.Nanosecond()%1000 == 0 {
-				if sec, ok := colCtdLocalToSeconds(w.Unix(), false); ok {
+				if sec, ok := ledger.ColCtdLocalToSeconds(w.Unix(), false); ok {
 					return colEpoch{v: float64(float64(sec) + float64(w.Nanosecond()/1000)/1e6)}, true
 				}
 			}
@@ -189,7 +192,7 @@ func colCollectedSince(e *store.ColEnv, db *platform.SqlDB, path string, at any,
 				observed = &obs[0]
 			}
 		}
-		if observed != nil && !colSameMtime(*observed, colStatMtime(st)) {
+		if observed != nil && !colSameMtime(*observed, keepwarm.ColStatMtime(st)) {
 			return false
 		}
 	}
@@ -198,10 +201,10 @@ func colCollectedSince(e *store.ColEnv, db *platform.SqlDB, path string, at any,
 		if err != nil {
 			return false
 		}
-		if !collected.notAfter(colStatMtime(ps)) {
+		if !collected.notAfter(keepwarm.ColStatMtime(ps)) {
 			return false
 		}
-		if ps.Size() > colLargeBytes && colTSNeedsResume(p) {
+		if ps.Size() > colLargeBytes && ledger.ColTSNeedsResume(p) {
 			return false // the index is behind: the file is parsed (through the index) again
 		}
 	}
@@ -278,23 +281,6 @@ func colSessionStaleWasteTokens(e *store.ColEnv, path string) int64 {
 	}
 	_, _, waste := quality.PtDetectStaleReads(qd)
 	return waste
-}
-
-var colRuntimeChecked bool
-
-// colDetectRuntime is runtime_env.detect_runtime() (lru_cached: the warning
-// for an unknown override is printed once per process).
-func colDetectRuntime(e *store.ColEnv) string {
-	if !colRuntimeChecked {
-		colRuntimeChecked = true
-		v, _ := e.LookupEnv("TOKEN_OPTIMIZER_RUNTIME")
-		o := pyx.PtQLower(pyx.StripSpace(v))
-		if o != "" && o != "claude" {
-			e.Warning("[Token Optimizer] ignoring TOKEN_OPTIMIZER_RUNTIME=" + pyx.ReprStr(pyx.RuneHead(o, 40)) +
-				": accepted values are claude; this build supports Claude Code only.\n")
-		}
-	}
-	return "claude"
 }
 
 // colMustKey is parsed[key] (KeyError hands off).
@@ -427,7 +413,7 @@ func colCore(e *store.ColEnv) colLoopOut {
 	files := colDepFindAllJSONL(e)
 	if rebuild && len(files) > 0 {
 		if !e.Quiet {
-			colEnvPrint(e, "[Token Optimizer] Rebuilding trends DB (re-parsing all sessions)...")
+			ledger.ColEnvPrint(e, "[Token Optimizer] Rebuilding trends DB (re-parsing all sessions)...")
 		}
 		colRebuildWipe(db)
 	}
@@ -446,7 +432,7 @@ func colCore(e *store.ColEnv) colLoopOut {
 	hasDeadline := budgets.ParseSeconds != 0
 	deadline := 0.0
 	if hasDeadline {
-		deadline = monotonic(e) + budgets.ParseSeconds
+		deadline = ledger.Monotonic(e) + budgets.ParseSeconds
 	}
 	maxPerRun := quality.IntEnv(e.Env, "TOKEN_OPTIMIZER_COLLECT_MAX_PER_RUN", colCollectMaxPerRun)
 
@@ -467,7 +453,7 @@ func colCore(e *store.ColEnv) colLoopOut {
 			out.ParseTruncated = true
 			break
 		}
-		if hasDeadline && !rebuild && monotonic(e) > deadline {
+		if hasDeadline && !rebuild && ledger.Monotonic(e) > deadline {
 			out.ParseTruncated = true
 			break
 		}
@@ -563,7 +549,7 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 		return false
 	}
 	// Rollups must not mutate the parser cache.
-	parsed := colDeepCopy(raw).(pyx.JsonObj)
+	parsed := ledger.ColDeepCopy(raw).(pyx.JsonObj)
 	owner := colUsageOwnerID(path)
 
 	subs := colDepSessionSubagentFiles(e, path)
@@ -578,7 +564,7 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 	if !ok {
 		store.ColFail("model_usage_not_a_dict")
 	}
-	allMU := colCopyObj(mu)
+	allMU := ledger.ColCopyObj(mu)
 	for _, s := range subs {
 		sp := colParse(e, s)
 		if !store.ColTruthy(sp) {
@@ -597,7 +583,7 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 			}
 		}
 		for _, k := range []string{"total_input_tokens", "total_output_tokens", "total_cache_create_1h", "total_cache_create_5m"} {
-			parsed = quality.JsonObjSet(parsed, k, colAddNum(colOr(colGet(parsed, k), int64(0)), colOr(colGet(sp, k), int64(0))))
+			parsed = quality.JsonObjSet(parsed, k, colAddNum(ledger.ColOr(colGet(parsed, k), int64(0)), ledger.ColOr(colGet(sp, k), int64(0))))
 		}
 	}
 
@@ -614,7 +600,7 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 	staleWaste := colSessionStaleWasteTokens(e, path)
 	platform := colGet(parsed, "runtime")
 	if !store.ColTruthy(platform) {
-		platform = colDetectRuntime(e)
+		platform = keepwarm.ColDetectRuntime(e)
 	}
 
 	// From here to the caller's commit one write transaction: the claims are
@@ -678,7 +664,7 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 				if colNetRequestIsEmpty(u) {
 					continue
 				}
-				model, ok := colOr(colGet(u, "model"), "unknown").(string)
+				model, ok := ledger.ColOr(colGet(u, "model"), "unknown").(string)
 				if !ok {
 					store.ColFail("request_model_not_str")
 				}
@@ -691,7 +677,7 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 		}
 	}
 
-	parentDaily := colOr(colGet(parsed, "daily_usage"), pyx.JsonObj{})
+	parentDaily := ledger.ColOr(colGet(parsed, "daily_usage"), pyx.JsonObj{})
 	bounds := colActivityBounds(dailyUsage, parentDaily, metrics)
 	date := ""
 	if len(bounds) > 0 {
@@ -781,12 +767,12 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 		colGet(parsed, "avg_call_gap_seconds"),
 		colGet(parsed, "max_call_gap_seconds"),
 		colGet(parsed, "p95_call_gap_seconds"),
-		colDumps(skillsUsed),
-		colDumps(subagentsUsed),
-		colDumps(colMustKey(parsed, "tool_calls")),
-		colDumps(colMustKey(parsed, "model_usage")),
-		colDumps(allMU),
-		colDumps(colGetDef(parsed, "model_usage_breakdown", pyx.JsonObj{})),
+		ledger.ColDumps(skillsUsed),
+		ledger.ColDumps(subagentsUsed),
+		ledger.ColDumps(colMustKey(parsed, "tool_calls")),
+		ledger.ColDumps(colMustKey(parsed, "model_usage")),
+		ledger.ColDumps(allMU),
+		ledger.ColDumps(colGetDef(parsed, "model_usage_breakdown", pyx.JsonObj{})),
 		colMustKey(parsed, "version"),
 		colGet(parsed, "slug"),
 		colGet(parsed, "topic"),
@@ -798,10 +784,10 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 		colGet(parsed, "sidechain_reason"),
 		colPyInt(colGetDef(parsed, "reported_input_tokens", int64(0))),
 		colPyInt(colGetDef(parsed, "reported_output_tokens", int64(0))),
-		colDumps(colGetDef(parsed, "reported_model_usage", pyx.JsonObj{})),
+		ledger.ColDumps(colGetDef(parsed, "reported_model_usage", pyx.JsonObj{})),
 		platform,
 		uuidArg,
-		colDumps(dailyUsage),
+		ledger.ColDumps(dailyUsage),
 	}
 	args = append(args, oVal...)
 	sql := colSessionLogInsert + oCol + colSessionLogValues + oMark + colSessionLogUpdate + oUpd + colSessionLogWhere
@@ -828,7 +814,7 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 	}
 	_, ok, err = colSW(db, "UPDATE session_log SET first_activity_day=?, last_activity_day=?, transcript_mtime=?, "+
 		"parent_daily_usage_json=?, daily_calls_json=?, daily_metrics_json=? WHERE jsonl_path=?",
-		[]any{first, last, f.Mtime, colDumps(parentDaily), colDumps(calls), colDumps(metrics), path}, nil)
+		[]any{first, last, f.Mtime, ledger.ColDumps(parentDaily), ledger.ColDumps(calls), ledger.ColDumps(metrics), path}, nil)
 	if err != nil {
 		store.ColDBFail(err)
 	}

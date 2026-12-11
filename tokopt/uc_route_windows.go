@@ -13,6 +13,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -142,8 +145,8 @@ func ucRouteTask(args []string) string {
 
 func runRoute(args []string) int {
 	rec := ucRoute(ucRouteTask(args))
-	out := ptTextStdout(os.Stdout)
-	if containsStr(args, "--json") {
+	out := checkpoint.PtTextStdout(os.Stdout)
+	if settings.ContainsStr(args, "--json") {
 		_, _ = io.WriteString(out, pyx.JsonDumps(rec, true, false)+"\n")
 		return 0
 	}

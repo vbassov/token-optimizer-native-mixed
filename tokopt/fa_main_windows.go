@@ -29,6 +29,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -68,7 +71,7 @@ type faResult struct {
 	post   func(out io.Writer) int // runs after stdout is flushed (dashboard open / serve)
 }
 
-// faGuard runs plan; a hand-off panic becomes ok=false. An mcFail is where
+// faGuard runs plan; a hand-off panic becomes ok=false. An ledger.McFail is where
 // fleet.py raises: its message on stderr and exit 1, nothing on stdout.
 func faGuard(plan func() *faResult) (res *faResult, ok bool) {
 	defer func() {
@@ -77,8 +80,8 @@ func faGuard(plan func() *faResult) (res *faResult, ok bool) {
 			case pyx.PtQUnsure, store.ColHandoff:
 				res, ok = nil, false
 				return
-			case mcBroken:
-				res, ok = &faResult{stderr: "[Token Optimizer] error: " + b.why + "\n", code: 1}, true
+			case keepwarm.McBroken:
+				res, ok = &faResult{stderr: "[Token Optimizer] error: " + b.Why + "\n", code: 1}, true
 				return
 			}
 			panic(r)
@@ -92,7 +95,7 @@ func faGuard(plan func() *faResult) (res *faResult, ok bool) {
 // schema set-up Python did first is done here too (its uncommitted rows are
 // gone with the crash, so there is nothing else to write).
 func (e *faEnv) faInitOnRaise(cmd func() *faResult) (res *faResult) {
-	if broke, raised := platform.CatchAs[mcBroken](func() { res = cmd() }); raised {
+	if broke, raised := platform.CatchAs[keepwarm.McBroken](func() { res = cmd() }); raised {
 		if err := e.faInitOnly(); err != nil {
 			faDBFail(nil, err)
 		}
@@ -140,21 +143,21 @@ func runFleet(args []string) int {
 		case "dashboard":
 			return e.cmdDashboard(rest)
 		}
-		return &faResult{stdout: "  Unknown command: " + args[0] + mcCmdText(platform.PtPluginRoot, "\n  Run 'fleet.py --help' for usage.\n"), code: 1}
+		return &faResult{stdout: "  Unknown command: " + args[0] + keepwarm.McCmdText(platform.PtPluginRoot, "\n  Run 'fleet.py --help' for usage.\n"), code: 1}
 	})
 	if !ok {
 		why := pyx.AvWhy // pyx.PtQFail / store.ColFail named the case
 		if why == "" {
 			why = "fleet case this port does not reproduce"
 		}
-		return avNoPort(why)
+		return keepwarm.AvNoPort(why)
 	}
-	out := ptTextStdout(os.Stdout)
+	out := checkpoint.PtTextStdout(os.Stdout)
 	if res.stdout != "" {
 		_, _ = io.WriteString(out, res.stdout)
 	}
 	if res.stderr != "" {
-		_, _ = io.WriteString(ptTextStdout(os.Stderr), res.stderr)
+		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), res.stderr)
 	}
 	if res.post != nil {
 		return res.post(out)

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -180,7 +182,7 @@ func colTailPinnedAnchor(e *store.ColEnv) bool {
 		return false // AttributeError, caught
 	}
 	m, isDict := colGet(data, "metrics").(pyx.JsonObj)
-	if !colCtdJSONEqStr(colGet(data, "status"), "pinned") || !colCtdJSONEqInt(colGet(data, "activity_basis"), 1) ||
+	if !ledger.ColCtdJSONEqStr(colGet(data, "status"), "pinned") || !ledger.ColCtdJSONEqInt(colGet(data, "activity_basis"), 1) ||
 		!isDict || !colTailFlatRatesEq(colGet(data, "rates")) {
 		return false
 	}
@@ -227,7 +229,7 @@ func colTailWorkloadAnchor(e *store.ColEnv) {
 		if !isDict {
 			store.ColFail("weight_pool_baseline_state_type") // state.get raises AttributeError out of collect
 		}
-		if colCtdJSONEqInt(colGet(state, "version"), colTailBaselineVer) {
+		if ledger.ColCtdJSONEqInt(colGet(state, "version"), colTailBaselineVer) {
 			if w := colGet(state, "window"); store.ColTruthy(w) {
 				if _, isDict := w.(pyx.JsonObj); !isDict {
 					store.ColFail("weight_pool_baseline_window_type")
@@ -246,7 +248,7 @@ func colTailWorkloadAnchor(e *store.ColEnv) {
 	} else if len(r) > 0 && store.ColTruthy(r[0][0]) {
 		firstDay = colTailRunePrefix(colTailStr(r[0][0], "weight_pool_first_day_type"), 10)
 	}
-	thisMonth := colCtdISO(colTailLocalWall(time.Now().UnixMicro()))[:7]
+	thisMonth := ledger.ColCtdISO(colTailLocalWall(time.Now().UnixMicro()))[:7]
 	anchor := ""
 	for _, ym := range months {
 		if ym == thisMonth {
@@ -387,5 +389,5 @@ func colTailClassesOf(metrics any) bool {
 // colTailWindowEq is `v == [start, end]`.
 func colTailWindowEq(v any, start, end string) bool {
 	l, ok := v.([]any)
-	return ok && len(l) == 2 && colCtdJSONEqStr(l[0], start) && colCtdJSONEqStr(l[1], end)
+	return ok && len(l) == 2 && ledger.ColCtdJSONEqStr(l[0], start) && ledger.ColCtdJSONEqStr(l[1], end)
 }

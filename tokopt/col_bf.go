@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -29,9 +31,9 @@ func init() {
 			days = min(days, 90)
 		}
 		budget := budgets(e).DailySeconds
-		started := monotonic(e)
+		started := ledger.Monotonic(e)
 		colBackfillDailyUsage(e, days, budget)
-		return monotonic(e)-started >= budget
+		return ledger.Monotonic(e)-started >= budget
 	}
 }
 
@@ -119,14 +121,14 @@ func colBackfillSessionMetrics(e *store.ColEnv, days, limit int) int {
 		if len(parsed) == 0 {
 			continue
 		}
-		ttl1h := colPyInt(colOr(colGetDef(parsed, "total_cache_create_1h", int64(0)), int64(0)))
-		ttl5m := colPyInt(colOr(colGetDef(parsed, "total_cache_create_5m", int64(0)), int64(0)))
+		ttl1h := colPyInt(ledger.ColOr(colGetDef(parsed, "total_cache_create_1h", int64(0)), int64(0)))
+		ttl5m := colPyInt(ledger.ColOr(colGetDef(parsed, "total_cache_create_5m", int64(0)), int64(0)))
 		score, grade := colBfScore(e, parsed)
 		updates = append(updates, []any{ttl1h, ttl5m,
-			colBind(colGet(parsed, "avg_call_gap_seconds")),
-			colBind(colGet(parsed, "max_call_gap_seconds")),
-			colBind(colGet(parsed, "p95_call_gap_seconds")),
-			colBind(score), colBind(grade), path})
+			ledger.ColBind(colGet(parsed, "avg_call_gap_seconds")),
+			ledger.ColBind(colGet(parsed, "max_call_gap_seconds")),
+			ledger.ColBind(colGet(parsed, "p95_call_gap_seconds")),
+			ledger.ColBind(score), ledger.ColBind(grade), path})
 	}
 	if len(updates) == 0 {
 		return 0
@@ -205,17 +207,17 @@ func colBackfillDailyUsage(e *store.ColEnv, days int, budgetSeconds float64) int
 	if len(rows) == 0 {
 		return 0
 	}
-	deadline := monotonic(e) + budgetSeconds
+	deadline := ledger.Monotonic(e) + budgetSeconds
 	u := &colBfDailyUpdates{db: db, immediate: e.Drain == "full"}
 	live := colBfLiveOwners(db)
 	for _, r := range rows {
-		if monotonic(e) > deadline {
+		if ledger.Monotonic(e) > deadline {
 			break
 		}
 		path, isStr := r[0].(string)
 		if !isStr || !strings.HasSuffix(path, ".jsonl") {
 			// A hook-rollup adapter row: settled so it is never rescanned.
-			u.append([]any{"{}", nil, nil, nil, "", nil, nil, nil, colBind(r[0])})
+			u.append([]any{"{}", nil, nil, nil, "", nil, nil, nil, ledger.ColBind(r[0])})
 			continue
 		}
 		if _, err := os.Stat(path); err != nil {
@@ -249,5 +251,5 @@ func colBfDumpObj(o pyx.JsonObj) string {
 	if o == nil {
 		o = pyx.JsonObj{}
 	}
-	return colDumps(o)
+	return ledger.ColDumps(o)
 }

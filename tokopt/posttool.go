@@ -33,6 +33,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -46,10 +50,7 @@ const (
 	// posttooluse_runner._STDIN_MAX_BYTES (5 MB of result plus JSON overhead);
 	// larger payloads are skipped.
 	postToolAnswerCap = 5_242_880 + 262_144
-	// hook_io._STDIN_TIMEOUT and _STDIN_TOTAL_CAP: no EOF by then, skip.
-	hookStdinSilence = 500 * time.Millisecond
-	hookStdinTotal   = 5 * time.Second
-	qualityMarginS   = 15.0
+	qualityMarginS    = 15.0
 )
 
 // postToolHandlerNames: every tool name one of the runner's matchers finds
@@ -65,78 +66,31 @@ func postToolEligible(scriptRel string, scriptArgs []string) bool {
 }
 
 // runPostTool is the hook for hooks/posttooluse_runner.py.
-func runPostTool(plan hookPlan) int {
+func runPostTool(plan settings.HookPlan) int {
 	stdin := platform.HookStdin()
 	if stdin == nil {
 		return 0
 	}
-	in := readHookInput(stdin, postToolAnswerCap, hookStdinSilence, hookStdinTotal)
-	if in.eof && postToolNoOp(in.buf, time.Now()) {
-		hookTrace("posttool")
+	in := codemap.ReadHookInput(stdin, postToolAnswerCap, codemap.HookStdinSilence, codemap.HookStdinTotal)
+	if in.Eof && postToolNoOp(in.Buf, time.Now()) {
+		codemap.HookTrace("posttool")
 		return 0
 	}
 	now := time.Now()
 	switch {
-	case !in.eof:
+	case !in.Eof:
 		platform.PtRecordHandOff("stdin", now) // too large, or no EOF in time
-	case ptNative(in.buf, now):
-		hookTrace("posttool-native")
+	case ptNative(in.Buf, now):
+		codemap.HookTrace("posttool-native")
 		return 0
 	default:
 		platform.PtRecordHandOff(platform.PtHandOffReason("plan"), now)
 	}
-	redact.RdHandOffNotice(ptTextStdout(os.Stdout))
+	redact.RdHandOffNotice(checkpoint.PtTextStdout(os.Stdout))
 	return 0
 }
 
 // ---- stdin --------------------------------------------------------------------
-
-// hookInput is what was read of stdin.
-type hookInput struct {
-	buf []byte
-	eof bool // buf is the whole stream
-}
-
-// readHookInput reads f until EOF, more than capBytes, silence or total.
-func readHookInput(f *os.File, capBytes int, silence, total time.Duration) *hookInput {
-	ch := make(chan []byte, 8)
-	var readErr error
-	go func() {
-		defer close(ch)
-		for {
-			b := make([]byte, 64<<10)
-			n, err := f.Read(b)
-			if n > 0 {
-				ch <- b[:n]
-			}
-			if err != nil {
-				readErr = err
-				return
-			}
-		}
-	}()
-	in := &hookInput{}
-	deadline := time.Now().Add(total)
-	timer := time.NewTimer(silence)
-	defer timer.Stop()
-	for {
-		select {
-		case c, ok := <-ch:
-			if !ok {
-				in.eof = platform.StdinEOF(readErr) // read after close: no race
-				return in
-			}
-			in.buf = append(in.buf, c...)
-			wait := time.Until(deadline)
-			if len(in.buf) > capBytes || wait <= 0 {
-				return in
-			}
-			timer.Reset(min(wait, silence)) // Go 1.23+ timers: no stale tick
-		case <-timer.C:
-			return in
-		}
-	}
-}
 
 // ---- the decision ----------------------------------------------------------------
 

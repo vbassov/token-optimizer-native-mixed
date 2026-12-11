@@ -1,4 +1,4 @@
-package main
+package checkpoint
 
 // pc_post.go: `measure.py quality-cache --force --quiet` as the PostCompact
 // hook runs it (cli.py quality-cache branch, quality_archive.quality_cache with
@@ -55,22 +55,22 @@ type pcFollow struct {
 	initRaised bool // _checkpoint_restore_credited_recently's _init_trends_db raises: not credited
 }
 
-type pcPost struct {
-	e         *platform.Env
+type PcPost struct {
+	E         *platform.Env
 	pulse     *quality.PtQPulse
-	plan      *quality.PtQCachePlan
+	Plan      *quality.PtQCachePlan
 	post      bool // post_compact
-	bootstrap bool // no cache file yet
-	msgs      quality.PtQTickMessages
+	Bootstrap bool // no cache file yet
+	Msgs      quality.PtQTickMessages
 	follow    *pcFollow
 
-	finalResult pyx.JsonObj // what the checkpoints see as `result`
-	finalWrite  pyx.JsonObj // the cache file's content when they run
+	FinalResult pyx.JsonObj // what the checkpoints see as `result`
+	FinalWrite  pyx.JsonObj // the cache file's content when they run
 }
 
-// pcPostNativeTo answers a PostCompact payload (true) or hands it off (false,
+// PcPostNativeTo answers a PostCompact payload (true) or hands it off (false,
 // nothing written).
-func pcPostNativeTo(in map[string]any, now time.Time, stdout, stderr io.Writer) bool {
+func PcPostNativeTo(in map[string]any, now time.Time, stdout, stderr io.Writer) bool {
 	t := pcPlanPost(in, now)
 	if t == nil {
 		return false
@@ -84,7 +84,7 @@ func pcPostNativeTo(in map[string]any, now time.Time, stdout, stderr io.Writer) 
 
 // pcPlanPost decides; nil means "hand off" (pyx.PtQFail panics are recovered by
 // pcNativeTo).
-func pcPlanPost(in map[string]any, now time.Time) *pcPost {
+func pcPlanPost(in map[string]any, now time.Time) *PcPost {
 	if !platform.PtLocalHost() {
 		platform.PtHandOff("not_local") // Cowork, cloud: another cache dir
 		return nil
@@ -103,19 +103,19 @@ func pcPlanPost(in map[string]any, now time.Time) *pcPost {
 		platform.PtHandOff("session_start") // _run_hook_emitting_json
 		return nil
 	}
-	t := &pcPost{e: e}
+	t := &PcPost{E: e}
 	if s, isStr := in["hook_event_name"].(string); isStr && s == "PostCompact" {
 		t.post = true
 	}
 	t.pulse = quality.PlanDaemonPulse(e, platform.PtPluginRoot)
-	upsSelfHealNoop(e, platform.PtPluginRoot)
+	UpsSelfHealNoop(e, platform.PtPluginRoot)
 
 	sj, isStr := in["transcript_path"].(string)
 	if !isStr && pyx.PyTruthy(in["transcript_path"]) {
 		pyx.PtQFail("transcript_path of an unusual type")
 	}
 	if sj == "" {
-		sid, _ := pcCaptureText(in, "session_id")
+		sid, _ := PcCaptureText(in, "session_id")
 		sj, _ = quality.PfCurrentTranscript(e, sid)
 	}
 	if sj == "" || !quality.PtQExists(sj) {
@@ -126,25 +126,25 @@ func pcPlanPost(in map[string]any, now time.Time) *pcPost {
 		if !errors.Is(err, fs.ErrNotExist) {
 			pyx.PtQFail("quality cache stat error")
 		}
-		t.bootstrap = true
+		t.Bootstrap = true
 	}
-	t.plan = quality.PlanQualityCacheBodyOpts(e, sj, cachePath, t.post)
-	t.msgs = quality.PlanTickMessages(e, t.plan)
-	t.planFollow()
-	quality.TickCheckpoints(e, t.plan, t.finalResult, t.finalWrite, true) // a capture this port cannot build hands off now
+	t.Plan = quality.PlanQualityCacheBodyOpts(e, sj, cachePath, t.post)
+	t.Msgs = quality.PlanTickMessages(e, t.Plan)
+	t.PlanFollow()
+	quality.TickCheckpoints(e, t.Plan, t.FinalResult, t.FinalWrite, true) // a capture this port cannot build hands off now
 	return t
 }
 
 // planFollow is the `if force and result.get("fill_pct", 0) > 0` block of
 // quality_cache: its decision, the consumed result and the credit event.
-func (t *pcPost) planFollow() {
-	e, p := t.e, t.plan
-	result := t.msgs.Result
+func (t *PcPost) PlanFollow() {
+	e, p := t.E, t.Plan
+	result := t.Msgs.Result
 	written := p.Result
-	if t.msgs.SecondWrite {
-		written = t.msgs.Result
+	if t.Msgs.SecondWrite {
+		written = t.Msgs.Result
 	}
-	t.finalResult, t.finalWrite = result, written
+	t.FinalResult, t.FinalWrite = result, written
 
 	curN := pyx.PtQMustNum(pyx.PtQGet(result, "fill_pct", int64(0)))
 	if !pyx.GT(curN, pyx.I(0)) {
@@ -197,21 +197,21 @@ func (t *pcPost) planFollow() {
 		})
 	}
 	t.follow = f
-	t.finalResult, t.finalWrite = f.result, f.result
+	t.FinalResult, t.FinalWrite = f.result, f.result
 }
 
 // execute runs the plan with the hook's 8 s budget (_install_hook_budget(8)).
-func (t *pcPost) execute(stdout, stderr io.Writer) {
+func (t *PcPost) execute(stdout, stderr io.Writer) {
 	redact.RdCustomReset() // one process = one run in Python
 	r := &quality.PtRun{Stdout: stdout, Stderr: stderr}
-	dl := startPtDeadline(pcPostBudgetS, stderr)
+	dl := StartPtDeadline(pcPostBudgetS, stderr)
 	r.Dl = dl
-	defer cancel(dl)
-	t.run(r, stdout, stderr)
+	defer Cancel(dl)
+	t.Run(r, stdout, stderr)
 }
 
-func (t *pcPost) run(r *quality.PtRun, stdout, stderr io.Writer) {
-	e, p := t.e, t.plan
+func (t *PcPost) Run(r *quality.PtRun, stdout, stderr io.Writer) {
+	e, p := t.E, t.Plan
 	e.RedactStatus = r.RedactStatus
 	remaining := r.Dl.Remaining
 	if t.pulse != nil {
@@ -220,47 +220,47 @@ func (t *pcPost) run(r *quality.PtRun, stdout, stderr io.Writer) {
 	if p == nil {
 		return
 	}
-	lease := t.lock(remaining, stderr)
+	lease := t.Lock(remaining, stderr)
 	if lease == nil {
 		return
 	}
 	defer lease.Release()
 	// Double-checked locking: a bootstrap that waited for the lease finds the
 	// cache another process just wrote.
-	if t.bootstrap && quality.PtQExists(p.CachePath) && len(quality.PtQReadQualityCache(p.CachePath)) > 0 {
+	if t.Bootstrap && quality.PtQExists(p.CachePath) && len(quality.PtQReadQualityCache(p.CachePath)) > 0 {
 		return
 	}
 	if !quality.PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, p.Result) {
 		return
 	}
-	for _, m := range t.msgs.Markers {
+	for _, m := range t.Msgs.Markers {
 		m.Run()
 	}
-	if len(t.msgs.Events) > 0 {
+	if len(t.Msgs.Events) > 0 {
 		r.RedactStatus() // _log_compression_event's first redaction writes the status file
 	}
-	for _, ev := range t.msgs.Events {
+	for _, ev := range t.Msgs.Events {
 		quality.RunCompressionEvent(e, ev)
 	}
-	if t.msgs.SecondWrite {
-		quality.PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, t.msgs.Result)
+	if t.Msgs.SecondWrite {
+		quality.PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, t.Msgs.Result)
 	}
-	quality.RecordNudges(e, p.SessionID, t.msgs.Nudges)
-	if t.msgs.Stderr != "" {
-		_, _ = io.WriteString(stderr, t.msgs.Stderr)
+	quality.RecordNudges(e, p.SessionID, t.Msgs.Nudges)
+	if t.Msgs.Stderr != "" {
+		_, _ = io.WriteString(stderr, t.Msgs.Stderr)
 	}
-	_, _ = io.WriteString(stdout, t.msgs.Stdout)
+	_, _ = io.WriteString(stdout, t.Msgs.Stdout)
 	t.runFollow(r)
-	quality.TickCheckpoints(e, p, t.finalResult, t.finalWrite, false)
+	quality.TickCheckpoints(e, p, t.FinalResult, t.FinalWrite, false)
 }
 
 // runFollow consumes the nudge fire state and credits the recovery.
-func (t *pcPost) runFollow(r *quality.PtRun) {
+func (t *PcPost) runFollow(r *quality.PtRun) {
 	f := t.follow
 	if f == nil {
 		return
 	}
-	e, p := t.e, t.plan
+	e, p := t.E, t.Plan
 	credited := false
 	if f.candidate && !f.initRaised {
 		credited = checkpointRestoreCreditedRecently(e, p.SessionID)
@@ -294,10 +294,10 @@ func checkpointRestoreCreditedRecently(e *platform.Env, sessionID string) bool {
 
 // lock is _acquire_quality_lock for quality_cache: the 2 s bootstrap lease or
 // the short refresh lease, taken with reclaim_released for a PostCompact.
-func (t *pcPost) lock(remaining func() float64, stderr io.Writer) *platform.PtLease {
-	e, p := t.e, t.plan
+func (t *PcPost) Lock(remaining func() float64, stderr io.Writer) *platform.PtLease {
+	e, p := t.E, t.Plan
 	name, timeout := "TOKEN_OPTIMIZER_QUALITY_LOCK_TIMEOUT", 0.15
-	if t.bootstrap {
+	if t.Bootstrap {
 		name, timeout = "TOKEN_OPTIMIZER_QUALITY_BOOTSTRAP_LOCK_TIMEOUT", 2.0
 	}
 	if raw, set := e.Getenv(name); set && pyx.StripSpace(raw) != "" {
@@ -324,7 +324,7 @@ func (t *pcPost) lock(remaining func() float64, stderr io.Writer) *platform.PtLe
 		}
 	}
 	what := "served stale score"
-	if t.bootstrap {
+	if t.Bootstrap {
 		what = "bootstrap skipped (no cache written)"
 	}
 	_, _ = io.WriteString(stderr, "[Token Optimizer] quality-cache: lease busy, "+what+" for session ..."+b.String()+"\n")

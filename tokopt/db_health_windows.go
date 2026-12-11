@@ -36,6 +36,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -150,7 +154,7 @@ func dbHealthCollect(c *dbcore.DbCtx) pyx.JsonObj {
 
 	has := func(flags []string, names ...string) bool {
 		for _, f := range flags {
-			if containsStr(names, f) {
+			if settings.ContainsStr(names, f) {
 				return true
 			}
 		}
@@ -186,14 +190,14 @@ func dbHealthCollect(c *dbcore.DbCtx) pyx.JsonObj {
 		}
 	}
 
-	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
-		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
+	sc := &settings.SsCtx{In: map[string]any{}, Now: c.Now(), Plan: settings.HookPlan{Root: c.PluginRoot},
+		Home: c.ClaudeDir, Snap: c.SnapshotDir, Env: c.Env}
 	return pyx.JsonObj{
 		{K: "installed_version", V: installedV},
 		{K: "running_sessions", V: running},
 		{K: "automated", V: automated},
 		{K: "recommendations", V: recommendations},
-		{K: "cli", V: ssDmnMeasureCLI(sc)},
+		{K: "cli", V: ledger.SsDmnMeasureCLI(sc)},
 		{K: "cli_windows", V: true},
 	}
 }
@@ -534,7 +538,7 @@ func dbHealthActivity(c *dbcore.DbCtx, pid uint32, elapsed int64, now float64) (
 		}
 		p := filepath.Join(base, "projects", dbHealthNonAlnumRe().ReplaceAllString(cwd, "-"), sid+".jsonl")
 		if st, err := os.Stat(p); err == nil {
-			stamps = append(stamps, colStatMtime(st))
+			stamps = append(stamps, keepwarm.ColStatMtime(st))
 		}
 	}
 	var lastActive, idleV any
