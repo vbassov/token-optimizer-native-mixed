@@ -40,6 +40,7 @@ func ssEHRegister(key string, fn ssStep) { ssEHBlocks[key] = fn }
 //	hook_heal       24h hook heal (fossils, duplicates, setup_all_hooks) (not lean)
 //	v5_welcome      v5_welcome_shown banner                            (not lean)
 //	stale_paths     _fix_stale_settings_paths()
+//	exe_layout      binary paths in the 6.0.x folder -> tokopt/bin (ss_exe_layout.go; no Python twin)
 //	statusline_stable _migrate_statusline_to_stable_path()
 //	statusline_dangling _heal_dangling_statusline()
 //	keepwarm_plist  _heal_keepwarm_plist_path()
@@ -54,7 +55,7 @@ var ssEHOrder = []string{
 	"lean", "self_heal", "cleanup_period", "subagent_cache", "recs_fresh", "baseline",
 	"dashboard_stale", "daemon_update", "daemon_ensure", "sweep_leases", "vscode",
 	"keepwarm_repair", "win_welcome", "hook_heal", "v5_welcome", "stale_paths",
-	"statusline_stable", "statusline_dangling", "keepwarm_plist", "console_flash",
+	"exe_layout", "statusline_stable", "statusline_dangling", "keepwarm_plist", "console_flash",
 	"malformed_hooks", "data_migration", "tmp_cleanup", "prune", "quality_bar",
 	"autoupdate_nudge",
 }

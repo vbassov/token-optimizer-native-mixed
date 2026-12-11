@@ -528,7 +528,11 @@ func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 					winStale := existing != rs && reSearch(ssHSetNulRe(), existing) != nil
 					guardStale := strings.Contains(rs, "[ -r ") && !strings.Contains(existing, "[ -r ")
 					rootIn := strings.Contains(strings.ReplaceAll(existing, `\`, "/"), rootSlash)
-					if (!hasPath || rootIn) && !winStale && !guardStale {
+					// a 6.0.x line runs the binary from its former folder (legacy.go)
+					legacyDir := "/" + legacyBinDirRel + "/"
+					layoutStale := strings.Contains(strings.ReplaceAll(existing, `\`, "/"), legacyDir) &&
+						!strings.Contains(strings.ReplaceAll(rs, `\`, "/"), legacyDir)
+					if (!hasPath || rootIn) && !winStale && !guardStale && !layoutStale {
 						continue // [skip] already present
 					}
 					// [replace] stale path updated: command, then every other field of the template.

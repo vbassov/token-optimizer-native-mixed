@@ -9,12 +9,14 @@ import (
 )
 
 // The script-install hook heal replaces a front-door verb line that names a
-// previous root, and leaves one that names the current root alone.
+// previous root, or the current root with the binary in its 6.0.x folder, and
+// leaves one that names the current root and folder alone.
 func TestSsHSetReplacesVerbLineOfPreviousRoot(t *testing.T) {
-	const tmpl = `\"${CLAUDE_PLUGIN_ROOT}/native/bin/tokopt.exe\" hook --root \"${CLAUDE_PLUGIN_ROOT}\" user-prompt-submit`
-	line := func(root string) string {
-		return `"` + root + `/native/bin/tokopt.exe" hook --root "` + root + `" user-prompt-submit`
+	const tmpl = `\"${CLAUDE_PLUGIN_ROOT}/` + pluginExeRel + `\" hook --root \"${CLAUDE_PLUGIN_ROOT}\" user-prompt-submit`
+	lineIn := func(root, exeRel string) string {
+		return `"` + root + `/` + exeRel + `" hook --root "` + root + `" user-prompt-submit`
 	}
+	line := func(root string) string { return lineIn(root, pluginExeRel) }
 	settingsWith := func(cmd string) string {
 		return `{"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": ` +
 			jsonQuote(cmd) + `}]}]}}`
@@ -46,6 +48,16 @@ func TestSsHSetReplacesVerbLineOfPreviousRoot(t *testing.T) {
 	}
 	if after, _ := snRead(t, settings); after != before {
 		t.Fatalf("settings.json rewritten for a current line:\n%s", after)
+	}
+
+	// the current root, the binary's 6.0.x folder: re-pointed
+	snWrite(t, settings, settingsWith(lineIn(rootSlash, legacyExeRel)))
+	if res := ssHSetSetupAllHooks(c); res.failed || res.added != 1 {
+		t.Fatalf("former folder: got %+v, want one replacement", res)
+	}
+	got, _ = snRead(t, settings)
+	if strings.Contains(got, legacyBinDirRel) || !strings.Contains(got, jsonQuoteInner(line(rootSlash))) {
+		t.Fatalf("former folder not re-pointed:\n%s", got)
 	}
 }
 
