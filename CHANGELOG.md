@@ -1,5 +1,39 @@
 # Changelog
 
+## [6.1.0] - 2026-12-11
+
+### Before you update
+
+- **The binary moved to `tokopt\bin\tokopt.exe`** (it was under `native\bin`). Hooks, the status line, smart-compact lines, the dashboard's scheduled task and other paths in `settings.json` that name this plugin's binary are re-pointed at the next session start. Your own scripts that call the binary by path need the new folder.
+- Sessions left open across the update keep running the old hook lines until they are restarted.
+- The desktop band shows no quality score until the new binary is installed by the first session after the update.
+- The runtime cache folder moved to `<snapshot>\tokopt`; the old folder is migrated and removed after an hour without changes. The debug variables were renamed to `TOKOPT_*`, and the variable that picks the binary for background collection is now `TOKEN_OPTIMIZER_TOKOPT_BIN`.
+
+### Faster
+
+Measured on one real history (4.3 GB of transcripts) against 6.0.2:
+
+- **Hooks:** a prompt 598 → 256 ms, session start 1.5 → 1.0 s, a file read 102 → 78 ms, a Bash result 155 → 132 ms.
+- **Ending a turn no longer waits for the dashboard.** The page is rebuilt in the background, at most once every 10 minutes, only when there is new data.
+- **Dashboard build:** first build 123 → 88 s, later builds 4.6 → 3.9 s.
+- **Collection:** a first collection 101 → 94 s, 20 new sessions 5.2 → 4.6 s; unchanged transcripts are skipped without opening them.
+- **The compute cache is 90% smaller** (326 → 32 MB): rows are compressed, the file is capped and dead rows are removed. Cache entries survive a plugin update unless the scan they hold changed.
+
+### More reliable
+
+- **Hooks never wait on a busy `trends.db`.** Their rows are queued and the next collection adds each one exactly once.
+- Files the plugin rewrites (`settings.json`, state files, transcripts trimmed by `jsonl-trim`) are replaced atomically and guarded by an OS lock, so a crash or two sessions at once cannot leave half a file. `jsonl-trim` never replaces a transcript before its backup is written.
+- Text the old code skipped (invalid UTF-8 in transcripts, `MEMORY.md`, checkpoints; letters from newer Unicode versions) is now read and redacted instead of ignored. Redaction still stores nothing when it cannot be sure, and a single redaction is bounded in time.
+- `apply-safe` no longer stops on a `trends.db` without the desktop mod's table.
+
+### Disk
+
+- Logs rotate at their size cap. Checkpoints are capped at 256 MB and the newest of a session goes after 30 days. Per-session leftovers go after 7 days, leases after 2, and leaked temp files after an hour. Rows of deleted transcripts are dropped from the transcript index daily.
+
+### Inside
+
+- The Go code is split into 28 packages with an enforced layer order, and the source digest covers every Go file and dashboard asset. No feature was removed.
+
 ## [6.0.2] - 2026-12-10
 
 ### Honest savings
