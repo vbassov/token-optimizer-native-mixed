@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The digest of the Go sources, as `tokopt source-digest` computes it (hook.go,
-# sourceDigestInputs and sourceDigest), of the module dir given as $1 (default:
+# The digest of the Go sources, as `tokopt source-digest` computes it (internal/platform/hook.go,
+# sourceDigestInputs and SourceDigest), of the module dir given as $1 (default:
 # the directory of this script, tokopt/). SHA-256 over two groups, each sorted
 # by path in byte order:
 #   code    every *.go at any depth, plus go.mod and go.sum;

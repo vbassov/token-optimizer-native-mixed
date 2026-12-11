@@ -10,17 +10,26 @@ hook, command and the dashboard server. No Python is needed.
   is a separate module: the CI price tool, not part of the binary.
 - Binary: `tokopt/bin/tokopt.exe` in the plugin folder (git-ignored; created
   by the bootstrap or a local build). Releases up to 6.0.x installed it in
-  another folder (`legacy.go`); SessionStart re-points what they wrote
+  another folder (`internal/platform/legacy.go`); SessionStart re-points what they wrote
   (`settings.json` lines, the daemon's Scheduled Task) to this one.
 - Built for the Windows GUI subsystem (`-H windowsgui`), so a hook never opens a
   console window. Run it from Git Bash, or pipe it in PowerShell
   (`| Out-Host`), or PowerShell does not wait for it.
 
+## Packages
+
+The root package `main` is the front door and CLI dispatch. The rest is in
+`internal/`, one package per area, in a fixed import order (lowest first:
+`pyx`, `platform`, leaves, data, features, collect and the dashboard build,
+hooks and commands, the dashboard daemon). `arch_test.go` lists the order
+and fails on an import that goes up it; each package's `doc.go` says what it
+owns.
+
 ## Hooks
 
 Each command in `hooks/hooks.json` runs `tokopt/bin/tokopt.exe hook --root
 <plugin root> <target> [args]` from Git Bash. The target is a verb
-(`session-start`, `post-tool-use`, `measure`, ...); `hk_targets.go` maps it to
+(`session-start`, `post-tool-use`, `measure`, ...); `internal/platform/hk_targets.go` maps it to
 the path of the upstream script it replaced, which stays the internal key. That
 path is still accepted as a target, so a hook line an older release copied
 into `settings.json` keeps working unchanged.
