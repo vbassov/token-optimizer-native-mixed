@@ -1,5 +1,17 @@
 package ledger
 
+// db_filecache.go: what a dashboard scan extracted from one transcript, kept in
+// its own SQLite file (<cache root>/dashboard-cache.db) and served again while
+// the transcript keeps the same size and mtime. Each scan stores only what it
+// read from the file; anything that depends on the clock or on other files is
+// applied when the scan merges the entries, so an entry stays valid until the
+// transcript changes. An entry carries its scan's version (scan_versions.go):
+// changing what a scan extracts means bumping it. Entries unused for 30 days
+// are dropped.
+//
+// The cache is best effort: any SQLite error turns it off for the rest of the
+// build, and the scan reads the transcript as if there were no cache.
+
 import (
 	"os"
 	"sync"

@@ -1,5 +1,9 @@
 package codemap
 
+// cm_reread.go: codemap_reread.py: the outline served for an unchanged full
+// re-read that the structure-map path declined. Any failure returns nothing, so
+// the Read proceeds as if there were no code map (Python fails open the same way).
+
 import (
 	"os"
 	"strconv"

@@ -2,6 +2,9 @@
 
 package cmdmisc
 
+// mc_selfjob_windows.go: the detached cache jobs SessionStart starts as this
+// binary.
+
 import (
 	"time"
 

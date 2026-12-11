@@ -1,5 +1,11 @@
 package keepwarm
 
+// The keep-warm path spends the user's tokens. These tests pin the guards in
+// front of the spend: the kill switches, the consent and latch gates, the
+// per-pause / per-session / per-day caps and the accounting checks. None of
+// them reaches kwFireHeadless (which would start the claude binary): every
+// case stops at a decision.
+
 import (
 	"encoding/json"
 	"fmt"

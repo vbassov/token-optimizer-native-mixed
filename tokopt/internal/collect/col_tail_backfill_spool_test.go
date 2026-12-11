@@ -1,5 +1,9 @@
 package collect
 
+// The transcript backfill and the hook-write spool must count one archive
+// once: a hook row still queued (trends_spool.go) while the backfill scans its
+// transcript is not replaced by a backfill row. Every file is under t.TempDir().
+
 import (
 	"os"
 	"path/filepath"

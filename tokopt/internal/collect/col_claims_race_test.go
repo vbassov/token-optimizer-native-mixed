@@ -1,5 +1,9 @@
 package collect
 
+// Two collects that ingest a session and its fork at the same time (the
+// dashboard regen, the flush worker and a manual `tokopt collect` can overlap)
+// count a request both copies replay once. Every file is under t.TempDir().
+
 import (
 	"os"
 	"path/filepath"

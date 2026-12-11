@@ -2,6 +2,22 @@
 
 package sessionstart
 
+// ss_daemon_windows.go: the dashboard-daemon helpers the SessionStart
+// ensure-health daemon blocks (ss_eh_daemon_windows.go) read, ported from
+// skills/token-optimizer/scripts/_measure/:
+//
+//	runtime.py   _daemon_snapshot_sandboxed, _remote_lean_profile
+//	daemon.py    _read_plugin_version (TOKEN_OPTIMIZER_VERSION),
+//	             _daemon_install_failed_marker_state / _present / _reason,
+//	             _clear_daemon_install_failed_marker, _daemon_resurrection_blocked,
+//	             _windows_task_action_info,
+//	             _windows_action_is_console_flasher, _windows_action_is_dead_path,
+//	             _daemon_ensure_throttle_seconds
+//	dashboard.py _measure_cli
+//
+// The seams below are the only places a block touches the OS scheduler, the
+// daemon port or a child process; unit tests replace them.
+
 import (
 	"bytes"
 	"io"

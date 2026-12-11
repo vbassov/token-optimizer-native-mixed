@@ -2,6 +2,8 @@
 
 package platform
 
+// logrotate_windows.go: appending to a log that may be rotated concurrently.
+
 import (
 	"os"
 

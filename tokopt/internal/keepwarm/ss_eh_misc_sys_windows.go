@@ -2,6 +2,12 @@
 
 package keepwarm
 
+// ss_eh_misc_sys_windows.go: the Windows primitives the housekeeping blocks
+// of ensure-health need: subprocess.Popen with explicit creation flags,
+// shutil.which, CreateProcess's search for a bare program name,
+// msvcrt.locking(fd, LK_NBLCK, 1) on byte 0, and
+// lease_candidate_cleanup.owner_is_gone.
+
 import (
 	"errors"
 	"os"

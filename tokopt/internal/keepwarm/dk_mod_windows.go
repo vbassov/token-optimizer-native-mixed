@@ -2,6 +2,23 @@
 
 package keepwarm
 
+// dk_mod_windows.go: `tokopt mod-action`, the port of `measure.py mod-action`
+// (_measure/mod_action_booking.main / record and mod_action_diagnostics.log).
+// One JSON event on stdin is booked: keep-warm spend rows (warm,
+// warm-prepare, warm-cancel, warm-unproved: dk_mod_warm_windows.go with the
+// ledger / lock helpers of dk_mod_kw_windows.go), a verified manual
+// compaction (clean, clean-first: dk_mod_clean_windows.go) or a Start fresh
+// estimate (fresh: dk_mod_fresh_windows.go). The result is printed as compact
+// JSON; exit 0 when it is ok, else 1.
+//
+// Exit 75 (dmExitHandoff) before anything is printed or written where this
+// port cannot be sure to match Python: bytes that are not UTF-8 or lone
+// surrogates inside an event string, very deep JSON, a trends.db the native
+// _init_trends_db cannot create or migrate, and the value shapes named at the
+// ptQFail calls. An auto warm-prepare runs
+// keepwarm_auto.decide (dk_kw_policy_windows.go). Python exceptions inside
+// record() are dkModExc panics, caught where Python's `except Exception` is.
+
 import (
 	"encoding/json"
 	"errors"

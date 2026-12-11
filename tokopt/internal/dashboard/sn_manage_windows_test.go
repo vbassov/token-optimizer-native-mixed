@@ -2,6 +2,8 @@
 
 package dashboard
 
+// ---- skill archive / restore ------------------------------------------------
+
 import (
 	"os"
 	"path/filepath"

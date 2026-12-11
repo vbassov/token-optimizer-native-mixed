@@ -1,5 +1,8 @@
 package pyx
 
+// sessionid.go: session ids taken from transcript paths and sanitised for
+// file names.
+
 import (
 	"strings"
 )

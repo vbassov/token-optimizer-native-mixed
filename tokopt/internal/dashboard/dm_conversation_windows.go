@@ -2,6 +2,12 @@
 
 package dashboard
 
+// dm_conversation_windows.go: `tokopt conversation <session-id> --json`, the
+// daemon's per-turn breakdown (cli.py "conversation" with
+// quality_archive._find_session_jsonl_by_id and sessions.parse_session_turns).
+// The turns themselves are turns.go, priced with the collect context. Without
+// --json it prints the text table; without an id it takes the newest session.
+
 import (
 	"fmt"
 	"io"

@@ -1,5 +1,8 @@
 package hookmisc
 
+// Delete safety of the flush worker's retention steps. Everything lives under
+// t.TempDir(); no process is started and the real home is never resolved.
+
 import (
 	"os"
 	"path/filepath"

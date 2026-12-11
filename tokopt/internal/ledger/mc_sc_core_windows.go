@@ -2,6 +2,28 @@
 
 package ledger
 
+// mc_sc_core_windows.go: `tokopt subagent-cache status|enable|disable|scan
+// [--since X] [--json]`, the port of `measure.py subagent-cache`
+// (skills/token-optimizer/scripts/_measure/cache_policy.py):
+//
+//	_subagent_cache_cli                 mcScCLI
+//	subagent_cache_enable(automatic=False) mcScEnable
+//	subagent_cache_disable              mcScDisable
+//	_subagent_cache_undo                mcScUndo
+//	subagent_cache_status               mcScStatus
+//	_subagent_cache_status_decision     mcScStatusDecision
+//	_subagent_cache_recommendation      mcScRecommendation
+//	_subagent_cache_payoff_lines        mcScPayoffLines
+//	_subagent_cache_verdict_for         mcScVerdictFor
+//	_subagent_cache_external_key_holder mcScHolder
+//
+// The SessionStart side (the automatic path, the opt-in writer, the scan
+// spawn) is ss_eh_misc_subagent_windows.go / ss_misc2_subagent_windows.go;
+// their helpers are reused here. Exit 75 (dmExitHandoff) with nothing
+// printed or written where the port cannot be sure to match Python: a
+// Cowork / remote host, a value a ptQFail names, a settings write refused
+// with an OSError (Python words the exception differently).
+
 import (
 	"math"
 	"path/filepath"

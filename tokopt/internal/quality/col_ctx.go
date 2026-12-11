@@ -1,5 +1,18 @@
 package quality
 
+// col_ctx.go (P2): the `tokopt compute` context built natively, in place of
+// native_compute._write_ctx (native_compute.py:111-193): rate cards per model
+// string (col_ctx_price.go), the installed skills sessions._resolve_installed_skill
+// reads (the skills half of audit.measure_components, audit.py:762-860, with
+// runtime._skill_scan_dirs / _project_claude_dir, runtime.py:766-806), and the
+// UTC-offset table of native_compute._tz_table built from Go's time.Local
+// (Windows: GetTimeZoneInformation, the current rule for every year, as the
+// C runtime's localtime does), or from the C runtime's own reading of TZ when
+// that is set (colTZWall, mt_crttz_windows.go).
+//
+// One context per process (collect is one process): cards are added for the
+// model strings computeSession asks for, and computeCtx.prepare re-run.
+
 import (
 	"io"
 	"os"

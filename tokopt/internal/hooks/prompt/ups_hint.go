@@ -1,5 +1,10 @@
 package prompt
 
+// ups_hint.go: SessionStore.record_hint_serve for the continuity hint
+// (session_store.py 906, hint_paths.normalize_hint_path,
+// session_store_spool.hint_epoch): the files a RECOVERED block named are
+// queued as one hint_serves spool event, which a later Read credits.
+
 import (
 	"time"
 

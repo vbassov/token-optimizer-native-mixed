@@ -2,6 +2,14 @@
 
 package analytics
 
+// dm_manage_windows.go: `tokopt api-manage <skill/archive|skill/restore|
+// mcp/disable|mcp/enable> <name>`, the daemon's Manage-tab child (cli.py
+// "api-manage"): dashboard._manage_skill / _manage_mcp,
+// structural_ledger.record_skill_action and _collect_management_data. One JSON
+// object {ok, message, manage} on stdout, exit 0; the daemon keys off "ok".
+// Everything this port cannot read exactly is found BEFORE the first write
+// (exit 75, Python does the whole operation).
+
 import (
 	"os"
 	"path/filepath"

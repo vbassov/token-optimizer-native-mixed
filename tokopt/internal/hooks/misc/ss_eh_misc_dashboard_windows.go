@@ -2,6 +2,15 @@
 
 package hookmisc
 
+// ss_eh_misc_dashboard_windows.go: the dashboard staleness block of
+// run_ensure_health (lifecycle.py) with runtime._dashboard_meta_path /
+// _dashboard_meta_is_fresh / _parse_semver, and the detached self-heal
+// lifecycle._spawn_detached_dashboard_selfheal(force=True, hook_timeout=False)
+// with dashboard_heal_claim.claim, selfheal_guard.backoff_active,
+// hook_provenance._exclusive, lifecycle._dashboard_selfheal_inflight /
+// _dashboard_selfheal_build_lock / _replace_dashboard_heal_pid and
+// dashboard_history.selected_days.
+
 import (
 	"encoding/json"
 	"os"

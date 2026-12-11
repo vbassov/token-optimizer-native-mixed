@@ -2,6 +2,15 @@
 
 package cmdmisc
 
+// mc_health_windows.go: `tokopt health` and `tokopt kill-stale` (daemon.py
+// session_health / kill_stale_sessions, Windows paths only, with
+// session_activity.py and heal_report.py). The process table comes straight from
+// procs_windows.go instead of the CSV round trip. Windows has no ORPHAN class
+// and no per-session version, so OUTDATED never applies.
+//
+// kill-stale terminates only a session positively identified as an interactive
+// terminal CLI, re-verified right before the kill; every doubt keeps it alive.
+
 import (
 	"encoding/json"
 	"errors"

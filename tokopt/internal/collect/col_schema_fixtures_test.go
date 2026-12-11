@@ -1,5 +1,16 @@
 package collect
 
+// Fixture tests for the trends.db migrations (audit D5). Each layout is built
+// from the CREATE statements of the release that wrote it, taken from git:
+//   - fxV548Schema: measure._SCHEMA of 5.4.8 (cac1ddd8^), the last release
+//     before the streaming-aware recount; its databases carry user_version 2.
+//   - fxV51360Schema: measure._SCHEMA of 5.13.60 (51aec921), whose
+//     usage_request_claims held only (request_hash, owner_hash).
+//
+// Each fixture is seeded with invented rows, opened through colInitTrendsDB
+// twice, and checked for kept rows and the final schema. All data is made up;
+// every database lives under t.TempDir().
+
 import (
 	"fmt"
 	"path/filepath"

@@ -1,5 +1,16 @@
 package redact
 
+// Vectors are copied from the Python suite (tests/test_credential_patterns.py,
+// test_credential_patterns_url_hardening.py, test_redaction_vectors.py (read
+// from its JSON fixture), test_redaction_assignment_rule.py,
+// test_placeholder_interior_redaction.py, test_cli_password_redaction.py,
+// test_command_text_redaction.py, test_credential_redaction_gating.py,
+// test_redaction_speed.py, test_redaction_before_truncation.py,
+// test_archive_cap_redaction.py, test_redaction_boundary_guards.py). Python
+// asserts mostly "secret absent / context present"; those are kept as is.
+// Exact outputs marked "derived" were worked out by hand from CPython re
+// semantics and credential_patterns.py (no Python was run).
+
 import (
 	"encoding/json"
 	"fmt"

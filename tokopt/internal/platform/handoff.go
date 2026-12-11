@@ -1,5 +1,9 @@
 package platform
 
+// handoff.go: the hand-off logs. A hook or step that cannot judge a case
+// leaves it alone and records why (post-tool, pre-read and runner logs under
+// HookStateDir), pruned after ptHandOffKeepDays.
+
 import (
 	"os"
 	"path/filepath"

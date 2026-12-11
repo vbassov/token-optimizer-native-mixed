@@ -1,5 +1,8 @@
 package pyx
 
+// json_get.go: reading decoded JSON the way Python code reads a dict: get
+// with a default, truthiness, and the safe int conversions.
+
 import (
 	"encoding/json"
 	"strconv"

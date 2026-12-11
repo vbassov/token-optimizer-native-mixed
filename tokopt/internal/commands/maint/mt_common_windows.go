@@ -2,6 +2,15 @@
 
 package maint
 
+// mt_common_windows.go: helpers shared by the ports of the measure.py commands
+// that skill markdown runs by hand (mt_jsonl_windows.go, mt_attention_windows.go,
+// mt_memory_windows.go, mt_gitctx_windows.go, mt_readcache_windows.go,
+// mt_selfcheck_windows.go): Python str formatting, PureWindowsPath spelling,
+// text-mode reads and writes, shutil.copy2 and the temp-file + os.replace write.
+//
+// What this port cannot reproduce exactly calls ptQFail before the command's
+// first write; the entry points turn that into exit 75 with nothing printed.
+
 import (
 	"bufio"
 	"encoding/json"

@@ -1,5 +1,11 @@
 package settings
 
+// rp_pyfree.go: what tokopt uses in place of the plugin's Python files once
+// they are deleted (CUTOVER-PLAN.md steps 3-4, in git history:
+// `git show dc0a5264:docs/archive/native/CUTOVER-PLAN.md`). While a file
+// ships, every caller keeps the output that matches Python; once it is missing
+// the binary's form takes over (decision 3 for the expand pointer).
+
 import (
 	"os"
 	"path/filepath"

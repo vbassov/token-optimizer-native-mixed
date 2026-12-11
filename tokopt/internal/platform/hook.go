@@ -1,5 +1,11 @@
 package platform
 
+// hook.go: what the hook front door (the root package's hook.go) needs below
+// the handlers: the hook state dir, path tests that follow or refuse links,
+// the plugin-data identity, environment edits for child processes, and the
+// source digest a release binary is matched against (sourceDigestInputs must
+// agree with tokopt/source-digest.sh).
+
 import (
 	"bytes"
 	"crypto/sha256"

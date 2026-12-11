@@ -2,6 +2,9 @@
 
 package platform
 
+// resolve_windows.go: resolving paths as the shell and Python see them (Git
+// Bash drive paths, existing-file resolution through links).
+
 import (
 	"path"
 	"path/filepath"

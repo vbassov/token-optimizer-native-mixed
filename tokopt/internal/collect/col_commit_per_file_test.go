@@ -1,5 +1,8 @@
 package collect
 
+// collect commits after every transcript, so a hook writer that arrives while
+// collect parses the next transcript is not locked out (audit D1).
+
 import (
 	"path/filepath"
 	"testing"

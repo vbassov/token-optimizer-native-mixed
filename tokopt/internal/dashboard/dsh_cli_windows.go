@@ -2,6 +2,20 @@
 
 package dashboard
 
+// dsh_cli_windows.go: `tokopt dashboard`, cli.py "dashboard":
+// _measure/dashboard.py _dispatch_dashboard and _open_dashboard, with
+// quality_archive._running_under_hook / _dashboard_hook_budget_seconds /
+// _arm_dashboard_selfheal_on_timeout, hook_runtime.HookDeadline,
+// _dashboard_selfheal_build_lock, selfheal_guard and dashboard_history.save.
+// generate_standalone_dashboard is analytics.DshGenerate (SessionStart builds
+// the page too); the detached self-heal is hookmisc.DshSpawnSelfheal.
+//
+// The page is the dashboard-build port (analytics, db_*.go); --coord-path is
+// dsh_audit_windows.go, --serve dsh_serve_windows.go. Where the port is unsure
+// (a unit that hands off, a value Go cannot judge) the command runs
+// `python measure.py dashboard ...` itself with this process's stdio, after
+// releasing what it holds; exit 75 when no interpreter or plugin tree is found.
+
 import (
 	"encoding/json"
 	"errors"

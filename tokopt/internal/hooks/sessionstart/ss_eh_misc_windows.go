@@ -2,6 +2,28 @@
 
 package sessionstart
 
+// ss_eh_misc_windows.go: the housekeeping blocks of run_ensure_health
+// (skills/token-optimizer/scripts/_measure/lifecycle.py), registered with
+// ssEHRegister:
+//
+//	subagent_cache   cache_policy._subagent_cache_session_start_lines   (ss_eh_misc_subagent_windows.go)
+//	recs_fresh       cache_policy._recs_ensure_fresh                    (ss_eh_misc_subagent_windows.go)
+//	baseline         audit._auto_capture_pristine_baseline (+ structural_ledger.session_start_tick)
+//	dashboard_stale  the dashboard staleness check + _spawn_detached_dashboard_selfheal (ss_eh_misc_dashboard_windows.go)
+//	sweep_leases     quality_archive.maybe_sweep_stale_leases            (ss_eh_misc_sweep_windows.go)
+//	vscode           lifecycle._ensure_vscode_extension
+//	win_welcome      the v52_windows_welcome_shown notice
+//	v5_welcome       v5_welcome_shown + lifecycle._show_v5_welcome (to stderr)
+//	data_migration   the CLAUDE_PLUGIN_DATA .migrated copy
+//	tmp_cleanup      .settings-*.json and .checkpoint-*.md temp files older than an hour
+//	prune            quality-cache-* (keep 10, 7 days) and read-cache/decisions/*.jsonl
+//	autoupdate_nudge the first-run auto-update tip
+//
+// Every block is fail-open like its Python try/except. The steady state is
+// native; what is not (the structural-ledger tick, the pristine baseline
+// capture, the opted-in subagent-cache automation, a due VS Code extension
+// check) hands off with ptQFail before this port writes anything.
+
 import (
 	"io"
 	"os"

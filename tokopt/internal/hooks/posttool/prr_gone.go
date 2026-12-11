@@ -1,5 +1,14 @@
 package posttool
 
+// prr_gone.go: the Read of a file that no longer exists (read_cache.py
+// _handle_read_impl, the two os.stat failures):
+//
+//   - no ledger entry: exit_reason "first_read", the hook returns with nothing
+//     written (the Read tool reports the missing file itself);
+//   - a ledger entry: the repeated-tool-use check still comes first, then the
+//     entry is deleted, exit_reason "file_unavailable", and an allow decision
+//     "file_deleted" is logged with the entry's tokens_est.
+
 import (
 	"os"
 	"path/filepath"

@@ -2,6 +2,9 @@
 
 package cmdmisc
 
+// av_common_windows.go: the context of the advice commands (quick, coach and
+// the routing / coach block writers).
+
 import (
 	"fmt"
 	"io"

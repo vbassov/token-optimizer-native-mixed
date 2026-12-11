@@ -1,5 +1,10 @@
 package checkpoint
 
+// col_tail_spool.go (P5b): session_store_spool.drain_collect(SNAPSHOT_DIR)
+// (session_store_spool.py:209-261, with drain 95-206 under a shared absolute
+// deadline), run by _dispatch_collect before collect_sessions. It reuses
+// pt_store.go's SessionStore port (schema, receipts, per-kind apply, sweep).
+
 import (
 	"errors"
 	"os"

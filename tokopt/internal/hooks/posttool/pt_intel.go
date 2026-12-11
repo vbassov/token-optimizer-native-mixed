@@ -1,5 +1,8 @@
 package posttool
 
+// pt_intel.go: context_intel.handle_post_tool_use and
+// activity_tracker.log_tool_use.
+
 import (
 	"fmt"
 	"strings"

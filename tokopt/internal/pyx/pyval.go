@@ -1,5 +1,17 @@
 package pyx
 
+// Python semantics for values decoded from transcript JSON.
+//
+// Values come from valyala/fastjson (a reusable, allocation-light parser);
+// nil means "key absent". Every line is first checked with encoding/json's
+// strict validator, so fastjson only ever sees valid JSON.
+//
+// The ports in turns.go and session.go only handle the common, well-formed
+// shapes. Anything whose Python behavior is not replicated exactly here
+// (numbers written as strings, lone surrogates, integers beyond 2^53,
+// non-standard timestamps...) calls fb(), which abandons the native result
+// for that file so Python computes it instead.
+
 import (
 	"math"
 	"strconv"

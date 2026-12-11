@@ -1,3 +1,6 @@
+// Code generated once from skills/token-optimizer/scripts/shipped_hook_templates.py and
+// shipped_starter_hooks.py (their frozenset literals, byte for byte). DO NOT EDIT.
+
 package settings
 
 // RpShippedHookContextsSrc is shipped_hook_templates.SHIPPED_HOOK_CONTEXTS as written there.

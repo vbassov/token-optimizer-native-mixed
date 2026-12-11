@@ -1,5 +1,15 @@
 package pyx
 
+// pt_json.go: the hook payload as Python's json.loads sees it, and
+// json.dumps output byte for byte.
+//
+// Values are decoded with encoding/json (UseNumber) into nil, bool, string,
+// json.Number, []any and map[string]any. A payload this port could read
+// differently from json.loads is refused (ptParsePayload ok=false) and the
+// call goes to Python: lone surrogate escapes (Go turns them into U+FFFD,
+// Python keeps them), nesting deep enough for Python's RecursionError, and
+// whatever parseHookPayload already refuses.
+
 import (
 	"encoding/json"
 	"math"

@@ -2,6 +2,9 @@
 
 package advice
 
+// av_quick_windows.go: `tokopt quick [--json]` (audit.quick_scan,
+// _auto_snapshot, transcript_product.quick_win).
+
 import (
 	"fmt"
 	"sort"

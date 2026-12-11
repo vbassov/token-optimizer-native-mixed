@@ -2,6 +2,11 @@
 
 package sessionstart
 
+// ss_eh_misc_welcome_windows.go: lifecycle._show_v5_welcome() as the
+// ensure-health v5_welcome block prints it (redirect_stdout to stderr, so it
+// only reaches the diagnostics log), with _get_v5_feature_status() over
+// measure.V5_FEATURES (keep-warm is skipped on Windows).
+
 import (
 	"strings"
 

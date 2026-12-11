@@ -2,6 +2,11 @@
 
 package cmdmisc
 
+// mc_quality_windows.go: `quality [session-id|current] [--json]`
+// (quality_analyzer). The parse and the score are the PostToolUse quality port.
+// Remote hosts, which label the runtime differently, are refused by
+// ptQualityEnvLive.
+
 import (
 	"fmt"
 	"os"

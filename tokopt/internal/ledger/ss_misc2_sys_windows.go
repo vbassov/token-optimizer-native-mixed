@@ -2,6 +2,19 @@
 
 package ledger
 
+// ss_misc2_sys_windows.go: the Windows primitives behind the ported VS Code
+// extension check and the subagent-cache version floor:
+//
+//	subprocess.run(argv, capture_output=True, text=True, timeout=t,
+//	               creationflags=CREATE_NO_WINDOW)   ssMisc2Exec (seam)
+//	shutil.which(name) -> path                         ssMisc2WhichPath
+//	daemon._resolve_runtime_bin(name)                  ssMisc2ResolveRuntimeBin
+//
+// The text decoding is left to the callers: on Windows, Popen.communicate
+// decodes each pipe in a reader thread, and a UnicodeDecodeError there kills
+// the thread, so that stream comes back as None (the thread's traceback goes
+// to stderr).
+
 import (
 	"bytes"
 	"errors"

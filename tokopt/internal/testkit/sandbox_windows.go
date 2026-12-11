@@ -1,5 +1,10 @@
 package testkit
 
+// sn_*_test.go: the safety-net tests. They pin what the code that deletes or
+// rewrites user data does today (characterisation, not a spec), so a refactor
+// that changes it shows up. Every test works in t.TempDir() with the home,
+// config dir and snapshot dir pointed there.
+
 import (
 	"encoding/binary"
 	"os"

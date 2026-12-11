@@ -1,5 +1,22 @@
 package sessionstart
 
+// ss_routing.go: the SessionStart "routing-default" step
+// (hooks/sessionstart_runner.py _sub_routing_default ->
+// _measure/routing_default.session_start) in Go.
+//
+// It injects the byte-stable MODEL_ROUTING block into the global instruction
+// file (<CLAUDE_DIR>/CLAUDE.md, injection.inject_managed_block with the stamp
+// pinned to the first-injection date), stamps routing_injected_at once and
+// appends routing_intervals.jsonl (record_injection), honours
+// TOKEN_OPTIMIZER_ROUTING=0 and routing_removed_at, and offers the first-run
+// audit once (once-audit-offer.json). Each notice is printed as
+// {"systemMessage": notice}.
+//
+// The step is planned read-only first (ssRoutingPlanFor) and then committed,
+// so every hand-off happens before this step writes anything. The steady state
+// (block current, markers set) reads two markers and CLAUDE.md and writes
+// nothing (the failure-marker unlink is skipped when the file is absent).
+
 import (
 	"os"
 	"path/filepath"

@@ -1,5 +1,10 @@
 package analytics
 
+// dashboard_page_windows.go: generate_standalone_dashboard over the
+// dashboard-build units: resolve the days, honour the throttle and a newer
+// page on disk, build, render and write the page. Both `tokopt dashboard` and
+// SessionStart's dashboard refresh call DshGenerate.
+
 import (
 	"errors"
 	"fmt"

@@ -2,6 +2,10 @@
 
 package cmdmisc
 
+// mc_hooksetup_windows.go: "check-hook", "setup-hook" and
+// "setup-smart-compact". Ownership (owned_hooks) and provenance are the
+// SessionStart heal ports.
+
 import (
 	"os"
 	"path/filepath"

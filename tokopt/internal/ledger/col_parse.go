@@ -1,5 +1,19 @@
 package ledger
 
+// col_parse.go (P2): sessions._parse_session_jsonl(path) for `tokopt collect`,
+// in process: the native "session" projection + computeSession
+// (compute.go / session.go) with the context of col_ctx.go, the
+// need_models rounds of native_compute._prepare_specs (_MODEL_ROUNDS_MAX),
+// and the topic step of native_compute.session (native_compute.py:415-435)
+// done natively: sessions._extract_topic (286-331), quality_archive.
+// _task_user_text / _command_task_text (146-220), runtime._strip_ansi
+// (566-574) and credential_patterns.redact_credentials (redact.go).
+//
+// Also the request-usage helpers P3 merges with: _empty_model_buckets (455),
+// _net_request_is_empty (461), _request_local_day (444),
+// _aggregate_request_usage (469-531), _daily_usage_from_merged (1786-1803)
+// and trends._compute_call_gap_stats (as session.go's gapStats).
+
 import (
 	"bufio"
 	"bytes"

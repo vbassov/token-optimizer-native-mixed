@@ -1,5 +1,9 @@
 package platform
 
+// env.go: Env, the process environment a hook or command runs with (lookup,
+// Claude dir, clock, cwd), and the context-window record read from the
+// quality cache.
+
 import (
 	"strings"
 	"time"

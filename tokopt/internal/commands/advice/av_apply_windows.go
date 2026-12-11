@@ -2,6 +2,19 @@
 
 package advice
 
+// av_apply_windows.go: `tokopt apply-safe [--json] [--yes] [--token T] [--only IDS]
+// [--undo RECEIPT] [--list]` (apply_safe.main / apply / undo / _receipts /
+// _append_receipt / _archive_paths / _intent / _restore_settings_format, the
+// selected-items path of dashboard.plugin_cleanup, dashboard._manage_skill /
+// _manage_mcp with their printed lines, daemon._backup_settings_file).
+//
+// Output is buffered, except that the plan is written out before the terminal
+// question. Anything this port cannot judge before the first write hands off
+// (exit 75). From the first write on (the settings backup, or the first
+// mutation of an undo) nothing hands off: a case this port cannot judge inside
+// an item's try is that item's exception, and one outside it is poc_commands'
+// "failed (...)" line.
+
 import (
 	"bufio"
 	"crypto/rand"

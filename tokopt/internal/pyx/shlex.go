@@ -1,5 +1,8 @@
 package pyx
 
+// shlex.go: Python's shlex (posix mode, with and without punctuation_chars)
+// for the command lines the post-tool hook reads.
+
 import (
 	"errors"
 	"strings"

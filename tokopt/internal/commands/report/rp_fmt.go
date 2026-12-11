@@ -1,5 +1,16 @@
 package report
 
+// rp_fmt.go: Python's format-spec mini-language for the report commands
+// (measure.py report, snapshot, compare, savings, trends, compression-stats,
+// cache-report, session-cost and the keep-warm reports print f-strings).
+//
+//	rpF(v, spec) is format(v, spec) for an int, float, bool or str value:
+//	[[fill]align][sign][0][width][,][.precision][type], type one of
+//	d f F % s or none.
+//
+// Anything outside that subset (another type letter, "_" grouping, "#",
+// a container value) hands off through ptQFail.
+
 import (
 	"encoding/json"
 	"math"

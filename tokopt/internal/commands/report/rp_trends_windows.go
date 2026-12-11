@@ -2,6 +2,18 @@
 
 package report
 
+// rp_trends_windows.go: `trends`, `compression-stats` and `cache-report`
+// (skills/token-optimizer/scripts/_measure/cli.py main() branches;
+// dashboard.py usage_trends; trends.py _get_compression_coverage,
+// _coverage_feature_label, _cohort_tripwire_state, _read_tripwire_sidecar,
+// _valid_tripwire_payload). The data comes from the dashboard units:
+// dbTrendsCollectData (trends), dbSvCoreCompressionSummary (savings-core),
+// dbCacheTTLWasteCached (cache).
+//
+// Hand-offs: a --days value outside int64, a compression-coverage query error (Python prints its
+// message), and whatever the reused units refuse. The trends read path writes
+// what Python writes (migrations, upkeep) before it can hand off.
+
 import (
 	"math/big"
 	"path/filepath"

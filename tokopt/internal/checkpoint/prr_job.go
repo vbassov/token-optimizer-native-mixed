@@ -1,5 +1,11 @@
 package checkpoint
 
+// prr_job.go: the state of one pre-read (PreToolUse:Read) decision: the job,
+// its ledger entry and view, and the records of each step (big non-code file,
+// codemap note, hint claim, periphery, revive, shadow, structure beta,
+// savings, funnel log). They sit here, below hooks/preread, because the
+// compaction scan (prr_compact.go) and codemap read them too.
+
 import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"

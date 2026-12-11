@@ -1,5 +1,9 @@
 package dashboard
 
+// dm_child.go: the children the daemon starts. A child is `tokopt <child>
+// <args>` of this binary (dashboard, collect, v5, api-manage, conversation), so
+// a timeout can kill it and a crash cannot take the daemon down.
+
 import (
 	"bytes"
 	"context"

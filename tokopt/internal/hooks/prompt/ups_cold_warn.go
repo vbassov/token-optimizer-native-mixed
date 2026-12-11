@@ -1,5 +1,10 @@
 package prompt
 
+// ups_cold_warn.go: the "warn" decision of cold_guard.evaluate (Windows, mode
+// "warn"): the text with its price-card dollar amount, the marker that stops
+// the next prompt of the same idle gap from being told again
+// (_publish, under the markers lease), and the "cold_guard" compression event.
+
 import (
 	"crypto/sha256"
 	"encoding/hex"

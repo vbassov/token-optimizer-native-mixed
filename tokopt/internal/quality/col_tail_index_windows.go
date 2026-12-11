@@ -1,5 +1,12 @@
 package quality
 
+// col_tail_index_windows.go: transcript_stream.needs_resume(path) / status(path)
+// (transcript_stream.py:25-65, 157-163): whether a transcript over LARGE_BYTES
+// is still only partly in transcript-index.db. It is a read of the index row
+// (plus _connect's idempotent CREATE TABLE IF NOT EXISTS), so a large
+// transcript that is fully indexed and unchanged no longer hands off; reading
+// its records (parse, walk, scan) still does.
+
 import (
 	"strconv"
 	"unsafe"

@@ -1,5 +1,8 @@
 package collect
 
+// The file loop's snapshot of collected_at (colLoadCollectedRows) decides which
+// transcripts collect parses again: it must answer as the per-file lookup does.
+
 import (
 	"os"
 	"path/filepath"

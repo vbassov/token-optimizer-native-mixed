@@ -2,6 +2,30 @@
 
 package sessionstart
 
+// ss_dmn2_windows.go: the Windows dashboard-daemon REPAIR paths of the
+// SessionStart ensure-health blocks (ss_eh_daemon_windows.go), ported from
+// skills/token-optimizer/scripts/_measure/:
+//
+//	lifecycle.py run_ensure_health: the daemon-script auto-update refresh,
+//	             the _ensure_dashboard_daemon notices
+//	daemon.py    _daemon_install_lock, _get_or_create_daemon_token,
+//	             _read_state_file, _persist_dashboard_host(persist=False),
+//	             _write_daemon_install_failed_marker, _compose_windows_user_id,
+//	             _probe_windows_port_owner, _windows_task_exec_action,
+//	             _install_task_scheduler_daemon (soft_fail=True),
+//	             _verify_daemon_port() (defaults), _daemon_served_version,
+//	             _heal_windows_task_action, _heal_windows_console_flash's task
+//	             half, _restart_dashboard_daemon("Windows"),
+//	             _apply_daemon_restart_outcome, _ensure_dashboard_daemon
+//	runtime.py   _scheduler_install_refused, _scheduler_job_points_elsewhere,
+//	             _windows_task_job_paths(_cached), _this_install_roots, _is_under
+//	lifecycle.py _pid_is_running / _win_pid_is_running
+//
+// Where the task's action points is decided in ONE place,
+// ssDmn2GoServeAction. Every process start, sleep and socket goes through a
+// package var below so unit tests never touch the OS. Anything that has to
+// hand off (ptQFail) is decided before the flow's first write.
+
 import (
 	"bytes"
 	"crypto/rand"

@@ -2,6 +2,9 @@
 
 package platform
 
+// stat_windows.go: file identity and attributes from Win32 (generation, link
+// count, directory and reparse-point bits) and the open guard of a file.
+
 import (
 	"errors"
 	"io/fs"

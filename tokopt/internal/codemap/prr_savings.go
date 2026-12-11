@@ -1,5 +1,14 @@
 package codemap
 
+// prr_savings.go: read_cache._log_savings_event, the savings_events row of the
+// Read hook's measured removals (structure map, redundant block, .contextignore
+// block). It prices the tokens at the session's model: measure's
+// _resolve_session_model (the session transcript, then CLAUDE_MODEL /
+// ANTHROPIC_MODEL; a model only the trends view could name goes to Python) and
+// _estimate_compression_cost_per_mtok (the input rate of that model's card in
+// pricing/prices.json under the default "anthropic" tier; a custom tier, prices
+// file or pricing date goes to Python).
+
 import (
 	"encoding/json"
 	"math"

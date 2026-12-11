@@ -1,5 +1,8 @@
 package pyx
 
+// models.go: model names: lower-casing, provider prefixes and the model
+// group (opus, sonnet, haiku, ...).
+
 import (
 	"strings"
 

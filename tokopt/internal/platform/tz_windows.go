@@ -1,5 +1,9 @@
 package platform
 
+// tz_windows.go: local time as the C runtime computes it (TZ set: the CRT's
+// own reading of it, with its DST rule), which Python's time.localtime uses
+// on Windows.
+
 import (
 	"syscall"
 	"time"

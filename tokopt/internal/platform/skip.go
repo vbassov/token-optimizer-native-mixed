@@ -1,5 +1,12 @@
 package platform
 
+// skip.go: a hand-off as a value. Deep in the ported code a case this port
+// cannot judge calls ptQFail(why), which panics with ptQUnsure. The boundary
+// of a unit (a scorer, a planner, one hook step) turns that back into an
+// ordinary error with catchSkip / skipValue, so the code around it handles a
+// skip with `if err != nil` instead of its own recover. Any other panic is a
+// bug and goes on to the one recover at the edge of the hook or command.
+
 import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )

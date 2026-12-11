@@ -2,6 +2,31 @@
 
 package report
 
+// rp_kwreplay_windows.go: the keep-warm transcript replay behind
+// `keepwarm-forecast` and `keepwarm-backfill` (cli.py branches;
+// cache_policy.keepwarm_backfill, _keepwarm_reconstruct_session_events,
+// _keepwarm_replay_pause, _keepwarm_schedule_covers, keepwarm_policy_decision,
+// _keepwarm_cadence_for, _keepwarm_ping_cost_est, _keepwarm_model_norm,
+// _keepwarm_derive_pricing, keepwarm_backfill_reconcile,
+// keepwarm_promotion_decide, _keepwarm_write_promotion_sidecar,
+// keepwarm_backfill_run, keepwarm_forecast;
+// keepwarm_economics.GapHistory / return_probability / decision).
+//
+// Transcripts are listed by col_files.go (_find_all_jsonl_files) and parsed by
+// the native "turns" compute (parse_session_turns, through colTurns).
+//
+// The three replay modes differ only in the history_stats they hand the policy
+// ("predictor_continue" and the predictor's features); keepwarm_policy_decision
+// passes them to keepwarm_economics.decision, which reads only "gap_sessions".
+// Every mode therefore books the same pings, cost and saving: the replay runs
+// once and its numbers fill all three modes (the predictor, the survival table
+// and the project / machine resume indexes feed nothing that is printed).
+//
+// Hand-offs: a transcript the native compute cannot parse; a --days value
+// beyond +-1e14; what keepwarm_backfill would raise (backfill prints it, the
+// forecast reports it as unavailable): a turn that is not a dict, a model id
+// that is not a str.
+
 import (
 	"math"
 	"os"

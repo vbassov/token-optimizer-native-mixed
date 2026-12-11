@@ -2,6 +2,16 @@
 
 package analytics
 
+// av_apply_lanes_windows.go: the plan lanes apply-safe adds after the skill and
+// MCP items, and their apply / undo:
+//
+//	autocompact_advice.recommend / plan_item / apply_item / undo_item /
+//	  _recent_sessions / _median_compaction_cost          avRecommend ... avCompactUndo
+//	cold_guard.plan_item / apply_item / undo_item / _configured_mode
+//	keepwarm_auto.plan_item / apply_item / undo_item / _mod_active /
+//	  capped_forecast, keepwarm_economics.GapHistory      avKeepwarm*
+//	lifecycle._settings_lock(user_initiated=True)          avSettingsLock
+
 import (
 	"math"
 	"os"

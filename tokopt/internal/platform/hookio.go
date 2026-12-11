@@ -1,5 +1,9 @@
 package platform
 
+// hookio.go: a hook process's I/O: reading the payload on stdin (with the
+// silence and total caps), parsing it, Python-style text stdout (CRLF), the
+// runner deadline, the rehearsal trace and the panic guard of one attempt.
+
 import (
 	"bytes"
 	"encoding/json"

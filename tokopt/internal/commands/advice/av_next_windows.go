@@ -2,6 +2,11 @@
 
 package advice
 
+// av_next_windows.go: `tokopt next [--json] [--all]` and `tokopt next decline|restore
+// ID` (next_actions.main / _foreground_result / _cached_summary / _cached_plan /
+// _report / _result / _start_refresh), and the background worker the foreground
+// starts, `tokopt next --refresh-cache` (_refresh_worker / _refresh).
+
 import (
 	"encoding/json"
 	"errors"

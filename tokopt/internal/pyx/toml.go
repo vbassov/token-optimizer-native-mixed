@@ -1,5 +1,8 @@
 package pyx
 
+// toml.go: the subset of tomllib the post-tool hook needs to read its user
+// config; anything outside it is errToml (the caller hands off).
+
 import (
 	"errors"
 	"strconv"

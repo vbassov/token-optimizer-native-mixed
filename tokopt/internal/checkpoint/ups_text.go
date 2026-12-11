@@ -1,5 +1,10 @@
 package checkpoint
 
+// ups_text.go: the Python text primitives the continuity hint needs
+// (continuity.py _topic_tokens / _topic_token_kept, _safe_recovered_scalar,
+// _recover_item_tokens). repr of a str is pyx.UpsRepr. Case rules and Unicode
+// classes follow Go's tables (pyx/hook_text.go).
+
 import (
 	"strings"
 	"sync"

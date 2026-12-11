@@ -1,5 +1,30 @@
 package prompt
 
+// ups_boot.go: the quality-cache bootstrap of the UserPromptSubmit runner.
+//
+// The runner's `quality-cache --warn` call finds no cache file for the
+// session (SessionStart normally creates it; a timed-out one leaves none) and
+// goes through quality_cache's bootstrap: the 2 s lease
+// (TOKEN_OPTIMIZER_QUALITY_BOOTSTRAP_LOCK_TIMEOUT), the double-checked read of
+// a cache another process wrote meanwhile, then the same compute, write,
+// messages, warn and checkpoints as a refresh (ups_quality.go).
+//
+// After the three always-on subcommands a non-harness run asks
+// `_quality_cache_is_missing`; when the cache is STILL missing (the lease was
+// busy for 2 s, or the write failed) the runner runs `quality-cache --force`
+// once more (`_sub_quality_cache_force`): the same bootstrap with force=True
+// and warn=False, gated by the quality-cache-force once-per-session marker,
+// which is written only when that run produced a score. The pieces are the
+// PostCompact refresh's (pc_post.go: pcPost with post=false).
+//
+// A transcript that does not resolve is not a bootstrap: quality_cache returns
+// None before it computes anything, and so does the recovery run.
+//
+// A prompt without transcript_path makes `_quality_cache_is_missing` look at the
+// legacy global quality-cache.json, which nothing writes any more: the recovery
+// run follows the --warn call whatever that call did (wrote the per-session
+// cache, or was throttled), so it is computed against the state left behind.
+
 import (
 	"os"
 	"path/filepath"

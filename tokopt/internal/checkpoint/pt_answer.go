@@ -1,5 +1,28 @@
 package checkpoint
 
+// pt_answer.go: one answer per hook process, on time or at the deadline, never
+// both (upstream hook_late_output.OneAnswer, 905526eb), for the runners that
+// buffer what their handlers print: PostToolUse (pt_run.go), SessionStart
+// (ss_run.go) and UserPromptSubmit (ups_run.go).
+//
+// A runner prints its handlers' answer once, at the end. When a later handler
+// eats the shared deadline, the deadline ends the process; before it does, it
+// prints what the finished handlers said, so a compressed result, an MCP
+// replacement or a restored checkpoint already worked out still reaches Claude
+// Code.
+//
+// A saving is booked only for an answer that reached Claude Code: a handler's
+// bookings (ptBook) are held while it runs. A handler that said nothing has
+// them written as soon as it returns; one that said something has them written
+// after the answer carrying its words was written in full. A handler the
+// deadline cuts off books nothing, and a late answer that cannot be written in
+// time books nothing.
+//
+// Bounds: the late answer waits at most ptLateWait for an on-time write in
+// progress, and all its work ends within ptLateBudget, so a hook still exits
+// well inside its hooks.json timeout (the runners' deadlines keep 2 s or more
+// under it).
+
 import (
 	"io"
 	"time"

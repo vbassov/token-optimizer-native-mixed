@@ -1,5 +1,10 @@
 package dbcore
 
+// db_raise_windows.go: the panic types of the features above dbcore that the
+// unit guard (db_guard.go, guardSpec.why) has to tell apart. They are plain
+// values; the features that raise them live in analytics, keepwarm,
+// settings, ledger and collect.
+
 import (
 	"strings"
 )

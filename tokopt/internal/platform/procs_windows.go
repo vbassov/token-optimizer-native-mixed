@@ -1,6 +1,7 @@
 //go:build windows
 
-// The Windows process table straight from the Win32 API.
+// procs_windows.go: the Windows process table straight from the Win32 API.
+
 package platform
 
 import (

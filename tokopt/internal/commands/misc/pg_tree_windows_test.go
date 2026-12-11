@@ -1,5 +1,10 @@
 package cmdmisc
 
+// Data-integrity checks of the purge / archive-cleanup / cleanup delete
+// primitives: a junction is never followed into and deleted through, a
+// linked root is refused, containment fails closed. Everything lives under
+// t.TempDir(); no process is started and the real home is never resolved.
+
 import (
 	"os"
 	"path/filepath"

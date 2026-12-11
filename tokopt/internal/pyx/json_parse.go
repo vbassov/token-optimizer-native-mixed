@@ -1,5 +1,9 @@
 package pyx
 
+// json_parse.go: json.loads as Python does it (order-keeping objects, Python's
+// number and escape rules, its depth limit); a document it cannot be sure
+// about is ErrPyJSONUnsure.
+
 import (
 	"encoding/json"
 	"errors"

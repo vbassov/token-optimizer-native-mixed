@@ -1,5 +1,8 @@
 package redact
 
+// Ported from upstream tests/test_path_privacy.py (302555b5). Secrets are
+// assembled at runtime, as upstream does (push protection scans test files).
+
 import (
 	"encoding/json"
 	"regexp"

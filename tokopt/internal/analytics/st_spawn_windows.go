@@ -2,6 +2,12 @@
 
 package analytics
 
+// st_spawn_windows.go: the Windows pieces of the Stop / SessionEnd port: the
+// detached worker spawn (spawn_utils.spawn_detached) and the keep-warm state
+// lock
+// (hook_provenance._acquire(path, 0, busy=False, nofollow=True), which on
+// Windows is msvcrt.locking(fd, LK_NBLCK, 1) on byte 0 of the lock file).
+
 import (
 	"os"
 	"os/exec"

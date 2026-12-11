@@ -1,3 +1,23 @@
+// Package transcript reads Claude Code transcripts natively.
+//
+//  1. Projections (this file). Several readers look at only a few fields of a
+//     few record kinds. A projection is written once per (reader profile,
+//     path, size, mtime) and keeps exactly what that reader looks at.
+//
+//     Exactness rule: a line is dropped or reduced only when the reader would
+//     certainly treat the projected line (or its absence) the same way.
+//     Anything uncertain (invalid UTF-8, a stray "\r", JSON that Go rejects
+//     but Python may accept, such as NaN) is copied verbatim. Raw JSON values
+//     are copied byte for byte and never re-escaped, so a projected line is
+//     never longer than its source line.
+//
+//     Cache: the projections table of <cache>/compute-cache.db, one row per
+//     (profile, path) with the size and mtime_ns it was built from
+//     (compute_cache.go).
+//
+//  2. The compute ports of parse_session_turns and _parse_session_jsonl over
+//     the projections (compute.go, turns.go, session.go), with their scan
+//     versions (scan_versions.go).
 package transcript
 
 import (

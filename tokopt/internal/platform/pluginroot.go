@@ -1,5 +1,7 @@
 package platform
 
+// pluginroot.go: finding the plugin tree the running binary belongs to.
+
 import (
 	"os"
 	"path/filepath"

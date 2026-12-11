@@ -1,5 +1,8 @@
 package store
 
+// Delete safety of the session-store prune (pt_store_prune_windows.go).
+// Everything lives under t.TempDir(); the real data folder is never resolved.
+
 import (
 	"os"
 	"path/filepath"

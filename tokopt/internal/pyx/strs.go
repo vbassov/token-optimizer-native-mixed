@@ -1,5 +1,9 @@
 package pyx
 
+// strs.go: string helpers with Python's semantics: str.strip / split /
+// splitlines, truthiness, ASCII tests, integer formatting, the token estimate,
+// UTF-8 decoding with replacement and the ISO timestamp of datetime.now().
+
 import (
 	"encoding/json"
 	"math"

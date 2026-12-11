@@ -1,5 +1,17 @@
 package prompt
 
+// ups_cold.go: the cold-session guard of the UserPromptSubmit runner
+// (_measure/cold_guard.py evaluate, Windows branch: no setitimer, so the last
+// assistant usage comes from _bounded_last_usage, the final 1 MiB of the
+// transcript).
+//
+// Native: "pass" (no side effect) and "warn" (an idle gap of an hour or more
+// on a context of 300K or more that was not told yet: the systemMessage, the
+// marker publish under its lease and the compression event, ups_cold_warn.go).
+// The "ask" mode holds a prompt only for a terminal owner that
+// keepwarm_safety finds with ps (POSIX): on Windows it warns, and a marker's
+// earlier holds are carried into the new one (_publish's history).
+
 import (
 	"io"
 	"os"

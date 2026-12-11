@@ -2,6 +2,14 @@
 
 package fleet
 
+// fa_dash_windows.go: fleet.py cmd_dashboard, _generate_dashboard_html,
+// _open_in_browser and _serve_dashboard.
+//
+// The page is planned in full from a read-only look at fleet.db (hand-offs
+// happen there); then _init_fleet_db runs, the page is written atomically
+// (sibling temp file, rename), and the browser is opened or the one-page
+// server started.
+
 import (
 	"io"
 	"log"

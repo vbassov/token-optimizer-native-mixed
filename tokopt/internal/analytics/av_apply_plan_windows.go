@@ -2,6 +2,14 @@
 
 package analytics
 
+// av_apply_plan_windows.go: apply_safe.build_plan / plan_token and the helpers
+// they read (prefix_cost._ledger_activity, limit_units._resolve_card,
+// apply_safe._price_prefix / _live_usage / _old_enough).
+//
+// Every raise of build_plan reaches main's `except Exception` ("Could not build
+// a safe plan ..."): this port hands those off (ptQFail or a panic before the
+// first write), so Python prints the message itself.
+
 import (
 	"crypto/sha256"
 	"encoding/hex"
