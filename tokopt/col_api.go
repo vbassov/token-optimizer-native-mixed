@@ -121,7 +121,7 @@ type colEnv struct {
 }
 
 // monotonic is time.monotonic() in seconds.
-func (e *colEnv) monotonic() float64 { return time.Since(e.t0).Seconds() }
+func monotonic(e *colEnv) float64 { return time.Since(e.t0).Seconds() }
 
 // getenv is os.environ.get(key).
 func (e *colEnv) getenv(key string) (string, bool) {
@@ -132,7 +132,7 @@ func (e *colEnv) getenv(key string) (string, bool) {
 }
 
 // printf is print() to stdout, unless quiet is the caller's concern.
-func (e *colEnv) print(s string) {
+func colEnvPrint(e *colEnv, s string) {
 	if e.Out != nil {
 		io.WriteString(e.Out, s+"\n")
 	}
@@ -145,7 +145,7 @@ func (e *colEnv) warn(s string) {
 }
 
 // budgets is _COLLECT_DRAIN_BUDGETS.get(drain, the None entry).
-func (e *colEnv) budgets() colBudgets {
+func budgets(e *colEnv) colBudgets {
 	if b, ok := colDrainBudgets[e.Drain]; ok {
 		return b
 	}

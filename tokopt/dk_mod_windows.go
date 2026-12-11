@@ -157,7 +157,7 @@ func runModAction(args []string) (code int) {
 				diag = jsonObj{{"action", "fork"}, {"reason", dkModHead(ptQStr(reason), 200)}}
 				result = jsonObj{{"ok", true}}
 			} else {
-				result = c.record(v)
+				result = record(c, v)
 			}
 		}
 	}
@@ -166,14 +166,14 @@ func runModAction(args []string) (code int) {
 	cmDumpsCompact(&b, result)
 	b.WriteString("\n")
 	if diag != nil {
-		c.log(diag)
+		dkModCtxLog(c, diag)
 	}
 	if okV != true || dkModStrIs(ptQGet(result, "reason", nil), "receipt-unavailable") {
 		var action any
 		if o, isD := event.(jsonObj); isD {
 			action = ptQGet(o, "action", nil)
 		}
-		c.log(append(jsonObj{{"action", action}}, result...))
+		dkModCtxLog(c, append(jsonObj{{"action", action}}, result...))
 	}
 	_, _ = io.WriteString(ptTextStdout(os.Stdout), b.String())
 	if okV == true {
@@ -184,7 +184,7 @@ func runModAction(args []string) (code int) {
 
 // log is mod_action_diagnostics.log(SNAPSHOT_DIR, details): OSError is
 // swallowed; past MAX_BYTES the file restarts with this line.
-func (c *dkModCtx) log(details jsonObj) {
+func dkModCtxLog(c *dkModCtx, details jsonObj) {
 	if os.MkdirAll(c.snap, 0o777) != nil {
 		return
 	}
@@ -217,17 +217,17 @@ func (c *dkModCtx) log(details jsonObj) {
 }
 
 // record is mod_action_booking.record(facade, event).
-func (c *dkModCtx) record(event any) (res jsonObj) {
+func record(c *dkModCtx, event any) (res jsonObj) {
 	o, isD := event.(jsonObj)
 	var action any
 	if isD {
 		action = ptQGet(o, "action", nil)
 	}
 	if isD && dkModStrIs(action, "fresh") {
-		return c.fresh(o)
+		return fresh(c, o)
 	}
 	if isD && (dkModStrIs(action, "clean") || dkModStrIs(action, "clean-first")) {
-		return c.clean(o)
+		return clean(c, o)
 	}
 	defer dkModCatch(&res)
 	act, _ := action.(string)
@@ -244,13 +244,13 @@ func (c *dkModCtx) record(event any) (res jsonObj) {
 	sid, ident, when := dkModIdentity(o)
 	switch act {
 	case "warm-unproved":
-		return c.warmUnproved(sid, ident, when)
+		return warmUnproved(c, sid, ident, when)
 	case "warm-prepare":
-		return c.warmPrepare(o, sid, ident, when)
+		return warmPrepare(c, o, sid, ident, when)
 	case "warm-cancel":
-		return c.warmCancel(o, sid, ident, when)
+		return warmCancel(c, o, sid, ident, when)
 	}
-	return c.warmBook(o, sid, ident, when)
+	return warmBook(c, o, sid, ident, when)
 }
 
 // dkModIdentity is mod_action_booking._identity(event).
@@ -288,11 +288,11 @@ func dkModFlags(o jsonObj) jsonObj {
 // or migrated natively. "" when it completed; else type(exc).__name__ of what
 // _init_trends_db raises in Python too (remembered: one attempt per call).
 // It hands off only when the port cannot tell.
-func (c *dkModCtx) ensureReady() string {
+func ensureReady(c *dkModCtx) string {
 	if c.ready || c.initErr != "" {
 		return c.initErr
 	}
-	ok, class := c.e.trendsReadyClass("a trends.db the native _init_trends_db cannot create or migrate", trendsAnyErr)
+	ok, class := trendsReadyClass(c.e.ptQEnv, "a trends.db the native _init_trends_db cannot create or migrate", trendsAnyErr)
 	if ok {
 		c.ready = true
 		return ""
@@ -302,8 +302,8 @@ func (c *dkModCtx) ensureReady() string {
 }
 
 // connect is _init_trends_db() on a database it leaves as is.
-func (c *dkModCtx) connect() *sqlDB {
-	if class := c.ensureReady(); class != "" {
+func connect(c *dkModCtx) *sqlDB {
+	if class := ensureReady(c); class != "" {
 		dkModRaise(class)
 	}
 	db, err := colConnectTrendsErr(c.e.TrendsPath)
@@ -320,7 +320,7 @@ func (c *dkModCtx) allPrices() colPrices {
 
 func (c *dkModCtx) tierName() string {
 	if c.tierN == "" {
-		c.tierN = c.e.pricingTier()
+		c.tierN = pricingTier(c.e.ptQEnv)
 	}
 	return c.tierN
 }

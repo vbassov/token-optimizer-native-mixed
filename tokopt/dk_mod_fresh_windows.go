@@ -39,7 +39,7 @@ const (
 // as CPython 3.12's pathlib runs it: every segment is a _WildcardSelector, so
 // each project directory is listed and its names matched with
 // re.IGNORECASE; a match keeps its on-disk spelling (dkModGlobName).
-func (c *dkModCtx) globSession(sid string) []string {
+func globSession(c *dkModCtx, sid string) []string {
 	projects := filepath.Join(c.e.claudeDir, "projects")
 	ents, err := os.ReadDir(projects)
 	if err != nil {
@@ -110,7 +110,7 @@ func dkModColInt(v any) int64 {
 }
 
 // fresh is mod_fresh_booking.record(facade, event).
-func (c *dkModCtx) fresh(ev jsonObj) (res jsonObj) {
+func fresh(c *dkModCtx, ev jsonObj) (res jsonObj) {
 	defer dkModCatch(&res)
 	sid, ok1 := dkModID(ptQGet(ev, "session_id", nil))
 	ident, ok2 := dkModID(ptQGet(ev, "action_id", nil))
@@ -154,7 +154,7 @@ func (c *dkModCtx) fresh(ev jsonObj) (res jsonObj) {
 			dkModRaise("TypeError") // Path(non-str)
 		}
 		pathStr, havePath = s, true
-	} else if cands := c.globSession(sid); len(cands) == 1 {
+	} else if cands := globSession(c, sid); len(cands) == 1 {
 		pathStr, havePath = cands[0], true
 	}
 	usable := false
@@ -214,7 +214,7 @@ func (c *dkModCtx) fresh(ev jsonObj) (res jsonObj) {
 	start := cutoff.Add(-90 * 24 * time.Hour).Format("2006-01-02")
 	end := cutoff.Format("2006-01-02")
 
-	db := c.connect()
+	db := connect(c)
 	defer dkModGuard(db)
 	dkModExec(db, dkModCreateFresh)
 	dkModDB(db.commit())

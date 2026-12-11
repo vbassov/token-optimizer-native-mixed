@@ -235,7 +235,7 @@ func TestCacheRootOlderBinaryMeanwhile(t *testing.T) {
 	if fc == nil {
 		t.Fatal("no cache in the new folder")
 	}
-	fc.close()
+	dbFileCacheClose(fc)
 
 	// The other order: the move wins, then the older binary writes again.
 	snap2 := t.TempDir()

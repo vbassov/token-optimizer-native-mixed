@@ -128,7 +128,7 @@ func (k *mcKwt) detectOne(rec jsonObj, now float64, booked map[string]bool, prov
 	if turn == nil {
 		return false
 	}
-	resume := k.x.e.keepwarmEpoch(ptQGet(turn, "timestamp", nil))
+	resume := keepwarmEpoch(k.x.e.ptQEnv, ptQGet(turn, "timestamp", nil))
 	ttl := int64(300)
 	if dkModStrIs(ptQGet(rec, "ttl_kind", nil), "1h") {
 		ttl = 3600
@@ -313,7 +313,7 @@ func (k *mcKwt) firstUsageAfter(tp, armTS any) jsonObj {
 		if !isD {
 			ptQFail("a parsed turn that is not a dict")
 		}
-		ep := k.x.e.keepwarmEpoch(ptQGet(d, "timestamp", nil))
+		ep := keepwarmEpoch(k.x.e.ptQEnv, ptQGet(d, "timestamp", nil))
 		if ep == nil || *ep <= float64(boundary+0.001) {
 			continue
 		}
@@ -482,7 +482,7 @@ func (k *mcKwt) prepareInsert(sid string, model any) mcKwtInsert {
 	}
 	p := mcKwtInsert{model: k.modelNorm(model)}
 	// _init_trends_db raising ends in the function's `except Exception: return 0`.
-	p.raised = !k.x.e.trendsReadyOr("trends.db that _init_trends_db cannot ready natively", trendsAnyErr)
+	p.raised = !trendsReadyOr(k.x.e.ptQEnv, "trends.db that _init_trends_db cannot ready natively", trendsAnyErr)
 	if u := ptExtractSessionUUID(sid); u != "" {
 		p.uuid = u
 	} else {

@@ -83,12 +83,12 @@ func newPrrFunnel(sessionID, agentID, toolUseID, mode string) *prrFunnel {
 	return &prrFunnel{sessionKey: prrFunnelKey(sessionID), agentKey: prrFunnelKey(agentID), toolKey: prrFunnelKey(toolUseID), mode: mode}
 }
 
-func prrBoolp(b bool) *bool        { return &b }
-func (f *prrFunnel) exit(s string) { f.exitReason = &s }
+func prrBoolp(b bool) *bool       { return &b }
+func exit(f *prrFunnel, s string) { f.exitReason = &s }
 
 // structure is Funnel.structure(eligible, reason): a reason outside the
 // funnel's set is recorded as "other".
-func (f *prrFunnel) structure(eligible bool, reason string) {
+func structure(f *prrFunnel, eligible bool, reason string) {
 	f.structElig = prrBoolp(eligible)
 	switch reason {
 	case "ok", "unsupported_language", "partial_range_not_supported", "empty_file", "below_min_tokens", "over_ast_caps",
@@ -100,7 +100,7 @@ func (f *prrFunnel) structure(eligible bool, reason string) {
 	f.structReason = &reason
 }
 
-func (f *prrFunnel) line() string {
+func line(f *prrFunnel) string {
 	b := func(p *bool) string {
 		switch {
 		case p == nil:
@@ -142,7 +142,7 @@ func (f *prrFunnel) line() string {
 }
 
 // finish is Funnel.finish() with the structure_funnel.append sink.
-func (f *prrFunnel) finish(snap string) {
+func finish(f *prrFunnel, snap string) {
 	if f.sessionKey == "" || f.toolKey == "" {
 		return
 	}
@@ -150,5 +150,5 @@ func (f *prrFunnel) finish(snap string) {
 	if err := mkdirLeafMode(dir, 0o700); err != nil {
 		return
 	}
-	_ = prrAppendLineCapped(filepath.Join(dir, "structure_funnel.jsonl"), f.line(), ptLogCapFunnel)
+	_ = prrAppendLineCapped(filepath.Join(dir, "structure_funnel.jsonl"), line(f), ptLogCapFunnel)
 }

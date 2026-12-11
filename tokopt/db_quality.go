@@ -32,11 +32,11 @@ func dbQualityCollect(c *dbCtx) any {
 	if !ok {
 		return nil
 	}
-	qd, _ := c.Env.parseJSONLForQualityRaw(path, nil)
+	qd, _ := parseJSONLForQualityRaw(c.Env, path, nil)
 	if qd == nil {
 		return nil // ParseFailure ("unreadable", "too_large") is falsy
 	}
-	result := c.Env.computeQualityScoreRaw(qd, "")
+	result := computeQualityScoreRaw(c.Env, qd, "")
 	result = jsonObjSet(result, "total_messages", int64(len(qd.Messages)))
 	result = jsonObjSet(result, "decisions_found", int64(len(qd.Decisions)))
 	// detect_runtime() is always "claude"; dbNewCtx refuses the remote hosts

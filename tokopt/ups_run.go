@@ -199,16 +199,16 @@ func upsPlanRaw(in map[string]any, now time.Time) (plan *upsPlanned) {
 		return nil
 	}
 	p := &upsPlanned{snap: snap}
-	p.cold = e.upsColdGuard(in, now)
-	p.cont = e.upsPlanContinuity(in)
+	p.cold = upsColdGuard(e, in, now)
+	p.cont = upsPlanContinuity(e, in)
 	steerCache := ""
 	if v, set := os.LookupEnv("TOKEN_OPTIMIZER_VERBOSITY_STEER"); set && stripSpace(v) == "1" {
-		p.steer = e.upsPlanVerbosity(in)
+		p.steer = upsPlanVerbosity(e, in)
 		if p.steer != nil && p.steer.cacheJSON != "" {
 			steerCache = p.steer.cachePath
 		}
 	}
-	p.tick = e.upsPlanTick(in, steerCache)
+	p.tick = upsPlanTick(e, in, steerCache)
 	p.tick.dryCheckpoints()
 	return p
 }
@@ -225,30 +225,30 @@ func (p *upsPlanned) execute(stdout, stderr io.Writer) {
 	answer := newPtAnswer(upsEnvelope)
 	dl := startPtAnswerDeadline(hookBudgetAfterStart(upsRunnerTotal), stderr, answer, stdout)
 	r.dl = dl
-	defer dl.cancel()
+	defer cancel(dl)
 	defer func() { ptHeld = nil }()
 	if p.cold != nil {
-		answer.start()
-		answer.finish(p.cold.run(r))
+		start(answer)
+		ptAnswerFinish(answer, p.cold.run(r))
 	}
 	if p.cont != nil {
-		answer.start()
-		answer.finish(p.cont.run(r))
+		start(answer)
+		ptAnswerFinish(answer, p.cont.run(r))
 	}
 	if p.steer != nil {
-		answer.start()
-		answer.finish(p.steer.run())
+		start(answer)
+		ptAnswerFinish(answer, p.steer.run())
 		if p.steer.diag != "" {
 			upsWriteDiagnostics(p.snap, "--- verbosity-steer ---\n"+p.steer.diag)
 		}
 	}
 	if p.tick != nil {
 		var diag strings.Builder
-		answer.start()
-		answer.finish(p.tick.run(r, &diag))
+		start(answer)
+		ptAnswerFinish(answer, p.tick.run(r, &diag))
 		if diag.Len() > 0 {
 			upsWriteDiagnostics(p.snap, "--- quality-cache --warn ---\n"+diag.String())
 		}
 	}
-	answer.deliver(stdout)
+	deliver(answer, stdout)
 }

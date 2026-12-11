@@ -54,7 +54,7 @@ func ssRoleLineRe() *regexp2.Regexp {
 }
 
 func ssCompactRestoreStep(c *ssCtx) {
-	if !c.restoreBudget() {
+	if !restoreBudget(c) {
 		return
 	}
 	sid := ssSIDArg(c.in["session_id"])
@@ -72,7 +72,7 @@ func ssCompactRestore(c *ssCtx, sid string) string {
 		return ""
 	}
 	sidSafe := ptSanitizeSessionID(sid)
-	now := e.localNaive(e.now)
+	now := localNaive(e, e.now)
 	var mine []ptQCheckpoint
 	for _, cp := range cps {
 		if ptQCheckpointSession(cp.filename) == sidSafe {
@@ -99,7 +99,7 @@ func ssCompactRestore(c *ssCtx, sid string) string {
 	// first (a stable sort on the same key), filtered to restorable bodies.
 	var ordered []ptQCheckpoint
 	for _, cp := range mine {
-		if e.checkpointRestorable(cp.path) {
+		if checkpointRestorable(e, cp.path) {
 			ordered = append(ordered, cp)
 		}
 	}
@@ -121,7 +121,7 @@ func ssCompactRestore(c *ssCtx, sid string) string {
 	db, err := s.connect()
 	digest, est := "", int64(0)
 	if err == nil {
-		s.drainForRead(db, ptStoreReadDrainBudget) // publish queued intel events first
+		drainForRead(s, db, ptStoreReadDrainBudget) // publish queued intel events first
 		if inject.normal {
 			digest = ssIntelDigest(db)
 		}
@@ -137,7 +137,7 @@ func ssCompactRestore(c *ssCtx, sid string) string {
 
 // ssCheckpointBody is _print_checkpoint_body(path, prefix, merged_body).
 func ssCheckpointBody(e *ptQEnv, path, prefix, mergedBody string) string {
-	cp := e.safeCheckpointFile(path)
+	cp := safeCheckpointFile(e, path)
 	if cp == "" {
 		return ""
 	}
@@ -296,7 +296,7 @@ func ssMergeEarlier(e *ptQEnv, primary ptQCheckpoint, older []ptQCheckpoint) str
 	if len(older) == 0 {
 		return ""
 	}
-	primarySide := e.readCheckpointSidecar(primary.path)
+	primarySide := readCheckpointSidecar(e, primary.path)
 	pts := ssTaskState(primarySide)
 
 	succeeded := map[string]bool{}
@@ -349,7 +349,7 @@ func ssMergeEarlier(e *ptQEnv, primary ptQCheckpoint, older []ptQCheckpoint) str
 		if i >= ssMergeMaxSources {
 			break
 		}
-		side := e.readCheckpointSidecar(cp.path)
+		side := readCheckpointSidecar(e, cp.path)
 		if len(side) == 0 {
 			continue
 		}
@@ -543,11 +543,11 @@ type ssRestoreCredit struct {
 // `except Exception: pass` swallows (no row). A model only the trends view
 // resolves and a rate card the bundled prices do not give hand off.
 func ssPlanRestoreCredit(e *ptQEnv, sid, trigger string) *ssRestoreCredit {
-	if !e.trendsReadyOr("trends.db that _init_trends_db would still migrate", trendsAnyErr) {
+	if !trendsReadyOr(e, "trends.db that _init_trends_db would still migrate", trendsAnyErr) {
 		return nil
 	}
-	model := e.resolveSessionModel(sid)
-	rate := e.priceCard(model, e.pricingTier()).in
+	model := resolveSessionModel(e, sid)
+	rate := ptQEnvPriceCard(e, model, pricingTier(e)).in
 	cr := &ssRestoreCredit{sid: sid, trigger: trigger, model: model, rate: rate}
 	if u := ptExtractSessionUUID(sid); u != "" {
 		cr.uuid = u

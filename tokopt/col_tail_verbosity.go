@@ -882,7 +882,7 @@ type colVSMeta struct {
 // cache_dir=cache_dir) (deadline < 0: None).
 func colVSStudy(e *colEnv, db *sqlDB, startUS, endUS int64, tables upsPriceTables, deadline float64, cacheDir string) jsonObj {
 	check := func() {
-		if deadline >= 0 && e.monotonic() > deadline {
+		if deadline >= 0 && monotonic(e) > deadline {
 			colVSAbort() // StudyDeadline
 		}
 	}

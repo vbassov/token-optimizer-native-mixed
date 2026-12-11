@@ -78,7 +78,7 @@ func dbGapRfRefreshHistory(c *dbCtx, now float64) {
 	for _, f := range colFindAllJSONLDays(e, 30) {
 		var month []float64
 		for _, t := range rpKWTurns(e, f.Path) {
-			if ts := e.keepwarmEpoch(ptQGet(t, "timestamp", nil)); ts != nil && now-30*dbGapRfDay <= *ts && *ts <= now {
+			if ts := keepwarmEpoch(e.ptQEnv, ptQGet(t, "timestamp", nil)); ts != nil && now-30*dbGapRfDay <= *ts && *ts <= now {
 				month = append(month, *ts)
 			}
 		}

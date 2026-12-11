@@ -24,7 +24,7 @@ type upsPriceTables struct {
 
 // upsPriceTables is the cards of a tier as measure.py leaves them after
 // import: the built-in literals, then pricing/prices.json (or its override).
-func (e *ptQEnv) upsPriceTables(tier string) upsPriceTables {
+func ptQEnvUpsPriceTables(e *ptQEnv, tier string) upsPriceTables {
 	prices := colLoadPrices(&colEnv{ptQEnv: e})
 	t := prices[tier]
 	if t == nil {
@@ -152,7 +152,7 @@ func upsExactCard(model string, t upsPriceTables, prompt *int64) map[string]floa
 // upsExactRate is counted_pricing_v5.resume_lean_log_rate for an open
 // session_log: the rate on the exact card of the model the session recorded,
 // 0 for None.
-func (e *ptQEnv) upsExactRate(sidSafe, family, rateKey string, t upsPriceTables) float64 {
+func upsExactRate(e *ptQEnv, sidSafe, family, rateKey string, t upsPriceTables) float64 {
 	path, ok := e.trendsDB()
 	if !ok {
 		return 0
@@ -257,15 +257,15 @@ type upsResumeBook struct {
 
 // upsPlanResumeBook plans _log_resume_lean_savings once the decisions that
 // write nothing are past (ups_resume_credit.go).
-func (e *ptQEnv) upsPlanResumeBook(sidSafe, receiver string, saved int64, model, rateKey, basis string) *upsResumeBook {
-	if !e.trendsReady() {
+func upsPlanResumeBook(e *ptQEnv, sidSafe, receiver string, saved int64, model, rateKey, basis string) *upsResumeBook {
+	if !trendsReady(e) {
 		ptQFail("trends.db that _init_trends_db would still migrate or create")
 	}
 	if model == "" {
-		model = e.resolveSessionModel(sidSafe)
+		model = resolveSessionModel(e, sidSafe)
 	}
-	tier := e.pricingTier()
-	tables := e.upsPriceTables(tier)
+	tier := pricingTier(e)
+	tables := ptQEnvUpsPriceTables(e, tier)
 	card, has := tables.models[model]
 	if !has {
 		card = tables.models["sonnet"]
@@ -278,7 +278,7 @@ func (e *ptQEnv) upsPlanResumeBook(sidSafe, receiver string, saved int64, model,
 		}
 		perMtok = in
 	}
-	if r := e.upsExactRate(sidSafe, model, rateKey, tables); r != 0 {
+	if r := upsExactRate(e, sidSafe, model, rateKey, tables); r != 0 {
 		perMtok = r
 	}
 	detail := "lean resume vs --resume reload of last-turn context (" + basis + ", $" + pyFloatStr(perMtok) + "/MTok)"

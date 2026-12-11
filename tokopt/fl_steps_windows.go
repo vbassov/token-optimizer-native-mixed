@@ -42,8 +42,8 @@ func (c *flCtx) collect() {
 		}
 		if deep {
 			e := flEnv()
-			days = e.intEnv("TOKEN_OPTIMIZER_INITIAL_BACKFILL_DAYS", colInitialBackfillDays)
-			maxAttempts = e.intEnv("TOKEN_OPTIMIZER_INITIAL_BACKFILL_MAX_ATTEMPTS", colInitialBackfillMax)
+			days = intEnv(e, "TOKEN_OPTIMIZER_INITIAL_BACKFILL_DAYS", colInitialBackfillDays)
+			maxAttempts = intEnv(e, "TOKEN_OPTIMIZER_INITIAL_BACKFILL_MAX_ATTEMPTS", colInitialBackfillMax)
 			attempts = flReadAttempts(attemptsPath)
 		}
 	}) || raised {
@@ -246,13 +246,13 @@ func (c *flCtx) checkpoint() {
 		e := flEnv()
 		cacheOf := func(file string) jsonObj {
 			if ptQExists(file) {
-				return ptQReadQualityCache(e.cachePathFor(file))
+				return ptQReadQualityCache(cachePathFor(e, file))
 			}
 			return nil
 		}
 		var args ptQCaptureArgs
 		if transcript != "" {
-			file, inside := e.confineTranscriptPathOpt(transcript, true)
+			file, inside := confineTranscriptPathOpt(e, transcript, true)
 			if !inside {
 				capture = func() string { return "" } // compact_capture returns None
 				return
@@ -260,12 +260,12 @@ func (c *flCtx) checkpoint() {
 			args = ptQCaptureArgs{transcript: transcript, sessionID: sid, trigger: trigger, cache: cacheOf(file),
 				parseCold: true, resolveMissing: true}
 		} else {
-			args = e.inferredCaptureArgs(sid, trigger)
+			args = inferredCaptureArgs(e, sid, trigger)
 		}
-		e.compactCapture(args, true)
+		compactCapture(e, args, true)
 		var once sync.Once
 		e.redactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
-		capture = func() string { return e.compactCapture(args, false) }
+		capture = func() string { return compactCapture(e, args, false) }
 	}) {
 		return
 	}
@@ -285,15 +285,15 @@ func (c *flCtx) checkpoint() {
 
 // qualityCache is _cleanup_quality_cache() (pt_quality_ckretention.go).
 func (c *flCtx) qualityCache() {
-	if flSure("quality-cache", func() { flEnv().cleanupQualityCache(true) }) {
-		flSwallow(func() { flEnv().cleanupQualityCache(false) })
+	if flSure("quality-cache", func() { cleanupQualityCache(flEnv(), true) }) {
+		flSwallow(func() { cleanupQualityCache(flEnv(), false) })
 	}
 }
 
 // events is _rotate_checkpoint_events() (pt_quality_ckretention.go).
 func (c *flCtx) events() {
-	if flSure("events", func() { flEnv().rotateCheckpointEvents(true) }) {
-		flSwallow(func() { flEnv().rotateCheckpointEvents(false) })
+	if flSure("events", func() { rotateCheckpointEvents(flEnv(), true) }) {
+		flSwallow(func() { rotateCheckpointEvents(flEnv(), false) })
 	}
 }
 

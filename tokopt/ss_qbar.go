@@ -61,7 +61,7 @@ func ssQBarStrHas(v any, marker string) bool {
 // ssQBarCloudKitOwnsHooks is _cloud_kit_owns_hooks(): the env pin, or a kit
 // runner command in settings.json. Any exception there is False.
 func ssQBarCloudKitOwnsHooks(c *ssCtx) bool {
-	if c.env.envOr("TOKEN_OPTIMIZER_CLOUD_KIT_VERSION") != "" {
+	if envOr(c.env, "TOKEN_OPTIMIZER_CLOUD_KIT_VERSION") != "" {
 		return true
 	}
 	cur, _ := ssSettingsReadForWrite(c)
@@ -311,7 +311,7 @@ const ssWhyScriptInstall = "script installs are not supported; install the plugi
 // the write there), which then escapes setup_quality_bar too.
 func ssQBarClearDisabled(c *ssCtx) error {
 	c.writeConfigFlag("quality_bar_disabled", false)
-	if ptQReadJSON(c.env.configPath(), false).state == jsonFileBadUTF8 {
+	if ptQReadJSON(configPath(c.env), false).state == jsonFileBadUTF8 {
 		return errSsUnicodeDecode
 	}
 	return nil

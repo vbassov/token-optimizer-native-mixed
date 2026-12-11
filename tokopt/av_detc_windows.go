@@ -232,7 +232,7 @@ func avDetcText(x *avCtx, data jsonObj) {
 // would turn an unexpected failure into a status "error" dict, this port hands
 // off instead (the failures it can name are reproduced).
 func avDetcData(x *avCtx, days int, budgetS float64, maxSessions int, useCache bool, progress func(string)) jsonObj {
-	runtime := x.sc.e.colDetectRuntime()
+	runtime := colDetectRuntime(x.sc.e)
 	tier := dbPricingTier(x.db)
 	var files []colFile
 	for _, f := range colFindAllJSONLDays(x.sc.e, days) {

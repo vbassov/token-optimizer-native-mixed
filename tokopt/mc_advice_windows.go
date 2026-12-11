@@ -516,7 +516,7 @@ func mcCompactAdviceCapped(e *colEnv, days, maxSessions int, deadline time.Time)
 	if modal != nil {
 		modalAny = *modal
 	}
-	resolved := e.resolveCompactWindow(modal)
+	resolved := resolveCompactWindow(e.ptQEnv, modal)
 	rep.defaultTokens, rep.defaultSource = resolved.tokens, resolved.source
 
 	candidates := slices.Clone(mcAdviceCandidates)
@@ -525,7 +525,7 @@ func mcCompactAdviceCapped(e *colEnv, days, maxSessions int, deadline time.Time)
 	}
 	slices.Sort(candidates)
 
-	tier := colLoadPrices(e).tier(e.pricingTier())
+	tier := colLoadPrices(e).tier(pricingTier(e.ptQEnv))
 	windows := []any{}
 	var unrounded []float64 // net USD of the rows below the user's window, ascending
 	var below []int64

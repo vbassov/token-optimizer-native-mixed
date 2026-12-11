@@ -61,7 +61,7 @@ func ucDrift(x *avCtx, args []string) int {
 
 	comps := x.components()
 	totals := ssStructTotals(comps)
-	window, _ := c.env.detectContextWindow()
+	window, _ := detectContextWindow(c.env)
 	part := func(name, key string) int64 {
 		d, _ := ptQGet(comps, name, nil).(jsonObj)
 		return avInt(d, key)

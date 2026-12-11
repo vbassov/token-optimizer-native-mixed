@@ -75,7 +75,7 @@ func ptQCommandTag(text string, pos int) (name string, end int, ok bool) {
 
 // installedSkill is "_resolve_installed_skill(name) is not None" for a name
 // without ":" (the built-in command names).
-func (e *ptQEnv) installedSkill(name string) bool {
+func installedSkill(e *ptQEnv, name string) bool {
 	ok, names, nameToDir := colScanSkills(&colEnv{ptQEnv: e})
 	if !ok {
 		return false
@@ -85,7 +85,7 @@ func (e *ptQEnv) installedSkill(name string) bool {
 }
 
 // commandTaskText is quality_archive._command_task_text.
-func (e *ptQEnv) commandTaskText(text string) string {
+func commandTaskText(e *ptQEnv, text string) string {
 	fields := map[string]string{}
 	pos := 0
 	for pos < len(text) {
@@ -118,7 +118,7 @@ func (e *ptQEnv) commandTaskText(text string) string {
 		return ""
 	}
 	args := stripSpace(fields["args"])
-	if args == "" && ptQLocalSlashCommands[lower] && !e.installedSkill(name) {
+	if args == "" && ptQLocalSlashCommands[lower] && !installedSkill(e, name) {
 		return ""
 	}
 	if args != "" {
@@ -128,7 +128,7 @@ func (e *ptQEnv) commandTaskText(text string) string {
 }
 
 // taskUserText is quality_archive._task_user_text(record).
-func (e *ptQEnv) taskUserText(rec jsonObj) string {
+func taskUserText(e *ptQEnv, rec jsonObj) string {
 	if ptQTruthy(ptQGet(rec, "isMeta", nil)) || ptQTruthy(ptQGet(rec, "isCompactSummary", nil)) {
 		return ""
 	}
@@ -185,7 +185,7 @@ func (e *ptQEnv) taskUserText(rec jsonObj) string {
 		}
 		if strings.HasPrefix(text, "<command-name>") || strings.HasPrefix(text, "<command-message>") ||
 			strings.HasPrefix(text, "<command-args>") {
-			text = e.commandTaskText(text)
+			text = commandTaskText(e, text)
 			if text == "" {
 				continue
 			}
@@ -314,7 +314,7 @@ func ptQMergeConstraints(recent, cached any) []any {
 // collected, so a read error mid-way is not distinguishable here: the whole
 // file is read at once). ok=false: the redactor refused a message (nothing
 // may be stored).
-func (e *ptQEnv) directionScan(path string) (direction []any, constraints []any, ok bool) {
+func directionScan(e *ptQEnv, path string) (direction []any, constraints []any, ok bool) {
 	var recent, cons []any
 	seen := map[string]bool{}
 	refused := false
@@ -330,7 +330,7 @@ func (e *ptQEnv) directionScan(path string) (direction []any, constraints []any,
 		if !isDict || ptQGet(rec, "type", nil) != "user" || ptQTruthy(ptQGet(rec, "isSidechain", nil)) {
 			return true
 		}
-		raw := e.taskUserText(rec)
+		raw := taskUserText(e, rec)
 		if stripSpace(raw) == "" {
 			return true
 		}

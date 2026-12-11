@@ -17,7 +17,7 @@ func TestPtRetentionKnobsNeverPruneMore(t *testing.T) {
 			}
 			return "", false
 		}}
-		return len(e.checkpointsToPrune([]ptQCheckpoint{old}))
+		return len(checkpointsToPrune(e, []ptQCheckpoint{old}))
 	}
 	for _, huge := range []string{"200000", "700000000", "99999999999999999999"} {
 		if n := pruned(huge); n != 0 {

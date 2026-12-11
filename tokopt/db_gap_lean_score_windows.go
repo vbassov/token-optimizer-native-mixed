@@ -380,10 +380,10 @@ func (g *dbGapLean) resolve(model any, largest int64, key string) int64 {
 		}
 		mp = &s
 	}
-	out := g.c.Env.resolveCompactWindow(mp)
+	out := resolveCompactWindow(g.c.Env, mp)
 	if largest > 200000 && out.modelWindow < 1_000_000 && mp != nil && !strings.Contains(*mp, "[1m]") {
 		s := *mp + "[1m]"
-		out = g.c.Env.resolveCompactWindow(&s)
+		out = resolveCompactWindow(g.c.Env, &s)
 	}
 	tokens, window := out.tokens, out.modelWindow
 	if largest > window {

@@ -430,7 +430,7 @@ func (n *dbSvEstNudge) epoch(v any) (float64, bool) {
 	case nil, bool, []any, jsonObj:
 		return 0, false // "None" / "True" / a repr: ValueError
 	case string:
-		ep, st := n.c.Env.isoEpoch(strings.ReplaceAll(x, "Z", "+00:00"), false)
+		ep, st := isoEpoch(n.c.Env, strings.ReplaceAll(x, "Z", "+00:00"), false)
 		switch st {
 		case ptQISOOK:
 			return ep, true

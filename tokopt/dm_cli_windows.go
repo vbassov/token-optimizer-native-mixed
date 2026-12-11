@@ -192,7 +192,7 @@ func dmPersistHost(c *ssCtx, persist bool) string {
 	host := ssDmn2EffectiveHost(c) // warns about an invalid value
 	raw, ok := c.env.env("TOKEN_OPTIMIZER_DASHBOARD_HOST")
 	if !ok {
-		raw = c.env.envOr("TOKEN_OPTIMIZER_HOST")
+		raw = envOr(c.env, "TOKEN_OPTIMIZER_HOST")
 	}
 	switch raw = stripSpace(raw); raw {
 	case "127.0.0.1", "localhost", "0.0.0.0":

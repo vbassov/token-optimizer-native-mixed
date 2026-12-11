@@ -72,7 +72,7 @@ func dbOpenFileCache(root string) *dbFileCache {
 		ok = err == nil
 	}
 	if !ok {
-		fc.close()
+		dbFileCacheClose(fc)
 		return nil
 	}
 	return fc
@@ -145,7 +145,7 @@ func (fc *dbFileCache) begin() bool {
 
 // close commits what the build stored, drops entries unused for 30 days and
 // closes the database.
-func (fc *dbFileCache) close() {
+func dbFileCacheClose(fc *dbFileCache) {
 	if fc == nil {
 		return
 	}

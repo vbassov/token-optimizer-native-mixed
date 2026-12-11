@@ -53,8 +53,8 @@ type ptQPulse struct {
 }
 
 // homeRedirected is runtime._compute_home_redirected().
-func (e *ptQEnv) homeRedirected() bool {
-	if stripSpace(e.envOr("TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
+func homeRedirected(e *ptQEnv) bool {
+	if stripSpace(envOr(e, "TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
 		return false
 	}
 	real, err := windows.KnownFolderPath(windows.FOLDERID_Profile, 0)
@@ -90,8 +90,8 @@ func (e *ptQEnv) homeRedirected() bool {
 // planDaemonPulse: nil when _daemon_midsession_pulse returns before any
 // write (noop-sandbox / -tombstoned / -disabled / -install-failed /
 // pulse-throttled).
-func (e *ptQEnv) planDaemonPulse(pluginRoot string) *ptQPulse {
-	if stripSpace(e.envOr("TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || e.homeRedirected() {
+func planDaemonPulse(e *ptQEnv, pluginRoot string) *ptQPulse {
+	if stripSpace(envOr(e, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || homeRedirected(e) {
 		return nil // noop-sandbox (frozen at measure import)
 	}
 	snap, ok := ptSnapshotDir()
@@ -101,7 +101,7 @@ func (e *ptQEnv) planDaemonPulse(pluginRoot string) *ptQPulse {
 	if _, err := os.Stat(filepath.Join(snap, ".daemon-thrash")); err == nil {
 		return nil // noop-tombstoned
 	}
-	if ptQTruthy(e.readConfigFlag("daemon_disabled", false)) {
+	if ptQTruthy(readConfigFlag(e, "daemon_disabled", false)) {
 		return nil
 	}
 	if _, err := os.Stat(filepath.Join(snap, ".daemon-install-failed")); err == nil {
@@ -109,8 +109,8 @@ func (e *ptQEnv) planDaemonPulse(pluginRoot string) *ptQPulse {
 	} else if !os.IsNotExist(err) {
 		return nil // "unknown" counts as present
 	}
-	probe := e.intEnv("TOKEN_OPTIMIZER_DAEMON_PULSE_PROBE", 60)
-	if last, ok := ptQFloatOrZero(e.readConfigFlag("last_daemon_midsession_probe", int64(0))); ok {
+	probe := intEnv(e, "TOKEN_OPTIMIZER_DAEMON_PULSE_PROBE", 60)
+	if last, ok := ptQFloatOrZero(readConfigFlag(e, "last_daemon_midsession_probe", int64(0))); ok {
 		if float64(e.now.UnixNano())/1e9-last < float64(probe) {
 			return nil // pulse-throttled
 		}
@@ -123,12 +123,12 @@ func (e *ptQEnv) planDaemonPulse(pluginRoot string) *ptQPulse {
 		measurePy = a
 	}
 	return &ptQPulse{snap: snap, measurePy: measurePy,
-		reviveSeconds: e.intEnv("TOKEN_OPTIMIZER_DAEMON_PULSE_REVIVE", 300)}
+		reviveSeconds: intEnv(e, "TOKEN_OPTIMIZER_DAEMON_PULSE_REVIVE", 300)}
 }
 
 // writeConfigFlag is _write_config_flag(key, value) (int values here).
-func (e *ptQEnv) writeConfigFlag(key string, value int64, remaining func() float64) {
-	cfgPath := e.configPath()
+func writeConfigFlag(e *ptQEnv, key string, value int64, remaining func() float64) {
+	cfgPath := configPath(e)
 	dir := filepath.Dir(cfgPath)
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return
@@ -203,19 +203,19 @@ func ptQServiceInstalled() bool {
 }
 
 // runDaemonPulse is the probe-due part of the pulse.
-func (e *ptQEnv) runDaemonPulse(p *ptQPulse, remaining func() float64) {
+func runDaemonPulse(e *ptQEnv, p *ptQPulse, remaining func() float64) {
 	now := time.Now()
-	e.writeConfigFlag("last_daemon_midsession_probe", now.Unix(), remaining)
+	writeConfigFlag(e, "last_daemon_midsession_probe", now.Unix(), remaining)
 	if ptQVerifyDaemonPort() {
 		return
 	}
 	if ptQServiceInstalled() {
-		if last, ok := ptQFloatOrZero(e.readConfigFlag("last_daemon_midsession_revive", int64(0))); ok &&
+		if last, ok := ptQFloatOrZero(readConfigFlag(e, "last_daemon_midsession_revive", int64(0))); ok &&
 			float64(now.UnixNano())/1e9-last < float64(p.reviveSeconds) {
 			return // revive-throttled
 		}
 	}
-	e.writeConfigFlag("last_daemon_midsession_revive", now.Unix(), remaining)
+	writeConfigFlag(e, "last_daemon_midsession_revive", now.Unix(), remaining)
 	root := p.measurePy // <root>/skills/token-optimizer/scripts/measure.py
 	for i := 0; i < 4; i++ {
 		root = filepath.Dir(root)

@@ -101,11 +101,11 @@ func TestCleanupCheckpointsLimits(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			e, dir := setup(t, c.env, c.cks)
-			e.cleanupCheckpoints(true)
+			cleanupCheckpoints(e, true)
 			if got := left(t, dir); len(got) != 2*len(c.cks) {
 				t.Fatalf("a dry run removed files: %d left of %d", len(got), 2*len(c.cks))
 			}
-			e.cleanupCheckpoints(false)
+			cleanupCheckpoints(e, false)
 			got := left(t, dir)
 			for name, kept := range c.want {
 				if got[name+".md"] != kept || got[name+".json"] != kept {

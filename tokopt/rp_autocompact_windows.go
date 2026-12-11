@@ -247,7 +247,7 @@ func rpAcApplications(x *avCtx) []rpAcApp {
 	if !rpAcAnyApplied(rows) {
 		return nil // [] or an exception: nothing is booked either way (settings.json unread)
 	}
-	settings := x.c.env.readSettingsJSON()
+	settings := readSettingsJSON(x.c.env)
 	if ptQGet(rpAcOrDict(ptQGet(settings, "env", nil)), avEnvPct, nil) != nil {
 		return nil
 	}
@@ -420,7 +420,7 @@ func rpAcLocalISO(x *avCtx, v any) int64 {
 // rpAcISO is datetime.fromisoformat(s) as naive UTC microseconds, a naive value read in loc.
 // ValueError raises; a shape isoEpoch does not judge hands off.
 func rpAcISO(x *avCtx, s string, loc *time.Location) int64 {
-	switch _, st := x.c.env.isoEpoch(s, false); st {
+	switch _, st := isoEpoch(x.c.env, s, false); st {
 	case ptQISOInvalid:
 		avRaise("ValueError")
 	case ptQISOOK:

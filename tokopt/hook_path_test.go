@@ -33,11 +33,11 @@ func TestHookResolveNonStrict(t *testing.T) {
 		}
 	}
 	e := &ptQEnv{claudeDir: dir}
-	got, ok := e.upsConfineTranscript(filepath.Join(proj, "new-session.jsonl"))
+	got, ok := upsConfineTranscript(e, filepath.Join(proj, "new-session.jsonl"))
 	if !ok || !strings.EqualFold(got, cases[filepath.Join(proj, "new-session.jsonl")]) {
 		t.Errorf("upsConfineTranscript of a transcript not written yet = %q, %v", got, ok)
 	}
-	if _, ok := e.upsConfineTranscript(filepath.Join(dir, "elsewhere.jsonl")); ok {
+	if _, ok := upsConfineTranscript(e, filepath.Join(dir, "elsewhere.jsonl")); ok {
 		t.Error("upsConfineTranscript accepted a path outside projects")
 	}
 }

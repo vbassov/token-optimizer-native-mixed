@@ -136,12 +136,12 @@ func upsCommas(fixed string) string {
 }
 
 // upsColdTexts is texts(...)["warn"].
-func (e *ptQEnv) upsColdTexts(context int64, model any, idle float64, ttl string) string {
+func upsColdTexts(e *ptQEnv, context int64, model any, idle float64, ttl string) string {
 	minutes := int64((idle - math.Mod(idle, 60)) / 60)
 	hours, mins := minutes/60, minutes%60
 	size := upsCommas(strconv.FormatFloat(float64(context)/1000, 'f', 0, 64)) + "K tokens at write price"
 	if m, isStr := model.(string); isStr {
-		tables := e.upsPriceTables(e.pricingTier())
+		tables := ptQEnvUpsPriceTables(e, pricingTier(e))
 		ctx := context
 		card := upsExactCard(m, tables, &ctx)
 		key := "cache_write"
@@ -158,14 +158,14 @@ func (e *ptQEnv) upsColdTexts(context int64, model any, idle float64, ttl string
 }
 
 // upsPlanColdWarn plans the warn decision (read-only).
-func (e *ptQEnv) upsPlanColdWarn(dir, marker, sid, projectDir, gapKey string, modelRaw any, usage jsonObj, context int64, idle float64, now time.Time) *upsColdWarn {
+func upsPlanColdWarn(e *ptQEnv, dir, marker, sid, projectDir, gapKey string, modelRaw any, usage jsonObj, context int64, idle float64, now time.Time) *upsColdWarn {
 	var model any // _model_id(model)
 	if s, isStr := modelRaw.(string); isStr && upsColdModelRe().MatchString(s) {
 		model = s
 	}
 	ttl := upsKeepwarmTTL(usage)
 	w := &upsColdWarn{e: e, dir: dir, marker: marker, gapKey: gapKey, told: float64(now.UnixNano()) / 1e9}
-	w.text = e.upsColdTexts(context, model, idle, ttl)
+	w.text = upsColdTexts(e, context, model, idle, ttl)
 	sum := sha256.Sum256([]byte(projectDir))
 	w.stateJSON = `{"gap_key":` + jsonDumps(gapKey, true, false) + `,"told_at":` + pyFloatStr(w.told) +
 		`,"kind":"warn","context":` + strconv.FormatInt(context, 10) + `,"model":` + jsonDumps(model, true, false) +
@@ -173,7 +173,7 @@ func (e *ptQEnv) upsPlanColdWarn(dir, marker, sid, projectDir, gapKey string, mo
 	// The event's texts go through credential_patterns: where redaction cannot
 	// run, the warning is still told and no event row is written.
 	if ptCompressionLogSure() {
-		w.event = e.planCompressionEvent(ptQCompressionEvent{feature: "cold_guard", sessionID: sid, detail: "warn", tier: "estimated"})
+		w.event = planCompressionEvent(e, ptQCompressionEvent{feature: "cold_guard", sessionID: sid, detail: "warn", tier: "estimated"})
 	}
 	return w
 }
@@ -227,7 +227,7 @@ func (w *upsColdWarn) run(r *ptRun) string {
 	}
 	r.redactStatus() // _log_compression_event's first redaction writes the status file
 	if w.event != nil {
-		w.e.runCompressionEvent(w.event)
+		runCompressionEvent(w.e, w.event)
 	}
 	return jsonDumps(jsonObj{{"systemMessage", w.text}}, true, false) + "\n"
 }

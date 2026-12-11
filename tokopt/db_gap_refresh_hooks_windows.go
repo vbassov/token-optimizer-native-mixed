@@ -85,7 +85,7 @@ func dbGapRfAware(c *dbCtx, v any) (time.Time, bool) {
 	}
 	switch {
 	case dbGapRfAwareRe().MatchString(s):
-		if _, st := c.Env.isoEpoch(s, true); st != ptQISOOK {
+		if _, st := isoEpoch(c.Env, s, true); st != ptQISOOK {
 			if st == ptQISOInvalid {
 				return time.Time{}, false
 			}
@@ -99,7 +99,7 @@ func dbGapRfAware(c *dbCtx, v any) (time.Time, bool) {
 	case dbGapRfNaiveRe().MatchString(s):
 		return time.Time{}, false // naive (TypeError) or a bad field (ValueError): caught alike
 	}
-	if _, st := c.Env.isoEpoch(s, true); st == ptQISOInvalid {
+	if _, st := isoEpoch(c.Env, s, true); st == ptQISOInvalid {
 		return time.Time{}, false
 	}
 	ptQFail("db_gap_refresh_iso_unsure")

@@ -29,7 +29,7 @@ func colTailCountedRun(e *colEnv, countedp *int) {
 	counted := *countedp
 	defer func() { *countedp = counted }()
 	stats := colTranscriptCollectPass(e)
-	b := e.budgets()
+	b := budgets(e)
 	if e.Drain == "full" {
 		pendingSessions, markerDone := colCountedBackfillAll(e)
 		counted = pendingSessions

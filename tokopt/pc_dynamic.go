@@ -82,7 +82,7 @@ func (j *pcDynamicJob) close() {
 
 func pcDynamicNativeTo(in map[string]any, now time.Time, stdout, stderr io.Writer) bool {
 	dl := startPtDeadline(pcDynamicBudgetS, stderr)
-	defer dl.cancel()
+	defer cancel(dl)
 	j := &pcDynamicJob{}
 	defer j.close()
 	if !j.plan(in, now) {
@@ -160,7 +160,7 @@ func (j *pcDynamicJob) plan(in map[string]any, now time.Time) bool {
 		j.text = pcStaticFallback
 		return true
 	}
-	j.store.drainForRead(db, ptStoreReadDrainBudget) // publish queued decisions first
+	drainForRead(j.store, db, ptStoreReadDrainBudget) // publish queued decisions first
 	if err := j.build(db); err != nil {
 		j.text = pcStaticFallback
 	}
@@ -431,18 +431,18 @@ func (j *pcDynamicJob) sessionDecisions(existing []string, dedup bool) []string 
 // ---- open work -----------------------------------------------------------------------------
 
 // bestCheckpoint is _best_checkpoint_for_session(sid, within_retention=True).
-func (e *ptQEnv) bestCheckpoint(sid string) *ptQCheckpoint {
+func bestCheckpoint(e *ptQEnv, sid string) *ptQCheckpoint {
 	safe := sid
 	if runeLen(safe) < 6 {
 		safe = "unknown"
 	}
-	days := e.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS", 7)
-	cutoff := e.localNaive(e.now).AddDate(0, 0, -int(max(-700000, min(700000, days))))
-	for _, cp := range e.listCheckpoints() {
+	days := intEnv(e, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS", 7)
+	cutoff := localNaive(e, e.now).AddDate(0, 0, -int(max(-700000, min(700000, days))))
+	for _, cp := range listCheckpoints(e) {
 		if ptQCheckpointSession(cp.filename) != safe || cp.created.Before(cutoff) {
 			continue
 		}
-		if e.checkpointRestorable(cp.path) {
+		if checkpointRestorable(e, cp.path) {
 			c := cp
 			return &c
 		}
@@ -454,8 +454,8 @@ func (e *ptQEnv) bestCheckpoint(sid string) *ptQCheckpoint {
 func (j *pcDynamicJob) openWork() (texts []string, protected map[string]bool, closed []string) {
 	protected = map[string]bool{}
 	var side jsonObj
-	if cp := j.e.bestCheckpoint(j.sid); cp != nil {
-		side = j.e.readCheckpointSidecar(cp.path)
+	if cp := bestCheckpoint(j.e, j.sid); cp != nil {
+		side = readCheckpointSidecar(j.e, cp.path)
 	}
 	ts2, _ := pcGet(side, "task_state").(jsonObj)
 	if len(ts2) > 0 {

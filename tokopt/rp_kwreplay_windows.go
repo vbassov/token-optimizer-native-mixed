@@ -140,7 +140,7 @@ func (h *rpKWGapHistory) counts(now, elapsed, horizon float64) (int, int) {
 }
 
 // returnProbability is keepwarm_economics.return_probability(history, now, elapsed, horizon).
-func (h *rpKWGapHistory) returnProbability(now, elapsed, horizon float64) float64 {
+func returnProbability(h *rpKWGapHistory, now, elapsed, horizon float64) float64 {
 	if elapsed < 0 || horizon <= 0 {
 		return 0.0
 	}
@@ -168,7 +168,7 @@ func rpKWReconstruct(e *colEnv, turns []jsonObj, now float64) (events []rpKWPaus
 	}
 	var parsed []stamped
 	for _, t := range turns {
-		if ts := e.keepwarmEpoch(ptQGet(t, "timestamp", nil)); ts != nil {
+		if ts := keepwarmEpoch(e.ptQEnv, ptQGet(t, "timestamp", nil)); ts != nil {
 			parsed = append(parsed, stamped{*ts, t})
 		}
 	}
@@ -246,7 +246,7 @@ func rpKWDecision(p *rpKWPrices, h *rpKWGapHistory, pz *rpKWPause, pings []float
 		ttl = 3600.0
 	}
 	cover := math.Max(0, ttl-since) + ttl
-	prob := h.returnProbability(now, math.Max(0.0, now-last), cover)
+	prob := returnProbability(h, now, math.Max(0.0, now-last), cover)
 	if prob*avoided <= 10*pingCost {
 		return "stop"
 	}
@@ -379,7 +379,7 @@ func rpKWBackfill(c *dbCtx, e *colEnv, days int64, now float64) jsonObj {
 		turns := rpKWTurns(e, fp)
 		var times []float64
 		for _, t := range turns {
-			if ts := e.keepwarmEpoch(ptQGet(t, "timestamp", nil)); ts != nil {
+			if ts := keepwarmEpoch(e.ptQEnv, ptQGet(t, "timestamp", nil)); ts != nil {
 				times = append(times, *ts)
 			}
 		}

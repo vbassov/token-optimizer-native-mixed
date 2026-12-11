@@ -317,7 +317,7 @@ func mcPluginCleanup(c *ssCtx, line func(string), dry bool) {
 		line("  Local/plugin overlaps: none")
 	} else {
 		line("  Local/plugin overlaps: " + itoa64(int64(len(overlaps))) + " skills loaded twice")
-		archiveName := "skills-deduped-" + c.env.localNaive(time.Now()).Format("20060102")
+		archiveName := "skills-deduped-" + localNaive(c.env, time.Now()).Format("20060102")
 		archive := filepath.Join(backups, archiveName)
 		for _, item := range overlaps {
 			name := filepath.Base(item)

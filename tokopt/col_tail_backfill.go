@@ -152,20 +152,20 @@ func colTranscriptCollectPass(e *colEnv) colTBStats {
 	switch e.Drain {
 	case "full":
 	case "inline":
-		if s := e.budgets().CountedSeconds; s > 0 {
+		if s := budgets(e).CountedSeconds; s > 0 {
 			deadline = s // 0 is None
 		}
 	default:
 		maxFiles, deadline = colCtdMarkerFilesPerPass, colCountedPassDeadline
 	}
-	started := e.monotonic()
+	started := monotonic(e)
 	run := &colTBRunStats{}
 	stats := colTBRun(e, db, colCtdEraStart, maxFiles, deadline, run)
 	remaining := func() float64 {
 		if deadline < 0 {
 			return -1
 		}
-		return max(0.0, deadline-(e.monotonic()-started))
+		return max(0.0, deadline-(monotonic(e)-started))
 	}
 	limit := 8
 	if e.Drain == "full" {
@@ -190,7 +190,7 @@ func colTranscriptCollectPass(e *colEnv) colTBStats {
 		stats = append(stats, jsonKV{"lean_receivers", lr})
 	}
 	if !e.Quiet && run.rowsWritten > 0 {
-		e.print(fmt.Sprintf("[Token Optimizer] transcript backfill: %d session(s), %d row(s).", run.toRanLedgerEmpty, run.rowsWritten))
+		colEnvPrint(e, fmt.Sprintf("[Token Optimizer] transcript backfill: %d session(s), %d row(s).", run.toRanLedgerEmpty, run.rowsWritten))
 	}
 	return stats
 }
@@ -243,7 +243,7 @@ func colTBRunBody(e *colEnv, db *sqlDB, since string, maxFiles int, deadline flo
 	cursor := colTBCursor(db)
 	local := colTBLocalEventSessions(db)
 	spool := newTrendsSpoolIndex(e.SnapDir)
-	started := e.monotonic()
+	started := monotonic(e)
 	uuids, paths := colTBCandidates(db, since)
 	for i, uuid := range uuids {
 		st.considered++
@@ -267,7 +267,7 @@ func colTBRunBody(e *colEnv, db *sqlDB, since string, maxFiles int, deadline flo
 		if colTBEqStamp(colGet(cursor, uuid), size, mtimeNS) && !colTBNeedsResume(path) {
 			continue // unchanged since the last scan
 		}
-		if (maxFiles >= 0 && st.filesScanned >= maxFiles) || (deadline >= 0 && e.monotonic()-started > deadline) {
+		if (maxFiles >= 0 && st.filesScanned >= maxFiles) || (deadline >= 0 && monotonic(e)-started > deadline) {
 			st.pending++
 			continue
 		}

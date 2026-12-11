@@ -166,7 +166,7 @@ const colSessionDirIndexTTL = 60.0
 
 // colSessionDirIndex is _session_dir_index(projects_dir).
 func colSessionDirIndex(e *colEnv, projectsDir string) map[string][]string {
-	now := e.monotonic()
+	now := monotonic(e)
 	c := &colSessionDirIdx
 	if c.set && c.key == projectsDir && now-c.at < colSessionDirIndexTTL {
 		return c.idx

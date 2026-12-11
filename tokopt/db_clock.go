@@ -38,7 +38,7 @@ func dbKeepwarmEpoch(c *dbCtx, s string) *float64 {
 		at := float64(t.Unix())
 		return &at
 	}
-	return c.Env.keepwarmEpoch(s)
+	return keepwarmEpoch(c.Env, s)
 }
 
 // dbISOFormat is datetime.fromtimestamp(t).isoformat() in loc: naive local

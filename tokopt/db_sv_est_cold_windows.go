@@ -254,7 +254,7 @@ func dbSvEstColdOverlap(c *dbCtx, days int64, since string, handover jsonObj, mo
 			if !isStr {
 				ptQFail("db_sv_est_cold_mod_stamp_type") // fromisoformat(non-str): TypeError
 			}
-			ep, st := c.Env.isoEpoch(stamp, true)
+			ep, st := isoEpoch(c.Env, stamp, true)
 			switch st {
 			case ptQISOInvalid:
 				return nil, nil, false // ValueError

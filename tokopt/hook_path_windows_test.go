@@ -34,7 +34,7 @@ func TestHookResolveNonStrictRefusesDanglingLink(t *testing.T) {
 		t.Errorf("hookResolveNonStrict(%q) = %q, %v; want errHookDanglingLink", in, got, err)
 	}
 	e := &ptQEnv{claudeDir: dir}
-	if got, ok := e.upsConfineTranscript(in); ok {
+	if got, ok := upsConfineTranscript(e, in); ok {
 		t.Errorf("upsConfineTranscript accepted a path through a dangling link: %q", got)
 	}
 }

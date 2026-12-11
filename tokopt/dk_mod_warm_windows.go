@@ -60,7 +60,7 @@ func (c *dkModCtx) snapshot(ev jsonObj, sid string) jsonObj {
 		}
 	}
 	var lastTurn any
-	if ep := c.e.keepwarmEpoch(last); ep != nil {
+	if ep := keepwarmEpoch(c.e.ptQEnv, last); ep != nil {
 		lastTurn = *ep
 	}
 	return jsonObj{{"path", p.str}, {"byte_size", sizeV}, {"mtime", mtime},
@@ -119,7 +119,7 @@ func dkModStillUsable(snap jsonObj) bool {
 }
 
 // warmPrepare is mod_action_booking._prepare.
-func (c *dkModCtx) warmPrepare(ev jsonObj, sid, ident string, when float64) jsonObj {
+func warmPrepare(c *dkModCtx, ev jsonObj, sid, ident string, when float64) jsonObj {
 	snap := c.snapshot(ev, sid)
 	model, _ := ptQGet(snap, "model", nil).(string)
 	prefix, _ := ptQGet(snap, "prefix", nil).(int64)
@@ -127,7 +127,7 @@ func (c *dkModCtx) warmPrepare(ev jsonObj, sid, ident string, when float64) json
 	if !dkModFinite64(estimate) || estimate <= 0 {
 		dkModRaise("ValueError")
 	}
-	c.connect().close()
+	connect(c).close()
 	w := c.writerLock()
 	defer w.close()
 	if !w.ok {
@@ -188,7 +188,7 @@ func (c *dkModCtx) warmPrepare(ev jsonObj, sid, ident string, when float64) json
 }
 
 // warmCancel is mod_action_booking._cancel.
-func (c *dkModCtx) warmCancel(ev jsonObj, sid, ident string, when float64) jsonObj {
+func warmCancel(c *dkModCtx, ev jsonObj, sid, ident string, when float64) jsonObj {
 	w := c.writerLock()
 	defer w.close()
 	if !w.ok {
@@ -223,7 +223,7 @@ func (c *dkModCtx) warmCancel(ev jsonObj, sid, ident string, when float64) jsonO
 }
 
 // warmUnproved is mod_action_booking._unproved.
-func (c *dkModCtx) warmUnproved(sid, ident string, when float64) jsonObj {
+func warmUnproved(c *dkModCtx, sid, ident string, when float64) jsonObj {
 	w := c.writerLock()
 	defer w.close()
 	if !w.ok {
@@ -298,7 +298,7 @@ func dkModItems(v any) ([]any, bool) {
 }
 
 // warmBook is the "warm" booking of mod_action_booking.record.
-func (c *dkModCtx) warmBook(ev jsonObj, sid, ident string, when float64) jsonObj {
+func warmBook(c *dkModCtx, ev jsonObj, sid, ident string, when float64) jsonObj {
 	uv, has := jsonObjGet(ev, "usage")
 	if !has {
 		dkModRaise("KeyError")
@@ -319,7 +319,7 @@ func (c *dkModCtx) warmBook(ev jsonObj, sid, ident string, when float64) jsonObj
 	if !valid {
 		return dkModFail("invalid-usage")
 	}
-	c.ensureReady() // _init_trends_db() below must find nothing to do
+	ensureReady(c) // _init_trends_db() below must find nothing to do
 	if err := mkdirLeafMode(c.snap, 0o777); err != nil {
 		dkModRaiseOS(err, false)
 	}
@@ -389,7 +389,7 @@ func (c *dkModCtx) warmBook(ev jsonObj, sid, ident string, when float64) jsonObj
 	if !dkModFinite64(cost) || cost <= 0 {
 		return dkModFail("cost-unavailable")
 	}
-	c.connect().close()
+	connect(c).close()
 	pauseKey := dkModPauseKey(sid, whenV)
 	arms := c.loadArms()
 	var same jsonObj

@@ -40,7 +40,7 @@ const (
 // at import: an empty or unset value is the default, a value float() rejects
 // is the default too (Python's warning goes to the runner's stderr, which the
 // host does not show). Non-ASCII digits and underscores hand off.
-func (e *ptQEnv) upsFloatEnv(key string, def float64) float64 {
+func upsFloatEnv(e *ptQEnv, key string, def float64) float64 {
 	raw, _ := e.env(key)
 	raw = stripSpace(raw)
 	if raw == "" {
@@ -154,7 +154,7 @@ type upsCand struct {
 
 // upsPlanContinuity plans the subcommand: nil for "no hint" (or after a
 // hand-off panic).
-func (e *ptQEnv) upsPlanContinuity(in map[string]any) *upsContJob {
+func upsPlanContinuity(e *ptQEnv, in map[string]any) *upsContJob {
 	var prompt, sid, cwd string
 	switch v := upsPyOr(in["prompt"], in["current_prompt"], in["user_prompt"]).(type) {
 	case string:
@@ -209,7 +209,7 @@ func (e *ptQEnv) upsPlanContinuity(in map[string]any) *upsContJob {
 			return nil
 		}
 	}
-	checkpoints := e.upsRecentCheckpoints()
+	checkpoints := upsRecentCheckpoints(e)
 	if len(checkpoints) == 0 {
 		return nil
 	}
@@ -220,10 +220,10 @@ func (e *ptQEnv) upsPlanContinuity(in map[string]any) *upsContJob {
 	if cues := upsResumeCuesOf(text); cues.requested() && cwd != "" {
 		// Deliberate "continue prior work": the lean block of a same-project
 		// session, or nothing (never the un-gated lightweight hint).
-		return e.upsPlanResume(text, sid, sidSafe, cwd, checkpoints, cues)
+		return upsPlanResume(e, text, sid, sidSafe, cwd, checkpoints, cues)
 	}
-	teaserFloor := e.upsFloatEnv("TOKEN_OPTIMIZER_RELEVANCE_THRESHOLD", upsRelevanceTeaser)
-	fullThreshold := e.upsFloatEnv("TOKEN_OPTIMIZER_RELEVANCE_FULL_THRESHOLD", upsRelevanceFull)
+	teaserFloor := upsFloatEnv(e, "TOKEN_OPTIMIZER_RELEVANCE_THRESHOLD", upsRelevanceTeaser)
+	fullThreshold := upsFloatEnv(e, "TOKEN_OPTIMIZER_RELEVANCE_FULL_THRESHOLD", upsRelevanceFull)
 
 	// Group by session (recent-first inside each), in first-seen order.
 	perSession := map[string][]ptQCheckpoint{}
@@ -235,7 +235,7 @@ func (e *ptQEnv) upsPlanContinuity(in map[string]any) *upsContJob {
 		}
 		perSession[id] = append(perSession[id], cp)
 	}
-	scan := int(max(1, e.intEnv("TOKEN_OPTIMIZER_CONTINUITY_PER_SESSION_SCAN", 3)))
+	scan := int(max(1, intEnv(e, "TOKEN_OPTIMIZER_CONTINUITY_PER_SESSION_SCAN", 3)))
 	var cands []*upsCand
 	for _, id := range order {
 		cps := perSession[id]
@@ -248,7 +248,7 @@ func (e *ptQEnv) upsPlanContinuity(in map[string]any) *upsContJob {
 			if sidSafe != "" && sidSafe == ptQCheckpointSession(cp.filename) {
 				continue
 			}
-			score, sidecar := e.upsTopicScore(text, cp, cwd, teaserFloor)
+			score, sidecar := upsTopicScore(e, text, cp, cwd, teaserFloor)
 			if score >= teaserFloor {
 				if cwd != "" && !upsInProject(sidecar, cwd) {
 					continue
@@ -285,7 +285,7 @@ func (e *ptQEnv) upsPlanContinuity(in map[string]any) *upsContJob {
 	})
 	top := ranked[0]
 
-	extMemory := e.upsExternalMemory()
+	extMemory := upsExternalMemory(e)
 	fullBar := fullThreshold
 	if extMemory && !(fullThreshold > 0.6) { // max(0.6, x): 0.6 unless x is larger (a NaN is not)
 		fullBar = 0.6
@@ -297,7 +297,7 @@ func (e *ptQEnv) upsPlanContinuity(in map[string]any) *upsContJob {
 	job := &upsContJob{}
 	if !(form == "teaser" && extMemory) {
 		tag := "resume-" + upsSHA1Hex("hint:" + form + ":" + top.sid)[:16]
-		if marker, ok := e.onceMarker(tag, sid); ok {
+		if marker, ok := onceMarker(e, tag, sid); ok {
 			if _, err := os.Lstat(marker); err == nil {
 				return nil // already injected this session
 			} else if !os.IsNotExist(err) {
@@ -326,13 +326,13 @@ func (e *ptQEnv) upsPlanContinuity(in map[string]any) *upsContJob {
 		job.hint = "[Token Optimizer] Prior session rel " + strconv.FormatFloat(top.score, 'f', 2, 64) + topic + ". Load if relevant."
 		return job
 	}
-	job.hint, job.serve = e.upsFullHint(top, ranked, text, cwd, sidSafe)
+	job.hint, job.serve = upsFullHint(e, top, ranked, text, cwd, sidSafe)
 	return job
 }
 
 // upsRecentCheckpoints is list_checkpoints(max_age_minutes=10080).
-func (e *ptQEnv) upsRecentCheckpoints() []ptQCheckpoint {
-	all := e.listCheckpoints()
+func upsRecentCheckpoints(e *ptQEnv) []ptQCheckpoint {
+	all := listCheckpoints(e)
 	var out []ptQCheckpoint
 	for _, cp := range all {
 		if e.now.Sub(cp.mtime).Seconds()/60 > upsHintMaxAgeMin {
@@ -363,7 +363,7 @@ func upsCheckpointSessionID(filename string) string {
 }
 
 // upsExternalMemory is _external_memory_present().
-func (e *ptQEnv) upsExternalMemory() bool {
+func upsExternalMemory(e *ptQEnv) bool {
 	if raw, set := e.env("TO_EXTERNAL_MEMORY"); set {
 		switch strings.ToLower(stripSpace(raw)) {
 		case "0", "false", "no", "off":
@@ -389,8 +389,8 @@ func (e *ptQEnv) upsExternalMemory() bool {
 // keeps a checkpoint only when the score reaches floor, and only then reads its
 // sidecar: when even the sidecar's cwd bonus could not lift the score to floor,
 // the sidecar is not read (nil) and the score is the same.
-func (e *ptQEnv) upsTopicScore(text string, cp ptQCheckpoint, cwd string, floor float64) (float64, jsonObj) {
-	score := e.upsKeywordRelevance(text, cp.path)
+func upsTopicScore(e *ptQEnv, text string, cp ptQCheckpoint, cwd string, floor float64) (float64, jsonObj) {
+	score := upsKeywordRelevance(e, text, cp.path)
 	recent := e.now.Sub(cp.mtime).Seconds()/60 < upsHintRecencyMinutes
 	if cwd != "" {
 		best := score + 0.12
@@ -404,7 +404,7 @@ func (e *ptQEnv) upsTopicScore(text string, cp ptQCheckpoint, cwd string, floor 
 			return math.Min(score, 1.0), nil
 		}
 	}
-	sidecar := e.readCheckpointSidecarSlim(cp.path) // "quality" is read for the top candidate only (upsFullHint)
+	sidecar := readCheckpointSidecarSlim(e, cp.path) // "quality" is read for the top candidate only (upsFullHint)
 	if cwd != "" && len(sidecar) > 0 {
 		var active []string
 		if v, has := jsonObjGet(sidecar, "modified_files"); has {
@@ -446,7 +446,7 @@ func (e *ptQEnv) upsTopicScore(text string, cp ptQCheckpoint, cwd string, floor 
 }
 
 // upsKeywordRelevance is keyword_relevance_score(text, checkpoint_path).
-func (e *ptQEnv) upsKeywordRelevance(text, path string) float64 {
+func upsKeywordRelevance(e *ptQEnv, text, path string) float64 {
 	lower := upsLower(text)
 	textTokens := map[string]bool{}
 	for w := range upsTopicTokens(text, nil) {
@@ -625,13 +625,13 @@ func upsKeepItem(item any, keep map[string]bool) bool {
 
 // ---- the full block ---------------------------------------------------------------------------
 
-func (e *ptQEnv) upsFullHint(top *upsCand, ranked []*upsCand, text, cwd, sidSafe string) (string, *upsServe) {
+func upsFullHint(e *ptQEnv, top *upsCand, ranked []*upsCand, text, cwd, sidSafe string) (string, *upsServe) {
 	sidecar := top.sidecar
 	path := top.cp.path
 	var quality, activeTask any
 	var decisions, modified []any
 	if sidecar != nil {
-		quality = ptQGet(e.readCheckpointSidecar(path), "quality", nil) // the scorers' copy leaves it out
+		quality = ptQGet(readCheckpointSidecar(e, path), "quality", nil) // the scorers' copy leaves it out
 		activeTask = ptQGet(sidecar, "active_task", nil)
 		if v, ok := ptQGet(sidecar, "decisions", []any{}).([]any); ok {
 			decisions = v
@@ -809,13 +809,13 @@ func (e *ptQEnv) upsFullHint(top *upsCand, ranked []*upsCand, text, cwd, sidSafe
 		}
 	}
 
-	maxSessions := int(max(1, e.intEnv("TOKEN_OPTIMIZER_CONTINUITY_MAX_SESSIONS", 5)))
+	maxSessions := int(max(1, intEnv(e, "TOKEN_OPTIMIZER_CONTINUITY_MAX_SESSIONS", 5)))
 	others := ranked[1:min(len(ranked), maxSessions)]
 	remaining := len(ranked) - maxSessions
 	if len(others) > 0 {
 		lines = append(lines, "- Other recent sessions (name a topic/file/branch to surface one):")
 		for _, c := range others {
-			label := e.upsDescriptor(c.cp.path)
+			label := upsDescriptor(e, c.cp.path)
 			if label == "" {
 				label = "session"
 			}
@@ -899,8 +899,8 @@ func upsManifestTail(path string, limit int) []jsonObj {
 }
 
 // upsDescriptor is _checkpoint_descriptor(path).
-func (e *ptQEnv) upsDescriptor(path string) string {
-	sc := e.readCheckpointSidecarSlim(path)
+func upsDescriptor(e *ptQEnv, path string) string {
+	sc := readCheckpointSidecarSlim(e, path)
 	paths := upsSidecarPaths(sc, true)
 	home, ok := userHome()
 	if !ok {

@@ -40,10 +40,10 @@ type ptQCaptureArgs struct {
 // inferredCaptureArgs is compact_capture without a transcript path: the
 // session's own transcript by id, else the newest one (_current_jsonl_for_hook).
 // With neither, the placeholder checkpoint is written.
-func (e *ptQEnv) inferredCaptureArgs(sid, trigger string) ptQCaptureArgs {
+func inferredCaptureArgs(e *ptQEnv, sid, trigger string) ptQCaptureArgs {
 	a := ptQCaptureArgs{sessionID: sid, trigger: trigger, parseCold: true}
 	if found, has := pfCurrentTranscript(e, sid); has && ptQExists(found) {
-		a.inferred, a.cache = found, ptQReadQualityCache(e.cachePathFor(found))
+		a.inferred, a.cache = found, ptQReadQualityCache(cachePathFor(e, found))
 	}
 	return a
 }
@@ -60,7 +60,7 @@ func ptQSanitizeTrigger(trigger string) string {
 // path, or ok=false for None. missingOK resolves a path that does not exist yet
 // the way Path.resolve() does (ptQResolveMissing, st_capture.go) instead of
 // handing the call off.
-func (e *ptQEnv) confineTranscriptPathOpt(p string, missingOK bool) (string, bool) {
+func confineTranscriptPathOpt(e *ptQEnv, p string, missingOK bool) (string, bool) {
 	p, ok := expandUser(p)
 	if !ok {
 		return "", false // expanduser() raises: _confine_transcript_path gives None
@@ -162,7 +162,7 @@ func ptQFmt1f(n pyNum) string {
 }
 
 // snapshotDir is measure.SNAPSHOT_DIR (the directory of TRENDS_DB).
-func (e *ptQEnv) snapshotDir() string {
+func snapshotDir(e *ptQEnv) string {
 	db, ok := e.trendsDB()
 	if !ok {
 		ptQFail("snapshot dir does not resolve")
@@ -171,8 +171,8 @@ func (e *ptQEnv) snapshotDir() string {
 }
 
 // readArchiveManifest is the manifest.jsonl read of compact_capture.
-func (e *ptQEnv) readArchiveManifest(sid string) []jsonObj {
-	dir := filepath.Join(e.snapshotDir(), "tool-archive", sid)
+func readArchiveManifest(e *ptQEnv, sid string) []jsonObj {
+	dir := filepath.Join(snapshotDir(e), "tool-archive", sid)
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return nil
 	}
@@ -215,9 +215,9 @@ func (e *ptQEnv) readArchiveManifest(sid string) []jsonObj {
 // compactCapture is continuity.compact_capture(transcript_path=..., session_id=...,
 // trigger=..., cwd=..., fill_pct=..., quality_score=...): the checkpoint path,
 // or "" for None.
-func (e *ptQEnv) compactCapture(a ptQCaptureArgs, dry bool) string {
+func compactCapture(e *ptQEnv, a ptQCaptureArgs, dry bool) string {
 	trigger := ptQSanitizeTrigger(a.trigger)
-	dir := e.checkpointDir()
+	dir := checkpointDir(e)
 	if !dry {
 		_ = os.MkdirAll(dir, 0o777)
 	}
@@ -233,7 +233,7 @@ func (e *ptQEnv) compactCapture(a ptQCaptureArgs, dry bool) string {
 	filePath := a.inferred // an inferred transcript is not confined
 	if a.transcript != "" {
 		var ok bool
-		if filePath, ok = e.confineTranscriptPathOpt(a.transcript, a.resolveMissing); !ok {
+		if filePath, ok = confineTranscriptPathOpt(e, a.transcript, a.resolveMissing); !ok {
 			return ""
 		}
 	}
@@ -262,14 +262,14 @@ func (e *ptQEnv) compactCapture(a ptQCaptureArgs, dry bool) string {
 		if dry {
 			return cpPath
 		}
-		if !e.writeCheckpointAtomic(cpPath, content) {
+		if !writeCheckpointAtomic(e, cpPath, content) {
 			return ""
 		}
 		trig := trigger
 		if trig == "" {
 			trig = "auto"
 		}
-		e.appendCheckpointEvent(false, sid, trig, cpPath, a.fillPct, a.qualityScore, true, false)
+		appendCheckpointEvent(e, false, sid, trig, cpPath, a.fillPct, a.qualityScore, true, false)
 		return cpPath
 	}
 
@@ -279,7 +279,7 @@ func (e *ptQEnv) compactCapture(a ptQCaptureArgs, dry bool) string {
 	if !dry && e.redactStatus != nil {
 		e.redactStatus()
 	}
-	state, ok := e.extractSessionState(filePath)
+	state, ok := extractSessionState(e, filePath)
 	if !ok || len(state) == 0 {
 		return ""
 	}
@@ -311,13 +311,13 @@ func (e *ptQEnv) compactCapture(a ptQCaptureArgs, dry bool) string {
 	if dry {
 		cached = a.cache
 	} else {
-		cached = ptQReadQualityCache(e.cachePathFor(filePath))
+		cached = ptQReadQualityCache(cachePathFor(e, filePath))
 	}
 	if len(cached) == 0 || ptQGet(cached, "score", nil) == nil {
 		if !a.parseCold {
 			ptQFail("cold quality cache: compact_capture would parse the transcript")
 		}
-		cached = e.coldQualitySummary(filePath)
+		cached = coldQualitySummary(e, filePath)
 	}
 	qs = cached
 	if qualityScore == nil {
@@ -369,7 +369,7 @@ func (e *ptQEnv) compactCapture(a ptQCaptureArgs, dry bool) string {
 		gitLine = " | Git: " + b + "@" + s
 	}
 
-	entries := e.readArchiveManifest(sid)
+	entries := readArchiveManifest(e, sid)
 	var pointers []any
 	last := entries
 	if len(last) > 10 {
@@ -388,7 +388,7 @@ func (e *ptQEnv) compactCapture(a ptQCaptureArgs, dry bool) string {
 	}
 
 	sections := ptQCheckpointSections(state, qs, entries)
-	budget := e.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_RENDER_BUDGET", 12000)
+	budget := intEnv(e, "TOKEN_OPTIMIZER_CHECKPOINT_RENDER_BUDGET", 12000)
 	body := ptQRenderCheckpointSections(sections, budget)
 	lines := []string{"# Session State Checkpoint",
 		"Generated: " + ts + " | Trigger: " + trigger + fmtFill(fillPct) + fmtQuality(qualityScore) + gitLine, ""}
@@ -458,18 +458,18 @@ func (e *ptQEnv) compactCapture(a ptQCaptureArgs, dry bool) string {
 	sidecarJSON := jsonDumpsIndent(sidecar, true)
 
 	if dry {
-		e.cleanupCheckpoints(true)
-		e.cleanupQualityCache(true)
-		e.rotateCheckpointEvents(true)
+		cleanupCheckpoints(e, true)
+		cleanupQualityCache(e, true)
+		rotateCheckpointEvents(e, true)
 		return cpPath
 	}
-	if !e.writeCheckpointAtomic(cpPath, content) {
+	if !writeCheckpointAtomic(e, cpPath, content) {
 		return ""
 	}
-	_ = e.writeCheckpointAtomic(strings.TrimSuffix(cpPath, filepath.Ext(cpPath))+".json", sidecarJSON)
-	e.cleanupCheckpoints(false)
-	e.cleanupQualityCache(false)
-	e.rotateCheckpointEvents(false)
+	_ = writeCheckpointAtomic(e, strings.TrimSuffix(cpPath, filepath.Ext(cpPath))+".json", sidecarJSON)
+	cleanupCheckpoints(e, false)
+	cleanupQualityCache(e, false)
+	rotateCheckpointEvents(e, false)
 	var evScore any
 	if qualityMeasured {
 		evScore = qualityScore
@@ -478,7 +478,7 @@ func (e *ptQEnv) compactCapture(a ptQCaptureArgs, dry bool) string {
 	if trig == "" {
 		trig = "auto"
 	}
-	e.appendCheckpointEvent(false, sid, trig, cpPath, fillPct, evScore, false, !qualityMeasured)
+	appendCheckpointEvent(e, false, sid, trig, cpPath, fillPct, evScore, false, !qualityMeasured)
 	return cpPath
 }
 

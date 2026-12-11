@@ -49,7 +49,7 @@ type ptQAbsTokens struct {
 }
 
 // absoluteContextTokens is _absolute_context_tokens(quality_data, session_id).
-func (e *ptQEnv) absoluteContextTokens(qd *ptQualityData, sessionID string) *ptQAbsTokens {
+func absoluteContextTokens(e *ptQEnv, qd *ptQualityData, sessionID string) *ptQAbsTokens {
 	var window *int64
 	if qd.ModelContextWindow != nil && *qd.ModelContextWindow > 0 {
 		window = qd.ModelContextWindow
@@ -214,7 +214,7 @@ func ptQCheckRealtimeLoops(qd *ptQualityData) (string, float64, int64, bool) {
 }
 
 // planTickMessages decides the post-write part of quality_cache for plan p.
-func (e *ptQEnv) planTickMessages(p *ptQCachePlan) ptQTickMessages {
+func planTickMessages(e *ptQEnv, p *ptQCachePlan) ptQTickMessages {
 	result := ptQDeepCopy(p.result).(jsonObj)
 	var msgs []string
 	set := func(k string, v any) { result = jsonObjSet(result, k, v) }
@@ -243,30 +243,30 @@ func (e *ptQEnv) planTickMessages(p *ptQCachePlan) ptQTickMessages {
 	// stderr whatever the tick does).
 	for _, k := range []string{"TOKEN_OPTIMIZER_FRESH_NUDGE_QUALITY", "TOKEN_OPTIMIZER_FRESH_NUDGE_MIN_FILL",
 		"TOKEN_OPTIMIZER_CHECKPOINT_COOLDOWN_SECONDS"} {
-		e.intEnv(k, 0)
+		intEnv(e, k, 0)
 	}
 	measured := ptQGet(result, "measured", nil) == true
-	tel := e.absoluteContextTokens(p.qd, p.sessionID)
+	tel := absoluteContextTokens(e, p.qd, p.sessionID)
 	fx := &ptQTickEffects{}
 	// _maybe_fresh_session_nudge, then (only without it) _maybe_nudge.
 	nudgeMsg, freshMsg, remedyFired := "", "", false
-	if measured && e.featureEnabled("quality_nudges") {
-		if freshMsg = e.freshSessionNudge(&result, p, tel, fx); freshMsg != "" {
+	if measured && featureEnabled(e, "quality_nudges") {
+		if freshMsg = freshSessionNudge(e, &result, p, tel, fx); freshMsg != "" {
 			remedyFired = true // it takes precedence: _maybe_nudge does not run
-		} else if nudgeMsg = e.compactNudge(&result, p, tel, fx); nudgeMsg != "" {
+		} else if nudgeMsg = compactNudge(e, &result, p, tel, fx); nudgeMsg != "" {
 			msgs = append(msgs, nudgeMsg)
 			remedyFired = true
 		}
 	}
-	if e.featureEnabled("loop_detection") {
-		if msg, ev := e.loopWarning(&result, p); msg != "" {
+	if featureEnabled(e, "loop_detection") {
+		if msg, ev := loopWarning(e, &result, p); msg != "" {
 			msgs = append(msgs, msg)
 			fx.events = append(fx.events, ev)
 		}
 	}
 	advisoryMsg := ""
-	if measured && e.featureEnabled("context_size_advisory") {
-		if advisoryMsg = e.contextSizeAdvisory(&result, p, tel, remedyFired, fx); advisoryMsg != "" {
+	if measured && featureEnabled(e, "context_size_advisory") {
+		if advisoryMsg = contextSizeAdvisory(e, &result, p, tel, remedyFired, fx); advisoryMsg != "" {
 			msgs = append(msgs, advisoryMsg)
 		}
 	}
@@ -318,12 +318,12 @@ func (e *ptQEnv) planTickMessages(p *ptQCachePlan) ptQTickMessages {
 		if advisoryMsg != "" && emitMsgs {
 			kinds = append(kinds, "context_size")
 		}
-		model := e.resolveSessionModel(p.sessionID) // its trends tier has its own except
+		model := resolveSessionModel(e, p.sessionID) // its trends tier has its own except
 		var tokens any
 		if tel != nil {
 			tokens = tel.tokens
 		}
-		out.nudges = e.nudgeRows(p.sessionID, kinds, tokens, model, p.filepath)
+		out.nudges = nudgeRows(e, p.sessionID, kinds, tokens, model, p.filepath)
 		out.stdout = jsonDumps(jsonObj{{"systemMessage", strings.Join(emitted, "\n\n")}}, true, false) + "\n"
 	}
 	// _write_quality_cache(second write) only happens with messages: without
@@ -332,13 +332,13 @@ func (e *ptQEnv) planTickMessages(p *ptQCachePlan) ptQTickMessages {
 	if out.secondWrite {
 		written = result
 	}
-	e.tickCheckpoints(p, result, written, true)
-	out.checkpoints = func() { e.tickCheckpoints(p, result, written, false) }
+	tickCheckpoints(e, p, result, written, true)
+	out.checkpoints = func() { tickCheckpoints(e, p, result, written, false) }
 	return out
 }
 
 // loopWarning is _maybe_loop_warning (feature already enabled).
-func (e *ptQEnv) loopWarning(result *jsonObj, p *ptQCachePlan) (string, *ptQPlannedEvent) {
+func loopWarning(e *ptQEnv, result *jsonObj, p *ptQCachePlan) (string, *ptQPlannedEvent) {
 	count := ptQMustNum(ptQGet(*result, "_loop_warning_count", int64(0)))
 	if pyGE(count, pyI(ptQLoopSessionCap)) {
 		return "", nil
@@ -360,7 +360,7 @@ func (e *ptQEnv) loopWarning(result *jsonObj, p *ptQCachePlan) (string, *ptQPlan
 		}
 	}
 	observed := int64(max(float64(chars)/4.0, 500))
-	ev := e.planCompressionEvent(ptQCompressionEvent{feature: "loop_detection",
+	ev := planCompressionEvent(e, ptQCompressionEvent{feature: "loop_detection",
 		originalText: strings.Repeat(" ", int(observed*4)), compressedText: "loop:" + kind,
 		sessionID: p.sessionID, detail: "type=" + kind + " confidence=" + strconv.FormatFloat(conf, 'f', 2, 64) +
 			" count=" + itoa64(loopN) + " observed_chars=" + itoa64(chars) + " observed_tokens=" + itoa64(observed),

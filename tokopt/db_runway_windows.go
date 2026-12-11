@@ -282,7 +282,7 @@ func dbRunwayResetsAt(c *dbCtx, win any) any {
 	if !isStr {
 		return nil
 	}
-	ep, st := c.Env.isoEpoch(strings.ReplaceAll(s, "Z", "+00:00"), false)
+	ep, st := isoEpoch(c.Env, strings.ReplaceAll(s, "Z", "+00:00"), false)
 	switch st {
 	case ptQISOOK:
 		return ep

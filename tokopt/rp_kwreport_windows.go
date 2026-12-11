@@ -61,14 +61,14 @@ func rpKWVerifiedRows(rows []jsonObj, keys map[string]bool) []jsonObj {
 
 // rpKWFeatureEnabled is lifecycle._is_v5_feature_enabled("keepwarm").
 func rpKWFeatureEnabled(e *colEnv) bool {
-	if v, set := e.resolveFeatureEnv("TOKEN_OPTIMIZER_KEEPWARM"); set {
+	if v, set := resolveFeatureEnv(e.ptQEnv, "TOKEN_OPTIMIZER_KEEPWARM"); set {
 		if r, ok := ptQInterpretFlag(v); ok {
 			return r
 		}
 	}
-	cfg := e.readConfigFlag("v5_keepwarm", nil)
+	cfg := readConfigFlag(e.ptQEnv, "v5_keepwarm", nil)
 	if cfg == nil {
-		if s, ok := e.readConfigFlag("keepwarm_consent", "unasked").(string); ok && s == "declined" {
+		if s, ok := readConfigFlag(e.ptQEnv, "keepwarm_consent", "unasked").(string); ok && s == "declined" {
 			return false
 		}
 	}
@@ -210,7 +210,7 @@ func rpKWSidecarGet(path, key string) (any, bool) {
 func rpKWReport(c *dbCtx, kw *dkModCtx, now float64) (rep jsonObj, errMsg string) {
 	billing := kw.kwBillingMode()
 	consent := kw.kwConsent()
-	limitsLab := ptQTruthy(kw.e.readConfigFlag("keepwarm_limits_lab", false))
+	limitsLab := ptQTruthy(readConfigFlag(kw.e.ptQEnv, "keepwarm_limits_lab", false))
 	rows := dbCacheLedgerRows(c)
 	keys, keysErr := rpKWVerifiedKeys(c)
 	gateReason := rpKWGate(c, kw, rows, keys, keysErr, now)

@@ -284,7 +284,7 @@ func rpSnapshotSummary(o *rpOut, e *ptQEnv, snapshot jsonObj) {
 	o.P("  " + strings.Repeat("=", 53))
 	est := rpGet(t, "estimated_total", rpGet(t, "total_overhead", int64(0)))
 	o.P("  " + rpF("ESTIMATED TOTAL", "<35s") + " " + rpF(est, ">6,") + " tokens")
-	window, _ := e.detectContextWindow()
+	window, _ := detectContextWindow(e)
 	var pct any = int64(0)
 	if window != 0 {
 		pct = pyMulN(pyDivN(rpNum(est), pyI(window)), pyI(100)).value()
@@ -534,7 +534,7 @@ func runCompare(args []string) int {
 
 		var credit *rpSavingsCredit
 		if pyGT(totalSaved, pyI(0)) {
-			window, _ := e.detectContextWindow()
+			window, _ := detectContextWindow(e)
 			bp := pyMulN(pyDivN(pyAddN(totalBefore, pyI(15000)), pyI(window)), pyI(100))
 			ap := pyMulN(pyDivN(pyAddN(totalAfter, pyI(15000)), pyI(window)), pyI(100))
 			o.P("\n  Context budget: " + rpF(bp.value(), ".1f") + "% -> " + rpF(ap.value(), ".1f") + "% of " + rpFmtContextWindow(window) + " window")
@@ -641,11 +641,11 @@ type rpSavingsCredit struct {
 // rate of its card. nil: _init_trends_db raises, which _log_savings_event's
 // own `except Exception: pass` swallows (no row).
 func rpPlanSavingsEvent(e *ptQEnv, event string, tokens pyNum, detail string) *rpSavingsCredit {
-	if !e.trendsReadyOr("trends.db that _init_trends_db would still migrate", trendsAnyErr) {
+	if !trendsReadyOr(e, "trends.db that _init_trends_db would still migrate", trendsAnyErr) {
 		return nil
 	}
-	model := e.resolveSessionModel("")
-	rate := e.priceCard(model, e.pricingTier()).in
+	model := resolveSessionModel(e, "")
+	rate := ptQEnvPriceCard(e, model, pricingTier(e)).in
 	cost := pyDivN(pyMulN(tokens, pyFl(rate)), pyFl(1e6))
 	return &rpSavingsCredit{event: event, detail: detail, model: model, tokens: tokens, cost: cost}
 }

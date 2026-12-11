@@ -79,10 +79,10 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJ
 	e.redactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
 	j := &pcCaptureJob{e: e}
 	if transcript == "" {
-		j.args = e.inferredCaptureArgs(sid, trigger)
+		j.args = inferredCaptureArgs(e, sid, trigger)
 	} else {
 		// A transcript that does not exist yet takes the placeholder checkpoint.
-		file, inside := e.confineTranscriptPathOpt(transcript, true)
+		file, inside := confineTranscriptPathOpt(e, transcript, true)
 		if !inside {
 			// compact_capture returns None before touching any redaction state;
 			// the notice then reads it (and writes the status file).
@@ -92,11 +92,11 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJ
 		}
 		var cache jsonObj
 		if ptQExists(file) {
-			cache = ptQReadQualityCache(e.cachePathFor(file))
+			cache = ptQReadQualityCache(cachePathFor(e, file))
 		}
 		j.args = ptQCaptureArgs{transcript: transcript, sessionID: sid, trigger: trigger, cache: cache, parseCold: true, resolveMissing: true}
 	}
-	if e.compactCapture(j.args, true) == "" {
+	if compactCapture(e, j.args, true) == "" {
 		j.noticeGuard()
 	}
 	return j
@@ -114,13 +114,13 @@ func (j *pcCaptureJob) noticeGuard() {
 func (j *pcCaptureJob) run(stderr io.Writer) {
 	rdCustomReset() // one process = one run in Python
 	dl := startPtDeadline(pcCaptureBudgetS, stderr)
-	defer dl.cancel()
+	defer cancel(dl)
 	if j.outside {
-		_ = os.MkdirAll(j.e.checkpointDir(), 0o777) // compact_capture makes it before confining
-		j.e.redactStatus()                          // only the notice's status read remains
+		_ = os.MkdirAll(checkpointDir(j.e), 0o777) // compact_capture makes it before confining
+		j.e.redactStatus()                         // only the notice's status read remains
 		return
 	}
-	if j.e.compactCapture(j.args, false) == "" {
+	if compactCapture(j.e, j.args, false) == "" {
 		j.e.redactStatus()
 	}
 }

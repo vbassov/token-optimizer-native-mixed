@@ -117,7 +117,7 @@ func exTrends() (snap, dbPath string, ready bool) {
 	if !ok {
 		ptQFail("trends.db path this port cannot resolve")
 	}
-	ready = e.trendsReadyOr("trends.db is not ready", trendsAnyErr)
+	ready = trendsReadyOr(e, "trends.db is not ready", trendsAnyErr)
 	return filepath.Dir(dbPath), dbPath, ready
 }
 
@@ -214,7 +214,7 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 	if !ok {
 		ptQFail("session model or price")
 	}
-	writes = append(writes, func() { row.write(snap) })
+	writes = append(writes, func() { write(row, snap) })
 
 	// log_expand_round_trip: its next-request lookup selects
 	// session_log.session_id, a column the schema does not have, so it always
@@ -237,7 +237,7 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 		ptQFail("session model or price")
 	}
 	marker.tokens, marker.cost = 0, 0
-	return append(writes, func() { marker.write(snap) })
+	return append(writes, func() { write(marker, snap) })
 }
 
 func exPlanFullFetch(sdName, id, response string) func() {

@@ -227,7 +227,7 @@ func (k *mcKwt) dry() int {
 // gate is keepwarm_safety.scheduler_gate(facade, os.environ).
 func (k *mcKwt) gate() (bool, string) {
 	reason := k.dk.kwHeadlessDisabled()
-	if reason == "" && (ssDmnRemoteLean(k.x.c) || k.x.e.colDetectRuntime() != "claude") {
+	if reason == "" && (ssDmnRemoteLean(k.x.c) || colDetectRuntime(k.x.e) != "claude") {
 		reason = "platform-gap"
 	}
 	if reason == "" && k.dk.kwTripwireMode() == "off" {

@@ -163,7 +163,7 @@ func runConversation(args []string) (code int) {
 		return 0
 	}
 	list, _ := turns.([]any)
-	_, _ = io.WriteString(out, dmTurnsTable(list, dbSmallPricingTierLabel(e.pricingTier())))
+	_, _ = io.WriteString(out, dmTurnsTable(list, dbSmallPricingTierLabel(pricingTier(e.ptQEnv))))
 	return 0
 }
 

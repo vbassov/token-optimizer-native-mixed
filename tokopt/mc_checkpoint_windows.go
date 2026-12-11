@@ -211,9 +211,9 @@ func mcPlanCapture(e *ptQEnv, in map[string]any, trigger string) *pcCaptureJob {
 	e.redactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
 	j := &pcCaptureJob{e: e}
 	if transcript == "" {
-		j.args = e.inferredCaptureArgs(sid, trigger)
+		j.args = inferredCaptureArgs(e, sid, trigger)
 	} else {
-		file, inside := e.confineTranscriptPathOpt(transcript, true)
+		file, inside := confineTranscriptPathOpt(e, transcript, true)
 		if !inside {
 			j.noticeGuard()
 			j.outside = true
@@ -221,12 +221,12 @@ func mcPlanCapture(e *ptQEnv, in map[string]any, trigger string) *pcCaptureJob {
 		}
 		var cache jsonObj
 		if ptQExists(file) {
-			cache = ptQReadQualityCache(e.cachePathFor(file))
+			cache = ptQReadQualityCache(cachePathFor(e, file))
 		}
 		j.args = ptQCaptureArgs{transcript: transcript, sessionID: sid, trigger: trigger, cache: cache,
 			parseCold: true, resolveMissing: true}
 	}
-	if e.compactCapture(j.args, true) == "" {
+	if compactCapture(e, j.args, true) == "" {
 		j.noticeGuard()
 	}
 	return j
@@ -243,11 +243,11 @@ func mcCapture(j *pcCaptureJob, budget float64) (path string) {
 		j.e.redactStatus = func() { once.Do(status) }
 	}
 	dl := startPtDeadline(budget, io.Discard)
-	defer dl.cancel()
+	defer cancel(dl)
 	if j.outside {
-		_ = os.MkdirAll(j.e.checkpointDir(), 0o777) // compact_capture makes it before confining
+		_ = os.MkdirAll(checkpointDir(j.e), 0o777) // compact_capture makes it before confining
 	} else {
-		path = j.e.compactCapture(j.args, false)
+		path = compactCapture(j.e, j.args, false)
 	}
 	if path == "" && j.e.redactStatus != nil {
 		j.e.redactStatus()
@@ -266,14 +266,14 @@ func mcPadRight(s string, width int) string {
 
 func runListCheckpoints(args []string) int {
 	return mcRun(func(e *ptQEnv, out *strings.Builder) int {
-		cps := e.listCheckpoints()
+		cps := listCheckpoints(e)
 		if len(cps) == 0 {
 			out.WriteString("[Token Optimizer] No checkpoints found.\n")
 			return 0
 		}
 		out.WriteString("\n  Session Checkpoints (" + strconv.Itoa(len(cps)) + " found)\n")
 		out.WriteString("  " + strings.Repeat("=", 40) + "\n")
-		now := e.localNaive(time.Now())
+		now := localNaive(e, time.Now())
 		for _, cp := range cps[:min(20, len(cps))] {
 			s := now.Sub(cp.created).Seconds()
 			age := strconv.Itoa(int(s/3600)) + "h ago"
@@ -359,7 +359,7 @@ func runCheckpointStats(args []string) int {
 		}
 	}
 	return mcRun(func(e *ptQEnv, out *strings.Builder) int {
-		events := mcCheckpointEvents(e.checkpointEventLog())
+		events := mcCheckpointEvents(checkpointEventLog(e))
 		cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
 		total, placeholders, unmeasured, recent := 0, 0, 0, 0
 		byTrigger := map[string]int{}
@@ -410,7 +410,7 @@ func runCheckpointStats(args []string) int {
 			}
 			out.WriteString(jsonDumpsIndent(jsonObj{
 				{"enabled", enabled},
-				{"event_log", e.checkpointEventLog()},
+				{"event_log", checkpointEventLog(e)},
 				{"days", int64(days)},
 				{"total_events", int64(total)},
 				{"recent_events", int64(recent)},
@@ -429,7 +429,7 @@ func runCheckpointStats(args []string) int {
 			yes = "yes"
 		}
 		line("  Enabled:       " + yes)
-		line("  Event log:     " + e.checkpointEventLog())
+		line("  Event log:     " + checkpointEventLog(e))
 		line("  Total events:  " + strconv.Itoa(total))
 		line("  Recent events: " + strconv.Itoa(recent))
 		if placeholders > 0 {
@@ -501,7 +501,7 @@ func mcCandidates(e *ptQEnv, days int) []mcCandidate {
 	// in the query is Python's `except (sqlite3.Error, OSError, ValueError)`:
 	// no rows.
 	if ptQExists(path) {
-		ready, raised, class := e.trendsInitClass()
+		ready, raised, class := trendsInitClass(e)
 		if !ready && (raised == trendsUnsure || raised == trendsOtherErr && class != "ValueError") {
 			ptQFail("trends.db that _init_trends_db cannot ready natively")
 		}
@@ -510,7 +510,7 @@ func mcCandidates(e *ptQEnv, days int) []mcCandidate {
 		}
 	}
 	bySID := map[string][]ptQCheckpoint{}
-	for _, cp := range e.listCheckpoints() {
+	for _, cp := range listCheckpoints(e) {
 		if m := mcCheckpointSIDRe().FindStringSubmatch(cp.filename); m != nil {
 			bySID[m[1]] = append(bySID[m[1]], cp)
 		}
@@ -534,7 +534,7 @@ func mcCandidates(e *ptQEnv, days int) []mcCandidate {
 		}
 		return v
 	}
-	now := e.localNaive(time.Now())
+	now := localNaive(e, time.Now())
 	seen := map[string]bool{}
 	var out []mcCandidate
 	for _, r := range rows {
@@ -545,7 +545,7 @@ func mcCandidates(e *ptQEnv, days int) []mcCandidate {
 		seen[sid] = true
 		var cp *ptQCheckpoint
 		for _, c := range bySID[sid] {
-			if e.checkpointRestorable(c.path) {
+			if checkpointRestorable(e, c.path) {
 				cc := c
 				cp = &cc
 				break
@@ -557,7 +557,7 @@ func mcCandidates(e *ptQEnv, days int) []mcCandidate {
 		}
 		t := stripSpace(text(topic))
 		if (t == "" || t == "-") && cp != nil {
-			v := ptQGet(e.readCheckpointSidecar(cp.path), "active_task", nil)
+			v := ptQGet(readCheckpointSidecar(e, cp.path), "active_task", nil)
 			t = ""
 			if ptQTruthy(v) {
 				t = stripSpace(upsPyStr(v))
@@ -672,7 +672,7 @@ func runResumeLean(args []string) int {
 			}
 			sid = cands[idx-1].sid
 		}
-		block := e.upsBuildLean(sid, "", "", "confident")
+		block := upsBuildLean(e, sid, "", "", "confident")
 		if block == "" {
 			short := "?"
 			if sid != "" {

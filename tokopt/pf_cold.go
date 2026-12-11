@@ -16,12 +16,12 @@ package main
 // PostToolUse tick still hand a cold cache to Python.
 
 // coldQualitySummary is the quality_summary of a cold cache, nil for none.
-func (e *ptQEnv) coldQualitySummary(file string) jsonObj {
-	qd, _ := e.parseJSONLForQualityRaw(file, nil)
+func coldQualitySummary(e *ptQEnv, file string) jsonObj {
+	qd, _ := parseJSONLForQualityRaw(e, file, nil)
 	if qd == nil {
 		return nil
 	}
-	res := e.computeQualityScoreRaw(qd, "")
+	res := computeQualityScoreRaw(e, qd, "")
 	set := func(k string, v any) { res = jsonObjSet(res, k, v) }
 	set("total_messages", int64(len(qd.Messages)))
 	set("decisions_found", int64(len(qd.Decisions)))

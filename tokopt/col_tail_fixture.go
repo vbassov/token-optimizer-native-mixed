@@ -43,7 +43,7 @@ type colFVCall struct {
 // colTBFixtureVoid is compression_fixture_void.collect(conn, _counted_event_utc,
 // CLAUDE_DIR / "projects", deadline_seconds) (-1 = None).
 func colTBFixtureVoid(e *colEnv, db *sqlDB, deadline float64) jsonObj {
-	started := e.monotonic()
+	started := monotonic(e)
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS compression_fixture_verdicts (event_id INTEGER PRIMARY KEY, verdict TEXT NOT NULL)")
 	cand := colTBQuery(db, "SELECT c.id, c.timestamp, c.command_pattern FROM compression_events c "+
 		"WHERE c.feature GLOB 'bash_compress*' AND COALESCE(c.session_id,'')='' AND COALESCE(c.session_uuid,'')='' "+
@@ -87,7 +87,7 @@ func colTBFixtureVoid(e *colEnv, db *sqlDB, deadline float64) jsonObj {
 	calls := map[string][]int64{}
 	files := colFVFiles(projects)
 	for _, f := range files {
-		if deadline >= 0 && e.monotonic()-started >= deadline {
+		if deadline >= 0 && monotonic(e)-started >= deadline {
 			pending = len(rows)
 			return out()
 		}

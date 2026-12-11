@@ -16,7 +16,7 @@ const ssConfigLockTimeout = 0.075
 
 // readConfigFlag is _read_config_flag(key, default) on a local host.
 func (c *ssCtx) readConfigFlag(key string, def any) any {
-	return c.env.readConfigFlag(key, def)
+	return readConfigFlag(c.env, key, def)
 }
 
 // ssHookProcess marks a `tokopt hook` run; every other process is a command.
@@ -41,7 +41,7 @@ func ssConfigLease(path string) *ptLease {
 // says whether the flag reached config.json, for the callers that must not
 // report a dropped write as done.
 func (c *ssCtx) writeConfigFlag(key string, value any) bool {
-	cfgPath := c.env.configPath()
+	cfgPath := configPath(c.env)
 	dir := filepath.Dir(cfgPath)
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return false

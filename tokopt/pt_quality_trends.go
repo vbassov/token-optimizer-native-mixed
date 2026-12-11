@@ -49,7 +49,7 @@ var ptQTrendsColumns = map[string][]string{
 
 // trendsCurrent: _init_trends_db would change nothing on this database.
 // Callers use trendsReady (col_schema_ready.go), which migrates when it would.
-func (e *ptQEnv) trendsCurrent() bool {
+func trendsCurrent(e *ptQEnv) bool {
 	path, ok := e.trendsDB()
 	if !ok {
 		return false
@@ -140,7 +140,7 @@ func (e *ptQEnv) trendsCurrent() bool {
 			return false
 		}
 	}
-	if strings.TrimSpace(e.envOr("CLAUDE_CONFIG_DIR")) != "" {
+	if strings.TrimSpace(envOr(e, "CLAUDE_CONFIG_DIR")) != "" {
 		return false // _claude_projects_like_patterns of a relocated config: not ported
 	}
 	if row, err := db.queryRow("SELECT 1 FROM session_log WHERE platform IS NULL AND (REPLACE(jsonl_path, '\\', '/') LIKE ?) LIMIT 1",
@@ -182,7 +182,7 @@ func (e *ptQEnv) trendsCurrent() bool {
 	return true
 }
 
-func (e *ptQEnv) envOr(k string) string {
+func envOr(e *ptQEnv, k string) string {
 	v, _ := e.env(k)
 	return v
 }
@@ -215,11 +215,11 @@ func ptQNormalizeModelName(v any) string {
 // resolveSessionModel is pricing._resolve_session_model(session_id): the
 // session transcript, CLAUDE_MODEL/ANTHROPIC_MODEL, the most recent day of the
 // trends session_activity view, else "sonnet".
-func (e *ptQEnv) resolveSessionModel(sessionID string) string {
-	if m, ok := e.resolveSessionModelTier12(sessionID); ok {
+func resolveSessionModel(e *ptQEnv, sessionID string) string {
+	if m, ok := resolveSessionModelTier12(e, sessionID); ok {
 		return m
 	}
-	switch m := e.trendsSessionModel(); m {
+	switch m := trendsSessionModel(e); m {
 	case "opus", "sonnet", "haiku":
 		return m
 	}
@@ -228,13 +228,13 @@ func (e *ptQEnv) resolveSessionModel(sessionID string) string {
 
 // trendsSessionModel is that third tier; "" when it gives nothing, as on any
 // database or JSON error.
-func (e *ptQEnv) trendsSessionModel() string {
+func trendsSessionModel(e *ptQEnv) string {
 	path, ok := e.trendsDB()
 	if !ok || !ptQExists(path) {
 		return ""
 	}
 	// except (sqlite3.Error, json.JSONDecodeError, OSError): pass
-	if !e.trendsReadyOr("_resolve_session_model would run _init_trends_db on an unmigrated trends.db",
+	if !trendsReadyOr(e, "_resolve_session_model would run _init_trends_db on an unmigrated trends.db",
 		trendsSQLite|trendsOSError) {
 		return ""
 	}
@@ -295,7 +295,7 @@ func (e *ptQEnv) trendsSessionModel() string {
 
 // resolveSessionModelTier12 is the first two tiers; ok=false when Python
 // would go on to the trends view.
-func (e *ptQEnv) resolveSessionModelTier12(sessionID string) (string, bool) {
+func resolveSessionModelTier12(e *ptQEnv, sessionID string) (string, bool) {
 	if sessionID != "" {
 		sid := ptSanitizeSessionID(sessionID)
 		matches, _ := filepath.Glob(filepath.Join(e.claudeDir, "projects", "*", sid+".jsonl"))
@@ -313,9 +313,9 @@ func (e *ptQEnv) resolveSessionModelTier12(sessionID string) (string, bool) {
 			}
 		}
 	}
-	envModel := e.envOr("CLAUDE_MODEL")
+	envModel := envOr(e, "CLAUDE_MODEL")
 	if envModel == "" {
-		envModel = e.envOr("ANTHROPIC_MODEL")
+		envModel = envOr(e, "ANTHROPIC_MODEL")
 	}
 	if envModel != "" {
 		switch n := ptQNormalizeModelName(envModel); n {
@@ -401,13 +401,13 @@ type ptQPlannedEvent struct {
 // function's own `except Exception` swallows (no row). nil too when the
 // credential redactor cannot run or refuses a field: the row is not stored
 // (fail closed), the hook goes on.
-func (e *ptQEnv) planCompressionEvent(ev ptQCompressionEvent) *ptQPlannedEvent {
+func planCompressionEvent(e *ptQEnv, ev ptQCompressionEvent) *ptQPlannedEvent {
 	const refusedWhy = "the credential redactor cannot vouch for a compression event; the row is not stored"
 	if !ptCompressionLogSure() {
 		rdTrace(refusedWhy)
 		return nil
 	}
-	if !e.trendsReadyOr("trends.db that _init_trends_db would still migrate", trendsAnyErr) {
+	if !trendsReadyOr(e, "trends.db that _init_trends_db would still migrate", trendsAnyErr) {
 		return nil
 	}
 	orig, comp := ptEstimateTokens(ev.originalText), ptEstimateTokens(ev.compressedText)
@@ -438,7 +438,7 @@ func (e *ptQEnv) planCompressionEvent(ev ptQCompressionEvent) *ptQPlannedEvent {
 	if u := ptExtractSessionUUID(sid); u != "" {
 		p.sessionUUID = u
 	}
-	p.model = e.resolveSessionModel(sid)
+	p.model = resolveSessionModel(e, sid)
 	if ev.verified {
 		p.verified = 1
 	}
@@ -451,7 +451,7 @@ func (e *ptQEnv) planCompressionEvent(ev ptQCompressionEvent) *ptQPlannedEvent {
 // runCompressionEvent is the INSERT (errors are swallowed, as in Python). A
 // trends.db that stays locked past a short wait queues the row for collect
 // (trends_spool.go) instead of holding the hook up to 5 s.
-func (e *ptQEnv) runCompressionEvent(p *ptQPlannedEvent) {
+func runCompressionEvent(e *ptQEnv, p *ptQPlannedEvent) {
 	if p == nil {
 		return
 	}

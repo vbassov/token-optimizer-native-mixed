@@ -25,8 +25,8 @@ var ptQFeatures = map[string]ptQFeature{
 }
 
 // configPath is measure.CONFIG_PATH.
-func (e *ptQEnv) configPath() string {
-	if ov := stripSpace(e.envOr("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
+func configPath(e *ptQEnv) string {
+	if ov := stripSpace(envOr(e, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
 		p, ok := ptPathOverride(ov)
 		if !ok {
 			ptQFail("snapshot override pathlib may resolve differently")
@@ -83,8 +83,8 @@ func ptPluginDataDirMemo() (string, bool) {
 }
 
 // readConfig is config_cache.read(CONFIG_PATH): the dict, or {}.
-func (e *ptQEnv) readConfig() jsonObj {
-	f := ptQReadJSON(e.configPath(), false)
+func readConfig(e *ptQEnv) jsonObj {
+	f := ptQReadJSON(configPath(e), false)
 	if f.state != jsonFileOK {
 		return jsonObj{}
 	}
@@ -95,11 +95,11 @@ func (e *ptQEnv) readConfig() jsonObj {
 }
 
 // readConfigFlag is _read_config_flag(key, def) on a local host.
-func (e *ptQEnv) readConfigFlag(key string, def any) any {
+func readConfigFlag(e *ptQEnv, key string, def any) any {
 	if key == "pricing_tier" {
 		ptQFail("pricing_tier comes through the config_cache tier snapshot")
 	}
-	if v, ok := jsonObjGet(e.readConfig(), key); ok {
+	if v, ok := jsonObjGet(readConfig(e), key); ok {
 		return v
 	}
 	return def
@@ -134,17 +134,17 @@ func ptQInterpretFlag(v any) (bool, bool) {
 
 // featureEnabled is _is_v5_feature_enabled(name) for ptQFeatures (default
 // True).
-func (e *ptQEnv) featureEnabled(name string) bool {
+func featureEnabled(e *ptQEnv, name string) bool {
 	f, ok := ptQFeatures[name]
 	if !ok {
 		ptQFail("v5 feature not ported: " + name)
 	}
-	if v, set := e.resolveFeatureEnv(f.envVar); set {
+	if v, set := resolveFeatureEnv(e, f.envVar); set {
 		if r, decisive := ptQInterpretFlag(v); decisive {
 			return r
 		}
 	}
-	if v := e.readConfigFlag(f.configKey, nil); v != nil {
+	if v := readConfigFlag(e, f.configKey, nil); v != nil {
 		if r, decisive := ptQInterpretFlag(v); decisive {
 			return r
 		}

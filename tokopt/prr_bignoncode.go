@@ -1800,7 +1800,7 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 
 // run archives the original and, when the preview is planned, serves it in
 // Python's order. true = the read was answered (the caller stops).
-func (b *prrBig) run(j *prrJob, db *sqlDB, stdout io.Writer) bool {
+func run(b *prrBig, j *prrJob, db *sqlDB, stdout io.Writer) bool {
 	if !prrArchiveRead(j.snap, j.sid, b.key, b.safeContent, b.origChars, b.safePath, b.kind) || b.res == nil {
 		return false
 	}
@@ -1810,7 +1810,7 @@ func (b *prrBig) run(j *prrJob, db *sqlDB, stdout io.Writer) bool {
 	e.tokensEst = b.res.origTokens
 	prrUpsertEntry(db, j.filePath, &e, j.epoch)
 	prrLogDecision(j.snap, "block", j.filePath, bnReplType, j.sessionID, b.decision)
-	b.savings.write(j.snap)
+	write(b.savings, j.snap)
 	ptLogCompressionEvent(j.snap, ptCompressionEvent{feature: bnFeature, sessionID: j.sid, commandPattern: "Read:" + b.kind + ":" + b.name,
 		tier: "measured", verified: true, qualityPreserved: true,
 		detail:         "kind=" + b.kind + " size_bytes=" + strconv.FormatInt(b.size, 10) + " archive=" + b.key,

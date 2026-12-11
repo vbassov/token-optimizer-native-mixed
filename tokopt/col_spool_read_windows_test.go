@@ -37,7 +37,7 @@ func TestDrainForReadPublishesQueuedEventsWithinItsBudget(t *testing.T) {
 	}
 
 	start := time.Now()
-	s.drainForRead(db, time.Second)
+	drainForRead(s, db, time.Second)
 	if took := time.Since(start); took > 500*time.Millisecond {
 		t.Errorf("drainForRead took %v with an event it cannot apply", took)
 	}

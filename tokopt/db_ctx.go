@@ -214,7 +214,7 @@ func (c *dbCtx) Memo(key string, fn func() any) any {
 }
 
 // Flag is _read_config_flag(key, default).
-func (c *dbCtx) Flag(key string, def any) any { return c.Env.readConfigFlag(key, def) }
+func (c *dbCtx) Flag(key string, def any) any { return readConfigFlag(c.Env, key, def) }
 
 // DisplayPath is _display_path: the home directory prefix becomes "~".
 func (c *dbCtx) DisplayPath(p string) string {

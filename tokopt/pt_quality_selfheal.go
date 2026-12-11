@@ -21,7 +21,7 @@ import (
 
 // selfHealIsNoop reports whether _quality_cache_self_heal does nothing;
 // it hands off (ptQFail) where setup_quality_bar would run.
-func (e *ptQEnv) selfHealIsNoop(pluginRoot string) {
+func selfHealIsNoop(e *ptQEnv, pluginRoot string) {
 	resolved, err := rpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
 	if err != nil {
 		ptQFail("measure.py path that Path.resolve may spell differently")
@@ -70,7 +70,7 @@ func (e *ptQEnv) selfHealIsNoop(pluginRoot string) {
 	if strings.Contains(slashed, "/plugins/synced/") {
 		return
 	}
-	cfgPath := e.configPath()
+	cfgPath := configPath(e)
 	if !ptQExists(cfgPath) {
 		return
 	}

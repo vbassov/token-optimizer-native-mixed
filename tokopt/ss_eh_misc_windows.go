@@ -274,7 +274,7 @@ func ssEHDataMigration(c *ssCtx) {
 	if ssMiscExists(marker) {
 		return
 	}
-	cfgDir := filepath.Dir(c.env.configPath())
+	cfgDir := filepath.Dir(configPath(c.env))
 	if os.MkdirAll(c.snap, 0o777) != nil || os.MkdirAll(cfgDir, 0o777) != nil {
 		return
 	}

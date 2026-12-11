@@ -65,12 +65,12 @@ func avApplySafe(x *avCtx, args []string) (code int) {
 			code = 1
 		}
 	}()
-	return r.main(args)
+	return avApplyRunMain(r, args)
 }
 
 // try runs fn as `try: ... except Exception as exc:`: the class name, "" when
 // fn returned. Before the first write a hand-off goes on up.
-func (r *avApplyRun) try(fn func()) (exc string) {
+func try(r *avApplyRun, fn func()) (exc string) {
 	defer func() {
 		if p := recover(); p != nil {
 			if !r.wrote {
@@ -169,7 +169,7 @@ func avApplyArgs(args []string) (o avApplyOpts, help bool, problem string) {
 
 // ---- main ----------------------------------------------------------------------------------
 
-func (r *avApplyRun) main(args []string) int {
+func avApplyRunMain(r *avApplyRun, args []string) int {
 	c := r.x.c
 	o, help, problem := avApplyArgs(args)
 	if help {
@@ -185,7 +185,7 @@ func (r *avApplyRun) main(args []string) int {
 		return 0
 	}
 	if o.undo != nil && *o.undo != "" {
-		result := r.undo(*o.undo)
+		result := undo(r, *o.undo)
 		c.Print(jsonDumpsIndent(result, true))
 		if ptQTruthy(ptQGet(result, "ok", nil)) {
 			return 0
@@ -284,7 +284,7 @@ func (r *avApplyRun) main(args []string) int {
 	default:
 		token = *o.token
 	}
-	result := r.apply(selected, token)
+	result := apply(r, selected, token)
 	c.Print(jsonDumpsIndent(result, true))
 	if ptQTruthy(ptQGet(result, "ok", nil)) {
 		return 0
@@ -341,7 +341,7 @@ func avReceipts(x *avCtx) []jsonObj {
 }
 
 // avAppendReceipt is apply_safe._append_receipt: one sort_keys line, binary mode, fsync.
-func (r *avApplyRun) appendReceipt(receipt jsonObj) {
+func appendReceipt(r *avApplyRun, receipt jsonObj) {
 	r.wrote = true
 	path := avReceiptsPath(r.x)
 	if os.MkdirAll(filepath.Dir(path), 0o777) != nil {
@@ -361,8 +361,8 @@ func (r *avApplyRun) appendReceipt(receipt jsonObj) {
 }
 
 // receiptOK is `try: _append_receipt(...) except OSError:` (false when it raised).
-func (r *avApplyRun) receiptOK(receipt jsonObj) bool {
-	return avCatchOnly(func() { r.appendReceipt(receipt) }, "OSError") == ""
+func receiptOK(r *avApplyRun, receipt jsonObj) bool {
+	return avCatchOnly(func() { appendReceipt(r, receipt) }, "OSError") == ""
 }
 
 // avUUIDHex is uuid.uuid4().hex.
@@ -418,7 +418,7 @@ func avItemName(ident string) string {
 }
 
 // intent is apply_safe._intent(facade, item).
-func (r *avApplyRun) intent(item jsonObj) jsonObj {
+func intent(r *avApplyRun, item jsonObj) jsonObj {
 	ident, _ := ptQGet(item, "id", nil).(string)
 	kind, _ := ptQGet(item, "kind", nil).(string)
 	row := jsonObj{{"id", ident}, {"kind", kind}, {"ok", true}}
@@ -439,7 +439,7 @@ func (r *avApplyRun) intent(item jsonObj) jsonObj {
 // ---- validate / backup -----------------------------------------------------------------------
 
 // validateToken is apply_safe.validate_token(facade, selected_ids, token).
-func (r *avApplyRun) validateToken(selectedIDs []string, token string) bool {
+func validateToken(r *avApplyRun, selectedIDs []string, token string) bool {
 	seen := map[string]bool{}
 	for _, id := range selectedIDs {
 		if seen[id] {
@@ -461,7 +461,7 @@ func (r *avApplyRun) validateToken(selectedIDs []string, token string) bool {
 
 // backupSettings is daemon._backup_settings_file(SNAPSHOT_DIR / 'apply-safe-backups'):
 // "" is None. shutil.copy2 keeps the modification time.
-func (r *avApplyRun) backupSettings() string {
+func backupSettings(r *avApplyRun) string {
 	src := ssSettingsPath(r.x.c)
 	st, err := os.Stat(src)
 	if err != nil || !st.Mode().IsRegular() {
@@ -495,9 +495,9 @@ func (r *avApplyRun) backupSettings() string {
 var avChangedError = jsonObj{{"ok", false}, {"error", "Your setup changed since the plan was shown. Run it again."}}
 
 // apply is apply_safe.apply(facade, plan, selected_ids, token).
-func (r *avApplyRun) apply(selectedIDs []string, token string) jsonObj {
+func apply(r *avApplyRun, selectedIDs []string, token string) jsonObj {
 	x := r.x
-	if !r.validateToken(selectedIDs, token) {
+	if !validateToken(r, selectedIDs, token) {
 		return avChangedError
 	}
 	byID := map[string]jsonObj{}
@@ -518,7 +518,7 @@ func (r *avApplyRun) apply(selectedIDs []string, token string) jsonObj {
 		return avChangedError
 	}
 	receiptID := avUUIDHex()
-	backup := r.backupSettings()
+	backup := backupSettings(r)
 	if backup == "" {
 		return jsonObj{{"ok", false}, {"error", "Settings backup failed. Nothing was changed."}}
 	}
@@ -527,7 +527,7 @@ func (r *avApplyRun) apply(selectedIDs []string, token string) jsonObj {
 		ids[i] = id
 	}
 	receipt := jsonObj{{"receipt_id", receiptID}, {"ts", avNowISO()}, {"items", []any{}}, {"backup_path", backup}}
-	if !r.receiptOK(append(ssObjCopy(receipt), jsonKV{"status", "pending"}, jsonKV{"selected_ids", ids})) {
+	if !receiptOK(r, append(ssObjCopy(receipt), jsonKV{"status", "pending"}, jsonKV{"selected_ids", ids})) {
 		return jsonObj{{"ok", false}, {"error", "Receipt could not be written. Nothing was changed."}}
 	}
 	trimsPath := filepath.Join(x.c.snap, ssStructTrimsFile)
@@ -546,13 +546,13 @@ func (r *avApplyRun) apply(selectedIDs []string, token string) jsonObj {
 	}
 	dupResults := map[string]bool{}
 	if len(duplicates) > 0 {
-		r.try(func() {
+		try(r, func() {
 			names := map[string]bool{}
 			for _, it := range duplicates {
-				r.appendReceipt(jsonObj{{"receipt_id", receiptID}, {"status", "intent"}, {"item", r.intent(it)}})
+				appendReceipt(r, jsonObj{{"receipt_id", receiptID}, {"status", "intent"}, {"item", intent(r, it)}})
 				names[avItemName(ptQGet(it, "id", nil).(string))] = true
 			}
-			for _, n := range r.cleanupDuplicates(names, token, selectedIDs) {
+			for _, n := range cleanupDuplicates(r, names, token, selectedIDs) {
 				dupResults[n] = true
 			}
 		})
@@ -576,9 +576,9 @@ func (r *avApplyRun) apply(selectedIDs []string, token string) jsonObj {
 				row = jsonObjSet(row, p.k, p.v)
 			}
 		}
-		if exc := r.try(func() {
+		if exc := try(r, func() {
 			if kind != "duplicate_skill" && kind != "autocompact_window" {
-				r.appendReceipt(jsonObj{{"receipt_id", receiptID}, {"status", "intent"}, {"item", r.intent(item)}})
+				appendReceipt(r, jsonObj{{"receipt_id", receiptID}, {"status", "intent"}, {"item", intent(r, item)}})
 			}
 			switch kind {
 			case "duplicate_skill":
@@ -587,7 +587,7 @@ func (r *avApplyRun) apply(selectedIDs []string, token string) jsonObj {
 				set(jsonKV{"undo_action", "restore"}, jsonKV{"before", name}, jsonKV{"after", name})
 				set(jsonKV{"ok", r.manageSkill("archive", name)})
 			case "unused_mcp":
-				ok := r.manageMCP("disable", name)
+				ok := manageMCP(r, "disable", name)
 				set(jsonKV{"ok", ok}, jsonKV{"undo_action", "enable"}, jsonKV{"before", name}, jsonKV{"after", name})
 				if ok {
 					set(jsonKV{"applied", true})
@@ -602,7 +602,7 @@ func (r *avApplyRun) apply(selectedIDs []string, token string) jsonObj {
 						{"source", "apply_safe"}, {"tier", "estimated"}, {"evidence", backup}, {"origin", "apply_safe"},
 						{"batch", ""}, {"note", ""}, {"id", ssStructTrimID("apply_safe", "global", "mcp_tools", name, ts)},
 					}
-					if !r.recordTrim(trimsPath, trim) {
+					if !recordTrim(r, trimsPath, trim) {
 						avRaise("RuntimeError")
 					}
 					set(jsonKV{"trim_id", ptQGet(trim, "id", nil)})
@@ -610,7 +610,7 @@ func (r *avApplyRun) apply(selectedIDs []string, token string) jsonObj {
 			case "autocompact_window":
 				r.wrote = true
 				result := avCompactApply(x, item, func(setting jsonObj) {
-					r.appendReceipt(jsonObj{{"receipt_id", receiptID}, {"status", "intent"}, {"item", jsonObj{
+					appendReceipt(r, jsonObj{{"receipt_id", receiptID}, {"status", "intent"}, {"item", jsonObj{
 						{"id", ident}, {"kind", kind}, {"ok", true}, {"undo_action", "restore_window"}, {"setting", setting}}}})
 				})
 				set(jsonKV{"ok", ptQTruthy(ptQGet(result, "ok", nil))}, jsonKV{"undo_action", "restore_window"},
@@ -659,7 +659,7 @@ func (r *avApplyRun) apply(selectedIDs []string, token string) jsonObj {
 				set(jsonKV{"ok", false}, jsonKV{"error", "archive-not-verified"})
 			}
 		}
-		if !r.receiptOK(jsonObj{{"receipt_id", receiptID}, {"status", "item"}, {"item", row}}) {
+		if !receiptOK(r, jsonObj{{"receipt_id", receiptID}, {"status", "item"}, {"item", row}}) {
 			set(jsonKV{"receipt_error", true})
 			rows = append(rows, row)
 			break
@@ -676,7 +676,7 @@ func (r *avApplyRun) apply(selectedIDs []string, token string) jsonObj {
 	}
 	sum := sha256.Sum256(data)
 	receipt = append(receipt, jsonKV{"settings_after_sha256", hex.EncodeToString(sum[:])})
-	if !r.receiptOK(append(ssObjCopy(receipt), jsonKV{"status", "complete"})) {
+	if !receiptOK(r, append(ssObjCopy(receipt), jsonKV{"status", "complete"})) {
 		return jsonObj{{"ok", false}, {"error", "Changes were made but the receipt could not be completed."}, {"receipt", receipt}}
 	}
 	all := len(rows) == len(selected)
@@ -689,7 +689,7 @@ func (r *avApplyRun) apply(selectedIDs []string, token string) jsonObj {
 }
 
 // recordTrim is structural_ledger.record_trim(SNAPSHOT_DIR, trim).
-func (r *avApplyRun) recordTrim(path string, trim jsonObj) bool {
+func recordTrim(r *avApplyRun, path string, trim jsonObj) bool {
 	id := ptQGet(trim, "id", nil)
 	for _, row := range ssStructReadJSONL(path) {
 		if ssStructGet(row, "kind") == "trim" && ssStructGet(row, "id") == id {
@@ -704,7 +704,7 @@ func (r *avApplyRun) recordTrim(path string, trim jsonObj) bool {
 
 // cleanupDuplicates is dashboard.plugin_cleanup(dry_run=False, quiet=True,
 // selected_items=names, plan_token=token, selected_ids=ids): the archived names.
-func (r *avApplyRun) cleanupDuplicates(names map[string]bool, token string, selectedIDs []string) []string {
+func cleanupDuplicates(r *avApplyRun, names map[string]bool, token string, selectedIDs []string) []string {
 	x := r.x
 	want := map[string]bool{}
 	for _, id := range selectedIDs {
@@ -712,7 +712,7 @@ func (r *avApplyRun) cleanupDuplicates(names map[string]bool, token string, sele
 			want[avItemName(id)] = true
 		}
 	}
-	if !r.validateToken(selectedIDs, token) || len(want) != len(names) {
+	if !validateToken(r, selectedIDs, token) || len(want) != len(names) {
 		return nil
 	}
 	for n := range names {
@@ -786,7 +786,7 @@ func (r *avApplyRun) cleanupDuplicates(names map[string]bool, token string, sele
 		}
 	}
 	var done []string
-	archive := filepath.Join(c.env.claudeDir, "_backups", "skills-deduped-"+c.env.localNaive(time.Now()).Format("20060102"))
+	archive := filepath.Join(c.env.claudeDir, "_backups", "skills-deduped-"+localNaive(c.env, time.Now()).Format("20060102"))
 	for _, item := range overlaps {
 		name := filepath.Base(item)
 		if !names[name] {
@@ -944,7 +944,7 @@ func (r *avApplyRun) manageSkill(action, name string) bool {
 }
 
 // manageMCP is dashboard._manage_mcp(action, name) with its printed lines.
-func (r *avApplyRun) manageMCP(action, name string) bool {
+func manageMCP(r *avApplyRun, action, name string) bool {
 	c := r.x.c
 	settings, ok := ssSettingsReadForWrite(c)
 	if !ok || len(settings) == 0 {
@@ -1008,7 +1008,7 @@ func avJSONBytes(data []byte) (any, string) {
 }
 
 // restoreFormat is apply_safe._restore_settings_format(facade, backup).
-func (r *avApplyRun) restoreFormat(backup string) bool {
+func restoreFormat(r *avApplyRun, backup string) bool {
 	original, err := os.ReadFile(backup)
 	if err != nil {
 		avRaise("OSError")
@@ -1088,7 +1088,7 @@ func avWithin(p, dir string) bool {
 }
 
 // undo is apply_safe.undo(facade, receipt_id).
-func (r *avApplyRun) undo(receiptID string) jsonObj {
+func undo(r *avApplyRun, receiptID string) jsonObj {
 	x := r.x
 	rows := avReceipts(x)
 	strOf := func(o jsonObj, k string) string { s, _ := ptQGet(o, k, nil).(string); return s }
@@ -1243,7 +1243,7 @@ func (r *avApplyRun) undo(receiptID string) jsonObj {
 		action := ptQGet(it, "undo_action", nil)
 		name := avItemName(ident)
 		ok := false
-		if r.try(func() {
+		if try(r, func() {
 			switch action {
 			case "restore":
 				parent := filepath.Join(x.c.env.claudeDir, "_backups")
@@ -1298,7 +1298,7 @@ func (r *avApplyRun) undo(receiptID string) jsonObj {
 						ptQFail("mcpServers that is not a dict")
 					}
 					if _, inActive := jsonObjGet(ao, name); !inActive {
-						ok = r.manageMCP("enable", name)
+						ok = manageMCP(r, "enable", name)
 					}
 				}
 			case "restore_window":
@@ -1358,11 +1358,11 @@ func (r *avApplyRun) undo(receiptID string) jsonObj {
 	failed := avCatchOnly(func() {
 		formatOK := false
 		if allOK {
-			formatOK = r.restoreFormat(backup)
+			formatOK = restoreFormat(r, backup)
 		}
 		result = jsonObj{{"receipt_id", avUUIDHex()}, {"undo_of", receiptID}, {"ts", avNowISO()},
 			{"items", results}, {"ok", allOK && formatOK}}
-		r.appendReceipt(result)
+		appendReceipt(r, result)
 	}, "OSError", "ValueError", "UnicodeDecodeError", "TypeError")
 	if failed != "" {
 		return jsonObj{{"ok", false}, {"error", "Undo could not be fully recorded."}, {"items", results}}

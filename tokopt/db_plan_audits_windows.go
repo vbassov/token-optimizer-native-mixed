@@ -51,8 +51,8 @@ func dbPlanTry(fn func()) (raised bool) {
 
 // dbPlanResolveSettings is lifecycle._resolve_settings_value(key, default).
 func dbPlanResolveSettings(c *dbCtx, key string, def any) any {
-	for _, p := range c.Env.settingsEnvPaths() {
-		loaded := c.Env.loadSettingsFile(p)
+	for _, p := range settingsEnvPaths(c.Env) {
+		loaded := loadSettingsFile(c.Env, p)
 		if loaded == nil {
 			continue
 		}
@@ -246,7 +246,7 @@ func dbPlanAuditEffort(c *dbCtx, comps jsonObj) []dbPlanFinding {
 					"within the effort level based on task complexity."})
 		}
 	}
-	if env, ok := c.Env.resolveFeatureEnv("CLAUDE_CODE_EFFORT_LEVEL"); ok && env != "" {
+	if env, ok := resolveFeatureEnv(c.Env, "CLAUDE_CODE_EFFORT_LEVEL"); ok && env != "" {
 		low := ssStructLower(stripSpace(env))
 		if dbPlanHighEffort[low] {
 			out = append(out, dbPlanFinding{"quick",

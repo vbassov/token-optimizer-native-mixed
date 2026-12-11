@@ -43,7 +43,7 @@ type colAVResult struct {
 // colTBArchiveVoid is archive_void_evidence.collect(conn, max_sessions,
 // deadline_seconds) (-1 = None).
 func colTBArchiveVoid(e *colEnv, db *sqlDB, maxSessions int, deadline float64) jsonObj {
-	started := e.monotonic()
+	started := monotonic(e)
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS archive_void_evidence_v2 (event_id INTEGER, path TEXT, size INTEGER, mtime_ns INTEGER, parent TEXT, fingerprint TEXT, PRIMARY KEY(event_id,path,size,mtime_ns,fingerprint))")
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS "+colAVScans+" (session_id TEXT, parent TEXT, fingerprint TEXT, PRIMARY KEY(session_id,parent,fingerprint))")
 	type group struct {
@@ -85,7 +85,7 @@ func colTBArchiveVoid(e *colEnv, db *sqlDB, maxSessions int, deadline float64) j
 		if len(colTBQuery(db, "SELECT 1 FROM "+colAVScans+" WHERE session_id=? AND parent=? AND fingerprint=?", g.sid, parent, fp)) > 0 {
 			continue
 		}
-		if (maxSessions >= 0 && scanned >= maxSessions) || (deadline >= 0 && e.monotonic()-started >= deadline) {
+		if (maxSessions >= 0 && scanned >= maxSessions) || (deadline >= 0 && monotonic(e)-started >= deadline) {
 			pending++
 			continue
 		}
@@ -442,7 +442,7 @@ type colLRPending struct {
 // colTBLeanReceivers is lean_resume_receivers.collect(conn, _counted_event_utc,
 // max_files, deadline_seconds) (-1 = None).
 func colTBLeanReceivers(e *colEnv, db *sqlDB, maxFiles int, deadline float64) jsonObj {
-	started := e.monotonic()
+	started := monotonic(e)
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_candidates (event_id INTEGER, receiver TEXT, path TEXT, size INTEGER, mtime_ns INTEGER, PRIMARY KEY(event_id,receiver,path,size,mtime_ns))")
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_scans (path TEXT, size INTEGER, mtime_ns INTEGER, generation TEXT, PRIMARY KEY(path,size,mtime_ns,generation))")
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_state (id INTEGER PRIMARY KEY, complete INTEGER, generation TEXT)")
@@ -559,7 +559,7 @@ func colTBLeanReceivers(e *colEnv, db *sqlDB, maxFiles int, deadline float64) js
 				continue
 			}
 		}
-		if (maxFiles >= 0 && scanned >= maxFiles) || (deadline >= 0 && e.monotonic()-started >= deadline) {
+		if (maxFiles >= 0 && scanned >= maxFiles) || (deadline >= 0 && monotonic(e)-started >= deadline) {
 			pend++
 			continue
 		}

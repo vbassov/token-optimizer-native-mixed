@@ -587,7 +587,7 @@ func dmV5Status(c *ssCtx) jsonObj {
 	for _, f := range ssV5Features {
 		more := dmV5Extra[f.name]
 		source, recommended := "default", f.recommended
-		if _, set := c.env.resolveFeatureEnv(f.envVar); set {
+		if _, set := resolveFeatureEnv(c.env, f.envVar); set {
 			source, recommended = "env", false
 		} else if c.readConfigFlag(f.configKey, nil) != nil {
 			source = "config"

@@ -23,17 +23,17 @@ func init() {
 		if e.Drain != "full" {
 			days = min(days, 90)
 		}
-		budget := e.budgets().DailySeconds
-		started := e.monotonic()
+		budget := budgets(e).DailySeconds
+		started := monotonic(e)
 		colBackfillDailyUsage(e, days, budget)
-		return e.monotonic()-started >= budget
+		return monotonic(e)-started >= budget
 	}
 }
 
 // Seams for the unit tests; they point at P2/P3's functions.
 var (
 	colBfParse         = func(e *colEnv, path string) jsonObj { return colParse(e, path) }
-	colBfScore         = func(e *colEnv, parsed jsonObj) (score, grade any) { return e.colScoreSessionQuality(parsed) }
+	colBfScore         = func(e *colEnv, parsed jsonObj) (score, grade any) { return colScoreSessionQuality(e, parsed) }
 	colBfLiveOwners    = colLiveUsageOwners
 	colBfCanonicalUUID = colCanonicalSessionUUID
 	colBfEvidence      = func(e *colEnv, path string, db *sqlDB, live map[int64]bool) *colEvidence {
@@ -200,11 +200,11 @@ func colBackfillDailyUsage(e *colEnv, days int, budgetSeconds float64) int {
 	if len(rows) == 0 {
 		return 0
 	}
-	deadline := e.monotonic() + budgetSeconds
+	deadline := monotonic(e) + budgetSeconds
 	u := &colBfDailyUpdates{db: db, immediate: e.Drain == "full"}
 	live := colBfLiveOwners(db)
 	for _, r := range rows {
-		if e.monotonic() > deadline {
+		if monotonic(e) > deadline {
 			break
 		}
 		path, isStr := r[0].(string)

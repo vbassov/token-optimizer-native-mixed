@@ -36,8 +36,8 @@ type ptQRate struct{ in, cacheRead, cacheWrite float64 }
 // cannot be statted for another reason than its absence. A missing file (the
 // usual case) is cached too, under its own signature. So a change made while
 // a long-running process lives, creating the file included, is seen at once.
-func (e *ptQEnv) pricingTier() string {
-	path := e.configPath()
+func pricingTier(e *ptQEnv) string {
+	path := configPath(e)
 	st, err := os.Stat(path)
 	var sig ptTierSig
 	cacheable := false
@@ -58,7 +58,7 @@ func (e *ptQEnv) pricingTier() string {
 			return tier
 		}
 	}
-	tier := e.pricingTierFromConfig()
+	tier := pricingTierFromConfig(e)
 	if cacheable {
 		ptTierCache.Lock()
 		ptTierCache.sig, ptTierCache.tier, ptTierCache.have = sig, tier, true
@@ -80,8 +80,8 @@ var ptTierCache struct {
 	have bool
 }
 
-func (e *ptQEnv) pricingTierFromConfig() string {
-	if v, ok := ptQGet(e.readConfig(), "pricing_tier", nil).(string); ok {
+func pricingTierFromConfig(e *ptQEnv) string {
+	if v, ok := ptQGet(readConfig(e), "pricing_tier", nil).(string); ok {
 		switch v {
 		case "anthropic", "vertex-global", "vertex-regional", "bedrock":
 			return v
@@ -92,7 +92,7 @@ func (e *ptQEnv) pricingTierFromConfig() string {
 
 // priceCard is PRICING_TIERS[tier]["claude_models"].get(model, ...get("sonnet", {}))
 // reduced to in / cache_read / cache_write.
-func (e *ptQEnv) priceCard(model, tier string) (rate ptQRate) {
+func ptQEnvPriceCard(e *ptQEnv, model, tier string) (rate ptQRate) {
 	defer colAsSkip("price table: ")
 	prices := colLoadPrices(&colEnv{ptQEnv: e}) // literals, prices.json and the TOKEN_OPTIMIZER_* overrides
 	t := prices[tier]
@@ -115,7 +115,7 @@ func (e *ptQEnv) priceCard(model, tier string) (rate ptQRate) {
 }
 
 // freshSavingsEstimate is _fresh_session_savings_estimate(fill_pct, window).
-func (e *ptQEnv) freshSavingsEstimate(fill, window any) int64 {
+func freshSavingsEstimate(e *ptQEnv, fill, window any) int64 {
 	var w int64
 	switch x := window.(type) {
 	case nil:
@@ -134,7 +134,7 @@ func (e *ptQEnv) freshSavingsEstimate(fill, window any) int64 {
 		ptQFail("model_context_window of an unusual type")
 	}
 	if w <= 0 {
-		w, _ = e.detectContextWindow()
+		w, _ = detectContextWindow(e)
 	}
 	pct := 0.0
 	if ptQTruthy(fill) {
@@ -151,7 +151,7 @@ func (e *ptQEnv) freshSavingsEstimate(fill, window any) int64 {
 // checkpointRestoreRecoveryTokens is continuity._checkpoint_restore_recovery_tokens.
 // It reads the session store's repeatedly-read files; a store that does not
 // exist yet or that cannot be read counts as no such files.
-func (e *ptQEnv) checkpointRestoreRecoveryTokens(sid string, floor int64) int64 {
+func checkpointRestoreRecoveryTokens(e *ptQEnv, sid string, floor int64) int64 {
 	floor = max(0, floor)
 	if sid == "" || !ptSessionIDOK(sid) {
 		return floor
@@ -180,9 +180,9 @@ func (e *ptQEnv) checkpointRestoreRecoveryTokens(sid string, floor int64) int64 
 
 // freshTurnEconomics is _fresh_session_turn_economics: dollars saved per turn
 // and the turns that repay the one-time cost (0 = None).
-func (e *ptQEnv) freshTurnEconomics(saved int64, sid string) (perTurn float64, breakeven int64) {
-	rate := e.priceCard(e.resolveSessionModel(sid), e.pricingTier())
-	rebuild := e.checkpointRestoreRecoveryTokens(sid, ptQFreshLeanBlockTokens)
+func freshTurnEconomics(e *ptQEnv, saved int64, sid string) (perTurn float64, breakeven int64) {
+	rate := ptQEnvPriceCard(e, resolveSessionModel(e, sid), pricingTier(e))
+	rebuild := checkpointRestoreRecoveryTokens(e, sid, ptQFreshLeanBlockTokens)
 	perTurn = math.Max(0.0, float64(max(0, saved)-rebuild)*rate.cacheRead/1_000_000)
 	oneTime := (float64(ptQFreshLeanBlockTokens)*rate.cacheWrite + float64(rebuild)*rate.in) / 1_000_000
 	if perTurn > 0 {
@@ -192,12 +192,12 @@ func (e *ptQEnv) freshTurnEconomics(saved int64, sid string) (perTurn float64, b
 }
 
 // freshNudgeMessage is the systemMessage text of _maybe_fresh_session_nudge.
-func (e *ptQEnv) freshNudgeMessage(result jsonObj, score any, saved int64, sid string) string {
+func freshNudgeMessage(e *ptQEnv, result jsonObj, score any, saved int64, sid string) string {
 	savedStr := "~" + strconv.FormatInt(saved, 10)
 	if saved >= 1000 {
 		savedStr = "~" + strconv.FormatInt(saved/1000, 10) + "K"
 	}
-	perTurn, breakeven := e.freshTurnEconomics(saved, sid)
+	perTurn, breakeven := freshTurnEconomics(e, saved, sid)
 	cost := ""
 	if perTurn >= 0.001 {
 		per := "<$0.01"

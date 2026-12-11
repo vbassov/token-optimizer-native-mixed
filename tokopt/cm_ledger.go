@@ -267,7 +267,7 @@ func cmBookSavings(snap, eventType string, tokens int64, sessionID, detail strin
 		smNoteUnmatched(eventType, "savings_price")
 		return false
 	}
-	return s.write(snap)
+	return write(s, snap)
 }
 
 // cmResolvePending is resolve_pending().

@@ -35,13 +35,13 @@ func runQuick(args []string) int { return avRun(args, avQuick) }
 func avQuick(x *avCtx, args []string) int {
 	comps := x.components()
 	totals := ssStructTotals(comps)
-	window, source := x.c.env.detectContextWindow()
+	window, source := detectContextWindow(x.c.env)
 	window = max(window, 1)
 
 	overhead := avInt(totals, "estimated_total")
 	overheadPct := float64(overhead) / float64(window) * 100
 	usable := max(0, window/2-overhead)
-	compact := x.c.env.resolveCompactWindow(nil)
+	compact := resolveCompactWindow(x.c.env, nil)
 	messages := max(0, compact.tokens-overhead) / 5000
 	fill := float64(overhead) / float64(window)
 	quality, curve := ptEstimateQualityWithCurve(pyFl(fill))
@@ -148,7 +148,7 @@ func avQuick(x *avCtx, args []string) int {
 			{"quick_win", quickWin},
 			{"transcript_checks", product.obj},
 			{"coaching", coaching},
-			{"subagent_cache", x.subagentBlock()},
+			{"subagent_cache", subagentBlock(x)},
 			{"usage_recommendations", mcRecsBlock(x.sc)},
 		}
 		x.c.Print(jsonDumpsIndent(result, true))
@@ -195,12 +195,12 @@ func avQuick(x *avCtx, args []string) int {
 		x.c.Print("\n  COACHING INSIGHT")
 		x.c.Print("    " + avQuickCoaching)
 	}
-	lines, covered := x.recommendations()
+	lines, covered := recommendations(x)
 	for _, line := range lines {
 		x.c.Print("\n  " + line)
 	}
 	if !covered["subagent_cache"] {
-		if line := x.subagentAdvice(); line != "" {
+		if line := subagentAdvice(x); line != "" {
 			x.c.Print("\n  SUBAGENT CACHE: " + line)
 		}
 	}

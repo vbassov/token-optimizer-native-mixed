@@ -39,7 +39,7 @@ func ssClearCompactedStep(c *ssCtx) {
 		plan = ssPlanClear(c)
 		ssClearResumeDedup(c.env, c.in["session_id"])
 	}
-	if c.budget(10, -1) < 0.1 {
+	if budget(c, 10, -1) < 0.1 {
 		return
 	}
 	if !nonEmpty {

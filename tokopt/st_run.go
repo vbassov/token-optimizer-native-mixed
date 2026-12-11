@@ -207,7 +207,7 @@ func (j *stJob) run(stdout, stderr io.Writer) {
 		budget = stEndBudget
 	}
 	dl := startPtDeadline(budget, stderr)
-	defer dl.cancel()
+	defer cancel(dl)
 	if j.end {
 		stMarkEnded(j.snap, j.markSID)
 	} else if j.capture != nil {
@@ -258,14 +258,14 @@ func stPlanQualityBoot(transcript, sid string, now time.Time) (b *stQualityBoot)
 	if !live {
 		return nil
 	}
-	cachePath := e.cachePathFor(transcript)
+	cachePath := cachePathFor(e, transcript)
 	if ptQExists(cachePath) {
 		return nil
 	}
 	if st, err := os.Stat(transcript); err != nil || !st.Mode().IsRegular() {
 		return nil
 	}
-	marker, _ := e.onceMarker("quality-cache-force", sid)
+	marker, _ := onceMarker(e, "quality-cache-force", sid)
 	if marker != "" && ptQExists(marker) {
 		return nil
 	}
@@ -284,7 +284,7 @@ func (b *stQualityBoot) run(r *ptRun) {
 		}
 	}()
 	b.e.now = time.Now() // quality_cache stamps its own time.time()
-	f := b.e.planForced(b.sj, b.cachePath)
+	f := planForced(b.e, b.sj, b.cachePath)
 	var out strings.Builder
 	f.run(r, &out, r.stderr)
 	// `score is not None`: this run wrote the cache (its timestamp is in it).

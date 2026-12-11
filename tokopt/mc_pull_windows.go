@@ -230,7 +230,7 @@ func mcPullFormat(e *ptQEnv, cp ptQCheckpoint, score float64) string {
 	if trigger == "" {
 		trigger = "auto"
 	}
-	age := int64(math.Floor(e.localNaive(e.now).Sub(cp.created).Seconds() / 60))
+	age := int64(math.Floor(localNaive(e, e.now).Sub(cp.created).Seconds() / 60))
 	parts := []string{
 		"[Token Optimizer] Resumed checkpoint (" + source + ", trigger " + trigger + ", age " + itoa64(age) +
 			"min, relevance " + strconv.FormatFloat(score, 'f', 2, 64) + "):",
@@ -252,7 +252,7 @@ func mcPullSafe(fn func() string) string { return skipOr("", fn) }
 
 // mcPullBody is _read_body(path): the checkpoint without its two header lines.
 func mcPullBody(e *ptQEnv, path string) string {
-	safe := e.safeCheckpointFile(path)
+	safe := safeCheckpointFile(e, path)
 	if safe == "" {
 		return ""
 	}
@@ -296,7 +296,7 @@ func mcPullList(sidecar jsonObj, key string) []any {
 
 // mcPullSummary is _sidecar_summary(path).
 func mcPullSummary(e *ptQEnv, path string) string {
-	sidecar := e.readCheckpointSidecar(path)
+	sidecar := readCheckpointSidecar(e, path)
 	var bits []string
 	if task := upsSafeRecovered(ptQGet(sidecar, "active_task", nil), 200); task != "" {
 		bits = append(bits, "active_task: "+task)

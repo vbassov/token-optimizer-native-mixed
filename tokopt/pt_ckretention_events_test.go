@@ -12,11 +12,11 @@ func TestPtCheckpointEventMaxZeroKeepsTheLog(t *testing.T) {
 	for _, limit := range []string{"0", "-5"} {
 		e := &ptQEnv{cacheDir: t.TempDir(), lookup: func(string) (string, bool) { return limit, true }}
 		log := strings.Repeat("{}\n", 1500)
-		if err := os.WriteFile(e.checkpointEventLog(), []byte(log), 0o666); err != nil {
+		if err := os.WriteFile(checkpointEventLog(e), []byte(log), 0o666); err != nil {
 			t.Fatal(err)
 		}
-		e.rotateCheckpointEvents(false)
-		got, err := os.ReadFile(e.checkpointEventLog())
+		rotateCheckpointEvents(e, false)
+		got, err := os.ReadFile(checkpointEventLog(e))
 		if err != nil {
 			t.Fatal(err)
 		}

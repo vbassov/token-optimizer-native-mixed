@@ -60,8 +60,8 @@ func TestQualityCheckpointRestoreFallsBack(t *testing.T) {
 	dir := t.TempDir()
 	e := &ptQEnv{lookup: func(string) (string, bool) { return "", false }, claudeDir: dir,
 		cacheDir: filepath.Join(dir, "token-optimizer"), now: time.Now()}
-	full, _, ok1 := e.parseJSONLForQuality(path, nil)
-	fallback, _, ok2 := e.parseJSONLForQuality(path, noIdx)
+	full, _, ok1 := parseJSONLForQuality(e, path, nil)
+	fallback, _, ok2 := parseJSONLForQuality(e, path, noIdx)
 	if !ok1 || !ok2 || full == nil || fallback == nil {
 		t.Fatalf("parse: full ok=%v, with a damaged checkpoint ok=%v", ok1, ok2)
 	}

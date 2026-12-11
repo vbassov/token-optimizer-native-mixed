@@ -171,7 +171,7 @@ func colCtdMarkerPass(e *colEnv, db *sqlDB, maxFiles int, deadline float64, st *
 		colFail("counted_era_localtime")
 	}
 	eraEpoch := float64(eraUTC)
-	started := e.monotonic()
+	started := monotonic(e)
 	tables := colCtdTables(e)
 	processed := false
 	last, lastSet := cursor, cursorStr
@@ -192,7 +192,7 @@ func colCtdMarkerPass(e *colEnv, db *sqlDB, maxFiles int, deadline float64, st *
 		if maxFiles != colMarkerUnlimited && st.files >= maxFiles {
 			break
 		}
-		if deadline > 0 && e.monotonic()-started > deadline {
+		if deadline > 0 && monotonic(e)-started > deadline {
 			break
 		}
 		last, lastSet = sp, true
@@ -208,7 +208,7 @@ func colCtdMarkerPass(e *colEnv, db *sqlDB, maxFiles int, deadline float64, st *
 	}
 	colCtdCommit(db)
 	if !e.Quiet && st.rows > 0 {
-		e.print(fmt.Sprintf("[Token Optimizer] counted-cumulative marker backfill: %d file(s), %d marker row(s).",
+		colEnvPrint(e, fmt.Sprintf("[Token Optimizer] counted-cumulative marker backfill: %d file(s), %d marker row(s).",
 			st.files, st.rows))
 	}
 }

@@ -217,7 +217,7 @@ func ptQToolCallTarget(inp any) string {
 
 // firstTaskUserMessage is continuity._first_task_user_message: the first
 // user task text and its source id (id nil when missing).
-func (e *ptQEnv) firstTaskUserMessage(path string) (text string, id any, found bool) {
+func firstTaskUserMessage(e *ptQEnv, path string) (text string, id any, found bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", nil, false
@@ -266,7 +266,7 @@ func (e *ptQEnv) firstTaskUserMessage(path string) (text string, id any, found b
 		if !isDict || ptQGet(rec, "type", nil) != "user" || ptQTruthy(ptQGet(rec, "isSidechain", nil)) {
 			continue
 		}
-		t := stripSpace(e.taskUserText(rec))
+		t := stripSpace(taskUserText(e, rec))
 		if t == "" {
 			continue
 		}
@@ -292,9 +292,9 @@ func ptQNeedStr(v any, what string) string {
 
 // ptQExtractSessionState is continuity._extract_session_state(path) with the
 // default tail of 500 records. ok=false is Python's None.
-func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
+func extractSessionState(e *ptQEnv, path string) (state jsonObj, ok bool) {
 	const tailLines = 500
-	maxFiles := e.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_FILES", 10)
+	maxFiles := intEnv(e, "TOKEN_OPTIMIZER_CHECKPOINT_FILES", 10)
 	refused := false
 	redact := func(s string) string {
 		out, ok := ptQRedactIngest(s)
@@ -344,7 +344,7 @@ func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 		recType := ptQGet(record, "type", nil)
 
 		if recType == "user" {
-			text := redact(e.taskUserText(record))
+			text := redact(taskUserText(e, record))
 			if stripSpace(text) != "" {
 				lastUser = stripSpace(text)
 				userTexts = append(userTexts, ptQTextSrc{lastUser, ptQGet(record, "uuid", nil)})
@@ -526,10 +526,10 @@ func (e *ptQEnv) extractSessionState(path string) (state jsonObj, ok bool) {
 	}
 
 	var objective jsonObj
-	if objText, objID, found := e.firstTaskUserMessage(path); found {
+	if objText, objID, found := firstTaskUserMessage(e, path); found {
 		objective = jsonObj{{"text", redact(objText)}, {"source", jsonObj{{"kind", "user_message"}, {"id", objID}}}}
 	}
-	direction, constraints, dirOK := e.directionScan(path)
+	direction, constraints, dirOK := directionScan(e, path)
 	refused = refused || !dirOK
 
 	var changed []ptQChanged

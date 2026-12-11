@@ -66,8 +66,8 @@ type upsVerbosity struct {
 
 // upsVerbosityMinFill is _VERBOSITY_NUDGE_MIN_FILL (computed when measure is
 // imported; a clamped value prints a warning to the real stderr then).
-func (e *ptQEnv) upsVerbosityMinFill() int64 {
-	raw := e.intEnv("TOKEN_OPTIMIZER_VERBOSITY_MIN_FILL", 25)
+func upsVerbosityMinFill(e *ptQEnv) int64 {
+	raw := intEnv(e, "TOKEN_OPTIMIZER_VERBOSITY_MIN_FILL", 25)
 	if raw < 1 || raw > 74 {
 		ptQFail("TOKEN_OPTIMIZER_VERBOSITY_MIN_FILL outside 1-74 (a warning at measure import)")
 	}
@@ -75,10 +75,10 @@ func (e *ptQEnv) upsVerbosityMinFill() int64 {
 }
 
 // upsConciseStyleActive is subscription_audits.is_concise_output_style_active.
-func (e *ptQEnv) upsConciseStyleActive() bool {
+func upsConciseStyleActive(e *ptQEnv) bool {
 	var raw any
-	for _, p := range e.settingsEnvPaths() {
-		loaded := e.loadSettingsFile(p)
+	for _, p := range settingsEnvPaths(e) {
+		loaded := loadSettingsFile(e, p)
 		if loaded == nil {
 			continue
 		}
@@ -179,8 +179,8 @@ func upsRequestOutputs(path string) (before, outs []int64, ok bool) {
 
 // upsSavingsRowFor is trends._log_savings_event's planning (model=None,
 // cost_per_mtok=None) for an output-class event.
-func (e *ptQEnv) upsSavingsRowFor(eventType string, tokens int64, sid, detail string) *upsSavingsRow {
-	model, ok := e.resolveSessionModelTier12(sid)
+func upsSavingsRowFor(e *ptQEnv, eventType string, tokens int64, sid, detail string) *upsSavingsRow {
+	model, ok := resolveSessionModelTier12(e, sid)
 	if !ok {
 		m, ok := prrTrendsModel()
 		if !ok {
@@ -193,7 +193,7 @@ func (e *ptQEnv) upsSavingsRowFor(eventType string, tokens int64, sid, detail st
 	default:
 		model = "sonnet"
 	}
-	tables := e.upsPriceTables(e.pricingTier())
+	tables := ptQEnvUpsPriceTables(e, pricingTier(e))
 	card, has := tables.models[model]
 	if !has {
 		card = tables.models["sonnet"]
@@ -202,7 +202,7 @@ func (e *ptQEnv) upsSavingsRowFor(eventType string, tokens int64, sid, detail st
 	if !has {
 		rate = 15.0
 	}
-	if !e.trendsReadyOr("trends.db that _init_trends_db would still migrate or create", trendsAnyErr) {
+	if !trendsReadyOr(e, "trends.db that _init_trends_db would still migrate or create", trendsAnyErr) {
 		return nil // _log_savings_event's except Exception: no row
 	}
 	r := &upsSavingsRow{eventType: eventType, sid: sid, detail: detail, model: model, tokens: tokens,
@@ -246,7 +246,7 @@ func ptSavingsRow(eventType string, tokens int64, cost float64, sid string, uuid
 }
 
 // upsCalibrate plans _calibrate_prior_verbosity_nudges(session_id, filepath).
-func (e *ptQEnv) upsCalibrate(rawSID, filepath string, outputs func() ([]int64, []int64, bool)) *upsSavingsRow {
+func upsCalibrate(e *ptQEnv, rawSID, filepath string, outputs func() ([]int64, []int64, bool)) *upsSavingsRow {
 	if !ptQExists(filepath) {
 		return nil
 	}
@@ -258,7 +258,7 @@ func (e *ptQEnv) upsCalibrate(rawSID, filepath string, outputs func() ([]int64, 
 	if u := ptExtractSessionUUID(sid); u != "" {
 		uuid = u
 	}
-	if !e.trendsReadyOr("trends.db that _init_trends_db would still migrate or create", trendsAnyErr) {
+	if !trendsReadyOr(e, "trends.db that _init_trends_db would still migrate or create", trendsAnyErr) {
 		return nil // except Exception: return 0
 	}
 	path, ok := e.trendsDB()
@@ -360,14 +360,14 @@ func (e *ptQEnv) upsCalibrate(rawSID, filepath string, outputs func() ([]int64, 
 	n := int64(len(post))
 	detail := "calibrates_ts=" + srcTS + " post_turns=" + strconv.FormatInt(n, 10) +
 		" pre_avg_out=" + strconv.FormatInt(preAvg, 10) + " signed_delta=" + strconv.FormatInt(preAvg*n-sum, 10)
-	return e.upsSavingsRowFor("verbosity_steer_measured", measured, sid, detail)
+	return upsSavingsRowFor(e, "verbosity_steer_measured", measured, sid, detail)
 }
 
 // upsPlanVerbosity plans run_verbosity_steer for the hook payload (nil: it
 // writes and prints nothing).
-func (e *ptQEnv) upsPlanVerbosity(in map[string]any) *upsVerbosity {
+func upsPlanVerbosity(e *ptQEnv, in map[string]any) *upsVerbosity {
 	v := &upsVerbosity{e: e}
-	if e.upsConciseStyleActive() {
+	if upsConciseStyleActive(e) {
 		return nil
 	}
 	sessionID := ""
@@ -400,7 +400,7 @@ func (e *ptQEnv) upsPlanVerbosity(in map[string]any) *upsVerbosity {
 		}
 		filepath = p
 	}
-	v.cachePath = e.cachePathFor(filepath)
+	v.cachePath = cachePathFor(e, filepath)
 	var cached jsonObj
 	if ptQExists(v.cachePath) {
 		cached = ptQReadQualityCache(v.cachePath)
@@ -442,7 +442,7 @@ func (e *ptQEnv) upsPlanVerbosity(in map[string]any) *upsVerbosity {
 
 	calSID := sessionID
 	if calSID == "" {
-		calSID = e.envOr("CLAUDE_SESSION_ID")
+		calSID = envOr(e, "CLAUDE_SESSION_ID")
 	}
 	var before, outs []int64
 	read, readOK := false, false
@@ -453,7 +453,7 @@ func (e *ptQEnv) upsPlanVerbosity(in map[string]any) *upsVerbosity {
 		}
 		return before, outs, readOK
 	}
-	v.measured = e.upsCalibrate(calSID, filepath, outputs)
+	v.measured = upsCalibrate(e, calSID, filepath, outputs)
 
 	// From here a TypeError (a non-number in the cache) ends the call with "".
 	stop := func() *upsVerbosity { return v }
@@ -499,7 +499,7 @@ func (e *ptQEnv) upsPlanVerbosity(in map[string]any) *upsVerbosity {
 			"Answer in a focused and spartan way, as if the user has ADHD. Cut everything " +
 			"that is not the answer itself. Think as long as you need, and size code, " +
 			"diffs and file contents to the task."
-	case pyGE(fillN, pyI(e.upsVerbosityMinFill())):
+	case pyGE(fillN, pyI(upsVerbosityMinFill(e))):
 		effN, ok := ptQNumOf(eff)
 		if !ok {
 			return stop()
@@ -535,7 +535,7 @@ func (e *ptQEnv) upsPlanVerbosity(in map[string]any) *upsVerbosity {
 	}
 	detail := "fill=" + ptQFmt0f(fillN) + "% score=" + ptQFmt0f(scoreN) + " tier=" + tier +
 		" pre_avg_out=" + strconv.FormatInt(avg, 10) + " pre_turns=" + strconv.FormatInt(turns, 10) + " unit=req"
-	v.steer = e.upsSavingsRowFor("verbosity_steer", 0, calSID, detail)
+	v.steer = upsSavingsRowFor(e, "verbosity_steer", 0, calSID, detail)
 
 	// The cooldown fields, written back into the cache.
 	out := ptQDeepCopy(cached).(jsonObj)

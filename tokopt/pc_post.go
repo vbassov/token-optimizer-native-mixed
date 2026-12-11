@@ -102,8 +102,8 @@ func pcPlanPost(in map[string]any, now time.Time) *pcPost {
 	if s, isStr := in["hook_event_name"].(string); isStr && s == "PostCompact" {
 		t.post = true
 	}
-	t.pulse = e.planDaemonPulse(ptPluginRoot)
-	e.upsSelfHealNoop(ptPluginRoot)
+	t.pulse = planDaemonPulse(e, ptPluginRoot)
+	upsSelfHealNoop(e, ptPluginRoot)
 
 	sj, isStr := in["transcript_path"].(string)
 	if !isStr && pyTruthy(in["transcript_path"]) {
@@ -116,17 +116,17 @@ func pcPlanPost(in map[string]any, now time.Time) *pcPost {
 	if sj == "" || !ptQExists(sj) {
 		return t // filepath None: quality_cache computes and writes nothing
 	}
-	cachePath := e.cachePathFor(sj)
+	cachePath := cachePathFor(e, sj)
 	if _, err := os.Stat(cachePath); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			ptQFail("quality cache stat error")
 		}
 		t.bootstrap = true
 	}
-	t.plan = e.planQualityCacheBodyOpts(sj, cachePath, t.post)
-	t.msgs = e.planTickMessages(t.plan)
+	t.plan = planQualityCacheBodyOpts(e, sj, cachePath, t.post)
+	t.msgs = planTickMessages(e, t.plan)
 	t.planFollow()
-	e.tickCheckpoints(t.plan, t.finalResult, t.finalWrite, true) // a capture this port cannot build hands off now
+	tickCheckpoints(e, t.plan, t.finalResult, t.finalWrite, true) // a capture this port cannot build hands off now
 	return t
 }
 
@@ -173,14 +173,14 @@ func (t *pcPost) planFollow() {
 	// answers False.
 	initRaised := false
 	if path, ok := e.trendsDB(); ok && ptQExists(path) {
-		initRaised = !e.trendsReadyOr("_init_trends_db would migrate trends.db", trendsSQLite|trendsOSError)
+		initRaised = !trendsReadyOr(e, "_init_trends_db would migrate trends.db", trendsSQLite|trendsOSError)
 	}
 	f := &pcFollow{candidate: pyGT(delta, pyI(pcFollowMinDropPct)) && within, initRaised: initRaised}
 	f.result = ptQPyObjDel(ptQPyObjDel(result, "_nudge_fill_pct_at_fire"), "_nudge_fire_epoch")
 	if f.candidate {
-		window, _ := e.detectContextWindow()
+		window, _ := detectContextWindow(e)
 		recovered := ptQIntTrunc(pyDivN(pyMulN(pyI(window), delta), pyI(100)))
-		f.event = e.planCompressionEvent(ptQCompressionEvent{
+		f.event = planCompressionEvent(e, ptQCompressionEvent{
 			feature:        "quality_nudge",
 			originalText:   strings.Repeat(" ", int(max(0, recovered)*4)),
 			compressedText: "nudge_followthrough:fill=" + ptQStr(nf) + "->" + ptQStr(cur),
@@ -201,7 +201,7 @@ func (t *pcPost) execute(stdout, stderr io.Writer) {
 	r := &ptRun{stdout: stdout, stderr: stderr}
 	dl := startPtDeadline(pcPostBudgetS, stderr)
 	r.dl = dl
-	defer dl.cancel()
+	defer cancel(dl)
 	t.run(r, stdout, stderr)
 }
 
@@ -210,7 +210,7 @@ func (t *pcPost) run(r *ptRun, stdout, stderr io.Writer) {
 	e.redactStatus = r.redactStatus
 	remaining := r.dl.remaining
 	if t.pulse != nil {
-		e.runDaemonPulse(t.pulse, remaining)
+		runDaemonPulse(e, t.pulse, remaining)
 	}
 	if p == nil {
 		return
@@ -235,18 +235,18 @@ func (t *pcPost) run(r *ptRun, stdout, stderr io.Writer) {
 		r.redactStatus() // _log_compression_event's first redaction writes the status file
 	}
 	for _, ev := range t.msgs.events {
-		e.runCompressionEvent(ev)
+		runCompressionEvent(e, ev)
 	}
 	if t.msgs.secondWrite {
 		ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, t.msgs.result)
 	}
-	e.recordNudges(p.sessionID, t.msgs.nudges)
+	recordNudges(e, p.sessionID, t.msgs.nudges)
 	if t.msgs.stderr != "" {
 		_, _ = io.WriteString(stderr, t.msgs.stderr)
 	}
 	_, _ = io.WriteString(stdout, t.msgs.stdout)
 	t.runFollow(r)
-	e.tickCheckpoints(p, t.finalResult, t.finalWrite, false)
+	tickCheckpoints(e, p, t.finalResult, t.finalWrite, false)
 }
 
 // runFollow consumes the nudge fire state and credits the recovery.
@@ -258,17 +258,17 @@ func (t *pcPost) runFollow(r *ptRun) {
 	e, p := t.e, t.plan
 	credited := false
 	if f.candidate && !f.initRaised {
-		credited = e.checkpointRestoreCreditedRecently(p.sessionID)
+		credited = checkpointRestoreCreditedRecently(e, p.sessionID)
 	}
 	consumed := ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, f.result)
 	if f.candidate && !credited && consumed {
 		r.redactStatus()
-		e.runCompressionEvent(f.event)
+		runCompressionEvent(e, f.event)
 	}
 }
 
 // checkpointRestoreCreditedRecently is quality_archive._checkpoint_restore_credited_recently.
-func (e *ptQEnv) checkpointRestoreCreditedRecently(sessionID string) bool {
+func checkpointRestoreCreditedRecently(e *ptQEnv, sessionID string) bool {
 	if sessionID == "" {
 		return false
 	}
@@ -329,7 +329,7 @@ func (t *pcPost) lock(remaining func() float64, stderr io.Writer) *ptLease {
 // recentCompactBoundary is quality_archive._recent_compact_boundary(path): the
 // transcript's newest compact_boundary row is under 120 s old, so the
 // compaction PostCompact reports is already in the parse.
-func (e *ptQEnv) recentCompactBoundary(path string) bool {
+func recentCompactBoundary(e *ptQEnv, path string) bool {
 	f, err := os.Open(path)
 	if err != nil {
 		return false
@@ -364,7 +364,7 @@ func (e *ptQEnv) recentCompactBoundary(path string) bool {
 	if !found {
 		return false
 	}
-	ts := e.keepwarmEpoch(ptQGet(row, "timestamp", nil))
+	ts := keepwarmEpoch(e, ptQGet(row, "timestamp", nil))
 	if ts == nil {
 		return false
 	}

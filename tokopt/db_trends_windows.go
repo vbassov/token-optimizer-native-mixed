@@ -271,7 +271,7 @@ func dbTrendsFromJSONL(c *dbCtx, days int) jsonObj {
 		if len(bounds) > 0 {
 			date, first, last = bounds[len(bounds)-1], bounds[0], bounds[len(bounds)-1]
 		}
-		score, grade := e.colScoreSessionQuality(parsed)
+		score, grade := colScoreSessionQuality(&e, parsed)
 		sidechain := int64(0)
 		if colTruthy(colGet(parsed, "is_sidechain")) {
 			sidechain = 1

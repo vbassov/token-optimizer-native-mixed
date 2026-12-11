@@ -82,7 +82,7 @@ func TestRetentionBeyondInt64SecondsDeletesNothing(t *testing.T) {
 	}
 
 	e := &ptQEnv{cacheDir: dir, now: time.Now(), lookup: func(string) (string, bool) { return "999999999999999", true }}
-	e.cleanupQualityCache(false)
+	cleanupQualityCache(e, false)
 	if _, err := os.Stat(cached); err != nil {
 		t.Errorf("the quality cache was removed: %v", err)
 	}

@@ -153,9 +153,9 @@ func pfPlanRaw(payload any, milestone string, now time.Time) (j *pfJob, ok bool)
 		sidSrc = stem
 	}
 	sid := ptSanitizeSessionID(sidSrc)
-	cachePath := e.cachePathFor(file)
+	cachePath := cachePathFor(e, file)
 	result := ptQReadQualityCache(cachePath)
-	if e.cooldownRemaining(result, now) > 0 {
+	if cooldownRemaining(e, result, now) > 0 {
 		return nil, true
 	}
 	capV := ptQGet(result, "milestones_captured", []any{})
@@ -194,7 +194,7 @@ func pfPlanRaw(payload any, milestone string, now time.Time) (j *pfJob, ok bool)
 	}
 	j.args = ptQCaptureArgs{transcript: file, sessionID: sid, trigger: j.trigger(),
 		fillPct: pfModelFill(result), qualityScore: j.score, cache: onDisk, parseCold: true}
-	if e.compactCapture(j.args, true) == "" {
+	if compactCapture(e, j.args, true) == "" {
 		return nil, true // compact_capture returned None: nothing is recorded
 	}
 	var once sync.Once
@@ -233,7 +233,7 @@ func (j *pfJob) run() {
 	rdCustomReset()
 	if secs, on := pfBudgetSeconds(); on {
 		dl := startPtDeadline(secs, io.Discard) // the entry budget is silent (message=b"")
-		defer dl.cancel()
+		defer cancel(dl)
 	}
 	j.capture()
 }
@@ -241,7 +241,7 @@ func (j *pfJob) run() {
 // capture takes the checkpoint, then updates the cache; "" when none was taken.
 func (j *pfJob) capture() string {
 	e := j.e
-	cp := e.compactCapture(j.args, false)
+	cp := compactCapture(e, j.args, false)
 	if cp == "" {
 		return ""
 	}
@@ -269,7 +269,7 @@ func (j *pfJob) capture() string {
 	if j.score != nil {
 		result = jsonObjSet(result, "last_checkpoint_quality_score", pyRoundN(ptQMustNum(j.score), 1).value())
 	}
-	ptQWriteQualityCache(e.cacheDir, j.cachePath, e.throttleMarkerFor(j.cachePath), result)
+	ptQWriteQualityCache(e.cacheDir, j.cachePath, throttleMarkerFor(e, j.cachePath), result)
 	return cp
 }
 

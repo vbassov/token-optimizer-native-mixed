@@ -307,7 +307,7 @@ func ssDmn2EnsureToken(c *ssCtx) string {
 func ssDmn2EffectiveHost(c *ssCtx) string {
 	raw, ok := c.env.env("TOKEN_OPTIMIZER_DASHBOARD_HOST")
 	if !ok {
-		raw = c.env.envOr("TOKEN_OPTIMIZER_HOST")
+		raw = envOr(c.env, "TOKEN_OPTIMIZER_HOST")
 	}
 	if raw = stripSpace(raw); raw != "" {
 		switch raw {
@@ -548,7 +548,7 @@ func ssDmn2SchedulerRefused(c *ssCtx) bool {
 	if ssDmnSandboxed(c) {
 		return true
 	}
-	if stripSpace(c.env.envOr("TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
+	if stripSpace(envOr(c.env, "TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
 		return false
 	}
 	return ssDmn2JobPointsElsewhere(c) != ""
@@ -558,15 +558,15 @@ func ssDmn2SchedulerRefused(c *ssCtx) bool {
 
 // ssDmn2UserID is _compose_windows_user_id() ("" = None).
 func ssDmn2UserID(c *ssCtx) string {
-	user := stripSpace(c.env.envOr("USERNAME"))
+	user := stripSpace(envOr(c.env, "USERNAME"))
 	if user == "" {
-		parts := strings.Split(c.env.envOr("USERPROFILE"), `\`)
+		parts := strings.Split(envOr(c.env, "USERPROFILE"), `\`)
 		user = stripSpace(parts[len(parts)-1])
 	}
 	if user == "" {
 		return ""
 	}
-	domain, computer := stripSpace(c.env.envOr("USERDOMAIN")), stripSpace(c.env.envOr("COMPUTERNAME"))
+	domain, computer := stripSpace(envOr(c.env, "USERDOMAIN")), stripSpace(envOr(c.env, "COMPUTERNAME"))
 	if domain != "" && strings.ToUpper(domain) != strings.ToUpper(computer) {
 		return domain + `\` + user
 	}
@@ -790,7 +790,7 @@ func ssDmn2HealTaskAction(c *ssCtx, stopFirst, throttle bool) bool {
 var ssDmn2FloatRe = lazyRe(`^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$`)
 
 func ssDmn2FloatEnv(c *ssCtx, key string, def float64, defRepr string) float64 {
-	raw := stripSpace(c.env.envOr(key))
+	raw := stripSpace(envOr(c.env, key))
 	if raw == "" {
 		return def
 	}

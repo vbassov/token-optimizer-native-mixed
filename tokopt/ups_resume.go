@@ -36,12 +36,12 @@ const (
 
 // upsResumeKnobs is _RESUME_NAMED_TOPIC_BAR and _RESUME_RECENCY_CAP_MIN as
 // _float_env / _int_env read them: a value that does not parse keeps the default.
-func (e *ptQEnv) upsResumeKnobs() (topicBar, recencyMin float64) {
+func upsResumeKnobs(e *ptQEnv) (topicBar, recencyMin float64) {
 	topicBar, recencyMin = upsResumeTopicBar, upsResumeRecencyMin
-	if v, valid, sure := pyParseFloatStr(e.envOr("TOKEN_OPTIMIZER_RESUME_TOPIC_BAR")); valid && sure {
+	if v, valid, sure := pyParseFloatStr(envOr(e, "TOKEN_OPTIMIZER_RESUME_TOPIC_BAR")); valid && sure {
 		topicBar = v
 	}
-	if v, valid, sure := pyIntStr(e.envOr("TOKEN_OPTIMIZER_RESUME_RECENCY_MIN")); valid && sure {
+	if v, valid, sure := pyIntStr(envOr(e, "TOKEN_OPTIMIZER_RESUME_RECENCY_MIN")); valid && sure {
 		recencyMin = float64(v)
 	}
 	return topicBar, recencyMin
@@ -90,14 +90,14 @@ func upsResumeCuesOf(text string) upsCues {
 
 // upsPlanResume plans the resume branch for a prompt with a cwd: the job, or
 // nil for "no hint".
-func (e *ptQEnv) upsPlanResume(text, sid, sidSafe, cwd string, cps []ptQCheckpoint, cues upsCues) *upsContJob {
-	block, credit := e.upsResumeBlock(text, sidSafe, cwd, cps, cues)
+func upsPlanResume(e *ptQEnv, text, sid, sidSafe, cwd string, cps []ptQCheckpoint, cues upsCues) *upsContJob {
+	block, credit := upsResumeBlock(e, text, sidSafe, cwd, cps, cues)
 	if block == "" {
 		return nil
 	}
 	job := &upsContJob{hint: block, credit: credit, env: e}
 	tag := "resume-" + upsSHA1Hex(block)[:16]
-	if marker, ok := e.onceMarker(tag, sid); ok {
+	if marker, ok := onceMarker(e, tag, sid); ok {
 		if _, err := os.Lstat(marker); err == nil {
 			// An identical block was injected this session: only a credit is left.
 			if credit == nil {
@@ -114,15 +114,15 @@ func (e *ptQEnv) upsPlanResume(text, sid, sidSafe, cwd string, cps []ptQCheckpoi
 // upsResumeBlock is _continuity_resume_block(text, checkpoints, sid_safe, cwd):
 // the block ("" for none), after the savings credit of the session it
 // reconstructs was settled.
-func (e *ptQEnv) upsResumeBlock(text, sidSafe, cwd string, cps []ptQCheckpoint, cues upsCues) (string, *upsResumeBook) {
-	block, target := e.upsResumeBlockOf(text, sidSafe, cwd, cps, cues)
+func upsResumeBlock(e *ptQEnv, text, sidSafe, cwd string, cps []ptQCheckpoint, cues upsCues) (string, *upsResumeBook) {
+	block, target := upsResumeBlockOf(e, text, sidSafe, cwd, cps, cues)
 	if block == "" {
 		return "", nil
 	}
-	return block, e.upsCheckResumeCredit(target, block, sidSafe)
+	return block, upsCheckResumeCredit(e, target, block, sidSafe)
 }
 
-func (e *ptQEnv) upsResumeBlockOf(text, sidSafe, cwd string, cps []ptQCheckpoint, cues upsCues) (string, string) {
+func upsResumeBlockOf(e *ptQEnv, text, sidSafe, cwd string, cps []ptQCheckpoint, cues upsCues) (string, string) {
 	if cwd == "" {
 		return "", ""
 	}
@@ -139,14 +139,14 @@ func (e *ptQEnv) upsResumeBlockOf(text, sidSafe, cwd string, cps []ptQCheckpoint
 			if !strings.HasPrefix(upsLower(fn), cues.namedID) {
 				continue
 			}
-			if !upsInProject(e.readCheckpointSidecarSlim(cp.path), cwd) {
+			if !upsInProject(readCheckpointSidecarSlim(e, cp.path), cwd) {
 				continue
 			}
 			cpSid := upsFilenameSession(fn)
 			if cpSid == "" {
 				continue
 			}
-			if block := e.upsBuildLean(cpSid, text, cwd, footer); block != "" {
+			if block := upsBuildLean(e, cpSid, text, cwd, footer); block != "" {
 				return block, cpSid
 			}
 		}
@@ -165,11 +165,11 @@ func (e *ptQEnv) upsResumeBlockOf(text, sidSafe, cwd string, cps []ptQCheckpoint
 		if sidSafe != "" && sidSafe == ptQCheckpointSession(cp.filename) {
 			continue
 		}
-		sidecar := e.readCheckpointSidecarSlim(cp.path)
+		sidecar := readCheckpointSidecarSlim(e, cp.path)
 		if !upsInProject(sidecar, cwd) {
 			continue
 		}
-		same = append(same, scored{e.upsResumeTopicScore(text, cp.path), cp, sidecar})
+		same = append(same, scored{upsResumeTopicScore(e, text, cp.path), cp, sidecar})
 	}
 	if len(same) == 0 {
 		return "", ""
@@ -181,7 +181,7 @@ func (e *ptQEnv) upsResumeBlockOf(text, sidSafe, cwd string, cps []ptQCheckpoint
 		}
 	}
 	var chosen scored
-	topicBar, recencyMin := e.upsResumeKnobs()
+	topicBar, recencyMin := upsResumeKnobs(e)
 	if best >= topicBar {
 		sort.SliceStable(same, func(i, j int) bool {
 			if same[i].score != same[j].score {
@@ -197,7 +197,7 @@ func (e *ptQEnv) upsResumeBlockOf(text, sidSafe, cwd string, cps []ptQCheckpoint
 				chosen = s
 			}
 		}
-		ageMin := e.localNaive(e.now).Sub(chosen.cp.created).Seconds() / 60
+		ageMin := localNaive(e, e.now).Sub(chosen.cp.created).Seconds() / 60
 		if ageMin > recencyMin {
 			return "", ""
 		}
@@ -215,7 +215,7 @@ func (e *ptQEnv) upsResumeBlockOf(text, sidSafe, cwd string, cps []ptQCheckpoint
 	if sid == "" {
 		return "", ""
 	}
-	return e.upsBuildLean(sid, text, cwd, "conditional"), sid
+	return upsBuildLean(e, sid, text, cwd, "conditional"), sid
 }
 
 // upsFilenameSession is re.match(r"([0-9a-fA-F-]{8,})-\d{8}-\d{6}-", filename).group(1) ("" = None).
@@ -231,7 +231,7 @@ func upsFilenameSession(filename string) string {
 
 // upsResumeTopicScore is _resume_topic_score(text, checkpoint_path): the
 // precision of the prompt's residual topic words (resume cues removed).
-func (e *ptQEnv) upsResumeTopicScore(text, path string) float64 {
+func upsResumeTopicScore(e *ptQEnv, text, path string) float64 {
 	intent, pt, _ := upsResumeRegexps()
 	blank := func(*regexp2.Match) string { return " " }
 	residual := reSub(intent, upsLower(text), blank, 0)
@@ -293,7 +293,7 @@ func upsReprAll(items []string) []string {
 
 // upsSessionLogRow is _session_log_row(sid_safe): the newest session_log row
 // of the session, {} (nil) when there is none or the database cannot answer.
-func (e *ptQEnv) upsSessionLogRow(sidSafe string) map[string]any {
+func upsSessionLogRow(e *ptQEnv, sidSafe string) map[string]any {
 	path, ok := e.trendsDB()
 	if !ok {
 		ptQFail("snapshot dir this port cannot resolve")
@@ -327,29 +327,29 @@ func upsRowGet(row map[string]any, key string) any {
 
 // upsBuildLean is build_lean_resume_context(session_id, prompt_text=text, cwd=cwd,
 // footer_mode=footer) with the bound max_chars=3500.
-func (e *ptQEnv) upsBuildLean(sessionID, text, cwd, footerMode string) string {
+func upsBuildLean(e *ptQEnv, sessionID, text, cwd, footerMode string) string {
 	sidSafe := ptSanitizeSessionID(sessionID)
 	if sidSafe == "" {
 		return ""
 	}
 	var cp *ptQCheckpoint
-	for _, c := range e.listCheckpoints() {
+	for _, c := range listCheckpoints(e) {
 		if ptQCheckpointSession(c.filename) != sidSafe {
 			continue
 		}
-		if e.checkpointRestorable(c.path) {
+		if checkpointRestorable(e, c.path) {
 			cc := c
 			cp = &cc
 			break
 		}
 	}
-	log := e.upsSessionLogRow(sidSafe)
+	log := upsSessionLogRow(e, sidSafe)
 	if cp == nil && len(log) == 0 {
 		return ""
 	}
 	var sidecar jsonObj
 	if cp != nil {
-		sidecar = e.readCheckpointSidecar(cp.path)
+		sidecar = readCheckpointSidecar(e, cp.path)
 	}
 	cwdKeep := text != "" && cwd != ""
 	var keep map[string]bool
@@ -613,7 +613,7 @@ func upsToolsUsed(raw any) (string, bool) {
 }
 
 // upsProjectsGlob is projects_base.glob(f"*/{sid}.jsonl"): the newest match.
-func (e *ptQEnv) upsSessionTranscript(sidSafe string) string {
+func upsSessionTranscript(e *ptQEnv, sidSafe string) string {
 	matches, _ := filepath.Glob(filepath.Join(e.claudeDir, "projects", "*", sidSafe+".jsonl"))
 	best, bestM := "", time.Time{}
 	for _, m := range matches {

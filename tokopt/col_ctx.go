@@ -48,7 +48,7 @@ func colCtxFor(e *colEnv) *colCtxState {
 		return colCtxCur
 	}
 	wall := colTZWall(e.getenv("TZ")) // a TZ the C runtime reads itself
-	s := &colCtxState{e: e, tier: e.pricingTier()}
+	s := &colCtxState{e: e, tier: pricingTier(e.ptQEnv)}
 	ctx := &computeCtx{V: 1, Models: map[string]*priceCard{}}
 	ctx.Skills.OK, ctx.Skills.Names, ctx.Skills.NameToDir = colScanSkills(e)
 	ctx.TZ, ctx.TZMax = colTZTable(wall, e.now)

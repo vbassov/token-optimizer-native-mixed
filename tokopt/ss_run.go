@@ -85,8 +85,8 @@ func ssNativeTo(data []byte, plan hookPlan, now time.Time, stdout, stderr io.Wri
 	// The deadline stays armed through deliver and the bookings that follow
 	// it (as in pt_run.go and ups_run.go): a booking stuck on a busy trends.db
 	// is cut off by the deadline, which exits 0 inside the hooks.json timeout.
-	answer.deliver(stdout)
-	dl.cancel()
+	deliver(answer, stdout)
+	cancel(dl)
 	return true
 }
 
@@ -119,7 +119,7 @@ func (c *ssCtx) Warn(text string) { c.err.WriteString(text) }
 
 // budget is _runner_budget(default, hint): the fair share (seconds) of the
 // shared deadline for the subcommand starting now. hint < 0 is None.
-func (c *ssCtx) budget(def float64, hint int) float64 {
+func budget(c *ssCtx, def float64, hint int) float64 {
 	if hint >= 0 {
 		c.pending = hint
 	}
@@ -136,7 +136,7 @@ func (c *ssCtx) budget(def float64, hint int) float64 {
 }
 
 // source is hook_input.get("source"): present reports the key's presence.
-func (c *ssCtx) source() (v any, present bool) {
+func source(c *ssCtx) (v any, present bool) {
 	v, present = c.in["source"]
 	return
 }
@@ -162,20 +162,20 @@ func ssSourceWord(v any) string {
 }
 
 // isCompactStart is _is_compact_start.
-func (c *ssCtx) isCompactStart() bool {
+func isCompactStart(c *ssCtx) bool {
 	if v, has := c.in["is_compact"]; has && pyTruthy(v) {
 		return true
 	}
-	v, _ := c.source()
+	v, _ := source(c)
 	return ssSourceWord(v) == "compact"
 }
 
 // isContextReset is _is_context_reset_start.
-func (c *ssCtx) isContextReset() bool {
-	if c.isCompactStart() {
+func isContextReset(c *ssCtx) bool {
+	if isCompactStart(c) {
 		return true
 	}
-	v, _ := c.source()
+	v, _ := source(c)
 	return ssSourceWord(v) == "clear"
 }
 
@@ -185,11 +185,11 @@ type ssStep func(c *ssCtx)
 
 // isolate is _run_safely / a block's own try-except: a panic out of fn drops
 // what fn printed, logs why and lets the run go on.
-func (c *ssCtx) isolate(name string, fn ssStep) {
+func isolate(c *ssCtx, name string, fn ssStep) {
 	printed := c.out.String()
 	booked := 0
 	if c.answer != nil {
-		booked = c.answer.mark()
+		booked = mark(c.answer)
 	}
 	defer func() {
 		r := recover()
@@ -203,7 +203,7 @@ func (c *ssCtx) isolate(name string, fn ssStep) {
 		c.out.Reset()
 		c.out.WriteString(printed)
 		if c.answer != nil {
-			c.answer.drop(booked) // what fn booked goes with what it printed
+			drop(c.answer, booked) // what fn booked goes with what it printed
 		}
 		c.Warn("[Token Optimizer] skipped " + name + ": " + why + "\n")
 		rgRecordHandOff("sessionstart", "skip_"+ptQWhyCode(name)+":"+ptQWhyCode(why), c.now)
@@ -214,12 +214,12 @@ func (c *ssCtx) isolate(name string, fn ssStep) {
 
 // capture is _capture(name, fn): run fn with its stdout and stderr captured,
 // then keep the stdout for the envelope and the stderr for the log.
-func (c *ssCtx) capture(name string, fn ssStep) {
+func capture(c *ssCtx, name string, fn ssStep) {
 	c.out.Reset()
 	c.err.Reset()
-	c.answer.start()
-	c.isolate(name, fn)
-	c.answer.finish(c.out.String())
+	start(c.answer)
+	isolate(c, name, fn)
+	ptAnswerFinish(c.answer, c.out.String())
 	if s := c.err.String(); s != "" {
 		ssWriteDiagnostics(c.snap, "--- "+name+" ---\n"+s)
 	}
@@ -231,7 +231,7 @@ func (c *ssCtx) capture(name string, fn ssStep) {
 func ssRun(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Writer) (answer *ptAnswer, dl *ptDeadline, ok bool) {
 	defer func() {
 		if !ok && dl != nil {
-			dl.cancel() // a skip (or a panic) prints nothing: no late answer either
+			cancel(dl) // a skip (or a panic) prints nothing: no late answer either
 			dl = nil
 		}
 	}()
@@ -270,7 +270,7 @@ func ssRunBody(in map[string]any, plan hookPlan, now time.Time, stdout, stderr i
 		return nil, nil, false
 	}
 	c := &ssCtx{in: in, now: now, plan: plan, home: e.claudeDir, snap: snap, env: e, stderr: stderr}
-	isCompact, isReset := c.isCompactStart(), c.isContextReset()
+	isCompact, isReset := isCompactStart(c), isContextReset(c)
 	rdCustomReset() // one process = one run in Python
 
 	c.answer = newPtAnswer(ssEnvelope)
@@ -279,8 +279,8 @@ func ssRunBody(in map[string]any, plan hookPlan, now time.Time, stdout, stderr i
 
 	if !allowed {
 		// Bootstrap only: ensure-health writes the consent flags.
-		c.budget(8, 1)
-		c.capture("ensure-health", ssRequire("ensure-health", ssStepEnsureHealth))
+		budget(c, 8, 1)
+		capture(c, "ensure-health", ssRequire("ensure-health", ssStepEnsureHealth))
 		return c.answer, c.dl, true
 	}
 
@@ -291,21 +291,21 @@ func ssRunBody(in map[string]any, plan hookPlan, now time.Time, stdout, stderr i
 	if isCompact {
 		pending++
 	}
-	c.budget(8, pending)
+	budget(c, 8, pending)
 
-	c.capture("ensure-health", ssRequire("ensure-health", ssStepEnsureHealth))
-	c.capture("setup-budget-observation", ssRequire("setup-budget-observation", ssStepObserveBudget))
-	c.capture("quality-cache --force", ssRequire("quality-cache --force", ssStepQualityForce))
+	capture(c, "ensure-health", ssRequire("ensure-health", ssStepEnsureHealth))
+	capture(c, "setup-budget-observation", ssRequire("setup-budget-observation", ssStepObserveBudget))
+	capture(c, "quality-cache --force", ssRequire("quality-cache --force", ssStepQualityForce))
 	if isCompact {
-		c.capture("compact-restore --compact", ssRequire("compact-restore --compact", ssStepCompactRestore))
+		capture(c, "compact-restore --compact", ssRequire("compact-restore --compact", ssStepCompactRestore))
 	}
 	if isReset {
-		c.capture("read_cache --clear-compacted", ssRequire("read_cache --clear-compacted", ssStepClearCompacted))
+		capture(c, "read_cache --clear-compacted", ssRequire("read_cache --clear-compacted", ssStepClearCompacted))
 	}
-	c.capture("compact-restore --new-session-only", ssRequire("compact-restore --new-session-only", ssStepNewSession))
-	c.capture("codemap cleanup", ssRequire("codemap cleanup", ssStepCodemapCleanup))
-	c.capture("codemap hint", ssRequire("codemap hint", ssStepCodemapHint))
-	c.capture("routing-default", ssRequire("routing-default", ssStepRoutingDefault))
+	capture(c, "compact-restore --new-session-only", ssRequire("compact-restore --new-session-only", ssStepNewSession))
+	capture(c, "codemap cleanup", ssRequire("codemap cleanup", ssStepCodemapCleanup))
+	capture(c, "codemap hint", ssRequire("codemap hint", ssStepCodemapHint))
+	capture(c, "routing-default", ssRequire("routing-default", ssStepRoutingDefault))
 	return c.answer, c.dl, true
 }
 
@@ -360,7 +360,7 @@ func ssWriteDiagnostics(snap, text string) {
 // markRan is measure._mark_ran_this_session(tag, sid): refresh the marker
 // WITHOUT checking it. sid is the payload's value (any type); the port
 // reproduces the string / absent cases.
-func (c *ssCtx) markRan(tag string, sid any) {
+func markRan(c *ssCtx, tag string, sid any) {
 	var s string
 	switch v := sid.(type) {
 	case nil:
@@ -370,7 +370,7 @@ func (c *ssCtx) markRan(tag string, sid any) {
 	default:
 		ptQFail("session_id of an unusual type")
 	}
-	p, ok := c.env.onceMarker(tag, s)
+	p, ok := onceMarker(c.env, tag, s)
 	if !ok {
 		return
 	}

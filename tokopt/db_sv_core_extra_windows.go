@@ -414,14 +414,14 @@ func dbSvCoreFullBashFetchTotals(c *dbCtx, db *sqlDB, cutoff string, legacyRows 
 		if !isStr {
 			return false // fromisoformat(non-str): TypeError
 		}
-		a, st := c.Env.isoEpoch(s, true)
+		a, st := isoEpoch(c.Env, s, true)
 		if st == ptQISOUnsure {
 			ptQFail("db_sv_core_fetch_timestamp_unsure")
 		}
 		if st != ptQISOOK {
 			return false
 		}
-		b, st := c.Env.isoEpoch(firstTS, true)
+		b, st := isoEpoch(c.Env, firstTS, true)
 		if st == ptQISOUnsure {
 			ptQFail("db_sv_core_fetch_timestamp_unsure")
 		}

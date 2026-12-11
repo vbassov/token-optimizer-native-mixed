@@ -123,15 +123,15 @@ func runQuality(args []string) int {
 		if file == "" {
 			return unmeasurable("No session logs found. Run a Claude Code session first.", "")
 		}
-		result := ptQReadQualityCache(e.cachePathFor(file))
+		result := ptQReadQualityCache(cachePathFor(e, file))
 		version, _ := ptQNumOf(ptQGet(result, "score_version", nil))
 		name, _ := ptQGet(result, "session_file", nil).(string)
 		if version.float() != float64(ptQualityScoreVersion) || name != ptQPathName(file) {
-			qd, reason := e.parseJSONLForQualityRaw(file, nil)
+			qd, reason := parseJSONLForQualityRaw(e, file, nil)
 			if qd == nil {
 				return unmeasurable("Session log is unmeasurable.", reason)
 			}
-			result = e.computeQualityScoreRaw(qd, "")
+			result = computeQualityScoreRaw(e, qd, "")
 			result = jsonObjSet(result, "session_file", ptQPathName(file))
 			result = jsonObjSet(result, "total_messages", int64(len(qd.Messages)))
 			result = jsonObjSet(result, "decisions_found", int64(len(qd.Decisions)))

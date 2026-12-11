@@ -297,7 +297,7 @@ func pgCleanupPrepare(c *ssCtx, only bool) *pgCleanupPre {
 	pgReconcilePlan(c.env.claudeDir)
 	ssSCReadMarker(c)
 	p.retained = pgRetainedPaths(c)
-	c.env.localNaive(time.Now()) // TZ is refused here, not mid-run
+	localNaive(c.env, time.Now()) // TZ is refused here, not mid-run
 	return p
 }
 
@@ -504,7 +504,7 @@ func pgCleanupSettings(c *ssCtx, owner *pgCleanupOwner, dry bool) {
 		}
 		return
 	}
-	dir := filepath.Join(c.env.claudeDir, "_backups", "token-optimizer", c.env.localNaive(time.Now()).Format("20060102-150405"))
+	dir := filepath.Join(c.env.claudeDir, "_backups", "token-optimizer", localNaive(c.env, time.Now()).Format("20060102-150405"))
 	backed := ""
 	if src := ssSettingsPath(c); isFileFollow(src) && os.MkdirAll(dir, 0o777) == nil {
 		backed = pgBackupFile(src, dir) // _backup_settings_file(dir)

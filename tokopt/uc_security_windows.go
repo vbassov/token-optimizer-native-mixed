@@ -115,7 +115,7 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 		{"dashboard_html", ucFileInfo(filepath.Join(c.snap, "dashboard.html"))},
 		{"daemon_token", ucFileInfo(tokenPath)},
 		{"daemon_logs", ucDirInfo(logDir)},
-		{"config", ucFileInfo(c.env.configPath())},
+		{"config", ucFileInfo(configPath(c.env))},
 		{"checkpoint_events", ucFileInfo(filepath.Join(state, "checkpoint-events.jsonl"))},
 	}
 	consent := c.readConfigFlag("enterprise_consent_shown", false)
@@ -136,7 +136,7 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 		}
 	}
 
-	period := ptQGet(c.env.readSettingsJSON(), "cleanupPeriodDays", nil)
+	period := ptQGet(readSettingsJSON(c.env), "cleanupPeriodDays", nil)
 
 	var pid any
 	running := false
@@ -161,13 +161,13 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 		return none
 	}
 	retention := jsonObj{
-		{"checkpoint_days", c.env.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS", 7)},
-		{"checkpoint_max", c.env.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_MAX", 400)},
-		{"quality_cache_days", unlimited(c.env.intEnv("TOKEN_OPTIMIZER_QUALITY_CACHE_RETENTION_DAYS", 7), "unlimited")},
-		{"archive_hours", c.env.intEnv("TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", 24)},
-		{"trends_days", unlimited(c.env.intEnv("TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS", 0), "unlimited")},
+		{"checkpoint_days", intEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS", 7)},
+		{"checkpoint_max", intEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_MAX", 400)},
+		{"quality_cache_days", unlimited(intEnv(c.env, "TOKEN_OPTIMIZER_QUALITY_CACHE_RETENTION_DAYS", 7), "unlimited")},
+		{"archive_hours", intEnv(c.env, "TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", 24)},
+		{"trends_days", unlimited(intEnv(c.env, "TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS", 0), "unlimited")},
 		{"session_store_hours", ptStoreRetentionHours()},
-		{"checkpoint_event_max", c.env.intEnv("TOKEN_OPTIMIZER_CHECKPOINT_EVENT_MAX", 1000)},
+		{"checkpoint_event_max", intEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_EVENT_MAX", 1000)},
 	}
 
 	if asJSON {

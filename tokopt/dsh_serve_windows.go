@@ -681,7 +681,7 @@ func dshV5NativeRaw(name string, feat *ssV5Feature, enabled bool) (code int, pay
 		envVar, label = feat.envVar, feat.label
 	}
 	dmV5Status(c) // a dry read: an unsure status hands off before the write
-	if _, set := c.env.resolveFeatureEnv(envVar); set {
+	if _, set := resolveFeatureEnv(c.env, envVar); set {
 		return 409, dshV5Envmsg(label, envVar), true
 	}
 	done := false

@@ -181,7 +181,7 @@ func pgReconcilePlan(home string) *pgReconcile {
 
 // pgTimestamp is install_reconcile._timestamp(): %Y%m%d-%H%M%S-%f, local time.
 func pgTimestamp(c *ssCtx) string {
-	t := c.env.localNaive(time.Now())
+	t := localNaive(c.env, time.Now())
 	us := itoa64(int64(t.Nanosecond() / 1000))
 	return t.Format("20060102-150405") + "-" + strings.Repeat("0", 6-len(us)) + us
 }

@@ -365,8 +365,8 @@ func TestSnApplySafeReceiptsAndBackup(t *testing.T) {
 	if rows := avReceipts(r.x); len(rows) != 0 {
 		t.Errorf("receipts before any write: %v", rows)
 	}
-	r.appendReceipt(jsonObj{{"receipt_id", "r1"}, {"status", "pending"}})
-	r.appendReceipt(jsonObj{{"receipt_id", "r1"}, {"status", "complete"}})
+	appendReceipt(r, jsonObj{{"receipt_id", "r1"}, {"status", "pending"}})
+	appendReceipt(r, jsonObj{{"receipt_id", "r1"}, {"status", "complete"}})
 	rows := avReceipts(r.x)
 	if len(rows) != 2 {
 		t.Fatalf("receipts: %v", rows)
@@ -386,13 +386,13 @@ func TestSnApplySafeReceiptsAndBackup(t *testing.T) {
 	}
 
 	// no settings.json: no backup, no directory
-	if got := r.backupSettings(); got != "" {
+	if got := backupSettings(r); got != "" {
 		t.Errorf("backup of a missing file: %q", got)
 	}
 	snWrite(t, p, snMCPSettings)
-	first := r.backupSettings()
+	first := backupSettings(r)
 	snWrite(t, p, `{"changed": true}`)
-	second := r.backupSettings()
+	second := backupSettings(r)
 	if first == "" || second == "" || first == second {
 		t.Fatalf("backups: %q %q", first, second)
 	}
@@ -416,20 +416,20 @@ func TestSnApplySafeUndoRestoresOriginalBytes(t *testing.T) {
 	snWrite(t, p, original)
 	r := &avApplyRun{x: &avCtx{c: c}}
 
-	backup := r.backupSettings()
+	backup := backupSettings(r)
 	if backup == "" {
 		t.Fatal("no backup")
 	}
-	if !r.manageMCP("disable", "alpha") {
+	if !manageMCP(r, "disable", "alpha") {
 		t.Fatalf("disable refused: %s %s", c.out.String(), c.err.String())
 	}
 	if now, _ := snRead(t, p); now == original || !strings.Contains(now, dmDisabledMCPKey) {
 		t.Fatalf("settings not changed: %q", now)
 	}
-	r.appendReceipt(jsonObj{{"receipt_id", "r1"}, {"status", "complete"}, {"backup_path", backup},
+	appendReceipt(r, jsonObj{{"receipt_id", "r1"}, {"status", "complete"}, {"backup_path", backup},
 		{"items", []any{jsonObj{{"id", "unused_mcp:alpha"}, {"kind", "unused_mcp"}, {"ok", true}, {"undo_action", "enable"}}}}})
 
-	res := r.undo("r1")
+	res := undo(r, "r1")
 	if ok, _ := jsonObjGet(res, "ok"); ok != true {
 		t.Fatalf("undo failed: %s", jsonDumps(res, true, true))
 	}
@@ -439,7 +439,7 @@ func TestSnApplySafeUndoRestoresOriginalBytes(t *testing.T) {
 	snNoSettingsTemps(t, p)
 
 	// a second undo of the same receipt is refused and changes nothing
-	again := r.undo("r1")
+	again := undo(r, "r1")
 	if e, _ := jsonObjGet(again, "error"); e != "This receipt was already undone." {
 		t.Errorf("second undo: %s", jsonDumps(again, true, true))
 	}
@@ -453,15 +453,15 @@ func TestSnApplySafeUndoRefusals(t *testing.T) {
 	snWrite(t, p, `{"a": 1}`)
 	r := &avApplyRun{x: &avCtx{c: c}}
 
-	if res := r.undo("nope"); jsonDumps(res, true, true) != `{"error": "Receipt not found.", "ok": false}` {
+	if res := undo(r, "nope"); jsonDumps(res, true, true) != `{"error": "Receipt not found.", "ok": false}` {
 		t.Errorf("unknown receipt: %s", jsonDumps(res, true, true))
 	}
 
 	// a backup outside <snap>/apply-safe-backups is never trusted
 	outside := filepath.Join(t.TempDir(), "evil.json")
 	snWrite(t, outside, `{"hacked": true}`)
-	r.appendReceipt(jsonObj{{"receipt_id", "r2"}, {"status", "complete"}, {"backup_path", outside}, {"items", []any{}}})
-	res := r.undo("r2")
+	appendReceipt(r, jsonObj{{"receipt_id", "r2"}, {"status", "complete"}, {"backup_path", outside}, {"items", []any{}}})
+	res := undo(r, "r2")
 	if e, _ := jsonObjGet(res, "error"); e != "Settings backup is unavailable." {
 		t.Errorf("outside backup: %s", jsonDumps(res, true, true))
 	}
@@ -473,9 +473,9 @@ func TestSnApplySafeUndoRefusals(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(snap, "apply-safe-backups"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r.appendReceipt(jsonObj{{"receipt_id", "r3"}, {"status", "complete"},
+	appendReceipt(r, jsonObj{{"receipt_id", "r3"}, {"status", "complete"},
 		{"backup_path", filepath.Join(snap, "apply-safe-backups", "settings.json")}, {"items", []any{}}})
-	res = r.undo("r3")
+	res = undo(r, "r3")
 	if e, _ := jsonObjGet(res, "error"); e != "Settings backup is unavailable." {
 		t.Errorf("missing backup: %s", jsonDumps(res, true, true))
 	}
@@ -491,7 +491,7 @@ func TestSnApplySafeRestoreFormat(t *testing.T) {
 
 	// same meaning, other formatting: the backup's bytes come back
 	snWrite(t, p, "{\n  \"a\": 1,\n  \"b\": [\n    1,\n    2\n  ]\n}\n")
-	if !r.restoreFormat(backup) {
+	if !restoreFormat(r, backup) {
 		t.Fatal("restoreFormat returned false")
 	}
 	if got, _ := snRead(t, p); got != "{\"a\":   1,\r\n \"b\": [1,2]}" {
@@ -500,7 +500,7 @@ func TestSnApplySafeRestoreFormat(t *testing.T) {
 
 	// different meaning: left alone
 	snWrite(t, p, `{"a": 2}`)
-	_ = r.restoreFormat(backup)
+	_ = restoreFormat(r, backup)
 	if got, _ := snRead(t, p); got != `{"a": 2}` {
 		t.Errorf("a changed file was overwritten: %q", got)
 	}

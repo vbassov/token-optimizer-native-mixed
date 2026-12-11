@@ -60,10 +60,10 @@ func ptBook(f func()) {
 	f()
 }
 
-func (a *ptAnswer) lock()   { a.sem <- struct{}{} }
-func (a *ptAnswer) unlock() { <-a.sem }
+func lock(a *ptAnswer)   { a.sem <- struct{}{} }
+func unlock(a *ptAnswer) { <-a.sem }
 
-func (a *ptAnswer) tryLock(wait time.Duration) bool {
+func tryLock(a *ptAnswer, wait time.Duration) bool {
 	t := time.NewTimer(wait)
 	defer t.Stop()
 	select {
@@ -75,16 +75,16 @@ func (a *ptAnswer) tryLock(wait time.Duration) bool {
 }
 
 // start begins one handler: its bookings are held from here.
-func (a *ptAnswer) start() {
+func start(a *ptAnswer) {
 	a.pending = nil
 	ptHeld = a
 }
 
 // mark and drop let a runner discard the bookings of a step whose output it
 // threw away (SessionStart's isolate).
-func (a *ptAnswer) mark() int { return len(a.pending) }
+func mark(a *ptAnswer) int { return len(a.pending) }
 
-func (a *ptAnswer) drop(mark int) {
+func drop(a *ptAnswer, mark int) {
 	if mark < len(a.pending) {
 		a.pending = a.pending[:mark]
 	}
@@ -93,7 +93,7 @@ func (a *ptAnswer) drop(mark int) {
 // finish ends the running handler with what it said ("" = nothing). Its
 // bookings are written now when it said nothing, or wait for the answer that
 // carries its words.
-func (a *ptAnswer) finish(out string) {
+func ptAnswerFinish(a *ptAnswer, out string) {
 	held := a.pending
 	a.pending, ptHeld = nil, nil
 	if out == "" {
@@ -102,18 +102,18 @@ func (a *ptAnswer) finish(out string) {
 		}
 		return
 	}
-	a.lock()
+	lock(a)
 	a.parts = append(a.parts, out)
 	a.after = append(a.after, held...)
-	a.unlock()
+	unlock(a)
 }
 
 // deliver is the on-time answer: written once (unless the deadline already
 // did), then its bookings, when the write succeeded.
-func (a *ptAnswer) deliver(w io.Writer) {
-	a.lock()
+func deliver(a *ptAnswer, w io.Writer) {
+	lock(a)
 	if a.done {
-		a.unlock()
+		unlock(a)
 		return
 	}
 	a.done = true
@@ -124,7 +124,7 @@ func (a *ptAnswer) deliver(w io.Writer) {
 	}
 	after := a.after
 	a.after = nil
-	a.unlock()
+	unlock(a)
 	if err != nil {
 		return // the answer did not reach the host: nothing is booked for it
 	}
@@ -136,12 +136,12 @@ func (a *ptAnswer) deliver(w io.Writer) {
 // late is the deadline's answer, run on the timer goroutine just before the
 // process exits: what the finished handlers said, written once, then their
 // bookings, all within ptLateBudget.
-func (a *ptAnswer) late(w io.Writer) {
+func late(a *ptAnswer, w io.Writer) {
 	end := time.Now().Add(ptLateBudget)
-	if !a.tryLock(ptLateWait) {
+	if !tryLock(a, ptLateWait) {
 		return // an on-time write is still in progress: it owns the answer
 	}
-	defer a.unlock()
+	defer unlock(a)
 	if a.done {
 		return
 	}

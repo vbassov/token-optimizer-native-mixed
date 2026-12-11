@@ -32,9 +32,9 @@ func (l *paLedger) got() string {
 
 // paHandler runs one handler: it books, then says out.
 func paHandler(a *ptAnswer, l *paLedger, row, out string) {
-	a.start()
+	start(a)
 	ptBook(l.book(row))
-	a.finish(out)
+	ptAnswerFinish(a, out)
 }
 
 func TestAnswerOnTimeBooksAfterTheWrite(t *testing.T) {
@@ -50,12 +50,12 @@ func TestAnswerOnTimeBooksAfterTheWrite(t *testing.T) {
 		t.Fatalf("a handler that said nothing books at once; got %q", l.got())
 	}
 	var out strings.Builder
-	a.deliver(&out)
+	deliver(a, &out)
 	if out.String() != "A" || l.got() != "quiet,compress" {
 		t.Errorf("answer %q, bookings %q", out.String(), l.got())
 	}
-	a.late(&out) // the deadline after the answer: silent
-	a.deliver(&out)
+	late(a, &out) // the deadline after the answer: silent
+	deliver(a, &out)
 	if out.String() != "A" {
 		t.Errorf("answer printed twice: %q", out.String())
 	}
@@ -67,19 +67,19 @@ func TestAnswerAtTheDeadlineKeepsWhatFinishedHandlersSaid(t *testing.T) {
 	a := newPtAnswer(paJoin)
 	paHandler(a, l, "archive", "MCP")
 	// The next handler books, then runs past the deadline: it never finishes.
-	a.start()
+	start(a)
 	ptBook(l.book("cut-off"))
 
 	var out strings.Builder
-	a.late(&out)
+	late(a, &out)
 	if out.String() != "MCP" {
 		t.Errorf("late answer %q, want the finished handler's", out.String())
 	}
 	if l.got() != "archive" {
 		t.Errorf("bookings %q: the finished handler's only", l.got())
 	}
-	a.finish("late words") // the cut-off handler returns as the process ends
-	a.deliver(&out)
+	ptAnswerFinish(a, "late words") // the cut-off handler returns as the process ends
+	deliver(a, &out)
 	if out.String() != "MCP" || l.got() != "archive" {
 		t.Errorf("after the deadline: answer %q, bookings %q", out.String(), l.got())
 	}
@@ -98,7 +98,7 @@ func TestAnswerThatIsNotWrittenBooksNothing(t *testing.T) {
 	l := &paLedger{}
 	a := newPtAnswer(paJoin)
 	paHandler(a, l, "compress", "A")
-	a.deliver(paFailWriter{})
+	deliver(a, paFailWriter{})
 	if l.got() != "" {
 		t.Errorf("booked %q for an answer the host never got", l.got())
 	}
@@ -111,7 +111,7 @@ func TestAnswerThatIsNotWrittenBooksNothing(t *testing.T) {
 	stuck := paStuckWriter{make(chan struct{})}
 	defer close(stuck.release)
 	start := time.Now()
-	b.late(stuck)
+	late(b, stuck)
 	if took := time.Since(start); took > ptLateBudget+200*time.Millisecond {
 		t.Errorf("late answer took %v, budget %v", took, ptLateBudget)
 	}
@@ -127,16 +127,16 @@ func TestAnswerLateBookingPanicIsContained(t *testing.T) {
 	defer func() { ptHeld = nil }()
 	l := &paLedger{}
 	a := newPtAnswer(paJoin)
-	a.start()
+	start(a)
 	ptBook(func() { ptQFail("booking refused") })
 	ptBook(l.book("after-panic"))
-	a.finish("A")
+	ptAnswerFinish(a, "A")
 	// The overrunning handler keeps working on the main goroutine meanwhile.
-	a.start()
+	start(a)
 	ptBook(l.book("cut-off"))
 	var out strings.Builder
-	a.late(&out)
-	a.finish("")
+	late(a, &out)
+	ptAnswerFinish(a, "")
 	if out.String() != "A" || !strings.Contains(l.got(), "after-panic") {
 		t.Errorf("answer %q, bookings %q", out.String(), l.got())
 	}
@@ -146,14 +146,14 @@ func TestAnswerDropsTheBookingsOfAStepWhoseOutputWasThrownAway(t *testing.T) {
 	defer func() { ptHeld = nil }()
 	l := &paLedger{}
 	a := newPtAnswer(paJoin)
-	a.start()
+	start(a)
 	ptBook(l.book("kept"))
-	m := a.mark()
+	m := mark(a)
 	ptBook(l.book("dropped"))
-	a.drop(m)
-	a.finish("text")
+	drop(a, m)
+	ptAnswerFinish(a, "text")
 	var out strings.Builder
-	a.deliver(&out)
+	deliver(a, &out)
 	if l.got() != "kept" {
 		t.Errorf("bookings %q", l.got())
 	}

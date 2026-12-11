@@ -272,9 +272,9 @@ func dkKwFixed2(f float64) string {
 
 // kwSetFlag is keepwarm_auto._set_flag(facade, enabled).
 func (c *dkModCtx) kwSetFlag(on bool) {
-	_ = c.e.readConfigFlag("keepwarm_auto", false)
+	_ = readConfigFlag(c.e.ptQEnv, "keepwarm_auto", false)
 	(&ssCtx{env: c.e.ptQEnv}).writeConfigFlag("keepwarm_auto", on)
-	if c.e.readConfigFlag("keepwarm_auto", nil) != on {
+	if readConfigFlag(c.e.ptQEnv, "keepwarm_auto", nil) != on {
 		dkModRaise("OSError") // Keep-warm preference could not be saved
 	}
 }

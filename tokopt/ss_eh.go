@@ -63,8 +63,8 @@ var ssEHOrder = []string{
 func init() {
 	ssStepEnsureHealth = func(c *ssCtx) {
 		// _sub_ensure_health
-		c.markRan("ensure-health", c.in["session_id"])
-		if c.budget(8, -1) < 0.1 {
+		markRan(c, "ensure-health", c.in["session_id"])
+		if budget(c, 8, -1) < 0.1 {
 			c.Warn("[Token Optimizer] insufficient time budget; skipping ensure-health\n")
 			return
 		}
@@ -78,7 +78,7 @@ func init() {
 // ssEHRun runs one registered block; one that fails or is not registered is
 // skipped on its own.
 func ssEHRun(c *ssCtx, key string) {
-	c.isolate(key, func(c *ssCtx) {
+	isolate(c, key, func(c *ssCtx) {
 		fn, ok := ssEHBlocks[key]
 		if !ok {
 			ptQFail("eh_unported_" + strings.ReplaceAll(key, "-", "_"))

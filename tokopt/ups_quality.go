@@ -55,10 +55,10 @@ type upsTick struct {
 // native tick is not certain.
 // steerCache is the quality cache the verbosity steer rewrites just before
 // this call ("" = none): its fresh mtime throttles the tick.
-func (e *ptQEnv) upsPlanTick(in map[string]any, steerCache string) *upsTick {
+func upsPlanTick(e *ptQEnv, in map[string]any, steerCache string) *upsTick {
 	t := &upsTick{e: e}
-	t.pulse = e.planDaemonPulse(ptPluginRoot)
-	t.selfHeal = e.upsSelfHealNoop(ptPluginRoot)
+	t.pulse = planDaemonPulse(e, ptPluginRoot)
+	t.selfHeal = upsSelfHealNoop(e, ptPluginRoot)
 
 	sj, isStr := in["transcript_path"].(string)
 	byID, forced := false, false
@@ -93,7 +93,7 @@ func (e *ptQEnv) upsPlanTick(in map[string]any, steerCache string) *upsTick {
 		// writes anything, and so does the recovery run that follows.
 		return t
 	}
-	cachePath := e.cachePathFor(sj)
+	cachePath := cachePathFor(e, sj)
 	if forced {
 		t.planBootByIdentity(in, sj, cachePath) // before the throttle: --force ignores it
 	}
@@ -117,8 +117,8 @@ func (e *ptQEnv) upsPlanTick(in map[string]any, steerCache string) *upsTick {
 			return t // throttled: quality_cache returns None
 		}
 	}
-	t.plan = e.planQualityCacheBody(sj, cachePath)
-	t.msgs = e.planTickMessages(t.plan)
+	t.plan = planQualityCacheBody(e, sj, cachePath)
+	t.msgs = planTickMessages(e, t.plan)
 	t.planWarn()
 	if t.bootstrap && !byID { // by identity the recovery check reads the global cache (planned above)
 		t.planBootRetry(in)
@@ -133,7 +133,7 @@ func (e *ptQEnv) upsPlanTick(in map[string]any, steerCache string) *upsTick {
 // not judge here: whenever settings.json exists it answers true and the run
 // phase runs the self-heal (upsRunSelfHeal; the quality-cache gate's version
 // of the self-heal differs, so selfHealIsNoop is not used).
-func (e *ptQEnv) upsSelfHealNoop(pluginRoot string) (run bool) {
+func upsSelfHealNoop(e *ptQEnv, pluginRoot string) (run bool) {
 	resolved, err := rpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
 	if err != nil {
 		ptQFail("measure.py path that Path.resolve may spell differently")
@@ -276,18 +276,18 @@ func (t *upsTick) planWarn() {
 	if pressure != "normal" {
 		t.warnStderr = "[Token Optimizer] Suppressed quality_warning (context pressure: " + pressure + ")\n"
 	} else {
-		tel := e.absoluteContextTokens(p.qd, p.sessionID)
+		tel := absoluteContextTokens(e, p.qd, p.sessionID)
 		sizeOK := tel != nil && tel.tokens >= ptQSizeNudgeMinTokens
 		scoreText := jsonDumps(res0(res, "score"), true, false)
 		switch {
 		case pyLT(sn, pyI(50)) && sizeOK:
 			t.warnStdout = "[Token Optimizer] Quality " + scoreText + "/100 (critical). /clear with checkpoint.\n"
-			t.warnRows = e.upsNudgeRows(p, tel, "fresh_session")
+			t.warnRows = upsNudgeRows(e, p, tel, "fresh_session")
 		case pyLT(sn, pyI(50)):
 			t.warnStdout = "[Token Optimizer] Quality " + scoreText + "/100 (critical).\n"
 		case sizeOK:
 			t.warnStdout = "[Token Optimizer] Quality " + scoreText + "/100. /compact.\n"
-			t.warnRows = e.upsNudgeRows(p, tel, "compact_tip")
+			t.warnRows = upsNudgeRows(e, p, tel, "compact_tip")
 		default:
 			t.warnStdout = "[Token Optimizer] Quality " + scoreText + "/100.\n"
 		}
@@ -299,13 +299,13 @@ func res0(o jsonObj, key string) any { return ptQGet(o, key, nil) }
 
 // upsNudgeRows is nudge_followthrough.record_emitted for one kind (the model
 // lookup and _init_trends_db run even when no row follows).
-func (e *ptQEnv) upsNudgeRows(p *ptQCachePlan, tel *ptQAbsTokens, kind string) []ptQNudgeRow {
-	model := e.resolveSessionModel(p.sessionID) // its trends tier has its own except
+func upsNudgeRows(e *ptQEnv, p *ptQCachePlan, tel *ptQAbsTokens, kind string) []ptQNudgeRow {
+	model := resolveSessionModel(e, p.sessionID) // its trends tier has its own except
 	var tokens any
 	if tel != nil {
 		tokens = tel.tokens
 	}
-	return e.nudgeRows(p.sessionID, []string{kind}, tokens, model, p.filepath)
+	return nudgeRows(e, p.sessionID, []string{kind}, tokens, model, p.filepath)
 }
 
 // run is _sub_quality_cache_warn's body: its stdout, and its stderr text
@@ -321,7 +321,7 @@ func (t *upsTick) runWarn(r *ptRun, stderr *strings.Builder) string {
 	e.redactStatus = r.redactStatus
 	remaining := r.dl.remaining
 	if t.pulse != nil {
-		e.runDaemonPulse(t.pulse, remaining)
+		runDaemonPulse(e, t.pulse, remaining)
 	}
 	t.upsRunSelfHeal(r.snap)
 	if t.plan == nil {
@@ -346,23 +346,23 @@ func (t *upsTick) runWarn(r *ptRun, stderr *strings.Builder) string {
 		r.redactStatus() // _log_compression_event's first redaction writes the status file
 	}
 	for _, ev := range t.msgs.events {
-		e.runCompressionEvent(ev)
+		runCompressionEvent(e, ev)
 	}
 	if t.msgs.secondWrite {
 		ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, t.msgs.result)
 	}
-	e.recordNudges(p.sessionID, t.msgs.nudges)
+	recordNudges(e, p.sessionID, t.msgs.nudges)
 	stderr.WriteString(t.msgs.stderr)
 	out := t.msgs.stdout
 	if t.warnFired {
 		stderr.WriteString(t.warnStderr)
 		out += t.warnStdout
-		e.recordNudges(p.sessionID, t.warnRows)
+		recordNudges(e, p.sessionID, t.warnRows)
 		ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, t.warnResult)
 	}
 	// Progressive and milestone checkpoints, after the prints, before the
 	// lease is released.
-	e.tickCheckpoints(p, t.finalResult, t.finalWrite, false)
+	tickCheckpoints(e, p, t.finalResult, t.finalWrite, false)
 	return out
 }
 
@@ -370,7 +370,7 @@ func (t *upsTick) runWarn(r *ptRun, stderr *strings.Builder) string {
 // capture this port cannot build hands off before anything is written.
 func (t *upsTick) dryCheckpoints() {
 	if t.plan != nil {
-		t.e.tickCheckpoints(t.plan, t.finalResult, t.finalWrite, true)
+		tickCheckpoints(t.e, t.plan, t.finalResult, t.finalWrite, true)
 	}
 }
 

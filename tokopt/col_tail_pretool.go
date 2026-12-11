@@ -186,13 +186,13 @@ func colTailWalk(e *colEnv, c *dbCtx, progress jsonObj, start, end string, budge
 	if _, has := jsonObjGet(metrics, "model_classes"); !has {
 		metrics = append(metrics, jsonKV{"model_classes", jsonObj{}})
 	}
-	deadline := e.monotonic() + budget
+	deadline := monotonic(e) + budget
 	cursor := colPyInt(colGet(progress, "cursor"))
 	if cursor < 0 {
 		colFail("pretool_cursor_negative")
 	}
 	var ledger *colTailLedger
-	for cursor < int64(len(files)) && e.monotonic() < deadline {
+	for cursor < int64(len(files)) && monotonic(e) < deadline {
 		fp := files[cursor]
 		cursor++
 		uuid := colCanonicalSessionUUID(fp)

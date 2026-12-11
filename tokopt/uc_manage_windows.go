@@ -139,7 +139,7 @@ func runPricingTier(args []string) int {
 			c.Print("[Token Optimizer] Pricing tier set to: " + label.(string))
 			return 0
 		}
-		current := c.env.pricingTier() // _load_pricing_tier(): always a known tier
+		current := pricingTier(c.env) // _load_pricing_tier(): always a known tier
 		label, _ := jsonObjGet(tiers, current)
 		c.Print("\n  Current pricing tier: " + label.(string))
 		c.Print("\n  Available tiers:")

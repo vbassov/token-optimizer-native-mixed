@@ -96,7 +96,7 @@ func flLeftoverStateMinAge() time.Duration {
 func (c *flCtx) leftovers() {
 	flSwallow(func() {
 		cfg := ""
-		flSwallow(func() { cfg = filepath.Dir(flEnv().configPath()) })
+		flSwallow(func() { cfg = filepath.Dir(configPath(flEnv())) })
 		now := time.Now()
 		stop := now.Add(flLeftoverBudget)
 		if !c.end.IsZero() && c.end.Before(stop) {

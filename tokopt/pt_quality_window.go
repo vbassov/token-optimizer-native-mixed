@@ -131,7 +131,7 @@ func jsonObjSet(o jsonObj, key string, v any) jsonObj {
 // ---- settings env (lifecycle._settings_env_value) ---------------------------------
 
 // loadSettingsFile is _load_settings_file: the dict, or nil.
-func (e *ptQEnv) loadSettingsFile(path string) jsonObj {
+func loadSettingsFile(e *ptQEnv, path string) jsonObj {
 	f := ptQReadJSON(path, false)
 	if f.state != jsonFileOK {
 		return nil
@@ -140,7 +140,7 @@ func (e *ptQEnv) loadSettingsFile(path string) jsonObj {
 	return o
 }
 
-func (e *ptQEnv) settingsEnvPaths() []string {
+func settingsEnvPaths(e *ptQEnv) []string {
 	var out []string
 	if e.cwd != "" {
 		out = append(out, filepath.Join(e.cwd, ".claude", "settings.local.json"),
@@ -163,9 +163,9 @@ func ptQEnvStr(v any) string {
 }
 
 // settingsEnvValue is _settings_env_value(var) (ok=false: None).
-func (e *ptQEnv) settingsEnvValue(name string) (string, bool) {
-	for _, p := range e.settingsEnvPaths() {
-		loaded := e.loadSettingsFile(p)
+func settingsEnvValue(e *ptQEnv, name string) (string, bool) {
+	for _, p := range settingsEnvPaths(e) {
+		loaded := loadSettingsFile(e, p)
 		if loaded == nil {
 			continue
 		}
@@ -185,16 +185,16 @@ func (e *ptQEnv) settingsEnvValue(name string) (string, bool) {
 }
 
 // resolveFeatureEnv is _resolve_feature_env(var) (ok=false: None).
-func (e *ptQEnv) resolveFeatureEnv(name string) (string, bool) {
+func resolveFeatureEnv(e *ptQEnv, name string) (string, bool) {
 	if v, ok := e.env(name); ok {
 		return v, true
 	}
-	return e.settingsEnvValue(name)
+	return settingsEnvValue(e, name)
 }
 
 // intEnv is _int_env(key, default): an invalid value warns on stderr and gives
 // the default. A value beyond int64 is clamped to ±2**53.
-func (e *ptQEnv) intEnv(key string, def int64) int64 {
+func intEnv(e *ptQEnv, key string, def int64) int64 {
 	raw, _ := e.env(key)
 	raw = stripSpace(raw)
 	if raw == "" {
@@ -365,7 +365,7 @@ func ptClaudeModelWindow(modelStr string) int64 {
 // contextWindowForModelStr is _context_window_for_model_str (nil: None). An
 // explicit TOKEN_OPTIMIZER_CONTEXT_SIZE int is returned as is (0 and
 // negatives included).
-func (e *ptQEnv) contextWindowForModelStr(model *string) *int64 {
+func contextWindowForModelStr(e *ptQEnv, model *string) *int64 {
 	if v, _ := e.env("CLAUDE_CODE_DISABLE_1M_CONTEXT"); v == "1" {
 		w := int64(200_000)
 		return &w
@@ -400,17 +400,17 @@ func (e *ptQEnv) contextWindowForModelStr(model *string) *int64 {
 // modelContextWindow is _context_window_for_model_str(model) for callers
 // outside the scorer (the transcript parser's "model_context_window"):
 // ok=false when this port cannot be sure.
-func (e *ptQEnv) modelContextWindow(model *string) (*int64, bool) {
-	w, err := skipValue(func() *int64 { return e.contextWindowForModelStr(model) })
+func modelContextWindow(e *ptQEnv, model *string) (*int64, bool) {
+	w, err := skipValue(func() *int64 { return contextWindowForModelStr(e, model) })
 	return w, err == nil
 }
 
 // detectContextWindow is detect_context_window() (module-cached).
-func (e *ptQEnv) detectContextWindow() (int64, string) {
+func detectContextWindow(e *ptQEnv) (int64, string) {
 	if e.ctxWin != nil {
 		return e.ctxWin.size, e.ctxWinSrc
 	}
-	size, src := e.detectContextWindowUncached()
+	size, src := detectContextWindowUncached(e)
 	e.ctxWin, e.ctxWinSrc = &ptQCtxWindow{size}, src
 	return size, src
 }
@@ -422,9 +422,9 @@ func ptQWindowLabel(w int64) string {
 	return "200K"
 }
 
-func (e *ptQEnv) detectContextWindowUncached() (int64, string) {
-	disable, _ := e.resolveFeatureEnv("CLAUDE_CODE_DISABLE_1M_CONTEXT")
-	ctxRaw, _ := e.resolveFeatureEnv("TOKEN_OPTIMIZER_CONTEXT_SIZE")
+func detectContextWindowUncached(e *ptQEnv) (int64, string) {
+	disable, _ := resolveFeatureEnv(e, "CLAUDE_CODE_DISABLE_1M_CONTEXT")
+	ctxRaw, _ := resolveFeatureEnv(e, "TOKEN_OPTIMIZER_CONTEXT_SIZE")
 	ctxRaw = stripSpace(ctxRaw)
 	d := stripSpace(disable)
 	if ptQASCII(d) {
@@ -506,7 +506,7 @@ func ptQRetiredNote(model string) string {
 }
 
 // configuredModelString is _configured_model_string().
-func (e *ptQEnv) configuredModelString() string {
+func configuredModelString(e *ptQEnv) string {
 	for _, name := range []string{"CLAUDE_MODEL", "ANTHROPIC_MODEL"} {
 		v, _ := e.env(name)
 		if v = ptQLower(stripSpace(v)); v != "" {
@@ -561,13 +561,13 @@ func ptPlain46Family(model *string) string {
 
 // promotePlain46Window is _promote_plain_46_window: (window, source or "",
 // inferred_from_tokens).
-func (e *ptQEnv) promotePlain46Window(model *string, window int64, contextTokens *pyNum) (int64, string, bool) {
+func promotePlain46Window(e *ptQEnv, model *string, window int64, contextTokens *pyNum) (int64, string, bool) {
 	family := ptPlain46Family(model)
 	if family == "" || window >= 1_000_000 {
 		return window, "", false
 	}
 	withSuffix := stripSpace(*model) + "[1m]"
-	pp := e.contextWindowForModelStr(&withSuffix)
+	pp := contextWindowForModelStr(e, &withSuffix)
 	if pp == nil {
 		ptQFail("unreachable: no window for a non-empty model")
 	}
@@ -575,7 +575,7 @@ func (e *ptQEnv) promotePlain46Window(model *string, window int64, contextTokens
 	if promoted <= window {
 		return window, "", false
 	}
-	configured := e.configuredModelString()
+	configured := configuredModelString(e)
 	if strings.Contains(configured, "[1m]") {
 		c := reMatch(ptQModelIDRe(), ptQDropDateSuffix(stripSpace(strings.ReplaceAll(configured, "[1m]", ""))))
 		if c != nil {
@@ -775,14 +775,14 @@ type ptQCompactWindow struct {
 }
 
 // compactWindowEnv is _compact_window_env(): (value, present) per variable.
-func (e *ptQEnv) compactWindowEnv() (win string, hasWin bool, pct string, hasPct bool) {
-	win, hasWin = e.resolveFeatureEnv("CLAUDE_CODE_AUTO_COMPACT_WINDOW")
-	pct, hasPct = e.resolveFeatureEnv("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE")
+func compactWindowEnv(e *ptQEnv) (win string, hasWin bool, pct string, hasPct bool) {
+	win, hasWin = resolveFeatureEnv(e, "CLAUDE_CODE_AUTO_COMPACT_WINDOW")
+	pct, hasPct = resolveFeatureEnv(e, "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE")
 	return
 }
 
 // readSettingsJSON is _read_settings_json()[0], made a dict.
-func (e *ptQEnv) readSettingsJSON() jsonObj {
+func readSettingsJSON(e *ptQEnv) jsonObj {
 	f := ptQReadJSON(filepath.Join(e.claudeDir, "settings.json"), true)
 	if f.state != jsonFileOK {
 		return jsonObj{}
@@ -795,15 +795,15 @@ func (e *ptQEnv) readSettingsJSON() jsonObj {
 
 // resolveCompactWindow is _resolve_compact_window(model) with the live env
 // and settings.json.
-func (e *ptQEnv) resolveCompactWindow(model *string) ptQCompactWindow {
-	rawEnv, hasEnv, rawPct, hasPct := e.compactWindowEnv()
-	settings := e.readSettingsJSON()
+func resolveCompactWindow(e *ptQEnv, model *string) ptQCompactWindow {
+	rawEnv, hasEnv, rawPct, hasPct := compactWindowEnv(e)
+	settings := readSettingsJSON(e)
 
 	var modelWindow int64
-	if mw := e.contextWindowForModelStr(model); mw != nil && *mw != 0 {
+	if mw := contextWindowForModelStr(e, model); mw != nil && *mw != 0 {
 		modelWindow = *mw
 	} else {
-		modelWindow, _ = e.detectContextWindow()
+		modelWindow, _ = detectContextWindow(e)
 	}
 	defaultTokens := modelWindow
 	defaultSource := "default (model window " + strconv.FormatInt(modelWindow, 10) + ")"
@@ -957,15 +957,15 @@ type ptQThreshold struct {
 // toolCallWarnThresholds is _tool_call_warn_thresholds() (via
 // _scaled_tool_call_thresholds; detect_context_window has already
 // succeeded once in compute_quality_score, so its except never fires).
-func (e *ptQEnv) toolCallWarnThresholds() []ptQThreshold {
-	ctx, _ := e.detectContextWindow()
+func toolCallWarnThresholds(e *ptQEnv) []ptQThreshold {
+	ctx, _ := detectContextWindow(e)
 	if ctx > 1_000_000_000_000 {
 		ptQFail("context window too large for the threshold scaling")
 	}
 	base := pyDivN(pyI(ctx), pyI(200_000)).f
 	scale := pyMaxN(pyFl(1.0), pyFl(ptPyPow(base, 1.3)))
-	warn := e.intEnv("TOKEN_OPTIMIZER_TOOL_CALL_WARN", pyTruncInt(pyMulN(pyI(25), scale).f))
-	crit := e.intEnv("TOKEN_OPTIMIZER_TOOL_CALL_CRITICAL", pyTruncInt(pyMulN(pyI(40), scale).f))
+	warn := intEnv(e, "TOKEN_OPTIMIZER_TOOL_CALL_WARN", pyTruncInt(pyMulN(pyI(25), scale).f))
+	crit := intEnv(e, "TOKEN_OPTIMIZER_TOOL_CALL_CRITICAL", pyTruncInt(pyMulN(pyI(40), scale).f))
 	return []ptQThreshold{
 		{crit, "CRITICAL", strconv.FormatInt(crit, 10) + "+ tool calls, adherence degraded"},
 		{warn, "WARNING", strconv.FormatInt(warn, 10) + "+ tool calls, consider fresh session"},

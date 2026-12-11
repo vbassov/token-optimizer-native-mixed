@@ -544,7 +544,7 @@ func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 
 	// Rule 14: git instructions.
 	includeGit := ptQTruthy(ptQGet(settingsLocal, "includeGitInstructions", true))
-	if v, ok := c.Env.resolveFeatureEnv("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS"); ok && v == "1" {
+	if v, ok := resolveFeatureEnv(c.Env, "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS"); ok && v == "1" {
 		includeGit = false
 	}
 	if includeGit {
@@ -562,7 +562,7 @@ func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 	// v.lower() != "false": a non-ASCII value never lowers to it (the only
 	// non-ASCII letter whose lowercase is ASCII is the Kelvin sign, "k"; U+0130
 	// keeps a U+0307), as in db_coach_windows.go.
-	if v, _ := c.Env.resolveFeatureEnv("ENABLE_CLAUDEAI_MCP_SERVERS"); !ptQASCII(v) || strings.ToLower(v) != "false" {
+	if v, _ := resolveFeatureEnv(c.Env, "ENABLE_CLAUDEAI_MCP_SERVERS"); !ptQASCII(v) || strings.ToLower(v) != "false" {
 		local := dbPlanItoa(dbPlanIntGet(mcp, "server_count", 0))
 		b.medium = append(b.medium,
 			"**Check for cloud-synced MCP servers (~300-500 tokens each)**: "+
@@ -579,7 +579,7 @@ func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 	dbPlanAppendClaudeRecommendations(c, comps, trends, b)
 
 	// Rule 13: habits.
-	cw := c.Env.resolveCompactWindow(nil)
+	cw := resolveCompactWindow(c.Env, nil)
 	where := "Auto-compact fires at ~" + dbPlanComma(cw.tokens) + " tokens (" + cw.source + "). "
 	b.habits = append(b.habits,
 		"**Compact on your own schedule, not at the auto-compact line**: "+

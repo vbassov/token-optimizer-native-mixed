@@ -68,7 +68,7 @@ func avUTCNaiveUS(x *avCtx, s string) (int64, bool) {
 			return t.UnixMicro(), true
 		}
 	}
-	if _, st := x.c.env.isoEpoch(s, false); st == ptQISOInvalid {
+	if _, st := isoEpoch(x.c.env, s, false); st == ptQISOInvalid {
 		return 0, false
 	}
 	ptQFail("timestamp shape this port does not judge")
@@ -239,7 +239,7 @@ func avRecommendBody(x *avCtx, pctText string) jsonObj {
 			model = m
 		}
 	}
-	if w := x.c.env.contextWindowForModelStr(&model); w == nil || *w != 1000000 {
+	if w := contextWindowForModelStr(x.c.env, &model); w == nil || *w != 1000000 {
 		return nil
 	}
 	var kept []avSession
@@ -254,7 +254,7 @@ func avRecommendBody(x *avCtx, pctText string) jsonObj {
 			kept = append(kept, avSession{turns: turns, bounds: s.bounds, path: s.path})
 		}
 	}
-	settings := x.c.env.readSettingsJSON()
+	settings := readSettingsJSON(x.c.env)
 	envV := ptQGet(settings, "env", nil)
 	if !ptQTruthy(envV) {
 		envV = jsonObj{}
@@ -742,7 +742,7 @@ func avKwForecast(x *avCtx, days int, now float64) (positive bool, net, spend fl
 		}
 		var ordered []entry
 		for _, t := range avParseTurns(x, f.Path) {
-			ts := x.c.env.keepwarmEpoch(ptQGet(t, "timestamp", nil))
+			ts := keepwarmEpoch(x.c.env, ptQGet(t, "timestamp", nil))
 			if ts != nil && cutoff <= *ts && *ts <= now {
 				ordered = append(ordered, entry{*ts, t})
 			}

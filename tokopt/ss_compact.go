@@ -45,20 +45,20 @@ func ssSIDArg(v any) string {
 }
 
 // restoreBudget is `_runner_budget(measure._int_env("TOKEN_OPTIMIZER_COMPACT_RESTORE_BUDGET", 8)) >= 0.1`.
-func (c *ssCtx) restoreBudget() bool {
-	def := c.env.intEnv("TOKEN_OPTIMIZER_COMPACT_RESTORE_BUDGET", 8)
-	return c.budget(float64(def), -1) >= 0.1
+func restoreBudget(c *ssCtx) bool {
+	def := intEnv(c.env, "TOKEN_OPTIMIZER_COMPACT_RESTORE_BUDGET", 8)
+	return budget(c, float64(def), -1) >= 0.1
 }
 
 // ssCheckpoints is list_checkpoints() with each path spelled as
 // _safe_checkpoint_file returns it: CHECKPOINT_DIR.resolve() joined with the
 // file name (the name itself is never a link: _safe_checkpoint_file drops those).
 func ssCheckpoints(e *ptQEnv) []ptQCheckpoint {
-	cps := e.listCheckpoints()
+	cps := listCheckpoints(e)
 	if len(cps) == 0 {
 		return nil
 	}
-	real, ok := resolveExisting(e.checkpointDir())
+	real, ok := resolveExisting(checkpointDir(e))
 	if !ok {
 		ptQFail("checkpoint dir whose realpath this port cannot spell")
 	}

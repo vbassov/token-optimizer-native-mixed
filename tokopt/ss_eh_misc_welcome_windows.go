@@ -61,7 +61,7 @@ func ssV5WelcomeText(c *ssCtx) string {
 		"    measure.py v5 enable <feature>",
 		"    measure.py v5 disable <feature>", ""}
 	for _, f := range ssV5Features {
-		_, envSet := c.env.resolveFeatureEnv(f.envVar)
+		_, envSet := resolveFeatureEnv(c.env, f.envVar)
 		mark := "[OFF]"
 		if dmV5Enabled(c, f) {
 			mark = "[ON]"

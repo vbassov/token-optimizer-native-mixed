@@ -57,7 +57,7 @@ func prrPlanHint(job *prrJob, view *prrView, filePath string) bool {
 
 // run is claim_hint_follow plus the savings row; every failure is swallowed
 // (the caller wraps it in try/except Exception: pass).
-func (h *prrHintClaim) run(snap string, db *sqlDB) {
+func prrHintClaimRun(h *prrHintClaim, snap string, db *sqlDB) {
 	if h == nil {
 		return
 	}
@@ -78,6 +78,6 @@ func (h *prrHintClaim) run(snap string, db *sqlDB) {
 		return
 	}
 	if n > 0 {
-		h.sav.write(snap)
+		write(h.sav, snap)
 	}
 }

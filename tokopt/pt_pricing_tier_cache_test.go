@@ -34,7 +34,7 @@ func TestPricingTierCacheSeesConfigChanges(t *testing.T) {
 	check := func(want string) {
 		t.Helper()
 		for i := 0; i < 2; i++ { // the second call is the cached one
-			if got := e.pricingTier(); got != want {
+			if got := pricingTier(e); got != want {
 				t.Fatalf("pricingTier() = %q, want %q", got, want)
 			}
 		}

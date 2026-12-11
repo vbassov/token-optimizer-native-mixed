@@ -51,7 +51,7 @@ func dbSnapBuild(c *dbCtx) (jsonObj, error) {
 	}
 	totals := ssStructTotals(comps)
 	calibration := ssStructCalibration(totals, baselines)
-	window, source := c.Env.detectContextWindow()
+	window, source := detectContextWindow(c.Env)
 	return jsonObj{{"snapshot", jsonObj{
 		{"components", comps},
 		{"totals", totals},

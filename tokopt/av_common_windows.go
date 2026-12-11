@@ -76,7 +76,7 @@ func (x *avCtx) components() (comps jsonObj) {
 }
 
 // subagentBlock is subagent_cache_block().
-func (x *avCtx) subagentBlock() jsonObj {
+func subagentBlock(x *avCtx) jsonObj {
 	st, err := mcScStatus(x.sc, mcScNow(), true)
 	if err != nil {
 		return jsonObj{{"state", "unknown"}, {"set_by", nil}, {"payoff", nil}, {"recommendation", nil},
@@ -92,7 +92,7 @@ func (x *avCtx) subagentBlock() jsonObj {
 
 // recommendations is the "recommend" lines of the usage-recommendations record
 // and the item ids the record covers.
-func (x *avCtx) recommendations() (lines []string, covered map[string]bool) {
+func recommendations(x *avCtx) (lines []string, covered map[string]bool) {
 	covered = map[string]bool{}
 	items, _ := ptQGet(mcRecsBlock(x.sc), "items", nil).([]any)
 	for _, v := range items {
@@ -118,8 +118,8 @@ func (x *avCtx) recommendations() (lines []string, covered map[string]bool) {
 
 // subagentAdvice is the advice line of an actionable subagent-cache verdict
 // ("" when there is none).
-func (x *avCtx) subagentAdvice() string {
-	rec, _ := ptQGet(x.subagentBlock(), "recommendation", nil).(jsonObj)
+func subagentAdvice(x *avCtx) string {
+	rec, _ := ptQGet(subagentBlock(x), "recommendation", nil).(jsonObj)
 	if a, _ := ptQGet(rec, "action", nil).(string); a != "enable" && a != "disable" {
 		return ""
 	}

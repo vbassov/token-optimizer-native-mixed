@@ -361,7 +361,7 @@ func dbSmallSummarize(rows [][]any, windowDays int64) jsonObj {
 
 // dbSmallPricingTier is pricing._load_pricing_tier() outside a status-bar
 // refresh (config_cache.current_tier() is None).
-func dbSmallPricingTier(c *dbCtx) string { return c.Env.pricingTier() }
+func dbSmallPricingTier(c *dbCtx) string { return pricingTier(c.Env) }
 
 // dbSmallPricingTierLabel is pricing._pricing_tier_label(tier).
 func dbSmallPricingTierLabel(tier string) string {

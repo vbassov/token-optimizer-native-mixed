@@ -165,7 +165,7 @@ func upsColdLastUsage(path string) (usage jsonObj, model any, ts any, found bool
 // without touching anything, a *upsColdWarn the "warn" decision; it hands off
 // (ptQFail) when Python might do something else (the "ask" mode, ask-mode
 // marker history, state it cannot read).
-func (e *ptQEnv) upsColdGuard(in map[string]any, now time.Time) *upsColdWarn {
+func upsColdGuard(e *ptQEnv, in map[string]any, now time.Time) *upsColdWarn {
 	snap, ok := ptSnapshotDir()
 	if !ok {
 		ptQFail("snapshot dir this port cannot resolve")
@@ -191,7 +191,7 @@ func (e *ptQEnv) upsColdGuard(in map[string]any, now time.Time) *upsColdWarn {
 	mode := "warn"
 	if v, set := os.LookupEnv("TOKEN_OPTIMIZER_COLD_GUARD"); set && (v == "off" || v == "warn" || v == "ask") {
 		mode = v
-	} else if s, isS := e.readConfigFlag("cold_guard_mode", "warn").(string); isS && (s == "off" || s == "warn" || s == "ask") {
+	} else if s, isS := readConfigFlag(e, "cold_guard_mode", "warn").(string); isS && (s == "off" || s == "warn" || s == "ask") {
 		mode = s
 	}
 	if mode == "off" {
@@ -209,7 +209,7 @@ func (e *ptQEnv) upsColdGuard(in map[string]any, now time.Time) *upsColdWarn {
 	if tp == "" {
 		return nil
 	}
-	path, ok := e.upsConfineTranscript(tp)
+	path, ok := upsConfineTranscript(e, tp)
 	if !ok {
 		return nil
 	}
@@ -233,7 +233,7 @@ func (e *ptQEnv) upsColdGuard(in map[string]any, now time.Time) *upsColdWarn {
 		if !isS {
 			ptQFail("timestamp of an unusual type")
 		}
-		ep, st := e.isoEpoch(strings.ReplaceAll(s, "Z", "+00:00"), false)
+		ep, st := isoEpoch(e, strings.ReplaceAll(s, "Z", "+00:00"), false)
 		switch st {
 		case ptQISOOK:
 			last, haveLast = ep, true
@@ -267,5 +267,5 @@ func (e *ptQEnv) upsColdGuard(in map[string]any, now time.Time) *upsColdWarn {
 	// mode "ask": the hold needs keepwarm_safety.session_owner, whose
 	// process_info answers None off POSIX, so on Windows no checkpoint is
 	// captured and the decision stays "warn" (the same text, marker and event).
-	return e.upsPlanColdWarn(dir, marker, sid, filepath.Base(filepath.Dir(path)), ts.(string), model, usage, context, idle, now)
+	return upsPlanColdWarn(e, dir, marker, sid, filepath.Base(filepath.Dir(path)), ts.(string), model, usage, context, idle, now)
 }

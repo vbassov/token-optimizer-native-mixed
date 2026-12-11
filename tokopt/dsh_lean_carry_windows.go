@@ -36,7 +36,7 @@ func dshLeanCarryEvents(c *dbCtx, out jsonObj, rows [][]any) jsonObj {
 				ptQFail("dsh_lean_carry_blob_column")
 			}
 		}
-		item, it, ok := g.carryScore(r, tier)
+		item, it, ok := carryScore(g, r, tier)
 		if !ok {
 			continue // `except Exception: continue`
 		}
@@ -76,14 +76,14 @@ func dshLeanCarryEvents(c *dbCtx, out jsonObj, rows [][]any) jsonObj {
 }
 
 // carryScore is _score_event(row, m, tier_data); ok=false is an exception it lets escape.
-func (g *dbGapLean) carryScore(r []any, tier *colTier) (item jsonObj, it dshLeanItem, ok bool) {
-	if _, raised := catchAs[dbGapLeanRaise](func() { item, it, ok = g.carryScoreRaw(r, tier) }); raised {
+func carryScore(g *dbGapLean, r []any, tier *colTier) (item jsonObj, it dshLeanItem, ok bool) {
+	if _, raised := catchAs[dbGapLeanRaise](func() { item, it, ok = carryScoreRaw(g, r, tier) }); raised {
 		return nil, dshLeanItem{}, false
 	}
 	return item, it, ok
 }
 
-func (g *dbGapLean) carryScoreRaw(r []any, tier *colTier) (item jsonObj, it dshLeanItem, ok bool) {
+func carryScoreRaw(g *dbGapLean, r []any, tier *colTier) (item jsonObj, it dshLeanItem, ok bool) {
 	row := dbGapLeanRow{id: r[0], ts: r[1], tokens: r[2], sessionID: r[4], sessionUUID: r[5], model: r[6], detail: r[7]}
 	sid := g.sidFor(row)
 	avoided := dbGapLeanInt(row.tokens)
@@ -115,7 +115,7 @@ func (g *dbGapLean) carryScoreRaw(r []any, tier *colTier) (item jsonObj, it dshL
 		return build()
 	}
 	floor := colFloorDiv(ev, 1_000_000) * 1_000_000 // ev_dt.replace(microsecond=0)
-	threshold, source, readable := g.carryThreshold(path)
+	threshold, source, readable := carryThreshold(g, path)
 	if !readable {
 		it.stopped = "unreadable"
 		return build()
@@ -145,7 +145,7 @@ func (g *dbGapLean) carryScoreRaw(r []any, tier *colTier) (item jsonObj, it dshL
 // carryThreshold is lean_resume_threshold.threshold(path, prompt_tokens, _resolver(m)) as an
 // integer bound for `ctx + avoided >= threshold` (a float preTokens rounds up); ok=false is
 // (None, None).
-func (g *dbGapLean) carryThreshold(path string) (int64, string, bool) {
+func carryThreshold(g *dbGapLean, path string) (int64, string, bool) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return 0, "", false

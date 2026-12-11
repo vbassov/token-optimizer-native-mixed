@@ -63,21 +63,21 @@ func ptPlanDueTickRaw(in map[string]any, now time.Time) (run *ptQTickRun) {
 		return nil
 	}
 	t := &ptQTickRun{e: e}
-	t.pulse = e.planDaemonPulse(ptPluginRoot)
-	e.selfHealIsNoop(ptPluginRoot)
+	t.pulse = planDaemonPulse(e, ptPluginRoot)
+	selfHealIsNoop(e, ptPluginRoot)
 
 	var transcript any
 	if s, isStr := in["transcript_path"].(string); isStr {
 		transcript = s
 	}
-	plan, write, ok := e.planQualityCache(transcript)
+	plan, write, ok := planQualityCache(e, transcript)
 	if !ok {
 		ptHandOff("quality_due_plan")
 		return nil
 	}
 	if write {
 		t.plan = plan
-		t.msgs = e.planTickMessages(plan)
+		t.msgs = planTickMessages(e, plan)
 	}
 	snap, ok := ptSnapshotDir()
 	if !ok {
@@ -120,7 +120,7 @@ func (t *ptQTickRun) run(r *ptRun) string {
 	e.redactStatus = r.redactStatus
 	remaining := r.dl.remaining
 	if t.pulse != nil {
-		e.runDaemonPulse(t.pulse, remaining)
+		runDaemonPulse(e, t.pulse, remaining)
 	}
 	out := ""
 	if t.plan != nil {
@@ -149,12 +149,12 @@ func (t *ptQTickRun) runQualityCache(r *ptRun, remaining func() float64) string 
 		r.redactStatus() // _log_compression_event's first redaction writes the status file
 	}
 	for _, ev := range t.msgs.events {
-		e.runCompressionEvent(ev)
+		runCompressionEvent(e, ev)
 	}
 	if t.msgs.secondWrite {
 		ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, t.msgs.result)
 	}
-	e.recordNudges(p.sessionID, t.msgs.nudges)
+	recordNudges(e, p.sessionID, t.msgs.nudges)
 	if t.msgs.stderr != "" {
 		_, _ = io.WriteString(r.stderr, t.msgs.stderr)
 	}

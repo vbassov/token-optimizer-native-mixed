@@ -49,7 +49,7 @@ func init() { ssStepQualityForce = ssQualityForce }
 
 // ssQualityForce is _sub_quality_cache_force.
 func ssQualityForce(c *ssCtx) {
-	if c.budget(8, -1) < 0.1 {
+	if budget(c, 8, -1) < 0.1 {
 		return
 	}
 	sid := c.in["session_id"]
@@ -70,17 +70,17 @@ func ssQualityForce(c *ssCtx) {
 
 	// measure._daemon_midsession_pulse() (its exceptions are swallowed; what
 	// the plan cannot judge hands off).
-	if pulse := e.planDaemonPulse(c.plan.root); pulse != nil {
-		e.runDaemonPulse(pulse, remaining)
+	if pulse := planDaemonPulse(e, c.plan.root); pulse != nil {
+		runDaemonPulse(e, pulse, remaining)
 	}
 	ssQSelfHeal(c)
 
-	t := e.ssPlanQualityForce(sj)
+	t := ssPlanQualityForce(e, sj)
 	if t == nil {
 		return // filepath None: quality_cache returns None
 	}
 	if t.run(c, remaining) {
-		c.markRan("quality-cache-force", sid)
+		markRan(c, "quality-cache-force", sid)
 	}
 }
 
@@ -143,11 +143,11 @@ type ssQForce struct {
 
 // ssPlanQualityForce plans quality_cache(force=True) for transcript sj; nil
 // when it returns None before the lease (the transcript does not exist).
-func (e *ptQEnv) ssPlanQualityForce(sj string) *ssQForce {
+func ssPlanQualityForce(e *ptQEnv, sj string) *ssQForce {
 	if !ptQExists(sj) {
 		return nil
 	}
-	cachePath := e.cachePathFor(sj)
+	cachePath := cachePathFor(e, sj)
 	bootstrap := false
 	if _, err := os.Stat(cachePath); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -158,20 +158,20 @@ func (e *ptQEnv) ssPlanQualityForce(sj string) *ssQForce {
 	t := &ssQForce{e: e, bootstrap: bootstrap, sj: sj}
 	t.seen, _ = os.ReadFile(cachePath) // before the body reads it: a write in between replans
 	if bootstrap {
-		t.lockWait = e.ssQFloatEnv("TOKEN_OPTIMIZER_QUALITY_BOOTSTRAP_LOCK_TIMEOUT", ssQBootstrapLockS)
+		t.lockWait = ssQFloatEnv(e, "TOKEN_OPTIMIZER_QUALITY_BOOTSTRAP_LOCK_TIMEOUT", ssQBootstrapLockS)
 	}
-	t.plan = e.planQualityCacheBody(sj, cachePath)
-	t.msgs = e.planTickMessages(t.plan)
+	t.plan = planQualityCacheBody(e, sj, cachePath)
+	t.msgs = planTickMessages(e, t.plan)
 	t.planFollowthrough()
 	// The checkpoints decide (and hand off) before anything is written.
-	e.tickCheckpoints(t.plan, t.finalResult, t.finalWrite, true)
+	tickCheckpoints(e, t.plan, t.finalResult, t.finalWrite, true)
 	return t
 }
 
 // ssQFloatEnv is quality_archive._float_env(key, default): the stderr warning
 // of an invalid value is left out (it only reaches the diagnostics log). A
 // value that is not a plain finite number keeps the default.
-func (e *ptQEnv) ssQFloatEnv(key string, def float64) float64 {
+func ssQFloatEnv(e *ptQEnv, key string, def float64) float64 {
 	raw, _ := e.env(key)
 	raw = stripSpace(raw)
 	if raw == "" {
@@ -223,7 +223,7 @@ func (t *ssQForce) planFollowthrough() {
 		}
 		within = pyLE(pySubN(pyFl(ptQEpoch(e.now)), fe), pyI(ssQFollowthroughWindowS))
 	}
-	credited := e.ssCheckpointRestoreCredited(p.sessionID)
+	credited := ssCheckpointRestoreCredited(e, p.sessionID)
 	shouldCredit := pyGT(delta, pyI(5)) && within && !credited
 
 	res = ptQPyObjDel(res, "_nudge_fill_pct_at_fire")
@@ -233,7 +233,7 @@ func (t *ssQForce) planFollowthrough() {
 	if !shouldCredit {
 		return
 	}
-	contextSize, _ := e.detectContextWindow()
+	contextSize, _ := detectContextWindow(e)
 	tf := pyDivN(pyMulN(pyI(contextSize), delta), pyI(100)).float()
 	if math.IsNaN(tf) || math.IsInf(tf, 0) {
 		return // int() raises: swallowed after the consume write
@@ -246,7 +246,7 @@ func (t *ssQForce) planFollowthrough() {
 		ptQFail("follow-through estimate too large to build")
 	}
 	nfs, cfs := ssQNumStr(nudgeFill), ssQNumStr(currentFill)
-	t.ftEvent = e.planCompressionEvent(ptQCompressionEvent{
+	t.ftEvent = planCompressionEvent(e, ptQCompressionEvent{
 		feature:        "quality_nudge",
 		originalText:   strings.Repeat(" ", int(max(0, tokens*4))),
 		compressedText: "nudge_followthrough:fill=" + nfs + "->" + cfs,
@@ -275,7 +275,7 @@ func ssQNumStr(v any) string {
 
 // ssCheckpointRestoreCredited is _checkpoint_restore_credited_recently(sid)
 // with the facade's 600 s window.
-func (e *ptQEnv) ssCheckpointRestoreCredited(sid string) bool {
+func ssCheckpointRestoreCredited(e *ptQEnv, sid string) bool {
 	if sid == "" {
 		return false
 	}
@@ -286,7 +286,7 @@ func (e *ptQEnv) ssCheckpointRestoreCredited(sid string) bool {
 	if !ptQExists(path) {
 		return false
 	}
-	if !e.trendsReadyOr("_checkpoint_restore_credited_recently would run _init_trends_db on an unmigrated trends.db",
+	if !trendsReadyOr(e, "_checkpoint_restore_credited_recently would run _init_trends_db on an unmigrated trends.db",
 		trendsSQLite|trendsOSError) {
 		return false // except (sqlite3.Error, OSError): return False
 	}
@@ -347,7 +347,7 @@ func (t *ssQForce) run(c *ssCtx, remaining func() float64) bool {
 	// bump is kept and its nudge is not credited twice.
 	if !t.bootstrap {
 		if cur, _ := os.ReadFile(p.cachePath); !bytes.Equal(cur, t.seen) {
-			if t = e.ssPlanQualityForce(t.sj); t == nil {
+			if t = ssPlanQualityForce(e, t.sj); t == nil {
 				return false
 			}
 			p = t.plan
@@ -376,12 +376,12 @@ func (t *ssQForce) run(c *ssCtx, remaining func() float64) bool {
 		e.redactStatus() // _log_compression_event's first redaction writes the status file
 	}
 	for _, ev := range t.msgs.events {
-		e.runCompressionEvent(ev)
+		runCompressionEvent(e, ev)
 	}
 	if t.msgs.secondWrite {
 		ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, t.msgs.result)
 	}
-	e.recordNudges(p.sessionID, t.msgs.nudges)
+	recordNudges(e, p.sessionID, t.msgs.nudges)
 	c.Warn(t.msgs.stderr)
 	c.out.WriteString(t.msgs.stdout)
 
@@ -395,10 +395,10 @@ func (t *ssQForce) run(c *ssCtx, remaining func() float64) bool {
 			}
 		} else if t.ftEvent != nil {
 			e.redactStatus()
-			e.runCompressionEvent(t.ftEvent)
+			runCompressionEvent(e, t.ftEvent)
 		}
 	}
 	// Progressive and quality/milestone checkpoints, before the lease is released.
-	e.tickCheckpoints(p, finalResult, finalWrite, false)
+	tickCheckpoints(e, p, finalResult, finalWrite, false)
 	return true
 }

@@ -60,7 +60,7 @@ func TestHookWritesSpoolWhileLockedAndDrainOnce(t *testing.T) {
 	ptWriteSavingsEvent(snap, "tool_archive", 3000, fxUUID1, "d", 1.0)
 	ptCoverageFull(snap, "gate", "reason", "pat", "some text", 5, fxUUID1)
 	s := &prrSavings{eventType: "read_dedup", sessionID: fxUUID1, uuid: fxUUID1, model: "sonnet", tokens: 700, cost: 0.0021}
-	if !s.write(snap) {
+	if !write(s, snap) {
 		t.Error("the Read hook's savings write reported failure; a queued row counts as written")
 	}
 	if took := time.Since(start); took > 2*time.Second {

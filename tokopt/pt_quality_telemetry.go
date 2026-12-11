@@ -17,12 +17,12 @@ import (
 const ptQTelemetryLine = 16 * 1024 * 1024
 
 // statusTelemetry is status_telemetry(path, previous); ok=false hands off.
-func (e *ptQEnv) statusTelemetry(path string, previous any) (jsonObj, bool) {
-	res, err := skipValue(func() jsonObj { return e.statusTelemetryRaw(path, previous) })
+func statusTelemetry(e *ptQEnv, path string, previous any) (jsonObj, bool) {
+	res, err := skipValue(func() jsonObj { return statusTelemetryRaw(e, path, previous) })
 	return res, err == nil
 }
 
-func (e *ptQEnv) statusTelemetryRaw(path string, previous any) jsonObj {
+func statusTelemetryRaw(e *ptQEnv, path string, previous any) jsonObj {
 	state := jsonObj{{"offset", int64(0)}, {"total_input", int64(0)}, {"cache_read", int64(0)},
 		{"started", nil}, {"_pending", jsonObj{}}, {"_completed", []any{}}}
 	t, ok := ptQReadTranscript(path)
@@ -93,7 +93,7 @@ func (e *ptQEnv) statusTelemetryRaw(path string, previous any) jsonObj {
 			if !isStr {
 				continue // AttributeError on .replace: the row is skipped
 			}
-			ep, st := e.isoEpoch(strings.ReplaceAll(s, "Z", "+00:00"), false)
+			ep, st := isoEpoch(e, strings.ReplaceAll(s, "Z", "+00:00"), false)
 			switch st {
 			case ptQISOOK:
 				started = pyTruncInt(ep)

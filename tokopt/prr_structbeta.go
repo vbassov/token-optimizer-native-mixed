@@ -26,7 +26,7 @@ func prrPlanStructBeta(sid string, tokens int64, summary *prrSummary, name, lang
 		if !live {
 			ptQFail("structure beta: no quality environment")
 		}
-		ev := e.planCompressionEvent(ptQCompressionEvent{
+		ev := planCompressionEvent(e, ptQCompressionEvent{
 			feature:        "structure_map",
 			originalText:   strings.Repeat(" ", int(tokens*4)), // proxy
 			compressedText: summary.text,
@@ -63,7 +63,7 @@ func prrLogUnexpectedTool(snap, toolName string) {
 // run is the INSERT of trends._log_compression_event (errors are swallowed).
 // A trends.db that stays locked past a short wait queues the row for collect
 // (trends_spool.go) instead of holding the Read hook up to 5 s.
-func (b *prrStructBeta) run() {
+func prrStructBetaRun(b *prrStructBeta) {
 	if b.ev == nil {
 		return // _init_trends_db raised: _log_compression_event wrote nothing
 	}

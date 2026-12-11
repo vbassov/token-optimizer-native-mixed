@@ -579,7 +579,7 @@ func prrEntryFromRow(row map[string]any) (*prrEntry, bool) {
 	return e, true
 }
 
-func (e *prrEntry) rangesJSON() string {
+func rangesJSON(e *prrEntry) string {
 	list := make([]any, 0, len(e.ranges))
 	for _, r := range e.ranges {
 		list = append(list, []any{r[0], r[1]})
@@ -588,7 +588,7 @@ func (e *prrEntry) rangesJSON() string {
 }
 
 // resetReplacement is _reset_replacement_state.
-func (e *prrEntry) resetReplacement() {
+func resetReplacement(e *prrEntry) {
 	e.fingerprint, e.replType, e.repeat, e.structReason, e.structConf = "", "", 0, "", 0.0
 }
 
@@ -705,7 +705,7 @@ func prrPlan(data []byte) *prrJob {
 	} else if hit {
 		// A fully denied read: the file's tokens are saved (0 when it cannot be stat'ed).
 		job.kind = prrContextBlock
-		job.fun.exit("contextignore")
+		exit(job.fun, "contextignore")
 		var tokens int64
 		if st, err := os.Stat(filePath); err == nil {
 			tokens = ptTokensFromBytes(st.Size())
@@ -727,7 +727,7 @@ func prrPlan(data []byte) *prrJob {
 
 	if prrBinaryExts[ext] {
 		job.kind = prrBinary
-		job.fun.exit("binary")
+		exit(job.fun, "binary")
 		st, err := os.Stat(filePath)
 		if err != nil {
 			return job
@@ -868,7 +868,7 @@ func prrPlanStore(job *prrJob, in map[string]any, mode, language string, saveCtx
 // prrPlanFirst is the entry-is-None branch of _handle_read_impl.
 func prrPlanFirst(job *prrJob, mode, language string, saveCtx bool, filePath string, offset, limit int64, toolUseID string, delta bool, st os.FileInfo, now float64) *prrJob {
 	job.fun.state = prrBoolp(false)
-	job.fun.exit("first_read")
+	exit(job.fun, "first_read")
 	job.op = prrOpFirst
 	tokens := ptTokensFromBytes(st.Size())
 	e := &prrEntry{mtimeNS: st.ModTime().UnixNano(), sizeBytes: st.Size(), ranges: [][2]int64{{offset, limit}}, tokensEst: tokens,
@@ -897,7 +897,7 @@ func prrPlanFirst(job *prrJob, mode, language string, saveCtx bool, filePath str
 			job.cacheOp, job.cacheText, job.cacheHash = prrCacheFirstDo, safe, ptSHA256Hex(safe)
 		}
 	}
-	e.resetReplacement()
+	resetReplacement(e)
 	job.entry = e
 	// _try_big_noncode_read: default off; on, a 40 KiB..10 MiB whole-file read may be previewed.
 	big, ok := ptV5Flag("v5_big_noncode_read", "TOKEN_OPTIMIZER_BIG_NONCODE_READ", false)
@@ -951,7 +951,7 @@ func prrOldRowClean(oldContent string) bool {
 // prrPlanChanged is the metadata_or_range branch.
 func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language string, saveCtx bool, filePath string, offset, limit int64,
 	delta bool, st os.FileInfo, ranges [][2]int64, mtimeMatch, sizeMatch, postDelta bool, now float64) *prrJob {
-	job.fun.exit("metadata_or_range")
+	exit(job.fun, "metadata_or_range")
 	job.op = prrOpChanged
 	cur := st
 	whole := offset == 0 && limit == 0
@@ -1067,7 +1067,7 @@ func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language stri
 		job.debitEv = &ptCompressionEvent{feature: "delta_read_reread", sessionID: job.sid, commandPattern: "Read:" + name, tier: "measured",
 			verified: true, qualityPreserved: true, detail: "full reread after delta", compressedTokens: debit}
 	}
-	e.resetReplacement()
+	resetReplacement(e)
 	job.entry = e
 	job.decName, job.decReason = "allow", reason
 	job.decision = prrDecisionExtra(mode, language, false, reason, offset, limit, nil, e.tokensEst, 0, 0, nil, 0, saveCtx, nil)
@@ -1088,7 +1088,7 @@ func prrPlanDeltaServe(job *prrJob, e *prrEntry, d *prrDeltaResult, mode, langua
 	e.deltaDebit = net
 	e.readCount++
 	e.lastAccess = now
-	e.resetReplacement()
+	resetReplacement(e)
 	e.replType = "delta_served"
 	detail := "+" + strconv.Itoa(d.added) + "/-" + strconv.Itoa(d.removed)
 	sv, ok := prrPlanSavings("delta_read", net, job.sid, name+":"+detail)
@@ -1145,7 +1145,7 @@ func prrPlanRedundant(job *prrJob, e *prrEntry, mode, language string, saveCtx b
 			}
 		}
 	}
-	job.fun.structure(eligible, reason)
+	structure(job.fun, eligible, reason)
 	name := rdSafePath(prrBaseName(filePath)) // shown and logged redacted
 	readReason := "redundant_read_" + strconv.FormatInt(e.readCount, 10)
 	// codemap_reread.try_outline can serve an outline for a declined summary.
@@ -1166,7 +1166,7 @@ func prrPlanRedundant(job *prrJob, e *prrEntry, mode, language string, saveCtx b
 	}
 	switch {
 	case mode == "shadow" || mode == "warn" || (mode == "soft_block" && !eligible):
-		job.fun.exit("nonblocking")
+		exit(job.fun, "nonblocking")
 		job.op = prrOpNonblocking
 		decision := "allow"
 		if mode == "warn" {
@@ -1203,7 +1203,7 @@ func prrPlanRedundant(job *prrJob, e *prrEntry, mode, language string, saveCtx b
 // prrPlanOutlineDeny is the served code-map outline: the full re-read is denied.
 func prrPlanOutlineDeny(job *prrJob, e *prrEntry, served *cmServed, mode, language string, saveCtx bool, offset, limit, tokens int64,
 	readReason string) *prrJob {
-	job.fun.exit(cmServedType)
+	exit(job.fun, cmServedType)
 	job.op = prrOpOutlineDeny
 	job.entry = e
 	job.outline = served
@@ -1235,7 +1235,7 @@ func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *prrSummary, mode, l
 			return prrNo("structure_beta")
 		}
 	}
-	job.fun.exit("structure_eligible")
+	exit(job.fun, "structure_eligible")
 	repeat := int64(1)
 	if summary.fingerprint == e.fingerprint {
 		repeat = e.repeat + 1

@@ -248,7 +248,7 @@ func startPtAnswerDeadline(total float64, stderr io.Writer, a *ptAnswer, stdout 
 	d.timer = time.AfterFunc(time.Duration(total*float64(time.Second)), func() {
 		_, _ = io.WriteString(stderr, ptDeadlineNotice)
 		if a != nil {
-			a.late(stdout)
+			late(a, stdout)
 		}
 		ptDeadlineExit()
 	})
@@ -293,7 +293,7 @@ func (d *ptDeadline) remaining() float64 {
 	return min(d.total, max(0, d.total-time.Since(d.start).Seconds()))
 }
 
-func (d *ptDeadline) cancel() { d.timer.Stop() }
+func cancel(d *ptDeadline) { d.timer.Stop() }
 
 func ptReportBudget(w io.Writer, name string, seconds float64, skipped bool) {
 	if skipped {
@@ -323,7 +323,7 @@ func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 	}
 	dl := startPtAnswerDeadline(ptRunnerTotal, stderr, answer, stdout)
 	r.dl = dl
-	defer dl.cancel()
+	defer cancel(dl)
 	defer func() { ptHeld = nil }()
 	if p.failure {
 		budget := min(ptRunnerTotal, dl.remaining())
@@ -332,9 +332,9 @@ func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 		}
 		if budget > 0 {
 			t0 := time.Now()
-			answer.start()
-			answer.finish(p.handlers[0].run(r))
-			answer.deliver(stdout)
+			start(answer)
+			ptAnswerFinish(answer, p.handlers[0].run(r))
+			deliver(answer, stdout)
 			if time.Since(t0).Seconds() >= budget {
 				ptReportBudget(stderr, "post-tool-use-failure", budget, false)
 			}
@@ -358,14 +358,14 @@ func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 			continue
 		}
 		t0 := time.Now()
-		answer.start()
+		start(answer)
 		out := h.run(r)
-		answer.finish(out)
+		ptAnswerFinish(answer, out)
 		if time.Since(t0).Seconds() >= budget {
 			ptReportBudget(stderr, h.name, budget, false)
 		}
 	}
-	answer.deliver(stdout)
+	deliver(answer, stdout)
 }
 
 // ptEmit is _emit_post_tool_use_stdout: every handler's stdout as at most one

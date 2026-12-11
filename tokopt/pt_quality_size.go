@@ -45,12 +45,12 @@ type ptQNudgeRow struct {
 // nudgeRows is record_emitted's loop over the shown kinds: a row each, or,
 // when record's _init_trends_db raises, a _diagnostic line each (its
 // `except Exception as exc`). record returns before the database without a sid.
-func (e *ptQEnv) nudgeRows(sid string, kinds []string, tokens any, model, path string) []ptQNudgeRow {
+func nudgeRows(e *ptQEnv, sid string, kinds []string, tokens any, model, path string) []ptQNudgeRow {
 	if sid == "" || len(kinds) == 0 {
 		return nil
 	}
 	diag := ""
-	if ok, class := e.trendsReadyClass("nudge_followthrough.record would run _init_trends_db on an unmigrated trends.db",
+	if ok, class := trendsReadyClass(e, "nudge_followthrough.record would run _init_trends_db on an unmigrated trends.db",
 		trendsAnyErr); !ok {
 		diag = class
 	}
@@ -64,7 +64,7 @@ func (e *ptQEnv) nudgeRows(sid string, kinds []string, tokens any, model, path s
 // nudgeDiag is nudge_followthrough._diagnostic(facade, exc): one
 // {"operation", "error"} line in SNAPSHOT_DIR/nudge-resolve.log (text mode:
 // "\r\n"), rotated at 64 KiB (pt_logrotate.go). Errors are swallowed.
-func (e *ptQEnv) nudgeDiag(class string) {
+func nudgeDiag(e *ptQEnv, class string) {
 	trends, ok := e.trendsDB()
 	if !ok {
 		return
@@ -83,13 +83,13 @@ func ptNudgeResolveLog(path, class string) {
 }
 
 // recordNudges is nudge_followthrough.record for each row (errors swallowed).
-func (e *ptQEnv) recordNudges(sid string, rows []ptQNudgeRow) {
+func recordNudges(e *ptQEnv, sid string, rows []ptQNudgeRow) {
 	if len(rows) == 0 || sid == "" {
 		return
 	}
 	if rows[0].diag != "" {
 		for range rows {
-			e.nudgeDiag(rows[0].diag)
+			nudgeDiag(e, rows[0].diag)
 		}
 		return
 	}
@@ -109,7 +109,7 @@ func (e *ptQEnv) recordNudges(sid string, rows []ptQNudgeRow) {
 }
 
 // onceMarker is continuity._once_per_session_marker(tag, sid) (ok=false: None).
-func (e *ptQEnv) onceMarker(tag, sid string) (string, bool) {
+func onceMarker(e *ptQEnv, tag, sid string) (string, bool) {
 	if sid == "" {
 		return "", false
 	}
@@ -132,8 +132,8 @@ func (e *ptQEnv) onceMarker(tag, sid string) (string, bool) {
 
 // ranOnce is continuity._ran_once_this_session(tag, sid): true when the marker
 // exists; otherwise the claim is queued for the run phase and false returned.
-func (e *ptQEnv) ranOnce(tag, sid string, ops *[]ptQMarkerOp) bool {
-	p, ok := e.onceMarker(tag, sid)
+func ranOnce(e *ptQEnv, tag, sid string, ops *[]ptQMarkerOp) bool {
+	p, ok := onceMarker(e, tag, sid)
 	if !ok {
 		return false
 	}
@@ -164,7 +164,7 @@ func (m ptQMarkerOp) run() {
 }
 
 // sessionHasCurrentCheckpoint is _session_has_current_checkpoint(sid, qd).
-func (e *ptQEnv) sessionHasCurrentCheckpoint(sid string, qd *ptQualityData) bool {
+func sessionHasCurrentCheckpoint(e *ptQEnv, sid string, qd *ptQualityData) bool {
 	if sid == "" {
 		return false
 	}
@@ -184,19 +184,19 @@ func (e *ptQEnv) sessionHasCurrentCheckpoint(sid string, qd *ptQualityData) bool
 			}
 			boundary = &f
 		} else {
-			boundary = e.keepwarmEpoch(ptQGet(latest, "ts", nil))
+			boundary = keepwarmEpoch(e, ptQGet(latest, "ts", nil))
 		}
 		if boundary == nil {
 			return false
 		}
 		cutoff = max(cutoff, *boundary)
 	}
-	for _, cp := range e.listCheckpoints() {
+	for _, cp := range listCheckpoints(e) {
 		if !want[ptQCheckpointSession(cp.filename)] {
 			continue
 		}
 		at := ptQEpoch(cp.mtime)
-		if cutoff <= at && at <= now && e.checkpointRestorable(cp.path) {
+		if cutoff <= at && at <= now && checkpointRestorable(e, cp.path) {
 			return true
 		}
 	}
@@ -204,7 +204,7 @@ func (e *ptQEnv) sessionHasCurrentCheckpoint(sid string, qd *ptQualityData) bool
 }
 
 // advisoryBlockers is _advisory_blockers(result, qd, sid).
-func (e *ptQEnv) advisoryBlockers(qd *ptQualityData, sid string) (noProgress, midTurn, noCheckpoint bool) {
+func advisoryBlockers(e *ptQEnv, qd *ptQualityData, sid string) (noProgress, midTurn, noCheckpoint bool) {
 	var userTurns int64
 	for _, m := range qd.Messages {
 		if m.Role == "user" && m.TextLen > 0 {
@@ -213,13 +213,13 @@ func (e *ptQEnv) advisoryBlockers(qd *ptQualityData, sid string) (noProgress, mi
 	}
 	noProgress = !(qd.ToolCalls >= 5 || userTurns >= 2)
 	midTurn = !qd.SafePause
-	noCheckpoint = !e.sessionHasCurrentCheckpoint(sid, qd)
+	noCheckpoint = !sessionHasCurrentCheckpoint(e, sid, qd)
 	return
 }
 
 // contextAdvisoryThreshold is _context_advisory_threshold().
-func (e *ptQEnv) contextAdvisoryThreshold() int64 {
-	raw := e.intEnv("TOKEN_OPTIMIZER_CONTEXT_ADVISORY_TOKENS", ptQAdvisoryDefaultTokens)
+func contextAdvisoryThreshold(e *ptQEnv) int64 {
+	raw := intEnv(e, "TOKEN_OPTIMIZER_CONTEXT_ADVISORY_TOKENS", ptQAdvisoryDefaultTokens)
 	if clamped := max(int64(ptQAdvisoryMinTokens), min(raw, int64(ptQAdvisoryMaxTokens))); clamped != raw {
 		fmt.Fprintf(os.Stderr, "[Token Optimizer] Warning: TOKEN_OPTIMIZER_CONTEXT_ADVISORY_TOKENS=%d outside %d-%d, clamped to %d.\n",
 			raw, ptQAdvisoryMinTokens, ptQAdvisoryMaxTokens, clamped)
@@ -229,12 +229,12 @@ func (e *ptQEnv) contextAdvisoryThreshold() int64 {
 }
 
 // advisoryShadow is _log_context_advisory_shadow(sid, telemetry, result, qd).
-func (e *ptQEnv) advisoryShadow(sid string, tel *ptQAbsTokens, qd *ptQualityData, fx *ptQTickEffects) {
+func advisoryShadow(e *ptQEnv, sid string, tel *ptQAbsTokens, qd *ptQualityData, fx *ptQTickEffects) {
 	if tel.tokens < ptQAdvisoryMinTokens || sid == "" {
 		return
 	}
 	bucket := int64(e.now.Unix()) / 3600
-	path, ok := e.onceMarker("context-advisory-shadow", sid)
+	path, ok := onceMarker(e, "context-advisory-shadow", sid)
 	if !ok {
 		return
 	}
@@ -248,7 +248,7 @@ func (e *ptQEnv) advisoryShadow(sid string, tel *ptQAbsTokens, qd *ptQualityData
 		}
 	}
 	fx.markers = append(fx.markers, ptQMarkerOp{path: path, bucket: bucket})
-	np, mt, nc := e.advisoryBlockers(qd, sid)
+	np, mt, nc := advisoryBlockers(e, qd, sid)
 	blocked := np || mt || nc
 	thresholds := jsonObj{}
 	for _, t := range ptQAdvisoryShadowTokens {
@@ -270,30 +270,30 @@ func (e *ptQEnv) advisoryShadow(sid string, tel *ptQAbsTokens, qd *ptQualityData
 	}
 	detail := jsonDumps(jsonObj{{"tokens", tel.tokens}, {"window", window}, {"source", tel.source},
 		{"thresholds", thresholds}, {"blockers", blockers}}, true, true)
-	fx.events = append(fx.events, e.planCompressionEvent(ptQCompressionEvent{feature: "context_advisory_shadow",
+	fx.events = append(fx.events, planCompressionEvent(e, ptQCompressionEvent{feature: "context_advisory_shadow",
 		tier: "estimated", sessionID: sid, detail: detail}))
 }
 
 // contextSizeAdvisory is _maybe_context_size_advisory(result, cache_path, qd,
 // suppressed=remedy_fired) (the feature is enabled and result measured).
-func (e *ptQEnv) contextSizeAdvisory(result *jsonObj, p *ptQCachePlan, tel *ptQAbsTokens, suppressed bool, fx *ptQTickEffects) string {
+func contextSizeAdvisory(e *ptQEnv, result *jsonObj, p *ptQCachePlan, tel *ptQAbsTokens, suppressed bool, fx *ptQTickEffects) string {
 	if tel == nil {
 		return ""
 	}
-	e.advisoryShadow(p.sessionID, tel, p.qd, fx)
+	advisoryShadow(e, p.sessionID, tel, p.qd, fx)
 	if suppressed || ptQTruthy(ptQGet(*result, "_context_advisory_fired", nil)) {
 		return ""
 	}
-	threshold := e.contextAdvisoryThreshold()
+	threshold := contextAdvisoryThreshold(e)
 	tokens := tel.tokens
 	if tokens < threshold || tokens < ptQAdvisoryMinTokens {
 		return ""
 	}
-	np, mt, nc := e.advisoryBlockers(p.qd, p.sessionID)
+	np, mt, nc := advisoryBlockers(e, p.qd, p.sessionID)
 	if benefit := tokens - ptQAdvisoryPostCompact - 10_000; benefit <= 0 || np || mt || nc {
 		return ""
 	}
-	if e.ranOnce("context-size-advisory", p.sessionID, &fx.markers) {
+	if ranOnce(e, "context-size-advisory", p.sessionID, &fx.markers) {
 		*result = jsonObjSet(*result, "_context_advisory_fired", true)
 		return ""
 	}
@@ -302,7 +302,7 @@ func (e *ptQEnv) contextSizeAdvisory(result *jsonObj, p *ptQCachePlan, tel *ptQA
 	if tel.window != nil {
 		window = strconv.FormatInt(*tel.window, 10)
 	}
-	fx.events = append(fx.events, e.planCompressionEvent(ptQCompressionEvent{feature: "context_size_advisory", tier: "estimated",
+	fx.events = append(fx.events, planCompressionEvent(e, ptQCompressionEvent{feature: "context_size_advisory", tier: "estimated",
 		sessionID: p.sessionID, detail: "tokens=" + strconv.FormatInt(tokens, 10) + " threshold=" + strconv.FormatInt(threshold, 10) +
 			" window=" + window + " source=" + tel.source}))
 	return "[Token Optimizer] " + strconv.FormatInt(tokens/1000, 10) + "K tokens in use. Checkpoint saved recently; consider compacting at the end of this step."
@@ -312,13 +312,13 @@ func (e *ptQEnv) contextSizeAdvisory(result *jsonObj, p *ptQCachePlan, tel *ptQA
 // the result measured): the systemMessage, or "". The message needs the
 // bundled rate card and the session store (pt_quality_fresh.go), which hand
 // the tick off when they cannot be read the way Python reads them.
-func (e *ptQEnv) freshSessionNudge(result *jsonObj, p *ptQCachePlan, tel *ptQAbsTokens, fx *ptQTickEffects) string {
+func freshSessionNudge(e *ptQEnv, result *jsonObj, p *ptQCachePlan, tel *ptQAbsTokens, fx *ptQTickEffects) string {
 	score := ptQGet(*result, "score", nil)
 	if score == nil || ptQTruthy(ptQGet(*result, "_fresh_nudge_fired", nil)) || ptQGet(*result, "_nudge_previous_score", nil) == nil {
 		return ""
 	}
-	quality := e.intEnv("TOKEN_OPTIMIZER_FRESH_NUDGE_QUALITY", 70)
-	minFill := e.intEnv("TOKEN_OPTIMIZER_FRESH_NUDGE_MIN_FILL", 45)
+	quality := intEnv(e, "TOKEN_OPTIMIZER_FRESH_NUDGE_QUALITY", 70)
+	minFill := intEnv(e, "TOKEN_OPTIMIZER_FRESH_NUDGE_MIN_FILL", 45)
 	fill := ptQMustNum(ptQGet(*result, "fill_pct", int64(0)))
 	if !(pyLT(ptQMustNum(score), pyI(quality)) && pyGE(fill, pyI(minFill))) {
 		return ""
@@ -326,7 +326,7 @@ func (e *ptQEnv) freshSessionNudge(result *jsonObj, p *ptQCachePlan, tel *ptQAbs
 	if tel == nil || tel.tokens < ptQSizeNudgeMinTokens {
 		return ""
 	}
-	if e.ranOnce("fresh-nudge", p.sessionID, &fx.markers) {
+	if ranOnce(e, "fresh-nudge", p.sessionID, &fx.markers) {
 		*result = jsonObjSet(*result, "_fresh_nudge_fired", true)
 		return ""
 	}
@@ -335,15 +335,15 @@ func (e *ptQEnv) freshSessionNudge(result *jsonObj, p *ptQCachePlan, tel *ptQAbs
 		window = ptQGet(*result, "model_context_window", nil)
 	}
 	fillPct := ptQGet(*result, "fill_pct", int64(0))
-	saved := e.freshSavingsEstimate(fillPct, window)
+	saved := freshSavingsEstimate(e, fillPct, window)
 	*result = jsonObjSet(*result, "_fresh_nudge_fired", true)
-	fx.events = append(fx.events, e.planCompressionEvent(ptQCompressionEvent{feature: "fresh_session_nudge", sessionID: p.sessionID,
+	fx.events = append(fx.events, planCompressionEvent(e, ptQCompressionEvent{feature: "fresh_session_nudge", sessionID: p.sessionID,
 		detail: "score=" + ptQStr(score) + " fill_pct=" + ptQStr(fillPct) + " est_saved=" + strconv.FormatInt(saved, 10)}))
-	return e.freshNudgeMessage(*result, score, saved, p.sessionID)
+	return freshNudgeMessage(e, *result, score, saved, p.sessionID)
 }
 
 // compactNudge is _maybe_nudge(result, cache_path, qd): the message or "".
-func (e *ptQEnv) compactNudge(result *jsonObj, p *ptQCachePlan, tel *ptQAbsTokens, fx *ptQTickEffects) string {
+func compactNudge(e *ptQEnv, result *jsonObj, p *ptQCachePlan, tel *ptQAbsTokens, fx *ptQTickEffects) string {
 	score, has := jsonObjGet(*result, "score")
 	if !has || score == nil {
 		return ""
@@ -379,7 +379,7 @@ func (e *ptQEnv) compactNudge(result *jsonObj, p *ptQCachePlan, tel *ptQAbsToken
 	fill := ptQGet(*result, "fill_pct", int64(0))
 	set("_nudge_fill_pct_at_fire", fill)
 	set("_nudge_fire_epoch", now.value())
-	fx.events = append(fx.events, e.planCompressionEvent(ptQCompressionEvent{feature: "quality_nudge", sessionID: p.sessionID,
+	fx.events = append(fx.events, planCompressionEvent(e, ptQCompressionEvent{feature: "quality_nudge", sessionID: p.sessionID,
 		detail: "score=" + ptQStr(score) + " prev=" + ptQStr(prev) + " drop=" + drop.str() + " fill_pct=" + ptQStr(fill)}))
 	return "[Token Optimizer] Quality " + ptQStr(score) + " (was " + ptQStr(prev) + "). /compact."
 }

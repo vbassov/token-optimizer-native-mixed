@@ -211,9 +211,9 @@ func prrPlanPeriphery(job *prrJob, filePath, language, band, content, toolUseID 
 }
 
 // run writes what _inject_periphery_skeletons writes after its checks.
-func (p *prrPeriphery) run(j *prrJob, db *sqlDB, stdout io.Writer) {
+func prrPeripheryRun(p *prrPeriphery, j *prrJob, db *sqlDB, stdout io.Writer) {
 	_, _ = io.WriteString(stdout, p.stdoutJSON+"\n")
-	p.writeMarkers(db)
+	writeMarkers(p, db)
 	prrRecordExposures(j.snap, j.sid, p.toolUseID, p.shown, p.language, p.band)
 }
 
@@ -222,7 +222,7 @@ func (p *prrPeriphery) run(j *prrJob, db *sqlDB, stdout io.Writer) {
 // When the transaction cannot start (the store stays locked past its busy
 // timeout), SQLite rolls it back on an error, or the commit fails, each key
 // is tried on its own, as the per-key commits did before.
-func (p *prrPeriphery) writeMarkers(db *sqlDB) {
+func writeMarkers(p *prrPeriphery, db *sqlDB) {
 	put := func(key string) error {
 		value := jsonDumps(jsonObj{{"ts", ptNow()}, {"lang", p.language}, {"band", p.band}, {"resolved", int64(0)}}, true, false)
 		_, err := db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", key, value)

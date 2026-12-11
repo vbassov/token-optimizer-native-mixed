@@ -160,7 +160,7 @@ func prrPlanCodemap(snap, filePath string) (*prrCodemapNote, bool) {
 }
 
 // run performs the note; every failure is swallowed.
-func (n *prrCodemapNote) run(snap string) {
+func prrCodemapNoteRun(n *prrCodemapNote, snap string) {
 	if n == nil {
 		return
 	}

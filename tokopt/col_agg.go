@@ -140,9 +140,9 @@ func colMigrateModelDaily(e *colEnv, db *sqlDB) {
 		return
 	}
 	if !e.Quiet {
-		e.print("[Token Optimizer] Migrated model_daily for corrected model attribution.")
-		e.print("  New sessions will have correct model mix. For full historical accuracy:")
-		e.print(colMeasureHint("  python3 measure.py collect --rebuild"))
+		colEnvPrint(e, "[Token Optimizer] Migrated model_daily for corrected model attribution.")
+		colEnvPrint(e, "  New sessions will have correct model mix. For full historical accuracy:")
+		colEnvPrint(e, colMeasureHint("  python3 measure.py collect --rebuild"))
 	}
 }
 
@@ -202,8 +202,8 @@ func colMigrateStreamingDedup(e *colEnv, db *sqlDB) {
 			return err
 		}
 		if !e.Quiet {
-			e.print("[Token Optimizer] Migrated to v5.4.9 streaming-aware token counting.")
-			e.print("  Old session data cleared; recorded savings kept, duplicates removed. Your next session will rebuild automatically.")
+			colEnvPrint(e, "[Token Optimizer] Migrated to v5.4.9 streaming-aware token counting.")
+			colEnvPrint(e, "  Old session data cleared; recorded savings kept, duplicates removed. Your next session will rebuild automatically.")
 		}
 		return nil
 	}()

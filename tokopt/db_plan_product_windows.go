@@ -72,7 +72,7 @@ func dbPlanProductExtractAll(cacheRoot string, paths []string) []dbPlanProductX 
 	fc := dbBuildFileCache
 	if fc == nil {
 		fc = dbOpenFileCache(cacheRoot)
-		defer fc.close()
+		defer dbFileCacheClose(fc)
 	}
 	var todo []int
 	for i, p := range paths {

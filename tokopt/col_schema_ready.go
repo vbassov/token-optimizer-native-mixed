@@ -14,8 +14,8 @@ import (
 // trendsReady leaves trends.db as _init_trends_db() would: nothing to do on a
 // current database, a native create/migrate otherwise. False (the caller hands
 // off) only when the native init cannot complete.
-func (e *ptQEnv) trendsReady() bool {
-	ready, _ := e.trendsInit()
+func trendsReady(e *ptQEnv) bool {
+	ready, _ := trendsInit(e)
 	return ready
 }
 
@@ -35,15 +35,15 @@ const (
 )
 
 // trendsInit is trendsReady with the reason of a failure.
-func (e *ptQEnv) trendsInit() (bool, trendsRaise) {
-	ready, raised, _ := e.trendsInitClass()
+func trendsInit(e *ptQEnv) (bool, trendsRaise) {
+	ready, raised, _ := trendsInitClass(e)
 	return ready, raised
 }
 
 // trendsInitClass also gives type(exc).__name__ of the exception ("" when
 // the exact class is not known, e.g. which OSError subclass).
-func (e *ptQEnv) trendsInitClass() (bool, trendsRaise, string) {
-	if e.trendsCurrent() {
+func trendsInitClass(e *ptQEnv) (bool, trendsRaise, string) {
+	if trendsCurrent(e) {
 		return true, 0, ""
 	}
 	return colEnsureTrendsInit(e)
@@ -52,8 +52,8 @@ func (e *ptQEnv) trendsInitClass() (bool, trendsRaise, string) {
 // trendsReadyClass is trendsReadyOr for a caller whose except branch uses
 // type(exc).__name__: ready, or the class name of what Python raises. Hands
 // off when the failure is unsure, not caught, or of an unknown class.
-func (e *ptQEnv) trendsReadyClass(why string, catches trendsRaise) (bool, string) {
-	ready, raised, class := e.trendsInitClass()
+func trendsReadyClass(e *ptQEnv, why string, catches trendsRaise) (bool, string) {
+	ready, raised, class := trendsInitClass(e)
 	if ready {
 		return true, ""
 	}
@@ -67,8 +67,8 @@ func (e *ptQEnv) trendsReadyClass(why string, catches trendsRaise) (bool, string
 // try/except: true when the database is ready; false when Python's
 // _init_trends_db raises an exception of a class in catches (the caller's
 // except branch runs). Any other failure hands off with why.
-func (e *ptQEnv) trendsReadyOr(why string, catches trendsRaise) bool {
-	ready, raised := e.trendsInit()
+func trendsReadyOr(e *ptQEnv, why string, catches trendsRaise) bool {
+	ready, raised := trendsInit(e)
 	if ready {
 		return true
 	}

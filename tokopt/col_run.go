@@ -60,7 +60,7 @@ func colCollectSessions(e *colEnv) int {
 	out := colStepCore(e)
 	if out.NoFiles {
 		if !e.Quiet {
-			e.print("No session logs found in the last " + strconv.Itoa(e.Days) + " days.")
+			colEnvPrint(e, "No session logs found in the last "+strconv.Itoa(e.Days)+" days.")
 		}
 		closeDB()
 		return 0
@@ -118,7 +118,7 @@ func colCollectSessions(e *colEnv) int {
 		if _, err := os.Stat(e.TrendsPath); err == nil {
 			total = colTotalSessions(e)
 		}
-		e.print("[Token Optimizer] Collected " + strconv.Itoa(out.NewCount) + " new sessions. Total in DB: " + strconv.Itoa(total))
+		colEnvPrint(e, "[Token Optimizer] Collected "+strconv.Itoa(out.NewCount)+" new sessions. Total in DB: "+strconv.Itoa(total))
 	}
 	return out.NewCount
 }

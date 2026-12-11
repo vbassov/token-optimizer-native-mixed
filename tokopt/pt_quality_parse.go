@@ -830,7 +830,7 @@ func (r *ptQRec) windowMetrics(calls []*ptQCall, seg, lo, hi int64) jsonObj {
 
 // finalize is _finalize_compaction_boundary(boundary, notices): the dict
 // with pre_tail/post_calls popped and the window keys added.
-func (e *ptQEnv) finalizeBoundary(r *ptQRec, b *ptQOpen) jsonObj {
+func finalizeBoundary(e *ptQEnv, r *ptQRec, b *ptQOpen) jsonObj {
 	m := min(int64(ptQRecWindowCalls), b.preSegCalls, b.postSegCalls)
 	o := b.py()
 	var pre, post, endEpoch any
@@ -863,7 +863,7 @@ func (e *ptQEnv) finalizeBoundary(r *ptQRec, b *ptQOpen) jsonObj {
 		post = r.windowMetrics(qc, b.ordinal, b.line+1, postHi)
 		var best *float64
 		for _, c := range qc {
-			if ep := e.keepwarmEpoch(c.resultTS); ep != nil && (best == nil || *ep > *best) {
+			if ep := keepwarmEpoch(e, c.resultTS); ep != nil && (best == nil || *ep > *best) {
 				best = ep
 			}
 		}
@@ -880,14 +880,14 @@ func (e *ptQEnv) finalizeBoundary(r *ptQRec, b *ptQOpen) jsonObj {
 	out = append(out, jsonKV{"matched_calls", m}, jsonKV{"eligible", m >= ptQRecMinMatched},
 		jsonKV{"pre", pre}, jsonKV{"post", post}, jsonKV{"end_epoch", endEpoch})
 	var tsEpoch any
-	if ep := e.keepwarmEpoch(b.ts); ep != nil {
+	if ep := keepwarmEpoch(e, b.ts); ep != nil {
 		tsEpoch = *ep
 	}
 	return append(out, jsonKV{"ts_epoch", tsEpoch})
 }
 
 // keepwarmEpoch is cache_policy._keepwarm_iso_to_epoch(ts) (nil: None).
-func (e *ptQEnv) keepwarmEpoch(ts any) *float64 {
+func keepwarmEpoch(e *ptQEnv, ts any) *float64 {
 	switch ts.(type) {
 	case nil:
 		return nil
@@ -895,7 +895,7 @@ func (e *ptQEnv) keepwarmEpoch(ts any) *float64 {
 		return nil // "True"/"False", or a repr starting with [ or {: never ISO
 	}
 	s := ptQPyStr(ts)
-	v, st := e.isoEpoch(strings.ReplaceAll(s, "Z", "+00:00"), false)
+	v, st := isoEpoch(e, strings.ReplaceAll(s, "Z", "+00:00"), false)
 	switch st {
 	case ptQISOOK:
 		return &v
@@ -971,8 +971,8 @@ func ptQInt64(v any) int64 {
 // parseJSONLForQuality is _parse_jsonl_for_quality(path, checkpoint). It
 // returns the quality data, or reason != "" for a ParseFailure ("too_large",
 // "unreadable"); ok=false hands the tick to Python.
-func (e *ptQEnv) parseJSONLForQuality(path string, checkpoint any) (qd *ptQualityData, reason string, ok bool) {
-	if catchSkip(func() { qd, reason = e.parseJSONLForQualityRaw(path, checkpoint) }) != nil {
+func parseJSONLForQuality(e *ptQEnv, path string, checkpoint any) (qd *ptQualityData, reason string, ok bool) {
+	if catchSkip(func() { qd, reason = parseJSONLForQualityRaw(e, path, checkpoint) }) != nil {
 		return nil, "", false
 	}
 	return qd, reason, true
@@ -1000,10 +1000,10 @@ func ptQReadTranscript(path string) (*ptQTranscript, bool) {
 // escapes are read as stand-ins (json_surrogate.go), and raised=true where
 // Python raises on such a str (Python's caller then returns 0). ok=false
 // hands off.
-func (e *ptQEnv) parseJSONLForQualityLenient(path string) (qd *ptQualityData, reason string, raised, ok bool) {
+func parseJSONLForQualityLenient(e *ptQEnv, path string) (qd *ptQualityData, reason string, raised, ok bool) {
 	var exc bool
 	err := catchSkip(func() {
-		_, exc = catchAs[ptQRaised](func() { qd, reason = e.parseJSONLForQualityWith(path, nil, &surMasker{}) })
+		_, exc = catchAs[ptQRaised](func() { qd, reason = parseJSONLForQualityWith(e, path, nil, &surMasker{}) })
 	})
 	switch {
 	case err != nil:
@@ -1014,13 +1014,13 @@ func (e *ptQEnv) parseJSONLForQualityLenient(path string) (qd *ptQualityData, re
 	return qd, reason, false, true
 }
 
-func (e *ptQEnv) parseJSONLForQualityRaw(path string, checkpoint any) (*ptQualityData, string) {
-	return e.parseJSONLForQualityWith(path, checkpoint, nil)
+func parseJSONLForQualityRaw(e *ptQEnv, path string, checkpoint any) (*ptQualityData, string) {
+	return parseJSONLForQualityWith(e, path, checkpoint, nil)
 }
 
 // parseJSONLForQualityWith is the parser; sm != nil reads lone surrogate
 // escapes (the lenient parse), nil hands them off as before.
-func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMasker) (*ptQualityData, string) {
+func parseJSONLForQualityWith(e *ptQEnv, path string, checkpoint any, sm *surMasker) (*ptQualityData, string) {
 	t, ok := ptQReadTranscript(path)
 	if !ok {
 		return nil, "unreadable"
@@ -1119,7 +1119,7 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 			safePause = false
 			compactions++
 			if rec.open != nil {
-				rec.boundaries = append(rec.boundaries, e.finalizeBoundary(rec, rec.open))
+				rec.boundaries = append(rec.boundaries, finalizeBoundary(e, rec, rec.open))
 				if len(rec.boundaries) > ptQRecEventsKept {
 					rec.boundaries = rec.boundaries[len(rec.boundaries)-ptQRecEventsKept:]
 				}
@@ -1332,7 +1332,7 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 		return nil, "too_large"
 	}
 	if rec.open != nil {
-		rec.boundaries = append(rec.boundaries, e.finalizeBoundary(rec, rec.open))
+		rec.boundaries = append(rec.boundaries, finalizeBoundary(e, rec, rec.open))
 	}
 
 	if len(qd.Messages) == 0 {
@@ -1354,11 +1354,11 @@ func (e *ptQEnv) parseJSONLForQualityWith(path string, checkpoint any, sm *surMa
 		ptQFail("lone surrogate in a timestamp or model") // ordered and parsed as text
 	}
 	if s, ok := firstTS.(string); ok && s != "" {
-		qd.FirstTS = e.keepwarmEpoch(s)
+		qd.FirstTS = keepwarmEpoch(e, s)
 	}
 	if s, ok := lastTS.(string); ok && s != "" {
-		qd.LastTS = e.keepwarmEpoch(s)
+		qd.LastTS = keepwarmEpoch(e, s)
 	}
-	qd.ModelContextWindow = e.contextWindowForModelStr(qd.Model)
+	qd.ModelContextWindow = contextWindowForModelStr(e, qd.Model)
 	return qd, ""
 }

@@ -754,7 +754,7 @@ func colCountedUpdate(e *colEnv, maxSessions int, deadlineSeconds float64) (pend
 }
 
 func colCtdUpdate(e *colEnv, db *sqlDB, maxSessions int, deadline float64, st *colCtdUpdStats) {
-	started := e.monotonic()
+	started := monotonic(e)
 	colCtdReprice(db)
 	colCtdCommit(db) // the event grouping below reads transcripts' paths: not under the write lock
 	events := colCtdCandidates(db)
@@ -810,7 +810,7 @@ func colCtdUpdate(e *colEnv, db *sqlDB, maxSessions int, deadline float64, st *c
 		if i >= maxSessions {
 			break
 		}
-		if deadline > 0 && e.monotonic()-started > deadline {
+		if deadline > 0 && monotonic(e)-started > deadline {
 			break
 		}
 		colCtdSession(e, db, t, stored, direct, mod, tables, st)
@@ -818,7 +818,7 @@ func colCtdUpdate(e *colEnv, db *sqlDB, maxSessions int, deadline float64, st *c
 	}
 	colCtdCommit(db)
 	if !e.Quiet && st.rows > 0 {
-		e.print(fmt.Sprintf("[Token Optimizer] counted-cumulative: walked %d session(s), %d row(s), %d pending.",
+		colEnvPrint(e, fmt.Sprintf("[Token Optimizer] counted-cumulative: walked %d session(s), %d row(s), %d pending.",
 			st.walked, st.rows, st.pending))
 	}
 }

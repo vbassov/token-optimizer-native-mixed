@@ -55,7 +55,7 @@ type dkModObs struct {
 	ident, uuid, action, iso string
 }
 
-func (c *dkModCtx) observeInfo(ev jsonObj) (o dkModObs) {
+func observeInfo(c *dkModCtx, ev jsonObj) (o dkModObs) {
 	defer swallowAs[dkModExc]() // except Exception: return False
 	tv, has := jsonObjGet(ev, "timestamp")
 	if !has {
@@ -76,11 +76,11 @@ func (c *dkModCtx) observeInfo(ev jsonObj) (o dkModObs) {
 }
 
 // observe is _observe(facade, event, reason).
-func (c *dkModCtx) observe(o dkModObs, reason string) bool {
+func observe(c *dkModCtx, o dkModObs, reason string) bool {
 	if !o.ok {
 		return false
 	}
-	if c.ensureReady() != "" {
+	if ensureReady(c) != "" {
 		return false // _init_trends_db raised: except Exception
 	}
 	db, err := colConnectTrendsErr(c.e.TrendsPath)
@@ -113,7 +113,7 @@ type dkModBoundary struct {
 // verified: _record_verified, where an undecodable transcript hands off
 // (which line raises first depends on the decoder's chunks); else
 // _existing_receipt, where any exception means None.
-func (c *dkModCtx) boundary(ev jsonObj, sid string, compactID any, verified bool) *dkModBoundary {
+func boundary(c *dkModCtx, ev jsonObj, sid string, compactID any, verified bool) *dkModBoundary {
 	tpv, has := jsonObjGet(ev, "transcript_path")
 	if !has {
 		dkModRaise("KeyError")
@@ -155,12 +155,12 @@ func (c *dkModCtx) boundary(ev jsonObj, sid string, compactID any, verified bool
 		// complete lines before it may be scanned first. Only one of them
 		// raising AttributeError (a truthy non-dict compactMetadata) makes the
 		// outcome depend on the chunk size; otherwise it is UnicodeDecodeError.
-		if verified && dkModScanRaises(func() { c.scanBoundaries(dkModCompleteLines(data), sid, compactID, started, finished) }) {
+		if verified && dkModScanRaises(func() { scanBoundaries(c, dkModCompleteLines(data), sid, compactID, started, finished) }) {
 			ptQFail("a transcript that is not UTF-8 after a line that raises AttributeError (depends on the decoder's chunk size)")
 		}
 		dkModRaise("UnicodeDecodeError")
 	}
-	found := c.scanBoundaries(dkModTextLines(string(data)), sid, compactID, started, finished)
+	found := scanBoundaries(c, dkModTextLines(string(data)), sid, compactID, started, finished)
 	if len(found) == 1 {
 		return &found[0]
 	}
@@ -190,7 +190,7 @@ func dkModCompleteLines(data []byte) []string {
 func dkModScanRaises(fn func()) bool { return dkModTry(fn) != "" }
 
 // scanBoundaries is _boundary's line loop.
-func (c *dkModCtx) scanBoundaries(lines []string, sid string, compactID any, started, finished float64) []dkModBoundary {
+func scanBoundaries(c *dkModCtx, lines []string, sid string, compactID any, started, finished float64) []dkModBoundary {
 	var found []dkModBoundary
 	var lastModel any
 	for _, line := range lines {
@@ -226,7 +226,7 @@ func (c *dkModCtx) scanBoundaries(lines []string, sid string, compactID any, sta
 		if !dkModStrIs(ptQGet(meta, "trigger", nil), "manual") {
 			continue
 		}
-		stamp := c.e.keepwarmEpoch(ptQGet(row, "timestamp", nil))
+		stamp := keepwarmEpoch(c.e.ptQEnv, ptQGet(row, "timestamp", nil))
 		rid, isS := ptQGet(row, "uuid", nil).(string)
 		if isS && dkModIDRe().MatchString(rid) && (!ptQTruthy(compactID) || dkModEq(rid, compactID)) &&
 			stamp != nil && started-1 <= *stamp && *stamp <= finished+120 {
@@ -260,7 +260,7 @@ func dkModBindValue(v any) any {
 }
 
 // cleanVerified is _record_verified(facade, event).
-func (c *dkModCtx) cleanVerified(ev jsonObj) (res jsonObj) {
+func cleanVerified(c *dkModCtx, ev jsonObj) (res jsonObj) {
 	defer dkModCatch(&res)
 	action, _ := ptQGet(ev, "action", nil).(string)
 	sid, ok1 := dkModID(ptQGet(ev, "session_id", nil))
@@ -312,7 +312,7 @@ func (c *dkModCtx) cleanVerified(ev jsonObj) (res jsonObj) {
 	if (creation != 0 || action == "clean-first") && !is1h && !is5m {
 		return dkModFail("cache-write-class-unavailable")
 	}
-	b := c.boundary(ev, sid, cidV, true)
+	b := boundary(c, ev, sid, cidV, true)
 	if b == nil {
 		return dkModFail("manual-boundary-unverified")
 	}
@@ -367,7 +367,7 @@ func (c *dkModCtx) cleanVerified(ev jsonObj) (res jsonObj) {
 	marker := "compaction_id=" + b.rid
 	detail := "from the Claude Code mod; compaction cost from engine session cost delta; " + marker
 
-	db := c.connect()
+	db := connect(c)
 	defer dkModGuard(db)
 	dkModExec(db, dkModCreateReceipts)
 	dkModExec(db, dkModCreateObs)
@@ -425,7 +425,7 @@ func (c *dkModCtx) cleanVerified(ev jsonObj) (res jsonObj) {
 }
 
 // existingReceipt is _existing_receipt(facade, event) (nil: None).
-func (c *dkModCtx) existingReceipt(ev jsonObj) (canon any) {
+func existingReceipt(c *dkModCtx, ev jsonObj) (canon any) {
 	defer swallowAs[dkModExc]() // except Exception: return None
 	sid, isS := ptQGet(ev, "session_id", nil).(string)
 	if !isS {
@@ -435,7 +435,7 @@ func (c *dkModCtx) existingReceipt(ev jsonObj) (canon any) {
 	if uuid == "" {
 		return nil
 	}
-	b := c.boundary(ev, sid, ptQGet(ev, "compaction_id", nil), false)
+	b := boundary(c, ev, sid, ptQGet(ev, "compaction_id", nil), false)
 	if b == nil {
 		return nil
 	}
@@ -459,25 +459,25 @@ var dkModObservedReasons = []string{"invalid-token-delta", "existing-compaction-
 	"manual-boundary-unverified", "receipt-unavailable"}
 
 // clean is mod_compaction_booking.record(facade, event).
-func (c *dkModCtx) clean(ev jsonObj) jsonObj {
-	obs := c.observeInfo(ev)
-	result := c.cleanVerified(ev)
+func clean(c *dkModCtx, ev jsonObj) jsonObj {
+	obs := observeInfo(c, ev)
+	result := cleanVerified(c, ev)
 	ok := ptQGet(result, "ok", nil) == true
 	if ok && ptQTruthy(ptQGet(result, "duplicate", nil)) {
-		if dkModEq(ptQGet(result, "canonical_action_id", nil), ptQGet(ev, "action_id", nil)) && !c.observe(obs, "verified") {
+		if dkModEq(ptQGet(result, "canonical_action_id", nil), ptQGet(ev, "action_id", nil)) && !observe(c, obs, "verified") {
 			return dkModFail("observation-unavailable")
 		}
 		return append(result, jsonKV{"priced", true})
 	}
 	if ok {
-		if c.observe(obs, "verified") {
+		if observe(c, obs, "verified") {
 			return append(result, jsonKV{"priced", true})
 		}
 		return dkModFail("observation-unavailable")
 	}
 	observed := ptQGet(ev, "observed_manual", nil) == true || ptQGet(ev, "observed_action", nil) == true
 	if observed {
-		if canon := c.existingReceipt(ev); ptQTruthy(canon) {
+		if canon := existingReceipt(c, ev); ptQTruthy(canon) {
 			return jsonObj{{"ok", true}, {"priced", true}, {"duplicate", true}, {"canonical_action_id", canon}}
 		}
 	}
@@ -488,7 +488,7 @@ func (c *dkModCtx) clean(ev jsonObj) jsonObj {
 		if ptQTruthy(cls) {
 			full += ":" + ptQStr(cls)
 		}
-		if c.observe(obs, full) {
+		if observe(c, obs, full) {
 			out := jsonObj{{"ok", true}, {"priced", false}, {"reason", reason}}
 			if ptQTruthy(cls) {
 				out = append(out, jsonKV{"exception_class", cls})

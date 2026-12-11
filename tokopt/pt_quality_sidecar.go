@@ -30,11 +30,11 @@ var ptQSidecarSlimMemo struct {
 
 // readCheckpointSidecarSlim is readCheckpointSidecar(path) minus its "quality"
 // key. The returned value is shared: callers must not change it.
-func (e *ptQEnv) readCheckpointSidecarSlim(path string) jsonObj {
+func readCheckpointSidecarSlim(e *ptQEnv, path string) jsonObj {
 	side := strings.TrimSuffix(path, filepath.Ext(path)) + ".json"
 	st, err := os.Stat(side)
 	if err != nil || !st.Mode().IsRegular() || st.Size() > jsonFileMax {
-		return ptQDropKey(e.readCheckpointSidecar(path), "quality") // the full reader decides these cases
+		return ptQDropKey(readCheckpointSidecar(e, path), "quality") // the full reader decides these cases
 	}
 	size, mtime := st.Size(), st.ModTime().UnixNano()
 	ptQSidecarSlimMemo.Lock()
@@ -45,7 +45,7 @@ func (e *ptQEnv) readCheckpointSidecarSlim(path string) jsonObj {
 	}
 	v, fast := ptQSidecarSlimFast(side)
 	if !fast {
-		v = ptQDropKey(e.readCheckpointSidecar(path), "quality")
+		v = ptQDropKey(readCheckpointSidecar(e, path), "quality")
 	}
 	ptQSidecarSlimMemo.Lock()
 	if ptQSidecarSlimMemo.m == nil {

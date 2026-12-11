@@ -466,7 +466,7 @@ func dbCoachGenerate(c *dbCtx, comps, totals jsonObj, cwRaw, trends any) jsonObj
 	// claude.ai cloud MCP servers.
 	// v.lower() != "false": a non-ASCII value never lowers to it (the only non-ASCII letter
 	// whose lowercase is ASCII is the Kelvin sign, "k"), so only an ASCII one is case-mapped.
-	if v, _ := c.Env.resolveFeatureEnv("ENABLE_CLAUDEAI_MCP_SERVERS"); (!ptQASCII(v) || strings.ToLower(v) != "false") && pyGT(mcpServers, pyI(3)) {
+	if v, _ := resolveFeatureEnv(c.Env, "ENABLE_CLAUDEAI_MCP_SERVERS"); (!ptQASCII(v) || strings.ToLower(v) != "false") && pyGT(mcpServers, pyI(3)) {
 		s.questions = append(s.questions, "Cloud-synced MCP servers from claude.ai may be adding overhead. "+
 			"Have you reviewed which servers are cloud-synced vs local?")
 	}
@@ -517,7 +517,7 @@ func dbCoachGenerate(c *dbCtx, comps, totals jsonObj, cwRaw, trends any) jsonObj
 	est := dbCoachNum(dbCoachMust(totals, "estimated_total"), "estimated_total")
 	overheadPct := dbCoachPct(est, cw)
 	ceiling := pySubN(cw, pyI(33000))
-	if w := c.Env.resolveCompactWindow(nil); w.userOverride && 0 < w.tokens && pyLT(pyI(w.tokens), ceiling) {
+	if w := resolveCompactWindow(c.Env, nil); w.userOverride && 0 < w.tokens && pyLT(pyI(w.tokens), ceiling) {
 		ceiling = pyI(w.tokens)
 	}
 	usable := pySubN(ceiling, est)

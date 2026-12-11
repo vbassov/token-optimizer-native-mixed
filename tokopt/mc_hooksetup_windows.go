@@ -155,7 +155,7 @@ func mcBackupSettings(c *ssCtx, prefix string) (string, bool) {
 	if os.MkdirAll(dir, 0o777) != nil {
 		return "", false
 	}
-	dest := filepath.Join(dir, "settings.json."+prefix+"-"+c.env.localNaive(time.Now()).Format("20060102-150405"))
+	dest := filepath.Join(dir, "settings.json."+prefix+"-"+localNaive(c.env, time.Now()).Format("20060102-150405"))
 	path := ssSettingsPath(c)
 	if !ptQExists(path) {
 		return dest, true
@@ -586,7 +586,7 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 	line("    SessionStart hook:    Restores what was lost after compaction")
 	line("    Stop hook:            Saves checkpoint when session ends normally")
 	line("    SessionEnd hook:      Saves checkpoint on /clear or termination")
-	line("\n  Checkpoints stored in: " + c.env.checkpointDir())
+	line("\n  Checkpoints stored in: " + checkpointDir(c.env))
 	line(mcHint(c, "  To remove: python3 measure.py setup-smart-compact --uninstall"))
 	return 0
 }

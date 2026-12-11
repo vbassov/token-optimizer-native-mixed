@@ -48,7 +48,7 @@ var (
 	// ssDmnSandboxed is _daemon_snapshot_sandboxed(): the snapshot override
 	// or a redirected home (both frozen at measure import).
 	ssDmnSandboxed = func(c *ssCtx) bool {
-		return stripSpace(c.env.envOr("TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || c.env.homeRedirected()
+		return stripSpace(envOr(c.env, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || homeRedirected(c.env)
 	}
 	ssDmnServiceInstalled = ptQServiceInstalled // _daemon_service_installed("Windows")
 	ssDmnVerifyPort       = ptQVerifyDaemonPort // _verify_daemon_port(timeout_seconds=1, retries=1, retry_sleep=0)
@@ -61,7 +61,7 @@ var (
 // remote_host() is "" or "remote" (ssRun skips a cloud / Cowork VM), where
 // is_claude_code_cloud() is False, so the answer is always False here.
 func ssDmnRemoteLean(c *ssCtx) bool {
-	switch strings.ToLower(stripSpace(c.env.envOr("TOKEN_OPTIMIZER_REMOTE_LEAN"))) {
+	switch strings.ToLower(stripSpace(envOr(c.env, "TOKEN_OPTIMIZER_REMOTE_LEAN"))) {
 	case "0", "false", "no", "off":
 		return false
 	}
@@ -76,7 +76,7 @@ func ssDmnNowS() float64 { return float64(ssDmnNow().UnixNano()) / 1e9 }
 
 // ssDmnThrottleS is _daemon_ensure_throttle_seconds().
 func ssDmnThrottleS(c *ssCtx) float64 {
-	return float64(c.env.intEnv("TOKEN_OPTIMIZER_DAEMON_ENSURE_THROTTLE", ssDmnEnsureThrottle))
+	return float64(intEnv(c.env, "TOKEN_OPTIMIZER_DAEMON_ENSURE_THROTTLE", ssDmnEnsureThrottle))
 }
 
 // ssDmnMeasurePy is str(MEASURE_PY_PATH) (Path(measure.__file__).resolve());

@@ -46,7 +46,7 @@ func (c colEpoch) notAfter(m float64) bool {
 
 // colParseCollected parses a stored collected_at; ok=false where Python
 // raises ValueError/TypeError (_is_file_collected then returns False).
-func (e *colEnv) colParseCollected(v any) (colEpoch, bool) {
+func colParseCollected(e *colEnv, v any) (colEpoch, bool) {
 	s, isStr := v.(string)
 	if !isStr {
 		if _, blob := v.([]byte); blob {
@@ -54,7 +54,7 @@ func (e *colEnv) colParseCollected(v any) (colEpoch, bool) {
 		}
 		return colEpoch{}, false // fromisoformat(None/int/float): TypeError
 	}
-	f, st := e.isoEpoch(s, true)
+	f, st := isoEpoch(e.ptQEnv, s, true)
 	switch st {
 	case ptQISOOK:
 		return colEpoch{v: f}, true
@@ -166,7 +166,7 @@ func colIsFileCollectedFast(e *colEnv, db *sqlDB, rows *colCollectedRows, path s
 // of path is known: no file (or subagent file) changed after it. observed is
 // session_log.transcript_mtime when the caller has it (nil: queried).
 func colCollectedSince(e *colEnv, db *sqlDB, path string, at any, observed *any) bool {
-	collected, ok := e.colParseCollected(at)
+	collected, ok := colParseCollected(e, at)
 	if !ok {
 		return false
 	}
@@ -214,7 +214,7 @@ func colSameMtime(v any, m float64) bool {
 
 // colScoreSessionQuality is score_session_quality(parsed): (quality_score
 // to store, quality_grade). Python stores sq["score"] only when measured.
-func (e *colEnv) colScoreSessionQuality(parsed jsonObj) (any, any) {
+func colScoreSessionQuality(e *colEnv, parsed jsonObj) (any, any) {
 	ct := colGet(parsed, "context_tokens")
 	var tokens *pyNum
 	switch ct.(type) {
@@ -249,7 +249,7 @@ func (e *colEnv) colScoreSessionQuality(parsed jsonObj) (any, any) {
 		colFail("quality_compactions_not_int")
 	}
 	qd.Compactions = c.i
-	res, ok := e.ptQEnv.computeQualityScore(qd, "")
+	res, ok := computeQualityScore(e.ptQEnv, qd, "")
 	if !ok {
 		colFail("quality_score_unsure")
 	}
@@ -261,8 +261,8 @@ func (e *colEnv) colScoreSessionQuality(parsed jsonObj) (any, any) {
 }
 
 // colSessionStaleWasteTokens is _session_stale_waste_tokens(path).
-func (e *colEnv) colSessionStaleWasteTokens(path string) int64 {
-	qd, reason, raised, ok := e.ptQEnv.parseJSONLForQualityLenient(path)
+func colSessionStaleWasteTokens(e *colEnv, path string) int64 {
+	qd, reason, raised, ok := parseJSONLForQualityLenient(e.ptQEnv, path)
 	if !ok {
 		colFail("stale_waste_quality_parse_unsure")
 	}
@@ -277,7 +277,7 @@ var colRuntimeChecked bool
 
 // colDetectRuntime is runtime_env.detect_runtime() (lru_cached: the warning
 // for an unknown override is printed once per process).
-func (e *colEnv) colDetectRuntime() string {
+func colDetectRuntime(e *colEnv) string {
 	if !colRuntimeChecked {
 		colRuntimeChecked = true
 		v, _ := e.getenv("TOKEN_OPTIMIZER_RUNTIME")
@@ -420,7 +420,7 @@ func colCore(e *colEnv) colLoopOut {
 	files := colDepFindAllJSONL(e)
 	if rebuild && len(files) > 0 {
 		if !e.Quiet {
-			e.print("[Token Optimizer] Rebuilding trends DB (re-parsing all sessions)...")
+			colEnvPrint(e, "[Token Optimizer] Rebuilding trends DB (re-parsing all sessions)...")
 		}
 		colRebuildWipe(db)
 	}
@@ -435,13 +435,13 @@ func colCore(e *colEnv) colLoopOut {
 	lv := &colLive{m: live, dv: colDataVersion(db)}
 	colStampUnsharedMessages(e, db)
 	stale := colStaleUsageRowPaths(db)
-	budgets := e.budgets()
+	budgets := budgets(e)
 	hasDeadline := budgets.ParseSeconds != 0
 	deadline := 0.0
 	if hasDeadline {
-		deadline = e.monotonic() + budgets.ParseSeconds
+		deadline = monotonic(e) + budgets.ParseSeconds
 	}
-	maxPerRun := e.intEnv("TOKEN_OPTIMIZER_COLLECT_MAX_PER_RUN", colCollectMaxPerRun)
+	maxPerRun := intEnv(e.ptQEnv, "TOKEN_OPTIMIZER_COLLECT_MAX_PER_RUN", colCollectMaxPerRun)
 
 	// Every transcript commits its own writes before the next one is parsed
 	// (Python committed every 200), so the trends.db write lock is never held
@@ -460,7 +460,7 @@ func colCore(e *colEnv) colLoopOut {
 			out.ParseTruncated = true
 			break
 		}
-		if hasDeadline && !rebuild && e.monotonic() > deadline {
+		if hasDeadline && !rebuild && monotonic(e) > deadline {
 			out.ParseTruncated = true
 			break
 		}
@@ -603,11 +603,11 @@ func colIngest(e *colEnv, db *sqlDB, f colFile, out *colLoopOut, lv *colLive, re
 	// What does not depend on the claims is read before the write lock is
 	// taken (the stale-waste scan reads the transcript: seconds on a large
 	// session). Netting changes none of the fields scoring reads.
-	score, grade := e.colScoreSessionQuality(parsed)
-	staleWaste := e.colSessionStaleWasteTokens(path)
+	score, grade := colScoreSessionQuality(e, parsed)
+	staleWaste := colSessionStaleWasteTokens(e, path)
 	platform := colGet(parsed, "runtime")
 	if !colTruthy(platform) {
-		platform = e.colDetectRuntime()
+		platform = colDetectRuntime(e)
 	}
 
 	// From here to the caller's commit one write transaction: the claims are

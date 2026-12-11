@@ -226,7 +226,7 @@ func dbSbarTranscriptState(c *dbCtx, path string) (any, any, any) {
 			return
 		}
 		if lastTS == nil {
-			lastTS = c.Env.keepwarmEpoch(ptQGet(rec, "timestamp", nil))
+			lastTS = keepwarmEpoch(c.Env, ptQGet(rec, "timestamp", nil))
 		}
 		if lifetime == "" {
 			var kind string
@@ -772,7 +772,7 @@ func dbSbarPayload(c *dbCtx, session string, transcript *string, sync, noSavings
 		if model != "" {
 			mp = &model
 		}
-		w := c.Env.resolveCompactWindow(mp)
+		w := resolveCompactWindow(c.Env, mp)
 		var tokens any
 		if w.userOverride {
 			tokens = w.tokens

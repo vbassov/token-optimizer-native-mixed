@@ -34,7 +34,7 @@ func avCoach(x *avCtx, args []string) int {
 	}
 	data := avCoachData(x, focus)
 	if containsStr(args, "--json") {
-		data = jsonObjSet(data, "subagent_cache", x.subagentBlock())
+		data = jsonObjSet(data, "subagent_cache", subagentBlock(x))
 		x.c.Print(jsonDumpsIndent(data, true))
 		return 0
 	}
@@ -45,7 +45,7 @@ func avCoach(x *avCtx, args []string) int {
 // avCoachData is generate_coach_data(focus, include_deterministic=True).
 func avCoachData(x *avCtx, focus any) jsonObj {
 	comps := x.components()
-	window, _ := x.c.env.detectContextWindow()
+	window, _ := detectContextWindow(x.c.env)
 	var base jsonObj
 	func() {
 		defer dbGuard(dbCoachGuard)
@@ -209,7 +209,7 @@ func avCoachText(x *avCtx, data jsonObj) {
 		}
 		p("")
 	}
-	lines, covered := x.recommendations()
+	lines, covered := recommendations(x)
 	for _, line := range lines {
 		p("  " + line)
 	}
@@ -217,7 +217,7 @@ func avCoachText(x *avCtx, data jsonObj) {
 		p("")
 	}
 	if !covered["subagent_cache"] {
-		if line := x.subagentAdvice(); line != "" {
+		if line := subagentAdvice(x); line != "" {
 			p("  Subagent cache: " + line)
 			p("")
 		}

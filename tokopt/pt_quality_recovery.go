@@ -51,7 +51,7 @@ func ptQDigits(s string, i, n int) (int, bool) {
 // ptQISOInvalid where Python certainly raises ValueError, ptQISOUnsure for
 // every other shape. A naive value is local time, converted as the C runtime
 // does it (TZ and DST gaps included).
-func (e *ptQEnv) isoEpoch(s string, allowZ bool) (float64, int) {
+func isoEpoch(e *ptQEnv, s string, allowZ bool) (float64, int) {
 	p, st := isoFixedParse(s, allowZ)
 	if st != ptQISOOK {
 		return 0, st
@@ -195,7 +195,7 @@ type ptQDBEvent struct {
 
 // sessionRecoveryDBEvents is _session_recovery_db_events(sid, since).
 // Python returns [] on any exception; so does this port.
-func (e *ptQEnv) sessionRecoveryDBEvents(sid string, since *pyNum) []ptQDBEvent {
+func sessionRecoveryDBEvents(e *ptQEnv, sid string, since *pyNum) []ptQDBEvent {
 	uuid := ptExtractSessionUUID(sid)
 	if uuid == "" {
 		return nil
@@ -230,9 +230,9 @@ func (e *ptQEnv) sessionRecoveryDBEvents(sid string, since *pyNum) []ptQDBEvent 
 			if ts == "" {
 				continue
 			}
-			v, st := e.isoEpoch(strings.ReplaceAll(ts, "Z", "+00:00"), false)
+			v, st := isoEpoch(e, strings.ReplaceAll(ts, "Z", "+00:00"), false)
 			if st == ptQISOInvalid {
-				v, st = e.isoEpoch(ts, true)
+				v, st = isoEpoch(e, ts, true)
 				if st == ptQISOInvalid {
 					continue
 				}
@@ -366,7 +366,7 @@ func ptRecoveryBoundaryEval(b jsonObj) (string, any, []any) {
 
 // assessCompactionRecovery is _assess_compaction_recovery(quality_data,
 // session_id). It writes into qd.CompactionEvents like Python does.
-func (e *ptQEnv) assessCompactionRecovery(qd *ptQualityData, sessionID string) ptQRecovery {
+func assessCompactionRecovery(e *ptQEnv, qd *ptQualityData, sessionID string) ptQRecovery {
 	coverage := jsonObj{
 		{"errors", true}, {"rereads", true}, {"repeats", true},
 		{"loops_transcript", true}, {"loops_db", false}, {"restore_db", false},
@@ -397,7 +397,7 @@ func (e *ptQEnv) assessCompactionRecovery(qd *ptQualityData, sessionID string) p
 	}
 	var dbEvents []ptQDBEvent
 	if sessionID != "" {
-		dbEvents = e.sessionRecoveryDBEvents(sessionID, since)
+		dbEvents = sessionRecoveryDBEvents(e, sessionID, since)
 	}
 	if len(dbEvents) > 0 {
 		coverage = jsonObjSet(coverage, "loops_db", true)

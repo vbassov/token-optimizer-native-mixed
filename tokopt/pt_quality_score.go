@@ -120,8 +120,8 @@ type ptQDecision struct {
 }
 
 // computeQualityScore recovers the port's hand-off panics as ok=false.
-func (e *ptQEnv) computeQualityScore(qd *ptQualityData, sessionID string) (jsonObj, bool) {
-	res, err := skipValue(func() jsonObj { return e.computeQualityScoreRaw(qd, sessionID) })
+func computeQualityScore(e *ptQEnv, qd *ptQualityData, sessionID string) (jsonObj, bool) {
+	res, err := skipValue(func() jsonObj { return computeQualityScoreRaw(e, qd, sessionID) })
 	return res, err == nil
 }
 
@@ -293,7 +293,7 @@ const ptQMaxLiveFill = 1 << 20
 // readLiveFill is the live-fill.json try block of compute_quality_score up
 // to the age gate. ok=false: the block raised one of the caught exceptions
 // (or the reading is another session's).
-func (e *ptQEnv) readLiveFill(sessionID string) ptQLiveFill {
+func readLiveFill(e *ptQEnv, sessionID string) ptQLiveFill {
 	p := filepath.Join(e.cacheDir, "live-fill.json")
 	st, err := os.Stat(p)
 	if err != nil {
@@ -384,16 +384,16 @@ func ptQDetail(n int64, withN, without string) string {
 	return without
 }
 
-func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) jsonObj {
-	window := e.intEnv("TOKEN_OPTIMIZER_QUALITY_WINDOW", 20)
-	densityMin := e.intEnv("TOKEN_OPTIMIZER_DENSITY_MIN_MESSAGES", 6)
+func computeQualityScoreRaw(e *ptQEnv, qd *ptQualityData, sessionID string) jsonObj {
+	window := intEnv(e, "TOKEN_OPTIMIZER_QUALITY_WINDOW", 20)
+	densityMin := intEnv(e, "TOKEN_OPTIMIZER_DENSITY_MIN_MESSAGES", 6)
 	if qd.ContextTokens != nil && qd.ContextTokens.isF && (math.IsInf(qd.ContextTokens.f, 0) || math.IsNaN(qd.ContextTokens.f)) {
 		ptQFail("non-finite context_tokens")
 	}
 	totalMessages := int64(len(qd.Messages))
 
 	// 0. Context fill degradation.
-	ctxWindow, ctxSource := e.detectContextWindow()
+	ctxWindow, ctxSource := detectContextWindow(e)
 	mcw, mcwSource := ctxWindow, ctxSource
 	sessionWindow := qd.ModelContextWindow != nil && *qd.ModelContextWindow != 0
 	if sessionWindow {
@@ -408,14 +408,14 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) jso
 	}
 	inferred := false
 	if sessionWindow {
-		promoted, why, inf := e.promotePlain46Window(model, mcw, qd.ContextTokens)
+		promoted, why, inf := promotePlain46Window(e, model, mcw, qd.ContextTokens)
 		inferred = inf
 		if why != "" {
 			mcw, mcwSource = promoted, why
 		}
 	}
 
-	cw := e.resolveCompactWindow(model)
+	cw := resolveCompactWindow(e, model)
 	reduced := cw.userOverride && 0 < cw.tokens && cw.tokens < mcw
 	fillDen := mcw
 	if reduced {
@@ -438,7 +438,7 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) jso
 	var hostLiveTokens *pyNum
 	var hostDisagreement any
 	fillSource := ""
-	if lf := e.readLiveFill(sessionID); lf.ok {
+	if lf := readLiveFill(e, sessionID); lf.ok {
 		hostFill, hostAge, hostLiveTokens = &lf.host, lf.age, lf.tokens
 		if lf.age < 10 {
 			modelFill = ptQNumPtr(pyFl(lf.host))
@@ -696,7 +696,7 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) jso
 			strings.ToLower(bandName) + " (" + curveName + ")"
 	}
 
-	recovery := e.assessCompactionRecovery(qd, sessionID)
+	recovery := assessCompactionRecovery(e, qd, sessionID)
 
 	modelOut := "unknown"
 	if model != nil {
@@ -839,7 +839,7 @@ func (e *ptQEnv) computeQualityScoreRaw(qd *ptQualityData, sessionID string) jso
 	tc := qd.ToolCalls
 	var toolCallWarning any
 	if pyGE(fp, pyFl(0.50)) {
-		for _, t := range e.toolCallWarnThresholds() {
+		for _, t := range toolCallWarnThresholds(e) {
 			if tc >= t.at {
 				toolCallWarning = jsonObj{{"level", t.level}, {"tool_calls", tc}, {"message", t.message}}
 				break

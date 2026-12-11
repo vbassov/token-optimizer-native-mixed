@@ -28,7 +28,7 @@ func colTailStudy(e *colEnv) {
 	}
 	deadline := -1.0 // drain "full": None
 	if e.Drain != "full" {
-		deadline = e.monotonic() + e.budgets().CountedSeconds
+		deadline = monotonic(e) + budgets(e).CountedSeconds
 	}
 	tables := colCtdTables(e)
 	defer swallowAs[colStudyAbort]()

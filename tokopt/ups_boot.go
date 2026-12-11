@@ -44,7 +44,7 @@ type upsBoot struct {
 func (t *upsTick) bootMarker(in map[string]any) (marker string, done bool) {
 	switch v := in["session_id"].(type) {
 	case string:
-		if m, ok := t.e.onceMarker("quality-cache-force", v); ok {
+		if m, ok := onceMarker(t.e, "quality-cache-force", v); ok {
 			marker = m
 		}
 	case nil:
@@ -66,7 +66,7 @@ func (t *upsTick) planBootRetry(in map[string]any) {
 	}
 	f := &pcPost{e: t.e, plan: t.plan, bootstrap: true, msgs: t.msgs}
 	f.planFollow()
-	t.e.tickCheckpoints(t.plan, f.finalResult, f.finalWrite, true) // a capture this port cannot build hands off now
+	tickCheckpoints(t.e, t.plan, f.finalResult, f.finalWrite, true) // a capture this port cannot build hands off now
 	t.retry = &upsBoot{run: f, marker: marker}
 }
 
@@ -77,17 +77,17 @@ func (t *upsTick) planBootByIdentity(in map[string]any, sj, cachePath string) {
 	if done {
 		return
 	}
-	t.e.planForced(sj, cachePath)
+	planForced(t.e, sj, cachePath)
 	t.retry = &upsBoot{marker: marker, sj: sj}
 }
 
 // planForced plans one `quality-cache --force` of sj against the current state.
-func (e *ptQEnv) planForced(sj, cachePath string) *pcPost {
+func planForced(e *ptQEnv, sj, cachePath string) *pcPost {
 	f := &pcPost{e: e, bootstrap: !ptQExists(cachePath)}
-	f.plan = e.planQualityCacheBody(sj, cachePath)
-	f.msgs = e.planTickMessages(f.plan)
+	f.plan = planQualityCacheBody(e, sj, cachePath)
+	f.msgs = planTickMessages(e, f.plan)
 	f.planFollow()
-	e.tickCheckpoints(f.plan, f.finalResult, f.finalWrite, true)
+	tickCheckpoints(e, f.plan, f.finalResult, f.finalWrite, true)
 	return f
 }
 
@@ -120,7 +120,7 @@ func (t *upsTick) runBootRetry(r *ptRun, stderr *strings.Builder) string {
 		func() {
 			defer func() { _ = recover() }() // past the plan nothing can be handed off
 			t.e.now = time.Now()             // the second call stamps its own timestamp
-			run = t.e.planForced(b.sj, t.e.cachePathFor(b.sj))
+			run = planForced(t.e, b.sj, cachePathFor(t.e, b.sj))
 		}()
 	case t.plan == nil || ptQExists(t.plan.cachePath):
 		return ""

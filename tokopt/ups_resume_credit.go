@@ -28,7 +28,7 @@ const (
 // resume_lean row of the target exists. A trends.db that does not exist yet
 // answers False, and so does an _init_trends_db that raises (its except
 // (sqlite3.Error, OSError)).
-func (e *ptQEnv) upsResumeAlreadyCredited(sidSafe string) (credited, haveDB bool) {
+func upsResumeAlreadyCredited(e *ptQEnv, sidSafe string) (credited, haveDB bool) {
 	path, ok := e.trendsDB()
 	if !ok {
 		ptQFail("snapshot dir this port cannot resolve")
@@ -36,7 +36,7 @@ func (e *ptQEnv) upsResumeAlreadyCredited(sidSafe string) (credited, haveDB bool
 	if !ptQExists(path) {
 		return false, false
 	}
-	if !e.trendsReadyOr("trends.db that _init_trends_db would still migrate", trendsSQLite|trendsOSError) {
+	if !trendsReadyOr(e, "trends.db that _init_trends_db would still migrate", trendsSQLite|trendsOSError) {
 		return false, true
 	}
 	db, ok := sqlConnectRO(path, 5*time.Second)
@@ -88,8 +88,8 @@ var upsTurnTimeRe = lazyPy(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{
 // upsLastTurnOf is _transcript_last_turn(sid_safe): the last non-sidechain
 // assistant row of the transcript's final 4 MB with a positive context.
 // ok=false is Python's None (no transcript, no such row, an OSError).
-func (e *ptQEnv) upsLastTurnOf(sidSafe string) (upsLastTurn, bool) {
-	path := e.upsSessionTranscript(sidSafe)
+func upsLastTurnOf(e *ptQEnv, sidSafe string) (upsLastTurn, bool) {
+	path := upsSessionTranscript(e, sidSafe)
 	if path == "" {
 		return upsLastTurn{}, false
 	}
@@ -199,26 +199,26 @@ func (e *ptQEnv) upsLastTurnOf(sidSafe string) (upsLastTurn, bool) {
 
 // upsCheckResumeCredit plans _log_resume_lean_savings(target, block, receiver):
 // nil when Python writes nothing, the row it books otherwise.
-func (e *ptQEnv) upsCheckResumeCredit(target, block, receiver string) *upsResumeBook {
+func upsCheckResumeCredit(e *ptQEnv, target, block, receiver string) *upsResumeBook {
 	sidSafe := ptSanitizeSessionID(target)
 	if sidSafe == "" {
 		return nil
 	}
-	if credited, _ := e.upsResumeAlreadyCredited(sidSafe); credited {
+	if credited, _ := upsResumeAlreadyCredited(e, sidSafe); credited {
 		return nil
 	}
 	leanTokens := ptEstimateTokens(block)
-	turn, ok := e.upsLastTurnOf(sidSafe)
+	turn, ok := upsLastTurnOf(e, sidSafe)
 	if !ok {
 		// Transcript unavailable: the checkpoint working set a resume would
 		// re-read (_checkpoint_restore_recovery_tokens(sid, floor=0)), priced at
 		// cache_read. SessionStore(sid) creates or migrates the store first,
 		// which the run phase repeats.
-		active := e.upsStoreActiveReadTokens(sidSafe)
+		active := upsStoreActiveReadTokens(e, sidSafe)
 		b := &upsResumeBook{storeSid: sidSafe, noRow: true}
 		saved := active - leanTokens
 		if saved > 0 {
-			b = e.upsPlanResumeBook(sidSafe, receiver, saved, "", "cache_read", "working-set fallback, cache-read")
+			b = upsPlanResumeBook(e, sidSafe, receiver, saved, "", "cache_read", "working-set fallback, cache-read")
 			b.storeSid = sidSafe
 		}
 		return b
@@ -231,17 +231,17 @@ func (e *ptQEnv) upsCheckResumeCredit(target, block, receiver string) *upsResume
 	if turn.haveAge && turn.age < 3600 { // _RESUME_LEAN_WARM_WINDOW_SECONDS
 		rateKey, basis = "cache_read", "warm cache-read"
 	}
-	return e.upsPlanResumeBook(sidSafe, receiver, saved, turn.model, rateKey, basis)
+	return upsPlanResumeBook(e, sidSafe, receiver, saved, turn.model, rateKey, basis)
 }
 
 // upsStoreActiveReadTokens is _checkpoint_restore_recovery_tokens(sid, 0)
 // read-only: a store that does not exist yet is created empty by Python (0);
 // one that exists is read as SessionStore.get_active_read_tokens does.
-func (e *ptQEnv) upsStoreActiveReadTokens(sidSafe string) int64 {
+func upsStoreActiveReadTokens(e *ptQEnv, sidSafe string) int64 {
 	if !ptSessionIDOK(sidSafe) {
 		ptQFail("session store id Python would replace")
 	}
-	path := filepath.Join(e.snapshotDir(), "session-store", sidSafe+".db")
+	path := filepath.Join(snapshotDir(e), "session-store", sidSafe+".db")
 	if _, err := os.Lstat(path); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			ptQFail("session store that cannot be inspected")

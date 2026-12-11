@@ -902,8 +902,8 @@ func ssStructPluginHookFiles(cache string) []string {
 
 // settingsEnvValue is lifecycle._settings_env_value(var) (ok=false: None).
 func (m *ssStructM) settingsEnvValue(name string) (string, bool) {
-	for _, p := range m.e.settingsEnvPaths() {
-		loaded := m.e.loadSettingsFile(p)
+	for _, p := range settingsEnvPaths(m.e) {
+		loaded := loadSettingsFile(m.e, p)
 		if loaded == nil {
 			continue
 		}
@@ -924,8 +924,8 @@ func (m *ssStructM) settingsEnvValue(name string) (string, bool) {
 
 // resolveSettingsValue is lifecycle._resolve_settings_value(key, default).
 func (m *ssStructM) resolveSettingsValue(key string, def any) any {
-	for _, p := range m.e.settingsEnvPaths() {
-		loaded := m.e.loadSettingsFile(p)
+	for _, p := range settingsEnvPaths(m.e) {
+		loaded := loadSettingsFile(m.e, p)
 		if loaded == nil {
 			continue
 		}

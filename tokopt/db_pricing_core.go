@@ -59,7 +59,7 @@ func dbPricingTables(c *dbCtx) colPrices {
 
 // dbPricingTier mirrors pricing._load_pricing_tier() -> str (outside a status-bar
 // refresh, like db_small.go).
-func dbPricingTier(c *dbCtx) string { return c.Env.pricingTier() }
+func dbPricingTier(c *dbCtx) string { return pricingTier(c.Env) }
 
 // dbPricingTierOr is `tier if tier is not None else _load_pricing_tier()`.
 func dbPricingTierOr(c *dbCtx, tier string) string {

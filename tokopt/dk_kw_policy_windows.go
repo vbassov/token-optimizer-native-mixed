@@ -472,7 +472,7 @@ func (c *dkModCtx) kwLLMPingDisabled() bool {
 
 // kwEnabled is keepwarm_auto._enabled(facade).
 func (c *dkModCtx) kwEnabled() bool {
-	return c.e.readConfigFlag("keepwarm_auto", false) == true && !c.kwLLMPingDisabled()
+	return readConfigFlag(c.e.ptQEnv, "keepwarm_auto", false) == true && !c.kwLLMPingDisabled()
 }
 
 // dkKwJSONSaysAPI is _keepwarm_json_says_api(path): "api", "subscription" or "".
@@ -519,14 +519,14 @@ func (c *dkModCtx) kwBillingMode() string {
 
 // kwConsent is keepwarm_consent().
 func (c *dkModCtx) kwConsent() string {
-	v := c.e.readConfigFlag("v5_keepwarm", nil)
+	v := readConfigFlag(c.e.ptQEnv, "v5_keepwarm", nil)
 	if b, isB := v.(bool); isB {
 		if b {
 			return "enabled"
 		}
 		return "declined"
 	}
-	if s, isS := c.e.readConfigFlag("keepwarm_consent", "unasked").(string); isS {
+	if s, isS := readConfigFlag(c.e.ptQEnv, "keepwarm_consent", "unasked").(string); isS {
 		switch s {
 		case "unasked", "asked", "declined", "enabled":
 			return s
@@ -547,7 +547,7 @@ func (c *dkModCtx) kwPreferenceDisabled() string {
 	if !ok {
 		hl = "on"
 	}
-	if dkKwOff(strings.ToLower(stripSpace(hl))) || c.e.readConfigFlag("keepwarm_auto", nil) == false {
+	if dkKwOff(strings.ToLower(stripSpace(hl))) || readConfigFlag(c.e.ptQEnv, "keepwarm_auto", nil) == false {
 		return "settings-disabled"
 	}
 	if c.kwConsent() == "declined" {

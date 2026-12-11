@@ -180,7 +180,7 @@ func prrPlanRevive(job *prrJob, result *prrSummary, filePath, language, band, co
 
 // run archives the file and, when planned, serves the outline. true = the
 // read was answered (no periphery block, no first_read decision line).
-func (r *prrRevive) run(j *prrJob, stdout io.Writer) bool {
+func prrReviveRun(r *prrRevive, j *prrJob, stdout io.Writer) bool {
 	st, err := os.Stat(j.filePath)
 	if err != nil || st.ModTime().UnixNano() != r.mtimeNS || st.Size() != r.size {
 		return false

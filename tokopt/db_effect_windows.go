@@ -791,7 +791,7 @@ func dbEffectEvidence(c *dbCtx, e *colEnv, db *sqlDB, paths []string, budget flo
 		mtime float64
 	}
 	var pending []pend
-	deadline := e.monotonic() + budget
+	deadline := monotonic(e) + budget
 	for _, p := range paths {
 		st, err := os.Stat(p)
 		if err != nil {
@@ -808,7 +808,7 @@ func dbEffectEvidence(c *dbCtx, e *colEnv, db *sqlDB, paths []string, budget flo
 		pending = append(pending, pend{p, size, mtime})
 	}
 	for _, pd := range pending {
-		if e.monotonic() > deadline {
+		if monotonic(e) > deadline {
 			break
 		}
 		scan := dbEffectScan(pd.path)

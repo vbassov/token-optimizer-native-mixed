@@ -254,7 +254,7 @@ func dbSvEstColdRows(c *dbCtx, path string, yield func(stamp float64, row jsonOb
 				ptQTruthy(ptQGet(row, "agentId", nil)) || ptQTruthy(ptQGet(row, "teamName", nil)) {
 				continue
 			}
-			stamp := c.Env.keepwarmEpoch(upsPyOr(ptQGet(row, "timestamp", nil), ptQGet(row, "ts", nil)))
+			stamp := keepwarmEpoch(c.Env, upsPyOr(ptQGet(row, "timestamp", nil), ptQGet(row, "ts", nil)))
 			if stamp != nil && !yield(*stamp, row) {
 				return nil
 			}

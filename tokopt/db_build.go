@@ -32,7 +32,7 @@ var dbCallOrder = []string{
 }
 
 // buildOrder lists the units by the earliest producer call they stand for.
-func (r *dbRegistry) buildOrder() []string {
+func buildOrder(r *dbRegistry) []string {
 	rank := func(id string) int {
 		best := len(dbCallOrder)
 		for _, key := range r.units[id].Keys {
@@ -56,7 +56,7 @@ func dbBuild(c *dbCtx, only []string) (*dbBuilt, error) {
 	if dbBuildFileCache == nil {
 		fc := dbOpenFileCache(root)
 		dbBuildFileCache = fc
-		defer func() { dbBuildFileCache = nil; fc.close() }()
+		defer func() { dbBuildFileCache = nil; dbFileCacheClose(fc) }()
 	}
 	// The build is never a hook: it can spend the seconds that deleting the
 	// old file-per-entry caches and the old cache folder takes (in the
@@ -90,7 +90,7 @@ func dbBuild(c *dbCtx, only []string) (*dbBuilt, error) {
 	}
 	ids := only
 	if len(ids) == 0 {
-		ids = c.registry().buildOrder()
+		ids = buildOrder(c.registry())
 	}
 	if err := dbRecover(func() error { dbResolveDays(c); return nil }); err != nil {
 		return nil, err

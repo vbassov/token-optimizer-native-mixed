@@ -176,7 +176,7 @@ func avNextCachedSummary(x *avCtx) (jsonObj, any) {
 			stampV, skew = avStMtime(st), avNextMtimeSkew
 		}
 		if s, ok := stampV.(string); ok {
-			ep, state := x.c.env.isoEpoch(strings.ReplaceAll(s, "Z", "+00:00"), false)
+			ep, state := isoEpoch(x.c.env, strings.ReplaceAll(s, "Z", "+00:00"), false)
 			switch state {
 			case ptQISOOK:
 				stampV = ep
@@ -237,7 +237,7 @@ func avNextCachedPlan(x *avCtx, path string, now time.Time) (jsonObj, any) {
 	case avISONaiveRe().MatchString(s):
 		return nil, nil // aware now minus a naive stamp: TypeError
 	default:
-		if _, st := x.c.env.isoEpoch(s, false); st == ptQISOInvalid {
+		if _, st := isoEpoch(x.c.env, s, false); st == ptQISOInvalid {
 			return nil, nil
 		}
 		ptQFail("plan stamp this port does not judge")

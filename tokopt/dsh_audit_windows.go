@@ -207,7 +207,7 @@ func dshCoordPage(c *dbCtx, coord string) (html, version string, lines []string,
 func dshUnitsFor(c *dbCtx, keep func(string) bool) []string {
 	reg := c.registry()
 	var ids []string
-	for _, id := range reg.buildOrder() {
+	for _, id := range buildOrder(reg) {
 		for _, k := range reg.units[id].Keys {
 			if keep(k) {
 				ids = append(ids, id)

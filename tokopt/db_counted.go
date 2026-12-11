@@ -289,7 +289,7 @@ func dbCountedInitDB(c *dbCtx) {
 		if !ok || !strings.EqualFold(path, c.TrendsDB) {
 			return false
 		}
-		return c.Env.trendsReady()
+		return trendsReady(c.Env)
 	}).(bool)
 	if !ok {
 		ptQFail("db_counted_init_trends_db")

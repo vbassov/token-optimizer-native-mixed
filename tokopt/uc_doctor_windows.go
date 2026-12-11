@@ -41,7 +41,7 @@ func runDoctor(args []string) int { return avRun(args, ucDoctorRun) }
 func ucDoctorRun(x *avCtx, args []string) int {
 	d := &ucDoctor{x: x}
 	c := x.c
-	settings := c.env.readSettingsJSON()
+	settings := readSettingsJSON(c.env)
 
 	isPlugin := ucPluginCached(c.env.claudeDir)
 	isSkill := ptQExists(filepath.Join(c.env.claudeDir, "skills", "token-optimizer"))
@@ -54,7 +54,7 @@ func ucDoctorRun(x *avCtx, args []string) int {
 		d.add(false, "Install", "not detected (install the plugin)")
 	}
 	d.add(true, "tokopt", "native binary")
-	window, source := c.env.detectContextWindow()
+	window, source := detectContextWindow(c.env)
 	d.add(true, "Context window", avFmtWindow(window)+" detected ("+source+")")
 
 	switch {
@@ -109,7 +109,7 @@ func ucDoctorRun(x *avCtx, args []string) int {
 			list[i] = jsonObj{{"status", k.status}, {"name", k.name}, {"detail", k.detail}}
 		}
 		result := jsonObj{{"score", int64(d.score)}, {"total", int64(d.total)}, {"checks", list},
-			{"subagent_cache", x.subagentBlock()}}
+			{"subagent_cache", subagentBlock(x)}}
 		if recs := mcRecsBlock(x.sc); recs != nil {
 			result = append(result, jsonKV{"usage_recommendations", recs})
 		}
@@ -166,7 +166,7 @@ func ucOptional(row func()) {
 
 func (d *ucDoctor) subagentRow() {
 	c := d.x.c
-	block := d.x.subagentBlock()
+	block := subagentBlock(d.x)
 	str := func(o jsonObj, k string) string { s, _ := ptQGet(o, k, nil).(string); return s }
 	state := str(block, "state")
 	if state == "" {
@@ -560,7 +560,7 @@ func (d *ucDoctor) qualitySilence() {
 	e := d.x.c.env
 	settingsPath := filepath.Join(e.claudeDir, "settings.json")
 	var reasons []string
-	settings := e.readSettingsJSON()
+	settings := readSettingsJSON(e)
 	if ptQGet(settings, "disableAllHooks", nil) == true {
 		reasons = append(reasons, "disableAllHooks is on in "+settingsPath)
 	}

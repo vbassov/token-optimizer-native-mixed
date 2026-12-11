@@ -86,7 +86,7 @@ func prrTrendsModel() (string, bool) {
 		}
 		// _init_trends_db also creates a missing database, before the row is written.
 		// except (sqlite3.Error, json.JSONDecodeError, OSError): pass
-		if !e.trendsReadyOr("trends model: _init_trends_db", trendsSQLite|trendsOSError) {
+		if !trendsReadyOr(e, "trends model: _init_trends_db", trendsSQLite|trendsOSError) {
 			return "sonnet"
 		}
 		db, ok := sqlConnectRO(path, 5*time.Second)
@@ -298,9 +298,9 @@ func prrPlanSavings(eventType string, tokens int64, sessionID, detail string) (*
 			if !live {
 				ptQFail("price: no quality environment")
 			}
-			tier := e.pricingTier()
-			key := upsClaudePriceKey(model, e.upsPriceTables(tier).models)
-			return e.priceCard(key, tier).in
+			tier := pricingTier(e)
+			key := upsClaudePriceKey(model, ptQEnvUpsPriceTables(e, tier).models)
+			return ptQEnvPriceCard(e, key, tier).in
 		})
 	}
 	if !ok {
@@ -327,7 +327,7 @@ const prrSavingsBusy = trendsHookBusy
 
 // write is the body of _log_savings_event after the planning; true when the
 // row was read back, or queued for collect when trends.db was locked.
-func (s *prrSavings) write(snap string) bool {
+func write(s *prrSavings, snap string) bool {
 	if s == nil {
 		return false
 	}

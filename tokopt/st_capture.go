@@ -75,23 +75,23 @@ func stPlanCaptureRaw(transcript, sid string, now time.Time) (run func(), ok boo
 	}
 	var args ptQCaptureArgs
 	if transcript == "" {
-		args = e.inferredCaptureArgs(sid, "stop")
+		args = inferredCaptureArgs(e, sid, "stop")
 	} else {
-		file, inside := e.confineTranscriptPathOpt(transcript, true)
+		file, inside := confineTranscriptPathOpt(e, transcript, true)
 		if !inside {
 			return nil, true
 		}
 		var cache jsonObj
 		if ptQExists(file) {
-			cache = ptQReadQualityCache(e.cachePathFor(file))
+			cache = ptQReadQualityCache(cachePathFor(e, file))
 		}
 		args = ptQCaptureArgs{transcript: transcript, sessionID: sid, trigger: "stop", cache: cache, parseCold: true, resolveMissing: true}
 	}
-	e.compactCapture(args, true)
+	compactCapture(e, args, true)
 	var once sync.Once
 	e.redactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
 	return func() {
 		defer func() { _ = recover() }() // _run_safely: a failing capture never stops the flush
-		e.compactCapture(args, false)
+		compactCapture(e, args, false)
 	}, true
 }

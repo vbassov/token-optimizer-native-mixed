@@ -76,7 +76,7 @@ func dbCoachAuditEffort(c *dbCtx, comps jsonObj) []dbCoachFinding {
 				"effortLevel: \"high\" - deliberate quality choice. Uses ~15-25% more output tokens than \"medium\".", ""})
 		}
 	}
-	if env, ok := c.Env.resolveFeatureEnv("CLAUDE_CODE_EFFORT_LEVEL"); ok && env != "" {
+	if env, ok := resolveFeatureEnv(c.Env, "CLAUDE_CODE_EFFORT_LEVEL"); ok && env != "" {
 		low := ssStructLower(stripSpace(env))
 		if dbPlanHighEffort[low] {
 			out = append(out, dbCoachFinding{"medium",

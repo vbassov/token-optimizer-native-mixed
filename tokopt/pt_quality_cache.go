@@ -66,12 +66,12 @@ func ptQStemOf(p string) string {
 	return pathStem(p)
 }
 
-func (e *ptQEnv) cachePathFor(transcript string) string {
+func cachePathFor(e *ptQEnv, transcript string) string {
 	return filepath.Join(e.cacheDir, "quality-cache-"+ptQStemOf(transcript)+".json")
 }
 
 // throttleMarkerFor is _quality_cache_throttle_marker(cache_path=cache_path).
-func (e *ptQEnv) throttleMarkerFor(cachePath string) string {
+func throttleMarkerFor(e *ptQEnv, cachePath string) string {
 	identity := strings.TrimPrefix(pathStem(cachePath), "quality-cache-")
 	if identity == "" {
 		return filepath.Join(e.cacheDir, ".quality-cache-throttle")
@@ -157,7 +157,7 @@ func ptQFloatOrZero(v any) (float64, bool) {
 }
 
 // settledCompactions is _settled_compactions(parsed, prev_result, post_compact).
-func (e *ptQEnv) settledCompactions(parsed int64, prev jsonObj, postCompact bool) int64 {
+func settledCompactions(e *ptQEnv, parsed int64, prev jsonObj, postCompact bool) int64 {
 	pc, ok1 := ptQIntOrZero(ptQGet(prev, "compactions", int64(0)))
 	last, ok2 := ptQFloatOrZero(ptQGet(prev, "_compact_bumped_at", nil))
 	if !ok1 || !ok2 {
@@ -238,14 +238,14 @@ func ptQTranscriptHash(p string) string {
 // planQualityCache is quality_cache(...) up to and including the result it
 // would write. write=false: Python returns before writing anything. ok=false:
 // hand the tick to Python.
-func (e *ptQEnv) planQualityCache(transcriptPath any) (plan *ptQCachePlan, write, ok bool) {
-	if catchSkip(func() { plan, write = e.planQualityCacheRaw(transcriptPath) }) != nil {
+func planQualityCache(e *ptQEnv, transcriptPath any) (plan *ptQCachePlan, write, ok bool) {
+	if catchSkip(func() { plan, write = planQualityCacheRaw(e, transcriptPath) }) != nil {
 		return nil, false, false
 	}
 	return plan, write, true
 }
 
-func (e *ptQEnv) planQualityCacheRaw(transcriptPath any) (*ptQCachePlan, bool) {
+func planQualityCacheRaw(e *ptQEnv, transcriptPath any) (*ptQCachePlan, bool) {
 	sj, isStr := transcriptPath.(string)
 	if !isStr || sj == "" {
 		ptQFail("no transcript_path: quality_cache would search the session jsonl by id")
@@ -253,7 +253,7 @@ func (e *ptQEnv) planQualityCacheRaw(transcriptPath any) (*ptQCachePlan, bool) {
 	if !ptQExists(sj) {
 		return nil, false // filepath None: the global cache is never written by a throttle-only tick
 	}
-	cachePath := e.cachePathFor(sj)
+	cachePath := cachePathFor(e, sj)
 	cst, err := os.Stat(cachePath)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -264,7 +264,7 @@ func (e *ptQEnv) planQualityCacheRaw(transcriptPath any) (*ptQCachePlan, bool) {
 	if e.now.Sub(cst.ModTime()).Seconds() < ptQThrottleSeconds {
 		return nil, false
 	}
-	return e.planQualityCacheBody(sj, cachePath), true
+	return planQualityCacheBody(e, sj, cachePath), true
 }
 
 // planQualityCacheBody is the recompute of quality_cache once its gate has let
@@ -272,13 +272,13 @@ func (e *ptQEnv) planQualityCacheRaw(transcriptPath any) (*ptQCachePlan, bool) {
 // the result it would write. The PostToolUse tick gates on the cache's age
 // alone (planQualityCacheRaw); UserPromptSubmit gates on age OR a newer
 // transcript and calls this directly.
-func (e *ptQEnv) planQualityCacheBody(sj, cachePath string) *ptQCachePlan {
-	return e.planQualityCacheBodyOpts(sj, cachePath, false)
+func planQualityCacheBody(e *ptQEnv, sj, cachePath string) *ptQCachePlan {
+	return planQualityCacheBodyOpts(e, sj, cachePath, false)
 }
 
 // planQualityCacheBodyOpts is planQualityCacheBody for quality_cache(post_compact=...):
 // the PostCompact hook counts the compaction it reports (pc_post.go).
-func (e *ptQEnv) planQualityCacheBodyOpts(sj, cachePath string, postCompact bool) *ptQCachePlan {
+func planQualityCacheBodyOpts(e *ptQEnv, sj, cachePath string, postCompact bool) *ptQCachePlan {
 	now := e.now
 	prev := ptQReadQualityCache(cachePath)
 	cp, _ := jsonObjGet(prev, "_quality_checkpoint")
@@ -286,7 +286,7 @@ func (e *ptQEnv) planQualityCacheBodyOpts(sj, cachePath string, postCompact bool
 	if ptQTruthy(cp) {
 		checkpoint = cp
 	}
-	qd, reason := e.parseJSONLForQualityRaw(sj, checkpoint)
+	qd, reason := parseJSONLForQualityRaw(e, sj, checkpoint)
 	var parsedCompactions int64
 	if qd == nil {
 		count, ok1 := ptQIntOrZero(ptQGet(prev, "compactions", int64(0)))
@@ -309,11 +309,11 @@ func (e *ptQEnv) planQualityCacheBodyOpts(sj, cachePath string, postCompact bool
 			HasLastMeasuredScore: true, ParseReason: &reason}
 	} else {
 		parsedCompactions = qd.Compactions
-		bump := postCompact && !e.recentCompactBoundary(sj)
-		qd.Compactions = e.settledCompactions(qd.Compactions, prev, bump)
+		bump := postCompact && !recentCompactBoundary(e, sj)
+		qd.Compactions = settledCompactions(e, qd.Compactions, prev, bump)
 	}
 	sessionID := strings.Replace(pathStem(cachePath), "quality-cache-", "", 1)
-	result := e.computeQualityScoreRaw(qd, sessionID)
+	result := computeQualityScoreRaw(e, qd, sessionID)
 
 	set := func(k string, v any) { result = jsonObjSet(result, k, v) }
 	set("_quality_checkpoint", qd.QualityCheckpoint)
@@ -375,13 +375,13 @@ func (e *ptQEnv) planQualityCacheBodyOpts(sj, cachePath string, postCompact bool
 	set("fill_pct", ptQGet(cfd, "fill_pct", int64(0)))
 	mcw := ptQGet(cfd, "model_context_window", nil)
 	if !ptQTruthy(mcw) {
-		w, _ := e.detectContextWindow()
+		w, _ := detectContextWindow(e)
 		mcw = w
 	}
 	set("model_context_window", mcw)
 	src := ptQGet(cfd, "model_context_window_source", nil)
 	if !ptQTruthy(src) {
-		_, s := e.detectContextWindow()
+		_, s := detectContextWindow(e)
 		src = s
 	}
 	set("model_context_window_source", src)
@@ -389,7 +389,7 @@ func (e *ptQEnv) planQualityCacheBodyOpts(sj, cachePath string, postCompact bool
 	if !ptQScoresComparable(prev, result) {
 		result = ptQPyObjDel(result, "_nudge_previous_score")
 	}
-	tel := e.statusTelemetryRaw(sj, ptQGet(prev, "_status_telemetry", nil))
+	tel := statusTelemetryRaw(e, sj, ptQGet(prev, "_status_telemetry", nil))
 	set("_status_telemetry", tel)
 	set("session_start_ts", ptQGet(tel, "started", nil))
 	set("active_agents", ptQGet(tel, "agents", []any{}))
@@ -399,7 +399,7 @@ func (e *ptQEnv) planQualityCacheBodyOpts(sj, cachePath string, postCompact bool
 	} else {
 		set("cache_hit_rate", int64(0))
 	}
-	return &ptQCachePlan{cachePath: cachePath, markerPath: e.throttleMarkerFor(cachePath),
+	return &ptQCachePlan{cachePath: cachePath, markerPath: throttleMarkerFor(e, cachePath),
 		leasePath: strings.TrimSuffix(cachePath, filepath.Ext(cachePath)) + ".qlease", filepath: sj,
 		sessionID: sessionID, prev: prev, qd: qd, result: result}
 }

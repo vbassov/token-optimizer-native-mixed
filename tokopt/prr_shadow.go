@@ -175,7 +175,7 @@ func prrRecordControl(snap, sessionID, toolUseID, path, language, band string) {
 }
 
 // run writes the shadow measurement in Python's order.
-func (sh *prrShadow) run(j *prrJob, s *ptStore, db *sqlDB) {
+func prrShadowRun(sh *prrShadow, j *prrJob, s *ptStore, db *sqlDB) {
 	marker := append(jsonObj{{"ts", ptNow()}}, sh.marker...)
 	if _, err := db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", sh.markerKey, jsonDumps(marker, true, false)); err != nil {
 		_ = db.rollback()

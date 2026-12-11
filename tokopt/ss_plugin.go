@@ -224,7 +224,7 @@ func ssQualitySelfHeal(c *ssCtx) {
 	if err != nil || installed {
 		return
 	}
-	if cfgPath := c.env.configPath(); ptQExists(cfgPath) {
+	if cfgPath := configPath(c.env); ptQExists(cfgPath) {
 		f := ptQReadJSON(cfgPath, false)
 		if f.state != jsonFileOK {
 			return // read_text / json.loads raised: swallowed

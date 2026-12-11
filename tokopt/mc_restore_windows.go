@@ -83,7 +83,7 @@ func runCompactRestoreCmd(args []string) int {
 		perSession := !once && newOnly && containsStr(args, "--once-per-session")
 		sidV := in["session_id"]
 		sid := ssSIDArg(sidV)
-		budget := c.env.intEnv("TOKEN_OPTIMIZER_COMPACT_RESTORE_BUDGET", 8)
+		budget := intEnv(c.env, "TOKEN_OPTIMIZER_COMPACT_RESTORE_BUDGET", 8)
 		if !(isCompact || source == "clear" || once || perSession) {
 			return mcRestoreText(c, out, newOnly, isCompact, sid, event, budget)
 		}
@@ -94,12 +94,12 @@ func runCompactRestoreCmd(args []string) int {
 				ssClearResumeDedup(c.env, sidV)
 			}
 			if once {
-				c.markRan("compact-restore-new-session", sidV)
+				markRan(c, "compact-restore-new-session", sidV)
 			} else if perSession {
 				// The UserPromptSubmit copy: _ran_once_this_session claims the
 				// marker, or the session already ran it and nothing is printed.
 				var ops []ptQMarkerOp
-				if c.env.ranOnce("compact-restore-new-session", sid, &ops) {
+				if ranOnce(c.env, "compact-restore-new-session", sid, &ops) {
 					return 0
 				}
 				for _, op := range ops {
@@ -115,7 +115,7 @@ func runCompactRestoreCmd(args []string) int {
 func mcRestoreText(c *ssCtx, out *strings.Builder, newOnly, isCompact bool, sid, event string, budget int64) int {
 	if budget > 0 {
 		dl := startPtDeadline(float64(budget), io.Discard)
-		defer dl.cancel()
+		defer cancel(dl)
 	}
 	text := ""
 	switch {
@@ -247,7 +247,7 @@ func mcSplitInstructions(text string) (string, bool) {
 // not repeated here.
 func mcRecentSubagents(c *ssCtx) bool {
 	path := filepath.Join(c.snap, "trends.db")
-	if !ptQExists(path) || !c.env.trendsReadyOr("trends.db that _init_trends_db cannot ready natively", trendsAnyErr) {
+	if !ptQExists(path) || !trendsReadyOr(c.env, "trends.db that _init_trends_db cannot ready natively", trendsAnyErr) {
 		return false
 	}
 	db, ok := sqlConnectRO(path, 3*time.Second)
@@ -255,7 +255,7 @@ func mcRecentSubagents(c *ssCtx) bool {
 		return false
 	}
 	defer db.close()
-	cutoff := c.env.localNaive(c.env.now).AddDate(0, 0, -7).Format("2006-01-02")
+	cutoff := localNaive(c.env, c.env.now).AddDate(0, 0, -7).Format("2006-01-02")
 	sub, err := db.queryRow("SELECT 1 FROM subagent_daily WHERE date >= ? LIMIT 1", cutoff)
 	if err != nil || sub == nil {
 		return false

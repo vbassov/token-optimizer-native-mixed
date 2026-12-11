@@ -47,7 +47,7 @@ func prrNativeTo(data []byte, now time.Time, stdout, stderr io.Writer) bool {
 	if job == nil {
 		return false
 	}
-	job.run(stdout, stderr)
+	prrJobRun(job, stdout, stderr)
 	if job.handBack {
 		prrHandOff("reset_failed")
 		return false
@@ -55,7 +55,7 @@ func prrNativeTo(data []byte, now time.Time, stdout, stderr io.Writer) bool {
 	return true
 }
 
-func (j *prrJob) run(stdout, stderr io.Writer) {
+func prrJobRun(j *prrJob, stdout, stderr io.Writer) {
 	rdCustomReset() // one process = one run in Python: the custom pattern state loads per run
 	if budget := prrBudget(); budget > 0 {
 		timer := time.AfterFunc(time.Duration(budget*float64(time.Second)), func() { prrDeadlineExit() })
@@ -67,7 +67,7 @@ func (j *prrJob) run(stdout, stderr io.Writer) {
 			prrLogUnexpectedTool(j.snap, j.unexpectedTool)
 		}
 		if j.fun != nil {
-			j.fun.finish(j.snap)
+			finish(j.fun, j.snap)
 		}
 	case prrSuppress:
 		_, _ = io.WriteString(stderr, j.stderrLine)
@@ -79,25 +79,25 @@ func (j *prrJob) run(stdout, stderr io.Writer) {
 			}
 			_, _ = io.WriteString(stdout, j.stdoutJSON+"\n")
 		}
-		j.fun.finish(j.snap)
+		finish(j.fun, j.snap)
 	case prrContextBlock:
 		prrLogDecision(j.snap, j.decName, j.filePath, j.decReason, j.sessionID, j.decision)
-		j.savings.write(j.snap)
+		write(j.savings, j.snap)
 		if j.needStat {
 			writeRedactStatus(time.Now())
 		}
 		_, _ = io.WriteString(stdout, j.stdoutJSON+"\n")
-		j.fun.finish(j.snap)
+		finish(j.fun, j.snap)
 	case prrStoreRun:
-		j.runStore(stdout)
+		runStore(j, stdout)
 		if !j.handBack {
-			j.fun.finish(j.snap)
+			finish(j.fun, j.snap)
 		}
 	}
 }
 
-func (j *prrJob) runStore(stdout io.Writer) {
-	j.codemap.run(j.snap) // _codemap("note_read"), before the store is opened
+func runStore(j *prrJob, stdout io.Writer) {
+	prrCodemapNoteRun(j.codemap, j.snap) // _codemap("note_read"), before the store is opened
 	s := newPtStore(j.snap, j.sid)
 	defer s.close()
 	db, err := s.connect()
@@ -111,7 +111,7 @@ func (j *prrJob) runStore(stdout io.Writer) {
 	if j.needStat {
 		writeRedactStatus(time.Now())
 	}
-	j.hint.run(j.snap, db) // claim_hint_follow and its savings row, before the compaction scan
+	prrHintClaimRun(j.hint, j.snap, db) // claim_hint_follow and its savings row, before the compaction scan
 	// Python's order: the cursor first, then the reset (the rowid order of session_meta shows it).
 	cursorWritten := false
 	if j.cursor != "" {
@@ -137,7 +137,7 @@ func (j *prrJob) runStore(stdout io.Writer) {
 		return
 	}
 	if j.exitName != "" {
-		j.fun.exit(j.exitName)
+		exit(j.fun, j.exitName)
 	}
 	switch j.op {
 	case prrOpDuplicate, prrOpMissing:
@@ -152,19 +152,19 @@ func (j *prrJob) runStore(stdout io.Writer) {
 		prrUpsertEntry(db, j.filePath, j.entry, j.epoch)
 		// try_big_noncode_read and first_read_revive.serve archive first; when they
 		// answer the read, handle_read returns without its first_read decision line.
-		if j.big != nil && j.big.run(j, db, stdout) {
+		if j.big != nil && run(j.big, j, db, stdout) {
 			j.decName = ""
 			break
 		}
-		if j.revive != nil && j.revive.run(j, stdout) {
+		if j.revive != nil && prrReviveRun(j.revive, j, stdout) {
 			j.decName = ""
 			break
 		}
 		if j.shadow != nil {
-			j.shadow.run(j, s, db)
+			prrShadowRun(j.shadow, j, s, db)
 		}
 		if j.periphery != nil {
-			j.periphery.run(j, db, stdout)
+			prrPeripheryRun(j.periphery, j, db, stdout)
 		}
 	case prrOpChanged, prrOpDelta:
 		switch j.cacheOp {
@@ -183,7 +183,7 @@ func (j *prrJob) runStore(stdout io.Writer) {
 			prrUpsertCached(s, db, j.filePath, j.cacheText, j.cacheHash)
 		}
 		if j.debitEv != nil {
-			j.debitSav.write(j.snap)
+			write(j.debitSav, j.snap)
 			ptLogCompressionEvent(j.snap, *j.debitEv)
 		}
 		prrUpsertEntry(db, j.filePath, j.entry, j.epoch)
@@ -198,19 +198,19 @@ func (j *prrJob) runStore(stdout io.Writer) {
 	switch j.op {
 	case prrOpStructureDeny:
 		if j.structBeta != nil {
-			j.structBeta.run()
+			prrStructBetaRun(j.structBeta)
 		}
 		_, _ = io.WriteString(stdout, j.stdoutJSON+"\n")
 		j.fun.outputEmitted = true
-		j.fun.eventWritten = j.savings.write(j.snap)
+		j.fun.eventWritten = write(j.savings, j.snap)
 	case prrOpBlock:
-		j.savings.write(j.snap)
+		write(j.savings, j.snap)
 		_, _ = io.WriteString(stdout, j.stdoutJSON+"\n")
 	case prrOpOutlineDeny:
 		cmLogOutlineServed(j.snap, j.filePath, j.entry.tokensEst, j.outline.outlineTokens, j.sid)
 		_, _ = io.WriteString(stdout, j.stdoutJSON+"\n")
 	case prrOpDelta:
-		j.savings.write(j.snap)
+		write(j.savings, j.snap)
 		ptLogCompressionEvent(j.snap, *j.comp)
 		_, _ = io.WriteString(stdout, j.stdoutJSON+"\n")
 	}
@@ -272,7 +272,7 @@ func prrUpsertEntry(db *sqlDB, path string, e *prrEntry, epoch int64) {
 		_ = db.rollback()
 		return
 	}
-	if _, err := db.exec(ptFileReadsUpsertSQL, path, e.mtimeNS, e.sizeBytes, e.rangesJSON(), e.tokensEst, e.readCount,
+	if _, err := db.exec(ptFileReadsUpsertSQL, path, e.mtimeNS, e.sizeBytes, rangesJSON(e), e.tokensEst, e.readCount,
 		e.contentHash, e.lastAccess, e.fingerprint, e.replType, e.repeat, e.structReason, e.structConf, e.lastToolUseID, e.deltaDebit); err != nil {
 		_ = db.rollback()
 		return

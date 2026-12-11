@@ -82,7 +82,7 @@ func ssStructBuildSnapshot(c *ssCtx, label string) jsonObj {
 	totals := ssStructTotals(comps)
 	calibration := ssStructCalibration(totals, baselines)
 	ts := ptPyNowISO(ssMiscNow())
-	window, _ := c.env.detectContextWindow()
+	window, _ := detectContextWindow(c.env)
 	mix := ssStructModelMix(c, 14)
 	mix = jsonObjSet(mix, "activity_basis", int64(1))
 	return jsonObj{
@@ -346,7 +346,7 @@ func ssStructModelMix(c *ssCtx, days int) jsonObj {
 		return out
 	}
 	cutoff := ssMiscNow().AddDate(0, 0, -days).Format("2006-01-02")
-	if !c.env.trendsReadyOr("_model_mix_shares would run _init_trends_db on an unmigrated trends.db",
+	if !trendsReadyOr(c.env, "_model_mix_shares would run _init_trends_db on an unmigrated trends.db",
 		trendsSQLite|trendsOSError) {
 		return out // except (sqlite3.Error, OSError): pass
 	}

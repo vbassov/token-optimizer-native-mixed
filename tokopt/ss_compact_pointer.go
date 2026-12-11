@@ -65,16 +65,16 @@ var (
 
 func ssNewSessionStep(c *ssCtx) {
 	sidV := c.in["session_id"]
-	c.markRan("compact-restore-new-session", sidV)
+	markRan(c, "compact-restore-new-session", sidV)
 	if src, has := c.in["source"]; has {
 		if s, isStr := src.(string); !isStr || s != "startup" {
 			return
 		}
 	}
-	if c.isCompactStart() {
+	if isCompactStart(c) {
 		return
 	}
-	if !c.restoreBudget() {
+	if !restoreBudget(c) {
 		return
 	}
 	c.out.WriteString(ssNewSessionPointer(c, ssSIDArg(sidV)))
@@ -96,7 +96,7 @@ func ssNewSessionPointer(c *ssCtx, sid string) string {
 		ptQFail("current directory unknown (Path.cwd() raises)")
 	}
 	cur := e.cwd
-	now := e.localNaive(e.now)
+	now := localNaive(e, e.now)
 	var cands []ptQCheckpoint
 	for _, cp := range cps {
 		if sidSafe != "" && sidSafe == ptQCheckpointSession(cp.filename) {
@@ -203,7 +203,7 @@ func ssPathOf(item any) any {
 // container cannot), so the others are left out. A field Python cannot
 // iterate raises inside the try: [].
 func ssWorkPaths(e *ptQEnv, path string) []string {
-	sc := e.readCheckpointSidecarSlim(path)
+	sc := readCheckpointSidecarSlim(e, path)
 	mods, ok1 := ssIter(ptQGet(sc, "modified_files", nil))
 	reads, ok2 := ssIter(ptQGet(sc, "recent_reads", nil))
 	if !ok1 || !ok2 {
@@ -227,7 +227,7 @@ func ssWorkPaths(e *ptQEnv, path string) []string {
 // try/except returns "" are answered here, unusual path lists hand off, the
 // rest is upsDescriptor.
 func ssDescriptor(e *ptQEnv, path string) string {
-	sc := e.readCheckpointSidecarSlim(path)
+	sc := readCheckpointSidecarSlim(e, path)
 	if g := ptQGet(sc, "git", nil); ptQTruthy(g) {
 		gObj, isObj := g.(jsonObj)
 		if !isObj {
@@ -265,7 +265,7 @@ func ssDescriptor(e *ptQEnv, path string) string {
 			}
 		}
 	}
-	return e.upsDescriptor(path)
+	return upsDescriptor(e, path)
 }
 
 // ---- opening context -----------------------------------------------------------------------
@@ -357,7 +357,7 @@ func (s *ssScorer) doc(path string) map[string]bool {
 }
 
 func ssDocTokens(e *ptQEnv, path string) map[string]bool {
-	sc := e.readCheckpointSidecarSlim(path)
+	sc := readCheckpointSidecarSlim(e, path)
 	parts := []string{ssSanitizeSidecar(ptQGet(sc, "active_task", nil)), ssSanitizeSidecar(ptQGet(sc, "topic", nil)),
 		ssSanitizeSidecar(ptQGet(sc, "active_plan", nil))}
 	decs, ok := ssIter(ptQGet(sc, "decisions", nil))
@@ -405,7 +405,7 @@ func ssDocTokens(e *ptQEnv, path string) map[string]bool {
 
 // ssPathTF is _checkpoint_path_tf(path) ({} when Python's loop raises).
 func ssPathTF(e *ptQEnv, path string) map[string]int {
-	sc := e.readCheckpointSidecarSlim(path)
+	sc := readCheckpointSidecarSlim(e, path)
 	tf := map[string]int{}
 	count := func(p any) {
 		seen := map[string]bool{}
@@ -565,7 +565,7 @@ func (s *ssScorer) score(text string, cp ptQCheckpoint, cwd string) float64 {
 			score += ssRelevanceRecency
 		}
 	}
-	if cwd != "" && upsInProject(s.e.readCheckpointSidecarSlim(cp.path), cwd) {
+	if cwd != "" && upsInProject(readCheckpointSidecarSlim(s.e, cp.path), cwd) {
 		score += ssRelevanceCwdBonus
 	}
 	return math.Min(score, 1.0)

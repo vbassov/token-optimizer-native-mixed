@@ -1047,7 +1047,7 @@ func (c *dkModCtx) kwStatusBarState(path string) (lifetime, model string) {
 			return
 		}
 		if lastTS == nil {
-			lastTS = c.e.keepwarmEpoch(ptQGet(rec, "timestamp", nil))
+			lastTS = keepwarmEpoch(c.e.ptQEnv, ptQGet(rec, "timestamp", nil))
 		}
 		if lifetime == "" {
 			kind := "unknown" // except (TypeError, ValueError, OverflowError)

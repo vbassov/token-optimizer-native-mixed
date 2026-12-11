@@ -72,7 +72,7 @@ func ssJSONLoads(s string) (any, bool) {
 
 // ssHealDir is _settings_heal_dir(): CONFIG_DIR/settings_heal.
 func ssHealDir(c *ssCtx) string {
-	return filepath.Join(filepath.Dir(c.env.configPath()), "settings_heal")
+	return filepath.Join(filepath.Dir(configPath(c.env)), "settings_heal")
 }
 
 // ssHealEnsureDir is _settings_heal_ensure_dir ("" = None). The chmod 0o700
