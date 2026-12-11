@@ -167,9 +167,40 @@ func ssHHealFixMalformed(c *SsCtx) int {
 	return removed
 }
 
+// ssReplaceRoot replaces in text each from that ends a path segment (what
+// follows is a separator, a quote, a space or the end), so a stale root
+// ".../6.0.1" never cuts into ".../6.0.10".
+func ssReplaceRoot(text, from, to string) string {
+	var b strings.Builder
+	last := 0
+	for i := 0; ; {
+		k := strings.Index(text[i:], from)
+		if k < 0 {
+			break
+		}
+		at, end := i+k, i+k+len(from)
+		if end == len(text) || strings.IndexByte(`\/"' `, text[end]) >= 0 {
+			b.WriteString(text[last:at])
+			b.WriteString(to)
+			last = end
+		}
+		i = at + 1
+		if last > i {
+			i = last
+		}
+	}
+	if last == 0 {
+		return text
+	}
+	b.WriteString(text[last:])
+	return b.String()
+}
+
 // ssHHealStaleRewrite is the rewrite half of _fix_stale_settings_paths
 // (Windows): text is json.dumps(settings), norm its "\\"->"/" form, current
-// the running root with forward slashes.
+// the running root with forward slashes. A stale root is re-pointed in both
+// spellings, so a line naming an older version folder with forward slashes
+// (a script install's hook line) reaches exe_layout under this root too.
 func ssHHealStaleRewrite(c *SsCtx, settings pyx.Dict, text, norm, current string) int {
 	stale := map[string]bool{}
 	for _, m := range pyx.ReFindAll(ssStaleRootRe(), norm) {
@@ -186,10 +217,13 @@ func ssHHealStaleRewrite(c *SsCtx, settings pyx.Dict, text, norm, current string
 		roots = append(roots, r)
 	}
 	sort.Strings(roots) // Python iterates a set (hash order)
-	replacement := strings.ReplaceAll(ssInstallRoot(c), `\`, `\\`)
+	// Each spelling keeps its separator: the escaped backslash Python
+	// rewrote, and the forward slash it left alone.
+	install := ssInstallRoot(c)
 	newText := text
 	for _, r := range roots {
-		newText = strings.ReplaceAll(newText, strings.ReplaceAll(r, "/", `\\`), replacement)
+		newText = ssReplaceRoot(newText, strings.ReplaceAll(r, "/", `\\`), strings.ReplaceAll(install, `\`, `\\`))
+		newText = ssReplaceRoot(newText, r, strings.ReplaceAll(install, `\`, "/"))
 	}
 	if newText == text {
 		return 0

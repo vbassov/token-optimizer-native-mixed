@@ -12,7 +12,8 @@ package settings
 // Only the roots of this install are rewritten: the hook's plugin root and
 // the install root (normally the same tree, the one the running binary was
 // released with). A line naming an older version folder is first moved to
-// this root by stale_paths, which runs just before. A front-door copy that
+// this root by stale_paths, which runs just before (in either spelling,
+// ss_hheal_malformed.go ssHHealStaleRewrite). A front-door copy that
 // names the binary as "$D/<former folder>/..." behind D="<root>" is replaced
 // whole by the script install's hook heal (ss_hset.go).
 
