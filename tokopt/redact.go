@@ -16,8 +16,11 @@ package main
 // Go-only shortcuts that cannot change the result: a pattern that opens with a
 // case-sensitive literal is skipped when none of its literal openings occurs
 // in the text (substitutions only remove text and insert placeholders whose
-// labels hold none of those literals), and the []rune copy is only made when
-// a substitution actually runs.
+// labels hold none of those literals), the []rune copy is only made when
+// a substitution actually runs, and the two patterns that scan to the line end
+// from every start skip the starts already proven to fail (lineSearch).
+//
+// Each call has a time budget (rdBudgetFor): past it the call refuses.
 //
 // redactCredentials returns ok=false (fail closed) for invalid UTF-8, a custom
 // pattern state that failed to load (Python raises RedactionConfigError:
@@ -48,6 +51,10 @@ type rdPattern struct {
 	lits    []string // Go prefilter: one must occur (case-sensitive) or the pattern cannot match
 	re      *regexp2.Regexp
 	keep    bool
+	// starts (Go only) finds where a line-scanning pattern can start, one
+	// capture group per alternative (rdLineSearch); skip is its compiled form.
+	starts string
+	skip   *regexp2.Regexp
 }
 
 const (
@@ -100,8 +107,14 @@ var rdBuiltins = []rdPattern{
 		`|secret|bearer|token|auth|sig|pwd|key|jwt)=)(?!\[CREDENTIAL REDACTED:)[^&#;\s\"'<>]+`,
 		flags: reI, anchors: []string{"="}},
 	// back in credential_patterns
-	{label: "MySQL password flag", src: `(?P<keep>\bmysql\s+.*?(?<!\S)(?-i:-p)\s*)(?!-)(?!\[CREDENTIAL REDACTED:)` +
-		`(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)`, flags: reI, anchors: []string{"mysql"}},
+	//
+	// Python has `\bmysql\s+.*?`. Here the \s+ is possessive, which matches the
+	// same: when .*? finds no -p from the end of the blank run, starting it on
+	// a blank instead reaches the same line end (or an earlier one) and a blank
+	// is never the "-" of -p. Backtracking into a long blank run was quadratic.
+	{label: "MySQL password flag", src: `(?P<keep>\bmysql\s++.*?(?<!\S)(?-i:-p)\s*)(?!-)(?!\[CREDENTIAL REDACTED:)` +
+		`(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)`, flags: reI, anchors: []string{"mysql"},
+		starts: `(\bmysql\s+)`},
 	{label: "Database env password", src: `(?P<keep>\b(?:PGPASSWORD|MYSQL_PWD|REDIS_PASSWORD|MONGO_PASSWORD|DB_PASSWORD` +
 		`|DATABASE_PASSWORD|PGPASSWD)=(?P<oq>[\"\'])?)(?!\[CREDENTIAL REDACTED:)` +
 		`(?(oq)(?:(?!(?P=oq))[^\n])+|[^\s\"'\n]+)`, flags: reI,
@@ -118,7 +131,8 @@ var rdBuiltins = []rdPattern{
 		`|mariadb\b.*?(?<!\S)(?-i:-p)\s*)` +
 		`(?!-)(?!\[CREDENTIAL REDACTED:)` +
 		`(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)`, flags: reI,
-		anchors: []string{"sshpass", "mariadb", "redis-cli"}},
+		anchors: []string{"sshpass", "mariadb", "redis-cli"},
+		starts:  `(sshpass\b)|(redis-cli\b)|(mariadb\b)`},
 }
 
 // _CREDENTIAL_PREFIXES and _URL_AUTH_PARAM_NAMES.
@@ -169,6 +183,44 @@ type rdEngine struct {
 	winUser       *regexp2.Regexp
 	winPass       *regexp2.Regexp
 	uidGid        *regexp2.Regexp
+	// deadline is the time budget of one redaction call (zero: none): the
+	// shared engine has none, rdEngine.budgeted gives a call its own copy.
+	deadline time.Time
+}
+
+// The time budget of one redaction call: rdBudgetBase plus rdBudgetPerMB for
+// each MiB of text, checked before every regex search; a single search is cut
+// at rdMatchTimeout (regexp2's MatchTimeout, ~100 ms clock). Past either the
+// call refuses (rdRefuseTimeout): nothing redacted is stored. 1.5 MB of dense
+// secrets read both ways (newer letters) takes ~3-14 s, so realistic text
+// stays far inside; crafted text that backtracks badly is refused within
+// about budget + rdMatchTimeout.
+var (
+	rdBudgetBase   = 3 * time.Second
+	rdBudgetPerMB  = 12 * time.Second
+	rdMatchTimeout = 3 * time.Second
+)
+
+var errRdTimeout = fmt.Errorf("redact: time budget exhausted: %w", errPyreTimeout)
+
+// rdBudgetFor is the budget of a call on n bytes of text.
+func rdBudgetFor(n int) time.Duration {
+	return rdBudgetBase + time.Duration(float64(rdBudgetPerMB)*float64(n)/(1<<20))
+}
+
+// budgeted is a copy of e whose searches stop at the budget of n bytes.
+func (e *rdEngine) budgeted(n int) *rdEngine {
+	c := *e
+	c.deadline = time.Now().Add(rdBudgetFor(n))
+	return &c
+}
+
+// expired reports a spent budget.
+func (e *rdEngine) expired() error {
+	if !e.deadline.IsZero() && time.Now().After(e.deadline) {
+		return errRdTimeout
+	}
+	return nil
 }
 
 var (
@@ -190,11 +242,17 @@ func rdBuild() (*rdEngine, error) {
 		if err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("%q: %w", src, err)
 		}
+		if re != nil {
+			re.MatchTimeout = rdMatchTimeout
+		}
 		return re
 	}
 	for _, p := range rdBuiltins {
 		p.re = c(p.src, p.flags)
 		p.keep = strings.Contains(p.src, "(?P<keep>")
+		if p.starts != "" {
+			p.skip = c(p.starts, p.flags)
+		}
 		e.pats = append(e.pats, p)
 	}
 	e.placeholder = c(`\[CREDENTIAL REDACTED: [^\]]{1,256}\]`, 0)
@@ -286,15 +344,92 @@ func rdGrp(m *regexp2.Match, n int) rdPiece {
 	return rdSpan(s, e)
 }
 
-// rdSub is pyreSubRunes (count 0) with the replacement given as pieces, so the
+// rdLineMemo holds, per start kind, the span where a failed start proved the
+// tail of a line-scanning pattern cannot match (lineSearch).
+type rdLineMemo struct{ lo, hi []int }
+
+func rdNewLineMemo(skip *regexp2.Regexp) *rdLineMemo {
+	if skip == nil {
+		return nil
+	}
+	n := len(skip.GetGroupNumbers()) - 1
+	m := &rdLineMemo{lo: make([]int, n), hi: make([]int, n)}
+	for k := range m.hi {
+		m.hi[k] = -1
+	}
+	return m
+}
+
+// search is pyreSearchFrom(re, rs, pos, adv) within e's budget; skip non-nil
+// is re's start finder (lineSearch), memo its findings so far on rs.
+func (e *rdEngine) search(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []rune, pos int, adv bool) (*regexp2.Match, error) {
+	if err := e.expired(); err != nil {
+		return nil, err
+	}
+	if skip != nil && !adv {
+		return e.lineSearch(re, skip, memo, rs, pos)
+	}
+	return pyreSearchFrom(re, rs, pos, adv)
+}
+
+// lineSearch is pyreSearchFrom(re, rs, pos, false) for a pattern of the form
+// START .*? TAIL, where START is one alternative of skip (group k matched:
+// kind k), .*? starts where START's match ends (its blank run taken whole,
+// see "MySQL password flag") and TAIL depends only on where it is tried.
+// A backtracking search tries every start and scans each to its line end:
+// quadratic on one long line. Here the starts are tried in order, anchored,
+// and a failed start of kind k at w (where its .*? begins) proves TAIL fails
+// everywhere in [w, the first "\n" at or after w]; a later start of the same
+// kind whose .*? begins inside that span sees only those positions, so it
+// fails too and is not tried. The match returned is the backtracking one.
+// memo keeps the spans across the searches of one substitution (same rs).
+func (e *rdEngine) lineSearch(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []rune, pos int) (*regexp2.Match, error) {
+	kinds, lo, hi := len(memo.lo), memo.lo, memo.hi
+	for at := pos; at <= len(rs); {
+		if err := e.expired(); err != nil {
+			return nil, err
+		}
+		c, err := pyreSearchFrom(skip, rs, at, false)
+		if err != nil || c == nil {
+			return nil, err
+		}
+		k := 0
+		for k < kinds {
+			if g := c.GroupByNumber(k + 1); g != nil && len(g.Captures) > 0 {
+				break
+			}
+			k++
+		}
+		w := c.Index + c.Length
+		if k == kinds || w < lo[k] || w > hi[k] {
+			m, err := pyreMatchAt(re, rs, c.Index)
+			if err != nil || m != nil {
+				return m, err
+			}
+			if k < kinds {
+				nl := w
+				for nl < len(rs) && rs[nl] != '\n' {
+					nl++
+				}
+				lo[k], hi[k] = w, nl
+			}
+		}
+		at = c.Index + 1
+	}
+	return nil, nil
+}
+
+// sub is pyreSubRunes (count 0) with the replacement given as pieces, so the
 // origin org (nil: not tracked) follows the runes. The text is the same as
 // pyreSubRunes with the pieces joined. Nothing matched: rs and org as they are.
-func rdSub(re *regexp2.Regexp, rs []rune, org []int32, repl func(m *regexp2.Match) []rdPiece) ([]rune, []int32, error) {
+// skip: as search.
+func (e *rdEngine) sub(re, skip *regexp2.Regexp, rs []rune, org []int32, repl func(m *regexp2.Match) []rdPiece) ([]rune, []int32, error) {
 	var out []rune
 	var oo []int32
+	memo := rdNewLineMemo(skip)
 	last, pos, adv := 0, 0, false
 	for pos <= len(rs) {
-		m, err := pyreSearchFrom(re, rs, pos, adv)
+		m, err := e.search(re, skip, memo, rs, pos, adv)
 		if err != nil {
 			return rs, org, err
 		}
@@ -386,14 +521,34 @@ func rdMayContainCredentials(text string) bool {
 
 // rdSentinelNonce picks the 16 hex digits of the sentinel so that they occur
 // nowhere in text (Python draws them at random and retries on a collision;
-// any absent nonce yields the same output).
+// any absent nonce yields the same output): the lowest %016x value that is
+// not a substring. One scan collects every run of 16 lowercase hex digits.
 func rdSentinelNonce(text string) string {
-	for i := uint64(0); ; i++ {
-		n := fmt.Sprintf("%016x", i)
-		if !strings.Contains(text, n) {
-			return n
+	seen := map[uint64]bool{}
+	var v uint64
+	run := 0
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		var d byte
+		switch {
+		case c >= '0' && c <= '9':
+			d = c - '0'
+		case c >= 'a' && c <= 'f':
+			d = c - 'a' + 10
+		default:
+			run = 0
+			continue
+		}
+		v = v<<4 | uint64(d) // the last 16 digits, once run reaches 16
+		if run++; run >= 16 {
+			seen[v] = true
 		}
 	}
+	i := uint64(0)
+	for seen[i] {
+		i++
+	}
+	return fmt.Sprintf("%016x", i)
 }
 
 var errRdCustomUnsure = fmt.Errorf("custom redaction state not loaded exactly")
@@ -410,12 +565,15 @@ func (e *rdEngine) redactCustomT(rs []rune, org []int32, pats []rdPattern) ([]ru
 	for i := range pats {
 		p := &pats[i]
 		if !rdHasPlaceholder(rs) {
-			out, oo, err := rdSubWithPlaceholder(p, rs, org)
+			out, oo, err := e.subWithPlaceholder(p, rs, org)
 			if err != nil {
 				return nil, nil, err
 			}
 			rs, org = out, oo
 			continue
+		}
+		if err := e.expired(); err != nil {
+			return nil, nil, err
 		}
 		ms, err := pyreFindAllRunes(e.placeholder, rs)
 		if err != nil {
@@ -428,7 +586,7 @@ func (e *rdEngine) redactCustomT(rs []rune, org []int32, pats []rdPattern) ([]ru
 		}
 		last := 0
 		for _, m := range ms {
-			seg, so, err := rdSubWithPlaceholder(p, rs[last:m.Index], rdSlice(org, last, m.Index))
+			seg, so, err := e.subWithPlaceholder(p, rs[last:m.Index], rdSlice(org, last, m.Index))
 			if err != nil {
 				return nil, nil, err
 			}
@@ -440,7 +598,7 @@ func (e *rdEngine) redactCustomT(rs []rune, org []int32, pats []rdPattern) ([]ru
 			}
 			last = m.Index + m.Length
 		}
-		seg, so, err := rdSubWithPlaceholder(p, rs[last:], rdSlice(org, last, len(rs)))
+		seg, so, err := e.subWithPlaceholder(p, rs[last:], rdSlice(org, last, len(rs)))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -479,16 +637,17 @@ func (e *rdEngine) redactT(text string, command, track bool) (string, []int32, e
 		cur.set(rs, org)
 		text = cur.str()
 	}
-	sentinel := "\x00\x01REDACTED" + rdSentinelNonce(text) + "\x00\x01"
 	type phT struct {
 		rs  []rune
 		org []int32
 	}
 	var placeholders []phT
 	var ferr error
+	var sentinel string // only needed (and built) when a placeholder may occur
 	if strings.Contains(text, "[CREDENTIAL REDACTED:") {
+		sentinel = "\x00\x01REDACTED" + rdSentinelNonce(text) + "\x00\x01"
 		src, srcOrg := cur.runes(), cur.org
-		rs, org, err := rdSub(e.placeholder, src, srcOrg, func(m *regexp2.Match) []rdPiece {
+		rs, org, err := e.sub(e.placeholder, nil, src, srcOrg, func(m *regexp2.Match) []rdPiece {
 			a, b := m.Index, m.Index+m.Length
 			ph, pho, err := e.cleanInteriorT(src[a:b], rdSlice(srcOrg, a, b), custom.patterns)
 			if err != nil && ferr == nil {
@@ -515,7 +674,7 @@ func (e *rdEngine) redactT(text string, command, track bool) (string, []int32, e
 		if len(p.lits) > 0 && !rdContainsAny(base, p.lits) {
 			continue
 		}
-		rs, org, err := rdSubWithPlaceholder(p, cur.runes(), cur.org)
+		rs, org, err := e.subWithPlaceholder(p, cur.runes(), cur.org)
 		if err != nil {
 			return "", nil, err
 		}
@@ -615,7 +774,7 @@ func (e *rdEngine) cleanInteriorT(ph []rune, pho []int32, custom []rdPattern) ([
 	}
 	for _, p := range ordered {
 		label := p.label
-		out, oo, err := rdSub(p.re, interior, io, func(m *regexp2.Match) []rdPiece {
+		out, oo, err := e.sub(p.re, p.skip, interior, io, func(m *regexp2.Match) []rdPiece {
 			if m.Length == 0 {
 				return []rdPiece{rdWhole(m)}
 			}
@@ -636,18 +795,18 @@ func (e *rdEngine) cleanInteriorT(ph []rune, pho []int32, custom []rdPattern) ([
 	return rs, org, nil
 }
 
-// rdSubWithPlaceholder is _sub_with_placeholder (org: as rdSub).
-func rdSubWithPlaceholder(p *rdPattern, rs []rune, org []int32) ([]rune, []int32, error) {
+// subWithPlaceholder is _sub_with_placeholder (org: as sub).
+func (e *rdEngine) subWithPlaceholder(p *rdPattern, rs []rune, org []int32) ([]rune, []int32, error) {
 	placeholder := rdPlaceholderOpen + p.label + "]"
 	if !p.keep {
-		return rdSub(p.re, rs, org, func(m *regexp2.Match) []rdPiece {
+		return e.sub(p.re, p.skip, rs, org, func(m *regexp2.Match) []rdPiece {
 			if m.Length == 0 {
 				return []rdPiece{rdWhole(m)}
 			}
 			return []rdPiece{rdLit(placeholder)}
 		})
 	}
-	return rdSub(p.re, rs, org, func(m *regexp2.Match) []rdPiece {
+	return e.sub(p.re, p.skip, rs, org, func(m *regexp2.Match) []rdPiece {
 		ms, me := m.Index, m.Index+m.Length
 		g := m.GroupByName("keep")
 		if g == nil || len(g.Captures) == 0 {
@@ -677,7 +836,7 @@ func rdGroupStr(m *regexp2.Match, n int) string {
 	return s
 }
 
-// scrubCommand is scrub_command_syntax(text) with _REDACT_MARKS (org: as rdSub).
+// scrubCommand is scrub_command_syntax(text) with _REDACT_MARKS (org: as sub).
 func (e *rdEngine) scrubCommand(rs []rune, org []int32) ([]rune, []int32, error) {
 	const (
 		creds  = "[CREDENTIAL REDACTED: user:password]"
@@ -690,7 +849,7 @@ func (e *rdEngine) scrubCommand(rs []rune, org []int32) ([]rune, []int32, error)
 		if err != nil || innerErr != nil {
 			return
 		}
-		rs, org, err = rdSub(re, rs, org, repl)
+		rs, org, err = e.sub(re, nil, rs, org, repl)
 	}
 	step(e.urlUserinfo, func(m *regexp2.Match) []rdPiece { return []rdPiece{rdGrp(m, 1), rdLit(creds + "@")} })
 	step(e.pipedEcho, func(m *regexp2.Match) []rdPiece {
@@ -755,7 +914,7 @@ func rdIsPyLower(r rune) bool {
 	return unicode.Is(unicode.Lower, r) || unicode.Is(unicode.Other_Lowercase, r)
 }
 
-// assignments is _redact_assignments (org: as rdSub).
+// assignments is _redact_assignments (org: as sub).
 //
 // Python finds the keywords with str.find on text.lower(), unless lowering
 // changes the length, which only U+0130 does: then it searches them with the
@@ -810,6 +969,9 @@ func (e *rdEngine) assignments(text []rune, org []int32) ([]rune, []int32, error
 		}
 		start := best
 		pos = start + 1
+		if err := e.expired(); err != nil {
+			return text, org, err
+		}
 		m, err := pyreMatchAt(e.assign, text, start)
 		if err != nil {
 			return text, org, err

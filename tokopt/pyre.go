@@ -41,8 +41,10 @@ package main
 // cannot hold lone surrogates, so the two always agree). runeSlice cuts a
 // string by such indices.
 //
-// No match timeout is set (Python has none). The redaction patterns are the
-// ones CPython runs on the same input, so their worst cases are CPython's.
+// No match timeout is set by default (Python has none). A caller may set
+// MatchTimeout on a compiled pattern before its first use (credential
+// redaction does: redact.go); the derived variants inherit it, and a timed-out
+// match returns errPyreTimeout, whose message holds none of the subject.
 //
 // Unicode tables: \w/\d/\s and case mappings come from Go's unicode package
 // (Unicode 17.0 in Go 1.27). CPython 3.12, the oracle, ships Unicode 15.0 and
@@ -78,6 +80,10 @@ const (
 const pyreFlagU = 1 << 20 // inline (?u): a no-op for str patterns
 
 var errPyreUnsupported = errors.New("pyre: construct not translated exactly")
+
+// errPyreTimeout replaces regexp2's match error (its only one is the timeout),
+// whose message quotes the whole subject.
+var errPyreTimeout = errors.New("pyre: match timed out")
 
 func pyreErr(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", errPyreUnsupported, fmt.Sprintf(format, args...))
@@ -197,7 +203,10 @@ func pyreVariant(re *regexp2.Regexp, k int) *regexp2.Regexp {
 		case pyreVarFull:
 			src = `\G(?:` + src + `)\z`
 		}
-		pv.re[k], _ = regexp2.Compile(src, regexp2.None)
+		if v, err := regexp2.Compile(src, regexp2.None); err == nil {
+			v.MatchTimeout = re.MatchTimeout
+			pv.re[k] = v
+		}
 	})
 	return pv.re[k]
 }
@@ -209,7 +218,11 @@ func pyreFindAt(re *regexp2.Regexp, rs []rune, pos int) (*regexp2.Match, error) 
 	if pos > len(rs) {
 		return nil, nil
 	}
-	return re.FindRunesMatchStartingAt(rs, pos)
+	m, err := re.FindRunesMatchStartingAt(rs, pos)
+	if err != nil {
+		return nil, errPyreTimeout
+	}
+	return m, nil
 }
 
 // pyreSearchFrom is pattern.search(s, pos), or, with mustAdvance, the next

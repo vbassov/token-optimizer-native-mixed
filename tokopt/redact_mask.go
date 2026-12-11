@@ -48,6 +48,7 @@ const (
 	rdRefuseEngine   = "engine_error"     // a built-in pattern did not compile or a match failed
 	rdRefuseMask     = "mask_exhausted"   // no free private-use code point left to mask with
 	rdRefuseDisagree = "unicode_disagree" // the two readings of a newer letter redact text the other keeps
+	rdRefuseTimeout  = "timeout"          // the call's time budget or a single match's timeout ran out
 )
 
 var (
@@ -242,6 +243,7 @@ func redactCredentialsWhy(text string, command bool) (string, string) {
 	if err != nil {
 		return "", rdRefuseEngine
 	}
+	e = e.budgeted(len(text))
 	var out string
 	if !rdHasNewer(text) {
 		out, err = e.redact(text, command)
@@ -266,6 +268,8 @@ func rdRefuseWhy(err error) string {
 		return rdRefuseMask
 	case errors.Is(err, errRdDisagree):
 		return rdRefuseDisagree
+	case errors.Is(err, errPyreTimeout): // errRdTimeout wraps it
+		return rdRefuseTimeout
 	}
 	return rdRefuseEngine
 }

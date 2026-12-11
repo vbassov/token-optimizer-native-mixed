@@ -524,6 +524,7 @@ func rdCompileCustom(regex string, ic bool) (*regexp2.Regexp, int, error) {
 	if err := pyreCheckGroups(re, p); err != nil {
 		return nil, 0, err
 	}
+	re.MatchTimeout = rdMatchTimeout // as the built-ins (redact.go)
 	return re, rdPyUnicodeFlag | p.flags&(reI|reM|reS|reX), nil
 }
 

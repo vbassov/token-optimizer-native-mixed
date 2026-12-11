@@ -117,6 +117,7 @@ func rdRedactForCutWhy(text string, limit, margin int, redact func(string) (stri
 		if err != nil {
 			return "", "the redactor refused (" + rdRefuseEngine + ")"
 		}
+		e = e.budgeted(len(text))
 		var out []rune
 		if !rdHasNewer(text) {
 			out, err = e.redactCustom(rs, st.patterns)
@@ -131,7 +132,7 @@ func rdRedactForCutWhy(text string, limit, margin int, redact func(string) (stri
 			})
 			out = []rune(s)
 		}
-		if errors.Is(err, errRdMaskExhausted) || errors.Is(err, errRdDisagree) {
+		if errors.Is(err, errRdMaskExhausted) || errors.Is(err, errRdDisagree) || errors.Is(err, errPyreTimeout) {
 			return "", "the redactor refused (" + rdRefuseWhy(err) + ")"
 		}
 		if err != nil {
